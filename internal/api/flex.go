@@ -85,14 +85,15 @@ func (a *API) callFlexFirst(ctx context.Context, in CallInput, lane string) *Cal
 // flexPlanned reports whether a call's settings and model let it run on flex first, and the sync p95 to plan
 // with; callFlexFirst checks the deadline leaves time for both. It reads the call's settings and model with
 // modelcat.ResolveFrom on the project's snapshot, which registers nothing and turns a family into its current
-// model; any error there, or in the call's input, is false, and Call answers it on sync.
+// model; any error there, or in the call's input, is false, and Call answers it on sync. The model and the pick
+// are read as Call reads them, an alias as its model (canonicalNames on this function's copy).
 func (a *API) flexPlanned(ctx context.Context, in CallInput) (ok bool, syncP95 time.Duration) {
 	if cp := in; in.DeadlineMS <= 0 || checkCallInput(&cp) != nil {
 		return false, 0
 	}
 	project := in.Principal.Project
 	snap, err := a.p.Registry.Snapshot(project)
-	if err != nil {
+	if err != nil || canonicalNames(snap, &in) != nil {
 		return false, 0
 	}
 	res, err := modelcat.ResolveFrom(snap, core.ResolveInput{Project: project, Operation: in.Operation,

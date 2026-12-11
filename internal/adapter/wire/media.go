@@ -12,6 +12,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"slices"
 	"unicode/utf8"
 
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -108,8 +109,12 @@ type transcribeAnswer struct {
 
 // Transcribe posts the request to {base_url}/transcribe. Media given as a URL goes as url and is never fetched:
 // the vendor can. Media given as bytes goes base64 in data. An answer with no units is billed by its duration,
-// in seconds.
+// in seconds. Multichannel is not part of the wire protocol yet: a multichannel request is unavailable, before any
+// call, so the route tries its next vendor, and an answer that holds channels is bad_output.
 func (a *Adapter) Transcribe(ctx context.Context, t core.Target, req *core.TranscribeRequest) (*core.TranscribeResponse, error) {
+	if req.Multichannel {
+		return nil, &core.VendorError{Kind: core.ErrUnavailable, Message: "bobr: wire cannot transcribe channels apart"}
+	}
 	body := transcribeBody{Model: t.VendorModel, MIME: req.Media.MIME, Name: req.Media.Name, Language: req.Language,
 		Prompt: req.Prompt, Diarize: req.Diarize, ResponseFormat: req.ResponseFormat, TimestampGranularities: req.TimestampGranularities}
 	if req.Media.URL != "" {
@@ -141,6 +146,9 @@ func (a *Adapter) Transcribe(ctx context.Context, t core.Target, req *core.Trans
 	resp.Usage = usage
 	if ans.Duration < 0 {
 		return resp, badOutput(core.ErrBadOutput, "bobr: the wire answer's duration is negative")
+	}
+	if len(resp.Channels) > 0 || slices.ContainsFunc(resp.Segments, func(s core.TranscribeSegment) bool { return s.Channel != nil }) {
+		return resp, badOutput(core.ErrBadOutput, "bobr: the wire answer holds channels, which the protocol does not have")
 	}
 	return resp, nil
 }

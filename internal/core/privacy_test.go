@@ -313,7 +313,7 @@ func TestValidatePrivacyNeed(t *testing.T) {
 }
 
 func TestAdaptersDeclared(t *testing.T) {
-	for _, a := range []string{"openai", "anthropic", AdapterMapped, "wire"} {
+	for _, a := range []string{"openai", "anthropic", AdapterMapped, "wire", "deepgram"} {
 		if !SendsPrivacyRequest(a) {
 			t.Errorf("adapter %s is not declared", a)
 		}

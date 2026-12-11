@@ -415,6 +415,8 @@ bobr set operation support.triage --patch '{"settings": {"max_tokens": 128}}' --
 }
 ```
 
+`bobr model add swift-3 --tier fake-a --alias acme/Swift-3 --alias swift-3-0101` gives a model other names callers may use for it, matched in any case; repeat `--alias` for each. Change them later with `bobr set model swift-3 --patch '{"aliases": [...]}'`. [Aliases](concepts/models-vendors-and-routes.md#aliases) says how calls read them.
+
 `bobr member set ana@example.com --role admin --reason "first admin"` lets a person (or, with `@example.com`, everyone of a domain) sign in to the web app with a role; `member delete` and `member list` remove and show them.
 
 ## Batch jobs

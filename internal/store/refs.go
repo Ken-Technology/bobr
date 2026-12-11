@@ -40,6 +40,7 @@ type refRule func(objs map[objKey]json.RawMessage) []refProblem
 // refRules are the rules refProblems runs, one per line.
 var refRules = []refRule{
 	modelVendorRule,
+	modelAliasRule,
 	settingsModelRule,
 	promptBindingRule,
 	vendorOrderRule,

@@ -215,6 +215,18 @@ func TestTranscribeAnswerGolden(t *testing.T) {
 	vendorError(t, err, core.ErrBadOutput)
 }
 
+func TestTranscribeMultichannelUnavailable(t *testing.T) {
+	stub, resp, err := transcribe(t, []byte(`{"text": "a"}`),
+		&core.TranscribeRequest{Media: core.MediaInput{URL: "https://example.com/a.mp3"}, Multichannel: true})
+	var ve *core.VendorError
+	if resp != nil || !errors.As(err, &ve) || ve.Kind != core.ErrUnavailable || ve.Message != "bobr: elevenlabs cannot transcribe channels apart" {
+		t.Fatalf("%+v, %v", resp, err)
+	}
+	if n := stub.requests(); n != 0 {
+		t.Fatalf("the vendor got %d requests", n)
+	}
+}
+
 func TestTranscribeEmpty(t *testing.T) {
 	_, resp, err := transcribe(t, []byte(`{"text": "", "words": []}`), &core.TranscribeRequest{Media: core.MediaInput{Data: []byte("x")}})
 	if err != nil {

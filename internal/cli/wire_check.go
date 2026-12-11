@@ -416,6 +416,10 @@ func (r *wireRun) checkAnswer(c conformance.Case, header http.Header, body []byt
 		if ans.Duration < 0 {
 			return "the duration is below 0"
 		}
+		// Multichannel is not part of the protocol yet; the wire adapter answers such a transcript bad_output.
+		if len(ans.Channels) > 0 || slices.ContainsFunc(ans.Segments, func(s core.TranscribeSegment) bool { return s.Channel != nil }) {
+			return "the answer holds channels, which the protocol does not have"
+		}
 	case "speech":
 		h := header.Get(wire.UsageHeader)
 		if h != "" {

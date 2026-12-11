@@ -937,6 +937,16 @@ export interface paths {
          *     segments (each with its `speaker` when the call asked to diarize) and
          *     the words. The call is priced by the seconds the vendor reports.
          *
+         *     `multichannel` asks for one transcript per audio channel, such as a
+         *     call recorded with one speaker on each channel. Only vendors that can
+         *     split channels serve it (the `deepgram` adapter, and a `mapped` vendor
+         *     whose transcription mapping reads `req.multichannel`); the others
+         *     answer `unavailable`, so the route tries its next vendor. The answer's
+         *     `text` is the channels' texts joined with a newline, in channel order;
+         *     `verbose_json` adds `channels` and tags each segment with its
+         *     `channel`. Deepgram bills each channel's audio, so its units are the
+         *     seconds times the channels it answered.
+         *
          *     Limits: the body is read up to `BOBR_MEDIA_MAX_BYTES` (100 MiB by
          *     default, never above `BOBR_BODY_BUDGET`); a larger body answers 413.
          *     Send large audio as a URL. A URL goes to the vendor as it is when the
@@ -3213,6 +3223,41 @@ export interface paths {
          *     nothing is written and each result holds its diff.
          */
         post: operations["pushPrompts"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/prompts/archive/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import archived prompt versions as NDJSON
+         * @description The prompt archive keeps prompt versions from before bobr, or from
+         *     another tool, to read. It is not the registry: no snapshot, fetch,
+         *     render or call reads it, and an archived name is no prompt a caller
+         *     can fetch. One JSON object per line, LF or CRLF, blank lines skipped.
+         *     Each new line becomes the next version of its `(tenant, name)`, in
+         *     body order; a line whose `external_id` is stored, or earlier in the
+         *     body, is skipped. A line older (`origin_at`) than the version it
+         *     follows is appended and counted in `out_of_order`, so send each
+         *     prompt's versions oldest first. `spec` is `type` `text` with `text`,
+         *     or `chat` with 1 to 100 `messages` (system, user or assistant); the
+         *     template is not parsed. At most 64 MiB and 1 MiB per line. Every line
+         *     is checked before any is stored; the first problem answers `invalid`
+         *     and names the line as `line k`. Lines are written 1,000 per
+         *     transaction under the project's archive lock; lines stored before a
+         *     failed transaction stay, and running the import again is safe. With
+         *     `dry_run=true` nothing is written.
+         */
+        post: operations["importPromptArchive"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5981,6 +6026,13 @@ export interface components {
             family?: string;
             /** @description The catalog identity this model is, such as `acme/swift-3`. */
             catalog?: string;
+            /**
+             * @description Other names a caller may use for this model in a request's
+             *     `model`, `X-Bobr-Pick` or a stored pick, matched in any case. Each
+             *     is no other object's name or alias. A caller may add `@<level>`
+             *     (none, minimal, low, medium, high, max) to set the thinking level.
+             */
+            aliases?: string[];
             types: components["schemas"]["OperationType"][];
             capabilities?: components["schemas"]["Capabilities"];
             price?: components["schemas"]["Price"];
@@ -6242,7 +6294,12 @@ export interface components {
         Mapping: {
             /** @description The HTTP method, `GET`, `POST` or `PUT`. Absent means `POST`. */
             method?: string;
-            /** @description Appended to the vendor's base_url. Starts with "/" but not "//", and holds no "?", "#" or control character. */
+            /**
+             * @description Appended to the vendor's base_url. Starts with "/" but not "//", and holds no "?", "#" or control character.
+             *     Its only placeholders are `{model}`, the vendor model path-escaped as one segment (a "/" sent as %2F), and
+             *     `{model_path}`, the vendor model as path segments (each part path-escaped, the slashes kept; a model with an
+             *     empty, "." or ".." part is bad_request before any request).
+             */
             path: string;
             /** @description Builds the vendor's request body from `req`. At most 16 KiB. */
             request: string;
@@ -6252,6 +6309,12 @@ export interface components {
             usage?: string;
             /** @description Names the error kind of a non-2xx answer. Absent means the standard table. At most 16 KiB. */
             error?: string;
+            /**
+             * @description A CEL expression run on a 2xx answer after usage: a non-empty string makes the attempt a refusal (kind
+             *     refused) with that message, billed as the usage says. An empty string, or no refuse, means the answer
+             *     stands. At most 16 KiB.
+             */
+            refuse?: string;
         };
         /** @description One recorded vendor answer a mapping is checked on when the vendor is written. */
         Sample: {
@@ -8679,7 +8742,9 @@ export interface components {
                  *     kind, as `VendorFailed` lists), limited (503: bobr holds too many
                  *     request bodies), canceled (499), loop (508: the call passed through
                  *     more than 2 bobr gateways), budget_exceeded (429 on a call a budget
-                 *     refused; 409 when a job's cost cap refuses its start), privacy_unmet (400: no route entry meets the
+                 *     refused; 409 when a job's cost cap refuses its start), rate_limited (429 on
+                 *     a call a rate limit refused: its bucket is full and the call could not wait;
+                 *     with Retry-After and x-should-retry: true), privacy_unmet (400: no route entry meets the
                  *     call's privacy requirement), pick_not_allowed (the model the
                  *     call or its tenant picked is not one it may pick),
                  *     tenant_key_required (the call needs a key its tenant stored, and
@@ -8692,7 +8757,7 @@ export interface components {
                  *     channel did not take the test notification).
                  * @enum {string}
                  */
-                code: "unauthorized" | "forbidden" | "not_found" | "invalid" | "conflict" | "no_change" | "internal" | "unavailable" | "vendor_error" | "limited" | "canceled" | "loop" | "budget_exceeded" | "privacy_unmet" | "pick_not_allowed" | "tenant_key_required" | "tenant_key_rejected" | "batch_refused" | "check_failed" | "channel_failed";
+                code: "unauthorized" | "forbidden" | "not_found" | "invalid" | "conflict" | "no_change" | "internal" | "unavailable" | "vendor_error" | "limited" | "canceled" | "loop" | "budget_exceeded" | "rate_limited" | "privacy_unmet" | "pick_not_allowed" | "tenant_key_required" | "tenant_key_rejected" | "batch_refused" | "check_failed" | "channel_failed";
                 message: string;
                 kind?: components["schemas"]["ErrorKind"];
                 /** @description With code `check_failed`, every check of the refused move. */
@@ -8954,7 +9019,13 @@ export interface components {
         };
         NativeCallRequest: {
             operation: string;
-            /** @description The model to run when the registry does not know `operation`. */
+            /**
+             * @description The model to run when the registry does not know `operation`. A
+             *     model's alias, in any case, stands for that model, and `@<level>`
+             *     after it (none, minimal, low, medium, high, max) sets the thinking
+             *     level when `request` names none; any other suffix is 400
+             *     `invalid`. The rows record the model, not the alias.
+             */
             model?: string;
             request: components["schemas"]["Request"];
             tenant?: string;
@@ -9090,6 +9161,11 @@ export interface components {
             [key: string]: unknown;
         };
         OpenAIChatRequest: {
+            /**
+             * @description A model's name or alias, in any case for an alias, with an
+             *     optional `@<level>` (none, minimal, low, medium, high, max) that
+             *     sets the thinking level when `reasoning_effort` names none.
+             */
             model?: string;
             messages: ({
                 /** @enum {string} */
@@ -9288,6 +9364,8 @@ export interface components {
             "timestamp_granularities[]"?: ("segment" | "word")[];
             /** @description Ask the vendor to tell the speakers apart (a bobr extension). */
             diarize?: boolean;
+            /** @description One transcript per audio channel (a bobr extension); only vendors that can split channels serve it, the others answer unavailable. */
+            multichannel?: boolean;
         } & {
             [key: string]: unknown;
         };
@@ -9308,6 +9386,8 @@ export interface components {
             response_format?: "json" | "text" | "verbose_json";
             timestamp_granularities?: ("segment" | "word")[];
             diarize?: boolean;
+            /** @description One transcript per audio channel; only vendors that can split channels serve it, the others answer unavailable. */
+            multichannel?: boolean;
         } & {
             [key: string]: unknown;
         };
@@ -9322,8 +9402,10 @@ export interface components {
             duration: number;
             text: string;
             segments: components["schemas"]["TranscriptionSegment"][];
-            /** @description Present when the answer has words. */
+            /** @description Present when the answer has words. A multichannel answer keeps its words in each channel. */
             words?: components["schemas"]["TranscriptionWord"][];
+            /** @description Present for a multichannel call, one entry per audio channel in channel order. `text` is their texts joined with a newline. */
+            channels?: components["schemas"]["TranscriptionChannel"][];
         };
         TranscriptionSegment: {
             id: number;
@@ -9332,6 +9414,16 @@ export interface components {
             text: string;
             /** @description Set when the call asked to diarize. */
             speaker?: string;
+            /** @description The segment's audio channel, set for a multichannel call. */
+            channel?: number;
+        };
+        TranscriptionChannel: {
+            /** @description The audio channel, from 0. */
+            channel: number;
+            text: string;
+            /** @description The language the vendor detected on this channel, when it says. */
+            language?: string;
+            words?: components["schemas"]["TranscriptionWord"][];
         };
         TranscriptionWord: {
             word: string;
@@ -9400,6 +9492,11 @@ export interface components {
             };
         };
         AnthropicMessagesRequest: {
+            /**
+             * @description A model's name or alias, in any case for an alias, with an
+             *     optional `@<level>` (none, minimal, low, medium, high, max) that
+             *     sets the thinking level when the request names none.
+             */
             model: string;
             max_tokens: number;
             messages: {
@@ -9612,6 +9709,11 @@ export interface components {
             group?: string;
             tenant?: string;
             entity?: string;
+            /**
+             * @description A model, a family or a model's alias, in any case for an alias; an
+             *     alias is stored as its model. A stored pick sets no thinking
+             *     level, so `@` is 400 `invalid`.
+             */
             model: string;
         };
         PickWrite: {
@@ -10749,6 +10851,14 @@ export interface components {
         };
         PromptList: {
             prompts: components["schemas"]["PromptSummary"][];
+        };
+        PromptArchiveImportResult: {
+            inserted: number;
+            /** @description Lines whose external_id the archive already held, or an earlier line of the body had. */
+            skipped: number;
+            /** @description Inserted lines older than the version they follow. */
+            out_of_order: number;
+            dry_run: boolean;
         };
         PromptSummary: {
             name: string;
@@ -13453,8 +13563,10 @@ export interface components {
          *     `unavailable` (503: bobr cannot check keys right now, with
          *     `Retry-After: 1`; or, with no `Retry-After`, the operation is stored
          *     in a form this server cannot read), `loop` (508: the call passed
-         *     through more than 2 bobr gateways), `internal` (500), or
-         *     `vendor_error`, whose status follows its `kind` as `VendorFailed`
+         *     through more than 2 bobr gateways), `internal` (500),
+         *     `rate_limited` (429 with kind `limited`: a rate limit is full for the
+         *     call's bucket and the call could not wait; see `X-Bobr-Rate-Limit`),
+         *     or `vendor_error`, whose status follows its `kind` as `VendorFailed`
          *     lists.
          */
         CallError: {
@@ -13466,6 +13578,7 @@ export interface components {
                 "X-Bobr-Attempts-Total": components["headers"]["AttemptsTotal"];
                 "Retry-After": components["headers"]["RetryAfter"];
                 "x-should-retry": components["headers"]["ShouldRetry"];
+                "X-Bobr-Rate-Limit": components["headers"]["RateLimit"];
                 [name: string]: unknown;
             };
             content: {
@@ -13487,6 +13600,8 @@ export interface components {
          *     `server_error`, `auth`, `billing`, `empty_output`, `bad_output` and
          *     `unavailable` (502). A `budget` kind answers 429 with code
          *     `budget_exceeded`, and a `privacy` kind 400 with code `privacy_unmet`.
+         *     A call a rate limit refused answers 429 with code `rate_limited` (see
+         *     `X-Bobr-Rate-Limit`).
          */
         OpenAIError: {
             headers: {
@@ -13497,6 +13612,7 @@ export interface components {
                 "X-Bobr-Attempts-Total": components["headers"]["AttemptsTotal"];
                 "Retry-After": components["headers"]["RetryAfter"];
                 "x-should-retry": components["headers"]["ShouldRetry"];
+                "X-Bobr-Rate-Limit": components["headers"]["RateLimit"];
                 [name: string]: unknown;
             };
             content: {
@@ -13508,7 +13624,8 @@ export interface components {
          *     format's errors, except that a vendor error of kind `unavailable`
          *     answers 404, which Anthropic's SDK never retries. As there, `expired`
          *     answers 504, a `budget` kind 429 with code `budget_exceeded`, and a
-         *     `privacy` kind 400 with code `privacy_unmet`.
+         *     `privacy` kind 400 with code `privacy_unmet`. A call a rate limit
+         *     refused answers 429 with `error.type` `rate_limit_error`.
          */
         AnthropicError: {
             headers: {
@@ -13519,6 +13636,7 @@ export interface components {
                 "X-Bobr-Attempts-Total": components["headers"]["AttemptsTotal"];
                 "Retry-After": components["headers"]["RetryAfter"];
                 "x-should-retry": components["headers"]["ShouldRetry"];
+                "X-Bobr-Rate-Limit": components["headers"]["RateLimit"];
                 [name: string]: unknown;
             };
             content: {
@@ -13705,8 +13823,12 @@ export interface components {
         /**
          * @description The model this call runs, instead of the one the registry resolves:
          *     one of the models the operation's `picks` lists, else 400
-         *     `pick_not_allowed`. It wins over a stored pick. At most 256 bytes of
-         *     valid UTF-8, with no control characters.
+         *     `pick_not_allowed`. It wins over a stored pick. A model's alias, in
+         *     any case, picks that model, and `@<level>` after it (none, minimal,
+         *     low, medium, high, max) sets the call's thinking level when the
+         *     request and the model's own suffix name none; any other suffix is 400
+         *     `invalid`. At most 256 bytes of valid UTF-8, with no control
+         *     characters.
          */
         PickHeader: string;
         /**
@@ -13790,10 +13912,27 @@ export interface components {
         TraceId: string;
         /**
          * @description bobr's own time for the call in milliseconds: before the first vendor
-         *     attempt and after the last. On a streamed answer it is a trailer,
-         *     sent after the last event.
+         *     attempt and after the last, less any time a rate limit held the call
+         *     (`X-Bobr-Rate-Wait`). On a streamed answer it is a trailer, sent after
+         *     the last event.
          */
         OverheadMs: number;
+        /**
+         * @description Sent when a rate limit held the call before it went to a vendor:
+         *     how long it waited, in whole milliseconds. That time is left out
+         *     of `X-Bobr-Overhead-Ms`.
+         */
+        RateWait: number;
+        /**
+         * @description Sent when a rate limit waited, refused or (in observe mode) would
+         *     have acted, as an RFC 8941 dictionary: `name="per-tenant",
+         *     bucket="tenant=acme", rpm=60, action=waited`. `bucket` is left out
+         *     for a limit with no split_by; `action` is `waited`, `refused` or
+         *     `observed`. When several limits acted it names the one with the
+         *     longest wait; an observe limit is named only when no enforce limit
+         *     waited or refused.
+         */
+        RateLimit: string;
         /**
          * @description Sent when the registry's thinking level replaced a different level
          *     the request asked for: `caller=<the request's level>,
@@ -13841,13 +13980,14 @@ export interface components {
          *     limited or circuit_open: for rate_limit the vendor's wait, for limited
          *     and circuit_open the time until the gate lets the target be tried
          *     again. Also 1 on a 503 `limited` (bobr holds too many request bodies)
-         *     and a 503 `unavailable` (bobr cannot check keys right now).
+         *     and a 503 `unavailable` (bobr cannot check keys right now). Also on a
+         *     429 `rate_limited`: when the rate limit has room again.
          */
         RetryAfter: number;
         /**
          * @description Whether sending the same call again can help. `true` only when bobr
-         *     itself held the call back (`limited`, `circuit_open`): it waits out
-         *     `Retry-After` and no vendor was billed. `false` on every other error
+         *     itself held the call back (`limited`, `circuit_open`, `rate_limited`):
+         *     it waits out `Retry-After` and no vendor was billed. `false` on every other error
          *     of a call: bobr has already tried what its route allows. OpenAI's and
          *     Anthropic's own SDKs obey this header before their status rules.
          */
@@ -14777,7 +14917,8 @@ export interface operations {
                 /**
                  * @description The model in the request body. It is used when the call names no operation, one the registry does
                  *     not know, or one still in group `unsorted`: there it beats the project defaults and the group, and
-                 *     a model set on the operation, a variant or an override beats it.
+                 *     a model set on the operation, a variant or an override beats it. A model's alias stands for that
+                 *     model, and an `@<level>` suffix is checked as on a call.
                  */
                 model?: string;
                 /** @description The kind of call, as the call's route would give it. */
@@ -14995,8 +15136,12 @@ export interface operations {
                 /**
                  * @description The model this call runs, instead of the one the registry resolves:
                  *     one of the models the operation's `picks` lists, else 400
-                 *     `pick_not_allowed`. It wins over a stored pick. At most 256 bytes of
-                 *     valid UTF-8, with no control characters.
+                 *     `pick_not_allowed`. It wins over a stored pick. A model's alias, in
+                 *     any case, picks that model, and `@<level>` after it (none, minimal,
+                 *     low, medium, high, max) sets the call's thinking level when the
+                 *     request and the model's own suffix name none; any other suffix is 400
+                 *     `invalid`. At most 256 bytes of valid UTF-8, with no control
+                 *     characters.
                  */
                 "X-Bobr-Pick"?: components["parameters"]["PickHeader"];
                 /**
@@ -15085,6 +15230,8 @@ export interface operations {
                     "X-Bobr-Budget": components["headers"]["Budget"];
                     "X-Bobr-Trace-Id": components["headers"]["TraceId"];
                     "X-Bobr-Overhead-Ms": components["headers"]["OverheadMs"];
+                    "X-Bobr-Rate-Wait": components["headers"]["RateWait"];
+                    "X-Bobr-Rate-Limit": components["headers"]["RateLimit"];
                     "X-Bobr-Attempts": components["headers"]["Attempts"];
                     "X-Bobr-Attempts-Total": components["headers"]["AttemptsTotal"];
                     "X-Bobr-Payer": components["headers"]["Payer"];
@@ -15165,8 +15312,12 @@ export interface operations {
                 /**
                  * @description The model this call runs, instead of the one the registry resolves:
                  *     one of the models the operation's `picks` lists, else 400
-                 *     `pick_not_allowed`. It wins over a stored pick. At most 256 bytes of
-                 *     valid UTF-8, with no control characters.
+                 *     `pick_not_allowed`. It wins over a stored pick. A model's alias, in
+                 *     any case, picks that model, and `@<level>` after it (none, minimal,
+                 *     low, medium, high, max) sets the call's thinking level when the
+                 *     request and the model's own suffix name none; any other suffix is 400
+                 *     `invalid`. At most 256 bytes of valid UTF-8, with no control
+                 *     characters.
                  */
                 "X-Bobr-Pick"?: components["parameters"]["PickHeader"];
                 /**
@@ -15218,6 +15369,8 @@ export interface operations {
                     "X-Bobr-Budget": components["headers"]["Budget"];
                     "X-Bobr-Trace-Id": components["headers"]["TraceId"];
                     "X-Bobr-Overhead-Ms": components["headers"]["OverheadMs"];
+                    "X-Bobr-Rate-Wait": components["headers"]["RateWait"];
+                    "X-Bobr-Rate-Limit": components["headers"]["RateLimit"];
                     "X-Bobr-Attempts": components["headers"]["Attempts"];
                     "X-Bobr-Attempts-Total": components["headers"]["AttemptsTotal"];
                     "X-Bobr-Payer": components["headers"]["Payer"];
@@ -15276,8 +15429,12 @@ export interface operations {
                 /**
                  * @description The model this call runs, instead of the one the registry resolves:
                  *     one of the models the operation's `picks` lists, else 400
-                 *     `pick_not_allowed`. It wins over a stored pick. At most 256 bytes of
-                 *     valid UTF-8, with no control characters.
+                 *     `pick_not_allowed`. It wins over a stored pick. A model's alias, in
+                 *     any case, picks that model, and `@<level>` after it (none, minimal,
+                 *     low, medium, high, max) sets the call's thinking level when the
+                 *     request and the model's own suffix name none; any other suffix is 400
+                 *     `invalid`. At most 256 bytes of valid UTF-8, with no control
+                 *     characters.
                  */
                 "X-Bobr-Pick"?: components["parameters"]["PickHeader"];
                 /**
@@ -15329,6 +15486,8 @@ export interface operations {
                     "X-Bobr-Budget": components["headers"]["Budget"];
                     "X-Bobr-Trace-Id": components["headers"]["TraceId"];
                     "X-Bobr-Overhead-Ms": components["headers"]["OverheadMs"];
+                    "X-Bobr-Rate-Wait": components["headers"]["RateWait"];
+                    "X-Bobr-Rate-Limit": components["headers"]["RateLimit"];
                     "X-Bobr-Attempts": components["headers"]["Attempts"];
                     "X-Bobr-Attempts-Total": components["headers"]["AttemptsTotal"];
                     "X-Bobr-Payer": components["headers"]["Payer"];
@@ -15397,8 +15556,12 @@ export interface operations {
                 /**
                  * @description The model this call runs, instead of the one the registry resolves:
                  *     one of the models the operation's `picks` lists, else 400
-                 *     `pick_not_allowed`. It wins over a stored pick. At most 256 bytes of
-                 *     valid UTF-8, with no control characters.
+                 *     `pick_not_allowed`. It wins over a stored pick. A model's alias, in
+                 *     any case, picks that model, and `@<level>` after it (none, minimal,
+                 *     low, medium, high, max) sets the call's thinking level when the
+                 *     request and the model's own suffix name none; any other suffix is 400
+                 *     `invalid`. At most 256 bytes of valid UTF-8, with no control
+                 *     characters.
                  */
                 "X-Bobr-Pick"?: components["parameters"]["PickHeader"];
                 /**
@@ -15450,6 +15613,8 @@ export interface operations {
                     "X-Bobr-Budget": components["headers"]["Budget"];
                     "X-Bobr-Trace-Id": components["headers"]["TraceId"];
                     "X-Bobr-Overhead-Ms": components["headers"]["OverheadMs"];
+                    "X-Bobr-Rate-Wait": components["headers"]["RateWait"];
+                    "X-Bobr-Rate-Limit": components["headers"]["RateLimit"];
                     "X-Bobr-Attempts": components["headers"]["Attempts"];
                     "X-Bobr-Attempts-Total": components["headers"]["AttemptsTotal"];
                     "X-Bobr-Payer": components["headers"]["Payer"];
@@ -15546,8 +15711,12 @@ export interface operations {
                 /**
                  * @description The model this call runs, instead of the one the registry resolves:
                  *     one of the models the operation's `picks` lists, else 400
-                 *     `pick_not_allowed`. It wins over a stored pick. At most 256 bytes of
-                 *     valid UTF-8, with no control characters.
+                 *     `pick_not_allowed`. It wins over a stored pick. A model's alias, in
+                 *     any case, picks that model, and `@<level>` after it (none, minimal,
+                 *     low, medium, high, max) sets the call's thinking level when the
+                 *     request and the model's own suffix name none; any other suffix is 400
+                 *     `invalid`. At most 256 bytes of valid UTF-8, with no control
+                 *     characters.
                  */
                 "X-Bobr-Pick"?: components["parameters"]["PickHeader"];
                 /**
@@ -15601,6 +15770,8 @@ export interface operations {
                     "X-Bobr-Budget": components["headers"]["Budget"];
                     "X-Bobr-Trace-Id": components["headers"]["TraceId"];
                     "X-Bobr-Overhead-Ms": components["headers"]["OverheadMs"];
+                    "X-Bobr-Rate-Wait": components["headers"]["RateWait"];
+                    "X-Bobr-Rate-Limit": components["headers"]["RateLimit"];
                     "X-Bobr-Attempts": components["headers"]["Attempts"];
                     "X-Bobr-Attempts-Total": components["headers"]["AttemptsTotal"];
                     "X-Bobr-Payer": components["headers"]["Payer"];
@@ -15659,8 +15830,12 @@ export interface operations {
                 /**
                  * @description The model this call runs, instead of the one the registry resolves:
                  *     one of the models the operation's `picks` lists, else 400
-                 *     `pick_not_allowed`. It wins over a stored pick. At most 256 bytes of
-                 *     valid UTF-8, with no control characters.
+                 *     `pick_not_allowed`. It wins over a stored pick. A model's alias, in
+                 *     any case, picks that model, and `@<level>` after it (none, minimal,
+                 *     low, medium, high, max) sets the call's thinking level when the
+                 *     request and the model's own suffix name none; any other suffix is 400
+                 *     `invalid`. At most 256 bytes of valid UTF-8, with no control
+                 *     characters.
                  */
                 "X-Bobr-Pick"?: components["parameters"]["PickHeader"];
                 /**
@@ -15721,6 +15896,8 @@ export interface operations {
                     "X-Bobr-Budget": components["headers"]["Budget"];
                     "X-Bobr-Trace-Id": components["headers"]["TraceId"];
                     "X-Bobr-Overhead-Ms": components["headers"]["OverheadMs"];
+                    "X-Bobr-Rate-Wait": components["headers"]["RateWait"];
+                    "X-Bobr-Rate-Limit": components["headers"]["RateLimit"];
                     "X-Bobr-Attempts": components["headers"]["Attempts"];
                     "X-Bobr-Attempts-Total": components["headers"]["AttemptsTotal"];
                     "X-Bobr-Payer": components["headers"]["Payer"];
@@ -15818,8 +15995,12 @@ export interface operations {
                 /**
                  * @description The model this call runs, instead of the one the registry resolves:
                  *     one of the models the operation's `picks` lists, else 400
-                 *     `pick_not_allowed`. It wins over a stored pick. At most 256 bytes of
-                 *     valid UTF-8, with no control characters.
+                 *     `pick_not_allowed`. It wins over a stored pick. A model's alias, in
+                 *     any case, picks that model, and `@<level>` after it (none, minimal,
+                 *     low, medium, high, max) sets the call's thinking level when the
+                 *     request and the model's own suffix name none; any other suffix is 400
+                 *     `invalid`. At most 256 bytes of valid UTF-8, with no control
+                 *     characters.
                  */
                 "X-Bobr-Pick"?: components["parameters"]["PickHeader"];
                 /**
@@ -15871,6 +16052,8 @@ export interface operations {
                     "X-Bobr-Budget": components["headers"]["Budget"];
                     "X-Bobr-Trace-Id": components["headers"]["TraceId"];
                     "X-Bobr-Overhead-Ms": components["headers"]["OverheadMs"];
+                    "X-Bobr-Rate-Wait": components["headers"]["RateWait"];
+                    "X-Bobr-Rate-Limit": components["headers"]["RateLimit"];
                     "X-Bobr-Attempts": components["headers"]["Attempts"];
                     "X-Bobr-Attempts-Total": components["headers"]["AttemptsTotal"];
                     "X-Bobr-Payer": components["headers"]["Payer"];
@@ -15939,8 +16122,12 @@ export interface operations {
                 /**
                  * @description The model this call runs, instead of the one the registry resolves:
                  *     one of the models the operation's `picks` lists, else 400
-                 *     `pick_not_allowed`. It wins over a stored pick. At most 256 bytes of
-                 *     valid UTF-8, with no control characters.
+                 *     `pick_not_allowed`. It wins over a stored pick. A model's alias, in
+                 *     any case, picks that model, and `@<level>` after it (none, minimal,
+                 *     low, medium, high, max) sets the call's thinking level when the
+                 *     request and the model's own suffix name none; any other suffix is 400
+                 *     `invalid`. At most 256 bytes of valid UTF-8, with no control
+                 *     characters.
                  */
                 "X-Bobr-Pick"?: components["parameters"]["PickHeader"];
                 /**
@@ -15993,6 +16180,8 @@ export interface operations {
                     "X-Bobr-Budget": components["headers"]["Budget"];
                     "X-Bobr-Trace-Id": components["headers"]["TraceId"];
                     "X-Bobr-Overhead-Ms": components["headers"]["OverheadMs"];
+                    "X-Bobr-Rate-Wait": components["headers"]["RateWait"];
+                    "X-Bobr-Rate-Limit": components["headers"]["RateLimit"];
                     "X-Bobr-Attempts": components["headers"]["Attempts"];
                     "X-Bobr-Attempts-Total": components["headers"]["AttemptsTotal"];
                     "X-Bobr-Payer": components["headers"]["Payer"];
@@ -16052,8 +16241,12 @@ export interface operations {
                 /**
                  * @description The model this call runs, instead of the one the registry resolves:
                  *     one of the models the operation's `picks` lists, else 400
-                 *     `pick_not_allowed`. It wins over a stored pick. At most 256 bytes of
-                 *     valid UTF-8, with no control characters.
+                 *     `pick_not_allowed`. It wins over a stored pick. A model's alias, in
+                 *     any case, picks that model, and `@<level>` after it (none, minimal,
+                 *     low, medium, high, max) sets the call's thinking level when the
+                 *     request and the model's own suffix name none; any other suffix is 400
+                 *     `invalid`. At most 256 bytes of valid UTF-8, with no control
+                 *     characters.
                  */
                 "X-Bobr-Pick"?: components["parameters"]["PickHeader"];
                 /**
@@ -16110,6 +16303,8 @@ export interface operations {
                     "X-Bobr-Budget": components["headers"]["Budget"];
                     "X-Bobr-Trace-Id": components["headers"]["TraceId"];
                     "X-Bobr-Overhead-Ms": components["headers"]["OverheadMs"];
+                    "X-Bobr-Rate-Wait": components["headers"]["RateWait"];
+                    "X-Bobr-Rate-Limit": components["headers"]["RateLimit"];
                     "X-Bobr-Attempts": components["headers"]["Attempts"];
                     "X-Bobr-Attempts-Total": components["headers"]["AttemptsTotal"];
                     "X-Bobr-Payer": components["headers"]["Payer"];
@@ -16147,8 +16342,12 @@ export interface operations {
                 /**
                  * @description The model this call runs, instead of the one the registry resolves:
                  *     one of the models the operation's `picks` lists, else 400
-                 *     `pick_not_allowed`. It wins over a stored pick. At most 256 bytes of
-                 *     valid UTF-8, with no control characters.
+                 *     `pick_not_allowed`. It wins over a stored pick. A model's alias, in
+                 *     any case, picks that model, and `@<level>` after it (none, minimal,
+                 *     low, medium, high, max) sets the call's thinking level when the
+                 *     request and the model's own suffix name none; any other suffix is 400
+                 *     `invalid`. At most 256 bytes of valid UTF-8, with no control
+                 *     characters.
                  */
                 "X-Bobr-Pick"?: components["parameters"]["PickHeader"];
                 /**
@@ -16252,8 +16451,12 @@ export interface operations {
                 /**
                  * @description The model this call runs, instead of the one the registry resolves:
                  *     one of the models the operation's `picks` lists, else 400
-                 *     `pick_not_allowed`. It wins over a stored pick. At most 256 bytes of
-                 *     valid UTF-8, with no control characters.
+                 *     `pick_not_allowed`. It wins over a stored pick. A model's alias, in
+                 *     any case, picks that model, and `@<level>` after it (none, minimal,
+                 *     low, medium, high, max) sets the call's thinking level when the
+                 *     request and the model's own suffix name none; any other suffix is 400
+                 *     `invalid`. At most 256 bytes of valid UTF-8, with no control
+                 *     characters.
                  */
                 "X-Bobr-Pick"?: components["parameters"]["PickHeader"];
                 /**
@@ -16305,6 +16508,8 @@ export interface operations {
                     "X-Bobr-Budget": components["headers"]["Budget"];
                     "X-Bobr-Trace-Id": components["headers"]["TraceId"];
                     "X-Bobr-Overhead-Ms": components["headers"]["OverheadMs"];
+                    "X-Bobr-Rate-Wait": components["headers"]["RateWait"];
+                    "X-Bobr-Rate-Limit": components["headers"]["RateLimit"];
                     "X-Bobr-Attempts": components["headers"]["Attempts"];
                     "X-Bobr-Attempts-Total": components["headers"]["AttemptsTotal"];
                     "X-Bobr-Payer": components["headers"]["Payer"];
@@ -16363,8 +16568,12 @@ export interface operations {
                 /**
                  * @description The model this call runs, instead of the one the registry resolves:
                  *     one of the models the operation's `picks` lists, else 400
-                 *     `pick_not_allowed`. It wins over a stored pick. At most 256 bytes of
-                 *     valid UTF-8, with no control characters.
+                 *     `pick_not_allowed`. It wins over a stored pick. A model's alias, in
+                 *     any case, picks that model, and `@<level>` after it (none, minimal,
+                 *     low, medium, high, max) sets the call's thinking level when the
+                 *     request and the model's own suffix name none; any other suffix is 400
+                 *     `invalid`. At most 256 bytes of valid UTF-8, with no control
+                 *     characters.
                  */
                 "X-Bobr-Pick"?: components["parameters"]["PickHeader"];
                 /**
@@ -16416,6 +16625,8 @@ export interface operations {
                     "X-Bobr-Budget": components["headers"]["Budget"];
                     "X-Bobr-Trace-Id": components["headers"]["TraceId"];
                     "X-Bobr-Overhead-Ms": components["headers"]["OverheadMs"];
+                    "X-Bobr-Rate-Wait": components["headers"]["RateWait"];
+                    "X-Bobr-Rate-Limit": components["headers"]["RateLimit"];
                     "X-Bobr-Attempts": components["headers"]["Attempts"];
                     "X-Bobr-Attempts-Total": components["headers"]["AttemptsTotal"];
                     "X-Bobr-Payer": components["headers"]["Payer"];
@@ -16474,8 +16685,12 @@ export interface operations {
                 /**
                  * @description The model this call runs, instead of the one the registry resolves:
                  *     one of the models the operation's `picks` lists, else 400
-                 *     `pick_not_allowed`. It wins over a stored pick. At most 256 bytes of
-                 *     valid UTF-8, with no control characters.
+                 *     `pick_not_allowed`. It wins over a stored pick. A model's alias, in
+                 *     any case, picks that model, and `@<level>` after it (none, minimal,
+                 *     low, medium, high, max) sets the call's thinking level when the
+                 *     request and the model's own suffix name none; any other suffix is 400
+                 *     `invalid`. At most 256 bytes of valid UTF-8, with no control
+                 *     characters.
                  */
                 "X-Bobr-Pick"?: components["parameters"]["PickHeader"];
                 /**
@@ -16527,6 +16742,8 @@ export interface operations {
                     "X-Bobr-Budget": components["headers"]["Budget"];
                     "X-Bobr-Trace-Id": components["headers"]["TraceId"];
                     "X-Bobr-Overhead-Ms": components["headers"]["OverheadMs"];
+                    "X-Bobr-Rate-Wait": components["headers"]["RateWait"];
+                    "X-Bobr-Rate-Limit": components["headers"]["RateLimit"];
                     "X-Bobr-Attempts": components["headers"]["Attempts"];
                     "X-Bobr-Attempts-Total": components["headers"]["AttemptsTotal"];
                     "X-Bobr-Payer": components["headers"]["Payer"];
@@ -19949,6 +20166,36 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["CheckFailed"];
+        };
+    };
+    importPromptArchive: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-ndjson": string;
+            };
+        };
+        responses: {
+            /** @description What the import wrote, or with dry_run would write. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromptArchiveImportResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
         };
     };
     bindPrompt: {

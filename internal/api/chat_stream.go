@@ -110,13 +110,14 @@ type sseSink struct {
 
 var _ StreamSink = (*sseSink)(nil)
 
-// Begin writes the call headers (the trace, cache, budget and thinking override headers among them), 200 and
-// the event-stream headers, and flushes them. X-Bobr-Cost and X-Bobr-Overhead-Ms are left out: neither is
+// Begin writes the call headers (the trace, cache, budget, rate limit and thinking override headers among them),
+// 200 and the event-stream headers, and flushes them. X-Bobr-Cost and X-Bobr-Overhead-Ms are left out: neither is
 // known before the stream ends. The overhead is declared as a trailer instead.
 func (s *sseSink) Begin(st StreamStart) error {
 	s.began = true
 	setCallHeaders(s.w, &CallResult{CallID: st.CallID, Resolved: st.Resolved, Vendor: st.Vendor, FellBack: st.FellBack,
-		Trace: st.Trace, Cache: st.Cache, Budget: st.Budget, ThinkingCaller: st.ThinkingCaller, ThinkingRegistry: st.ThinkingRegistry})
+		Trace: st.Trace, Cache: st.Cache, Budget: st.Budget, ThinkingCaller: st.ThinkingCaller, ThinkingRegistry: st.ThinkingRegistry,
+		RateWait: st.RateWait, RateLimit: st.RateLimit})
 	h := s.w.Header()
 	h.Del(core.HeaderCost)
 	h.Del(core.HeaderOverheadMS)

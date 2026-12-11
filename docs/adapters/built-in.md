@@ -70,7 +70,9 @@ Prefer a dependency to a port: the AWS SDK's SigV4 signer and its `eventstream` 
 
 ## Privacy request claims
 
-A tenancy privacy claim of level `request` (zero retention or no training only for requests that carry certain fields) works only when the adapter sends those fields: `Target.Headers` and `Target.ExtraBody`. An adapter that does declares it with `core.DeclarePrivacyRequest("<name>")` in the `init` function of `internal/core/privacy.go`, so the server, the CLI and the store's write check all see it. Until it does, a vendor or route entry of that adapter with a `request` claim is refused ("a request claim needs adapter <name> to send request fields, and it does not declare that"). Today `openai`, `anthropic`, `mapped` and `wire` declare it. See [Tenancy](../tenancy.md).
+A tenancy privacy claim of level `request` (zero retention or no training only for requests that carry certain fields) works only when the adapter sends those fields: `Target.Headers` and `Target.ExtraBody`. An adapter that does declares it with `core.DeclarePrivacyRequest("<name>")` in the `init` function of `internal/core/privacy.go`, so the server, the CLI and the store's write check all see it. Until it does, a vendor or route entry of that adapter with a `request` claim is refused ("a request claim needs adapter <name> to send request fields, and it does not declare that"). Today `openai`, `anthropic`, `mapped`, `wire` and `deepgram` declare it.
+
+`deepgram` sends a claim's body fields as query parameters, since Deepgram takes its options in the query. Each field must be a string, a number or a boolean: `{"mip_opt_out": true}` is sent as `mip_opt_out=true`. A field the query already holds, from the vendor's static `query` or from bobr's own parameters such as `model`, must hold the same value, and is then sent once. Another value, or an object, an array or `null`, fails the attempt with kind `privacy` before anything is sent: the claim cannot be sent as declared, so the route tries its next vendor. See [Tenancy](../tenancy.md).
 
 ## Checklist
 

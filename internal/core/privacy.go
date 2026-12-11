@@ -15,11 +15,13 @@ import (
 
 func init() {
 	// These adapters merge Target.ExtraBody into the body they send and send Target.Headers. An adapter that
-	// starts to do both declares itself here.
+	// starts to do both declares itself here. deepgram sends Target.ExtraBody as query parameters, since Deepgram
+	// takes its options in the query.
 	DeclarePrivacyRequest("openai")
 	DeclarePrivacyRequest("anthropic")
 	DeclarePrivacyRequest(AdapterMapped)
 	DeclarePrivacyRequest("wire")
+	DeclarePrivacyRequest("deepgram")
 }
 
 // regionNone is the region two requirements with no region in common narrow to. No vendor may declare it, so a

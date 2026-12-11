@@ -291,3 +291,7 @@ bobr capacity release --vendor fake-c --reason "topped up"
 ```text
 released the hold on vendor fake-c (change 16)
 ```
+
+## Rate limits
+
+Pools limit concurrent calls per vendor. To cap how often a tenant or another slice of your traffic calls, whatever vendor serves it, use a [rate limit](rate-limits.md).

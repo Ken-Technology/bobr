@@ -99,7 +99,7 @@ type CallResult struct {
 	PlanID   int64             // the cache plan in force; 0 for none
 	Budget   *core.BudgetMark  // the last attempt's budget mark; nil for none
 	Trace    core.TraceContext // the call's trace context; TraceID always set
-	Overhead time.Duration     // bobr's own time: before the first vendor attempt and after the last
+	Overhead time.Duration     // bobr's own time: before the first vendor attempt and after the last, less RateWait
 	Rows     []core.CallRow    // every row the call recorded, in order
 	Attempts bool              // the call sent X-Bobr-Attempts: 1, so setCallHeaders lists Rows in the answer's header
 
@@ -110,6 +110,10 @@ type CallResult struct {
 	// The thinking levels behind X-Bobr-Thinking-Override; both "" until the call is resolved.
 	ThinkingCaller   core.ThinkingLevel // the level the request asked, after the prompt fill; "" for none
 	ThinkingRegistry core.ThinkingLevel // the level the registry set, which wins over the request's; "" for none
+
+	// rate limits:
+	RateWait  time.Duration       // how long the call waited for room; 0 for none
+	RateLimit *core.RateLimitMark // the limit that waited, refused or would have acted; nil for none
 }
 
 // maxHops is the most bobr gateways a call may have passed through before this one.
@@ -119,17 +123,18 @@ const maxHops = 2
 const maxAttemptBase = 100
 
 // Call runs one call through the chain, in one fixed order: check the input, (1) resolve and apply the
-// registry's settings, (2) fill the prompt, (3) look up the response cache, (4) plan the vendor prompt
-// cache, (6) route, which (5) admits each attempt before it is sent; then record each attempt, settle it,
-// end the plan, fill the cache after a miss or a refresh, and (7) tell the observer. A cache hit skips 4
-// to 6. A call refused before resolution reaches only 7. Authentication ran before it, in the route's key
-// check. With in.Sink set, the chat answer is streamed to the sink, a cache hit included, and Call returns
-// when the stream has ended. in.DeadlineMS bounds the whole call, every attempt included.
+// registry's settings, (2) fill the prompt, (3) look up the response cache, (3b) take from the rate limits,
+// (4) plan the vendor prompt cache, (6) route, which (5) admits each attempt before it is sent; then record
+// each attempt, settle it, end the plan, fill the cache after a miss or a refresh, and (7) tell the observer.
+// A cache hit skips 3b to 6. A call refused before resolution reaches only 7. Authentication ran before it, in
+// the route's key check. With in.Sink set, the chat answer is streamed to the sink, a cache hit included, and
+// Call returns when the stream has ended. in.DeadlineMS bounds the whole call, every attempt included.
 //
 //	#  step                     part       who acts there later
 //	1  resolve                  Resolver   tenancy (a resolver wrapper), A/B tests, batch
 //	2  prompt fill              Prompts    prompts, evals (playground and eval runs)
 //	3  response cache lookup    Cache      response cache; it keys on the filled request
+//	3b rate limits              RateLimiter rate limits (gateway calls only: no batch row, flex, playground or eval)
 //	4  cache plan               Planner    prompt-cache planner, which may set hints and the session
 //	5  admit, once per attempt  Admitter   budgets (hard holds), evals (run spend cap)
 //	6  route                    Router     budgets, pools, session pinning (router wrappers)
@@ -172,6 +177,7 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 		if !firstSend.IsZero() {
 			res.Overhead = firstSend.Sub(t0) + end.Sub(lastEnd)
 		}
+		res.Overhead = max(0, res.Overhead-res.RateWait) // rate limits: waiting for room is not bobr's own time
 		a.p.Observer.CallEnded(core.CallEnd{CallID: res.CallID, Project: project, Trace: res.Trace,
 			Resolved: res.Resolved, StartedAt: startedAt, EndedAt: a.p.Clock.Now(), FirstChunkAt: firstChunkAt, Rows: res.Rows})
 	}()
@@ -199,6 +205,9 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 
 	// 1. Resolve, which also picks the variant and builds the effective route.
 	snap, err := a.p.Registry.Snapshot(project)
+	if err == nil {
+		err = canonicalNames(snap, &in) // an alias becomes its model, and an @level suffix the caller's level
+	}
 	if err == nil {
 		rctx := ctx
 		if in.Run != "" {
@@ -291,6 +300,17 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 		return res
 	}
 
+	// 3b. Rate limits: a gateway call the cache did not answer takes one request from each rate limit that counts
+	// it, waiting its turn when one is full. Batch rows, the flex lane, the playground and evals are not counted.
+	if in.Source == core.SourceGateway && in.JobID == "" && in.Lane != core.LaneFlex {
+		take := a.p.RateLimiter.Take(ctx, core.RateLimitInput{Project: project, Snap: snap,
+			Call: core.RateLimitCall{Group: rs.Group, Operation: rs.Operation, Model: rs.ModelName, Tenant: in.Tenant}})
+		res.RateWait, res.RateLimit = take.Waited, take.Mark
+		if take.Err != nil {
+			return stopped(take.Err)
+		}
+	}
+
 	// 4. Cache plan. The cache key is read after it: the plan may mark the prefix.
 	var planDone func(core.Attempt)
 	res.PlanID, planDone = a.p.Planner.Plan(ctx, core.PlanInput{CallID: res.CallID, Project: project,
@@ -340,6 +360,7 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 						CallID: res.CallID, Resolved: rs, Vendor: t.Vendor, FellBack: attempts > 0,
 						Trace: res.Trace, Cache: res.Cache, Budget: att.Budget,
 						ThinkingCaller: res.ThinkingCaller, ThinkingRegistry: res.ThinkingRegistry,
+						RateWait: res.RateWait, RateLimit: res.RateLimit,
 					}, streamLimits{FirstToken: ms(in.FirstTokenMS), Idle: ms(in.IdleMS)})
 					att.Committed, att.TTFT, resp = out.Committed, out.TTFT, out.Response
 					if out.Committed {
@@ -669,9 +690,9 @@ func plainText(v string, limit int) bool {
 // checkCallInput refuses a call whose X-Bobr-* values, model name or job id are over 256 bytes, are not
 // valid UTF-8 or hold control characters; an in-process call whose call id is not a UUID, whose attempt
 // base is outside 0 to 100 or whose lane is unknown; dimensions outside 0 to 65536; a deadline that is not a
-// whole number from 1 to 600000 (0 is none); a pick that is not a model name; and one that has passed through
-// too many gateways. It empties each field it refuses, so the refused row never stores it, and the call id
-// with a refused attempt base, so the refused row never takes an id an earlier run holds.
+// whole number from 1 to 600000 (0 is none); a pick that is not a model name or alias, with an optional @level;
+// and one that has passed through too many gateways. It empties each field it refuses, so the refused row never
+// stores it, and the call id with a refused attempt base, so the refused row never takes an id an earlier run holds.
 // The error wraps core.ErrInvalid, or is errHops.
 func checkCallInput(in *CallInput) error {
 	var err error
@@ -694,9 +715,9 @@ func checkCallInput(in *CallInput) error {
 			refuse("%s must be at most %d bytes of valid UTF-8, with no control characters", f.name, maxCallField)
 		}
 	}
-	if in.Pick != "" && !core.ValidName(in.Pick) { // tenancy: a bad pick is refused, never ignored
+	if in.Pick != "" && !core.ValidModelRef(in.Pick) { // tenancy: a bad pick is refused, never ignored
 		in.Pick = ""
-		refuse("%s must be a model name", core.HeaderPick)
+		refuse("%s must be a model name or alias", core.HeaderPick)
 	}
 	if in.CallID != "" && !core.ValidID(in.CallID) {
 		in.CallID = ""
@@ -974,8 +995,8 @@ func attemptsAnswer(rows []core.CallRow) string {
 
 // setCallHeaders writes the X-Bobr-* response headers for res: the call id, the vendor, the model and
 // the variant, the cache status (with its reason, and its age on a hit), the cost, fell-back, the last
-// attempt's budget mark, the trace id, bobr's overhead, the thinking override, every attempt when the call asked
-// for them (X-Bobr-Attempts) and the last attempt's payer.
+// attempt's budget mark, the trace id, bobr's overhead, the rate limit's wait and mark, the thinking override,
+// every attempt when the call asked for them (X-Bobr-Attempts) and the last attempt's payer.
 // The error answer's own headers (Retry-After, x-should-retry) come from writeCallError and refuse.
 func setCallHeaders(w http.ResponseWriter, res *CallResult) {
 	h := w.Header()
@@ -1008,6 +1029,12 @@ func setCallHeaders(w http.ResponseWriter, res *CallResult) {
 		h.Set(core.HeaderTraceID, res.Trace.TraceID)
 	}
 	h.Set(core.HeaderOverheadMS, strconv.FormatInt(res.Overhead.Milliseconds(), 10))
+	if res.RateWait > 0 {
+		h.Set(core.HeaderRateWait, strconv.FormatInt(res.RateWait.Milliseconds(), 10))
+	}
+	if res.RateLimit != nil {
+		h.Set(core.HeaderRateLimit, core.FormatRateLimitHeader(res.RateLimit))
+	}
 	if v := thinkingOverride(res.ThinkingCaller, res.ThinkingRegistry); v != "" {
 		h.Set(core.HeaderThinkingOverride, v)
 	}

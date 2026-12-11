@@ -396,6 +396,56 @@ func TestTranscriptionURLAndDataURI(t *testing.T) {
 	}
 }
 
+func TestTranscriptionMultichannel(t *testing.T) {
+	ctx := context.Background()
+	req := &core.TranscribeRequest{Media: core.MediaInput{URL: "https://media.example/a.wav"}, Multichannel: true}
+
+	// A mapping that does not read req.multichannel cannot split channels: unavailable, and nothing is sent.
+	plain := core.VendorSpec{Adapter: core.AdapterMapped, Mapping: map[core.OperationType]core.Mapping{core.TypeTranscription: {
+		Path: "/listen", Request: `{"audio": req.url}`, Response: `{"text": resp.body.text}`}}}
+	url, got := testVendor(t, 200, []byte(`{"text": "hi"}`))
+	out, err := New(nil).Transcribe(ctx, target(url, plain), req)
+	var ve *core.VendorError
+	if out != nil || !errors.As(err, &ve) || ve.Kind != core.ErrUnavailable ||
+		ve.Message != "bobr: vendor judge-x's transcription mapping reads no req.multichannel" || len(got()) != 0 {
+		t.Fatalf("plain: %+v, %v, %d requests", out, err, len(got()))
+	}
+
+	// One that does is served, and its answer may carry the channels.
+	reads := core.VendorSpec{Adapter: core.AdapterMapped, Mapping: map[core.OperationType]core.Mapping{core.TypeTranscription: {
+		Path:    "/listen",
+		Request: `{"audio": req.url, "channels": has(req.multichannel) && req.multichannel}`,
+		Response: `{"text": resp.body.text, "channels": has(req.multichannel) && req.multichannel ? ` +
+			`[{"channel": resp.body.channel, "text": resp.body.text}] : []}`}}}
+	url, got = testVendor(t, 200, []byte(`{"text": "hi", "channel": 1}`))
+	out, err = New(nil).Transcribe(ctx, target(url, reads), req)
+	if err != nil || string(got()[0].Body) != `{"audio":"https://media.example/a.wav","channels":true}` ||
+		len(out.Channels) != 1 || out.Channels[0].Text != "hi" || out.Channels[0].Channel != 1 {
+		t.Fatalf("reads: %+v, %v", out, err)
+	}
+
+	// A channel numbered below 0 is bad_output, and so are channels on a call that did not ask for them.
+	url, _ = testVendor(t, 200, []byte(`{"text": "hi", "channel": -1}`))
+	_, err = New(nil).Transcribe(ctx, target(url, reads), req)
+	if !errors.As(err, &ve) || ve.Kind != core.ErrBadOutput {
+		t.Fatalf("channel -1: %v", err)
+	}
+	always := reads
+	always.Mapping = map[core.OperationType]core.Mapping{core.TypeTranscription: {Path: "/listen", Request: reads.Mapping[core.TypeTranscription].Request,
+		Response: `{"text": resp.body.text, "segments": [{"id": 0, "start": 0, "end": 1, "text": "hi", "channel": 0}]}`}}
+	url, _ = testVendor(t, 200, []byte(`{"text": "hi"}`))
+	_, err = New(nil).Transcribe(ctx, target(url, always), &core.TranscribeRequest{Media: req.Media})
+	if !errors.As(err, &ve) || ve.Kind != core.ErrBadOutput {
+		t.Fatalf("a segment's channel on a single-channel call: %v", err)
+	}
+
+	url, got = testVendor(t, 200, []byte(`{"text": "hi"}`))
+	if _, err = New(nil).Transcribe(ctx, target(url, reads), &core.TranscribeRequest{Media: req.Media}); err != nil ||
+		string(got()[0].Body) != `{"audio":"https://media.example/a.wav","channels":false}` {
+		t.Fatalf("one channel: %v", err)
+	}
+}
+
 func TestPathModelAndStaticQuery(t *testing.T) {
 	spec := withMapping(judgeX(t), func(m *core.Mapping) { m.Path = "/v1/{model}/score" })
 	spec.Query = map[string]string{"tier": "x"}
@@ -409,9 +459,9 @@ func TestPathModelAndStaticQuery(t *testing.T) {
 		t.Fatalf("path %q query %q", r.Path, r.Query)
 	}
 
-	// A placeholder other than {model} is refused when the vendor is written.
+	// A placeholder other than {model} and {model_path} is refused when the vendor is written.
 	spec = withMapping(judgeX(t), func(m *core.Mapping) { m.Path = "/v1/{region}/score" })
-	if err := check(spec); err == nil || !strings.Contains(err.Error(), "mapping.evaluation.path: the only placeholder is {model}") {
+	if err := check(spec); err == nil || !strings.Contains(err.Error(), "mapping.evaluation.path: the only placeholders are {model} and {model_path}") {
 		t.Fatalf("check: %v", err)
 	}
 }

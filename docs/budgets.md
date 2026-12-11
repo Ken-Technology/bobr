@@ -166,6 +166,8 @@ untrusted spend: 0 usd from rows apps posted, which never count
 
 The new budget reads `counting` for its first seconds, until it has counted the window so far.
 
+Rate limits have the same grant for their per-tenant rates, `rate-limits:<name>`: see [Setting limits from your app](rate-limits.md#setting-limits-from-your-app).
+
 **When a change applies.** A change to `limit`, `bucket_limits`, `alert_at`, `notify`, `hard`, `mode`, `fail`, `switch_to` or `note` applies at once and keeps the count, with no recount. A change to `match`, `exclude`, `split_by`, `metric`, `window`, `timezone`, `starts_at` or `exempt` starts a recount: the budget reads `counting` for a few seconds, then holds the whole window so far. So a budget created mid-month counts the month so far.
 
 ## What counts

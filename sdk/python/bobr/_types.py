@@ -104,6 +104,7 @@ class ModelSpec(TypedDict, total=False):
 
     family: str
     catalog: str
+    aliases: list[str]
     types: list[str]
     capabilities: dict[str, Any]
     price: Price

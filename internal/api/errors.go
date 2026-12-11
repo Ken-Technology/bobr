@@ -170,7 +170,8 @@ func callErrorStatus(err error) (status int, code string) {
 //
 // A *core.Refusal (a pick, a tenant key, a key bound to another tenant) is
 // answered with its own status, code and message in every format, its kind in
-// "kind" in FormatAdmin, and x-should-retry: false.
+// "kind" in FormatAdmin, and x-should-retry: false. A refusal with a
+// RetryAfter (a rate limit) answers Retry-After and x-should-retry: true.
 //
 // A call whose last attempt failed on a tenant's key (tenantKeyRejected) answers
 // 502 tenant_key_rejected in every format, with the row's kind in "kind" in
@@ -178,7 +179,12 @@ func callErrorStatus(err error) (status int, code string) {
 // failed, and an SDK never retries it.
 func (a *API) writeCallError(w http.ResponseWriter, f ErrorFormat, res *CallResult) {
 	if rf := refusalOf(res.Err); rf != nil { // tenancy: a refusal is answered with its own status, code, kind and message
-		w.Header().Set(core.HeaderShouldRetry, "false")
+		retry := "false"
+		if rf.RetryAfter > 0 { // rate limits: bobr held the call back and no vendor saw it
+			w.Header().Set("Retry-After", strconv.FormatInt(max(1, int64(math.Ceil(rf.RetryAfter.Seconds()))), 10))
+			retry = "true"
+		}
+		w.Header().Set(core.HeaderShouldRetry, retry)
 		if f == FormatAdmin {
 			writeJSON(w, rf.Status, adminError{Error: errorDetail{Code: rf.Code, Message: rf.Message, Kind: rf.Kind}})
 			return

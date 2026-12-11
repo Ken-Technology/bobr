@@ -47,6 +47,7 @@ import (
 	"github.com/Ken-Technology/bobr/internal/pricing"
 	"github.com/Ken-Technology/bobr/internal/promptcache"
 	"github.com/Ken-Technology/bobr/internal/prompts"
+	"github.com/Ken-Technology/bobr/internal/ratelimit"
 	"github.com/Ken-Technology/bobr/internal/registry"
 	"github.com/Ken-Technology/bobr/internal/respcache"
 	"github.com/Ken-Technology/bobr/internal/route"
@@ -219,6 +220,11 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	p.Jobs = append(p.Jobs, pl.Jobs()...)
 	p.Jobs = append(p.Jobs, hl.Jobs()...)
 	p.Closers = append(p.Closers, bsvc.Close, pl.Close, hl.Close)
+
+	// rate limits: per-bucket requests a minute, in memory, shared over the live processes.
+	rl := ratelimit.New(ratelimit.Options{Nodes: p.Store, Node: node, Clock: p.Clock, Log: log})
+	p.RateLimiter = rl
+	p.Jobs = append(p.Jobs, rl.Jobs()...)
 
 	// batch: the batch lane and its scheduler.
 	// A Config built by hand, as tests build one, leaves the tick and the workers 0: those take the defaults.

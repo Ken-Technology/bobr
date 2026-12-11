@@ -27,6 +27,7 @@ func init() {
 			{Name: "thinking-budgets", Kind: ArgString, Help: "thinking token budgets per level, comma-separated level=tokens, like low=1024,high=24576; for vendors that take a budget (Gemini 2.5)"},
 			{Name: "family", Kind: ArgString, Help: "the model family"},
 			{Name: "catalog", Kind: ArgString, Help: "the catalog identity this model is, <lab>/<model>, such as acme/swift-3"},
+			{Name: "alias", Kind: ArgList, Help: "another name callers may use for the model, matched in any case; repeat for more"},
 		},
 		Write: true,
 		Build: func(v Values) (Request, error) {
@@ -39,6 +40,9 @@ func init() {
 			}
 			for _, t := range v.List("type") {
 				spec.Types = append(spec.Types, core.OperationType(strings.TrimSpace(t)))
+			}
+			for _, a := range v.List("alias") {
+				spec.Aliases = append(spec.Aliases, strings.TrimSpace(a))
 			}
 			for _, l := range strings.Split(v.String("thinking-levels"), ",") {
 				if l = strings.TrimSpace(l); l != "" {
