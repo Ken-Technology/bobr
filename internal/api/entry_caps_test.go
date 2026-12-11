@@ -197,3 +197,47 @@ func TestRouteEntryCapsThinkingBudget(t *testing.T) {
 		t.Fatalf("attempts = %+v; want one, asked high, sent medium", rows)
 	}
 }
+
+// TestRouteEntryCapsMaxOutput: an entry's max_tokens above the model's max output (a catalog build keeps the bound
+// of the model it was written for) sends the max output, to a call that sets none or asks more; an entry with no
+// bound sends the caller's as before.
+func TestRouteEntryCapsMaxOutput(t *testing.T) {
+	srv, fakeA, fakeB := routeTwoVendors(t)
+	routePut(t, srv, "model", "small-1", `{"types":["chat"],"capabilities":{"max_output_tokens":4096},"price":{"input":1,"output":2},"route":[`+
+		`{"vendors":[{"vendor":"fake-a","vendor_model":"small-1","max_tokens":32000}]},`+
+		`{"vendors":[{"vendor":"fake-b","vendor_model":"small-1"}]}]}`)
+	srv.MustCLI(t, "op", "add", "support.open", "--group", "support", "--model", "small-1")
+	sent := func(f *fakevendor.Vendor) int {
+		t.Helper()
+		reqs := f.Requests()
+		if len(reqs) == 0 {
+			t.Fatal("the vendor got no request")
+		}
+		var body struct {
+			MaxTokens int `json:"max_tokens"`
+		}
+		if err := json.Unmarshal(reqs[len(reqs)-1].Body, &body); err != nil {
+			t.Fatal(err)
+		}
+		return body.MaxTokens
+	}
+	for _, c := range []struct {
+		maxTokens string
+		want      int
+	}{{"", 4096}, {`"max_tokens":50000,`, 4096}, {`"max_tokens":2000,`, 2000}} {
+		resp, body := srv.Do(t, "POST", "/v1/chat/completions", `{"model":"small-1",`+c.maxTokens+`"messages":[{"role":"user","content":"Say hi"}]}`,
+			core.HeaderOperation, "support.open")
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("%q: status %d: %s", c.maxTokens, resp.StatusCode, body)
+		}
+		if got := sent(fakeA); got != c.want {
+			t.Errorf("%q: fake-a got max_tokens %d, want %d", c.maxTokens, got, c.want)
+		}
+	}
+	fakeA.SetDefault(fakevendor.Reply{Status: http.StatusInternalServerError})
+	resp, body := srv.Do(t, "POST", "/v1/chat/completions", `{"model":"small-1","max_tokens":50000,"messages":[{"role":"user","content":"Say hi"}]}`,
+		core.HeaderOperation, "support.open")
+	if resp.StatusCode != http.StatusOK || sent(fakeB) != 50000 {
+		t.Fatalf("fake-b, no bound of its own: status %d, max_tokens %d, want the caller's 50000: %s", resp.StatusCode, sent(fakeB), body)
+	}
+}

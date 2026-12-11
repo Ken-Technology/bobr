@@ -18,6 +18,7 @@ import (
 
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/registry"
+	"github.com/Ken-Technology/bobr/internal/thinking"
 )
 
 // catStore is an in-memory catalog for the planner's tests: project demo's snapshot, catalog models, offers,
@@ -401,6 +402,32 @@ func TestBuildSpecDropsReasoningOverBudget(t *testing.T) {
 	}
 	if _, err := core.DecodeSpec(core.KindModel, raw); err != nil {
 		t.Fatalf("the built model is refused: %v", err)
+	}
+}
+
+// A built model whose max output is below an entry's kept max_tokens: a call that sets none sends the new max
+// output, not the entry's bound, which the old model's larger max output allowed.
+func TestBuildSpecCapAboveMaxOutput(t *testing.T) {
+	st := newCatStore()
+	st.offers = []core.Offer{{Provider: "demo-b", ProviderModel: "swift-3", ModelID: "acme/swift-3", MaxOutput: 4096}}
+	s := newCatService(t, st)
+	from := swift2()
+	from.Capabilities.MaxOutputTokens = 64000
+	from.Route = []core.Tier{{Vendors: []core.RouteVendor{{Vendor: "fake-b", VendorModel: "swift-2", MaxTokens: 32000}}}}
+	got, err := s.buildSpec(context.Background(), st.snap, from, swift3(), map[string]core.Listing{"fake-b": listing("fake-b", "swift-3", "acme/swift-3")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rv := got.Route[0].Vendors[0]
+	if got.Capabilities.MaxOutputTokens != 4096 || rv.MaxTokens != 32000 {
+		t.Fatalf("max output %d, entry max_tokens %d; want 4096 and the kept 32000", got.Capabilities.MaxOutputTokens, rv.MaxTokens)
+	}
+	for _, asked := range []int{0, 50000} {
+		req := core.Request{MaxTokens: asked}
+		rv.Shape(&req, core.ThinkingUnset, got.Capabilities, thinking.Ladder{})
+		if req.MaxTokens != 4096 {
+			t.Errorf("a call asking %d sends %d max tokens, want the new max output 4096", asked, req.MaxTokens)
+		}
 	}
 }
 

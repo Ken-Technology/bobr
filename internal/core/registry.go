@@ -423,7 +423,8 @@ type RouteVendor struct {
 	// even when the capabilities say no_temperature; nil leaves it to the capabilities (DropsTemperature).
 	NoTemperature *bool `json:"no_temperature,omitempty"`
 	// MaxTokens bounds the max tokens a call sends at this entry: the call's when lower, else this; a call that
-	// sets none sends this. 0 means no bound; a write sets 1 to 1,000,000 (MaxEntryMaxTokens).
+	// sets none sends this. The capabilities' MaxOutputTokens lowers it when set (MaxTokensFor). 0 means no bound;
+	// a write sets 1 to 1,000,000 (MaxEntryMaxTokens).
 	MaxTokens int `json:"max_tokens,omitempty"`
 	// Reasoning is the thinking level a call runs with at this entry, in place of the call's own; "" keeps the
 	// call's. The entry's capabilities map it as they map the call's.
@@ -490,11 +491,17 @@ func (rv RouteVendor) PriceOf(model Price) Price {
 // MaxEntryMaxTokens is the most a route vendor's max_tokens may be.
 const MaxEntryMaxTokens = 1_000_000
 
-// MaxTokensFor is the max tokens a call that sets n (0 for none) sends at this entry: n capped at MaxTokens, or
-// MaxTokens when n is 0. An entry with no MaxTokens sends n.
-func (rv RouteVendor) MaxTokensFor(n int) int {
-	if rv.MaxTokens > 0 && (n <= 0 || n > rv.MaxTokens) {
-		return rv.MaxTokens
+// MaxTokensFor is the max tokens a call that sets n (0 for none) sends at this entry, whose capabilities are caps
+// (CapabilitiesOf): n capped at the entry's bound, or the bound when n is 0. The bound is MaxTokens, lowered to
+// caps.MaxOutputTokens when both are set, so a bound written for another model (a catalog build or catch-up keeps
+// it) never asks the model for more than it writes. An entry with no MaxTokens sends n.
+func (rv RouteVendor) MaxTokensFor(caps Capabilities, n int) int {
+	bound := rv.MaxTokens
+	if bound > 0 && caps.MaxOutputTokens > 0 {
+		bound = min(bound, caps.MaxOutputTokens)
+	}
+	if bound > 0 && (n <= 0 || n > bound) {
+		return bound
 	}
 	return n
 }
@@ -513,7 +520,7 @@ func (rv RouteVendor) ThinkingFor(asked ThinkingLevel) ThinkingLevel {
 // max tokens. Every path that sends a chat request at an entry shapes it here: live calls and vendor batch lines.
 func (rv RouteVendor) Shape(req *Request, asked ThinkingLevel, model Capabilities, m ThinkingMapper) ThinkingLevel {
 	caps := rv.CapabilitiesOf(model)
-	req.MaxTokens = rv.MaxTokensFor(req.MaxTokens)
+	req.MaxTokens = rv.MaxTokensFor(caps, req.MaxTokens)
 	ran := rv.ThinkingFor(asked)
 	req.Thinking = caps.ThinkingWithin(m.Map(caps, ran), req.MaxTokens)
 	return ran

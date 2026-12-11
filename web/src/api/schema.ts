@@ -6149,7 +6149,9 @@ export interface components {
             /**
              * @description The most output tokens a call asks for at this entry: the call's
              *     `max_tokens` (after the registry's) when it is lower, else this.
-             *     A call that sets none sends this. Absent means no bound.
+             *     A call that sets none sends this. The `max_output_tokens` of the
+             *     capabilities that apply at the entry lowers it when smaller.
+             *     Absent means no bound.
              */
             max_tokens?: number;
             /**
