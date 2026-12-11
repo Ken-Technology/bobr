@@ -3979,7 +3979,11 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** The scores of a trace, or of one span of it */
+        /**
+         * The scores of a trace, or of one span of it
+         * @description The scores of the trace, its spans and its calls (with `span`, of one
+         *     span and its call), oldest first, 1,000 a page.
+         */
         get: operations["listTraceScores"];
         put?: never;
         post?: never;
@@ -4087,7 +4091,10 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** The scores whose target is a session */
+        /**
+         * The scores whose target is a session
+         * @description The scores whose target is the session, oldest first, 1,000 a page.
+         */
         get: operations["listSessionScores"];
         put?: never;
         post?: never;
@@ -13392,6 +13399,8 @@ export interface components {
         };
         TraceScoreList: {
             scores: Record<string, never>[];
+            /** @description The `after` of the next page; absent on the last page. */
+            next_cursor?: string;
         };
         TraceSendInput: {
             exporter: string;
@@ -14093,6 +14102,12 @@ export interface components {
          *     native response. It is also the `id` of the call's first attempt row.
          */
         CallID: string;
+        /**
+         * @description The next page: the `next_cursor` of the page before. Opaque. It holds
+         *     the last score's time and id, so the next page still follows when that
+         *     score was withdrawn meanwhile.
+         */
+        ScoreAfter: string;
         /** @description Validate and answer what would happen, without writing. */
         DryRun: boolean;
         /** @description Page size. Default 50, max 500. */
@@ -21789,6 +21804,12 @@ export interface operations {
             query?: {
                 /** @description Only the scores of this span, 16 lowercase hex. */
                 span?: string;
+                /**
+                 * @description The next page: the `next_cursor` of the page before. Opaque. It holds
+                 *     the last score's time and id, so the next page still follows when that
+                 *     score was withdrawn meanwhile.
+                 */
+                after?: components["parameters"]["ScoreAfter"];
             };
             header?: never;
             path: {
@@ -21939,7 +21960,14 @@ export interface operations {
     };
     listSessionScores: {
         parameters: {
-            query?: never;
+            query?: {
+                /**
+                 * @description The next page: the `next_cursor` of the page before. Opaque. It holds
+                 *     the last score's time and id, so the next page still follows when that
+                 *     score was withdrawn meanwhile.
+                 */
+                after?: components["parameters"]["ScoreAfter"];
+            };
             header?: never;
             path: {
                 session_id: string;

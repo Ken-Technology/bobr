@@ -83,25 +83,37 @@ func init() {
 	})
 
 	register(Command{
-		Path:    []string{"score", "list"},
-		Summary: "List every score on one call, trace (its spans' and calls' too), span or session, oldest first, whatever its source",
-		Args:    scoreTargetArgs("whose scores to list"),
-		OneOf:   scoreTargets,
+		Path: []string{"score", "list"},
+		Summary: "List every score on one call, trace (its spans' and calls' too), span or session, oldest first, whatever its source; " +
+			"a trace's or a session's 1,000 a page",
+		Args: append(scoreTargetArgs("whose scores to list"),
+			Arg{Name: "after", Kind: ArgString, Help: "with --trace or --session: the next page, the next_cursor the page before printed"}),
+		OneOf: scoreTargets,
 		Build: func(v Values) (Request, error) {
 			if err := checkScoreTarget(v); err != nil {
 				return Request{}, err
 			}
+			var req Request
 			switch {
 			case v.Has("trace"):
-				req := Request{Method: "GET", Path: "/admin/v1/traces/" + url.PathEscape(v.String("trace")) + "/scores"}
+				req = Request{Method: "GET", Path: "/admin/v1/traces/" + url.PathEscape(v.String("trace")) + "/scores"}
 				if v.Has("span") {
 					req.Query = url.Values{"span": {v.String("span")}}
 				}
-				return req, nil
 			case v.Has("session"):
-				return Request{Method: "GET", Path: "/admin/v1/sessions/" + url.PathEscape(v.String("session")) + "/scores"}, nil
+				req = Request{Method: "GET", Path: "/admin/v1/sessions/" + url.PathEscape(v.String("session")) + "/scores"}
+			case v.Has("after"):
+				return Request{}, errors.New("--after pages a trace's or a session's scores: a call's come in one page")
+			default:
+				return Request{Method: "GET", Path: "/admin/v1/calls/" + url.PathEscape(v.String("call")) + "/scores"}, nil
 			}
-			return Request{Method: "GET", Path: "/admin/v1/calls/" + url.PathEscape(v.String("call")) + "/scores"}, nil
+			if v.Has("after") {
+				if req.Query == nil {
+					req.Query = url.Values{}
+				}
+				req.Query.Set("after", v.String("after"))
+			}
+			return req, nil
 		},
 		Print: printScores,
 	})
@@ -179,10 +191,12 @@ func callScoreText(s core.Score) string {
 }
 
 // printScores prints one line per score: its name, criterion, source, value or choice, judge and version
-// ("-" for none of each), and created time. No scores prints "no scores".
+// ("-" for none of each), and created time, then "more: --after <cursor>" when another page follows. No
+// scores prints "no scores".
 func printScores(w io.Writer, body []byte) error {
 	var ans struct {
-		Scores []core.Score `json:"scores"`
+		Scores     []core.Score `json:"scores"`
+		NextCursor string       `json:"next_cursor"`
 	}
 	if err := json.Unmarshal(body, &ans); err != nil {
 		return err
@@ -207,5 +221,12 @@ func printScores(w io.Writer, body []byte) error {
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", s.Name, dash(s.Criterion), s.Source, callScoreText(s), dash(judge),
 			s.CreatedAt.UTC().Format(time.RFC3339))
 	}
-	return tw.Flush()
+	if err := tw.Flush(); err != nil {
+		return err
+	}
+	if ans.NextCursor != "" {
+		_, err := fmt.Fprintf(w, "more: --after %s\n", ans.NextCursor)
+		return err
+	}
+	return nil
 }

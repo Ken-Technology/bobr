@@ -953,6 +953,10 @@ type ScoreStore interface {
 	// a trace's own scores, its spans' and its calls'; with SpanID, the span's and its call's;
 	// with SessionID, the session's. None is an empty slice.
 	ListTargetScores(ctx context.Context, k EvalKeys, project string, t ScoreTarget) ([]Score, error)
+	// ListTargetScorePage answers one page of ListTargetScores: the scores after the cursor after ("" for the
+	// first page), oldest first, at most 1,000, and the next page's cursor ("" on the last). A cursor this
+	// server did not answer is ErrInvalid.
+	ListTargetScorePage(ctx context.Context, k EvalKeys, project string, t ScoreTarget, after string) (scores []Score, next string, err error)
 	// DeleteScore deletes an app's own score (source feedback, on no run result) of project, by its id, or by
 	// its external id when id is "", and answers what the A/B reports read of it. None in project is
 	// ErrNotFound; any other score is ErrConflict and stays.

@@ -5,11 +5,15 @@ package store_test
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/store"
@@ -146,7 +150,8 @@ func TestListTargetScoresSession(t *testing.T) {
 	}
 }
 
-// A list holds at most 1,000 scores, the oldest.
+// A list holds at most 1,000 scores, the oldest, and a page of it the cursor of the next page. The next page
+// holds the rest, even when the last score of the page before was withdrawn meanwhile.
 func TestListTargetScoresCap(t *testing.T) {
 	ctx := context.Background()
 	st, keys := dsSetup(t)
@@ -160,9 +165,70 @@ func TestListTargetScoresCap(t *testing.T) {
 		WHERE project = 'demo'`, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)); err != nil {
 		t.Fatal(err)
 	}
-	got, err := st.ListTargetScores(ctx, keys, "demo", core.ScoreTarget{TraceID: scoreTrace})
+	target := core.ScoreTarget{TraceID: scoreTrace}
+	got, err := st.ListTargetScores(ctx, keys, "demo", target)
 	if err != nil || len(got) != 1000 || got[0].Name != "s0000" || got[999].Name != "s0999" {
 		t.Fatalf("%v: %d scores", err, len(got))
+	}
+	page, next, err := st.ListTargetScorePage(ctx, keys, "demo", target, "")
+	if err != nil || len(page) != 1000 || page[999].Name != "s0999" || next == "" {
+		t.Fatalf("the first page: %v, %d scores, next %q", err, len(page), next)
+	}
+	if _, err := st.DeleteScore(ctx, "demo", page[999].ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	rest, last, err := st.ListTargetScorePage(ctx, keys, "demo", target, next)
+	if err != nil || scoreNames(rest) != "s1000" || last != "" {
+		t.Fatalf("the second page: %v, %q, next %q; want s1000 and no next page", err, scoreNames(rest), last)
+	}
+}
+
+// Pages follow created_at, then id: scores written at the same time page by their ids, each once. A cursor
+// this server did not answer, and naming no target, are ErrInvalid.
+func TestListTargetScorePage(t *testing.T) {
+	ctx := context.Background()
+	st, keys := dsSetup(t)
+	store.SetTargetScorePage(t, 2)
+	upsertScores(t, st, keys, targetScore("", "", "s1", "a"), targetScore("", "", "s2", "elsewhere"),
+		targetScore("", "", "s1", "b"), targetScore("", "", "s1", "c"), targetScore("", "", "s1", "d"),
+		targetScore("", "", "s1", "e"))
+	if _, err := st.Pool().Exec(ctx, `UPDATE eval_scores SET created_at = $1 WHERE session_id = 's1'`,
+		time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)); err != nil {
+		t.Fatal(err)
+	}
+	rows, _ := st.Pool().Query(ctx, `SELECT id::text FROM eval_scores WHERE session_id = 's1' ORDER BY id`)
+	want, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	var sizes []int
+	after := ""
+	for range 5 {
+		page, next, err := st.ListTargetScorePage(ctx, keys, "demo", core.ScoreTarget{SessionID: "s1"}, after)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sizes = append(sizes, len(page))
+		for _, sc := range page {
+			got = append(got, sc.ID)
+		}
+		if after = next; after == "" {
+			break
+		}
+	}
+	if fmt.Sprint(sizes) != "[2 2 1]" || !slices.Equal(got, want) {
+		t.Fatalf("pages of %v holding %v, want pages of [2 2 1] holding %v", sizes, got, want)
+	}
+
+	cursor := func(s string) string { return base64.RawURLEncoding.EncodeToString([]byte(s)) }
+	for _, bad := range []string{"x", cursor("yesterday|" + want[0]), cursor("2026-01-01T00:00:00Z|not-a-uuid"), cursor("2026-01-01T00:00:00Z")} {
+		if _, _, err := st.ListTargetScorePage(ctx, keys, "demo", core.ScoreTarget{SessionID: "s1"}, bad); !errors.Is(err, core.ErrInvalid) {
+			t.Errorf("cursor %q: %v, want ErrInvalid", bad, err)
+		}
+	}
+	if _, _, err := st.ListTargetScorePage(ctx, keys, "demo", core.ScoreTarget{}, ""); !errors.Is(err, core.ErrInvalid) {
+		t.Errorf("no target: %v, want ErrInvalid", err)
 	}
 }
 

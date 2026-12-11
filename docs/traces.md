@@ -192,7 +192,7 @@ bobr set alert refund-errors --spec '{"measure":"tool_error_rate","where":"tool:
 
 ## Scores, comments and datasets
 
-**Scores.** `bobr score add` scores a trace (`--trace`), a span of it (`--trace` and `--span`) or a session (`--session`), as it scores a call (`--call`). The score is stored with source `feedback`, through `POST /v1/scores` with a `call` key. `bobr score list --trace` lists a trace's scores together with its spans' and calls' scores. `bobr score delete` withdraws a score an app posted, by its id or `--external-id` ([Evals](evals.md#withdraw-a-score)).
+**Scores.** `bobr score add` scores a trace (`--trace`), a span of it (`--trace` and `--span`) or a session (`--session`), as it scores a call (`--call`). The score is stored with source `feedback`, through `POST /v1/scores` with a `call` key. `bobr score list --trace` lists a trace's scores together with its spans' and calls' scores, oldest first, 1,000 a page. When more follow, the answer's `next_cursor` (in text, the last line `more: --after <cursor>`) is the `after` of the next page: `GET /admin/v1/traces/<id>/scores?after=<cursor>`, `bobr score list --trace <id> --after <cursor>`, or the `score_list` tool's `after`. A session's scores page the same way. `bobr score delete` withdraws a score an app posted, by its id or `--external-id` ([Evals](evals.md#withdraw-a-score)).
 
 The SDKs take the same targets:
 - TypeScript: `ScoreTarget{callId, traceId, spanId, sessionId}`;
