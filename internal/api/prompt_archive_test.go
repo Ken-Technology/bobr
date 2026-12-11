@@ -18,8 +18,8 @@ import (
 )
 
 // promptArchiveSample is three archived versions: two of support/reply-system with no tenant (the first with a
-// template no renderer would accept), one of tenant acme's.
-const promptArchiveSample = `{"name":"support/reply-system","spec":{"type":"text","text":"ARCHIVED one {{name"},"source":"git","origin_at":"2024-01-01T00:00:00Z","origin_by":"ana","external_id":"g-1"}
+// template no renderer would accept, and a null config), one of tenant acme's.
+const promptArchiveSample = `{"name":"support/reply-system","spec":{"type":"text","text":"ARCHIVED one {{name","config":null},"source":"git","origin_at":"2024-01-01T00:00:00Z","origin_by":"ana","external_id":"g-1"}
 {"name":"support/reply-system","spec":{"type":"chat","messages":[{"role":"system","content":"ARCHIVED two"}]},"source":"git","origin_at":"2024-02-01T00:00:00Z","external_id":"g-2"}
 {"tenant":"acme","name":"support/reply-system","spec":{"type":"text","text":"ARCHIVED acme"},"source":"tool-export","origin_at":"2024-03-01T00:00:00Z","meta":{"id":7},"external_id":"a-1"}
 `
@@ -42,6 +42,13 @@ func TestPromptArchiveImportRoute(t *testing.T) {
 		{`{"name":"a","version":3,"spec":{"type":"text","text":"x"}` + tail, `line 1: json: unknown field "version"`},
 		{`{"name":"Support/A","spec":{"type":"text","text":"x"}` + tail, `line 1: name "Support/A" must be`},
 		{`{"name":"a","spec":{"type":"text","text":"x"},"meta":[1]` + tail, "line 1: meta must be a JSON object"},
+		// config is the registry's, and would reach jsonb unchecked: Postgres refuses this lone surrogate.
+		{`{"name":"a","spec":{"type":"text","text":"x","config":{"a":"\ud800"}}` + tail, "line 1: spec: config is not kept in the archive"},
+		{`{"name":"a","spec":{"type":"text","text":"x","tags":["t"]}` + tail, "line 1: spec: tags are not kept in the archive"},
+		// Two external_ids that differ only in an invalid byte (a Latin-1 export): decoded, both would read as "id-" and U+FFFD.
+		{`{"name":"a","spec":{"type":"text","text":"x"},"origin_at":"2024-01-01T00:00:00Z","external_id":"id-` + "\xff\"}\n" +
+			`{"name":"a","spec":{"type":"text","text":"x"},"origin_at":"2024-01-01T00:00:00Z","external_id":"id-` + "\xfe\"}",
+			"line 1: not valid UTF-8"},
 	} {
 		status, v := promptArchivePost(t, srv, "", c.body)
 		wantPrefix(t, status, v, http.StatusBadRequest, "invalid", c.prefix)
@@ -64,6 +71,66 @@ func TestPromptArchiveImportRoute(t *testing.T) {
 	if err := srv.Store.Pool().QueryRow(context.Background(), `SELECT string_agg(tenant || ':' || version || ':' || external_id, ' '
 		ORDER BY tenant, version) FROM prompt_archive`).Scan(&stored); err != nil || stored != ":1:g-1 :2:g-2 acme:1:a-1" {
 		t.Fatalf("stored %q (%v)", stored, err)
+	}
+	var spec string
+	if err := srv.Store.Pool().QueryRow(context.Background(), `SELECT spec::text FROM prompt_archive WHERE external_id = 'g-1'`).
+		Scan(&spec); err != nil || spec != `{"text": "ARCHIVED one {{name", "type": "text"}` {
+		t.Fatalf("g-1 spec %s (%v), want no config", spec, err)
+	}
+}
+
+// A meta jsonb would refuse is refused by the line check, before any chunk is written: with it on line 1,001 nothing
+// is stored, where the first 1,000 lines would commit and the import answer 500. A lone surrogate, which jsonb also
+// refuses, is stored as U+FFFD, and a number keeps its digits.
+func TestPromptArchiveImportMeta(t *testing.T) {
+	srv := servertest.Start(t)
+	line := func(id, meta string) string {
+		return `{"name":"bulk/a","spec":{"type":"text","text":"x"},"origin_at":"2024-01-01T00:00:00Z","meta":` + meta +
+			`,"external_id":"` + id + `"}` + "\n"
+	}
+	var b strings.Builder
+	for i := range 1000 {
+		b.WriteString(line(fmt.Sprintf("m-%d", i), `{"n":1}`))
+	}
+	for _, meta := range []string{`{"a":1e1000000}`, `{"a":[1e-99999]}`, `{"a":{"b":0.` + strings.Repeat("1", 70) + `}}`} {
+		status, v := promptArchivePost(t, srv, "", b.String()+line("m-bad", meta))
+		wantPrefix(t, status, v, http.StatusBadRequest, "invalid", "line 1001: meta holds a number that cannot be stored")
+	}
+	var n int
+	if err := srv.Store.Pool().QueryRow(context.Background(), `SELECT count(*) FROM prompt_archive`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("%d rows stored (%v), want 0", n, err)
+	}
+
+	meta := `{"a":"x\ud800y","id":123456789012345678901234567890,"tiny":1e-300,"nested":[{"b":"\udfff"}]}`
+	if status, v := promptArchivePost(t, srv, "", line("s-1", meta)); status != http.StatusOK || at(v, "inserted") != 1.0 {
+		t.Fatalf("import of a lone surrogate: %d %v", status, v)
+	}
+	var a, id, b2 string
+	if err := srv.Store.Pool().QueryRow(context.Background(), `SELECT meta->>'a', meta->>'id', meta#>>'{nested,0,b}'
+		FROM prompt_archive WHERE external_id = 's-1'`).Scan(&a, &id, &b2); err != nil || a != "x\ufffdy" ||
+		id != "123456789012345678901234567890" || b2 != "\ufffd" {
+		t.Fatalf("stored meta a %q, id %q, nested b %q (%v)", a, id, b2, err)
+	}
+}
+
+// origin_at is kept to the microsecond, as Postgres keeps it, so out_of_order does not depend on where the batches
+// split: a version a few nanoseconds older than the one before it, in the same microsecond, is in order whether the
+// two are sent in one call or in two.
+func TestPromptArchiveImportOriginAtPrecision(t *testing.T) {
+	srv := servertest.Start(t)
+	line := func(name, id, originAt string) string {
+		return `{"name":"` + name + `","spec":{"type":"text","text":"x"},"origin_at":"` + originAt + `","external_id":"` + id + `"}` + "\n"
+	}
+	first, second := "2024-01-01T00:00:00.0000009Z", "2024-01-01T00:00:00.0000001Z"
+	for _, calls := range [][]string{
+		{line("one/call", "o-1", first) + line("one/call", "o-2", second)},
+		{line("two/calls", "t-1", first), line("two/calls", "t-2", second)},
+	} {
+		for _, body := range calls {
+			if status, v := promptArchivePost(t, srv, "", body); status != http.StatusOK || at(v, "out_of_order") != 0.0 {
+				t.Fatalf("import of %d call(s): %d %v", len(calls), status, v)
+			}
+		}
 	}
 }
 

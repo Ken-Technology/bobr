@@ -3287,16 +3287,22 @@ export interface paths {
          * @description The prompt archive keeps prompt versions from before bobr, or from
          *     another tool, to read. It is not the registry: no snapshot, fetch,
          *     render or call reads it, and an archived name is no prompt a caller
-         *     can fetch. One JSON object per line, LF or CRLF, blank lines skipped.
+         *     can fetch. One JSON object per line, in valid UTF-8, LF or CRLF,
+         *     blank lines skipped.
          *     Each new line becomes the next version of its `(tenant, name)`, in
          *     body order; a line whose `external_id` is stored, or earlier in the
-         *     body, is skipped. A line older (`origin_at`) than the version it
-         *     follows is appended and counted in `out_of_order`, so send each
-         *     prompt's versions oldest first. `spec` is `type` `text` with `text`,
-         *     or `chat` with 1 to 100 `messages` (system, user or assistant); the
-         *     template is not parsed. At most 64 MiB and 1 MiB per line. Every line
-         *     is checked before any is stored; the first problem answers `invalid`
-         *     and names the line as `line k`. Lines are written 1,000 per
+         *     body, is skipped. A line older (`origin_at`, kept to the microsecond)
+         *     than the version it follows is appended and counted in
+         *     `out_of_order`, so send each prompt's versions oldest first. `spec`
+         *     is `type` `text` with `text`, or `chat` with 1 to 100 `messages`
+         *     (system, user or assistant), and
+         *     an optional `description`; `variables`, `examples`, `tags` and
+         *     `config` are refused. The template is not parsed. `meta` is an object
+         *     or null; a lone surrogate in it is stored as U+FFFD, and each number
+         *     in it must be a finite float64 written in at most 64 bytes, with an
+         *     exponent from -9999 to 9999. At most 64 MiB and 1 MiB per line.
+         *     Every line is checked before any is stored; the first problem answers
+         *     `invalid` and names the line as `line k`. Lines are written 1,000 per
          *     transaction under the project's archive lock; lines stored before a
          *     failed transaction stay, and running the import again is safe. With
          *     `dry_run=true` nothing is written.

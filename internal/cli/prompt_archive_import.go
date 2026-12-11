@@ -53,25 +53,25 @@ func runPromptArchiveImport(ctx context.Context, env Env, args []string) int {
 	}
 	res := promptArchiveTotals{PromptArchiveResult: core.PromptArchiveResult{DryRun: *dryRun}}
 	sent := false // whether a batch was imported
-	// fail prints e and returns code: under --json the totals with e on stdout, otherwise e on stderr and, when
-	// earlier batches were written, that running the import again is safe.
-	fail := func(e ledgerImportError, code int) int {
+	// fail prints e and returns exit: under --json the totals with e on stdout, otherwise on stderr e, with its code
+	// when the server answered it, and, when earlier batches were written, that running the import again is safe.
+	fail := func(e ledgerImportError, answered bool, exit int) int {
 		if *jsonOut {
 			res.Error = &e
 			localWriteJSON(env.Stdout, res)
-			return code
+			return exit
 		}
-		if e.Code == "local" {
-			fmt.Fprintf(env.Stderr, "error: %s\n", e.Message)
-		} else {
+		if answered {
 			fmt.Fprintf(env.Stderr, "error: %s: %s\n", e.Code, e.Message)
+		} else {
+			fmt.Fprintf(env.Stderr, "error: %s\n", e.Message)
 		}
 		if sent && !*dryRun {
 			fmt.Fprintln(env.Stderr, promptArchiveRerun)
 		}
-		return code
+		return exit
 	}
-	local := func(msg string) int { return fail(ledgerImportError{Code: "local", Message: msg}, ExitError) }
+	local := func(msg string) int { return fail(ledgerImportError{Code: "local", Message: msg}, false, ExitError) }
 
 	in, name := env.Stdin, "standard input"
 	if pos[0] != "-" {
@@ -92,11 +92,12 @@ func runPromptArchiveImport(ctx context.Context, env Env, args []string) int {
 	send := func() (int, bool) {
 		status, answer, err := localSend(ctx, env, localRequest{Method: "POST", Path: "/admin/v1/prompts/archive/import",
 			Query: query, ContentType: "application/x-ndjson", Body: body.Bytes()})
-		if err != nil {
-			return localUnreachable(env, err), false
+		if err != nil { // through fail, so the totals and the rerun hint survive a batch after the first
+			exit, code := localSendExit(err)
+			return fail(ledgerImportError{Code: code, Message: err.Error()}, false, exit), false
 		}
 		if status != 200 {
-			return fail(promptArchiveAnswerError(status, answer, lines), exitFor(status)), false
+			return fail(promptArchiveAnswerError(status, answer, lines), true, exitFor(status)), false
 		}
 		var got core.PromptArchiveResult
 		if err := json.Unmarshal(answer, &got); err != nil {

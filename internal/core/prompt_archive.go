@@ -36,9 +36,21 @@ type PromptArchiveResult struct {
 }
 
 // ValidateArchivedPrompt checks the spec of an archived version: type text with text and no messages, or chat with 1
-// to MaxPromptMessages messages, each system, user or assistant; at most MaxPromptTemplateBytes of template. It does
-// not parse the template: an archive keeps whatever syntax the old tool used.
+// to MaxPromptMessages messages, each system, user or assistant; at most MaxPromptTemplateBytes of template; and
+// besides those only a description. Variables, examples, tags and config are the registry's, and config would reach
+// jsonb unchecked; a null config counts as none. It does not parse the template: an archive keeps whatever syntax the
+// old tool used.
 func ValidateArchivedPrompt(s PromptSpec) error {
+	switch {
+	case len(s.Variables) > 0:
+		return errors.New("variables are not kept in the archive")
+	case len(s.Examples) > 0:
+		return errors.New("examples are not kept in the archive")
+	case len(s.Tags) > 0:
+		return errors.New("tags are not kept in the archive")
+	case len(s.Config) > 0 && string(s.Config) != "null":
+		return errors.New("config is not kept in the archive")
+	}
 	switch s.Type {
 	case "text":
 		if len(s.Messages) > 0 {
