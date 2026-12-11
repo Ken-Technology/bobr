@@ -241,3 +241,27 @@ func TestRouteEntryCapsMaxOutput(t *testing.T) {
 		t.Fatalf("fake-b, no bound of its own: status %d, max_tokens %d, want the caller's 50000: %s", resp.StatusCode, sent(fakeB), body)
 	}
 }
+
+// TestRouteEntryCapsObserved: the observer hears the max tokens each attempt sent, after its entry's cap, so the
+// attempt's span reports what went out: the call's 6000 at fake-a, then fake-c's own 2000.
+func TestRouteEntryCapsObserved(t *testing.T) {
+	rec := &hookRec{lookup: core.CacheLookup{Status: core.CacheMiss}}
+	srv, a, c := twoVendors(t, rec.wire)
+	put(t, srv, "model", "small-2", `{"types":["chat"],"price":{"input":1,"output":2},"route":[`+
+		`{"vendors":[{"vendor":"fake-a","vendor_model":"a-small","max_tokens":8000}]},`+
+		`{"vendors":[{"vendor":"fake-c","vendor_model":"c-small","max_tokens":2000}]}]}`)
+	a.Script(fakevendor.Reply{Status: 429})
+	resp, body := chat(t, srv, `{"model":"small-2","max_tokens":6000,"messages":[{"role":"user","content":"Say hi"}]}`,
+		core.HeaderOperation, "support.two")
+	if resp.StatusCode != http.StatusOK || len(c.Requests()) != 1 {
+		t.Fatalf("%d %s", resp.StatusCode, body)
+	}
+	ends := rec.callEnds()
+	if len(ends) != 1 || len(ends[0].Rows) != 2 {
+		t.Fatalf("observer heard %+v", ends)
+	}
+	rows, sent := ends[0].Rows, ends[0].MaxTokens
+	if sent[rows[0].ID] != 6000 || sent[rows[1].ID] != 2000 || len(sent) != 2 {
+		t.Fatalf("max tokens by row %v; want 6000 for %s and 2000 for %s", sent, rows[0].ID, rows[1].ID)
+	}
+}

@@ -122,11 +122,15 @@ func recordLost(ctx context.Context, tk *Tick, as []attempt, rows []core.CallRow
 	return err
 }
 
-// callEnded tells the observer of one recorded attempt.
+// callEnded tells the observer of one recorded attempt, with the max tokens its vendor batch line sent.
 func callEnded(tk *Tick, a attempt, row core.CallRow) {
+	var maxTokens map[string]int
+	if p := a.Prepared; p != nil && p.Item.Request != nil && p.Item.Request.MaxTokens > 0 {
+		maxTokens = map[string]int{row.ID: p.Item.Request.MaxTokens}
+	}
 	tk.Parts.Observer.CallEnded(core.CallEnd{CallID: a.Row.ID, Project: a.Job.Project,
 		Trace: core.TraceContext{TraceID: row.TraceID, Sampled: true}, Resolved: a.Res,
-		StartedAt: a.Started, EndedAt: a.Ended, Rows: []core.CallRow{row}})
+		StartedAt: a.Started, EndedAt: a.Ended, Rows: []core.CallRow{row}, MaxTokens: maxTokens})
 }
 
 // recordLate is the no-move form of recordAttempts, for late answers: billed answers a vendor batch gave after

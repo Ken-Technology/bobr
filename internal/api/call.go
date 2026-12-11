@@ -133,6 +133,8 @@ type CallResult struct {
 	RateWait  time.Duration       // how long the call waited for room; 0 for none
 	RateLimit *core.RateLimitMark // the limit that waited, refused or would have acted; nil for none
 	counted   bool                // the rate limits counted the call and let it go ahead
+
+	maxTokens map[string]int // core.CallEnd.MaxTokens: the max tokens each attempt sent, by row id
 }
 
 // maxHops is the most bobr gateways a call may have passed through before this one.
@@ -198,7 +200,8 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 		}
 		res.Overhead = max(0, res.Overhead-res.RateWait) // rate limits: waiting for room is not bobr's own time
 		a.p.Observer.CallEnded(core.CallEnd{CallID: res.CallID, Project: project, Trace: res.Trace,
-			Resolved: res.Resolved, StartedAt: startedAt, EndedAt: a.p.Clock.Now(), FirstChunkAt: firstChunkAt, Rows: res.Rows})
+			Resolved: res.Resolved, StartedAt: startedAt, EndedAt: a.p.Clock.Now(), FirstChunkAt: firstChunkAt, Rows: res.Rows,
+			MaxTokens: res.maxTokens})
 	}()
 	record := func(row core.CallRow) {
 		a.p.Ledger.Record(row)
@@ -368,7 +371,7 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 			// declares) and which steps down until its thinking budget fits under the max tokens.
 			tr := base
 			t.Route.Shape(&tr, asked, rs.Model.Capabilities, a.p.Thinking)
-			sent, att.ThinkingSent, maxTokens = &tr, tr.Thinking, tr.MaxTokens
+			sent, att.ThinkingSent, att.MaxTokens, maxTokens = &tr, tr.Thinking, tr.MaxTokens, tr.MaxTokens
 			do = func(ctx context.Context, ad core.Adapter, t core.Target) (core.Usage, error) {
 				out, err := ad.Chat(ctx, t, &tr)
 				if out == nil {
@@ -446,6 +449,12 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 			ranWith = att.Target.Route.ThinkingFor(asked)
 		}
 		row := a.attemptRow(res, in, attempts, att, ranWith)
+		if att.MaxTokens > 0 { // for the attempt's span: the row does not store it
+			if res.maxTokens == nil {
+				res.maxTokens = map[string]int{}
+			}
+			res.maxTokens[row.ID] = att.MaxTokens
+		}
 		// Every attempt says how its JSON output request was sent, a failed or streamed one too.
 		if sm, ok := core.AdapterAs[core.SchemaModer](a.p.Adapters[att.Target.Adapter]); ok && sent != nil {
 			row.SchemaMode = sm.SchemaMode(sent, att.Target)

@@ -296,6 +296,9 @@ type CallEnd struct {
 	EndedAt         time.Time // when the pipeline ended; for a stream, after its last chunk
 	FirstChunkAt    time.Time // streams: when the first chunk with content went out; zero otherwise
 	Rows            []CallRow // every row the call recorded, in order
+	// MaxTokens is the max tokens each attempt sent, after its route entry's cap, by row id; a row that sent
+	// none, or no chat request, is absent. nil when not known, as on a replay.
+	MaxTokens map[string]int
 }
 
 // CallObserver hears about every call once, after its last row. CallEnded must return at once:
