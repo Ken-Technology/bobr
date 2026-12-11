@@ -234,6 +234,8 @@ func wireServer(t *testing.T, fault string) *httptest.Server {
 			switch fault {
 			case "speech_only":
 				answer(`{"types": ["speech"]}`)
+			case "transcription_only", "transcribe_channels":
+				answer(`{"types": ["transcription"]}`)
 			case "types_invalid":
 				answer(`{"types": ["chat", "video"]}`)
 			default:
@@ -276,6 +278,12 @@ func wireServer(t *testing.T, fault string) *httptest.Server {
 		case "/speak":
 			w.Header().Set("Content-Type", "audio/mpeg")
 			_, _ = io.WriteString(w, "ID3")
+		case "/transcribe":
+			segment := `{"id": 0, "start": 0, "end": 1, "text": "hi"}`
+			if fault == "transcribe_channels" { // multichannel is not part of the protocol
+				segment = `{"id": 0, "start": 0, "end": 1, "text": "hi", "channel": 0}`
+			}
+			answer(`{"text": "hi", "duration": 1, "segments": [` + segment + `], "usage": {"units": 1, "unit_kind": "second"}}`)
 		case "/evaluate":
 			verdicts := `[{"item": "i1", "answers": [{"question": "q1", "kind": "boolean", "boolean": true, "probability": 0.9}]}]`
 			if fault == "eval_pair" {
@@ -350,6 +358,18 @@ func TestWireCheckCatchesBadAnswers(t *testing.T) {
 		rep, code := wireJSON(t, "", "wire", "check", wireServer(t, "speech_only").URL)
 		if code != cli.ExitOK || rep.Total != 6 || rep.Passed != 6 || !slices.Equal(rep.Types, []string{"speech"}) {
 			t.Fatalf("exit %d, %d of %d passed, types %q; want 0, 6 of 6 and speech: %+v", code, rep.Passed, rep.Total, rep.Types, rep.Cases)
+		}
+	})
+	// A transcript passes; one whose segment names a channel, which the protocol does not have, fails.
+	t.Run("transcribe_channels", func(t *testing.T) {
+		t.Parallel()
+		rep, code := wireJSON(t, "", "wire", "check", wireServer(t, "transcription_only").URL)
+		if code != cli.ExitOK || rep.Passed != rep.Total || !slices.Equal(rep.Types, []string{"transcription"}) {
+			t.Fatalf("transcription only: exit %d, %d of %d passed, types %q: %+v", code, rep.Passed, rep.Total, rep.Types, rep.Cases)
+		}
+		rep, code = wireJSON(t, "", "wire", "check", wireServer(t, "transcribe_channels").URL)
+		if c := rep.byName(t, "transcription_ok"); code != cli.ExitCheckFailed || c.Passed || !strings.Contains(c.Message, "holds channels") {
+			t.Fatalf("channels: exit %d, transcription_ok passed %v, message %q", code, c.Passed, c.Message)
 		}
 	})
 	// A types answer of 200 that is not a valid list fails, and the check runs every type's cases.

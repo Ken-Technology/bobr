@@ -64,16 +64,46 @@ func TestListenMultichannelDiarized(t *testing.T) {
 
 func TestListenMultichannelStaticQuery(t *testing.T) {
 	// A static multichannel=true makes Deepgram answer, and bill, each channel even when the request did not ask:
-	// the units follow what was sent, and the answer keeps its single-channel shape.
+	// the answer and the units follow what was sent, so no channel's text is dropped.
 	srv := newRecorder(t, 200, jsonHead(), golden(t, "listen_multichannel_answer.json"))
 	req := &core.TranscribeRequest{Media: core.MediaInput{URL: "https://example.com/call.mp3"}}
 	out, err := New(srv.Client()).Transcribe(context.Background(), target(srv.URL, "nova-3", map[string]string{"multichannel": "true"}), req)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out.Usage.Units != 25 || out.Text != "hello" || out.Channels != nil || out.Segments != nil {
+	if out.Usage.Units != 25 || out.Text != "hello\nworld." || len(out.Channels) != 2 || len(out.Words) != 0 {
 		g, _ := json.Marshal(out)
 		t.Fatalf("answer %s", g)
+	}
+
+	// A static query that turns multichannel off would mix the channels: a multichannel request is unavailable, and
+	// nothing is sent.
+	for _, off := range []string{"false", "0"} {
+		srv = newRecorder(t, 200, jsonHead(), golden(t, "listen_multichannel_answer.json"))
+		req = &core.TranscribeRequest{Media: core.MediaInput{URL: "https://example.com/call.mp3"}, Multichannel: true}
+		_, err = New(srv.Client()).Transcribe(context.Background(), target(srv.URL, "nova-3", map[string]string{"multichannel": off}), req)
+		if ve := vendorError(t, err); ve.Kind != core.ErrUnavailable || ve.Message != "bobr: vendor fake-dg's static query turns multichannel off" {
+			t.Fatalf("multichannel=%s: %+v", off, ve)
+		}
+		srv.none(t)
+	}
+}
+
+func TestListenMultichannelFirstChannelEmpty(t *testing.T) {
+	// A multichannel answer fails only when no channel holds a transcript: a first channel with none is empty text.
+	srv := newRecorder(t, 200, jsonHead(), []byte(`{"metadata": {"duration": 2}, "results": {"channels": [
+		{"alternatives": []}, {"alternatives": [{"transcript": "world."}]}]}}`))
+	req := &core.TranscribeRequest{Media: core.MediaInput{URL: "https://example.com/call.mp3"}, Multichannel: true}
+	out, err := New(srv.Client()).Transcribe(context.Background(), target(srv.URL, "nova-3", nil), req)
+	if err != nil || out.Text != "\nworld." || len(out.Channels) != 2 || out.Channels[0].Text != "" || out.Usage.Units != 4 {
+		g, _ := json.Marshal(out)
+		t.Fatalf("answer %s (%v)", g, err)
+	}
+
+	srv = newRecorder(t, 200, jsonHead(), []byte(`{"metadata": {"duration": 2}, "results": {"channels": [{"alternatives": []}, {"alternatives": []}]}}`))
+	out, err = New(srv.Client()).Transcribe(context.Background(), target(srv.URL, "nova-3", nil), req)
+	if ve := vendorError(t, err); ve.Kind != core.ErrBadOutput || out == nil || out.Usage.Units != 4 {
+		t.Fatalf("no transcript: %+v %+v", out, ve)
 	}
 }
 
@@ -124,8 +154,8 @@ func TestPrivacyRequestFieldsAsQuery(t *testing.T) {
 		tg.ExtraBody = map[string]json.RawMessage{"bad": json.RawMessage(bad)}
 		_, err := New(srv.Client()).Transcribe(context.Background(), tg, req)
 		var ve *core.VendorError
-		if !errors.As(err, &ve) || ve.Kind != core.ErrBadRequest ||
-			ve.Message != "bobr: a deepgram request claim's body field bad must be a string, number or boolean" {
+		if !errors.As(err, &ve) || ve.Kind != core.ErrPrivacy ||
+			ve.Message != "bobr: a deepgram request claim's body field bad must be a string, number or boolean: the call was not sent" {
 			t.Fatalf("%s: %v", bad, err)
 		}
 		srv.none(t)
@@ -157,7 +187,7 @@ func TestSpeakPrivacyRequestFields(t *testing.T) {
 	tg = target(srv.URL, "aura-2", nil)
 	tg.ExtraBody = map[string]json.RawMessage{"bad": json.RawMessage(`["x"]`)}
 	_, err = New(srv.Client()).Speak(context.Background(), tg, &core.SpeakRequest{Input: "Hi", MaxBytes: 1 << 20})
-	if ve := vendorError(t, err); ve.Kind != core.ErrBadRequest {
+	if ve := vendorError(t, err); ve.Kind != core.ErrPrivacy {
 		t.Fatalf("array field: %+v", ve)
 	}
 	srv.none(t)

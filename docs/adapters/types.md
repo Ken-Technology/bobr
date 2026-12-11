@@ -71,6 +71,7 @@ curl -s "$BOBR_URL/v1/audio/transcriptions" -H "Authorization: Bearer $BOBR_KEY"
 - `text` is the channels' texts joined with a newline, in channel order, so `json` and `text` answer that. `language` is the first channel's.
 - Only `deepgram` serves it, and a `mapped` vendor whose transcription mapping reads `req.multichannel`. `openai`, `elevenlabs`, `wire` and any other `mapped` vendor answer `unavailable` before any call, so the route tries its next vendor.
 - Deepgram bills each channel's audio, so a `deepgram` answer's units are the audio's seconds times the channels it answered: 12.5 seconds of stereo audio are 25 units. `duration` stays the audio's length.
+- A `deepgram` vendor whose static `query` sets `multichannel=true` answers every call this way, since Deepgram splits and bills the channels of every call it is sent. One whose static `query` sets `multichannel` to anything else answers a multichannel call `unavailable` before any call: Deepgram would mix the channels.
 
 **Speech.** The answer is the whole audio, buffered, with the `Content-Type` of its format (`audio/mpeg` for the default `mp3`):
 

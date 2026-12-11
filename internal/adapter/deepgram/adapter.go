@@ -155,9 +155,9 @@ func query(t core.Target, pairs ...[2]string) url.Values {
 
 // withClaim adds a privacy request claim's body fields (t.ExtraBody) to q as query parameters. Deepgram takes its
 // options in the query, so a claim such as {"mip_opt_out": true} is sent as mip_opt_out=true. A string goes
-// unquoted, a boolean or number as its JSON text; any other value is bad_request. A parameter q already holds
-// (the vendor's static query, or bobr's own) must hold the same text, and is sent once; another value is kind
-// privacy, since sending either breaks the claim or the vendor's setup. Every error comes before any call.
+// unquoted, a boolean or number as its JSON text. A parameter q already holds (the vendor's static query, or
+// bobr's own) must hold the same text, and is sent once. Any other value (an object, an array or null), or another
+// text, is kind privacy, before any call: the claim cannot be sent as declared, so the route tries its next vendor.
 func withClaim(q url.Values, t core.Target) (url.Values, error) {
 	for _, k := range slices.Sorted(maps.Keys(t.ExtraBody)) {
 		d := json.NewDecoder(bytes.NewReader(t.ExtraBody[k]))
@@ -178,9 +178,9 @@ func withClaim(q url.Values, t core.Target) (url.Values, error) {
 		default: // an object, an array or null
 			err = errors.New("not a string, number or boolean")
 		}
-		if err != nil {
-			return nil, &core.VendorError{Kind: core.ErrBadRequest,
-				Message: "bobr: a deepgram request claim's body field " + k + " must be a string, number or boolean"}
+		if err != nil { // the vendor's claim cannot be sent, so this vendor cannot meet it; the next one may
+			return nil, &core.VendorError{Kind: core.ErrPrivacy,
+				Message: "bobr: a deepgram request claim's body field " + k + " must be a string, number or boolean: the call was not sent"}
 		}
 		if q.Has(k) {
 			if q.Get(k) != s {
