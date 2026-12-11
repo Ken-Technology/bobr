@@ -278,6 +278,39 @@ func TestDeepgramMultichannelByURL(t *testing.T) {
 	}
 }
 
+// TestDeepgramMeteredForms: Deepgram reads multichannel and diarize in any case (True as true) and bills what it
+// reads, so a vendor whose static query sets either in another form is refused when it is written, and a caller's
+// multipart multichannel=True and diarize=TRUE go to Deepgram as true and are metered as such.
+func TestDeepgramMeteredForms(t *testing.T) {
+	srv, fake := dgSetup(t)
+	for _, q := range []string{"multichannel=True", "diarize=TRUE"} {
+		_, stderr, code := srv.CLI(t, "vendor", "add", "fake-dg-upper", "--adapter", "deepgram", "--base-url", fake.URL, "--query", q)
+		if k, _, _ := strings.Cut(q, "="); code == 0 || !strings.Contains(stderr, "query."+k+": must be true or false, the form bobr meters") {
+			t.Fatalf("%s: exit %d, stderr %q", q, code, stderr)
+		}
+	}
+
+	srv.MustCLI(t, "model", "add", "nova-x", "--type", "transcription", "--tier", "fake-dg=nova-3")
+	srv.MustCLI(t, "price", "set", "nova-x", "--per-unit", "0.0001", "--unit-kind", "second")
+	srv.MustCLI(t, "op", "add", "call.dg", "--group", "support", "--type", "transcription", "--model", "nova-x")
+	body, ct := audioForm(t, "call.wav", "audio/wav", []byte("RIFF-fake-audio"), "multichannel", "True", "diarize", "TRUE")
+	resp, raw := srv.Do(t, "POST", "/v1/audio/transcriptions", body, "Content-Type", ct, core.HeaderOperation, "call.dg")
+	if resp.StatusCode != http.StatusOK || strings.TrimSpace(string(raw)) != `{"text":"hello\nworld."}` {
+		t.Fatalf("status %d: %s", resp.StatusCode, raw)
+	}
+	got := dgFakeRequests(t, fake)
+	if len(got) != 1 {
+		t.Fatalf("the fake got %d requests", len(got))
+	}
+	if q := dgQuery(t, got[0].Query); q.Get("multichannel") != "true" || q.Get("diarize") != "true" {
+		t.Fatalf("the fake got %s", got[0].Query)
+	}
+	// 12.5 seconds times 2 channels, diarized.
+	if row := dgOneRow(t, srv, resp); row.Usage.Units != 25 || row.Usage.Facts["diarize"] != "true" {
+		t.Fatalf("row %+v", row)
+	}
+}
+
 func TestDeepgramMipOptOutClaim(t *testing.T) {
 	srv := servertest.Start(t)
 	fake := fakevendor.Start(t)
