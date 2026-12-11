@@ -107,11 +107,11 @@ func (a *Adapter) Image(ctx context.Context, t core.Target, req *core.ImageReque
 		return nil, &core.VendorError{Kind: core.ErrBadRequest, Message: "bobr: a mask needs reference images"}
 	}
 	body, err := json.Marshal(wire)
-	if err == nil {
-		body, err = withExtraBody(body, t.ExtraBody) // a "request" privacy claim's fields, never over bobr's
-	}
 	if err != nil {
 		return nil, &core.VendorError{Kind: core.ErrBadRequest, Message: "bobr: the request could not be encoded"}
+	}
+	if body, err = withClaim(body, t); err != nil { // a "request" privacy claim's fields
+		return nil, err
 	}
 	hr, err := imageNewRequest(ctx, t, path, body)
 	if err != nil {

@@ -261,11 +261,11 @@ func (a *Adapter) Speak(ctx context.Context, t core.Target, req *core.SpeakReque
 		Instructions   string  `json:"instructions,omitempty"`
 	}{t.VendorModel, req.Input, req.Voice, req.ResponseFormat, req.Speed, req.Instructions}
 	body, err := json.Marshal(wire)
-	if err == nil {
-		body, err = withExtraBody(body, t.ExtraBody)
-	}
 	if err != nil {
 		return nil, &core.VendorError{Kind: core.ErrBadRequest, Message: "bobr: the request could not be encoded"}
+	}
+	if body, err = withClaim(body, t); err != nil {
+		return nil, err
 	}
 	limit := req.MaxBytes
 	if limit <= 0 {

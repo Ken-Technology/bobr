@@ -468,3 +468,36 @@ func TestZdrSetsNoSessionCacheKey(t *testing.T) {
 		}
 	}
 }
+
+// A claim's body field reaches an openai-adapter vendor even when it is service_tier, which the route does not set
+// here; one that sets a field bobr writes to another value is refused before anything is sent. That attempt's row is
+// refused and does not say its privacy was met, and with no other vendor that meets zdr the call fails closed.
+// A security rule: a call never goes out without a field its vendor's claim relies on.
+func TestPrivacyClaimBodyFieldsSentOrRefused(t *testing.T) {
+	s := newPrivSlice(t)
+	s.srv.MustCLI(t, "set", "vendor", "fake-r", "--patch",
+		`{"privacy":{"request":{"body":{"zdr":true,"service_tier":"flex"}}}}`, "--reason", "test: a service tier on request")
+	resp, body := s.call(t, "support.mixed", "t1", core.HeaderPrivacy, "zdr")
+	if resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderVendor) != "fake-r" {
+		t.Fatalf("a zdr call: %d %s", resp.StatusCode, body)
+	}
+	if b := lastPrivBody(t, s.r); b["zdr"] != true || b["service_tier"] != "flex" {
+		t.Fatalf("the body at fake-r: %v, want zdr and the claim's service_tier", b)
+	}
+
+	s.srv.MustCLI(t, "set", "vendor", "fake-r", "--patch", `{"privacy":{"request":{"body":{"zdr":true,"service_tier":null,"model":"other-model"}}}}`,
+		"--reason", "test: a claim that contradicts the model")
+	seenA, seenR := len(s.a.Requests()), len(s.r.Requests())
+	resp, body = s.call(t, "support.mixed", "t1", core.HeaderPrivacy, "zdr")
+	if resp.StatusCode == http.StatusOK {
+		t.Fatalf("a zdr call on a claim that contradicts the model: %d %s", resp.StatusCode, body)
+	}
+	if len(s.a.Requests()) != seenA || len(s.r.Requests()) != seenR {
+		t.Fatal("a vendor got a request")
+	}
+	rows := rowsOf(t, s.srv, resp)
+	if len(rows) != 1 || rows[0].Vendor != "fake-r" || rows[0].Status != "refused" || rows[0].ErrorKind != core.ErrPrivacy ||
+		rows[0].PrivacyMet || rows[0].Privacy != "zdr" {
+		t.Fatalf("rows %+v, want one refused privacy row at fake-r that does not say privacy_met", rows)
+	}
+}

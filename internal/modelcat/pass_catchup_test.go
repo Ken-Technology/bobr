@@ -167,6 +167,41 @@ func TestCatchUpPutsVendorBack(t *testing.T) {
 	}
 }
 
+// The build drops the old model's reserve_ms from a route with one sync tier, since the validator needs two. When
+// catch-up puts the second sync tier back, the model takes the old reserve back too, so its calls keep last-tier
+// protection. A reserve the model already has is kept.
+func TestCatchUpRestoresReserve(t *testing.T) {
+	for name, c := range map[string]struct{ own, want int }{"none": {0, 3000}, "its own": {500, 500}} {
+		t.Run(name, func(t *testing.T) {
+			s, cs := catchupSetup(t, catchupTwoTiers())
+			from := cs.snap.Models["swift-2"]
+			from.ReserveMS = 3000
+			cs.snap.Models["swift-2"] = from
+			to := cs.snap.Models["swift-3"]
+			to.ReserveMS = c.own // the build left none; a test-only start for the kept case
+			cs.snap.Models["swift-3"] = to
+			cs.listings = append(cs.listings, listing("fake-b", "swift-3", "acme/swift-3"))
+			catchupRun(t, s)
+			got := cs.snap.Models["swift-3"]
+			if len(got.Route) != 2 || got.ReserveMS != c.want {
+				t.Fatalf("swift-3 after catch-up: %d tiers, reserve_ms %d; want 2 and %d", len(got.Route), got.ReserveMS, c.want)
+			}
+		})
+	}
+	// With one sync tier still, no reserve is written: the validator would refuse it.
+	template := catchupTwoTiers()
+	template[1].Vendors[0].Lane = core.LaneFlex
+	s, cs := catchupSetup(t, template)
+	from := cs.snap.Models["swift-2"]
+	from.ReserveMS = 3000
+	cs.snap.Models["swift-2"] = from
+	cs.listings = append(cs.listings, listing("fake-b", "swift-3", "acme/swift-3"))
+	catchupRun(t, s)
+	if got := cs.snap.Models["swift-3"]; len(got.Route) != 2 || got.ReserveMS != 0 {
+		t.Fatalf("swift-3 with a flex second tier: %d tiers, reserve_ms %d; want 2 and 0", len(got.Route), got.ReserveMS)
+	}
+}
+
 // A caught-up entry drops the template entry's no_temperature, as a built one does: the new model's capabilities
 // decide whether a call at it sends a temperature.
 func TestCatchUpDropsEntryNoTemperature(t *testing.T) {

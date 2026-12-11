@@ -6,6 +6,7 @@ package openai_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"testing"
 
@@ -14,11 +15,112 @@ import (
 	"github.com/Ken-Technology/bobr/internal/fakevendor"
 )
 
-// privacyExtra is what a "request" privacy claim adds to the body: zdr, and a field that names the model, which must
-// never replace bobr's own.
+// privacyExtra is what a "request" privacy claim adds to the body: zdr and data_collection.
 func privacyExtra() map[string]json.RawMessage {
-	return map[string]json.RawMessage{"zdr": json.RawMessage(`true`), "data_collection": json.RawMessage(`"deny"`),
-		"model": json.RawMessage(`"other-model"`)}
+	return map[string]json.RawMessage{"zdr": json.RawMessage(`true`), "data_collection": json.RawMessage(`"deny"`)}
+}
+
+// wantClaimRefused fails unless err is the refusal of a claim whose field key bobr wrote with another value: kind
+// privacy, NotSent, so the attempt's row is refused and the route tries its next vendor.
+func wantClaimRefused(t *testing.T, what string, err error, key string) {
+	t.Helper()
+	var ve *core.VendorError
+	want := "bobr: the request writes " + key + ", which a privacy claim sets to another value: the call was not sent"
+	if !errors.As(err, &ve) || ve.Kind != core.ErrPrivacy || !ve.NotSent || ve.Message != want {
+		t.Errorf("%s: %v, want a privacy refusal, not sent: %q", what, err, want)
+	}
+}
+
+// A claim's body field that bobr writes must hold bobr's value: another value is refused with kind privacy before
+// anything is sent, on chat, stream, embeddings and rerank, never sent without it. stream and service_tier count
+// like any other field: a claim's service_tier goes when the route sets none, and a stream's claim must say
+// stream true. The same value is sent once. A security rule.
+func TestClaimBodyConflictIsRefused(t *testing.T) {
+	fv := fakevendor.Start(t)
+	fv.Key = "sk-fake-a"
+	ad := openai.New(http.DefaultClient)
+	ctx := context.Background()
+	claim := func(kv ...string) core.Target {
+		tg := target(fv)
+		tg.ExtraBody = map[string]json.RawMessage{}
+		for i := 0; i < len(kv); i += 2 {
+			tg.ExtraBody[kv[i]] = json.RawMessage(kv[i+1])
+		}
+		return tg
+	}
+
+	tg := claim("model", `"other-model"`)
+	_, err := ad.Chat(ctx, tg, hello())
+	wantClaimRefused(t, "chat", err, "model")
+	_, err = ad.ChatStream(ctx, tg, hello())
+	wantClaimRefused(t, "stream", err, "model")
+	_, err = ad.Embed(ctx, tg, &core.EmbedRequest{Input: []string{"a"}})
+	wantClaimRefused(t, "embed", err, "model")
+	_, err = ad.Rerank(ctx, tg, &core.RerankRequest{Query: "q", Documents: []string{"a"}})
+	wantClaimRefused(t, "rerank", err, "model")
+
+	tg = claim("service_tier", `"flex"`)
+	tg.ServiceTier = "priority"
+	_, err = ad.Chat(ctx, tg, hello())
+	wantClaimRefused(t, "a route service tier the claim contradicts", err, "service_tier")
+	_, err = ad.ChatStream(ctx, claim("stream", `false`), hello())
+	wantClaimRefused(t, "a stream whose claim says stream false", err, "stream")
+	if n := len(fv.Requests()); n != 0 {
+		t.Fatalf("%d requests sent, want none", n)
+	}
+
+	// A claim's service_tier goes when the route sets none, and the same value as the route's is sent once.
+	if _, err := ad.Chat(ctx, claim("service_tier", `"flex"`), hello()); err != nil {
+		t.Fatal(err)
+	}
+	tg = claim("service_tier", `"flex"`, "model", `"small-1"`)
+	tg.ServiceTier = "flex"
+	if _, err := ad.Chat(ctx, tg, hello()); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range fv.Requests() {
+		if body := decodeBody(t, r.Body); body["service_tier"] != "flex" || body["model"] != "small-1" {
+			t.Errorf("body %v, want service_tier flex and model small-1", body)
+		}
+	}
+}
+
+// A caller's own stream and service_tier, in an OpenAI body's Extra, are still never sent, and the call still goes,
+// when no claim sets them; another claim field does not change that.
+func TestCallerStreamAndServiceTierWithClaim(t *testing.T) {
+	fv := fakevendor.Start(t)
+	fv.Key = "sk-fake-a"
+	ad := openai.New(http.DefaultClient)
+	req := hello()
+	req.Format = "openai"
+	req.Extra = map[string]json.RawMessage{"stream": json.RawMessage(`true`), "service_tier": json.RawMessage(`"priority"`)}
+	for _, extra := range []map[string]json.RawMessage{nil, privacyExtra()} {
+		tg := target(fv)
+		tg.ExtraBody = extra
+		if _, err := ad.Chat(context.Background(), tg, req); err != nil {
+			t.Fatalf("chat with claim %v: %v", extra, err)
+		}
+		st, err := ad.ChatStream(context.Background(), tg, req)
+		if err != nil {
+			t.Fatalf("stream with claim %v: %v", extra, err)
+		}
+		for {
+			if _, err := st.Next(context.Background()); err != nil {
+				break
+			}
+		}
+		_ = st.Close()
+	}
+	reqs := fv.Requests()
+	if len(reqs) != 4 {
+		t.Fatalf("requests = %d, want 4", len(reqs))
+	}
+	for i, r := range reqs {
+		body := decodeBody(t, r.Body)
+		if _, ok := body["service_tier"]; ok || (body["stream"] == true) != (i%2 == 1) {
+			t.Errorf("request %d body %v: the caller's service_tier or stream was sent", i, body)
+		}
+	}
 }
 
 func decodeBody(t *testing.T, b []byte) map[string]any {

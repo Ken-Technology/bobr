@@ -515,7 +515,9 @@ func TestAudioHeaders(t *testing.T) {
 	}
 }
 
-// A privacy claim's request fields go in both bodies, never over a field bobr wrote.
+// A privacy claim's request fields go in both bodies. The transcription form never writes one over a field bobr
+// wrote; the speech body is JSON, where a field bobr wrote with another value refuses the call with kind privacy
+// and sends nothing.
 func TestAudioExtraBody(t *testing.T) {
 	tg, got := audioServer(t, answerJSON(`{"text":"a"}`))
 	tg.ExtraBody = map[string]json.RawMessage{"zdr": json.RawMessage(`true`), "data_collection": json.RawMessage(`"deny"`),
@@ -528,6 +530,11 @@ func TestAudioExtraBody(t *testing.T) {
 		!slices.Equal(values["model"], []string{"whisper-1"}) {
 		t.Fatalf("fields = %v", values)
 	}
+	_, err := New(nil).Speak(context.Background(), tg, hello28())
+	if ve, ok := errors.AsType[*core.VendorError](err); !ok || ve.Kind != core.ErrPrivacy || !ve.NotSent || len(got()) != 1 {
+		t.Fatalf("speech with a claim's other model: %v, %d requests; want a privacy refusal, not sent", err, len(got()))
+	}
+	delete(tg.ExtraBody, "model")
 	_, _ = New(nil).Speak(context.Background(), tg, hello28())
 	var sent map[string]any
 	if err := json.Unmarshal(got()[1].Body, &sent); err != nil {

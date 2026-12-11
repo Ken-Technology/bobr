@@ -487,14 +487,15 @@ func TestDialectCallerThinkingNeverSent(t *testing.T) {
 	}
 }
 
-// TestDialectExtraBodyNeverWins: tenancy's ExtraBody and a caller's Extra never replace a field a dialect wrote.
+// TestDialectExtraBodyNeverWins: a caller's Extra never replaces a field a dialect wrote, and tenancy's ExtraBody
+// that sets one to another value is refused with kind privacy, nothing sent: neither value would keep both the
+// claim and the request.
 func TestDialectExtraBodyNeverWins(t *testing.T) {
 	req := dialectHi(core.ThinkingNone)
 	req.Format = "openai"
 	req.Extra = map[string]json.RawMessage{"enable_thinking": json.RawMessage(`true`), "usage": json.RawMessage(`{"include":false}`)}
 	tg := core.Target{VendorModel: "m", Dialect: core.Dialect{Thinking: core.DialectEnableThinking, CostField: core.DialectOpenRouter},
-		ExtraBody: map[string]json.RawMessage{"enable_thinking": json.RawMessage(`true`), "usage": json.RawMessage(`{"include":false}`),
-			"zdr": json.RawMessage(`true`)}}
+		ExtraBody: map[string]json.RawMessage{"usage": json.RawMessage(`{"include":true}`), "zdr": json.RawMessage(`true`)}}
 	b, err := EncodeRequest(req, tg)
 	if err != nil {
 		t.Fatal(err)
@@ -502,10 +503,22 @@ func TestDialectExtraBodyNeverWins(t *testing.T) {
 	dialectSame(t, "enable_thinking", b, `{"model":"m","messages":[{"role":"user","content":"hi"}],"enable_thinking":false,`+
 		`"usage":{"include":true},"zdr":true}`)
 
+	for _, claim := range []map[string]json.RawMessage{{"enable_thinking": json.RawMessage(`true`)}, {"usage": json.RawMessage(`{"include":false}`)}} {
+		tg.ExtraBody = claim
+		if _, err := EncodeRequest(req, tg); !privacyRefused(err) {
+			t.Errorf("claim %s: %v, want a privacy refusal, not sent", claim, err)
+		}
+	}
 	tg.Dialect.Thinking = core.DialectThinkingType
 	tg.ExtraBody = map[string]json.RawMessage{"thinking": json.RawMessage(`{"type":"enabled"}`)}
 	req.Extra = nil
-	b, _ = EncodeRequest(req, tg)
-	dialectSame(t, "thinking_type", b, `{"model":"m","messages":[{"role":"user","content":"hi"}],"thinking":{"type":"disabled"},`+
-		`"usage":{"include":true}}`)
+	if _, err := EncodeRequest(req, tg); !privacyRefused(err) {
+		t.Errorf("thinking_type: %v, want a privacy refusal, not sent", err)
+	}
+}
+
+// privacyRefused reports whether err is a claim's refusal: kind privacy, NotSent.
+func privacyRefused(err error) bool {
+	ve, ok := errors.AsType[*core.VendorError](err)
+	return ok && ve.Kind == core.ErrPrivacy && ve.NotSent
 }

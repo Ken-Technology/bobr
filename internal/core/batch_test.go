@@ -198,3 +198,41 @@ func TestTargetKeyString(t *testing.T) {
 		t.Errorf("got %q, want fake-a@batch", got)
 	}
 }
+
+// A native row reads its privacy as an OpenAI line does: an object of zdr, no_training and regions, and nothing
+// else, so null and a null field are refused, not read as no requirement. The row keeps refusing unknown fields
+// whoever decodes it. A security rule: a row's ZDR is never dropped by a template that leaves it unset.
+func TestBatchRowInPrivacy(t *testing.T) {
+	const req = `"request":{"messages":[{"role":"user","content":[{"type":"text","text":"hi"}]}]}`
+	var in core.BatchJobCreate
+	body := `{"spec":{"operation":"op"},"rows":[{"custom_id":"a","tenant":"t1","privacy":{"zdr":true,"regions":["eu"]},` + req + `},` +
+		`{"custom_id":"b",` + req + `},{"custom_id":"c","privacy":{},` + req + `}]}`
+	if err := json.Unmarshal([]byte(body), &in); err != nil {
+		t.Fatal(err)
+	}
+	a, b, c := in.Rows[0], in.Rows[1], in.Rows[2]
+	if a.CustomID != "a" || a.Tenant != "t1" || a.Request == nil || a.Privacy.String() != "zdr, region=eu" ||
+		b.Privacy != nil || b.Request == nil || c.Privacy == nil || c.Privacy.String() != "" {
+		t.Fatalf("rows %+v %+v %+v", a, b, c)
+	}
+	for _, privacy := range []string{`null`, `"zdr"`, `[]`, `true`, `{"zdr":null}`, `{"zdr":true,"no_training":null}`,
+		`{"regions":null}`, `{"zdr":true,"color":1}`} {
+		var r core.BatchRowIn
+		err := json.Unmarshal([]byte(`{"custom_id":"a","privacy":`+privacy+`,`+req+`}`), &r)
+		if err == nil || err.Error() != core.MsgPrivacyObject {
+			t.Errorf("privacy %s: %v, want %q", privacy, err, core.MsgPrivacyObject)
+		}
+	}
+	var r core.BatchRowIn
+	if err := json.Unmarshal([]byte(`{"custom_id":"a","reqest":{}}`), &r); err == nil || !strings.Contains(err.Error(), `unknown field "reqest"`) {
+		t.Errorf("an unknown field: %v", err)
+	}
+	// Encoded and read back, a row keeps its privacy.
+	out, err := json.Marshal(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(out, &r); err != nil || !reflect.DeepEqual(r, a) {
+		t.Errorf("round trip %s: %+v, %v", out, r, err)
+	}
+}

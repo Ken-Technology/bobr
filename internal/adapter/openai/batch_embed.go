@@ -38,11 +38,11 @@ func encodeEmbedLine(it core.BatchItem, t core.Target) ([]byte, error) {
 		wire.Input = []string{}
 	}
 	body, err := json.Marshal(wire)
-	if err == nil {
-		body, err = withExtraBody(body, t.ExtraBody)
-	}
 	if err != nil {
 		return nil, &core.VendorError{Kind: core.ErrBadRequest, Message: "bobr: the request could not be encoded"}
+	}
+	if body, err = withClaim(body, t); err != nil {
+		return nil, err
 	}
 	return body, nil
 }

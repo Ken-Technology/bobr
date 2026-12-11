@@ -348,3 +348,35 @@ func TestRateLimitCountsFlexCalls(t *testing.T) {
 		}
 	})
 }
+
+// A flex-first call whose wait fits its deadline but not the flex run's share of it (the deadline less the sync
+// p95 and 1 s) is answered as the same call on sync would be: the flex run is refused, and the call goes on to
+// sync, which waits under the time left. Here the deadline is 75 s, the flex share 54 s and the wait 60 s.
+func TestFlexFirstRateWaitLongerThanItsShareGoesOnToSync(t *testing.T) {
+	const waited = `name="per-tenant", bucket="tenant=acme", rpm=1, action=waited`
+	for name, header := range map[string][]string{"forced sync": {core.HeaderLane, "sync"}, "flex first": nil} {
+		t.Run(name, func(t *testing.T) {
+			s := newFlexSetup(t, func(p *api.Parts) { p.RateLimiter = rlLimiter() })
+			s.srv.MustCLI(t, "set", "operation", "support.reply", "--patch", `{"settings":{"flex":{"min_deadline_ms":60000}}}`,
+				"--reason", "test: flex first from 60 s")
+			tbStatus(t, s.srv, http.StatusOK, "PUT", "/admin/v1/objects/rate_limit/per-tenant",
+				`{"spec":{"split_by":["tenant"],"rpm":1,"wait_ms":120000}}`, core.HeaderReason, "test")
+			resp, out := s.callFor(t, "support.reply", "acme", 0, core.HeaderLane, "sync") // takes the bucket's one token
+			wantLane(t, resp, out, http.StatusOK, core.LaneSync)
+
+			resp, out = s.callFor(t, "support.reply", "acme", 75000, header...)
+			wantLane(t, resp, out, http.StatusOK, core.LaneSync)
+			if resp.Header.Get(core.HeaderRateWait) != "60000" || resp.Header.Get(core.HeaderRateLimit) != waited {
+				t.Fatalf("answer %v %+v", resp.Header, out)
+			}
+			rows := s.rows(t, out.CallID)
+			if header == nil && (len(rows) != 2 || rows[0].Lane != core.LaneFlex || rows[0].Status != "refused" ||
+				rows[0].ErrorKind != core.ErrLimited || rows[1].Lane != core.LaneSync || rows[1].Status != "ok") {
+				t.Fatalf("rows %+v, want a refused flex row, then an ok sync row", rows)
+			}
+			if n := len(flexChats(s.a)) + len(flexChats(s.b)); n != 2 {
+				t.Fatalf("the vendors got %d chat requests, want 2", n)
+			}
+		})
+	}
+}

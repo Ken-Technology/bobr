@@ -24,7 +24,9 @@ import (
 //     is left, the same call continues on sync with the time left.
 //  4. A forced flex never continues on sync. The answer's X-Bobr-Lane is the lane of the call's last row.
 //  5. The rate limits count the call once, whatever lane serves it: the first run that reaches them. A rate
-//     limit's refusal is the call's answer and never continues on sync (flexFallback reads only vendor errors).
+//     limit's refusal is the call's answer, except when the flex run was refused only for its share of the deadline:
+//     the wait it needed is longer than that share. The call then continues on sync, which takes from the limits
+//     under the time left, as the same call on sync would.
 
 // defaultSyncP95 is the sync lane's p95 latency when the batch target stats give none.
 const defaultSyncP95 = 20 * time.Second
@@ -65,12 +67,10 @@ func (a *API) callFlexFirst(ctx context.Context, in CallInput, lane string) *Cal
 	fin := in
 	fin.Lane, fin.DeadlineMS = core.LaneFlex, share.Milliseconds()
 	first := a.Call(ctx, fin)
-	onSync := first.Err != nil && (flexFallback(first.Err) || first.Resolved == nil && errors.Is(first.Err, core.ErrInvalid))
-	if !onSync {
-		return first
-	}
 	left := ms(in.DeadlineMS) - time.Since(start)
-	if left < p95 {
+	onSync := first.Err != nil && (flexFallback(first.Err) || first.Resolved == nil && errors.Is(first.Err, core.ErrInvalid) ||
+		shareRateRefused(first, share, left))
+	if !onSync || left < p95 {
 		return first
 	}
 
@@ -185,6 +185,16 @@ func flexFallback(err error) bool {
 		return true
 	}
 	return false
+}
+
+// shareRateRefused reports whether a rate limit refused the flex run res only for its share of the deadline: the
+// run took nothing, and the wait it needed is longer than share, so the flex run's deadline could not hold it, but
+// not longer than left, the time the call has, so a sync run might. A wait refused by the limit's wait_ms fits the
+// share and is the call's answer. share bounds the time the flex run had left when it reached the limits.
+func shareRateRefused(res *CallResult, share, left time.Duration) bool {
+	var rf *core.Refusal
+	return !res.counted && errors.As(res.Err, &rf) && rf.Code == core.CodeRateLimited &&
+		rf.RetryAfter > share && rf.RetryAfter <= left
 }
 
 // servedLane is the lane of the call's last row: "flex" or "sync".

@@ -78,6 +78,9 @@ func (j *jobs) Create(ctx context.Context, p core.Principal, in core.BatchJobCre
 	if err := checkRows(in.Spec.Operation, op.Type, in.Rows); err != nil {
 		return nil, false, err
 	}
+	if err := j.checkPrivacyNodes(ctx, in.Rows); err != nil {
+		return nil, false, err
+	}
 	jobID := core.NewID()
 	rows, err := j.sealRows(jobID, in.Rows)
 	if err != nil {
@@ -121,6 +124,9 @@ func (j *jobs) AddRows(ctx context.Context, p core.Principal, jobID string, in [
 		return core.BatchRowsAdded{}, core.Errorf(core.ErrInvalid, "an add takes at most %d rows", core.BatchMaxAddRows)
 	}
 	if err := checkRows(job.Operation, op.Type, in); err != nil {
+		return core.BatchRowsAdded{}, err
+	}
+	if err := j.checkPrivacyNodes(ctx, in); err != nil {
 		return core.BatchRowsAdded{}, err
 	}
 	rows, err := j.sealRows(job.ID, in)

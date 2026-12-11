@@ -4,6 +4,7 @@
 package core
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -384,6 +385,32 @@ type BatchRowIn struct {
 	Privacy *PrivacyNeed  `json:"privacy,omitempty"`
 	Request *Request      `json:"request,omitempty"`
 	Embed   *EmbedRequest `json:"embed,omitempty"`
+}
+
+// UnmarshalJSON reads a row with no unknown field, as every route and file that takes rows reads one, and its
+// privacy with DecodePrivacyObject: null, a field set to null and anything that is not such an object are refused,
+// so a row that fills privacy from a template and leaves it unset never loses the requirement quietly. A native
+// call's own privacy is not read here and keeps its rules.
+func (r *BatchRowIn) UnmarshalJSON(b []byte) error {
+	type row BatchRowIn // no methods: decoding it does not come back here
+	var in struct {
+		row
+		Privacy json.RawMessage `json:"privacy"` // hides row's; a RawMessage keeps a null
+	}
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&in); err != nil {
+		return err
+	}
+	*r = BatchRowIn(in.row)
+	if in.Privacy != nil {
+		need, ok := DecodePrivacyObject(in.Privacy)
+		if !ok {
+			return errors.New(MsgPrivacyObject)
+		}
+		r.Privacy = need
+	}
+	return nil
 }
 
 // BatchRow is one row as stored. It is never JSON: Request and Result are sealed bytes.

@@ -25,7 +25,7 @@ const maxEvent = 8 << 20
 func (a *Adapter) ChatStream(ctx context.Context, t core.Target, req *core.Request) (core.Stream, error) {
 	body, err := encodeStreamRequest(req, t)
 	if err != nil {
-		return nil, &core.VendorError{Kind: core.ErrBadRequest, Message: "bobr: " + err.Error()}
+		return nil, encodeError(err)
 	}
 	hr, err := newRequest(ctx, t, body, "text/event-stream")
 	if err != nil {
@@ -53,7 +53,8 @@ func (a *Adapter) ChatStream(ctx context.Context, t core.Target, req *core.Reque
 
 // encodeStreamRequest is EncodeRequest with "stream": true set, and stream_options set by setStreamOptions:
 // {"include_usage": true} by default, replacing a stream_options the caller sent in Extra, so the vendor
-// reports usage in its last chunk; none at all for a host whose dialect says always or none.
+// reports usage in its last chunk; none at all for a host whose dialect says always or none. A privacy claim's
+// stream or stream_options must hold what is set here (withClaim), else nothing is sent.
 func encodeStreamRequest(req *core.Request, t core.Target) ([]byte, error) {
 	body, err := EncodeRequest(req, t)
 	if err != nil {
@@ -65,7 +66,10 @@ func encodeStreamRequest(req *core.Request, t core.Target) ([]byte, error) {
 	}
 	m["stream"] = json.RawMessage(`true`)
 	setStreamOptions(m, t.Dialect)
-	return json.Marshal(m)
+	if body, err = json.Marshal(m); err != nil {
+		return nil, err
+	}
+	return withClaim(body, t)
 }
 
 // chatStream reads server-sent events from a vendor's answer, by the rules of the HTML standard: lines end

@@ -58,7 +58,8 @@ type wireRequest struct {
 }
 
 // EncodeRequest writes req as an Anthropic Messages body for t. It never asks for a stream.
-// Its error is always a *core.VendorError of kind bad_request.
+// Its error is always a *core.VendorError: kind bad_request, or kind privacy (NotSent) when a privacy claim's body
+// field conflicts with one bobr wrote.
 func EncodeRequest(req *core.Request, t core.Target) ([]byte, error) {
 	return wireEncode(req, t, false)
 }
@@ -138,18 +139,19 @@ func wireEncode(req *core.Request, t core.Target, stream bool) ([]byte, error) {
 	if err != nil {
 		return nil, badRequest("the request could not be written as JSON")
 	}
-	if (req.Format != "anthropic" || len(req.Extra) == 0) && len(t.ExtraBody) == 0 {
+	// tenancy: a privacy claim's request fields go before the caller's Extra, which then cannot undo them. A field
+	// bobr wrote, stream and service_tier included, must hold the claim's value: another fails closed with kind
+	// privacy and NotSent, so nothing is sent and the route tries its next vendor.
+	if body, err = base.WithClaimBody(body, t.ExtraBody); err != nil {
+		return nil, &core.VendorError{Kind: core.ErrPrivacy, NotSent: true,
+			Message: "bobr: the request " + err.Error() + ": the call was not sent"}
+	}
+	if req.Format != "anthropic" || len(req.Extra) == 0 {
 		return body, nil
 	}
 	var top map[string]json.RawMessage
 	if err := json.Unmarshal(body, &top); err != nil {
 		return nil, badRequest("the request could not be written as JSON")
-	}
-	// tenancy: a privacy claim's request fields go before the caller's Extra, which then cannot undo them.
-	for k, v := range t.ExtraBody {
-		if _, written := top[k]; !written && k != "stream" && k != "service_tier" && json.Valid(v) {
-			top[k] = v
-		}
 	}
 	for k, v := range req.Extra {
 		// stream is the adapter's to set, and only the route sets the service tier a call is billed at.

@@ -119,7 +119,7 @@ The write changes nothing, and the CLI exits 5.
 
 ## Privacy request claims
 
-A mapped vendor or route entry can claim zero retention or no training `request`: only for requests that carry certain fields. On a call that needs that property, bobr adds the claim's `request.headers` to the vendor request, and its `request.body` fields at the top level of the object the request mapping builds, for every type the vendor maps. A field the mapping already writes must hold the same JSON value as the claim. When it holds another value, the attempt fails with kind `privacy` before anything is sent, and the route moves on to its next vendor, the default action for that kind:
+A mapped vendor or route entry can claim zero retention or no training `request`: only for requests that carry certain fields. On a call that needs that property, bobr adds the claim's `request.headers` to the vendor request, and its `request.body` fields at the top level of the object the request mapping builds, for every type the vendor maps. A field the mapping already writes must hold the same JSON value as the claim. When it holds another value, the attempt fails with kind `privacy` before anything is sent, so its row has status `refused`, and the route moves on to its next vendor, the default action for that kind:
 
 ```text
 bobr: mapping.evaluation.request writes zdr, which a privacy claim sets to another value: the call was not sent

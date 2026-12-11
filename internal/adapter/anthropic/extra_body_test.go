@@ -6,6 +6,7 @@ package anthropic_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"testing"
 
@@ -14,10 +15,78 @@ import (
 	"github.com/Ken-Technology/bobr/internal/fakevendor"
 )
 
-// anthPrivacyExtra is what a "request" privacy claim adds to the body: zdr, and a field that names the model, which
-// must never replace bobr's own.
+// anthPrivacyExtra is what a "request" privacy claim adds to the body: zdr.
 func anthPrivacyExtra() map[string]json.RawMessage {
-	return map[string]json.RawMessage{"zdr": json.RawMessage(`true`), "model": json.RawMessage(`"other-model"`)}
+	return map[string]json.RawMessage{"zdr": json.RawMessage(`true`)}
+}
+
+// A claim's body field that bobr writes must hold bobr's value: another value is refused with kind privacy before
+// anything is sent, on Chat and ChatStream, never sent without it. stream and service_tier count like any other
+// field: a claim's service_tier goes when the route sets none, and a stream's claim must say stream true. A
+// caller's own stream and service_tier are still never sent, and the call still goes. A security rule.
+func TestClaimBodyConflictIsRefused(t *testing.T) {
+	fv := fakevendor.Start(t)
+	ad := anthropic.New(http.DefaultClient)
+	ctx := context.Background()
+	claim := func(kv ...string) core.Target {
+		tg := anthTarget(fv)
+		tg.ExtraBody = map[string]json.RawMessage{}
+		for i := 0; i < len(kv); i += 2 {
+			tg.ExtraBody[kv[i]] = json.RawMessage(kv[i+1])
+		}
+		return tg
+	}
+	refused := func(what string, err error, key string) {
+		t.Helper()
+		var ve *core.VendorError
+		want := "bobr: the request writes " + key + ", which a privacy claim sets to another value: the call was not sent"
+		if !errors.As(err, &ve) || ve.Kind != core.ErrPrivacy || !ve.NotSent || ve.Message != want {
+			t.Errorf("%s: %v, want a privacy refusal, not sent: %q", what, err, want)
+		}
+	}
+	tg := claim("model", `"other-model"`)
+	_, err := ad.Chat(ctx, tg, anthHello())
+	refused("chat", err, "model")
+	_, err = ad.ChatStream(ctx, tg, anthHello())
+	refused("stream", err, "model")
+	tg = claim("service_tier", `"standard_only"`)
+	tg.ServiceTier = "auto"
+	_, err = ad.Chat(ctx, tg, anthHello())
+	refused("a route service tier the claim contradicts", err, "service_tier")
+	_, err = ad.ChatStream(ctx, claim("stream", `false`), anthHello())
+	refused("a stream whose claim says stream false", err, "stream")
+	// A claim value that is not JSON cannot be sent as declared, so it is refused too, where it was left out before.
+	_, err = ad.Chat(ctx, claim("zdr", `tru`), anthHello())
+	if ve, ok := errors.AsType[*core.VendorError](err); !ok || ve.Kind != core.ErrPrivacy || !ve.NotSent {
+		t.Errorf("a claim value that is not JSON: %v, want a privacy refusal, not sent", err)
+	}
+	if n := len(fv.Requests()); n != 0 {
+		t.Fatalf("%d requests sent, want none", n)
+	}
+
+	// A claim's service_tier goes when the route sets none; a caller's own stream and service_tier never do.
+	req := anthHello()
+	req.Format = "anthropic"
+	req.Extra = map[string]json.RawMessage{"stream": json.RawMessage(`true`), "service_tier": json.RawMessage(`"auto"`)}
+	if _, err := ad.Chat(ctx, claim("service_tier", `"standard_only"`), req); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ad.Chat(ctx, claim("zdr", `true`), req); err != nil {
+		t.Fatal(err)
+	}
+	reqs := fv.Requests()
+	if len(reqs) != 2 {
+		t.Fatalf("requests = %d, want 2", len(reqs))
+	}
+	for i, want := range []any{"standard_only", nil} {
+		var body map[string]any
+		if err := json.Unmarshal(reqs[i].Body, &body); err != nil {
+			t.Fatal(err)
+		}
+		if body["service_tier"] != want || body["stream"] != nil {
+			t.Errorf("request %d body %v: service_tier want %v, and no stream", i, body, want)
+		}
+	}
 }
 
 func TestEncodeExtraBody(t *testing.T) {
