@@ -281,6 +281,23 @@ func TestServeRefusesABadDatabaseURL(t *testing.T) {
 	}
 }
 
+// ServeOn closes the caller's listener when it returns early, so a start that failed leaves the port free.
+func TestServeOnClosesItsListenerOnFailure(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.Config{DatabaseURL: "postgres://%zz", Listen: "127.0.0.1:0", MasterKey: make([]byte, 32)}
+	if err := server.ServeOn(context.Background(), cfg, ln, slog.New(slog.DiscardHandler), "test"); err == nil {
+		t.Fatal("ServeOn with a bad database URL returned nil")
+	}
+	again, err := net.Listen("tcp", ln.Addr().String())
+	if err != nil {
+		t.Fatalf("the port is still held after ServeOn returned: %v", err)
+	}
+	again.Close()
+}
+
 func TestServeStopsRetryingOnCancel(t *testing.T) {
 	// Nothing listens on this port, so the database refuses connections.
 	cfg := config.Config{DatabaseURL: "postgres://postgres:x@" + freePort(t) + "/postgres?sslmode=disable",

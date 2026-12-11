@@ -134,6 +134,19 @@ func (s *Server) Background(ctx context.Context) (stop func()) {
 // stops the background work, closes the ledger and the database and returns
 // nil.
 func Serve(ctx context.Context, cfg config.Config, log *slog.Logger, version string) error {
+	return serve(ctx, cfg, nil, log, version)
+}
+
+// ServeOn is Serve on ln, a listener the caller opened, in place of one on cfg.Listen: the caller holds
+// the port from before Postgres answers, so no other process can take it meanwhile. ServeOn closes ln when
+// it returns.
+func ServeOn(ctx context.Context, cfg config.Config, ln net.Listener, log *slog.Logger, version string) error {
+	defer ln.Close() // after a start that failed; Shutdown has closed it otherwise
+	return serve(ctx, cfg, ln, log, version)
+}
+
+// serve is Serve, on ln when it is not nil.
+func serve(ctx context.Context, cfg config.Config, ln net.Listener, log *slog.Logger, version string) error {
 	st, err := openStore(ctx, cfg.DatabaseURL, log)
 	if err != nil {
 		return err
@@ -144,9 +157,10 @@ func Serve(ctx context.Context, cfg config.Config, log *slog.Logger, version str
 	}
 	// Listen first: a second process on a port that is taken stops here, before its ledger writer takes
 	// the spill file of the process that holds the port.
-	ln, err := net.Listen("tcp", cfg.Listen)
-	if err != nil {
-		return err
+	if ln == nil {
+		if ln, err = net.Listen("tcp", cfg.Listen); err != nil {
+			return err
+		}
 	}
 	srv, err := Build(cfg, st, log, version)
 	if err != nil {

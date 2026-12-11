@@ -37,14 +37,19 @@ import (
 const postgresImage = "postgres:17@sha256:223efeb196329b55b3b9a13db144956411dbc18e727e59f681c3e0aede6475cf"
 
 const (
-	upReadyWait = 30 * time.Second       // how long bobr may take to answer GET /healthz: the first start runs every migration
-	upReadyPoll = 50 * time.Millisecond  // how often bobr up asks
-	upPgWait    = 60 * time.Second       // how long Postgres may take to answer, once its image is on the machine
-	upPgPoll    = 500 * time.Millisecond // how often bobr up asks
-	upStopWait  = 30 * time.Second       // how long docker stop may take
-	upFakeWait  = 10 * time.Second       // how long the fakevendor child may take to print its address
-	upFakeStop  = 5 * time.Second        // how long it may take to stop before it is killed
+	upReadyWait  = 30 * time.Second       // how long bobr may take to answer GET /healthz: the first start runs every migration
+	upReadyPoll  = 50 * time.Millisecond  // how often bobr up asks
+	upPullTries  = 3                      // how many times bobr up runs docker pull before it gives up
+	upStartTries = 5                      // how many times it starts the container while the port Docker picks is in use
+	upPgWait     = 60 * time.Second       // how long Postgres may take to answer, once its image is on the machine
+	upPgPoll     = 500 * time.Millisecond // how often bobr up asks
+	upStopWait   = 30 * time.Second       // how long docker stop may take
+	upFakeWait   = 10 * time.Second       // how long the fakevendor child may take to print its address
+	upFakeStop   = 5 * time.Second        // how long it may take to stop before it is killed
 )
+
+// upPullPause is how long bobr up waits between two docker pulls. Tests shorten it.
+var upPullPause = 5 * time.Second
 
 // upCommand is `bobr up`: bobr in this process, with Postgres in a Docker container it starts, reuses and stops.
 var upCommand localCommand
@@ -143,6 +148,15 @@ func runUp(ctx context.Context, env Env, args []string) int {
 			return fail(env, asJSON, ExitConfig, CodeConfig, "--fake needs the fakevendor binary next to bobr or on PATH; it ships in every release archive", "")
 		}
 	}
+	// The port, before Docker: a port another process holds fails here, before a pull, a container or a key
+	// file, and the server serves on this listener, so no process can take the port while Postgres starts,
+	// nor answer bobr up's GET /healthz in place of this bobr.
+	listen := fmt.Sprintf("127.0.0.1:%d", *port)
+	ln, err := net.Listen("tcp", listen)
+	if err != nil {
+		return fail(env, asJSON, ExitError, CodeLocal, fmt.Sprintf("bobr cannot serve: %v", err), "")
+	}
+	defer ln.Close() // after a start that failed; the server has closed it otherwise
 	pg := newPostgresRunner(env)
 	if err := pg.Check(ctx); err != nil {
 		return fail(env, asJSON, ExitConfig, CodeConfig, fmt.Sprintf("bobr up runs Postgres in Docker, and Docker does not answer: %s. "+
@@ -177,7 +191,6 @@ func runUp(ctx context.Context, env Env, args []string) int {
 	// The server's settings: the user's environment with these on top.
 	url := fmt.Sprintf("http://localhost:%d", *port)
 	base := fmt.Sprintf("http://127.0.0.1:%d", *port) // where bobr up itself reaches the server
-	listen := fmt.Sprintf("127.0.0.1:%d", *port)
 	over := map[string]string{
 		"BOBR_DATABASE_URL":    dbURL,
 		"BOBR_MASTER_KEY":      key,
@@ -201,12 +214,6 @@ func runUp(ctx context.Context, env Env, args []string) int {
 	if err != nil {
 		return fail(env, asJSON, ExitConfig, CodeConfig, err.Error(), "")
 	}
-	// A port another server holds fails here, before bobr up could take that server's /healthz for its own.
-	ln, err := net.Listen("tcp", listen)
-	if err != nil {
-		return fail(env, asJSON, ExitError, CodeLocal, fmt.Sprintf("bobr cannot serve: %v", err), "")
-	}
-	_ = ln.Close()
 	var level slog.Level
 	_ = level.UnmarshalText([]byte(cfg.LogLevel)) // config.Load allows only valid levels
 	log := slog.New(slog.NewJSONHandler(env.Stderr, &slog.HandlerOptions{Level: level}))
@@ -221,7 +228,7 @@ func runUp(ctx context.Context, env Env, args []string) int {
 	srvCtx, srvCancel := context.WithCancel(ctx)
 	defer srvCancel()
 	srv := &upServing{cancel: srvCancel, served: make(chan error, 1)}
-	go func() { srv.served <- server.Serve(srvCtx, cfg, log, env.Version) }()
+	go func() { srv.served <- server.ServeOn(srvCtx, cfg, ln, log, env.Version) }()
 	defer srv.stop()
 
 	if err := upWaitReady(ctx, srv, base); err != nil || ctx.Err() != nil {
@@ -681,23 +688,23 @@ func (d dockerPostgres) Start(ctx context.Context, container, volume, password s
 	_, err := d.docker(ctx, nil, "container", "inspect", "--format", "{{.Id}}", container)
 	switch {
 	case err == nil:
-		if _, err := d.docker(ctx, nil, "start", container); err != nil {
+		_, err := d.docker(ctx, nil, "start", container)
+		if err := d.startAgain(ctx, container, err); err != nil {
 			return "", d.stopAfter(container, fmt.Errorf("docker start %s: %w", container, err))
 		}
 	case noSuch(err):
 		if _, err := d.docker(ctx, nil, "image", "inspect", "--format", "{{.Id}}", postgresImage); err != nil {
 			fmt.Fprintf(d.stderr, "bobr up: pulling %s (first start only)\n", postgresImage)
-			pull := exec.CommandContext(ctx, "docker", "pull", postgresImage)
-			pull.Stdout, pull.Stderr = d.stderr, d.stderr
-			if err := pull.Run(); err != nil {
+			if err := d.pull(ctx); err != nil {
 				return "", fmt.Errorf("docker pull %s: %w", postgresImage, err)
 			}
 		}
 		// POSTGRES_PASSWORD with no value takes the value from docker's own environment, so the password
 		// is not in the process list.
-		if _, err := d.docker(ctx, []string{"POSTGRES_PASSWORD=" + password}, "run", "-d", "--name", container,
+		_, err := d.docker(ctx, []string{"POSTGRES_PASSWORD=" + password}, "run", "-d", "--name", container,
 			"-e", "POSTGRES_USER=bobr", "-e", "POSTGRES_PASSWORD", "-e", "POSTGRES_DB=bobr",
-			"-v", volume+":/var/lib/postgresql/data", "-p", "127.0.0.1::5432", postgresImage); err != nil {
+			"-v", volume+":/var/lib/postgresql/data", "-p", "127.0.0.1::5432", postgresImage)
+		if err := d.startAgain(ctx, container, err); err != nil {
 			return "", d.stopAfter(container, fmt.Errorf("docker run %s: %w", container, err))
 		}
 	default:
@@ -711,6 +718,38 @@ func (d dockerPostgres) Start(ctx context.Context, container, volume, password s
 		return "", d.stopAfter(container, err)
 	}
 	return fmt.Sprintf("postgres://bobr:%s@127.0.0.1:%s/bobr?sslmode=disable", password, port), nil
+}
+
+// startAgain runs docker start again while err, the error of the docker run or docker start before it, is a
+// host port in use, up to upStartTries starts in all, and returns the last error. Docker publishes 5432 on
+// the next port of its range at each start, and rootless Docker does not skip a port another process holds:
+// that start fails, and the next takes the port after it. A docker run whose start failed has made the
+// container.
+func (d dockerPostgres) startAgain(ctx context.Context, container string, err error) error {
+	for try := 2; err != nil && try <= upStartTries && ctx.Err() == nil &&
+		strings.Contains(err.Error(), "address already in use"); try++ {
+		_, err = d.docker(ctx, nil, "start", container)
+	}
+	return err
+}
+
+// pull runs docker pull postgresImage, with its progress on stderr, up to upPullTries times upPullPause
+// apart: a registry fails a request now and then, as Docker Hub's token endpoint does with a 504.
+func (d dockerPostgres) pull(ctx context.Context) error {
+	for try := 1; ; try++ {
+		cmd := exec.CommandContext(ctx, "docker", "pull", postgresImage)
+		cmd.Stdout, cmd.Stderr = d.stderr, d.stderr
+		err := cmd.Run()
+		if err == nil || ctx.Err() != nil || try == upPullTries {
+			return err
+		}
+		fmt.Fprintf(d.stderr, "bobr up: docker pull failed (%v); trying again in %s\n", err, upPullPause)
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(upPullPause):
+		}
+	}
 }
 
 // stopAfter stops the container after a start that failed, with a context of its own, and returns err: a
