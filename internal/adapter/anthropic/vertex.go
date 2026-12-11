@@ -63,11 +63,7 @@ func (a *Adapter) platformPost(ctx context.Context, t core.Target, body []byte, 
 		u += "?" + q.Encode() // sorted by name
 	}
 
-	body, err := vertexBody(body)
-	if err != nil {
-		return nil, err
-	}
-	hr, err := http.NewRequestWithContext(ctx, http.MethodPost, u, bytes.NewReader(body))
+	hr, err := http.NewRequestWithContext(ctx, http.MethodPost, u, bytes.NewReader(body)) // wireEncode made it vertexBody
 	if err != nil {
 		return nil, vertexServer("bobr: the vendor's base URL is not valid")
 	}
@@ -101,7 +97,8 @@ func (a *Adapter) platformPost(ctx context.Context, t core.Target, body []byte, 
 }
 
 // vertexBody is the Messages body as Vertex takes it: no model (the URL names it) and anthropic_version added.
-// Every other field keeps the bytes wireEncode wrote.
+// Every other field keeps the bytes wireEncode wrote. wireEncode calls it before a privacy claim's fields are
+// merged, so a claim field is checked against this body and nothing replaces it later.
 func vertexBody(body []byte) ([]byte, error) {
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(body, &fields); err != nil || fields == nil {

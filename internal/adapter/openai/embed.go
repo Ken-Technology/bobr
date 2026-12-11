@@ -194,10 +194,15 @@ func (a *Adapter) Rerank(ctx context.Context, t core.Target, req *core.RerankReq
 func withClaim(body []byte, t core.Target) ([]byte, error) {
 	out, err := base.WithClaimBody(body, t.ExtraBody)
 	if err != nil {
-		return nil, &core.VendorError{Kind: core.ErrPrivacy, NotSent: true,
-			Message: "bobr: the request " + err.Error() + ": the call was not sent"}
+		return nil, claimRefused(err.Error())
 	}
 	return out, nil
+}
+
+// claimRefused is the error of a privacy claim's field the request cannot carry, why following "the request ":
+// kind privacy and NotSent, so nothing is sent.
+func claimRefused(why string) *core.VendorError {
+	return &core.VendorError{Kind: core.ErrPrivacy, NotSent: true, Message: "bobr: the request " + why + ": the call was not sent"}
 }
 
 // encodeError is the error of a request body that was not built: withClaim's refusal as it is, anything else
