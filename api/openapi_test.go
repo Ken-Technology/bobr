@@ -192,6 +192,8 @@ var routes = []struct{ method, path, role string }{
 	{"POST", "/v1/outcomes", "call"},
 	{"GET", "/admin/v1/outcomes", "read"},
 	{"POST", "/admin/v1/ab/archive/import", "admin"},
+	{"GET", "/admin/v1/ab/archive", "read"},
+	{"GET", "/admin/v1/ab/archive/{name}", "read"},
 
 	// catalog:
 	{"POST", "/admin/v1/catalog/sync", "change"},
@@ -411,6 +413,7 @@ var coreSchemas = map[string]any{
 	"ExperimentSummary": core.ExperimentSummary{}, "ExperimentDetail": core.ExperimentDetail{},
 	"PlanCounts": core.PlanCounts{}, "Plan": core.Plan{},
 	"ABArchiveImportResult": core.ABArchiveResult{}, "ABArchiveRowCounts": core.ABArchiveRowCounts{},
+	"ABArchivePage": core.ABArchivePage{}, "ABArchiveSummary": core.ABArchiveSummary{}, "ABArchiveDetail": core.ABArchiveDetail{},
 
 	// catalog:
 	"FamilySpec":        core.FamilySpec{},
@@ -971,8 +974,13 @@ func TestOpenAPIMessagesDoesNotStream(t *testing.T) {
 func jsonKeys(typ reflect.Type) []string {
 	var keys []string
 	for i := 0; i < typ.NumField(); i++ {
-		name, _, _ := strings.Cut(typ.Field(i).Tag.Get("json"), ",")
+		f := typ.Field(i)
+		name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
 		if name == "-" { // internal: never in the JSON
+			continue
+		}
+		if f.Anonymous && name == "" { // an embedded struct writes its own keys
+			keys = append(keys, jsonKeys(f.Type)...)
 			continue
 		}
 		keys = append(keys, name)

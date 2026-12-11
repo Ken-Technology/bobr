@@ -524,6 +524,9 @@ An experiment is created as a draft with the generic `bobr set experiment <name>
 | `bobr ab history <name>` | `--metric M`, required; `--phase N` | one metric's hourly values over a phase |
 | `bobr ab plan` | `--op O --metric M --mde 0.05`, required; `--alpha` (default 0.05), `--power` (default 0.8), `--share` (default 1), `--since` (default 14d), `--variant` (default every variant), `--unit` (default unit) | the units per arm and the days a 50/50 test needs, from the operation's ledger |
 | `bobr ab replay <name>` | `--suite S`, required; `--phase N` (the newest when left out), `--sample` (default 50, at most 1000) | run every arm of a phase on the same captured inputs, as an eval run of the suite under the replay's spend cap; the phase's report shows the newest replay |
+| `bobr ab archive import <file>` | `--dry-run` | a local command, not an MCP tool: import archived experiments, readouts and assignments from NDJSON; see [The A/B archive](ab-archive.md) |
+| `bobr ab archive list` | `--tenant`, `--kind`, `--limit` (default 50, at most 500), `--cursor` | the archived experiments, newest first, with their readout and assignment counts |
+| `bobr ab archive show <name>` | | one archived experiment: its fields, its arms with their assignments and its oldest 5,000 readouts |
 | `bobr outcome add` | `--name`, required; one of `--unit`, `--tenant`, `--entity` or `--call`; `--value` (default 1), `--at`, `--external-id` | report one outcome by hand, for tests and backfills |
 | `bobr outcome list` | `--name`, `--unit`, `--tenant`, `--entity`, `--since` | list outcomes, newest first |
 

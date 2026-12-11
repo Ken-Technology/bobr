@@ -2261,6 +2261,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/ab/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List archived experiments
+         * @description One page of the A/B archive, newest `origin_at` first, then by name,
+         *     with each experiment's readout and assignment counts. Archived
+         *     experiments are read-only history: nothing on the call path reads
+         *     them. `total` counts every experiment the filters match, across pages.
+         */
+        get: operations["listABArchive"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/ab/archive/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show one archived experiment
+         * @description Every stored field, the oldest 5,000 readouts (`readouts_truncated`
+         *     is true when more are stored) and the assignments per arm.
+         */
+        get: operations["getABArchive"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/mcp": {
         parameters: {
             query?: never;
@@ -7644,6 +7688,8 @@ export interface components {
         };
         ExperimentList: {
             experiments: components["schemas"]["ExperimentSummary"][];
+            /** @description How many experiments the project's A/B archive holds (GET /admin/v1/ab/archive). None of them is in experiments. */
+            archived?: number;
         };
         ReportHistory: {
             points: components["schemas"]["ReportPoint"][];
@@ -9158,6 +9204,78 @@ export interface components {
             inserted: number;
             /** @description Rows whose external_id the project's archive already held. */
             skipped: number;
+        };
+        ABArchivePage: {
+            experiments: components["schemas"]["ABArchiveSummary"][];
+            /** @description Every archived experiment the filters match, across pages. */
+            total: number;
+            /** @description The cursor of the next page; empty on the last page. */
+            next_cursor: string;
+        };
+        ABArchiveSummary: {
+            name: string;
+            tenant: string;
+            kind: string;
+            title: string;
+            status: string;
+            primary_metric: string;
+            /** @description How many arms the experiment has. */
+            arms: number;
+            /** Format: date-time */
+            started_at: string | null;
+            /** Format: date-time */
+            ended_at: string | null;
+            /** Format: date-time */
+            origin_at: string;
+            origin_by: string;
+            readouts: number;
+            assignments: number;
+            /** @description Always true; an archived experiment is history. */
+            read_only: boolean;
+        };
+        ABArchiveDetail: {
+            name: string;
+            tenant?: string;
+            kind?: string;
+            title?: string;
+            hypothesis?: string;
+            primary_metric?: string;
+            arms: {
+                name: string;
+                control?: boolean;
+                description?: string;
+                config?: Record<string, never>;
+            }[];
+            status?: string;
+            decision?: Record<string, never>;
+            /** Format: date-time */
+            started_at?: string;
+            /** Format: date-time */
+            ended_at?: string;
+            /** Format: date-time */
+            origin_at: string;
+            origin_by?: string;
+            meta?: Record<string, never>;
+            external_id: string;
+            /** Format: date-time */
+            imported_at: string;
+            imported_by: string;
+            /** @description Always true; an archived experiment is history. */
+            read_only: boolean;
+            /** @description The oldest readouts first, at most 5,000. */
+            readouts: {
+                experiment: string;
+                /** Format: date-time */
+                at: string;
+                payload: Record<string, never>;
+                external_id: string;
+            }[];
+            /** @description True when more readouts are stored than readouts holds. */
+            readouts_truncated: boolean;
+            /** @description How many units each arm got, by arm name. */
+            assignments_by_arm: {
+                [key: string]: number;
+            };
         };
         /** @description A JSON-RPC 2.0 request, notification or response. */
         JSONRPCMessage: {
@@ -18639,6 +18757,65 @@ export interface operations {
             400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+        };
+    };
+    listABArchive: {
+        parameters: {
+            query?: {
+                /** @description Only this tenant's experiments. */
+                tenant?: string;
+                /** @description Only experiments of this kind. */
+                kind?: string;
+                /** @description Page size. Default 50, max 500. */
+                limit?: components["parameters"]["Limit"];
+                /** @description The next_cursor of the page before. */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of archived experiments. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ABArchivePage"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getABArchive: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The archived experiment's name, with "/" sent as %2F. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The archived experiment. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ABArchiveDetail"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     mcp: {

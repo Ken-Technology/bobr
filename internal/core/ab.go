@@ -800,4 +800,12 @@ type ABStore interface {
 	// ImportABArchive writes an import of the A/B archive, experiments first, 1,000 rows per transaction, as by.
 	// With dryRun it writes nothing: every chunk runs in one transaction that rolls back.
 	ImportABArchive(ctx context.Context, project, by string, in ABArchiveImport, dryRun bool) (ABArchiveResult, error)
+	// CountABArchive answers how many experiments the project's A/B archive holds.
+	CountABArchive(ctx context.Context, project string) (int64, error)
+	// ListABArchive answers one page of the project's A/B archive, newest origin_at first, then by name. A cursor
+	// this did not return is ErrInvalid.
+	ListABArchive(ctx context.Context, project string, f ABArchiveFilter) (ABArchivePage, error)
+	// GetABArchive answers one archived experiment with its oldest maxReadouts readouts; ErrNotFound when the
+	// archive holds no such name.
+	GetABArchive(ctx context.Context, project, name string, maxReadouts int) (*ABArchiveDetail, error)
 }
