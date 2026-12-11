@@ -127,6 +127,9 @@ export interface paths {
          *     `invalid`; deleting an object that something still uses answers 409
          *     `conflict` and names the users. Problems already in the registry do
          *     not block a write.
+         *     A key below `change` (a `call` key), or below `admin` on a locked
+         *     prompt, that holds the grant `prompts:<entry>` may PUT a prompt that
+         *     entry covers (a prompt name, or a prefix ending in `/`).
          */
         put: operations["putObject"];
         post?: never;
@@ -3245,6 +3248,9 @@ export interface paths {
          *     `forbidden` below it). A failed advisory check never refuses: it is
          *     answered in `warnings`. With `dry_run=true`, nothing is written. A
          *     label that already names `version` answers `no_change`.
+         *     A key below `change` (a `call` key), or below `admin` on a locked
+         *     prompt, that holds the grant `prompts:<entry>` may move a label of a
+         *     prompt that entry covers; a protected label still runs its checks.
          */
         put: operations["setPromptLabel"];
         post?: never;
@@ -3326,6 +3332,11 @@ export interface paths {
          *     unless `force` is set. With `prune_prefix`, a live prompt under that
          *     prefix that the body does not hold is deleted. With `dry_run=true`,
          *     nothing is written and each result holds its diff.
+         *     A key below `change` (a `call` key) that holds a grant
+         *     `prompts:<entry>` may push the prompts its grants cover, locked ones
+         *     included: a push holding any other prompt, or a `prune_prefix`,
+         *     answers 403 `forbidden` and writes nothing. On a `change` key the
+         *     grant lets it write the locked prompts it covers.
          */
         post: operations["pushPrompts"];
         delete?: never;

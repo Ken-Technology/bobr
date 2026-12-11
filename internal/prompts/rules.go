@@ -44,7 +44,9 @@ func (b *batch) rules() error {
 	return nil
 }
 
-// lockRule refuses a write below admin that changes a locked prompt or its labels. CheckMove's write skips it.
+// lockRule refuses a write below admin that changes a locked prompt or its labels. CheckMove's write skips it, and
+// so does a write that is neither a delete nor a revert by a key whose prompts grant covers the prompt
+// (core.PromptsGrantCovers on the put's ActorGrants, which only the routes a prompts grant opens set).
 func (b *batch) lockRule() error {
 	if b.marked {
 		return nil
@@ -53,6 +55,9 @@ func (b *batch) lockRule() error {
 	for _, p := range b.puts {
 		if p.Kind != core.KindPrompt && p.Kind != core.KindPromptLabels || p.ActorRole == core.RoleAdmin || b.change(p.Kind, p.Name) == nil {
 			continue
+		}
+		if !p.Delete && p.RevertOf == nil && core.PromptsGrantCovers(p.ActorGrants, p.Name) {
+			continue // prompts: a prompts:<entry> grant writes the prompts it covers, locked or not
 		}
 		if locked(b.after.settings, p.Name) {
 			msgs = append(msgs, fmt.Sprintf("prompt %s is locked; only an admin may change it or its labels", p.Name))

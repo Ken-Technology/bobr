@@ -64,7 +64,7 @@ func checkKeyBinding(key core.APIKey) error {
 	}
 	for i, g := range key.Grants {
 		if !core.ValidGrant(g) {
-			return core.Errorf(core.ErrInvalid, "grant must be tenant_keys, budget-limits:<budget> or rate-limits:<rate limit>, not %q", g)
+			return core.Errorf(core.ErrInvalid, "grant must be tenant_keys, budget-limits:<budget>, rate-limits:<rate limit> or prompts:<prompt or prefix/>, not %q", g)
 		}
 		if slices.Contains(key.Grants[:i], g) {
 			return core.Errorf(core.ErrInvalid, "grant %s is given twice", g)

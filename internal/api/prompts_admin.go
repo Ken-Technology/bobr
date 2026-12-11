@@ -302,8 +302,8 @@ func (a *API) getPrompt(w http.ResponseWriter, r *http.Request) {
 
 // setPromptLabel serves PUT /admin/v1/prompts/{name}/labels/{label}: it moves the label to a version, a write of the
 // prompt's whole prompt_labels object. A locked prompt is refused below admin before anything else is read, as the
-// guard's lock rule refuses it (CheckMove's write skips that rule). A protected label runs the checks first, for
-// every caller.
+// guard's lock rule refuses it (CheckMove's write skips that rule), unless a prompts grant of the caller covers it. A
+// protected label runs the checks first, for every caller.
 func (a *API) setPromptLabel(w http.ResponseWriter, r *http.Request) {
 	in, ok := a.promptLabelWrite(w, r)
 	if !ok {
@@ -326,7 +326,8 @@ func (a *API) setPromptLabel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx, label, version := r.Context(), r.PathValue("label"), *body.Version
-	if !RoleAtLeast(principal(r).Role, core.RoleAdmin) {
+	grants := principal(r).Grants
+	if !RoleAtLeast(principal(r).Role, core.RoleAdmin) && !core.PromptsGrantCovers(grants, in.Name) {
 		locked, err := prompts.Locked(ctx, a.p.Store, in.Project, in.Name)
 		if err != nil {
 			a.writeStoreError(w, FormatAdmin, err)
@@ -338,6 +339,7 @@ func (a *API) setPromptLabel(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	in.ActorGrants = grants // prompts: the guard's lock rule lets a move the grant covers through
 	var warnings []core.CheckResult
 	protected, err := prompts.Protected(ctx, a.p.Store, in.Project, label)
 	if err != nil {

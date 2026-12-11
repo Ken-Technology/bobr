@@ -110,10 +110,10 @@ func TestCreateKeyBindingRules(t *testing.T) {
 	}
 
 	msgs := map[string]core.APIKey{
-		"tenant must be at most 256 bytes of plain text":                                             {Role: core.RoleCall, Tenant: "a\x7f"},
-		`grant must be tenant_keys, budget-limits:<budget> or rate-limits:<rate limit>, not "bogus"`: {Role: core.RoleCall, Grants: []string{"bogus"}},
-		"grant tenant_keys is given twice":                                                           {Role: core.RoleChange, Grants: []string{core.GrantTenantKeys, core.GrantTenantKeys}},
-		"tenant and grants are allowed only on call and change keys":                                 {Role: core.RoleRead, Grants: []string{core.GrantTenantKeys}},
+		"tenant must be at most 256 bytes of plain text": {Role: core.RoleCall, Tenant: "a\x7f"},
+		`grant must be tenant_keys, budget-limits:<budget>, rate-limits:<rate limit> or prompts:<prompt or prefix/>, not "bogus"`: {Role: core.RoleCall, Grants: []string{"bogus"}},
+		"grant tenant_keys is given twice":                           {Role: core.RoleChange, Grants: []string{core.GrantTenantKeys, core.GrantTenantKeys}},
+		"tenant and grants are allowed only on call and change keys": {Role: core.RoleRead, Grants: []string{core.GrantTenantKeys}},
 	}
 	for want, k := range msgs {
 		k.ID, k.Project, k.Name, k.Prefix = core.NewID(), "demo", "refused", "bobr_refused"

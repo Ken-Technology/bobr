@@ -92,6 +92,15 @@ curl -X PATCH "$BOBR_URL/admin/v1/objects/settings/project" \
 
 Here `support/tone` is locked, and so is `legal/terms`, but `support/tone2` and `support/reply-system` are not. A write below `admin` to a locked prompt or its labels is refused with 403 `forbidden`: `prompt support/tone is locked; only an admin may change it or its labels`. The checks still run for admins on the label route, and anyone who can read may still run `bobr prompt check` on a locked prompt.
 
+**A key that writes one prefix.** A sync job or an app that owns a set of prompts can keep them locked and still push them, without an admin key. An admin gives a `call` key the grant `prompts:<entry>`, where `<entry>` is written like a `prompts.locked` entry: a prompt name, or a prefix ending in `/`. That key may write new versions of the prompts the entry covers and move their labels, locked or not, with `bobr prompt push`, `bobr prompt set` and `bobr prompt label set`, and nothing else:
+
+```sh
+SYNC_KEY=$(bobr key create support-sync --role call --grant prompts:support/ --reason "CI pushes the support/ prompts" --json | jq -r .key)
+BOBR_KEY=$SYNC_KEY bobr prompt push --dir prompts --prefix support/ --reason "deploy 4f2a9c1"
+```
+
+A push that holds one prompt outside the grant writes nothing and answers 403 `forbidden` (exit 5). A delete, a revert, `--prune`, `--force`, any other prompt, any other object and the settings stay closed to it, a protected label still runs its checks, and a key bound to a tenant cannot use the grant. On a `change` key the grant adds the locked prompts it covers to what the role already writes. The change row names the key, as for any write.
+
 Locking and unlocking are settings writes, so they need `admin` too.
 
 ## Agents and production

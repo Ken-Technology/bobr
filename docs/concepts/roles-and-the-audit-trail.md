@@ -12,7 +12,7 @@ A key or a member has one of four roles, each including the one before it ([Proj
 
 | Role | What it may write |
 | -- | -- |
-| `call` | a model pick for a tenant or an entity, among the models the operation allows, and with the `tenant_keys` grant a tenant's own vendor keys; otherwise only the app's routes: gateway calls, ledger reports, outcomes, traces and evaluations, prompt fetches and the config an SDK keeps for an outage |
+| `call` | a model pick for a tenant or an entity, among the models the operation allows, and with the `tenant_keys` grant a tenant's own vendor keys, and with a `prompts:<entry>` grant the prompts that entry covers, locked ones included; otherwise only the app's routes: gateway calls, ledger reports, outcomes, traces and evaluations, prompt fetches and the config an SDK keeps for an outage |
 | `read` | nothing: it reads the registry, the ledger, spend and the trail |
 | `change` | models, model families, groups, operations, overrides, prompts, experiments, eval suites and alerts, and reverts of those |
 | `admin` | everything: also vendors, vendor keys, API keys, secrets, project settings and members, capture settings, the sensitive flag and privacy claims |

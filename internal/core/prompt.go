@@ -181,6 +181,18 @@ func ValidPromptName(s string) bool {
 	return true
 }
 
+// ValidPromptEntry reports whether entry is a prompt name, or a prompt name followed by "/" (a prefix): what an
+// entry of the project settings' prompts.locked and the grant prompts:<entry> take.
+func ValidPromptEntry(entry string) bool {
+	return ValidPromptName(entry) || (strings.HasSuffix(entry, "/") && ValidPromptName(strings.TrimSuffix(entry, "/")))
+}
+
+// PromptEntryMatches reports whether entry covers prompt name: entry is name, or a prefix ending in "/" that name
+// starts with. prompts.locked and the grant prompts:<entry> both match this way.
+func PromptEntryMatches(entry, name string) bool {
+	return entry == name || (strings.HasSuffix(entry, "/") && strings.HasPrefix(name, entry))
+}
+
 // ValidPromptLabel reports whether s is a label name: 1 to 64 bytes of a-z, 0-9, _ and -, not "latest",
 // and not "v" followed only by digits, which reads as a version.
 func ValidPromptLabel(s string) bool {
@@ -353,7 +365,7 @@ func (s *PromptSettings) validate(p *problems) {
 		}
 	}
 	for _, entry := range s.Locked {
-		if !ValidPromptName(entry) && !(strings.HasSuffix(entry, "/") && ValidPromptName(strings.TrimSuffix(entry, "/"))) {
+		if !ValidPromptEntry(entry) {
 			p.add("prompts.locked", "%q is not a prompt name or a prefix ending in /", entry)
 		}
 	}

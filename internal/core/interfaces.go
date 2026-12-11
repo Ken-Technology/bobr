@@ -118,6 +118,7 @@ type PutObject struct {
 	Actor           string
 	ActorKind       string   // "key" | "user" | "system"
 	ActorRole       Role4Key // the caller's role; "" for a write bobr makes itself
+	ActorGrants     []string // prompts: the caller's grants on a write a prompts grant may open; nil otherwise
 	OnBehalfOf      string
 	ExpectedVersion *int64 // nil means do not check
 	RevertOf        *int64

@@ -31,8 +31,8 @@ const maxAuditField = 1000
 
 // audited reads what every audited write takes: X-Bobr-Reason (required), X-Bobr-On-Behalf-Of and ?dry_run.
 // A write by the change role names who it is for: a key must send X-Bobr-On-Behalf-Of, and a signed-in person
-// who sends none acts for themselves. A call key's tenant writes (picks, tenant keys, a budget grant) are for its
-// tenant and need none. Each header must be at most 1,000 bytes of valid UTF-8 with no control characters.
+// who sends none acts for themselves. A call key's writes (picks, tenant keys, a budget or prompts grant) need
+// none. Each header must be at most 1,000 bytes of valid UTF-8 with no control characters.
 func audited(r *http.Request) (reason, onBehalfOf string, dryRun bool, err error) {
 	reason = strings.TrimSpace(r.Header.Get(core.HeaderReason))
 	onBehalfOf = strings.TrimSpace(r.Header.Get(core.HeaderOnBehalf))
@@ -119,6 +119,9 @@ func (a *API) putObject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in.Spec, in.ExpectedVersion = body.Spec, body.ExpectedVersion
+	if in.Kind == core.KindPrompt {
+		in.ActorGrants = principal(r).Grants // prompts: a prompts grant writes a version of a prompt it covers
+	}
 	a.writeObject(w, r, in)
 }
 

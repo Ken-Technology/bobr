@@ -82,6 +82,13 @@ func (a *API) pushPrompts(w http.ResponseWriter, r *http.Request) {
 		writeError(w, FormatAdmin, http.StatusForbidden, "forbidden", "force needs an admin key")
 		return
 	}
+	// prompts: a key below change reached this route on a prompts grant (promptsGrantRoute).
+	if !RoleAtLeast(p.Role, core.RoleChange) {
+		if msg := promptsGrantPushRefusal(p, body); msg != "" {
+			writeError(w, FormatAdmin, http.StatusForbidden, "forbidden", msg)
+			return
+		}
+	}
 	for i := range body.Prompts {
 		pp := &body.Prompts[i]
 		pp.OriginBy = strings.TrimSpace(pp.OriginBy)
@@ -103,7 +110,7 @@ func (a *API) pushPrompts(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	put := func(kind core.Kind, name string, expected int64) core.PutObject {
 		return core.PutObject{Project: p.Project, Kind: kind, Name: name, Reason: reason, Actor: p.Name, ActorKind: p.Kind,
-			ActorRole: p.Role, OnBehalfOf: onBehalfOf, ExpectedVersion: &expected}
+			ActorRole: p.Role, ActorGrants: p.Grants, OnBehalfOf: onBehalfOf, ExpectedVersion: &expected}
 	}
 
 	// Read: each pushed prompt and its labels as they are now.

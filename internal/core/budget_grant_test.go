@@ -46,3 +46,42 @@ func TestValidGrant(t *testing.T) {
 		t.Errorf("RateLimitsGrant = %q", g)
 	}
 }
+
+// ValidGrant knows prompts:<entry>, entry a prompt name or a prefix ending in /; PromptsGrantCovers matches an entry
+// as prompts.locked does.
+func TestPromptsGrant(t *testing.T) {
+	for _, g := range []string{"prompts:support/", "prompts:support/tone", "prompts:agents/support/", PromptsGrant("a")} {
+		if !ValidGrant(g) {
+			t.Errorf("ValidGrant(%q) = false, want true", g)
+		}
+	}
+	for _, g := range []string{"prompts:", "prompts:/", "prompts:Support/", "prompts:support//", "prompts:a/../b", "prompts:support/*", "prompts"} {
+		if ValidGrant(g) {
+			t.Errorf("ValidGrant(%q) = true, want false", g)
+		}
+	}
+	if g := PromptsGrant("support/"); g != "prompts:support/" {
+		t.Errorf("PromptsGrant = %q", g)
+	}
+	grants := []string{GrantTenantKeys, "prompts:support/", "prompts:legal/terms"}
+	for _, c := range []struct {
+		name string
+		want bool
+	}{
+		{"support/tone", true},
+		{"support/a/b", true},
+		{"support", false},
+		{"supportx/a", false},
+		{"legal/terms", true},
+		{"legal/terms2", false},
+		{"legal/terms/x", false},
+		{"billing/x", false},
+	} {
+		if got := PromptsGrantCovers(grants, c.name); got != c.want {
+			t.Errorf("PromptsGrantCovers(%v, %q) = %v, want %v", grants, c.name, got, c.want)
+		}
+	}
+	if PromptsGrantCovers(nil, "support/tone") || PromptsGrantCovers([]string{"budget-limits:support"}, "support") {
+		t.Error("a key with no prompts grant covers no prompt")
+	}
+}

@@ -66,7 +66,7 @@ Pull writes only inside its folder. A prompt name cannot hold `..`, an empty seg
 bobr prompt push --dir prompts --reason "Import the support prompts"
 ```
 
-sends every file in one request, `POST /admin/v1/prompts/push` (role `change`), which writes them in one transaction: all of them or none. For each prompt:
+sends every file in one request, `POST /admin/v1/prompts/push` (role `change`, or a `call` key with the grant `prompts:<entry>` for the prompts that entry covers ([Locks](prompts-promotion.md#locks))), which writes them in one transaction: all of them or none. For each prompt:
 
 | The file | What happens |
 | -- | -- |
@@ -215,4 +215,4 @@ The pull goes into a fresh folder, so a prompt deleted in bobr leaves the copy o
 - Prompt text is configuration, and every `read` key can read it, as the copy's key does. Never put a secret in a prompt: send it as a variable value, or keep it out of the model's input.
 - bobr holds no git credentials and no git client. The copy runs in the project's own workflow, with that workflow's token.
 - Pull writes only inside its folder, and push reads only inside its folder.
-- Every push writes through the same checks as any other prompt write: a delete of a prompt in use, a locked prompt or a protected label is refused the same way.
+- Every push writes through the same checks as any other prompt write: a delete of a prompt in use, a locked prompt or a protected label is refused the same way. A key with the grant `prompts:<entry>` may push the locked prompts that entry covers, and nothing else ([Locks](prompts-promotion.md#locks)).

@@ -5,7 +5,6 @@ package prompts
 
 import (
 	"slices"
-	"strings"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 )
@@ -19,7 +18,7 @@ func locked(settings *core.PromptSettings, name string) bool {
 		return false
 	}
 	for _, entry := range settings.Locked {
-		if entry == name || (strings.HasSuffix(entry, "/") && strings.HasPrefix(name, entry)) {
+		if core.PromptEntryMatches(entry, name) {
 			return true
 		}
 	}

@@ -21,14 +21,38 @@ func RateLimitsGrant(name string) string {
 	return GrantRateLimitsPrefix + name
 }
 
-// ValidGrant reports whether g is a grant bobr knows: GrantTenantKeys, or GrantBudgetLimitsPrefix or
-// GrantRateLimitsPrefix followed by a ValidName.
+// GrantPromptsPrefix starts the grant that lets a key below admin write the prompts one entry covers, locked ones
+// included: new versions and label moves, never a delete, a prune, a revert or a forced push.
+const GrantPromptsPrefix = "prompts:"
+
+// PromptsGrant is the grant for the prompts entry covers: "prompts:" + entry, where entry is a prompt name or a
+// prefix ending in "/" (ValidPromptEntry).
+func PromptsGrant(entry string) string {
+	return GrantPromptsPrefix + entry
+}
+
+// PromptsGrantCovers reports whether grants hold a prompts grant whose entry covers prompt name
+// (PromptEntryMatches).
+func PromptsGrantCovers(grants []string, name string) bool {
+	for _, g := range grants {
+		if entry, ok := strings.CutPrefix(g, GrantPromptsPrefix); ok && PromptEntryMatches(entry, name) {
+			return true
+		}
+	}
+	return false
+}
+
+// ValidGrant reports whether g is a grant bobr knows: GrantTenantKeys, GrantBudgetLimitsPrefix or
+// GrantRateLimitsPrefix followed by a ValidName, or GrantPromptsPrefix followed by a ValidPromptEntry.
 func ValidGrant(g string) bool {
 	if g == GrantTenantKeys {
 		return true
 	}
 	if budget, ok := strings.CutPrefix(g, GrantBudgetLimitsPrefix); ok {
 		return ValidName(budget)
+	}
+	if entry, ok := strings.CutPrefix(g, GrantPromptsPrefix); ok {
+		return ValidPromptEntry(entry)
 	}
 	name, ok := strings.CutPrefix(g, GrantRateLimitsPrefix)
 	return ok && ValidName(name)
