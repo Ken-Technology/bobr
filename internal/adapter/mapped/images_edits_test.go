@@ -46,4 +46,21 @@ func TestImageEditsNeedReqImages(t *testing.T) {
 	if !errors.As(err, &ve) || ve.Kind != core.ErrBadRequest || len(got()) != 0 {
 		t.Fatalf("no image mapping: %v, %d requests", err, len(got()))
 	}
+
+	// A generation has no req.images or req.mask, so a mapping that serves both guards them with has(), as the
+	// docs say: the edit sends its references and the mask, the generation neither.
+	both := spec(`{"prompt": req.prompt, "refs": has(req.images) ? req.images.map(i, i.url) : [],` +
+		` "mask": has(req.mask) ? req.mask.url : ""}`)
+	for _, c := range []struct {
+		req  *core.ImageRequest
+		want string
+	}{
+		{&masked, `{"mask":"data:image/png;base64,aGk=","prompt":"a mug","refs":["data:image/png;base64,aGk="]}`},
+		{&core.ImageRequest{Prompt: "a mug"}, `{"mask":"","prompt":"a mug","refs":[]}`},
+	} {
+		url, got = testVendor(t, 200, []byte(`{"data": [{"b64": "aGk="}]}`))
+		if _, err := New(nil).Image(ctx, target(url, both), c.req); err != nil || len(got()) != 1 || string(got()[0].Body) != c.want {
+			t.Fatalf("guarded mapping: %v %+v", err, got())
+		}
+	}
 }

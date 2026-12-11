@@ -2429,7 +2429,8 @@ paths:
       description: >-
         Makes images from a prompt and 1 to 16 reference images, with an optional mask, in OpenAI's JSON format
         (images as image_url objects; a multipart body is refused). Each image_url, an http or https URL or a
-        base64 data URI of an image, goes to the vendor as the caller sent it: bobr never fetches or decodes it.
+        base64 data URI of an image, goes to the vendor exactly as the caller sent it: bobr never fetches a URL,
+        and only checks that a data URI decodes to an image.
         The body may be as large as the media limit (BOBR_MEDIA_MAX_BYTES, 100 MiB by default). An edit is an
         image call: it is routed, priced per image, budgeted and captured as a generation is, and the answer is
         the generation's. The capture holds a descriptor (a data URI's media type, size and SHA-256, or a URL's

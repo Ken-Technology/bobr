@@ -54,7 +54,7 @@ func TestImageEditsRoute(t *testing.T) {
 			t.Fatalf("row %+v", row)
 		}
 		req, _ := mediaCapture(t, srv, row.ID)
-		if strings.Contains(req, "base64") || strings.Contains(req, "s3cret") || strings.Contains(req, "image_url") {
+		if strings.Contains(req, "base64") || strings.Contains(req, "s3cret") || strings.Contains(req, "/b.png") {
 			t.Errorf("the captured request holds an image: %s", req)
 		}
 		in := core.CapturedMedia{Role: "input", MIME: "image/png", Size: int64(len(png)), SHA256: sha256Hex(png)}

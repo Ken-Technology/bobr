@@ -38,6 +38,13 @@ func (a *API) imageCall(w http.ResponseWriter, r *http.Request, edit bool) {
 	limit := int64(maxImageBody)
 	if edit {
 		limit = a.mediaMaxBytes() // reference images can come as data URIs
+		// A multipart edit (OpenAI's older form) is refused before its body, which may be large, is read.
+		if strings.HasPrefix(strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Type"))), "multipart/") {
+			in := callInputFrom(r)
+			in.Type = core.TypeImage
+			a.refuse(w, FormatOpenAI, in, http.StatusBadRequest, "invalid", "send a JSON body: images as image_url")
+			return
+		}
 	}
 	body, ok := a.readCallBodyLimit(w, r, FormatOpenAI, core.TypeImage, limit)
 	if !ok {
@@ -45,10 +52,6 @@ func (a *API) imageCall(w http.ResponseWriter, r *http.Request, edit bool) {
 	}
 	in := callInputFrom(r)
 	in.Type = core.TypeImage // first, so a refused body leaves an image row
-	if edit && strings.HasPrefix(strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Type"))), "multipart/") {
-		a.refuse(w, FormatOpenAI, in, http.StatusBadRequest, "invalid", "send a JSON body: images as image_url")
-		return
-	}
 	req, model, err := imageRequest(body, edit)
 	if err != nil {
 		a.refuse(w, FormatOpenAI, in, http.StatusBadRequest, "invalid", err.Error())

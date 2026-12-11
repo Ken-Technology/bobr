@@ -26,7 +26,7 @@ type ImageRequest struct {
 	Background     string `json:"background,omitempty"`
 	OutputFormat   string `json:"output_format,omitempty"`
 	// Images are the reference images of an edit, each the caller's image_url (an http(s) URL or a base64 data
-	// URI) in URL. bobr never fetches or decodes them: they go to the vendor as sent. Empty for a generation.
+	// URI) in URL. bobr never fetches them or changes them: they go to the vendor as sent. Empty for a generation.
 	Images []MediaInput `json:"images,omitempty"`
 	Mask   *MediaInput  `json:"mask,omitempty"` // the edit's mask, as Images; nil for none
 }

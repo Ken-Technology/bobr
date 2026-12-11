@@ -105,7 +105,7 @@ curl -s "$BOBR_URL/v1/images/generations" -H "Authorization: Bearer $BOBR_KEY" \
 
 `n` is 1 to 10. A body with `images` or `mask` answers 400: reference images go to the edits route.
 
-**Image edits.** `POST /v1/images/edits` takes the prompt and the generation fields plus `images`, 1 to 16 reference images, and an optional `mask`, each `{"image_url": "..."}`: an `http` or `https` URL, or a base64 data URI of an `image/*` type. The body is JSON only (a multipart body answers 400) and may be as large as the media limit (`BOBR_MEDIA_MAX_BYTES`, 100 MiB by default). Each `image_url` goes to the vendor as you sent it: bobr never fetches or decodes it. The capture keeps an `input` descriptor in place of each reference image, then the mask: a data URI's media type, size and SHA-256, or a URL's host only. An edit is priced, routed and budgeted as a generation.
+**Image edits.** `POST /v1/images/edits` takes the prompt and the generation fields plus `images`, 1 to 16 reference images, and an optional `mask`, each `{"image_url": "..."}`: an `http` or `https` URL, or a base64 data URI of an `image/*` type. The body is JSON only (a multipart body answers 400) and may be as large as the media limit (`BOBR_MEDIA_MAX_BYTES`, 100 MiB by default). Each `image_url` goes to the vendor exactly as you sent it: bobr never fetches a URL, and only checks that a data URI decodes to an image. The capture keeps an `input` descriptor in place of each reference image, then the mask: a data URI's media type, size and SHA-256, or a URL's host only. An edit is priced, routed and budgeted as a generation.
 
 ```sh
 curl -s "$BOBR_URL/v1/images/edits" -H "Authorization: Bearer $BOBR_KEY" \
@@ -114,7 +114,7 @@ curl -s "$BOBR_URL/v1/images/edits" -H "Authorization: Bearer $BOBR_KEY" \
        "images": [{"image_url": "https://img.example.com/mug.png"}, {"image_url": "data:image/png;base64,iVBORw0KGgo..."}]}'
 ```
 
-Which adapters serve an edit: `openai` posts the JSON edit body to the vendor's `/images/edits`; `mapped` serves it only when its image mapping's `request` reads `req.images` (and `req.mask`, for an edit with a mask); every other adapter, `wire` included, answers `unavailable` before any call, so the route goes on to its next vendor and a reference image is never dropped.
+Which adapters serve an edit: `openai` posts the JSON edit body to the vendor's `/images/edits`; `mapped` serves it only when its image mapping's `request` reads `req.images` (and `req.mask`, for an edit with a mask); every other adapter, `wire` included, answers `unavailable` before any call, so the route goes on to its next vendor and a reference image is never dropped. That refusal is a failed attempt like any `unavailable` answer: it writes its row and counts toward the vendor's circuit for that model, so send edits to a model whose route starts with a vendor that serves them.
 
 ## What every type shares
 

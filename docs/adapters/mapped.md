@@ -57,7 +57,7 @@ The vendor's static `query` and `headers` go on every request, and the key goes 
 
 **The variables.**
 
-- `req` is the canonical request as JSON: the body the caller sent to bobr's route, as a map. Numbers are doubles. For transcription, the media is `req.url`: its URL, which bobr never fetches, or a data URI of its bytes. For image, an edit's reference images are `req.images` (`[{"url": ...}]`, each an http(s) URL or a data URI, never fetched) and its mask `req.mask` (`{"url": ...}`); a mapping whose `request` does not name `req.images` answers an edit `unavailable`, and one that does not name `req.mask` answers an edit with a mask `unavailable`, before any call.
+- `req` is the canonical request as JSON: the body the caller sent to bobr's route, as a map. Numbers are doubles. For transcription, the media is `req.url`: its URL, which bobr never fetches, or a data URI of its bytes. For image, an edit's reference images are `req.images` (`[{"url": ...}]`, each an http(s) URL or a data URI, never fetched) and its mask `req.mask` (`{"url": ...}`). A generation has neither key, so a mapping that serves both guards them: `has(req.images) ? req.images.map(i, i.url) : []`. A mapping whose `request` does not name `req.images` answers an edit `unavailable`, and one that does not name `req.mask` answers an edit with a mask `unavailable`, before any call.
 - `resp` is the vendor's answer: `resp.status` (an int), `resp.headers` (by lower-case name, the first value of each) and `resp.body` (the JSON value, or the text when the body is not JSON).
 - `model` is the vendor's model id, a string. It is `""` when a sample runs.
 
