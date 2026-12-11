@@ -160,6 +160,32 @@ func TestReserveSkipRowIsRefused(t *testing.T) {
 	}
 }
 
+// TestReserveMessageOnASensitiveRow: a sensitive operation's rows keep no error message, but a reserve skip or cut
+// keeps bobr's fixed text, which holds nothing of the call: without it the row reads as the vendor's own timeout.
+func TestReserveMessageOnASensitiveRow(t *testing.T) {
+	srv, fakeA, _ := reserveRoute(t, "")
+	srv.MustCLI(t, "op", "add", "support.secret", "--group", "support", "--model", "small-1", "--sensitive")
+	const chatBody = `{"model":"small-1","messages":[{"role":"user","content":"Say hi"}]}`
+	fakeA.Script(fakevendor.Reply{Delay: 1500 * time.Millisecond})
+	for _, c := range []struct {
+		name, reserve, deadline, message string
+	}{
+		{"skipped", "5000", "5000", "skipped"},
+		{"cut", "300", "1000", "cut short"},
+	} {
+		resp, body := srv.Do(t, "POST", "/v1/chat/completions", chatBody,
+			core.HeaderOperation, "support.secret", core.HeaderDeadline, c.deadline, core.HeaderReserve, c.reserve)
+		if resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderVendor) != "fake-b" {
+			t.Fatalf("%s: status %d vendor %q: %s", c.name, resp.StatusCode, resp.Header.Get(core.HeaderVendor), body)
+		}
+		rows := routeAttempts(t, srv, resp.Header.Get(core.HeaderCallID))
+		if len(rows) != 2 || !rows[0].Sensitive || rows[0].Vendor != "fake-a" || rows[0].ErrorKind != core.ErrTimeout ||
+			!strings.Contains(rows[0].ErrorMessage, "reserve_ms") || !strings.Contains(rows[0].ErrorMessage, c.message) {
+			t.Fatalf("%s: rows = %+v", c.name, rows)
+		}
+	}
+}
+
 // TestReserveNeedsTwoTiers: a model whose route has one tier refuses reserve_ms when it is written.
 func TestReserveNeedsTwoTiers(t *testing.T) {
 	srv, _, _ := routeTwoVendors(t)

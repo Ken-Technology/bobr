@@ -933,8 +933,10 @@ func (a *API) attemptRow(res *CallResult, in CallInput, n int, att core.Attempt,
 		}
 		// A vendor's error text (it answered: an HTTP status) may quote the request, so it is kept only where the
 		// call's text may be. bobr's own errors (a gate or budget refusal, a timeout, a network error) have none.
+		// A skip or cut by the route's reserve_ms carries bobr's fixed text alone, so even a sensitive row keeps
+		// it: it is the only thing that tells the cut from the vendor's own timeout.
 		vendorText := e.HTTPStatus != 0
-		if !row.Sensitive && (!vendorText || res.Resolved == nil || res.Resolved.CaptureOn()) {
+		if e.Reserve || !row.Sensitive && (!vendorText || res.Resolved == nil || res.Resolved.CaptureOn()) {
 			row.ErrorMessage = cutRunes(e.Message, 500)
 		}
 	}
