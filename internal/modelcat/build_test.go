@@ -288,7 +288,8 @@ func TestBuildSpecRoute(t *testing.T) {
 				On: map[core.ErrorKind]core.Action{core.ErrTimeout: core.ActionRetry}},
 			{Vendor: "fake-c", VendorModel: "swift-2"},
 		}},
-		{Vendors: []core.RouteVendor{{Vendor: "fake-b", VendorModel: "swift-2"}}},
+		// The entry's request caps are the operator's, not facts of the model: the new model's entry keeps them.
+		{Vendors: []core.RouteVendor{{Vendor: "fake-b", VendorModel: "swift-2", MaxTokens: 3000, Reasoning: core.ThinkingLow}}},
 	}
 	ctx := context.Background()
 	listed := map[string]core.Listing{"fake-a": listing("fake-a", "swift-3-a", "acme/swift-3"), "fake-b": listing("fake-b", "swift-3", "acme/swift-3")}
@@ -299,7 +300,7 @@ func TestBuildSpecRoute(t *testing.T) {
 	want := []core.Tier{
 		{Vendors: []core.RouteVendor{{Vendor: "fake-a", VendorModel: "swift-3-a", Weight: 2, Limits: core.Limits{RPM: 60}, Lane: core.LaneFlex,
 			TimeoutMS: 9000, On: map[core.ErrorKind]core.Action{core.ErrTimeout: core.ActionRetry}}}},
-		{Vendors: []core.RouteVendor{{Vendor: "fake-b", VendorModel: "swift-3"}}},
+		{Vendors: []core.RouteVendor{{Vendor: "fake-b", VendorModel: "swift-3", MaxTokens: 3000, Reasoning: core.ThinkingLow}}},
 	}
 	if !reflect.DeepEqual(got.Route, want) {
 		t.Errorf("route %+v, want %+v", got.Route, want)

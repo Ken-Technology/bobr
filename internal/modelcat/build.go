@@ -118,6 +118,8 @@ func buildSpecFrom(snap *core.Snapshot, from core.ModelSpec, m core.CatalogModel
 				kept = append(kept, offer)
 			}
 			seen[rv.Vendor] = true
+			// The entry's request caps stay: max_tokens only bounds what a call asks, and the new capabilities map
+			// reasoning to a level the new model accepts.
 			nv := rv
 			// The new model's capabilities decide what the entry accepts: its own capabilities and no_temperature go.
 			nv.VendorModel, nv.Capabilities, nv.NoTemperature, nv.Price = l.VendorModel, nil, nil, nil

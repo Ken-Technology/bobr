@@ -6108,6 +6108,18 @@ export interface components {
              */
             no_temperature?: boolean;
             /**
+             * @description The most output tokens a call asks for at this entry: the call's
+             *     `max_tokens` (after the registry's) when it is lower, else this.
+             *     A call that sets none sends this. Absent means no bound.
+             */
+            max_tokens?: number;
+            /**
+             * @description The thinking level a call runs with at this entry, in place of the
+             *     call's own (the registry's or the request's); the entry's
+             *     capabilities map it like any level. Absent keeps the call's.
+             */
+            reasoning?: components["schemas"]["ThinkingLevel"];
+            /**
              * @description The most one attempt at this vendor may take, up to the first chunk
              *     of a stream. 0 or absent means only the call's own deadline.
              */
@@ -8272,7 +8284,8 @@ export interface components {
             /**
              * @description The thinking level the request asked, after the prompt fill,
              *     whether or not the registry replaced it; absent when it asked
-             *     none. `thinking_asked` is the level the call ran with.
+             *     none. `thinking_asked` is the level the attempt ran with: its
+             *     route entry's `reasoning` when set, else the call's.
              */
             thinking_caller?: components["schemas"]["ThinkingLevel"];
         };

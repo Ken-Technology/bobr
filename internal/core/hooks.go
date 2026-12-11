@@ -177,7 +177,7 @@ type AdmitInput struct {
 	Resolved                                      *Resolved
 	Target                                        Target
 	Request                                       *Request // as it will be sent to this target; nil for a call that is not a chat
-	InputTokens, MaxTokens                        int      // as in RouteHints
+	InputTokens, MaxTokens                        int      // as in RouteHints; MaxTokens is Request's when set: the route entry's max_tokens caps it
 
 	HoldFor time.Duration // how long this attempt's money in flight may wait for its ledger row: 0 means 10 minutes, above 25 hours counts as 25 hours
 }
