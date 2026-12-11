@@ -184,32 +184,43 @@ func (s *PG) ListTargetScores(ctx context.Context, k core.EvalKeys, project stri
 
 // DeleteScore deletes one score an app posted (source feedback, on no run result) of project, by its id, or by
 // its external id when id is "". It is gone at once from every list, eval readout and A/B score sum, which all
-// read eval_scores; a stored A/B report drops it when the report is next computed. None in project is
-// ErrNotFound; a score of another source, or on a run result, is ErrConflict and stays, as UpsertCallScores
-// keeps it.
-func (s *PG) DeleteScore(ctx context.Context, project, id, externalID string) error {
+// read eval_scores. A stored A/B report keeps counting it until the report is computed again, so it answers
+// the score's name and, when it was on a call of an experiment, the experiment and the first and last start of
+// the call's rows in it. None in project is ErrNotFound; a score of another source, or on a run result, is
+// ErrConflict and stays, as UpsertCallScores keeps it.
+func (s *PG) DeleteScore(ctx context.Context, project, id, externalID string) (core.WithdrawnScore, error) {
+	var gone core.WithdrawnScore
 	where, key, missing := `id = $2::uuid`, id, "score "+id+" does not exist"
 	if id == "" {
 		where, key, missing = `external_id = $2`, externalID, "no score has this external_id"
 	}
 	if key == "" || id != "" && !core.ValidID(id) {
-		return core.Errorf(core.ErrNotFound, "%s", missing)
+		return gone, core.Errorf(core.ErrNotFound, "%s", missing)
 	}
 	var found, deleted int
+	var experiment *string
+	var first, last *time.Time
 	// The delete checks the source again, so a score another write replaced meanwhile goes only if it is still
-	// an app's own.
+	// an app's own. An id and a project's external id each name one score at most.
 	err := s.writeTx(ctx, nil, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `WITH s AS (SELECT id FROM eval_scores WHERE project = $1 AND `+where+`),
-			d AS (DELETE FROM eval_scores e USING s WHERE e.id = s.id AND e.source = 'feedback' AND e.result_id IS NULL RETURNING 1)
-			SELECT (SELECT count(*) FROM s), (SELECT count(*) FROM d)`, project, key).Scan(&found, &deleted)
+			d AS (DELETE FROM eval_scores e USING s WHERE e.id = s.id AND e.source = 'feedback' AND e.result_id IS NULL
+				RETURNING e.name, e.call_id),
+			x AS (SELECT min(r.experiment) AS experiment, min(r.started_at) AS first, max(r.started_at) AS last
+				FROM d JOIN calls r ON r.call_id = d.call_id WHERE r.project = $1 AND r.experiment <> '')
+			SELECT (SELECT count(*) FROM s), (SELECT count(*) FROM d), coalesce((SELECT name FROM d), ''),
+				x.experiment, x.first, x.last FROM x`, project, key).Scan(&found, &deleted, &gone.Name, &experiment, &first, &last)
 	})
 	switch {
 	case err != nil:
-		return err
+		return core.WithdrawnScore{}, err
 	case found == 0:
-		return core.Errorf(core.ErrNotFound, "%s", missing)
+		return core.WithdrawnScore{}, core.Errorf(core.ErrNotFound, "%s", missing)
 	case deleted == 0:
-		return core.Errorf(core.ErrConflict, "only a score an app posted can be withdrawn: this one is a judge, human, code or imported score, or on a run result")
+		return core.WithdrawnScore{}, core.Errorf(core.ErrConflict, "only a score an app posted can be withdrawn: this one is a judge, human, code or imported score, or on a run result")
 	}
-	return nil
+	if experiment != nil && first != nil && last != nil {
+		gone.Experiment, gone.First, gone.Last = *experiment, first.UTC(), last.UTC()
+	}
+	return gone, nil
 }

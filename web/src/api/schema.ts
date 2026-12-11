@@ -1880,8 +1880,10 @@ export interface paths {
          * @description Deletes the score an app posted with this `external_id`, so an app that
          *     never kept bobr's score id can still take its score back, such as when a
          *     person clears a rating. It is gone at once from every score list, eval
-         *     readout and A/B score sum; a stored A/B report drops it when it is next
-         *     computed. A repeat answers 404.
+         *     readout and A/B score sum. Before it answers, bobr computes again and
+         *     stores the final report of every ended experiment phase that counted
+         *     it; the report of a running phase drops it at the report job's next
+         *     round. A repeat answers 404.
          */
         delete: operations["deleteScoreByExternalId"];
         options?: never;
