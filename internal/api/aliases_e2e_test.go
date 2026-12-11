@@ -81,6 +81,17 @@ func TestModelAliases(t *testing.T) {
 		t.Fatalf("unknown: %d %s", resp.StatusCode, body)
 	}
 
+	// An '@' that starts no level on a name nothing holds, such as a dated id, is part of the name: an operation that
+	// sets the model ignores it as before, and with no operation it is not registered.
+	resp, body = srv.Do(t, "POST", "/v1/chat/completions", aliasChat("lab-model@20240620", ""), core.HeaderOperation, "support.reply")
+	if resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderModel) != "small-1" {
+		t.Fatalf("dated id under an operation: %d, model %q: %s", resp.StatusCode, resp.Header.Get(core.HeaderModel), body)
+	}
+	resp, body = srv.Do(t, "POST", "/v1/chat/completions", aliasChat("lab-model@20240620", ""))
+	if resp.StatusCode != http.StatusNotFound || !strings.Contains(string(body), "model lab-model@20240620 is not registered") {
+		t.Fatalf("dated id: %d %s", resp.StatusCode, body)
+	}
+
 	// X-Bobr-Pick and the native body's pick by alias pick swift-3, as does resolve's pick.
 	resp = callServedBy(t, srv, "support.pickable", "t1", "swift-3", core.HeaderPick, "lab/Swift-3")
 	if row := onlyRow(t, srv, resp); row.Model != "swift-3" || row.Picked != "swift-3" {
@@ -90,6 +101,19 @@ func TestModelAliases(t *testing.T) {
 		`"request":{"messages":[{"role":"user","content":[{"type":"text","text":"Say hi"}]}]}}`)
 	if resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderModel) != "swift-3" {
 		t.Fatalf("native pick: %d, model %q: %s", resp.StatusCode, resp.Header.Get(core.HeaderModel), body)
+	}
+	// The body's pick and X-Bobr-Pick naming one model, by its name and by an alias, are the same value; the same
+	// model at two levels is not.
+	nativePick := `{"operation":"support.pickable","pick":"lab/Swift-3",` +
+		`"request":{"messages":[{"role":"user","content":[{"type":"text","text":"Say hi"}]}]}}`
+	resp, body = srv.Do(t, "POST", "/v1/calls", nativePick, core.HeaderPick, "swift-3")
+	if resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderModel) != "swift-3" {
+		t.Fatalf("native pick by alias and header by name: %d, model %q: %s", resp.StatusCode, resp.Header.Get(core.HeaderModel), body)
+	}
+	resp, body = srv.Do(t, "POST", "/v1/calls", strings.Replace(nativePick, `"lab/Swift-3"`, `"lab/Swift-3@high"`, 1), core.HeaderPick, "SWIFT-3@low")
+	if msg, _ := at(decode(t, body), "error", "message").(string); resp.StatusCode != http.StatusBadRequest ||
+		msg != "pick is set in the body and in X-Bobr-Pick with different values" {
+		t.Fatalf("native pick and header at two levels: %d %s", resp.StatusCode, body)
 	}
 	resp, body = srv.Do(t, "POST", "/v1/chat/completions", pickChat, core.HeaderOperation, "support.pickable", core.HeaderPick, "lab/nothing")
 	if resp.StatusCode != http.StatusBadRequest || at(decode(t, body), "error", "code") != core.CodePickNotAllowed {
@@ -115,8 +139,8 @@ func TestModelAliases(t *testing.T) {
 
 	// A write that gives a second model the alias, or an alias that is a model's name, is refused invalid.
 	for alias, want := range map[string]string{
-		"LAB/swift-3": "model tiny-2: alias LAB/swift-3 is already model swift-3's name or alias",
-		"Small-1":     "model tiny-2: alias Small-1 is already model small-1's name or alias",
+		"LAB/swift-3": "models swift-3 and tiny-2 both hold alias lab/swift-3 (aliases match in any case)",
+		"Small-1":     "model tiny-2: alias Small-1 is already model small-1's name",
 	} {
 		resp, body = srv.Do(t, "PUT", "/admin/v1/objects/model/tiny-2", `{"spec":{"types":["chat"],"aliases":["`+alias+`"],`+
 			`"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"tiny-2"}]}]}}`, core.HeaderReason, "test")

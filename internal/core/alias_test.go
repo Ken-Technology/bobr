@@ -60,8 +60,17 @@ func TestCanonicalModel(t *testing.T) {
 			}
 		}
 	}
-	if _, _, err := snap.CanonicalModel("lab/Swift-3@turbo"); !errors.Is(err, ErrInvalid) {
-		t.Errorf("a bad level: %v", err)
+	// A suffix that is not a level is refused on a name something holds: a model, a family or an alias.
+	for _, bad := range []string{"lab/Swift-3@turbo", "swift-3@turbo", "swift@turbo", "SMALL-1@20240620"} {
+		if _, _, err := snap.CanonicalModel(bad); !errors.Is(err, ErrInvalid) {
+			t.Errorf("a bad level on %q: %v", bad, err)
+		}
+	}
+	// On a name nothing holds, such as a dated id, the whole name goes on as it is, '@' and all.
+	for _, ref := range []string{"lab-model@20240620", "unknown/x@turbo"} {
+		if model, level, err := snap.CanonicalModel(ref); err != nil || model != ref || level != ThinkingUnset {
+			t.Errorf("CanonicalModel(%q) = %q, %q, %v; want it unchanged", ref, model, level, err)
+		}
 	}
 }
 
@@ -69,6 +78,14 @@ func TestModelAliasesValidated(t *testing.T) {
 	spec := `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"m"}]}],"aliases":%s}`
 	if _, err := DecodeSpec(KindModel, json.RawMessage(fmt.Sprintf(spec, `["lab/Swift-3:fast","swift-3-0101"]`))); err != nil {
 		t.Fatalf("good aliases: %v", err)
+	}
+	// 248 bytes is the most, so the alias with "@minimal" fits a call's 256-byte model and X-Bobr-Pick.
+	if _, err := DecodeSpec(KindModel, json.RawMessage(fmt.Sprintf(spec, `["`+strings.Repeat("a", 248)+`"]`))); err != nil {
+		t.Fatalf("a 248-byte alias: %v", err)
+	}
+	long := `["` + strings.Repeat("a", 249) + `"]`
+	if _, err := DecodeSpec(KindModel, json.RawMessage(fmt.Sprintf(spec, long))); err == nil || !strings.Contains(err.Error(), "must be 1 to 248 bytes") {
+		t.Errorf("a 249-byte alias: %v", err)
 	}
 	for _, bad := range []string{`["has space"]`, `["a@high"]`, `["a,b"]`, `[""]`, `["X","x"]`} {
 		if _, err := DecodeSpec(KindModel, json.RawMessage(fmt.Sprintf(spec, bad))); err == nil || !strings.Contains(err.Error(), "aliases[") {

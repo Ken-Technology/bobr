@@ -117,8 +117,9 @@ func (a *API) nativeCall(w http.ResponseWriter, r *http.Request) {
 	}
 	in.Variant, in.Run = cmp.Or(bv, in.Variant), cmp.Or(br, in.Run)
 	// tenancy: the body's pick as variant is: both set with different values is refused; the pipeline checks the value.
+	// Two spellings of one model at one level, such as its name and an alias, are the same value.
 	bp := strings.TrimSpace(body.Pick)
-	if bp != "" && in.Pick != "" && bp != in.Pick {
+	if bp != "" && in.Pick != "" && !a.samePick(in.Principal.Project, bp, in.Pick) {
 		bad(http.StatusBadRequest, "invalid", "pick is set in the body and in X-Bobr-Pick with different values")
 		return
 	}
@@ -207,6 +208,21 @@ func (a *API) nativeCall(w http.ResponseWriter, r *http.Request) {
 		Model: res.Resolved.ModelName, Variant: res.Resolved.Variant, CostUSD: res.CostUSD,
 		Attempts: nativeAttempts(res.Rows),
 	})
+}
+
+// samePick reports whether two picks name the same model at the same level in project's registry: an alias, in
+// any case, is its model. A pick that does not resolve, or a registry that cannot be read, compares as written.
+func (a *API) samePick(project, x, y string) bool {
+	if x == y {
+		return true
+	}
+	snap, err := a.p.Registry.Snapshot(project)
+	if err != nil {
+		return false
+	}
+	xm, xl, xerr := snap.CanonicalModel(x)
+	ym, yl, yerr := snap.CanonicalModel(y)
+	return xerr == nil && yerr == nil && xm == ym && xl == yl
 }
 
 // nativeRefusal returns the 400 message for a decoded body the native route does not take, or "".

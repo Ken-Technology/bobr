@@ -5,6 +5,8 @@ package openai
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -70,6 +72,45 @@ func TestBatchFindBareList(t *testing.T) {
 	v.Script(fakevendor.Reply{Path: "/v1/batches", Body: `[{"id":"batch_old","created_at":"2026-11-01T10:00:00Z","metadata":{"bobr_chunk":"chunk-7"}}]`})
 	if ref, err := b.Find(context.Background(), tg, "chunk-7", since, 0); err != nil || ref != nil {
 		t.Fatalf("a batch made before since: %+v, %v", ref, err)
+	}
+}
+
+// A bare list has no order bobr can rely on: an older batch first does not end the search before the chunk's own.
+func TestBatchFindBareListOldestFirst(t *testing.T) {
+	v, tg := batchVendor(t)
+	b := NewBatch(http.DefaultClient)
+	since := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	v.Script(fakevendor.Reply{Path: "/v1/batches", Body: `[{"id":"batch_old","created_at":"2026-11-01T10:00:00Z","metadata":{"bobr_chunk":"other"}},` +
+		`{"id":"batch_b","created_at":"2026-12-01T10:00:00Z","metadata":{"bobr_chunk":"chunk-7"}}]`})
+	ref, err := b.Find(context.Background(), tg, "chunk-7", since, 0)
+	if err != nil || ref == nil || ref.ID != "batch_b" {
+		t.Fatalf("Find on an oldest-first bare list = %+v, %v", ref, err)
+	}
+}
+
+// A bare list as long as the limit asked for may be cut there, so a chunk not in it is an error, not nil: a nil
+// would send the chunk again and pay for it twice.
+func TestBatchFindBareListFull(t *testing.T) {
+	v, tg := batchVendor(t)
+	b := NewBatch(http.DefaultClient)
+	since := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	for _, n := range []int{100, 101} {
+		items := make([]string, n)
+		for i := range items {
+			items[i] = fmt.Sprintf(`{"id":"batch_%d","created_at":"2026-12-02T10:00:00Z","metadata":{"bobr_chunk":"other-%d"}}`, i, i)
+		}
+		v.Script(fakevendor.Reply{Path: "/v1/batches", Body: "[" + strings.Join(items, ",") + "]"})
+		if ref, err := b.Find(context.Background(), tg, "chunk-7", since, 0); !errors.Is(err, errFindIncomplete) || ref != nil {
+			t.Fatalf("Find on a bare list of %d = %+v, %v; want errFindIncomplete", n, ref, err)
+		}
+	}
+	items := make([]string, 99)
+	for i := range items {
+		items[i] = fmt.Sprintf(`{"id":"batch_%d","created_at":"2026-12-02T10:00:00Z","metadata":{"bobr_chunk":"other-%d"}}`, i, i)
+	}
+	v.Script(fakevendor.Reply{Path: "/v1/batches", Body: "[" + strings.Join(items, ",") + "]"})
+	if ref, err := b.Find(context.Background(), tg, "chunk-7", since, 0); err != nil || ref != nil {
+		t.Fatalf("Find on a bare list of 99 = %+v, %v; want nil", ref, err)
 	}
 }
 
