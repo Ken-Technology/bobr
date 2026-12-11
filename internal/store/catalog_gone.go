@@ -19,10 +19,11 @@ import (
 // leaves on the vendor's listing.
 
 // goneStreakSQL keeps, per vendor and vendor model, the newest attempts up to the first one that was sent and
-// was not unavailable: that is the run in a row. Rows that were never sent (a refusal, the breaker open, bobr's
-// own limit, a spend cap, the privacy rule, the caller gone) say nothing about the vendor, so they are left out
-// before the window counts: they neither count in a run nor break it. Only rows bobr wrote itself count. A run
-// counts when it has five attempts at least, across two calls at least and ten minutes from the first to the last.
+// was not unavailable: that is the run in a row. Rows that were never sent (a refusal, an adapter's included, the
+// breaker open, bobr's own limit, a spend cap, the privacy rule, the caller gone) say nothing about the vendor, so
+// they are left out before the window counts: they neither count in a run nor break it. Only rows bobr wrote
+// itself count. A run counts when it has five attempts at least, across two calls at least and ten minutes from
+// the first to the last.
 const goneStreakSQL = `WITH a AS (
     SELECT vendor, vendor_model, call_id, started_at,
            count(*) FILTER (WHERE error_kind IS DISTINCT FROM 'unavailable')

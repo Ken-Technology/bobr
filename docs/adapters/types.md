@@ -137,13 +137,13 @@ curl -s "$BOBR_URL/v1/images/edits" -H "Authorization: Bearer $BOBR_KEY" \
        "images": [{"image_url": "https://img.example.com/mug.png"}, {"image_url": "data:image/png;base64,iVBORw0KGgo..."}]}'
 ```
 
-Which adapters serve an edit: `openai` posts the JSON edit body to the vendor's `/images/edits`; `mapped` serves it only when its image mapping's `request` reads `req.images` (and `req.mask`, for an edit with a mask); every other adapter, `wire` included, answers `unavailable` before any call, so the route goes on to its next vendor and a reference image is never dropped. That refusal writes its row like any failed attempt, but it never counts toward the vendor's circuit, so edits never hold up that model's generations. A route that starts with a vendor that serves edits saves the extra attempt.
+Which adapters serve an edit: `openai` posts the JSON edit body to the vendor's `/images/edits`; `mapped` serves it only when its image mapping's `request` reads `req.images` (and `req.mask`, for an edit with a mask); every other adapter, `wire` included, answers `unavailable` before any call, so the route goes on to its next vendor and a reference image is never dropped. That refusal writes a row with status `refused`, since nothing was sent, and it never counts toward the vendor's circuit, so edits never hold up that model's generations. A route that starts with a vendor that serves edits saves the extra attempt.
 
 ## What every type shares
 
 - **Headers.** The same as rerank. In: `X-Bobr-Operation`, `X-Bobr-Tenant`, `X-Bobr-Entity`, `X-Bobr-Unit`, `X-Bobr-Run`, `X-Bobr-Variant` and `traceparent`. Out: `X-Bobr-Call-Id`, `X-Bobr-Vendor`, `X-Bobr-Model`, `X-Bobr-Cost`, `X-Bobr-Fell-Back` and `X-Bobr-Trace-Id`.
 - **One ledger row per attempt,** refused and failed ones included.
-- **A call an adapter cannot serve as asked** (`voice_settings`, `multichannel`, a `response_format` it cannot give, an image edit) is refused `unavailable` before anything is sent. It writes its row and the route tries its next vendor, but it never counts toward the vendor's circuit: a client that keeps sending such calls never blocks the ordinary calls on that model.
+- **A call an adapter cannot serve as asked** (`voice_settings`, `multichannel`, a `response_format` it cannot give, an image edit) is refused `unavailable` before anything is sent. It writes a row with status `refused` and error kind `unavailable`, and the route tries its next vendor. Since the vendor never saw it, it is no vendor failure: it never counts toward the vendor's circuit or toward marking the model [gone](../catalog.md#retirement-gone-and-drift), so a client that keeps sending such calls never blocks the ordinary calls on that model.
 - **Fallback by error kind.** A route vendor's `on` map says what each kind does; with none, `bad_request`, `refused` and `canceled` stop the call and the other kinds try the next vendor. An image call stops on `timeout` too (see [Media](#media)).
 - **The admit step.** Budgets and spend caps cover these calls as they cover chat.
 - **No response cache** (`X-Bobr-Cache: off`) and no bobr prompt-cache markers.
