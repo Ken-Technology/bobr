@@ -478,6 +478,10 @@ func checkRows(op string, typ core.OperationType, rows []core.BatchRowIn) error 
 				return core.Errorf(core.ErrInvalid, "rows[%d].%s must be at most 256 characters of text", i, f.name)
 			}
 		}
+		// The labels are checked before the row keeps the header form: a comma inside one would become more items.
+		if err := core.ValidatePrivacyNeed(r.Privacy); err != nil {
+			return core.Errorf(core.ErrInvalid, "rows[%d]: %v", i, err)
+		}
 		if typ == core.TypeEmbedding {
 			if r.Embed == nil || len(r.Embed.Input) == 0 || r.Request != nil {
 				return core.Errorf(core.ErrInvalid, "rows[%d] needs an embed with at least one input, and no request: operation %s is embedding", i, op)
@@ -519,7 +523,8 @@ func (j *jobs) sealRows(jobID string, in []core.BatchRowIn) ([]core.BatchRow, er
 			return nil, err
 		}
 		out[i] = core.BatchRow{JobID: jobID, ID: id, CustomID: r.CustomID, State: core.RowQueued, Tenant: r.Tenant,
-			Entity: r.Entity, Unit: r.Unit, EstInputTokens: len(plain) / 4, Bytes: int64(len(plain)), Request: sealed}
+			Entity: r.Entity, Unit: r.Unit, Privacy: r.Privacy.String(), EstInputTokens: len(plain) / 4,
+			Bytes: int64(len(plain)), Request: sealed}
 	}
 	return out, nil
 }

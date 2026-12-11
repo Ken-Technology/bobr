@@ -10013,7 +10013,9 @@ paths:
         A `multipart/form-data` upload with `purpose` = `batch` and `file`, up
         to 200 MiB, streamed and checked line by line into a draft job. Each
         line is `{"custom_id", "method": "POST", "url", "body"}`, at most 1
-        MiB, with `url` `/v1/chat/completions` or `/v1/embeddings`. The job's
+        MiB, with `url` `/v1/chat/completions` or `/v1/embeddings`. A line
+        may also hold `privacy`, the row's own requirement as a `PrivacyNeed`
+        object such as `{"zdr": true}`: that row runs on sync only. The job's
         operation is `X-Bobr-Operation`, required here: a job runs one
         registered operation. An operation that says `no_batch` answers 400
         `batch_refused`. A refused line answers 400 naming its line, and
@@ -13774,7 +13776,11 @@ components:
           format: date-time
     BatchRowIn:
       type: object
-      description: One row of a job - exactly one of `request` (chat) and `embed` (embedding).
+      description: |
+        One row of a job - exactly one of `request` (chat) and `embed`
+        (embedding). `privacy` is the row's own requirement, as a native
+        call's `privacy`: it narrows the requirement the row resolves with,
+        and a row that carries one runs on the sync lane only.
       required: [custom_id]
       properties:
         custom_id:
@@ -13791,6 +13797,9 @@ components:
           type: string
         unit:
           type: string
+        privacy:
+          $ref: "#/components/schemas/PrivacyNeed"
+          description: The row's own privacy requirement, as a native call's `privacy`. A row with one runs on sync only.
         request:
           $ref: "#/components/schemas/Request"
         embed:

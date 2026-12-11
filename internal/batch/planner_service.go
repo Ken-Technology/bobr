@@ -87,7 +87,7 @@ func (s plannerService) Plan(ctx context.Context, p core.Principal, in core.Batc
 	lanes := cacheLanes.forPreview(in.Rows, rows)
 	for i := range pin.Groups {
 		g := &pin.Groups[i]
-		g.Targets = lanes.apply(ctx, t, job, groups[groupKey{g.Tenant, g.Entity, g.Unit}].Variant, g.Targets)
+		g.Targets = lanes.apply(ctx, t, job, groups[groupKey{g.Tenant, g.Entity, g.Unit, g.Privacy}].Variant, g.Targets)
 	}
 	pin.Lanes = jobLanes(job)
 	if !slices.Contains(pin.Lanes, core.LaneFlex) && !slices.Contains(pin.Lanes, core.LaneBatch) {
@@ -118,7 +118,8 @@ func previewRows(in []core.BatchRowIn) ([]core.BatchRow, error) {
 			return nil, core.Errorf(core.ErrInvalid, "rows[%d] does not encode", i)
 		}
 		out = append(out, core.BatchRow{Seq: int64(len(out)), ID: r.CustomID, CustomID: r.CustomID, State: core.RowQueued,
-			Tenant: r.Tenant, Entity: r.Entity, Unit: r.Unit, EstInputTokens: len(plain) / 4, Bytes: int64(len(plain))})
+			Tenant: r.Tenant, Entity: r.Entity, Unit: r.Unit, Privacy: r.Privacy.String(), EstInputTokens: len(plain) / 4,
+			Bytes: int64(len(plain))})
 	}
 	return out, nil
 }

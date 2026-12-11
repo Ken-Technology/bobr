@@ -5178,7 +5178,9 @@ export interface paths {
          * @description A `multipart/form-data` upload with `purpose` = `batch` and `file`, up
          *     to 200 MiB, streamed and checked line by line into a draft job. Each
          *     line is `{"custom_id", "method": "POST", "url", "body"}`, at most 1
-         *     MiB, with `url` `/v1/chat/completions` or `/v1/embeddings`. The job's
+         *     MiB, with `url` `/v1/chat/completions` or `/v1/embeddings`. A line
+         *     may also hold `privacy`, the row's own requirement as a `PrivacyNeed`
+         *     object such as `{"zdr": true}`: that row runs on sync only. The job's
          *     operation is `X-Bobr-Operation`, required here: a job runs one
          *     registered operation. An operation that says `no_batch` answers 400
          *     `batch_refused`. A refused line answers 400 naming its line, and
@@ -6827,7 +6829,12 @@ export interface components {
             /** Format: date-time */
             results_expire_at?: string;
         };
-        /** @description One row of a job - exactly one of `request` (chat) and `embed` (embedding). */
+        /**
+         * @description One row of a job - exactly one of `request` (chat) and `embed`
+         *     (embedding). `privacy` is the row's own requirement, as a native
+         *     call's `privacy`: it narrows the requirement the row resolves with,
+         *     and a row that carries one runs on the sync lane only.
+         */
         BatchRowIn: {
             /**
              * @description The caller's id of the row, unique in the job: 1 to 256 bytes of
@@ -6838,6 +6845,8 @@ export interface components {
             tenant?: string;
             entity?: string;
             unit?: string;
+            /** @description The row's own privacy requirement, as a native call's `privacy`. A row with one runs on sync only. */
+            privacy?: components["schemas"]["PrivacyNeed"];
             request?: components["schemas"]["Request"];
             embed?: components["schemas"]["EmbedRequest"];
         };

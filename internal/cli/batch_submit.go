@@ -331,10 +331,11 @@ func nativeRowLine(line []byte) (json.RawMessage, error) {
 // openAIRow turns one OpenAI batch line into a native row.
 func openAIRow(line []byte) (json.RawMessage, error) {
 	var in struct {
-		CustomID string          `json:"custom_id"`
-		Method   string          `json:"method"`
-		URL      string          `json:"url"`
-		Body     json.RawMessage `json:"body"`
+		CustomID string            `json:"custom_id"`
+		Method   string            `json:"method"`
+		URL      string            `json:"url"`
+		Privacy  *core.PrivacyNeed `json:"privacy"` // optional: the row's own requirement, as a call's privacy
+		Body     json.RawMessage   `json:"body"`
 	}
 	if err := strictJSON(line, &in); err != nil {
 		return nil, fmt.Errorf("not an OpenAI batch line: %v", err)
@@ -345,7 +346,7 @@ func openAIRow(line []byte) (json.RawMessage, error) {
 	if in.Method != "POST" {
 		return nil, fmt.Errorf("method must be POST, got %q", in.Method)
 	}
-	row := core.BatchRowIn{CustomID: in.CustomID}
+	row := core.BatchRowIn{CustomID: in.CustomID, Privacy: in.Privacy}
 	switch in.URL {
 	case "/v1/chat/completions":
 		req, _, err := openai.DecodeRequest(in.Body)

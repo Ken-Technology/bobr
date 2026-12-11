@@ -127,7 +127,7 @@ func targetLeft(targets, excluded []string) bool {
 // offeredTo are the keys of the targets the plan offers a row's group on the job's lanes (offers), resolved once
 // per group and kept in seen; none for a group that no longer resolves, whose rows then have no target left.
 func offeredTo(ctx context.Context, t *Tick, job *core.BatchJob, snap *core.Snapshot, row core.BatchRow, seen map[groupKey][]string) ([]string, error) {
-	k := groupKey{row.Tenant, row.Entity, row.Unit}
+	k := rowGroup(row)
 	if keys, ok := seen[k]; ok {
 		return keys, nil
 	}

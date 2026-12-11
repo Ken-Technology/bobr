@@ -113,7 +113,7 @@ func newGroups(tk *Tick, job *core.BatchJob, snap *core.Snapshot, model string) 
 // then runs the operation's first live variant on the chunk's model, keeping the draw's experiment, and a group
 // with none fails with msgConfigChanged. So a row is prepared, admitted and recorded as the model the vendor runs.
 func (g *groups) of(ctx context.Context, r core.BatchRow) (*core.Resolved, error) {
-	k := groupKey{r.Tenant, r.Entity, r.Unit}
+	k := rowGroup(r)
 	if res, ok := g.res[k]; ok {
 		return res, nil
 	}
@@ -136,12 +136,16 @@ func (g *groups) of(ctx context.Context, r core.BatchRow) (*core.Resolved, error
 // the chunk's model, with the draw's experiment.
 func (g *groups) onModel(ctx context.Context, k groupKey, drawn *core.Resolved) (*core.Resolved, error) {
 	op := g.snap.Operations[g.job.Operation]
+	need, err := k.need()
+	if err != nil {
+		return nil, err
+	}
 	for _, v := range op.Variants {
 		if v.Weight <= 0 || v.Name == drawn.Variant {
 			continue
 		}
 		in := core.ResolveInput{Project: g.job.Project, Operation: g.job.Operation, Type: opType(op), Tenant: k.Tenant,
-			Entity: k.Entity, UnitKey: k.Unit, Variant: v.Name}
+			Entity: k.Entity, UnitKey: k.Unit, Privacy: need, Variant: v.Name}
 		res, err := g.tk.Parts.Resolver.Resolve(registry.WithoutRegistering(ctx), g.snap, in)
 		if err == nil && res.ModelName == g.model {
 			res.Experiment = drawn.Experiment // a named variant leaves the experiment's draw: the row is still in it

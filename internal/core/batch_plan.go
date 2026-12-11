@@ -18,13 +18,13 @@ type BatchPlanInput struct {
 	Groups     []PlanGroup
 }
 
-// PlanGroup is the rows that resolved together (one tenant, entity and unit) and their targets.
+// PlanGroup is the rows that resolved together (one tenant, entity, unit and privacy requirement) and their targets.
 type PlanGroup struct {
-	Tenant, Entity, Unit string
-	Model                string       // the resolved model
-	Rows                 []PlanRow    // queued rows, in sequence order
-	Targets              []PlanTarget // every target of the allowed lanes: batch, then flex, then sync, each in tier order
-	Notes                []PlanNote   // decided before the plan, such as privacy_unmet
+	Tenant, Entity, Unit, Privacy string       // Privacy in the header form
+	Model                         string       // the resolved model
+	Rows                          []PlanRow    // queued rows, in sequence order
+	Targets                       []PlanTarget // every target of the allowed lanes: batch, then flex, then sync, each in tier order
+	Notes                         []PlanNote   // decided before the plan, such as privacy_unmet
 }
 
 // PlanRow is one queued row as the planner sees it.

@@ -279,14 +279,20 @@ func (r *chunkRun) runRow(ctx context.Context, row core.BatchRow, probe bool) {
 	}
 }
 
+// rowCallInput is the call a row makes on lane: the job's operation as the key that created the job, with the
+// row's tenant, entity, unit and privacy requirement, and the row's id as the call id.
+func rowCallInput(job *core.BatchJob, lane string, row core.BatchRow) api.CallInput {
+	return api.CallInput{
+		Principal: core.Principal{Project: job.Project, Name: job.CreatedBy, Kind: job.CreatedByKind, Role: core.RoleCall},
+		Operation: job.Operation, Tenant: row.Tenant, Entity: row.Entity, Unit: row.Unit, Privacy: row.Privacy,
+		Lane: lane, CallID: row.ID, AttemptBase: row.Attempts, JobID: job.ID,
+	}
+}
+
 // call sends one row through the call pipeline on the chunk's lane, with the chunk's vendor first and never a
 // target that failed the row, under the row's own deadline on flex. embed is an embedding's answer.
 func (r *chunkRun) call(ctx context.Context, row core.BatchRow, txt RowText) (res *api.CallResult, embed *core.EmbedResponse) {
-	in := api.CallInput{
-		Principal: core.Principal{Project: r.job.Project, Name: r.job.CreatedBy, Kind: r.job.CreatedByKind, Role: core.RoleCall},
-		Operation: r.job.Operation, Tenant: row.Tenant, Entity: row.Entity, Unit: row.Unit,
-		Lane: r.c.Lane, CallID: row.ID, AttemptBase: row.Attempts, JobID: r.job.ID,
-	}
+	in := rowCallInput(&r.job, r.c.Lane, row)
 	if txt.Request != nil {
 		in.Type, in.Request = core.TypeChat, txt.Request
 	} else {
@@ -423,7 +429,7 @@ func sentAttempts(row core.BatchRow, res *api.CallResult) int {
 // use the lane, a batch entry only with a batch API for the operation's type. A resolve that fails answers true:
 // the planner fails the row with its error.
 func (r *chunkRun) targetLeft(ctx context.Context, row core.BatchRow, excluded []string) bool {
-	res, err := resolveGroup(ctx, &r.tk, &r.job, r.snap, groupKey{row.Tenant, row.Entity, row.Unit})
+	res, err := resolveGroup(ctx, &r.tk, &r.job, r.snap, rowGroup(row))
 	if err != nil {
 		return true
 	}
