@@ -125,7 +125,8 @@ func (e *Engine) Do(ctx context.Context, snap *core.Snapshot, r *core.Resolved, 
 }
 
 // try makes one try of rv: it builds the target, asks the gate, and sends with
-// the route vendor's timeout. sent is false for a refused target and for a
+// the route vendor's timeout, and the try's score when the gate is a
+// core.ScoringGate. sent is false for a refused target and for a
 // vendor missing from the registry; missing is true for the latter.
 //
 // cut, when set, is when the route's reserve for its last tier ends the try: a try that would start then or
@@ -143,7 +144,14 @@ func (e *Engine) try(ctx context.Context, snap *core.Snapshot, model string, tie
 		return core.Attempt{Target: t, Err: &core.VendorError{Kind: core.ErrTimeout, Reserve: true,
 			Message: "bobr: skipped to keep the route's reserve_ms for its last tier"}}, false, false
 	}
-	done, refused := e.Gate.Allow(t)
+	var score func(*core.VendorError)
+	var done func(core.Usage, *core.VendorError)
+	var refused *core.VendorError
+	if sg, ok := e.Gate.(core.ScoringGate); ok {
+		score, done, refused = sg.AllowScored(t)
+	} else {
+		done, refused = e.Gate.Allow(t)
+	}
 	if refused != nil {
 		return core.Attempt{Target: t, Err: refused}, false, false
 	}
@@ -156,6 +164,9 @@ func (e *Engine) try(ctx context.Context, snap *core.Snapshot, model string, tie
 		sctx, stop = core.WithReserve(sctx, cut)
 		cancelTimeout := cancel
 		cancel = func() { stop(); cancelTimeout() }
+	}
+	if score != nil {
+		sctx = core.WithScore(sctx, score) // a realtime socket scores its 101 (core.ScoreAttempt)
 	}
 	att = e.send(sctx, t, callID, send)
 	att.Err = core.ReserveCut(sctx, att.Err, att.Committed)

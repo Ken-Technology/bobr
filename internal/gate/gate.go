@@ -113,6 +113,26 @@ func Counts(k core.ErrorKind) bool {
 // Allow checks the vendor circuit, the route circuit, concurrency, rpm and tpm, in that order, and takes a
 // trial slot, a concurrency slot and an rpm token only when every check passes.
 func (g *Gate) Allow(t core.Target) (done func(u core.Usage, err *core.VendorError), refused *core.VendorError) {
+	_, done, refused = g.AllowScored(t)
+	return done, refused
+}
+
+var _ core.ScoringGate = (*Gate)(nil)
+
+// AllowScored is Allow, plus score, which settles the circuits before the try ends (core.ScoringGate).
+func (g *Gate) AllowScored(t core.Target) (score func(err *core.VendorError), done func(u core.Usage, err *core.VendorError), refused *core.VendorError) {
+	a, refused := g.allow(t)
+	if refused != nil {
+		return nil, nil, refused
+	}
+	var once sync.Once
+	return func(err *core.VendorError) { g.score(a, err) }, func(u core.Usage, err *core.VendorError) {
+		once.Do(func() { g.done(a, u, err) })
+	}, nil
+}
+
+// allow is AllowScored's checks, under the gate's lock.
+func (g *Gate) allow(t core.Target) (*admitted, *core.VendorError) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	now := g.clock.Now()
@@ -168,11 +188,7 @@ func (g *Gate) Allow(t core.Target) (done func(u core.Usage, err *core.VendorErr
 	if lim.RPM > 0 {
 		st.rpm.tokens--
 	}
-	a := admitted{t: t, st: st, lim: lim, start: now, gen: st.gen, isTrial: isTrial}
-	var once sync.Once
-	return func(u core.Usage, err *core.VendorError) {
-		once.Do(func() { g.done(a, u, err) })
-	}, nil
+	return &admitted{t: t, st: st, lim: lim, start: now, gen: st.gen, isTrial: isTrial}, nil
 }
 
 // refusal is a refusal of kind k for t, with what refused it in the message.
@@ -204,6 +220,7 @@ type admitted struct {
 	start   time.Time
 	gen     int // the route circuit's generation when Allow let the try through
 	isTrial bool
+	scored  bool // the circuits were settled, by score or done; under the gate's lock
 }
 
 // line is one log line about a circuit. The gate writes it after releasing its lock: a log handler that blocks
@@ -214,19 +231,36 @@ type line struct {
 	args  []any
 }
 
-// done ends one allowed try: it gives back the concurrency slot, charges the tokens, and updates the circuits.
-func (g *Gate) done(a admitted, u core.Usage, err *core.VendorError) {
-	for _, l := range g.settle(a, u, err) {
+// done ends one allowed try: it gives back the concurrency slot, charges the tokens, and updates the circuits
+// unless score did already.
+func (g *Gate) done(a *admitted, u core.Usage, err *core.VendorError) {
+	g.logLines(g.settle(a, u, err))
+}
+
+// score settles a's circuits with err now, unless score or done did already.
+func (g *Gate) score(a *admitted, err *core.VendorError) {
+	g.mu.Lock()
+	var lines []line
+	if !a.scored {
+		a.scored = true
+		lines = g.circuits(a, g.clock.Now(), err)
+	}
+	g.mu.Unlock()
+	g.logLines(lines)
+}
+
+func (g *Gate) logLines(lines []line) {
+	for _, l := range lines {
 		g.log.Log(context.Background(), l.level, l.msg, l.args...)
 	}
 }
 
 // settle is done's work under the gate's lock. It returns the lines to log once the lock is released.
-func (g *Gate) settle(a admitted, u core.Usage, err *core.VendorError) (lines []line) {
+func (g *Gate) settle(a *admitted, u core.Usage, err *core.VendorError) []line {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	now := g.clock.Now()
-	t, st := a.t, a.st
+	st := a.st
 
 	st.inFlight--
 	st.used = now
@@ -235,6 +269,17 @@ func (g *Gate) settle(a admitted, u core.Usage, err *core.VendorError) (lines []
 		st.tpm.tokens -= float64(u.InputTokens + u.CacheReadTokens + u.CacheWriteTokens + u.CacheWriteLongTokens +
 			u.ReasoningTokens + u.OutputTokens)
 	}
+	if a.scored {
+		return nil // score settled the circuits: how the try ended counts toward none
+	}
+	a.scored = true
+	return g.circuits(a, now, err)
+}
+
+// circuits updates the vendor circuit and the route circuit for a try that ended, or was scored, with err at
+// now, under the gate's lock. It returns the lines to log once the lock is released.
+func (g *Gate) circuits(a *admitted, now time.Time, err *core.VendorError) (lines []line) {
+	t, st := a.t, a.st
 
 	// The account failed: skip every model of the vendor, whatever the generation. Only the failure that
 	// opens the circuit logs: others in flight together only push its end a little later.

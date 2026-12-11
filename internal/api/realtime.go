@@ -93,6 +93,9 @@ func (a *API) realtime(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return core.Usage{}, dialError(actx, plan, err)
 		}
+		// The 101 is the gate's success: how the socket ends, maybe hours later, counts toward no circuit. Its
+		// concurrency slot is still held until it closes.
+		core.ScoreAttempt(actx, nil)
 		start := time.Now()
 		h := http.Header{}
 		h.Set(core.HeaderCallID, in.CallID)

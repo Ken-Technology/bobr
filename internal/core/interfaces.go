@@ -546,7 +546,8 @@ type Router interface {
 	// Do calls Gate.Allow before each target. A refused target is reported to
 	// onAttempt as an Attempt with that Target and Err set to the refusal, with
 	// no send and no done. An allowed target gets send, then
-	// done(att.Usage, att.Err), then onAttempt(att). Do stops after an attempt
+	// done(att.Usage, att.Err), then onAttempt(att); with a ScoringGate, the
+	// send's context carries the try's score (ScoreAttempt). Do stops after an attempt
 	// with Committed set or with no error. It returns nil on success; when every
 	// target failed or was refused, the last error from a vendor the call was
 	// actually sent to as a *VendorError, or the last refusal when nothing was
@@ -565,6 +566,32 @@ type Gate interface {
 	// tried again. refused.Account is true when the vendor's account circuit,
 	// which an auth or billing answer opened, refused it.
 	Allow(t Target) (done func(u Usage, err *VendorError), refused *VendorError)
+}
+
+// ScoringGate is a Gate that can score a try before it ends. A router whose gate has it asks with AllowScored and
+// sends the try with score on its context (WithScore), so a send that knows its outcome early settles the
+// circuits then (ScoreAttempt): a realtime socket at its 101, not when it closes hours later.
+type ScoringGate interface {
+	Gate
+	// AllowScored is Allow, plus score. score settles the try's circuits with err (nil is a success) at once;
+	// done then still gives back the concurrency slot and charges the usage, but its error counts toward no
+	// circuit. Only the first of score and done settles the circuits: a score after done does nothing.
+	AllowScored(t Target) (score func(err *VendorError), done func(u Usage, err *VendorError), refused *VendorError)
+}
+
+type scoreKey struct{}
+
+// WithScore is ctx with the score of the try it is sent with, for ScoreAttempt.
+func WithScore(ctx context.Context, score func(err *VendorError)) context.Context {
+	return context.WithValue(ctx, scoreKey{}, score)
+}
+
+// ScoreAttempt settles the circuits of the try ctx was sent with, with err (nil is a success), before the try
+// ends: how it ends later counts toward no circuit. It does nothing when the router's gate cannot score early.
+func ScoreAttempt(ctx context.Context, err *VendorError) {
+	if score, ok := ctx.Value(scoreKey{}).(func(*VendorError)); ok && score != nil {
+		score(err)
+	}
 }
 
 // ThinkingMapper maps the thinking level a call asks for onto the levels a model accepts.
