@@ -16266,8 +16266,12 @@ export interface operations {
                 /**
                  * @description The model this call runs, instead of the one the registry resolves:
                  *     one of the models the operation's `picks` lists, else 400
-                 *     `pick_not_allowed`. It wins over a stored pick. At most 256 bytes of
-                 *     valid UTF-8, with no control characters.
+                 *     `pick_not_allowed`. It wins over a stored pick. A model's alias, in
+                 *     any case, picks that model, and `@<level>` after it (none, minimal,
+                 *     low, medium, high, max) sets the call's thinking level when the
+                 *     request and the model's own suffix name none; any other suffix is 400
+                 *     `invalid`. At most 256 bytes of valid UTF-8, with no control
+                 *     characters.
                  */
                 "X-Bobr-Pick"?: components["parameters"]["PickHeader"];
                 /**
