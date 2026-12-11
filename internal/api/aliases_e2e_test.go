@@ -32,6 +32,7 @@ func TestModelAliases(t *testing.T) {
 	srv.RegisterSlice(t, fakeA, nil)
 	srv.MustCLI(t, "model", "add", "swift-3", "--tier", "fake-a", "--thinking-levels", "low,medium,high",
 		"--alias", "lab/Swift-3", "--alias", "vendor/lab/swift-3")
+	srv.MustCLI(t, "model", "add", "emb-1", "--tier", "fake-a", "--type", "embedding", "--alias", "lab/Emb-1")
 	srv.MustCLI(t, "op", "add", "support.pickable", "--group", "support", "--model", "small-1", "--pick", "swift-3")
 
 	// The request's model by alias with a level: swift-3 runs at high, and its row says swift-3.
@@ -55,6 +56,15 @@ func TestModelAliases(t *testing.T) {
 		t.Fatalf("own level: vendor got reasoning_effort %v, want low", got)
 	}
 
+	// A call type with no thinking level takes the suffix and changes nothing.
+	resp, body = srv.Do(t, "POST", "/v1/embeddings", `{"model":"LAB/emb-1@high","input":"hi"}`, core.HeaderOperation, "support.embed")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("embedding: %d %s", resp.StatusCode, body)
+	}
+	if row := onlyRow(t, srv, resp); row.Model != "emb-1" {
+		t.Fatalf("embedding row model %q, want emb-1", row.Model)
+	}
+
 	// A suffix that is not a level is refused, and the refused row is written.
 	resp, body = srv.Do(t, "POST", "/v1/chat/completions", aliasChat("swift-3@turbo", ""))
 	if msg, _ := at(decode(t, body), "error", "message").(string); resp.StatusCode != http.StatusBadRequest ||
@@ -72,7 +82,10 @@ func TestModelAliases(t *testing.T) {
 	}
 
 	// X-Bobr-Pick and the native body's pick by alias pick swift-3, as does resolve's pick.
-	callServedBy(t, srv, "support.pickable", "t1", "swift-3", core.HeaderPick, "lab/Swift-3")
+	resp = callServedBy(t, srv, "support.pickable", "t1", "swift-3", core.HeaderPick, "lab/Swift-3")
+	if row := onlyRow(t, srv, resp); row.Model != "swift-3" || row.Picked != "swift-3" {
+		t.Fatalf("picked by alias: row model %q picked %q", row.Model, row.Picked)
+	}
 	resp, body = srv.Do(t, "POST", "/v1/calls", `{"operation":"support.pickable","pick":"LAB/SWIFT-3",`+
 		`"request":{"messages":[{"role":"user","content":[{"type":"text","text":"Say hi"}]}]}}`)
 	if resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderModel) != "swift-3" {
