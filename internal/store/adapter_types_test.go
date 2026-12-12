@@ -14,9 +14,10 @@ import (
 	"github.com/Ken-Technology/bobr/internal/testdb"
 )
 
-// ocronly is a test adapter that serves only ocr.
+// ocronly is a test adapter that serves only ocr; chatonly serves chat and has no fast mode.
 func init() {
 	core.RegisterAdapter(core.AdapterInfo{Name: "ocronly", Types: []core.OperationType{core.TypeOCR}})
+	core.RegisterAdapter(core.AdapterInfo{Name: "chatonly", Types: []core.OperationType{core.TypeChat}})
 }
 
 // A model or vendor write that leaves a route vendor unable to serve its model is refused, on every write
@@ -162,5 +163,71 @@ func TestAdapterTypesCheck(t *testing.T) {
 	}
 	if o, err := st.GetObject(ctx, "demo", core.KindVendor, "fake-a"); err != nil || o.Version != 2 {
 		t.Errorf("vendor fake-a: %v, %v; want version 2", o, err)
+	}
+}
+
+// A fast entry goes only on a vendor that sends its speed: anthropic on Anthropic's own API, not on vertex; openai where
+// the merged dialect says how the host takes it; an adapter with no FastMode never. A model write and a vendor write
+// are both checked.
+func TestAdapterTypesFastMode(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	newProject(t, st, "demo")
+	obj := func(kind core.Kind, name, spec string) core.PutObject {
+		return core.PutObject{Project: "demo", Kind: kind, Name: name, Spec: json.RawMessage(spec), Reason: "test", Actor: "admin", ActorKind: "key"}
+	}
+	model := func(name, rv string) core.PutObject {
+		return obj(core.KindModel, name, `{"types":["chat"],"price":{"input":4,"output":20},"route":[{"vendors":[`+rv+`]}]}`)
+	}
+	fast := func(vendor, extra string) string {
+		return `{"vendor":"` + vendor + `","vendor_model":"large-1","speed":"fast","price":{"input":8,"output":40}` + extra + `}`
+	}
+	for _, v := range []core.PutObject{
+		obj(core.KindVendor, "plain", `{"adapter":"openai","base_url":"http://127.0.0.1:9/v1"}`),
+		obj(core.KindVendor, "gateway", `{"adapter":"openai","base_url":"http://127.0.0.1:9/v1","dialect":{"speed":"provider_options"}}`),
+		obj(core.KindVendor, "claude", `{"adapter":"anthropic","base_url":"http://127.0.0.1:9"}`),
+		obj(core.KindVendor, "claude-gcp", `{"adapter":"anthropic","base_url":"http://127.0.0.1:9","platform":"vertex","region":"us-east5"}`),
+		obj(core.KindVendor, "other", `{"adapter":"chatonly","base_url":"http://127.0.0.1:9"}`),
+	} {
+		if _, _, err := st.Put(ctx, v); err != nil {
+			t.Fatalf("put vendor %s: %v", v.Name, err)
+		}
+	}
+	for _, c := range []struct {
+		name string
+		in   core.PutObject
+		want string // "" means the write is accepted
+	}{
+		{"anthropic", model("fast-claude", fast("claude", "")), ""},
+		{"a gateway whose dialect has a speed", model("fast-gw", fast("gateway", "")), ""},
+		{"the route vendor's dialect gives the speed", model("fast-rv", fast("plain", `,"dialect":{"speed":"provider_options"}`)), ""},
+		{"openai with no speed in its dialect", model("fast-plain", fast("plain", "")),
+			"model fast-plain: vendor plain (adapter openai) cannot send speed fast; a host that has a fast mode says how it takes it in its dialect's speed"},
+		{"an adapter with no fast mode", model("fast-other", fast("other", "")), "model fast-other: vendor other (adapter chatonly) cannot send speed fast"},
+		{"anthropic on vertex", model("fast-gcp", fast("claude-gcp", "")),
+			"model fast-gcp: vendor claude-gcp (adapter anthropic) cannot send speed fast; platform vertex has no fast mode"},
+		{"a standard entry anywhere", model("std-other", `{"vendor":"other","vendor_model":"large-1"}`), ""},
+	} {
+		_, _, err := st.Put(ctx, c.in)
+		switch {
+		case c.want == "" && err != nil:
+			t.Errorf("%s: refused: %v", c.name, err)
+		case c.want != "" && (!errors.Is(err, core.ErrInvalid) || err.Error() != c.want):
+			t.Errorf("%s: got %v, want ErrInvalid %q", c.name, err, c.want)
+		}
+	}
+
+	// A vendor that drops the speed from its dialect would leave fast-gw unable to send it: refused, first version kept.
+	_, _, err := st.Put(ctx, obj(core.KindVendor, "gateway", `{"adapter":"openai","base_url":"http://127.0.0.1:9/v1"}`))
+	if want := "model fast-gw: vendor gateway (adapter openai) cannot send speed fast"; !errors.Is(err, core.ErrInvalid) || !strings.HasPrefix(err.Error(), want) {
+		t.Errorf("gateway drops its speed: got %v, want ErrInvalid %q", err, want)
+	}
+	if o, err := st.GetObject(ctx, "demo", core.KindVendor, "gateway"); err != nil || o.Version != 1 {
+		t.Errorf("vendor gateway: %v, %v; want the first version kept", o, err)
+	}
+	// So does a vendor that moves to a platform with no fast mode.
+	_, _, err = st.Put(ctx, obj(core.KindVendor, "claude", `{"adapter":"anthropic","base_url":"http://127.0.0.1:9","platform":"vertex","region":"us-east5"}`))
+	if want := "model fast-claude: vendor claude (adapter anthropic) cannot send speed fast; platform vertex has no fast mode"; !errors.Is(err, core.ErrInvalid) || err.Error() != want {
+		t.Errorf("claude moves to vertex: got %v, want ErrInvalid %q", err, want)
 	}
 }

@@ -220,6 +220,30 @@ func TestCatchUpDropsEntryNoTemperature(t *testing.T) {
 	}
 }
 
+// A fast entry caught up from the template keeps its speed and its own price, the vendor's fast-mode rate, even
+// where that equals the model's price: a fast call never bills at the model's standard rate.
+func TestCatchUpKeepsFastEntry(t *testing.T) {
+	fast := core.Price{Input: 3, Output: 12, Source: "manual"}
+	template := []core.Tier{
+		{Vendors: []core.RouteVendor{{Vendor: "fake-b", VendorModel: "swift-2", Speed: core.SpeedFast, Price: &fast}}},
+		{Vendors: []core.RouteVendor{{Vendor: "fake-a", VendorModel: "swift-2"}}},
+	}
+	s, cs := catchupSetup(t, template)
+	carried := core.Price{Input: 3, Output: 12, Source: "carried"}
+	m := cs.snap.Models["swift-3"]
+	m.Price = carried // the same price the fast entry carries
+	cs.snap.Models["swift-3"] = m
+	cs.listings = append(cs.listings, listing("fake-b", "swift-3", "acme/swift-3"))
+	catchupRun(t, s)
+	want := []core.Tier{
+		{Vendors: []core.RouteVendor{{Vendor: "fake-b", VendorModel: "swift-3", Speed: core.SpeedFast, Price: &carried}}},
+		{Vendors: []core.RouteVendor{{Vendor: "fake-a", VendorModel: "swift-3"}}},
+	}
+	if got := cs.snap.Models["swift-3"].Route; !reflect.DeepEqual(got, want) {
+		t.Fatalf("route\n got %+v\nwant %+v", got, want)
+	}
+}
+
 func TestCatchUpKeepsTierPosition(t *testing.T) {
 	template := []core.Tier{{Vendors: []core.RouteVendor{{Vendor: "fake-a", VendorModel: "swift-2"}, {Vendor: "fake-b", VendorModel: "swift-2"}}}}
 	s, cs := catchupSetup(t, template)

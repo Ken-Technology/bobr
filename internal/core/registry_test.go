@@ -186,6 +186,15 @@ func TestDecodeSpec(t *testing.T) {
 		{"route vendor twice in sync across tiers", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x"}]},{"vendors":[{"vendor":"v1","vendor_model":"y"}]}]}`, "route[1].vendors[0]: vendor v1 is in lane sync twice"},
 		{"route vendor twice in batch", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","lane":"batch"},{"vendor":"v1","vendor_model":"y","lane":"batch"}]}]}`, "vendor v1 is in lane batch twice"},
 		{"route vendor in sync and in batch", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x"},{"vendor":"v1","vendor_model":"x","lane":"batch","price":{"input":0.5,"output":2}}]}]}`, ""},
+		// Speed: fast only, on the sync lane, with the entry's own price (the vendor's fast-mode rate), on a chat
+		// model. Whether the vendor's adapter can send it needs the vendor: the store checks that.
+		{"route vendor fast", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","speed":"fast","price":{"input":8,"output":40}}]}]}`, ""},
+		{"route vendor fast on the sync lane", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","lane":"sync","speed":"fast","price":{"input":8,"output":40}}]}]}`, ""},
+		{"route vendor bad speed", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","speed":"turbo","price":{"input":8}}]}]}`, `route[0].vendors[0].speed: must be fast, got "turbo"`},
+		{"route vendor fast with no price", KindModel, `{"types":["chat"],"price":{"input":4,"output":20},"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","speed":"fast"}]}]}`, "route[0].vendors[0].speed: a fast entry needs its own price, the vendor's fast-mode rate"},
+		{"route vendor fast on batch", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","lane":"batch","speed":"fast","price":{"input":8}}]}]}`, "route[0].vendors[0].speed: fast mode serves live calls only, so it takes the sync lane, not batch"},
+		{"route vendor fast on flex", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","lane":"flex","speed":"fast","price":{"input":8}}]}]}`, "takes the sync lane, not flex"},
+		{"route vendor fast on an embedding model", KindModel, `{"types":["embedding"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","speed":"fast","price":{"input":8}}]}]}`, "route[0].vendors[0].speed: applies to chat calls only, and the model's types include no chat"},
 		// A batch-only model is a valid spec: a live call on it fails when it resolves, not when it is written.
 		{"route batch only", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","lane":"batch"}]}]}`, ""},
 		{"model bad capability level", KindModel, `{"types":["chat"],"capabilities":{"thinking_levels":["huge"]},"route":[{"vendors":[{"vendor":"v1","vendor_model":"x"}]}]}`, "thinking_levels"},

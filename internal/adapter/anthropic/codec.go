@@ -53,6 +53,7 @@ type wireRequest struct {
 	Thinking      *wireThinking     `json:"thinking,omitempty"`
 	OutputConfig  *wireOutputConfig `json:"output_config,omitempty"`
 	ServiceTier   string            `json:"service_tier,omitempty"`
+	Speed         string            `json:"speed,omitempty"`         // "fast": the route entry's fast mode
 	CacheControl  *wireCache        `json:"cache_control,omitempty"` // top-level automatic caching; left to the prompt-caching task
 	Stream        bool              `json:"stream,omitempty"`
 }
@@ -69,8 +70,14 @@ func EncodeRequest(req *core.Request, t core.Target) ([]byte, error) {
 // Extra and a part's Raw are written only when req.Format is "anthropic": what another inbound format
 // left there is not Anthropic's.
 func wireEncode(req *core.Request, t core.Target, stream bool) ([]byte, error) {
+	// A fast entry goes only to Anthropic's own API, which the store checks when the entry is written; were it on
+	// another platform, the call is not sent, rather than answered at the standard speed and billed fast.
+	if t.Route.Speed != "" && t.VendorSpec.Platform != "" {
+		return nil, &core.VendorError{Kind: core.ErrUnavailable, NotSent: true,
+			Message: "bobr: vendor " + t.Vendor + " on platform " + t.VendorSpec.Platform + " has no fast mode: the call was not sent"}
+	}
 	w := &wireRequest{Model: t.VendorModel, MaxTokens: DefaultMaxTokens, Messages: []wireMessage{},
-		Temperature: req.Temperature, TopP: req.TopP, ServiceTier: t.ServiceTier, Stream: stream}
+		Temperature: req.Temperature, TopP: req.TopP, ServiceTier: t.ServiceTier, Speed: t.Route.Speed, Stream: stream}
 	if t.NoTemperature {
 		w.Temperature = nil // the model takes none at this entry
 	}
@@ -148,7 +155,7 @@ func wireEncode(req *core.Request, t core.Target, stream bool) ([]byte, error) {
 		}
 	}
 	// tenancy: a privacy claim's request fields go before the caller's Extra, which then cannot undo them. A field
-	// bobr wrote, stream, service_tier and Vertex's anthropic_version included, must hold the claim's value:
+	// bobr wrote, stream, service_tier, speed and Vertex's anthropic_version included, must hold the claim's value:
 	// another fails closed with kind privacy and NotSent, so nothing is sent and the route tries its next vendor.
 	if body, err = base.WithClaimBody(body, t.ExtraBody); err != nil {
 		return nil, &core.VendorError{Kind: core.ErrPrivacy, NotSent: true,
@@ -162,11 +169,19 @@ func wireEncode(req *core.Request, t core.Target, stream bool) ([]byte, error) {
 		return nil, badRequest("the request could not be written as JSON")
 	}
 	for k, v := range req.Extra {
-		// stream is the adapter's to set, only the route sets the service tier a call is billed at, and the route
-		// names the model, which Vertex takes in its URL.
-		if _, written := top[k]; !written && req.Format == "anthropic" && k != "model" && k != "stream" && k != "service_tier" && json.Valid(v) {
-			top[k] = v
+		// stream is the adapter's to set, only the route sets the service tier and the speed a call is billed at
+		// (an AI-SDK gateway's Messages API reads the speed in providerOptions.gateway too), and the route names the
+		// model, which Vertex takes in its URL.
+		if _, written := top[k]; written || k == "model" || k == "stream" || k == "service_tier" || k == "speed" || !json.Valid(v) {
+			continue
 		}
+		if k == "providerOptions" {
+			var ok bool
+			if v, ok = base.WithoutCallerSpeed(v); !ok {
+				continue
+			}
+		}
+		top[k] = v
 	}
 	if body, err = json.Marshal(top); err != nil {
 		return nil, badRequest("the request could not be written as JSON")

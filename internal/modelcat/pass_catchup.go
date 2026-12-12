@@ -150,17 +150,17 @@ type catchupBack struct {
 }
 
 // catchupRoute is the model's route rebuilt from the move's template: each template tier in order, with each entry in
-// order whose vendor serves the identity (listed is by vendor). An entry the model has for that vendor, lane and
-// service tier is kept exactly; any other is built from the template entry as the build builds one, unless the
+// order whose vendor serves the identity (listed is by vendor). An entry the model has for that vendor, lane,
+// service tier and speed is kept exactly; any other is built from the template entry as the build builds one, unless the
 // vendor's offer says it lacks tools, JSON schema or streaming that the model has: the calls that use it would fail
 // there, so that vendor stays out, with a warning. Tiers left empty are dropped. back lists the vendors whose entries
 // were built, in template order; lost reports that an entry of the model's route has no place in the new one (its
 // vendor stopped serving the model, or a write put it elsewhere).
 func catchupRoute(ctx context.Context, s *Service, snap *core.Snapshot, mv core.Move, spec core.ModelSpec,
 	listed map[string]core.Listing) (route []core.Tier, back []catchupBack, lost bool, err error) {
-	type key struct{ vendor, lane, serviceTier string }
-	keyOf := func(rv core.RouteVendor) key { return key{rv.Vendor, rv.LaneOf(), rv.ServiceTier} }
-	current := map[key][]core.RouteVendor{} // the model's entries, by vendor, lane and service tier, in route order
+	type key struct{ vendor, lane, serviceTier, speed string }
+	keyOf := func(rv core.RouteVendor) key { return key{rv.Vendor, rv.LaneOf(), rv.ServiceTier, rv.Speed} }
+	current := map[key][]core.RouteVendor{} // the model's entries, by vendor, lane, service tier and speed, in route order
 	entries := 0
 	for _, t := range spec.Route {
 		for _, rv := range t.Vendors {
@@ -231,9 +231,9 @@ func catchupLacks(spec core.ModelSpec, offer core.Offer, hasOffer bool) string {
 }
 
 // catchupEntry is the route entry built for a vendor from the template entry, as buildSpec builds one: the id the
-// vendor lists, the template's weight, limits, rules, service tier, lane, timeout and request caps (max_tokens,
+// vendor lists, the template's weight, limits, rules, service tier, speed, lane, timeout and request caps (max_tokens,
 // reasoning, the latter left out when spec's capabilities give it a thinking budget at or above max_tokens), and the
-// price by the source rule; the price is the entry's own only when it differs from the model's.
+// price by the source rule; the price is the entry's own when it differs from the model's, and always on a fast entry.
 func catchupEntry(snap *core.Snapshot, from, spec core.ModelSpec, tv core.RouteVendor, l core.Listing, offer core.Offer,
 	hasOffer bool) core.RouteVendor {
 	nv := tv
@@ -245,8 +245,8 @@ func catchupEntry(snap *core.Snapshot, from, spec core.ModelSpec, tv core.RouteV
 		nv.Reasoning = core.ThinkingUnset // a write would refuse it
 	}
 	price := buildPrice(snap.Vendors[tv.Vendor].Catalog, offer, hasOffer, l, from, tv)
-	if !reflect.DeepEqual(price, spec.Price) {
-		nv.Price = &price
+	if tv.Speed != "" || !reflect.DeepEqual(price, spec.Price) {
+		nv.Price = &price // a fast entry bills at its own rate, never the model's
 	}
 	return nv
 }

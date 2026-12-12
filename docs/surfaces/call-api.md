@@ -193,7 +193,7 @@ small-2
 tiny-1
 ```
 
-Fields bobr does not model pass through to OpenAI-format vendors, except `service_tier`, which only the route sets. `logprobs: true`, `top_logprobs`, `audio` and `modalities` with `"audio"` answer 400 `invalid`, because bobr would drop that part of the answer. The body is at most 32 MiB.
+Fields bobr does not model pass through to OpenAI-format vendors, except `service_tier` and `providerOptions.gateway.speed`, which only the route sets ([fast mode](../concepts/models-vendors-and-routes.md#fast-mode)). `logprobs: true`, `top_logprobs`, `audio` and `modalities` with `"audio"` answer 400 `invalid`, because bobr would drop that part of the answer. The body is at most 32 MiB.
 
 ### Embeddings and rerank
 

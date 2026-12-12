@@ -26,6 +26,11 @@ type Dialect struct {
 	// Completions with image output, for an image model the host serves only through chat). A host serves most
 	// image models on its images endpoint, so this is usually set on a route vendor.
 	ImageAPI string `json:"image_api,omitempty"` // "" means images
+	// Speed is how a route entry's fast mode (RouteVendor.Speed) reaches the host: provider_options sends
+	// providerOptions.gateway.speed, as an AI-SDK gateway reads it, with allowFallbackFromFast false so the host
+	// never answers at its standard speed what bobr bills at the fast rate. "" means the host has no fast mode, and
+	// the store refuses a fast entry on it.
+	Speed string `json:"speed,omitempty"` // "" means none
 }
 
 const (
@@ -66,6 +71,9 @@ func MergeDialect(vendor, route *Dialect) Dialect {
 		if route.ImageAPI != "" {
 			d.ImageAPI = route.ImageAPI
 		}
+		if route.Speed != "" {
+			d.Speed = route.Speed
+		}
 	}
 	return d
 }
@@ -104,5 +112,10 @@ func (d *Dialect) validate(p *problems, field string) {
 	case "", DialectImages, DialectChat:
 	default:
 		p.add(field+".image_api", "must be images or chat, got %q", d.ImageAPI)
+	}
+	switch d.Speed {
+	case "", DialectProviderOptions:
+	default:
+		p.add(field+".speed", "must be provider_options, got %q", d.Speed)
 	}
 }
