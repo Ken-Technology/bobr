@@ -87,6 +87,7 @@ class RouteVendor(TypedDict, total=False):
     service_tier: str
     lane: str
     price: Price
+    speed: str
     capabilities: dict[str, Any]
     timeout_ms: int
     dialect: dict[str, Any]

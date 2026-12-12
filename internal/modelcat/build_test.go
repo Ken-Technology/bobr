@@ -497,6 +497,30 @@ func TestBuildSpecPrices(t *testing.T) {
 		t.Errorf("batch entry with no price: price %+v, want none (the model's)", vs[4].Price)
 	}
 
+	// A fast entry bills at its own rate: it carries its price even first in the route, where it would otherwise
+	// give the model its price, and the model takes the next entry's standard price.
+	from = swift2()
+	from.Route = []core.Tier{
+		{Vendors: []core.RouteVendor{{Vendor: "fake-b", VendorModel: "swift-2", Speed: core.SpeedFast, Price: &core.Price{Input: 6, Output: 24}}}},
+		{Vendors: []core.RouteVendor{{Vendor: "fake-a", VendorModel: "swift-2"}}},
+	}
+	got, err = s.buildSpec(context.Background(), st.snap, from, swift3(), listed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got.Price, wantA) {
+		t.Errorf("fast: model price %+v, want the standard entry's %+v", got.Price, wantA)
+	}
+	if want := (core.Price{Input: 6, Output: 24, Source: "carried"}); got.Route[0].Vendors[0].Price == nil || !reflect.DeepEqual(*got.Route[0].Vendors[0].Price, want) {
+		t.Errorf("fast entry price %+v, want %+v", got.Route[0].Vendors[0].Price, want)
+	}
+	if fe := got.Route[0].Vendors[0]; fe.Speed != core.SpeedFast {
+		t.Errorf("fast entry speed %q, want fast", fe.Speed)
+	}
+	if got.Route[1].Vendors[0].Price != nil {
+		t.Errorf("standard entry price %+v, want none (the model's)", got.Route[1].Vendors[0].Price)
+	}
+
 	// A vendor bound to no provider and a listing with no price carry the old model's price.
 	st.snap.Vendors["fake-a"] = core.VendorSpec{Adapter: "openai"}
 	got, err = s.buildSpec(context.Background(), st.snap, swift2(), swift3(), map[string]core.Listing{"fake-a": listing("fake-a", "swift-3", "acme/swift-3")})

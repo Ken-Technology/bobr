@@ -27,6 +27,8 @@ The `openai` adapter serves every host that speaks Chat Completions. A vendor de
 | | `provider_options` | sends them as `outputFormat`, `frameCount` and `frameDurationMs` under `providerOptions.<maker>`, where the maker is the vendor model before its first `/` (`openai/gpt-image-2` gives `openai`); an AI-SDK gateway reads a maker's own options there. A call that sets one of them on a model with no maker is `unavailable`, not sent, so the route tries its next vendor. Every other image field stays at the top level |
 | `image_api` | `images` (the default) | sends an image call to the host's images endpoint, `/images/generations` or `/images/edits` |
 | | `chat` | sends it to `/chat/completions` with image output (`modalities: ["image", "text"]`), for an image model a host serves only through chat, and reads the images from the answer's `message.images`. A route vendor usually sets it ([Image models served through chat](types.md#image-models-served-through-chat)) |
+| `speed` | none (the default) | the host has no fast mode: a route entry with `speed: fast` on it is refused when written |
+| | `provider_options` | sends a fast entry's call with `providerOptions.gateway: {speed: "fast", allowFallbackFromFast: false}`, as an AI-SDK gateway takes it, so the host fails rather than answer at the standard speed a call bobr bills at the fast rate ([Fast mode](../concepts/models-vendors-and-routes.md#fast-mode)). A privacy claim's `providerOptions.gateway` merges with it key by key |
 
 **The toggle rule.** `thinking_type`, `enable_thinking` and `chat_template_kwargs` are toggles: on or off. So a model on a vendor whose merged dialect is a toggle declares at most `none` and one other level. bobr checks it when the model or the vendor is written:
 

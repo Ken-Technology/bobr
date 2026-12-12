@@ -26,6 +26,10 @@ func TestAdaptersDialect(t *testing.T) {
 		{"a vendor's image_api when the route vendor sets none", &Dialect{ImageAPI: DialectChat}, &Dialect{Thinking: DialectNone},
 			Dialect{Thinking: DialectNone, ImageAPI: DialectChat}},
 		{"an empty route dialect keeps the vendor's", vendor, &Dialect{}, *vendor},
+		{"a route vendor's speed over a vendor with none", &Dialect{Thinking: DialectReasoning}, &Dialect{Speed: DialectProviderOptions},
+			Dialect{Thinking: DialectReasoning, Speed: DialectProviderOptions}},
+		{"a vendor's speed when the route vendor sets none", &Dialect{Speed: DialectProviderOptions}, &Dialect{Thinking: DialectNone},
+			Dialect{Thinking: DialectNone, Speed: DialectProviderOptions}},
 	} {
 		if got := MergeDialect(c.vendor, c.route); got != c.want {
 			t.Errorf("%s: MergeDialect = %+v, want %+v", c.name, got, c.want)
@@ -57,6 +61,8 @@ func TestAdaptersDialect(t *testing.T) {
 		`{"image_api":""}`,
 		`{"image_api":"images"}`,
 		`{"image_api":"chat","image_options":"provider_options"}`,
+		`{"speed":"provider_options"}`,
+		`{"speed":""}`,
 		`{}`,
 	}
 	invalid := map[string]string{
@@ -65,6 +71,7 @@ func TestAdaptersDialect(t *testing.T) {
 		`{"cost_field":"litellm"}`:         `.cost_field: must be openrouter, got "litellm"`,
 		`{"image_options":"nested"}`:       `.image_options: must be top_level or provider_options, got "nested"`,
 		`{"image_api":"chat_completions"}`: `.image_api: must be images or chat, got "chat_completions"`,
+		`{"speed":"top_level"}`:            `.speed: must be provider_options, got "top_level"`,
 	}
 	vendorSpec := func(d string) string {
 		return `{"adapter":"openai","base_url":"https://api.example.com/v1","dialect":` + d + `}`

@@ -401,6 +401,9 @@ const (
 	LaneBatch = "batch" // a row of a vendor batch job
 )
 
+// SpeedFast is RouteVendor.Speed for the vendor's fast mode: the same model, served faster at a higher rate.
+const SpeedFast = "fast"
+
 // MaxTimeoutMS is the most a write may set a route vendor's timeout_ms to: one hour. The store refuses more when a
 // model is written. The spec's own validation does not check it, so a model stored with more before the bound
 // still loads.
@@ -416,6 +419,11 @@ type RouteVendor struct {
 	ServiceTier string               `json:"service_tier,omitempty"`
 	Lane        string               `json:"lane,omitempty"`  // "" (sync) | "sync" | "flex" | "batch"; Price is this lane's price
 	Price       *Price               `json:"price,omitempty"` // overrides the model's price
+	// Speed is the vendor's serving speed a call at this entry asks for: "" for its standard one, or SpeedFast for
+	// its fast mode, which bills at a higher rate. Only the route sets it, as only the route sets the service tier.
+	// A fast entry carries its own Price, the vendor's fast-mode rate, and is on the sync lane; the store refuses
+	// it on a vendor whose adapter cannot send it (AdapterInfo.FastMode).
+	Speed string `json:"speed,omitempty"`
 	// Capabilities replaces the model's Capabilities for this vendor when set.
 	// The pipeline maps the thinking level with it, once per target.
 	Capabilities *Capabilities `json:"capabilities,omitempty"`
@@ -1103,6 +1111,9 @@ func (s *ModelSpec) validate(p *problems) {
 			if !chat && rv.Reasoning != ThinkingUnset {
 				p.add(vfield+".reasoning", "applies to chat calls only, and the model's types include no chat")
 			}
+			if !chat && rv.Speed != "" {
+				p.add(vfield+".speed", "applies to chat calls only, and the model's types include no chat")
+			}
 			if !rv.ReasoningFits(s.Capabilities) {
 				caps := rv.CapabilitiesOf(s.Capabilities)
 				l := MapThinking(caps, rv.Reasoning)
@@ -1183,6 +1194,16 @@ func (rv *RouteVendor) validate(p *problems, field string) {
 	case "", LaneSync, LaneFlex, LaneBatch:
 	default:
 		p.add(field+".lane", "must be sync, flex or batch, got %q", rv.Lane)
+	}
+	switch {
+	case rv.Speed == "":
+	case rv.Speed != SpeedFast:
+		p.add(field+".speed", "must be fast, got %q", rv.Speed)
+	case rv.LaneOf() != LaneSync:
+		p.add(field+".speed", "fast mode serves live calls only, so it takes the sync lane, not %s", rv.Lane)
+	case rv.Price == nil:
+		// Without its own price the entry would bill at the model's, the vendor's standard rate.
+		p.add(field+".speed", "a fast entry needs its own price, the vendor's fast-mode rate")
 	}
 
 	// adapters: whether the vendor's adapter takes a dialect, and the via and type rules, need the vendor: the
