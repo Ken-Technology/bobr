@@ -6,8 +6,10 @@ package route_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/route"
@@ -88,7 +90,35 @@ func TestRuleDropsDeclinedWhenAVendorIsOpen(t *testing.T) {
 	route.Opened(context.Background()) // with no Rule around it, Opened does nothing
 }
 
-// TestRuleAfterAViaChatEntrysRateLimit, on the real route engine: the route is v1's img-1 through chat, then v1's
+// TestRuleKeepsDeclinedPastARuleThatSkipsAVendor, on the real route engine under Rule as the server wires it: the
+// route is one tier of v1 and v2, and v1's rule for unavailable is next_tier, stop or retry. A field v1 declines
+// came from the caller's request, not from v1's health, so the call moves on to v2 whatever v1's rule says, and
+// is never retried on v1. v2 takes the field and serves the call, in either draw order, with no 400 bad_request.
+func TestRuleKeepsDeclinedPastARuleThatSkipsAVendor(t *testing.T) {
+	declined := &core.VendorError{Kind: core.ErrUnavailable, HTTPStatus: 400, Declined: "aspect_ratio", Message: "Unknown parameter: 'aspect_ratio'."}
+	for _, action := range []core.Action{core.ActionNextTier, core.ActionStop, core.ActionRetry} {
+		for _, draw := range []float64{0, 0.99} {
+			t.Run(fmt.Sprintf("%s, draw %.2f", action, draw), func(t *testing.T) {
+				v1 := rv("v1")
+				v1.On = map[core.ErrorKind]core.Action{core.ErrUnavailable: action}
+				snap, r := world([]core.RouteVendor{v1, rv("v2")})
+				f := &fakeSend{queue: map[string][]*core.VendorError{"v1": {declined, declined, declined}}}
+				e := &route.Engine{Gate: &gate{}, Rand: func() float64 { return draw },
+					Sleep: func(context.Context, time.Duration) error { t.Fatal("a decline was retried"); return nil }}
+				err := route.Rule(e).Do(context.Background(), snap, r, core.RouteHints{}, f.send, func(core.Attempt) {})
+				want := []string{"v1", "v2"}
+				if draw > 0.5 {
+					want = []string{"v2"}
+				}
+				if err != nil || !slices.Equal(f.sent, want) {
+					t.Fatalf("sent %v, err %v; want %v and a success", f.sent, err, want)
+				}
+			})
+		}
+	}
+}
+
+// TestRuleAfterAViaChatEntrysRateLimit, on the real route engine:the route is v1's img-1 through chat, then v1's
 // img-1 as an images entry, the same vendor, vendor model and key. The via-chat entry answers a 429 and the images
 // entry declines a field the caller set. The via-chat entry sends that field another way and may serve the call on
 // a retry, so the call's error keeps no Declined (the caller gets a 5xx, not 400 bad_request).

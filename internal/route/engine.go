@@ -34,6 +34,7 @@ const MaxWeight = 1_000_000
 // timeout_ms when sooner, and one that would start later is skipped: the last
 // tier keeps the reserve. A cut or skipped attempt is a timeout that moves on
 // to the next vendor, whatever its rule, and never counts toward a circuit.
+// So does an attempt that declined a field the caller set (VendorError.Declined).
 type Engine struct {
 	Gate       core.Gate
 	MaxRetries int                                              // retries of one target in one call; 0 means 2, below 0 means none
@@ -98,8 +99,10 @@ func (e *Engine) Do(ctx context.Context, snap *core.Snapshot, r *core.Resolved, 
 				}
 				c.add(att, sent)
 				action := ActionFor(rv, att.Err.Kind)
-				if missing || att.Err.Reserve {
-					action = core.ActionNextVendor // every other try before the last tier is skipped, down to it
+				if missing || att.Err.Reserve || att.Err.Declined != "" {
+					// A reserve cut skips every other try before the last tier, down to it. A declined field came
+					// from the caller's request, not the vendor's health, and another vendor may take it.
+					action = core.ActionNextVendor
 				}
 				if action == core.ActionRetry {
 					if wait, ok := e.retryWait(ctx, retries, att.Err.RetryAfter, cut); ok {
@@ -326,10 +329,11 @@ func (c *callErr) add(att core.Attempt, sent bool) {
 
 // Declines decides whether a failed call's error keeps the field a vendor declined (VendorError.Declined): it
 // keeps the last error a vendor declined, and whether a vendor failed or was skipped for a reason a retry can
-// change (open). The engine counts one run's attempts with it. A router around the engine that runs it more than
-// once, or drops a vendor before it runs, counts the whole call with one of its own and rules on the last run's
-// error with Apply. Rule, the outermost router, counts the whole call once more, and a router inside it marks that
-// count open for a vendor it left out for a reason a retry can change (Opened).
+// change (open). The engine counts one run's attempts with it. The budget router, which can run the engine more
+// than once and drops entries before it runs, counts the whole call with one of its own and rules on the last
+// run's error with Apply. Rule, the outermost router, counts the whole call once more. The pool, which can rerun
+// the engine, and the billing hold, which drops held entries, use no Declines of their own: they mark Rule's count
+// open for an entry they left out for a reason a retry can change (Opened).
 //
 // It errs toward open on purpose: a 429 before a decline from the same vendor counts as open, and so does a vendor
 // left out where the engine would not have reached it. A false 5xx costs the caller a retry; a false 400 loses a

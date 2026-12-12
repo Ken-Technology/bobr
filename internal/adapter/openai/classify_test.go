@@ -109,6 +109,10 @@ func TestClassifyBilling(t *testing.T) {
 		// A bobr gateway's own spent budget: a window that resets, not an account that cannot pay.
 		{429, body("vendor fake-a: budget: budget trial-calls is spent", "insufficient_quota", "budget_exceeded"), core.ErrRateLimit},
 		{429, body("Sorry: you have no credits remaining", "", ""), core.ErrRateLimit},
+		// A numeric code is a code too: it wins over the billing type and over the message.
+		{429, `{"error":{"code":429,"type":"insufficient_quota","message":"Rate limit reached, retry in 20s"}}`, core.ErrRateLimit},
+		{429, `{"error":{"code":429,"message":"You have no credits remaining."}}`, core.ErrRateLimit},
+		{400, `{"error":{"code":400,"type":"insufficient_quota","message":"Bad request"}}`, core.ErrBadRequest},
 		{400, body(noCredits, "", ""), core.ErrBadRequest},
 		{500, body(noCredits, "insufficient_quota", "insufficient_quota"), core.ErrServer},
 	}

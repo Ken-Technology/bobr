@@ -124,19 +124,22 @@ var billingCodes = map[string]bool{
 const billingMessage = "you have no credits remaining"
 
 // billingError reports whether an error's code, or its type when it has no code, says the account cannot pay.
-func billingError(code, typ string) bool {
-	return billingCodes[code] || code == "" && typ == "insufficient_quota"
+// code is the error's code as it came, nil when it is missing or null: a number is a code too, which wins over
+// the type.
+func billingError(code any, typ string) bool {
+	s, _ := code.(string)
+	return billingCodes[s] || noCode(code) && typ == "insufficient_quota"
 }
 
 // billingByMessage reports whether an error that names no code says, by its message alone, that the account has no
 // credit: the last way to tell such an answer from a rate limit. code is the error's code as it came, nil when it
 // is missing or null; any code, even a rate limit's or a number, wins over the message.
 func billingByMessage(code any, msg string) bool {
-	if code != nil && code != "" {
-		return false
-	}
-	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(msg)), billingMessage)
+	return noCode(code) && strings.HasPrefix(strings.ToLower(strings.TrimSpace(msg)), billingMessage)
 }
+
+// noCode reports whether an error's code, as it came, names no code: missing, null or empty.
+func noCode(code any) bool { return code == nil || code == "" }
 
 // classify turns a vendor's error answer into a VendorError. A 4xx whose code or type says the account cannot
 // pay is billing, as is a 429 with no code whose message says so and any 402: OpenRouter and DeepSeek answer 402
@@ -163,7 +166,7 @@ func classify(status int, h http.Header, body []byte) *core.VendorError {
 	ve := &core.VendorError{HTTPStatus: status, RetryAfter: retryAfter(h), Message: cut(msg, 300)}
 	lower := strings.ToLower(msg)
 	switch {
-	case status >= 400 && status < 500 && billingError(code, typ), status == 429 && billingByMessage(e.Error.Code, msg), status == 402:
+	case status >= 400 && status < 500 && billingError(e.Error.Code, typ), status == 429 && billingByMessage(e.Error.Code, msg), status == 402:
 		ve.Kind = core.ErrBilling
 	case status == 429:
 		ve.Kind = core.ErrRateLimit

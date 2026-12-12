@@ -112,20 +112,31 @@ func TestDeclinedAfterTheSameMemberAbsorbedA429(t *testing.T) {
 }
 
 // TestDeclinedWithAFullMemberTheCallNeverReaches, on the real route engine under route.Rule as the server wires it:
-// the pool tier holds beta, then alpha, which is full, and gamma follows. Beta declines a field the caller set, and
-// its rule for unavailable keeps the engine from alpha whether alpha is full or not: stop ends the call, and next_tier
-// leaves the pool tier for gamma, which declines too, in every run. The full member counts as open wherever it sits,
-// so the call's error keeps no Declined (the caller gets a 5xx, not 400 bad_request). That is an accepted limit: the
-// pool does not ask whether the engine would have reached the member, so the call errs toward a retry.
+// the pool tier holds beta, then alpha, which is full, and gamma follows, which declines a field the caller set.
+//   - beta no longer serves the model (unavailable, not a decline), and its rule for unavailable is next_tier: the
+//     engine leaves the pool tier for gamma without alpha, whether alpha is full or not, in every run. The full
+//     member counts as open wherever it sits, so the call's error keeps no Declined (the caller gets a 5xx, not 400
+//     bad_request). That is an accepted limit: the pool does not ask whether the engine would have reached the
+//     member, so the call errs toward a retry.
+//   - beta declines the field too, and its rule for unavailable is stop or next_tier, which a decline ignores: the
+//     first run's copy left alpha out, so the engine moves on to gamma, and the pool runs the call again as
+//     configured, where alpha declines too. Every vendor declined and none was left out over the call, so the
+//     call's error keeps Declined (400 bad_request).
 func TestDeclinedWithAFullMemberTheCallNeverReaches(t *testing.T) {
+	declined := &core.VendorError{Kind: core.ErrUnavailable, HTTPStatus: 400, Declined: "aspect_ratio", Message: "Unknown parameter"}
+	gone := &core.VendorError{Kind: core.ErrUnavailable, HTTPStatus: 404, Message: "model not found"}
 	for _, tc := range []struct {
+		name   string
 		action core.Action
+		beta   *core.VendorError
 		tried  []string
+		keep   bool
 	}{
-		{core.ActionStop, []string{"beta"}},
-		{core.ActionNextTier, []string{"beta", "gamma", "beta", "gamma"}},
+		{"gone, next_tier", core.ActionNextTier, gone, []string{"beta", "gamma", "beta", "gamma"}, false},
+		{"declined, next_tier", core.ActionNextTier, declined, []string{"beta", "gamma", "beta", "alpha", "gamma"}, true},
+		{"declined, stop", core.ActionStop, declined, []string{"beta", "gamma", "beta", "alpha", "gamma"}, true},
 	} {
-		t.Run(string(tc.action), func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			p, _, _ := testPool(t)
 			snap := testSnap()
 			spec := core.PoolSpec{Initial: 4}
@@ -136,13 +147,22 @@ func TestDeclinedWithAFullMemberTheCallNeverReaches(t *testing.T) {
 				{Vendors: []core.RouteVendor{{Vendor: "gamma", VendorModel: "m-1"}}},
 			}}}
 			setMember(p, memberOf(p, snap, res, 1), 1, 1) // alpha is full
-			tried, err := runDeclined(p, snap, res)
+			send := func(_ context.Context, tg core.Target) core.Attempt {
+				if tg.Vendor == "beta" {
+					return core.Attempt{Target: tg, HTTPStatus: tc.beta.HTTPStatus, Err: tc.beta}
+				}
+				return core.Attempt{Target: tg, HTTPStatus: 400, Err: declined}
+			}
+			var open atomic.Bool // never shut: the gate lets every target through
+			r := route.Rule(p.Wrap(&route.Engine{Gate: shutGate{&open}, Rand: func() float64 { return 0 }}))
+			var tried []string
+			err := r.Do(context.Background(), snap, res, core.RouteHints{}, send, func(a core.Attempt) { tried = append(tried, a.Target.Vendor) })
 			if !slices.Equal(tried, tc.tried) {
 				t.Fatalf("tried %v, want %v", tried, tc.tried)
 			}
 			var ve *core.VendorError
-			if !errors.As(err, &ve) || ve.Declined != "" || ve.Kind != core.ErrUnavailable {
-				t.Fatalf("err %#v, want a decline without Declined", err)
+			if !errors.As(err, &ve) || (ve.Declined != "") != tc.keep || ve.Kind != core.ErrUnavailable {
+				t.Fatalf("err %#v, want a decline with Declined kept %v", err, tc.keep)
 			}
 		})
 	}
