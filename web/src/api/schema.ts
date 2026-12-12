@@ -700,8 +700,9 @@ export interface paths {
          * @description Takes the OpenAI chat completions format. The operation comes from
          *     `X-Bobr-Operation`; when the registry does not know it or none is
          *     given, the body's `model` is used. Fields bobr does not model are passed
-         *     through to OpenAI-format vendors, except `service_tier`, which only the
-         *     route sets. `logprobs: true`, `top_logprobs`, `audio` and `modalities`
+         *     through to OpenAI-format vendors, except `service_tier` and
+         *     `providerOptions.gateway.speed`, which only the route sets.
+         *     `logprobs: true`, `top_logprobs`, `audio` and `modalities`
          *     with `"audio"` are refused with 400 `invalid`: bobr would drop that
          *     part of the answer. The body is at most 32 MiB and must arrive within
          *     60 seconds. Every answer after the key check carries `X-Bobr-Call-Id`
@@ -808,7 +809,8 @@ export interface paths {
          *     instead of `Authorization`. The operation comes from `X-Bobr-Operation`;
          *     when the registry does not know it or none is given, the body's `model`
          *     is used. Fields bobr does not model are passed through to
-         *     Anthropic-format vendors. The route does not stream yet:
+         *     Anthropic-format vendors, except `service_tier` and `speed`, which
+         *     only the route sets. The route does not stream yet:
          *     `"stream": true` answers 400 `invalid_request_error`.
          */
         post: operations["messages"];
@@ -6185,6 +6187,20 @@ export interface components {
              */
             lane?: "sync" | "flex" | "batch";
             price?: components["schemas"]["Price"];
+            /**
+             * @description `fast` runs a call at this entry in the vendor's fast mode: the
+             *     same model, served faster at a higher rate. Absent means the
+             *     vendor's standard speed. Only the route sets it: a caller's own
+             *     `speed`, and its `providerOptions.gateway.speed`, are never sent.
+             *     The entry needs its own `price`, the vendor's fast-mode rate,
+             *     which every call there bills at, and the sync lane. A chat model
+             *     only. A write is refused when the vendor cannot send it:
+             *     `anthropic` sends the top-level `speed` on Anthropic's own API,
+             *     not on platform `vertex`; `openai` sends it only where the merged
+             *     dialect's `speed` says how the host takes it.
+             * @enum {string}
+             */
+            speed?: "fast";
             capabilities?: components["schemas"]["Capabilities"];
             /**
              * @description true: a call at this entry sends no temperature. false: it sends
@@ -6524,6 +6540,15 @@ export interface components {
              *     a route vendor.
              */
             image_api?: string;
+            /**
+             * @description How the host takes a route entry's fast mode (`speed: fast`):
+             *     `provider_options` sends `providerOptions.gateway` with `speed`
+             *     and `allowFallbackFromFast: false`, as an AI-SDK gateway reads
+             *     them, so the host fails rather than answer at its standard speed a
+             *     call bobr bills at the fast rate. Absent means the host has no fast
+             *     mode, and a fast entry on it is refused.
+             */
+            speed?: string;
         };
         /** @description Prices the units of a call whose facts match. Every `when` entry must equal the call's fact. */
         UnitRule: {

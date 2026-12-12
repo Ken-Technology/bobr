@@ -309,6 +309,16 @@ func EncodeRequest(req *core.Request, t core.Target) ([]byte, error) {
 	if t.ServiceTier != "" {
 		out["service_tier"] = t.ServiceTier
 	}
+	// dialects: the route entry's fast mode, in the host's form. The store lets a fast entry only onto a host whose
+	// dialect has one; were it not, the call is not sent, rather than answered at the standard speed and billed fast.
+	speed := t.Route.Speed != ""
+	if speed && t.Dialect.Speed != core.DialectProviderOptions {
+		return nil, &core.VendorError{Kind: core.ErrUnavailable, NotSent: true,
+			Message: "bobr: vendor " + t.Vendor + " has no fast mode in its dialect: the call was not sent"}
+	}
+	if speed {
+		out["providerOptions"] = base.GatewaySpeed(t.Route.Speed)
+	}
 	if err := encodeTools(req, out); err != nil {
 		return nil, err
 	}
@@ -317,8 +327,8 @@ func EncodeRequest(req *core.Request, t core.Target) ([]byte, error) {
 		return nil, err
 	}
 	// tenancy: a privacy claim's request fields. A field bobr wrote must hold the claim's value, else nothing is sent
-	// (withClaim). They go before the caller's Extra, which then cannot undo them.
-	if body, err = withClaim(body, t); err != nil {
+	// (withChatClaim). They go before the caller's Extra, which then cannot undo them.
+	if body, err = withChatClaim(body, t); err != nil {
 		return nil, err
 	}
 	if !same || len(req.Extra) == 0 {
@@ -329,12 +339,29 @@ func EncodeRequest(req *core.Request, t core.Target) ([]byte, error) {
 		return nil, err
 	}
 	for k, v := range req.Extra {
-		// stream is the adapter's to set, and only the route sets the service tier a call is billed at.
-		if _, written := top[k]; !written && k != "stream" && k != "service_tier" && !thinkingField[k] {
-			top[k] = v
+		// stream is the adapter's to set, and only the route sets the service tier and the speed a call is billed at.
+		if _, written := top[k]; written || k == "stream" || k == "service_tier" || thinkingField[k] {
+			continue
 		}
+		if k == "providerOptions" {
+			var ok bool
+			if v, ok = base.WithoutCallerSpeed(v); !ok {
+				continue
+			}
+		}
+		top[k] = v
 	}
 	return json.Marshal(top)
+}
+
+// withChatClaim is withClaim for a chat body. A gateway takes its privacy switch in providerOptions.gateway, where
+// a fast entry's speed goes too, so for a fast entry the claim's options merge with bobr's key by key
+// (withClaimDeep); a different leaf still fails closed.
+func withChatClaim(body []byte, t core.Target) ([]byte, error) {
+	if t.Route.Speed != "" {
+		return withClaimDeep(body, t)
+	}
+	return withClaim(body, t)
 }
 
 // thinkingField is every key a thinking form writes. A caller's own is never sent: writeThinking writes the

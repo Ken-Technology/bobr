@@ -102,7 +102,7 @@ A stored pick (`PUT /admin/v1/picks`) takes an alias too and stores the model, w
 
 ## Routes
 
-A route is a list of tiers, and each tier a list of vendors. Each route vendor names the `vendor` and its own id for the model, `vendor_model`, since two vendors rarely call one model by the same name. A route vendor can also carry its own `price` (which replaces the model's), `limits` (concurrency, requests and tokens per minute), `timeout_ms` for one attempt, a `weight` that shares a tier's traffic, `on`, its own rule for each failure kind, and `no_temperature`, which drops the call's temperature at this entry (`true`) or keeps it (`false`) whatever the capabilities say. Unset, the entry's `capabilities.no_temperature` decides when the entry sets `capabilities`, else the model's. `max_tokens` and `reasoning` cap what a call asks for at the entry ([below](#cap-max-tokens-and-reasoning-per-entry)).
+A route is a list of tiers, and each tier a list of vendors. Each route vendor names the `vendor` and its own id for the model, `vendor_model`, since two vendors rarely call one model by the same name. A route vendor can also carry its own `price` (which replaces the model's), `speed` ([fast mode](#fast-mode)), `limits` (concurrency, requests and tokens per minute), `timeout_ms` for one attempt, a `weight` that shares a tier's traffic, `on`, its own rule for each failure kind, and `no_temperature`, which drops the call's temperature at this entry (`true`) or keeps it (`false`) whatever the capabilities say. Unset, the entry's `capabilities.no_temperature` decides when the entry sets `capabilities`, else the model's. `max_tokens` and `reasoning` cap what a call asks for at the entry ([below](#cap-max-tokens-and-reasoning-per-entry)).
 
 A model on two vendors, with a second tier to fall back to, could look like this:
 
@@ -191,6 +191,44 @@ A call with `X-Bobr-Deadline-Ms: 10000` gives `fake-a` until 7 seconds after the
 - A call with no deadline keeps no reserve, and neither does a batch job's row, whose deadline bobr sets itself. `X-Bobr-Reserve-Ms` sets the reserve for one call, over the model's `reserve_ms`, and `0` turns it off.
 
 `reserve_ms` takes 0 to 600000 and needs a route of at least two tiers with `sync` entries, the only entries a live call walks: a model with one tier, or whose other tiers hold only `flex` or `batch` entries, refuses it when you write it. The reserve is for the last tier of the route the call walks, after the `vendors` setting and anything that drops entries from it. When a session's calls stick to an entry of the last tier, that entry goes first and the call keeps no reserve.
+
+### Fast mode
+
+Some vendors serve a model in a fast mode: the same model and the same answers, with more output tokens per second, at a higher rate. A route entry with `speed: fast` asks for it, and its own `price` is the fast rate that every call at the entry bills:
+
+```yaml
+kind: model
+name: large-1
+spec:
+  types: [chat]
+  price: {input: 4, output: 20}
+  route:
+    - vendors:
+        - vendor: fake-b
+          vendor_model: large-1
+          speed: fast
+          price: {input: 8, output: 40, cache_read: 0.4, cache_write: 10, source: manual,
+                  source_url: https://example.com/fast-mode-pricing, as_of: 2026-12-01}
+    - vendors:
+        - {vendor: fake-c, vendor_model: large-1}
+```
+
+A call tries `fake-b` in fast mode at 8 and 40 per million tokens. When fast mode is out of capacity or fails, the route moves on to `fake-c` at the standard speed, billed at the model's 4 and 20.
+
+- Only the route sets the speed, as only the route sets `service_tier`. A caller's own `speed` (Anthropic format) and `providerOptions.gateway.speed` (OpenAI format) are never sent, so a caller cannot run a call at a rate the registry did not price.
+- The entry needs its own `price`: the catalog and a listing give a model one standard price, so a fast entry without one would bill a fast call at the standard rate. A catalog build or catch-up keeps the entry's speed and its price. Cache prices stack on the fast rate as on the standard one; give the vendor's fast-mode cache prices in the same `price`.
+- A cost the vendor reports itself (a `cost_field` dialect) wins over the entry's price, as on any entry, so the ledger then records what the vendor charged.
+- A fast entry is on the `sync` lane: fast mode serves live calls, not a vendor's flex or batch APIs. A vendor is on a lane once in a model's route, so the standard fallback is another vendor, or another model by the operation's fallback.
+- Only a vendor that can send it takes a fast entry. The `anthropic` adapter sends the Messages API's top-level `speed: "fast"` on Anthropic's own API, with no beta header; a model whose fast mode is still a preview needs the vendor's beta header in the vendor's `headers`. Vertex has no fast mode, so a fast entry on a vendor with `platform: vertex` is refused. The `openai` adapter sends fast mode only to a host whose [dialect](../adapters/dialects-and-presets.md#dialects) has a `speed`: an AI-SDK gateway takes `speed: provider_options`. A vendor that serves fast mode as its own model id, such as a `-fast` deployment, needs no `speed`: name that id in `vendor_model` and give the entry the fast price.
+- bobr asks for fast or nothing: a host that would answer at the standard speed when its fast capacity runs out, while bobr bills the fast rate, is told not to (`allowFallbackFromFast: false` on a gateway). Anthropic's own API answers `rate_limit` rather than slow down. Either way the route's next tier is the fallback, at its own price.
+
+A write that puts `speed` on an entry of a vendor that cannot send it is refused 400 `invalid`, and so is a vendor write that would leave such an entry behind:
+
+```text
+error: invalid: model large-1: vendor fake-a (adapter openai) cannot send speed fast; a host that has a fast mode says how it takes it in its dialect's speed
+```
+
+A `speed` other than `fast`, a fast entry with no `price` or off the `sync` lane, and a fast entry on a model whose `types` include no `chat` are refused 400 `invalid` too.
 
 ## Prices
 

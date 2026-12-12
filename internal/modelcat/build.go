@@ -126,9 +126,12 @@ func buildSpecFrom(snap *core.Snapshot, from core.ModelSpec, m core.CatalogModel
 			nv.On = maps.Clone(rv.On)
 			nv.Credential, nv.Send = "", nil // output only, never written
 			price := buildPrice(snap.Vendors[rv.Vendor].Catalog, offer, hasOffer, l, from, rv)
-			if first {
+			switch {
+			case rv.Speed != "":
+				nv.Price = &price // a fast entry bills at its own rate, never the model's
+			case first:
 				out.Price, first = price, false
-			} else if !reflect.DeepEqual(price, out.Price) {
+			case !reflect.DeepEqual(price, out.Price):
 				nv.Price = &price
 			}
 			t.Vendors = append(t.Vendors, nv)
@@ -159,10 +162,10 @@ func buildSpecFrom(snap *core.Snapshot, from core.ModelSpec, m core.CatalogModel
 // buildPrice is one kept route entry's price: the offer's (source catalog) when the vendor's prices may come from
 // the catalog and the offer has one; else a price the listing carries (source listing); else, and always for a
 // vendor whose prices are manual, the old entry's own price or the old model's (source carried). The catalog and
-// a listing give one standard price, so a flex, batch or service-tier entry with a price of its own carries it; one
-// with no price billed at the model's price and so takes the standard price, like the vendor's sync entry.
+// a listing give one standard price, so a flex, batch, service-tier or fast entry with a price of its own carries
+// it; one with no price billed at the model's price and so takes the standard price, like the vendor's sync entry.
 func buildPrice(vc *core.VendorCatalog, offer core.Offer, hasOffer bool, l core.Listing, from core.ModelSpec, rv core.RouteVendor) core.Price {
-	carry := vc != nil && vc.Prices == "manual" || rv.Price != nil && (rv.LaneOf() != core.LaneSync || rv.ServiceTier != "")
+	carry := vc != nil && vc.Prices == "manual" || rv.Price != nil && (rv.LaneOf() != core.LaneSync || rv.ServiceTier != "" || rv.Speed != "")
 	if !carry && hasOffer && priced(offer.Price) {
 		p := offer.Price
 		p.Source = "catalog"

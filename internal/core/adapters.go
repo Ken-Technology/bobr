@@ -25,6 +25,10 @@ type AdapterInfo struct {
 	KeyHeader string
 	// Dialects tells whether the adapter reads Target.Dialect.
 	Dialects bool
+	// FastMode, when set, reports whether vendor v of the adapter, with dialect d (the vendor's merged with the route
+	// entry's), sends a route entry's fast mode (RouteVendor.Speed). nil means the adapter never does: the store
+	// refuses a fast entry on its vendors, so no call can bill the fast rate for a standard answer.
+	FastMode func(v VendorSpec, d Dialect) bool
 	// Check, when set, runs on a vendor spec of this adapter after the shared checks pass.
 	// Its error text is one or more problems, each "field: what is wrong", joined by "; ".
 	// DecodeSpec calls it, so it runs on every registry write and on every snapshot load in every process, not
@@ -274,6 +278,8 @@ func init() {
 		Name:     "openai",
 		Types:    []OperationType{TypeChat, TypeEmbedding, TypeRerank},
 		Dialects: true,
+		// OpenAI has no fast mode; a host that has one says how it takes it in its dialect.
+		FastMode: func(_ VendorSpec, d Dialect) bool { return d.Speed == DialectProviderOptions },
 		Check: func(spec VendorSpec) error {
 			var p problems
 			for _, f := range []struct{ name, value string }{
@@ -290,6 +296,8 @@ func init() {
 		Name:      "anthropic",
 		Types:     []OperationType{TypeChat},
 		KeyHeader: "x-api-key",
+		// The Messages API's top-level speed, on Anthropic's own API: Vertex has no fast mode.
+		FastMode: func(v VendorSpec, _ Dialect) bool { return v.Platform == "" },
 		Check: func(spec VendorSpec) error {
 			var p problems
 			if spec.Service != "" {

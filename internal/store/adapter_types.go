@@ -14,7 +14,8 @@ import (
 	"github.com/Ken-Technology/bobr/internal/core"
 )
 
-// checkAdapterTypes refuses a model or vendor write that leaves a route vendor unable to serve its model.
+// checkAdapterTypes refuses a model or vendor write that leaves a route vendor unable to serve its model, or a fast
+// entry on a vendor that cannot send its speed.
 // A model write checks each of its route vendors; a vendor write checks the route vendors that name it on
 // every model of the project. Objects are read as the write will leave them (the batch, then the table).
 // A vendor or model that will not exist is skipped: checkRefs reports it. decoded is in.Spec decoded.
@@ -135,6 +136,16 @@ func routeProblem(model string, m *core.ModelSpec, rv core.RouteVendor, v *core.
 	served := core.ServedTypes(*v)
 	if rv.Dialect != nil && !info.Dialects {
 		return fmt.Sprintf("model %s: vendor %s (adapter %s) takes no dialect", model, rv.Vendor, v.Adapter)
+	}
+	if rv.Speed != "" && (info.FastMode == nil || !info.FastMode(*v, core.MergeDialect(v.Dialect, rv.Dialect))) {
+		how := ""
+		switch {
+		case v.Platform != "":
+			how = "; platform " + v.Platform + " has no fast mode"
+		case info.Dialects:
+			how = "; a host that has a fast mode says how it takes it in its dialect's speed"
+		}
+		return fmt.Sprintf("model %s: vendor %s (adapter %s) cannot send speed %s%s", model, rv.Vendor, v.Adapter, rv.Speed, how)
 	}
 	if rv.Via == core.TypeChat {
 		if !slices.Contains(served, core.TypeChat) {
