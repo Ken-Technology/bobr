@@ -1086,7 +1086,7 @@ export interface paths {
         put?: never;
         /**
          * Generate images from a prompt, in OpenAI's format
-         * @description Generates images from a prompt in OpenAI's format. An image comes back as the vendor gave it, a URL or base64; bobr never fetches a URL. The call is priced per image. A timeout stops the call rather than sending it to the next vendor, since an image vendor that timed out may still be generating and billing, unless the route vendor sets its own action for timeout in its on map. A call is captured when a chat call of the same operation would be: the capture holds the prompt and the parameters, and a descriptor (a base64 image's media type, size and SHA-256, or a URL's host only) in place of each image. A body with images or a mask answers 400: reference images go to POST /v1/images/edits, never silently dropped. aspect_ratio, resolution and an animated GIF's frame_count and frame_duration_ms (with output_format gif) go only to a vendor that takes them: the openai adapter sends them at the body's top level, a mapped vendor serves them only when its image mapping reads req.aspect_ratio, req.resolution, req.frame_count or req.frame_duration_ms, and every other vendor answers unavailable, so the route goes on to its next vendor and none is dropped. A GIF is one image, priced as any other.
+         * @description Generates images from a prompt in OpenAI's format. An image comes back as the vendor gave it, a URL or base64; bobr never fetches a URL. The call is priced per image. A timeout stops the call rather than sending it to the next vendor, since an image vendor that timed out may still be generating and billing, unless the route vendor sets its own action for timeout in its on map. A call is captured when a chat call of the same operation would be: the capture holds the prompt and the parameters, and a descriptor (a base64 image's media type, size and SHA-256, or a URL's host only) in place of each image. A body with images or a mask answers 400: reference images go to POST /v1/images/edits, never silently dropped. aspect_ratio, resolution and an animated GIF's frame_count and frame_duration_ms (with output_format gif): a mapped vendor serves them only when its image mapping reads req.aspect_ratio, req.resolution, req.frame_count or req.frame_duration_ms (and req.output_format for output_format gif, even alone), and a vendor whose adapter sends none of them answers unavailable, so the route goes on to its next vendor and none is dropped. The openai adapter sends them at the body's top level as set: a host that answers 400 naming one is unavailable too, but a host that ignores fields it does not know answers its default shape, so route such calls only to hosts that take them. A GIF is one image, priced as any other.
          */
         post: operations["createImage"];
         delete?: never;
@@ -8148,7 +8148,9 @@ export interface components {
              *     `voice`. Set by adapters only, never from request text. At most 8
              *     keys; keys and values are at most 64 characters. A list fact
              *     (`agent_listen`, `agent_speak`, `agent_think`) holds every value
-             *     the call used, joined with `,`.
+             *     the call used, joined with `,`. The row of an attempt that failed
+             *     because the vendor does not take a field the caller set holds
+             *     `declined`, that field's name, which no unit rule matches on.
              */
             facts?: {
                 [key: string]: string;
@@ -9642,9 +9644,9 @@ export interface components {
             response_format?: "url" | "b64_json";
             background?: string;
             output_format?: string;
-            /** @description The image's aspect ratio as `W:H`, each side a whole number from 1 to 9999. A vendor that takes no aspect ratio is skipped, never sent the call without it. */
+            /** @description The image's aspect ratio as `W:H`, each side a whole number from 1 to 9999. An adapter that knows its vendor takes none skips that vendor before the call. The `openai` adapter sends it as is, so a host that answers 400 naming it is skipped, but a host that ignores fields it does not know answers its default shape; route such a model only to hosts that take it. */
             aspect_ratio?: string;
-            /** @description The vendor's resolution class, such as `1k` or `2K`. A vendor that takes none is skipped. */
+            /** @description The vendor's resolution class, such as `1k` or `2K`. A vendor that takes none is handled as for `aspect_ratio`. */
             resolution?: string;
             /** @description The frames of an animated GIF. Needs `output_format` `gif`. The vendor checks its own range. */
             frame_count?: number;
@@ -9665,9 +9667,9 @@ export interface components {
             response_format?: "url" | "b64_json";
             background?: string;
             output_format?: string;
-            /** @description The image's aspect ratio as `W:H`, each side a whole number from 1 to 9999. A vendor that takes no aspect ratio is skipped, never sent the call without it. */
+            /** @description The image's aspect ratio as `W:H`, each side a whole number from 1 to 9999. An adapter that knows its vendor takes none skips that vendor before the call. The `openai` adapter sends it as is, so a host that answers 400 naming it is skipped, but a host that ignores fields it does not know answers its default shape; route such a model only to hosts that take it. */
             aspect_ratio?: string;
-            /** @description The vendor's resolution class, such as `1k` or `2K`. A vendor that takes none is skipped. */
+            /** @description The vendor's resolution class, such as `1k` or `2K`. A vendor that takes none is handled as for `aspect_ratio`. */
             resolution?: string;
             /** @description The frames of an animated GIF. Needs `output_format` `gif`. The vendor checks its own range. */
             frame_count?: number;

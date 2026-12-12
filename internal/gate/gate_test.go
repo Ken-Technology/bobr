@@ -326,6 +326,27 @@ func TestNotSentDoesNotCount(t *testing.T) {
 	}
 }
 
+// TestDeclinedDoesNotCount: a vendor's answer that it does not take a field the caller set (VendorError.Declined)
+// never counts toward the circuit, though it was sent and its kind is unavailable: ten in a row leave it closed.
+func TestDeclinedDoesNotCount(t *testing.T) {
+	g := newGate(newClock())
+	a := target("fake-a")
+	for i := 0; i < 10; i++ {
+		if r := try(t, g, a, &core.VendorError{Kind: core.ErrUnavailable, HTTPStatus: 400, Declined: "aspect_ratio"}); r != nil {
+			t.Fatalf("declined answer %d: refused %v", i+1, r)
+		}
+	}
+	if r := try(t, g, a, nil); r != nil {
+		t.Fatalf("after the declined answers: %v", r)
+	}
+	for i := 0; i < 5; i++ { // the same answer without Declined counts
+		_ = try(t, g, a, &core.VendorError{Kind: core.ErrUnavailable, HTTPStatus: 400})
+	}
+	if r := try(t, g, a, nil); r == nil || r.Kind != core.ErrCircuitOpen {
+		t.Fatalf("after five unavailable answers: %v, want circuit_open", r)
+	}
+}
+
 // TestReserveCutDoesNotCount: a slow try the route's reserve_ms cut short (VendorError.Reserve) never counts toward
 // the circuit, however long it ran: the caller's deadline ended it, not the vendor. The same timeout without the
 // flag counts.

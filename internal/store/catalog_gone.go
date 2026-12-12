@@ -21,8 +21,9 @@ import (
 // goneStreakSQL keeps, per vendor and vendor model, the newest attempts up to the first one that was sent and
 // was not unavailable: that is the run in a row. Rows that were never sent (a refusal, an adapter's included, the
 // breaker open, bobr's own limit, a spend cap, the privacy rule, the caller gone) say nothing about the vendor, so
-// they are left out before the window counts: they neither count in a run nor break it. Only rows bobr wrote
-// itself count. A run counts when it has five attempts at least, across two calls at least and ten minutes from
+// they are left out before the window counts: they neither count in a run nor break it. So is a vendor's answer
+// that it does not take a field the caller set (the fact declined): the caller's request chose it. Only rows bobr
+// wrote itself count. A run counts when it has five attempts at least, across two calls at least and ten minutes from
 // the first to the last.
 const goneStreakSQL = `WITH a AS (
     SELECT vendor, vendor_model, call_id, started_at,
@@ -32,7 +33,7 @@ const goneStreakSQL = `WITH a AS (
     FROM calls
     WHERE project = $1 AND started_at >= $2
       AND trusted AND vendor <> '' AND vendor_model <> ''
-      AND status <> 'refused'
+      AND status <> 'refused' AND NOT facts ? 'declined'
       AND COALESCE(error_kind, '') NOT IN ('circuit_open', 'limited', 'budget', 'privacy', 'canceled')
 )
 SELECT vendor, vendor_model, count(*), count(DISTINCT call_id), min(started_at), max(started_at)

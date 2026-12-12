@@ -462,6 +462,13 @@ type VendorError struct {
 	// an attempt the route's reserve_ms skipped (Reserve), which never reached the vendor either.
 	NotSent bool
 
+	// Declined names the field of the caller's request that a vendor answered it does not take, such as an image
+	// call's aspect_ratio on a host that takes none. The adapter makes such an answer unavailable, so the route tries
+	// its next vendor. The vendor saw the call, so its row is an error, but the caller's request chose the failure,
+	// not the vendor's health: like NotSent, it never counts toward a gate's circuit, and its row carries the fact
+	// declined=<field>, which no gone streak counts.
+	Declined string
+
 	// Reserve is set by the route engine on an attempt it cut short, or skipped, to keep the route's reserve_ms
 	// for its last tier. The caller's deadline ended it, not the vendor, so like NotSent it never counts toward a
 	// gate's circuit. A skipped attempt also carries NotSent; a cut one was sent, and its row is an error.

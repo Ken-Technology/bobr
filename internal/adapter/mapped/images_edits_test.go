@@ -65,8 +65,9 @@ func TestImageEditsNeedReqImages(t *testing.T) {
 	}
 }
 
-// A call that sets aspect_ratio, resolution, frame_count or frame_duration_ms goes only to an image mapping whose
-// request reads that req.* name; any other answers unavailable before a call, so nothing is dropped.
+// A call that sets aspect_ratio, resolution, frame_count or frame_duration_ms, or output_format gif, goes only to an
+// image mapping whose request reads that req.* name; any other answers unavailable before a call, so nothing is
+// dropped.
 func TestImageShapeFieldsNeedMapping(t *testing.T) {
 	ctx := context.Background()
 	spec := func(request string) core.VendorSpec {
@@ -86,6 +87,33 @@ func TestImageShapeFieldsNeedMapping(t *testing.T) {
 		want := "bobr: vendor " + tg.Vendor + "'s image mapping reads no " + field
 		if !errors.As(err, &ve) || ve.Kind != core.ErrUnavailable || !ve.NotSent || ve.Message != want || len(got()) != 0 {
 			t.Fatalf("%s: %v, %d requests; want unavailable %q", field, err, len(got()), want)
+		}
+	}
+
+	// output_format gif alone asks for the vendor's default frames: a mapping that reads no req.output_format would
+	// send a still image's request, so it is unavailable too. Another output_format is no GIF ask, and is sent.
+	for _, c := range []struct {
+		request, format string
+		want            string // the body sent; "" for unavailable, nothing sent
+	}{
+		{`{"prompt": req.prompt}`, "gif", ""},
+		{`{"prompt": req.prompt}`, "GIF", ""},
+		{`{"prompt": req.prompt}`, "png", `{"prompt":"p"}`},
+		{`{"prompt": req.prompt, "format": req.output_format}`, "gif", `{"format":"gif","prompt":"p"}`},
+	} {
+		url, got := testVendor(t, 200, []byte(`{"data": [{"b64": "aGk="}]}`))
+		tg := target(url, spec(c.request))
+		_, err := New(nil).Image(ctx, tg, &core.ImageRequest{Prompt: "p", OutputFormat: c.format})
+		if c.want == "" {
+			var ve *core.VendorError
+			want := "bobr: vendor " + tg.Vendor + "'s image mapping reads no req.output_format"
+			if !errors.As(err, &ve) || ve.Kind != core.ErrUnavailable || !ve.NotSent || ve.Message != want || len(got()) != 0 {
+				t.Fatalf("%s on %s: %v, %d requests; want unavailable %q", c.format, c.request, err, len(got()), want)
+			}
+			continue
+		}
+		if err != nil || len(got()) != 1 || string(got()[0].Body) != c.want {
+			t.Fatalf("%s on %s: %v %+v, want %s sent", c.format, c.request, err, got(), c.want)
 		}
 	}
 

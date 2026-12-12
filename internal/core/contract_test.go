@@ -559,7 +559,7 @@ var contractCases = []contractCase{
 	{name: "ImageResponse",
 		value: ImageResponse{Created: 1700000000, Images: []ImageData{{URL: "https://example.com/i.png"}}, Usage: Usage{Units: 1, UnitKind: UnitImage}},
 		keys:  "created images usage", always: "images usage"},
-	{name: "ImageData", value: ImageData{URL: "https://example.com/i.png", B64JSON: "aGk=", RevisedPrompt: "r"},
+	{name: "ImageData", value: ImageData{URL: "https://example.com/i.png", B64JSON: "aGk=", RevisedPrompt: "r", MIME: "image/png"},
 		keys: "url b64_json revised_prompt", always: ""},
 	{name: "EvalItem", value: EvalItem{ID: "c1", Text: "t", JSON: raw, Parts: []ContentPart{part}},
 		keys: "id text json parts", always: "id"},

@@ -4,6 +4,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -157,7 +158,8 @@ func imageMIME(format string) string {
 
 // imageCapture is the capture of an image call: the request with its prompt and, in place of each reference image
 // and the mask of an edit, an input descriptor (images first, then the mask); and the answer with a descriptor for
-// each image. A base64 image is described from its decoded bytes; a URL by its host only.
+// each image. A base64 image is described from its decoded bytes, with the media type the vendor named (a chat
+// answer's data URI) or else the one the request asked for (imageMIME); a URL by its host only.
 func imageCapture(model string, req *core.ImageRequest, out *core.ImageResponse, created int64) (request, response []byte) {
 	c := *req
 	c.Images, c.Mask = nil, nil
@@ -185,7 +187,7 @@ func imageCapture(model string, req *core.ImageRequest, out *core.ImageResponse,
 				revised = append(revised, im.RevisedPrompt)
 			}
 			if im.B64JSON != "" {
-				m := core.MediaInput{MIME: mime}
+				m := core.MediaInput{MIME: cmp.Or(im.MIME, mime)} // the type the vendor named, else the one asked for
 				if data, err := base64.StdEncoding.DecodeString(im.B64JSON); err == nil {
 					m.Data = data // broken base64 gets no size or hash: they would be of a partial decode
 				}

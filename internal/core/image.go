@@ -49,6 +49,9 @@ type ImageData struct {
 	URL           string `json:"url,omitempty"`
 	B64JSON       string `json:"b64_json,omitempty"`
 	RevisedPrompt string `json:"revised_prompt,omitempty"`
+	// MIME is the media type of B64JSON when the vendor named it, such as image/jpeg in a chat answer's data URI,
+	// and "" when it did not. The capture records it; the caller's answer never holds it.
+	MIME string `json:"-"`
 }
 
 // ImageFacts is the facts of an image call for Usage.Facts: "size" and "quality", each set only when it is

@@ -165,6 +165,37 @@ func TestUnavailableStreaksIgnoresRowsNotSent(t *testing.T) {
 	})
 }
 
+// A vendor's 400 that says it does not take a field the caller set is sent and unavailable, but its row carries the
+// fact declined: the caller's request chose it, so it neither counts in a run nor breaks one.
+func TestUnavailableStreaksIgnoresDeclinedFields(t *testing.T) {
+	declined := func(n int) []core.CallRow {
+		rows := goneCalls(n, 3*time.Minute)
+		for i := range rows {
+			rows[i].HTTPStatus, rows[i].Usage.Facts = 400, map[string]string{core.FactDeclined: "aspect_ratio"}
+		}
+		return rows
+	}
+	t.Run("they do not count", func(t *testing.T) {
+		st := testdb.Store(t)
+		goneInsert(t, st, declined(6)...)
+		if got := goneStreaks(t, st, "demo"); len(got) != 0 {
+			t.Errorf("streaks %+v, want none: every attempt was a declined field", got)
+		}
+	})
+	t.Run("they do not break", func(t *testing.T) {
+		st := testdb.Store(t)
+		goneInsert(t, st, goneCalls(5, 3*time.Minute)...)
+		later := declined(2)
+		for i := range later {
+			later[i].StartedAt = goneAt.Add(time.Duration(13+i) * time.Minute)
+		}
+		goneInsert(t, st, later...)
+		if got := goneStreaks(t, st, "demo"); len(got) != 1 || got[0].Attempts != 5 || !got[0].Last.Equal(goneAt.Add(12*time.Minute)) {
+			t.Errorf("streaks %+v, want the five unavailable attempts", got)
+		}
+	})
+}
+
 func TestUnavailableStreaksReadsTrustedRowsOnly(t *testing.T) {
 	st := testdb.Store(t)
 	posted := goneCalls(5, 3*time.Minute)

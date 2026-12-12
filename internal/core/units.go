@@ -37,7 +37,11 @@ const (
 	FactAgentThink  = "agent_think"
 )
 
-// FactKeys is every fact key, sorted.
+// FactDeclined is on the row of an attempt that failed because the vendor does not take a field the caller set
+// (VendorError.Declined): the field's name. Such an attempt has nothing to price, so it is not in FactKeys.
+const FactDeclined = "declined"
+
+// FactKeys is every fact key a unit rule may name, sorted.
 var FactKeys = []string{FactAgentListen, FactAgentSpeak, FactAgentThink, FactBridge, FactDiarize, FactLanguage, FactQuality,
 	FactRealtime, FactResolution, FactSize, FactVoice}
 
