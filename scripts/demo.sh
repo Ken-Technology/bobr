@@ -83,7 +83,7 @@ up)
 	echo
 	echo "The demo is up. Copy this line into your shell:"
 	echo
-	echo "export BOBR_URL=http://localhost:${BOBR_PORT:-8080} BOBR_KEY=\$(cat .bobr-demo/admin.key) BOBR_FAKE_URL=http://localhost:${BOBR_FAKE_PORT:-9901}"
+	echo "export BOBR_URL=http://127.0.0.1:${BOBR_PORT:-8080} BOBR_KEY=\$(cat .bobr-demo/admin.key) BOBR_FAKE_URL=http://127.0.0.1:${BOBR_FAKE_PORT:-9901}"
 	;;
 stop | start)
 	[ $# -eq 2 ] || usage

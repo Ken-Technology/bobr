@@ -134,9 +134,9 @@ export class Bobr {
   // The constructor throws a TypeError when the URL is not one fetch can send to (see sendable): every
   // request would fail before it went out, and the client would take that for a gateway that is down.
   constructor(opts: BobrOptions = {}) {
-    this.url = (opts.url || process.env.BOBR_URL || "http://localhost:8080").replace(/\/+$/, "");
+    this.url = (opts.url || process.env.BOBR_URL || "http://127.0.0.1:8080").replace(/\/+$/, "");
     if (!sendable(this.url)) {
-      throw new TypeError("bobr's URL must be an absolute http or https URL with no user name or password, like http://localhost:8080");
+      throw new TypeError("bobr's URL must be an absolute http or https URL with no user name or password, like http://127.0.0.1:8080");
     }
     this.key = opts.key ?? process.env.BOBR_KEY ?? "";
     this.vendorKeys = { ...opts.vendorKeys };

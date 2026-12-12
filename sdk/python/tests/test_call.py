@@ -129,7 +129,7 @@ def test_usage_r10() -> None:
 
 def test_new_state_defaults() -> None:
     s = new_state(None, None, None, None, 60.0, 300.0, None, environ={})
-    assert (s.url, s.key, s.vendor_keys, s.vendor_hosts, s.config_path) == ("http://localhost:8080", "", {}, {}, None)
+    assert (s.url, s.key, s.vendor_keys, s.vendor_hosts, s.config_path) == ("http://127.0.0.1:8080", "", {}, {}, None)
     env = {"BOBR_URL": "http://h:1/", "BOBR_KEY": "k"}
     s = new_state(None, None, None, None, 60.0, 300.0, None, environ=env)
     assert (s.url, s.key) == ("http://h:1", "k")
@@ -153,7 +153,7 @@ def test_new_state_defaults() -> None:
     for bad in ("127.0.0.1:8080", "localhost:8080", "ftp://h", "http://", "/v1"):
         with pytest.raises(ValueError) as e:
             new_state(bad, None, None, None, 60.0, 300.0, None, environ={})
-        assert str(e.value) == "bobr's URL must be an absolute http or https URL, like http://localhost:8080"
+        assert str(e.value) == "bobr's URL must be an absolute http or https URL, like http://127.0.0.1:8080"
         with pytest.raises(ValueError):
             new_state(None, None, None, None, 60.0, 300.0, None, environ={"BOBR_URL": bad})
 

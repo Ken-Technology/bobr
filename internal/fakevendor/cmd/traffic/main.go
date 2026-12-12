@@ -11,7 +11,7 @@
 // each HTTP status and exits 0 when every call answered 2xx, 1 when any did
 // not, and 2 on a usage error. It never prints the key.
 //
-//	traffic --gateway http://localhost:8080 --key $KEY --tenant t1 --static-tokens 2000 \
+//	traffic --gateway http://127.0.0.1:8080 --key $KEY --tenant t1 --static-tokens 2000 \
 //	  --dynamic-tokens 100 --op support.reply --signatures 20 --calls 600 --parallel 10
 package main
 
@@ -49,7 +49,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("traffic", flag.ContinueOnError)
 	fs.SetOutput(io.Discard) // run prints its own errors and help
 	var cfg traffic.Config
-	fs.StringVar(&cfg.Gateway, "gateway", "http://localhost:8080", "bobr's base URL")
+	fs.StringVar(&cfg.Gateway, "gateway", "http://127.0.0.1:8080", "bobr's base URL")
 	fs.StringVar(&cfg.Key, "key", "", "the bearer key (default: $BOBR_KEY)")
 	fs.StringVar(&cfg.Op, "op", "", "the operation, sent as X-Bobr-Operation")
 	fs.StringVar(&cfg.Tenant, "tenant", "", "the tenant, sent as X-Bobr-Tenant; none when empty")

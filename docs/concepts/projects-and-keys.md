@@ -11,7 +11,7 @@ A project holds one registry, its API keys, its ledger and its settings. Every k
 `bobr init --project <name>` creates a project and its first admin key, named `admin`. It prints the key once and saves it, with the server's URL, to `$HOME/.config/bobr/config.json` (mode 0600). The CLI reads the URL and the key from `BOBR_URL` and `BOBR_KEY` first, and from that file for whatever they leave unset.
 
 ```sh
-export BOBR_URL=http://localhost:8080
+export BOBR_URL=http://127.0.0.1:8080
 bobr init --project acme
 ```
 

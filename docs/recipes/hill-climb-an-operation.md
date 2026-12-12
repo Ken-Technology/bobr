@@ -14,7 +14,7 @@ The demo stack of the [quickstart](../quickstart.md), jq and sha256sum. From a c
 make build
 export PATH="$PWD/bin:$PATH"
 scripts/demo.sh up &&
-  export BOBR_URL=http://localhost:8080 BOBR_KEY=$(cat .bobr-demo/admin.key) BOBR_FAKE_URL=http://localhost:9901
+  export BOBR_URL=http://127.0.0.1:8080 BOBR_KEY=$(cat .bobr-demo/admin.key) BOBR_FAKE_URL=http://127.0.0.1:9901
 ```
 
 The demo runs `support.triage` on `small-1` with thinking `low`, and it labels each support ticket `billing`, `bug`, `account` or `other`. Three models can run it: `tiny-1` (0.10 and 0.20 USD per million input and output tokens), `small-1` (1 and 2 USD; at thinking `high` its reasoning tokens make a call cost about 1.5 times more) and `small-2` (8 and 16 USD).

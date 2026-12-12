@@ -10,7 +10,7 @@ namespace Bobr;
 /// <summary>How a <see cref="BobrClient"/> reaches bobr and, when the gateway is down, the vendors (R1).</summary>
 public sealed class BobrOptions
 {
-    /// <summary>The gateway's root URL. Default: the BOBR_URL environment variable, else http://localhost:8080.</summary>
+    /// <summary>The gateway's root URL. Default: the BOBR_URL environment variable, else http://127.0.0.1:8080.</summary>
     public string? Url { get; init; }
 
     /// <summary>bobr's key, sent as Authorization: Bearer. Default: the BOBR_KEY environment variable.</summary>

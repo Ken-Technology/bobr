@@ -15,7 +15,7 @@ It is not on NuGet yet. Reference the project from your app:
 ```csharp
 using Bobr;
 
-// Reads BOBR_URL (default http://localhost:8080) and BOBR_KEY.
+// Reads BOBR_URL (default http://127.0.0.1:8080) and BOBR_KEY.
 using var bobr = new BobrClient();
 
 var reply = await bobr.CallAsync(new CallRequest
@@ -299,7 +299,7 @@ Audio and images have no method here: call them with the official OpenAI client 
 
 | `BobrOptions` | Default |
 | -- | -- |
-| `Url` | `BOBR_URL`, else `http://localhost:8080` |
+| `Url` | `BOBR_URL`, else `http://127.0.0.1:8080` |
 | `Key` | `BOBR_KEY`; it must be printable ASCII, or the constructor throws `ArgumentException` |
 | `VendorKeys` | none |
 | `Timeout` | 60 seconds, for the response headers of each request; a stream's body has none |

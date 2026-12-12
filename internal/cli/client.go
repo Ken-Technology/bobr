@@ -21,7 +21,9 @@ import (
 	"github.com/Ken-Technology/bobr/internal/catalog"
 )
 
-const defaultURL = "http://localhost:8080"
+// defaultURL is where the CLI looks for bobr when neither BOBR_URL nor the config file names a server. It
+// names 127.0.0.1, not localhost, which resolves to ::1 first on many machines (see localhostIPv4).
+const defaultURL = "http://127.0.0.1:8080"
 
 // conn is where bobr is and the key the CLI sends.
 type conn struct {
@@ -104,7 +106,7 @@ func sendProblem(c conn) string { return cmp.Or(urlProblem(c.url), keyProblem(c)
 // trimURL drops spaces and trailing slashes, so two spellings of one URL compare equal.
 func trimURL(u string) string { return strings.TrimRight(strings.TrimSpace(u), "/") }
 
-var client = &http.Client{Timeout: 60 * time.Second}
+var client = &http.Client{Transport: transport, Timeout: 60 * time.Second}
 
 // send makes one API call and returns the status and the body.
 func send(ctx context.Context, c conn, req catalog.Request) (int, []byte, error) {
@@ -135,7 +137,7 @@ func send(ctx context.Context, c conn, req catalog.Request) (int, []byte, error)
 	}
 	hc := client
 	if req.Timeout > 0 {
-		hc = &http.Client{Timeout: req.Timeout}
+		hc = &http.Client{Transport: transport, Timeout: req.Timeout}
 	}
 	resp, err := hc.Do(hr)
 	if err != nil {

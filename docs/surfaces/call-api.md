@@ -12,7 +12,7 @@ The examples run on the demo stack. To follow along, start it from a checkout of
 make build
 export PATH="$PWD/bin:$PATH"
 scripts/demo.sh up &&
-  export BOBR_URL=http://localhost:8080 BOBR_KEY=$(cat .bobr-demo/admin.key) BOBR_FAKE_URL=http://localhost:9901
+  export BOBR_URL=http://127.0.0.1:8080 BOBR_KEY=$(cat .bobr-demo/admin.key) BOBR_FAKE_URL=http://127.0.0.1:9901
 ```
 
 ## Keys and the operation

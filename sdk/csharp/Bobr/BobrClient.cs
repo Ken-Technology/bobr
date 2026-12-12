@@ -54,7 +54,7 @@ public sealed partial class BobrClient : IDisposable
     {
         options ??= new BobrOptions();
         var url = !string.IsNullOrEmpty(options.Url) ? options.Url : Environment.GetEnvironmentVariable("BOBR_URL");
-        _url = (string.IsNullOrEmpty(url) ? "http://localhost:8080" : url).TrimEnd('/');
+        _url = (string.IsNullOrEmpty(url) ? "http://127.0.0.1:8080" : url).TrimEnd('/');
         _key = (!string.IsNullOrEmpty(options.Key) ? options.Key : Environment.GetEnvironmentVariable("BOBR_KEY")) ?? "";
         if (!Printable(_key))
         {

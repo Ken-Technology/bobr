@@ -20,7 +20,7 @@ The examples on this page run on the demo stack of the [quickstart](../quickstar
 make build
 export PATH="$PWD/bin:$PATH"
 scripts/demo.sh up &&
-  export BOBR_URL=http://localhost:8080 BOBR_KEY=$(cat .bobr-demo/admin.key) BOBR_FAKE_URL=http://localhost:9901
+  export BOBR_URL=http://127.0.0.1:8080 BOBR_KEY=$(cat .bobr-demo/admin.key) BOBR_FAKE_URL=http://127.0.0.1:9901
 ```
 
 The demo's `BOBR_KEY` is an admin key. Give a real app a `call` key: it can make calls and report rows, and it cannot change the config.
@@ -37,7 +37,7 @@ client = bobr.Client()  # reads BOBR_URL and BOBR_KEY
 
 | Argument | Default | What it is |
 | -- | -- | -- |
-| `url` | `BOBR_URL`, else `http://localhost:8080` | bobr's root URL. It must be an absolute http or https URL, else `ValueError`. |
+| `url` | `BOBR_URL`, else `http://127.0.0.1:8080` | bobr's root URL. It must be an absolute http or https URL, else `ValueError`. |
 | `key` | `BOBR_KEY` | Your bobr key, sent as `Authorization: Bearer <key>`. |
 | `vendor_keys` | `{}` | The vendor keys your app holds, by vendor name, such as `{"fake-a": "sk-..."}`. Used only for the direct call while the gateway is down. |
 | `vendor_hosts` | `{}` | A host for each vendor, such as `{"fake-a": "api.fake-a.example"}`: the client sends that vendor's key to no other host, whatever the config says. |

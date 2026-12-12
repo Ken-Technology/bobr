@@ -33,7 +33,7 @@ const bobr = new Bobr();
 
 | Option | Default | What it is |
 | -- | -- | -- |
-| `url` | `BOBR_URL`, else `http://localhost:8080` | bobr's root URL. It must be an http or https URL with no user name or password; the constructor throws a `TypeError` for anything else. |
+| `url` | `BOBR_URL`, else `http://127.0.0.1:8080` | bobr's root URL. It must be an http or https URL with no user name or password; the constructor throws a `TypeError` for anything else. |
 | `key` | `BOBR_KEY` | Your bobr key, sent as `Authorization: Bearer <key>`. Give the app a `call` key. |
 | `timeoutMs` | 60000 | How long to wait for the response headers of each request. A stream's body has no timeout once its headers have arrived. |
 | `resolveTtlMs` | 300000 | How long a resolved config counts as fresh. |
