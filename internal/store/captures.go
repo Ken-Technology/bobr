@@ -20,7 +20,9 @@ const captureBatch = 5000
 // plaintext. A second capture of the same call keeps the first and is not an error.
 // A capture of an operation the store holds as sensitive now is not stored, and
 // is no error either: the flag was set while the call ran, or after the snapshot
-// the call was resolved on.
+// the call was resolved on. Nor is the text of a span, or of the model call a span
+// stands for, stored with capture off: the writer queues text, so a span's text can
+// come after a later request turned capture off for its trace (ApplyCaptureOff).
 func (s *PG) PutCapture(ctx context.Context, c core.Capture, ciphertextRequest, ciphertextResponse []byte) error {
 	if !core.ValidID(c.CallID) {
 		return core.Errorf(core.ErrInvalid, "call id %q is not a UUID", c.CallID)
@@ -30,8 +32,11 @@ func (s *PG) PutCapture(ctx context.Context, c core.Capture, ciphertextRequest, 
 		if err := lockTextWrites(ctx, tx, []string{c.Project}); err != nil {
 			return err
 		}
-		var sensitive bool
-		if err := tx.QueryRow(ctx, `SELECT `+sensitiveIn("$1", "$2"), c.Project, c.Operation).Scan(&sensitive); err != nil || sensitive {
+		var skip bool
+		if err := tx.QueryRow(ctx, `SELECT `+sensitiveIn("$1", "$2")+`
+			OR EXISTS (SELECT 1 FROM spans s WHERE s.id = $3::uuid AND s.project = $1 AND s.capture_off)
+			OR EXISTS (SELECT 1 FROM spans s WHERE s.call_id = $3::uuid AND s.project = $1 AND s.capture_off)`,
+			c.Project, c.Operation, c.CallID).Scan(&skip); err != nil || skip {
 			return err
 		}
 		_, err := tx.Exec(ctx, `

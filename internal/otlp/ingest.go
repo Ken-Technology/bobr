@@ -175,6 +175,11 @@ func (in *Ingester) Ingest(ctx context.Context, req core.IngestInput) core.Inges
 		in.log.Warn("otel ingest: capture not decided", "project", req.Project, "err", err)
 		return core.IngestOutput{Status: http.StatusServiceUnavailable, Message: "the database did not take the spans in time; retry"}
 	}
+	if err := in.applyCaptureOff(ctx, req.Project, snap, list); err != nil {
+		in.limit.give(req.Project, sh.spans, now)
+		in.log.Warn("otel ingest: capture off not applied to stored spans", "project", req.Project, "err", err)
+		return core.IngestOutput{Status: http.StatusServiceUnavailable, Message: "the database did not take the spans in time; retry"}
+	}
 	var rows []core.CallRow
 	for _, s := range list {
 		row := s.row

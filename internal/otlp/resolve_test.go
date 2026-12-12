@@ -81,6 +81,11 @@ func (s *rowStore) CaptureOffTraces(context.Context, string, []string) (map[stri
 	return map[string]bool{}, nil
 }
 
+// ApplyCaptureOff changes nothing: this store keeps no span and no text.
+func (s *rowStore) ApplyCaptureOff(context.Context, string, []string, func(*core.SpanRecord)) (int, int64, error) {
+	return 0, 0, nil
+}
+
 // fixedSnapshot is a registry that answers the same snapshot for every project.
 type fixedSnapshot struct{ snap *core.Snapshot }
 

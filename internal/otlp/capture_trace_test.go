@@ -4,10 +4,12 @@
 package otlp_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -105,7 +107,7 @@ func spanCaptures(c *recordCapturer, rows []core.CallRow) []string {
 }
 
 // captureIngest posts spans, as one export of service shop-api, to an ingester with no database on snap.
-func captureIngest(t *testing.T, st *spanStore, c *recordCapturer, snap *core.Snapshot, spans ...*tracepb.Span) {
+func captureIngest(t *testing.T, st core.Store, c *recordCapturer, snap *core.Snapshot, spans ...*tracepb.Span) {
 	t.Helper()
 	in := otlp.New(st, (*snapshotOf)(snap), c, &fixedClock{t: spanStart.Add(10 * time.Minute)}, slog.New(slog.DiscardHandler), otlp.Options{})
 	if out := memIngest(in, export(t, spans...)); out.Status != http.StatusOK || out.RejectedSpans != 0 {
@@ -311,6 +313,120 @@ func TestCaptureOffKeepsNoBobrMetadata(t *testing.T) {
 	kept := otlp.MapSpanCaptureOffForTest(rawSpan("w"), otlp.Attrs{}, own, []string{"bobr.metadata."})
 	if kept.TraceMetadata["first_message"] != sentence || kept.DroppedAttributes != 2 {
 		t.Errorf("keep_attributes bobr.metadata.: trace metadata %v, dropped %d", kept.TraceMetadata, kept.DroppedAttributes)
+	}
+}
+
+// With capture off, an attribute a trace name or tags are read from is never kept as an attribute, even when the
+// field did not take it: a second trace name beside the one the field took, and a tags array too long to parse.
+func TestCaptureOffKeepsNoTraceNameOrTagsAttribute(t *testing.T) {
+	long := `["` + sentence + `","` + strings.Repeat("x", 9<<10) + `"]`
+	for _, c := range []struct {
+		name          string
+		resource, own otlp.Attrs
+	}{
+		{"a second trace name", otlp.Attrs{}, otlp.Attrs{"bobr.trace.name": "checkout", "langfuse.trace.name": sentence}},
+		{"a second trace name on the resource", otlp.Attrs{"langfuse.trace.name": sentence}, otlp.Attrs{"bobr.trace.name": "checkout"}},
+		{"tags too long to parse", otlp.Attrs{}, otlp.Attrs{"langfuse.trace.tags": long}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			rec := otlp.MapSpanCaptureOffForTest(rawSpan("w"), c.resource, c.own, nil)
+			if l := leaks(rec); len(l) != 0 || rec.DroppedAttributes != 1 {
+				t.Errorf("keeps %v, dropped %d; want nothing kept and 1 dropped", l, rec.DroppedAttributes)
+			}
+			// keep_attributes does not bring them back: their fields read them, with their own check.
+			names := []string{"langfuse.trace.name", "langfuse.trace.tags"}
+			if l := leaks(otlp.MapSpanCaptureOffForTest(rawSpan("w"), c.resource, c.own, names)); len(l) != 0 {
+				t.Errorf("with keep_attributes: keeps %v", l)
+			}
+		})
+	}
+}
+
+// lateStore is a spanStore that answers CaptureOffTraces from the spans it stored, as the Postgres store does, and
+// applies capture off to what it stored of a trace as ApplyCaptureOff does: each span stored without capture off goes
+// through the filter, and the texts of those spans and of the trace's calls are deleted.
+type lateStore struct {
+	spanStore
+	asked   [][]string      // the traces of each ApplyCaptureOff
+	deleted map[string]bool // the capture ids deleted
+}
+
+func (s *lateStore) CaptureOffTraces(_ context.Context, _ string, ids []string) (map[string]bool, error) {
+	out := map[string]bool{}
+	for _, r := range s.spans {
+		if r.CaptureOff && slices.Contains(ids, r.TraceID) {
+			out[r.TraceID] = true
+		}
+	}
+	return out, nil
+}
+
+func (s *lateStore) ApplyCaptureOff(_ context.Context, _ string, ids []string, filter func(*core.SpanRecord)) (int, int64, error) {
+	s.asked = append(s.asked, ids)
+	if s.deleted == nil {
+		s.deleted = map[string]bool{}
+	}
+	n := 0
+	for i := range s.spans {
+		if r := &s.spans[i]; !r.CaptureOff && slices.Contains(ids, r.TraceID) {
+			filter(r)
+			r.CaptureOff, r.HasText, s.deleted[r.ID] = true, false, true
+			n++
+		}
+	}
+	for _, row := range s.rows {
+		if slices.Contains(ids, row.TraceID) {
+			s.deleted[row.CallID] = true
+		}
+	}
+	return n, 0, nil
+}
+
+// An SDK sends a span when it ends, so the agent span around a model call and a tool call comes in a later request
+// than they do. When only the agent span names the tenant with capture off, what the first request stored goes
+// through capture off when the agent span comes: the tool span keeps no user text in its name, tool or attributes,
+// and neither its text nor the model call's is kept.
+func TestCaptureOffDecidedByALaterSpan(t *testing.T) {
+	off := false
+	snap := &core.Snapshot{Project: "demo", Overrides: []core.OverrideSpec{{Tenant: "acme", Settings: core.Settings{Capture: &off}}}}
+	st, c := &lateStore{}, &recordCapturer{}
+	call := chatSpan(0, attr("gen_ai.input.messages", `[{"role":"user","content":"`+sentence+`"}]`))
+	tool := toolSpan(2, 1, "gen_ai.operation.name", "execute_tool", "session.title", sentence, "bobr.input", sentence)
+	tool.Name = sentence
+	captureIngest(t, st, c, snap, call, tool)
+	if r := st.span(t, "0000000000000003"); len(leaks(r)) == 0 || !r.HasText || len(c.got) != 2 {
+		t.Fatalf("the first request: tool span %+v, %d captures; want the text kept while capture is on", r, len(c.got))
+	}
+
+	agent := agentSpan(1)
+	agent.Attributes = append(agent.Attributes, attr("bobr.tenant", "acme"))
+	captureIngest(t, st, c, snap, agent)
+	for _, r := range st.spans {
+		if l := leaks(r); len(l) != 0 || !r.CaptureOff || r.HasText {
+			t.Errorf("span %s of a capture-off trace keeps %v, capture_off %v, has_text %v", r.SpanID, l, r.CaptureOff, r.HasText)
+		}
+	}
+	if r := st.span(t, "0000000000000003"); r.Name != "tool" || r.Tool != "" || r.DroppedAttributes != 3 {
+		t.Errorf("the tool span: name %q, tool %q, dropped %d; want tool, none and 3 (name, tool, session.title)",
+			r.Name, r.Tool, r.DroppedAttributes)
+	}
+	var kept int
+	for _, g := range c.got {
+		if !st.deleted[g.row.CallID] {
+			kept++
+		}
+	}
+	if kept != 0 {
+		t.Errorf("%d captures stored for a capture-off trace", kept)
+	}
+
+	// A request whose trace has capture on asks nothing.
+	st.asked = nil
+	other := chatSpan(5)
+	other.TraceId = bytes.Repeat([]byte{0x6c}, 16)
+	captureIngest(t, st, c, snap, other)
+	if len(st.asked) != 0 {
+		t.Errorf("ApplyCaptureOff asked for %v, want no call", st.asked)
 	}
 }
 

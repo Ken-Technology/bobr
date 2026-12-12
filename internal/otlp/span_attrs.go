@@ -77,16 +77,16 @@ const textEmbeddingPrefix, textEmbeddingSuffix = "embedding.embeddings.", ".embe
 // registered llm.cost.total: money lives only on ledger rows.
 const costPrefix = "llm.cost."
 
-// guards are the sets textAttr, costAttr and fieldAttr read, built once from the registered families.
+// guards are the sets textAttr, costAttr, fieldAttr and namingAttr read, built once from the registered families.
 var guards struct {
-	once              sync.Once
-	text, cost, field map[string]bool
-	textPrefixes      []string
+	once                      sync.Once
+	text, cost, field, naming map[string]bool
+	textPrefixes              []string
 }
 
 func loadGuards() {
 	guards.once.Do(func() {
-		guards.text, guards.cost, guards.field = map[string]bool{}, map[string]bool{}, map[string]bool{}
+		guards.text, guards.cost, guards.field, guards.naming = map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
 		guards.textPrefixes = slices.Clone(textPrefixes)
 		for _, n := range textNames {
 			guards.text[n] = true
@@ -103,11 +103,15 @@ func loadGuards() {
 			}
 		}
 		for _, r := range spanFamilies {
-			for _, names := range r.Fields {
+			for f, names := range r.Fields {
 				for _, n := range names {
 					guards.field[n] = true
+					guards.naming[n] = guards.naming[n] || f == sfTraceName || f == sfTags
 				}
 			}
+		}
+		for _, n := range slices.Concat(generalFields[sfTraceName], generalFields[sfTags]) {
+			guards.naming[n] = true
 		}
 	})
 }
@@ -142,6 +146,13 @@ func costAttr(name string) bool {
 func fieldAttr(name string) bool {
 	loadGuards()
 	return guards.field[name]
+}
+
+// namingAttr reports whether a trace name or tags are read from the attribute. Its value is free text an app may set
+// to the user's words, so with capture off it is never kept as an attribute, only through its field's name check.
+func namingAttr(name string) bool {
+	loadGuards()
+	return guards.naming[name]
 }
 
 // firstOf answers the first value that is not "" by requirement 1's order: the span's own attributes over
@@ -317,7 +328,9 @@ func jsonText(raw json.RawMessage) string {
 
 // readAttributes answers every attribute not in used, not text, not a cost, not bobr.call_id or
 // bobr.sensitive: the span's own under their names, the resource's as "resource.<name>". While capture is off
-// it keeps only the names s.keep allows, and answers how many others it dropped.
+// it keeps only the names s.keep allows, never one a trace name or tags are read from (a second trace name beside
+// the one the field took, or tags too long to parse, which the field did not take), and answers how many others it
+// dropped.
 func readAttributes(s *spanIn, used map[string]bool) (out map[string]string, dropped int) {
 	total, full := 0, false
 	for _, src := range []struct {
@@ -329,7 +342,7 @@ func readAttributes(s *spanIn, used map[string]bool) (out map[string]string, dro
 				name == attrBobrCallID || name == attrBobrSensitive { // a key that never fits is not read: all spans share it
 				continue
 			}
-			if !s.keep.allows(name) {
+			if s.keep != nil && (namingAttr(name) || !s.keep.allows(name)) {
 				dropped++
 				continue
 			}

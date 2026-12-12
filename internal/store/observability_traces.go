@@ -152,8 +152,14 @@ func (s *PG) TraceSpans(ctx context.Context, project, traceID string) ([]core.Sp
 
 // traceSpans is TraceSpans on q: the pool, or the transaction of a write.
 func traceSpans(ctx context.Context, q querier, project, traceID string) ([]core.SpanRecord, error) {
+	return querySpans(ctx, q, `WHERE project = $1 AND trace_id = $2 ORDER BY started_at, span_id LIMIT `+strconv.Itoa(maxTraceSpans),
+		project, traceID)
+}
+
+// querySpans reads the spans rest selects (the query's WHERE clause and what follows it) on q.
+func querySpans(ctx context.Context, q querier, rest string, args ...any) ([]core.SpanRecord, error) {
 	rows, err := q.Query(ctx, `SELECT `+strings.Replace(spanColumnList, "call_id", "coalesce(call_id::text, '')", 1)+`
-		FROM spans WHERE project = $1 AND trace_id = $2 ORDER BY started_at, span_id LIMIT `+strconv.Itoa(maxTraceSpans), project, traceID)
+		FROM spans `+rest, args...)
 	if err != nil {
 		return nil, err
 	}

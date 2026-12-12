@@ -23,6 +23,14 @@ type TraceStore interface {
 	SensitiveSpans(ctx context.Context, project string, keys [][2]string) (map[[2]string]bool, error)
 	// CaptureOffTraces answers which of these trace ids have a stored span with capture_off.
 	CaptureOffTraces(ctx context.Context, project string, traceIDs []string) (map[string]bool, error)
+	// ApplyCaptureOff gives what is stored of these traces, each one capture off, what a span of the trace gets when it
+	// comes after capture turned off: each span stored without capture_off goes through filter, which may change its
+	// name, tool, agent, trace name, tags, trace metadata, attributes, events and dropped count, and is stored back
+	// with capture_off and no text. The text of those spans and of every call of the trace goes, with its search index
+	// entries. When a span changed, the trace's media and its imported scores' reasons go too, and its summary loses
+	// its names, tags and metadata until it is rebuilt. Each trace is one transaction; a trace with nothing to change
+	// is not written. It answers the spans it changed and the captures it deleted.
+	ApplyCaptureOff(ctx context.Context, project string, traceIDs []string, filter func(*SpanRecord)) (spans int, captures int64, err error)
 	// SpanRefs answers what reading a stored span's text needs, by (trace id, span id), in one indexed read; a key
 	// whose span is not stored is absent. Task 48.
 	SpanRefs(ctx context.Context, project string, keys [][2]string) (map[[2]string]SpanRef, error)
