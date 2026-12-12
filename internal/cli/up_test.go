@@ -1023,11 +1023,56 @@ func TestDockerStartRetriesAPortInUse(t *testing.T) {
 	}
 }
 
-// A docker pull that fails, as one Docker Hub answers 504 does, runs again, upPullTries times at most.
+// fakeDockerPull puts a fake docker on the PATH until the test ends: the image is not on the machine, the
+// first fails pulls print msg, a line at a time, on stderr and exit 1, and the next pull succeeds. It
+// returns the file where each docker call adds its arguments.
+func fakeDockerPull(t *testing.T, fails int, msg string) string {
+	t.Helper()
+	dir := t.TempDir()
+	logPath := filepath.Join(dir, "docker.log")
+	script := fmt.Sprintf("#!/bin/sh\necho \"$*\" >> '%[1]s'\ncase \"$1\" in\n"+
+		"container) echo 'Error: No such container: bobr-up-test' >&2; exit 1 ;;\n"+
+		"image) echo 'Error: No such image' >&2; exit 1 ;;\n"+
+		"pull) [ \"$(grep -c '^pull ' '%[1]s')\" -gt %[2]d ] && exit 0; printf '%%s\\n' %[3]s >&2; exit 1 ;;\n"+
+		"run) echo id ;;\nport) echo 127.0.0.1:5555 ;;\nexec) exit 0 ;;\nstop) echo \"$2\" ;;\n*) exit 1 ;;\nesac\n",
+		logPath, fails, shellWords(strings.Split(msg, "\n")))
+	if err := os.WriteFile(filepath.Join(dir, "docker"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return logPath
+}
+
+// shellWords quotes each word for sh, with single quotes.
+func shellWords(words []string) string {
+	q := make([]string, len(words))
+	for i, w := range words {
+		q[i] = "'" + strings.ReplaceAll(w, "'", `'\''`) + "'"
+	}
+	return strings.Join(q, " ")
+}
+
+// pullCalls is how many times the fake docker of fakeDockerPull ran docker pull postgresImage.
+func pullCalls(t *testing.T, logPath string) int {
+	t.Helper()
+	calls, _ := os.ReadFile(logPath)
+	pulls := 0
+	for _, l := range strings.Split(string(calls), "\n") {
+		if l == "pull "+postgresImage {
+			pulls++
+		}
+	}
+	return pulls
+}
+
+// A docker pull that fails, as one Docker Hub answers 504 does, runs again, upPullTries times at most. The
+// retry line and the error name the last line docker printed.
 func TestDockerPullRetries(t *testing.T) {
 	old := upPullPause
 	upPullPause = 10 * time.Millisecond
 	t.Cleanup(func() { upPullPause = old })
+	const msg = "Error response from daemon: Get \"https://registry-1.docker.io/v2/\": net/http: TLS handshake timeout\n" +
+		"failed to fetch oauth token: 504 Gateway Timeout"
 	for _, tc := range []struct {
 		name  string
 		fails int // how many pulls fail before one succeeds
@@ -1038,40 +1083,58 @@ func TestDockerPullRetries(t *testing.T) {
 		{"always", upPullTries, upPullTries, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			dir := t.TempDir()
-			logPath := filepath.Join(dir, "docker.log")
-			script := fmt.Sprintf("#!/bin/sh\necho \"$*\" >> '%[1]s'\ncase \"$1\" in\n"+
-				"container) echo 'Error: No such container: bobr-up-test' >&2; exit 1 ;;\n"+
-				"image) echo 'Error: No such image' >&2; exit 1 ;;\n"+
-				"pull) [ \"$(grep -c '^pull ' '%[1]s')\" -gt %[2]d ] && exit 0; echo 'failed to fetch oauth token: 504 Gateway Timeout' >&2; exit 1 ;;\n"+
-				"run) echo id ;;\nport) echo 127.0.0.1:5555 ;;\nexec) exit 0 ;;\nstop) echo \"$2\" ;;\n*) exit 1 ;;\nesac\n", logPath, tc.fails)
-			if err := os.WriteFile(filepath.Join(dir, "docker"), []byte(script), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+			logPath := fakeDockerPull(t, tc.fails, msg)
 			var stderr bytes.Buffer
 			u, err := dockerPostgres{stderr: &stderr}.Start(context.Background(), "bobr-up-test", "bobr-up-test-data", "pw")
-			calls, _ := os.ReadFile(logPath)
-			pulls := 0
-			for _, l := range strings.Split(string(calls), "\n") {
-				if l == "pull "+postgresImage {
-					pulls++
-				}
+			if pulls := pullCalls(t, logPath); pulls != tc.pulls {
+				t.Fatalf("docker pull ran %d times, want %d", pulls, tc.pulls)
 			}
-			if pulls != tc.pulls {
-				t.Fatalf("docker pull ran %d times, want %d\ndocker ran:\n%s", pulls, tc.pulls, calls)
+			retry := "bobr up: docker pull failed (failed to fetch oauth token: 504 Gateway Timeout); trying again in 10ms\n"
+			if got := strings.Count(stderr.String(), retry); got != tc.pulls-1 {
+				t.Fatalf("stderr has %d retry lines %q, want %d:\n%s", got, retry, tc.pulls-1, &stderr)
 			}
 			if tc.err {
-				if want := "docker pull " + postgresImage + ": "; err == nil || !strings.HasPrefix(err.Error(), want) {
-					t.Fatalf("Start: %q, %v; want an error that starts %q", u, err, want)
+				if want := "docker pull " + postgresImage + ": failed to fetch oauth token: 504 Gateway Timeout"; err == nil || err.Error() != want {
+					t.Fatalf("Start: %q, %v; want the error %q", u, err, want)
 				}
 				return
 			}
 			if err != nil || u != "postgres://bobr:pw@127.0.0.1:5555/bobr?sslmode=disable" {
 				t.Fatalf("Start: %q, %v", u, err)
 			}
-			if !strings.Contains(stderr.String(), "bobr up: docker pull failed (exit status 1); trying again in 10ms") {
-				t.Fatalf("stderr has no retry line:\n%s", &stderr)
+		})
+	}
+}
+
+// A docker pull that fails in a way another try cannot fix returns at once, after one pull, with the last
+// line docker printed: the image or the tag is not there, the registry refuses the login or the access, or
+// it rate-limits this machine.
+func TestDockerPullStopsOnAPermanentFailure(t *testing.T) {
+	for _, tc := range []struct{ name, last string }{
+		{"manifest unknown", "Error response from daemon: manifest for " + postgresImage + " not found: manifest unknown: manifest unknown"},
+		{"denied", "Error response from daemon: pull access denied for postgres, repository does not exist or may require 'docker login': denied: requested access to the resource is denied"},
+		{"unauthorized", "Error response from daemon: Head \"https://registry-1.docker.io/v2/library/postgres/manifests/17\": unauthorized: incorrect username or password"},
+		{"rate limit", "Error response from daemon: toomanyrequests: You have reached your unauthenticated pull rate limit."},
+		{"not found", "Error response from daemon: repository postgres not found"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			last := tc.last
+			logPath := fakeDockerPull(t, upPullTries, "a first line docker printed\n"+last)
+			var stderr bytes.Buffer
+			start := time.Now()
+			_, err := dockerPostgres{stderr: &stderr}.Start(context.Background(), "bobr-up-test", "bobr-up-test-data", "pw")
+			took := time.Since(start)
+			if pulls := pullCalls(t, logPath); pulls != 1 {
+				t.Fatalf("docker pull ran %d times in %s, want 1", pulls, took)
+			}
+			if took >= upPullPause {
+				t.Fatalf("Start took %s, as long as a pause between two pulls", took)
+			}
+			if want := "docker pull " + postgresImage + ": " + last; err == nil || err.Error() != want {
+				t.Fatalf("Start: %v; want the error %q", err, want)
+			}
+			if strings.Contains(stderr.String(), "trying again") {
+				t.Fatalf("stderr has a retry line:\n%s", &stderr)
 			}
 		})
 	}

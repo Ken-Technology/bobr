@@ -759,13 +759,23 @@ func (d dockerPostgres) startAgain(ctx context.Context, container string, err er
 }
 
 // pull runs docker pull postgresImage, with its progress on stderr, up to upPullTries times upPullPause
-// apart: a registry fails a request now and then, as Docker Hub's token endpoint does with a 504.
+// apart: a registry fails a request now and then, as Docker Hub's token endpoint does with a 504. A failure
+// that another try cannot fix, such as an image the registry does not have, a login it refuses or its rate
+// limit, returns at once. The error is the last line docker printed on stderr.
 func (d dockerPostgres) pull(ctx context.Context) error {
+	out := &lockedWriter{w: d.stderr} // docker writes stdout and stderr from two goroutines
 	for try := 1; ; try++ {
+		var errOut bytes.Buffer
 		cmd := exec.CommandContext(ctx, "docker", "pull", postgresImage)
-		cmd.Stdout, cmd.Stderr = d.stderr, d.stderr
+		cmd.Stdout, cmd.Stderr = out, io.MultiWriter(out, &errOut)
 		err := cmd.Run()
-		if err == nil || ctx.Err() != nil || try == upPullTries {
+		if err == nil || ctx.Err() != nil {
+			return err
+		}
+		if line := lastLine(errOut.String()); line != "" {
+			err = errors.New(line)
+		}
+		if try == upPullTries || pullFailsForGood(errOut.String()) {
 			return err
 		}
 		fmt.Fprintf(d.stderr, "bobr up: docker pull failed (%v); trying again in %s\n", err, upPullPause)
@@ -775,6 +785,36 @@ func (d dockerPostgres) pull(ctx context.Context) error {
 		case <-time.After(upPullPause):
 		}
 	}
+}
+
+// pullFailsForGood reports whether docker pull's stderr says another try would fail the same way: the
+// registry does not have the image, refuses the login or access, or rate-limits this machine.
+func pullFailsForGood(stderr string) bool {
+	s := strings.ToLower(stderr)
+	for _, m := range []string{"manifest unknown", "not found", "unauthorized", "denied", "toomanyrequests"} {
+		if strings.Contains(s, m) {
+			return true
+		}
+	}
+	return false
+}
+
+// lastLine is the last line of s that is not blank, trimmed.
+func lastLine(s string) string {
+	lines := strings.Split(strings.TrimSpace(s), "\n")
+	return strings.TrimSpace(lines[len(lines)-1])
+}
+
+// lockedWriter is a writer two goroutines can share.
+type lockedWriter struct {
+	mu sync.Mutex
+	w  io.Writer
+}
+
+func (l *lockedWriter) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.w.Write(p)
 }
 
 // stopAfter stops the container after a start that failed, with a context of its own, and returns err: a

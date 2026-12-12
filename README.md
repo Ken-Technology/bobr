@@ -25,7 +25,7 @@ Store: Postgres in Docker container bobr-up-1a2b3c4d5e6f, data in volume bobr-up
 Admin key (saved to ~/.config/bobr/config.json, shown once): bobr_...
 ```
 
-bobr runs in your own process, on `127.0.0.1` and `::1`. Postgres 17 runs in a Docker container that `bobr up` starts, reuses and stops, with the image `compose.yaml` pins; the first start pulls it, up to three times when the registry fails a pull. What it makes:
+bobr runs in your own process, on `127.0.0.1` and `::1`. Postgres 17 runs in a Docker container that `bobr up` starts, reuses and stops, with the image `compose.yaml` pins; the first start pulls it, up to three times when the registry fails a pull, and once when the failure cannot pass, such as a rate limit or a login the registry refuses. What it makes:
 
 - **The folder** `~/.bobr` (mode 0700) holds `master.key`, which seals the vendor keys bobr stores, `postgres.password`, the lock file `up.lock` and the ledger's spill file. Keep the two keys: without them the data in the volume cannot be read.
 - **In Docker:** the container `bobr-up-<h>` and its volume `bobr-up-<h>-data`, where `<h>` is the first 12 hex digits of the SHA-256 of the folder's absolute path, so each folder has its own. Postgres listens on `127.0.0.1` at a port Docker picks.
