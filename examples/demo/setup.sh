@@ -7,7 +7,7 @@
 # fake vendor's key. It needs only sh, sed and bobr, so it runs in the demo image
 # (scripts/demo.sh up) and in the docs page harness (make docs-test) alike:
 #
-#   BOBR_URL=http://localhost:8080 BOBR_FAKE_URL=http://localhost:9901 \
+#   BOBR_URL=http://127.0.0.1:8080 BOBR_FAKE_URL=http://127.0.0.1:9901 \
 #   BOBR_DEMO_DIR=.bobr-demo sh examples/demo/setup.sh
 #
 # The admin key goes to $BOBR_DEMO_DIR/admin.key (mode 0600). Run it again on the

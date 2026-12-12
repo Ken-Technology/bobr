@@ -172,7 +172,7 @@ docker compose exec bobr bobr status --json         # "ready": true
 
 The line writes `.env` only once: a new master key would make every stored vendor key unreadable.
 
-Then open the app at `http://127.0.0.1:8080/`. compose publishes bobr's port on `127.0.0.1` only, so it is reachable from this machine until you put a proxy with TLS in front of it. Set `BOBR_PORT` in `.env` to use another host port.
+Then open the app at `http://127.0.0.1:8080/`. compose publishes bobr's port on `127.0.0.1` only, so it is reachable from this machine until you put a proxy with TLS in front of it. A `bobr` CLI on this machine reaches it at its default URL, `http://127.0.0.1:8080`, with the admin key in `BOBR_KEY`. Set `BOBR_PORT` in `.env` to use another host port, and `BOBR_URL=http://127.0.0.1:<port>` for the CLI.
 
 ## What `.env` holds
 
@@ -259,7 +259,7 @@ gh attestation verify compose.yaml -R Ken-Technology/bobr
 
 ## The binary
 
-Each release also has `bobr_<version>_<os>_<arch>.tar.gz` for Linux and macOS, on amd64 and arm64; `make build` makes the same binary from source. Use it as the CLI from your own machine: `bobr init` and `bobr status` reach the server at `BOBR_URL` (default `http://localhost:8080`).
+Each release also has `bobr_<version>_<os>_<arch>.tar.gz` for Linux and macOS, on amd64 and arm64; `make build` makes the same binary from source. Use it as the CLI from your own machine: `bobr init` and `bobr status` reach the server at `BOBR_URL` (default `http://127.0.0.1:8080`).
 
 `bobr serve` runs the server outside Docker. It reads the same `BOBR_*` variables and needs `BOBR_MASTER_KEY` and `BOBR_DATABASE_URL`. It listens on `:8080`, on every interface, unless `BOBR_LISTEN` says otherwise, such as `127.0.0.1:8080`. For a try on your own machine, `deploy/compose.yaml` runs a Postgres 17 for it:
 

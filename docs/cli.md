@@ -37,7 +37,7 @@ bobr <any>
 
 ## Connect
 
-The CLI reaches bobr at `BOBR_URL` (default `http://localhost:8080`) with the key in `BOBR_KEY`. Whatever is unset comes from `$HOME/.config/bobr/config.json`, which `bobr init` writes. The saved key is sent only to the saved URL: with `BOBR_URL` set to another server, set `BOBR_KEY` too, or the command exits 3. With no key at all, a command exits 3 with `no API key: set BOBR_KEY, or run bobr init to create a project and save its key`, and sends nothing.
+The CLI reaches bobr at `BOBR_URL` (default `http://127.0.0.1:8080`) with the key in `BOBR_KEY`. Whatever is unset comes from `$HOME/.config/bobr/config.json`, which `bobr init` writes. A URL whose host is `localhost` connects to `127.0.0.1`, and to `::1` only on a machine with no IPv4 loopback: `localhost` resolves to `::1` first on many machines, and another process that holds the port on `::1` would get the key. The `Host` header and the TLS server name stay `localhost`. This holds for every command, `bobr mcp` and `bobr eval run` included, and for a config file saved with a `localhost` URL. To reach a bobr that listens on `::1` alone, use `http://[::1]:<port>`. The saved key is sent only to the saved URL: with `BOBR_URL` set to another server, set `BOBR_KEY` too, or the command exits 3. With no key at all, a command exits 3 with `no API key: set BOBR_KEY, or run bobr init to create a project and save its key`, and sends nothing.
 
 On a fresh server, `bobr init` creates the first project and its first admin key:
 

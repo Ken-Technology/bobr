@@ -21,7 +21,7 @@ Then depend on the folder, for example `npm install ../path/to/bobr/sdk/typescri
 ```ts
 import { Bobr } from "@bobr-ai/sdk";
 
-// Reads BOBR_URL (default http://localhost:8080) and BOBR_KEY.
+// Reads BOBR_URL (default http://127.0.0.1:8080) and BOBR_KEY.
 const bobr = new Bobr();
 
 const res = await bobr.call({

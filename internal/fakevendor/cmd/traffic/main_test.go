@@ -108,7 +108,7 @@ func TestRunHelp(t *testing.T) {
 		t.Fatalf("exit %d, stderr %q, want 0 and nothing", code, errOut)
 	}
 	for _, want := range []string{"usage: traffic --gateway URL", "  --gateway string", "  --gap duration", "  --fresh\n",
-		"(default http://localhost:8080)", "(default: $BOBR_KEY)"} {
+		"(default http://127.0.0.1:8080)", "(default: $BOBR_KEY)"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("help lacks %q:\n%s", want, out)
 		}

@@ -7,7 +7,7 @@
 //
 // Every startTimeUnixNano, endTimeUnixNano and timeUnixNano moves by the same amount, so the earliest start
 // becomes now minus D (a Go duration, or <n>d for days; default 0). It posts to $BOBR_URL (default
-// http://localhost:8080) plus P (default /otlp/v1/traces) with Authorization: Bearer $CALL_KEY, or with
+// http://127.0.0.1:8080) plus P (default /otlp/v1/traces) with Authorization: Bearer $CALL_KEY, or with
 // --basic, Basic pk-any:$CALL_KEY (the Langfuse route's form). It prints the answer's status and body, and
 // exits 0 on a 2xx, 1 on another answer or an error, and 2 on a usage error or a missing CALL_KEY.
 package main
@@ -68,7 +68,7 @@ func run(args []string, getenv func(string) string, now time.Time, client *http.
 	if err != nil {
 		return fail(1, "%s: %v", files[0], err)
 	}
-	url := strings.TrimSuffix(cmp.Or(getenv("BOBR_URL"), "http://localhost:8080"), "/") + *path
+	url := strings.TrimSuffix(cmp.Or(getenv("BOBR_URL"), "http://127.0.0.1:8080"), "/") + *path
 	req, err := http.NewRequest(http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
 		return fail(1, "%v", err)

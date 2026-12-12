@@ -126,7 +126,7 @@ bobr <any>
 
 The `bobr` CLI reads two variables of its own:
 
-- `BOBR_URL`: the server, default `http://localhost:8080`.
+- `BOBR_URL`: the server, default `http://127.0.0.1:8080`.
 - `BOBR_KEY`: the key it sends, as `Authorization: Bearer <key>`.
 
 Whatever is unset comes from `$HOME/.config/bobr/config.json`, which `bobr init` writes with the URL and the admin key it created. The saved key is sent only to the saved URL: with `BOBR_URL` set to another server and no `BOBR_KEY`, the CLI sends nothing and exits 3 with the error code `config` ([Troubleshooting](troubleshooting.md)). `bobr mcp` connects the same way. The [CLI page](../cli.md) has the rest of the output contract.

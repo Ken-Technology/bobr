@@ -14,7 +14,7 @@ The demo stack of the [quickstart](../quickstart.md), and jq. From a checkout of
 make build
 export PATH="$PWD/bin:$PATH"
 scripts/demo.sh up &&
-  export BOBR_URL=http://localhost:8080 BOBR_KEY=$(cat .bobr-demo/admin.key) BOBR_FAKE_URL=http://localhost:9901
+  export BOBR_URL=http://127.0.0.1:8080 BOBR_KEY=$(cat .bobr-demo/admin.key) BOBR_FAKE_URL=http://127.0.0.1:9901
 ```
 
 The rows are `examples/batch/rows-20.jsonl`: 20 chat requests, one per line, each with its own `custom_id`.

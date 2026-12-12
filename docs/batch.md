@@ -235,7 +235,7 @@ import os
 
 from openai import OpenAI
 
-client = OpenAI(base_url="http://localhost:8080/v1", api_key=os.environ["BOBR_KEY"],
+client = OpenAI(base_url="http://127.0.0.1:8080/v1", api_key=os.environ["BOBR_KEY"],
                 default_headers={"X-Bobr-Operation": "support.summarize"})
 upload = client.files.create(file=open("rows.openai.jsonl", "rb"), purpose="batch")
 batch = client.batches.create(input_file_id=upload.id, endpoint="/v1/chat/completions", completion_window="24h")

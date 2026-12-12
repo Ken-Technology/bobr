@@ -9,7 +9,7 @@
 # export lines, and restarts the collector with the call key as
 # BOBR_INGEST_KEY, so it can forward apps' spans to bobr's ingest.
 #
-# It reaches bobr at BOBR_URL (default http://localhost:8080) with the admin
+# It reaches bobr at BOBR_URL (default http://127.0.0.1:8080) with the admin
 # key in BOBR_KEY, through the bobr command (BOBR names another, like bin/bobr).
 # Run it once, from anywhere in the repo, on a project bobr init just made:
 #
@@ -19,7 +19,7 @@ set -eu
 
 cd "$(dirname "$0")/../.."
 bobr=${BOBR:-bobr}
-export BOBR_URL="${BOBR_URL:-http://localhost:8080}"
+export BOBR_URL="${BOBR_URL:-http://127.0.0.1:8080}"
 export BOBR_KEY="${BOBR_KEY:?set BOBR_KEY to the admin key bobr init printed}"
 
 # Progress goes to stderr, so stdout holds only the export lines.

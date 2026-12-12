@@ -199,7 +199,7 @@ func localSend(ctx context.Context, env Env, r localRequest) (status int, body [
 		req.Header.Set(k, v)
 	}
 	// A local command may send a large file, so it gets longer than a catalog command's minute.
-	resp, err := (&http.Client{Timeout: 5 * time.Minute}).Do(req)
+	resp, err := (&http.Client{Transport: transport, Timeout: 5 * time.Minute}).Do(req)
 	if err != nil {
 		return 0, nil, fmt.Errorf("cannot reach bobr at %s: %w", c.url, err)
 	}

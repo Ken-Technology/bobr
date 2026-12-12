@@ -177,7 +177,7 @@ To see what a connection delivers, open a user under User Management, Users: `em
 
 ## The network
 
-- **Listen on loopback.** The release `compose.yaml` publishes bobr on `127.0.0.1` only. `bobr serve` alone listens on every interface unless `BOBR_LISTEN` says otherwise, such as `127.0.0.1:8080`.
+- **Listen on loopback.** The release `compose.yaml` publishes bobr on `127.0.0.1` only. `bobr serve` alone listens on every interface unless `BOBR_LISTEN` says otherwise, such as `127.0.0.1:8080`. Reach a bobr on `127.0.0.1` at `http://127.0.0.1:<port>`, the CLI's default: a client that resolves `localhost` to `::1` first sends its key to whatever holds the port there. The CLI and `bobr mcp` connect to `127.0.0.1` for `localhost` themselves ([CLI](../cli.md#connect)).
 - **Put TLS in front.** bobr serves plain HTTP. Serve it to others through a proxy that terminates TLS, and point `BOBR_PUBLIC_URL` at the proxy's https URL.
 - **Let the proxy pass 8 KiB of answer headers.** A call that asks for its attempts (`X-Bobr-Attempts: 1`) gets up to 2 KiB of them in one header, on top of bobr's other headers. nginx keeps an answer's headers in `proxy_buffer_size`, one memory page by default (4 KiB on most Linux hosts), and answers 502 without `X-Bobr-Call-Id` when they do not fit, which the SDKs read as bobr being down ([When the gateway is down](../concepts/when-the-gateway-is-down.md)). Set `proxy_buffer_size 8k;` in nginx, or the same limit on another proxy.
 - **Keep vendor and webhook URLs off your network.** With `BOBR_OUTBOUND_PRIVATE=deny`, bobr refuses vendor and webhook URLs that reach loopback or private addresses. Link-local and cloud metadata addresses are refused either way.

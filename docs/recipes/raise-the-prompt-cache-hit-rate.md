@@ -17,7 +17,7 @@ The demo stack of the [quickstart](../quickstart.md), and curl and jq. From a ch
 make build
 export PATH="$PWD/bin:$PATH"
 scripts/demo.sh up &&
-  export BOBR_URL=http://localhost:8080 BOBR_KEY=$(cat .bobr-demo/admin.key) BOBR_FAKE_URL=http://localhost:9901
+  export BOBR_URL=http://127.0.0.1:8080 BOBR_KEY=$(cat .bobr-demo/admin.key) BOBR_FAKE_URL=http://127.0.0.1:9901
 ```
 
 The fake vendor keeps a prompt cache only when it starts with the flags in this page's front matter, and the demo's starts without them. bobr runs in the fake vendor's network inside the stack, so start a second fake vendor there with the cache flags, on port 9902, and point the vendor `fake-a` at it with the admin key; [The fake vendor](../fake-vendor.md#prompt-cache) says how its cache works:

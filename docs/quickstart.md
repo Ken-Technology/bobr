@@ -14,7 +14,7 @@ From a checkout of the repo, build the CLI and start the demo stack. It runs Pos
 make build &&
   export PATH="$PWD/bin:$PATH" &&
   scripts/demo.sh up &&
-  export BOBR_URL=http://localhost:8080 BOBR_KEY=$(cat .bobr-demo/admin.key) BOBR_FAKE_URL=http://localhost:9901
+  export BOBR_URL=http://127.0.0.1:8080 BOBR_KEY=$(cat .bobr-demo/admin.key) BOBR_FAKE_URL=http://127.0.0.1:9901
 ```
 
 `scripts/demo.sh up` ends by printing that `export` line too. The `bobr` CLI finds the server and your key in `BOBR_URL` and `BOBR_KEY`. Check that the server is ready:

@@ -50,7 +50,7 @@ docker compose exec bobr bobr status --json
 
 `bobr status --json` answers `"ready": true` once bobr serves the project. Open the app at `http://127.0.0.1:8080/` and sign in with the admin key.
 
-Compose publishes bobr's port on `127.0.0.1` only, so only this machine reaches it until you put a proxy with TLS in front ([Security](run/security.md)). Set `BOBR_PORT` in `.env` to use another host port, and run `docker compose up -d` again after any change to `.env`.
+Compose publishes bobr's port on `127.0.0.1` only, so only this machine reaches it until you put a proxy with TLS in front ([Security](run/security.md)). A `bobr` CLI on this machine reaches it at its default URL, `http://127.0.0.1:8080`, with the admin key in `BOBR_KEY`. Set `BOBR_PORT` in `.env` to use another host port, and `BOBR_URL=http://127.0.0.1:<port>` for the CLI, and run `docker compose up -d` again after any change to `.env`.
 
 ## A release binary and your own Postgres
 
@@ -70,7 +70,7 @@ It creates its tables when it starts. For a try on your own machine, `deploy/com
 docker compose -f deploy/compose.yaml up -d
 ```
 
-The same binary is the CLI. From your own machine, point it at the server with `BOBR_URL` (default `http://localhost:8080`) and create the first project:
+The same binary is the CLI. From your own machine, point it at the server with `BOBR_URL` (default `http://127.0.0.1:8080`) and create the first project:
 
 ```sh
 export BOBR_URL=https://bobr.example.com

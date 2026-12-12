@@ -33,7 +33,7 @@ using var bobr = new BobrClient();
 
 | Property | Default | What it is |
 | -- | -- | -- |
-| `Url` | `BOBR_URL`, else `http://localhost:8080` | bobr's root URL. |
+| `Url` | `BOBR_URL`, else `http://127.0.0.1:8080` | bobr's root URL. |
 | `Key` | `BOBR_KEY` | Your bobr key, sent as `Authorization: Bearer <key>`. It must be printable ASCII, or the constructor throws `ArgumentException`. Give the app a `call` key. |
 | `VendorKeys` | empty | The vendor keys your app holds, by vendor name. Used only for the direct call while the gateway is down. |
 | `Timeout` | 60 seconds | How long to wait for the response headers of each request. A stream's body has no timeout once its headers have arrived. |

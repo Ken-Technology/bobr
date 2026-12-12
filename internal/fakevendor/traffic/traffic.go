@@ -31,7 +31,7 @@ import (
 
 // Config is one run.
 type Config struct {
-	Gateway       string        // bobr's base URL, such as http://localhost:8080
+	Gateway       string        // bobr's base URL, such as http://127.0.0.1:8080
 	Key           string        // the bearer key
 	Op            string        // X-Bobr-Operation
 	Tenant        string        // X-Bobr-Tenant; "" sends none

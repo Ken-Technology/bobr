@@ -10,6 +10,7 @@ import (
 	"flag"
 	"fmt"
 	"net"
+	"net/http"
 	"net/url"
 	"os"
 	"strings"
@@ -201,13 +202,15 @@ func evalCandidateFile(raw string) string {
 	return c.File
 }
 
-// evalClientOptions is how a client run reaches the server: the connection's URL and key.
+// evalClientOptions is how a client run reaches the server: the connection's URL and key, over the CLI's
+// transport.
 func evalClientOptions(env Env, conn conn) evalclient.Options {
 	getenv := env.Getenv
 	if getenv == nil {
 		getenv = func(string) string { return "" }
 	}
-	return evalclient.Options{URL: conn.url, Key: conn.key, Getenv: getenv}
+	return evalclient.Options{URL: conn.url, Key: conn.key, Getenv: getenv,
+		HTTP: &http.Client{Transport: transport, Timeout: 5 * time.Minute}}
 }
 
 // evalClientEnd prints how a client run ended and answers the exit code. run is the run as created

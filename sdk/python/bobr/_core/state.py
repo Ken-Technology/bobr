@@ -77,10 +77,10 @@ def new_state(
         raise ValueError("timeout must be above 0 seconds")
     if not resolve_ttl > 0:
         raise ValueError("resolve_ttl must be above 0 seconds")
-    base = (url or env.get("BOBR_URL") or "http://localhost:8080").rstrip("/")
+    base = (url or env.get("BOBR_URL") or "http://127.0.0.1:8080").rstrip("/")
     parts = urlsplit(base)
     if parts.scheme not in ("http", "https") or not parts.hostname:  # the message never holds the URL
-        raise ValueError("bobr's URL must be an absolute http or https URL, like http://localhost:8080")
+        raise ValueError("bobr's URL must be an absolute http or https URL, like http://127.0.0.1:8080")
     return State(
         url=base,
         key=key if key is not None else env.get("BOBR_KEY", ""),

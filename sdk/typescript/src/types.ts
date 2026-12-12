@@ -8,7 +8,7 @@ import type { Prompt } from "./prompts.js";
 export type Thinking = "none" | "minimal" | "low" | "medium" | "high" | "max";
 
 export interface BobrOptions {
-  url?: string; // default: process.env.BOBR_URL, else "http://localhost:8080"
+  url?: string; // default: process.env.BOBR_URL, else "http://127.0.0.1:8080"
   key?: string; // default: process.env.BOBR_KEY
   vendorKeys?: Record<string, string>; // vendor name -> key the app holds; default {}
   timeoutMs?: number; // default 60000
