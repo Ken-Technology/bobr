@@ -3,19 +3,21 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # ci-changes.sh <base> [<head>] prints which CI jobs a change needs, one name=true|false line per job, for
-# $GITHUB_OUTPUT: go (the ci job), web, web_app, sdk_csharp, sdk_typescript, python, docs and docs_compose. The change
-# is git diff <base> <head> (head defaults to HEAD). With no base, or a diff git cannot make, or an empty one,
-# every job runs.
+# $GITHUB_OUTPUT: web, web_app, sdk_csharp, sdk_typescript, python, docs and docs_compose. The change is git
+# diff <base> <head> (head defaults to HEAD). With no base, or a diff git cannot make, or an empty one, every
+# job runs. The Go jobs are not here: scripts/goplan decides which Go packages a change reaches.
 #
 # A job runs unless every changed file is one it cannot read: each job has a skip list below, and any file not
 # on it, a new folder or a workflow change included, runs the job. So the lists name only what a job provably
 # never reads:
 #
-#   web/ files other than its Go package (web/*.go) and the static folder it embeds: Go never reads them.
+#   web/ files other than its Go package (web/*.go) and the static folder it embeds: the server never reads them.
 #   sdk/csharp/, sdk/typescript/, sdk/python/: only their own job reads them; docs and docs_compose also read
 #     sdk/python (the pages' python blocks run on it), and read sdk/csharp, sdk/typescript or web/ whenever a
 #     page they run names that folder.
 #   docs/, examples/, README.md, CONTRIBUTING.md: the server the SDK cases run against embeds none of them.
+#   web/src/: the app's sources do not change what docs_compose's quickstart runs (its build setup,
+#     web/package.json, the lockfile and web/.node-version still run it).
 #
 # The web job reads web/, api/ (the generated API types) and, for THIRD_PARTY_NOTICES, the Go modules the
 # binary links: so it runs on any Go file, go.mod or go.sum change too. web_app tells whether it also runs the
@@ -24,7 +26,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 
-jobs='go web web_app sdk_csharp sdk_typescript python docs docs_compose'
+jobs='web web_app sdk_csharp sdk_typescript python docs docs_compose'
 all() {
 	echo "ci-changes: $1; every job runs" >&2
 	for j in $jobs; do echo "$j=true"; done
@@ -79,14 +81,6 @@ server_never_reads() { # docs and examples: neither the server nor the SDK case 
 }
 
 # skip_<job> <file>: true when the job cannot be affected by <file>.
-skip_go() {
-	web_not_go "$1" && return 0
-	case $1 in
-	*.go) return 1 ;;
-	sdk/csharp/* | sdk/typescript/* | sdk/python/*) return 0 ;;
-	esac
-	return 1
-}
 skip_web() {
 	case $1 in
 	web/* | api/* | *.go | go.mod | go.sum | THIRD_PARTY_NOTICES | third_party/* | Makefile | scripts/* | .github/*) return 1 ;;
@@ -124,7 +118,7 @@ skip_docs() {
 skip_docs_compose() { # the image builds from the whole repo, web app included; the job runs docs/quickstart.md
 	case $1 in
 	docs/quickstart.md) return 1 ;;
-	docs/*) return 0 ;;
+	docs/* | web/src/*) return 0 ;;
 	sdk/csharp/*) [ "$compose_reads_csharp" = false ] && return 0 ;;
 	sdk/typescript/*) [ "$compose_reads_typescript" = false ] && return 0 ;;
 	esac

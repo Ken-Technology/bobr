@@ -46,7 +46,9 @@ build:
 	$(GO) build -trimpath -o bin/fakevendor ./internal/fakevendor/cmd/fakevendor
 	$(GO) build -trimpath -o bin/fake-runner ./internal/eval/subscription/cmd/fake-runner
 
-# go test -race on PKG; scripts/go-test.sh splits the slowest packages across processes.
+# go test -race on PKG; scripts/go-test.sh splits the slowest packages across processes. CI sets LEG=<i>/<n>
+# to run one leg's share, RETRY=1 on pull requests to rerun a failed test once, and FRESH=1 on complete runs
+# to take no pass from the go test cache.
 test:
 	BOBR_TEST_DATABASE_URL='$(BOBR_TEST_DATABASE_URL)' ./scripts/go-test.sh '$(GO)' $(PKG)
 

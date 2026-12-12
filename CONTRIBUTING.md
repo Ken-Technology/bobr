@@ -7,7 +7,7 @@ You need `make`, `curl` (or `wget`), a C compiler (the race detector needs cgo) 
 | Command | What it does |
 | -- | -- |
 | `make build` | Builds `bin/bobr` and `bin/fakevendor`. Set `VERSION=...` to stamp a version on `bin/bobr`; the default is `dev`. |
-| `make test` | Runs every package's tests with `-race`, at most 4 packages at a time (`-p 4`). `scripts/go-test.sh` splits the slowest, `internal/api` and `internal/store`, across several processes; `SPLIT=` turns that off. |
+| `make test` | Runs every package's tests with `-race`, at most 4 packages at a time (`-p 4`). `scripts/go-test.sh` splits the slowest, `internal/api` and `internal/store`, across the processes `scripts/go-times.txt` gives them; `SPLIT=` turns that off. `PKG=./internal/cli:TestA,TestB` runs only those tests of a package. |
 | `make test PKG=./internal/core/...` | Runs the tests of one package. |
 | `make lint` | Fails when `gofmt -l` prints a file, when `go vet ./...` fails, when a file lacks the license header, or when a workflow job's `runs-on` lacks the fork guard. |
 | `make test-db` | Starts the shared test Postgres and waits until it is ready. |
@@ -54,6 +54,18 @@ The web app in `web/` is React and TypeScript, built by Vite. It needs Node 24 (
 - `pnpm gen:api` regenerates `web/src/api/schema.ts` after a change to `api/openapi.yaml`. Never edit that file by hand; CI fails when it is stale.
 - `pnpm typecheck` and `pnpm vitest run <path>` check what you changed.
 
+### CI
+
+`.github/workflows/ci.yml` runs on every pull request, and once an hour on `main` as a complete run. Its first job, `changes`, lints the whole repo and decides which jobs the change needs: `scripts/ci-changes.sh` for the web, docs, Python and SDK jobs, and `scripts/goplan` for Go. A job the change cannot affect is skipped, which counts as passed.
+
+Go runs in three jobs. `go lint` runs `go mod verify`, `make lint` (`gofmt`, `go vet` and the header and runner checks) and `make build`. `go test (<i>/<n>)` are the test legs, each running `make test` with `LEG=<i>/<n>`. `ci`, the check branch protection requires, passes when `changes`, `go lint` and every leg passed or were skipped.
+
+- **Scope.** A pull request runs the packages whose tests depend, at any depth, on a package it changed. Any file in a package's folder counts as that package: a `.go` file, its `testdata/`, an embedded file. Some tests read a file outside their own package by name: a page in `docs/`, an example, `testdata/`, a file in another package's folder. `scripts/go-readers.txt` lists the packages that read each such file. A file it lists only as read runs only its readers, and skips `go lint`: a change to `docs/` alone runs the few tests that read `docs/`, and its legs skip `make build`, which every other change runs first because some readers, such as the skill trials, run `bin/bobr`. A file the readers file cannot place runs every package: `go.mod`, `go.sum`, the `Makefile`, `scripts/`, `.github/`, and any file outside every package folder that no line holds. `TestReadersListed` in `scripts/goplan` fails when a package reads a path that a change would not lead back to it, and names the line to add. When it names the repo root, it asks you to check by hand what the package reads there. `TestBinReadersListed` does the same for the tests that run a binary `make build` writes in `bin/`: a change to the folder it is built from runs them.
+- **Legs.** The selected packages are shared among the legs from the times in `scripts/go-times.txt`, the longest first. A scoped run gets one leg per 240 s of recorded time, 1 to 4; a complete run gets 4. A package missing from the file counts as 30 s. A package with more than one process in the file is split by test name, every nth test per process, and its processes can land in different legs. Every leg computes the same plan from the package list and the leg count, so it needs only its own index.
+- **Retry.** In a pull request's leg, a test that fails reruns once, alone. When the rerun passes, the leg passes with a `flaky` warning that names the test: fix that test, do not ignore it. A failure that names no test (a build failure, a panic, a timeout) is not retried, nor is a data race, a real bug however rarely a run hits it, nor are more than 5 failed tests. The hourly run never retries.
+- **The hourly complete run.** `main` runs nothing on a push. A scheduler dispatches `ci.yml` on `main` every hour, and the workflow's own schedule is a backup. That run is complete: every job, every Go package in 4 legs, with `-race`, no retry and no pass from the go test cache (`FRESH=1`, which runs each test with `-count=1`): a complete run vouches for its commit, so a cached pass must not stand in for a real one. A commit that already passed a complete run skips every job, unless the run is a dry run. `workflow_dispatch` takes `dry_run`, which the jobs ignore: a CI fixer's rerun sets it, so the rerun of a red commit runs every job even when an earlier run of that commit passed, and the run is then named `ci (dry run)`. A dry run that passes still counts as a complete run for the runs after it.
+- **Refreshing the times.** The `go times` job of a complete run prints `scripts/go-times.txt` with the times it measured, in its summary. It warns with `go times drift` when the total, or a package over 60 s, is more than 30% off the file. It never commits. To refresh the file, paste that summary over it in a pull request. The processes column is set by hand.
+
 ### Moving to a new Go release
 
 Copy the version and the four archive hashes from `https://go.dev/dl/?mode=json` into `scripts/bootstrap-go.sh`, and set the same version in the `go` line of `go.mod`.
@@ -89,11 +101,14 @@ The folder names are a contract: later work adds files inside them.
 | `scripts/check-license-headers.sh` | Lists source files without the license header. |
 | `scripts/check-workflow-runners.sh` | Lists workflow jobs a pull request from a fork could run on a self-hosted runner. |
 | `scripts/test-db.sh` | Starts the shared test Postgres for `make test-db`. |
-| `scripts/go-test.sh` | Runs `make test`'s `go test`, with the slowest packages split across processes. |
+| `scripts/go-test.sh` | Runs `make test`'s `go test` as `scripts/goplan plan` lays it out, with the slowest packages split across processes, one leg's share with `LEG=<i>/<n>`, and a rerun of a failed test with `RETRY=1`. |
+| `scripts/goplan/` | Plans CI's Go tests: the packages a change reaches (`scope`), one leg's processes (`plan`), a complete run's times (`times`), and whether a commit already passed a complete run (`passed`). |
+| `scripts/go-readers.txt` | The Go tests a change to a file outside the import graph runs, such as `docs/` or `examples/`. |
+| `scripts/go-times.txt` | The seconds each Go test package took in a complete CI run, from which the legs are planned. |
 | `scripts/third-party-notices.sh`, `THIRD_PARTY_NOTICES` | Write and hold the licenses of the code the binary bundles, shipped in the image and the archives. |
 | `Makefile` | Build, test and lint targets. |
-| `scripts/ci-changes.sh` | Decides from a change's files which CI jobs it needs: a job runs unless every changed file is one it never reads. |
-| `.github/workflows/ci.yml` | CI: lint, build, test database, tests, the SDKs and their shared cases, the docs and the web app's build. Its first job, changes, lints the whole repo and runs `scripts/ci-changes.sh`; a job the change cannot affect is skipped, which counts as passed. A Go change runs the web job for its third-party notices only. |
+| `scripts/ci-changes.sh` | Decides from a change's files which of the web, docs, Python and SDK jobs it needs: a job runs unless every changed file is one it never reads. |
+| `.github/workflows/ci.yml` | CI, on pull requests and hourly on `main` (see [CI](#ci)): Go lint and build, the Go test legs, the SDKs and their shared cases, the docs and the web app's build. A Go change runs the web job for its third-party notices only. |
 | `.github/workflows/release.yml` | Releases: images, archives, checksums and the GitHub release. |
 
 ## Releasing
