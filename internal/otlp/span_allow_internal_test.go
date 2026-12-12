@@ -83,15 +83,19 @@ func TestKeepSetMatches(t *testing.T) {
 	k := newKeepSet([]string{"app.step", "app.flags."})
 	for name, want := range map[string]bool{
 		"app.step": true, "app.step.more": false, "app.stepx": false, "app.flags.beta": true, "app.flags": false,
-		"bobr.anything": true, "gen_ai.usage.input_tokens": true, "service.name": true, "gen_ai.agent.name": true,
+		"bobr.anything": false, "bobr.metadata.plan": false, "bobr.operation": true, "bobr.trace.name": true,
+		"bobr.attempts": true, "gen_ai.usage.input_tokens": true, "service.name": true, "gen_ai.agent.name": true,
 		"session.title": false, "gen_ai.prompt": false, "app.note": false, "langfuse.trace.metadata.topic": false,
 	} {
 		if got := k.allows(name); got != want {
 			t.Errorf("allows(%q) = %v, want %v", name, got, want)
 		}
 	}
-	if b := newKeepSet(nil); b.allows("app.step") || !b.allows("bobr.metadata.plan") {
-		t.Error("the built-in list alone keeps app.step, or drops bobr.metadata.plan")
+	if b := newKeepSet(nil); b.allows("app.step") || b.allows("bobr.metadata.plan") {
+		t.Error("the built-in list alone keeps app.step or bobr.metadata.plan")
+	}
+	if !newKeepSet([]string{"bobr.metadata."}).allows("bobr.metadata.plan") {
+		t.Error("keep_attributes bobr.metadata. does not keep bobr.metadata.plan")
 	}
 	if k.allows("app.step") && newKeepSet(nil).allows("app.flags.beta") {
 		t.Error("a project's entries leaked into the built-in list")

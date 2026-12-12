@@ -193,11 +193,14 @@ type SpanRecord struct {
 	Events        []SpanEvent       `json:"events,omitempty"`
 	// DroppedAttributes counts the attributes, trace metadata and event attributes the span did not keep because
 	// capture was off for it and their names are not on the capture-off allowlist. Never their names or values.
-	DroppedAttributes int       `json:"dropped_attributes,omitempty"`
-	HasText           bool      `json:"has_text"`
-	Sensitive         bool      `json:"sensitive"`
-	Caller            string    `json:"caller,omitempty"` // the ingesting key's name
-	ReceivedAt        time.Time `json:"received_at"`
+	DroppedAttributes int `json:"dropped_attributes,omitempty"`
+	// CaptureOff is set when capture was off for the span's trace when it was stored: a span of the trace that
+	// comes later is stored with capture off too, and a trace summary reads names and metadata only from such spans.
+	CaptureOff bool      `json:"-"`
+	HasText    bool      `json:"has_text"`
+	Sensitive  bool      `json:"sensitive"`
+	Caller     string    `json:"caller,omitempty"` // the ingesting key's name
+	ReceivedAt time.Time `json:"received_at"`
 }
 
 // SpanEvent is one event of a span: its name, time and a short allow-list of attributes.

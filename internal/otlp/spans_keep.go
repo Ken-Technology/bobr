@@ -31,7 +31,9 @@ type spanIn struct {
 	ownCall   bool          // it carries bobr.call_id: bobr's own span sent back, never stored
 	sensitive bool          // decided by spanSensitivity
 	drop      bool          // set by filterSpans
-	keep      *keepSet      // capture is off for the span: the attributes it keeps; nil keeps every one
+	// captureOff is set by traceCapture: capture is off for the span's trace, so for the span.
+	captureOff bool
+	keep       *keepSet // capture is off for the span: the attributes it keeps; nil keeps every one
 }
 
 // attrs is the span's attributes as task 08's Span holds them: the resource's, then the span's over them. The
@@ -95,12 +97,12 @@ func (in *Ingester) keepSpans(ctx context.Context, req core.IngestInput, snap *c
 		if s.drop {
 			continue
 		}
-		if captureOff(snap, req.Project, s) {
-			s.keep = allow // capture off keeps no free text: only the allowlist's attributes
+		if s.captureOff {
+			s.keep = allow // capture off keeps no free text: only the allowlist's attributes and name-shaped names
 		}
 		rec := mapSpanRecord(s)
 		rec.ID, rec.Project, rec.Caller = rowID(req.Project, s.span), req.Project, req.Caller
-		rec.ReceivedAt, rec.ViaGateway = now.UTC().Truncate(time.Microsecond), s.gateway
+		rec.ReceivedAt, rec.ViaGateway, rec.CaptureOff = now.UTC().Truncate(time.Microsecond), s.gateway, s.captureOff
 		rec.Sensitive = s.sensitive || (s.row != nil && s.row.Sensitive)
 		if rec.Sensitive {
 			stripSensitive(&rec)

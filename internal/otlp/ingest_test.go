@@ -477,6 +477,11 @@ func (s *memStore) SensitiveSpans(context.Context, string, [][2]string) (map[[2]
 	return map[[2]string]bool{}, nil
 }
 
+// CaptureOffTraces answers no trace: this store keeps no span.
+func (s *memStore) CaptureOffTraces(context.Context, string, []string) (map[string]bool, error) {
+	return map[string]bool{}, nil
+}
+
 func (s *memStore) AddIngestStats(_ context.Context, _ string, _ time.Time, counts map[string]int64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

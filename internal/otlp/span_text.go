@@ -22,7 +22,8 @@ import (
 // The text and media of spans that have no ledger row (observability task 44). A span's text is the values of
 // its own text attributes (span_text_sources.go), its status message and its exception events. It is stored as a
 // capture under the span's id, under a call's capture rules: never for a sensitive span, never with capture off.
-// Its base64 data URIs become sealed trace_media items first. Text never reaches a column or a log line.
+// Its base64 data URIs become sealed trace_media items first. Text never reaches a column or a log line. Capture
+// is decided for the whole trace (traceCapture): capture off for any span of it keeps no text of any.
 
 // maxTextKey is the longest attribute name read as text, as JSON writes it without its quotes (a control
 // character takes 6 bytes there). Longer names are not read, so the names of a side's at most 512 attributes
@@ -39,8 +40,8 @@ func (in *Ingester) keepSpanText(ctx context.Context, snap *core.Snapshot, s *sp
 		return false, false
 	case rec.Sensitive:
 		return false, true
-	case !captureOn(snap, &core.CallRow{Project: rec.Project, Operation: rec.Operation, Tenant: rec.Tenant}) || in.capturer == nil:
-		return false, false // capture off for the span's operation, merged as a call's, or no capture writer
+	case s.captureOff || in.capturer == nil:
+		return false, false // capture off for the span's trace (traceCapture), or no capture writer
 	}
 	in.keepMedia(ctx, snap, rec, &t)
 	var input, output []byte

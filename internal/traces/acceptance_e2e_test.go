@@ -852,8 +852,9 @@ func TestTraceAcceptance(t *testing.T) {
 	}
 
 	// 6. "Capture off. bobr set settings project --patch '{"defaults":{"capture":false}}' --reason test, post
-	// agent-run-2.json. Expect: its spans have has_text false and sensitive false, with metadata kept. Then --patch
-	// '{"defaults":{"capture":null}}'."
+	// agent-run-2.json. Expect: its spans have has_text false and sensitive false. Then --patch
+	// '{"defaults":{"capture":null}}'." bobr.metadata.<key> holds what an app passes as a trace's metadata, which may
+	// be the user's text, so with capture off it is dropped unless keep_attributes names it; the user id is kept.
 	if !t.Run("06 capture off", func(t *testing.T) {
 		srv.MustCLI(t, "set", "settings", "project", "--patch", `{"defaults":{"capture":false}}`, "--reason", "test")
 		mustPost(t, srv, "agent-run-2.json", call)
@@ -868,8 +869,10 @@ func TestTraceAcceptance(t *testing.T) {
 				t.Errorf("span %s %s: has_text %v, sensitive %v", s.SpanID, s.Name, s.HasText, s.Sensitive)
 			}
 		}
-		if root := tr.Spans[0]; root.TraceMetadata["plan"] != "pro" || tr.Trace.Metadata["plan"] != "pro" || root.UserID != "user-7" {
-			t.Errorf("root %s: trace_metadata %v, user %q; the trace's metadata %v", root.Name, root.TraceMetadata, root.UserID, tr.Trace.Metadata)
+		if root := tr.Spans[0]; len(root.TraceMetadata) != 0 || len(tr.Trace.Metadata) != 0 || root.UserID != "user-7" ||
+			root.DroppedAttributes == 0 {
+			t.Errorf("root %s: trace_metadata %v, dropped %d, user %q; the trace's metadata %v", root.Name, root.TraceMetadata,
+				root.DroppedAttributes, root.UserID, tr.Trace.Metadata)
 		}
 		srv.MustCLI(t, "set", "settings", "project", "--patch", `{"defaults":{"capture":null}}`, "--reason", "test")
 	}) {

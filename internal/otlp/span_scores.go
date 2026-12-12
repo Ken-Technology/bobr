@@ -136,7 +136,8 @@ func hasEvalEvent(raw *tracepb.Span) bool {
 
 // appendEvalScores appends a score for each usable evaluation event among the span's first 128 events. An
 // event needs a valid name and a finite value or a valid label. reasons is false when the reason cannot be
-// sealed; a sensitive span keeps no reason either.
+// sealed; a sensitive span keeps no reason either, nor does a span with capture off: a judge's explanation may
+// quote the user.
 func appendEvalScores(scores []core.Score, project string, s *spanIn, rec core.SpanRecord, reasons bool) []core.Score {
 	events := s.raw.GetEvents()
 	for i, ev := range events[:min(len(events), maxScoredEvents)] {
@@ -160,7 +161,7 @@ func appendEvalScores(scores []core.Score, project string, s *spanIn, rec core.S
 			case evalValue:
 				sc.Value = evalNumber(v)
 			case evalExplanation:
-				if reasons && !rec.Sensitive {
+				if reasons && !rec.Sensitive && s.keep == nil {
 					sc.Reason = firstRunes(v.GetStringValue(), maxImportedReason)
 				}
 			}

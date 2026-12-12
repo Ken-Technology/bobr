@@ -29,10 +29,11 @@ const (
 )
 
 // captureText stores the span's messages as the row's capture and reports whether a sensitive
-// operation's text was dropped.
-func (in *Ingester) captureText(ctx context.Context, snap *core.Snapshot, m *mapped, row *core.CallRow) (dropped bool) {
+// operation's text was dropped. off is set when capture is off for the span's trace (traceCapture): its row keeps
+// no text, whatever its own settings say.
+func (in *Ingester) captureText(ctx context.Context, snap *core.Snapshot, m *mapped, row *core.CallRow, off bool) (dropped bool) {
 	sensitive := row.Sensitive || sensitiveOperation(snap, row.Project, row.Operation)
-	if !sensitive && (in.capturer == nil || !captureOn(snap, row)) {
+	if !sensitive && (in.capturer == nil || off || !captureOn(snap, row)) {
 		return false // nothing would be stored or counted: the text is not read
 	}
 	system, input, output, finish := texts(m.span)

@@ -17,9 +17,10 @@ import (
 
 // mapSpanRecord maps a kept span to its row in spans: every field read from its attributes, status
 // and events. While capture is off for the span (s.keep set), its attributes, trace metadata and event
-// attributes hold only the names the capture-off allowlist keeps (span_allow.go), and DroppedAttributes counts
-// the rest. keepSpans sets ID, Project, Caller, ReceivedAt, ViaGateway, Sensitive, CallID and
-// HasText after it, so it leaves those.
+// attributes hold only the names the capture-off allowlist keeps (span_allow.go), its name, trace name, tags, event
+// names and the tool or agent its name stands for only name-shaped values (nameShaped: a name that is not becomes
+// the span's type, any other value is left out), and DroppedAttributes counts the rest. keepSpans sets ID, Project,
+// Caller, ReceivedAt, ViaGateway, CaptureOff, Sensitive, CallID and HasText after it, so it leaves those.
 //
 // The name goes through clip (control characters dropped, as Postgres refuses NUL, and cut to maxText, 256
 // bytes, at a character boundary), as every text field does. It is pure: no store, no clock, no log.
@@ -65,23 +66,40 @@ func mapSpanRecord(s *spanIn) core.SpanRecord {
 	} else {
 		rec.Operation = fieldText(op)
 	}
+	// While capture is off, a name that is not name-shaped is not kept: the span takes its type for a name, and the
+	// tool or agent its name stands for, and the trace name, are left out. Each counts once in DroppedAttributes.
+	dropped, name := 0, sp.Name
+	if s.keep != nil && rec.Name != "" && !nameShaped(s, rec.Name) {
+		rec.Name, name = rec.Type, ""
+		dropped++
+	}
 	switch rec.Type {
 	case core.SpanTypeTool:
-		rec.Tool = fieldText(cmp.Or(take(sfTool), sp.Name))
+		rec.Tool = fieldText(cmp.Or(take(sfTool), name))
 	case core.SpanTypeAgent:
-		rec.Agent = fieldText(cmp.Or(take(sfAgent), sp.Name))
+		rec.Agent = fieldText(cmp.Or(take(sfAgent), name))
 	case core.SpanTypeGeneration, core.SpanTypeEmbedding:
 		if model != "" {
 			rec.Model, used[modelFrom] = fieldText(model), true
 		}
 	}
 	rec.TraceName, rec.UserID = fieldText(take(sfTraceName)), fieldText(take(sfUser))
+	if s.keep != nil && rec.TraceName != "" && !nameShaped(s, rec.TraceName) {
+		rec.TraceName = ""
+		dropped++
+	}
 	rec.SessionID, rec.Tenant = fieldText(take(sfSession)), fieldText(take(sfTenant))
 	rec.Environment, rec.Release = fieldText(take(sfEnvironment)), fieldText(take(sfRelease))
 	rec.Version = fieldText(take(sfVersion))
 
 	tags, from := readTags(s)
-	rec.Tags = tags
+	for _, t := range tags {
+		if s.keep == nil || isName(t) {
+			rec.Tags = append(rec.Tags, t)
+		} else {
+			dropped++
+		}
+	}
 	use(from)
 	meta, took := readMetadata(s)
 	rec.TraceMetadata = meta
@@ -91,7 +109,7 @@ func mapSpanRecord(s *spanIn) core.SpanRecord {
 	var droppedAttrs, droppedEvents int
 	rec.Attributes, droppedAttrs = readAttributes(s, used)
 	rec.Events, droppedEvents = readEvents(s)
-	rec.DroppedAttributes = droppedAttrs + droppedEvents
+	rec.DroppedAttributes = droppedAttrs + droppedEvents + dropped
 	return rec
 }
 

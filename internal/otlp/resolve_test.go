@@ -76,6 +76,11 @@ func (s *rowStore) SensitiveSpans(context.Context, string, [][2]string) (map[[2]
 	return map[[2]string]bool{}, nil
 }
 
+// CaptureOffTraces answers no trace: this store keeps no span.
+func (s *rowStore) CaptureOffTraces(context.Context, string, []string) (map[string]bool, error) {
+	return map[string]bool{}, nil
+}
+
 // fixedSnapshot is a registry that answers the same snapshot for every project.
 type fixedSnapshot struct{ snap *core.Snapshot }
 
