@@ -309,6 +309,35 @@ func TestDeclinedByEveryVendorWithNoneLeftOut(t *testing.T) {
 	}
 }
 
+// TestSoftHeldBackPastADeclineWithAStopRule, on the real route engine under route.Rule as the server wires it: the
+// route is fake-b, then fake-a, and fake-b's rule for unavailable is stop. A soft budget holds fake-a back, so the
+// first pass runs fake-b alone, which declines a field the caller set. The decline came from the caller's request,
+// not fake-b's health, so it moves on whatever fake-b's rule says: the held-back pass runs fake-a, which serves the
+// call. A soft budget never makes a call fail.
+func TestSoftHeldBackPastADeclineWithAStopRule(t *testing.T) {
+	declined := &core.VendorError{Kind: core.ErrUnavailable, HTTPStatus: 400, Declined: "aspect_ratio", Message: "Unknown parameter"}
+	e := newEnv(t, map[string]string{"a-cap": `{"match":{"vendor":["fake-a"]},"limit":3}`})
+	e.spend(t, "a-cap", map[string]float64{"": 3})
+	r := e.resolved(t)
+	r.Model.Route = []core.Tier{
+		{Vendors: []core.RouteVendor{{Vendor: "fake-b", VendorModel: "small-1", On: map[core.ErrorKind]core.Action{core.ErrUnavailable: core.ActionStop}}}},
+		{Vendors: []core.RouteVendor{{Vendor: "fake-a", VendorModel: "small-1"}}},
+	}
+	send := func(_ context.Context, tg core.Target) core.Attempt {
+		if tg.Vendor == "fake-b" {
+			return core.Attempt{Target: tg, Err: declined}
+		}
+		return core.Attempt{Target: tg}
+	}
+	var tried []string
+	rt := route.Rule(e.s.Router(&route.Engine{Gate: openGate{}, Rand: func() float64 { return 0 }}))
+	err := rt.Do(context.Background(), e.snap(t), r, core.RouteHints{CallID: "c1"}, send,
+		func(a core.Attempt) { tried = append(tried, a.Target.Vendor) })
+	if want := []string{"fake-b", "fake-a"}; err != nil || !reflect.DeepEqual(tried, want) {
+		t.Fatalf("tried %v, err %v; want %v and a success", tried, err, want)
+	}
+}
+
 // withFakeC is a copy of snap that also holds vendor fake-c.
 func withFakeC(snap *core.Snapshot) *core.Snapshot {
 	out := *snap

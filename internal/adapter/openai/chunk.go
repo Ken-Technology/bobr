@@ -54,7 +54,7 @@ func DecodeChunk(data []byte) (*core.Chunk, error) {
 		switch {
 		case code == "content_filter", code == "content_policy_violation":
 			ve.Kind = core.ErrRefused
-		case billingError(code, typ), billingByMessage(e.Code, e.Message):
+		case billingError(e.Code, typ), billingByMessage(e.Code, e.Message):
 			ve.Kind = core.ErrBilling
 		}
 		return nil, ve

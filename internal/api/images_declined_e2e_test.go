@@ -287,7 +287,36 @@ func TestImageDeclinedWithAShapeSkipIs400(t *testing.T) {
 	}
 }
 
-// A host that ignores an image field it does not take answers its default shape, as a success, billed: bobr sends
+// A host whose rule for unavailable is next_tier or stop, and which declines an image field the call set, still
+// moves the call on to the next vendor of its tier: the field came from the caller's request, not from the host's
+// health. host-b takes the field and serves the call, so the caller gets its image, not 400 bad_request. host-a's
+// weight makes the draw pick it first (all but one draw in a million).
+func TestImageDeclinedPastARuleThatSkipsAVendor(t *testing.T) {
+	for _, action := range []string{"next_tier", "stop"} {
+		t.Run(action, func(t *testing.T) {
+			srv, hostA, hostB := declinedImageRoute(t)
+			spec := `{"spec":{"types":["image"],"price":{"per_unit":0.04,"unit_kind":"image"},"route":[{"vendors":[` +
+				`{"vendor":"host-a","vendor_model":"img-1","weight":1000000,"on":{"unavailable":"` + action + `"}},` +
+				`{"vendor":"host-b","vendor_model":"img-1"}]}]}}`
+			if resp, body := srv.Do(t, "PUT", "/admin/v1/objects/model/img-f", spec, core.HeaderReason, "test"); resp.StatusCode != http.StatusOK {
+				t.Fatalf("model img-f: %d %s", resp.StatusCode, body)
+			}
+			hostA.Script(fakevendor.Reply{Status: http.StatusBadRequest, Path: "/v1/images/generations", Contains: "16:9",
+				Body: `{"error":{"message":"Unknown parameter: 'aspect_ratio'.","type":"invalid_request_error","param":"aspect_ratio","code":"unknown_parameter"}}`})
+			resp, body := srv.Do(t, "POST", "/v1/images/generations", `{"model":"img-f","prompt":"p","aspect_ratio":"16:9"}`,
+				core.HeaderOperation, "art.shape")
+			if resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderVendor) != "host-b" {
+				t.Fatalf("caller got %d from %q x-should-retry=%s %s, want host-b's image", resp.StatusCode,
+					resp.Header.Get(core.HeaderVendor), resp.Header.Get(core.HeaderShouldRetry), body)
+			}
+			if a, b := len(hostA.Requests()), len(hostB.Requests()); a != 1 || b != 1 {
+				t.Fatalf("host-a got %d requests, host-b %d; want one each", a, b)
+			}
+		})
+	}
+}
+
+// A host that ignores an image field it does not take answers its default shape, as a success, billed:bobr sends
 // the field as the caller set it and cannot tell. This is documented: a route should list only hosts that take the
 // fields its callers set.
 func TestImageFieldIgnoredByHostIsSuccess(t *testing.T) {

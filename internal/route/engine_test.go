@@ -322,8 +322,8 @@ func TestDeclinedOnlyWhenNoRetryCouldServeIt(t *testing.T) {
 }
 
 // TestDeclinedThenOutOfTime: when the call's time ends after a vendor declined, before the route's next vendor, or
-// during the wait before a retry, that vendor was skipped for time, which a retry can change: the call's error does
-// not keep Declined.
+// during the wait before a later vendor's retry, a try was skipped for time, which a retry can change: the call's
+// error does not keep Declined. A decline itself is never retried (TestRuleKeepsDeclinedPastARuleThatSkipsAVendor).
 func TestDeclinedThenOutOfTime(t *testing.T) {
 	declined := &core.VendorError{Kind: core.ErrUnavailable, HTTPStatus: 400, Declined: "aspect_ratio", Message: "Unknown parameter"}
 	snap, r := world([]core.RouteVendor{rv("v1")}, []core.RouteVendor{rv("v2")})
@@ -340,14 +340,15 @@ func TestDeclinedThenOutOfTime(t *testing.T) {
 		t.Fatalf("err %#v, reported %d", err, len(reported))
 	}
 
-	retry := rv("v1")
+	// v2 serves the model no more, which no retry changes, but its rule retries it, and the wait is cut short.
+	retry := rv("v2")
 	retry.On = map[core.ErrorKind]core.Action{core.ErrUnavailable: core.ActionRetry}
-	snap, r = world([]core.RouteVendor{retry})
+	snap, r = world([]core.RouteVendor{rv("v1")}, []core.RouteVendor{retry})
 	e := &route.Engine{Gate: &gate{}, Rand: func() float64 { return 0 },
 		Sleep: func(context.Context, time.Duration) error { return context.DeadlineExceeded }}
-	f := &fakeSend{queue: map[string][]*core.VendorError{"v1": {declined}}}
+	f := &fakeSend{queue: map[string][]*core.VendorError{"v1": {declined}, "v2": {{Kind: core.ErrUnavailable, HTTPStatus: 404}}}}
 	err = e.Do(context.Background(), snap, r, core.RouteHints{}, f.send, func(core.Attempt) {})
-	if !errors.As(err, &vErr) || vErr.Declined != "" || len(f.sent) != 1 {
+	if !errors.As(err, &vErr) || vErr.Declined != "" || !same(f.sent, []string{"v1", "v2"}) {
 		t.Fatalf("a wait cut short: err %#v, sent %v", err, f.sent)
 	}
 }

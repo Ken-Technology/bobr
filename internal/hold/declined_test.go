@@ -69,10 +69,13 @@ func TestDeclinedWithAHeldKey(t *testing.T) {
 //     bad_request, whose rule is stop. The held fake-d would have had its try before the stop;
 //   - stop before the held tier: the route is fake-c, then fake-e, then fake-d, and fake-e's stop ends the call
 //     before fake-d's tier;
-//   - next_tier out of the held tier: fake-c and fake-d share the first tier, then fake-e. fake-c's rule for
-//     unavailable is next_tier, so the engine leaves the first tier without fake-d, and fake-e declines too.
+//   - next_tier out of the held tier: fake-c and fake-d share the first tier, then fake-e. fake-c no longer serves
+//     the model (unavailable, not a decline), and its rule for unavailable is next_tier, so the engine leaves the
+//     first tier without fake-d, and fake-e declines;
+//   - a decline past a next_tier rule: the same route, but fake-c declines the field, which moves on whatever its
+//     rule says, so fake-d has its try, and fake-e declines too.
 //
-// The last two answer a 5xx with the hold though the tries are the same as without it. That is an accepted limit:
+// The middle two answer a 5xx with the hold though the tries are the same as without it. That is an accepted limit:
 // the hold does not ask whether the engine would have reached the entry, so the call errs toward a retry.
 func TestDeclinedWithAHeldKeyTheCallNeverReaches(t *testing.T) {
 	declined := &core.VendorError{Kind: core.ErrUnavailable, HTTPStatus: 400, Declined: "aspect_ratio", Message: "Unknown parameter"}
@@ -80,26 +83,30 @@ func TestDeclinedWithAHeldKeyTheCallNeverReaches(t *testing.T) {
 	rv := func(v string, on map[core.ErrorKind]core.Action) core.RouteVendor {
 		return core.RouteVendor{Vendor: v, On: on}
 	}
+	gone := &core.VendorError{Kind: core.ErrUnavailable, HTTPStatus: 404, Message: "model not found"}
 	nextTier := map[core.ErrorKind]core.Action{core.ErrUnavailable: core.ActionNextTier}
-	fail := map[string]*core.VendorError{"fake-c": declined, "fake-d": declined, "fake-e": bad}
+	fail := map[string]*core.VendorError{"fake-d": declined}
 	for _, tc := range []struct {
 		name             string
 		route            []core.Tier
-		fakeE            *core.VendorError
+		fakeC, fakeE     *core.VendorError
 		tried, triedHeld []string
 	}{
 		{"drawn before a stop", []core.Tier{{Vendors: []core.RouteVendor{rv("fake-c", nil), rv("fake-d", nil), rv("fake-e", nil)}}},
-			bad, []string{"fake-c", "fake-d", "fake-e"}, []string{"fake-c", "fake-e"}},
+			declined, bad, []string{"fake-c", "fake-d", "fake-e"}, []string{"fake-c", "fake-e"}},
 		{"stop before the held tier",
 			[]core.Tier{{Vendors: []core.RouteVendor{rv("fake-c", nil)}}, {Vendors: []core.RouteVendor{rv("fake-e", nil)}}, {Vendors: []core.RouteVendor{rv("fake-d", nil)}}},
-			bad, []string{"fake-c", "fake-e"}, []string{"fake-c", "fake-e"}},
+			declined, bad, []string{"fake-c", "fake-e"}, []string{"fake-c", "fake-e"}},
 		{"next_tier out of the held tier",
 			[]core.Tier{{Vendors: []core.RouteVendor{rv("fake-c", nextTier), rv("fake-d", nil)}}, {Vendors: []core.RouteVendor{rv("fake-e", nil)}}},
-			declined, []string{"fake-c", "fake-e"}, []string{"fake-c", "fake-e"}},
+			gone, declined, []string{"fake-c", "fake-e"}, []string{"fake-c", "fake-e"}},
+		{"a decline past a next_tier rule",
+			[]core.Tier{{Vendors: []core.RouteVendor{rv("fake-c", nextTier), rv("fake-d", nil)}}, {Vendors: []core.RouteVendor{rv("fake-e", nil)}}},
+			declined, declined, []string{"fake-c", "fake-d", "fake-e"}, []string{"fake-c", "fake-e"}},
 	} {
 		for _, held := range []string{"", "fake-d"} {
 			t.Run(fmt.Sprintf("%s, held %q", tc.name, held), func(t *testing.T) {
-				fail["fake-e"] = tc.fakeE
+				fail["fake-c"], fail["fake-e"] = tc.fakeC, tc.fakeE
 				tried, ve := runHeld(t, tc.route, fail, held)
 				want := tc.tried
 				if held != "" {
