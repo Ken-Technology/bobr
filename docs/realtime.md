@@ -88,7 +88,7 @@ How the socket closed sets the row's status and error kind:
 | the vendor broke the protocol or sent a message over 1 MiB | `error`, `bad_output` |
 | bobr refused a caller's message (1008) | `error`, `privacy` or `bad_request`, by the check that refused it |
 | the socket's life ran out (1001) | `error`, `timeout` |
-| bobr stopped (1001) | `error`, `canceled` |
+| bobr stopped and the socket was still open at `BOBR_SHUTDOWN_TIMEOUT` (1001) | `error`, `canceled` |
 
 ## Privacy
 
@@ -114,7 +114,9 @@ The agent's listen, think and speak models run through the vendor: Deepgram call
 
 ## When bobr stops
 
-When shutdown starts, bobr closes every open socket with 1001 and the reason "bobr: the server is stopping", and writes each one's row before the ledger closes. It does not wait for sockets the way it waits for calls in flight, and from then on it answers a new socket 503 `limited`. A client reconnects, to another process when there is one ([Two processes](run/two-processes.md#stopping-one)).
+When shutdown starts, bobr stops taking sockets: its listener closes, so a proxy sends a new socket to another process, and one that still reaches it is answered 503 `limited`. The open sockets go on relaying, and bobr waits for them to end the way it waits for calls in flight, up to `BOBR_SHUTDOWN_TIMEOUT` (default `120s`). A socket still open then is closed with 1001 and the reason "bobr: the server is stopping", and its row is written before the ledger closes. Its client reconnects, to another process when there is one ([Two processes](run/two-processes.md#stopping-one)).
+
+So with two processes restarted one at a time, an upgrade cuts no socket that ends within `BOBR_SHUTDOWN_TIMEOUT` of its own process's stop. Size the timeout to your sockets: a voice call of a few minutes needs `5m`, and the process manager's stop timeout must stay above it ([Upgrades and migrations](run/upgrades-and-migrations.md#stopping-waits-for-calls-in-flight)). A stop with a socket open takes as long as that socket, up to the timeout.
 
 ## Behind a proxy, and from a browser
 

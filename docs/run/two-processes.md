@@ -144,7 +144,7 @@ When a tenant key check fails, or the database does not answer it within a secon
 
 ## Stopping one
 
-When one process stops, it closes its listener at once, so the proxy's health check fails and new requests go to the other. It lets its calls in flight finish, up to `BOBR_SHUTDOWN_TIMEOUT` (default `120s`), then writes its last ledger rows and exits. A call still running at the timeout is cut off and still leaves its ledger row. [Upgrades and migrations](upgrades-and-migrations.md#stopping-waits-for-calls-in-flight) has the timings and the `stop_grace_period` to match.
+When one process stops, it closes its listener at once, so the proxy's health check fails and new requests, realtime sockets included, go to the other. It lets its calls in flight and its open realtime sockets finish, up to `BOBR_SHUTDOWN_TIMEOUT` (default `120s`), then writes its last ledger rows and exits. A call still running at the timeout is cut off and still leaves its ledger row; a socket still open is closed with 1001, leaves its row, and its client reconnects to the other process ([Realtime sockets](../realtime.md#when-bobr-stops)). [Upgrades and migrations](upgrades-and-migrations.md#stopping-waits-for-calls-in-flight) has the timings and the `stop_grace_period` to match.
 
 ## Next
 

@@ -146,7 +146,7 @@ type API struct {
 	lookups       *keyLookups[core.APIKey]         // the key check's lookups in the database; see authenticate
 	tenantLookups *keyLookups[core.TenantKeyState] // the tenant key check's lookups in the database; see checkTenantKeys
 
-	sockets *realtimeSockets // the realtime sockets open in the process: the cap, the gauge, CloseRealtime
+	sockets *realtimeSockets // the realtime sockets open in the process: the cap, the gauge, DrainRealtime
 }
 
 // New returns the API on p. Each call hook and the notifier left nil is its no-op from internal/simple,

@@ -28,7 +28,7 @@ type Config struct {
 	// and then an https URL with no path, or http on localhost (see signInURL).
 	PublicURL string
 	// BOBR_SHUTDOWN_TIMEOUT, a Go duration such as "120s" or "5m", default 120s: how long a stopping
-	// `bobr serve` waits for the calls in flight before it cuts them off.
+	// `bobr serve` waits for the calls in flight and the open realtime sockets before it cuts them off.
 	ShutdownTimeout time.Duration
 	// BOBR_STREAM_IDLE_TIMEOUT, a Go duration such as "60s" or "2m", default 60s: the longest a streamed
 	// answer may go without a chunk from its vendor before the attempt ends with timeout.
