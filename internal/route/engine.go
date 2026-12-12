@@ -306,11 +306,14 @@ func hasVendor(route []core.Tier) bool {
 }
 
 // callErr keeps what the call's error is made of: why each reported attempt
-// failed, the last reported error, and the last error of an attempt that was sent.
+// failed, the last reported error, the last error of an attempt that was sent,
+// and how many attempts were sent and how many of those the vendor declined.
 type callErr struct {
 	tried    []string
 	last     *core.VendorError
 	lastSent *core.VendorError
+	sent     int
+	declined int
 }
 
 func (c *callErr) add(att core.Attempt, sent bool) {
@@ -318,14 +321,21 @@ func (c *callErr) add(att core.Attempt, sent bool) {
 	c.last = att.Err
 	if sent {
 		c.lastSent = att.Err
+		c.sent++
+		if att.Err.Declined != "" {
+			c.declined++
+		}
 	}
 }
 
 // err is the call's error: the last sent attempt's error, or the last reported
 // one when none was sent. With more than one attempt it is a copy whose
-// message ends with why each target was dropped, and which keeps the field the
-// vendor declined (Declined), since the caller's answer depends on it; an
-// attempt's own error is never changed, since its row was built from it.
+// message ends with why each target was dropped. The copy keeps the field the
+// vendor declined (Declined) only when every sent attempt was declined, since
+// the caller's answer depends on it: a call that one vendor declined and
+// another failed for its own reason, such as a 5xx, is that vendor's failure,
+// in either order, not a request that has to change. An attempt's own error is
+// never changed, since its row was built from it.
 func (c *callErr) err() error {
 	e := c.lastSent
 	if e == nil {
@@ -341,7 +351,11 @@ func (c *callErr) err() error {
 	if e.Message != "" {
 		msg = e.Message + "; " + msg
 	}
-	return &core.VendorError{Kind: e.Kind, HTTPStatus: e.HTTPStatus, RetryAfter: e.RetryAfter, Message: msg, Declined: e.Declined}
+	declined := ""
+	if c.sent > 0 && c.declined == c.sent {
+		declined = e.Declined
+	}
+	return &core.VendorError{Kind: e.Kind, HTTPStatus: e.HTTPStatus, RetryAfter: e.RetryAfter, Message: msg, Declined: declined}
 }
 
 // stopped is the call's error when ctx ended before a try: the call's error

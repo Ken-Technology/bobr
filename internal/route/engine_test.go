@@ -257,6 +257,51 @@ func TestTriedSummaryWithoutMessage(t *testing.T) {
 	}
 }
 
+// TestDeclinedOnlyWhenEverySentAttemptDeclined: the call's error keeps the field a vendor declined (Declined) only
+// when every attempt that was sent was declined, whatever the route order. A vendor that failed for its own reason,
+// such as a 5xx, makes the call that vendor's failure. A target the gate refused was never sent, so it does not count.
+func TestDeclinedOnlyWhenEverySentAttemptDeclined(t *testing.T) {
+	declined := func() *core.VendorError {
+		return &core.VendorError{Kind: core.ErrUnavailable, HTTPStatus: 400, Declined: "aspect_ratio", Message: "Unknown parameter"}
+	}
+	cases := map[string]struct {
+		v1, v2   *core.VendorError
+		refuseV2 bool
+		want     string
+	}{
+		"5xx then declined":                     {v1: &core.VendorError{Kind: core.ErrServer, HTTPStatus: 500}, v2: declined()},
+		"declined then 5xx":                     {v1: declined(), v2: &core.VendorError{Kind: core.ErrServer, HTTPStatus: 500}},
+		"both declined":                         {v1: declined(), v2: declined(), want: "aspect_ratio"},
+		"declined, then refused before sending": {v1: declined(), refuseV2: true, want: "aspect_ratio"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			snap, r := world([]core.RouteVendor{rv("v1")}, []core.RouteVendor{rv("v2")})
+			g := &gate{}
+			if tc.refuseV2 {
+				g.refuse = map[string]*core.VendorError{"v2": {Kind: core.ErrCircuitOpen}}
+			}
+			f := &fakeSend{queue: map[string][]*core.VendorError{"v1": {tc.v1}}}
+			if tc.v2 != nil {
+				f.queue["v2"] = []*core.VendorError{tc.v2}
+			}
+			out := do(t, route.New(g), f, snap, r)
+			var vErr *core.VendorError
+			if !errors.As(out.err, &vErr) || len(out.reported) != 2 {
+				t.Fatalf("err = %#v, reported %d", out.err, len(out.reported))
+			}
+			if vErr.Declined != tc.want {
+				t.Fatalf("Declined = %q, want %q (err %#v)", vErr.Declined, tc.want, vErr)
+			}
+			for _, a := range out.reported {
+				if a.Err.HTTPStatus == 400 && a.Err.Declined != "aspect_ratio" {
+					t.Fatalf("the attempt's own error was changed: %+v", a.Err)
+				}
+			}
+		})
+	}
+}
+
 func TestOnlyRefusals(t *testing.T) {
 	snap, r := world([]core.RouteVendor{rv("v1")})
 	refusal := &core.VendorError{Kind: core.ErrCircuitOpen, RetryAfter: 30 * time.Second, Message: "circuit open"}
