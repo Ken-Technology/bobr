@@ -12,7 +12,7 @@ import (
 func init() {
 	register(Command{
 		Path:        []string{"traces", "settings"},
-		Summary:     "Change how the trace store keeps spans: retention, sampling and spans per trace",
+		Summary:     "Change how the trace store keeps spans: retention, sampling, spans per trace and the attributes kept with capture off",
 		Write:       true,
 		NeedsReason: true,
 		Args: []Arg{
@@ -24,6 +24,10 @@ func init() {
 			{Name: "search-text", Kind: ArgString, Help: "turn full-text search over span and call text on or off. On keeps the " +
 				"words of indexed text unsealed in the database (and in its WAL, replicas and backups), keeps them in backups " +
 				"after the text expires, and keeps any secret the redactor missed as a plain word. Sensitive text is never indexed."},
+			{Name: "keep-attribute", Kind: ArgList, Help: "an attribute name, or a prefix ending in \".\", that spans keep while capture " +
+				"is off, beside the built-in list; repeat for more. It replaces the list. Its values are kept as sent, so list " +
+				"no attribute that may hold user text"},
+			{Name: "no-keep-attributes", Kind: ArgBool, Help: "empty the list: with capture off, spans keep only the built-in list"},
 		},
 		// One merge patch of observability.traces on the settings object: only the flags given change, and the
 		// server checks the ranges. --enable writes a null, which removes disabled (false).
@@ -56,8 +60,17 @@ func init() {
 					return Request{}, errors.New("--search-text takes on or off")
 				}
 			}
+			switch keep := v.List("keep-attribute"); {
+			case len(keep) > 0 && v.Bool("no-keep-attributes"):
+				return Request{}, errors.New("--keep-attribute and --no-keep-attributes cannot both be set")
+			case len(keep) > 0:
+				traces["keep_attributes"] = keep
+			case v.Bool("no-keep-attributes"):
+				traces["keep_attributes"] = nil
+			}
 			if len(traces) == 0 {
-				return Request{}, errors.New("give at least one of --keep-days, --sample, --max-spans, --disable, --enable or --search-text")
+				return Request{}, errors.New("give at least one of --keep-days, --sample, --max-spans, --disable, --enable, --search-text, " +
+					"--keep-attribute or --no-keep-attributes")
 			}
 			patch := map[string]any{"observability": map[string]any{"traces": traces}}
 			return Request{Method: "PATCH", Path: objectPath(core.KindSettings, "project"), Body: map[string]any{"patch": patch}}, nil

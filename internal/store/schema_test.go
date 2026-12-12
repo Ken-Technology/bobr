@@ -403,6 +403,7 @@ var wantSchema = map[string][]string{
 		"tenant text NO", "environment text NO", "release text NO", "version text NO", "tags ARRAY NO",
 		"trace_metadata jsonb NO", "attributes jsonb NO", "events jsonb NO", "has_text boolean NO",
 		"sensitive boolean NO", "caller text NO", "received_at timestamp with time zone NO",
+		"dropped_attributes integer NO", // 1102
 	},
 	"traces": {
 		"project text NO", "trace_id text NO", "name text NO", "root_span_id text NO",

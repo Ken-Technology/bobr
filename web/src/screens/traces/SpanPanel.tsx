@@ -145,6 +145,11 @@ function Body({ d }: { d: SpanDetail }) {
       {d.truncated && <p className="tv-note">Cut to fit 1 MiB</p>}
       <Media ids={d.media ?? NO_MEDIA} />
       {Object.keys(s.attributes ?? {}).length > 0 && <section><h3>Attributes</h3><Pairs className="tv-attrs" rows={attrRows(s.attributes)} /></section>}
+      {(s.dropped_attributes ?? 0) > 0 && (
+        <p className="tv-note tv-dropped">
+          {s.dropped_attributes === 1 ? '1 attribute' : `${s.dropped_attributes} attributes`} not kept: capture is off for this step
+        </p>
+      )}
       {(s.events ?? []).length > 0 && (
         <section>
           <h3>Events</h3>

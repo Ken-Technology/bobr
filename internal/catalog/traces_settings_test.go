@@ -24,6 +24,9 @@ func TestTracesSettingsBuild(t *testing.T) {
 		{Values{"sample": 0.0, "reason": "r"}, `{"patch":{"observability":{"traces":{"sample":0}}}}`},
 		{Values{"disable": true, "reason": "r"}, `{"patch":{"observability":{"traces":{"disabled":true}}}}`},
 		{Values{"enable": true, "reason": "r"}, `{"patch":{"observability":{"traces":{"disabled":null}}}}`},
+		{Values{"keep-attribute": []string{"app.step", "app.flags."}, "reason": "r"},
+			`{"patch":{"observability":{"traces":{"keep_attributes":["app.step","app.flags."]}}}}`},
+		{Values{"no-keep-attributes": true, "reason": "r"}, `{"patch":{"observability":{"traces":{"keep_attributes":null}}}}`},
 	} {
 		req, err := cmd.Prepare(c.v)
 		if err != nil {
@@ -39,7 +42,10 @@ func TestTracesSettingsBuild(t *testing.T) {
 		v    Values
 		want string
 	}{
-		{Values{"reason": "r"}, "give at least one of --keep-days, --sample, --max-spans, --disable, --enable or --search-text"},
+		{Values{"reason": "r"}, "give at least one of --keep-days, --sample, --max-spans, --disable, --enable, --search-text, " +
+			"--keep-attribute or --no-keep-attributes"},
+		{Values{"keep-attribute": []string{"app.step"}, "no-keep-attributes": true, "reason": "r"},
+			"--keep-attribute and --no-keep-attributes cannot both be set"},
 		{Values{"disable": false, "reason": "r"}, "give at least one of"},
 		{Values{"disable": true, "enable": true, "reason": "r"}, "--disable and --enable cannot both be set"},
 		{Values{"sample": 0.5}, "--reason is required"},
@@ -68,7 +74,7 @@ func TestTracesSettingsSearchText(t *testing.T) {
 			t.Errorf("--search-text %q: %v", v, err)
 		}
 	}
-	if _, err := cmd.Prepare(Values{"reason": "r"}); err == nil || !strings.Contains(err.Error(), "--enable or --search-text") {
+	if _, err := cmd.Prepare(Values{"reason": "r"}); err == nil || !strings.Contains(err.Error(), "--enable, --search-text") {
 		t.Errorf("no flag: %v", err)
 	}
 	var help string

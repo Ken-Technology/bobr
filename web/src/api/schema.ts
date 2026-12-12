@@ -13096,6 +13096,14 @@ export interface components {
              *     words unsealed, in Postgres, and costs space and write time.
              */
             search_text?: boolean;
+            /**
+             * @description Attributes spans keep while capture is off for them, beside the
+             *     built-in allowlist: each entry an exact attribute name, or a prefix
+             *     ending in `.`. With capture off a span keeps only the attributes,
+             *     trace metadata and event attributes the allowlist names, and counts
+             *     the rest in `dropped_attributes`. No effect while capture is on.
+             */
+            keep_attributes?: string[];
         };
         /** @description One span an app sent, as the trace store keeps it. It never holds text. */
         SpanRecord: {
@@ -13154,6 +13162,13 @@ export interface components {
                 [key: string]: string;
             };
             events?: components["schemas"]["SpanEvent"][];
+            /**
+             * @description How many attributes, trace metadata entries and event attributes
+             *     the span did not keep because capture was off for it and their
+             *     names are not on the capture-off allowlist. A count only: bobr
+             *     keeps no name or value of them. Absent means 0.
+             */
+            dropped_attributes?: number;
             /** @description The span has text in the captures. */
             has_text: boolean;
             /** @description A sensitive span keeps no text. */

@@ -64,6 +64,8 @@ bobr answered 403 `forbidden`, and the CLI exits 5. With `--json` the error goes
 
 The text of a span your app sends to `/otlp/v1/traces` follows the same rules: a model call's text is its call's capture, and another span's text is a capture under the span's id. It is stored a moment after ingest too, so for that moment `GET /admin/v1/traces/{trace_id}/spans/{span_id}` answers `text_format` `none` for a span whose `has_text` is true.
 
+Capture off also keeps no free text in a span's attributes. An app can write user text into any attribute, such as a session title or a tool's argument. So with capture off, a span keeps only the attributes, trace metadata and event attributes on the [capture-off allowlist](../traces.md#the-capture-off-allowlist), and counts the others in `dropped_attributes`. Its fields stay, so trace filters such as `agent:` still work. The project's `observability.traces.keep_attributes` adds names to the list.
+
 ## Sensitive operations
 
 An operation with `sensitive` true is never stored, whatever else is set: no capture, no response cache, no text in logs or spans. Its rows keep the counts, the cost and the error kind, never an error message that could quote the text: the only message they keep is bobr's own fixed text on an attempt the model's [`reserve_ms`](models-vendors-and-routes.md#keep-time-for-the-last-tier) skipped or cut. An admin sets the flag with `bobr op add --sensitive` or `bobr op set --sensitive`, and clears it with `--sensitive=false`:
