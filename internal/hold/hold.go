@@ -122,6 +122,7 @@ type router struct {
 type plan struct {
 	call    uint64
 	route   []core.Tier   // the route for the inner router; nil means the caller's
+	left    []int         // the tier of each entry route leaves out
 	blocked *core.Attempt // every entry is held: the one refused attempt to report
 	probes  map[key]bool  // the probes this call took, each with the afterChange it cleared
 	reread  bool          // start a background re-read of the holds
@@ -129,8 +130,8 @@ type plan struct {
 
 // Do plans the call's route with the holds, then either reports one refused attempt and returns its
 // error (every entry is held), or runs inner on the planned route, watching each attempt. An entry it
-// leaves out counts as open (route.Opened): a vendor that declined a field the caller set does not make
-// the call answer 400 while a held key might serve it.
+// leaves out counts as open where the engine would have reached it (route.LeftOut): a vendor that declined
+// a field the caller set does not make the call answer 400 while a held key might serve it.
 func (rt *router) Do(ctx context.Context, snap *core.Snapshot, r *core.Resolved, hints core.RouteHints, send core.Send, onAttempt func(core.Attempt)) error {
 	if snap == nil || r == nil {
 		return rt.inner.Do(ctx, snap, r, hints, send, onAttempt)
@@ -152,7 +153,9 @@ func (rt *router) Do(ctx context.Context, snap *core.Snapshot, r *core.Resolved,
 		cp.Model.Route = p.route
 		run = &cp
 		// A held key may serve the call once it is paid: the call's error keeps no field a vendor declined.
-		route.Opened(ctx)
+		for _, t := range p.left {
+			route.LeftOut(ctx, t)
+		}
 	}
 	wrapped := func(att core.Attempt) {
 		rt.h.safeObserve(att, p.call)
@@ -243,6 +246,7 @@ func (h *Hold) planLocked(p *plan, snap *core.Snapshot, r *core.Resolved, now ti
 				if first == nil {
 					first = &dropped{tier: i, rv: rv, until: e.until}
 				}
+				p.left = append(p.left, i)
 				continue
 			}
 			route[i].Vendors = append(route[i].Vendors, rv)
