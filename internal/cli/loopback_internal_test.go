@@ -45,7 +45,7 @@ func TestLocalhostIPv4Dial(t *testing.T) {
 	dial := localhostIPv4(func(_ context.Context, network, addr string) (net.Conn, error) {
 		got = append(got, network+" "+addr)
 		return nil, errors.New("not dialed")
-	})
+	}, net.InterfaceAddrs)
 	for addr, want := range map[string]string{
 		"localhost:8080":   "tcp 127.0.0.1:8080",
 		"LOCALHOST:443":    "tcp 127.0.0.1:443",

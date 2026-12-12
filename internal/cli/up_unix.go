@@ -49,9 +49,11 @@ func noLoopback6(err error) bool {
 	return errors.Is(err, syscall.EADDRNOTAVAIL) || errors.Is(err, syscall.EAFNOSUPPORT)
 }
 
-// noLoopback4 reports whether err, from a dial to 127.0.0.1, says the machine has no IPv4 loopback: no route
+// noLoopback4 reports whether err, from a dial to 127.0.0.1, can say the machine has no IPv4 loopback: no route
 // to it (network unreachable), no address on it (address not available) or no IPv4 in the kernel (address
 // family not supported). A refused connection is not one of them: the loopback is there and nothing listens.
+// On Linux "address not available" also means the ephemeral ports ran out, so localhostIPv4 checks the
+// interface addresses too before it dials ::1.
 func noLoopback4(err error) bool {
 	return errors.Is(err, syscall.ENETUNREACH) || errors.Is(err, syscall.EADDRNOTAVAIL) || errors.Is(err, syscall.EAFNOSUPPORT)
 }
