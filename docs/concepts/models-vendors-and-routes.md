@@ -102,7 +102,7 @@ A stored pick (`PUT /admin/v1/picks`) takes an alias too and stores the model, w
 
 ## Routes
 
-A route is a list of tiers, and each tier a list of vendors. Each route vendor names the `vendor` and its own id for the model, `vendor_model`, since two vendors rarely call one model by the same name. A route vendor can also carry its own `price` (which replaces the model's), `speed` ([fast mode](#fast-mode)), `limits` (concurrency, requests and tokens per minute), `timeout_ms` for one attempt, a `weight` that shares a tier's traffic, `on`, its own rule for each failure kind, and `no_temperature`, which drops the call's temperature at this entry (`true`) or keeps it (`false`) whatever the capabilities say. Unset, the entry's `capabilities.no_temperature` decides when the entry sets `capabilities`, else the model's. `max_tokens` and `reasoning` cap what a call asks for at the entry ([below](#cap-max-tokens-and-reasoning-per-entry)).
+A route is a list of tiers, and each tier a list of vendors. Each route vendor names the `vendor` and its own id for the model, `vendor_model`, since two vendors rarely call one model by the same name. A route vendor can also carry its own `price` (which replaces the model's), `speed` ([fast mode](#fast-mode)), `limits` (concurrency, requests and tokens per minute), `timeout_ms` for one attempt, a `weight` that shares a tier's traffic, `on`, its own rule for each failure kind, `retry_ms`, how long its retries may wait in all ([below](#retry-a-vendor-through-a-short-outage)), and `no_temperature`, which drops the call's temperature at this entry (`true`) or keeps it (`false`) whatever the capabilities say. Unset, the entry's `capabilities.no_temperature` decides when the entry sets `capabilities`, else the model's. `max_tokens` and `reasoning` cap what a call asks for at the entry ([below](#cap-max-tokens-and-reasoning-per-entry)).
 
 A model on two vendors, with a second tier to fall back to, could look like this:
 
@@ -127,7 +127,7 @@ The gateway walks the route in order. Inside a tier it draws a vendor it has not
 | `rate_limit`, `server_error`, `timeout`, `empty_output`, `bad_output`, `billing`, `auth`, `context_length`, `unavailable`, `expired` (a vendor batch ended without answering), and the kinds bobr refuses before sending: `circuit_open`, `limited`, `budget`, `privacy` | try another vendor of the tier, then the next tier |
 | `refused`, `bad_request`, `canceled` | stop: another vendor would answer the same |
 
-An `on` rule can also say `retry` (the same vendor again, honoring `Retry-After`) or `next_tier`. Every attempt is its own row in the [ledger](the-ledger.md), and an answer that needed more than one carries `X-Bobr-Fell-Back: true`.
+An `on` rule can also say `retry` (the same vendor again, honoring `Retry-After`, at most twice unless the entry sets `retry_ms`) or `next_tier`. Every attempt is its own row in the [ledger](the-ledger.md), and an answer that needed more than one carries `X-Bobr-Fell-Back: true`.
 
 An operation can pick and order vendors of its model's route for itself: the `vendors` setting (`bobr op set support.triage --vendors fake-b,fake-a`) makes the route those vendors, in that order, one per tier, each with its route entry's own vendor model, price and rules. A name that is not in the model's route is refused when you write it.
 
@@ -229,6 +229,30 @@ error: invalid: model large-1: vendor fake-a (adapter openai) cannot send speed 
 ```
 
 A `speed` other than `fast`, a fast entry with no `price` or off the `sync` lane, and a fast entry on a model whose `types` include no `chat` are refused 400 `invalid` too.
+
+### Retry a vendor through a short outage
+
+A `retry` rule tries the same vendor again at most twice, each wait at most 10 seconds: enough for a blip, not for a vendor that is down for a minute. When a route has no other vendor to move on to, or the others cost much more, an entry's `retry_ms` keeps retrying the same vendor until a time budget is used up:
+
+```yaml
+kind: model
+name: small-1
+spec:
+  types: [chat]
+  route:
+    - vendors:
+        - vendor: fake-a
+          vendor_model: small-1
+          on: {server_error: retry, circuit_open: retry}
+          retry_ms: 120000
+```
+
+- The waits before the entry's retries take at most `retry_ms` in all, over the whole call. The first wait is 1 second and each next one doubles, up to 30 seconds, with a jitter of 20% either way so calls that failed together do not come back together. The last wait is cut to what is left, so the last try goes at the end of the budget.
+- A `Retry-After` from the vendor, or from bobr's open circuit, wins when it is longer than the wait. One longer than what is left of `retry_ms` makes no retry.
+- Only the failure kinds the entry's `on` rules say `retry` for are retried. A vendor's 500, 502 or 503 and a refused connection are `server_error`; a 504 and a connection that timed out are `timeout`. After 5 failures in a row bobr opens the vendor's circuit for 30 seconds and refuses its calls before sending, so to wait out an outage, say `circuit_open: retry` too: each retry then waits until the circuit lets a try through.
+- A wait that would end at or after the call's deadline (`X-Bobr-Deadline-Ms`), or after the time `reserve_ms` keeps for the last tier, is not made. A stream that sent its first chunk is never retried. When no retry is left, the call moves on as `next_vendor` does. A call that fails after an entry's retries used up `retry_ms` answers `x-should-retry: false`, even `circuit_open`: bobr already waited as long as the route allows, and a client that sent it again would wait the same.
+- Every try is its own row in the [ledger](the-ledger.md).
+- Live calls only: a vendor batch job's rows retry by their own rules. `retry_ms` takes 0 to 3600000; 0 or absent keeps the two short retries. A write that sets it on an entry with no `retry` rule is refused 400 `invalid`.
 
 ## Prices
 

@@ -6234,6 +6234,20 @@ export interface components {
              *     of a stream. 0 or absent means only the call's own deadline.
              */
             timeout_ms?: number;
+            /**
+             * @description How long, in all, the waits before this entry's retries (an `on`
+             *     rule that says `retry`) may take in one live call. Set, the
+             *     retries have no count limit: the first wait is 1 second, each
+             *     next one doubles up to 30 seconds, with a jitter of 20% either
+             *     way, a longer `Retry-After` wins, and the last wait is cut to what
+             *     is left. A wait that would end past the call's deadline, or a
+             *     `Retry-After` longer than what is left, makes no retry, and the
+             *     call moves on to the next vendor. A stream that sent its first
+             *     chunk is never retried. 0 or absent means two retries, each
+             *     waiting at most 10 seconds. A write that sets it on an entry with
+             *     no `retry` rule is refused.
+             */
+            retry_ms?: number;
             prompt_cache_rules?: components["schemas"]["PromptCacheRules"];
             dialect?: components["schemas"]["Dialect"];
             /**
@@ -14535,7 +14549,9 @@ export interface components {
          * @description Whether sending the same call again can help. `true` only when bobr
          *     itself held the call back (`limited`, `circuit_open`, `rate_limited`):
          *     it waits out `Retry-After` and no vendor was billed. `false` on every other error
-         *     of a call: bobr has already tried what its route allows. OpenAI's and
+         *     of a call: bobr has already tried what its route allows. `false` too
+         *     when a route entry's retries already waited out its `retry_ms`,
+         *     whatever the kind. OpenAI's and
          *     Anthropic's own SDKs obey this header before their status rules.
          */
         ShouldRetry: "true" | "false";

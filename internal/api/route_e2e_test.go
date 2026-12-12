@@ -175,3 +175,39 @@ func TestVendorOrderEndToEnd(t *testing.T) {
 		t.Fatalf("fake-a got %d requests, fake-b %d", len(fakeA.Requests()), len(fakeB.Requests()))
 	}
 }
+
+// TestRetryBudgetEndToEnd: with on server_error: retry and retry_ms, three 502s in a row are retried on the same
+// vendor, past the two retries a rule makes without a budget, with the backoff from 1 s between them, and the call
+// is served by the fourth try. Every try is a row.
+func TestRetryBudgetEndToEnd(t *testing.T) {
+	srv, fakeA, fakeB := routeTwoVendors(t)
+	routePut(t, srv, "model", "small-1", `{"types":["chat"],"capabilities":{"thinking_levels":["low","medium","high"]},"price":{"input":1,"output":2},"route":[`+
+		`{"vendors":[{"vendor":"fake-a","vendor_model":"small-1","on":{"server_error":"retry"},"retry_ms":60000}]},`+
+		`{"vendors":[{"vendor":"fake-b","vendor_model":"small-1"}]}]}`)
+	fakeA.Script(fakevendor.Reply{Status: 502}, fakevendor.Reply{Status: 502}, fakevendor.Reply{Status: 502})
+
+	start := time.Now()
+	resp, body := routeChat(t, srv)
+	if resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderVendor) != "fake-a" {
+		t.Fatalf("status %d vendor %q: %s", resp.StatusCode, resp.Header.Get(core.HeaderVendor), body)
+	}
+	// The waits are 1, 2 and 4 seconds, each 20% either way: 5.6 s at least.
+	if waited := time.Since(start); waited < 5600*time.Millisecond {
+		t.Fatalf("answered after %v, before the backoff", waited)
+	}
+	if len(fakeA.Requests()) != 4 || len(fakeB.Requests()) != 0 {
+		t.Fatalf("fake-a got %d requests, fake-b %d", len(fakeA.Requests()), len(fakeB.Requests()))
+	}
+	rows := routeAttempts(t, srv, resp.Header.Get(core.HeaderCallID))
+	if len(rows) != 4 {
+		t.Fatalf("attempts = %+v", rows)
+	}
+	for i, r := range rows[:3] {
+		if r.Vendor != "fake-a" || r.Status != "error" || r.ErrorKind != core.ErrServer || r.HTTPStatus != 502 {
+			t.Fatalf("attempt %d = %+v", i+1, r)
+		}
+	}
+	if last := rows[3]; last.Vendor != "fake-a" || last.Status != "ok" {
+		t.Fatalf("last attempt = %+v", last)
+	}
+}

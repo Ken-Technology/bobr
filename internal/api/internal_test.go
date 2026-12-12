@@ -151,14 +151,17 @@ func TestWriteCallError(t *testing.T) {
 		retryAfter, should string
 		body               string // a substring of the answer
 	}{
-		"rate limit":      {FormatOpenAI, &core.VendorError{Kind: core.ErrRateLimit, RetryAfter: 2500 * time.Millisecond, Message: "slow down"}, 429, "3", "false", `"vendor fake-a: rate_limit: slow down"`},
-		"circuit open":    {FormatOpenAI, &core.VendorError{Kind: core.ErrCircuitOpen}, 503, "1", "true", `"code":"circuit_open"`},
-		"limited":         {FormatAnthropic, &core.VendorError{Kind: core.ErrLimited, RetryAfter: 4 * time.Second}, 503, "4", "true", `"type":"api_error"`},
-		"auth":            {FormatOpenAI, &core.VendorError{Kind: core.ErrAuth, Message: "Incorrect API key provided: sk-live-123"}, 502, "", "false", `the vendor did not accept the key bobr holds for it`},
-		"billing":         {FormatOpenAI, &core.VendorError{Kind: core.ErrBilling, Message: "org-77 is over its quota"}, 502, "", "false", `the vendor account is out of credit or over its quota`},
-		"context length":  {FormatOpenAI, &core.VendorError{Kind: core.ErrContextLength, Message: "too long"}, 400, "", "false", `"code":"context_length"`},
-		"unavailable":     {FormatOpenAI, &core.VendorError{Kind: core.ErrUnavailable, Message: "no such model"}, 502, "", "false", `"code":"unavailable"`},
-		"anthropic, gone": {FormatAnthropic, &core.VendorError{Kind: core.ErrUnavailable, Message: "no such model"}, 404, "", "false", `"type":"not_found_error"`},
+		"rate limit":   {FormatOpenAI, &core.VendorError{Kind: core.ErrRateLimit, RetryAfter: 2500 * time.Millisecond, Message: "slow down"}, 429, "3", "false", `"vendor fake-a: rate_limit: slow down"`},
+		"circuit open": {FormatOpenAI, &core.VendorError{Kind: core.ErrCircuitOpen}, 503, "1", "true", `"code":"circuit_open"`},
+		// A route vendor's retries spent its retry_ms: bobr already waited, so the caller does not retry.
+		"circuit open, waited": {FormatOpenAI, &core.VendorError{Kind: core.ErrCircuitOpen, RetryAfter: 20 * time.Second, Waited: true}, 503, "20", "false", `"code":"circuit_open"`},
+		"native, held, waited": {FormatAdmin, &core.VendorError{Kind: core.ErrLimited, Waited: true}, 503, "1", "false", `"kind":"limited"`},
+		"limited":              {FormatAnthropic, &core.VendorError{Kind: core.ErrLimited, RetryAfter: 4 * time.Second}, 503, "4", "true", `"type":"api_error"`},
+		"auth":                 {FormatOpenAI, &core.VendorError{Kind: core.ErrAuth, Message: "Incorrect API key provided: sk-live-123"}, 502, "", "false", `the vendor did not accept the key bobr holds for it`},
+		"billing":              {FormatOpenAI, &core.VendorError{Kind: core.ErrBilling, Message: "org-77 is over its quota"}, 502, "", "false", `the vendor account is out of credit or over its quota`},
+		"context length":       {FormatOpenAI, &core.VendorError{Kind: core.ErrContextLength, Message: "too long"}, 400, "", "false", `"code":"context_length"`},
+		"unavailable":          {FormatOpenAI, &core.VendorError{Kind: core.ErrUnavailable, Message: "no such model"}, 502, "", "false", `"code":"unavailable"`},
+		"anthropic, gone":      {FormatAnthropic, &core.VendorError{Kind: core.ErrUnavailable, Message: "no such model"}, 404, "", "false", `"type":"not_found_error"`},
 		// The admin shape takes the same statuses; its code stays vendor_error and the kind is in "kind".
 		"native":           {FormatAdmin, &core.VendorError{Kind: core.ErrRateLimit, RetryAfter: time.Second, Message: "slow down"}, 429, "1", "false", `"code":"vendor_error","message":"vendor fake-a: rate_limit: slow down","kind":"rate_limit"`},
 		"native, held":     {FormatAdmin, &core.VendorError{Kind: core.ErrLimited}, 503, "1", "true", `"code":"vendor_error","message":"vendor fake-a: limited","kind":"limited"`},

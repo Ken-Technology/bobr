@@ -473,6 +473,11 @@ type VendorError struct {
 	// for its last tier. The caller's deadline ended it, not the vendor, so like NotSent it never counts toward a
 	// gate's circuit. A skipped attempt also carries NotSent; a cut one was sent, and its row is an error.
 	Reserve bool
+
+	// Waited is set by the route engine on a call's error, never an attempt's, when a route vendor's retries spent
+	// its retry_ms: bobr already waited as long as the route allows, so the answer tells the caller not to retry it
+	// (x-should-retry false), even for a kind bobr refused before sending, which says true.
+	Waited bool
 }
 
 func (e *VendorError) Error() string {

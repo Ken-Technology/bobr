@@ -1,0 +1,228 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package route_test
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/route"
+)
+
+// budgeted is v1 with retry_ms ms and a retry rule for each kind.
+func budgeted(ms int, kinds ...core.ErrorKind) core.RouteVendor {
+	v := rv("v1")
+	v.RetryMS = ms
+	v.On = map[core.ErrorKind]core.Action{}
+	for _, k := range kinds {
+		v.On[k] = core.ActionRetry
+	}
+	return v
+}
+
+func seconds(s ...float64) []time.Duration {
+	out := make([]time.Duration, len(s))
+	for i, x := range s {
+		out[i] = time.Duration(x * float64(time.Second))
+	}
+	return out
+}
+
+func repeat(e *core.VendorError, n int) []*core.VendorError {
+	out := make([]*core.VendorError, n)
+	for i := range out {
+		out[i] = e
+	}
+	return out
+}
+
+func sameWaits(a, b []time.Duration) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// TestRetryBudget: an entry with retry_ms retries with no count limit, from 1 s doubling up to 30 s (the low end of
+// the jitter here, 80%), until its waits would pass retry_ms; the last wait is cut to what is left, a longer
+// Retry-After wins, and one that does not fit makes no retry. Then the entry's rule moves on.
+func TestRetryBudget(t *testing.T) {
+	server := ve(core.ErrServer)
+	cases := []struct {
+		name  string
+		entry core.RouteVendor
+		queue []*core.VendorError
+		sent  []string
+		waits []time.Duration
+	}{
+		{"retries until the vendor answers", budgeted(120_000, core.ErrServer), repeat(server, 5),
+			[]string{"v1", "v1", "v1", "v1", "v1", "v1"}, seconds(0.8, 1.6, 3.2, 6.4, 12.8)},
+		{"the backoff stops growing at 30 seconds", budgeted(3_600_000, core.ErrServer), repeat(server, 8),
+			[]string{"v1", "v1", "v1", "v1", "v1", "v1", "v1", "v1", "v1"}, seconds(0.8, 1.6, 3.2, 6.4, 12.8, 24, 24, 24)},
+		{"the last wait is cut to the budget, then the next vendor", budgeted(10_000, core.ErrServer), repeat(server, 9),
+			[]string{"v1", "v1", "v1", "v1", "v1", "v2"}, seconds(0.8, 1.6, 3.2, 4.4)},
+		{"a longer Retry-After wins", budgeted(120_000, core.ErrServer), []*core.VendorError{{Kind: core.ErrServer, RetryAfter: 5 * time.Second}},
+			[]string{"v1", "v1"}, seconds(5)},
+		{"a Retry-After past the budget makes no retry", budgeted(3_000, core.ErrServer), []*core.VendorError{{Kind: core.ErrServer, RetryAfter: 4 * time.Second}},
+			[]string{"v1", "v2"}, nil},
+		{"a kind with no retry rule moves on", budgeted(120_000, core.ErrServer), []*core.VendorError{ve(core.ErrTimeout)},
+			[]string{"v1", "v2"}, nil},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			snap, r := world([]core.RouteVendor{c.entry}, []core.RouteVendor{rv("v2")})
+			f := &fakeSend{queue: map[string][]*core.VendorError{"v1": c.queue}}
+			out := do(t, route.New(&gate{}), f, snap, r)
+			if out.err != nil || !same(f.sent, c.sent) || !sameWaits(out.waits, c.waits) {
+				t.Fatalf("err %v, sent %v, waits %v; want sent %v, waits %v", out.err, f.sent, out.waits, c.sent, c.waits)
+			}
+			if len(out.reported) != len(c.sent) {
+				t.Fatalf("reported %d attempts for %d sends", len(out.reported), len(c.sent))
+			}
+		})
+	}
+}
+
+// TestRetryBudgetWaitsOutAnOpenCircuit: a gate refusal with a retry rule waits at least its Retry-After, from the
+// same budget, and the vendor is tried again once the circuit lets it through.
+func TestRetryBudgetWaitsOutAnOpenCircuit(t *testing.T) {
+	snap, r := world([]core.RouteVendor{budgeted(120_000, core.ErrServer, core.ErrCircuitOpen)})
+	open := &core.VendorError{Kind: core.ErrCircuitOpen, RetryAfter: 20 * time.Second, Message: "bobr: circuit open"}
+	g := &gate{refuseCall: map[int]*core.VendorError{2: open, 3: {Kind: core.ErrCircuitOpen, RetryAfter: time.Second}}}
+	f := &fakeSend{queue: map[string][]*core.VendorError{"v1": {ve(core.ErrServer)}}}
+	out := do(t, route.New(g), f, snap, r)
+	// Tries: a 5xx, the open circuit (20 s), the circuit's one trial taken (1 s, under the 3.2 s backoff), then served.
+	if out.err != nil || !same(f.sent, []string{"v1", "v1"}) || !sameWaits(out.waits, seconds(0.8, 20, 3.2)) || len(out.reported) != 4 {
+		t.Fatalf("err %v, sent %v, waits %v, reported %d", out.err, f.sent, out.waits, len(out.reported))
+	}
+}
+
+// TestRetryBudgetStopsAtTheDeadline: no wait is made that ends at or after the call's deadline.
+func TestRetryBudgetStopsAtTheDeadline(t *testing.T) {
+	snap, r := world([]core.RouteVendor{budgeted(120_000, core.ErrServer)}, []core.RouteVendor{rv("v2")})
+	f := &fakeSend{queue: map[string][]*core.VendorError{"v1": repeat(ve(core.ErrServer), 9)}}
+	var waits []time.Duration
+	e := &route.Engine{Gate: &gate{}, Rand: func() float64 { return 0 },
+		Sleep: func(_ context.Context, d time.Duration) error { waits = append(waits, d); return nil }}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if err := e.Do(ctx, snap, r, core.RouteHints{}, f.send, func(core.Attempt) {}); err != nil {
+		t.Fatal(err)
+	}
+	// The sleeps take no time here, so 0.8 and 1.6 fit the 3 s left and 3.2 does not.
+	if !same(f.sent, []string{"v1", "v1", "v1", "v2"}) || !sameWaits(waits, seconds(0.8, 1.6)) {
+		t.Fatalf("sent %v, waits %v", f.sent, waits)
+	}
+}
+
+// TestRetryBudgetNeverRetriesACommittedStream: once a stream sent its first chunk, its failure ends the call.
+func TestRetryBudgetNeverRetriesACommittedStream(t *testing.T) {
+	snap, r := world([]core.RouteVendor{budgeted(120_000, core.ErrServer)}, []core.RouteVendor{rv("v2")})
+	sends := 0
+	send := func(_ context.Context, tg core.Target) core.Attempt {
+		sends++
+		return core.Attempt{Target: tg, Committed: true, Err: &core.VendorError{Kind: core.ErrServer, Message: "the answer ended early"}}
+	}
+	var waits []time.Duration
+	e := &route.Engine{Gate: &gate{}, Sleep: func(_ context.Context, d time.Duration) error { waits = append(waits, d); return nil }}
+	err := e.Do(context.Background(), snap, r, core.RouteHints{}, send, func(core.Attempt) {})
+	var vErr *core.VendorError
+	if !errors.As(err, &vErr) || vErr.Kind != core.ErrServer || sends != 1 || len(waits) != 0 {
+		t.Fatalf("err %v, sends %d, waits %v", err, sends, waits)
+	}
+}
+
+// rerun runs its inner router twice when the first run fails, as a pool or a budget router can.
+type rerun struct{ inner core.Router }
+
+func (r rerun) Do(ctx context.Context, snap *core.Snapshot, res *core.Resolved, h core.RouteHints, send core.Send, onAttempt func(core.Attempt)) error {
+	if err := r.inner.Do(ctx, snap, res, h, send, onAttempt); err == nil {
+		return nil
+	}
+	return r.inner.Do(ctx, snap, res, h, send, onAttempt)
+}
+
+// TestRetryBudgetIsTheCalls: inside Rule, a second run of the engine in the same call does not start the budget
+// over; without Rule, each run has its own.
+func TestRetryBudgetIsTheCalls(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		rule  bool
+		sent  int
+		waits []time.Duration
+	}{
+		{"inside Rule", true, 4, seconds(0.8, 1.2)},
+		{"without Rule", false, 6, seconds(0.8, 1.2, 0.8, 1.2)},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			snap, r := world([]core.RouteVendor{budgeted(2_000, core.ErrServer)})
+			f := &fakeSend{queue: map[string][]*core.VendorError{"v1": repeat(ve(core.ErrServer), 20)}}
+			var waits []time.Duration
+			e := &route.Engine{Gate: &gate{}, Rand: func() float64 { return 0 },
+				Sleep: func(_ context.Context, d time.Duration) error { waits = append(waits, d); return nil }}
+			var router core.Router = rerun{inner: e}
+			if c.rule {
+				router = route.Rule(router)
+			}
+			err := router.Do(context.Background(), snap, r, core.RouteHints{}, f.send, func(core.Attempt) {})
+			if err == nil || len(f.sent) != c.sent || !sameWaits(waits, c.waits) {
+				t.Fatalf("err %v, sent %d, waits %v; want %d sends, waits %v", err, len(f.sent), waits, c.sent, c.waits)
+			}
+		})
+	}
+}
+
+// TestRetryBudgetSpentSaysWaited: a call whose route vendor's retries spent its retry_ms carries Waited on its error,
+// so the answer tells the caller not to retry, even when its last try was a refusal before sending; one that the
+// call's deadline stopped, or that had no budget, does not. An attempt's own error is never marked.
+func TestRetryBudgetSpentSaysWaited(t *testing.T) {
+	open := &core.VendorError{Kind: core.ErrCircuitOpen, RetryAfter: 20 * time.Second}
+	cases := []struct {
+		name   string
+		entry  core.RouteVendor
+		refuse *core.VendorError
+		waited bool
+	}{
+		{"an open circuit past the budget", budgeted(30_000, core.ErrCircuitOpen), open, true},
+		{"a Retry-After past the budget at once", budgeted(10_000, core.ErrCircuitOpen), open, true},
+		{"no budget", func() core.RouteVendor {
+			v := rv("v1")
+			v.On = map[core.ErrorKind]core.Action{core.ErrCircuitOpen: core.ActionRetry}
+			return v
+		}(), open, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			snap, r := world([]core.RouteVendor{c.entry})
+			out := do(t, route.New(&gate{refuse: map[string]*core.VendorError{"v1": c.refuse}}), &fakeSend{}, snap, r)
+			var vErr *core.VendorError
+			if !errors.As(out.err, &vErr) || vErr.Kind != core.ErrCircuitOpen || vErr.Waited != c.waited {
+				t.Fatalf("err %#v, want circuit_open with Waited %v", out.err, c.waited)
+			}
+			for _, a := range out.reported {
+				if a.Err.Waited {
+					t.Fatalf("attempt error marked: %+v", a.Err)
+				}
+			}
+		})
+	}
+	// The call's deadline, not the budget, ends the retries: the caller may still retry.
+	snap, r := world([]core.RouteVendor{budgeted(120_000, core.ErrCircuitOpen)})
+	e := &route.Engine{Gate: &gate{refuse: map[string]*core.VendorError{"v1": open}}, Sleep: func(context.Context, time.Duration) error { return nil }}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	err := e.Do(ctx, snap, r, core.RouteHints{}, (&fakeSend{}).send, func(core.Attempt) {})
+	var vErr *core.VendorError
+	if !errors.As(err, &vErr) || vErr.Kind != core.ErrCircuitOpen || vErr.Waited {
+		t.Fatalf("deadline: err %#v", err)
+	}
+}
