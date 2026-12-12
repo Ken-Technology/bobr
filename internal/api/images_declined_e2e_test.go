@@ -139,6 +139,58 @@ func TestImageValueRefusedEverywhereIs400(t *testing.T) {
 	}
 }
 
+// A call that one host declines and the other fails for its own reason, a 500 outage, is not the caller's bad
+// input: the host that failed never refused the field and may serve the same request once it recovers. So the
+// caller gets a 5xx, in either route order, never 400 bad_request, and each attempt's row keeps its own kind.
+func TestImageDeclinedWithAnOutageIs5xx(t *testing.T) {
+	refuse := fakevendor.Reply{Status: http.StatusBadRequest, Path: "/v1/images/generations", Contains: "16:9",
+		Body: `{"error":{"message":"Unknown parameter: 'aspect_ratio'.","type":"invalid_request_error","param":"aspect_ratio","code":"unknown_parameter"}}`}
+	outage := fakevendor.Reply{Status: http.StatusInternalServerError, Path: "/v1/images/generations",
+		Body: `{"error":{"message":"The server had an error.","type":"server_error"}}`}
+	for _, tc := range []struct {
+		name         string
+		first, last  fakevendor.Reply
+		wantA, wantB core.ErrorKind
+	}{
+		{"5xx then declined", outage, refuse, core.ErrServer, core.ErrUnavailable},
+		{"declined then 5xx", refuse, outage, core.ErrUnavailable, core.ErrServer},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv, hostA, hostB := declinedImageRoute(t)
+			hostA.Script(tc.first)
+			hostB.Script(tc.last)
+			resp, body := srv.Do(t, "POST", "/v1/images/generations", `{"model":"img-f","prompt":"p","aspect_ratio":"16:9"}`,
+				core.HeaderOperation, "art.shape")
+			var answer struct {
+				Error struct{ Code string } `json:"error"`
+			}
+			if err := json.Unmarshal(body, &answer); err != nil {
+				t.Fatalf("%d %s: %v", resp.StatusCode, body, err)
+			}
+			if resp.StatusCode < 500 || answer.Error.Code == "bad_request" {
+				t.Fatalf("caller got %d x-should-retry=%s %s, want a 5xx", resp.StatusCode, resp.Header.Get(core.HeaderShouldRetry), body)
+			}
+			if a, b := len(hostA.Requests()), len(hostB.Requests()); a != 1 || b != 1 {
+				t.Fatalf("host-a got %d requests, host-b %d; want one each", a, b)
+			}
+			rows := rowsOf(t, srv, resp)
+			if len(rows) != 2 {
+				t.Fatalf("rows %+v, want two attempts", rows)
+			}
+			for _, r := range rows {
+				want := map[string]core.ErrorKind{"host-a": tc.wantA, "host-b": tc.wantB}[r.Vendor]
+				declined := ""
+				if want == core.ErrUnavailable {
+					declined = "aspect_ratio"
+				}
+				if r.Status != "error" || r.ErrorKind != want || r.Usage.Facts[core.FactDeclined] != declined {
+					t.Errorf("row of %s: %+v, want kind %s", r.Vendor, r, want)
+				}
+			}
+		})
+	}
+}
+
 // A host that ignores an image field it does not take answers its default shape, as a success, billed: bobr sends
 // the field as the caller set it and cannot tell. This is documented: a route should list only hosts that take the
 // fields its callers set.

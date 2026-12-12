@@ -185,8 +185,17 @@ func transcribeRequest(contentType string, body []byte) (*core.TranscribeRequest
 		if raw, ok := embedField(top, "timestamp_granularities"); ok && json.Unmarshal(raw, &req.TimestampGranularities) != nil {
 			return nil, "", errors.New("timestamp_granularities must be an array of strings")
 		}
-		if raw, ok := embedField(top, "detect_language"); ok && json.Unmarshal(raw, &req.DetectLanguage) != nil {
-			return nil, "", errors.New("detect_language must be an array of strings")
+		if raw, ok := embedField(top, "detect_language"); ok {
+			// Deepgram's own boolean form is read as the form reads it: true is the code "true", which Deepgram
+			// takes as detecting among every language it knows, and false is no list at all.
+			var on bool
+			if json.Unmarshal(raw, &on) == nil {
+				if on {
+					req.DetectLanguage = []string{"true"}
+				}
+			} else if json.Unmarshal(raw, &req.DetectLanguage) != nil {
+				return nil, "", errors.New("detect_language must be an array of strings, or true or false")
+			}
 		}
 		m, err := media.FromJSON(url, data, mimeType, name)
 		if err != nil {
