@@ -16,6 +16,7 @@ import (
 
 	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/route"
 	"github.com/Ken-Technology/bobr/internal/simple"
 	"github.com/Ken-Technology/bobr/internal/store"
 )
@@ -127,7 +128,9 @@ type plan struct {
 }
 
 // Do plans the call's route with the holds, then either reports one refused attempt and returns its
-// error (every entry is held), or runs inner on the planned route, watching each attempt.
+// error (every entry is held), or runs inner on the planned route, watching each attempt. An entry it
+// leaves out counts as open (route.Opened): a vendor that declined a field the caller set does not make
+// the call answer 400 while a held key might serve it.
 func (rt *router) Do(ctx context.Context, snap *core.Snapshot, r *core.Resolved, hints core.RouteHints, send core.Send, onAttempt func(core.Attempt)) error {
 	if snap == nil || r == nil {
 		return rt.inner.Do(ctx, snap, r, hints, send, onAttempt)
@@ -148,6 +151,8 @@ func (rt *router) Do(ctx context.Context, snap *core.Snapshot, r *core.Resolved,
 		cp := *r
 		cp.Model.Route = p.route
 		run = &cp
+		// A held key may serve the call once it is paid: the call's error keeps no field a vendor declined.
+		route.Opened(ctx)
 	}
 	wrapped := func(att core.Attempt) {
 		rt.h.safeObserve(att, p.call)

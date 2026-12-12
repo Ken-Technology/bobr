@@ -81,3 +81,34 @@ func TestDeclinedAcrossBudgetPasses(t *testing.T) {
 		})
 	}
 }
+
+// TestDeclinedAfterABudgetSwitch, on the real route engine under route.Rule as the server wires it: a call the
+// switch moved to small-1 (BudgetSwitch) left its own model's vendors out for a spent budget, and they may serve it
+// once the budget resets. So when every vendor of small-1 declines a field the caller set, the call's error keeps no
+// Declined (the caller gets a 5xx, not 400 bad_request). The same call not switched keeps it.
+func TestDeclinedAfterABudgetSwitch(t *testing.T) {
+	declined := &core.VendorError{Kind: core.ErrUnavailable, HTTPStatus: 400, Declined: "aspect_ratio", Message: "Unknown parameter"}
+	for _, switched := range []bool{true, false} {
+		e := newEnv(t, map[string]string{"big-cap": `{"match":{"operation":["support.big"]},"limit":3,"hard":true,"switch_to":"small-1"}`})
+		e.spend(t, "big-cap", map[string]float64{"": 3})
+		r := e.resolved(t)
+		if switched {
+			r.BudgetSwitch = &core.BudgetSwitch{From: "big-1", To: "small-1", Budgets: []string{"big-cap"}}
+		}
+		send := func(_ context.Context, tg core.Target) core.Attempt { return core.Attempt{Target: tg, Err: declined} }
+		var tried []string
+		inner := &route.Engine{Gate: openGate{}, Rand: func() float64 { return 0 }}
+		err := route.Rule(e.s.Router(inner)).Do(context.Background(), e.snap(t), r, core.RouteHints{CallID: "c1"}, send,
+			func(a core.Attempt) { tried = append(tried, a.Target.Vendor) })
+		if want := []string{"fake-a", "fake-b"}; !reflect.DeepEqual(tried, want) {
+			t.Fatalf("switched %v: tried %v, want %v", switched, tried, want)
+		}
+		var ve *core.VendorError
+		if !errors.As(err, &ve) {
+			t.Fatalf("switched %v: err %v, want a *core.VendorError", switched, err)
+		}
+		if keep := ve.Declined != ""; keep == switched || ve.Kind != core.ErrUnavailable {
+			t.Fatalf("switched %v: err %#v, want Declined kept %v", switched, ve, !switched)
+		}
+	}
+}
