@@ -339,13 +339,15 @@ func EncodeRequest(req *core.Request, t core.Target) ([]byte, error) {
 		return nil, err
 	}
 	for k, v := range req.Extra {
-		// stream is the adapter's to set, and only the route sets the service tier and the speed a call is billed at.
-		if _, written := top[k]; written || k == "stream" || k == "service_tier" || thinkingField[k] {
+		// stream is the adapter's to set, and only the route sets the service tier, the speed, the model and the
+		// providers a call is billed at: of a caller's providerOptions, only what base.CallerProviderOptions keeps
+		// is sent.
+		if _, written := top[k]; written || k == "stream" || k == "service_tier" || k == "speed" || thinkingField[k] {
 			continue
 		}
 		if k == "providerOptions" {
 			var ok bool
-			if v, ok = base.WithoutCallerSpeed(v); !ok {
+			if v, ok = base.CallerProviderOptions(v); !ok {
 				continue
 			}
 		}

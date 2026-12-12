@@ -137,15 +137,14 @@ func routeProblem(model string, m *core.ModelSpec, rv core.RouteVendor, v *core.
 	if rv.Dialect != nil && !info.Dialects {
 		return fmt.Sprintf("model %s: vendor %s (adapter %s) takes no dialect", model, rv.Vendor, v.Adapter)
 	}
-	if rv.Speed != "" && (info.FastMode == nil || !info.FastMode(*v, core.MergeDialect(v.Dialect, rv.Dialect))) {
-		how := ""
-		switch {
-		case v.Platform != "":
-			how = "; platform " + v.Platform + " has no fast mode"
-		case info.Dialects:
-			how = "; a host that has a fast mode says how it takes it in its dialect's speed"
+	if rv.Speed != "" {
+		cannot := fmt.Sprintf("model %s: vendor %s (adapter %s) cannot send speed %s", model, rv.Vendor, v.Adapter, rv.Speed)
+		if info.FastMode == nil {
+			return cannot
 		}
-		return fmt.Sprintf("model %s: vendor %s (adapter %s) cannot send speed %s%s", model, rv.Vendor, v.Adapter, rv.Speed, how)
+		if why := info.FastMode(*v, core.MergeDialect(v.Dialect, rv.Dialect)); why != "" {
+			return cannot + "; " + why
+		}
 	}
 	if rv.Via == core.TypeChat {
 		if !slices.Contains(served, core.TypeChat) {

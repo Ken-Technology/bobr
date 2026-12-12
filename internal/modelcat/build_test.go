@@ -497,8 +497,9 @@ func TestBuildSpecPrices(t *testing.T) {
 		t.Errorf("batch entry with no price: price %+v, want none (the model's)", vs[4].Price)
 	}
 
-	// A fast entry bills at its own rate: it carries its price even first in the route, where it would otherwise
-	// give the model its price, and the model takes the next entry's standard price.
+	// A fast entry is copied as a standard one, with no speed and no price of its own: whether the new model has a
+	// fast mode, and at what rate, the old entry does not say. First in the route, it gives the model a standard
+	// price by the source rule (fake-b's prices are manual: the old model's, carried), never the old fast rate.
 	from = swift2()
 	from.Route = []core.Tier{
 		{Vendors: []core.RouteVendor{{Vendor: "fake-b", VendorModel: "swift-2", Speed: core.SpeedFast, Price: &core.Price{Input: 6, Output: 24}}}},
@@ -508,17 +509,14 @@ func TestBuildSpecPrices(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(got.Price, wantA) {
-		t.Errorf("fast: model price %+v, want the standard entry's %+v", got.Price, wantA)
+	if fe := got.Route[0].Vendors[0]; fe.Vendor != "fake-b" || fe.Speed != "" || fe.Price != nil {
+		t.Errorf("fast entry copied as %s speed %q price %+v, want fake-b standard on the model's price", fe.Vendor, fe.Speed, fe.Price)
 	}
-	if want := (core.Price{Input: 6, Output: 24, Source: "carried"}); got.Route[0].Vendors[0].Price == nil || !reflect.DeepEqual(*got.Route[0].Vendors[0].Price, want) {
-		t.Errorf("fast entry price %+v, want %+v", got.Route[0].Vendors[0].Price, want)
+	if want := (core.Price{Input: 2, Output: 8, Source: "carried"}); !reflect.DeepEqual(got.Price, want) {
+		t.Errorf("fast: model price %+v, want the old model's standard price %+v", got.Price, want)
 	}
-	if fe := got.Route[0].Vendors[0]; fe.Speed != core.SpeedFast {
-		t.Errorf("fast entry speed %q, want fast", fe.Speed)
-	}
-	if got.Route[1].Vendors[0].Price != nil {
-		t.Errorf("standard entry price %+v, want none (the model's)", got.Route[1].Vendors[0].Price)
+	if p := got.Route[1].Vendors[0].Price; p == nil || !reflect.DeepEqual(*p, wantA) {
+		t.Errorf("standard entry price %+v, want fake-a's %+v", p, wantA)
 	}
 
 	// A vendor bound to no provider and a listing with no price carry the old model's price.

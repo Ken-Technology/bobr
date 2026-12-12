@@ -404,6 +404,13 @@ const (
 // SpeedFast is RouteVendor.Speed for the vendor's fast mode: the same model, served faster at a higher rate.
 const SpeedFast = "fast"
 
+// SpeedStandard is the fact speed (FactSpeed) on the row of a fast entry's attempt whose answer did not say it ran
+// in fast mode: it bills at the model's price (RouteVendor.BilledAs).
+const SpeedStandard = "standard"
+
+// DeclinedSpeed is VendorError.Declined on a fast entry's attempt that a vendor answered with a 4xx (DeclineSpeed).
+const DeclinedSpeed = "speed"
+
 // MaxTimeoutMS is the most a write may set a route vendor's timeout_ms to: one hour. The store refuses more when a
 // model is written. The spec's own validation does not check it, so a model stored with more before the bound
 // still loads.
@@ -425,7 +432,8 @@ type RouteVendor struct {
 	// Speed is the vendor's serving speed a call at this entry asks for: "" for its standard one, or SpeedFast for
 	// its fast mode, which bills at a higher rate. Only the route sets it, as only the route sets the service tier.
 	// A fast entry carries its own Price, the vendor's fast-mode rate, and is on the sync lane; the store refuses
-	// it on a vendor whose adapter cannot send it (AdapterInfo.FastMode).
+	// it on a vendor whose adapter cannot send it (AdapterInfo.FastMode). A call there bills that Price only when
+	// its answer says it ran fast (BilledAs).
 	Speed string `json:"speed,omitempty"`
 	// Capabilities replaces the model's Capabilities for this vendor when set.
 	// The pipeline maps the thinking level with it, once per target.
@@ -512,6 +520,32 @@ func (rv RouteVendor) PriceOf(model Price) Price {
 		return *rv.Price
 	}
 	return model
+}
+
+// BilledAs is the entry an attempt at rv bills as, given the usage its answer reported: rv itself, except a fast
+// entry whose answer did not say it ran in fast mode (the fact speed fast). That one bills as a standard entry, at
+// the model's price: a host serves a model with no fast tier at its standard speed, and charges that. A cost the
+// vendor reports still wins over either price (the Pricer).
+func (rv RouteVendor) BilledAs(u Usage) RouteVendor {
+	if rv.Speed == "" || u.Facts[FactSpeed] == SpeedFast {
+		return rv
+	}
+	rv.Speed, rv.Price = "", nil
+	return rv
+}
+
+// DeclineSpeed is e, the error of an attempt at rv, with a vendor's bad_request answer (HTTP 4xx) to a fast entry
+// made a decline of its speed: kind unavailable, Declined "speed". A vendor answers an error to fast mode on a
+// model that has none, and the route then moves on to its next tier at the standard speed, as it does when a host
+// does not take an image field; like any decline, it never counts toward the vendor's circuit or a gone streak.
+// A request the next tier refuses too still ends the call as bad_request. Any other error comes back as it is.
+func DeclineSpeed(rv RouteVendor, e *VendorError) *VendorError {
+	if rv.Speed == "" || e == nil || e.Kind != ErrBadRequest || e.NotSent || e.HTTPStatus < 400 || e.HTTPStatus > 499 {
+		return e
+	}
+	out := *e
+	out.Kind, out.Declined = ErrUnavailable, DeclinedSpeed
+	return &out
 }
 
 // MaxEntryMaxTokens is the most a route vendor's max_tokens may be. 0 means no bound.

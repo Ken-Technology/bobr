@@ -169,15 +169,16 @@ func wireEncode(req *core.Request, t core.Target, stream bool) ([]byte, error) {
 		return nil, badRequest("the request could not be written as JSON")
 	}
 	for k, v := range req.Extra {
-		// stream is the adapter's to set, only the route sets the service tier and the speed a call is billed at
-		// (an AI-SDK gateway's Messages API reads the speed in providerOptions.gateway too), and the route names the
-		// model, which Vertex takes in its URL.
+		// stream is the adapter's to set, only the route sets the service tier, the speed, the model and the
+		// providers a call is billed at (an AI-SDK gateway's Messages API reads them in providerOptions: of a
+		// caller's, only what base.CallerProviderOptions keeps is sent), and the route names the model, which Vertex
+		// takes in its URL.
 		if _, written := top[k]; written || k == "model" || k == "stream" || k == "service_tier" || k == "speed" || !json.Valid(v) {
 			continue
 		}
 		if k == "providerOptions" {
 			var ok bool
-			if v, ok = base.WithoutCallerSpeed(v); !ok {
+			if v, ok = base.CallerProviderOptions(v); !ok {
 				continue
 			}
 		}
@@ -418,6 +419,7 @@ type wireUsage struct {
 	OutputTokensDetails *struct {
 		ThinkingTokens *int64 `json:"thinking_tokens"`
 	} `json:"output_tokens_details"`
+	Speed *string `json:"speed"` // the speed the answer was served at: "fast" in fast mode, else "standard"
 }
 
 // wireMerge replaces each field of u that o carries.
@@ -440,6 +442,9 @@ func (u *wireUsage) wireMerge(o wireUsage) {
 	if o.OutputTokensDetails != nil {
 		u.OutputTokensDetails = o.OutputTokensDetails
 	}
+	if o.Speed != nil {
+		u.Speed = o.Speed
+	}
 }
 
 // wireCore is the canonical usage. Anthropic's input_tokens already leaves out the cache reads and writes, and
@@ -461,6 +466,9 @@ func (u wireUsage) wireCore(raw json.RawMessage) core.Usage {
 		out.ReasoningTokens = n(u.OutputTokensDetails.ThinkingTokens)
 	}
 	out.OutputTokens = max(0, n(u.OutputTokens)-out.ReasoningTokens)
+	if u.Speed != nil && *u.Speed == core.SpeedFast { // a fast entry bills its fast price only for an answer served fast
+		base.MarkServedFast(&out)
+	}
 	// Postgres cannot store \u0000 in jsonb, and a row must never fail on what a vendor sent.
 	if wirePresent(raw) && len(raw) <= wireMaxUsageRaw && !bytes.Contains(raw, []byte(`\u0000`)) {
 		out.Raw = raw

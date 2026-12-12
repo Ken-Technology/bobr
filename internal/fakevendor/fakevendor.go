@@ -39,6 +39,41 @@ type Reply struct {
 	Stream       *StreamReply      // shapes a streamed answer, for a request whose body has "stream": true; nil means StreamReply{}
 	Path         string            // a queued reply with a Path is taken only by a request on exactly that path; the default ignores it
 	Contains     string            // a queued reply with Contains is taken only by a request whose body holds it, as a rule's Contains reads it; the default ignores it
+	// Speed is the speed a built chat answer says it was served at. "" answers at the speed the request asked
+	// for (servedSpeed), as a vendor with a fast mode does; "standard" answers at the standard speed whatever was
+	// asked, as for a model with no fast tier. Anthropic's answer says it in usage.speed; an OpenAI-format answer
+	// sets provider_metadata.gateway.routing.speed only when it is fast, as an AI-SDK gateway does.
+	Speed string
+}
+
+// servedSpeed is the speed a built chat answer to body says it ran at: r.Speed when set, else the speed body asks
+// for, Anthropic's top-level speed or a gateway's providerOptions.gateway.speed; "" when it asks for none.
+func servedSpeed(body []byte, r Reply) string {
+	if r.Speed != "" {
+		return r.Speed
+	}
+	var in struct {
+		Speed           string `json:"speed"`
+		ProviderOptions struct {
+			Gateway struct {
+				Speed string `json:"speed"`
+			} `json:"gateway"`
+		} `json:"providerOptions"`
+	}
+	_ = json.Unmarshal(body, &in)
+	if in.Speed != "" {
+		return in.Speed
+	}
+	return in.ProviderOptions.Gateway.Speed
+}
+
+// gatewayMetadata is the provider_metadata an AI-SDK gateway answers for a call served at speed: the routing speed
+// when it is fast, else nil (none).
+func gatewayMetadata(speed string) any {
+	if speed != "fast" {
+		return nil
+	}
+	return map[string]any{"gateway": map[string]any{"routing": map[string]any{"speed": "fast"}}}
 }
 
 // Usage is what a built answer reports, in OpenAI's terms: Prompt includes Cached, CacheWrite and CacheWriteLong,

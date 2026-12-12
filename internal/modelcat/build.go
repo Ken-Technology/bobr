@@ -113,6 +113,7 @@ func buildSpecFrom(snap *core.Snapshot, from core.ModelSpec, m core.CatalogModel
 			if !ok {
 				continue
 			}
+			rv = standardEntry(rv)
 			offer, hasOffer := capabilityOffer(snap, offers, rv.Vendor, l)
 			if hasOffer && !seen[rv.Vendor] {
 				kept = append(kept, offer)
@@ -126,12 +127,9 @@ func buildSpecFrom(snap *core.Snapshot, from core.ModelSpec, m core.CatalogModel
 			nv.On = maps.Clone(rv.On)
 			nv.Credential, nv.Send = "", nil // output only, never written
 			price := buildPrice(snap.Vendors[rv.Vendor].Catalog, offer, hasOffer, l, from, rv)
-			switch {
-			case rv.Speed != "":
-				nv.Price = &price // a fast entry bills at its own rate, never the model's
-			case first:
+			if first {
 				out.Price, first = price, false
-			case !reflect.DeepEqual(price, out.Price):
+			} else if !reflect.DeepEqual(price, out.Price) {
 				nv.Price = &price
 			}
 			t.Vendors = append(t.Vendors, nv)
@@ -159,13 +157,24 @@ func buildSpecFrom(snap *core.Snapshot, from core.ModelSpec, m core.CatalogModel
 	return out, nil
 }
 
+// standardEntry is rv as a build or a catch-up copies it to another model: a fast entry becomes a standard one, with
+// no speed and no price of its own. Whether the new model has a fast mode, and at what rate, the old entry does not
+// say: a fast price carried over would be wrong, and a vendor answers fast mode on a model that has none with an
+// error. A person who checked puts the speed and its price on the new model.
+func standardEntry(rv core.RouteVendor) core.RouteVendor {
+	if rv.Speed != "" {
+		rv.Speed, rv.Price = "", nil
+	}
+	return rv
+}
+
 // buildPrice is one kept route entry's price: the offer's (source catalog) when the vendor's prices may come from
 // the catalog and the offer has one; else a price the listing carries (source listing); else, and always for a
 // vendor whose prices are manual, the old entry's own price or the old model's (source carried). The catalog and
-// a listing give one standard price, so a flex, batch, service-tier or fast entry with a price of its own carries
-// it; one with no price billed at the model's price and so takes the standard price, like the vendor's sync entry.
+// a listing give one standard price, so a flex, batch or service-tier entry with a price of its own carries it; one
+// with no price billed at the model's price and so takes the standard price, like the vendor's sync entry.
 func buildPrice(vc *core.VendorCatalog, offer core.Offer, hasOffer bool, l core.Listing, from core.ModelSpec, rv core.RouteVendor) core.Price {
-	carry := vc != nil && vc.Prices == "manual" || rv.Price != nil && (rv.LaneOf() != core.LaneSync || rv.ServiceTier != "" || rv.Speed != "")
+	carry := vc != nil && vc.Prices == "manual" || rv.Price != nil && (rv.LaneOf() != core.LaneSync || rv.ServiceTier != "")
 	if !carry && hasOffer && priced(offer.Price) {
 		p := offer.Price
 		p.Source = "catalog"

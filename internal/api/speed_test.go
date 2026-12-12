@@ -7,9 +7,12 @@ import (
 	"encoding/json"
 	"math"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 
+	"github.com/Ken-Technology/bobr/internal/adapter/anthropic"
+	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/fakevendor"
 	"github.com/Ken-Technology/bobr/internal/server/servertest"
@@ -27,61 +30,103 @@ func fastModel(fast, standard string) string {
 // The cost of the fake's default answer (12 prompt and 5 completion tokens) at the fast rate.
 const fastCostUSD = 12*8e-6 + 5*40e-6
 
+// newFastSetup is the slice (fake-a on a, fake-b on b) and vendor claude: anthropic on Anthropic's own API, the only
+// anthropic host that takes a fast entry, whose calls the server's anthropic adapter sends to b. fake-a's dialect
+// takes fast mode as an AI-SDK gateway does.
 func newFastSetup(t *testing.T) *flexSetup {
 	t.Helper()
-	s := &flexSetup{srv: servertest.Start(t), a: fakevendor.Start(t), b: fakevendor.Start(t)}
+	a, b := fakevendor.Start(t), fakevendor.Start(t)
+	to, err := url.Parse(b.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := servertest.Start(t, func(p *api.Parts) {
+		p.Adapters["anthropic"] = anthropic.New(&http.Client{Transport: hostTo{to}})
+	})
+	s := &flexSetup{srv: srv, a: a, b: b}
 	s.srv.RegisterSlice(t, s.a, s.b)
+	s.srv.MustCLI(t, "vendor", "add", "claude", "--adapter", "anthropic", "--base-url", "https://api.anthropic.com")
+	s.srv.MustCLI(t, "set", "vendor", "fake-a", "--patch", `{"dialect":{"speed":"provider_options"}}`, "--reason", "test: the host's fast mode")
 	return s
 }
 
-// wantFastRow fails unless the call has one ledger row, at vendor at the fast rate from the price table.
-func wantFastRow(t *testing.T, s *flexSetup, callID, vendor string) {
+// hostTo sends every request to the test server u, whatever host it names.
+type hostTo struct{ u *url.URL }
+
+func (h hostTo) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.URL.Scheme, r.URL.Host, r.Host = h.u.Scheme, h.u.Host, h.u.Host
+	return http.DefaultTransport.RoundTrip(r)
+}
+
+// wantRow fails unless row is ok at vendor, costs usd from source, and has the fact speed (none for "").
+func wantRow(t *testing.T, row core.CallRow, vendor string, usd float64, source core.CostSource, speed string) {
+	t.Helper()
+	if row.Vendor != vendor || row.Status != "ok" || row.CostSource != source || math.Abs(row.CostUSD-usd) > 1e-12 ||
+		row.Usage.Facts[core.FactSpeed] != speed {
+		t.Errorf("row %s %s %g %s facts %v, want %s ok at %g from %s, speed %q", row.Vendor, row.Status, row.CostUSD,
+			row.CostSource, row.Usage.Facts, vendor, usd, source, speed)
+	}
+}
+
+// fastRow is the one ledger row of a call.
+func fastRow(t *testing.T, s *flexSetup, callID string) core.CallRow {
 	t.Helper()
 	rows := s.rows(t, callID)
 	if len(rows) != 1 {
 		t.Fatalf("call %s: %d rows, want 1: %+v", callID, len(rows), rows)
 	}
-	if r := rows[0]; r.Vendor != vendor || r.Status != "ok" || r.CostSource != core.CostPriceTable || math.Abs(r.CostUSD-fastCostUSD) > 1e-12 {
-		t.Errorf("row %+v, want %s ok at %g from the price table", r, vendor, fastCostUSD)
-	}
+	return rows[0]
 }
 
-// A fast route entry on an anthropic vendor sends speed fast, and the ledger charges the call at the entry's
-// price, the fast rate, not the model's.
+// fastChat sends body to the OpenAI-format route on support.reply and fails unless vendor answers it 200.
+func fastChat(t *testing.T, s *flexSetup, body, vendor string) (callID string) {
+	t.Helper()
+	resp, out := s.srv.Do(t, "POST", "/v1/chat/completions", body, core.HeaderOperation, "support.reply")
+	if resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderVendor) != vendor {
+		t.Fatalf("answer %d from %q, want 200 from %s: %s", resp.StatusCode, resp.Header.Get(core.HeaderVendor), vendor, out)
+	}
+	return resp.Header.Get(core.HeaderCallID)
+}
+
+// A fast route entry on Anthropic's own API sends speed fast, and the answer says it ran fast, so the ledger charges
+// the call at the entry's price, the fast rate, not the model's, and its row says speed fast.
 func TestFastEntryBillsTheFastRate(t *testing.T) {
 	s := newFastSetup(t)
-	s.putModel(t, "small-1", fastModel("fake-b", "fake-a"))
+	s.putModel(t, "small-1", fastModel("claude", "fake-a"))
 	resp, out := s.call(t, "support.reply", 0)
-	if resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderVendor) != "fake-b" {
+	if resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderVendor) != "claude" {
 		t.Fatalf("answer %d from %q: %+v", resp.StatusCode, resp.Header.Get(core.HeaderVendor), out)
 	}
 	if math.Abs(out.CostUSD-fastCostUSD) > 1e-12 {
 		t.Errorf("cost_usd %g, want the fast rate's %g", out.CostUSD, fastCostUSD)
 	}
-	wantFastRow(t, s, out.CallID, "fake-b")
+	wantRow(t, fastRow(t, s, out.CallID), "claude", fastCostUSD, core.CostPriceTable, core.SpeedFast)
 	reqs := s.b.Requests()
 	if len(reqs) != 1 || !strings.Contains(string(reqs[0].Body), `"speed":"fast"`) {
-		t.Fatalf("fake-b saw %d requests, want one with speed fast: %+v", len(reqs), reqs)
+		t.Fatalf("claude saw %d requests, want one with speed fast: %+v", len(reqs), reqs)
 	}
 }
 
-// A fast entry goes only on a vendor whose adapter can send it: an openai vendor needs the dialect's speed, so the
-// write is refused until the vendor's dialect says how its host takes fast mode. Then a streamed call sends the
-// gateway's options, fast or fail, and the ledger charges the fast rate.
+// A fast entry goes only on a vendor whose adapter can send it: an openai vendor needs the dialect's speed, and an
+// anthropic vendor must be Anthropic's own API, which another host that speaks its Messages API is not. Then a
+// streamed call sends the gateway's options, fast or fail, and the answer's last chunk says it ran fast: the ledger
+// charges the fast rate.
 func TestFastEntryNeedsAHostThatTakesIt(t *testing.T) {
 	s := newFastSetup(t)
-	resp, body := s.srv.Do(t, "PUT", "/admin/v1/objects/model/small-1", fastModel("fake-a", "fake-b"), core.HeaderReason, "test: a fast entry")
-	if resp.StatusCode == http.StatusOK || !strings.Contains(string(body), "cannot send speed fast") {
-		t.Fatalf("a fast entry on a host with no fast mode: %d %s, want refused", resp.StatusCode, body)
+	s.srv.MustCLI(t, "vendor", "add", "plain", "--adapter", "openai", "--base-url", s.a.URL+"/v1")
+	for vendor, why := range map[string]string{
+		"fake-b": "; only Anthropic's own API, https://api.anthropic.com, takes its speed",
+		"plain":  "; a host that has a fast mode says how it takes it in its dialect's speed",
+	} {
+		resp, body := s.srv.Do(t, "PUT", "/admin/v1/objects/model/small-1", fastModel(vendor, "fake-a"), core.HeaderReason, "test: a fast entry")
+		if resp.StatusCode == http.StatusOK || !strings.Contains(string(body), "cannot send speed fast"+why) {
+			t.Errorf("a fast entry on %s: %d %s, want refused", vendor, resp.StatusCode, body)
+		}
 	}
 
-	s.srv.MustCLI(t, "set", "vendor", "fake-a", "--patch", `{"dialect":{"speed":"provider_options"}}`, "--reason", "test: the host's fast mode")
 	s.putModel(t, "small-1", fastModel("fake-a", "fake-b"))
-	resp, body = s.srv.Do(t, "POST", "/v1/chat/completions", `{"model":"small-1","stream":true,"messages":[{"role":"user","content":"Say hi"}]}`,
-		core.HeaderOperation, "support.reply")
-	if resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderVendor) != "fake-a" {
-		t.Fatalf("streamed call: %d from %q: %s", resp.StatusCode, resp.Header.Get(core.HeaderVendor), body)
-	}
+	callID := fastChat(t, s, `{"model":"small-1","stream":true,"messages":[{"role":"user","content":"Say hi"}]}`, "fake-a")
 	reqs := flexChats(s.a)
 	if len(reqs) != 1 {
 		t.Fatalf("fake-a saw %d chat requests, want 1", len(reqs))
@@ -98,5 +143,121 @@ func TestFastEntryNeedsAHostThatTakesIt(t *testing.T) {
 	if !sent.Stream || sent.ProviderOptions.Gateway["speed"] != "fast" || sent.ProviderOptions.Gateway["allowFallbackFromFast"] != false {
 		t.Errorf("fake-a got %s, want a stream with providerOptions.gateway speed fast and allowFallbackFromFast false", reqs[0].Body)
 	}
-	wantFastRow(t, s, resp.Header.Get(core.HeaderCallID), "fake-a")
+	wantRow(t, fastRow(t, s, callID), "fake-a", fastCostUSD, core.CostPriceTable, core.SpeedFast)
+}
+
+// A fast entry whose answer does not say it ran fast, as a host answers for a model with no fast tier, bills at the
+// model's price, the standard rate, streamed or not, and its row says speed standard. A cost the vendor reports
+// still wins. A money rule.
+func TestFastEntryServedStandardBillsStandard(t *testing.T) {
+	s := newFastSetup(t)
+	for _, c := range []struct{ name, model, vendor, body string }{
+		{"anthropic", fastModel("claude", "fake-a"), "claude", `{"model":"small-1","messages":[{"role":"user","content":"Say hi"}]}`},
+		{"anthropic stream", fastModel("claude", "fake-a"), "claude", `{"model":"small-1","stream":true,"messages":[{"role":"user","content":"Say hi"}]}`},
+		{"gateway", fastModel("fake-a", "claude"), "fake-a", `{"model":"small-1","messages":[{"role":"user","content":"Say hi"}]}`},
+		{"gateway stream", fastModel("fake-a", "claude"), "fake-a", `{"model":"small-1","stream":true,"messages":[{"role":"user","content":"Say hi"}]}`},
+	} {
+		s.putModel(t, "small-1", c.model)
+		if c.vendor == "claude" {
+			s.b.Script(fakevendor.Reply{Speed: "standard"})
+		} else {
+			s.a.Script(fakevendor.Reply{Speed: "standard"})
+		}
+		callID := fastChat(t, s, c.body, c.vendor)
+		t.Run(c.name, func(t *testing.T) {
+			wantRow(t, fastRow(t, s, callID), c.vendor, syncCostUSD, core.CostPriceTable, core.SpeedStandard)
+		})
+	}
+
+	// The gateway reports its cost: that cost is the row's, whatever the speed.
+	s.srv.MustCLI(t, "set", "vendor", "fake-a", "--patch", `{"dialect":{"speed":"provider_options","cost_field":"openrouter"}}`, "--reason", "test: the host's cost")
+	s.putModel(t, "small-1", fastModel("fake-a", "claude"))
+	cost := 0.004
+	for _, speed := range []string{"standard", ""} {
+		s.a.Script(fakevendor.Reply{Speed: speed, Usage: &fakevendor.Usage{Prompt: 12, Completion: 5, Cost: &cost}})
+		callID := fastChat(t, s, `{"model":"small-1","messages":[{"role":"user","content":"Say hi"}]}`, "fake-a")
+		want := map[string]string{"standard": core.SpeedStandard, "": core.SpeedFast}[speed]
+		wantRow(t, fastRow(t, s, callID), "fake-a", cost, core.CostVendorReported, want)
+	}
+}
+
+// A caller cannot run a call in fast mode, on another model or on other providers: its top-level speed, a model
+// maker's speed in providerOptions, and the gateway's speed, models, routing and byok are never sent, on the
+// OpenAI-format route to a gateway, streamed or not, and on the Anthropic-format route to Anthropic. The gateway's
+// own user tag still goes, and the call bills at the standard rate. A money rule.
+func TestCallerCannotPickFastMode(t *testing.T) {
+	s := newFastSetup(t)
+	const opts = `"speed":"fast","providerOptions":{"anthropic":{"speed":"fast"},"openai":{"serviceTier":"priority"},` +
+		`"gateway":{"speed":"fast","allowFallbackFromFast":true,"models":["maker/small-1-fast"],"order":["x"],"only":["x"],"byok":{"x":[{"apiKey":"k"}]},"user":"u-1"}}`
+	for _, stream := range []bool{false, true} {
+		before := len(flexChats(s.a))
+		body := `{"model":"small-1","stream":` + map[bool]string{false: "false", true: "true"}[stream] +
+			`,"messages":[{"role":"user","content":"Say hi"}],` + opts + `}`
+		callID := fastChat(t, s, body, "fake-a")
+		reqs := flexChats(s.a)
+		if len(reqs) != before+1 {
+			t.Fatalf("stream %v: fake-a saw %d chat requests, want %d", stream, len(reqs), before+1)
+		}
+		var sent map[string]json.RawMessage
+		if err := json.Unmarshal(reqs[before].Body, &sent); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := sent["speed"]; ok || string(sent["providerOptions"]) != `{"gateway":{"user":"u-1"}}` {
+			t.Errorf("stream %v: fake-a got %s, want no speed and providerOptions only the gateway's user", stream, reqs[before].Body)
+		}
+		wantRow(t, fastRow(t, s, callID), "fake-a", syncCostUSD, core.CostPriceTable, "")
+	}
+
+	s.putModel(t, "small-1", `{"spec":{"types":["chat"],"price":{"input":1,"output":2},"route":[{"vendors":[{"vendor":"claude","vendor_model":"small-1"}]}]}}`)
+	resp, out := s.srv.Do(t, "POST", "/v1/messages", `{"model":"small-1","max_tokens":64,"messages":[{"role":"user","content":"Say hi"}],`+opts+`}`,
+		core.HeaderOperation, "support.reply")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("messages: %d %s", resp.StatusCode, out)
+	}
+	reqs := s.b.Requests()
+	if len(reqs) != 1 {
+		t.Fatalf("claude saw %d requests, want 1", len(reqs))
+	}
+	var sent map[string]json.RawMessage
+	if err := json.Unmarshal(reqs[0].Body, &sent); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := sent["speed"]; ok || string(sent["providerOptions"]) != `{"gateway":{"user":"u-1"}}` {
+		t.Errorf("claude got %s, want no speed and providerOptions only the gateway's user", reqs[0].Body)
+	}
+	wantRow(t, fastRow(t, s, resp.Header.Get(core.HeaderCallID)), "claude", syncCostUSD, core.CostPriceTable, "")
+}
+
+// A vendor that answers 400 to a fast entry, as Anthropic does for a model with no fast mode, declines its speed:
+// the route moves on to its standard tier, and the call is answered, never stopped. The declined attempt's row is
+// an error of kind unavailable with the fact declined speed, and it costs nothing. On Anthropic's API and on a
+// gateway, streamed or not.
+func TestFastEntryDeclinedMovesOn(t *testing.T) {
+	s := newFastSetup(t)
+	refuse := map[string]fakevendor.Reply{
+		"claude": {Status: http.StatusBadRequest, Body: `{"type":"error","error":{"type":"invalid_request_error","message":"speed: fast mode is not supported for this model"}}`},
+		"fake-a": {Status: http.StatusBadRequest, Body: `{"error":{"message":"fast mode is not available for this model","type":"invalid_request_error"}}`},
+	}
+	for _, c := range []struct{ fast, standard string }{{"claude", "fake-a"}, {"fake-a", "claude"}} {
+		s.putModel(t, "small-1", fastModel(c.fast, c.standard))
+		for _, stream := range []bool{false, true} {
+			if c.fast == "claude" {
+				s.b.Script(refuse["claude"])
+			} else {
+				s.a.Script(refuse["fake-a"])
+			}
+			body := `{"model":"small-1","stream":` + map[bool]string{false: "false", true: "true"}[stream] + `,"messages":[{"role":"user","content":"Say hi"}]}`
+			callID := fastChat(t, s, body, c.standard)
+			rows := s.rows(t, callID)
+			if len(rows) != 2 {
+				t.Fatalf("%s stream %v: %d rows, want 2: %+v", c.fast, stream, len(rows), rows)
+			}
+			if r := rows[0]; r.Vendor != c.fast || r.Status != "error" || r.ErrorKind != core.ErrUnavailable ||
+				r.Usage.Facts[core.FactDeclined] != core.DeclinedSpeed || r.CostUSD != 0 {
+				t.Errorf("%s stream %v: first row %s %s %s facts %v cost %g, want an unavailable error, declined speed, at 0",
+					c.fast, stream, r.Vendor, r.Status, r.ErrorKind, r.Usage.Facts, r.CostUSD)
+			}
+			wantRow(t, rows[1], c.standard, syncCostUSD, core.CostPriceTable, "")
+		}
+	}
 }

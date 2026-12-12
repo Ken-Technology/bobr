@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Ken-Technology/bobr/internal/adapter/base"
 	"github.com/Ken-Technology/bobr/internal/core"
 )
 
@@ -70,6 +71,9 @@ func (a *Adapter) Chat(ctx context.Context, t core.Target, req *core.Request) (*
 	}
 	if t.Dialect.CostField == core.DialectOpenRouter { // dialects: the host's own cost, read from the raw answer
 		out.Usage.VendorCostUSD = vendorCost(raw)
+	}
+	if t.Route.Speed != "" && servedFast(raw) { // a fast entry bills its fast price only for an answer served fast
+		base.MarkServedFast(&out.Usage)
 	}
 	out.SchemaMode = jsonOutputMode(req)
 	return out, err

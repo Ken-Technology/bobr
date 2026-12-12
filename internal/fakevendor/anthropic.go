@@ -36,8 +36,9 @@ func anthropicAnswer(w http.ResponseWriter, req Request, r Reply) {
 	stop := anthropicStopReason(r.FinishReason)
 	// The input usage of a message: Anthropic's input_tokens leaves out the cache reads and writes, and
 	// cache_creation splits the writes by lifetime.
+	speed := servedSpeed(req.Body, r)
 	inputUsage := func() map[string]any {
-		return map[string]any{
+		m := map[string]any{
 			"input_tokens":                u.Prompt - u.Cached - u.CacheWrite - u.CacheWriteLong,
 			"cache_creation_input_tokens": u.CacheWrite + u.CacheWriteLong,
 			"cache_read_input_tokens":     u.Cached,
@@ -46,6 +47,10 @@ func anthropicAnswer(w http.ResponseWriter, req Request, r Reply) {
 				"ephemeral_1h_input_tokens": u.CacheWriteLong,
 			},
 		}
+		if speed != "" {
+			m["speed"] = speed
+		}
+		return m
 	}
 	if !in.Stream {
 		usage := inputUsage()
