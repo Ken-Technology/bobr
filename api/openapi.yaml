@@ -2204,6 +2204,12 @@ paths:
         `channel`. Deepgram bills each channel's audio, so its units are the
         seconds times the channels it answered.
 
+        `detect_language` lists the languages the vendor picks the audio's
+        language from, such as `en`, `es` and `fr`, instead of one `language`.
+        The `deepgram` adapter sends it as Deepgram's `detect_language`, so each
+        channel is transcribed in the language detected on it; vendors with no
+        such option detect among every language they know.
+
         Limits: the body is read up to `BOBR_MEDIA_MAX_BYTES` (100 MiB by
         default, never above `BOBR_BODY_BUDGET`); a larger body answers 413.
         Send large audio as a URL. A URL goes to the vendor as it is when the
@@ -18824,6 +18830,14 @@ components:
         multichannel:
           type: boolean
           description: One transcript per audio channel (a bobr extension); only vendors that can split channels serve it, the others answer unavailable.
+        detect_language[]:
+          type: array
+          maxItems: 16
+          description: The languages the vendor picks the audio's language from (a bobr extension), one field per language; not with language.
+          items:
+            type: string
+            minLength: 1
+            maxLength: 32
     TranscriptionJSONRequest:
       type: object
       description: bobr's JSON transcription request. Give exactly one of url and data.
@@ -18866,6 +18880,14 @@ components:
         multichannel:
           type: boolean
           description: One transcript per audio channel; only vendors that can split channels serve it, the others answer unavailable.
+        detect_language:
+          type: array
+          maxItems: 16
+          description: The languages the vendor picks the audio's language from, such as en, es and fr; not with language.
+          items:
+            type: string
+            minLength: 1
+            maxLength: 32
     Transcription:
       type: object
       required: [text]

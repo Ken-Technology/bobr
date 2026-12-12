@@ -55,7 +55,9 @@ type listenAnswer struct {
 // Deepgram to fetch: bobr never fetches it, and refuses one that names localhost or an address its own media
 // fetch refuses (see privateHost). Other media goes as its bytes, with its MIME type. The request's
 // prompt and timestamp granularities are not sent: Deepgram's prerecorded API has no prompt, and word timings
-// always come back. A privacy request claim's body fields go in the query (see withClaim).
+// always come back. A privacy request claim's body fields go in the query (see withClaim). The request's
+// detect_language goes as one detect_language pair per language, so Deepgram picks the audio's language among
+// them. The meter does not read it: the units stay the audio's seconds.
 //
 // The meter reads multichannel and diarize (listenMetered), which Deepgram reads in any case, so the query must
 // hold each as true or false (see metered): a vendor's static query in another form is unavailable, and a privacy
@@ -85,7 +87,14 @@ func (a *Adapter) Transcribe(ctx context.Context, t core.Target, req *core.Trans
 	if req.Multichannel {
 		pairs = append(pairs, [2]string{"multichannel", "true"})
 	}
-	q, err := withClaim(query(t, pairs...), t)
+	q := query(t, pairs...)
+	// Deepgram takes detect_language once per language. A vendor's static detect_language wins, as for any field.
+	if _, static := t.VendorSpec.Query["detect_language"]; !static {
+		for _, l := range req.DetectLanguage {
+			q.Add("detect_language", l)
+		}
+	}
+	q, err := withClaim(q, t)
 	if err != nil {
 		return nil, err
 	}

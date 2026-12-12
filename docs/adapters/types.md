@@ -75,6 +75,11 @@ curl -s "$BOBR_URL/v1/audio/transcriptions" -H "Authorization: Bearer $BOBR_KEY"
 - A `deepgram` vendor whose static `query` sets `multichannel=true` answers every call this way, since Deepgram splits and bills the channels of every call it is sent. One whose static `query` sets `multichannel=false` answers a multichannel call `unavailable` before any call: Deepgram would mix the channels.
 - Deepgram reads `multichannel` and `diarize` in any case, so `multichannel=True` splits and bills every channel. bobr meters only `true` and `false`, so a `deepgram` vendor whose static `query` sets either in another form is refused when it is written. A privacy claim's body field that sets either in another form fails the attempt with kind `privacy` before any call. A caller's `multichannel` and `diarize` are booleans (`True` in a multipart form is true), and bobr sends them as `true`.
 
+`detect_language` lists the languages the vendor picks the audio's language from, instead of one `language`: an array in JSON (`"detect_language": ["en", "es", "fr"]`), one `-F detect_language=...` per language in the form. It lists at most 16 codes of 1 to 32 bytes, and a call that also sends `language` is refused `invalid`.
+
+- `deepgram` sends one `detect_language` query parameter per code, so Deepgram transcribes the audio (each channel, on a multichannel call) in the language it detected among them, and the answer's `language` (and each channel's) is that language. Its units stay the audio's seconds. A `deepgram` vendor whose static `query` sets `detect_language` sends that instead.
+- `openai`, `elevenlabs` and `wire` take no list: without `language` they detect among every language they know. A `mapped` vendor's mapping reads it as `req.detect_language`.
+
 **Speech.** The answer is the whole audio, buffered, with the `Content-Type` of its format (`audio/mpeg` for the default `mp3`):
 
 ```sh
