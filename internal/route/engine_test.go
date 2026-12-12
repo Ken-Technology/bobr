@@ -257,48 +257,98 @@ func TestTriedSummaryWithoutMessage(t *testing.T) {
 	}
 }
 
-// TestDeclinedOnlyWhenEverySentAttemptDeclined: the call's error keeps the field a vendor declined (Declined) only
-// when every attempt that was sent was declined, whatever the route order. A vendor that failed for its own reason,
-// such as a 5xx, makes the call that vendor's failure. A target the gate refused was never sent, so it does not count.
-func TestDeclinedOnlyWhenEverySentAttemptDeclined(t *testing.T) {
+// TestDeclinedOnlyWhenNoRetryCouldServeIt: the call's error keeps the field a vendor declined (Declined), and is
+// then that vendor's error, only when every other vendor the route considered could not serve the call either,
+// however often it was retried: it declined too, or it failed or was skipped as unavailable (a request shape its
+// adapter cannot send, a model the vendor no longer serves), privacy, bad_request or context_length. A vendor
+// that failed or was skipped for a reason a retry can change (a 5xx, an open circuit, a limit, a budget) might
+// have served it, so the call is not one whose request has to change, in either route order.
+func TestDeclinedOnlyWhenNoRetryCouldServeIt(t *testing.T) {
 	declined := func() *core.VendorError {
 		return &core.VendorError{Kind: core.ErrUnavailable, HTTPStatus: 400, Declined: "aspect_ratio", Message: "Unknown parameter"}
 	}
 	cases := map[string]struct {
-		v1, v2   *core.VendorError
-		refuseV2 bool
-		want     string
+		refused, failed *core.VendorError // the gate refuses the other vendor with refused, or its send fails with failed
+		keep            bool
 	}{
-		"5xx then declined":                     {v1: &core.VendorError{Kind: core.ErrServer, HTTPStatus: 500}, v2: declined()},
-		"declined then 5xx":                     {v1: declined(), v2: &core.VendorError{Kind: core.ErrServer, HTTPStatus: 500}},
-		"both declined":                         {v1: declined(), v2: declined(), want: "aspect_ratio"},
-		"declined, then refused before sending": {v1: declined(), refuseV2: true, want: "aspect_ratio"},
+		"declined too":     {failed: declined(), keep: true},
+		"a 5xx":            {failed: &core.VendorError{Kind: core.ErrServer, HTTPStatus: 500}},
+		"a circuit open":   {refused: &core.VendorError{Kind: core.ErrCircuitOpen, RetryAfter: time.Second}},
+		"a limit":          {refused: &core.VendorError{Kind: core.ErrLimited, RetryAfter: time.Second}},
+		"a budget":         {failed: &core.VendorError{Kind: core.ErrBudget}}, // the admitter refuses in send
+		"a timeout":        {failed: &core.VendorError{Kind: core.ErrTimeout}},
+		"a shape refusal":  {failed: &core.VendorError{Kind: core.ErrUnavailable, NotSent: true, Message: "takes no aspect_ratio"}, keep: true},
+		"a gone model":     {failed: &core.VendorError{Kind: core.ErrUnavailable, HTTPStatus: 404}, keep: true},
+		"privacy":          {failed: &core.VendorError{Kind: core.ErrPrivacy, NotSent: true}, keep: true},
+		"a context_length": {failed: &core.VendorError{Kind: core.ErrContextLength, HTTPStatus: 400}, keep: true},
 	}
 	for name, tc := range cases {
-		t.Run(name, func(t *testing.T) {
-			snap, r := world([]core.RouteVendor{rv("v1")}, []core.RouteVendor{rv("v2")})
-			g := &gate{}
-			if tc.refuseV2 {
-				g.refuse = map[string]*core.VendorError{"v2": {Kind: core.ErrCircuitOpen}}
+		for _, declinedFirst := range []bool{true, false} {
+			order := name + ", then declined"
+			first, other := "v2", "v1"
+			if declinedFirst {
+				order, first, other = "declined, then "+name, "v1", "v2"
 			}
-			f := &fakeSend{queue: map[string][]*core.VendorError{"v1": {tc.v1}}}
-			if tc.v2 != nil {
-				f.queue["v2"] = []*core.VendorError{tc.v2}
-			}
-			out := do(t, route.New(g), f, snap, r)
-			var vErr *core.VendorError
-			if !errors.As(out.err, &vErr) || len(out.reported) != 2 {
-				t.Fatalf("err = %#v, reported %d", out.err, len(out.reported))
-			}
-			if vErr.Declined != tc.want {
-				t.Fatalf("Declined = %q, want %q (err %#v)", vErr.Declined, tc.want, vErr)
-			}
-			for _, a := range out.reported {
-				if a.Err.HTTPStatus == 400 && a.Err.Declined != "aspect_ratio" {
-					t.Fatalf("the attempt's own error was changed: %+v", a.Err)
+			t.Run(order, func(t *testing.T) {
+				snap, r := world([]core.RouteVendor{rv("v1")}, []core.RouteVendor{rv("v2")})
+				g := &gate{}
+				f := &fakeSend{queue: map[string][]*core.VendorError{first: {declined()}}}
+				if tc.refused != nil {
+					g.refuse = map[string]*core.VendorError{other: tc.refused}
+				} else {
+					f.queue[other] = []*core.VendorError{tc.failed}
 				}
-			}
-		})
+				out := do(t, route.New(g), f, snap, r)
+				var vErr *core.VendorError
+				if !errors.As(out.err, &vErr) || len(out.reported) != 2 {
+					t.Fatalf("err = %#v, reported %d", out.err, len(out.reported))
+				}
+				if tc.keep {
+					if vErr.Declined != "aspect_ratio" || vErr.Kind != core.ErrUnavailable || vErr.HTTPStatus != 400 ||
+						!strings.HasPrefix(vErr.Message, "Unknown parameter; tried ") {
+						t.Fatalf("err %#v, want the declined vendor's, keeping Declined", vErr)
+					}
+				} else if vErr.Declined != "" {
+					t.Fatalf("Declined = %q, want none (err %#v)", vErr.Declined, vErr)
+				}
+				for _, a := range out.reported {
+					if a.Err.HTTPStatus == 400 && a.Err.Kind == core.ErrUnavailable && a.Err.Declined != "aspect_ratio" {
+						t.Fatalf("the attempt's own error was changed: %+v", a.Err)
+					}
+				}
+			})
+		}
+	}
+}
+
+// TestDeclinedThenOutOfTime: when the call's time ends after a vendor declined, before the route's next vendor, or
+// during the wait before a retry, that vendor was skipped for time, which a retry can change: the call's error does
+// not keep Declined.
+func TestDeclinedThenOutOfTime(t *testing.T) {
+	declined := &core.VendorError{Kind: core.ErrUnavailable, HTTPStatus: 400, Declined: "aspect_ratio", Message: "Unknown parameter"}
+	snap, r := world([]core.RouteVendor{rv("v1")}, []core.RouteVendor{rv("v2")})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	send := func(_ context.Context, t core.Target) core.Attempt {
+		cancel() // the call's time ends while v1 answers
+		return core.Attempt{Target: t, Err: declined}
+	}
+	var reported []core.Attempt
+	err := route.New(&gate{}).Do(ctx, snap, r, core.RouteHints{}, send, func(a core.Attempt) { reported = append(reported, a) })
+	var vErr *core.VendorError
+	if !errors.As(err, &vErr) || len(reported) != 1 || vErr.Declined != "" || reported[0].Err.Declined != "aspect_ratio" {
+		t.Fatalf("err %#v, reported %d", err, len(reported))
+	}
+
+	retry := rv("v1")
+	retry.On = map[core.ErrorKind]core.Action{core.ErrUnavailable: core.ActionRetry}
+	snap, r = world([]core.RouteVendor{retry})
+	e := &route.Engine{Gate: &gate{}, Rand: func() float64 { return 0 },
+		Sleep: func(context.Context, time.Duration) error { return context.DeadlineExceeded }}
+	f := &fakeSend{queue: map[string][]*core.VendorError{"v1": {declined}}}
+	err = e.Do(context.Background(), snap, r, core.RouteHints{}, f.send, func(core.Attempt) {})
+	if !errors.As(err, &vErr) || vErr.Declined != "" || len(f.sent) != 1 {
+		t.Fatalf("a wait cut short: err %#v, sent %v", err, f.sent)
 	}
 }
 

@@ -103,8 +103,8 @@ func (e *Engine) Do(ctx context.Context, snap *core.Snapshot, r *core.Resolved, 
 				}
 				if action == core.ActionRetry {
 					if wait, ok := e.retryWait(ctx, retries, att.Err.RetryAfter, cut); ok {
-						if e.sleep(ctx, wait) != nil {
-							return c.err()
+						if err := e.sleep(ctx, wait); err != nil {
+							return c.stopped(err)
 						}
 						continue
 					}
@@ -307,13 +307,14 @@ func hasVendor(route []core.Tier) bool {
 
 // callErr keeps what the call's error is made of: why each reported attempt
 // failed, the last reported error, the last error of an attempt that was sent,
-// and how many attempts were sent and how many of those the vendor declined.
+// the last attempt a vendor declined (VendorError.Declined), and whether an
+// attempt failed or was skipped for a reason a retry can change (open).
 type callErr struct {
 	tried    []string
 	last     *core.VendorError
 	lastSent *core.VendorError
-	sent     int
-	declined int
+	declined *core.VendorError
+	open     bool
 }
 
 func (c *callErr) add(att core.Attempt, sent bool) {
@@ -321,21 +322,39 @@ func (c *callErr) add(att core.Attempt, sent bool) {
 	c.last = att.Err
 	if sent {
 		c.lastSent = att.Err
-		c.sent++
-		if att.Err.Declined != "" {
-			c.declined++
-		}
 	}
+	switch {
+	case att.Err.Declined != "":
+		c.declined = att.Err
+	case !settled(att.Err.Kind):
+		c.open = true
+	}
+}
+
+// settled reports whether a failure of kind k, sent or not, says the vendor cannot serve the call as asked, which
+// no retry changes: unavailable (a request shape its adapter cannot send, or a model it does not serve), privacy,
+// bad_request and context_length. Every other kind can change: a 5xx, an open circuit, a limit, a budget, a
+// timeout, a vendor missing from the registry.
+func settled(k core.ErrorKind) bool {
+	switch k {
+	case core.ErrUnavailable, core.ErrPrivacy, core.ErrBadRequest, core.ErrContextLength:
+		return true
+	}
+	return false
 }
 
 // err is the call's error: the last sent attempt's error, or the last reported
 // one when none was sent. With more than one attempt it is a copy whose
-// message ends with why each target was dropped. The copy keeps the field the
-// vendor declined (Declined) only when every sent attempt was declined, since
-// the caller's answer depends on it: a call that one vendor declined and
-// another failed for its own reason, such as a 5xx, is that vendor's failure,
-// in either order, not a request that has to change. An attempt's own error is
+// message ends with why each target was dropped. An attempt's own error is
 // never changed, since its row was built from it.
+//
+// It keeps the field a vendor declined (Declined), which the caller's answer
+// depends on, only when no other attempt is open: every vendor the route
+// considered declined the call or could not serve it either (settled). Then
+// the error is the last declined attempt's, in any route order. A vendor that
+// failed or was skipped for a reason a retry can change, such as a 5xx or an
+// open circuit, might have served the call, so it is not a request that has
+// to change.
 func (c *callErr) err() error {
 	e := c.lastSent
 	if e == nil {
@@ -344,24 +363,33 @@ func (c *callErr) err() error {
 	if e == nil {
 		return &core.VendorError{Kind: core.ErrServer, Message: "bobr: no attempt was made"}
 	}
-	if len(c.tried) < 2 {
+	keep := c.declined != nil && !c.open
+	if keep {
+		e = c.declined
+	}
+	if len(c.tried) < 2 && (keep || e.Declined == "") {
 		return e
 	}
-	msg := "tried " + strings.Join(c.tried, ", ")
-	if e.Message != "" {
-		msg = e.Message + "; " + msg
+	msg := e.Message
+	if len(c.tried) > 1 {
+		msg = "tried " + strings.Join(c.tried, ", ")
+		if e.Message != "" {
+			msg = e.Message + "; " + msg
+		}
 	}
-	declined := ""
-	if c.sent > 0 && c.declined == c.sent {
-		declined = e.Declined
+	out := &core.VendorError{Kind: e.Kind, HTTPStatus: e.HTTPStatus, RetryAfter: e.RetryAfter, Message: msg}
+	if keep {
+		out.Declined = e.Declined
 	}
-	return &core.VendorError{Kind: e.Kind, HTTPStatus: e.HTTPStatus, RetryAfter: e.RetryAfter, Message: msg, Declined: declined}
+	return out
 }
 
 // stopped is the call's error when ctx ended before a try: the call's error
 // when an attempt was reported, else a timeout or a cancellation of its own.
+// The try ctx ended before was skipped for time, which a retry can change.
 func (c *callErr) stopped(ctxErr error) error {
 	if len(c.tried) > 0 {
+		c.open = true
 		return c.err()
 	}
 	kind := core.ErrCanceled

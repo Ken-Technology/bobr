@@ -159,6 +159,9 @@ func transcribeRequest(contentType string, body []byte) (*core.TranscribeRequest
 		}
 		req.TimestampGranularities = slices.Concat(form.Values["timestamp_granularities[]"], form.Values["timestamp_granularities"])
 		req.DetectLanguage = slices.Concat(form.Values["detect_language[]"], form.Values["detect_language"])
+		if slices.Equal(req.DetectLanguage, []string{"false"}) { // Deepgram's boolean off is no list, as in JSON
+			req.DetectLanguage = nil
+		}
 	case "application/json":
 		var top map[string]json.RawMessage
 		if json.Unmarshal(body, &top) != nil || top == nil {

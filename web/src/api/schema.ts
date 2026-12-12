@@ -955,7 +955,10 @@ export interface paths {
          *     language from, such as `en`, `es` and `fr`, instead of one `language`.
          *     The `deepgram` adapter sends it as Deepgram's `detect_language`, so each
          *     channel is transcribed in the language detected on it; vendors with no
-         *     such option detect among every language they know.
+         *     such option detect among every language they know. Deepgram's own
+         *     boolean form reads the same in JSON and the form: `true` is the one
+         *     code `true`, detecting among every language Deepgram knows, so it is
+         *     refused next to `language` too, and `false` is no list at all.
          *
          *     Limits: the body is read up to `BOBR_MEDIA_MAX_BYTES` (100 MiB by
          *     default, never above `BOBR_BODY_BUDGET`); a larger body answers 413.
@@ -9731,7 +9734,7 @@ export interface components {
             diarize?: boolean;
             /** @description One transcript per audio channel (a bobr extension); only vendors that can split channels serve it, the others answer unavailable. */
             multichannel?: boolean;
-            /** @description The languages the vendor picks the audio's language from (a bobr extension), one field per language; not with language. */
+            /** @description The languages the vendor picks the audio's language from (a bobr extension), one field per language; not with language. A lone detect_language=true is the one code true, Deepgram's detection among every language it knows, and a lone detect_language=false is no list at all. */
             "detect_language[]"?: string[];
         } & {
             [key: string]: unknown;
@@ -9755,8 +9758,8 @@ export interface components {
             diarize?: boolean;
             /** @description One transcript per audio channel; only vendors that can split channels serve it, the others answer unavailable. */
             multichannel?: boolean;
-            /** @description The languages the vendor picks the audio's language from, such as en, es and fr; not with language. */
-            detect_language?: string[];
+            /** @description The languages the vendor picks the audio's language from, such as en, es and fr; not with language. Deepgram's own boolean form is taken too: true is the one code true, which the deepgram adapter sends as Deepgram's boolean, detecting among every language it knows, so it is not with language either; false is no list at all. */
+            detect_language?: string[] | boolean;
         } & {
             [key: string]: unknown;
         };

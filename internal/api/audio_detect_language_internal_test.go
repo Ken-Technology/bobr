@@ -99,4 +99,9 @@ func TestTranscribeRequestDetectLanguageBoolean(t *testing.T) {
 	if _, _, err := transcribeRequest(ct, body); err == nil || err.Error() != "send language or detect_language, not both" {
 		t.Errorf("form language=en detect_language=true: %v, want send language or detect_language, not both", err)
 	}
+	// The form's false is no list, as JSON's is, so it goes with language too.
+	ct, body = form("language", "en", "detect_language", "false")
+	if req, _, err := transcribeRequest(ct, body); err != nil || req.DetectLanguage != nil || req.Language != "en" {
+		t.Errorf("form language=en detect_language=false: %v %v, want language en and no list", req, err)
+	}
 }

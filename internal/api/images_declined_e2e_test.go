@@ -18,12 +18,22 @@ import (
 // vendors behind the openai adapter, each its own tier, priced 0.04 an image.
 func declinedImageRoute(t *testing.T) (srv *servertest.Server, hostA, hostB *fakevendor.Vendor) {
 	t.Helper()
+	return imageRoute(t, "openai", "openai")
+}
+
+// imageRoute is declinedImageRoute with host-a on adapter a and host-b on adapter b: openai or wire.
+func imageRoute(t *testing.T, a, b string) (srv *servertest.Server, hostA, hostB *fakevendor.Vendor) {
+	t.Helper()
 	srv = servertest.Start(t)
 	hosts := map[string]*fakevendor.Vendor{}
-	for _, name := range []string{"host-a", "host-b"} {
+	for name, adapter := range map[string]string{"host-a": a, "host-b": b} {
 		fv := fakevendor.Start(t)
 		fv.Key = "k-" + name
-		srv.MustCLI(t, "vendor", "add", name, "--adapter", "openai", "--base-url", fv.URL+"/v1")
+		base := fv.URL + "/v1"
+		if adapter == "wire" {
+			base = fv.URL + "/wire"
+		}
+		srv.MustCLI(t, "vendor", "add", name, "--adapter", adapter, "--base-url", base)
 		srv.MustCLI(t, "vendor", "key", "set", name, "--value", "k-"+name)
 		hosts[name] = fv
 	}
@@ -185,6 +195,91 @@ func TestImageDeclinedWithAnOutageIs5xx(t *testing.T) {
 				}
 				if r.Status != "error" || r.ErrorKind != want || r.Usage.Facts[core.FactDeclined] != declined {
 					t.Errorf("row of %s: %+v, want kind %s", r.Vendor, r, want)
+				}
+			}
+		})
+	}
+}
+
+// A call that host-a declines while host-b is skipped before sending, its circuit open, is not the caller's bad input
+// either: host-b might serve it once its circuit closes. So the caller gets a 5xx, never 400 bad_request. Five calls
+// that host-b fails with a 500 open its circuit; the sixth is skipped there.
+func TestImageDeclinedWithACircuitSkipIs5xx(t *testing.T) {
+	srv, hostA, hostB := declinedImageRoute(t)
+	const opens = 5 // the gate's straight failures that open a circuit
+	for range opens + 1 {
+		hostA.Script(fakevendor.Reply{Status: http.StatusBadRequest, Path: "/v1/images/generations", Contains: "16:9",
+			Body: `{"error":{"message":"Unknown parameter: 'aspect_ratio'.","type":"invalid_request_error","param":"aspect_ratio","code":"unknown_parameter"}}`})
+	}
+	for range opens {
+		hostB.Script(fakevendor.Reply{Status: http.StatusInternalServerError, Path: "/v1/images/generations",
+			Body: `{"error":{"message":"The server had an error.","type":"server_error"}}`})
+	}
+	call := func() (*http.Response, []byte) {
+		return srv.Do(t, "POST", "/v1/images/generations", `{"model":"img-f","prompt":"p","aspect_ratio":"16:9"}`,
+			core.HeaderOperation, "art.shape")
+	}
+	for i := range opens {
+		if resp, body := call(); resp.StatusCode < 500 {
+			t.Fatalf("call %d: %d %s, want a 5xx", i+1, resp.StatusCode, body)
+		}
+	}
+	resp, body := call()
+	if resp.StatusCode < 500 || strings.Contains(string(body), "bad_request") {
+		t.Fatalf("caller got %d x-should-retry=%s %s, want a 5xx", resp.StatusCode, resp.Header.Get(core.HeaderShouldRetry), body)
+	}
+	if a, b := len(hostA.Requests()), len(hostB.Requests()); a != opens+1 || b != opens {
+		t.Fatalf("host-a got %d requests, host-b %d; want %d and %d", a, b, opens+1, opens)
+	}
+	rows := rowsOf(t, srv, resp)
+	if len(rows) != 2 {
+		t.Fatalf("rows %+v, want two attempts", rows)
+	}
+	for _, r := range rows {
+		ok := r.Vendor == "host-a" && r.Status == "error" && r.ErrorKind == core.ErrUnavailable && r.Usage.Facts[core.FactDeclined] == "aspect_ratio" ||
+			r.Vendor == "host-b" && r.ErrorKind == core.ErrCircuitOpen
+		if !ok {
+			t.Errorf("row of %s: %+v", r.Vendor, r)
+		}
+	}
+}
+
+// A call that one host declines while the other cannot take the request's shape at all, a wire vendor that takes no
+// aspect_ratio and is skipped before any call, has no vendor that could serve it as asked, however often it is
+// retried: the caller gets 400 bad_request with the declining host's message, in either route order.
+func TestImageDeclinedWithAShapeSkipIs400(t *testing.T) {
+	for _, adapters := range [][2]string{{"openai", "wire"}, {"wire", "openai"}} {
+		t.Run(adapters[0]+" then "+adapters[1], func(t *testing.T) {
+			srv, hostA, hostB := imageRoute(t, adapters[0], adapters[1])
+			declining, skipped := hostA, hostB
+			if adapters[0] == "wire" {
+				declining, skipped = hostB, hostA
+			}
+			declining.Script(fakevendor.Reply{Status: http.StatusBadRequest, Path: "/v1/images/generations", Contains: "16:9",
+				Body: `{"error":{"message":"Unknown parameter: 'aspect_ratio'.","type":"invalid_request_error","param":"aspect_ratio","code":"unknown_parameter"}}`})
+			resp, body := srv.Do(t, "POST", "/v1/images/generations", `{"model":"img-f","prompt":"p","aspect_ratio":"16:9"}`,
+				core.HeaderOperation, "art.shape")
+			var answer struct {
+				Error struct{ Message, Code string } `json:"error"`
+			}
+			if err := json.Unmarshal(body, &answer); err != nil {
+				t.Fatalf("%d %s: %v", resp.StatusCode, body, err)
+			}
+			if resp.StatusCode != http.StatusBadRequest || resp.Header.Get(core.HeaderShouldRetry) != "false" ||
+				answer.Error.Code != "bad_request" || !strings.Contains(answer.Error.Message, "Unknown parameter: 'aspect_ratio'") {
+				t.Fatalf("caller got %d x-should-retry=%s %s", resp.StatusCode, resp.Header.Get(core.HeaderShouldRetry), body)
+			}
+			if d, s := len(declining.Requests()), len(skipped.Requests()); d != 1 || s != 0 {
+				t.Fatalf("the declining host got %d requests, the skipped one %d; want 1 and 0", d, s)
+			}
+			rows := rowsOf(t, srv, resp)
+			if len(rows) != 2 {
+				t.Fatalf("rows %+v, want two attempts", rows)
+			}
+			for _, r := range rows {
+				declined := r.Status == "error" && r.Usage.Facts[core.FactDeclined] == "aspect_ratio"
+				if r.ErrorKind != core.ErrUnavailable || !declined && r.Status != "refused" {
+					t.Errorf("row of %s: %+v", r.Vendor, r)
 				}
 			}
 		})
