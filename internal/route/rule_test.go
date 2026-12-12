@@ -6,7 +6,7 @@ package route_test
 import (
 	"context"
 	"errors"
-	"strconv"
+	"slices"
 	"testing"
 
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -24,9 +24,15 @@ func (f routerFunc) Do(ctx context.Context, _ *core.Snapshot, _ *core.Resolved, 
 // router inside it left a vendor out for a reason a retry can change (Opened), or when an attempt of any run failed
 // for one, and keeps it when every vendor declined. It never adds the field back, and leaves the error of a
 // committed attempt as it is. Each attempt reaches the caller as it was reported.
+//
+// Every attempt is on one vendor, v1, and Rule reads no tier or rule: a 429 before a decline from the same vendor,
+// and a vendor left out where the route would not have reached it, past a stop, drop the field too. Both are
+// accepted limits: the caller gets a 5xx a retry may not change, never a 400 a retry could.
 func TestRuleDropsDeclinedWhenAVendorIsOpen(t *testing.T) {
 	declined := &core.VendorError{Kind: core.ErrUnavailable, HTTPStatus: 400, Declined: "aspect_ratio", Message: "Unknown parameter"}
 	outage := &core.VendorError{Kind: core.ErrServer, HTTPStatus: 500, Message: "down"}
+	limit := &core.VendorError{Kind: core.ErrRateLimit, HTTPStatus: 429, Message: "slow down"}
+	bad := &core.VendorError{Kind: core.ErrBadRequest, HTTPStatus: 400, Message: "bad request"}
 	plain := &core.VendorError{Kind: core.ErrUnavailable, HTTPStatus: 400, Message: "Unknown parameter"}
 	for _, tc := range []struct {
 		name      string
@@ -40,6 +46,8 @@ func TestRuleDropsDeclinedWhenAVendorIsOpen(t *testing.T) {
 		{"every vendor declined", false, []*core.VendorError{declined, declined}, false, declined, true, true},
 		{"a vendor left out", true, []*core.VendorError{declined}, false, declined, false, false},
 		{"a 5xx in an earlier run", false, []*core.VendorError{outage, declined}, false, declined, false, false},
+		{"a 429, then a decline from the same vendor", false, []*core.VendorError{limit, declined}, false, declined, false, false},
+		{"a vendor left out past a stop", true, []*core.VendorError{declined, bad}, false, declined, false, false},
 		{"dropped inside, nothing open", false, []*core.VendorError{declined}, false, plain, false, true},
 		{"committed", true, []*core.VendorError{declined}, true, declined, true, true},
 	} {
@@ -49,8 +57,8 @@ func TestRuleDropsDeclinedWhenAVendorIsOpen(t *testing.T) {
 				if tc.opened {
 					route.Opened(ctx)
 				}
-				for i, e := range tc.atts { // each attempt on a vendor of its own
-					onAttempt(core.Attempt{Target: core.Target{Vendor: "v" + strconv.Itoa(i+1)}, Err: e, Committed: tc.committed && i == len(tc.atts)-1})
+				for i, e := range tc.atts {
+					onAttempt(core.Attempt{Target: core.Target{Vendor: "v1"}, Err: e, Committed: tc.committed && i == len(tc.atts)-1})
 				}
 				return tc.ret
 			})
@@ -80,65 +88,30 @@ func TestRuleDropsDeclinedWhenAVendorIsOpen(t *testing.T) {
 	route.Opened(context.Background()) // with no Rule around it, Opened does nothing
 }
 
-// TestRuleCountsTargetsAndUnreachedEntries: an earlier failure a retry can change keeps the call open only while
-// its target never declined the field, and an entry a router left out of a tier (LeftOut) keeps it open only where
-// the engine would have reached it: not in or after the tier where a stop rule ended the call, nor in a tier a
-// next_tier rule left, after a failure no retry changes. Opened counts wherever the vendor is.
-func TestRuleCountsTargetsAndUnreachedEntries(t *testing.T) {
+// TestRuleAfterAViaChatEntrysRateLimit, on the real route engine: the route is v1's img-1 through chat, then v1's
+// img-1 as an images entry, the same vendor, vendor model and key. The via-chat entry answers a 429 and the images
+// entry declines a field the caller set. The via-chat entry sends that field another way and may serve the call on
+// a retry, so the call's error keeps no Declined (the caller gets a 5xx, not 400 bad_request).
+func TestRuleAfterAViaChatEntrysRateLimit(t *testing.T) {
 	declined := &core.VendorError{Kind: core.ErrUnavailable, HTTPStatus: 400, Declined: "aspect_ratio", Message: "Unknown parameter"}
 	limit := &core.VendorError{Kind: core.ErrRateLimit, HTTPStatus: 429, Message: "slow down"}
-	bad := &core.VendorError{Kind: core.ErrBadRequest, HTTPStatus: 400, Message: "bad request"}
-	stop := map[core.ErrorKind]core.Action{core.ErrUnavailable: core.ActionStop}
-	nextTier := map[core.ErrorKind]core.Action{core.ErrUnavailable: core.ActionNextTier}
-	type att struct {
-		vendor, model string
-		tier          int
-		on            map[core.ErrorKind]core.Action
-		err           *core.VendorError
+	snap, r := world([]core.RouteVendor{{Vendor: "v1", VendorModel: "img-1", Via: core.TypeChat}},
+		[]core.RouteVendor{{Vendor: "v1", VendorModel: "img-1"}})
+	r.ModelName, r.Model.Types = "img-1", []core.OperationType{core.TypeImage}
+	send := func(_ context.Context, tg core.Target) core.Attempt {
+		if tg.Via == core.TypeChat {
+			return core.Attempt{Target: tg, Err: limit}
+		}
+		return core.Attempt{Target: tg, Err: declined}
 	}
-	for _, tc := range []struct {
-		name   string
-		left   []int // the tiers LeftOut marks
-		opened bool
-		atts   []att
-		keep   bool
-	}{
-		{"a 429 then a decline from the same target", nil, false, []att{{"v1", "m", 0, nil, limit}, {"v1", "m", 0, nil, declined}}, true},
-		{"a decline then a 429 from the same target", nil, false, []att{{"v1", "m", 0, nil, declined}, {"v1", "m", 0, nil, limit}}, true},
-		{"a 429 from the same vendor's other model", nil, false, []att{{"v1", "m2", 0, nil, limit}, {"v1", "m", 0, nil, declined}}, false},
-		{"a 429 from another vendor", nil, false, []att{{"v2", "m", 0, nil, limit}, {"v1", "m", 0, nil, declined}}, false},
-		{"left out of a tier the call walked", []int{1}, false, []att{{"v1", "m", 0, nil, declined}, {"v2", "m", 2, nil, declined}}, false},
-		{"left out past a stop", []int{2}, false, []att{{"v1", "m", 0, nil, declined}, {"v2", "m", 1, nil, bad}}, true},
-		{"left out before a stop", []int{0}, false, []att{{"v1", "m", 1, nil, declined}, {"v2", "m", 2, stop, declined}}, false},
-		{"left out of the tier a stop ended", []int{2}, false, []att{{"v1", "m", 1, nil, declined}, {"v2", "m", 2, stop, declined}}, true},
-		{"left out of a tier next_tier left", []int{0}, false, []att{{"v1", "m", 0, nextTier, declined}, {"v2", "m", 1, nil, declined}}, true},
-		{"left out of another tier than next_tier left", []int{1}, false, []att{{"v1", "m", 0, nextTier, declined}, {"v2", "m", 2, nil, declined}}, false},
-		{"a 429 then a stop", nil, false, []att{{"v2", "m", 0, nil, limit}, {"v1", "m", 1, nil, bad}, {"v3", "m", 1, nil, declined}}, false},
-		{"opened, then a stop", nil, true, []att{{"v1", "m", 0, nil, declined}, {"v2", "m", 1, nil, bad}}, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			inner := routerFunc(func(ctx context.Context, onAttempt func(core.Attempt)) error {
-				for _, tier := range tc.left {
-					route.LeftOut(ctx, tier)
-				}
-				if tc.opened {
-					route.Opened(ctx)
-				}
-				for _, a := range tc.atts {
-					onAttempt(core.Attempt{Target: core.Target{Vendor: a.vendor, VendorModel: a.model, Tier: a.tier,
-						Route: core.RouteVendor{Vendor: a.vendor, On: a.on}}, Err: a.err})
-				}
-				return declined
-			})
-			err := route.Rule(inner).Do(context.Background(), nil, nil, core.RouteHints{}, nil, func(core.Attempt) {})
-			var ve *core.VendorError
-			if !errors.As(err, &ve) {
-				t.Fatalf("err %v, want a *core.VendorError", err)
-			}
-			if got := ve.Declined != ""; got != tc.keep {
-				t.Fatalf("err %#v, want Declined kept %v", ve, tc.keep)
-			}
-		})
+	var kinds []core.ErrorKind
+	err := route.Rule(&route.Engine{Gate: &gate{}, Rand: func() float64 { return 0 }}).Do(context.Background(), snap, r,
+		core.RouteHints{}, send, func(a core.Attempt) { kinds = append(kinds, a.Err.Kind) })
+	if want := []core.ErrorKind{core.ErrRateLimit, core.ErrUnavailable}; !slices.Equal(kinds, want) {
+		t.Fatalf("attempts %v, want %v", kinds, want)
 	}
-	route.LeftOut(context.Background(), 0) // with no Rule around it, LeftOut does nothing
+	var ve *core.VendorError
+	if !errors.As(err, &ve) || ve.Declined != "" || ve.Kind != core.ErrUnavailable {
+		t.Fatalf("err %#v, want the decline without Declined", err)
+	}
 }
