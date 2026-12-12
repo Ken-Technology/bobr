@@ -295,6 +295,27 @@ describe('trace view: side panel', () => {
     expect([...s4.querySelectorAll('.tv-attrs dt')].map((dt) => dt.textContent)).toEqual(['a.first', 'm.middle', 'z.last']);
   });
 
+  it('a span that dropped attributes with capture off says how many, and no note when it dropped none', async () => {
+    const record = { ...S4, attributes: { 'gen_ai.agent.name': 'support-bot' }, dropped_attributes: 3 };
+    const { user } = renderWithApp({
+      routes: [spanRoute(S4.span_id, { span: record, text_format: 'none', input: null, output: null, truncated: false, media: [] }), ...fixtures],
+      hash: HASH,
+    });
+    await user.click(pick(row(await tree(), 3)));
+    const s4 = await panel('retrieval');
+    expect(await within(s4).findByText('3 attributes not kept: capture is off for this step')).toBeTruthy();
+    expect([...s4.querySelectorAll('.tv-attrs dt')].map((dt) => dt.textContent)).toEqual(['gen_ai.agent.name']);
+    cleanup();
+    const again = renderWithApp({
+      routes: [spanRoute(S4.span_id, { span: { ...S4, dropped_attributes: 0 }, text_format: 'none', input: null, output: null, truncated: false, media: [] }), ...fixtures],
+      hash: HASH,
+    });
+    await again.user.click(pick(row(await tree(), 3)));
+    const plain = await panel('retrieval');
+    expect(await within(plain).findByText('No text is stored for this step')).toBeTruthy();
+    expect(plain.querySelector('.tv-dropped')).toBeNull();
+  });
+
   it('a span that is not stored shows its message and no retry', async () => {
     const gone: FixtureRoute = {
       method: 'GET', path: `/admin/v1/traces/${AGENT_TRACE}/spans/${S4.span_id}`,

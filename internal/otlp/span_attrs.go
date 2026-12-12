@@ -265,8 +265,10 @@ func readMetadata(s *spanIn) (meta map[string]string, took map[string]bool) {
 		for _, prefix := range spanFamilies[fam.Name].Metadata {
 			for _, attrs := range []Attrs{s.own, s.resource} {
 				var names []string // sorted after the filter: a span holds up to 512 attributes
+				// A name capture off does not keep is left to readAttributes, which drops and counts it.
 				for name := range attrs {
-					if len(name) <= maxAttrsTotal && strings.HasPrefix(name, prefix) && !fieldAttr(name) && !textAttr(name) {
+					if len(name) <= maxAttrsTotal && strings.HasPrefix(name, prefix) && !fieldAttr(name) && !textAttr(name) &&
+						s.keep.allows(name) {
 						names = append(names, name)
 					}
 				}
@@ -282,6 +284,9 @@ func readMetadata(s *spanIn) (meta map[string]string, took map[string]bool) {
 		for _, name := range spanFamilies[fam.Name].MetadataJSON {
 			var b bytes.Buffer // compact, so a nested value is kept without its spaces
 			var obj map[string]json.RawMessage
+			if !s.keep.allows(name) {
+				continue
+			}
 			if v := cmp.Or(s.own[name], s.resource[name]); len(v) > maxParse || json.Compact(&b, []byte(v)) != nil ||
 				json.Unmarshal(b.Bytes(), &obj) != nil || obj == nil {
 				continue
@@ -311,10 +316,10 @@ func jsonText(raw json.RawMessage) string {
 }
 
 // readAttributes answers every attribute not in used, not text, not a cost, not bobr.call_id or
-// bobr.sensitive: the span's own under their names, the resource's as "resource.<name>".
-func readAttributes(s *spanIn, used map[string]bool) map[string]string {
-	var out map[string]string
-	total := 0
+// bobr.sensitive: the span's own under their names, the resource's as "resource.<name>". While capture is off
+// it keeps only the names s.keep allows, and answers how many others it dropped.
+func readAttributes(s *spanIn, used map[string]bool) (out map[string]string, dropped int) {
+	total, full := 0, false
 	for _, src := range []struct {
 		attrs  Attrs
 		prefix string
@@ -324,11 +329,19 @@ func readAttributes(s *spanIn, used map[string]bool) map[string]string {
 				name == attrBobrCallID || name == attrBobrSensitive { // a key that never fits is not read: all spans share it
 				continue
 			}
+			if !s.keep.allows(name) {
+				dropped++
+				continue
+			}
+			if full { // past the limit only what capture off drops is still counted
+				continue
+			}
 			raw := src.attrs[name]
 			k, v := keepKey(src.prefix+name, maxAttrsTotal), keep(raw, maxAttrValue)
 			size := len(k) + max(len(v), min(len(raw), maxAttrValue)) // a value the redactor shortened counts what it read
 			if total+size > maxAttrsTotal {
-				return out
+				full = true
+				continue
 			}
 			if out == nil {
 				out = map[string]string{}
@@ -336,22 +349,27 @@ func readAttributes(s *spanIn, used map[string]bool) map[string]string {
 			out[k], total = v, total+size
 		}
 	}
-	return out
+	return out, dropped
 }
 
-// readEvents answers the span's first 128 events with the allow-listed attributes.
-func readEvents(s *spanIn) []core.SpanEvent {
+// readEvents answers the span's first 128 events with the allow-listed attributes. While capture is off it keeps
+// only the names s.keep allows too, and answers how many others it dropped.
+func readEvents(s *spanIn) (out []core.SpanEvent, dropped int) {
 	evs := s.raw.GetEvents()
 	if len(evs) == 0 {
-		return nil
+		return nil, 0
 	}
-	out := make([]core.SpanEvent, 0, min(len(evs), maxEvents))
+	out = make([]core.SpanEvent, 0, min(len(evs), maxEvents))
 	for _, ev := range evs[:min(len(evs), maxEvents)] {
 		e := core.SpanEvent{Name: fieldText(ev.GetName()), At: unixNano(ev.GetTimeUnixNano())}
 		a := Attrs{}
 		addAttrs(a, ev.GetAttributes())
 		for _, k := range eventAttrs {
 			if v, ok := a[k]; ok {
+				if !s.keep.allows(k) {
+					dropped++
+					continue
+				}
 				if e.Attributes == nil {
 					e.Attributes = map[string]string{}
 				}
@@ -360,5 +378,5 @@ func readEvents(s *spanIn) []core.SpanEvent {
 		}
 		out = append(out, e)
 	}
-	return out
+	return out, dropped
 }

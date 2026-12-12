@@ -25,21 +25,21 @@ const (
 	spanColumnList = `project, trace_id, span_id, id, parent_span_id, name, type, kind, started_at, ended_at,
   latency_ms, status, error_type, level, service, operation, tool, agent, model, call_id, via_gateway,
   trace_name, user_id, session_id, tenant, environment, release, version, tags, trace_metadata,
-  attributes, events, has_text, sensitive, caller, received_at`
+  attributes, events, dropped_attributes, has_text, sensitive, caller, received_at`
 )
 
 const insertSpans = `INSERT INTO spans (` + spanColumnList + `)
 SELECT r.project, r.trace_id, r.span_id, r.id, r.parent_span_id, r.name, r.type, r.kind, r.started_at, r.ended_at,
   r.latency_ms, r.status, r.error_type, r.level, r.service, r.operation, r.tool, r.agent, r.model, r.call_id, r.via_gateway,
   r.trace_name, r.user_id, r.session_id, r.tenant, r.environment, r.release, r.version,
-  ARRAY(SELECT jsonb_array_elements_text(r.tags)), r.trace_metadata, r.attributes, r.events,
+  ARRAY(SELECT jsonb_array_elements_text(r.tags)), r.trace_metadata, r.attributes, r.events, r.dropped_attributes,
   r.has_text, r.sensitive, r.caller, r.received_at
 FROM jsonb_to_recordset($1::jsonb) AS r(project text, trace_id text, span_id text, id uuid, parent_span_id text,
   name text, type text, kind text, started_at timestamptz, ended_at timestamptz, latency_ms bigint, status text,
   error_type text, level text, service text, operation text, tool text, agent text, model text, call_id uuid,
   via_gateway boolean, trace_name text, user_id text, session_id text, tenant text, environment text,
   release text, version text, tags jsonb, trace_metadata jsonb, attributes jsonb, events jsonb,
-  has_text boolean, sensitive boolean, caller text, received_at timestamptz)
+  dropped_attributes integer, has_text boolean, sensitive boolean, caller text, received_at timestamptz)
 ON CONFLICT DO NOTHING`
 
 // spanRow is one span as insertSpans reads it: core.SpanRecord field for field (so a field added there fails
@@ -78,10 +78,12 @@ type spanRow struct {
 	TraceMetadata map[string]string `json:"trace_metadata"`
 	Attributes    map[string]string `json:"attributes"`
 	Events        []core.SpanEvent  `json:"events"`
-	HasText       bool              `json:"has_text"`
-	Sensitive     bool              `json:"sensitive"`
-	Caller        string            `json:"caller"`
-	ReceivedAt    time.Time         `json:"received_at"`
+	// A count of what capture off dropped, never a name or a value.
+	DroppedAttributes int       `json:"dropped_attributes"`
+	HasText           bool      `json:"has_text"`
+	Sensitive         bool      `json:"sensitive"`
+	Caller            string    `json:"caller"`
+	ReceivedAt        time.Time `json:"received_at"`
 }
 
 func toSpanRow(r core.SpanRecord) spanRow {
@@ -160,7 +162,7 @@ func traceSpans(ctx context.Context, q querier, project, traceID string) ([]core
 		if err := rows.Scan(&r.Project, &r.TraceID, &r.SpanID, &r.ID, &r.ParentSpanID, &r.Name, &r.Type, &r.Kind,
 			&r.StartedAt, &r.EndedAt, &r.LatencyMS, &r.Status, &r.ErrorType, &r.Level, &r.Service, &r.Operation,
 			&r.Tool, &r.Agent, &r.Model, &r.CallID, &r.ViaGateway, &r.TraceName, &r.UserID, &r.SessionID, &r.Tenant,
-			&r.Environment, &r.Release, &r.Version, &r.Tags, &meta, &attrs, &events, &r.HasText, &r.Sensitive,
+			&r.Environment, &r.Release, &r.Version, &r.Tags, &meta, &attrs, &events, &r.DroppedAttributes, &r.HasText, &r.Sensitive,
 			&r.Caller, &r.ReceivedAt); err != nil {
 			return nil, err
 		}

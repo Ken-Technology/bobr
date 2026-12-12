@@ -31,6 +31,7 @@ type spanIn struct {
 	ownCall   bool          // it carries bobr.call_id: bobr's own span sent back, never stored
 	sensitive bool          // decided by spanSensitivity
 	drop      bool          // set by filterSpans
+	keep      *keepSet      // capture is off for the span: the attributes it keeps; nil keeps every one
 }
 
 // attrs is the span's attributes as task 08's Span holds them: the resource's, then the span's over them. The
@@ -89,9 +90,13 @@ func (in *Ingester) keepSpans(ctx context.Context, req core.IngestInput, snap *c
 		return err
 	}
 	written, recs := make([]*spanIn, 0, len(cands)), make([]core.SpanRecord, 0, len(cands))
+	allow := newKeepSet(ts.KeepAttributes)
 	for _, s := range cands {
 		if s.drop {
 			continue
+		}
+		if captureOff(snap, req.Project, s) {
+			s.keep = allow // capture off keeps no free text: only the allowlist's attributes
 		}
 		rec := mapSpanRecord(s)
 		rec.ID, rec.Project, rec.Caller = rowID(req.Project, s.span), req.Project, req.Caller

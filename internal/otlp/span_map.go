@@ -16,7 +16,9 @@ import (
 // events, by the families' span rules in span_families.go. Text never reaches a column.
 
 // mapSpanRecord maps a kept span to its row in spans: every field read from its attributes, status
-// and events. keepSpans sets ID, Project, Caller, ReceivedAt, ViaGateway, Sensitive, CallID and
+// and events. While capture is off for the span (s.keep set), its attributes, trace metadata and event
+// attributes hold only the names the capture-off allowlist keeps (span_allow.go), and DroppedAttributes counts
+// the rest. keepSpans sets ID, Project, Caller, ReceivedAt, ViaGateway, Sensitive, CallID and
 // HasText after it, so it leaves those.
 //
 // The name goes through clip (control characters dropped, as Postgres refuses NUL, and cut to maxText, 256
@@ -86,8 +88,10 @@ func mapSpanRecord(s *spanIn) core.SpanRecord {
 	for name := range took {
 		used[name] = true
 	}
-	rec.Attributes = readAttributes(s, used)
-	rec.Events = readEvents(s)
+	var droppedAttrs, droppedEvents int
+	rec.Attributes, droppedAttrs = readAttributes(s, used)
+	rec.Events, droppedEvents = readEvents(s)
+	rec.DroppedAttributes = droppedAttrs + droppedEvents
 	return rec
 }
 

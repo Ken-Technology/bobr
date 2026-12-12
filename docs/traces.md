@@ -75,6 +75,7 @@ An app on a Langfuse SDK can send its traces to bobr instead. Set `LANGFUSE_HOST
 ## Privacy
 
 - **Text follows capture.** A span's text is kept only when capture is on for the span's operation, resolved as for a call. It is stored encrypted, as a capture under the span's id, for the project's `capture_days` (0 means 30). See [Capture, sensitive and zero-retention calls](concepts/capture-and-sensitive-calls.md). Text never goes to a log line, and goes to a column only as search words when `search_text` is on. A model-call span's text is its ledger row's capture.
+- **Capture off keeps only known attributes.** An app can put user text into any attribute: a session title that starts with the user's first message, a tool's argument, `gen_ai.prompt`. So with capture off for a span, bobr keeps an attribute, a trace metadata entry or an event attribute only when its name is on the [capture-off allowlist](#the-capture-off-allowlist). It drops every other one, and the span's `dropped_attributes` counts them. The count is a number only: bobr keeps no name or value of a dropped attribute. The span's fields stay as they are: name, type, status, times, operation, tool, agent, model, user, session, tenant, trace name, environment, release, version and tags. So the trace filters work the same. With capture on, attributes are kept as sent, apart from text and cost attributes, which never become attributes.
 - **Sensitive spans keep no text.** A span is sensitive when any of these holds:
   - its ledger row is sensitive;
   - its operation is sensitive;
@@ -99,6 +100,7 @@ The trace store has its own settings, `observability.traces`, and `bobr traces s
 | `max_spans_per_trace` | `--max-spans` | 10000 | spans kept per trace, 1 to 100000 |
 | `disabled` | `--disable`, `--enable` | false | keep no spans. Ingest of ledger rows works as before. |
 | `search_text` | `--search-text on`, `--search-text off` | off | full-text search over span and call text ([Search the text](#search-the-text)) |
+| `keep_attributes` | `--keep-attribute <name>` (repeat it), `--no-keep-attributes` | none | attribute names that spans keep while capture is off, beside the [capture-off allowlist](#the-capture-off-allowlist). Each entry is an exact name, or a prefix that ends in `.`, at most 200 entries of 1 to 256 bytes, with no spaces and no `*`. `--keep-attribute` replaces the list. No effect while capture is on. |
 
 ```sh
 bobr traces settings --keep-days 30 --sample 0.5 --reason "smaller store"
@@ -110,6 +112,28 @@ A span the store does not keep is counted, in this order:
 3. `span_dropped_limit`: dropped by the trace's span limit. Two requests at once can pass the limit by at most one request's spans.
 
 A span sent again is `span_duplicate`, and a stored one is `span_stored`. Sampling, the window and the limit never drop a ledger row, because rows are written first. `bobr otel status` shows today's count of each, next to the ledger rows' funnel, and `/metrics` counts them per process as `bobr_trace_spans_total`.
+
+### The capture-off allowlist
+
+While capture is off for a span, it keeps only the attributes, trace metadata entries and event attributes whose names are on this list, or on the project's `keep_attributes`:
+
+- **bobr's own attributes:** every name that starts with `bobr.`, such as `bobr.metadata.<key>`. `bobr.input` and `bobr.output` are text, so they are never attributes.
+- **The resource:** `service.name`, `service.version`, `service.namespace`, `service.instance.id`, `deployment.environment`, `deployment.environment.name`, `telemetry.sdk.name`, `telemetry.sdk.language`, `telemetry.sdk.version`, `telemetry.auto.version`, `telemetry.distro.name`, `telemetry.distro.version`, `otel.scope.name`, `otel.scope.version`, `otel.library.name`, `otel.library.version`, `host.name`, `host.id`, `host.arch`, `host.type`, `os.type`, `os.name`, `os.version`, `process.pid`, `process.runtime.name`, `process.runtime.version`, `process.executable.name`, `container.id`, `container.name`, `container.image.name`, `container.image.tag`, `container.runtime`, `k8s.cluster.name`, `k8s.namespace.name`, `k8s.node.name`, `k8s.pod.name`, `k8s.pod.uid`, `k8s.container.name`, `k8s.deployment.name`, `k8s.replicaset.name`, `k8s.statefulset.name`, `k8s.daemonset.name`, `k8s.job.name`, `k8s.cronjob.name`, `cloud.provider`, `cloud.platform`, `cloud.region`, `cloud.availability_zone`, `cloud.account.id`, `faas.name`, `faas.version`, `faas.trigger`, `faas.coldstart`.
+- **Span kind, status and errors:** `span.kind`, `otel.span.kind`, `otel.status_code`, `status.code`, `error.type`, `exception.type`, `http.request.method`, `http.response.status_code`, `http.method`, `http.status_code`, `http.route`, `rpc.system`, `rpc.service`, `rpc.method`, `rpc.grpc.status_code`, `server.address`, `server.port`, `network.protocol.name`, `network.protocol.version`, `url.scheme`. A URL, a query or a statement is not on it.
+- **GenAI attributes with no content:** `gen_ai.system`, `gen_ai.provider.name`, `gen_ai.operation.name`, `gen_ai.output.type`, `gen_ai.request.model`, `gen_ai.request.max_tokens`, `gen_ai.request.temperature`, `gen_ai.request.top_p`, `gen_ai.request.top_k`, `gen_ai.request.frequency_penalty`, `gen_ai.request.presence_penalty`, `gen_ai.request.seed`, `gen_ai.request.choice.count`, `gen_ai.request.encoding_formats`, `gen_ai.response.model`, `gen_ai.response.id`, `gen_ai.response.finish_reasons`, `gen_ai.conversation.id`, `gen_ai.agent.id`, `gen_ai.agent.name`, `gen_ai.agent.version`, `gen_ai.tool.name`, `gen_ai.tool.call.id`, `gen_ai.tool.type`, `gen_ai.data_source.id`, `gen_ai.embeddings.dimension.count`, `gen_ai.token.type`, `gen_ai.evaluation.name`, `gen_ai.evaluation.score.value`, `gen_ai.evaluation.score.label`, `gen_ai.openai.request.service_tier`, `gen_ai.openai.response.service_tier`, `gen_ai.openai.response.system_fingerprint`, and every name that starts with `gen_ai.usage.`. Prompts, completions, messages, tool arguments and results, and descriptions are not on it.
+- **Other instrumentations' kinds, names and counts:** `openinference.span.kind`, `traceloop.span.kind`, `traceloop.entity.name`, `traceloop.workflow.name`, `llm.request.type`, `llm.model_name`, `llm.provider`, `llm.system`, `ai.operationId`, `ai.model.id`, `ai.model.provider`, `ai.response.id`, `ai.response.model`, `ai.response.finishReason`, `ai.toolCall.name`, `ai.toolCall.id`, `ai.telemetry.functionId`, `langfuse.observation.type`, `langfuse.observation.level`, and every name that starts with `llm.token_count.`, `llm.usage.` or `ai.usage.`.
+- **Common ids, names, counts and durations:** `user.id`, `enduser.id`, `session.id`, `tenant.id`, `request.id`, `tool.name`, `code.function`, `code.function.name`, `code.namespace`, `code.lineno`, `code.line.number`, `thread.id`, `duration`, `duration_ms`, `retry.count`, `http.request.resend_count`.
+- **Every attribute bobr reads into a field** of a span or a ledger row, apart from costs: the model, token counts, finish reason, operation, tool, agent, user, session, tenant, trace name, environment, release, version and tags, as each [attribute family](observability.md#spans-in) names them. These include `langfuse.trace.name`, `langfuse.user.id`, `langfuse.session.id`, `langfuse.trace.tags` and `traceloop.association.properties.customer_id`.
+
+So with capture off, `langfuse.trace.metadata.<key>`, `traceloop.association.properties.<key>` and OpenInference's `metadata` are dropped unless `keep_attributes` names them, and `meta.<key>` in a trace filter finds only the metadata a span kept. A span's text attributes are never kept as attributes, whatever the list says. With capture off they are not stored at all.
+
+To keep more, name the attributes you know hold no user text:
+
+```sh
+bobr traces settings --keep-attribute app.step --keep-attribute langfuse.trace.metadata. --reason "keep the step and the metadata with capture off"
+```
+
+### Per span
 
 Per span, bobr reads at most 512 attributes and cuts names and field values to 256 bytes. Each side of the text is cut to 1 MiB. The request limits are those of [Spans in](observability.md#limits). Every hour a job deletes the traces older than `keep_days`, with their spans, summaries, comments and media. A comment on a session goes once the comment is older than `keep_days` and the session has had nothing in that time: no trace of it ended and no call of it started in the last `keep_days`. So a comment dated long ago, such as an imported one, stays while its session is active, and goes `keep_days` after the session's last trace or call, even when the session's calls (ledger rows, which are never deleted) remain.
 

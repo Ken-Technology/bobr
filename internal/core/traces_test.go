@@ -25,7 +25,7 @@ func TestTraceSettingsValid(t *testing.T) {
 		t.Fatalf("decoded %+v", tr)
 	}
 	for _, edge := range []string{`{"keep_days":1}`, `{"keep_days":3650}`, `{"sample":1}`, `{"max_spans_per_trace":1}`,
-		`{"max_spans_per_trace":100000}`, `{}`} {
+		`{"max_spans_per_trace":100000}`, `{}`, `{"keep_attributes":["app.step","app.flags.","` + strings.Repeat("a", 256) + `"]}`} {
 		if _, err := DecodeSpec(KindSettings, json.RawMessage(`{"observability":{"traces":`+edge+`}}`)); err != nil {
 			t.Errorf("%s: %v", edge, err)
 		}
@@ -44,6 +44,20 @@ func TestTraceSettingsInvalid(t *testing.T) {
 		{"max_spans_per_trace 100001", `{"max_spans_per_trace":100001}`,
 			"observability.traces.max_spans_per_trace: must be from 1 to 100000 (0 or absent means 10000), got 100001"},
 		{"unknown field", `{"keep":3}`, `unknown field "keep"`},
+		{"keep_attributes empty entry", `{"keep_attributes":[""]}`, "observability.traces.keep_attributes[0]: must be 1 to 256 bytes, got 0"},
+		{"keep_attributes long entry", `{"keep_attributes":["` + strings.Repeat("a", 257) + `"]}`,
+			"observability.traces.keep_attributes[0]: must be 1 to 256 bytes, got 257"},
+		{"keep_attributes space", `{"keep_attributes":["app.step","app step"]}`,
+			`observability.traces.keep_attributes[1]: must hold no spaces or control characters, got "app step"`},
+		{"keep_attributes control", `{"keep_attributes":["app\u0000step"]}`,
+			`observability.traces.keep_attributes[0]: must hold no spaces or control characters`},
+		{"keep_attributes wildcard", `{"keep_attributes":["app.*"]}`,
+			`observability.traces.keep_attributes[0]: takes an exact attribute name or a prefix ending in ".", not a wildcard, got "app.*"`},
+		{"keep_attributes leading dot", `{"keep_attributes":[".step"]}`,
+			`observability.traces.keep_attributes[0]: must not start with ".", got ".step"`},
+		{"keep_attributes twice", `{"keep_attributes":["app.","app."]}`, `observability.traces.keep_attributes[1]: "app." is listed twice`},
+		{"keep_attributes too many", `{"keep_attributes":[` + strings.TrimSuffix(strings.Repeat(`"a",`, 201), ",") + `]}`,
+			"observability.traces.keep_attributes: holds at most 200 entries, got 201"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			_, err := DecodeSpec(KindSettings, json.RawMessage(`{"observability":{"traces":`+c.traces+`}}`))
@@ -280,8 +294,9 @@ func init() {
 	sample := 0.25
 	event := SpanEvent{Name: "retry", At: t0, Attributes: map[string]string{"attempt": "2"}}
 	contractCases = append(contractCases,
-		contractCase{name: "TraceSettings", value: TraceSettings{Disabled: true, KeepDays: 30, Sample: &sample, MaxSpansPerTrace: 500, SearchText: true},
-			keys: "disabled keep_days sample max_spans_per_trace search_text", always: ""},
+		contractCase{name: "TraceSettings", value: TraceSettings{Disabled: true, KeepDays: 30, Sample: &sample, MaxSpansPerTrace: 500, SearchText: true,
+			KeepAttributes: []string{"app.step"}},
+			keys: "disabled keep_days sample max_spans_per_trace search_text keep_attributes", always: ""},
 		contractCase{name: "SpanRecord",
 			value: SpanRecord{ID: "01900000-0000-7000-8000-000000000001", Project: "p", TraceID: "0af7651916cd43dd8448eb211c80319c",
 				SpanID: "b7ad6b7169203331", ParentSpanID: "00f067aa0ba902b7", Name: "lookup_order", Type: SpanTypeTool, Kind: "internal",
@@ -290,10 +305,10 @@ func init() {
 				CallID: "01900000-0000-7000-8000-000000000002", ViaGateway: true, TraceName: "reply", UserID: "user-7",
 				SessionID: "sess-42", Tenant: "t1", Environment: "staging", Release: "1.4.0", Version: "v2", Tags: []string{"vip"},
 				TraceMetadata: map[string]string{"plan": "pro"}, Attributes: map[string]string{"http.status_code": "504"},
-				Events: []SpanEvent{event}, HasText: true, Sensitive: true, Caller: "agent-key", ReceivedAt: t1},
+				Events: []SpanEvent{event}, DroppedAttributes: 2, HasText: true, Sensitive: true, Caller: "agent-key", ReceivedAt: t1},
 			keys: "id trace_id span_id parent_span_id name type kind started_at ended_at latency_ms status error_type level service " +
 				"operation tool agent model call_id via_gateway trace_name user_id session_id tenant environment release version tags " +
-				"trace_metadata attributes events has_text sensitive caller received_at",
+				"trace_metadata attributes events dropped_attributes has_text sensitive caller received_at",
 			always: "id trace_id span_id parent_span_id name type kind started_at ended_at latency_ms status level has_text sensitive received_at"},
 		contractCase{name: "SpanEvent", value: event, keys: "name at attributes", always: "name at"},
 		contractCase{name: "SpanText",

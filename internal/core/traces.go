@@ -3,7 +3,13 @@
 
 package core
 
-import "time"
+import (
+	"fmt"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+)
 
 // The agent trace store's shared types: the settings block observability.traces, the span row and its
 // vocabulary, the trace, session and user summaries, comments, media, deletions, the trace filter's keys, and
@@ -19,12 +25,17 @@ type TraceSettings struct {
 	// SearchText indexes the words of span and call text for the trace list's text, input and output keys; false
 	// by default.
 	SearchText bool `json:"search_text,omitempty"`
+	// KeepAttributes extends the attributes a span keeps while capture is off for it, beside the built-in list:
+	// each entry an exact attribute name, or a prefix ending in ".". It has no effect while capture is on.
+	KeepAttributes []string `json:"keep_attributes,omitempty"`
 }
 
-// The trace settings' defaults.
+// The trace settings' defaults and limits.
 const (
 	DefaultTraceKeepDays    = 90
 	DefaultMaxSpansPerTrace = 10000
+	MaxKeepAttributes       = 200 // entries of keep_attributes
+	MaxKeepAttributeBytes   = 256 // bytes of one entry
 )
 
 // EffectiveTraces answers the trace settings with every default filled in. nil settings give the defaults.
@@ -56,6 +67,26 @@ func (t *TraceSettings) validate(p *problems) {
 	}
 	if t.MaxSpansPerTrace != 0 && (t.MaxSpansPerTrace < 1 || t.MaxSpansPerTrace > 100000) {
 		p.add("observability.traces.max_spans_per_trace", "must be from 1 to 100000 (0 or absent means 10000), got %d", t.MaxSpansPerTrace)
+	}
+	if len(t.KeepAttributes) > MaxKeepAttributes {
+		p.add("observability.traces.keep_attributes", "holds at most %d entries, got %d", MaxKeepAttributes, len(t.KeepAttributes))
+	}
+	seen := map[string]bool{}
+	for i, a := range t.KeepAttributes {
+		field := fmt.Sprintf("observability.traces.keep_attributes[%d]", i)
+		switch {
+		case a == "" || len(a) > MaxKeepAttributeBytes:
+			p.add(field, "must be 1 to %d bytes, got %d", MaxKeepAttributeBytes, len(a))
+		case strings.ContainsFunc(a, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) || !utf8.ValidString(a):
+			p.add(field, "must hold no spaces or control characters, got %q", a)
+		case strings.Contains(a, "*"):
+			p.add(field, "takes an exact attribute name or a prefix ending in \".\", not a wildcard, got %q", a)
+		case strings.HasPrefix(a, "."):
+			p.add(field, "must not start with \".\", got %q", a)
+		case seen[a]:
+			p.add(field, "%q is listed twice", a)
+		}
+		seen[a] = true
 	}
 }
 
@@ -160,10 +191,13 @@ type SpanRecord struct {
 	TraceMetadata map[string]string `json:"trace_metadata,omitempty"`
 	Attributes    map[string]string `json:"attributes,omitempty"`
 	Events        []SpanEvent       `json:"events,omitempty"`
-	HasText       bool              `json:"has_text"`
-	Sensitive     bool              `json:"sensitive"`
-	Caller        string            `json:"caller,omitempty"` // the ingesting key's name
-	ReceivedAt    time.Time         `json:"received_at"`
+	// DroppedAttributes counts the attributes, trace metadata and event attributes the span did not keep because
+	// capture was off for it and their names are not on the capture-off allowlist. Never their names or values.
+	DroppedAttributes int       `json:"dropped_attributes,omitempty"`
+	HasText           bool      `json:"has_text"`
+	Sensitive         bool      `json:"sensitive"`
+	Caller            string    `json:"caller,omitempty"` // the ingesting key's name
+	ReceivedAt        time.Time `json:"received_at"`
 }
 
 // SpanEvent is one event of a span: its name, time and a short allow-list of attributes.
