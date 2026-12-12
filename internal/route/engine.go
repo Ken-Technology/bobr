@@ -13,6 +13,7 @@ import (
 	"math/rand/v2"
 	"runtime/debug"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -35,6 +36,9 @@ const MaxWeight = 1_000_000
 // tier keeps the reserve. A cut or skipped attempt is a timeout that moves on
 // to the next vendor, whatever its rule, and never counts toward a circuit.
 // So does an attempt that declined a field the caller set (VendorError.Declined).
+//
+// A route vendor with retry_ms (RouteVendor.RetryMS) retries by that budget instead of MaxRetries and MaxWait:
+// its waits in one call, over every run of the engine inside Rule, take at most retry_ms in all.
 type Engine struct {
 	Gate       core.Gate
 	MaxRetries int                                              // retries of one target in one call; 0 means 2, below 0 means none
@@ -70,6 +74,7 @@ func (e *Engine) Do(ctx context.Context, snap *core.Snapshot, r *core.Resolved, 
 		return core.Errorf(core.ErrInvalid, "model %s has no route", r.ModelName)
 	}
 	reserveAt, last := reserveFor(ctx, r.Model.Route, h.Reserve)
+	waited := waitsOf(ctx)
 	var c callErr
 	for tier, tr := range r.Model.Route {
 		var cut time.Time // when an attempt on this tier ends to keep the reserve; zero for none
@@ -105,7 +110,8 @@ func (e *Engine) Do(ctx context.Context, snap *core.Snapshot, r *core.Resolved, 
 					action = core.ActionNextVendor
 				}
 				if action == core.ActionRetry {
-					if wait, ok := e.retryWait(ctx, retries, att.Err.RetryAfter, cut); ok {
+					if wait, ok := e.retryWait(ctx, rv, retries, att.Err.RetryAfter, cut, waited.of(rv)); ok {
+						waited.add(rv, wait)
 						if err := e.sleep(ctx, wait); err != nil {
 							return c.stopped(err)
 						}
@@ -215,28 +221,48 @@ func reserveFor(ctx context.Context, route []core.Tier, reserve time.Duration) (
 	return at, last
 }
 
-// retryWait is the wait before retry number retries+1 of one target, and
-// whether that retry may be made: under MaxRetries, a wait of at most MaxWait,
-// and a wait that ends before the call's deadline and before cut, when set.
-func (e *Engine) retryWait(ctx context.Context, retries int, retryAfter time.Duration, cut time.Time) (time.Duration, bool) {
-	maxRetries, maxWait := e.MaxRetries, e.MaxWait
-	if maxRetries == 0 {
-		maxRetries = 2
-	}
-	if maxWait == 0 {
-		maxWait = 10 * time.Second
-	}
-	if retries >= maxRetries {
-		return 0, false
-	}
-	wait := retryAfter
-	if wait <= 0 {
-		// The backoff, with a jitter of plus or minus 20%, so calls that failed together do not retry together.
-		b := 250 * time.Millisecond << retries
-		wait = b*4/5 + time.Duration(e.rand()*float64(b*2/5))
-	}
-	if wait > maxWait {
-		return 0, false
+// The backoff of a route vendor with retry_ms: from budgetFirst, doubling up to budgetMax.
+const (
+	budgetFirst = time.Second
+	budgetMax   = 30 * time.Second
+)
+
+// retryWait is the wait before retry number retries+1 of rv, and whether that retry may be made: a wait that
+// ends before the call's deadline and before cut, when set, and by rv's budget when it sets retry_ms, else under
+// MaxRetries and at most MaxWait.
+//
+// With retry_ms, waited is what rv's retries waited so far in the call. The wait is the backoff, from budgetFirst
+// doubling up to budgetMax, cut to what is left of the budget, or retryAfter when that is longer; a retryAfter
+// longer than what is left makes no retry.
+func (e *Engine) retryWait(ctx context.Context, rv core.RouteVendor, retries int, retryAfter time.Duration, cut time.Time, waited time.Duration) (time.Duration, bool) {
+	var wait time.Duration
+	if rv.RetryMS > 0 {
+		left := time.Duration(rv.RetryMS)*time.Millisecond - waited
+		if left <= 0 {
+			return 0, false
+		}
+		wait = max(retryAfter, min(e.jitter(min(budgetFirst<<min(retries, 5), budgetMax)), left))
+		if wait > left {
+			return 0, false
+		}
+	} else {
+		maxRetries, maxWait := e.MaxRetries, e.MaxWait
+		if maxRetries == 0 {
+			maxRetries = 2
+		}
+		if maxWait == 0 {
+			maxWait = 10 * time.Second
+		}
+		if retries >= maxRetries {
+			return 0, false
+		}
+		wait = retryAfter
+		if wait <= 0 {
+			wait = e.jitter(250 * time.Millisecond << retries)
+		}
+		if wait > maxWait {
+			return 0, false
+		}
 	}
 	if dl, ok := ctx.Deadline(); ok && time.Until(dl) <= wait {
 		return 0, false
@@ -245,6 +271,55 @@ func (e *Engine) retryWait(ctx context.Context, retries int, retryAfter time.Dur
 		return 0, false
 	}
 	return wait, true
+}
+
+// jitter is backoff b moved by up to 20% either way, so calls that failed together do not retry together.
+func (e *Engine) jitter(b time.Duration) time.Duration {
+	return b*4/5 + time.Duration(e.rand()*float64(b*2/5))
+}
+
+// waitsKey is the context key of a call's retryWaits (Rule).
+type waitsKey struct{}
+
+// retryWaits is what the retries of each route vendor with retry_ms waited so far in one call, by entry. Rule
+// keeps one for the whole call, so a router inside that runs the engine again does not start its budget over.
+type retryWaits struct {
+	mu sync.Mutex
+	by map[string]time.Duration
+}
+
+// waitsOf is the call's retryWaits from ctx (Rule), or a new one for this run when no Rule is around the engine.
+func waitsOf(ctx context.Context) *retryWaits {
+	if w, ok := ctx.Value(waitsKey{}).(*retryWaits); ok {
+		return w
+	}
+	return &retryWaits{}
+}
+
+// waitKey names a route entry across runs: a run can reorder the route, and a pool or a tenant key copies it.
+func waitKey(rv core.RouteVendor) string {
+	return rv.Vendor + "\x00" + rv.VendorModel + "\x00" + rv.Credential + "\x00" + rv.LaneOf() + "\x00" + rv.ServiceTier
+}
+
+func (w *retryWaits) of(rv core.RouteVendor) time.Duration {
+	if rv.RetryMS <= 0 {
+		return 0
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.by[waitKey(rv)]
+}
+
+func (w *retryWaits) add(rv core.RouteVendor, d time.Duration) {
+	if rv.RetryMS <= 0 {
+		return
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.by == nil {
+		w.by = map[string]time.Duration{}
+	}
+	w.by[waitKey(rv)] += d
 }
 
 func (e *Engine) rand() float64 {

@@ -409,6 +409,9 @@ const SpeedFast = "fast"
 // still loads.
 const MaxTimeoutMS = 3_600_000
 
+// MaxRetryMS is the most a route vendor's retry_ms may be: one hour.
+const MaxRetryMS = 3_600_000
+
 // RouteVendor is one vendor in a route tier.
 type RouteVendor struct {
 	Vendor      string               `json:"vendor"`
@@ -441,6 +444,11 @@ type RouteVendor struct {
 	// deadline. For a stream it runs up to the first chunk. A write sets at
 	// most MaxTimeoutMS.
 	TimeoutMS int `json:"timeout_ms,omitempty"`
+	// RetryMS is how long, in all, the waits before this entry's retries (an On rule that says ActionRetry) may
+	// take in one live call. Set, the retries have no count limit: the backoff starts at 1 s and doubles up to 30 s,
+	// a longer Retry-After wins, and the last wait is cut to what is left. 0 means two retries, each waiting at most
+	// 10 s. A write sets 0 to MaxRetryMS, and only on an entry with a retry rule.
+	RetryMS int `json:"retry_ms,omitempty"`
 	// PromptCacheRules is how this vendor's own prompt cache behaves; nil means DefaultPromptCacheRules
 	// of the vendor's adapter. It is apart from Capabilities.PromptCache, which only says whether the
 	// model caches at all.
@@ -456,6 +464,16 @@ type RouteVendor struct {
 	Privacy    *VendorPrivacy `json:"privacy,omitempty"`
 	Credential string         `json:"credential,omitempty"`
 	Send       *SendExtra     `json:"send,omitempty"`
+}
+
+// Retries reports whether an On rule of the entry says ActionRetry.
+func (rv RouteVendor) Retries() bool {
+	for _, a := range rv.On {
+		if a == ActionRetry {
+			return true
+		}
+	}
+	return false
 }
 
 // LaneOf is the entry's lane: LaneSync when Lane is "".
@@ -1180,6 +1198,12 @@ func (rv *RouteVendor) validate(p *problems, field string) {
 	}
 	if rv.TimeoutMS < 0 {
 		p.add(field+".timeout_ms", "must be >= 0")
+	}
+	switch {
+	case rv.RetryMS < 0 || rv.RetryMS > MaxRetryMS:
+		p.add(field+".retry_ms", "must be from 0 to %d (one hour)", MaxRetryMS)
+	case rv.RetryMS > 0 && !rv.Retries():
+		p.add(field+".retry_ms", "needs an on rule that says retry: it bounds those retries' waits")
 	}
 	if rv.MaxTokens < 0 || rv.MaxTokens > MaxEntryMaxTokens {
 		p.add(field+".max_tokens", "must be from 0 (no bound) to %d", MaxEntryMaxTokens)
