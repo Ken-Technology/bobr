@@ -307,14 +307,12 @@ func hasVendor(route []core.Tier) bool {
 
 // callErr keeps what the call's error is made of: why each reported attempt
 // failed, the last reported error, the last error of an attempt that was sent,
-// the last attempt a vendor declined (VendorError.Declined), and whether an
-// attempt failed or was skipped for a reason a retry can change (open).
+// and what decides whether it keeps the field a vendor declined (Declines).
 type callErr struct {
 	tried    []string
 	last     *core.VendorError
 	lastSent *core.VendorError
-	declined *core.VendorError
-	open     bool
+	Declines
 }
 
 func (c *callErr) add(att core.Attempt, sent bool) {
@@ -323,11 +321,26 @@ func (c *callErr) add(att core.Attempt, sent bool) {
 	if sent {
 		c.lastSent = att.Err
 	}
+	c.Add(att.Err)
+}
+
+// Declines decides whether a failed call's error keeps the field a vendor declined (VendorError.Declined): it
+// keeps the last error a vendor declined, and whether a vendor failed or was skipped for a reason a retry can
+// change (open). The engine counts one run's attempts with it. A router around the engine that runs it more than
+// once, or drops a vendor before it runs, counts the whole call with one of its own and rules on the last run's
+// error with Apply.
+type Declines struct {
+	declined *core.VendorError
+	open     bool
+}
+
+// Add counts the error of one failed attempt, sent or not.
+func (d *Declines) Add(e *core.VendorError) {
 	switch {
-	case att.Err.Declined != "":
-		c.declined = att.Err
-	case !settled(att.Err.Kind):
-		c.open = true
+	case e.Declined != "":
+		d.declined = e
+	case !settled(e.Kind):
+		d.open = true
 	}
 }
 
@@ -341,6 +354,33 @@ func settled(k core.ErrorKind) bool {
 		return true
 	}
 	return false
+}
+
+// Open counts a vendor the call did not try for a reason a retry can change, such as its time running out or a
+// spent budget.
+func (d *Declines) Open() { d.open = true }
+
+// keep reports whether the call's error keeps Declined: a vendor declined the call, and none is open.
+func (d *Declines) keep() bool { return d.declined != nil && !d.open }
+
+// Apply is err, a call's error built from part of what d counted, ruled on by all of it: a copy without Declined
+// when a vendor is open, or a copy of the last declined error when err has no Declined and no vendor is open.
+// Any other err comes back as it is.
+func (d *Declines) Apply(err error) error {
+	var ve *core.VendorError
+	if !errors.As(err, &ve) {
+		return err
+	}
+	switch keep := d.keep(); {
+	case keep && ve.Declined == "":
+		out := *d.declined
+		return &out
+	case !keep && ve.Declined != "":
+		out := *ve
+		out.Declined = ""
+		return &out
+	}
+	return err
 }
 
 // err is the call's error: the last sent attempt's error, or the last reported
@@ -363,7 +403,7 @@ func (c *callErr) err() error {
 	if e == nil {
 		return &core.VendorError{Kind: core.ErrServer, Message: "bobr: no attempt was made"}
 	}
-	keep := c.declined != nil && !c.open
+	keep := c.keep()
 	if keep {
 		e = c.declined
 	}
@@ -389,7 +429,7 @@ func (c *callErr) err() error {
 // The try ctx ended before was skipped for time, which a retry can change.
 func (c *callErr) stopped(ctxErr error) error {
 	if len(c.tried) > 0 {
-		c.open = true
+		c.Open()
 		return c.err()
 	}
 	kind := core.ErrCanceled
