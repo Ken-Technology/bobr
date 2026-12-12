@@ -133,7 +133,8 @@ func TestListenStaticQueryWins(t *testing.T) {
 }
 
 // detect_language goes as one pair per language, in the caller's order, and changes nothing the meter reads. A
-// vendor's static detect_language wins, as for any field.
+// vendor's static detect_language wins, as for any field, and so does a static language: Deepgram's detection
+// would override it, so a caller could otherwise move a vendor pinned to English to another language.
 func TestListenDetectLanguage(t *testing.T) {
 	for _, c := range []struct {
 		static map[string]string
@@ -141,6 +142,7 @@ func TestListenDetectLanguage(t *testing.T) {
 	}{
 		{nil, "detect_language=en&detect_language=es&detect_language=fr&model=nova-3&multichannel=true&smart_format=true&utterances=true"},
 		{map[string]string{"detect_language": "true"}, "detect_language=true&model=nova-3&multichannel=true&smart_format=true&utterances=true"},
+		{map[string]string{"language": "en"}, "language=en&model=nova-3&multichannel=true&smart_format=true&utterances=true"},
 	} {
 		srv := newRecorder(t, 200, jsonHead(), golden(t, "listen_multichannel_answer.json"))
 		req := &core.TranscribeRequest{Media: core.MediaInput{URL: "https://example.com/call.mp3"}, Multichannel: true,
@@ -154,6 +156,28 @@ func TestListenDetectLanguage(t *testing.T) {
 		}
 		if out.Usage.Units != 25 || out.Channels[0].Language != "en" {
 			t.Fatalf("answer %+v", out)
+		}
+	}
+}
+
+// A vendor's static language=en is the vendor's pin: a caller's detect_language list is not sent with it, as a
+// caller's own language is not, so Deepgram never detects another language on that vendor.
+func TestListenStaticLanguageBeatsDetectLanguage(t *testing.T) {
+	static := map[string]string{"language": "en"}
+	for _, c := range []struct {
+		req  core.TranscribeRequest
+		want string
+	}{
+		{core.TranscribeRequest{DetectLanguage: []string{"es", "fr"}}, "language=en&model=nova-3&smart_format=true"},
+		{core.TranscribeRequest{Language: "es"}, "language=en&model=nova-3&smart_format=true"},
+	} {
+		srv := newRecorder(t, 200, jsonHead(), golden(t, "listen_answer.json"))
+		c.req.Media = core.MediaInput{URL: "https://example.com/call.mp3"}
+		if _, err := New(srv.Client()).Transcribe(context.Background(), target(srv.URL, "nova-3", static), &c.req); err != nil {
+			t.Fatal(err)
+		}
+		if got := srv.one(t); got.RawQuery != c.want {
+			t.Fatalf("language %q, detect_language %q: query %s, want %s", c.req.Language, c.req.DetectLanguage, got.RawQuery, c.want)
 		}
 	}
 }

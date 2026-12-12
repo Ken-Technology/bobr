@@ -88,8 +88,11 @@ func (a *Adapter) Transcribe(ctx context.Context, t core.Target, req *core.Trans
 		pairs = append(pairs, [2]string{"multichannel", "true"})
 	}
 	q := query(t, pairs...)
-	// Deepgram takes detect_language once per language. A vendor's static detect_language wins, as for any field.
-	if _, static := t.VendorSpec.Query["detect_language"]; !static {
+	// Deepgram takes detect_language once per language. A vendor's static detect_language wins, as for any field,
+	// and so does a static language: Deepgram's detection would override it, so the caller's list is not sent.
+	_, staticDetect := t.VendorSpec.Query["detect_language"]
+	_, staticLanguage := t.VendorSpec.Query["language"]
+	if !staticDetect && !staticLanguage {
 		for _, l := range req.DetectLanguage {
 			q.Add("detect_language", l)
 		}

@@ -77,7 +77,7 @@ curl -s "$BOBR_URL/v1/audio/transcriptions" -H "Authorization: Bearer $BOBR_KEY"
 
 `detect_language` lists the languages the vendor picks the audio's language from, instead of one `language`: an array in JSON (`"detect_language": ["en", "es", "fr"]`), one `-F detect_language=...` per language in the form. It lists at most 16 codes of 1 to 32 bytes, and a call that also sends `language` is refused `invalid`.
 
-- `deepgram` sends one `detect_language` query parameter per code, so Deepgram transcribes the audio (each channel, on a multichannel call) in the language it detected among them, and the answer's `language` (and each channel's) is that language. Its units stay the audio's seconds. A `deepgram` vendor whose static `query` sets `detect_language` sends that instead.
+- `deepgram` sends one `detect_language` query parameter per code, so Deepgram transcribes the audio (each channel, on a multichannel call) in the language it detected among them, and the answer's `language` (and each channel's) is that language. Its units stay the audio's seconds. A `deepgram` vendor whose static `query` sets `detect_language` sends that instead, and one whose static `query` sets `language` sends no list at all: Deepgram's detection would override that `language`, as a caller's own `language` never can.
 - `openai`, `elevenlabs` and `wire` take no list: without `language` they detect among every language they know. A `mapped` vendor's mapping reads it as `req.detect_language`.
 
 **Speech.** The answer is the whole audio, buffered, with the `Content-Type` of its format (`audio/mpeg` for the default `mp3`):
