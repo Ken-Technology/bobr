@@ -6,6 +6,7 @@ package api_test
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -309,5 +310,63 @@ func TestImageFieldIgnoredByHostIsSuccess(t *testing.T) {
 	row := oneRow(t, srv, resp)
 	if row.Status != "ok" || row.Usage.Units != 1 || row.CostUSD != 0.04 {
 		t.Fatalf("row %+v", row)
+	}
+}
+
+// A budget that holds host-a back or drops it leaves the rule above as it is, over every vendor of the call: host-a's
+// budget is spent by one call it serves, so the next call goes to host-b first, then to host-a, held back by a soft
+// budget, or never to host-a, dropped by a hard one. A 5xx before the held-back host declines, or the hard budget's
+// drop (the budget resets), answers a 5xx; when the held-back host declines too, the caller gets 400 bad_request.
+func TestImageDeclinedAcrossBudgetPasses(t *testing.T) {
+	refuse := fakevendor.Reply{Status: http.StatusBadRequest, Path: "/v1/images/generations", Contains: "16:9",
+		Body: `{"error":{"message":"Unknown parameter: 'aspect_ratio'.","type":"invalid_request_error","param":"aspect_ratio","code":"unknown_parameter"}}`}
+	outage := fakevendor.Reply{Status: http.StatusInternalServerError, Path: "/v1/images/generations", Contains: "16:9",
+		Body: `{"error":{"message":"The server had an error.","type":"server_error"}}`}
+	const soft, hard = `{"match":{"vendor":["host-a"]},"metric":"calls","limit":1}`, `{"match":{"vendor":["host-a"]},"metric":"calls","limit":1,"hard":true}`
+	for _, tc := range []struct {
+		name         string
+		budget       string
+		hostA, hostB fakevendor.Reply
+		status       int // 400, or 0 for a 5xx
+		tried        []string
+	}{
+		{"soft budget, 5xx then held-back decline", soft, refuse, outage, 0, []string{"host-b", "host-a"}},
+		{"soft budget, decline then held-back decline", soft, refuse, refuse, http.StatusBadRequest, []string{"host-b", "host-a"}},
+		{"hard budget drop, then decline", hard, refuse, refuse, 0, []string{"host-b"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv, hostA, hostB := declinedImageRoute(t)
+			putBudget(t, srv, "host-a-cap", tc.budget)
+			srv.WaitBudgetState(t)
+			if resp, body := srv.Do(t, "POST", "/v1/images/generations", `{"model":"img-f","prompt":"p"}`,
+				core.HeaderOperation, "art.shape"); resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderVendor) != "host-a" {
+				t.Fatalf("the call that spends host-a's budget: %d from %q: %s", resp.StatusCode, resp.Header.Get(core.HeaderVendor), body)
+			}
+			hostA.Script(tc.hostA)
+			hostB.Script(tc.hostB)
+			resp, body := srv.Do(t, "POST", "/v1/images/generations", `{"model":"img-f","prompt":"p","aspect_ratio":"16:9"}`,
+				core.HeaderOperation, "art.shape")
+			var answer struct {
+				Error struct{ Code string } `json:"error"`
+			}
+			if err := json.Unmarshal(body, &answer); err != nil {
+				t.Fatalf("%d %s: %v", resp.StatusCode, body, err)
+			}
+			switch {
+			case tc.status == http.StatusBadRequest && (resp.StatusCode != http.StatusBadRequest || answer.Error.Code != "bad_request"):
+				t.Fatalf("caller got %d %s, want 400 bad_request", resp.StatusCode, body)
+			case tc.status == 0 && (resp.StatusCode < 500 || answer.Error.Code == "bad_request"):
+				t.Fatalf("caller got %d x-should-retry=%s %s, want a 5xx", resp.StatusCode, resp.Header.Get(core.HeaderShouldRetry), body)
+			}
+			rows := rowsOf(t, srv, resp)
+			slices.SortFunc(rows, func(a, b core.CallRow) int { return a.Attempt - b.Attempt })
+			var tried []string
+			for _, r := range rows {
+				tried = append(tried, r.Vendor)
+			}
+			if !slices.Equal(tried, tc.tried) {
+				t.Fatalf("rows %+v, want attempts on %v", rows, tc.tried)
+			}
+		})
 	}
 }

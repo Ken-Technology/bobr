@@ -47,6 +47,9 @@ type routePlan struct {
 	// fewest first. The call runs on the next one, marked over, only when every attempt before it
 	// failed, so a soft budget never makes a call fail.
 	Later []laterRoute
+	// Dropped is set when a hard budget, spent or with its state unavailable, dropped an entry the call still
+	// runs without: the entry may serve the call once the budget resets.
+	Dropped bool
 
 	alert    *core.BudgetAlert // the over or blocked alert Do fires; nil for none
 	alertEnd time.Time         // the end of alert's window; zero for total
@@ -85,11 +88,15 @@ var testPlanHook func(budget string, unreadable bool) error
 // error (a block), or runs inner on the planned copy of the route, with each attempt marked. When every
 // attempt failed, and the last one's failure lets the call try another vendor, it runs inner again on
 // each route the plan held back (Later), in turn, marked over.
+//
+// When the plan held an entry back or dropped one, the error's Declined is ruled on by every attempt of the
+// call (route.Declines), not by the last run's alone: an entry a hard budget dropped, or one held back that
+// the call's time ran out before, counts as open, as the engine counts a vendor it skipped for its time.
 func (rt *router) Do(ctx context.Context, snap *core.Snapshot, r *core.Resolved, h core.RouteHints, send core.Send, onAttempt func(core.Attempt)) error {
 	if r == nil || !hasEnforced(snap) {
 		return rt.inner.Do(ctx, snap, r, h, send, onAttempt)
 	}
-	cp, mark, later, blocked, ok := rt.s.prepare(snap, r, h)
+	cp, mark, later, dropped, blocked, ok := rt.s.prepare(snap, r, h)
 	if !ok {
 		return rt.inner.Do(ctx, snap, r, h, send, onAttempt)
 	}
@@ -98,11 +105,18 @@ func (rt *router) Do(ctx context.Context, snap *core.Snapshot, r *core.Resolved,
 		return blocked.Err
 	}
 	var last *core.Attempt
+	var declines route.Declines
+	if dropped {
+		declines.Open()
+	}
 	run := func(c *core.Resolved, mark *core.BudgetMark) error {
 		wrapped := func(a core.Attempt) {
 			if rank(a.Budget) < rank(mark) {
 				m := *mark
 				a.Budget = &m
+			}
+			if a.Err != nil {
+				declines.Add(a.Err)
 			}
 			last = &a
 			onAttempt(a)
@@ -124,7 +138,13 @@ func (rt *router) Do(ctx context.Context, snap *core.Snapshot, r *core.Resolved,
 		c.Model.Route = l.Route
 		err = run(&c, l.Mark)
 	}
-	return err
+	if err == nil || len(later) == 0 && !dropped || last != nil && last.Committed {
+		return err
+	}
+	if ctx.Err() != nil {
+		declines.Open()
+	}
+	return declines.Apply(err)
 }
 
 // routeMarkKey is the context key of the budget router's mark for the attempts inner sends.
@@ -138,13 +158,13 @@ func routeMark(ctx context.Context) *core.BudgetMark {
 }
 
 // prepare plans the call and fires its alerts. It answers the copy of r to run, the mark for its
-// attempts and the routes held back for after it, or the one refused attempt of a block. ok is false
-// when planning panicked twice: the call then runs unchanged.
-func (s *Service) prepare(snap *core.Snapshot, r *core.Resolved, h core.RouteHints) (cp *core.Resolved, mark *core.BudgetMark, later []laterRoute, blocked *core.Attempt, ok bool) {
+// attempts, the routes held back for after it and whether a hard budget dropped an entry, or the one
+// refused attempt of a block. ok is false when planning panicked twice: the call then runs unchanged.
+func (s *Service) prepare(snap *core.Snapshot, r *core.Resolved, h core.RouteHints) (cp *core.Resolved, mark *core.BudgetMark, later []laterRoute, dropped bool, blocked *core.Attempt, ok bool) {
 	defer func() {
 		if p := recover(); p != nil {
 			s.log.Error("budget: the router wrapper panicked; the call runs unchanged", "call_id", h.CallID, "panic", fmt.Sprint(p))
-			cp, mark, later, blocked, ok = nil, nil, nil, nil, false
+			cp, mark, later, dropped, blocked, ok = nil, nil, nil, false, nil, false
 		}
 	}()
 	now := s.clock.Now()
@@ -155,7 +175,7 @@ func (s *Service) prepare(snap *core.Snapshot, r *core.Resolved, h core.RouteHin
 				"project", snap.Project, "call_id", h.CallID)
 		}
 		if plan, err = s.planUnreadable(snap, r, h.Tenant, now); err != nil {
-			return nil, nil, nil, nil, false
+			return nil, nil, nil, false, nil, false
 		}
 	}
 	if plan.alert != nil {
@@ -165,7 +185,7 @@ func (s *Service) prepare(snap *core.Snapshot, r *core.Resolved, h core.RouteHin
 		s.fire(unbucketedAlert(snap.Project, st.name, st.hash, st.spec, st.start), st.end)
 	}
 	if plan.Block != nil {
-		return nil, nil, nil, &core.Attempt{Target: blockTarget(snap, r.ModelName, plan.first), Err: plan.Block, Budget: plan.Mark}, true
+		return nil, nil, nil, false, &core.Attempt{Target: blockTarget(snap, r.ModelName, plan.first), Err: plan.Block, Budget: plan.Mark}, true
 	}
 	mark = plan.Mark
 	if r.BudgetSwitch != nil && (mark == nil || mark.Action == core.BudgetRerouted) {
@@ -176,7 +196,7 @@ func (s *Service) prepare(snap *core.Snapshot, r *core.Resolved, h core.RouteHin
 	}
 	c := *r
 	c.Model.Route = plan.Route
-	return &c, mark, plan.Later, nil, true
+	return &c, mark, plan.Later, plan.Dropped, nil, true
 }
 
 // planRoute is what the budgets do to one call's route, with no side effect: it fires nothing,
@@ -356,6 +376,7 @@ func (s *Service) plan(snap *core.Snapshot, r *core.Resolved, tenant string, now
 			left = append(left, e)
 		}
 	}
+	p.Dropped = len(dropped) > 0
 	if len(left) == 0 {
 		p.Route = copyRoute(route, func(int, int) bool { return false })
 		if act, ok := best(entries, func(st bucketState) bool { return st.spec.Hard && !st.unavailable }); ok && act.unbucketed {

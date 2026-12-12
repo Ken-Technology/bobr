@@ -1,0 +1,83 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package budget
+
+import (
+	"context"
+	"errors"
+	"reflect"
+	"testing"
+
+	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/route"
+)
+
+// openGate lets every target through.
+type openGate struct{}
+
+func (openGate) Allow(core.Target) (func(core.Usage, *core.VendorError), *core.VendorError) {
+	return func(core.Usage, *core.VendorError) {}, nil
+}
+
+// TestDeclinedAcrossBudgetPasses: when a budget holds fake-a back or drops it, the call's error keeps the field a
+// vendor declined (Declined, which the caller gets as 400 bad_request) only when no vendor of the whole call
+// could serve it after a retry, over every run of the route engine. A 5xx in the first run, a hard budget's drop,
+// or the call's time running out before the held-back run, each answers by the error's own kind instead, while a
+// held-back vendor that declines too, or cannot take the request's shape, keeps it.
+func TestDeclinedAcrossBudgetPasses(t *testing.T) {
+	declined := func() *core.VendorError {
+		return &core.VendorError{Kind: core.ErrUnavailable, HTTPStatus: 400, Declined: "aspect_ratio", Message: "Unknown parameter"}
+	}
+	outage := &core.VendorError{Kind: core.ErrServer, HTTPStatus: 500, Message: "down"}
+	shape := &core.VendorError{Kind: core.ErrUnavailable, NotSent: true, Message: "the adapter takes no aspect_ratio"}
+	const soft, hard = `{"match":{"vendor":["fake-a"]},"limit":3}`, `{"match":{"vendor":["fake-a"]},"limit":3,"hard":true}`
+	for _, tc := range []struct {
+		name      string
+		budget    string
+		fail      map[string]*core.VendorError // each vendor's answer
+		outOfTime bool                         // the call's time ends during fake-b's try
+		tried     []string                     // the vendors tried, in order
+		keep      bool                         // the error keeps Declined
+	}{
+		{"soft, 5xx then held-back decline", soft, map[string]*core.VendorError{"fake-b": outage, "fake-a": declined()}, false, []string{"fake-b", "fake-a"}, false},
+		{"soft, decline then held-back decline", soft, map[string]*core.VendorError{"fake-b": declined(), "fake-a": declined()}, false, []string{"fake-b", "fake-a"}, true},
+		{"soft, decline then held-back shape skip", soft, map[string]*core.VendorError{"fake-b": declined(), "fake-a": shape}, false, []string{"fake-b", "fake-a"}, true},
+		{"soft, decline then out of time", soft, map[string]*core.VendorError{"fake-b": declined(), "fake-a": declined()}, true, []string{"fake-b"}, false},
+		{"hard drop, then decline", hard, map[string]*core.VendorError{"fake-b": declined()}, false, []string{"fake-b"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t, map[string]string{"a-cap": tc.budget})
+			e.spend(t, "a-cap", map[string]float64{"": 3})
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			send := func(_ context.Context, tg core.Target) core.Attempt {
+				if tc.outOfTime {
+					cancel()
+				}
+				return core.Attempt{Target: tg, Err: tc.fail[tg.Vendor]}
+			}
+			var atts []core.Attempt
+			inner := &route.Engine{Gate: openGate{}, Rand: func() float64 { return 0 }}
+			err := e.s.Router(inner).Do(ctx, e.snap(t), e.resolved(t), core.RouteHints{CallID: "c1"}, send,
+				func(a core.Attempt) { atts = append(atts, a) })
+			var tried []string
+			for _, a := range atts {
+				tried = append(tried, a.Target.Vendor)
+				if want := tc.fail[a.Target.Vendor]; a.Err != want {
+					t.Errorf("the attempt on %s reports %+v, want its own error %+v", a.Target.Vendor, a.Err, want)
+				}
+			}
+			if !reflect.DeepEqual(tried, tc.tried) {
+				t.Fatalf("tried %v, want %v", tried, tc.tried)
+			}
+			var ve *core.VendorError
+			if !errors.As(err, &ve) {
+				t.Fatalf("err %v, want a *core.VendorError", err)
+			}
+			if got := ve.Declined != ""; got != tc.keep || tc.keep && (ve.Declined != "aspect_ratio" || ve.Kind != core.ErrUnavailable) {
+				t.Fatalf("err %#v, want Declined kept %v", ve, tc.keep)
+			}
+		})
+	}
+}
