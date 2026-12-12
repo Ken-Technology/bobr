@@ -132,6 +132,32 @@ func TestListenStaticQueryWins(t *testing.T) {
 	}
 }
 
+// detect_language goes as one pair per language, in the caller's order, and changes nothing the meter reads. A
+// vendor's static detect_language wins, as for any field.
+func TestListenDetectLanguage(t *testing.T) {
+	for _, c := range []struct {
+		static map[string]string
+		want   string
+	}{
+		{nil, "detect_language=en&detect_language=es&detect_language=fr&model=nova-3&multichannel=true&smart_format=true&utterances=true"},
+		{map[string]string{"detect_language": "true"}, "detect_language=true&model=nova-3&multichannel=true&smart_format=true&utterances=true"},
+	} {
+		srv := newRecorder(t, 200, jsonHead(), golden(t, "listen_multichannel_answer.json"))
+		req := &core.TranscribeRequest{Media: core.MediaInput{URL: "https://example.com/call.mp3"}, Multichannel: true,
+			DetectLanguage: []string{"en", "es", "fr"}}
+		out, err := New(srv.Client()).Transcribe(context.Background(), target(srv.URL, "nova-3", c.static), req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := srv.one(t); got.RawQuery != c.want {
+			t.Fatalf("query %s, want %s", got.RawQuery, c.want)
+		}
+		if out.Usage.Units != 25 || out.Channels[0].Language != "en" {
+			t.Fatalf("answer %+v", out)
+		}
+	}
+}
+
 func TestListenKeyHeader(t *testing.T) {
 	for _, c := range []struct{ keyHeader, header, value string }{
 		{"X-Key", "X-Key", "k-dg"},

@@ -23,6 +23,9 @@ const maxSpeechBody = 1 << 20
 // maxTranscribeLanguage is the longest language a transcription call may name, in bytes.
 const maxTranscribeLanguage = 32
 
+// maxDetectLanguages is the most languages a transcription call's detect_language may list.
+const maxDetectLanguages = 16
+
 // audioTranscriptions is POST /v1/audio/transcriptions: OpenAI's multipart format, or bobr's JSON with a url
 // or data, in; OpenAI's answer in the format the caller asked for out. The body is read up to
 // BOBR_MEDIA_MAX_BYTES. A URL a vendor cannot take is fetched by the adapter through MediaInput.Bytes.
@@ -74,9 +77,10 @@ func (a *API) audioTranscriptions(w http.ResponseWriter, r *http.Request) {
 			TimestampGranularities []string             `json:"timestamp_granularities,omitempty"`
 			Diarize                bool                 `json:"diarize,omitempty"`
 			Multichannel           bool                 `json:"multichannel,omitempty"`
+			DetectLanguage         []string             `json:"detect_language,omitempty"`
 			Media                  []core.CapturedMedia `json:"media"`
 		}{model, req.Language, req.Prompt, req.ResponseFormat, req.TimestampGranularities, req.Diarize, req.Multichannel,
-			[]core.CapturedMedia{core.DescribeMedia("input", req.Media)}})
+			req.DetectLanguage, []core.CapturedMedia{core.DescribeMedia("input", req.Media)}})
 		response, _ = json.Marshal(out)
 		return request, response
 	}
@@ -154,6 +158,7 @@ func transcribeRequest(contentType string, body []byte) (*core.TranscribeRequest
 			}
 		}
 		req.TimestampGranularities = slices.Concat(form.Values["timestamp_granularities[]"], form.Values["timestamp_granularities"])
+		req.DetectLanguage = slices.Concat(form.Values["detect_language[]"], form.Values["detect_language"])
 	case "application/json":
 		var top map[string]json.RawMessage
 		if json.Unmarshal(body, &top) != nil || top == nil {
@@ -180,6 +185,9 @@ func transcribeRequest(contentType string, body []byte) (*core.TranscribeRequest
 		if raw, ok := embedField(top, "timestamp_granularities"); ok && json.Unmarshal(raw, &req.TimestampGranularities) != nil {
 			return nil, "", errors.New("timestamp_granularities must be an array of strings")
 		}
+		if raw, ok := embedField(top, "detect_language"); ok && json.Unmarshal(raw, &req.DetectLanguage) != nil {
+			return nil, "", errors.New("detect_language must be an array of strings")
+		}
 		m, err := media.FromJSON(url, data, mimeType, name)
 		if err != nil {
 			return nil, "", err
@@ -202,6 +210,17 @@ func transcribeRequest(contentType string, body []byte) (*core.TranscribeRequest
 	}
 	if len(req.Language) > maxTranscribeLanguage {
 		return nil, "", errors.New("language must be at most 32 bytes")
+	}
+	if len(req.DetectLanguage) > 0 && req.Language != "" {
+		return nil, "", errors.New("send language or detect_language, not both")
+	}
+	if len(req.DetectLanguage) > maxDetectLanguages {
+		return nil, "", fmt.Errorf("detect_language may list at most %d languages", maxDetectLanguages)
+	}
+	for _, l := range req.DetectLanguage {
+		if l == "" || len(l) > maxTranscribeLanguage {
+			return nil, "", errors.New("each detect_language entry must be 1 to 32 bytes")
+		}
 	}
 	return req, model, nil
 }

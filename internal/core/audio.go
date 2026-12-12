@@ -31,6 +31,9 @@ type TranscribeRequest struct {
 	TimestampGranularities []string   `json:"timestamp_granularities,omitempty"` // "segment", "word"
 	Diarize                bool       `json:"diarize,omitempty"`
 	Multichannel           bool       `json:"multichannel,omitempty"` // one transcript per audio channel
+	// DetectLanguage lists the languages the vendor picks the audio's language from, such as en, es and fr. Empty
+	// leaves the vendor's default. A vendor with no such option detects among every language it knows.
+	DetectLanguage []string `json:"detect_language,omitempty"`
 }
 
 // TranscribeResponse is the canonical transcription answer. An empty Text is a valid answer (silence).
