@@ -96,6 +96,38 @@ func TestSummarize(t *testing.T) {
 	}
 }
 
+// A trace with a span stored with capture off takes its name, names, tools, agents, failed steps, tags and metadata
+// only from such spans: the root, stored before capture turned off for the trace, gives only its type as its step's
+// name, so a name, tag or metadata key it holds as sent never reaches the summary. A trace with no such span is
+// summarized as before.
+func TestSummarizeCaptureOffTrace(t *testing.T) {
+	spans := AgentRunSpans("demo")
+	for i := range spans {
+		if spans[i].ParentSpanID == "" {
+			spans[i].Name, spans[i].TraceName = "my card was charged twice", "my card was charged twice"
+		} else {
+			spans[i].CaptureOff = true
+		}
+	}
+	s, _ := Summarize("demo", sumTrace, spans, AgentRunRows("demo"), 10000, sumT0)
+	if s.Name != "chat" || len(s.Tags) != 0 || len(s.Metadata) != 0 || len(s.Agents) != 0 ||
+		!slices.Equal(s.Names, []string{"agent", "chat", "execute_tool lookup_order", "execute_tool refund", "support.reply"}) ||
+		!slices.Equal(s.Tools, []string{"lookup_order", "refund"}) || !slices.Equal(s.FailedSteps, []string{"execute_tool refund", "refund"}) {
+		t.Errorf("capture off: name %q, names %v, tools %v, agents %v, failed %v, tags %v, metadata %v",
+			s.Name, s.Names, s.Tools, s.Agents, s.FailedSteps, s.Tags, s.Metadata)
+	}
+	if s.UserID != "user-7" || s.SessionID != "sess-42" || s.Spans != 4 || s.Errors != 1 {
+		t.Errorf("capture off changed an id or a count: %+v", s)
+	}
+	for i := range spans {
+		spans[i].CaptureOff = false
+	}
+	if on, _ := Summarize("demo", sumTrace, spans, AgentRunRows("demo"), 10000, sumT0); on.Name != "my card was charged twice" ||
+		!slices.Contains(on.Names, "my card was charged twice") || on.Metadata["plan"] != "pro" || len(on.Tags) != 2 {
+		t.Errorf("capture on: name %q, names %v, metadata %v, tags %v", on.Name, on.Names, on.Metadata, on.Tags)
+	}
+}
+
 // A model-call span and its row fail once; a failed gateway call no span names fails once.
 func TestSummarizeErrorsOnce(t *testing.T) {
 	spans := AgentRunSpans("demo")

@@ -92,13 +92,13 @@ func TestCaptureOffKeepsOnlyAllowlistedAttributes(t *testing.T) {
 		if !maps.Equal(root.Attributes, want) {
 			t.Errorf("the agent span's attributes %v, want only %v", root.Attributes, want)
 		}
-		if !maps.Equal(root.TraceMetadata, map[string]string{"plan": "pro"}) {
-			t.Errorf("the agent span's trace metadata %v, want only bobr.metadata.plan", root.TraceMetadata)
+		if root.TraceMetadata != nil {
+			t.Errorf("the agent span's trace metadata %v, want none: bobr.metadata.plan needs keep_attributes", root.TraceMetadata)
 		}
-		// session.title, app.note, langfuse.trace.metadata.topic and the resource's app.build.note. gen_ai.prompt is
-		// span text, which never goes to attributes: with capture off it is not stored at all.
-		if root.DroppedAttributes != 4 {
-			t.Errorf("the agent span dropped %d attributes, want 4", root.DroppedAttributes)
+		// session.title, app.note, langfuse.trace.metadata.topic, bobr.metadata.plan and the resource's app.build.note.
+		// gen_ai.prompt is span text, which never goes to attributes: with capture off it is not stored at all.
+		if root.DroppedAttributes != 5 {
+			t.Errorf("the agent span dropped %d attributes, want 5", root.DroppedAttributes)
 		}
 		if root.Agent != "support-bot" || root.SessionID != "sess-9" || root.HasText {
 			t.Errorf("the agent span: agent %q, session %q, has_text %v", root.Agent, root.SessionID, root.HasText)
@@ -124,8 +124,8 @@ func TestCaptureOffKeepsOnlyAllowlistedAttributes(t *testing.T) {
 		waitFor(t, 15*time.Second, "traces list --where agent:support-bot does not find the trace", func() bool {
 			return slices.Contains(traceIDs(traceList(t, srv, srv.AdminKey, "--where", "agent:support-bot", "--since", "1h")), offTrace)
 		})
-		if got := traceIDs(traceList(t, srv, srv.AdminKey, "--where", "tool:lookup_order meta.plan:pro", "--since", "1h")); !slices.Contains(got, offTrace) {
-			t.Errorf("tool:lookup_order meta.plan:pro found %v, want %s", got, offTrace)
+		if got := traceIDs(traceList(t, srv, srv.AdminKey, "--where", "tool:lookup_order", "--since", "1h")); !slices.Contains(got, offTrace) {
+			t.Errorf("tool:lookup_order found %v, want %s", got, offTrace)
 		}
 		var traceRow int
 		if err := srv.Store.Pool().QueryRow(t.Context(), `SELECT count(*) FROM traces t WHERE t.project = $1 AND t.trace_id = $2
@@ -136,11 +136,12 @@ func TestCaptureOffKeepsOnlyAllowlistedAttributes(t *testing.T) {
 
 	t.Run("keep_attributes adds names with capture off", func(t *testing.T) {
 		srv.MustCLI(t, "traces", "settings", "--keep-attribute", "app.note", "--keep-attribute", "langfuse.trace.metadata.",
-			"--reason", "test")
+			"--keep-attribute", "bobr.metadata.", "--reason", "test")
 		postCapOff(t, srv, keepTrace, start)
 		root := showCapOff(t, srv, keepTrace, "c0ff000000000001").Span
-		if root.Attributes["app.note"] != userText || root.TraceMetadata["topic"] != userText || root.DroppedAttributes != 2 {
-			t.Errorf("the agent span: attributes %v, trace metadata %v, dropped %d; want app.note and topic kept, 2 dropped",
+		if root.Attributes["app.note"] != userText || root.TraceMetadata["topic"] != userText || root.TraceMetadata["plan"] != "pro" ||
+			root.DroppedAttributes != 2 {
+			t.Errorf("the agent span: attributes %v, trace metadata %v, dropped %d; want app.note, topic and plan kept, 2 dropped",
 				root.Attributes, root.TraceMetadata, root.DroppedAttributes)
 		}
 		for _, k := range []string{"session.title", "gen_ai.prompt", "resource.app.build.note"} {
@@ -167,6 +168,129 @@ func TestCaptureOffKeepsOnlyAllowlistedAttributes(t *testing.T) {
 		tool := showCapOff(t, srv, onTrace, "c0ff000000000002").Span
 		if tool.Attributes["tool.argument.note"] != userText || tool.DroppedAttributes != 0 || !tool.HasText {
 			t.Errorf("the tool span: attributes %v, dropped %d, has_text %v", tool.Attributes, tool.DroppedAttributes, tool.HasText)
+		}
+	})
+}
+
+// sdkTrace posts an agent run as an SDK sends it, in two requests, as spans end: first the model call, a tool call
+// and a step the framework named after the user's message (span 2, 3 and 4), then the agent span around them (span
+// 1). No span carries bobr.operation or bobr.tenant: the model call's row takes the operation service.name.chat,
+// shop-agent.chat. The user's text is in the agent span's name, trace name, tags, an event's name, a session title,
+// trace metadata (bobr's and traceloop's) and its input; in the tool's argument; in the step's name, which a tool
+// span falls back to; and in the model call's messages and an evaluation's explanation.
+func sdkTrace(t *testing.T, srv *servertest.Server, trace string, start time.Time) {
+	t.Helper()
+	at := func(ms int) time.Time { return start.Add(time.Duration(ms) * time.Millisecond) }
+	eval := fmt.Sprintf(`{"name":"gen_ai.evaluation.result","timeUnixNano":"%d","attributes":[%s,%s,%s]}`, at(900).UnixNano(),
+		kv("gen_ai.evaluation.name", "helpfulness"), kv("gen_ai.evaluation.score.label", "poor"),
+		kv("gen_ai.evaluation.explanation", "The user wrote: "+userText))
+	call := otlpSpan(trace, "5d50000000000002", "5d50000000000001", "chat small-1", 3, at(100), `{}`, []string{
+		kv("gen_ai.operation.name", "chat"), kv("gen_ai.request.model", "small-1"), kv("gen_ai.usage.input_tokens", 12),
+		kv("gen_ai.usage.output_tokens", 4), kv("gen_ai.input.messages", `[{"role":"user","content":"`+userText+`"}]`)}, eval)
+	tool := otlpSpan(trace, "5d50000000000003", "5d50000000000001", "execute_tool lookup_order", 1, at(200), `{}`, []string{
+		kv("gen_ai.operation.name", "execute_tool"), kv("gen_ai.tool.name", "lookup_order"),
+		kv("gen_ai.tool.call.arguments", `{"note":"`+userText+`"}`), kv("tool.argument.note", userText)})
+	step := otlpSpan(trace, "5d50000000000004", "5d50000000000001", userText, 1, at(300), `{}`, []string{
+		kv("gen_ai.operation.name", "execute_tool")})
+	event := fmt.Sprintf(`{"name":%q,"timeUnixNano":"%d","attributes":[]}`, userText, at(50).UnixNano())
+	agent := otlpSpan(trace, "5d50000000000001", "", userText, 1, start, `{}`, []string{
+		kv("gen_ai.operation.name", "invoke_agent"), kv("gen_ai.agent.name", "support-bot"), kv("gen_ai.conversation.id", "sess-9"),
+		kv("langfuse.trace.name", userText), kv("tag.tags", []string{"support", userText}), kv("session.title", userText),
+		kv("bobr.metadata.first_message", userText), kv("traceloop.association.properties.note", userText),
+		kv("bobr.input", userText)}, event)
+	post(t, srv, srv.AdminKey, call, tool, step)
+	post(t, srv, srv.AdminKey, agent)
+}
+
+// holding counts the rows of spans, traces, the ledger (calls) and scores (eval_scores) of the trace that hold the
+// user's text in any column, the scores that keep a reason, and the captures (text) of its spans and calls.
+func holding(t *testing.T, srv *servertest.Server, trace string) map[string]int {
+	t.Helper()
+	got := map[string]int{}
+	for name, q := range map[string]string{
+		"spans":   `SELECT count(*) FROM spans x WHERE x.project = $1 AND x.trace_id = $2 AND to_jsonb(x)::text LIKE '%' || $3 || '%'`,
+		"traces":  `SELECT count(*) FROM traces x WHERE x.project = $1 AND x.trace_id = $2 AND to_jsonb(x)::text LIKE '%' || $3 || '%'`,
+		"calls":   `SELECT count(*) FROM calls x WHERE x.project = $1 AND x.trace_id = $2 AND to_jsonb(x)::text LIKE '%' || $3 || '%'`,
+		"scores":  `SELECT count(*) FROM eval_scores x WHERE x.project = $1 AND x.trace_id = $2 AND to_jsonb(x)::text LIKE '%' || $3 || '%'`,
+		"reasons": `SELECT count(*) FROM eval_scores x WHERE x.project = $1 AND x.trace_id = $2 AND x.reason IS NOT NULL AND $3 <> ''`,
+		"captures": `SELECT count(*) FROM captures c WHERE c.project = $1 AND $3 <> '' AND (
+			c.call_id IN (SELECT id FROM spans WHERE project = $1 AND trace_id = $2) OR
+			c.call_id IN (SELECT call_id FROM calls WHERE project = $1 AND trace_id = $2))`,
+	} {
+		var n int
+		if err := srv.Store.Pool().QueryRow(t.Context(), q, srv.Project, trace, userText).Scan(&n); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		got[name] = n
+	}
+	return got
+}
+
+// Capture off on an operation reaches the whole trace through the OTLP route and Postgres: an SDK's agent run whose
+// only span with the operation is its model call, and whose agent span comes in a later request, keeps the user's
+// text in no column of spans, traces, the ledger or scores, and stores no text. With capture on everywhere, the same
+// run keeps it as before.
+func TestCaptureOffReachesTheWholeTrace(t *testing.T) {
+	srv := servertest.Start(t, fastJobs)
+	start := time.Now().UTC().Add(-time.Minute)
+	const offTrace, onTrace = "5d5000000000000000000000000000a1", "5d5000000000000000000000000000a2"
+	srv.MustCLI(t, "group", "add", "support", "--reason", "test")
+	srv.MustCLI(t, "op", "add", "shop-agent.chat", "--group", "support", "--reason", "test")
+	summarized := func(trace string) {
+		t.Helper()
+		waitFor(t, 15*time.Second, "trace "+trace+" has no summary of its 4 spans", func() bool {
+			var spans int
+			err := srv.Store.Pool().QueryRow(t.Context(), `SELECT spans FROM traces WHERE project = $1 AND trace_id = $2`,
+				srv.Project, trace).Scan(&spans)
+			return err == nil && spans == 4
+		})
+		srv.Settle(t)
+	}
+
+	t.Run("capture off on the operation", func(t *testing.T) {
+		srv.MustCLI(t, "set", "operation", "shop-agent.chat", "--patch", `{"settings":{"capture":false}}`, "--reason", "test")
+		sdkTrace(t, srv, offTrace, start)
+		summarized(offTrace)
+		if got := holding(t, srv, offTrace); !maps.Equal(got, map[string]int{"spans": 0, "traces": 0, "calls": 0, "scores": 0,
+			"reasons": 0, "captures": 0}) {
+			t.Errorf("rows holding the user's text or kept text: %v, want none", got)
+		}
+		var off, all, scores int
+		if err := srv.Store.Pool().QueryRow(t.Context(), `SELECT count(*) FILTER (WHERE capture_off), count(*),
+			(SELECT count(*) FROM eval_scores WHERE project = $1 AND trace_id = $2) FROM spans WHERE project = $1 AND trace_id = $2`,
+			srv.Project, offTrace).Scan(&off, &all, &scores); err != nil || off != 4 || all != 4 || scores != 1 {
+			t.Errorf("%d of %d spans stored with capture off, %d scores (%v); want 4 of 4 and the score without its reason",
+				off, all, scores, err)
+		}
+		root := showCapOff(t, srv, offTrace, "5d50000000000001").Span
+		if root.Agent != "support-bot" || root.SessionID != "sess-9" || root.TraceMetadata != nil || root.HasText ||
+			len(root.Events) != 1 || root.Events[0].Name != "" {
+			t.Errorf("the agent span: agent %q, session %q, metadata %v, has_text %v, events %+v", root.Agent, root.SessionID,
+				root.TraceMetadata, root.HasText, root.Events)
+		}
+		if got := traceIDs(traceList(t, srv, srv.AdminKey, "--where", "agent:support-bot tool:lookup_order", "--since", "1h")); !slices.Contains(got, offTrace) {
+			t.Errorf("agent:support-bot tool:lookup_order found %v, want %s", got, offTrace)
+		}
+	})
+
+	t.Run("capture on everywhere", func(t *testing.T) {
+		srv.MustCLI(t, "set", "operation", "shop-agent.chat", "--patch", `{"settings":{"capture":null}}`, "--reason", "test")
+		sdkTrace(t, srv, onTrace, start)
+		summarized(onTrace)
+		waitFor(t, 15*time.Second, "the run's text is not stored", func() bool { return holding(t, srv, onTrace)["captures"] == 3 })
+		got := holding(t, srv, onTrace)
+		// The spans and the summary hold it in names and attributes; the ledger holds no text in any case.
+		if got["spans"] != 3 || got["traces"] != 1 || got["calls"] != 0 || got["reasons"] != 1 || got["captures"] != 3 {
+			t.Errorf("with capture on: %v; want 3 spans (the model call keeps its text only as its capture), the summary, no ledger row, one reason and 3 captures", got)
+		}
+		var off int
+		if err := srv.Store.Pool().QueryRow(t.Context(), `SELECT count(*) FROM spans WHERE project = $1 AND trace_id = $2 AND capture_off`,
+			srv.Project, onTrace).Scan(&off); err != nil || off != 0 {
+			t.Errorf("%d spans stored with capture off (%v), want none", off, err)
+		}
+		root := showCapOff(t, srv, onTrace, "5d50000000000001").Span
+		if root.TraceMetadata["first_message"] != userText || root.Attributes["session.title"] != userText || !root.HasText {
+			t.Errorf("the agent span with capture on: metadata %v, attributes %v, has_text %v", root.TraceMetadata, root.Attributes, root.HasText)
 		}
 	})
 }

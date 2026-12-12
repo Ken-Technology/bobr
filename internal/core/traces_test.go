@@ -305,7 +305,7 @@ func init() {
 				CallID: "01900000-0000-7000-8000-000000000002", ViaGateway: true, TraceName: "reply", UserID: "user-7",
 				SessionID: "sess-42", Tenant: "t1", Environment: "staging", Release: "1.4.0", Version: "v2", Tags: []string{"vip"},
 				TraceMetadata: map[string]string{"plan": "pro"}, Attributes: map[string]string{"http.status_code": "504"},
-				Events: []SpanEvent{event}, DroppedAttributes: 2, HasText: true, Sensitive: true, Caller: "agent-key", ReceivedAt: t1},
+				Events: []SpanEvent{event}, DroppedAttributes: 2, CaptureOff: true, HasText: true, Sensitive: true, Caller: "agent-key", ReceivedAt: t1},
 			keys: "id trace_id span_id parent_span_id name type kind started_at ended_at latency_ms status error_type level service " +
 				"operation tool agent model call_id via_gateway trace_name user_id session_id tenant environment release version tags " +
 				"trace_metadata attributes events dropped_attributes has_text sensitive caller received_at",

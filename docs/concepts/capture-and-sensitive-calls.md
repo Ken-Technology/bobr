@@ -64,7 +64,9 @@ bobr answered 403 `forbidden`, and the CLI exits 5. With `--json` the error goes
 
 The text of a span your app sends to `/otlp/v1/traces` follows the same rules: a model call's text is its call's capture, and another span's text is a capture under the span's id. It is stored a moment after ingest too, so for that moment `GET /admin/v1/traces/{trace_id}/spans/{span_id}` answers `text_format` `none` for a span whose `has_text` is true.
 
-Capture off also keeps no free text in a span's attributes. An app can write user text into any attribute, such as a session title or a tool's argument. So with capture off, a span keeps only the attributes, trace metadata and event attributes on the [capture-off allowlist](../traces.md#the-capture-off-allowlist), and counts the others in `dropped_attributes`. Its fields stay, so trace filters such as `agent:` still work. The project's `observability.traces.keep_attributes` adds names to the list.
+Capture off also keeps no free text in a span's attributes or names. An app can write user text into any attribute, such as a session title or a tool's argument, and can name a span, a trace, a tag or an event after the user's first message. So with capture off, a span keeps only the attributes, trace metadata and event attributes on the [capture-off allowlist](../traces.md#the-capture-off-allowlist), and only names that are name-shaped. It counts the others in `dropped_attributes`. Its other fields stay, so trace filters such as `agent:` still work. The project's `observability.traces.keep_attributes` adds names to the list.
+
+Capture is decided for the whole trace: when it is off for any span of a trace, by the span's call, operation or tenant, it is off for every span of that trace, including spans that arrive later. So capture off on an operation or a tenant also covers the agent and tool spans around its calls, which SDKs send without the operation or the tenant.
 
 ## Sensitive operations
 

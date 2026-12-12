@@ -29,6 +29,11 @@ const (
 // (any order), by requirement 1's field rules. listed is false when the trace has no span and
 // no row with a parent span: a lone gateway call is not a listed trace. maxSpans is the project's
 // max_spans_per_trace. Pure: it reads nothing and keeps nothing. Task 47 calls it for a stale summary.
+//
+// When a span of the trace was stored with capture off, the trace has capture off: its name, names, failed steps,
+// tools, agents, tags and metadata come only from the spans stored with capture off, whose names ingest kept only
+// when name-shaped and whose metadata only when allowlisted. A span stored before capture turned off for its trace,
+// or by an older bobr, gives its type as its step's name and nothing else of those.
 func Summarize(project, traceID string, spans []core.SpanRecord, rows []core.CallRow, maxSpans int, now time.Time) (s core.TraceSummary, listed bool) {
 	if len(spans) == 0 && len(rows) == 0 {
 		return core.TraceSummary{}, false
@@ -45,6 +50,8 @@ func Summarize(project, traceID string, spans []core.SpanRecord, rows []core.Cal
 		i := slices.IndexFunc(spans, func(x core.SpanRecord) bool { return x.SpanID == root.SpanID })
 		byRoot = slices.Concat(spans[i:i+1], spans[:i], spans[i+1:])
 	}
+	off := slices.ContainsFunc(spans, func(x core.SpanRecord) bool { return x.CaptureOff })
+	kept := func(x core.SpanRecord) bool { return !off || x.CaptureOff } // its names and metadata go in the summary
 	first := func(field func(core.SpanRecord) string) string {
 		for _, x := range byRoot {
 			if v := field(x); v != "" {
@@ -73,15 +80,19 @@ func Summarize(project, traceID string, spans []core.SpanRecord, rows []core.Cal
 		if x.CallID != "" {
 			named[x.CallID] = true
 		}
+		name, tool, agent := x.Name, x.Tool, x.Agent
+		if !kept(x) {
+			name, tool, agent = x.Type, "", ""
+		}
 		if x.Status == core.SpanStatusError {
 			s.Errors++
-			failed.add(x.Name, x.Tool, x.Agent)
+			failed.add(name, tool, agent)
 		}
 		operations.add(x.Operation)
 		models.add(x.Model)
-		names.add(x.Name)
-		tools.add(x.Tool)
-		agents.add(x.Agent)
+		names.add(name)
+		tools.add(tool)
+		agents.add(agent)
 		s.Sensitive = s.Sensitive || x.Sensitive
 	}
 
@@ -128,7 +139,16 @@ func Summarize(project, traceID string, spans []core.SpanRecord, rows []core.Cal
 	if len(rows) > 0 {
 		firstOp = rows[0].Operation
 	}
-	s.Name = cmp.Or(first(func(x core.SpanRecord) string { return x.TraceName }), root.Name, firstOp)
+	rootName := root.Name
+	if !kept(root) {
+		rootName = ""
+	}
+	s.Name = cmp.Or(first(func(x core.SpanRecord) string {
+		if !kept(x) {
+			return ""
+		}
+		return x.TraceName
+	}), rootName, firstOp)
 	s.UserID = first(func(x core.SpanRecord) string { return x.UserID })
 	s.Tenant = first(func(x core.SpanRecord) string { return x.Tenant })
 	s.Environment = first(func(x core.SpanRecord) string { return x.Environment })
@@ -141,6 +161,9 @@ func Summarize(project, traceID string, spans []core.SpanRecord, rows []core.Cal
 	tags := set{}
 	metaBytes := 0
 	for _, x := range byRoot {
+		if !kept(x) {
+			continue
+		}
 		for _, t := range x.Tags {
 			if len(tags) < maxTags {
 				tags.add(t)

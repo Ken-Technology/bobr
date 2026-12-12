@@ -353,7 +353,8 @@ func readAttributes(s *spanIn, used map[string]bool) (out map[string]string, dro
 }
 
 // readEvents answers the span's first 128 events with the allow-listed attributes. While capture is off it keeps
-// only the names s.keep allows too, and answers how many others it dropped.
+// only the names s.keep allows too, and only an event name that is a name (an app may name an event after the
+// user's text); it answers how many others it dropped.
 func readEvents(s *spanIn) (out []core.SpanEvent, dropped int) {
 	evs := s.raw.GetEvents()
 	if len(evs) == 0 {
@@ -362,6 +363,10 @@ func readEvents(s *spanIn) (out []core.SpanEvent, dropped int) {
 	out = make([]core.SpanEvent, 0, min(len(evs), maxEvents))
 	for _, ev := range evs[:min(len(evs), maxEvents)] {
 		e := core.SpanEvent{Name: fieldText(ev.GetName()), At: unixNano(ev.GetTimeUnixNano())}
+		if s.keep != nil && e.Name != "" && !isName(e.Name) {
+			e.Name = ""
+			dropped++
+		}
 		a := Attrs{}
 		addAttrs(a, ev.GetAttributes())
 		for _, k := range eventAttrs {

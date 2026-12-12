@@ -155,8 +155,8 @@ func (in *Ingester) Ingest(ctx context.Context, req core.IngestInput) core.Inges
 		return core.IngestOutput{Status: http.StatusServiceUnavailable, Message: "the database did not take the spans in time; retry"}
 	}
 
-	// Pass 2: each model call's row, in order.
-	var rows []core.CallRow
+	// Pass 2: each model call's row, in order; then capture, decided per trace on the rows as the ledger takes them;
+	// then each row's text.
 	for _, s := range list {
 		row := s.row
 		if row == nil {
@@ -168,10 +168,21 @@ func (in *Ingester) Ingest(ctx context.Context, req core.IngestInput) core.Inges
 		if err := ledger.Normalize(row, snap.Operations, snap.Models, in.o.Pricer, req.Project, req.Caller, false, core.SourceOTel, now); err != nil {
 			reject(s.i, err.Error())
 			s.row = nil // the span is still kept, with no call id
+		}
+	}
+	if err := in.traceCapture(ctx, req.Project, snap, list); err != nil {
+		in.limit.give(req.Project, sh.spans, now)
+		in.log.Warn("otel ingest: capture not decided", "project", req.Project, "err", err)
+		return core.IngestOutput{Status: http.StatusServiceUnavailable, Message: "the database did not take the spans in time; retry"}
+	}
+	var rows []core.CallRow
+	for _, s := range list {
+		row := s.row
+		if row == nil {
 			continue
 		}
 		s.span.Attrs = s.attrs()
-		if in.captureText(ctx, snap, s.m, row) {
+		if in.captureText(ctx, snap, s.m, row, s.captureOff) {
 			counts[OutcomeTextDroppedSensitive]++
 		}
 		s.span.Attrs = nil

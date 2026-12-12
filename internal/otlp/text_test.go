@@ -23,6 +23,7 @@ import (
 	"github.com/Ken-Technology/bobr/internal/otlp"
 	"github.com/Ken-Technology/bobr/internal/server/servertest"
 	commonpb "github.com/Ken-Technology/bobr/third_party/opentelemetry-proto/gen/common/v1"
+	tracepb "github.com/Ken-Technology/bobr/third_party/opentelemetry-proto/gen/trace/v1"
 )
 
 // captured is one capture a recordCapturer took.
@@ -311,6 +312,7 @@ func TestIngestCaptureSettings(t *testing.T) {
 	post := func(i int) core.CallRow {
 		t.Helper()
 		sp := chatSpan(i, attr("gen_ai.input.messages", fmt.Sprintf(`[{"role":"user","content":"question %d"}]`, i)))
+		sp.TraceId = bytes.Repeat([]byte{byte(0x60 + i)}, 16) // a trace each: a trace stored with capture off stays off
 		if out := ingest(in, srv, export(t, sp), false); out.Status != http.StatusOK || out.RejectedSpans != 0 {
 			t.Fatalf("post %d: %+v", i, out)
 		}
@@ -462,7 +464,8 @@ func TestIngestUnreadableRegistryDropsText(t *testing.T) {
 }
 
 // An override that matches the row's tenant turns capture off for it, as the gateway applies overrides; a
-// narrower one turns it on again, and another tenant is not touched.
+// narrower one turns it on again, and another tenant is not touched. Each call is a trace of its own: capture off
+// for one span of a trace holds for the whole trace.
 func TestCaptureOverrides(t *testing.T) {
 	off, on := false, true
 	snap := &core.Snapshot{Project: "demo", Overrides: []core.OverrideSpec{
@@ -473,8 +476,12 @@ func TestCaptureOverrides(t *testing.T) {
 	c := &recordCapturer{}
 	in := otlp.New(&keepStore{}, (*snapshotOf)(snap), c, &fixedClock{t: spanStart}, slog.New(slog.DiscardHandler), otlp.Options{})
 	text := attr("gen_ai.input.messages", `[{"role":"user","content":"hello"}]`)
-	if out := memIngest(in, export(t, chatSpan(0, text, attr("bobr.tenant", "tenant-a")),
-		chatSpan(1, text, attr("bobr.tenant", "tenant-b")), chatSpan(2, text, attr("bobr.tenant", "tenant-c")))); out.Status != http.StatusOK {
+	spans := []*tracepb.Span{chatSpan(0, text, attr("bobr.tenant", "tenant-a")),
+		chatSpan(1, text, attr("bobr.tenant", "tenant-b")), chatSpan(2, text, attr("bobr.tenant", "tenant-c"))}
+	for i, sp := range spans {
+		sp.TraceId = bytes.Repeat([]byte{byte(0x60 + i)}, 16)
+	}
+	if out := memIngest(in, export(t, spans...)); out.Status != http.StatusOK {
 		t.Fatalf("post: %+v", out)
 	}
 	var tenants []string

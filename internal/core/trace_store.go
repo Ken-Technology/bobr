@@ -21,6 +21,8 @@ type TraceStore interface {
 	SpanCounts(ctx context.Context, project string, traceIDs []string) (map[string]int, error)
 	// SensitiveSpans answers which stored spans, by (trace id, span id), are sensitive. Task 43.
 	SensitiveSpans(ctx context.Context, project string, keys [][2]string) (map[[2]string]bool, error)
+	// CaptureOffTraces answers which of these trace ids have a stored span with capture_off.
+	CaptureOffTraces(ctx context.Context, project string, traceIDs []string) (map[string]bool, error)
 	// SpanRefs answers what reading a stored span's text needs, by (trace id, span id), in one indexed read; a key
 	// whose span is not stored is absent. Task 48.
 	SpanRefs(ctx context.Context, project string, keys [][2]string) (map[[2]string]SpanRef, error)

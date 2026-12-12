@@ -60,6 +60,15 @@ Under Docker Compose, pipe it to `docker compose exec -T postgres psql -U bobr -
 
 If a build from the source ran 0503 on your database in the hours before v0.2.8, it ran 0503's first form, which also cleared the expiry of imports in projects that set `tests.output_days`. Migration 0505 gives those imports the import plus `tests.output_days` again; on a database upgraded from a release it changes nothing.
 
+## keep_attributes and older processes
+
+v0.2.10 adds `observability.traces.keep_attributes` to a project's settings ([Traces](../traces.md#the-capture-off-allowlist)). A process of v0.2.9 or older cannot read a settings object that holds it: it skips the project's whole settings object, lists it under `skipped_objects`, and runs the project without its settings. It then treats every call as [sensitive](../concepts/capture-and-sensitive-calls.md#sensitive-operations), so it keeps no capture and serves no cached response, and it loses every other project setting too (the default model and vendors, the cache, members, `capture_days`, observability) until it is upgraded or the key is gone. So:
+
+- During a rolling upgrade, set `keep_attributes` only once every process on the database runs v0.2.10 or later.
+- Before you go back to v0.2.9 or older, remove it first, with `bobr traces settings --no-keep-attributes`, while a v0.2.10 process still runs.
+
+v0.2.10 also adds migration 1103, a `capture_off` column on `spans`, and decides capture for a whole trace. A process of v0.2.9 or older keeps working on the migrated database, but neither reads nor writes the column: it decides capture for each span on its own, as v0.2.9 does, and a span it stores reads as not capture off. So finish a rolling upgrade before you rely on capture off reaching every span of a trace.
+
 ## Migrations
 
 The database schema ships inside the binary, as numbered SQL migrations. Each time `bobr serve` starts, before it listens, it applies every migration the database does not list yet in its `schema_migrations` table:

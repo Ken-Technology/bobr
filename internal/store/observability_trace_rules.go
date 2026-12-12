@@ -5,7 +5,8 @@ package store
 
 import "context"
 
-// The span rules' reads: spans per trace and which spans are sensitive. Observability task 43 fills them.
+// The span rules' reads: spans per trace, which spans are sensitive, and which traces have capture off.
+// Observability task 43 fills them.
 
 // SpanCounts answers the spans stored per trace id. A trace with no stored span is absent from the map.
 func (s *PG) SpanCounts(ctx context.Context, project string, traceIDs []string) (map[string]int, error) {
@@ -54,6 +55,29 @@ func (s *PG) SensitiveSpans(ctx context.Context, project string, keys [][2]strin
 			return nil, err
 		}
 		out[k] = true
+	}
+	return out, rows.Err()
+}
+
+// CaptureOffTraces answers which of traceIDs have a stored span with capture_off: true for each; every other id is
+// absent.
+func (s *PG) CaptureOffTraces(ctx context.Context, project string, traceIDs []string) (map[string]bool, error) {
+	out := map[string]bool{}
+	if len(traceIDs) == 0 {
+		return out, nil
+	}
+	rows, err := s.pool.Query(ctx, `SELECT DISTINCT trace_id FROM spans
+		WHERE project = $1 AND trace_id = ANY($2::text[]) AND capture_off`, project, traceIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out[id] = true
 	}
 	return out, rows.Err()
 }

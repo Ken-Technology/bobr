@@ -70,3 +70,37 @@ func TestSensitiveSpans(t *testing.T) {
 		t.Fatalf("no keys: %v %v, want an empty map", got, err)
 	}
 }
+
+// CaptureOffTraces answers the traces of the project among the ids with a stored span with capture_off, and
+// TraceSpans reads capture_off back.
+func TestCaptureOffTraces(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	const a, b, c = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "cccccccccccccccccccccccccccccccc"
+	off := func(r core.SpanRecord) core.SpanRecord {
+		r.CaptureOff = true
+		return r
+	}
+	in := []core.SpanRecord{
+		ruleSpan("p", a, "0000000000000001", 1, false), off(ruleSpan("p", a, "0000000000000002", 2, false)),
+		ruleSpan("p", b, "0000000000000001", 3, false),
+		off(ruleSpan("q", b, "0000000000000001", 4, false)), // trace b has capture off in another project only
+	}
+	if n, err := st.PutSpans(ctx, in); err != nil || n != len(in) {
+		t.Fatalf("PutSpans: %d %v", n, err)
+	}
+	got, err := st.CaptureOffTraces(ctx, "p", []string{a, b, c})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := map[string]bool{a: true}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("p: %v, want %v", got, want)
+	}
+	if got, err := st.CaptureOffTraces(ctx, "p", nil); err != nil || got == nil || len(got) != 0 {
+		t.Fatalf("no trace ids: %v %v, want an empty map", got, err)
+	}
+	spans, err := st.TraceSpans(ctx, "p", a)
+	if err != nil || len(spans) != 2 || spans[0].CaptureOff == spans[1].CaptureOff {
+		t.Fatalf("TraceSpans: %+v %v, want one span with capture_off", spans, err)
+	}
+}
