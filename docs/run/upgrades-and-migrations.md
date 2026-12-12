@@ -58,6 +58,8 @@ WHERE output_expires_at IS NOT NULL AND output IS NOT NULL
 
 Under Docker Compose, pipe it to `docker compose exec -T postgres psql -U bobr -d bobr`.
 
+If a build from the source ran 0503 on your database in the hours before v0.2.8, it ran 0503's first form, which also cleared the expiry of imports in projects that set `tests.output_days`. Migration 0505 gives those imports the import plus `tests.output_days` again; on a database upgraded from a release it changes nothing.
+
 ## Migrations
 
 The database schema ships inside the binary, as numbered SQL migrations. Each time `bobr serve` starts, before it listens, it applies every migration the database does not list yet in its `schema_migrations` table:
