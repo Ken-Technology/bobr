@@ -23,7 +23,8 @@ type realtimeSockets struct {
 	mu       sync.Mutex
 	max      int
 	next     uint64
-	stopping bool // CloseRealtime ran: no socket opens from now on
+	stopping bool          // DrainRealtime ran: no socket opens from now on
+	drained  chan struct{} // closed once bobr is stopping and no socket is open
 	stops    map[uint64]context.CancelCauseFunc
 	open     map[string]int   // by project
 	refused  map[string]int64 // by project: the sockets the cap refused
@@ -33,12 +34,13 @@ func newRealtimeSockets(max int) *realtimeSockets {
 	if max <= 0 {
 		max = defaultRealtimeMaxSockets
 	}
-	return &realtimeSockets{max: max, stops: map[uint64]context.CancelCauseFunc{}, open: map[string]int{}, refused: map[string]int64{}}
+	return &realtimeSockets{max: max, drained: make(chan struct{}), stops: map[uint64]context.CancelCauseFunc{},
+		open: map[string]int{}, refused: map[string]int64{}}
 }
 
 // take holds a slot for a socket of project, with its stop, and returns what frees it. When the socket may not
-// open, it returns the refusal's message instead: every slot is taken, or bobr is stopping, when no
-// CloseRealtime would come to close it.
+// open, it returns the refusal's message instead: every slot is taken, or bobr is stopping, when the drain would
+// neither wait for it nor close it.
 func (s *realtimeSockets) take(project string, stop context.CancelCauseFunc) (release func(), refusal string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -58,17 +60,47 @@ func (s *realtimeSockets) take(project string, stop context.CancelCauseFunc) (re
 		defer s.mu.Unlock()
 		delete(s.stops, id)
 		s.open[project]--
+		s.closeDrained()
 	}, ""
 }
 
-// CloseRealtime closes every open realtime socket with 1001 and the reason "bobr: the server is stopping", and
-// refuses every socket after them. Serve calls it when the HTTP server starts to shut down, so each socket's
-// handler returns, and writes its row, before the ledger closes.
-func (a *API) CloseRealtime() {
+// closeDrained closes drained once bobr is stopping and no socket is open. The caller holds s.mu.
+func (s *realtimeSockets) closeDrained() {
+	if !s.stopping || len(s.stops) > 0 {
+		return
+	}
+	select {
+	case <-s.drained:
+	default:
+		close(s.drained)
+	}
+}
+
+// DrainRealtime stops taking realtime sockets and waits for the open ones to end on their own, until ctx ends.
+// Then it closes the ones left with 1001 and the reason "bobr: the server is stopping", and returns. A socket asked
+// for once the drain has begun is refused with 503 limited. Serve runs it as the HTTP server shuts down, with
+// BOBR_SHUTDOWN_TIMEOUT's window as ctx, so a socket that ends inside the window ends as it would have, and every
+// socket's handler returns, and writes its row, before the ledger closes.
+func (a *API) DrainRealtime(ctx context.Context) {
 	s := a.sockets
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.stopping = true
+	s.closeDrained()
+	n := len(s.stops)
+	s.mu.Unlock()
+	if n > 0 {
+		a.p.Log.Info("waiting for the open realtime sockets to end", "sockets", n)
+	}
+	select {
+	case <-s.drained:
+		return
+	case <-ctx.Done():
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.stops) > 0 {
+		a.p.Log.Warn("realtime sockets still open after BOBR_SHUTDOWN_TIMEOUT were closed", "sockets", len(s.stops))
+	}
 	for _, stop := range s.stops {
 		stop(errStopping)
 	}

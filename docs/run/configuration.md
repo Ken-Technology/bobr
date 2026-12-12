@@ -67,7 +67,7 @@ The tenant key check works the same way for a call that would run on a tenant's 
 
 | Variable | Default | Meaning |
 | -- | -- | -- |
-| `BOBR_SHUTDOWN_TIMEOUT` | `120s` | how long a stopping `bobr serve` waits for the calls in flight before it cuts them off, as a Go duration such as `5m` |
+| `BOBR_SHUTDOWN_TIMEOUT` | `120s` | how long a stopping `bobr serve` waits for the calls in flight and the open [realtime sockets](../realtime.md#when-bobr-stops) before it cuts them off, as a Go duration such as `5m` |
 | `BOBR_STREAM_IDLE_TIMEOUT` | `60s` | the longest a streamed answer may go without a chunk from its vendor before the attempt ends with `timeout` |
 | `BOBR_BODY_BUDGET` | `512MiB` | the most bytes of call request bodies one process holds at once; at least `32MiB` |
 | `BOBR_MEDIA_MAX_BYTES` | `100MiB`, or `BOBR_BODY_BUDGET` when that is smaller | the largest body a media route (audio, OCR, images) reads; from `1MiB` to `BOBR_BODY_BUDGET` |

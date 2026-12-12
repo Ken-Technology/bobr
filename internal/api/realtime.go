@@ -60,8 +60,8 @@ func (a *API) realtime(w http.ResponseWriter, r *http.Request) {
 	in.CallID = core.NewID() // the 101 carries it before Call returns
 	ctx, cancel := context.WithTimeout(r.Context(), life)
 	defer cancel()
-	// The socket's slot, held from before the dial until the handler returns. CloseRealtime ends ctx with
-	// errStopping as its cause, which Pipe sends as the close reason.
+	// The socket's slot, held from before the dial until the handler returns. DrainRealtime ends ctx with
+	// errStopping as its cause, which Pipe sends as the close reason, when the socket outlasts the drain.
 	ctx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
 	release, refusal := a.sockets.take(in.Principal.Project, stop)

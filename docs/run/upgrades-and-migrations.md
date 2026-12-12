@@ -101,7 +101,7 @@ bobr <any>
 
 A stop (`docker compose stop`, a restart, an upgrade, or `SIGTERM` or `SIGINT` to `bobr serve`) does not cut calls off at once:
 
-1. bobr stops taking new requests and waits for the calls in flight, up to `BOBR_SHUTDOWN_TIMEOUT` (default `120s`; `5m` suits long streams). A call still running then is cut off, and still records its ledger row.
+1. bobr stops taking new requests and waits for the calls in flight and the open [realtime sockets](../realtime.md#when-bobr-stops), up to `BOBR_SHUTDOWN_TIMEOUT` (default `120s`; `5m` suits long streams and voice calls). A call still running then is cut off, a socket still open is closed with 1001, and each still records its ledger row.
 2. Then it takes up to 40 seconds more: up to 10 for the background jobs and the last requests, then up to 10 each for the capture writer, the ledger and the closers. The ledger writes its last rows, or puts them in its spill file for the next start.
 
 Docker kills the container at `stop_grace_period`, which the release `compose.yaml` sets to `170s`: the default `120s` plus those 40 seconds plus 10 to spare. When you raise `BOBR_SHUTDOWN_TIMEOUT` in `.env`, raise `stop_grace_period` too, to at least 40 seconds above it. Set it in a `compose.override.yaml` next to `compose.yaml`, not in `compose.yaml` itself: Compose reads the override file on every command, and an upgrade that downloads a new `compose.yaml` leaves it in place. For `BOBR_SHUTDOWN_TIMEOUT=5m`:

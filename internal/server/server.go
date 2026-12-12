@@ -130,10 +130,10 @@ func (s *Server) Background(ctx context.Context) (stop func()) {
 
 // Serve is `bobr serve`: it opens Postgres (retrying while it refuses
 // connections), applies the migrations and serves HTTP on cfg.Listen until ctx
-// is done. Then it stops accepting requests, lets the ones in flight finish for
-// up to cfg.ShutdownTimeout, cuts off the rest (each still records its row),
-// stops the background work, closes the ledger and the database and returns
-// nil.
+// is done. Then it stops accepting requests, lets the ones in flight and the
+// open realtime sockets finish for up to cfg.ShutdownTimeout, cuts off the rest
+// (each still records its row), stops the background work, closes the ledger
+// and the database and returns nil.
 func Serve(ctx context.Context, cfg config.Config, log *slog.Logger, version string) error {
 	return serve(ctx, cfg, nil, log, version)
 }
@@ -182,10 +182,7 @@ func serve(ctx context.Context, cfg config.Config, lns []net.Listener, log *slog
 		log.Warn("OpenID Connect sign-in is on and no project has members, so nobody can sign in. " +
 			"With an admin key, run: bobr member set <email or @domain> --role admin")
 	}
-	// A realtime socket is a hijacked connection, which Shutdown does not wait for: close each one as the
-	// shutdown starts, so its handler returns and writes its row inside stop's wait, before the ledger closes.
-	// Closers would run too late: after the ledger has closed.
-	hs := httpServer(srv.Handler, log, srv.API.CloseRealtime)
+	hs := httpServer(srv.Handler, log)
 	// The poll outlives ctx: it stops after the requests in flight have finished.
 	stop := srv.Background(context.WithoutCancel(ctx))
 	defer stop()
@@ -211,10 +208,21 @@ func serve(ctx context.Context, cfg config.Config, lns []net.Listener, log *slog
 	}
 	sctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
+	// A realtime socket is a hijacked connection, which Shutdown does not wait for: the sockets drain in the same
+	// window. The drain starts once Shutdown has closed the listeners, so a proxy sends a new upgrade to another
+	// process rather than to a refusal. It ends when the last socket does, or at the timeout, when it closes the
+	// rest; stop then waits for their handlers, which write their rows before the ledger closes. Closers would run
+	// too late: after the ledger has closed.
+	drained := make(chan struct{})
+	hs.RegisterOnShutdown(func() {
+		defer close(drained)
+		srv.API.DrainRealtime(sctx)
+	})
 	if err := hs.Shutdown(sctx); err != nil {
 		log.Warn("requests still running after BOBR_SHUTDOWN_TIMEOUT were cut off", "timeout", timeout.String(), "err", err)
 		_ = hs.Close()
 	}
+	<-drained
 	stop()
 	log.Info("bobr stopped")
 	return nil
@@ -226,15 +234,13 @@ func serve(ctx context.Context, cfg config.Config, lns []net.Listener, log *slog
 // server-wide write timeout and no whole-request read timeout: streamed answers
 // and long AI calls run as long as they need. Each write to a client may block
 // at most writeIdle (deadline.go), so a client that stops reading is cut off.
-// onShutdown runs, on its own goroutine, as soon as Shutdown starts.
-func httpServer(h http.Handler, log *slog.Logger, onShutdown func()) *http.Server {
+func httpServer(h http.Handler, log *slog.Logger) *http.Server {
 	hs := &http.Server{
 		Handler:           h,
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       2 * time.Minute,
 		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelWarn),
 	}
-	hs.RegisterOnShutdown(onShutdown)
 	return hs
 }
 
