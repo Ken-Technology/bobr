@@ -68,6 +68,8 @@ func TestChatFailureKinds(t *testing.T) {
 		{"huge rate limit", fakevendor.Reply{Status: 429, RetryAfter: "2", Body: huge}, 0, core.ErrRateLimit, 429, 2 * time.Second},
 		{"huge answer", fakevendor.Reply{Body: huge}, 0, core.ErrBadOutput, 200, 0},
 		{"quota", fakevendor.Reply{Status: 429, Body: `{"error":{"message":"quota","code":"insufficient_quota"}}`}, 0, core.ErrBilling, 429, 0},
+		{"no credits", fakevendor.Reply{Status: 429, Body: `{"error":{"message":"You have no credits remaining. Add credits to continue using the API.","type":"insufficient_quota","param":null,"code":"credit_balance_exhausted"}}`}, 0, core.ErrBilling, 429, 0},
+		{"no credits by message", fakevendor.Reply{Status: 429, Body: `{"error":{"message":"You have no credits remaining. Add credits to continue using the API.","type":null,"param":null,"code":null}}`}, 0, core.ErrBilling, 429, 0},
 		{"auth", fakevendor.Reply{Status: 401}, 0, core.ErrAuth, 401, 0},
 		{"bad request", fakevendor.Reply{Status: 400}, 0, core.ErrBadRequest, 400, 0},
 		{"too long", fakevendor.Reply{Status: 400, Body: `{"error":{"message":"too long","code":"context_length_exceeded"}}`}, 0, core.ErrContextLength, 400, 0},

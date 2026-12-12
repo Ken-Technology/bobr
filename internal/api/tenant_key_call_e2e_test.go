@@ -322,6 +322,33 @@ func TestTenantKeyRejected(t *testing.T) {
 	}
 }
 
+// TestTenantKeyOutOfCredits: a tenant's OpenAI key whose account has no credits answers 502 tenant_key_rejected
+// naming billing, never a retryable rate_limit, whether the 429 names it by its code or only by its message.
+func TestTenantKeyOutOfCredits(t *testing.T) {
+	s := newByokSlice(t, false)
+	s.k.Keys = []string{"acme-1", "beta-1"}
+	s.putKey(t, byokKeyAcme, "acme", "acme-1")
+	s.putKey(t, byokKeyBeta, "beta", "beta-1")
+	const msg = "You have no credits remaining. Add credits to continue using the API."
+	for _, c := range []struct{ id, body string }{
+		{byokKeyAcme, `{"error":{"message":"` + msg + `","type":"insufficient_quota","param":null,"code":"credit_balance_exhausted"}}`},
+		{byokKeyBeta, `{"error":{"message":"` + msg + `","type":null,"param":null,"code":null}}`},
+	} {
+		s.use(c.id, true)
+		s.k.Script(fakevendor.Reply{Status: http.StatusTooManyRequests, RetryAfter: "2", Body: c.body})
+		seenK, seenA := len(s.k.Requests()), len(s.a.Requests())
+		resp, body := s.call(t)
+		wantRejected(t, resp, body, core.ErrBilling)
+		row := onlyRow(t, s.srv, resp)
+		if row.ErrorKind != core.ErrBilling || row.Payer != core.PayerTenant || row.TenantKeyID != c.id {
+			t.Fatalf("%s row: kind %q, payer %q, tenant key %q", c.id, row.ErrorKind, row.Payer, row.TenantKeyID)
+		}
+		if k, a := len(s.k.Requests())-seenK, len(s.a.Requests())-seenA; k != 1 || a != 0 {
+			t.Fatalf("%s: fake-k got %d requests and fake-a %d, want 1 and 0", c.id, k, a)
+		}
+	}
+}
+
 // TestTenantKeyOutageIsNotRejected: during a vendor outage on a good tenant key, server errors open the key's
 // route breaker, and its refusal answers circuit_open, retryable, as on the operator's key: tenant_key_rejected is
 // only for the account circuit an auth or billing answer opened (TestTenantKeyRejected).

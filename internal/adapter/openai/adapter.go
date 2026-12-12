@@ -104,18 +104,56 @@ func setVendorHeaders(h http.Header, t core.Target) {
 	}
 }
 
-// classify turns a vendor's error answer into a VendorError.
+// billingCodes are the error codes OpenAI answers when the account cannot pay for a call: no credit left, billing
+// not set up, or a spend or usage limit reached. Most come on a 429, which waiting does not cure.
+var billingCodes = map[string]bool{
+	"insufficient_quota":                true,
+	"billing_hard_limit_reached":        true,
+	"billing_not_active":                true,
+	"credit_balance_exhausted":          true,
+	"organization_spend_limit_exceeded": true,
+	"project_spend_limit_exceeded":      true,
+	"api_key_spend_limit_exceeded":      true,
+	"organization_usage_limit_exceeded": true,
+}
+
+// billingMessages start, in lower case, the messages of OpenAI's answers for an account with no credit.
+var billingMessages = []string{"you exceeded your current quota", "you have no credits remaining"}
+
+// billingError reports whether an error's code, or its type when it has no code, says the account cannot pay.
+func billingError(code, typ string) bool {
+	return billingCodes[code] || code == "" && typ == "insufficient_quota"
+}
+
+// billingMessage reports whether msg starts with one of OpenAI's no-credit messages, in any case: the last way to
+// tell an answer that names no billing code or type from a rate limit.
+func billingMessage(msg string) bool {
+	lower := strings.ToLower(strings.TrimSpace(msg))
+	for _, p := range billingMessages {
+		if strings.HasPrefix(lower, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// classify turns a vendor's error answer into a VendorError. A 4xx whose code or type says the account cannot
+// pay is billing, as is a 429 whose message says so and any 402: OpenRouter and DeepSeek answer 402 for no credit.
 func classify(status int, h http.Header, body []byte) *core.VendorError {
 	var e struct {
 		Error struct {
 			Message string `json:"message"`
+			Type    any    `json:"type"`
 			Code    any    `json:"code"`
 		} `json:"error"`
 	}
 	_ = json.Unmarshal(body, &e)
-	msg, code := e.Error.Message, ""
+	msg, code, typ := e.Error.Message, "", ""
 	if c, ok := e.Error.Code.(string); ok {
 		code = c
+	}
+	if s, ok := e.Error.Type.(string); ok {
+		typ = s
 	}
 	if msg == "" {
 		msg = http.StatusText(status)
@@ -123,7 +161,7 @@ func classify(status int, h http.Header, body []byte) *core.VendorError {
 	ve := &core.VendorError{HTTPStatus: status, RetryAfter: retryAfter(h), Message: cut(msg, 300)}
 	lower := strings.ToLower(msg)
 	switch {
-	case status == 429 && code == "insufficient_quota", status == 402:
+	case status >= 400 && status < 500 && billingError(code, typ), status == 429 && billingMessage(msg), status == 402:
 		ve.Kind = core.ErrBilling
 	case status == 429:
 		ve.Kind = core.ErrRateLimit
