@@ -191,3 +191,85 @@ func TestThirdPartyNoticesEmptyField(t *testing.T) {
 		})
 	}
 }
+
+// ci-changes.sh on a commit that changes files, in a temporary git repo that holds the script: the
+// docs_compose line it prints. The quickstart on the compose stack runs on any change but docs/ pages other
+// than the quickstart and the web app's sources (web/src), which do not change what it runs.
+func TestCIChanges(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		files []string // changed in the commit; "" runs the script with no base
+		want  string
+	}{
+		{"the app's sources", []string{"web/src/x.tsx", "web/src/screens/a/A.tsx"}, "docs_compose=false"},
+		{"a page", []string{"docs/web.md"}, "docs_compose=false"},
+		{"a page and the app's sources", []string{"docs/web.md", "web/src/x.tsx"}, "docs_compose=false"},
+		{"the quickstart", []string{"docs/quickstart.md"}, "docs_compose=true"},
+		{"the app's packages", []string{"web/package.json"}, "docs_compose=true"},
+		{"the lockfile", []string{"web/pnpm-lock.yaml"}, "docs_compose=true"},
+		{"the node version", []string{"web/.node-version"}, "docs_compose=true"},
+		{"the app's sources and the Dockerfile", []string{"web/src/x.tsx", "Dockerfile"}, "docs_compose=true"},
+		{"a Go file", []string{"internal/a/a.go"}, "docs_compose=true"},
+		{"no base", []string{""}, "docs_compose=true"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := repo(t, map[string]string{"README.md": "# demo\n"}, "ci-changes.sh")
+			git := func(args ...string) {
+				t.Helper()
+				cmd := exec.Command("git", append([]string{"-C", root, "-c", "user.name=demo", "-c", "user.email=demo@example.com",
+					"-c", "commit.gpgsign=false"}, args...)...)
+				cmd.Env = gitEnv()
+				if out, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("git %v: %v\n%s", args, err, out)
+				}
+			}
+			git("init", "-q")
+			git("add", "-A")
+			git("commit", "-q", "-m", "base")
+			args := []string{filepath.Join(root, "scripts", "ci-changes.sh"), "HEAD~1", "HEAD"}
+			for _, f := range tc.files {
+				if f == "" {
+					args = args[:1]
+					continue
+				}
+				p := filepath.Join(root, filepath.FromSlash(f))
+				if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(p, []byte("changed\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			git("add", "-A")
+			git("commit", "-q", "--allow-empty", "-m", "change")
+			cmd := exec.Command("sh", args...)
+			cmd.Env = gitEnv()
+			out, err := cmd.Output()
+			if err != nil {
+				t.Fatalf("ci-changes.sh: %v\n%s", err, out)
+			}
+			key, _, _ := strings.Cut(tc.want, "=")
+			var got string
+			for _, line := range strings.Fields(string(out)) {
+				if strings.HasPrefix(line, key+"=") {
+					got = line
+				}
+			}
+			if got != tc.want {
+				t.Errorf("got %q, want %q; output:\n%s", got, tc.want, out)
+			}
+		})
+	}
+}
+
+// gitEnv is the environment without the GIT_ variables, so a git hook's GIT_DIR or GIT_INDEX_FILE never
+// points git at another repo.
+func gitEnv() []string {
+	var env []string
+	for _, kv := range os.Environ() {
+		if !strings.HasPrefix(kv, "GIT_") {
+			env = append(env, kv)
+		}
+	}
+	return env
+}

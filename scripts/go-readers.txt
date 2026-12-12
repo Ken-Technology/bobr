@@ -1,0 +1,81 @@
+# The Go tests a change runs, for the files the Go import graph does not place. scripts/goplan scope reads
+# it. Its test, TestReadersListed in scripts/goplan, fails when a package's code names a file that a change
+# would not lead back to it, and says which line to add.
+#
+# A change runs the packages whose tests depend, at any depth, on a package it changed: a .go file, and any
+# other file in a package's folder (testdata, embedded files), counts as that package. A line here is a path,
+# a file or a folder ending in /, then what a change to a file under it runs besides:
+#
+#   <path> <package folder>...                 every test of each package named
+#   <path> <package folder>:<Test>,<Test>...   only the tests named
+#   <path> - [<package folder>...]             the file is not part of the package whose folder holds it
+#                                              (a .go file always is), so only the packages named run
+#   <path> all                                 every package
+#   always <package folder>...                 packages that run with every change that runs a Go test
+#
+# Every line whose path holds a file counts. A file outside every package folder that no line holds runs
+# every package.
+
+# What the Go tests and the go command run on.
+go.mod all
+go.sum all
+Makefile all
+scripts/ all
+.github/ all
+
+# They check the whole module: its imports, and this file.
+always scripts/goplan internal/eval/subscription
+
+# Pages, examples and test data that tests read by name.
+docs/ internal/adapter/mapped:TestDeepInfraNativeDocs internal/cli:TestExitCodesMatchTheDoc internal/docgen internal/docgen/cmd/docgen internal/doclint internal/doctest internal/otlp:TestAllowlistDocumented scripts:TestCIChanges
+examples/ internal/traces
+examples/ab/ internal/api
+examples/batch/ internal/api internal/batch internal/cli:TestBatchDemoApplies
+examples/cache/ internal/api:TestCacheDemoFileApplies
+examples/demo/ internal/doctest internal/skilltrial
+examples/evals/ internal/api internal/catalog internal/cli internal/eval internal/eval/importers
+examples/otel/ internal/api:TestOTLPRoute internal/otel internal/otlp
+examples/prompt-defaults/ internal/cli
+examples/traces/ examples/traces/post internal/api internal/catalog internal/core:TestTraceSuiteValidate internal/eval internal/otlp
+testdata/ internal/api internal/modelcat internal/pricing internal/server sdk/testcases/runner
+sdk/testcases/ sdk/testcases/runner
+sdk/testcases/prompts/render.json internal/core internal/prompts
+compose.yaml internal/cli internal/config internal/doctest
+deploy/ internal/doctest
+skills/ internal/docgen internal/doclint
+
+# Files in one package's folder that another package's tests read by name, and the commands tests build or
+# run from bin/ (TestBinReadersListed checks the readers of each binary make build writes).
+api/openapi.yaml internal/api:TestBatchOpenAPIHeaders,TestBatchOpenAPIStatuses,TestGrantSchemaMaxLength,TestListRunsEveryContractKind,TestRealtimeDeadlineInTheSpec,TestRolesMatchOpenAPI internal/docgen internal/docgen/cmd/docgen internal/respcache
+cmd/bobr/ internal/cli:TestBinaryHasNoFakeVendor internal/skilltrial
+internal/adapter/gemini/testdata/error_resource_exhausted.json internal/adapter/openai:TestGeminiRateLimitGoldenIsARateLimit
+internal/adapter/wire/types.go internal/docgen internal/doclint
+internal/analytics/testdata/where.json internal/core:TestCatalogs
+internal/config/config.go internal/docgen internal/docgen/cmd/docgen
+internal/core/headers.go internal/docgen internal/doclint
+internal/eval/subscription/cmd/fake-runner/ internal/cli internal/eval internal/eval/client
+internal/fakevendor/cmd/fakevendor/ internal/cli internal/skilltrial
+internal/traces/testdata/where.json internal/core:TestTraceFilterVectors
+internal/traces/testdata/where_text.json internal/core:TestWhereTextVectors
+
+# The web app's own files, which the binary does not embed (it embeds web/static/), and the SDKs: only
+# their own jobs read them.
+web/src/ -
+web/public/ -
+web/scripts/ -
+web/README.md -
+web/index.html -
+web/package.json -
+web/pnpm-lock.yaml -
+web/.node-version -
+web/tsconfig.json -
+web/vite.config.ts -
+sdk/csharp/ -
+sdk/typescript/ -
+sdk/python/ -
+
+# Prose no Go test reads.
+README.md -
+CONTRIBUTING.md -
+SECURITY.md -
+THIRD_PARTY_NOTICES -

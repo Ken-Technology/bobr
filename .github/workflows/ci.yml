@@ -2,26 +2,59 @@
 # SPDX-License-Identifier: Apache-2.0
 
 name: ci
+run-name: ${{ inputs.dry_run && 'ci (dry run)' || '' }}
 
-# Every check bobr runs on a pull request and on a push to main. The changes job
-# runs first: it lints the whole repo (license headers, workflow runners, OpenAPI
-# enums) and decides from the changed files which jobs the change needs
-# (scripts/ci-changes.sh). The others run only when the change touches something
-# they read, so a docs or web change does not run the SDK cases. Branch
-# protection of main requires ci, web, docs, python, docs-compose, sdk-csharp
-# and sdk-typescript, so a pull request merges only when each of them passed or
-# was skipped (a skipped job counts as passed). A failed changes job fails ci.
+# Every check bobr runs, on a pull request and as a complete run on main. The changes job runs first: it
+# lints the whole repo (license headers, workflow runners, OpenAPI enums) and decides from the changed
+# files which jobs the change needs: scripts/ci-changes.sh for the web, docs, Python and SDK jobs, and
+# scripts/goplan for Go. A job runs only when the change touches something it reads, so a docs or web
+# change does not run the SDK cases.
+#
+# Go runs in go lint (go mod verify, make lint with gofmt and go vet, make build) and in go test legs. A pull
+# request tests the packages whose tests depend, at any depth, on a package it changed (a file in a
+# package's folder counts as that package), and the readers scripts/go-readers.txt lists for the files
+# the import graph does not show, such as docs/ and examples/; a file the readers file cannot place, such
+# as go.mod, the Makefile, scripts/ or .github/, runs every package. A change to such reader files alone
+# skips go lint, and one to docs/ alone the legs' make build too. The packages are shared among 1 to 4
+# legs, one per 4 minutes of the test time scripts/go-times.txt records; each leg computes its share
+# itself (LEG=<i>/<n>), and a slow package splits across legs by test name. A test that fails in a pull
+# request's leg reruns once, alone (RETRY=1): when it passes, the leg passes with a flaky warning that
+# names it. A data race is never retried.
+#
+# main runs nothing on a push. A scheduler dispatches this workflow on main every hour, with the schedule
+# below as a backup, and that run is complete: every job, every Go package in 4 legs, -race, no retry and
+# no pass from the go test cache (FRESH=1). Its go times job prints the times the legs measured, in the
+# format of scripts/go-times.txt, and a go times drift warning when they are more than 30% off it. A
+# commit that already passed a complete run skips every job, unless the run is a dry run.
+# workflow_dispatch takes dry_run, which the jobs ignore: a CI fixer's rerun of a red commit sets it, so
+# that rerun runs every job even when an earlier run of the commit passed, and the run is then named
+# "ci (dry run)". A dry run that passes counts as a complete run for the runs after it.
+#
+# The ci job is the check branch protection requires for Go: it passes when changes, go lint and every go
+# test leg passed or were skipped. Branch protection of main also requires web, docs, python,
+# docs-compose, sdk-csharp and sdk-typescript, so a pull request merges only when each passed or was
+# skipped (a skipped job counts as passed).
 
 on:
   pull_request:
-  push:
-    branches: [main]
+  schedule:
+    - cron: '35 * * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Ignored: ci ships nothing (a CI fixer's rerun sets it)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
+  # The changes job reads the runs of this workflow to skip a commit that passed a complete run.
+  actions: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  # A pull request's new run cancels its older one. A scheduled or dispatched run has a group of its own,
+  # so it never cancels, or waits for, another run.
+  group: ${{ github.event_name == 'pull_request' && format('ci-{0}', github.ref) || format('ci-run-{0}', github.run_id) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -45,9 +78,8 @@ jobs:
     # label list, without a commit. Unset means ubuntu-latest. A pull request
     # from another repository, such as a fork, always runs on a hosted runner.
     runs-on: ${{ github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || fromJSON(vars.BOBR_CI_RUNNER || '"ubuntu-latest"') }}
-    timeout-minutes: 5
+    timeout-minutes: 10
     outputs:
-      go: ${{ steps.changes.outputs.go }}
       web: ${{ steps.changes.outputs.web }}
       web_app: ${{ steps.changes.outputs.web_app }}
       sdk_csharp: ${{ steps.changes.outputs.sdk_csharp }}
@@ -55,6 +87,12 @@ jobs:
       python: ${{ steps.changes.outputs.python }}
       docs: ${{ steps.changes.outputs.docs }}
       docs_compose: ${{ steps.changes.outputs.docs_compose }}
+      go_lint: ${{ steps.changes.outputs.go_lint }}
+      go_build: ${{ steps.changes.outputs.go_build }}
+      go_test: ${{ steps.changes.outputs.go_test }}
+      go_packages: ${{ steps.changes.outputs.go_packages }}
+      # The go test matrix needs a list even when the step did not run.
+      go_legs: ${{ steps.changes.outputs.go_legs || '[1]' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -62,48 +100,49 @@ jobs:
           # The commit and its first parent: on a pull request the checkout is
           # the merge into the base branch, so HEAD^1 is the base.
           fetch-depth: 2
+      - name: Go
+        id: go
+        run: |
+          go=$(scripts/bootstrap-go.sh)
+          echo "go=$go" >>"$GITHUB_OUTPUT"
+      # A complete run on a commit that already passed one ends here: every other job is skipped. A dry
+      # run never does: a CI fixer reruns a red commit with dry_run, and a skip would read as green.
+      - name: Skip a commit that passed a complete run
+        id: passed
+        if: github.event_name != 'pull_request' && !inputs.dry_run
+        # bash runs with pipefail: a failure of the command fails the step, not just of tee.
+        shell: bash
+        env:
+          GO: ${{ steps.go.outputs.go }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: GOTOOLCHAIN=local "$GO" run ./scripts/goplan passed | tee -a "$GITHUB_OUTPUT"
       - name: Which jobs this change needs
         id: changes
+        if: steps.passed.outputs.passed != 'true'
+        shell: bash
         env:
           EVENT: ${{ github.event_name }}
-          BEFORE: ${{ github.event.before }}
+          GO: ${{ steps.go.outputs.go }}
         run: |
+          # A scheduled or dispatched run has no base: it is complete, every job and every Go package.
           base=
-          case $EVENT in
-          pull_request) base=$(git rev-parse HEAD^1) ;;
-          # A push of one commit, which a merged pull request is; any other push runs every job.
-          push) [ "$BEFORE" = "$(git rev-parse HEAD^1 2>/dev/null)" ] && base=$BEFORE ;;
-          esac
+          if [ "$EVENT" = pull_request ]; then base=$(git rev-parse HEAD^1); fi
           scripts/ci-changes.sh "$base" HEAD | tee -a "$GITHUB_OUTPUT"
+          GOTOOLCHAIN=local "$GO" run ./scripts/goplan scope -go "$GO" -base "$base" -head HEAD | tee -a "$GITHUB_OUTPUT"
       - name: License headers, workflow runners and OpenAPI enums
+        if: steps.passed.outputs.passed != 'true'
         run: |
           ./scripts/check-license-headers.sh
           ./scripts/check-workflow-runners.sh
           ./scripts/check-openapi-enums.sh
 
-  ci:
-    name: ci
+  go-lint:
+    name: go lint
     needs: changes
-    # Runs when the change touches Go, or when the changes job failed, so that
-    # this required check fails too.
-    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.go == 'true') }}
+    if: needs.changes.outputs.go_lint == 'true'
     runs-on: ${{ github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || fromJSON(vars.BOBR_CI_RUNNER || '"ubuntu-latest"') }}
-    timeout-minutes: 30
-    env:
-      # The port make test-db creates bobr-test-pg on. 0 lets Docker pick a free
-      # one: several self-hosted runners on one host, each with its own rootless
-      # Docker daemon, share the host's loopback, so a fixed port works for only
-      # one of them. An existing container keeps its port, and make test reads it
-      # with docker port. The repo variable BOBR_TEST_PG_PORT overrides it.
-      BOBR_TEST_PG_PORT: ${{ vars.BOBR_TEST_PG_PORT || '0' }}
-      # TestUpDocker starts and removes one Postgres container of its own.
-      BOBR_TEST_DOCKER: "1"
+    timeout-minutes: 20
     steps:
-      - name: The changes job failed
-        if: needs.changes.result != 'success'
-        run: |
-          echo "::error::The changes job failed (a lint check, or it could not tell what changed); its log says why."
-          exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -118,11 +157,111 @@ jobs:
         run: make lint
       - name: Build
         run: make build
+
+  go-test:
+    name: go test (${{ matrix.leg }}/${{ strategy.job-total }})
+    needs: changes
+    if: needs.changes.outputs.go_test == 'true'
+    strategy:
+      # Every leg runs to the end, so one red leg does not hide another's failures.
+      fail-fast: false
+      matrix:
+        leg: ${{ fromJSON(needs.changes.outputs.go_legs) }}
+    runs-on: ${{ github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || fromJSON(vars.BOBR_CI_RUNNER || '"ubuntu-latest"') }}
+    # The tests' own 20-minute limit (scripts/go-test.sh) plus the build, the test database and
+    # a retry.
+    timeout-minutes: 30
+    env:
+      # The port make test-db creates bobr-test-pg on. 0 lets Docker pick a free
+      # one: several self-hosted runners on one host, each with its own rootless
+      # Docker daemon, share the host's loopback, so a fixed port works for only
+      # one of them. An existing container keeps its port, and make test reads it
+      # with docker port. The repo variable BOBR_TEST_PG_PORT overrides it.
+      BOBR_TEST_PG_PORT: ${{ vars.BOBR_TEST_PG_PORT || '0' }}
+      # TestUpDocker starts and removes one Postgres container of its own.
+      BOBR_TEST_DOCKER: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The skill trials' end-to-end tests run bin/bobr and bin/fakevendor, and skip without them; an
+      # example under examples/demo/ alone runs them. Only a change to docs/ alone, whose readers need no
+      # binary, skips the build.
+      - name: Build
+        if: needs.changes.outputs.go_build == 'true'
+        run: make build
       - name: Start the test database
         # Jobs on one self-hosted runner can race to create bobr-test-pg; the second try finds it.
         run: make test-db || make test-db
       - name: Test
-        run: make test
+        shell: bash
+        env:
+          LEG: ${{ matrix.leg }}/${{ strategy.job-total }}
+          PKGS: ${{ needs.changes.outputs.go_packages }}
+          # A pull request reruns a test that failed once; a complete run never does, so it shows every flaky test.
+          RETRY: ${{ github.event_name == 'pull_request' && '1' || '' }}
+          # A complete run takes no pass from the go test cache: it vouches for its commit.
+          FRESH: ${{ github.event_name != 'pull_request' && '1' || '' }}
+        run: make test PKG="$PKGS" 2>&1 | tee "$RUNNER_TEMP/go-test.log"
+      - name: Keep the test output for the times report
+        if: ${{ !cancelled() && github.event_name != 'pull_request' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: go-test-${{ matrix.leg }}
+          path: ${{ runner.temp }}/go-test.log
+          retention-days: 7
+
+  # A complete run's Go test times, against scripts/go-times.txt: the file with the measured times in the
+  # summary, to paste over it in a pull request, and a go times drift warning when they are more than 30%
+  # off it. It never fails the run for a drift and never commits.
+  go-times:
+    name: go times
+    needs: [changes, go-test]
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.go-test.result != 'skipped' }}
+    runs-on: ${{ github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || fromJSON(vars.BOBR_CI_RUNNER || '"ubuntu-latest"') }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: go-test-*
+          path: ${{ runner.temp }}/go-test
+      - name: Times against scripts/go-times.txt
+        run: |
+          go=$(scripts/bootstrap-go.sh)
+          GOTOOLCHAIN=local "$go" run ./scripts/goplan times -summary "$GITHUB_STEP_SUMMARY" "$RUNNER_TEMP"/go-test/*/go-test.log
+
+  # The check branch protection requires for Go.
+  ci:
+    name: ci
+    needs: [changes, go-lint, go-test]
+    if: ${{ !cancelled() }}
+    runs-on: ${{ github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || fromJSON(vars.BOBR_CI_RUNNER || '"ubuntu-latest"') }}
+    timeout-minutes: 5
+    steps:
+      - name: Check needed jobs
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          GO_LINT: ${{ needs.go-lint.result }}
+          GO_TEST: ${{ needs.go-test.result }}
+        run: |
+          # success and skipped pass; a failed changes job (a lint check, or it could not tell what
+          # changed) fails ci too, and its log says why.
+          fail=0
+          check() { # check <job name> <result>
+            case $2 in
+            failure | cancelled)
+              echo "::error::$1 $2"
+              fail=1
+              ;;
+            esac
+          }
+          check changes "$CHANGES"
+          check 'go lint' "$GO_LINT"
+          check 'go test' "$GO_TEST"
+          exit "$fail"
 
   sdk-csharp:
     name: sdk-csharp
