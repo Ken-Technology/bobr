@@ -150,6 +150,10 @@ test("R1, R5: a URL fetch cannot send to is refused when the client is built, ne
     assert.throws(() => new Bobr({ url, fetch: (() => assert.fail("nothing is sent")) as typeof fetch }), TypeError, url);
   }
   for (const url of ["http://localhost:8080", "https://bobr.test/base/"]) assert.ok(new Bobr({ url }));
+  // Trailing slashes go, in time linear in the URL: a long run of slashes inside it stays.
+  assert.equal(new Bobr({ url: "https://bobr.test/base///" }).otlpConfig().url, "https://bobr.test/base/otlp/v1/traces");
+  const slashes = "http://bobr.test" + "/".repeat(100_000) + "x";
+  assert.equal(new Bobr({ url: slashes }).otlpConfig().url, slashes + "/otlp/v1/traces");
 });
 
 test("R2: the request carries the operation, the scope headers, the key and the caller's fields", async () => {

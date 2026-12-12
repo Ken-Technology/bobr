@@ -134,7 +134,7 @@ export class Bobr {
   // The constructor throws a TypeError when the URL is not one fetch can send to (see sendable): every
   // request would fail before it went out, and the client would take that for a gateway that is down.
   constructor(opts: BobrOptions = {}) {
-    this.url = (opts.url || process.env.BOBR_URL || "http://127.0.0.1:8080").replace(/\/+$/, "");
+    this.url = trimTrailingSlashes(opts.url || process.env.BOBR_URL || "http://127.0.0.1:8080");
     if (!sendable(this.url)) {
       throw new TypeError("bobr's URL must be an absolute http or https URL with no user name or password, like http://127.0.0.1:8080");
     }
@@ -636,4 +636,12 @@ export class Bobr {
     }
     return this.savingQueue;
   }
+}
+
+// trimTrailingSlashes drops the slashes at the end of s. A loop, not /\/+$/, whose backtracking takes time
+// quadratic in a long run of slashes.
+function trimTrailingSlashes(s: string): string {
+  let end = s.length;
+  while (end > 0 && s[end - 1] === "/") end--;
+  return s.slice(0, end);
 }
