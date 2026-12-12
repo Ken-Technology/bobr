@@ -166,9 +166,9 @@ func TestAdapterTypesCheck(t *testing.T) {
 	}
 }
 
-// A fast entry goes only on a vendor that sends its speed: anthropic on Anthropic's own API, not on vertex; openai where
-// the merged dialect says how the host takes it; an adapter with no FastMode never. A model write and a vendor write
-// are both checked.
+// A fast entry goes only on a vendor that sends its speed: anthropic on Anthropic's own API, not on vertex and not on
+// another host that speaks the Messages API, such as a gateway's; openai where the merged dialect says how the host
+// takes it; an adapter with no FastMode never. A model write and a vendor write are both checked.
 func TestAdapterTypesFastMode(t *testing.T) {
 	ctx := context.Background()
 	st := testdb.Store(t)
@@ -185,7 +185,8 @@ func TestAdapterTypesFastMode(t *testing.T) {
 	for _, v := range []core.PutObject{
 		obj(core.KindVendor, "plain", `{"adapter":"openai","base_url":"http://127.0.0.1:9/v1"}`),
 		obj(core.KindVendor, "gateway", `{"adapter":"openai","base_url":"http://127.0.0.1:9/v1","dialect":{"speed":"provider_options"}}`),
-		obj(core.KindVendor, "claude", `{"adapter":"anthropic","base_url":"http://127.0.0.1:9"}`),
+		obj(core.KindVendor, "claude", `{"adapter":"anthropic","base_url":"https://api.anthropic.com"}`),
+		obj(core.KindVendor, "claude-gw", `{"adapter":"anthropic","base_url":"https://gateway.example.com/v1"}`),
 		obj(core.KindVendor, "claude-gcp", `{"adapter":"anthropic","base_url":"http://127.0.0.1:9","platform":"vertex","region":"us-east5"}`),
 		obj(core.KindVendor, "other", `{"adapter":"chatonly","base_url":"http://127.0.0.1:9"}`),
 	} {
@@ -206,6 +207,8 @@ func TestAdapterTypesFastMode(t *testing.T) {
 		{"an adapter with no fast mode", model("fast-other", fast("other", "")), "model fast-other: vendor other (adapter chatonly) cannot send speed fast"},
 		{"anthropic on vertex", model("fast-gcp", fast("claude-gcp", "")),
 			"model fast-gcp: vendor claude-gcp (adapter anthropic) cannot send speed fast; platform vertex has no fast mode"},
+		{"anthropic on another host", model("fast-msgs", fast("claude-gw", "")),
+			"model fast-msgs: vendor claude-gw (adapter anthropic) cannot send speed fast; only Anthropic's own API, https://api.anthropic.com, takes its speed"},
 		{"a standard entry anywhere", model("std-other", `{"vendor":"other","vendor_model":"large-1"}`), ""},
 	} {
 		_, _, err := st.Put(ctx, c.in)
@@ -225,9 +228,13 @@ func TestAdapterTypesFastMode(t *testing.T) {
 	if o, err := st.GetObject(ctx, "demo", core.KindVendor, "gateway"); err != nil || o.Version != 1 {
 		t.Errorf("vendor gateway: %v, %v; want the first version kept", o, err)
 	}
-	// So does a vendor that moves to a platform with no fast mode.
+	// So does a vendor that moves to a platform with no fast mode, or to another host.
 	_, _, err = st.Put(ctx, obj(core.KindVendor, "claude", `{"adapter":"anthropic","base_url":"http://127.0.0.1:9","platform":"vertex","region":"us-east5"}`))
 	if want := "model fast-claude: vendor claude (adapter anthropic) cannot send speed fast; platform vertex has no fast mode"; !errors.Is(err, core.ErrInvalid) || err.Error() != want {
 		t.Errorf("claude moves to vertex: got %v, want ErrInvalid %q", err, want)
+	}
+	_, _, err = st.Put(ctx, obj(core.KindVendor, "claude", `{"adapter":"anthropic","base_url":"https://gateway.example.com/v1"}`))
+	if want := "model fast-claude: vendor claude (adapter anthropic) cannot send speed fast; only Anthropic's own API"; !errors.Is(err, core.ErrInvalid) || !strings.HasPrefix(err.Error(), want) {
+		t.Errorf("claude moves to another host: got %v, want ErrInvalid %q", err, want)
 	}
 }

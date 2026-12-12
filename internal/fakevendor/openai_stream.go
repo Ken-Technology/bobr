@@ -36,6 +36,8 @@ type streamChunk struct {
 	Model   string         `json:"model"`
 	Choices []streamChoice `json:"choices"`
 	Usage   any            `json:"usage,omitempty"`
+	// ProviderMetadata is on the last chunk of a call an AI-SDK gateway served fast (gatewayMetadata).
+	ProviderMetadata any `json:"provider_metadata,omitempty"`
 }
 
 type streamChoice struct {
@@ -121,13 +123,17 @@ func answerOpenAIStream(w http.ResponseWriter, req Request, r Reply) {
 	if sr.BreakAfter > 0 {
 		return
 	}
+	metadata := gatewayMetadata(servedSpeed(req.Body, r))
+	if !in.StreamOptions.IncludeUsage {
+		head.ProviderMetadata = metadata // the last chunk is the finish chunk
+	}
 	if !delta(streamDelta{}, &finish) {
 		return
 	}
 	if in.StreamOptions.IncludeUsage {
 		c := head
 		c.Choices = []streamChoice{}
-		c.Usage = openAIUsage(r.Usage)
+		c.Usage, c.ProviderMetadata = openAIUsage(r.Usage), metadata
 		b, _ := json.Marshal(c)
 		if !send(b) {
 			return

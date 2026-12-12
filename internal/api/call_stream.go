@@ -322,7 +322,8 @@ func estimateBroken(u *core.Usage, input, streamed int) {
 // mergeUsage folds one chunk's usage into a stream's: each count keeps the higher of the two, so a vendor that
 // reports the input early (Anthropic at message_start) and the totals at the end counts each token once, and a
 // stream that ends early keeps what was reported. The vendor's cost, its usage object and the unit kind are the
-// last ones sent. A usage bobr counted (UnitsCounted) marks the stream's as counted.
+// last ones sent, and each fact the last value sent for its key. A usage bobr counted (UnitsCounted) marks the
+// stream's as counted.
 func mergeUsage(u *core.Usage, c core.Usage) {
 	u.UnitsCounted = u.UnitsCounted || c.UnitsCounted
 	u.InputTokens = max(u.InputTokens, c.InputTokens)
@@ -345,6 +346,14 @@ func mergeUsage(u *core.Usage, c core.Usage) {
 	}
 	if c.UnitKind != "" {
 		u.UnitKind = c.UnitKind
+	}
+	if len(c.Facts) > 0 {
+		facts := maps.Clone(u.Facts) // never the map of a chunk the sink holds
+		if facts == nil {
+			facts = map[string]string{}
+		}
+		maps.Copy(facts, c.Facts)
+		u.Facts = facts
 	}
 }
 

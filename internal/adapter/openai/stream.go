@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/Ken-Technology/bobr/internal/adapter/base"
 	"github.com/Ken-Technology/bobr/internal/core"
 )
 
@@ -48,7 +49,7 @@ func (a *Adapter) ChatStream(ctx context.Context, t core.Target, req *core.Reque
 	// A line holds at most one event's data, its field name and a \r.
 	sc.Buffer(make([]byte, 0, 64<<10), maxEvent+64)
 	return &chatStream{ctx: ctx, body: resp.Body, sc: sc, costField: t.Dialect.CostField,
-		count: t.Dialect.StreamUsage == core.DialectNone, inBytes: inputBytes(req)}, nil
+		count: t.Dialect.StreamUsage == core.DialectNone, inBytes: inputBytes(req), fast: t.Route.Speed != ""}, nil
 }
 
 // encodeStreamRequest is EncodeRequest with "stream": true set, and stream_options set by setStreamOptions:
@@ -90,6 +91,10 @@ type chatStream struct {
 	inBytes        int    // the request's text, as inputBytes counts it
 	outBytes       int    // the streamed text, and each tool call's name and arguments
 	reasoningBytes int    // the streamed reasoning text
+
+	// fast is set for a fast route entry: each chunk is read for the speed it was served at (servedFast), and once
+	// one says fast, the usage of that chunk and of every later one carries the fact.
+	fast, sawFast bool
 }
 
 var _ core.Stream = (*chatStream)(nil)
@@ -157,7 +162,11 @@ func (s *chatStream) Next(ctx context.Context) (*core.Chunk, error) {
 func (s *chatStream) end() (*core.Chunk, error) {
 	s.done = true
 	if s.count && !s.sawUsage {
-		return &core.Chunk{Usage: countedUsage(s.inBytes, s.outBytes, s.reasoningBytes)}, nil
+		u := countedUsage(s.inBytes, s.outBytes, s.reasoningBytes)
+		if s.sawFast {
+			base.MarkServedFast(u)
+		}
+		return &core.Chunk{Usage: u}, nil
 	}
 	return nil, io.EOF
 }
@@ -194,10 +203,16 @@ func (s *chatStream) event(data []byte) (*core.Chunk, error) {
 	for _, tc := range c.ToolCalls { // a tool call is output too
 		s.outBytes += len(tc.Name) + len(tc.Arguments)
 	}
+	if s.fast && !s.sawFast {
+		s.sawFast = servedFast(data)
+	}
 	if c.Usage != nil {
 		s.sawUsage = true
 		if s.costField == core.DialectOpenRouter {
 			c.Usage.VendorCostUSD = vendorCost(data)
+		}
+		if s.sawFast {
+			base.MarkServedFast(c.Usage)
 		}
 	}
 	if c.FinishReason != "" {

@@ -6,6 +6,7 @@ package core
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -25,10 +26,11 @@ type AdapterInfo struct {
 	KeyHeader string
 	// Dialects tells whether the adapter reads Target.Dialect.
 	Dialects bool
-	// FastMode, when set, reports whether vendor v of the adapter, with dialect d (the vendor's merged with the route
-	// entry's), sends a route entry's fast mode (RouteVendor.Speed). nil means the adapter never does: the store
-	// refuses a fast entry on its vendors, so no call can bill the fast rate for a standard answer.
-	FastMode func(v VendorSpec, d Dialect) bool
+	// FastMode, when set, says why vendor v of the adapter, with dialect d (the vendor's merged with the route
+	// entry's), cannot send a route entry's fast mode (RouteVendor.Speed): "" when it can. nil means the adapter
+	// never does. The store refuses a fast entry on a vendor that cannot, so no call asks a host for a speed it
+	// would not serve.
+	FastMode func(v VendorSpec, d Dialect) (whyNot string)
 	// Check, when set, runs on a vendor spec of this adapter after the shared checks pass.
 	// Its error text is one or more problems, each "field: what is wrong", joined by "; ".
 	// DecodeSpec calls it, so it runs on every registry write and on every snapshot load in every process, not
@@ -271,6 +273,16 @@ func checkProblems(p problems) error {
 	return errors.New(strings.Join(p, "; "))
 }
 
+// anthropicAPIURL is the base URL of Anthropic's own API.
+const anthropicAPIURL = "https://api.anthropic.com"
+
+// AnthropicAPI reports whether base, a vendor's base URL, is Anthropic's own API: https on api.anthropic.com, at
+// its default port, with any path.
+func AnthropicAPI(base string) bool {
+	u, err := url.Parse(base)
+	return err == nil && u.Scheme == "https" && strings.EqualFold(u.Hostname(), "api.anthropic.com") && (u.Port() == "" || u.Port() == "443")
+}
+
 // Core registers the two adapters of the foundation, so core's own checks and tests know them. Other adapters
 // register from their own packages.
 func init() {
@@ -279,7 +291,12 @@ func init() {
 		Types:    []OperationType{TypeChat, TypeEmbedding, TypeRerank},
 		Dialects: true,
 		// OpenAI has no fast mode; a host that has one says how it takes it in its dialect.
-		FastMode: func(_ VendorSpec, d Dialect) bool { return d.Speed == DialectProviderOptions },
+		FastMode: func(_ VendorSpec, d Dialect) string {
+			if d.Speed == DialectProviderOptions {
+				return ""
+			}
+			return "a host that has a fast mode says how it takes it in its dialect's speed"
+		},
 		Check: func(spec VendorSpec) error {
 			var p problems
 			for _, f := range []struct{ name, value string }{
@@ -296,8 +313,18 @@ func init() {
 		Name:      "anthropic",
 		Types:     []OperationType{TypeChat},
 		KeyHeader: "x-api-key",
-		// The Messages API's top-level speed, on Anthropic's own API: Vertex has no fast mode.
-		FastMode: func(v VendorSpec, _ Dialect) bool { return v.Platform == "" },
+		// The Messages API's top-level speed, on Anthropic's own API only. Vertex has no fast mode, and another host
+		// that speaks the Messages API, such as an AI-SDK gateway's, takes fast mode in another form or not at all:
+		// it would answer at the standard speed.
+		FastMode: func(v VendorSpec, _ Dialect) string {
+			switch {
+			case v.Platform != "":
+				return "platform " + v.Platform + " has no fast mode"
+			case !AnthropicAPI(v.BaseURL):
+				return "only Anthropic's own API, " + anthropicAPIURL + ", takes its speed"
+			}
+			return ""
+		},
 		Check: func(spec VendorSpec) error {
 			var p problems
 			if spec.Service != "" {

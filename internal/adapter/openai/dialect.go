@@ -99,6 +99,22 @@ func vendorCost(body []byte) *float64 {
 	return v.Usage.Cost
 }
 
+// servedFast reports whether an answer, or one chunk of a streamed one, says it ran in fast mode: an AI-SDK
+// gateway sets provider_metadata.gateway.routing.speed to fast only when the call was served fast, and leaves it
+// out otherwise.
+func servedFast(body []byte) bool {
+	var v struct {
+		ProviderMetadata struct {
+			Gateway struct {
+				Routing struct {
+					Speed string `json:"speed"`
+				} `json:"routing"`
+			} `json:"gateway"`
+		} `json:"provider_metadata"`
+	}
+	return json.Unmarshal(body, &v) == nil && v.ProviderMetadata.Gateway.Routing.Speed == core.SpeedFast
+}
+
 // countedUsage is the usage bobr counts for a stream whose host reports none: each class is its bytes over 4,
 // rounded up, and UnitsCounted says bobr counted it.
 func countedUsage(inBytes, outBytes, reasoningBytes int) *core.Usage {

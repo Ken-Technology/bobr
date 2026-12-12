@@ -470,10 +470,21 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 		if sm, ok := core.AdapterAs[core.SchemaModer](a.p.Adapters[att.Target.Adapter]); ok && sent != nil {
 			row.SchemaMode = sm.SchemaMode(sent, att.Target)
 		}
+		// A fast entry bills its own price only for an answer that says it ran fast, else the model's
+		// (RouteVendor.BilledAs); its row then says why, with the fact speed standard.
+		billed := att.Target.Route.BilledAs(att.Usage)
+		if billed.Speed != att.Target.Route.Speed && hasUsage(att.Usage) {
+			facts := maps.Clone(row.Usage.Facts)
+			if facts == nil {
+				facts = map[string]string{}
+			}
+			facts[core.FactSpeed] = core.SpeedStandard
+			row.Usage.Facts = facts
+		}
 		// A failed attempt the vendor billed is priced too: the ledger records what was charged. An included price
 		// is priced whatever the usage: it costs 0 as subscription, never unpriced.
-		if hasUsage(att.Usage) || att.Target.Route.PriceOf(rs.Model.Price).Included {
-			cost, src := a.p.Pricer.Cost(rs.Model, att.Target.Route, att.Usage)
+		if hasUsage(att.Usage) || billed.PriceOf(rs.Model.Price).Included {
+			cost, src := a.p.Pricer.Cost(rs.Model, billed, att.Usage)
 			row.CostUSD, row.CostSource = round9(cost), src
 			res.CostUSD = round9(res.CostUSD + row.CostUSD)
 		}
@@ -624,7 +635,8 @@ func (a *API) attempt(ctx context.Context, snap *core.Snapshot, t core.Target, h
 	}
 	scrubbed := *ve
 	scrubbed.Message = redact.Text(ve.Message, key)
-	return usage, &scrubbed
+	// A vendor's 4xx to a fast entry declines its speed: the route moves on to its next tier (core.DeclineSpeed).
+	return usage, core.DeclineSpeed(t.Route, &scrubbed)
 }
 
 // vendorKey returns the plaintext key of a vendor, opened from the snapshot's sealed secrets:

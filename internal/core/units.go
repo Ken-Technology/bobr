@@ -41,6 +41,12 @@ const (
 // (VendorError.Declined): the field's name. Such an attempt has nothing to price, so it is not in FactKeys.
 const FactDeclined = "declined"
 
+// FactSpeed is on the usage of an answer its vendor says ran in fast mode: SpeedFast (Anthropic's usage.speed, an
+// AI-SDK gateway's provider_metadata.gateway.routing.speed). A fast route entry bills its own price only when its
+// answer has it (RouteVendor.BilledAs); the pipeline sets SpeedStandard on the row of one whose answer has not. It
+// prices no units, so it is not in FactKeys.
+const FactSpeed = "speed"
+
 // FactKeys is every fact key a unit rule may name, sorted.
 var FactKeys = []string{FactAgentListen, FactAgentSpeak, FactAgentThink, FactBridge, FactDiarize, FactLanguage, FactQuality,
 	FactRealtime, FactResolution, FactSize, FactVoice}
