@@ -250,7 +250,7 @@ The change keeps what was forgotten in `before`: one row per process and vendor 
 
 ## Holds
 
-A vendor key that answers "out of money" is held for its project. That answer is error kind `billing`: for example a 402, an OpenAI 429 whose code is `insufficient_quota`, or an Anthropic 400 that says the credit balance is too low. Each vendor adapter decides which of its answers are billing answers. While a key is held:
+A vendor key that answers "out of money" is held for its project. That answer is error kind `billing`: for example a 402 (OpenRouter and DeepSeek answer it for no credit), an Anthropic 400 that says the credit balance is too low, or an OpenAI-compatible answer that says the account cannot pay. The `openai` adapter reads a 4xx as billing when its `error.code` is `insufficient_quota`, `billing_hard_limit_reached`, `billing_not_active`, `credit_balance_exhausted`, `organization_spend_limit_exceeded`, `project_spend_limit_exceeded`, `api_key_spend_limit_exceeded` or `organization_usage_limit_exceeded`, or when it has no code and its `error.type` is `insufficient_quota`. A 429 with none of these is still billing when its message starts with "You exceeded your current quota" or "You have no credits remaining", in any case. A stream's error event follows the same rules. Each vendor adapter decides which of its answers are billing answers. While a key is held:
 
 - every model's tries to that vendor with that key are skipped for 10 minutes, so the call goes to the next vendor of its route;
 - one `vendor_billing` alert goes out per hour ([Budgets](budgets.md#alerts)), to every channel any budget of the project names;

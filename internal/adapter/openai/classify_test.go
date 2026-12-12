@@ -64,6 +64,64 @@ func TestClassifyTable(t *testing.T) {
 	}
 }
 
+// TestClassifyBilling: OpenAI answers an account that cannot pay with one of several codes, with the type
+// insufficient_quota and no code, or on a 429 with only a message. Each is billing, never a rate limit.
+func TestClassifyBilling(t *testing.T) {
+	body := func(msg, typ, code string) string {
+		e := `{"error":{"message":"` + msg + `","type":`
+		if typ == "" {
+			e += `null`
+		} else {
+			e += `"` + typ + `"`
+		}
+		if code == "" {
+			return e + `,"param":null,"code":null}}`
+		}
+		return e + `,"param":null,"code":"` + code + `"}}`
+	}
+	noCredits := "You have no credits remaining. Add credits to continue using the API."
+	cases := []struct {
+		status int
+		body   string
+		kind   core.ErrorKind
+	}{
+		// Each billing code, whatever the message and type.
+		{429, body("quota", "", "insufficient_quota"), core.ErrBilling},
+		{429, body("limit", "insufficient_quota", "billing_hard_limit_reached"), core.ErrBilling},
+		{400, body("Billing hard limit has been reached", "invalid_request_error", "billing_hard_limit_reached"), core.ErrBilling},
+		{429, body("inactive", "insufficient_quota", "billing_not_active"), core.ErrBilling},
+		{403, body("inactive", "", "billing_not_active"), core.ErrBilling},
+		{429, body(noCredits, "insufficient_quota", "credit_balance_exhausted"), core.ErrBilling},
+		{429, body("spent", "insufficient_quota", "organization_spend_limit_exceeded"), core.ErrBilling},
+		{429, body("spent", "insufficient_quota", "project_spend_limit_exceeded"), core.ErrBilling},
+		{429, body("spent", "insufficient_quota", "api_key_spend_limit_exceeded"), core.ErrBilling},
+		{429, body("limit", "insufficient_quota", "organization_usage_limit_exceeded"), core.ErrBilling},
+		// The type, when the code is missing.
+		{429, body("Slow down", "insufficient_quota", ""), core.ErrBilling},
+		{400, body("Slow down", "insufficient_quota", ""), core.ErrBilling},
+		// The message, on a 429 with no billing code or type: a prefix, in any case.
+		{429, body(noCredits, "", ""), core.ErrBilling},
+		{429, body(noCredits, "invalid_request_error", ""), core.ErrBilling},
+		{429, body("you have NO credits remaining", "requests", "rate_limit_exceeded"), core.ErrBilling},
+		{429, body("You exceeded your current quota, please check your plan and billing details.", "", ""), core.ErrBilling},
+		{429, body("YOU EXCEEDED YOUR CURRENT QUOTA", "", ""), core.ErrBilling},
+		// Not billing.
+		{429, body("Rate limit reached for requests", "requests", "rate_limit_exceeded"), core.ErrRateLimit},
+		{429, body("Slow down", "insufficient_quota", "rate_limit_exceeded"), core.ErrRateLimit},
+		// A bobr gateway's own spent budget: a window that resets, not an account that cannot pay.
+		{429, body("vendor fake-a: budget: budget trial-calls is spent", "insufficient_quota", "budget_exceeded"), core.ErrRateLimit},
+		{429, body("Sorry: you have no credits remaining", "", ""), core.ErrRateLimit},
+		{400, body(noCredits, "", ""), core.ErrBadRequest},
+		{500, body(noCredits, "insufficient_quota", "insufficient_quota"), core.ErrServer},
+	}
+	for _, c := range cases {
+		ve := classify(c.status, http.Header{}, []byte(c.body))
+		if ve.Kind != c.kind || ve.HTTPStatus != c.status {
+			t.Errorf("%d %s: got %+v, want %s", c.status, c.body, ve, c.kind)
+		}
+	}
+}
+
 func TestRetryAfter(t *testing.T) {
 	h := func(kv ...string) http.Header {
 		out := http.Header{}

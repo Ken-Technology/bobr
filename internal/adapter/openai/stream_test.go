@@ -117,6 +117,9 @@ func TestChatStreamFailures(t *testing.T) {
 	}{
 		{"rate limit before the stream", fakevendor.Reply{Status: 429, RetryAfter: "2"}, core.ErrRateLimit, ""},
 		{"server error before the stream", fakevendor.Reply{Status: 503}, core.ErrServer, ""},
+		{"no credits before the stream", fakevendor.Reply{Status: 429, Body: `{"error":{"message":"You have no credits remaining. Add credits to continue using the API.","code":null}}`}, core.ErrBilling, ""},
+		{"a no-credits error event", fakevendor.Reply{Stream: &fakevendor.StreamReply{
+			Raw: "data: {\"error\":{\"message\":\"You have no credits remaining. Add credits to continue using the API.\",\"type\":\"insufficient_quota\",\"code\":\"credit_balance_exhausted\"}}\n\n"}}, "", core.ErrBilling},
 		{"not a stream", fakevendor.Reply{Body: `{"id":"x"}`}, core.ErrBadOutput, ""},
 		{"broken after one piece", fakevendor.Reply{Stream: &fakevendor.StreamReply{BreakAfter: 1}}, "", core.ErrServer},
 		{"an error event", fakevendor.Reply{Stream: &fakevendor.StreamReply{
