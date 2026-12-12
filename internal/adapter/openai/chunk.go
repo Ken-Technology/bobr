@@ -32,9 +32,9 @@ type chunkIn struct {
 }
 
 // DecodeChunk reads one chat.completion.chunk, the data of one event. Its error is always a *core.VendorError.
-// An error event (a top-level "error" object) is refused for a content filter, billing when its code, type or
-// message says the account cannot pay (as classify reads them on a 429), and server_error otherwise, with HTTP
-// status 200: the vendor answered, so its message is the vendor's text.
+// An error event (a top-level "error" object) is refused for a content filter, billing when its code or type says
+// the account cannot pay, or when it has no code and its message does (as classify reads them on a 429), and
+// server_error otherwise, with HTTP status 200: the vendor answered, so its message is the vendor's text.
 // Keys bobr does not read (role, refusal, reasoning_content, logprobs and the rest) are ignored.
 func DecodeChunk(data []byte) (*core.Chunk, error) {
 	var top map[string]json.RawMessage
@@ -54,7 +54,7 @@ func DecodeChunk(data []byte) (*core.Chunk, error) {
 		switch {
 		case code == "content_filter", code == "content_policy_violation":
 			ve.Kind = core.ErrRefused
-		case billingError(code, typ), billingMessage(e.Message):
+		case billingError(code, typ), billingByMessage(e.Code, e.Message):
 			ve.Kind = core.ErrBilling
 		}
 		return nil, ve

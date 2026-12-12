@@ -117,28 +117,30 @@ var billingCodes = map[string]bool{
 	"organization_usage_limit_exceeded": true,
 }
 
-// billingMessages start, in lower case, the messages of OpenAI's answers for an account with no credit.
-var billingMessages = []string{"you exceeded your current quota", "you have no credits remaining"}
+// billingMessage is, in lower case, how the message of OpenAI's answer for an account with no credit starts when the
+// answer names no code. "You exceeded your current quota" is not one: Google's Gemini API says it for its
+// per-minute rate limit, which a gateway in front of Gemini passes on, and OpenAI's own answers with that text carry
+// the code insufficient_quota.
+const billingMessage = "you have no credits remaining"
 
 // billingError reports whether an error's code, or its type when it has no code, says the account cannot pay.
 func billingError(code, typ string) bool {
 	return billingCodes[code] || code == "" && typ == "insufficient_quota"
 }
 
-// billingMessage reports whether msg starts with one of OpenAI's no-credit messages, in any case: the last way to
-// tell an answer that names no billing code or type from a rate limit.
-func billingMessage(msg string) bool {
-	lower := strings.ToLower(strings.TrimSpace(msg))
-	for _, p := range billingMessages {
-		if strings.HasPrefix(lower, p) {
-			return true
-		}
+// billingByMessage reports whether an error that names no code says, by its message alone, that the account has no
+// credit: the last way to tell such an answer from a rate limit. code is the error's code as it came, nil when it
+// is missing or null; any code, even a rate limit's or a number, wins over the message.
+func billingByMessage(code any, msg string) bool {
+	if code != nil && code != "" {
+		return false
 	}
-	return false
+	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(msg)), billingMessage)
 }
 
 // classify turns a vendor's error answer into a VendorError. A 4xx whose code or type says the account cannot
-// pay is billing, as is a 429 whose message says so and any 402: OpenRouter and DeepSeek answer 402 for no credit.
+// pay is billing, as is a 429 with no code whose message says so and any 402: OpenRouter and DeepSeek answer 402
+// for no credit.
 func classify(status int, h http.Header, body []byte) *core.VendorError {
 	var e struct {
 		Error struct {
@@ -161,7 +163,7 @@ func classify(status int, h http.Header, body []byte) *core.VendorError {
 	ve := &core.VendorError{HTTPStatus: status, RetryAfter: retryAfter(h), Message: cut(msg, 300)}
 	lower := strings.ToLower(msg)
 	switch {
-	case status >= 400 && status < 500 && billingError(code, typ), status == 429 && billingMessage(msg), status == 402:
+	case status >= 400 && status < 500 && billingError(code, typ), status == 429 && billingByMessage(e.Error.Code, msg), status == 402:
 		ve.Kind = core.ErrBilling
 	case status == 429:
 		ve.Kind = core.ErrRateLimit

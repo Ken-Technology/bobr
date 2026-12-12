@@ -99,12 +99,10 @@ func TestClassifyBilling(t *testing.T) {
 		// The type, when the code is missing.
 		{429, body("Slow down", "insufficient_quota", ""), core.ErrBilling},
 		{400, body("Slow down", "insufficient_quota", ""), core.ErrBilling},
-		// The message, on a 429 with no billing code or type: a prefix, in any case.
+		// The message, on a 429 with no code and no billing type: a prefix, in any case.
 		{429, body(noCredits, "", ""), core.ErrBilling},
 		{429, body(noCredits, "invalid_request_error", ""), core.ErrBilling},
-		{429, body("you have NO credits remaining", "requests", "rate_limit_exceeded"), core.ErrBilling},
-		{429, body("You exceeded your current quota, please check your plan and billing details.", "", ""), core.ErrBilling},
-		{429, body("YOU EXCEEDED YOUR CURRENT QUOTA", "", ""), core.ErrBilling},
+		{429, body("you have NO credits remaining", "", ""), core.ErrBilling},
 		// Not billing.
 		{429, body("Rate limit reached for requests", "requests", "rate_limit_exceeded"), core.ErrRateLimit},
 		{429, body("Slow down", "insufficient_quota", "rate_limit_exceeded"), core.ErrRateLimit},

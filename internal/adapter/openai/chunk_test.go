@@ -87,7 +87,6 @@ func TestDecodeChunkErrors(t *testing.T) {
 		{`{"error":{"message":"spent","code":"project_spend_limit_exceeded"}}`, core.ErrBilling, 200, "spent"},
 		{`{"error":{"message":"quota","type":"insufficient_quota","code":null}}`, core.ErrBilling, 200, "quota"},
 		{`{"error":{"message":"You have no credits remaining. Add credits to continue using the API.","code":null}}`, core.ErrBilling, 200, ""},
-		{`{"error":{"message":"you exceeded your current quota"}}`, core.ErrBilling, 200, ""},
 		{`{"error":{"message":"Busy: you have no credits remaining","type":"server_error"}}`, core.ErrServer, 200, ""},
 		{`{"error":{"message":"busy","type":"insufficient_quota","code":"server_error"}}`, core.ErrServer, 200, "busy"},
 		{`{"error":{"message":"` + strings.Repeat("x", 400) + `"}}`, core.ErrServer, 200, strings.Repeat("x", 300)},

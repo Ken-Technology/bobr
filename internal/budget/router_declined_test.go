@@ -112,3 +112,83 @@ func TestDeclinedAfterABudgetSwitch(t *testing.T) {
 		}
 	}
 }
+
+// TestDeclinedWhenTheTimeEndsAfterTheLastPass: a soft budget holds fake-a back, fake-b declines a field the caller
+// set, the held-back pass sends to fake-a, and fake-a declines too. The call's time ends just as fake-a answers,
+// after every pass ran: no vendor was skipped, so the call's error keeps Declined (the caller gets 400 bad_request),
+// with route.Rule around the budget router or without it.
+func TestDeclinedWhenTheTimeEndsAfterTheLastPass(t *testing.T) {
+	declined := &core.VendorError{Kind: core.ErrUnavailable, HTTPStatus: 400, Declined: "aspect_ratio", Message: "Unknown parameter"}
+	for _, rule := range []bool{false, true} {
+		e := newEnv(t, map[string]string{"a-cap": `{"match":{"vendor":["fake-a"]},"limit":3}`})
+		e.spend(t, "a-cap", map[string]float64{"": 3})
+		ctx, cancel := context.WithCancel(context.Background())
+		send := func(_ context.Context, tg core.Target) core.Attempt {
+			if tg.Vendor == "fake-a" {
+				cancel()
+			}
+			return core.Attempt{Target: tg, Err: declined}
+		}
+		var r core.Router = e.s.Router(&route.Engine{Gate: openGate{}, Rand: func() float64 { return 0 }})
+		if rule {
+			r = route.Rule(r)
+		}
+		var tried []string
+		err := r.Do(ctx, e.snap(t), e.resolved(t), core.RouteHints{CallID: "c1"}, send,
+			func(a core.Attempt) { tried = append(tried, a.Target.Vendor) })
+		cancel()
+		if want := []string{"fake-b", "fake-a"}; !reflect.DeepEqual(tried, want) {
+			t.Fatalf("rule %v: tried %v, want %v", rule, tried, want)
+		}
+		var ve *core.VendorError
+		if !errors.As(err, &ve) || ve.Declined != "aspect_ratio" || ve.Kind != core.ErrUnavailable {
+			t.Fatalf("rule %v: err %#v, want a decline with Declined aspect_ratio", rule, err)
+		}
+	}
+}
+
+// TestDeclinedWithADroppedEntryTheCallNeverReaches: a hard budget drops fake-a, and fake-b declines a field the
+// caller set. A dropped entry counts as open only where the engine would have reached it, so the call's error keeps
+// Declined (the caller gets 400 bad_request) when fake-b's rule for unavailable is stop and fake-a sits in a later
+// tier, or when it is next_tier and fake-a shares fake-b's tier, and drops it when the engine walks fake-a's tier.
+func TestDeclinedWithADroppedEntryTheCallNeverReaches(t *testing.T) {
+	declined := &core.VendorError{Kind: core.ErrUnavailable, HTTPStatus: 400, Declined: "aspect_ratio", Message: "Unknown parameter"}
+	b := func(a core.Action) core.RouteVendor {
+		rv := core.RouteVendor{Vendor: "fake-b"}
+		if a != "" {
+			rv.On = map[core.ErrorKind]core.Action{core.ErrUnavailable: a}
+		}
+		return rv
+	}
+	a := core.RouteVendor{Vendor: "fake-a"}
+	for _, tc := range []struct {
+		name  string
+		route []core.Tier
+		keep  bool
+	}{
+		{"stop before fake-a's tier", []core.Tier{{Vendors: []core.RouteVendor{b(core.ActionStop)}}, {Vendors: []core.RouteVendor{a}}}, true},
+		{"next_tier out of fake-a's tier", []core.Tier{{Vendors: []core.RouteVendor{b(core.ActionNextTier), a}}}, true},
+		{"fake-a's tier walked", []core.Tier{{Vendors: []core.RouteVendor{b("")}}, {Vendors: []core.RouteVendor{a}}}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t, map[string]string{"a-cap": `{"match":{"vendor":["fake-a"]},"limit":3,"hard":true}`})
+			e.spend(t, "a-cap", map[string]float64{"": 3})
+			r := e.resolved(t)
+			r.Model.Route = tc.route
+			send := func(_ context.Context, tg core.Target) core.Attempt { return core.Attempt{Target: tg, Err: declined} }
+			var tried []string
+			err := e.s.Router(&route.Engine{Gate: openGate{}, Rand: func() float64 { return 0 }}).Do(context.Background(), e.snap(t), r,
+				core.RouteHints{CallID: "c1"}, send, func(a core.Attempt) { tried = append(tried, a.Target.Vendor) })
+			if want := []string{"fake-b"}; !reflect.DeepEqual(tried, want) {
+				t.Fatalf("tried %v, want %v", tried, want)
+			}
+			var ve *core.VendorError
+			if !errors.As(err, &ve) {
+				t.Fatalf("err %v, want a *core.VendorError", err)
+			}
+			if got := ve.Declined != ""; got != tc.keep || ve.Kind != core.ErrUnavailable {
+				t.Fatalf("err %#v, want Declined kept %v", ve, tc.keep)
+			}
+		})
+	}
+}

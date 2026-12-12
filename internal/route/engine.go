@@ -321,28 +321,64 @@ func (c *callErr) add(att core.Attempt, sent bool) {
 	if sent {
 		c.lastSent = att.Err
 	}
-	c.Add(att.Err)
+	c.Add(att)
 }
 
 // Declines decides whether a failed call's error keeps the field a vendor declined (VendorError.Declined): it
-// keeps the last error a vendor declined, and whether a vendor failed or was skipped for a reason a retry can
-// change (open). The engine counts one run's attempts with it. A router around the engine that runs it more than
-// once, or drops a vendor before it runs, counts the whole call with one of its own and rules on the last run's
-// error with Apply. Rule, the outermost router, counts the whole call once more, and a router inside it marks that
-// count open for a vendor it left out for a reason a retry can change (Opened).
+// keeps the last error a vendor declined, and whether a vendor failed, was skipped or was left out for a reason a
+// retry can change (open). The engine counts one run's attempts with it. A router around the engine that runs it
+// more than once, or drops a vendor before it runs, counts the whole call with one of its own and rules on the last
+// run's error with Apply. Rule, the outermost router, counts the whole call once more, and a router inside it marks
+// that count for a vendor it left out for a reason a retry can change (LeftOut, Opened).
+//
+// A target, a vendor, vendor model and credential, is open when one of its attempts failed for a reason a retry
+// can change and none declined the field: a target that declined it cannot serve the call as asked, whatever else
+// it answered, such as the 429 a pool absorbed before it ran the same target again. An entry a router left out of
+// a tier is open unless the engine would not have reached it: a settled failure whose rule is stop ended the call
+// in that tier or an earlier one, or one whose rule is next_tier left that tier.
 type Declines struct {
 	declined *core.VendorError
-	open     bool
+	failed   map[target]bool // the targets that failed or were skipped for a reason a retry can change
+	settled  map[target]bool // the targets that declined the field
+	left     map[int]bool    // the tiers a router left an entry out of (LeftOut)
+	passed   map[int]bool    // the tiers a settled failure's next_tier rule left
+	stopped  bool            // a settled failure's stop rule ended the call
+	stopTier int             // the tier it ended in
+	opened   bool            // a vendor the call did not try, wherever it is, may serve it later (Open)
 }
 
-// Add counts the error of one failed attempt, sent or not.
-func (d *Declines) Add(e *core.VendorError) {
+// target is what Declines tells attempts apart by: the pool's and the gate's key of a target.
+type target struct{ vendor, vendorModel, credential string }
+
+// Add counts one attempt that failed, sent or not. An attempt that did not fail counts nothing.
+func (d *Declines) Add(a core.Attempt) {
+	e := a.Err
+	if e == nil {
+		return
+	}
+	k := target{a.Target.Vendor, a.Target.VendorModel, a.Target.Route.Credential}
 	switch {
 	case e.Declined != "":
 		d.declined = e
+		set(&d.settled, k)
 	case !settled(e.Kind):
-		d.open = true
+		set(&d.failed, k)
+		return
 	}
+	// A settled failure: the route's rule for it is what the engine did next.
+	switch ActionFor(a.Target.Route, e.Kind) {
+	case core.ActionStop:
+		d.stopped, d.stopTier = true, a.Target.Tier
+	case core.ActionNextTier:
+		set(&d.passed, a.Target.Tier)
+	}
+}
+
+func set[K comparable](m *map[K]bool, k K) {
+	if *m == nil {
+		*m = map[K]bool{}
+	}
+	(*m)[k] = true
 }
 
 // settled reports whether a failure of kind k, sent or not, says the vendor cannot serve the call as asked, which
@@ -357,12 +393,36 @@ func settled(k core.ErrorKind) bool {
 	return false
 }
 
-// Open counts a vendor the call did not try for a reason a retry can change, such as its time running out or a
-// spent budget.
-func (d *Declines) Open() { d.open = true }
+// Open counts a vendor the call did not try for a reason a retry can change, such as its time running out, a spent
+// budget, or a budget's switch away from the model whose vendors it would have tried. It counts wherever the
+// vendor would have been.
+func (d *Declines) Open() { d.opened = true }
+
+// LeftOut counts an entry of tier tier of the call's route that a router left out for a reason a retry can change,
+// such as a billing hold, a full pool member or a hard budget. It counts as open only where the engine would have
+// reached it (Declines).
+func (d *Declines) LeftOut(tier int) { set(&d.left, tier) }
+
+// isOpen reports whether a vendor of the call failed, was skipped or was left out for a reason a retry can change.
+func (d *Declines) isOpen() bool {
+	if d.opened {
+		return true
+	}
+	for k := range d.failed {
+		if !d.settled[k] {
+			return true
+		}
+	}
+	for t := range d.left {
+		if !d.passed[t] && (!d.stopped || t < d.stopTier) {
+			return true
+		}
+	}
+	return false
+}
 
 // keep reports whether the call's error keeps Declined: a vendor declined the call, and none is open.
-func (d *Declines) keep() bool { return d.declined != nil && !d.open }
+func (d *Declines) keep() bool { return d.declined != nil && !d.isOpen() }
 
 // Apply is err, a call's error built from part of what d counted, ruled on by all of it: a copy without Declined
 // when a vendor is open, or a copy of the last declined error when err has no Declined and no vendor is open.
