@@ -242,22 +242,34 @@ func (f *upFixture) up(t *testing.T, extra ...string) (*upRun, string) {
 	return r, r.waitFor(t, "bobr is running", time.Minute)
 }
 
-// upFreePort is a free port on 127.0.0.1 below 32768, where the ephemeral ports start on Linux (49152 on
-// macOS and Windows). The kernel hands ephemeral ports to every outgoing connection and every listener on
-// port 0, and Docker publishes containers on them, so on a machine other jobs share, one released there is
-// soon taken. A port below them stays free unless a process asks for that very port: nothing takes it
-// before bobr up binds it, nor while TestUpDocker restarts bobr up on it.
+// upFreePort is a port free on 127.0.0.1 and on ::1, as bobr up needs, below 32768, where the ephemeral
+// ports start on Linux (49152 on macOS and Windows). The kernel hands ephemeral ports to every outgoing
+// connection and every listener on port 0, and Docker publishes containers on them, so on a machine other
+// jobs share, one released there is soon taken. A port below them stays free unless a process asks for that
+// very port: nothing takes it before bobr up binds it, nor while TestUpDocker restarts bobr up on it.
 func upFreePort(t *testing.T) int {
 	t.Helper()
 	for range 100 {
 		port := 20000 + rand.IntN(12000)
-		if ln, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(port)); err == nil {
-			ln.Close()
+		if lns, err := upListen(port); err == nil {
+			for _, ln := range lns {
+				ln.Close()
+			}
 			return port
 		}
 	}
-	t.Fatal("no free port on 127.0.0.1 from 20000 to 31999 in 100 tries")
+	t.Fatal("no port free on 127.0.0.1 and ::1 from 20000 to 31999 in 100 tries")
 	return 0
+}
+
+// needLoopback6 skips the test on a machine with no IPv6 loopback.
+func needLoopback6(t *testing.T) {
+	t.Helper()
+	ln, err := net.Listen("tcp", "[::1]:0")
+	if err != nil {
+		t.Skipf("no IPv6 loopback: %v", err)
+	}
+	ln.Close()
 }
 
 // upCLI runs one bobr command through Main with vars as its environment.
@@ -655,19 +667,105 @@ func TestUpPortInUse(t *testing.T) {
 	noKeyFiles(t, f.dir)
 }
 
-// bobr up holds its port from before Postgres starts, which can take minutes on a first pull, until the
-// server serves on it: no other process can take it meanwhile.
+// A process that holds the port on ::1 alone, as a dev server bound to localhost does, fails bobr up as one
+// on 127.0.0.1 does. bobr up prints, opens and saves http://localhost:PORT, and localhost resolves to ::1
+// first on many machines: started beside that process, bobr would send the browser and every CLI call with
+// the saved admin key to it.
+func TestUpPortInUseOnIPv6Loopback(t *testing.T) {
+	needLoopback6(t)
+	pg := useFakePostgres(t)
+	browser := recordBrowser(t)
+	f := newUpFixture(t)
+	ln, err := net.Listen("tcp", "[::1]:"+strconv.Itoa(f.port))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	var got []string // the requests the other process received
+	other := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		got = append(got, r.Method+" "+r.URL.Path)
+		mu.Unlock()
+		_, _ = io.WriteString(w, "other process")
+	})}
+	go func() { _ = other.Serve(ln) }()
+	defer other.Close()
+
+	r := startUp(t, f.vars, f.args()...)
+	if code := r.exit(t, time.Minute); code != ExitError {
+		t.Fatalf("exit %d, want 1\nstdout: %s\nstderr: %s", code, r.stdout, r.stderr)
+	}
+	if addr := "[::1]:" + strconv.Itoa(f.port); !strings.Contains(r.stderr.String(), addr) {
+		t.Fatalf("stderr does not name %s:\n%s", addr, r.stderr)
+	}
+	if starts, stops := pg.counts(); pg.checked() != 0 || starts != 0 || stops != 0 {
+		t.Fatalf("Check ran %d times, Start %d times and Stop %d times, want 0, 0 and 0", pg.checked(), starts, stops)
+	}
+	noKeyFiles(t, f.dir)
+	if _, err := os.Stat(filepath.Join(f.home, ".config", "bobr", "config.json")); !os.IsNotExist(err) {
+		t.Fatalf("bobr up saved a config: %v", err)
+	}
+	if urls := browser.got(); len(urls) != 0 {
+		t.Fatalf("openBrowser ran: %q", urls)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(got) != 0 {
+		t.Fatalf("the other process on ::1 received %q", got)
+	}
+	// bobr up let go of 127.0.0.1 too.
+	again, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(f.port))
+	if err != nil {
+		t.Fatalf("127.0.0.1:%d is still held after bobr up exited: %v", f.port, err)
+	}
+	again.Close()
+}
+
+// bobr up serves on 127.0.0.1 and on ::1, so its localhost URL reaches it whichever address localhost
+// resolves to first.
+func TestUpServesBothLoopbacks(t *testing.T) {
+	needLoopback6(t)
+	useFakePostgres(t)
+	recordBrowser(t)
+	f := newUpFixture(t)
+	r, out := f.up(t)
+	key, _ := upKey(t, strings.Split(strings.TrimSuffix(out, "\n"), "\n")[2])
+	port := strconv.Itoa(f.port)
+	for _, base := range []string{"http://127.0.0.1:" + port, "http://[::1]:" + port, "http://localhost:" + port} {
+		if status, body := upRequest(t, "GET", base+"/admin/v1/me", key, ""); status != http.StatusOK ||
+			!strings.Contains(string(body), `"project":"default"`) {
+			t.Fatalf("GET %s/admin/v1/me: %d %s", base, status, body)
+		}
+	}
+	r.stop(t)
+	for _, addr := range []string{"127.0.0.1:" + port, "[::1]:" + port} {
+		ln, err := net.Listen("tcp", addr)
+		if err != nil {
+			t.Fatalf("%s is still held after bobr up stopped: %v", addr, err)
+		}
+		ln.Close()
+	}
+}
+
+// bobr up holds its port, on 127.0.0.1 and on ::1, from before Postgres starts, which can take minutes on a
+// first pull, until the server serves on it: no other process can take it meanwhile.
 func TestUpHoldsPortWhilePostgresStarts(t *testing.T) {
 	pg := useFakePostgres(t)
 	recordBrowser(t)
 	f := newUpFixture(t)
-	pg.onStart = func(context.Context) error {
-		ln, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(f.port))
-		if err != nil {
-			return nil
-		}
+	addrs := []string{"127.0.0.1:" + strconv.Itoa(f.port)}
+	if ln, err := net.Listen("tcp", "[::1]:0"); err == nil {
 		ln.Close()
-		return errors.New("the port was free while Postgres started")
+		addrs = append(addrs, "[::1]:"+strconv.Itoa(f.port))
+	}
+	pg.onStart = func(context.Context) error {
+		for _, addr := range addrs {
+			if ln, err := net.Listen("tcp", addr); err == nil {
+				ln.Close()
+				return fmt.Errorf("%s was free while Postgres started", addr)
+			}
+		}
+		return nil
 	}
 	r, _ := f.up(t)
 	r.stop(t)
@@ -925,11 +1023,56 @@ func TestDockerStartRetriesAPortInUse(t *testing.T) {
 	}
 }
 
-// A docker pull that fails, as one Docker Hub answers 504 does, runs again, upPullTries times at most.
+// fakeDockerPull puts a fake docker on the PATH until the test ends: the image is not on the machine, the
+// first fails pulls print msg, a line at a time, on stderr and exit 1, and the next pull succeeds. It
+// returns the file where each docker call adds its arguments.
+func fakeDockerPull(t *testing.T, fails int, msg string) string {
+	t.Helper()
+	dir := t.TempDir()
+	logPath := filepath.Join(dir, "docker.log")
+	script := fmt.Sprintf("#!/bin/sh\necho \"$*\" >> '%[1]s'\ncase \"$1\" in\n"+
+		"container) echo 'Error: No such container: bobr-up-test' >&2; exit 1 ;;\n"+
+		"image) echo 'Error: No such image' >&2; exit 1 ;;\n"+
+		"pull) [ \"$(grep -c '^pull ' '%[1]s')\" -gt %[2]d ] && exit 0; printf '%%s\\n' %[3]s >&2; exit 1 ;;\n"+
+		"run) echo id ;;\nport) echo 127.0.0.1:5555 ;;\nexec) exit 0 ;;\nstop) echo \"$2\" ;;\n*) exit 1 ;;\nesac\n",
+		logPath, fails, shellWords(strings.Split(msg, "\n")))
+	if err := os.WriteFile(filepath.Join(dir, "docker"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return logPath
+}
+
+// shellWords quotes each word for sh, with single quotes.
+func shellWords(words []string) string {
+	q := make([]string, len(words))
+	for i, w := range words {
+		q[i] = "'" + strings.ReplaceAll(w, "'", `'\''`) + "'"
+	}
+	return strings.Join(q, " ")
+}
+
+// pullCalls is how many times the fake docker of fakeDockerPull ran docker pull postgresImage.
+func pullCalls(t *testing.T, logPath string) int {
+	t.Helper()
+	calls, _ := os.ReadFile(logPath)
+	pulls := 0
+	for _, l := range strings.Split(string(calls), "\n") {
+		if l == "pull "+postgresImage {
+			pulls++
+		}
+	}
+	return pulls
+}
+
+// A docker pull that fails, as one Docker Hub answers 504 does, runs again, upPullTries times at most. The
+// retry line and the error name the last line docker printed.
 func TestDockerPullRetries(t *testing.T) {
 	old := upPullPause
 	upPullPause = 10 * time.Millisecond
 	t.Cleanup(func() { upPullPause = old })
+	const msg = "Error response from daemon: Get \"https://registry-1.docker.io/v2/\": net/http: TLS handshake timeout\n" +
+		"failed to fetch oauth token: 504 Gateway Timeout"
 	for _, tc := range []struct {
 		name  string
 		fails int // how many pulls fail before one succeeds
@@ -940,40 +1083,58 @@ func TestDockerPullRetries(t *testing.T) {
 		{"always", upPullTries, upPullTries, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			dir := t.TempDir()
-			logPath := filepath.Join(dir, "docker.log")
-			script := fmt.Sprintf("#!/bin/sh\necho \"$*\" >> '%[1]s'\ncase \"$1\" in\n"+
-				"container) echo 'Error: No such container: bobr-up-test' >&2; exit 1 ;;\n"+
-				"image) echo 'Error: No such image' >&2; exit 1 ;;\n"+
-				"pull) [ \"$(grep -c '^pull ' '%[1]s')\" -gt %[2]d ] && exit 0; echo 'failed to fetch oauth token: 504 Gateway Timeout' >&2; exit 1 ;;\n"+
-				"run) echo id ;;\nport) echo 127.0.0.1:5555 ;;\nexec) exit 0 ;;\nstop) echo \"$2\" ;;\n*) exit 1 ;;\nesac\n", logPath, tc.fails)
-			if err := os.WriteFile(filepath.Join(dir, "docker"), []byte(script), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+			logPath := fakeDockerPull(t, tc.fails, msg)
 			var stderr bytes.Buffer
 			u, err := dockerPostgres{stderr: &stderr}.Start(context.Background(), "bobr-up-test", "bobr-up-test-data", "pw")
-			calls, _ := os.ReadFile(logPath)
-			pulls := 0
-			for _, l := range strings.Split(string(calls), "\n") {
-				if l == "pull "+postgresImage {
-					pulls++
-				}
+			if pulls := pullCalls(t, logPath); pulls != tc.pulls {
+				t.Fatalf("docker pull ran %d times, want %d", pulls, tc.pulls)
 			}
-			if pulls != tc.pulls {
-				t.Fatalf("docker pull ran %d times, want %d\ndocker ran:\n%s", pulls, tc.pulls, calls)
+			retry := "bobr up: docker pull failed (failed to fetch oauth token: 504 Gateway Timeout); trying again in 10ms\n"
+			if got := strings.Count(stderr.String(), retry); got != tc.pulls-1 {
+				t.Fatalf("stderr has %d retry lines %q, want %d:\n%s", got, retry, tc.pulls-1, &stderr)
 			}
 			if tc.err {
-				if want := "docker pull " + postgresImage + ": "; err == nil || !strings.HasPrefix(err.Error(), want) {
-					t.Fatalf("Start: %q, %v; want an error that starts %q", u, err, want)
+				if want := "docker pull " + postgresImage + ": failed to fetch oauth token: 504 Gateway Timeout"; err == nil || err.Error() != want {
+					t.Fatalf("Start: %q, %v; want the error %q", u, err, want)
 				}
 				return
 			}
 			if err != nil || u != "postgres://bobr:pw@127.0.0.1:5555/bobr?sslmode=disable" {
 				t.Fatalf("Start: %q, %v", u, err)
 			}
-			if !strings.Contains(stderr.String(), "bobr up: docker pull failed (exit status 1); trying again in 10ms") {
-				t.Fatalf("stderr has no retry line:\n%s", &stderr)
+		})
+	}
+}
+
+// A docker pull that fails in a way another try cannot fix returns at once, after one pull, with the last
+// line docker printed: the image or the tag is not there, the registry refuses the login or the access, or
+// it rate-limits this machine.
+func TestDockerPullStopsOnAPermanentFailure(t *testing.T) {
+	for _, tc := range []struct{ name, last string }{
+		{"manifest unknown", "Error response from daemon: manifest for " + postgresImage + " not found: manifest unknown: manifest unknown"},
+		{"denied", "Error response from daemon: pull access denied for postgres, repository does not exist or may require 'docker login': denied: requested access to the resource is denied"},
+		{"unauthorized", "Error response from daemon: Head \"https://registry-1.docker.io/v2/library/postgres/manifests/17\": unauthorized: incorrect username or password"},
+		{"rate limit", "Error response from daemon: toomanyrequests: You have reached your unauthenticated pull rate limit."},
+		{"not found", "Error response from daemon: repository postgres not found"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			last := tc.last
+			logPath := fakeDockerPull(t, upPullTries, "a first line docker printed\n"+last)
+			var stderr bytes.Buffer
+			start := time.Now()
+			_, err := dockerPostgres{stderr: &stderr}.Start(context.Background(), "bobr-up-test", "bobr-up-test-data", "pw")
+			took := time.Since(start)
+			if pulls := pullCalls(t, logPath); pulls != 1 {
+				t.Fatalf("docker pull ran %d times in %s, want 1", pulls, took)
+			}
+			if took >= upPullPause {
+				t.Fatalf("Start took %s, as long as a pause between two pulls", took)
+			}
+			if want := "docker pull " + postgresImage + ": " + last; err == nil || err.Error() != want {
+				t.Fatalf("Start: %v; want the error %q", err, want)
+			}
+			if strings.Contains(stderr.String(), "trying again") {
+				t.Fatalf("stderr has a retry line:\n%s", &stderr)
 			}
 		})
 	}

@@ -10,7 +10,7 @@ To follow the other pages of these docs on the demo stack, you need Docker with 
 
 ## Local start
 
-`bobr up` runs bobr on your machine with one command. It needs the `bobr` binary, from a release archive or `make build`, and Docker. bobr runs in your own process, on `127.0.0.1`, and its store, Postgres 17, runs in a Docker container that `bobr up` starts, reuses and stops, with the data in a Docker volume. On a new database it creates a project and its admin key, prints the key once and saves it as `bobr init` does. With `--fake` it also runs the fake vendor and registers an operation on it, so a first call needs no vendor account. Without Docker it exits 3: run `bobr serve` against a Postgres you run instead, as below.
+`bobr up` runs bobr on your machine with one command. It needs the `bobr` binary, from a release archive or `make build`, and Docker. bobr runs in your own process, on `127.0.0.1` and `::1`, and its store, Postgres 17, runs in a Docker container that `bobr up` starts, reuses and stops, with the data in a Docker volume. On a new database it creates a project and its admin key, prints the key once and saves it as `bobr init` does. With `--fake` it also runs the fake vendor and registers an operation on it, so a first call needs no vendor account. Without Docker it exits 3: run `bobr serve` against a Postgres you run instead, as below.
 
 ```sh
 bobr up --fake

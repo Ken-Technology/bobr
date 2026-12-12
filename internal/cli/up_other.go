@@ -7,8 +7,10 @@ package cli
 
 import "os/exec"
 
-// privateFolder and ownProcessGroup are up_unix.go's on Linux and macOS. Elsewhere bobr up does not run:
-// lockFolder refuses.
+// privateFolder, ownProcessGroup and noLoopback6 are up_unix.go's on Linux and macOS. Elsewhere bobr up
+// does not run: lockFolder refuses.
 func privateFolder(string) error { return nil }
 
 func ownProcessGroup(*exec.Cmd) {}
+
+func noLoopback6(error) bool { return false }

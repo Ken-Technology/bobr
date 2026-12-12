@@ -281,21 +281,27 @@ func TestServeRefusesABadDatabaseURL(t *testing.T) {
 	}
 }
 
-// ServeOn closes the caller's listener when it returns early, so a start that failed leaves the port free.
-func TestServeOnClosesItsListenerOnFailure(t *testing.T) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+// ServeOn closes the caller's listeners when it returns early, so a start that failed leaves the port free.
+func TestServeOnClosesItsListenersOnFailure(t *testing.T) {
+	var lns []net.Listener
+	for range 2 {
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		lns = append(lns, ln)
 	}
 	cfg := config.Config{DatabaseURL: "postgres://%zz", Listen: "127.0.0.1:0", MasterKey: make([]byte, 32)}
-	if err := server.ServeOn(context.Background(), cfg, ln, slog.New(slog.DiscardHandler), "test"); err == nil {
+	if err := server.ServeOn(context.Background(), cfg, lns, slog.New(slog.DiscardHandler), "test"); err == nil {
 		t.Fatal("ServeOn with a bad database URL returned nil")
 	}
-	again, err := net.Listen("tcp", ln.Addr().String())
-	if err != nil {
-		t.Fatalf("the port is still held after ServeOn returned: %v", err)
+	for _, ln := range lns {
+		again, err := net.Listen("tcp", ln.Addr().String())
+		if err != nil {
+			t.Fatalf("%s is still held after ServeOn returned: %v", ln.Addr(), err)
+		}
+		again.Close()
 	}
-	again.Close()
 }
 
 func TestServeStopsRetryingOnCancel(t *testing.T) {

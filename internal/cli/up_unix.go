@@ -6,6 +6,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -39,4 +40,11 @@ func privateFolder(dir string) error {
 // process group, so it then reaches bobr up alone, and bobr up stops the child after the server.
 func ownProcessGroup(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+}
+
+// noLoopback6 reports whether err, from a listen on [::1], says the machine has no IPv6 loopback: IPv6 is
+// off for the loopback interface (address not available) or in the kernel (address family not supported).
+// An address in use is not one of them.
+func noLoopback6(err error) bool {
+	return errors.Is(err, syscall.EADDRNOTAVAIL) || errors.Is(err, syscall.EAFNOSUPPORT)
 }
