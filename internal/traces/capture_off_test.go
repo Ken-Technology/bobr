@@ -8,9 +8,12 @@ import (
 	"maps"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/fakevendor"
 	"github.com/Ken-Technology/bobr/internal/server/servertest"
 )
 
@@ -22,6 +25,7 @@ const userText = "my invoice for march is wrong please refund"
 // also runs where the span record has no dropped_attributes.
 type capOffSpan struct {
 	Span struct {
+		Name          string            `json:"name"`
 		Agent         string            `json:"agent"`
 		Tool          string            `json:"tool"`
 		SessionID     string            `json:"session_id"`
@@ -180,6 +184,14 @@ func TestCaptureOffKeepsOnlyAllowlistedAttributes(t *testing.T) {
 // span falls back to; and in the model call's messages and an evaluation's explanation.
 func sdkTrace(t *testing.T, srv *servertest.Server, trace string, start time.Time) {
 	t.Helper()
+	inner, agent := sdkSpans(trace, start)
+	post(t, srv, srv.AdminKey, inner...)
+	post(t, srv, srv.AdminKey, agent)
+}
+
+// sdkSpans are sdkTrace's spans: the model call, the tool call and the step, then the agent span with agentAttrs
+// added.
+func sdkSpans(trace string, start time.Time, agentAttrs ...string) (inner []string, agent string) {
 	at := func(ms int) time.Time { return start.Add(time.Duration(ms) * time.Millisecond) }
 	eval := fmt.Sprintf(`{"name":"gen_ai.evaluation.result","timeUnixNano":"%d","attributes":[%s,%s,%s]}`, at(900).UnixNano(),
 		kv("gen_ai.evaluation.name", "helpfulness"), kv("gen_ai.evaluation.score.label", "poor"),
@@ -193,13 +205,12 @@ func sdkTrace(t *testing.T, srv *servertest.Server, trace string, start time.Tim
 	step := otlpSpan(trace, "5d50000000000004", "5d50000000000001", userText, 1, at(300), `{}`, []string{
 		kv("gen_ai.operation.name", "execute_tool")})
 	event := fmt.Sprintf(`{"name":%q,"timeUnixNano":"%d","attributes":[]}`, userText, at(50).UnixNano())
-	agent := otlpSpan(trace, "5d50000000000001", "", userText, 1, start, `{}`, []string{
+	agent = otlpSpan(trace, "5d50000000000001", "", userText, 1, start, `{}`, append([]string{
 		kv("gen_ai.operation.name", "invoke_agent"), kv("gen_ai.agent.name", "support-bot"), kv("gen_ai.conversation.id", "sess-9"),
 		kv("langfuse.trace.name", userText), kv("tag.tags", []string{"support", userText}), kv("session.title", userText),
 		kv("bobr.metadata.first_message", userText), kv("traceloop.association.properties.note", userText),
-		kv("bobr.input", userText)}, event)
-	post(t, srv, srv.AdminKey, call, tool, step)
-	post(t, srv, srv.AdminKey, agent)
+		kv("bobr.input", userText)}, agentAttrs...), event)
+	return []string{call, tool, step}, agent
 }
 
 // holding counts the rows of spans, traces, the ledger (calls) and scores (eval_scores) of the trace that hold the
@@ -293,4 +304,72 @@ func TestCaptureOffReachesTheWholeTrace(t *testing.T) {
 			t.Errorf("the agent span with capture on: metadata %v, attributes %v, has_text %v", root.TraceMetadata, root.Attributes, root.HasText)
 		}
 	})
+}
+
+// An SDK sends a span when it ends, so the agent span around a model call and a tool call comes in a later request
+// than they do. When only that agent span names the tenant, and capture is off for the tenant, capture off still
+// reaches the whole trace through the OTLP route and Postgres: what the first request and a gateway call of the trace
+// stored while capture looked on goes when the agent span comes. No column of spans, traces, the ledger or scores
+// keeps the user's text, no text or search entry of the trace is kept, a text search finds nothing and the trace view
+// shows none of it.
+func TestCaptureOffDecidedByALaterSpan(t *testing.T) {
+	srv := servertest.Start(t, fastJobs)
+	srv.RegisterSlice(t, fakevendor.Start(t), nil)
+	start := time.Now().UTC().Add(-time.Minute)
+	const trace = "1a7e00000000000000000000000000a1"
+	srv.MustCLI(t, "traces", "settings", "--search-text", "on", "--reason", "test")
+	srv.MustCLI(t, "set", "override", "acme-quiet", "--spec", `{"tenant":"acme","settings":{"capture":false}}`, "--reason", "test")
+	indexed := func() int {
+		return rowCount(t, srv, `SELECT count(*) FROM trace_text_index WHERE project = $1 AND trace_id = $2`, srv.Project, trace)
+	}
+
+	// The first request and a gateway call inside the tool span: no span names the tenant yet, so capture is on.
+	inner, agent := sdkSpans(trace, start, kv("bobr.tenant", "acme"))
+	post(t, srv, srv.AdminKey, inner...)
+	resp, body := chat(t, srv, srv.AdminKey, "support.reply", `{"model":"small-1","messages":[{"role":"user","content":"`+userText+`"}]}`,
+		core.HeaderTraceParent, "00-"+trace+"-5d50000000000003-01")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("chat in the trace: %d %s", resp.StatusCode, body)
+	}
+	waitFor(t, 30*time.Second, "the model call's, the tool span's and the gateway call's text are not stored and indexed", func() bool {
+		return holding(t, srv, trace)["captures"] == 3 && indexed() > 0
+	})
+	if got := holding(t, srv, trace); got["spans"] == 0 || got["reasons"] != 1 {
+		t.Fatalf("before the agent span: %v; want spans holding the user's text and a score with its reason", got)
+	}
+
+	// The agent span names the tenant: capture is off for the whole trace.
+	post(t, srv, srv.AdminKey, agent)
+	waitFor(t, 15*time.Second, "trace "+trace+" has no summary of its 4 spans", func() bool {
+		return rowCount(t, srv, `SELECT count(*) FROM traces WHERE project = $1 AND trace_id = $2 AND spans = 4`, srv.Project, trace) == 1
+	})
+	srv.Settle(t)
+	if got := holding(t, srv, trace); !maps.Equal(got, map[string]int{"spans": 0, "traces": 0, "calls": 0, "scores": 0,
+		"reasons": 0, "captures": 0}) {
+		t.Errorf("rows holding the user's text or kept text: %v, want none", got)
+	}
+	if n := rowCount(t, srv, `SELECT count(*) FROM spans WHERE project = $1 AND trace_id = $2 AND (NOT capture_off OR has_text)`,
+		srv.Project, trace); n != 0 {
+		t.Errorf("%d spans not capture off or with text", n)
+	}
+	if n := indexed(); n != 0 {
+		t.Errorf("%d search index rows of the trace, want none", n)
+	}
+	if got, _ := textList(t, srv, srv.AdminKey, "text:invoice"); len(got) != 0 {
+		t.Errorf("text:invoice found %v, want nothing", got)
+	}
+	out, _, code := srv.CLI(t, "traces", "show", trace, "--json")
+	if code != 0 || strings.Contains(out, userText[:12]) {
+		t.Errorf("traces show %s (exit %d) holds the user's text", trace, code)
+	}
+	step := showCapOff(t, srv, trace, "5d50000000000004").Span
+	tool := showCapOff(t, srv, trace, "5d50000000000003").Span
+	if step.Name != "tool" || step.Tool != "" || step.HasText || tool.Tool != "lookup_order" || tool.HasText ||
+		tool.Attributes["tool.argument.note"] != "" {
+		t.Errorf("the step: name %q, tool %q, has_text %v; the tool span: tool %q, attributes %v, has_text %v",
+			step.Name, step.Tool, step.HasText, tool.Tool, tool.Attributes, tool.HasText)
+	}
+	if got := traceIDs(traceList(t, srv, srv.AdminKey, "--where", "agent:support-bot tool:lookup_order", "--since", "1h")); !slices.Contains(got, trace) {
+		t.Errorf("agent:support-bot tool:lookup_order found %v, want %s", got, trace)
+	}
 }

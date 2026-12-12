@@ -22,7 +22,8 @@ import (
 //
 // Capture is decided per trace (traceCapture): when any span of a trace resolves to capture off, by its row, its
 // operation or its tenant, every span of the trace in the request is read with capture off, and so is every span
-// of it a later request brings, through the stored spans' capture_off.
+// of it a later request brings, through the stored spans' capture_off. What an earlier request stored of the trace
+// while capture looked on goes through capture off too (applyCaptureOff), from its stored row (captureOffStored).
 
 // allowNames are the attributes kept by name: structure, never content.
 var allowNames = []string{
@@ -266,29 +267,154 @@ func (in *Ingester) traceCapture(ctx context.Context, project string, snap *core
 	return nil
 }
 
+// applyCaptureOff gives what is already stored of each trace of list with capture off what capture off keeps
+// (core.TraceStore.ApplyCaptureOff, with captureOffStored as the filter): an SDK sends a span when it ends, so the
+// span that turns capture off for its trace, such as the agent span that names the tenant, often comes after the
+// spans inside it, which an earlier request stored with their names, attributes and text, and a gateway call of the
+// trace stored its text when it was made. Run it after traceCapture and before the request writes anything: when it
+// fails, the request answers 503 and writes nothing, and the app's retry runs it again.
+func (in *Ingester) applyCaptureOff(ctx context.Context, project string, snap *core.Snapshot, list []*spanIn) error {
+	var ids []string
+	seen := map[string]bool{}
+	for _, s := range list {
+		if t := s.span.TraceID; s.captureOff && !seen[t] {
+			seen[t] = true
+			ids = append(ids, t)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	keep := newKeepSet(core.EffectiveTraces(snap.Settings.Observability).KeepAttributes)
+	writeCtx, cancel := context.WithTimeout(ctx, in.o.InsertTimeout)
+	defer cancel()
+	spans, captures, err := in.st.ApplyCaptureOff(writeCtx, project, ids, captureOffStored(keep))
+	if spans > 0 || captures > 0 {
+		in.log.Debug("otel ingest: capture off applied to stored spans", "project", project, "spans", spans, "captures", captures)
+	}
+	return err
+}
+
 // nameShaped reports whether a span keeps v as its name, trace name, tool, agent, tag or event name while capture is
 // off. An app may name a span or a trace after the user's first message, so only a name is kept: 1 to 128 letters
 // (in any case), digits, '.', '_' and '-', starting with a letter or digit (core.ValidName, case aside); or the
 // GenAI conventions' "<gen_ai.operation.name> <model, tool or agent>" ("chat gpt-4o", "execute_tool lookup"), where
 // the first word is the span's own gen_ai.operation.name and the rest a name or the span's own model, tool or agent.
 func nameShaped(s *spanIn, v string) bool {
+	return shapedFor(v, s.attr("gen_ai.operation.name"), s.attr("gen_ai.request.model"), s.attr("gen_ai.response.model"),
+		s.attr("gen_ai.tool.name"), s.attr("gen_ai.agent.name"))
+}
+
+// shapedFor reports whether v is a name, or "<op> <rest>" where op is the span's own gen_ai.operation.name and rest a
+// name or one of the span's own values in own (its model, tool or agent).
+func shapedFor(v, op string, own ...string) bool {
 	if isName(v) {
 		return true
 	}
 	word, rest, ok := strings.Cut(v, " ")
-	if !ok || word == "" || rest == "" || word != s.attr("gen_ai.operation.name") {
+	if !ok || word == "" || rest == "" || word != op {
 		return false
 	}
-	if isName(rest) {
-		return true
-	}
-	for _, a := range []string{"gen_ai.request.model", "gen_ai.response.model", "gen_ai.tool.name", "gen_ai.agent.name"} {
-		if x := s.attr(a); x != "" && x == rest {
-			return true
-		}
-	}
-	return false
+	return isName(rest) || slices.Contains(own, rest)
 }
 
 // isName reports whether v is a name, case aside: core.ValidName of v lowercased.
 func isName(v string) bool { return core.ValidName(strings.ToLower(v)) }
+
+// captureOffStored answers what capture off keeps of a span stored before capture turned off for its trace, read from
+// its stored row as ApplyCaptureOff passes it: what mapSpanRecord keeps with capture off, as far as the row still
+// tells. Its attributes and event attributes keep only what keep allows, never a trace name or tags attribute; its
+// trace name, tags and event names only name-shaped values; a name that is not name-shaped becomes its type, and a
+// tool or agent that may have come from that name (it equals the name) is left out. Trace metadata no longer says
+// which attribute it came from, so a key stays only when keep allows every attribute it could have come from. Each
+// dropped value counts in DroppedAttributes.
+func captureOffStored(keep *keepSet) func(*core.SpanRecord) {
+	return func(r *core.SpanRecord) {
+		dropped := 0
+		// attr is an attribute the span kept: its own, else its resource's.
+		attr := func(name string) string {
+			if v, ok := r.Attributes[name]; ok {
+				return v
+			}
+			return r.Attributes["resource."+name]
+		}
+		fromName := func(v string) bool { return v != "" && (v == r.Name || v == fieldText(r.Name)) }
+		own := []string{r.Model, attr("gen_ai.request.model"), attr("gen_ai.response.model")}
+		for _, v := range []string{r.Tool, r.Agent} {
+			if v != "" && !fromName(v) {
+				own = append(own, v)
+			}
+		}
+		shaped := func(v string) bool { return shapedFor(v, attr("gen_ai.operation.name"), own...) }
+		if r.Name != "" && !shaped(r.Name) {
+			if fromName(r.Tool) {
+				r.Tool = ""
+				dropped++
+			}
+			if fromName(r.Agent) {
+				r.Agent = ""
+				dropped++
+			}
+			r.Name = r.Type
+			dropped++
+		}
+		if r.TraceName != "" && !shaped(r.TraceName) {
+			r.TraceName = ""
+			dropped++
+		}
+		tags := r.Tags[:0:0]
+		for _, t := range r.Tags {
+			if isName(t) {
+				tags = append(tags, t)
+			} else {
+				dropped++
+			}
+		}
+		r.Tags = tags
+		for k := range r.TraceMetadata {
+			if !metadataKept(keep, k) {
+				delete(r.TraceMetadata, k)
+				dropped++
+			}
+		}
+		for k := range r.Attributes {
+			name := strings.TrimPrefix(k, "resource.")
+			if namingAttr(name) || !keep.allows(name) {
+				delete(r.Attributes, k)
+				dropped++
+			}
+		}
+		for i := range r.Events {
+			e := &r.Events[i]
+			if e.Name != "" && !isName(e.Name) {
+				e.Name = ""
+				dropped++
+			}
+			for k := range e.Attributes {
+				if !keep.allows(k) {
+					delete(e.Attributes, k)
+					dropped++
+				}
+			}
+		}
+		r.DroppedAttributes += dropped
+	}
+}
+
+// metadataKept reports whether keep allows every attribute a trace metadata key could have come from: each family's
+// metadata prefix with the key, and each attribute whose JSON object a family reads keys from.
+func metadataKept(keep *keepSet, key string) bool {
+	for _, fam := range families() {
+		for _, p := range spanFamilies[fam.Name].Metadata {
+			if !keep.allows(p + key) {
+				return false
+			}
+		}
+		for _, name := range spanFamilies[fam.Name].MetadataJSON {
+			if !keep.allows(name) {
+				return false
+			}
+		}
+	}
+	return true
+}

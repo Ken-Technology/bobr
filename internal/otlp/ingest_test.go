@@ -482,6 +482,11 @@ func (s *memStore) CaptureOffTraces(context.Context, string, []string) (map[stri
 	return map[string]bool{}, nil
 }
 
+// ApplyCaptureOff changes nothing: this store keeps no span and no text.
+func (s *memStore) ApplyCaptureOff(context.Context, string, []string, func(*core.SpanRecord)) (int, int64, error) {
+	return 0, 0, nil
+}
+
 func (s *memStore) AddIngestStats(_ context.Context, _ string, _ time.Time, counts map[string]int64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
