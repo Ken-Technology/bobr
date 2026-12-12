@@ -5,11 +5,14 @@ package openai
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
+	"net/http"
 	"net/url"
 	"slices"
 	"strings"
 
+	"github.com/Ken-Technology/bobr/internal/adapter/base"
 	"github.com/Ken-Technology/bobr/internal/core"
 )
 
@@ -149,16 +152,29 @@ func imageChatDecode(status int, raw []byte, t core.Target) (*core.ImageResponse
 	return out, &core.VendorError{Kind: core.ErrEmptyOutput, HTTPStatus: status, Message: "the vendor answered no image"}
 }
 
-// imageChatTypes are the media types a chat answer's base64 data URI may name for bobr to pass it on as an image.
+// imageChatTypes are the media types bobr passes on as an image from a chat answer's data URI, as
+// http.DetectContentType names them.
 var imageChatTypes = []string{"image/png", "image/jpeg", "image/webp", "image/gif"}
 
-// imageChatData is one entry of message.images as an image: the data of a base64 data URI of an imageChatTypes type
-// (data:image/jpeg;base64,..., in any case) as B64JSON with that type as MIME, or an http or https URL as URL. ok is
-// false for any other entry, a data URI of another type included: it is no image bobr can pass on.
+// imageChatData is one entry of message.images as an image: a base64 data URI labeled image/* (in any case) whose
+// bytes are an imageChatTypes type, as B64JSON with the type the bytes show as MIME, or an http or https URL as URL.
+// The label only says the host meant an image: hosts mislabel one (image/jpg for a JPEG), and a label can hide
+// another type, so the type comes from the bytes. ok is false for any other entry, a data URI whose bytes are another
+// type included: it is no image bobr can pass on.
 func imageChatData(s string) (d core.ImageData, ok bool) {
-	if head, data, found := strings.Cut(s, ","); found && strings.HasPrefix(strings.ToLower(head), "data:") {
-		mime, b64 := strings.CutSuffix(strings.ToLower(head)[len("data:"):], ";base64")
-		if !b64 || data == "" || !slices.Contains(imageChatTypes, mime) {
+	if label, data, isData := base.SplitDataURI(s); isData {
+		if !strings.HasPrefix(label, "image/") {
+			return d, false
+		}
+		raw, err := base64.StdEncoding.DecodeString(data)
+		if err != nil {
+			if raw, err = base64.RawStdEncoding.DecodeString(data); err != nil {
+				return d, false
+			}
+			data = base64.StdEncoding.EncodeToString(raw) // b64_json is padded, as the caller decodes it
+		}
+		mime := http.DetectContentType(raw)
+		if !slices.Contains(imageChatTypes, mime) {
 			return d, false
 		}
 		return core.ImageData{B64JSON: data, MIME: mime}, true

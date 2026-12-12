@@ -6,6 +6,7 @@ package api_test
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -97,6 +98,44 @@ func TestImageFieldRefusedByHostMovesOn(t *testing.T) {
 	}
 	if got := len(hostA.Requests()); got != calls+1 {
 		t.Fatalf("host-a got %d requests, want %d", got, calls+1)
+	}
+}
+
+// A value of an image field that every host on the route refuses, each with OpenAI's 400 naming the field (code
+// invalid_value), is the caller's own bad input: the route still tries each vendor, since one may take it, but the
+// caller gets 400 bad_request, never retried, as from a single host, and not a 5xx that reads as a gateway outage.
+// Each attempt's row stays error, unavailable, with the fact declined.
+func TestImageValueRefusedEverywhereIs400(t *testing.T) {
+	srv, hostA, hostB := declinedImageRoute(t)
+	for _, fv := range []*fakevendor.Vendor{hostA, hostB} {
+		fv.Script(fakevendor.Reply{Status: http.StatusBadRequest, Path: "/v1/images/generations", Contains: "8K",
+			Body: `{"error":{"message":"Invalid value: '8K'. Supported values are: '1K', '2K' and '4K'.","type":"invalid_request_error","param":"resolution","code":"invalid_value"}}`})
+	}
+	resp, body := srv.Do(t, "POST", "/v1/images/generations", `{"model":"img-f","prompt":"p","resolution":"8K"}`,
+		core.HeaderOperation, "art.shape")
+	var answer struct {
+		Error struct{ Message, Type, Code string } `json:"error"`
+	}
+	if err := json.Unmarshal(body, &answer); err != nil {
+		t.Fatalf("%d %s: %v", resp.StatusCode, body, err)
+	}
+	if resp.StatusCode != http.StatusBadRequest || resp.Header.Get(core.HeaderShouldRetry) != "false" ||
+		answer.Error.Code != "bad_request" || answer.Error.Type != "invalid_request_error" ||
+		!strings.Contains(answer.Error.Message, "Invalid value: '8K'") {
+		t.Fatalf("caller got %d x-should-retry=%s %s", resp.StatusCode, resp.Header.Get(core.HeaderShouldRetry), body)
+	}
+	if a, b := len(hostA.Requests()), len(hostB.Requests()); a != 1 || b != 1 {
+		t.Fatalf("host-a got %d requests, host-b %d; want one each", a, b)
+	}
+	rows := rowsOf(t, srv, resp)
+	if len(rows) != 2 {
+		t.Fatalf("rows %+v, want two attempts", rows)
+	}
+	for _, r := range rows {
+		if r.Status != "error" || r.ErrorKind != core.ErrUnavailable || r.HTTPStatus != 400 ||
+			r.Usage.Facts[core.FactDeclined] != "resolution" || r.CostUSD != 0 {
+			t.Errorf("row of %s: %+v", r.Vendor, r)
+		}
 	}
 }
 

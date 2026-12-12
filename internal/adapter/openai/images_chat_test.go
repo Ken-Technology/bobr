@@ -6,6 +6,7 @@ package openai
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -17,10 +18,19 @@ import (
 	"github.com/Ken-Technology/bobr/internal/core"
 )
 
+// The first bytes of a PNG, a JPEG, a WebP and a GIF, base64: what http.DetectContentType names each type by. The PNG's
+// 16 bytes end its base64 with padding.
+var (
+	chatPNG  = base64.StdEncoding.EncodeToString([]byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"))
+	chatJPEG = base64.StdEncoding.EncodeToString([]byte("\xff\xd8\xff\xe0\x00\x10JFIF\x00"))
+	chatWebP = base64.StdEncoding.EncodeToString([]byte("RIFF\x24\x00\x00\x00WEBPVP8 "))
+	chatGIF  = base64.StdEncoding.EncodeToString([]byte("GIF89a\x01\x00\x01\x00"))
+)
+
 // chatImageOK is a chat answer with one image, as a host that serves image models through Chat Completions gives it.
 var chatImageOK = []byte(`{"id":"gen-1","object":"chat.completion","created":1,"model":"google/gemini-image-x",
 	"choices":[{"index":0,"finish_reason":"stop","message":{"role":"assistant","content":"",
-	"images":[{"type":"image_url","image_url":{"url":"data:image/png;base64,aGk="}}]}}],
+	"images":[{"type":"image_url","image_url":{"url":"data:image/png;base64,` + chatPNG + `"}}]}}],
 	"usage":{"prompt_tokens":10,"completion_tokens":1290,"total_tokens":1300,"completion_tokens_details":{"image_tokens":1290},"cost":0.039}}`)
 
 // chatImageTarget is an imageTarget whose dialect, d with image_api chat, serves images through Chat Completions.
@@ -89,16 +99,16 @@ func TestImageChatRequest(t *testing.T) {
 			if string(r.Body) != c.want {
 				t.Errorf("body\n got %s\nwant %s", r.Body, c.want)
 			}
-			if len(out.Images) != 1 || out.Images[0].B64JSON != "aGk=" || out.Usage.Units != 1 || out.Usage.UnitKind != core.UnitImage {
+			if len(out.Images) != 1 || out.Images[0].B64JSON != chatPNG || out.Usage.Units != 1 || out.Usage.UnitKind != core.UnitImage {
 				t.Errorf("answer %+v", out)
 			}
 		})
 	}
 }
 
-// The answer: every image of every choice, in order; a base64 data URI of a PNG, JPEG, WebP or GIF as b64_json with
-// its media type, an http or https URL as url, anything else skipped. The usage is chat's, with the image tokens, one
-// unit per image and the host's cost when the dialect reads one.
+// The answer: every image of every choice, in order; a base64 data URI labeled image/* whose bytes are a PNG, JPEG,
+// WebP or GIF as b64_json with the type its bytes show, an http or https URL as url, anything else skipped. The usage
+// is chat's, with the image tokens, one unit per image and the host's cost when the dialect reads one.
 func TestImageChatAnswer(t *testing.T) {
 	answer := func(choices string) []byte {
 		return []byte(`{"id":"gen-1","object":"chat.completion","choices":` + choices + `}`)
@@ -107,29 +117,36 @@ func TestImageChatAnswer(t *testing.T) {
 	choice := func(images ...string) string {
 		return `{"index":0,"finish_reason":"stop","message":{"role":"assistant","content":"here","images":[` + strings.Join(images, ",") + `]}}`
 	}
+	png := "data:image/png;base64," + chatPNG
 	for _, c := range []struct {
 		name string
 		body []byte
 		want []core.ImageData
 	}{
-		{"one data URI", chatImageOK, []core.ImageData{{B64JSON: "aGk=", MIME: "image/png"}}},
-		{"two images over two choices", answer(`[` + choice(image("data:image/png;base64,aGk=")) + `,` + choice(image("data:image/webp;base64,eW8=")) + `]`),
-			[]core.ImageData{{B64JSON: "aGk=", MIME: "image/png"}, {B64JSON: "eW8=", MIME: "image/webp"}}},
-		{"two images in one choice", answer(`[` + choice(image("data:image/png;base64,aGk="), image("https://img.example.com/b.png")) + `]`),
-			[]core.ImageData{{B64JSON: "aGk=", MIME: "image/png"}, {URL: "https://img.example.com/b.png"}}},
-		{"each image type, in any case", answer(`[` + choice(image("data:image/jpeg;base64,/9g="), image("DATA:IMAGE/GIF;BASE64,R0k="),
-			image("data:Image/WebP;base64,UklG")) + `]`),
-			[]core.ImageData{{B64JSON: "/9g=", MIME: "image/jpeg"}, {B64JSON: "R0k=", MIME: "image/gif"}, {B64JSON: "UklG", MIME: "image/webp"}}},
+		{"one data URI", chatImageOK, []core.ImageData{{B64JSON: chatPNG, MIME: "image/png"}}},
+		{"two images over two choices", answer(`[` + choice(image(png)) + `,` + choice(image("data:image/webp;base64,"+chatWebP)) + `]`),
+			[]core.ImageData{{B64JSON: chatPNG, MIME: "image/png"}, {B64JSON: chatWebP, MIME: "image/webp"}}},
+		{"two images in one choice", answer(`[` + choice(image(png), image("https://img.example.com/b.png")) + `]`),
+			[]core.ImageData{{B64JSON: chatPNG, MIME: "image/png"}, {URL: "https://img.example.com/b.png"}}},
+		{"each image type, in any case", answer(`[` + choice(image("data:image/jpeg;base64,"+chatJPEG), image("DATA:IMAGE/GIF;BASE64,"+chatGIF),
+			image("data:Image/WebP;base64,"+chatWebP)) + `]`),
+			[]core.ImageData{{B64JSON: chatJPEG, MIME: "image/jpeg"}, {B64JSON: chatGIF, MIME: "image/gif"}, {B64JSON: chatWebP, MIME: "image/webp"}}},
+		{"the type is the bytes', whatever image type the label names", answer(`[` + choice(image("data:image/jpg;base64,"+chatJPEG),
+			image("data:image/png;base64,"+chatGIF), image("data:image/x-anything;charset=x;base64,"+chatWebP)) + `]`),
+			[]core.ImageData{{B64JSON: chatJPEG, MIME: "image/jpeg"}, {B64JSON: chatGIF, MIME: "image/gif"}, {B64JSON: chatWebP, MIME: "image/webp"}}},
+		{"unpadded base64 comes back padded", answer(`[` + choice(image("data:image/png;base64,"+strings.TrimRight(chatPNG, "="))) + `]`),
+			[]core.ImageData{{B64JSON: chatPNG, MIME: "image/png"}}},
 		{"an https URL", answer(`[` + choice(image("https://img.example.com/a.png?sig=1")) + `]`),
 			[]core.ImageData{{URL: "https://img.example.com/a.png?sig=1"}}},
 		{"an http URL", answer(`[` + choice(image("http://img.example.com/a.png")) + `]`),
 			[]core.ImageData{{URL: "http://img.example.com/a.png"}}},
 		{"entries that are no image are skipped",
-			answer(`[` + choice(image("ftp://x"), image("data:image/png,aGk="), image(""), image("data:image/png;base64"), `{"type":"image_url"}`,
+			answer(`[` + choice(image("ftp://x"), image("data:image/png,"+chatPNG), image(""), image("data:image/png;base64"), `{"type":"image_url"}`,
 				image("javascript:x"), image("data:text/html;base64,PHNjcmlwdD4="), image("data:image/svg+xml;base64,PHN2Zz4="),
-				image("data:application/octet-stream;base64,aGk="), image("data:;base64,aGk="), image("data:image/png;charset=x;base64,aGk="),
-				image("data:image/png;base64,aGk=")) + `]`),
-			[]core.ImageData{{B64JSON: "aGk=", MIME: "image/png"}}},
+				image("data:text/plain;base64,"+chatPNG), image("data:application/octet-stream;base64,"+chatPNG), image("data:;base64,"+chatPNG),
+				image("data:image/png;base64,aGk="), image("data:image/png;base64,"), image("data:image/png;base64,!!!!"),
+				image(png)) + `]`),
+			[]core.ImageData{{B64JSON: chatPNG, MIME: "image/png"}}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			srv, _ := imageServer(t, 200, nil, c.body)
@@ -169,7 +186,7 @@ func TestImageChatAnswer(t *testing.T) {
 			`{"image_tokens":5000}`: 1290, `{"image_tokens":-4}`: 0, `{"image_tokens":"x"}`: 0, `{}`: 0, `null`: 0,
 			`{"image_tokens":1000,"reasoning_tokens":290}`: 1000,
 		} {
-			body := []byte(`{"choices":[` + choice(image("data:image/png;base64,aGk=")) + `],` +
+			body := []byte(`{"choices":[` + choice(image("data:image/png;base64,"+chatPNG)) + `],` +
 				`"usage":{"prompt_tokens":10,"completion_tokens":1290,"completion_tokens_details":` + details + `}}`)
 			srv, _ := imageServer(t, 200, nil, body)
 			out, err := New(srv.Client()).Image(context.Background(), chatImageTarget(srv, "m", core.Dialect{}), &core.ImageRequest{Prompt: "p"})
@@ -346,5 +363,39 @@ func TestImageChatOffSendsImages(t *testing.T) {
 		if !bytes.Equal(bodies[0], bodies[1]) || bytes.Contains(bodies[1], []byte("modalities")) {
 			t.Errorf("image_options %q: images sent %s, none %s", opts, bodies[1], bodies[0])
 		}
+	}
+}
+
+// A host that labels a JPEG image/jpg, a common mislabel, gets its image through as image/jpeg and billed as one,
+// not skipped into empty_output with its cost kept and a failure toward its circuit. A label of an image type that
+// hides another, such as HTML labeled image/png, is no image: an answer with nothing else is empty_output, its usage
+// kept, as for any entry that is no image.
+func TestImageChatTypeFromBytes(t *testing.T) {
+	html := base64.StdEncoding.EncodeToString([]byte("<!DOCTYPE html><html><body><script>alert(1)</script></body></html>"))
+	for _, c := range []struct {
+		name, uri string
+		want      []core.ImageData
+	}{
+		{"a JPEG labeled image/jpg", "data:image/jpg;base64," + chatJPEG, []core.ImageData{{B64JSON: chatJPEG, MIME: "image/jpeg"}}},
+		{"HTML labeled image/png", "data:image/png;base64," + html, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			body := bytes.Replace(chatImageOK, []byte("data:image/png;base64,"+chatPNG), []byte(c.uri), 1)
+			srv, _ := imageServer(t, 200, nil, body)
+			out, err := New(srv.Client()).Image(context.Background(), chatImageTarget(srv, "m", core.Dialect{CostField: core.DialectOpenRouter}),
+				&core.ImageRequest{Prompt: "p"})
+			var ve *core.VendorError
+			switch {
+			case c.want != nil && err != nil:
+				t.Fatalf("err %v, want the image", err)
+			case c.want == nil && (!errors.As(err, &ve) || ve.Kind != core.ErrEmptyOutput):
+				t.Fatalf("err %v, want empty_output", err)
+			}
+			u := out.Usage
+			if len(out.Images) != len(c.want) || len(c.want) > 0 && !reflect.DeepEqual(out.Images, c.want) ||
+				u.Units != float64(len(c.want)) || u.OutputTokens != 1290 || u.VendorCostUSD == nil || *u.VendorCostUSD != 0.039 {
+				t.Errorf("images %+v, usage %+v; want %+v with the host's usage and cost", out.Images, u, c.want)
+			}
+		})
 	}
 }

@@ -28,18 +28,30 @@ import (
 
 // annNotifier records each send and answers the error set for its channel. A channel in block waits until its
 // context ends and answers the context's error.
+//
+// With together above 0, a send to a channel in block first waits, at most annTogetherWait and whatever its context
+// says, until that many sends have come, and records in annSend.together whether they did. Sends that run at the same
+// time all come at once, however slow the machine; sends made one after another never do, since the first one waits
+// for the rest.
 type annNotifier struct {
-	mu    sync.Mutex
-	sends []annSend
-	errs  map[string]error
-	block map[string]bool
+	mu       sync.Mutex
+	sends    []annSend
+	errs     map[string]error
+	block    map[string]bool
+	together int
+	all      chan struct{} // closed when the together-th send comes
 }
+
+// annTogetherWait is the most a blocked send waits for annNotifier.together sends: far more than goroutines that
+// start at once take on a loaded machine, so only sends made one after another miss it.
+const annTogetherWait = 10 * time.Second
 
 // annSend is one send annNotifier got.
 type annSend struct {
 	project, channel string
 	n                core.Notification
 	left             time.Duration // the time its context had left when it came; 0 with no deadline
+	together         bool          // annNotifier.together sends came while this blocked one waited
 }
 
 // String is the send in one line, its data as text.
@@ -55,10 +67,27 @@ func (r *annNotifier) Notify(ctx context.Context, project, channel string, n cor
 		left = time.Until(dl)
 	}
 	r.mu.Lock()
+	i := len(r.sends)
 	r.sends = append(r.sends, annSend{project: project, channel: channel, n: n, left: left})
 	err, block := r.errs[channel], r.block[channel]
+	if r.together > 0 && r.all == nil {
+		r.all = make(chan struct{})
+	}
+	if r.together > 0 && len(r.sends) == r.together {
+		close(r.all)
+	}
+	all := r.all
 	r.mu.Unlock()
 	if block {
+		if all != nil {
+			select {
+			case <-all:
+				r.mu.Lock()
+				r.sends[i].together = true
+				r.mu.Unlock()
+			case <-time.After(annTogetherWait):
+			}
+		}
 		<-ctx.Done()
 		return ctx.Err()
 	}
@@ -409,12 +438,16 @@ func TestAnnounceDataHoldsNoRowText(t *testing.T) {
 }
 
 // Four channels that block are each cut off by notifyTimeout while a fifth answers at once. The sends run at the
-// same time, so Announce returns well before the 1.2 seconds four sends in turn would take, and every send has
-// an event, each slow one's error naming the deadline.
+// same time, so one slow channel never holds up the others: every blocked send sees all five sends come before its
+// own deadline ends it, which sends made one after another never would. Each send's deadline is notifyTimeout at
+// most, and every send has an event, each slow one's error naming the deadline. Nothing here reads the wall clock:
+// on a loaded machine the job's read and the five event writes, which notifyTimeout does not bound, can take
+// seconds.
 func TestAnnounceSlowChannelIsBounded(t *testing.T) {
-	batch.SetNotifyTimeout(t, 300*time.Millisecond)
+	const timeout = 300 * time.Millisecond
+	batch.SetNotifyTimeout(t, timeout)
 	slow := []string{"slow1", "slow2", "slow3", "slow4"}
-	rec := &annNotifier{block: map[string]bool{}}
+	rec := &annNotifier{block: map[string]bool{}, together: 5}
 	for _, c := range slow {
 		rec.block[c] = true
 	}
@@ -422,13 +455,16 @@ func TestAnnounceSlowChannelIsBounded(t *testing.T) {
 	job := h.start(t, annSpec, annRows(2)...)
 	j := h.annRun(t, job.ID, core.JobCompleted)
 	annNotify(t, h.srv, append(slices.Clone(slow), "ops")...)
-	start := time.Now()
 	batch.Announce(context.Background(), h.srv.Parts.Batch, j)
-	if took := time.Since(start); took > time.Second {
-		t.Fatalf("Announce took %s", took)
-	}
-	if sends := rec.sent(); len(sends) != 5 {
+	sends := rec.sent()
+	if len(sends) != 5 {
 		t.Fatalf("%d sends, want 5", len(sends))
+	}
+	for _, s := range sends {
+		if rec.block[s.channel] && (!s.together || s.left > timeout) {
+			t.Errorf("the send to %s: saw all five sends at once %v, its context had %s left; want true, at most %s",
+				s.channel, s.together, s.left, timeout)
+		}
 	}
 	ev := annEvents(t, h, job.ID)
 	if len(ev) != 5 || ev[4]["channel"] != "ops" {

@@ -126,6 +126,8 @@ func TestCallErrorStatus(t *testing.T) {
 		"not found": {core.Errorf(core.ErrNotFound, "x"), 404, "not_found"},
 		"hops":      {errHops, 508, "loop"},
 		"other":     {errors.New("x"), 500, "internal"},
+		// The last vendor does not take a field the caller set: the request has to change, as on one host.
+		"declined": {&core.VendorError{Kind: core.ErrUnavailable, Declined: "resolution"}, 400, "bad_request"},
 	} {
 		if status, code := callErrorStatus(c.err); status != c.status || code != c.code {
 			t.Errorf("%s: %d %s", name, status, code)
@@ -167,6 +169,10 @@ func TestWriteCallError(t *testing.T) {
 		"native, gone":     {FormatAdmin, &core.VendorError{Kind: core.ErrUnavailable}, 502, "", "false", `"kind":"unavailable"`},
 		"native, timeout":  {FormatAdmin, &core.VendorError{Kind: core.ErrTimeout}, 504, "", "false", `"kind":"timeout"`},
 		"native, canceled": {FormatAdmin, &core.VendorError{Kind: core.ErrCanceled}, 499, "", "false", `"kind":"canceled"`},
+		// A field the last vendor declined answers bad_request in every format, never retried, the Anthropic route included.
+		"declined":            {FormatOpenAI, &core.VendorError{Kind: core.ErrUnavailable, Declined: "resolution", Message: "Invalid value"}, 400, "", "false", `"message":"vendor fake-a: bad_request: Invalid value","type":"invalid_request_error","param":null,"code":"bad_request"`},
+		"anthropic, declined": {FormatAnthropic, &core.VendorError{Kind: core.ErrUnavailable, Declined: "resolution"}, 400, "", "false", `"type":"invalid_request_error"`},
+		"native, declined":    {FormatAdmin, &core.VendorError{Kind: core.ErrUnavailable, Declined: "resolution"}, 400, "", "false", `"code":"vendor_error","message":"vendor fake-a: bad_request","kind":"bad_request"`},
 	} {
 		rec := write(c.f, "fake-a", c.err)
 		if rec.Code != c.status || rec.Header().Get("Retry-After") != c.retryAfter || rec.Header().Get(core.HeaderShouldRetry) != c.should ||
