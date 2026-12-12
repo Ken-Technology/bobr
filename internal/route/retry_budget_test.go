@@ -180,3 +180,49 @@ func TestRetryBudgetIsTheCalls(t *testing.T) {
 		})
 	}
 }
+
+// TestRetryBudgetSpentSaysWaited: a call whose route vendor's retries spent its retry_ms carries Waited on its error,
+// so the answer tells the caller not to retry, even when its last try was a refusal before sending; one that the
+// call's deadline stopped, or that had no budget, does not. An attempt's own error is never marked.
+func TestRetryBudgetSpentSaysWaited(t *testing.T) {
+	open := &core.VendorError{Kind: core.ErrCircuitOpen, RetryAfter: 20 * time.Second}
+	cases := []struct {
+		name   string
+		entry  core.RouteVendor
+		refuse *core.VendorError
+		waited bool
+	}{
+		{"an open circuit past the budget", budgeted(30_000, core.ErrCircuitOpen), open, true},
+		{"a Retry-After past the budget at once", budgeted(10_000, core.ErrCircuitOpen), open, true},
+		{"no budget", func() core.RouteVendor {
+			v := rv("v1")
+			v.On = map[core.ErrorKind]core.Action{core.ErrCircuitOpen: core.ActionRetry}
+			return v
+		}(), open, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			snap, r := world([]core.RouteVendor{c.entry})
+			out := do(t, route.New(&gate{refuse: map[string]*core.VendorError{"v1": c.refuse}}), &fakeSend{}, snap, r)
+			var vErr *core.VendorError
+			if !errors.As(out.err, &vErr) || vErr.Kind != core.ErrCircuitOpen || vErr.Waited != c.waited {
+				t.Fatalf("err %#v, want circuit_open with Waited %v", out.err, c.waited)
+			}
+			for _, a := range out.reported {
+				if a.Err.Waited {
+					t.Fatalf("attempt error marked: %+v", a.Err)
+				}
+			}
+		})
+	}
+	// The call's deadline, not the budget, ends the retries: the caller may still retry.
+	snap, r := world([]core.RouteVendor{budgeted(120_000, core.ErrCircuitOpen)})
+	e := &route.Engine{Gate: &gate{refuse: map[string]*core.VendorError{"v1": open}}, Sleep: func(context.Context, time.Duration) error { return nil }}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	err := e.Do(ctx, snap, r, core.RouteHints{}, (&fakeSend{}).send, func(core.Attempt) {})
+	var vErr *core.VendorError
+	if !errors.As(err, &vErr) || vErr.Kind != core.ErrCircuitOpen || vErr.Waited {
+		t.Fatalf("deadline: err %#v", err)
+	}
+}

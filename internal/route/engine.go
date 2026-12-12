@@ -110,7 +110,9 @@ func (e *Engine) Do(ctx context.Context, snap *core.Snapshot, r *core.Resolved, 
 					action = core.ActionNextVendor
 				}
 				if action == core.ActionRetry {
-					if wait, ok := e.retryWait(ctx, rv, retries, att.Err.RetryAfter, cut, waited.of(rv)); ok {
+					wait, ok, spent := e.retryWait(ctx, rv, retries, att.Err.RetryAfter, cut, waited.of(rv))
+					c.waited = c.waited || spent
+					if ok {
 						waited.add(rv, wait)
 						if err := e.sleep(ctx, wait); err != nil {
 							return c.stopped(err)
@@ -233,17 +235,16 @@ const (
 //
 // With retry_ms, waited is what rv's retries waited so far in the call. The wait is the backoff, from budgetFirst
 // doubling up to budgetMax, cut to what is left of the budget, or retryAfter when that is longer; a retryAfter
-// longer than what is left makes no retry.
-func (e *Engine) retryWait(ctx context.Context, rv core.RouteVendor, retries int, retryAfter time.Duration, cut time.Time, waited time.Duration) (time.Duration, bool) {
-	var wait time.Duration
+// longer than what is left makes no retry. spent reports that the budget, not the deadline or cut, made none.
+func (e *Engine) retryWait(ctx context.Context, rv core.RouteVendor, retries int, retryAfter time.Duration, cut time.Time, waited time.Duration) (wait time.Duration, ok, spent bool) {
 	if rv.RetryMS > 0 {
 		left := time.Duration(rv.RetryMS)*time.Millisecond - waited
 		if left <= 0 {
-			return 0, false
+			return 0, false, true
 		}
 		wait = max(retryAfter, min(e.jitter(min(budgetFirst<<min(retries, 5), budgetMax)), left))
 		if wait > left {
-			return 0, false
+			return 0, false, true
 		}
 	} else {
 		maxRetries, maxWait := e.MaxRetries, e.MaxWait
@@ -254,23 +255,23 @@ func (e *Engine) retryWait(ctx context.Context, rv core.RouteVendor, retries int
 			maxWait = 10 * time.Second
 		}
 		if retries >= maxRetries {
-			return 0, false
+			return 0, false, false
 		}
 		wait = retryAfter
 		if wait <= 0 {
 			wait = e.jitter(250 * time.Millisecond << retries)
 		}
 		if wait > maxWait {
-			return 0, false
+			return 0, false, false
 		}
 	}
 	if dl, ok := ctx.Deadline(); ok && time.Until(dl) <= wait {
-		return 0, false
+		return 0, false, false
 	}
 	if !cut.IsZero() && time.Until(cut) <= wait {
-		return 0, false
+		return 0, false, false
 	}
-	return wait, true
+	return wait, true, false
 }
 
 // jitter is backoff b moved by up to 20% either way, so calls that failed together do not retry together.
@@ -390,6 +391,7 @@ type callErr struct {
 	tried    []string
 	last     *core.VendorError
 	lastSent *core.VendorError
+	waited   bool // a route vendor's retries spent its retry_ms (VendorError.Waited)
 	Declines
 }
 
@@ -472,6 +474,8 @@ func (d *Declines) Apply(err error) error {
 // message ends with why each target was dropped. An attempt's own error is
 // never changed, since its row was built from it.
 //
+// It carries Waited when a route vendor's retries spent its retry_ms.
+//
 // It keeps the field a vendor declined (Declined), which the caller's answer
 // depends on, only when no other attempt is open: every vendor the route
 // considered declined the call or could not serve it either (settled). Then
@@ -491,7 +495,7 @@ func (c *callErr) err() error {
 	if keep {
 		e = c.declined
 	}
-	if len(c.tried) < 2 && (keep || e.Declined == "") {
+	if len(c.tried) < 2 && (keep || e.Declined == "") && !c.waited {
 		return e
 	}
 	msg := e.Message
@@ -501,7 +505,7 @@ func (c *callErr) err() error {
 			msg = e.Message + "; " + msg
 		}
 	}
-	out := &core.VendorError{Kind: e.Kind, HTTPStatus: e.HTTPStatus, RetryAfter: e.RetryAfter, Message: msg}
+	out := &core.VendorError{Kind: e.Kind, HTTPStatus: e.HTTPStatus, RetryAfter: e.RetryAfter, Message: msg, Waited: c.waited}
 	if keep {
 		out.Declined = e.Declined
 	}

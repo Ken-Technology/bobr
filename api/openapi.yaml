@@ -12078,7 +12078,9 @@ components:
         Whether sending the same call again can help. `true` only when bobr
         itself held the call back (`limited`, `circuit_open`, `rate_limited`):
         it waits out `Retry-After` and no vendor was billed. `false` on every other error
-        of a call: bobr has already tried what its route allows. OpenAI's and
+        of a call: bobr has already tried what its route allows. `false` too
+        when a route entry's retries already waited out its `retry_ms`,
+        whatever the kind. OpenAI's and
         Anthropic's own SDKs obey this header before their status rules.
       schema:
         type: string
