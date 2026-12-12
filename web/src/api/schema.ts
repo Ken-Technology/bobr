@@ -8707,8 +8707,14 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             ended_at?: string;
-            /** @enum {string} */
-            end_reason?: "replaced" | "reverted" | "off";
+            /**
+             * @description How the plan ended: `replaced` by a newer plan, `reverted`
+             *     because it underdelivered, `off` because plans are off for the
+             *     variant or it turned sensitive, or `no_model` because its
+             *     operation stopped setting a model, so each call names its own.
+             * @enum {string}
+             */
+            end_reason?: "replaced" | "reverted" | "off" | "no_model";
         };
         /** @description A vendor model's fitted cache, from a window of recorded calls. */
         CacheCalibration: {
@@ -11635,15 +11641,17 @@ export interface components {
             playground_daily_cap_usd?: number;
             /**
              * @description How many days the eval outputs bobr generates are kept, from the
-             *     run's start. Absent, 0 or below means 90. Imported outputs follow
-             *     `imported_output_days` instead.
+             *     run's start. Absent or 0 means 90. With
+             *     `imported_output_days` absent, a value set here also limits the
+             *     outputs of an eval import, counted from the import.
              */
             output_days?: number;
             /**
              * @description How many days the outputs of an eval import are kept, from the
-             *     import, whatever the run's own date. Absent or 0 keeps them: an
-             *     import is the only copy of that history. Applies to imports made
-             *     after it is set.
+             *     import, whatever the run's own date. 0 keeps them. Absent follows
+             *     `output_days` when the project sets it, and keeps them when it
+             *     does not: an import is the only copy of that history. Applies to
+             *     imports made after it is set.
              */
             imported_output_days?: number;
         };

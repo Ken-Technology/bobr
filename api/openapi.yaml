@@ -16574,6 +16574,7 @@ components:
           description: What the key may do beyond its role.
           items:
             type: string
+            maxLength: 265
             pattern: '^(tenant_keys|budget-limits:[a-z0-9][a-z0-9._-]{0,127}|rate-limits:[a-z0-9][a-z0-9._-]{0,127}|prompts:[a-z0-9][a-z0-9._-]{0,127}(/[a-z0-9][a-z0-9._-]{0,127})*/?)$'
             description: A grant. `tenant_keys` lets the key set and revoke tenant keys; `budget-limits:<budget>` lets it set that budget's `bucket_limits` with a PATCH of the budget; `rate-limits:<rate limit>` lets it set that rate limit's `bucket_limits` with a PATCH of the rate limit; `prompts:<entry>`, where entry is a prompt name of at most 256 characters with no `..`, or such a name followed by `/` as a prefix, lets it push, set and label the prompts entry covers, locked ones included, and nothing else.
 
@@ -16692,6 +16693,7 @@ components:
           description: What the key may do beyond its role.
           items:
             type: string
+            maxLength: 265
             pattern: '^(tenant_keys|budget-limits:[a-z0-9][a-z0-9._-]{0,127}|rate-limits:[a-z0-9][a-z0-9._-]{0,127}|prompts:[a-z0-9][a-z0-9._-]{0,127}(/[a-z0-9][a-z0-9._-]{0,127})*/?)$'
             description: A grant. `tenant_keys` lets the key set and revoke tenant keys; `budget-limits:<budget>` lets it set that budget's `bucket_limits` with a PATCH of the budget; `rate-limits:<rate limit>` lets it set that rate limit's `bucket_limits` with a PATCH of the rate limit; `prompts:<entry>`, where entry is a prompt name of at most 256 characters with no `..`, or such a name followed by `/` as a prefix, lets it push, set and label the prompts entry covers, locked ones included, and nothing else.
 
@@ -17093,10 +17095,16 @@ components:
           format: date-time
         end_reason:
           type: string
+          description: |
+            How the plan ended: `replaced` by a newer plan, `reverted`
+            because it underdelivered, `off` because plans are off for the
+            variant or it turned sensitive, or `no_model` because its
+            operation stopped setting a model, so each call names its own.
           enum:
             - replaced
             - reverted
             - "off"
+            - no_model
     CacheCalibration:
       type: object
       description: A vendor model's fitted cache, from a window of recorded calls.
@@ -17779,6 +17787,7 @@ components:
           description: What the key may do beyond its role; call and change keys only.
           items:
             type: string
+            maxLength: 265
             pattern: '^(tenant_keys|budget-limits:[a-z0-9][a-z0-9._-]{0,127}|rate-limits:[a-z0-9][a-z0-9._-]{0,127}|prompts:[a-z0-9][a-z0-9._-]{0,127}(/[a-z0-9][a-z0-9._-]{0,127})*/?)$'
             description: A grant. `tenant_keys` lets the key set and revoke tenant keys; `budget-limits:<budget>` lets it set that budget's `bucket_limits` with a PATCH of the budget; `rate-limits:<rate limit>` lets it set that rate limit's `bucket_limits` with a PATCH of the rate limit; `prompts:<entry>`, where entry is a prompt name of at most 256 characters with no `..`, or such a name followed by `/` as a prefix, lets it push, set and label the prompts entry covers, locked ones included, and nothing else.
     CreateKeyResponse:
@@ -22243,19 +22252,23 @@ components:
             `playground-`) spend in one UTC day. Absent, 0 or below means 5.
         output_days:
           type: integer
+          minimum: 0
+          maximum: 36500
           description: |
             How many days the eval outputs bobr generates are kept, from the
-            run's start. Absent, 0 or below means 90. Imported outputs follow
-            `imported_output_days` instead.
+            run's start. Absent or 0 means 90. With
+            `imported_output_days` absent, a value set here also limits the
+            outputs of an eval import, counted from the import.
         imported_output_days:
           type: integer
           minimum: 0
           maximum: 36500
           description: |
             How many days the outputs of an eval import are kept, from the
-            import, whatever the run's own date. Absent or 0 keeps them: an
-            import is the only copy of that history. Applies to imports made
-            after it is set.
+            import, whatever the run's own date. 0 keeps them. Absent follows
+            `output_days` when the project sets it, and keeps them when it
+            does not: an import is the only copy of that history. Applies to
+            imports made after it is set.
 
     DatasetKind:
       type: string

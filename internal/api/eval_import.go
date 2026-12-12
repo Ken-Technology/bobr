@@ -334,7 +334,9 @@ func (a *API) importResults(w http.ResponseWriter, r *http.Request) {
 	}
 	// An external id is the project's, whatever the tenant, and a run's tenant never changes. So when the run holding
 	// an imported run's external id has another tenant, or one of the two has none, the import is refused before
-	// anything is written, never skipped as imported before.
+	// anything is written, never skipped as imported before. An import of the same id that stores its run after this
+	// check meets the unique index instead: that run answers 409 and writes nothing, and the runs before it in the
+	// file, each written in its own transaction, stay written.
 	for i, ir := range batch.Runs {
 		if held, ok := have[ir.ExternalID]; ok && ir.ExternalID != "" && held.Tenant != ir.Tenant {
 			a.writeEvalError(w, core.Errorf(core.ErrConflict, "run %d: external id %s is held by a run of another tenant", i, ir.ExternalID))
@@ -444,9 +446,9 @@ func (a *API) writeImportedRun(ctx context.Context, p core.Principal, format str
 		return nil, 0, 0, err
 	}
 	now := time.Now().UTC()
-	// An import is the only copy of that history, so tests.output_days, made for outputs a run can generate again,
-	// does not apply: its outputs expire tests.imported_output_days after the import, whatever the run's own date,
-	// and with that setting absent, never.
+	// Counted from the import, whatever the run's own date: tests.imported_output_days after it (0 keeps them), else
+	// tests.output_days when the project set it, so an admin's retention binds imports too, else never: an import is
+	// the only copy of that history.
 	expires := tests.ImportedOutputExpiry(now)
 	finished := now
 	if r.At != nil {

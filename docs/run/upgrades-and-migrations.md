@@ -15,10 +15,11 @@ This page moves bobr to a new release, under Docker Compose or as a binary, and 
 
 ## Stored objects a release stops loading
 
-A release can refuse a registry object an older release stored. bobr then leaves the object out when it loads the project, lists it under `skipped_objects` in `bobr status --json` and names it in its log ([Troubleshooting](troubleshooting.md)). Two changes do this:
+A release can refuse a registry object an older release stored. bobr then leaves the object out when it loads the project, lists it under `skipped_objects` in `bobr status --json` and names it in its log ([Troubleshooting](troubleshooting.md)). Three changes do this:
 
 - **An override whose tenant or entity has a space at either end.** A call trims `X-Bobr-Tenant` and `X-Bobr-Entity`, so such an override never matched a call, and a write now refuses one. A stored one loads as skipped, and while an override is skipped bobr treats every call of the project as [sensitive](../concepts/capture-and-sensitive-calls.md#sensitive-operations), since the override it cannot read might turn capture off. That lasts until `bobr override delete <name>` removes it; add it again without the spaces if you still want it.
 - **An operation with a variant weight over 1,000,000.** A variant's weight is now at most 1,000,000, so the sum of an operation's weights cannot wrap around. A stored operation with a larger weight no longer loads, and calls that name it are refused. Lower its weights before you upgrade with `bobr variant set <op> <name> --weight <n>`: a variant's share is its weight over the sum, so dividing every weight by the same number keeps the split.
+- **Project settings whose `tests.output_days` is below 0 or above 36500** (v0.2.8). It is now 0 to 36500 days, as `tests.imported_output_days` is: a value past the database's time range made every eval result write of the project fail, and below 0 meant the default, 90, as 0 does. Settings stored with a value out of range load as skipped: bobr then treats every call of the project as sensitive and refuses its operation, group and override writes until they load again. Set it within range before you upgrade, for example `bobr set settings project --patch '{"tests": {"output_days": 36500}}' --reason "keep eval outputs within range"`, or `0` for the default.
 
 ## Upgrade with Docker Compose
 
@@ -38,6 +39,21 @@ From a checkout, pull the new code and rebuild: `docker compose up -d --build`.
 Stop `bobr serve`, put the new binary from the release archive in place of the old one, and start it again with the same environment. With [two processes](two-processes.md) on one database, upgrade them one at a time, so the other keeps serving.
 
 A process of v0.2.5 or older ignores a [batch](../batch.md) row's own `privacy` when it plans and runs the job's rows, so on sync it could call a vendor that does not meet the requirement. bobr guards this: while any process whose heartbeat it saw in the last 30 seconds reports a release of v0.2.5 or older, a job create, a row add and a file upload whose rows carry `privacy` answer 409 `conflict` and store nothing, with a message that says to retry once every process is upgraded. Rows without `privacy` go in as before. A process that reports no release version, such as `dev` from a build that sets none, is not counted, so upgrade such a process before you send rows with `privacy`. Migration 1022 also makes the database refuse an older process's plan of such a row onto flex or batch.
+
+From v0.2.8, an [eval import](../evals.md#import) keeps its outputs unless the project sets `tests.imported_output_days` or `tests.output_days`, and migration 0503 clears the old expiry of the imports stored before it. An import that a process of v0.2.7 or older writes while another process already runs v0.2.8 still gets the old expiry, the import plus `tests.output_days` (default 90), and is deleted then. Once every process runs v0.2.8, run this once to clear that expiry where v0.2.8 would have stored none. It touches only imports written since 0503 ran, in projects that set neither setting or set `tests.imported_output_days` to 0:
+
+```sql
+UPDATE eval_results SET output_expires_at = NULL
+WHERE output_expires_at IS NOT NULL AND output IS NOT NULL
+  AND run_id IN (SELECT id FROM eval_runs WHERE kind = 'import')
+  AND created_at >= (SELECT applied_at - interval '1 hour' FROM schema_migrations WHERE version = 503)
+  AND NOT EXISTS (
+    SELECT 1 FROM registry_objects o
+    WHERE o.project = eval_results.project AND o.kind = 'settings' AND o.name = 'project' AND NOT o.deleted
+      AND COALESCE(o.spec #> '{tests,imported_output_days}', o.spec #> '{tests,output_days}') > '0');
+```
+
+Under Docker Compose, pipe it to `docker compose exec -T postgres psql -U bobr -d bobr`.
 
 ## Migrations
 

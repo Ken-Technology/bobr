@@ -21,13 +21,13 @@ const (
 	cachePlanMaxLimit     = 10000
 )
 
-// cachePlanEndReason checks how a plan ends: replaced, reverted or off.
+// cachePlanEndReason checks how a plan ends: replaced, reverted, off or no_model.
 func cachePlanEndReason(reason string) error {
 	switch reason {
-	case "replaced", "reverted", "off":
+	case "replaced", "reverted", "off", "no_model":
 		return nil
 	}
-	return core.Errorf(core.ErrInvalid, "a plan ends replaced, reverted or off, not %q", reason)
+	return core.Errorf(core.ErrInvalid, "a plan ends replaced, reverted, off or no_model, not %q", reason)
 }
 
 // CachePlanHistory reads a project's plans, newest first: one operation's when operation is set (every
@@ -91,7 +91,7 @@ func (s *PG) CachePlanHistory(ctx context.Context, project, operation, variant s
 
 // ActivateCachePlan ends the variant's active plan with endReason, at rec.CreatedAt (now when it is zero), and
 // inserts rec as the active plan created at that same instant, in one transaction, and returns the new id. A
-// plan that fails Validate or an end reason other than replaced, reverted or off is ErrInvalid and writes
+// plan that fails Validate or an end reason other than replaced, reverted, off or no_model is ErrInvalid and writes
 // nothing. Two processes activating one variant at once meet the one-active index: the second is ErrExists.
 func (s *PG) ActivateCachePlan(ctx context.Context, rec core.CachePlanRecord, endReason string) (int64, error) {
 	if err := rec.Plan.Validate(); err != nil {
@@ -136,7 +136,7 @@ func (s *PG) ActivateCachePlan(ctx context.Context, rec core.CachePlanRecord, en
 	return id, nil
 }
 
-// EndCachePlan ends the variant's active plan with reason (replaced, reverted or off) at t. With no active
+// EndCachePlan ends the variant's active plan with reason (replaced, reverted, off or no_model) at t. With no active
 // plan it changes nothing and answers nil.
 func (s *PG) EndCachePlan(ctx context.Context, project, operation, variant, reason string, at time.Time) error {
 	if err := cachePlanEndReason(reason); err != nil {

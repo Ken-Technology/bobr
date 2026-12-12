@@ -122,16 +122,31 @@ func TestEvalKindsInLists(t *testing.T) {
 	}
 }
 
-// An imported output expires tests.imported_output_days after the import, and never with the setting absent or 0.
+// An imported output expires tests.imported_output_days after the import, and never when it is 0. With it absent,
+// it follows tests.output_days when the project set it, and is kept when it did not.
 func TestImportedOutputExpiry(t *testing.T) {
 	now := time.Date(2026, 3, 1, 10, 0, 0, 0, time.UTC)
-	for _, ts := range []*TestSettings{nil, {}, {OutputDays: 7}} {
-		if got := ts.ImportedOutputExpiry(now); got != nil {
-			t.Errorf("%+v: expires at %v, want never", ts, got)
+	zero, thirty := 0, 30
+	for _, c := range []struct {
+		ts   *TestSettings
+		days int // 0: never
+	}{
+		{nil, 0},
+		{&TestSettings{}, 0},
+		{&TestSettings{RunCapUSD: 3}, 0},
+		{&TestSettings{OutputDays: 7}, 7},
+		{&TestSettings{OutputDays: 7, ImportedOutputDays: &zero}, 0},
+		{&TestSettings{ImportedOutputDays: &zero}, 0},
+		{&TestSettings{OutputDays: 7, ImportedOutputDays: &thirty}, 30},
+		{&TestSettings{ImportedOutputDays: &thirty}, 30},
+	} {
+		got := c.ts.ImportedOutputExpiry(now)
+		switch {
+		case c.days == 0 && got != nil:
+			t.Errorf("%+v: expires at %v, want never", c.ts, got)
+		case c.days > 0 && (got == nil || !got.Equal(now.AddDate(0, 0, c.days))):
+			t.Errorf("%+v: expires at %v, want %s", c.ts, got, now.AddDate(0, 0, c.days))
 		}
-	}
-	if got := (&TestSettings{OutputDays: 7, ImportedOutputDays: 30}).ImportedOutputExpiry(now); got == nil || !got.Equal(now.AddDate(0, 0, 30)) {
-		t.Errorf("30 days: expires at %v, want %s", got, now.AddDate(0, 0, 30))
 	}
 }
 
@@ -480,7 +495,7 @@ var (
 )
 
 var evContractCases = []contractCase{
-	{name: "TestSettings", value: TestSettings{RunCapUSD: 5, DailyCapUSD: 50, PlaygroundDailyCapUSD: 5, OutputDays: 90, ImportedOutputDays: 365},
+	{name: "TestSettings", value: TestSettings{RunCapUSD: 5, DailyCapUSD: 50, PlaygroundDailyCapUSD: 5, OutputDays: 90, ImportedOutputDays: new(365)},
 		keys: "run_cap_usd daily_cap_usd playground_daily_cap_usd output_days imported_output_days", always: ""},
 	{name: "RubricSpec", value: func() RubricSpec { r := evRubricV; r.Subject = SubjectTrace; return r }(),
 		keys: "instructions criteria codes calibration subject", always: "criteria"},
