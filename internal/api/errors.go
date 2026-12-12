@@ -113,6 +113,7 @@ func refusalOf(err error) *core.Refusal {
 // callErrorStatus maps a CallResult's error to an HTTP status and an error code.
 // Every call route takes its status from it, whatever its error format; the
 // code is the one the OpenAI-compatible and Anthropic-compatible routes answer.
+// A vendor error answers its answerKind.
 func callErrorStatus(err error) (status int, code string) {
 	if rf := refusalOf(err); rf != nil { // tenancy: a refusal names its own status and code
 		return rf.Status, rf.Code
@@ -130,23 +131,23 @@ func callErrorStatus(err error) (status int, code string) {
 	case !errors.As(err, &ve):
 		return http.StatusInternalServerError, "internal"
 	}
-	switch ve.Kind {
+	switch kind := answerKind(ve); kind {
 	case core.ErrRateLimit:
-		return http.StatusTooManyRequests, string(ve.Kind)
+		return http.StatusTooManyRequests, string(kind)
 	case core.ErrBudget:
 		return http.StatusTooManyRequests, codeBudget
 	case core.ErrPrivacy:
 		return http.StatusBadRequest, codePrivacy
 	case core.ErrTimeout, core.ErrExpired:
-		return http.StatusGatewayTimeout, string(ve.Kind)
+		return http.StatusGatewayTimeout, string(kind)
 	case core.ErrCanceled:
-		return 499, string(ve.Kind)
+		return 499, string(kind)
 	case core.ErrBadRequest, core.ErrRefused, core.ErrContextLength:
-		return http.StatusBadRequest, string(ve.Kind)
+		return http.StatusBadRequest, string(kind)
 	case core.ErrCircuitOpen, core.ErrLimited:
-		return http.StatusServiceUnavailable, string(ve.Kind)
+		return http.StatusServiceUnavailable, string(kind)
 	case core.ErrServer, core.ErrAuth, core.ErrBilling, core.ErrEmptyOutput, core.ErrBadOutput, core.ErrUnavailable:
-		return http.StatusBadGateway, string(ve.Kind)
+		return http.StatusBadGateway, string(kind)
 	}
 	return http.StatusInternalServerError, "internal"
 }
@@ -162,8 +163,8 @@ func callErrorStatus(err error) (status int, code string) {
 // Anthropic route unavailable answers 404, which its SDK never retries. The
 // OpenAI and Anthropic formats carry callErrorStatus's code; FormatAdmin (the
 // native and rerank routes) answers a vendor error with code vendor_error and
-// the kind in "kind", except budget and privacy, which keep their own code
-// (budget_exceeded, privacy_unmet) beside the kind.
+// its answerKind in "kind", except budget and privacy, which keep their own
+// code (budget_exceeded, privacy_unmet) beside the kind.
 //
 // The caller's message never holds an address or a key: an auth or billing
 // failure gets fixed text, and the vendor's own words stay on the ledger row.
@@ -224,16 +225,17 @@ func (a *API) writeCallError(w http.ResponseWriter, f ErrorFormat, res *CallResu
 			}
 		}
 		msg = callErrorMessage(res)
-		if f == FormatAnthropic && ve.Kind == core.ErrUnavailable {
+		kind := answerKind(ve)
+		if f == FormatAnthropic && kind == core.ErrUnavailable {
 			status = http.StatusNotFound
 		}
 		if f == FormatAdmin {
 			adminCode := "vendor_error"
-			if ve.Kind == core.ErrBudget || ve.Kind == core.ErrPrivacy {
+			if kind == core.ErrBudget || kind == core.ErrPrivacy {
 				adminCode = code
 			}
 			w.Header().Set(core.HeaderShouldRetry, retry)
-			writeJSON(w, status, adminError{Error: errorDetail{Code: adminCode, Message: msg, Kind: ve.Kind}})
+			writeJSON(w, status, adminError{Error: errorDetail{Code: adminCode, Message: msg, Kind: kind}})
 			return
 		}
 	}
@@ -259,9 +261,20 @@ func tenantKeyRejected(res *CallResult) (msg string, kind core.ErrorKind, ok boo
 	return "", "", false
 }
 
+// answerKind is the kind a failed call answers for its last vendor error ve: bad_request when that vendor does not
+// take a field the caller set (Declined), since the request has to change before any vendor can serve it, as when a
+// single vendor refuses it, and ve's own kind otherwise. The attempt's row keeps ve's kind and the fact declined.
+func answerKind(ve *core.VendorError) core.ErrorKind {
+	if ve.Declined != "" {
+		return core.ErrBadRequest
+	}
+	return ve.Kind
+}
+
 // callErrorMessage is the message of a failed call whose error is a *core.VendorError:
-// "vendor <vendor>: <kind>: <detail>", where the detail is the vendor's message, or fixed text for auth and
-// billing, so the caller never sees an address or a key. For any other error it is the error's own text.
+// "vendor <vendor>: <kind>: <detail>", where the kind is its answerKind and the detail is the vendor's message, or
+// fixed text for auth and billing, so the caller never sees an address or a key. For any other error it is the
+// error's own text.
 func callErrorMessage(res *CallResult) string {
 	var ve *core.VendorError
 	if !errors.As(res.Err, &ve) {
@@ -274,7 +287,7 @@ func callErrorMessage(res *CallResult) string {
 	case core.ErrBilling:
 		detail = "the vendor account is out of credit or over its quota"
 	}
-	msg := string(ve.Kind)
+	msg := string(answerKind(ve))
 	if res.Vendor != "" {
 		msg = "vendor " + res.Vendor + ": " + msg
 	}

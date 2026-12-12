@@ -323,8 +323,9 @@ func (c *callErr) add(att core.Attempt, sent bool) {
 
 // err is the call's error: the last sent attempt's error, or the last reported
 // one when none was sent. With more than one attempt it is a copy whose
-// message ends with why each target was dropped; an attempt's own error is
-// never changed, since its row was built from it.
+// message ends with why each target was dropped, and which keeps the field the
+// vendor declined (Declined), since the caller's answer depends on it; an
+// attempt's own error is never changed, since its row was built from it.
 func (c *callErr) err() error {
 	e := c.lastSent
 	if e == nil {
@@ -340,7 +341,7 @@ func (c *callErr) err() error {
 	if e.Message != "" {
 		msg = e.Message + "; " + msg
 	}
-	return &core.VendorError{Kind: e.Kind, HTTPStatus: e.HTTPStatus, RetryAfter: e.RetryAfter, Message: msg}
+	return &core.VendorError{Kind: e.Kind, HTTPStatus: e.HTTPStatus, RetryAfter: e.RetryAfter, Message: msg, Declined: e.Declined}
 }
 
 // stopped is the call's error when ctx ended before a try: the call's error

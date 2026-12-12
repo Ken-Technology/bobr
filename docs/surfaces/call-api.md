@@ -391,7 +391,7 @@ When every attempt failed, the error kind of the last vendor the call was sent t
 | 503 | `limited`, `circuit_open` |
 | 504 | `timeout`, `expired` |
 
-On `/v1/messages` the kind `unavailable` answers 404 instead, which Anthropic's clients never retry. `Retry-After` gives the seconds to wait when the kind is `rate_limit`, `limited` or `circuit_open`, and on a `budget_exceeded` answer when the budget says when it resets.
+One exception: when the last vendor answered that it does not take a field the call set (the fact `declined` on its row, see [Model types](../adapters/types.md#the-routes)), the call answers 400 `bad_request`, since the request has to change; its row keeps the kind `unavailable`. On `/v1/messages` the kind `unavailable` answers 404 instead, which Anthropic's clients never retry. `Retry-After` gives the seconds to wait when the kind is `rate_limit`, `limited` or `circuit_open`, and on a `budget_exceeded` answer when the budget says when it resets.
 
 An answer that carries `X-Bobr-Call-Id` is final. The gateway already walked the operation's route, trying each vendor it allows, and a blind retry would bill the call again. Read `x-should-retry`: it is `true` only when bobr held the call back before any vendor was billed, and then `Retry-After` says when to try again. This error came from bobr, so it has a call id and says not to retry:
 
