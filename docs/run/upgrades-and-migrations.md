@@ -15,11 +15,14 @@ This page moves bobr to a new release, under Docker Compose or as a binary, and 
 
 ## Stored objects a release stops loading
 
-A release can refuse a registry object an older release stored. bobr then leaves the object out when it loads the project, lists it under `skipped_objects` in `bobr status --json` and names it in its log ([Troubleshooting](troubleshooting.md)). Three changes do this:
+A release can refuse a registry object an older release stored. bobr then leaves the object out when it loads the project, lists it under `skipped_objects` in `bobr status --json` and names it in its log ([Troubleshooting](troubleshooting.md)). Two changes do this:
 
 - **An override whose tenant or entity has a space at either end.** A call trims `X-Bobr-Tenant` and `X-Bobr-Entity`, so such an override never matched a call, and a write now refuses one. A stored one loads as skipped, and while an override is skipped bobr treats every call of the project as [sensitive](../concepts/capture-and-sensitive-calls.md#sensitive-operations), since the override it cannot read might turn capture off. That lasts until `bobr override delete <name>` removes it; add it again without the spaces if you still want it.
 - **An operation with a variant weight over 1,000,000.** A variant's weight is now at most 1,000,000, so the sum of an operation's weights cannot wrap around. A stored operation with a larger weight no longer loads, and calls that name it are refused. Lower its weights before you upgrade with `bobr variant set <op> <name> --weight <n>`: a variant's share is its weight over the sum, so dividing every weight by the same number keeps the split.
-- **Project settings whose `tests.output_days` is below 0 or above 36500** (v0.2.8). It is now 0 to 36500 days, as `tests.imported_output_days` is: a value past the database's time range made every eval result write of the project fail, and below 0 meant the default, 90, as 0 does. Settings stored with a value out of range load as skipped: bobr then treats every call of the project as sensitive and refuses its operation, group and override writes until they load again. Set it within range before you upgrade, for example `bobr set settings project --patch '{"tests": {"output_days": 36500}}' --reason "keep eval outputs within range"`, or `0` for the default.
+
+A stored value a release narrows can be set within range at upgrade instead, so the object keeps loading:
+
+- **`tests.output_days` below 0 or above 36500** (v0.2.8). It is now 0 to 36500 days, as `tests.imported_output_days` is: a value past the database's time range made every eval result write of the project fail. Migration 0504 sets a stored value out of range to what it meant: below 0 meant the default, 90 days, so it removes the key, which means the same; above 36500 becomes 36500, since both keep an output more than 100 years. Each project it changes gets a new settings version, with a change by actor `migration` in its history, and its settings keep loading, defaults and members included. From then on a write that sets a value out of range answers 400, and the database refuses one from a process of v0.2.7 or older during a rolling upgrade: that write fails and stores nothing.
 
 ## Upgrade with Docker Compose
 
