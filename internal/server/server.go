@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -137,16 +138,22 @@ func Serve(ctx context.Context, cfg config.Config, log *slog.Logger, version str
 	return serve(ctx, cfg, nil, log, version)
 }
 
-// ServeOn is Serve on ln, a listener the caller opened, in place of one on cfg.Listen: the caller holds
-// the port from before Postgres answers, so no other process can take it meanwhile. ServeOn closes ln when
-// it returns.
-func ServeOn(ctx context.Context, cfg config.Config, ln net.Listener, log *slog.Logger, version string) error {
-	defer ln.Close() // after a start that failed; Shutdown has closed it otherwise
-	return serve(ctx, cfg, ln, log, version)
+// ServeOn is Serve on lns, listeners the caller opened, in place of one on cfg.Listen: the caller holds
+// the port from before Postgres answers, so no other process can take it meanwhile. bobr up passes one on
+// 127.0.0.1 and one on ::1, since localhost may resolve to either. One shutdown stops them all. ServeOn
+// closes lns when it returns.
+func ServeOn(ctx context.Context, cfg config.Config, lns []net.Listener, log *slog.Logger, version string) error {
+	for _, ln := range lns {
+		defer ln.Close() // after a start that failed; Shutdown has closed them otherwise
+	}
+	if len(lns) == 0 {
+		return errors.New("ServeOn: no listener")
+	}
+	return serve(ctx, cfg, lns, log, version)
 }
 
-// serve is Serve, on ln when it is not nil.
-func serve(ctx context.Context, cfg config.Config, ln net.Listener, log *slog.Logger, version string) error {
+// serve is Serve, on lns when there are any.
+func serve(ctx context.Context, cfg config.Config, lns []net.Listener, log *slog.Logger, version string) error {
 	st, err := openStore(ctx, cfg.DatabaseURL, log)
 	if err != nil {
 		return err
@@ -157,14 +164,18 @@ func serve(ctx context.Context, cfg config.Config, ln net.Listener, log *slog.Lo
 	}
 	// Listen first: a second process on a port that is taken stops here, before its ledger writer takes
 	// the spill file of the process that holds the port.
-	if ln == nil {
-		if ln, err = net.Listen("tcp", cfg.Listen); err != nil {
+	if len(lns) == 0 {
+		ln, err := net.Listen("tcp", cfg.Listen)
+		if err != nil {
 			return err
 		}
+		lns = []net.Listener{ln}
 	}
 	srv, err := Build(cfg, st, log, version)
 	if err != nil {
-		_ = ln.Close()
+		for _, ln := range lns {
+			_ = ln.Close()
+		}
 		return err
 	}
 	if cfg.OIDCIssuer != "" && api.NoMembers(ctx, srv.Parts) {
@@ -179,12 +190,17 @@ func serve(ctx context.Context, cfg config.Config, ln net.Listener, log *slog.Lo
 	stop := srv.Background(context.WithoutCancel(ctx))
 	defer stop()
 
-	served := make(chan error, 1)
-	go func() { served <- hs.Serve(ln) }()
-	log.Info("bobr is serving", "listen", ln.Addr().String(), "version", version)
+	served := make(chan error, len(lns))
+	addrs := make([]string, len(lns))
+	for i, ln := range lns {
+		go func() { served <- hs.Serve(ln) }()
+		addrs[i] = ln.Addr().String()
+	}
+	log.Info("bobr is serving", "listen", strings.Join(addrs, " "), "version", version)
 
 	select {
 	case err := <-served:
+		_ = hs.Close() // the other listeners too
 		return fmt.Errorf("http: %w", err)
 	case <-ctx.Done():
 	}

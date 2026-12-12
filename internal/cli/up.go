@@ -99,7 +99,7 @@ func runUp(ctx context.Context, env Env, args []string) int {
 	asJSON := jsonWanted(args)
 	flags := flag.NewFlagSet("bobr up", flag.ContinueOnError)
 	dirFlag := flags.String("dir", "", "the folder for the keys, the lock file and the ledger's spill file (default ~/.bobr)")
-	port := flags.Int("port", 8080, "the port bobr serves on, on 127.0.0.1")
+	port := flags.Int("port", 8080, "the port bobr serves on, on 127.0.0.1 and ::1")
 	project := flags.String("project", "default", "the project a new database gets")
 	fake := flags.Bool("fake", false, "run the fakevendor binary and register vendor fake, model fake-small, group demo and operation demo.hello on it")
 	noOpen := flags.Bool("no-open", false, "do not open the app in the browser")
@@ -149,14 +149,18 @@ func runUp(ctx context.Context, env Env, args []string) int {
 		}
 	}
 	// The port, before Docker: a port another process holds fails here, before a pull, a container or a key
-	// file, and the server serves on this listener, so no process can take the port while Postgres starts,
+	// file, and the server serves on these listeners, so no process can take the port while Postgres starts,
 	// nor answer bobr up's GET /healthz in place of this bobr.
 	listen := fmt.Sprintf("127.0.0.1:%d", *port)
-	ln, err := net.Listen("tcp", listen)
+	lns, err := upListen(*port)
 	if err != nil {
 		return fail(env, asJSON, ExitError, CodeLocal, fmt.Sprintf("bobr cannot serve: %v", err), "")
 	}
-	defer ln.Close() // after a start that failed; the server has closed it otherwise
+	defer func() { // after a start that failed; the server has closed them otherwise
+		for _, ln := range lns {
+			_ = ln.Close()
+		}
+	}()
 	pg := newPostgresRunner(env)
 	if err := pg.Check(ctx); err != nil {
 		return fail(env, asJSON, ExitConfig, CodeConfig, fmt.Sprintf("bobr up runs Postgres in Docker, and Docker does not answer: %s. "+
@@ -228,7 +232,7 @@ func runUp(ctx context.Context, env Env, args []string) int {
 	srvCtx, srvCancel := context.WithCancel(ctx)
 	defer srvCancel()
 	srv := &upServing{cancel: srvCancel, served: make(chan error, 1)}
-	go func() { srv.served <- server.ServeOn(srvCtx, cfg, ln, log, env.Version) }()
+	go func() { srv.served <- server.ServeOn(srvCtx, cfg, lns, log, env.Version) }()
 	defer srv.stop()
 
 	if err := upWaitReady(ctx, srv, base); err != nil || ctx.Err() != nil {
@@ -368,6 +372,27 @@ func runUp(ctx context.Context, env Env, args []string) int {
 		return fail(env, false, ExitError, CodeLocal, "bobr stopped on its own", "")
 	}
 	return ExitOK
+}
+
+// upListen listens on port on 127.0.0.1 and on ::1. bobr up prints, opens and saves http://localhost:port,
+// and localhost resolves to ::1 first on many machines: a process that held [::1]:port alone would get the
+// browser and every CLI call with the saved admin key. So a port another process holds on either address
+// fails. A machine with no IPv6 loopback gets the 127.0.0.1 listener alone.
+func upListen(port int) ([]net.Listener, error) {
+	ln4, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+	if err != nil {
+		return nil, err
+	}
+	ln6, err := net.Listen("tcp", fmt.Sprintf("[::1]:%d", port))
+	switch {
+	case err == nil:
+		return []net.Listener{ln4, ln6}, nil
+	case noLoopback6(err):
+		return []net.Listener{ln4}, nil
+	default:
+		_ = ln4.Close()
+		return nil, err
+	}
 }
 
 // upNames are the container and the volume of the local start in dir, an absolute path: bobr-up-<h> and
