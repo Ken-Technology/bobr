@@ -79,6 +79,39 @@ func TestDeclinedWithASpilledMember(t *testing.T) {
 	}
 }
 
+// TestDeclinedPastARuleWithASpilledMember, on the real route engine under route.Rule as the server wires it: the
+// route is a pool of alpha and beta, alpha is full, so the first run's copy holds beta alone. Beta declines a field
+// the caller set, and its rule for unavailable is retry, next_tier or stop, which a decline ignores: the field came
+// from the caller's request, not beta's health. So the pool runs the call again as configured, and alpha, which takes
+// the field, serves it, where a stop rule used to end the call on beta's decline with a 5xx.
+func TestDeclinedPastARuleWithASpilledMember(t *testing.T) {
+	declined := &core.VendorError{Kind: core.ErrUnavailable, HTTPStatus: 400, Declined: "aspect_ratio", Message: "Unknown parameter"}
+	for _, action := range []core.Action{core.ActionRetry, core.ActionNextTier, core.ActionStop} {
+		t.Run(string(action), func(t *testing.T) {
+			p, _, _ := testPool(t)
+			snap := testSnap()
+			spec := core.PoolSpec{Initial: 4}
+			b := beta()
+			b.On = map[core.ErrorKind]core.Action{core.ErrUnavailable: action}
+			res := &core.Resolved{ModelName: "m-pooled", Model: core.ModelSpec{Route: []core.Tier{{Pool: &spec, Vendors: []core.RouteVendor{alpha(), b}}}}}
+			setMember(p, memberOf(p, snap, res, 0), 1, 1) // alpha is full
+			send := func(_ context.Context, tg core.Target) core.Attempt {
+				if tg.Vendor == "beta" {
+					return core.Attempt{Target: tg, HTTPStatus: 400, Err: declined}
+				}
+				return core.Attempt{Target: tg, HTTPStatus: 200}
+			}
+			var open atomic.Bool // never shut: the gate lets every target through
+			r := route.Rule(p.Wrap(&route.Engine{Gate: shutGate{&open}, Rand: func() float64 { return 0 }}))
+			var tried []string
+			err := r.Do(context.Background(), snap, res, core.RouteHints{}, send, func(a core.Attempt) { tried = append(tried, a.Target.Vendor) })
+			if want := []string{"beta", "alpha"}; err != nil || !slices.Equal(tried, want) {
+				t.Fatalf("tried %v, err %v; want %v and a success", tried, err, want)
+			}
+		})
+	}
+}
+
 // TestDeclinedAfterTheSameMemberAbsorbedA429, on the real route engine and gate under route.Rule as the server wires
 // them: the pool holds alpha alone. Alpha answers a 429 with a Retry-After, the pool absorbs it and runs the call
 // again once alpha cools down, and alpha then declines a field the caller set. The 429 counts as open though the

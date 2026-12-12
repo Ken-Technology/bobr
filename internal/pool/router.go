@@ -537,6 +537,7 @@ type tracker struct {
 	committed  bool
 	failed     bool
 	lastKind   core.ErrorKind
+	declined   bool // the last attempt declined a field the caller set (VendorError.Declined)
 	lastRoute  core.RouteVendor
 	lastCooled *member // the pool member the last attempt's failure cooled down, or nil: a fresh copy leaves it out
 }
@@ -601,6 +602,7 @@ func (p *Pool) observe(byEntry map[entry]*member, tr *tracker, onAttempt func(co
 		}
 		tr.committed = tr.committed || att.Committed
 		tr.failed, tr.lastRoute, tr.lastCooled = att.Err != nil, att.Target.Route, m
+		tr.declined = att.Err != nil && att.Err.Declined != ""
 		if att.Err != nil {
 			tr.lastKind = att.Err.Kind
 		}
@@ -612,10 +614,11 @@ func (p *Pool) observe(byEntry map[entry]*member, tr *tracker, onAttempt func(co
 // rescue reports whether a failed run of a call runs again, and whether on a fresh copy. It runs again
 // when nothing was committed, the last failure is one the engine moves past (not a stop, and not bobr's
 // own budget, privacy or expiry), and either a pool member got no try in the run, or the last failure is a
-// vendor 429 whose cool-down of its member ends within left, what the call may still wait. It runs on a
-// fresh copy only when that failure cooled its pool member down; after any other one the copy would be the
-// same and fail the same way, so it runs as configured. After the 429 the fresh copy waits for the
-// cool-down at the front of its queue (front). A panic answers false.
+// vendor 429 whose cool-down of its member ends within left, what the call may still wait. A declined
+// field is never a stop: it came from the caller's request, so it moves past whatever the vendor's rule,
+// as in the engine. It runs on a fresh copy only when that failure cooled its pool member down; after any
+// other one the copy would be the same and fail the same way, so it runs as configured. After the 429 the
+// fresh copy waits for the cool-down at the front of its queue (front). A panic answers false.
 func (p *Pool) rescue(tr *tracker, members map[entry]*member, left time.Duration) (again, fresh, front bool) {
 	defer func() {
 		if recover() != nil {
@@ -623,13 +626,13 @@ func (p *Pool) rescue(tr *tracker, members map[entry]*member, left time.Duration
 		}
 	}()
 	tr.mu.Lock()
-	committed, failed, kind, rv, cooled := tr.committed, tr.failed, tr.lastKind, tr.lastRoute, tr.lastCooled
+	committed, failed, kind, rv, cooled, declined := tr.committed, tr.failed, tr.lastKind, tr.lastRoute, tr.lastCooled, tr.declined
 	untried := false
 	for _, m := range members {
 		untried = untried || !tr.sent[m]
 	}
 	tr.mu.Unlock()
-	if committed || !failed || route.ActionFor(rv, kind) == core.ActionStop {
+	if committed || !failed || !declined && route.ActionFor(rv, kind) == core.ActionStop {
 		return false, false, false
 	}
 	switch kind {
