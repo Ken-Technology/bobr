@@ -69,6 +69,8 @@ var _ core.Router = (*router)(nil)
 // front of its queue, as it held a slot before the waiting calls, so the pool absorbs the 429. A call waits
 // queue_ms at most over all its runs, and runs maxPasses times at most, the last as configured. Its error
 // is the last run's, or, when that run sent nothing, the error of the last run that did, as the engine's is.
+// A member a copy left out, full or cooling down, that no run sent a try counts as open (route.Opened): it might
+// serve the call on a retry, so a field another vendor declined does not make the call answer 400.
 func (r *router) Do(ctx context.Context, snap *core.Snapshot, res *core.Resolved, h core.RouteHints,
 	send core.Send, onAttempt func(core.Attempt)) error {
 	if !hasPool(res.Model.Route) {
@@ -85,6 +87,9 @@ func (r *router) Do(ctx context.Context, snap *core.Snapshot, res *core.Resolved
 	var sentErr error // the error of the last run that sent a try to a vendor
 	fresh := true     // the next run goes on a fresh copy; false: as configured
 	front := false    // the next run waits at the front of its queue: a vendor 429 took the call's slot
+
+	// Over all runs: the members a copy left out, and those a run sent a try.
+	left, tried := map[*member]bool{}, map[*member]bool{}
 	for pass := 1; ; pass++ {
 		run, tr := res, &tracker{sent: map[*member]bool{}, front: front}
 		if fresh && pass < maxPasses {
@@ -100,6 +105,14 @@ func (r *router) Do(ctx context.Context, snap *core.Snapshot, res *core.Resolved
 		}
 		err := r.inner.Do(ctx, snap, run, h, r.p.watch(members, send, tr), r.p.observe(members, tr, onAttempt))
 		r.p.locked(func() { r.p.unreserveLocked(tr) })
+		tr.mu.Lock()
+		for _, m := range tr.left {
+			left[m] = true
+		}
+		for m := range tr.sent {
+			tried[m] = true
+		}
+		tr.mu.Unlock()
 		sent := tr.sentAny()
 		if sent {
 			sentErr = err
@@ -115,6 +128,12 @@ func (r *router) Do(ctx context.Context, snap *core.Snapshot, res *core.Resolved
 			front = front || first
 		}
 		if !again {
+			for m := range left {
+				if !tried[m] {
+					route.Opened(ctx)
+					break
+				}
+			}
 			if err != nil && !sent && sentErr != nil {
 				return sentErr
 			}
@@ -197,6 +216,15 @@ func (p *Pool) plan(ctx context.Context, snap *core.Snapshot, res *core.Resolved
 			out[i] = rt[i] // as configured: the call goes on as it would without the pool
 		case rt[i].Pool != nil:
 			narrowed = true
+			kept := map[*member]bool{}
+			for _, rv := range out[i].Vendors {
+				kept[byEntry[entry{rv.Vendor, targetModel(res.ModelName, rv), rv.Credential}]] = true
+			}
+			for _, m := range tiers[i] {
+				if !kept[m] {
+					tr.left = append(tr.left, m) // spilled: full, or cooling down
+				}
+			}
 		}
 	}
 	if !narrowed {
@@ -501,6 +529,7 @@ type tracker struct {
 	key   string    // the queue whose slot the run holds until its first attempt; "" for none. Guarded by Pool.mu
 	front bool      // the run waits at the front of its queue: the call's last run lost its slot to a vendor 429
 	early []*member // the members of pool tiers before the route's last (beforeLast); plan sets it before the run
+	left  []*member // the members the run's copy left out, full or cooling down; plan sets it before the run
 
 	mu         sync.Mutex
 	sent       map[*member]bool

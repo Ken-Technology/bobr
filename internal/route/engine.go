@@ -328,7 +328,8 @@ func (c *callErr) add(att core.Attempt, sent bool) {
 // keeps the last error a vendor declined, and whether a vendor failed or was skipped for a reason a retry can
 // change (open). The engine counts one run's attempts with it. A router around the engine that runs it more than
 // once, or drops a vendor before it runs, counts the whole call with one of its own and rules on the last run's
-// error with Apply.
+// error with Apply. Rule, the outermost router, counts the whole call once more, and a router inside it marks that
+// count open for a vendor it left out for a reason a retry can change (Opened).
 type Declines struct {
 	declined *core.VendorError
 	open     bool

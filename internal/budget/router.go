@@ -91,8 +91,13 @@ var testPlanHook func(budget string, unreadable bool) error
 //
 // When the plan held an entry back or dropped one, the error's Declined is ruled on by every attempt of the
 // call (route.Declines), not by the last run's alone: an entry a hard budget dropped, or one held back that
-// the call's time ran out before, counts as open, as the engine counts a vendor it skipped for its time.
+// the call's time ran out before, counts as open, as the engine counts a vendor it skipped for its time. A
+// call the switch moved to a cheaper model (BudgetSwitch) counts as open too (route.Opened): its own model's
+// vendors may serve it once the budgets reset.
 func (rt *router) Do(ctx context.Context, snap *core.Snapshot, r *core.Resolved, h core.RouteHints, send core.Send, onAttempt func(core.Attempt)) error {
+	if r != nil && r.BudgetSwitch != nil {
+		route.Opened(ctx)
+	}
 	if r == nil || !hasEnforced(snap) {
 		return rt.inner.Do(ctx, snap, r, h, send, onAttempt)
 	}

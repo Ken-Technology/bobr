@@ -514,6 +514,10 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	p.Router = hl.Wrap(p.Router)
 	p.Router = bsvc.Router(p.Router)
 
+	// route: the rule on a declined field over the whole call, outermost, so it sees every attempt of every run
+	// and every vendor a wrapper inside it left out for a reason a retry can change (route.Opened).
+	p.Router = route.Rule(p.Router)
+
 	return p, nil
 }
 
