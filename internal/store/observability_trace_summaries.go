@@ -28,6 +28,15 @@ var settleWait = 15 * time.Second
 // settleHook, when a test sets it, is called each time settle finds transactions still in flight, before it waits.
 var settleHook func()
 
+// settleRunning counts the transactions of the snapshot $1 still in progress, leaving out those pg_stat_activity
+// shows in another database. The sub-select is an initplan, run once, when the CASE first needs it: before the
+// first pg_xact_status, which the CASE reaches only after it. So the other databases' transactions are read before
+// any status, and one that ends in between is either among them or no longer in progress, never counted.
+const settleRunning = `SELECT count(*) FROM pg_snapshot_xip($1::pg_snapshot) AS x
+	WHERE CASE WHEN x::xid = ANY (ARRAY(SELECT backend_xid FROM pg_stat_activity
+		WHERE backend_xid IS NOT NULL AND datname <> current_database())) THEN false
+	ELSE pg_xact_status(x) = 'in progress' END`
+
 const (
 	settlePoll       = 50 * time.Millisecond // how often RefreshTraces checks the writers in flight
 	maxTraceRows     = 100_000               // ledger rows one summary reads at most
@@ -109,7 +118,7 @@ type traceMark struct{ project, traceID string }
 // Why the wait: a trigger adds a mark with ON CONFLICT DO NOTHING, which takes no lock, so a writer whose
 // trigger found the mark already there may still be running when the marks are taken. Its rows would be missed
 // until the trace's next write. Waiting for every transaction that was running then makes the read see them,
-// and writers never wait for anything.
+// and writers never wait for anything. Only this database's transactions are waited for (settle).
 func (s *PG) RefreshTraces(ctx context.Context, limit int) (int, error) {
 	if limit < 1 {
 		return 0, nil
@@ -155,6 +164,15 @@ func (s *PG) RefreshTraces(ctx context.Context, limit int) (int, error) {
 
 // settle waits until every transaction in flight now has ended, or settleWait has passed, and answers the
 // database's now(), which the summaries take as their updated_at.
+//
+// Transaction ids belong to the whole server, so the snapshot also lists the transactions of the server's other
+// databases, which never write this one. settle leaves out each transaction pg_stat_activity shows in another
+// database: one open transaction there, of another app or of another test on a shared server, would otherwise hold
+// every refresh for settleWait, and the summaries a second behind would fall 15 seconds behind. A transaction it
+// cannot place (a prepared one, or one pg_stat_activity does not show) is still waited for.
+//
+// The other databases' transactions are read before any status (settleRunning), so one that ends between the two
+// reads is not counted as still running.
 func (s *PG) settle(ctx context.Context) (time.Time, error) {
 	var snapshot string
 	var now time.Time
@@ -164,8 +182,7 @@ func (s *PG) settle(ctx context.Context) (time.Time, error) {
 	deadline := time.Now().Add(settleWait)
 	for time.Now().Before(deadline) {
 		var running int
-		if err := s.pool.QueryRow(ctx, `SELECT count(*) FROM pg_snapshot_xip($1::pg_snapshot) AS x
-			WHERE pg_xact_status(x) = 'in progress'`, snapshot).Scan(&running); err != nil {
+		if err := s.pool.QueryRow(ctx, settleRunning, snapshot).Scan(&running); err != nil {
 			return now, err
 		}
 		if running == 0 {

@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/store"
 	"github.com/Ken-Technology/bobr/internal/testdb"
@@ -198,6 +200,40 @@ func TestRefreshWaitsForWriter(t *testing.T) {
 				t.Fatalf("spans %d, want %d", s.Spans, c.spans)
 			}
 		})
+	}
+}
+
+// A transaction of another database on the same server, open when the marks are taken, is not waited for: it
+// cannot write this one. Before, one such transaction held every refresh for settleWait.
+func TestRefreshIgnoresOtherDatabases(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	other, err := pgx.Connect(ctx, testdb.NewEmpty(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = other.Close(context.Background()) })
+	tx, err := other.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rollback := sync.OnceValue(func() error { return tx.Rollback(ctx) })
+	defer func() { _ = rollback() }()
+	if _, err := tx.Exec(ctx, `SELECT pg_current_xact_id()`); err != nil { // an xid, as a write takes
+		t.Fatal(err)
+	}
+	putTrace(t, st, []core.SpanRecord{sumSpan("demo", 1, sumRoot, "", "root", 0, 10)}, nil)
+	store.SetSettleWait(t, 15*time.Second)
+	// A wait fails the test, and ends the other transaction so the refresh does not sit out settleWait.
+	store.SetSettleHook(t, func() {
+		t.Error("the refresh waited for a transaction of another database")
+		_ = rollback()
+	})
+	if n, err := st.RefreshTraces(ctx, 1000); err != nil || n != 1 {
+		t.Fatalf("refresh: %d %v, want 1 mark", n, err)
+	}
+	if s := getTrace(t, st, "demo", traceT); s.Spans != 1 {
+		t.Fatalf("spans %d, want 1", s.Spans)
 	}
 }
 
