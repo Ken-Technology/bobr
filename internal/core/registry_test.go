@@ -103,6 +103,16 @@ func TestDecodeSpec(t *testing.T) {
 		{"route vendor capabilities and timeout", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","capabilities":{"thinking_levels":["low"]},"timeout_ms":30000}]}]}`, ""},
 		{"route vendor bad thinking level", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","capabilities":{"thinking_levels":["huge"]}}]}]}`, "route[0].vendors[0].capabilities.thinking_levels[0]"},
 		{"route vendor negative timeout", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","timeout_ms":-1}]}]}`, "timeout_ms"},
+		{"route vendor stream bounds", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","timeout_ms":30000,"first_token_ms":3000,"idle_ms":10000}]}]}`, ""},
+		{"route vendor first token bound with no timeout", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","first_token_ms":3600000}]}]}`, ""},
+		{"route vendor negative first token bound", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","first_token_ms":-1}]}]}`, "route[0].vendors[0].first_token_ms: must be >= 0"},
+		{"route vendor negative idle bound", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","idle_ms":-5}]}]}`, "route[0].vendors[0].idle_ms: must be >= 0"},
+		// A write refuses a stream bound above MaxTimeoutMS, or a first_token_ms at or above timeout_ms (the store's
+		// check); a model stored with one, or whose timeout_ms was lowered under it, still loads.
+		{"route vendor first token bound above an hour", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","first_token_ms":3600001}]}]}`, ""},
+		{"route vendor first token bound past timeout", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","timeout_ms":2000,"first_token_ms":5000}]}]}`, ""},
+		{"route vendor idle bound above an hour", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","idle_ms":3600001}]}]}`, ""},
+		{"route vendor non-integer first token bound", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","first_token_ms":1.5}]}]}`, "first_token_ms"},
 		{"route vendor retry budget", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","on":{"server_error":"retry"},"retry_ms":120000}]}]}`, ""},
 		// A write refuses retry_ms above MaxRetryMS (the store's check); a model stored with more before still loads.
 		{"route vendor retry budget above the write bound", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","on":{"circuit_open":"retry"},"retry_ms":3600000}]}]}`, ""},

@@ -549,6 +549,46 @@ func TestTimeoutRule(t *testing.T) {
 	}
 }
 
+// A stream that its route vendor's first_token_ms cut (VendorError.FirstToken) counts once it ran for that bound,
+// shorter than 5 s: a vendor that takes requests and never streams opens the circuit. Another timeout on the same
+// entry, such as a call that is not streamed and met the caller's deadline, still needs 5 s or the entry's timeout_ms.
+func TestFirstTokenTimeoutRule(t *testing.T) {
+	c := newClock()
+	g := newGate(c)
+	cut := func(tg core.Target, ran time.Duration, err func() *core.VendorError) {
+		t.Helper()
+		for i := 0; i < 5; i++ {
+			done := allow(t, g, tg)
+			c.Add(ran)
+			done(core.Usage{}, err())
+		}
+	}
+	firstToken := func() *core.VendorError { return &core.VendorError{Kind: core.ErrTimeout, FirstToken: true} }
+
+	a := target("fake-a")
+	a.Route.FirstTokenMS = 200
+	cut(a, 200*time.Millisecond, func() *core.VendorError { return fail(core.ErrTimeout) })
+	if r := try(t, g, a, nil); r != nil {
+		t.Fatalf("after five 200 ms timeouts that first_token_ms did not cut: %v", r)
+	}
+	cut(a, 199*time.Millisecond, firstToken)
+	if r := try(t, g, a, nil); r != nil {
+		t.Fatalf("after five first_token_ms cuts under 200 ms: %v", r)
+	}
+	cut(a, 200*time.Millisecond, firstToken)
+	if r := try(t, g, a, nil); r == nil || r.Kind != core.ErrCircuitOpen {
+		t.Fatalf("after five first_token_ms cuts of 200 ms: %+v", r)
+	}
+
+	// A first_token_ms of 5 s or more counts at 5 s, as timeout_ms does.
+	b := target("fake-b")
+	b.Route.FirstTokenMS = 60000
+	cut(b, 5*time.Second, firstToken)
+	if r := try(t, g, b, nil); r == nil || r.Kind != core.ErrCircuitOpen {
+		t.Fatalf("after five first_token_ms cuts of 5 s: %+v", r)
+	}
+}
+
 func TestVendorCircuitWait(t *testing.T) {
 	c := newClock()
 	g := newGate(c)

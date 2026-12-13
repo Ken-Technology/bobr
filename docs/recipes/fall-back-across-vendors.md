@@ -115,6 +115,18 @@ bobr sorts each failed try into an error kind, and the kind decides what happens
 
 No error retries the same vendor by default. A route vendor's `on` field changes what happens for one error kind, with the actions `retry`, `next_vendor`, `next_tier` or `stop`.
 
+A vendor that is slow to start a stream has not failed until the route says so. A route vendor's `first_token_ms` makes it a timeout for streamed calls: when that vendor sends no output within that many milliseconds, no text and no reasoning, bobr cancels its request and runs the next one, and the app gets the next vendor's stream as if it were the first, only later:
+
+```yaml
+route:
+  - vendors:
+      - {vendor: fake-a, vendor_model: small-1, first_token_ms: 3000}
+  - vendors:
+      - {vendor: fake-b, vendor_model: small-1}
+```
+
+The try at `fake-a` is a row with error kind `timeout`. Calls that are not streamed ignore it. [Bound a slow stream](../concepts/models-vendors-and-routes.md#bound-a-slow-stream) has the details, and `idle_ms`, which ends an attempt that stalls after the vendor started sending.
+
 ## Undo
 
 Put the route of `small-1` back, then delete `fake-b` and its key. The model goes first, because a route that names a vendor keeps it in use:

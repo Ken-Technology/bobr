@@ -17,14 +17,20 @@ type Limits = NonNullable<RouteVendor['limits']>;
 
 const FROM: Record<Source, string> = { variant: 'the variant', operation: 'the operation', group: 'group', project: 'project' };
 
-// limitsText is "10 at once, 600 per minute, 90,000 tokens per minute, 30 s per attempt".
-export function limitsText(limits: Limits | undefined, timeoutMs: number | undefined): string {
+// The bounds on an entry's attempts: timeout_ms, and the stream bounds first_token_ms and idle_ms.
+type Timeouts = Pick<RouteVendor, 'timeout_ms' | 'first_token_ms' | 'idle_ms'>;
+
+// limitsText is "10 at once, 600 per minute, 90,000 tokens per minute, 30 s per attempt, first token within 3.0 s,
+// 10 s idle".
+export function limitsText(limits: Limits | undefined, timeouts: Timeouts = {}): string {
   const parts: string[] = [];
   if (limits?.concurrency) parts.push(`${count(limits.concurrency)} at once`);
   if (limits?.rpm) parts.push(`${count(limits.rpm)} per minute`);
   if (limits?.tpm) parts.push(`${count(limits.tpm)} tokens per minute`);
   if (!parts.length) parts.push('No limits');
-  if (timeoutMs) parts.push(`${duration(timeoutMs)} per attempt`);
+  if (timeouts.timeout_ms) parts.push(`${duration(timeouts.timeout_ms)} per attempt`);
+  if (timeouts.first_token_ms) parts.push(`first token within ${duration(timeouts.first_token_ms)}`);
+  if (timeouts.idle_ms) parts.push(`${duration(timeouts.idle_ms)} idle`);
   return parts.join(', ');
 }
 
@@ -102,7 +108,9 @@ export function RouteTiers({ model, name, vendors, from }: { model?: ModelSpec; 
                             {billed.own && <Pill tone="neutral" title="This vendor's price replaces the model's">Own price</Pill>}
                             <PrivacyBadges p={v.privacy} />
                           </span>
-                          <span className="lim">{limitsText(v.limits, v.timeout_ms)}</span>
+                          <span className="lim" title={v.first_token_ms || v.idle_ms ? 'First token and idle bound streamed calls only' : undefined}>
+                            {limitsText(v.limits, v)}
+                          </span>
                           <span className="w">{percent(weight(v) / total)}</span>
                           <span className={priced(billed.price) ? 'pr' : 'pr faint'} title={!billed.own && priced(billed.price) ? "The model's price" : undefined}>
                             {ratesText(billed.price)}
