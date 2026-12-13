@@ -39,8 +39,10 @@ const MaxWeight = 1_000_000
 //
 // A route vendor with retry_ms (RouteVendor.RetryMS) retries by that budget instead of MaxRetries and MaxWait: its
 // tries and the waits between them take at most retry_ms of wall time from its first try in the call, over every run
-// of the engine inside Rule. No retry starts with less than MinRetryLeft of the budget, and each retry's timeout_ms is
-// cut to what is left of it.
+// of the engine inside Rule, and no more than core.MaxRetryMS from the call's first try, whichever ends first. No
+// retry starts with less than MinRetryLeft of the budget, and each retry's timeout_ms is cut to what is left of it. A
+// later run's first try of an entry an earlier run started counts as a retry: it is cut the same, and skipped when
+// no more than MinRetryLeft is left. An entry's first try in the call always runs with its own timeout_ms.
 type Engine struct {
 	Gate       core.Gate
 	MaxRetries int                                              // retries of one target in one call; 0 means 2, below 0 means none
@@ -98,8 +100,18 @@ func (e *Engine) Do(ctx context.Context, snap *core.Snapshot, r *core.Resolved, 
 					return c.stopped(err)
 				}
 				target := rv
-				if left := budgets.left(rv, e.now()); retries > 0 && rv.RetryMS > 0 {
-					target.TimeoutMS = cutTimeout(rv.TimeoutMS, left) // a retry runs no longer than its budget
+				// A retry, or the first try in this run of an entry the call tried before (an earlier run, or another
+				// tier with the same entry), runs on the entry's budget: cut to what is left of it. The latter is
+				// skipped when no more than MinRetryLeft is left; a retry's wait already kept it that much.
+				left, started := budgets.left(rv, e.now())
+				budgeted := rv.RetryMS > 0 && (retries > 0 || started)
+				if budgeted {
+					if retries == 0 && left <= MinRetryLeft {
+						budgets.spend()
+						c.skipped = true
+						continue vendors
+					}
+					target.TimeoutMS = cutTimeout(rv.TimeoutMS, left) // it runs no longer than its budget
 				}
 				att, sent, missing := e.try(ctx, snap, r.ModelName, tier, target, h.CallID, send, cut)
 				onAttempt(att)
@@ -110,15 +122,18 @@ func (e *Engine) Do(ctx context.Context, snap *core.Snapshot, r *core.Resolved, 
 					return att.Err
 				}
 				c.add(att, sent)
-				left := budgets.left(rv, e.now())
-				if rv.RetryMS > 0 && left <= MinRetryLeft {
-					budgets.spend() // no retry starts now: whatever ends the call, it waited as long as the route allows
-				}
+				left, _ = budgets.left(rv, e.now())
 				action := ActionFor(rv, att.Err.Kind)
 				if missing || att.Err.Reserve || att.Err.Declined != "" {
 					// A reserve cut skips every other try before the last tier, down to it. A declined field came
 					// from the caller's request, not the vendor's health, and another vendor may take it.
 					action = core.ActionNextVendor
+				}
+				if rv.RetryMS > 0 && left <= MinRetryLeft && (budgeted || action == core.ActionRetry) {
+					// The budget stopped a retry: this try ran on it, or its rule says retry. Whatever ends the
+					// call, it waited as long as the route allows. A first try refused at once whose kind no rule
+					// retries waited nothing, whatever the budget.
+					budgets.spend()
 				}
 				if action == core.ActionRetry {
 					wait, ok, spent := e.retryWait(ctx, rv, retries, att.Err.RetryAfter, cut, left)
@@ -238,7 +253,7 @@ func reserveFor(ctx context.Context, route []core.Tier, reserve time.Duration) (
 // MinRetryLeft is the least of a route vendor's retry_ms a retry starts with. No retry starts with less: a try cut
 // that short would often only be billed and cut off. The last wait is cut so its try still has it, so a retry_ms of
 // MinRetryLeft or less makes no retry.
-const MinRetryLeft = 5 * time.Second
+const MinRetryLeft = core.MinRetryLeftMS * time.Millisecond
 
 // The backoff of a route vendor with retry_ms: from budgetFirst, doubling up to budgetMax.
 const (
@@ -305,11 +320,14 @@ func cutTimeout(ms int, left time.Duration) int {
 // budgetsKey is the context key of a call's retryBudgets (Rule).
 type budgetsKey struct{}
 
-// retryBudgets keeps, for each route vendor with retry_ms, when the call first tried it, which starts its budget,
-// and whether any of those budgets ran out. Rule keeps one for the whole call, so a router inside that runs the
-// engine again does not start a budget over, and every error of the call after a budget ran out says so.
+// retryBudgets keeps when the call made its first try, which starts its bound on every budget (core.MaxRetryMS),
+// and, for each route vendor with retry_ms, when the call first tried it, which starts its budget, and whether any
+// of those budgets ran out. Rule keeps one for the whole call, so a router inside that runs the engine again does
+// not start a budget over, and every error of the call after a budget ran out says so.
 type retryBudgets struct {
 	mu    sync.Mutex
+	begun bool      // the call made its first try
+	first time.Time // when, once begun
 	start map[string]time.Time
 	out   bool
 }
@@ -327,23 +345,29 @@ func budgetKey(rv core.RouteVendor) string {
 	return rv.Vendor + "\x00" + rv.VendorModel + "\x00" + rv.Credential + "\x00" + rv.LaneOf() + "\x00" + rv.ServiceTier
 }
 
-// left is what is left at now of rv's retry_ms, counted from rv's first try in the call: the first time left is
-// asked for rv starts its budget. It is 0 for a route vendor with no retry_ms.
-func (b *retryBudgets) left(rv core.RouteVendor, now time.Time) time.Duration {
-	if rv.RetryMS <= 0 {
-		return 0
-	}
+// left is what is left at now of rv's retry_ms, counted from rv's first try in the call, and never more than what is
+// left of core.MaxRetryMS from the call's first try. It is asked for before every try: the first time it is asked
+// starts the call's bound, and the first time it is asked for rv starts rv's budget. started reports that rv's
+// budget had started before this ask, at a try of an earlier run or an earlier tier. It is 0, false for a route
+// vendor with no retry_ms.
+func (b *retryBudgets) left(rv core.RouteVendor, now time.Time) (left time.Duration, started bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	if !b.begun {
+		b.begun, b.first = true, now
+	}
+	if rv.RetryMS <= 0 {
+		return 0, false
+	}
 	k := budgetKey(rv)
-	start, ok := b.start[k]
-	if !ok {
+	start, started := b.start[k]
+	if !started {
 		if b.start == nil {
 			b.start = map[string]time.Time{}
 		}
 		start, b.start[k] = now, now
 	}
-	return timeout(rv.RetryMS) - now.Sub(start)
+	return min(timeout(rv.RetryMS)-now.Sub(start), timeout(core.MaxRetryMS)-now.Sub(b.first)), started
 }
 
 // spend records that a route vendor's budget ran out: no retry of it fits in what is left.
@@ -434,12 +458,14 @@ func hasVendor(route []core.Tier) bool {
 // callErr keeps what the call's error is made of: why each reported attempt
 // failed, the last reported error, the last error of an attempt that was sent,
 // the last speed decline (core.DeclineSpeed), which last and lastSent leave out,
-// and what decides whether it keeps the field a vendor declined (Declines).
+// whether the run skipped an entry whose retry_ms an earlier run spent, and what
+// decides whether it keeps the field a vendor declined (Declines).
 type callErr struct {
 	tried    []string
 	last     *core.VendorError
 	lastSent *core.VendorError
 	speed    *core.VendorError
+	skipped  bool          // an entry was skipped, not tried: no retry of it fit what was left of its retry_ms
 	budgets  *retryBudgets // whether a route vendor's retry_ms ran out (VendorError.Waited)
 	Declines
 }
@@ -529,7 +555,8 @@ func (d *Declines) Apply(err error) error {
 // message ends with why each target was dropped. An attempt's own error is
 // never changed, since its row was built from it.
 //
-// It carries Waited when a route vendor's retry_ms ran out in the call, whatever ended it.
+// It carries Waited when a route vendor's retry_ms ran out in the call, whatever ended it. A run that tried nothing,
+// as every entry it reached had spent its retry_ms in an earlier run of the call, answers a timeout that says so.
 //
 // A speed decline (core.DeclineSpeed) is bobr's reading of a vendor's 4xx to a fast entry, made only to move the
 // call on to a standard tier. It is not the caller's error, so the call never answers it while another attempt
@@ -553,6 +580,10 @@ func (c *callErr) err() error {
 		failed := *c.speed
 		failed.Kind, failed.Declined = core.ErrServer, ""
 		e = &failed
+	}
+	if e == nil && c.skipped {
+		return &core.VendorError{Kind: core.ErrTimeout, Waited: true,
+			Message: "bobr: no try was made: the route's retry_ms ran out earlier in the call"}
 	}
 	if e == nil {
 		return &core.VendorError{Kind: core.ErrServer, Message: "bobr: no attempt was made"}

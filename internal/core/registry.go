@@ -416,11 +416,19 @@ const DeclinedSpeed = "speed"
 // still loads.
 const MaxTimeoutMS = 3_600_000
 
-// MaxRetryMS is the most a write may set a route vendor's retry_ms to: four minutes, so a call with no deadline
-// (HeaderDeadline) ends before the 300-second timeout common to proxies in front of bobr, which would answer 504 first.
-// The store refuses more when a model is written. The spec's own validation does not check it, so a model stored with
-// more before the bound (one hour) still loads, and keeps its budget.
+// MaxRetryMS bounds a call's retries by budget: no retry of a route vendor with retry_ms starts once four minutes
+// passed since the call's first try, and such a retry's timeout_ms is cut to end by then, so the retries of a call
+// with no deadline (HeaderDeadline) end before the 300-second timeout common to proxies in front of bobr, which would
+// answer 504 first. A later tier's first try still runs with its own timeout_ms: only the deadline bounds the whole
+// call. It is also the most a write may set a route vendor's retry_ms to. The store refuses more only when the write
+// changes an entry's value. The spec's own validation does not check it, so a model stored with more before the bound
+// (one hour) still loads, and its budget is held to this one.
 const MaxRetryMS = 240_000
+
+// MinRetryLeftMS is the least of a route vendor's retry_ms, in milliseconds, a retry starts with (route.MinRetryLeft),
+// so a retry_ms of this or less makes no retry. The store refuses a retry_ms from 1 to this only when the write changes
+// an entry's value, so a model stored with one before the bound still loads and takes other writes.
+const MinRetryLeftMS = 5_000
 
 // RouteVendor is one vendor in a route tier.
 type RouteVendor struct {
@@ -456,11 +464,12 @@ type RouteVendor struct {
 	// most MaxTimeoutMS.
 	TimeoutMS int `json:"timeout_ms,omitempty"`
 	// RetryMS is how long this entry's retries (an On rule that says ActionRetry) may go on in one live call: wall
-	// time from the entry's first try, its tries and the waits between them together. Set, the retries have no count
-	// limit: the backoff starts at 1 s and doubles up to 30 s, a longer Retry-After wins, no retry starts with less
-	// than 5 s of the budget left (route.MinRetryLeft), so the last wait is cut to leave its try those 5 s, and each
-	// retry's TimeoutMS is cut to what is left. 0 means two retries, each waiting at most 10 s. A write sets 0 to
-	// MaxRetryMS, and only on an entry with a retry rule.
+	// time from the entry's first try, its tries and the waits between them together, and never past MaxRetryMS from
+	// the call's first try. Set, the retries have no count limit: the backoff starts at 1 s and doubles up to 30 s, a
+	// longer Retry-After wins, no retry starts with less than 5 s of the budget left (route.MinRetryLeft), so the last
+	// wait is cut to leave its try those 5 s, and each retry's TimeoutMS is cut to what is left. 0 means two retries,
+	// each waiting at most 10 s. A write sets 0 or MinRetryLeftMS+1 to MaxRetryMS, and only on an entry with a retry
+	// rule.
 	RetryMS int `json:"retry_ms,omitempty"`
 	// PromptCacheRules is how this vendor's own prompt cache behaves; nil means DefaultPromptCacheRules
 	// of the vendor's adapter. It is apart from Capabilities.PromptCache, which only says whether the

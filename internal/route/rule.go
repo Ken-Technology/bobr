@@ -26,9 +26,10 @@ func Opened(ctx context.Context) {
 // vendor a router inside left out for a reason a retry can change (Opened), and drops the field a vendor declined
 // (VendorError.Declined) from the call's error when any of them is open. It never adds one: a router inside may
 // have dropped it for a reason it did not report, such as the call's time running out before a try. An error of a
-// committed attempt comes back as it is. It also keeps when the call first tried each route vendor with retry_ms,
-// so the engine holds it to its budget however many times a router inside runs it, and whether a budget ran out, so
-// every later error of the call carries VendorError.Waited.
+// committed attempt comes back as it is. It also keeps when the call made its first try and when it first tried each
+// route vendor with retry_ms, so the engine holds each to its budget, and every retry to core.MaxRetryMS from the
+// call's first try, however many times a router inside runs it, and whether a budget ran out, so every later error of
+// the call carries VendorError.Waited.
 func Rule(inner core.Router) core.Router { return rule{inner: inner} }
 
 type rule struct{ inner core.Router }

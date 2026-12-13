@@ -6,6 +6,7 @@ package route_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -157,7 +158,8 @@ func (r rerun) Do(ctx context.Context, snap *core.Snapshot, res *core.Resolved, 
 }
 
 // TestRetryBudgetIsTheCalls: inside Rule, a second run of the engine in the same call does not start the budget
-// over; without Rule, each run has its own.
+// over, and skips the entry when its budget has no more than route.MinRetryLeft left; without Rule, each run has its
+// own.
 func TestRetryBudgetIsTheCalls(t *testing.T) {
 	for _, c := range []struct {
 		name  string
@@ -165,8 +167,8 @@ func TestRetryBudgetIsTheCalls(t *testing.T) {
 		sent  int
 		waits []time.Duration
 	}{
-		// 0.8 s, then 1.2 s so the third try keeps the last 5 s; the second run's try finds no retry left.
-		{"inside Rule", true, 4, seconds(0.8, 1.2)},
+		// 0.8 s, then 1.2 s so the third try keeps the last 5 s; the second run tries nothing.
+		{"inside Rule", true, 3, seconds(0.8, 1.2)},
 		{"without Rule", false, 6, seconds(0.8, 1.2, 0.8, 1.2)},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -345,5 +347,110 @@ func TestRetryBudgetSpentSaysWaited(t *testing.T) {
 	var vErr *core.VendorError
 	if !errors.As(err, &vErr) || vErr.Kind != core.ErrCircuitOpen || vErr.Waited {
 		t.Fatalf("deadline: err %#v", err)
+	}
+}
+
+// TestRetryBudgetOnlyAStoppedRetrySaysWaited: the call's error says the budget ran out only when the budget stopped a
+// retry. An entry stored with a retry_ms of 5 s or less (route.MinRetryLeft) whose try is refused at once, with a kind
+// no rule of it retries, waited nothing: the answer still tells the caller to retry.
+func TestRetryBudgetOnlyAStoppedRetrySaysWaited(t *testing.T) {
+	for _, refuse := range []*core.VendorError{
+		{Kind: core.ErrCircuitOpen, RetryAfter: 20 * time.Second, Message: "bobr: circuit open"},
+		{Kind: core.ErrLimited, RetryAfter: time.Second, Message: "bobr: limited"},
+	} {
+		t.Run(string(refuse.Kind), func(t *testing.T) {
+			snap, r := world([]core.RouteVendor{budgeted(3_000, core.ErrServer)})
+			out := do(t, route.New(&gate{refuse: map[string]*core.VendorError{"v1": refuse}}), &fakeSend{}, snap, r)
+			var vErr *core.VendorError
+			if !errors.As(out.err, &vErr) || vErr.Kind != refuse.Kind || vErr.Waited {
+				t.Fatalf("err %#v, want %s that does not say the budget ran out", out.err, refuse.Kind)
+			}
+		})
+	}
+}
+
+// TestRetryBudgetRerunHoldsAStartedEntry: inside Rule, a later run of the engine cuts the first try of an entry whose
+// budget an earlier run started to what is left of it, and skips the entry when no more than route.MinRetryLeft is
+// left, so a vendor that hangs cannot stretch the call past retry_ms however many times a router inside runs it.
+func TestRetryBudgetRerunHoldsAStartedEntry(t *testing.T) {
+	cases := []struct {
+		name     string
+		entry    core.RouteVendor
+		timeouts []int
+		took     time.Duration
+	}{
+		// The first run spends the whole 120 s on two tries, so the second run tries nothing.
+		{"a spent entry is skipped", func() core.RouteVendor {
+			v := budgeted(120_000, core.ErrTimeout)
+			v.TimeoutMS = 60_000
+			return v
+		}(), []int{60_000, 59_200}, 2 * time.Minute},
+		// The first run's try times out, which no rule retries, after 90 s; the second run's is cut to the 30 s left.
+		{"a started entry is cut", func() core.RouteVendor {
+			v := budgeted(120_000, core.ErrServer)
+			v.TimeoutMS = 90_000
+			return v
+		}(), []int{90_000, 30_000}, 2 * time.Minute},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			snap, r := world([]core.RouteVendor{c.entry})
+			clock := &fakeClock{}
+			var timeouts []int
+			e := &route.Engine{Gate: &gate{}, Rand: func() float64 { return 0 }, Now: clock.Now,
+				Sleep: func(_ context.Context, d time.Duration) error { clock.add(d); return nil }}
+			err := route.Rule(rerun{inner: e}).Do(context.Background(), snap, r, core.RouteHints{}, hangs(clock, &timeouts), func(core.Attempt) {})
+			var vErr *core.VendorError
+			if !errors.As(err, &vErr) || vErr.Kind != core.ErrTimeout || !vErr.Waited {
+				t.Fatalf("err %#v, want a timeout that says the budget ran out", err)
+			}
+			if took := clock.since(time.Time{}); !slices.Equal(timeouts, c.timeouts) || took != c.took {
+				t.Fatalf("tries with timeout_ms %v took %v; want %v, %v", timeouts, took, c.timeouts, c.took)
+			}
+		})
+	}
+}
+
+// TestRetryBudgetIsBoundedForTheCall: no retry of any entry starts once core.MaxRetryMS (240 s) passed since the call's
+// first try, and a retry's timeout_ms is cut to end by then, so a route of several entries with retry_ms, or an entry
+// stored with more than the bound, cannot hold a call with no deadline past a proxy's timeout with retries. A later
+// tier's first try still runs with its own timeout_ms.
+func TestRetryBudgetIsBoundedForTheCall(t *testing.T) {
+	if core.MaxRetryMS != 240_000 {
+		t.Fatalf("MaxRetryMS %d, want 240000", core.MaxRetryMS)
+	}
+	entry := func(vendor string, ms int) core.RouteVendor {
+		v := budgeted(ms, core.ErrTimeout)
+		v.Vendor, v.TimeoutMS = vendor, 60_000
+		return v
+	}
+	cases := []struct {
+		name     string
+		tiers    [][]core.RouteVendor
+		timeouts []int
+		took     time.Duration
+	}{
+		// v1: 60 s, waits 0.8, 1.6 and 3.2 s between, the fourth try cut to the 54.4 s left; v2's first try, then no retry.
+		{"two tiers of four minutes", [][]core.RouteVendor{{entry("v1", 240_000)}, {entry("v2", 240_000)}},
+			[]int{60_000, 60_000, 60_000, 54_400, 60_000}, 5 * time.Minute},
+		{"an entry stored with an hour", [][]core.RouteVendor{{entry("v1", 3_600_000)}},
+			[]int{60_000, 60_000, 60_000, 54_400}, 4 * time.Minute},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			snap, r := world(c.tiers...)
+			clock := &fakeClock{}
+			var timeouts []int
+			e := &route.Engine{Gate: &gate{}, Rand: func() float64 { return 0 }, Now: clock.Now,
+				Sleep: func(_ context.Context, d time.Duration) error { clock.add(d); return nil }}
+			err := route.Rule(e).Do(context.Background(), snap, r, core.RouteHints{}, hangs(clock, &timeouts), func(core.Attempt) {})
+			var vErr *core.VendorError
+			if !errors.As(err, &vErr) || vErr.Kind != core.ErrTimeout || !vErr.Waited {
+				t.Fatalf("err %#v, want a timeout that says the budget ran out", err)
+			}
+			if took := clock.since(time.Time{}); !slices.Equal(timeouts, c.timeouts) || took != c.took {
+				t.Fatalf("tries with timeout_ms %v took %v; want %v, %v", timeouts, took, c.timeouts, c.took)
+			}
+		})
 	}
 }
