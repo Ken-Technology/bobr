@@ -121,9 +121,12 @@ func (in *Ingester) keepSpans(ctx context.Context, req core.IngestInput, snap *c
 	n := 0
 	if len(recs) > 0 {
 		// Not the request's context alone: the rows are written, so an app that hangs up still gets its spans kept.
+		// The store decides capture off again under each trace's lock: another request of the trace may have stored
+		// a capture-off span since traceCapture read, or may store one while this request writes. A span of a trace
+		// that is capture off by then goes through captureOffStored, and what is stored of the trace goes through it.
 		putCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), in.o.InsertTimeout)
 		var err error
-		n, err = in.st.PutSpans(putCtx, recs)
+		n, err = in.st.PutSpans(putCtx, recs, captureOffStored(allow))
 		cancel()
 		if err != nil {
 			return err

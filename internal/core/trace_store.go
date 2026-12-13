@@ -13,8 +13,12 @@ import (
 // Every method pins project in its predicate.
 type TraceStore interface {
 	// PutSpans stores spans, skipping one whose (project, trace id, span id) is stored (ON CONFLICT DO NOTHING),
-	// and answers how many it stored. Task 41.
-	PutSpans(ctx context.Context, spans []SpanRecord) (inserted int, err error)
+	// and answers how many it stored. Task 41. It decides capture off again under each trace's lock, so two requests
+	// of one trace never miss each other's capture off: a trace is capture off when a span of it is stored with
+	// capture_off or one of spans has it. A span of such a trace that came with capture on goes through filter (nil
+	// keeps none of the fields an app can write free text into) and is stored with capture off and no text, and its
+	// text is deleted. What is stored of such a trace goes through capture off as ApplyCaptureOff gives it.
+	PutSpans(ctx context.Context, spans []SpanRecord, filter func(*SpanRecord)) (inserted int, err error)
 	// TraceSpans answers the stored spans of one trace. Task 41.
 	TraceSpans(ctx context.Context, project, traceID string) ([]SpanRecord, error)
 	// SpanCounts answers the spans stored per trace id. Task 43.
@@ -27,9 +31,11 @@ type TraceStore interface {
 	// comes after capture turned off: each span stored without capture_off goes through filter, which may change its
 	// name, tool, agent, trace name, tags, trace metadata, attributes, events and dropped count, and is stored back
 	// with capture_off and no text. The text of those spans and of every call of the trace goes, with its search index
-	// entries. When a span changed, the trace's media and its imported scores' reasons go too, and its summary loses
-	// its names, tags and metadata until it is rebuilt. Each trace is one transaction; a trace with nothing to change
-	// is not written. It answers the spans it changed and the captures it deleted.
+	// entries, and so do the trace's media, the reasons and comments of scores on it or on a session of it, and the
+	// outputs of results on them. When a span changed, its summary loses its names, tags and metadata until it is
+	// rebuilt. Each trace is one transaction, which holds the trace's lock; a trace with nothing to change is not
+	// written. It answers the spans it changed and the captures it deleted. OTLP ingest calls it only when traces are
+	// disabled: PutSpans does it otherwise.
 	ApplyCaptureOff(ctx context.Context, project string, traceIDs []string, filter func(*SpanRecord)) (spans int, captures int64, err error)
 	// SpanRefs answers what reading a stored span's text needs, by (trace id, span id), in one indexed read; a key
 	// whose span is not stored is absent. Task 48.
@@ -37,11 +43,12 @@ type TraceStore interface {
 	// SummarizedTraces answers which of these trace ids have a summary in traces. Task 48.
 	SummarizedTraces(ctx context.Context, project string, traceIDs []string) (map[string]bool, error)
 	// PutMedia stores a media item's row and sealed bytes, or answers the id of the project's copy with the same
-	// SHA-256 and existed true. Task 44.
+	// SHA-256 and existed true. Task 44. A media item of a trace that is capture off is ErrInvalid: nothing is stored.
 	PutMedia(ctx context.Context, m TraceMedia, sealed []byte) (id string, existed bool, err error)
 	// GetMedia answers a media item of trace_media, by its UUID or its Langfuse media id, and its sealed bytes. Task 44.
 	GetMedia(ctx context.Context, project, id string) (TraceMedia, []byte, error)
-	// MarkMediaUploaded stores an uploaded media item's sealed bytes and its upload time. Task 44.
+	// MarkMediaUploaded stores an uploaded media item's sealed bytes and its upload time. Task 44. The bytes of a media
+	// item whose trace is capture off are ErrInvalid: they are not stored.
 	MarkMediaUploaded(ctx context.Context, project, id string, sealed []byte, at time.Time) error
 	// RefreshTraces recomputes up to limit summaries of traces_dirty, oldest marks first, and answers how many. Task 45.
 	RefreshTraces(ctx context.Context, limit int) (n int, err error)

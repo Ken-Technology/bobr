@@ -10,6 +10,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 	"strings"
@@ -169,7 +170,8 @@ func scanCall(row pgx.Row) (core.CallRow, error) {
 
 // InsertCalls stores every row in one batch and returns how many it stored.
 // A row whose (project, external_id) is taken is skipped and counts 0, except that a trusted row takes the
-// place of an untrusted row with its external_id (dropUntrustedTwins).
+// place of an untrusted row with its external_id (dropUntrustedTwins). The text of a row whose trace is capture
+// off is deleted (captureOffRows).
 func (s *PG) InsertCalls(ctx context.Context, rows []core.CallRow) (int64, error) {
 	if len(rows) == 0 {
 		return 0, nil
@@ -198,6 +200,10 @@ func (s *PG) InsertCalls(ctx context.Context, rows []core.CallRow) (int64, error
 		if err := lockBudgetCounts(ctx, tx, sorted); err != nil {
 			return err
 		}
+		offText, err := captureOffRows(ctx, tx, sorted)
+		if err != nil {
+			return err
+		}
 		if err := dropUntrustedTwins(ctx, tx, sorted); err != nil {
 			return err
 		}
@@ -216,6 +222,11 @@ func (s *PG) InsertCalls(ctx context.Context, rows []core.CallRow) (int64, error
 		if err := br.Close(); err != nil {
 			return err
 		}
+		for project, ids := range offText {
+			if err := deleteText(ctx, tx, project, ids); err != nil {
+				return err
+			}
+		}
 		return s.countRows(ctx, tx, stored)
 	})
 	if err != nil {
@@ -223,6 +234,32 @@ func (s *PG) InsertCalls(ctx context.Context, rows []core.CallRow) (int64, error
 	}
 	s.countedHook(stored)
 	return n, nil
+}
+
+// captureOffRows answers, by project, the call ids of the rows that queued a capture and whose trace is capture off,
+// with the rows' traces locked for a text write (textOff), before the insert as every text write takes them. A
+// call's text and its row are queued apart, so the text can be stored first, and a span write that turned the trace
+// capture off in between found no row to reach it by: the row's write deletes it.
+func captureOffRows(ctx context.Context, tx pgx.Tx, rows []core.CallRow) (map[string][]string, error) {
+	traces := map[string][]string{}
+	for _, r := range rows {
+		if r.HasCapture && r.TraceID != "" {
+			traces[r.Project] = append(traces[r.Project], r.TraceID)
+		}
+	}
+	out := map[string][]string{}
+	for _, p := range slices.Sorted(maps.Keys(traces)) {
+		off, err := textOff(ctx, tx, p, traces[p])
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range rows {
+			if r.Project == p && r.HasCapture && off[r.TraceID] {
+				out[p] = append(out[p], r.CallID)
+			}
+		}
+	}
+	return out, nil
 }
 
 // dropUntrustedTwins deletes the untrusted rows (an app's posted rows) whose (project, external_id) a trusted row

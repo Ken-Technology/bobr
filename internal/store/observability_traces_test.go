@@ -71,7 +71,7 @@ func TestPutSpansRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	st := testdb.Store(t)
 	in := []core.SpanRecord{fullSpan("demo"), minimalSpan("demo", 0)}
-	if n, err := st.PutSpans(ctx, in); err != nil || n != 2 {
+	if n, err := st.PutSpans(ctx, in, nil); err != nil || n != 2 {
 		t.Fatalf("PutSpans: %d %v", n, err)
 	}
 	got, err := st.TraceSpans(ctx, "demo", traceT)
@@ -87,7 +87,7 @@ func TestPutSpansRoundTrip(t *testing.T) {
 	if got[0].CallID != "" {
 		t.Errorf("an empty call id reads %q", got[0].CallID)
 	}
-	if n, err := st.PutSpans(ctx, nil); err != nil || n != 0 {
+	if n, err := st.PutSpans(ctx, nil, nil); err != nil || n != 0 {
 		t.Fatalf("no spans: %d %v", n, err)
 	}
 	if spans, err := st.TraceSpans(ctx, "demo", "1af7651916cd43dd8448eb211c80319c"); err != nil || spans == nil || len(spans) != 0 {
@@ -100,14 +100,14 @@ func TestPutSpansIdempotent(t *testing.T) {
 	ctx := context.Background()
 	st := testdb.Store(t)
 	in := []core.SpanRecord{fullSpan("demo"), minimalSpan("demo", 0)}
-	if n, err := st.PutSpans(ctx, in); err != nil || n != 2 {
+	if n, err := st.PutSpans(ctx, in, nil); err != nil || n != 2 {
 		t.Fatalf("first: %d %v", n, err)
 	}
-	if n, err := st.PutSpans(ctx, in); err != nil || n != 0 {
+	if n, err := st.PutSpans(ctx, in, nil); err != nil || n != 0 {
 		t.Fatalf("again: %d %v", n, err)
 	}
 	twice := minimalSpan("demo", 7)
-	if n, err := st.PutSpans(ctx, []core.SpanRecord{twice, twice}); err != nil || n != 1 {
+	if n, err := st.PutSpans(ctx, []core.SpanRecord{twice, twice}, nil); err != nil || n != 1 {
 		t.Fatalf("one span twice: %d %v", n, err)
 	}
 	var dirty int
@@ -131,7 +131,7 @@ func TestPutSpansChunks(t *testing.T) {
 		CREATE TRIGGER count_span_statements AFTER INSERT ON spans FOR EACH STATEMENT EXECUTE FUNCTION count_span_statements()`); err != nil {
 		t.Fatal(err)
 	}
-	if n, err := st.PutSpans(ctx, in); err != nil || n != 2500 {
+	if n, err := st.PutSpans(ctx, in, nil); err != nil || n != 2500 {
 		t.Fatalf("PutSpans: %d %v", n, err)
 	}
 	var statements int
@@ -148,7 +148,7 @@ func TestPutSpansChunks(t *testing.T) {
 func TestTraceSpansProject(t *testing.T) {
 	ctx := context.Background()
 	st := testdb.Store(t)
-	if n, err := st.PutSpans(ctx, []core.SpanRecord{minimalSpan("a", 0)}); err != nil || n != 1 {
+	if n, err := st.PutSpans(ctx, []core.SpanRecord{minimalSpan("a", 0)}, nil); err != nil || n != 1 {
 		t.Fatalf("PutSpans: %d %v", n, err)
 	}
 	if got, err := st.TraceSpans(ctx, "b", traceT); err != nil || len(got) != 0 {
@@ -184,7 +184,7 @@ func TestSpanRefs(t *testing.T) {
 	const s1, s2, missing = "0000000000000001", "0000000000000002", "0000000000000009"
 	text, secret, other := ruleSpan("p", a, s1, 1, false), ruleSpan("p", a, s2, 2, true), ruleSpan("q", a, s1, 3, false)
 	text.HasText, other.HasText = true, true
-	if n, err := st.PutSpans(ctx, []core.SpanRecord{text, secret, other}); err != nil || n != 3 {
+	if n, err := st.PutSpans(ctx, []core.SpanRecord{text, secret, other}, nil); err != nil || n != 3 {
 		t.Fatalf("PutSpans: %d %v", n, err)
 	}
 	got, err := st.SpanRefs(ctx, "p", [][2]string{{a, s1}, {a, s2}, {a, missing}})

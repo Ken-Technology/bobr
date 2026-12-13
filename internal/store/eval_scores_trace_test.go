@@ -107,7 +107,7 @@ func TestListTargetScoresTrace(t *testing.T) {
 	}
 	span := minimalSpan("demo", 0)
 	span.TraceID, span.SpanID, span.CallID = scoreTrace, scoreSpan, call
-	if _, err := st.PutSpans(ctx, []core.SpanRecord{span}); err != nil {
+	if _, err := st.PutSpans(ctx, []core.SpanRecord{span}, nil); err != nil {
 		t.Fatal(err)
 	}
 	onCall := callScore(call, "on_call", 1, "", "")

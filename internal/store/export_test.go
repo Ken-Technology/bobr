@@ -4,6 +4,7 @@
 package store
 
 import (
+	"context"
 	"encoding/json"
 	"reflect"
 	"runtime"
@@ -11,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 )
@@ -65,3 +68,9 @@ func SetPreviewCaps(t testing.TB, timeout time.Duration, maxRows int) {
 
 // RequeueStaleRowsQuery is the statement RequeueStaleRows runs, with its arguments.
 var RequeueStaleRowsQuery = requeueStaleRows
+
+// LockTracesForTest takes the capture locks of traceIDs of project in tx, as a span write (shared false) or a text
+// write (shared true) does, until tx ends.
+func LockTracesForTest(ctx context.Context, tx pgx.Tx, project string, traceIDs []string, shared bool) error {
+	return lockTraces(ctx, tx, project, traceIDs, shared)
+}

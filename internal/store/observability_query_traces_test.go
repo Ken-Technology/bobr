@@ -85,7 +85,7 @@ func tqStore(t *testing.T) *store.PG {
 		tqRoot(tqT2, 2, "support-bot", "user-7"), tqTool(tqT2, 21, "lookup_order", 100, 200, core.SpanStatusOK),
 		tqRoot(tqT3, 3, "shop-agent", "user-8"),
 	}
-	if _, err := st.PutSpans(ctx, spans); err != nil {
+	if _, err := st.PutSpans(ctx, spans, nil); err != nil {
 		t.Fatal(err)
 	}
 	rows := []core.CallRow{tqRow(tqT1, 600, 0.002), tqRow(tqT1, 900, 0.0005), tqRow(tqT2, 600, 0.001), tqRow(tqT3, 600, 0.004)}

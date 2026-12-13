@@ -226,6 +226,7 @@ type Capture struct {
 	ExpiresAt time.Time `json:"expires_at"`
 	Request   []byte    `json:"request"` // plaintext in memory, encrypted at rest
 	Response  []byte    `json:"response"`
+	TraceID   string    `json:"-"` // the call's or span's, on writes only: the store skips the capture when the trace is capture off
 }
 
 // Role4Key is the role of an API key or a signed-in user.

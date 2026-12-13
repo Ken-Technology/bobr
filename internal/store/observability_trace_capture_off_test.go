@@ -16,16 +16,19 @@ import (
 
 // ApplyCaptureOff gives a trace stored while capture looked on what capture off keeps, in one transaction: each span
 // not stored with capture off goes through the filter and is stored back with capture_off and no text; the text of
-// those spans and of the trace's calls goes, with its search index rows and marks; the trace's media and its imported
-// scores' reasons go; its summary loses its names, tags and metadata and is marked for rebuild. A span already
+// those spans and of the trace's calls goes, with its search index rows and marks; the trace's media and its scores'
+// reasons go; its summary loses its names, tags and metadata and is marked for rebuild. A span already
 // stored with capture off, another trace and another project are left as they are, and a second call changes nothing.
 func TestApplyCaptureOff(t *testing.T) {
 	ctx := context.Background()
 	st, keys := dsSetup(t)
 	spans, rows := agentRun("demo")
 	done := sumSpan("demo", 5, "00f067aa0ba90205", sumRoot, "kept", 950, 990)
-	done.CaptureOff, done.HasText = true, false
+	done.HasText = false
 	putTrace(t, st, append(spans, done), rows)
+	// Stored as a request that turned capture off leaves its own span, before anything else of the trace went through
+	// capture off: PutSpans would take the whole trace through it at once.
+	exec(t, st, `UPDATE spans SET capture_off = true WHERE project = 'demo' AND span_id = $1`, done.SpanID)
 	const otherTrace = "1111111111111111111111111111111a"
 	other := sumSpan("demo", 6, "00f067aa0ba90206", "", "other", 0, 10)
 	other.TraceID = otherTrace

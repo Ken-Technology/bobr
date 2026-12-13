@@ -68,7 +68,7 @@ func agentRun(project string) ([]core.SpanRecord, []core.CallRow) {
 func putTrace(t *testing.T, st *store.PG, spans []core.SpanRecord, rows []core.CallRow) {
 	t.Helper()
 	ctx := context.Background()
-	if _, err := st.PutSpans(ctx, spans); err != nil {
+	if _, err := st.PutSpans(ctx, spans, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := st.InsertCalls(ctx, rows); err != nil {
@@ -156,7 +156,7 @@ func TestRefreshLateSpan(t *testing.T) {
 	if s := getTrace(t, st, "demo", traceT); s.Spans != 6 {
 		t.Fatalf("spans %d, want 6", s.Spans)
 	}
-	if _, err := st.PutSpans(ctx, []core.SpanRecord{sumSpan("demo", 7, "00f067aa0ba90207", sumRoot, "late", 100, 200)}); err != nil {
+	if _, err := st.PutSpans(ctx, []core.SpanRecord{sumSpan("demo", 7, "00f067aa0ba90207", sumRoot, "late", 100, 200)}, nil); err != nil {
 		t.Fatal(err)
 	}
 	refresh(t, st, 1)
@@ -317,7 +317,7 @@ func TestRefreshRacingDelete(t *testing.T) {
 	putTrace(t, st, spans, nil) // no ledger rows, so nothing lists the trace once its spans are gone
 	refresh(t, st, 1)
 	getTrace(t, st, "demo", traceT)
-	if _, err := st.PutSpans(ctx, []core.SpanRecord{sumSpan("demo", 9, "00f067aa0ba90209", sumRoot, "late", 100, 200)}); err != nil {
+	if _, err := st.PutSpans(ctx, []core.SpanRecord{sumSpan("demo", 9, "00f067aa0ba90209", sumRoot, "late", 100, 200)}, nil); err != nil {
 		t.Fatal(err)
 	}
 	tx, err := st.Pool().Begin(ctx)

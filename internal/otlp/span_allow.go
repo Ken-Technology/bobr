@@ -23,7 +23,9 @@ import (
 // Capture is decided per trace (traceCapture): when any span of a trace resolves to capture off, by its row, its
 // operation or its tenant, every span of the trace in the request is read with capture off, and so is every span
 // of it a later request brings, through the stored spans' capture_off. What an earlier request stored of the trace
-// while capture looked on goes through capture off too (applyCaptureOff), from its stored row (captureOffStored).
+// while capture looked on goes through capture off too, from its stored row (captureOffStored), and so does a span of
+// a request that decided capture before another request of the trace stored its capture-off span: the store decides
+// again under the trace's lock when it writes the spans (core.TraceStore.PutSpans).
 
 // allowNames are the attributes kept by name: structure, never content.
 var allowNames = []string{
@@ -268,12 +270,17 @@ func (in *Ingester) traceCapture(ctx context.Context, project string, snap *core
 }
 
 // applyCaptureOff gives what is already stored of each trace of list with capture off what capture off keeps
-// (core.TraceStore.ApplyCaptureOff, with captureOffStored as the filter): an SDK sends a span when it ends, so the
-// span that turns capture off for its trace, such as the agent span that names the tenant, often comes after the
-// spans inside it, which an earlier request stored with their names, attributes and text, and a gateway call of the
-// trace stored its text when it was made. Run it after traceCapture and before the request writes anything: when it
-// fails, the request answers 503 and writes nothing, and the app's retry runs it again.
+// (core.TraceStore.ApplyCaptureOff, with captureOffStored as the filter), when the project keeps no spans: an SDK sends
+// a span when it ends, so the span that turns capture off for its trace, such as the agent span that names the
+// tenant, often comes after the spans inside it, and a gateway call of the trace stored its text when it was made.
+// When the project keeps spans, PutSpans does it in the transaction that stores the request's spans, under the
+// traces' locks, so a request of the same trace running at the same time cannot slip in between. Run it after
+// traceCapture and before the request writes anything: when it fails, the request answers 503 and writes nothing,
+// and the app's retry runs it again.
 func (in *Ingester) applyCaptureOff(ctx context.Context, project string, snap *core.Snapshot, list []*spanIn) error {
+	if !core.EffectiveTraces(snap.Settings.Observability).Disabled {
+		return nil
+	}
 	var ids []string
 	seen := map[string]bool{}
 	for _, s := range list {

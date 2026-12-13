@@ -62,11 +62,18 @@ func (s *PG) SensitiveSpans(ctx context.Context, project string, keys [][2]strin
 // CaptureOffTraces answers which of traceIDs have a stored span with capture_off: true for each; every other id is
 // absent.
 func (s *PG) CaptureOffTraces(ctx context.Context, project string, traceIDs []string) (map[string]bool, error) {
+	return captureOffIn(ctx, s.pool, project, traceIDs)
+}
+
+// captureOffIn is CaptureOffTraces on q: the pool, or the transaction of a write that holds the traces' locks
+// (lockTraces). It reads spans_capture_off (migration 1104), which holds only the capture-off spans, so a trace
+// with capture on costs no more to check than one with few spans.
+func captureOffIn(ctx context.Context, q querier, project string, traceIDs []string) (map[string]bool, error) {
 	out := map[string]bool{}
 	if len(traceIDs) == 0 {
 		return out, nil
 	}
-	rows, err := s.pool.Query(ctx, `SELECT DISTINCT trace_id FROM spans
+	rows, err := q.Query(ctx, `SELECT DISTINCT trace_id FROM spans
 		WHERE project = $1 AND trace_id = ANY($2::text[]) AND capture_off`, project, traceIDs)
 	if err != nil {
 		return nil, err

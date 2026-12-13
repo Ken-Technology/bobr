@@ -72,7 +72,7 @@ func TestSessionsCLI(t *testing.T) {
 	ctx := context.Background()
 	const t1, t2 = "6a000000000000000000000000000001", "6a000000000000000000000000000002"
 	if _, err := srv.Store.PutSpans(ctx, []core.SpanRecord{sessRoot(t1, 1, core.SpanStatusError, 10*time.Minute),
-		sessRoot(t2, 2, core.SpanStatusOK, 5*time.Minute)}); err != nil {
+		sessRoot(t2, 2, core.SpanStatusOK, 5*time.Minute)}, nil); err != nil {
 		t.Fatal(err)
 	}
 	// A gateway call of session sess-99 made with no traceparent: no parent span, its own trace id.

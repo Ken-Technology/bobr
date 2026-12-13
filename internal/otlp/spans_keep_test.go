@@ -278,7 +278,7 @@ func TestKeepNormalizeRefusal(t *testing.T) {
 // putSpansDown is a store whose PutSpans fails.
 type putSpansDown struct{ core.Store }
 
-func (putSpansDown) PutSpans(context.Context, []core.SpanRecord) (int, error) {
+func (putSpansDown) PutSpans(context.Context, []core.SpanRecord, func(*core.SpanRecord)) (int, error) {
 	return 0, errors.New("the database is down")
 }
 

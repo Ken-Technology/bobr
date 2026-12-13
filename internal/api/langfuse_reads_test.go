@@ -60,7 +60,7 @@ func putLangfuseTraces(t *testing.T, srv *servertest.Server, spans []core.SpanRe
 	t.Helper()
 	ctx := context.Background()
 	if len(spans) > 0 {
-		if _, err := srv.Store.PutSpans(ctx, spans); err != nil {
+		if _, err := srv.Store.PutSpans(ctx, spans, nil); err != nil {
 			t.Fatal(err)
 		}
 	}

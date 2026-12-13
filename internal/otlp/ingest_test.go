@@ -464,7 +464,7 @@ func (s *memStore) InsertCalls(_ context.Context, rows []core.CallRow) (int64, e
 }
 
 // PutSpans takes every span (task 41): this store keeps no trace.
-func (s *memStore) PutSpans(_ context.Context, spans []core.SpanRecord) (int, error) {
+func (s *memStore) PutSpans(_ context.Context, spans []core.SpanRecord, _ func(*core.SpanRecord)) (int, error) {
 	return len(spans), nil
 }
 
