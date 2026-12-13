@@ -6241,28 +6241,31 @@ export interface components {
             timeout_ms?: number;
             /**
              * @description Streams only: the most a streamed attempt at this vendor may wait
-             *     for its first content (text or a tool call delta). When it passes,
+             *     for its first content: text, a tool call delta or reasoning, since
+             *     a model that streams its reasoning is working. When it passes,
              *     bobr cancels the vendor's request and the attempt fails with kind
-             *     `timeout`, whose message names `first_token_ms`; nothing went to
-             *     the caller yet, so the entry's `on` rule for `timeout` runs as for
-             *     any timeout: a `retry` rule retries the entry while its retries
-             *     last, else the next vendor or tier runs, and with none left the
-             *     call answers the timeout. The shortest of this, `timeout_ms`,
-             *     `X-Bobr-First-Token-Deadline-Ms` and the route's `reserve_ms` cut
-             *     wins. Calls that are not streamed ignore it. 0 or absent means no
-             *     bound of its own. A write refuses a value at or above the entry's
-             *     `timeout_ms` when that is set.
+             *     `timeout`, whose message names `first_token_ms`; the vendor sent no
+             *     output and nothing went to the caller yet, so the entry's `on` rule
+             *     for `timeout` runs as for any timeout: a `retry` rule retries the
+             *     entry while its retries last, else the next vendor or tier runs,
+             *     and with none left the call answers the timeout. Each such timeout
+             *     counts toward the vendor's circuit. The shortest of this,
+             *     `timeout_ms`, `X-Bobr-First-Token-Deadline-Ms` and the route's
+             *     `reserve_ms` cut wins. Calls that are not streamed ignore it. 0 or
+             *     absent means no bound of its own. A write refuses a value at or
+             *     above the entry's `timeout_ms` when that is set.
              */
             first_token_ms?: number;
             /**
              * @description Streams only: once a streamed attempt at this vendor sent its first
-             *     content, the longest gap between two chunks. A longer gap ends the
-             *     stream with a `timeout` error event; part of the answer already
-             *     went to the caller, so no other vendor runs. The shorter of this,
-             *     `X-Bobr-Idle-Deadline-Ms` and the server's idle timeout wins. It
-             *     never bounds the wait for the first content: that is
-             *     `first_token_ms`. Calls that are not streamed ignore it. 0 or
-             *     absent means only the server's idle timeout.
+             *     content (reasoning included), the longest gap between two chunks.
+             *     A longer gap ends the stream with a `timeout` error event; the
+             *     caller's stream has begun, so no other vendor runs. The shortest of
+             *     this, `X-Bobr-Idle-Deadline-Ms` and the server's idle timeout
+             *     (`BOBR_STREAM_IDLE_TIMEOUT`) wins, so it can only lower the
+             *     server's idle timeout. It never bounds the wait for the first
+             *     content: that is `first_token_ms`. Calls that are not streamed
+             *     ignore it. 0 or absent means only the server's idle timeout.
              */
             idle_ms?: number;
             /**
@@ -14395,12 +14398,13 @@ export interface components {
          */
         RealtimeDeadlineHeader: number;
         /**
-         * @description Streams: per attempt, the most milliseconds until the first content;
-         *     the shortest of this and the route vendor's `timeout_ms` and
-         *     `first_token_ms` wins; a breach moves the call to the next vendor. After the first content a breach
-         *     cannot happen. Any other value than a whole number from 1 to 600000
-         *     answers 400 `invalid`. Other routes ignore a valid value and refuse a
-         *     bad one.
+         * @description Streams: per attempt, the most milliseconds until the first content
+         *     (text, a tool call delta or reasoning); the shortest of this and the
+         *     route vendor's `timeout_ms` and `first_token_ms` wins; a breach moves
+         *     the call to the next vendor. After the first content a breach cannot
+         *     happen. Any other value than a whole number from 1 to 600000 answers
+         *     400 `invalid`. Other routes ignore a valid value and refuse a bad
+         *     one.
          */
         FirstTokenDeadlineHeader: number;
         /**
@@ -14409,11 +14413,11 @@ export interface components {
          *     content the route vendor's `idle_ms` when shorter. It is counted from
          *     the vendor's first chunk; the wait for it is bounded by
          *     `X-Bobr-First-Token-Deadline-Ms`, the route vendor's `timeout_ms` and
-         *     `first_token_ms` and the server's idle timeout. A breach before the first content moves the
-         *     call to the next vendor; after it, the stream ends with a `timeout`
-         *     error event. Any other value than a whole number from 1 to 600000
-         *     answers 400 `invalid`. Other routes ignore a valid value and refuse a
-         *     bad one.
+         *     `first_token_ms` and the server's idle timeout. A breach before the
+         *     first content moves the call to the next vendor; after it, the stream
+         *     ends with a `timeout` error event. Any other value than a whole number
+         *     from 1 to 600000 answers 400 `invalid`. Other routes ignore a valid
+         *     value and refuse a bad one.
          */
         IdleDeadlineHeader: number;
         /**
@@ -15788,12 +15792,13 @@ export interface operations {
                  */
                 "X-Bobr-Reserve-Ms"?: components["parameters"]["ReserveHeader"];
                 /**
-                 * @description Streams: per attempt, the most milliseconds until the first content;
-                 *     the shortest of this and the route vendor's `timeout_ms` and
-                 *     `first_token_ms` wins; a breach moves the call to the next vendor. After the first content a breach
-                 *     cannot happen. Any other value than a whole number from 1 to 600000
-                 *     answers 400 `invalid`. Other routes ignore a valid value and refuse a
-                 *     bad one.
+                 * @description Streams: per attempt, the most milliseconds until the first content
+                 *     (text, a tool call delta or reasoning); the shortest of this and the
+                 *     route vendor's `timeout_ms` and `first_token_ms` wins; a breach moves
+                 *     the call to the next vendor. After the first content a breach cannot
+                 *     happen. Any other value than a whole number from 1 to 600000 answers
+                 *     400 `invalid`. Other routes ignore a valid value and refuse a bad
+                 *     one.
                  */
                 "X-Bobr-First-Token-Deadline-Ms"?: components["parameters"]["FirstTokenDeadlineHeader"];
                 /**
@@ -15802,11 +15807,11 @@ export interface operations {
                  *     content the route vendor's `idle_ms` when shorter. It is counted from
                  *     the vendor's first chunk; the wait for it is bounded by
                  *     `X-Bobr-First-Token-Deadline-Ms`, the route vendor's `timeout_ms` and
-                 *     `first_token_ms` and the server's idle timeout. A breach before the first content moves the
-                 *     call to the next vendor; after it, the stream ends with a `timeout`
-                 *     error event. Any other value than a whole number from 1 to 600000
-                 *     answers 400 `invalid`. Other routes ignore a valid value and refuse a
-                 *     bad one.
+                 *     `first_token_ms` and the server's idle timeout. A breach before the
+                 *     first content moves the call to the next vendor; after it, the stream
+                 *     ends with a `timeout` error event. Any other value than a whole number
+                 *     from 1 to 600000 answers 400 `invalid`. Other routes ignore a valid
+                 *     value and refuse a bad one.
                  */
                 "X-Bobr-Idle-Deadline-Ms"?: components["parameters"]["IdleDeadlineHeader"];
                 /**
