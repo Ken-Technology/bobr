@@ -478,9 +478,10 @@ type VendorError struct {
 	// gate's circuit. A skipped attempt also carries NotSent; a cut one was sent, and its row is an error.
 	Reserve bool
 
-	// FirstToken is set on a streamed attempt that its route vendor's first_token_ms cut before its first content.
-	// A gate counts that timeout toward the circuit once the try ran for first_token_ms, as it counts any timeout
-	// that ran for the entry's timeout_ms, so a vendor that takes requests and never streams opens the circuit.
+	// FirstToken is set on a streamed attempt that its route vendor's first_token_ms cut before the vendor sent any
+	// output: no content and no reasoning. A gate counts that timeout toward the circuit once the try ran for
+	// first_token_ms, as it counts any timeout that ran for the entry's timeout_ms, so a vendor that takes requests
+	// and never streams opens the circuit.
 	FirstToken bool
 
 	// Waited is set by the route engine on a call's error, never an attempt's, when a route vendor's retry_ms ran out

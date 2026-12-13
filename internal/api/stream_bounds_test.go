@@ -28,9 +28,9 @@ func boundsRoute(t *testing.T, srv *servertest.Server, entry string) {
 		`{"vendors":[{"vendor":"fake-b","vendor_model":"small-1"}]}]}`)
 }
 
-const firstTokenTimeout = "bobr: no content within the route vendor's first_token_ms"
+const firstTokenTimeout = "bobr: no output within the route vendor's first_token_ms"
 
-// A tier whose stream sends no content within its first_token_ms loses the call to the next tier, and the caller
+// A tier whose stream sends no output within its first_token_ms loses the call to the next tier, and the caller
 // gets the next tier's stream as if it were the first: nothing of the slow one went out. The slow attempt is an
 // attempt that failed with kind timeout, whose message says first_token_ms, in the call's attempts, its trace and
 // the attempt counts of GET /metrics.
@@ -287,9 +287,9 @@ func TestStreamFirstTokenMSClosesTheVendorRequest(t *testing.T) {
 
 // reasoningVendor starts an OpenAI-format vendor, registered as vendor think in tier 0 of small-1 with the route
 // vendor fields entry and fake-a in tier 1. Each request gets a role chunk, then n reasoning deltas gap apart, then
-// the text "Hi" and its usage; with hang, nothing after the reasoning until bobr ends the request. It counts the
-// requests that started and those that ended.
-func reasoningVendor(t *testing.T, entry string, n int, gap time.Duration, hang bool) (srv *servertest.Server, fakeA *fakevendor.Vendor, started, ended *atomic.Int32) {
+// the text "Hi" and its usage. With hang "reasoning" nothing comes after the reasoning, and with hang "text" nothing
+// after the text, until bobr ends the request. It counts the requests that started and those that ended.
+func reasoningVendor(t *testing.T, entry string, n int, gap time.Duration, hang string) (srv *servertest.Server, fakeA *fakevendor.Vendor, started, ended *atomic.Int32) {
 	t.Helper()
 	started, ended = &atomic.Int32{}, &atomic.Int32{}
 	chunk := func(delta, finish, usage string) string {
@@ -318,11 +318,15 @@ func reasoningVendor(t *testing.T, entry string, n int, gap time.Duration, hang 
 			}
 			send(chunk(`{"reasoning_content":"Thinking it over. "}`, "null", ""))
 		}
-		if hang {
+		if hang == "reasoning" {
 			wait(10 * time.Second)
 			return
 		}
 		send(chunk(`{"content":"Hi"}`, "null", ""))
+		if hang == "text" {
+			wait(10 * time.Second)
+			return
+		}
 		send(chunk(`{}`, `"stop"`, `,"usage":{"prompt_tokens":12,"completion_tokens":30,"total_tokens":42,"completion_tokens_details":{"reasoning_tokens":28}}`))
 		send("[DONE]")
 	}))
@@ -339,18 +343,27 @@ func reasoningVendor(t *testing.T, entry string, n int, gap time.Duration, hang 
 	return srv, fakeA, started, ended
 }
 
-// A vendor that streams its reasoning is working: reasoning past first_token_ms, and past idle_ms, keeps the tier,
-// and the caller gets a well-formed stream with no trace of the reasoning, which the OpenAI format drops: no event
-// before the first text, which carries the role, and no empty chunk.
+// waitEnded waits up to 2 s for n of a vendor's requests to end.
+func waitEnded(ended *atomic.Int32, n int32) {
+	deadline := time.Now().Add(2 * time.Second)
+	for ended.Load() < n && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// A vendor that streams its reasoning is working: reasoning past first_token_ms, with gaps under idle_ms, keeps the
+// tier. The caller's stream still starts at the first text, as on a route with no bounds of its own: the headers
+// come with it, and the caller gets a well-formed stream with no trace of the reasoning, which the OpenAI format
+// drops: no event before the first text, which carries the role, and no empty chunk.
 func TestStreamReasoningKeepsTheTier(t *testing.T) {
-	srv, fakeA, _, _ := reasoningVendor(t, `,"first_token_ms":200,"idle_ms":150`, 10, 50*time.Millisecond, false)
+	srv, fakeA, _, _ := reasoningVendor(t, `,"first_token_ms":200,"idle_ms":150`, 10, 50*time.Millisecond, "")
 
 	start := time.Now()
 	resp := streamPostWith(t, srv, streamSayHi)
-	events := streamEvents(t, resp)
 	if took := time.Since(start); took < 500*time.Millisecond {
-		t.Fatalf("the answer took %v, want its 10 reasoning deltas 50 ms apart", took)
+		t.Fatalf("the stream began after %v, want at the text after 10 reasoning deltas 50 ms apart", took)
 	}
+	events := streamEvents(t, resp)
 	if text, finish, _ := streamText(t, events); text != "Hi" || finish != "stop" || resp.Header.Get(core.HeaderVendor) != "think" ||
 		resp.Header.Get(core.HeaderFellBack) == "true" {
 		t.Fatalf("vendor %q, fell back %q, events %q", resp.Header.Get(core.HeaderVendor), resp.Header.Get(core.HeaderFellBack), events)
@@ -374,30 +387,76 @@ func TestStreamReasoningKeepsTheTier(t *testing.T) {
 	if len(fakeA.Requests()) != 0 {
 		t.Fatalf("fake-a got %d requests", len(fakeA.Requests()))
 	}
-	if row := oneRow(t, srv, resp); row.Vendor != "think" || row.Status != "ok" || row.FellBack || row.Usage.OutputTokens+row.Usage.ReasoningTokens != 30 {
+	if row := oneRow(t, srv, resp); row.Vendor != "think" || row.Status != "ok" || row.FellBack || row.TTFTMS < 500 ||
+		row.Usage.OutputTokens+row.Usage.ReasoningTokens != 30 {
 		t.Fatalf("row = %+v", row)
 	}
 }
 
-// After reasoning committed the tier, a stall longer than idle_ms ends the stream: the caller gets the timeout
-// error event, no other tier runs, bobr ends its request to the vendor, and the row counts the reasoning the vendor
-// streamed, estimated, since the vendor billed it.
-func TestStreamReasoningThenStallEndsAtIdleMS(t *testing.T) {
-	srv, fakeA, started, ended := reasoningVendor(t, `,"first_token_ms":1000,"idle_ms":150`, 3, 50*time.Millisecond, true)
+// After reasoning and before any text, a stall longer than idle_ms ends the attempt uncommitted: nothing went to the
+// caller, so the entry's on rule for timeout runs as for a timeout_ms cut. By default the next tier answers, and
+// the caller gets its stream as if it were the first; with a retry rule the entry is retried first. bobr ends each of
+// its requests to the stalled vendor.
+func TestStreamReasoningThenStallFallsBack(t *testing.T) {
+	for name, c := range map[string]struct {
+		on    string
+		tries int32
+	}{
+		"the next tier":  {"", 1},
+		"retry, then on": {`,"on":{"timeout":"retry"}`, 3},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv, fakeA, started, ended := reasoningVendor(t, `,"first_token_ms":1000,"idle_ms":150`+c.on, 3, 50*time.Millisecond, "reasoning")
+
+			resp := streamPostWith(t, srv, streamSayHi)
+			events := streamEvents(t, resp)
+			if text, finish, _ := streamText(t, events); text != "Hello from the fake vendor." || finish != "stop" ||
+				resp.Header.Get(core.HeaderVendor) != "fake-a" || resp.Header.Get(core.HeaderFellBack) != "true" {
+				t.Fatalf("vendor %q, events %q", resp.Header.Get(core.HeaderVendor), events)
+			}
+			for _, e := range events {
+				if strings.Contains(e, `"s1"`) {
+					t.Fatalf("event %s is the stalled vendor's", e)
+				}
+			}
+			waitEnded(ended, c.tries)
+			if started.Load() != c.tries || ended.Load() != c.tries || len(fakeA.Requests()) != 1 {
+				t.Fatalf("think got %d requests, of which %d ended, fake-a %d; want %d, all ended, and 1", started.Load(), ended.Load(),
+					len(fakeA.Requests()), c.tries)
+			}
+			rows := streamRows(t, srv, resp)
+			if len(rows) != int(c.tries)+1 {
+				t.Fatalf("rows = %+v", rows)
+			}
+			for i, r := range rows[:c.tries] {
+				if r.Vendor != "think" || r.Status != "error" || r.ErrorKind != core.ErrTimeout || r.TTFTMS != 0 ||
+					r.ErrorMessage != "bobr: the stream sent nothing for 150ms (the route vendor's idle_ms)" {
+					t.Fatalf("attempt %d = %+v", i+1, r)
+				}
+			}
+			if last := rows[c.tries]; last.Vendor != "fake-a" || last.Status != "ok" || !last.FellBack {
+				t.Fatalf("last attempt = %+v", last)
+			}
+		})
+	}
+}
+
+// After reasoning and then text, a stall longer than idle_ms ends the caller's stream with the timeout error event:
+// the caller has part of the answer, so no other tier runs. bobr ends its request to the vendor, and the row counts
+// what the vendor streamed, reasoning included, estimated, since the vendor billed it.
+func TestStreamReasoningTextThenStallEndsAtIdleMS(t *testing.T) {
+	srv, fakeA, started, ended := reasoningVendor(t, `,"first_token_ms":1000,"idle_ms":150`, 3, 50*time.Millisecond, "text")
 
 	resp := streamPostWith(t, srv, streamSayHi)
 	events := streamEvents(t, resp)
-	if len(events) != 2 || events[1] != "EOF" {
-		t.Fatalf("events %q, want one error event", events)
+	if len(events) != 3 || !strings.Contains(events[0], `"content":"Hi"`) || events[2] != "EOF" {
+		t.Fatalf("events %q, want the text, then one error event", events)
 	}
-	streamErrorEvent(t, events[0], "timeout")
+	streamErrorEvent(t, events[1], "timeout")
 	if len(fakeA.Requests()) != 0 {
 		t.Fatalf("fake-a got %d requests", len(fakeA.Requests()))
 	}
-	deadline := time.Now().Add(2 * time.Second)
-	for ended.Load() < 1 && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
-	}
+	waitEnded(ended, 1)
 	if started.Load() != 1 || ended.Load() != 1 {
 		t.Fatalf("the vendor got %d requests, of which %d ended", started.Load(), ended.Load())
 	}
@@ -405,6 +464,53 @@ func TestStreamReasoningThenStallEndsAtIdleMS(t *testing.T) {
 		row.ErrorMessage != "bobr: the stream sent nothing for 150ms (the route vendor's idle_ms)" ||
 		row.Usage.OutputTokens+row.Usage.ReasoningTokens == 0 || row.CostSource != core.CostEstimate {
 		t.Fatalf("row = %+v", row)
+	}
+}
+
+// The commit point is the first text or tool call on every route: a vendor that fails after streaming its
+// reasoning, or ends with reasoning alone, before any text, falls back to the next tier, on a route with no bounds
+// of its own exactly as on one with first_token_ms and idle_ms.
+func TestStreamFailsAfterReasoningFallsBack(t *testing.T) {
+	const (
+		role      = "data: {\"id\":\"a1\",\"object\":\"chat.completion.chunk\",\"model\":\"small-1\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"finish_reason\":null}]}\n\n"
+		reasoning = "data: {\"id\":\"a1\",\"object\":\"chat.completion.chunk\",\"model\":\"small-1\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"Let me think it through first.\"},\"finish_reason\":null}]}\n\n"
+		failure   = "data: {\"error\":{\"message\":\"overloaded\",\"type\":\"server_error\",\"code\":null}}\n\n"
+		done      = "data: {\"id\":\"a1\",\"object\":\"chat.completion.chunk\",\"model\":\"small-1\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"
+	)
+	for _, entry := range []string{"", `,"first_token_ms":1000,"idle_ms":1000`} {
+		for name, c := range map[string]struct {
+			raw  string
+			kind core.ErrorKind
+		}{
+			"an error after reasoning":    {role + reasoning + reasoning + failure, core.ErrServer},
+			"ended after reasoning alone": {role + reasoning + done, core.ErrEmptyOutput},
+		} {
+			t.Run(name+" with entry "+entry, func(t *testing.T) {
+				srv, fakeA, fakeB := routeTwoVendors(t)
+				boundsRoute(t, srv, entry)
+				fakeA.Script(fakevendor.Reply{Stream: &fakevendor.StreamReply{Raw: c.raw}})
+				resp := streamPostWith(t, srv, streamSayHi)
+				if resp.Header.Get(core.HeaderVendor) != "fake-b" || resp.Header.Get(core.HeaderFellBack) != "true" {
+					t.Fatalf("headers = %v", resp.Header)
+				}
+				events := streamEvents(t, resp)
+				if text, finish, _ := streamText(t, events); text != "Hello from the fake vendor." || finish != "stop" || events[len(events)-2] != "[DONE]" {
+					t.Fatalf("events %q", events)
+				}
+				var first streamChunk
+				if err := json.Unmarshal([]byte(events[0]), &first); err != nil || first.ID == "a1" {
+					t.Fatalf("first event %s, want fake-b's", events[0])
+				}
+				rows := streamRows(t, srv, resp)
+				if len(rows) != 2 || rows[0].Vendor != "fake-a" || rows[0].Status != "error" || rows[0].ErrorKind != c.kind || rows[0].TTFTMS != 0 ||
+					rows[1].Vendor != "fake-b" || rows[1].Status != "ok" || !rows[1].FellBack {
+					t.Fatalf("rows = %+v", rows)
+				}
+				if len(fakeB.Requests()) != 1 {
+					t.Fatalf("fake-b got %d requests", len(fakeB.Requests()))
+				}
+			})
+		}
 	}
 }
 

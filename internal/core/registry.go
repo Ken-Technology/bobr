@@ -463,15 +463,17 @@ type RouteVendor struct {
 	// deadline. For a stream it runs up to the first chunk. A write sets at
 	// most MaxTimeoutMS.
 	TimeoutMS int `json:"timeout_ms,omitempty"`
-	// FirstTokenMS bounds how long a streamed attempt at this vendor may go before its first content: text, a tool
-	// call delta or reasoning. Nothing has gone to the caller by then, so a breach is a timeout the route's rules
-	// handle as any other: the same vendor retries, or the next one runs. 0 means no bound of its own. Calls that are
-	// not streamed ignore it. A write sets at most MaxTimeoutMS, and below TimeoutMS when that is set.
+	// FirstTokenMS bounds how long a streamed attempt at this vendor may go before its first output: text, a tool
+	// call delta or reasoning, since a vendor that streams its reasoning is working. Nothing has gone to the caller
+	// by then, so a breach is a timeout the route's rules handle as any other: the same vendor retries, or the next
+	// one runs. The caller's stream still begins at the first text or tool call delta. 0 means no bound of its own.
+	// Calls that are not streamed ignore it. A write sets at most MaxTimeoutMS, and below TimeoutMS when that is set.
 	FirstTokenMS int `json:"first_token_ms,omitempty"`
-	// IdleMS bounds each gap between two chunks of a streamed attempt at this vendor once its first content (reasoning
-	// included) committed it: a longer gap ends the stream with a timeout, and no other vendor runs. It can only lower
-	// the server's idle timeout (BOBR_STREAM_IDLE_TIMEOUT). 0 means only the server's idle timeout. Calls that are not
-	// streamed ignore it. A write sets at most MaxTimeoutMS.
+	// IdleMS bounds each gap between two chunks of a streamed attempt at this vendor from its first output,
+	// reasoning included. A longer gap is a timeout: before the first text or tool call delta nothing has gone to the
+	// caller, so the route's rules handle it as they do a breach of TimeoutMS; after it, the stream ends and no other
+	// vendor runs. It can only lower the server's idle timeout (BOBR_STREAM_IDLE_TIMEOUT). 0 means only the server's
+	// idle timeout. Calls that are not streamed ignore it. A write sets at most MaxTimeoutMS.
 	IdleMS int `json:"idle_ms,omitempty"`
 	// RetryMS is how long this entry's retries (an On rule that says ActionRetry) may go on in one live call: wall
 	// time from the entry's first try, its tries and the waits between them together, and never past MaxRetryMS from

@@ -35,8 +35,8 @@ const maxOpen = time.Hour
 const idleDrop = 2 * maxOpen
 
 // slowTimeout is how long a try must have run for its timeout to count, unless the route vendor's
-// timeout_ms, or its first_token_ms for a stream that bound cut, is shorter: a shorter try that timed out met the
-// caller's own deadline.
+// timeout_ms, or its first_token_ms for a stream that bound cut before any output, is shorter: a shorter try that
+// timed out met the caller's own deadline.
 const slowTimeout = 5 * time.Second
 
 // Gate implements core.Gate.
@@ -362,8 +362,8 @@ func (g *Gate) sweep(now time.Time) {
 // vendor did nothing. Nor does a vendor's answer that it does not take a field the caller set (Declined): the
 // caller's request chose that too. Nor does a try the route's reserve_ms cut (Reserve): the caller's deadline ended
 // it, however long it ran. A timeout counts once the try ran for slowTimeout, or for the entry's own bound when that
-// is shorter: its first_token_ms for a stream that bound cut before its first content (FirstToken), else its
-// timeout_ms.
+// is shorter: its first_token_ms for a stream that bound cut before the vendor sent any output (FirstToken), else
+// its timeout_ms.
 func (g *Gate) counts(err *core.VendorError, ran time.Duration, rv core.RouteVendor) bool {
 	if err.NotSent || err.Declined != "" || err.Reserve || !Counts(err.Kind) {
 		return false

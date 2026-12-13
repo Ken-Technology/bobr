@@ -189,15 +189,14 @@ func TestStreamFailsBeforeContent(t *testing.T) {
 
 func TestStreamFallsBackBeforeContent(t *testing.T) {
 	const (
-		role    = "data: {\"id\":\"a1\",\"object\":\"chat.completion.chunk\",\"model\":\"small-1\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"finish_reason\":null}]}\n\n"
-		empty   = "data: {\"id\":\"a1\",\"object\":\"chat.completion.chunk\",\"model\":\"small-1\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"\"},\"finish_reason\":null}]}\n\n"
-		failure = "data: {\"error\":{\"message\":\"overloaded\",\"type\":\"server_error\",\"code\":null}}\n\n"
+		role      = "data: {\"id\":\"a1\",\"object\":\"chat.completion.chunk\",\"model\":\"small-1\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"finish_reason\":null}]}\n\n"
+		reasoning = "data: {\"id\":\"a1\",\"object\":\"chat.completion.chunk\",\"model\":\"small-1\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"Let me think.\"},\"finish_reason\":null}]}\n\n"
+		failure   = "data: {\"error\":{\"message\":\"overloaded\",\"type\":\"server_error\",\"code\":null}}\n\n"
 	)
 	for name, raw := range map[string]string{
-		"after a role chunk only":              role + failure,
-		"an error as first event":              failure,
-		"ended before any content":             role,
-		"after a reasoning delta with no text": role + empty + failure,
+		"after reasoning only":     role + reasoning + failure,
+		"an error as first event":  failure,
+		"ended before any content": role + reasoning,
 	} {
 		t.Run(name, func(t *testing.T) {
 			srv, fakeA, fakeB := streamTwoVendors(t)
@@ -223,47 +222,6 @@ func TestStreamFallsBackBeforeContent(t *testing.T) {
 				t.Fatalf("rows = %+v", rows)
 			}
 			if len(fakeB.Requests()) != 1 {
-				t.Fatalf("fake-b got %d requests", len(fakeB.Requests()))
-			}
-		})
-	}
-}
-
-// Reasoning text is content: it commits the attempt, so a vendor that fails, or ends, after streaming its reasoning
-// and before any text ends the caller's stream with an error event, as after text, and no other vendor runs. The
-// caller got the headers and nothing of the reasoning; the row counts the reasoning, which the vendor billed.
-func TestStreamFailsAfterReasoning(t *testing.T) {
-	const (
-		role      = "data: {\"id\":\"a1\",\"object\":\"chat.completion.chunk\",\"model\":\"small-1\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"finish_reason\":null}]}\n\n"
-		reasoning = "data: {\"id\":\"a1\",\"object\":\"chat.completion.chunk\",\"model\":\"small-1\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"Let me think it through first.\"},\"finish_reason\":null}]}\n\n"
-		failure   = "data: {\"error\":{\"message\":\"overloaded\",\"type\":\"server_error\",\"code\":null}}\n\n"
-		done      = "data: {\"id\":\"a1\",\"object\":\"chat.completion.chunk\",\"model\":\"small-1\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"
-	)
-	for name, c := range map[string]struct {
-		raw  string
-		kind core.ErrorKind
-	}{
-		"an error after reasoning":    {role + reasoning + failure, core.ErrServer},
-		"ended after reasoning alone": {role + reasoning + done, core.ErrEmptyOutput},
-	} {
-		t.Run(name, func(t *testing.T) {
-			srv, fakeA, fakeB := streamTwoVendors(t)
-			fakeA.Script(fakevendor.Reply{Stream: &fakevendor.StreamReply{Raw: c.raw}})
-			resp := streamPost(t, srv, streamSayHi)
-			if resp.Header.Get(core.HeaderVendor) != "fake-a" || resp.Header.Get(core.HeaderFellBack) != "" {
-				t.Fatalf("headers = %v", resp.Header)
-			}
-			events := streamEvents(t, resp)
-			if len(events) != 2 || events[1] != "EOF" {
-				t.Fatalf("events %q, want one error event", events)
-			}
-			streamErrorEvent(t, events[0], string(c.kind))
-			rows := streamRows(t, srv, resp)
-			if len(rows) != 1 || rows[0].Vendor != "fake-a" || rows[0].Status != "error" || rows[0].ErrorKind != c.kind || !rows[0].Stream ||
-				rows[0].Usage.OutputTokens == 0 || rows[0].CostSource != core.CostEstimate {
-				t.Fatalf("rows = %+v", rows)
-			}
-			if len(fakeB.Requests()) != 0 {
 				t.Fatalf("fake-b got %d requests", len(fakeB.Requests()))
 			}
 		})

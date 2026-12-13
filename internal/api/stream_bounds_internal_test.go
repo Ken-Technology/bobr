@@ -74,9 +74,10 @@ func waitGroupDone(wg *sync.WaitGroup, d time.Duration) bool {
 	}
 }
 
-// A vendor that sends no content within the route vendor's first_token_ms loses the attempt uncommitted, so the
+// A vendor that sends no output within the route vendor's first_token_ms loses the attempt uncommitted, so the
 // router may try the next vendor: the vendor's request is canceled and its stream closed, no goroutine of it is left,
 // nothing went to the caller, and the usage is only what the vendor reported, with no estimate of tokens it never sent.
+// The cut says the vendor sent nothing (FirstToken), so it counts toward the circuit.
 func TestStreamFirstTokenMSCancelsTheVendor(t *testing.T) {
 	ad := &hangAdapter{chunks: []*core.Chunk{
 		{ID: "r1", Content: []core.ContentPart{{Type: core.PartText, Text: ""}}},     // a role chunk: no content
@@ -88,8 +89,8 @@ func TestStreamFirstTokenMSCancelsTheVendor(t *testing.T) {
 	if took := time.Since(start); took < 100*time.Millisecond || took > time.Second {
 		t.Fatalf("the attempt took %v, want about 100ms", took)
 	}
-	if out.Err == nil || out.Err.Kind != core.ErrTimeout || out.Err.Message != "bobr: no content within the route vendor's first_token_ms" ||
-		out.Committed || out.Response != nil || out.TTFT != 0 {
+	if out.Err == nil || out.Err.Kind != core.ErrTimeout || out.Err.Message != "bobr: no output within the route vendor's first_token_ms" ||
+		!out.Err.FirstToken || out.Committed || out.Response != nil || out.TTFT != 0 {
 		t.Fatalf("result %+v, err %+v; want an uncommitted first_token_ms timeout", out, out.Err)
 	}
 	if u := out.Usage; u.InputTokens != 7 || u.OutputTokens != 0 || u.UnitsCounted {
@@ -146,7 +147,7 @@ func TestStreamShortestFirstBoundWins(t *testing.T) {
 		lim  streamLimits
 		want string
 	}{
-		"first_token_ms":         {core.RouteVendor{FirstTokenMS: 50, TimeoutMS: 400}, streamLimits{FirstToken: 400 * time.Millisecond}, "bobr: no content within the route vendor's first_token_ms"},
+		"first_token_ms":         {core.RouteVendor{FirstTokenMS: 50, TimeoutMS: 400}, streamLimits{FirstToken: 400 * time.Millisecond}, "bobr: no output within the route vendor's first_token_ms"},
 		"the call's deadline":    {core.RouteVendor{FirstTokenMS: 400}, streamLimits{FirstToken: 50 * time.Millisecond}, "bobr: no content within " + core.HeaderFirstTokenDeadline},
 		"a timeout_ms cut short": {core.RouteVendor{FirstTokenMS: 400, TimeoutMS: 50}, streamLimits{}, "bobr: no content within the route vendor's timeout_ms"},
 	} {
@@ -274,10 +275,10 @@ func (s *gapStream) Next(ctx context.Context) (*core.Chunk, error) {
 	return s.chunkStream.Next(ctx)
 }
 
-// Reasoning text is first content: a vendor that streams its reasoning for longer than first_token_ms, and than
-// idle_ms, before its first text keeps the attempt. The reasoning commits it, and each reasoning delta restarts the
-// idle_ms wait.
-func TestStreamReasoningIsFirstContent(t *testing.T) {
+// A vendor that streams its reasoning is working: reasoning past first_token_ms, with gaps under idle_ms, keeps the
+// attempt. The first reasoning delta ends first_token_ms, but the attempt commits only at the first text, as a
+// route with no bounds of its own does: the caller's stream starts there, held chunks first.
+func TestStreamReasoningEndsFirstTokenMS(t *testing.T) {
 	chunks := []*core.Chunk{{ID: "r1", Content: thinkingParts("Let me")}}
 	for range 14 {
 		chunks = append(chunks, &core.Chunk{Content: thinkingParts(" think.")})
@@ -288,8 +289,11 @@ func TestStreamReasoningIsFirstContent(t *testing.T) {
 	if took := time.Since(start); took < 300*time.Millisecond {
 		t.Fatalf("the stream took %v, want its 17 chunks 20 ms apart", took)
 	}
-	if out.Err != nil || !out.Committed || out.Response == nil || out.Response.Content[0].Text != "hi" || out.TTFT >= 150*time.Millisecond {
-		t.Fatalf("err %+v, committed %v, ttft %v, response %+v", out.Err, out.Committed, out.TTFT, out.Response)
+	if out.Err != nil || !out.Committed || out.Response == nil || out.Response.Content[0].Text != "hi" {
+		t.Fatalf("err %+v, committed %v, response %+v", out.Err, out.Committed, out.Response)
+	}
+	if out.TTFT < 280*time.Millisecond {
+		t.Fatalf("ttft %v, want the commit at the text after 15 reasoning deltas, not at the first one", out.TTFT)
 	}
 	sink.mu.Lock()
 	defer sink.mu.Unlock()
@@ -298,11 +302,51 @@ func TestStreamReasoningIsFirstContent(t *testing.T) {
 	}
 }
 
-// After reasoning committed the attempt, a gap longer than idle_ms ends it as for any committed stream, and the
-// row counts the reasoning streamed: the vendor billed it.
-func TestStreamIdleMSAfterReasoning(t *testing.T) {
+// Reasoning ends only first_token_ms: timeout_ms, the call's first-token deadline and the reserve still bound the
+// wait for the first content, as on a route with no bounds of its own.
+func TestStreamReasoningLeavesTimeoutMS(t *testing.T) {
+	ad := &hangAdapter{chunks: []*core.Chunk{{ID: "r1", Content: thinkingParts("Let me think.")}}}
+	out, sink := streamBounded(ad, core.RouteVendor{FirstTokenMS: 50, TimeoutMS: 200}, streamLimits{})
+	if out.Err == nil || out.Err.Kind != core.ErrTimeout || out.Err.Message != "bobr: no content within the route vendor's timeout_ms" ||
+		out.Err.FirstToken || out.Committed {
+		t.Fatalf("err %+v, committed %v; want the timeout_ms timeout, uncommitted", out.Err, out.Committed)
+	}
+	sink.mu.Lock()
+	defer sink.mu.Unlock()
+	if len(sink.got) != 0 {
+		t.Fatalf("the caller got %d chunks", len(sink.got))
+	}
+}
+
+// After reasoning and before any content, a gap longer than idle_ms ends the attempt uncommitted, as timeout_ms
+// does: nothing went to the caller, so the router may retry or try another vendor. It is an idle timeout, not a
+// first-token cut, so it never counts toward the circuit as one.
+func TestStreamIdleMSAfterReasoningIsUncommitted(t *testing.T) {
 	ad := &hangAdapter{chunks: []*core.Chunk{{ID: "r1", Content: thinkingParts(strings.Repeat("a thought ", 40))}}}
-	out, _ := streamBounded(ad, core.RouteVendor{FirstTokenMS: 2000, IdleMS: 100}, streamLimits{})
+	start := time.Now()
+	out, sink := streamBounded(ad, core.RouteVendor{FirstTokenMS: 2000, IdleMS: 100}, streamLimits{})
+	if took := time.Since(start); took > time.Second {
+		t.Fatalf("the attempt took %v, want about 100ms", took)
+	}
+	if out.Err == nil || out.Err.Kind != core.ErrTimeout || out.Err.Message != "bobr: the stream sent nothing for 100ms (the route vendor's idle_ms)" ||
+		out.Err.FirstToken || out.Committed || out.Response != nil {
+		t.Fatalf("err %+v, committed %v; want an uncommitted idle_ms timeout", out.Err, out.Committed)
+	}
+	if !ad.canceled.Load() || !ad.closed.Load() || !waitGroupDone(&ad.readers, 2*time.Second) {
+		t.Fatalf("canceled %v, closed %v; want the vendor's request ended", ad.canceled.Load(), ad.closed.Load())
+	}
+	sink.mu.Lock()
+	defer sink.mu.Unlock()
+	if len(sink.got) != 0 {
+		t.Fatalf("the caller got %d chunks", len(sink.got))
+	}
+}
+
+// After reasoning and then text, a gap longer than idle_ms ends the committed stream with a timeout, and the usage
+// counts what streamed, reasoning included, as for any stream that broke.
+func TestStreamIdleMSAfterReasoningAndText(t *testing.T) {
+	ad := &hangAdapter{chunks: []*core.Chunk{{ID: "r1", Content: thinkingParts(strings.Repeat("a thought ", 40))}, {Content: textParts("one")}}}
+	out, sink := streamBounded(ad, core.RouteVendor{FirstTokenMS: 2000, IdleMS: 100}, streamLimits{})
 	if out.Err == nil || out.Err.Kind != core.ErrTimeout || out.Err.Message != "bobr: the stream sent nothing for 100ms (the route vendor's idle_ms)" ||
 		!out.Committed {
 		t.Fatalf("err %+v, committed %v", out.Err, out.Committed)
@@ -310,30 +354,59 @@ func TestStreamIdleMSAfterReasoning(t *testing.T) {
 	if u := out.Usage; u.OutputTokens+u.ReasoningTokens < 100 || !u.UnitsCounted {
 		t.Fatalf("usage %+v, want the 400 bytes of reasoning counted", u)
 	}
-	if !ad.canceled.Load() || !ad.closed.Load() {
-		t.Fatalf("canceled %v, closed %v; want the vendor's request ended", ad.canceled.Load(), ad.closed.Load())
+	sink.mu.Lock()
+	defer sink.mu.Unlock()
+	if len(sink.got) != 2 || sink.got[1].Content[0].Text != "one" {
+		t.Fatalf("the caller got %d chunks, want the reasoning and the text", len(sink.got))
 	}
 }
 
-// A stream that ends with reasoning alone is not an answer, as one that is not streamed is not: the reasoning
-// committed it, so it fails with empty_output, or refused when the vendor's finish says so, its usage counts the
-// reasoning, and the vendor's finish never goes to the caller before the error.
-func TestStreamReasoningAloneIsNoAnswer(t *testing.T) {
-	for finish, want := range map[string]core.ErrorKind{"stop": core.ErrEmptyOutput, "length": core.ErrEmptyOutput, "content_filter": core.ErrRefused} {
-		ad := chunkAdapter{chunks: []*core.Chunk{{ID: "r1", Content: thinkingParts(strings.Repeat("hmm ", 50))}, {FinishReason: finish}}}
-		out, sink := streamBounded(ad, core.RouteVendor{FirstTokenMS: 1000}, streamLimits{})
-		if out.Err == nil || out.Err.Kind != want || !out.Committed || out.Response != nil {
-			t.Errorf("finish %s: err %+v, committed %v, response %+v; want %s", finish, out.Err, out.Committed, out.Response, want)
-			continue
-		}
-		if u := out.Usage; u.OutputTokens+u.ReasoningTokens < 50 {
-			t.Errorf("finish %s: usage %+v, want the reasoning counted", finish, u)
+// lateAdapter sends its one chunk after a wait that ignores the attempt's context, as a vendor's chunk that was
+// already on its way when the attempt was cut, and then waits on the vendor until the context ends.
+type lateAdapter struct {
+	core.Adapter
+	chunk *core.Chunk
+	wait  time.Duration
+}
+
+func (*lateAdapter) Name() string { return "fake" }
+
+func (a *lateAdapter) ChatStream(context.Context, core.Target, *core.Request) (core.Stream, error) {
+	return &lateStream{a: a}, nil
+}
+
+type lateStream struct {
+	a    *lateAdapter
+	sent bool
+}
+
+func (s *lateStream) Next(ctx context.Context) (*core.Chunk, error) {
+	if !s.sent {
+		s.sent = true
+		time.Sleep(s.a.wait)
+		return s.a.chunk, nil
+	}
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+func (*lateStream) Close() error { return nil }
+
+// Output that comes after first_token_ms passed is too late: the attempt is cut. But the vendor did send output, so
+// the cut does not say it sent none (FirstToken), and it does not count toward the circuit at first_token_ms.
+func TestStreamLateOutputIsNoFirstTokenCut(t *testing.T) {
+	for name, c := range map[string]*core.Chunk{
+		"reasoning": {ID: "r1", Content: thinkingParts("Let me think.")},
+		"text":      {ID: "r1", Content: textParts("hi")},
+	} {
+		out, sink := streamBounded(&lateAdapter{chunk: c, wait: 150 * time.Millisecond}, core.RouteVendor{FirstTokenMS: 30}, streamLimits{})
+		if out.Err == nil || out.Err.Kind != core.ErrTimeout || out.Err.Message != "bobr: no output within the route vendor's first_token_ms" ||
+			out.Err.FirstToken || out.Committed {
+			t.Errorf("%s: err %+v, committed %v; want an uncommitted first_token_ms timeout that is no first-token cut", name, out.Err, out.Committed)
 		}
 		sink.mu.Lock()
-		for _, c := range sink.got {
-			if c.FinishReason != "" {
-				t.Errorf("finish %s: the sink got the finish", finish)
-			}
+		if len(sink.got) != 0 {
+			t.Errorf("%s: the caller got %d chunks", name, len(sink.got))
 		}
 		sink.mu.Unlock()
 	}
