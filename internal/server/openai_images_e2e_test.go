@@ -138,4 +138,61 @@ func TestImageOpenAIEndToEnd(t *testing.T) {
 			t.Errorf("the fake got %s", reqs[before].Body)
 		}
 	})
+
+	// The vendor gets every OpenAI image option the caller set, output_compression included, and the call bills
+	// per image as one without them: compression changes the bytes, not the price.
+	t.Run("the output options reach the vendor and bill as before", func(t *testing.T) {
+		before := len(fv.Requests())
+		options := `"n":2,"size":"1024x1024","quality":"high","output_format":"jpeg","output_compression":90,` +
+			`"background":"opaque","moderation":"low","style":"vivid","user":"end-user-7"`
+		resp, body := call(`{"model":"any","prompt":"a red cube",` + options + `}`)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("image: %d %s", resp.StatusCode, body)
+		}
+		srv.Settle(t)
+		reqs := fv.Requests()
+		if len(reqs) != before+1 || reqs[before].Path != "/v1/images/generations" {
+			t.Fatalf("the fake got %d more requests: %+v", len(reqs)-before, reqs[before:])
+		}
+		var got, want any
+		_ = json.Unmarshal(reqs[before].Body, &got)
+		_ = json.Unmarshal([]byte(`{"model":"dall-e-3","prompt":"a red cube",`+options+`}`), &want)
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("the fake got %s", reqs[before].Body)
+		}
+		rows, _, err := srv.Store.ListCalls(context.Background(), "demo", core.CallFilter{CallID: resp.Header.Get(core.HeaderCallID)})
+		if err != nil || len(rows) != 1 {
+			t.Fatalf("%d rows, %v", len(rows), err)
+		}
+		row := rows[0]
+		facts := map[string]string{core.FactSize: "1024x1024", core.FactQuality: "high"}
+		if row.Status != "ok" || row.Usage.Units != 2 || row.Usage.UnitKind != core.UnitImage || !reflect.DeepEqual(row.Usage.Facts, facts) ||
+			row.CostUSD != 0.08 || row.CostSource != core.CostPriceTable {
+			t.Fatalf("row: status %s, units %v %s, facts %v, cost %v %s", row.Status, row.Usage.Units, row.Usage.UnitKind,
+				row.Usage.Facts, row.CostUSD, row.CostSource)
+		}
+	})
+
+	// An edit sends the same options but style, which OpenAI's edits endpoint does not take.
+	t.Run("an edit sends its output options but style", func(t *testing.T) {
+		before := len(fv.Requests())
+		resp, body := srv.Do(t, "POST", "/v1/images/edits", `{"model":"any","prompt":"a mug","images":[{"image_url":"data:image/png;base64,aGk="}],`+
+			`"output_format":"webp","output_compression":0,"moderation":"auto","style":"natural","user":"end-user-7"}`,
+			core.HeaderOperation, "art.make")
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("edit: %d %s", resp.StatusCode, body)
+		}
+		srv.Settle(t)
+		reqs := fv.Requests()
+		if len(reqs) != before+1 || reqs[before].Path != "/v1/images/edits" {
+			t.Fatalf("the fake got %d more requests: %+v", len(reqs)-before, reqs[before:])
+		}
+		var got, want any
+		_ = json.Unmarshal(reqs[before].Body, &got)
+		_ = json.Unmarshal([]byte(`{"model":"dall-e-3","prompt":"a mug","images":[{"image_url":"data:image/png;base64,aGk="}],`+
+			`"output_format":"webp","output_compression":0,"moderation":"auto","user":"end-user-7"}`), &want)
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("the fake got %s", reqs[before].Body)
+		}
+	})
 }
