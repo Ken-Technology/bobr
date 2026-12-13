@@ -41,10 +41,12 @@ const (
 // (VendorError.Declined): the field's name. Such an attempt has nothing to price, so it is not in FactKeys.
 const FactDeclined = "declined"
 
-// FactSpeed is on the usage of an answer its vendor says ran in fast mode: SpeedFast (Anthropic's usage.speed, an
-// AI-SDK gateway's provider_metadata.gateway.routing.speed). A fast route entry bills its own price only when its
-// answer has it (RouteVendor.BilledAs); the pipeline sets SpeedStandard on the row of one whose answer has not. It
-// prices no units, so it is not in FactKeys.
+// FactSpeed is on the usage of a fast entry's answer its adapter reads as served in fast mode: SpeedFast. anthropic
+// sets it when Anthropic's usage.speed says fast. openai sets it on every answer unless the answer says another
+// speed in an AI-SDK gateway's provider_metadata.gateway.routing.speed: its call asked for fast or nothing, and a
+// host that will not serve it fast answers a 4xx (DeclineSpeed). A fast route entry bills its own price only when
+// its answer has it (RouteVendor.BilledAs); the pipeline sets SpeedStandard on the row of one whose answer has not.
+// It prices no units, so it is not in FactKeys.
 const FactSpeed = "speed"
 
 // FactKeys is every fact key a unit rule may name, sorted.

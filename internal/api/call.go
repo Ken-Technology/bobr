@@ -470,7 +470,7 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 		if sm, ok := core.AdapterAs[core.SchemaModer](a.p.Adapters[att.Target.Adapter]); ok && sent != nil {
 			row.SchemaMode = sm.SchemaMode(sent, att.Target)
 		}
-		// A fast entry bills its own price only for an answer that says it ran fast, else the model's
+		// A fast entry bills its own price only for an answer its adapter read as served fast, else the model's
 		// (RouteVendor.BilledAs); its row then says why, with the fact speed standard.
 		billed := att.Target.Route.BilledAs(att.Usage)
 		if billed.Speed != att.Target.Route.Speed && hasUsage(att.Usage) {

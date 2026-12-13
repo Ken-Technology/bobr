@@ -41,8 +41,9 @@ type Reply struct {
 	Contains     string            // a queued reply with Contains is taken only by a request whose body holds it, as a rule's Contains reads it; the default ignores it
 	// Speed is the speed a built chat answer says it was served at. "" answers at the speed the request asked
 	// for (servedSpeed), as a vendor with a fast mode does; "standard" answers at the standard speed whatever was
-	// asked, as for a model with no fast tier. Anthropic's answer says it in usage.speed; an OpenAI-format answer
-	// sets provider_metadata.gateway.routing.speed only when it is fast, as an AI-SDK gateway does.
+	// asked, as a host that broke a fast-or-fail request would. Anthropic's answer says it in usage.speed; an
+	// OpenAI-format answer says it in provider_metadata.gateway.routing.speed, inside the choice, as an AI-SDK
+	// gateway does (gatewayMetadata). To leave the speed out of an answer, script its Body or its Stream's Raw.
 	Speed string
 }
 
@@ -67,13 +68,14 @@ func servedSpeed(body []byte, r Reply) string {
 	return in.ProviderOptions.Gateway.Speed
 }
 
-// gatewayMetadata is the provider_metadata an AI-SDK gateway answers for a call served at speed: the routing speed
-// when it is fast, else nil (none).
+// gatewayMetadata is the provider_metadata an AI-SDK gateway answers for a call served at speed, the routing speed,
+// or nil (none) for a call that asked for no speed. The gateway puts it inside the choice: in choices[].message of
+// an answer, and in choices[].delta of a stream's last chunk.
 func gatewayMetadata(speed string) any {
-	if speed != "fast" {
+	if speed == "" {
 		return nil
 	}
-	return map[string]any{"gateway": map[string]any{"routing": map[string]any{"speed": "fast"}}}
+	return map[string]any{"gateway": map[string]any{"routing": map[string]any{"speed": speed}}}
 }
 
 // Usage is what a built answer reports, in OpenAI's terms: Prompt includes Cached, CacheWrite and CacheWriteLong,

@@ -4,6 +4,7 @@
 package openai
 
 import (
+	"bytes"
 	"encoding/json"
 
 	"github.com/Ken-Technology/bobr/internal/adapter/base"
@@ -99,20 +100,58 @@ func vendorCost(body []byte) *float64 {
 	return v.Usage.Cost
 }
 
-// servedFast reports whether an answer, or one chunk of a streamed one, says it ran in fast mode: an AI-SDK
-// gateway sets provider_metadata.gateway.routing.speed to fast only when the call was served fast, and leaves it
-// out otherwise.
-func servedFast(body []byte) bool {
-	var v struct {
-		ProviderMetadata struct {
-			Gateway struct {
-				Routing struct {
-					Speed string `json:"speed"`
-				} `json:"routing"`
-			} `json:"gateway"`
-		} `json:"provider_metadata"`
+// gatewayMetadata is the part of an AI-SDK gateway's provider_metadata that says the speed a call was served at.
+type gatewayMetadata struct {
+	Gateway struct {
+		Routing struct {
+			Speed string `json:"speed"`
+		} `json:"routing"`
+	} `json:"gateway"`
+}
+
+// servedSpeed is the speed an answer, or one chunk of a streamed one, says it ran at, "" when it says none: an
+// AI-SDK gateway's provider_metadata.gateway.routing.speed. The gateway puts provider_metadata inside the choice, in
+// choices[].message of an answer and in choices[].delta of a stream's last chunk, the one with the finish reason
+// and the usage; it is read at the answer's top level too, where an earlier form of the answer had it.
+func servedSpeed(body []byte) string {
+	if !bytes.Contains(body, []byte(`"provider_metadata"`)) { // most chunks of a stream: no second parse
+		return ""
 	}
-	return json.Unmarshal(body, &v) == nil && v.ProviderMetadata.Gateway.Routing.Speed == core.SpeedFast
+	var v struct {
+		ProviderMetadata gatewayMetadata `json:"provider_metadata"`
+		Choices          []struct {
+			Message struct {
+				ProviderMetadata gatewayMetadata `json:"provider_metadata"`
+			} `json:"message"`
+			Delta struct {
+				ProviderMetadata gatewayMetadata `json:"provider_metadata"`
+			} `json:"delta"`
+		} `json:"choices"`
+	}
+	if json.Unmarshal(body, &v) != nil {
+		return ""
+	}
+	if s := v.ProviderMetadata.Gateway.Routing.Speed; s != "" {
+		return s
+	}
+	for _, c := range v.Choices {
+		if s := c.Message.ProviderMetadata.Gateway.Routing.Speed; s != "" {
+			return s
+		}
+		if s := c.Delta.ProviderMetadata.Gateway.Routing.Speed; s != "" {
+			return s
+		}
+	}
+	return ""
+}
+
+// servedFast reports whether a fast entry's 2xx answer, which said it ran at speed (servedSpeed, "" for none), was
+// served fast. The call asked for fast or nothing (base.GatewaySpeed: allowFallbackFromFast false), and a host that
+// will not serve it fast answers a 4xx, which declines the speed (core.DeclineSpeed). So the answer's own word wins
+// when it says a speed, and an answer that says none was served fast: billing never hangs on whether a host's
+// metadata is there, or where in the answer it sits.
+func servedFast(speed string) bool {
+	return speed == "" || speed == core.SpeedFast
 }
 
 // countedUsage is the usage bobr counts for a stream whose host reports none: each class is its bytes over 4,

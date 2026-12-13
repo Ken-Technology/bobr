@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/fakevendor"
 )
 
 // speedTarget is a gateway route entry: fast when speed is set, on a host whose dialect takes fast mode in
@@ -124,12 +125,16 @@ func TestCallerSpeedIsDropped(t *testing.T) {
 		`"providerOptions":{"gateway":{"speed":"fast","allowFallbackFromFast":false}}}`)
 }
 
-// A fast entry's answer that says it ran fast, in provider_metadata.gateway.routing.speed as an AI-SDK gateway
-// reports it, carries the fact speed fast, streamed or not; one that does not, and any answer to a standard entry,
-// carries none. A streamed answer may say it on any chunk up to its usage, and with stream_usage none the counted
-// usage carries it.
+// A fast entry's answer carries the fact speed fast unless it says it ran at another speed, streamed or not: the call
+// asked for fast or nothing, so a 2xx answer was served fast. Where an AI-SDK gateway says it, inside the choice
+// (fakevendor.GatewayChat, the shape the gateway sends), at the answer's top level as an earlier form had it, or
+// nowhere, changes nothing; an answer that says standard in either place, and any answer to a standard entry,
+// carries no fact. A streamed answer may say it on any chunk up to its usage, the usage's own chunk included, and
+// with stream_usage none the counted usage carries the fact. A money rule.
 func TestServedSpeedIsRead(t *testing.T) {
-	const md = `,"provider_metadata":{"gateway":{"routing":{"speed":"fast"}}}`
+	top := func(speed string) string {
+		return `,"provider_metadata":{"gateway":{"routing":{"speed":"` + speed + `"}}}`
+	}
 	answer := func(meta string) string {
 		return `{"id":"c-1","object":"chat.completion","model":"large-1","choices":[{"index":0,"message":{"role":"assistant","content":"Hi."},` +
 			`"finish_reason":"stop"}],"usage":{"prompt_tokens":3,"completion_tokens":2}` + meta + `}`
@@ -149,58 +154,91 @@ func TestServedSpeedIsRead(t *testing.T) {
 		countUsage bool   // stream_usage none
 		want       string
 	}{
-		{"chat", answer(md), false, core.SpeedFast, false, core.SpeedFast},
-		{"chat at the standard speed", answer(""), false, core.SpeedFast, false, ""},
-		{"chat on a standard entry", answer(md), false, "", false, ""},
-		{"stream, on the usage chunk", events("", md, true), true, core.SpeedFast, false, core.SpeedFast},
-		{"stream, on the finish chunk", events(md, "", true), true, core.SpeedFast, false, core.SpeedFast},
-		{"stream at the standard speed", events("", "", true), true, core.SpeedFast, false, ""},
-		{"stream with counted usage", events(md, "", false), true, core.SpeedFast, true, core.SpeedFast},
-		{"stream on a standard entry", events("", md, true), true, "", false, ""},
+		{"chat, the gateway's answer", fakevendor.GatewayChat(false, core.SpeedFast), false, core.SpeedFast, false, core.SpeedFast},
+		{"chat, no provider_metadata", fakevendor.GatewayChat(false, ""), false, core.SpeedFast, false, core.SpeedFast},
+		{"chat at the standard speed", fakevendor.GatewayChat(false, core.SpeedStandard), false, core.SpeedFast, false, ""},
+		{"chat, metadata at the top level", answer(top("fast")), false, core.SpeedFast, false, core.SpeedFast},
+		{"chat at the standard speed, at the top level", answer(top("standard")), false, core.SpeedFast, false, ""},
+		{"chat on a standard entry", fakevendor.GatewayChat(false, core.SpeedFast), false, "", false, ""},
+		{"stream, the gateway's answer", fakevendor.GatewayChat(true, core.SpeedFast), true, core.SpeedFast, false, core.SpeedFast},
+		{"stream, no provider_metadata", fakevendor.GatewayChat(true, ""), true, core.SpeedFast, false, core.SpeedFast},
+		{"stream at the standard speed, on the usage's own chunk", fakevendor.GatewayChat(true, core.SpeedStandard), true, core.SpeedFast, false, ""},
+		{"stream, top level, on the usage chunk", events("", top("fast"), true), true, core.SpeedFast, false, core.SpeedFast},
+		{"stream, top level, on the finish chunk", events(top("fast"), "", true), true, core.SpeedFast, false, core.SpeedFast},
+		{"stream at the standard speed, top level", events(top("standard"), "", true), true, core.SpeedFast, false, ""},
+		{"stream with counted usage", events("", "", false), true, core.SpeedFast, true, core.SpeedFast},
+		{"stream with counted usage at the standard speed", events(top("standard"), "", false), true, core.SpeedFast, true, ""},
+		{"stream on a standard entry", fakevendor.GatewayChat(true, core.SpeedFast), true, "", false, ""},
 	} {
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if c.stream {
-				w.Header().Set("Content-Type", "text/event-stream")
-			} else {
-				w.Header().Set("Content-Type", "application/json")
-			}
-			_, _ = io.WriteString(w, c.body)
-		}))
 		tg := speedTarget(c.speed, true)
-		tg.BaseURL = srv.URL + "/v1"
 		if c.countUsage {
 			tg.Dialect.StreamUsage = core.DialectNone
 		}
-		var u core.Usage
-		ad := New(http.DefaultClient)
-		if c.stream {
-			st, err := ad.ChatStream(context.Background(), tg, dialectHi(core.ThinkingUnset))
-			if err != nil {
-				t.Fatalf("%s: %v", c.name, err)
-			}
-			for {
-				ch, err := st.Next(context.Background())
-				if errors.Is(err, io.EOF) {
-					break
-				}
-				if err != nil {
-					t.Fatalf("%s: %v", c.name, err)
-				}
-				if ch.Usage != nil {
-					u = *ch.Usage
-				}
-			}
-			st.Close()
-		} else {
-			out, err := ad.Chat(context.Background(), tg, dialectHi(core.ThinkingUnset))
-			if err != nil {
-				t.Fatalf("%s: %v", c.name, err)
-			}
-			u = out.Usage
-		}
-		srv.Close()
+		u := answerUsage(t, tg, c.stream, c.body)
 		if got := u.Facts[core.FactSpeed]; got != c.want {
 			t.Errorf("%s: fact speed %q, want %q (usage %+v)", c.name, got, c.want, u)
+		}
+		if !c.countUsage && (u.InputTokens == 0 || u.OutputTokens == 0) {
+			t.Errorf("%s: usage %+v, want the answer's tokens", c.name, u)
+		}
+	}
+}
+
+// The gateway's own cost, usage.cost, is the vendor's cost only on a vendor whose dialect sets cost_field openrouter,
+// streamed or not; without it the price table prices the call. An answer the gateway served on the team's own
+// provider key reports a cost of 0, so a gateway dialect does not read it by default.
+func TestGatewayCostNeedsCostField(t *testing.T) {
+	for _, stream := range []bool{false, true} {
+		for _, field := range []string{"", core.DialectOpenRouter} {
+			tg := speedTarget(core.SpeedFast, true)
+			tg.Dialect.CostField = field
+			u := answerUsage(t, tg, stream, fakevendor.GatewayChat(stream, core.SpeedFast))
+			got := u.VendorCostUSD
+			if field == "" && got != nil || field != "" && (got == nil || *got != 0.000296) {
+				t.Errorf("stream %v, cost_field %q: vendor cost %v, want %v", stream, field, got, map[string]any{"": nil, core.DialectOpenRouter: 0.000296}[field])
+			}
+		}
+	}
+}
+
+// answerUsage is the usage of a call at tg to a host that answers body: a JSON answer, or an event stream when stream
+// is set. For a stream it is the last usage a chunk carried.
+func answerUsage(t *testing.T, tg core.Target, stream bool, body string) core.Usage {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if stream {
+			w.Header().Set("Content-Type", "text/event-stream")
+		} else {
+			w.Header().Set("Content-Type", "application/json")
+		}
+		_, _ = io.WriteString(w, body)
+	}))
+	defer srv.Close()
+	tg.BaseURL = srv.URL + "/v1"
+	ad := New(http.DefaultClient)
+	if !stream {
+		out, err := ad.Chat(context.Background(), tg, dialectHi(core.ThinkingUnset))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out.Usage
+	}
+	st, err := ad.ChatStream(context.Background(), tg, dialectHi(core.ThinkingUnset))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	var u core.Usage
+	for {
+		ch, err := st.Next(context.Background())
+		if errors.Is(err, io.EOF) {
+			return u
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ch.Usage != nil {
+			u = *ch.Usage
 		}
 	}
 }

@@ -40,6 +40,9 @@ func openAIAnswer(w http.ResponseWriter, req Request, r Reply) {
 		finish = "stop"
 	}
 	message := map[string]any{"role": "assistant", "content": text, "refusal": nil, "annotations": []any{}}
+	if md := gatewayMetadata(servedSpeed(req.Body, r)); md != nil {
+		message["provider_metadata"] = md
+	}
 	usage := openAIUsage(r.Usage)
 	if slices.Contains(in.Modalities, "image") && finish != "content_filter" {
 		message["images"] = []any{map[string]any{"type": "image_url", "image_url": map[string]any{"url": "data:image/png;base64," + openAIImagePNG}}}
@@ -50,9 +53,6 @@ func openAIAnswer(w http.ResponseWriter, req Request, r Reply) {
 		"model": in.Model, "system_fingerprint": "fp_fake", "service_tier": "default",
 		"choices": []any{map[string]any{"index": 0, "finish_reason": finish, "logprobs": nil, "message": message}},
 		"usage":   usage,
-	}
-	if md := gatewayMetadata(servedSpeed(req.Body, r)); md != nil {
-		answer["provider_metadata"] = md
 	}
 	writeJSON(w, http.StatusOK, answer)
 }

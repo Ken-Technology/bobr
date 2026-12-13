@@ -92,9 +92,19 @@ type chatStream struct {
 	outBytes       int    // the streamed text, and each tool call's name and arguments
 	reasoningBytes int    // the streamed reasoning text
 
-	// fast is set for a fast route entry: each chunk is read for the speed it was served at (servedFast), and once
-	// one says fast, the usage of that chunk and of every later one carries the fact.
-	fast, sawFast bool
+	// fast is set for a fast route entry: each chunk is read for the speed it says it was served at (servedSpeed)
+	// until one says a speed, which speed then holds. The usage of a chunk carries the fact speed fast unless a
+	// chunk up to it said another speed (servedFast).
+	fast  bool
+	speed string
+}
+
+// markFast sets the fact speed fast on u, the usage of a fast entry's stream that no chunk so far said ran at another
+// speed (servedFast).
+func (s *chatStream) markFast(u *core.Usage) {
+	if s.fast && servedFast(s.speed) {
+		base.MarkServedFast(u)
+	}
 }
 
 var _ core.Stream = (*chatStream)(nil)
@@ -163,9 +173,7 @@ func (s *chatStream) end() (*core.Chunk, error) {
 	s.done = true
 	if s.count && !s.sawUsage {
 		u := countedUsage(s.inBytes, s.outBytes, s.reasoningBytes)
-		if s.sawFast {
-			base.MarkServedFast(u)
-		}
+		s.markFast(u)
 		return &core.Chunk{Usage: u}, nil
 	}
 	return nil, io.EOF
@@ -203,17 +211,15 @@ func (s *chatStream) event(data []byte) (*core.Chunk, error) {
 	for _, tc := range c.ToolCalls { // a tool call is output too
 		s.outBytes += len(tc.Name) + len(tc.Arguments)
 	}
-	if s.fast && !s.sawFast {
-		s.sawFast = servedFast(data)
+	if s.fast && s.speed == "" {
+		s.speed = servedSpeed(data)
 	}
 	if c.Usage != nil {
 		s.sawUsage = true
 		if s.costField == core.DialectOpenRouter {
 			c.Usage.VendorCostUSD = vendorCost(data)
 		}
-		if s.sawFast {
-			base.MarkServedFast(c.Usage)
-		}
+		s.markFast(c.Usage)
 	}
 	if c.FinishReason != "" {
 		s.sawFinish = true
