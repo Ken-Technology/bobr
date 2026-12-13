@@ -102,7 +102,7 @@ A stored pick (`PUT /admin/v1/picks`) takes an alias too and stores the model, w
 
 ## Routes
 
-A route is a list of tiers, and each tier a list of vendors. Each route vendor names the `vendor` and its own id for the model, `vendor_model`, since two vendors rarely call one model by the same name. A route vendor can also carry its own `price` (which replaces the model's), `speed` ([fast mode](#fast-mode)), `limits` (concurrency, requests and tokens per minute), `timeout_ms` for one attempt, a `weight` that shares a tier's traffic, `on`, its own rule for each failure kind, `retry_ms`, how long its retries may wait in all ([below](#retry-a-vendor-through-a-short-outage)), and `no_temperature`, which drops the call's temperature at this entry (`true`) or keeps it (`false`) whatever the capabilities say. Unset, the entry's `capabilities.no_temperature` decides when the entry sets `capabilities`, else the model's. `max_tokens` and `reasoning` cap what a call asks for at the entry ([below](#cap-max-tokens-and-reasoning-per-entry)).
+A route is a list of tiers, and each tier a list of vendors. Each route vendor names the `vendor` and its own id for the model, `vendor_model`, since two vendors rarely call one model by the same name. A route vendor can also carry its own `price` (which replaces the model's), `speed` ([fast mode](#fast-mode)), `limits` (concurrency, requests and tokens per minute), `timeout_ms` for one attempt, `first_token_ms` and `idle_ms`, which bound a streamed attempt ([below](#bound-a-slow-stream)), a `weight` that shares a tier's traffic, `on`, its own rule for each failure kind, `retry_ms`, how long its retries may wait in all ([below](#retry-a-vendor-through-a-short-outage)), and `no_temperature`, which drops the call's temperature at this entry (`true`) or keeps it (`false`) whatever the capabilities say. Unset, the entry's `capabilities.no_temperature` decides when the entry sets `capabilities`, else the model's. `max_tokens` and `reasoning` cap what a call asks for at the entry ([below](#cap-max-tokens-and-reasoning-per-entry)).
 
 A model on two vendors, with a second tier to fall back to, could look like this:
 
@@ -259,6 +259,34 @@ spec:
 - A wait that would end at or after the call's deadline (`X-Bobr-Deadline-Ms`), or after the time `reserve_ms` keeps for the last tier, is not made. A stream that sent its first chunk is never retried. When no retry is left, the call moves on as `next_vendor` does. A call that fails after an entry's `retry_ms` ran out answers `x-should-retry: false`, whatever ended it, even `circuit_open` or `limited`: bobr already waited as long as the route allows, and a client that sent it again would wait the same. A budget runs out only when it stops a retry: an entry's first try refused at once, for a kind the entry does not retry, waited nothing, and the call's `circuit_open` or `limited` still says `true`.
 - Every try is its own row in the [ledger](the-ledger.md).
 - Live calls only: a vendor batch job's rows retry by their own rules. `retry_ms` takes 0, or 5001 to 240000 (4 minutes); 0 or absent keeps the two short retries. A write that sets another value on an entry, or sets it on an entry with no `retry` rule, is refused 400 `invalid`. A write that carries an entry's stored value unchanged is never refused for it, so a model stored with another value before these bounds still loads and takes every other write, the catalog's price updates included. A stored value above 240000 retries for 4 minutes at most, as above.
+
+### Bound a slow stream
+
+A streamed chat call shows the caller its first words as soon as a vendor sends them, so a vendor that is slow to start makes the caller wait, while one that starts on time is fine however long its answer runs. `timeout_ms` bounds a stream's wait up to its first content, but it also bounds every call that is not streamed, which gets nothing until the whole answer is done: a value short enough to catch a slow start would cut those calls off. Two route entry fields bound streamed attempts only:
+
+```yaml
+kind: model
+name: small-1
+spec:
+  types: [chat]
+  price: {input: 1, output: 2}
+  route:
+    - vendors:
+        - {vendor: fake-a, vendor_model: small-1, timeout_ms: 60000, first_token_ms: 3000, idle_ms: 15000}
+    - vendors:
+        - {vendor: fake-b, vendor_model: small-1}
+```
+
+A streamed call tries `fake-a` first. When no content comes within 3 seconds, bobr cancels its request to `fake-a` and runs `fake-b`, whose stream the caller gets as if it were the first: nothing of `fake-a` went out, so the caller only waited 3 seconds longer. Once `fake-a` has started its answer, it may take as long as it needs, but a pause of more than 15 seconds between two chunks ends the stream with a `timeout` error event. A call that is not streamed runs `fake-a` with its 60-second `timeout_ms` alone.
+
+- `first_token_ms` bounds the wait from the start of a streamed attempt, the request to the vendor included, to its first content: text or a tool call delta. A role chunk, reasoning or usage before it is not content, and none of it goes to the caller before the first content does. When the bound passes, bobr cancels the vendor's request, and the attempt fails with kind `timeout` and the message `bobr: no content within the route vendor's first_token_ms`. The entry's `on` rule for `timeout` decides what comes next, as for any timeout: by default the next vendor of the tier, then the next tier. With no vendor left, the call answers 504 `timeout`.
+- A rule `on: {timeout: retry}` retries the same entry first: twice, or for as long as its `retry_ms` lasts. The time each cut try took counts toward `retry_ms`, as any try's time does, so with `first_token_ms: 3000` and `retry_ms: 10000` a vendor that never starts gets two tries, about 4 seconds apart, before the call moves on. A retry that `retry_ms` cuts to what is left of its budget can end before its `first_token_ms`: the cut `timeout_ms` is shorter.
+- `idle_ms` bounds each gap between two chunks once the first content has gone to the caller. A longer gap ends the stream with a `timeout` error event, and the attempt's row says `bobr: the stream sent nothing for 15s (the route vendor's idle_ms)`. Part of the answer already went out, so no other vendor runs. It never bounds the wait for the first content: that is `first_token_ms`.
+- Calls that are not streamed ignore both: non-streamed calls, vendor batch lines and realtime sessions. Every streamed chat call follows them, in any inbound format.
+- Before the first content, the shortest of `first_token_ms`, `timeout_ms`, the caller's `X-Bobr-First-Token-Deadline-Ms` and the time `reserve_ms` keeps for the last tier ends the attempt, and the row's message names the one that did. After it, the shortest of `idle_ms`, the caller's `X-Bobr-Idle-Deadline-Ms` and the server's `BOBR_STREAM_IDLE_TIMEOUT` (60 seconds) bounds each gap.
+- The cut attempt is a row like any failed attempt: status `error`, kind `timeout`, with its message, in the call's attempts, its trace and the `bobr_attempts_total` counts of `GET /metrics`. Its usage is only what the vendor reported before the cut, with no estimate added: a vendor that sent no content sent no output.
+- Like any timeout, a first-token timeout counts toward the vendor's circuit only when the attempt ran for 5 seconds, or for its `timeout_ms` when that is shorter. A `first_token_ms` under 5 seconds moves slow starts to the next vendor without opening the circuit on them.
+- A write refuses a value below 0 or above 3600000 (one hour), and a `first_token_ms` at or above the entry's `timeout_ms` when both are set, since `timeout_ms` would end the wait first. Both are exported and applied like every other entry field, a catalog build or catch-up keeps them on the new model's entries, and the app's route view shows them next to the entry's timeout.
 
 ## Prices
 
