@@ -178,7 +178,7 @@ jq -r '.diffs[0] | "thinking high is ahead on dev: \(.diff > 0)"' "$R/high-diff.
 thinking high is ahead on dev: true
 ```
 
-On the dev cases thinking `high` labels more tickets right: the difference is about +0.19, its interval about [0.06, 0.32], with 11 flipped cases. The interval is a bootstrap seeded by the run's id, so its ends move a little from one run to the next, and on 47 cases two or three flipped answers move it further: the gate on the held-out cases settles it. To see why one case flipped, explain it by its id. The answer holds the ticket's text, so pick the fields you report and never copy the text:
+On the dev cases thinking `high` labels more tickets right: the difference is about +0.19, its interval about [0.06, 0.32], with about 11 flipped cases. The interval is a bootstrap seeded by the run's id, so its ends move a little from one run to the next, and on 47 cases two or three flipped answers move it further: the gate on the held-out cases settles it. To see why one case flipped, explain it by its id. The answer holds the ticket's text, so pick the fields you report and never copy the text:
 
 ```sh test
 export CASE=$(jq -r '[.diffs[0].flips[] | select(.split == "dev" and .passes == "model:small-1,thinking=high")][0].case_id' "$R/high-diff.json")

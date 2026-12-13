@@ -124,8 +124,8 @@ type Vendor struct {
 	// Keys are more keys a request may carry instead of Key. With Key and Keys both empty, no key is checked.
 	// Set them before the first request; PUT /_fake/keys replaces the set until POST /_fake/reset.
 	Keys []string
-	// Seed seeds the draw that picks which answers of a rule with a Flip use its text; 0 means 1. Set it
-	// before the first request; POST /_fake/reset starts the draw's counts again.
+	// Seed seeds the draw that picks which answers of a rule with a Flip use its text, and the cache's replica
+	// draw; 0 means 1. Set it before the first request; POST /_fake/reset starts the draws again.
 	Seed int64
 	// MaxInFlight above 0 caps the requests a format path answers at once: a request that would make more
 	// answers 429 in the format's error shape with Retry-After: 1, is recorded and takes no reply. Set it before

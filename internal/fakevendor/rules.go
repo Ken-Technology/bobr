@@ -25,7 +25,7 @@ func init() {
 	addControl("rules", controlRules)
 	addFlags(func(fs *flag.FlagSet) func(v *Vendor) error {
 		file := fs.String("rules", "", "a JSON file of rules, as PUT /_fake/rules takes them, loaded at start; POST /_fake/reset brings them back")
-		seed := fs.Int64("seed", 1, "seeds the draw that picks which answers of a rule with a flip use its text; 0 means 1")
+		seed := fs.Int64("seed", 1, "seeds the draw that picks which answers of a rule with a flip use its text, and the cache's replica draw; 0 means 1")
 		return func(v *Vendor) error {
 			v.Seed = *seed
 			if *file == "" {
@@ -57,7 +57,7 @@ type Rule struct {
 }
 
 // Flip makes a share of a rule's answers use another text, as a model that is sometimes wrong does. Whether
-// an answer flips is drawn from Vendor.Seed, the request and how many times the fake answered that same
+// an answer flips is drawn from Vendor.Seed, the request and how many times the fake drew for that same
 // request before (ruleState.draw), so it does not depend on the order in which requests sent at once arrive.
 type Flip struct {
 	Share float64 // 0 to 1

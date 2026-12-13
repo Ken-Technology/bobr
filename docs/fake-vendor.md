@@ -29,7 +29,7 @@ The release archives hold `fakevendor` next to `bobr`, and the bobr image holds 
 | `-ratelimit-requests` | `0` | above 0: OpenAI-format answers carry the `x-ratelimit-*-requests` headers for this many requests a minute |
 | `-ratelimit-tokens` | `0` | above 0: OpenAI-format answers carry the `x-ratelimit-*-tokens` headers for this many tokens a minute |
 | `-rules` | none | a JSON file of [rules](#rules), loaded at start. `POST /_fake/reset` brings them back |
-| `-seed` | `1` | seeds the draw that picks which answers of a rule with a `flip` use its other text; 0 means 1 |
+| `-seed` | `1` | seeds the draw that picks which answers of a rule with a `flip` use its other text, and the cache's replica draw; 0 means 1 |
 
 `-delay` sets the starting default answer, and `POST /_fake/reset` brings it back. `PUT /_fake/default` with `{}` brings back the built-in default, which has no delay.
 
