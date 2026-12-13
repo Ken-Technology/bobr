@@ -184,7 +184,9 @@ func TestFastEntryBillsTheGatewaysAnswer(t *testing.T) {
 
 // A fast entry's stream bills at the last speed it says, wherever that sits against its usage: a usage on its own
 // chunk before the chunk that says the speed, or a usage on every chunk with the last one saying another speed than
-// the first. A money rule.
+// the first. So does one the connection cuts after a chunk says another speed than its usage's: the row is an
+// error, billed at the speed said last. The usage is counted once, in the row and in the caller's stream, which
+// gets it once at the end of a stream that ended well and never on one that broke. A money rule.
 func TestFastStreamBillsItsLastSpeed(t *testing.T) {
 	s := newFastSetup(t)
 	s.putModel(t, "small-1", fastModel("fake-a", "claude"))
@@ -201,26 +203,48 @@ func TestFastStreamBillsItsLastSpeed(t *testing.T) {
 	const done = "data: [DONE]\n\n"
 	for _, c := range []struct {
 		name, raw string
+		status    string // the row's: ok, or error for a stream the connection cuts
 		usd       float64
 		want      string
 	}{
 		{"the usage on its own chunk, then a chunk that says standard",
 			ev(choice(`"role":"assistant","content":"Hi.",`+said("fast"), "null"), "") + ev(choice("", `"stop"`), "") + ev("", usage) +
-				ev(choice(said("standard"), "null"), "") + done, syncCostUSD, core.SpeedStandard},
+				ev(choice(said("standard"), "null"), "") + done, "ok", syncCostUSD, core.SpeedStandard},
 		{"the usage on its own chunk, then a chunk that says fast",
 			ev(choice(`"role":"assistant","content":"Hi."`, "null"), "") + ev(choice("", `"stop"`), "") + ev("", usage) +
-				ev(choice(said("fast"), "null"), "") + done, fastCostUSD, core.SpeedFast},
+				ev(choice(said("fast"), "null"), "") + done, "ok", fastCostUSD, core.SpeedFast},
 		{"the usage on every chunk, the last says standard",
 			ev(choice(`"role":"assistant","content":"Hi.",`+said("fast"), "null"), usage) + ev(choice(said("standard"), `"stop"`), usage) + done,
-			syncCostUSD, core.SpeedStandard},
+			"ok", syncCostUSD, core.SpeedStandard},
 		{"the usage on every chunk, the last says fast",
 			ev(choice(`"role":"assistant","content":"Hi.",`+said("standard"), "null"), usage) + ev(choice(said("fast"), `"stop"`), usage) + done,
-			fastCostUSD, core.SpeedFast},
+			"ok", fastCostUSD, core.SpeedFast},
+		{"fast with the usage, then a chunk that says standard, then the connection drops",
+			ev(choice(`"role":"assistant","content":"Hi.",`+said("fast"), "null"), usage) + ev(choice(said("standard"), "null"), ""),
+			"error", syncCostUSD, core.SpeedStandard},
+		{"standard with the usage, then a chunk that says fast, then the connection drops",
+			ev(choice(`"role":"assistant","content":"Hi.",`+said("standard"), "null"), usage) + ev(choice(said("fast"), "null"), ""),
+			"error", fastCostUSD, core.SpeedFast},
 	} {
 		s.a.Script(fakevendor.Reply{Stream: &fakevendor.StreamReply{Raw: c.raw}})
-		callID := fastChat(t, s, `{"model":"small-1","stream":true,"stream_options":{"include_usage":true},"messages":[{"role":"user","content":"Say hi"}]}`, "fake-a")
+		resp, out := s.srv.Do(t, "POST", "/v1/chat/completions",
+			`{"model":"small-1","stream":true,"stream_options":{"include_usage":true},"messages":[{"role":"user","content":"Say hi"}]}`,
+			core.HeaderOperation, "support.reply")
+		if resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderVendor) != "fake-a" {
+			t.Fatalf("%s: answer %d from %q, want 200 from fake-a: %s", c.name, resp.StatusCode, resp.Header.Get(core.HeaderVendor), out)
+		}
+		callID := resp.Header.Get(core.HeaderCallID)
 		t.Run(c.name, func(t *testing.T) {
-			wantRow(t, fastRow(t, s, callID), "fake-a", c.usd, core.CostPriceTable, c.want)
+			row := fastRow(t, s, callID)
+			if row.Vendor != "fake-a" || row.Status != c.status || row.CostSource != core.CostPriceTable || math.Abs(row.CostUSD-c.usd) > 1e-12 ||
+				row.Usage.Facts[core.FactSpeed] != c.want || row.Usage.InputTokens != 12 || row.Usage.OutputTokens != 5 {
+				t.Errorf("row %s %s %g from %s, usage %+v: want fake-a %s at %g from %s, 12/5 tokens, speed %q", row.Vendor, row.Status,
+					row.CostUSD, row.CostSource, row.Usage, c.status, c.usd, core.CostPriceTable, c.want)
+			}
+			wantUsage := map[string]int{"ok": 1, "error": 0}[c.status]
+			if n := strings.Count(string(out), `"usage"`); n != wantUsage || (n == 1 && !strings.Contains(string(out), `"prompt_tokens":12,"completion_tokens":5,`)) {
+				t.Errorf("the caller's stream has %d usages, want %d of 12/5 tokens: %s", n, wantUsage, out)
+			}
 		})
 	}
 }

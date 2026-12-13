@@ -131,8 +131,8 @@ func TestCallerSpeedIsDropped(t *testing.T) {
 // (fakevendor.GatewayChat, the shape the gateway sends), or at the answer's top level as an earlier form had it: its
 // own gateway.routing.speed, or the model maker's usage.speed. Where both say a speed, standard wins. A streamed
 // answer's usage carries the fact it bills at, fast or standard, from the last chunk that said a speed, also one after
-// the usage: the stream then ends with its usage again, at that speed. With stream_usage none the counted usage carries
-// it. An answer to a standard entry carries no fact. A money rule.
+// the usage: the chunk that says it carries the usage again, at that speed. With stream_usage none the counted usage
+// carries it. An answer to a standard entry carries no fact. A money rule.
 func TestServedSpeedIsRead(t *testing.T) {
 	// md is a provider_metadata key: the gateway's routing speed and the model maker's usage.speed, each left out
 	// when "".

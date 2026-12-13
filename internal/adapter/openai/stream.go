@@ -94,7 +94,8 @@ type chatStream struct {
 
 	// fast is set for a fast route entry. Each chunk is read for the speed it says it was served at (servedSpeed),
 	// and speed is the last one said. Every usage the stream returns carries the fact speed it bills at (markSpeed),
-	// which marked holds, and last is the last such usage: a speed said after it changes the bill at the end (end).
+	// which marked holds, and last is the last such usage: a chunk that says another speed after it carries it again
+	// with that speed (event), so a stream that breaks later still bills the last speed it said.
 	fast   bool
 	speed  string
 	marked string
@@ -177,19 +178,13 @@ func (s *chatStream) Next(ctx context.Context) (*core.Chunk, error) {
 }
 
 // end ends the stream: every later Next is io.EOF. It returns the counted usage chunk when the stream counts and
-// no chunk carried usage; for a fast entry whose last usage bills another speed than the stream last said, that
-// usage again with the speed said; else io.EOF.
+// no chunk carried usage, else io.EOF.
 func (s *chatStream) end() (*core.Chunk, error) {
 	s.done = true
 	if s.count && !s.sawUsage {
 		u := countedUsage(s.inBytes, s.outBytes, s.reasoningBytes)
 		s.markSpeed(u)
 		return &core.Chunk{Usage: u}, nil
-	}
-	if s.last != nil && servedFast(s.speed) != (s.marked == core.SpeedFast) {
-		u := *s.last // the same counts and cost: only the fact changes, in a map of its own (base.MarkSpeed)
-		s.markSpeed(&u)
-		return &core.Chunk{Usage: &u}, nil
 	}
 	return nil, io.EOF
 }
@@ -236,6 +231,13 @@ func (s *chatStream) event(data []byte) (*core.Chunk, error) {
 		if s.costField == core.DialectOpenRouter {
 			c.Usage.VendorCostUSD = vendorCost(data)
 		}
+		s.markSpeed(c.Usage)
+	} else if s.last != nil && servedFast(s.speed) != (s.marked == core.SpeedFast) {
+		// A chunk that says another speed than the last usage bills carries that usage again with the speed it says,
+		// so a stream that breaks later still bills it. The counts and the cost are the same, and the stream's merge
+		// keeps the higher of each count, so nothing is counted twice; only the fact changes, in a map of its own.
+		u := *s.last
+		c.Usage = &u
 		s.markSpeed(c.Usage)
 	}
 	if c.FinishReason != "" {
