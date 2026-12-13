@@ -26,7 +26,7 @@ A stored value a release narrows can be set within range at upgrade instead, so 
 
 A bound a release lowers for writes only leaves a stored value as it is:
 
-- **A route entry's `retry_ms` above 240000.** v0.2.10 took up to one hour; a write now takes at most 4 minutes, so a call with no deadline ends before a proxy's common 300-second timeout ([retries](../concepts/models-vendors-and-routes.md#retry-a-vendor-through-a-short-outage)). A model stored with more keeps loading and keeps its budget, but the next write of it is refused, and `bobr apply` of a registry file that still holds the old value is refused whole. Lower it to 240000 or less in that write.
+- **A route entry's `retry_ms` above 240000, or from 1 to 5000.** v0.2.10 took 0 to one hour. A write now takes 0, or 5001 to 240000 ([retries](../concepts/models-vendors-and-routes.md#retry-a-vendor-through-a-short-outage)): no retry starts with 5 seconds or less of the budget left, so a smaller one makes no retry, and the 4 minutes keep a call with no deadline from retrying into a proxy's common 300-second timeout. The bounds refuse only a value a write changes: a model stored with such a value keeps loading, and every write that carries the entry's stored value unchanged goes through, the catalog's price updates, a person's edit and `bobr apply` alike. A call runs the stored value as this release reads it: 4 minutes at most of retries in all, since they now bound every retry of a call, and no retry for 5000 or less, where v0.2.10 made a few short ones. To keep those retries, set the entry's `retry_ms` to 0 (two short retries) or within 5001-240000.
 
 ## Upgrade with Docker Compose
 

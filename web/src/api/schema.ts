@@ -6247,16 +6247,19 @@ export interface components {
              *     doubles up to 30 seconds, with a jitter of 20% either way, a
              *     longer `Retry-After` wins, and no retry starts with less than 5
              *     seconds of the budget left, so the last wait is cut so its try
-             *     still has 5 seconds, and a `retry_ms` of 5000 or less makes no
-             *     retry. Each retry's `timeout_ms` is cut to what is left. A wait
-             *     that would end past the call's deadline, or a `Retry-After` that
-             *     leaves the try less than 5 seconds, makes no retry, and the call
-             *     moves on to the next vendor. A stream that
-             *     sent its first chunk is never retried. 0 or absent means two
-             *     retries, each waiting at most 10 seconds. A write that sets more
-             *     than 240000 (4 minutes, under a proxy's common 300-second
-             *     timeout), or sets it on an entry with no `retry` rule, is
-             *     refused; a model stored with more before still loads.
+             *     still has 5 seconds. Each retry's `timeout_ms` is cut to what is
+             *     left. No retry of any entry starts once 4 minutes have passed
+             *     since the call's first try. A wait that would end past the call's
+             *     deadline, or a `Retry-After` that leaves the try less than 5
+             *     seconds, makes no retry, and the call moves on to the next
+             *     vendor. A stream that sent its first chunk is never retried. 0 or
+             *     absent means two retries, each waiting at most 10 seconds. A
+             *     write that sets a value from 1 to 5000 (it would make no retry)
+             *     or above 240000 (4 minutes, under a proxy's common 300-second
+             *     timeout) on an entry, or sets it on an entry with no `retry`
+             *     rule, is refused; a write that carries the entry's stored value
+             *     unchanged is not, so a model stored with such a value before
+             *     still loads and takes other writes.
              */
             retry_ms?: number;
             prompt_cache_rules?: components["schemas"]["PromptCacheRules"];
@@ -14561,8 +14564,8 @@ export interface components {
          *     itself held the call back (`limited`, `circuit_open`, `rate_limited`):
          *     it waits out `Retry-After` and no vendor was billed. `false` on every other error
          *     of a call: bobr has already tried what its route allows. `false` too
-         *     when a route entry's `retry_ms` ran out in the call, whatever
-         *     the kind. OpenAI's and
+         *     when a route entry's `retry_ms` ran out in the call, stopping a
+         *     retry, whatever the kind. OpenAI's and
          *     Anthropic's own SDKs obey this header before their status rules.
          */
         ShouldRetry: "true" | "false";
