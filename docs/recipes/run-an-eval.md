@@ -130,7 +130,7 @@ jq -c '{status, score: (.summary.candidates[0].score * 100 | round / 100), noise
 {"status":"done","score":0.6<any>,"noise":0.<any>}
 ```
 
-The score is about 0.66 and the noise about 0.08. `--cap 1` keeps the run under 1 USD, below the project's own run cap. The demo's fake vendor flips 3% of its answers by a seeded draw, so repeats differ, and the run answers its items in parallel, so which answer flips, and the last digit, can change from one fresh stack to the next.
+The score is 0.69 and the noise 0.05. `--cap 1` keeps the run under 1 USD, below the project's own run cap. The demo's fake vendor flips 3% of its answers by a seeded draw, so repeats differ. Each draw reads the seed and the request, not the order in which the run's parallel items arrive, so a fresh stack gives the same score and noise.
 
 Then a red candidate that must be worse: the much smaller `tiny-1`.
 
@@ -148,7 +148,7 @@ jq -nc --slurpfile aa "$R/aa.json" --slurpfile red "$R/red.json" '
 {"drop":0.<any>,"noise":<any>,"sees_it":true}
 ```
 
-`tiny-1` scores about 0.17, about 0.5 below the baseline, several times the noise floor, so this eval can see a worse model. When a red candidate lands inside the noise, the eval cannot see the difference you care about: fix the dataset or the scorers before you trust it.
+`tiny-1` scores 0.17, about 0.5 below the baseline, about ten times the noise floor, so this eval can see a worse model. When a red candidate lands inside the noise, the eval cannot see the difference you care about: fix the dataset or the scorers before you trust it.
 
 ## 6. Compare a candidate
 
@@ -178,7 +178,7 @@ jq -r '.diffs[0] | "thinking high is ahead on dev: \(.diff > 0)"' "$R/high-diff.
 thinking high is ahead on dev: true
 ```
 
-On the dev cases thinking `high` labels more tickets right: the difference is about +0.15, its interval about [0.02, 0.28], with about 11 flipped cases. Two or three flipped answers move an interval on 47 cases, so it can touch 0 on another run: the gate on the held-out cases settles it. To see why one case flipped, explain it by its id. The answer holds the ticket's text, so pick the fields you report and never copy the text:
+On the dev cases thinking `high` labels more tickets right: the difference is about +0.19, its interval about [0.06, 0.32], with 11 flipped cases. The interval is a bootstrap seeded by the run's id, so its ends move a little from one run to the next, and on 47 cases two or three flipped answers move it further: the gate on the held-out cases settles it. To see why one case flipped, explain it by its id. The answer holds the ticket's text, so pick the fields you report and never copy the text:
 
 ```sh test
 export CASE=$(jq -r '[.diffs[0].flips[] | select(.split == "dev" and .passes == "model:small-1,thinking=high")][0].case_id' "$R/high-diff.json")
