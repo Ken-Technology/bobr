@@ -149,28 +149,39 @@ func TestRuleAfterAViaChatEntrysRateLimit(t *testing.T) {
 
 // TestSpeedDeclineAnswersTheLastRealError, on the real route engine under Rule as the server wires it: a fast entry
 // whose vendor answers a 4xx declines its speed (core.DeclineSpeed), which only moves the call on to the standard
-// tier and names no field the caller set. When the standard tier is refused before sending (an open circuit or a
-// limit), the call answers the fast vendor's 4xx as the bad_request it was, not unavailable, which the Anthropic route
-// answers 404 and its SDK never retries. When the standard tier answers a request error of its own, the call answers
-// that error, not the fast vendor's as a field the caller set. A route of the fast entry alone answers its 4xx too.
+// tier. A speed decline is not the caller's error, so the call never answers it as one. When the standard tier did
+// not answer (its circuit is open, it is limited, its connection failed), the call answers the standard tier's own
+// error, which says whether to retry. Only a standard tier that answers a request error of its own makes the call
+// answer bad_request. A route of the fast entry alone answers the fast vendor's 4xx as a vendor failure,
+// server_error, which the call routes answer 502, never as the caller's bad_request.
 func TestSpeedDeclineAnswersTheLastRealError(t *testing.T) {
 	speed := &core.VendorError{Kind: core.ErrUnavailable, HTTPStatus: 400, Declined: core.DeclinedSpeed, Message: "fast mode is not supported for this model"}
 	own := &core.VendorError{Kind: core.ErrBadRequest, HTTPStatus: 400, Message: "messages: roles must alternate"}
+	open := &core.VendorError{Kind: core.ErrCircuitOpen, RetryAfter: 30 * time.Second, Message: "bobr: circuit open"}
+	limited := &core.VendorError{Kind: core.ErrLimited, RetryAfter: time.Second, Message: "bobr: limited"}
+	down := &core.VendorError{Kind: core.ErrServer, Message: "connection failed"}
 	fast := rv("v1")
 	fast.Speed = core.SpeedFast
 	cases := []struct {
-		name    string
-		tiers   [][]core.RouteVendor
-		refuse  *core.VendorError // the gate's refusal of v2
-		v2      *core.VendorError // v2's answer when sent
-		message string            // the call's error starts with it
+		name       string
+		tiers      [][]core.RouteVendor
+		refuse     *core.VendorError // the gate's refusal of v2
+		v2         *core.VendorError // v2's answer when sent
+		kind       core.ErrorKind
+		status     int
+		retryAfter time.Duration
+		message    string // the call's error starts with it
 	}{
-		{"the standard tier's circuit is open", [][]core.RouteVendor{{fast}, {rv("v2")}},
-			&core.VendorError{Kind: core.ErrCircuitOpen, RetryAfter: 30 * time.Second, Message: "bobr: circuit open"}, nil, speed.Message},
-		{"the standard tier is limited", [][]core.RouteVendor{{fast}, {rv("v2")}},
-			&core.VendorError{Kind: core.ErrLimited, RetryAfter: time.Second, Message: "bobr: limited"}, nil, speed.Message},
-		{"the standard tier answers a request error", [][]core.RouteVendor{{fast}, {rv("v2")}}, nil, own, own.Message},
-		{"no standard tier", [][]core.RouteVendor{{fast}}, nil, nil, speed.Message},
+		{"the standard tier's circuit is open", [][]core.RouteVendor{{fast}, {rv("v2")}}, open, nil,
+			core.ErrCircuitOpen, 0, open.RetryAfter, open.Message},
+		{"the standard tier is limited", [][]core.RouteVendor{{fast}, {rv("v2")}}, limited, nil,
+			core.ErrLimited, 0, limited.RetryAfter, limited.Message},
+		{"the standard tier's connection failed", [][]core.RouteVendor{{fast}, {rv("v2")}}, nil, down,
+			core.ErrServer, 0, 0, down.Message},
+		{"the standard tier answers a request error", [][]core.RouteVendor{{fast}, {rv("v2")}}, nil, own,
+			core.ErrBadRequest, 400, 0, own.Message},
+		{"no standard tier", [][]core.RouteVendor{{fast}}, nil, nil,
+			core.ErrServer, 400, 0, speed.Message},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -186,9 +197,10 @@ func TestSpeedDeclineAnswersTheLastRealError(t *testing.T) {
 			err := route.Rule(&route.Engine{Gate: g, Rand: func() float64 { return 0 }}).Do(context.Background(), snap, r,
 				core.RouteHints{}, f.send, func(core.Attempt) {})
 			var ve *core.VendorError
-			if !errors.As(err, &ve) || ve.Kind != core.ErrBadRequest || ve.Declined != "" || ve.HTTPStatus != 400 ||
-				!strings.HasPrefix(ve.Message, c.message) {
-				t.Fatalf("err %#v, want bad_request 400 with no Declined, its message from %q", err, c.message)
+			if !errors.As(err, &ve) || ve.Kind != c.kind || ve.Declined != "" || ve.HTTPStatus != c.status ||
+				ve.RetryAfter != c.retryAfter || !strings.HasPrefix(ve.Message, c.message) {
+				t.Fatalf("err %#v, want %s %d with no Declined, Retry-After %v, its message from %q", err, c.kind, c.status,
+					c.retryAfter, c.message)
 			}
 			if speed.Kind != core.ErrUnavailable || speed.Declined != core.DeclinedSpeed {
 				t.Fatalf("the attempt's own error changed: %#v", speed)

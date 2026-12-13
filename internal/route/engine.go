@@ -429,20 +429,26 @@ func hasVendor(route []core.Tier) bool {
 
 // callErr keeps what the call's error is made of: why each reported attempt
 // failed, the last reported error, the last error of an attempt that was sent,
+// the last speed decline (core.DeclineSpeed), which last and lastSent leave out,
 // and what decides whether it keeps the field a vendor declined (Declines).
 type callErr struct {
 	tried    []string
 	last     *core.VendorError
 	lastSent *core.VendorError
+	speed    *core.VendorError
 	budgets  *retryBudgets // whether a route vendor's retry_ms ran out (VendorError.Waited)
 	Declines
 }
 
 func (c *callErr) add(att core.Attempt, sent bool) {
 	c.tried = append(c.tried, att.Target.Vendor+": "+string(att.Err.Kind))
-	c.last = att.Err
-	if sent {
-		c.lastSent = att.Err
+	switch {
+	case att.Err.Declined == core.DeclinedSpeed:
+		c.speed = att.Err
+	case sent:
+		c.last, c.lastSent = att.Err, att.Err
+	default:
+		c.last = att.Err
 	}
 	c.Add(att.Err)
 }
@@ -522,8 +528,10 @@ func (d *Declines) Apply(err error) error {
 // It carries Waited when a route vendor's retry_ms ran out in the call, whatever ended it.
 //
 // A speed decline (core.DeclineSpeed) is bobr's reading of a vendor's 4xx to a fast entry, made only to move the
-// call on to a standard tier. When it is the error the call would answer, the call answers the vendor's bad_request
-// it was instead: the request may be at fault, and no field the caller set was declined.
+// call on to a standard tier. It is not the caller's error, so the call never answers it while another attempt
+// failed: the standard tier's own error wins, sent or not, so a standard tier whose circuit is open or that is limited
+// answers that, which says when to retry. A call whose every attempt declined its speed answers the last decline as
+// a vendor failure, server_error: the vendor refused bobr's fast mode, not a field the caller set.
 //
 // It keeps the field a vendor declined (Declined), which the caller's answer
 // depends on, only when no other attempt is open: every vendor the route
@@ -537,17 +545,17 @@ func (c *callErr) err() error {
 	if e == nil {
 		e = c.last
 	}
+	if e == nil && c.speed != nil {
+		failed := *c.speed
+		failed.Kind, failed.Declined = core.ErrServer, ""
+		e = &failed
+	}
 	if e == nil {
 		return &core.VendorError{Kind: core.ErrServer, Message: "bobr: no attempt was made"}
 	}
 	keep := c.keep()
 	if keep {
 		e = c.declined
-	}
-	if e.Declined == core.DeclinedSpeed {
-		bad := *e
-		bad.Kind, bad.Declined = core.ErrBadRequest, ""
-		e = &bad
 	}
 	waited := c.budgets.spent()
 	if len(c.tried) < 2 && (keep || e.Declined == "") && !waited {
