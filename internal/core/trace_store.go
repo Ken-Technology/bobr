@@ -18,8 +18,8 @@ type TraceStore interface {
 	// has capture off. A span of such a trace that came with capture on goes through filter (nil keeps none of the
 	// fields an app can write free text into) and is stored with capture off and no text, and its text is deleted. A
 	// trace it turns capture off is recorded, pending, with the spans; then what that trace stored before goes through
-	// capture off as ApplyCaptureOff gives it, in small transactions while ctx lasts. A cleanup that runs out of time
-	// stays pending for PendingCaptureOff, and PutSpans still answers the spans stored.
+	// capture off as ApplyCaptureOff gives it, in small transactions for at most a second and while ctx lasts. A
+	// cleanup that runs out of time stays pending for PendingCaptureOff, and PutSpans still answers the spans stored.
 	PutSpans(ctx context.Context, spans []SpanRecord, filter func(*SpanRecord)) (inserted int, err error)
 	// TraceSpans answers the stored spans of one trace. Task 41.
 	TraceSpans(ctx context.Context, project, traceID string) ([]SpanRecord, error)

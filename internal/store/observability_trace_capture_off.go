@@ -28,8 +28,9 @@ import (
 // What the trace stored before it turned capture off is cleaned in transactions of at most 1,000 spans and 1,000
 // captures each (captureOffBatch), never in one: a trace may hold 100,000 spans, and a transaction that rewrote them
 // all would outlast the request, roll back, and start over on every retry. The record stays pending until the last
-// of them; the write that turned the trace capture off runs them while its request lasts, and the job
-// observability.capture_off finishes the rest. Meanwhile every later write already finds the trace capture off.
+// of them; the write that turned the trace capture off runs them for up to a second (captureOffRequestBudget), and
+// the job observability.capture_off finishes the rest. Meanwhile every later write already finds the trace capture
+// off.
 
 // cleanBatch is the most spans, and the most captures of the trace's calls, one cleanup transaction takes.
 const cleanBatch = 1000
