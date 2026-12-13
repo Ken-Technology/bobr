@@ -463,6 +463,15 @@ type RouteVendor struct {
 	// deadline. For a stream it runs up to the first chunk. A write sets at
 	// most MaxTimeoutMS.
 	TimeoutMS int `json:"timeout_ms,omitempty"`
+	// FirstTokenMS bounds how long a streamed attempt at this vendor may go before its first content (text or a
+	// tool call delta). Nothing has gone to the caller by then, so a breach is a timeout the route's rules handle as
+	// any other: the same vendor retries, or the next one runs. 0 means no bound of its own. Calls that are not
+	// streamed ignore it. A write sets at most MaxTimeoutMS, and below TimeoutMS when that is set.
+	FirstTokenMS int `json:"first_token_ms,omitempty"`
+	// IdleMS bounds each gap between two chunks of a streamed attempt at this vendor once its first content went to
+	// the caller: a longer gap ends the stream with a timeout, and no other vendor runs. 0 means only the server's
+	// idle timeout. Calls that are not streamed ignore it. A write sets at most MaxTimeoutMS.
+	IdleMS int `json:"idle_ms,omitempty"`
 	// RetryMS is how long this entry's retries (an On rule that says ActionRetry) may go on in one live call: wall
 	// time from the entry's first try, its tries and the waits between them together, and never past MaxRetryMS from
 	// the call's first try. Set, the retries have no count limit: the backoff starts at 1 s and doubles up to 30 s, a
@@ -1248,6 +1257,16 @@ func (rv *RouteVendor) validate(p *problems, field string) {
 	}
 	if rv.TimeoutMS < 0 {
 		p.add(field+".timeout_ms", "must be >= 0")
+	}
+	// The stream bounds are new, so no model was stored out of their bounds: the spec checks them whole.
+	switch {
+	case rv.FirstTokenMS < 0 || rv.FirstTokenMS > MaxTimeoutMS:
+		p.add(field+".first_token_ms", "must be from 0 (none) to %d (one hour), got %d", MaxTimeoutMS, rv.FirstTokenMS)
+	case rv.FirstTokenMS > 0 && rv.TimeoutMS > 0 && rv.FirstTokenMS >= rv.TimeoutMS:
+		p.add(field+".first_token_ms", "must be below timeout_ms (%d), which bounds the same wait, got %d", rv.TimeoutMS, rv.FirstTokenMS)
+	}
+	if rv.IdleMS < 0 || rv.IdleMS > MaxTimeoutMS {
+		p.add(field+".idle_ms", "must be from 0 (none) to %d (one hour), got %d", MaxTimeoutMS, rv.IdleMS)
 	}
 	switch {
 	case rv.RetryMS < 0:

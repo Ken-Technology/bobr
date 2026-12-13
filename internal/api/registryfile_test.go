@@ -212,7 +212,7 @@ func registryfileJSON(t *testing.T, v any) string {
 func TestApplyRoundTripAndPrune(t *testing.T) {
 	srv := registryfileSlice(t)
 	model := `{"types":["chat"],"capabilities":{"thinking_levels":["low","medium","high"]},"price":{"input":1,"output":2},` +
-		`"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"small-1","capabilities":{"thinking_levels":["high"]},"timeout_ms":30000}]},` +
+		`"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"small-1","capabilities":{"thinking_levels":["high"]},"timeout_ms":30000,"first_token_ms":3000,"idle_ms":10000}]},` +
 		`{"vendors":[{"vendor":"fake-b","vendor_model":"small-1"}]}]}`
 	if resp, body := srv.Do(t, "PUT", "/admin/v1/objects/model/small-1", `{"spec":`+model+`}`, core.HeaderReason, "test"); resp.StatusCode != http.StatusOK {
 		t.Fatalf("put small-1: %d %s", resp.StatusCode, body)
@@ -224,8 +224,9 @@ func TestApplyRoundTripAndPrune(t *testing.T) {
 	}
 	for _, d := range docs {
 		if d.Kind == core.KindModel && (!strings.Contains(string(d.Spec), `"timeout_ms":30000`) ||
+			!strings.Contains(string(d.Spec), `"first_token_ms":3000`) || !strings.Contains(string(d.Spec), `"idle_ms":10000`) ||
 			!strings.Contains(string(d.Spec), `"capabilities":{"thinking_levels":["high"]}`)) {
-			t.Fatalf("export lacks the route vendor's timeout or capabilities: %s\n%s", d.Spec, exported)
+			t.Fatalf("export lacks the route vendor's timeouts or capabilities: %s\n%s", d.Spec, exported)
 		}
 	}
 
@@ -363,6 +364,10 @@ func TestApplyBadBodies(t *testing.T) {
 		{"application/json", `[{"kind":"group","name":"a","spec":{}},{"kind":"group","name":"a","spec":{}}]`, "group a appears twice"},
 		{"application/json", `[{"kind":"model","name":"small-1","spec":{"types":["chat"],` + route + `,"colour":"red"}}]`, "model small-1: "},
 		{"application/json", `[{"kind":"group","name":"a","spec":{},"extra":1}]`, "extra"},
+		{"application/json", `[{"kind":"model","name":"small-1","spec":{"types":["chat"],"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"small-1","timeout_ms":2000,"first_token_ms":2000}]}]}}]`,
+			"route[0].vendors[0].first_token_ms: must be below timeout_ms (2000)"},
+		{"application/json", `[{"kind":"model","name":"small-1","spec":{"types":["chat"],"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"small-1","idle_ms":0.5}]}]}}]`,
+			"idle_ms"},
 		{"application/json", `{"kind":"group"}`, "JSON array"},
 		{"application/yaml", "kind: group\nname: a\nspec: {}\n---\nkinds: group\n", "document 2: "},
 		{"application/yaml", "kind: [\n", "document 1: "},

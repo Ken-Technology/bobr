@@ -80,6 +80,12 @@ var (
 // errFirstToken ends an attempt that sent no content within the caller's first-token deadline.
 var errFirstToken = errors.New("no content within " + core.HeaderFirstTokenDeadline)
 
+// errRouteFirstToken ends an attempt that sent no content within the route vendor's first_token_ms.
+var errRouteFirstToken = errors.New("no content within the route vendor's first_token_ms")
+
+// routeIdle names the route vendor's idle_ms in the error of a stream it ended.
+const routeIdle = "the route vendor's idle_ms"
+
 // defaultStreamIdle is the idle timeout when Parts.StreamIdleTimeout is 0.
 const defaultStreamIdle = 60 * time.Second
 
@@ -89,12 +95,14 @@ const defaultStreamIdle = 60 * time.Second
 // Chunks with no content (a role, reasoning, usage only) are held until the first chunk with content (text or
 // a tool call delta). That chunk commits the attempt: sink.Begin, then the held chunks and every later one go to
 // sink.Chunk in order. A failure before it leaves the attempt uncommitted, so the router may try another vendor.
-// Until commit, the shortest of the route vendor's timeout_ms, the call's first-token deadline and the route's
-// reserve for its last tier (core.ReserveAt) bounds the attempt; after it only the call's deadline does. The
-// router's own deadline on ctx is dropped, so a long answer is never cut at timeout_ms or at the reserve. The
-// server's idle timeout bounds every wait for a chunk, the first included: that
-// wait starts before ChatStream, which waits on the vendor too. The call's idle deadline, when shorter, bounds each
-// gap between two chunks, so it starts at the vendor's first one.
+// Until commit, the shortest of the route vendor's timeout_ms, its first_token_ms, the call's first-token deadline
+// and the route's reserve for its last tier (core.ReserveAt) bounds the attempt; after it only the call's deadline
+// does. When it passes, the attempt's context is canceled, which ends the vendor's request, and the attempt fails
+// uncommitted with a timeout, so the router may try another vendor. The router's own deadline on ctx is dropped, so
+// a long answer is never cut at timeout_ms or at the reserve. The server's idle timeout bounds every wait for a
+// chunk, the first included: that wait starts before ChatStream, which waits on the vendor too. The call's idle
+// deadline, when shorter, bounds each gap between two chunks, so it starts at the vendor's first one. The route
+// vendor's idle_ms, when shorter than both, bounds each gap after commit.
 //
 // A panic in the adapter's stream or in the sink ends the attempt as a server_error, committed or not, so the
 // attempt's row is written and the inbound route ends the stream with its error event. Only the panic's type and
@@ -108,6 +116,9 @@ func (a *API) sendStream(ctx, call context.Context, ad core.Adapter, t core.Targ
 	defer stopCall()
 	var noContent *time.Timer
 	first, firstCause := routeTimeout(t.Route.TimeoutMS), errNoContent
+	if ft := routeTimeout(t.Route.FirstTokenMS); ft > 0 && (first <= 0 || ft < first) {
+		first, firstCause = ft, errRouteFirstToken
+	}
 	if lim.FirstToken > 0 && (first <= 0 || lim.FirstToken < first) {
 		first, firstCause = lim.FirstToken, errFirstToken
 	}
@@ -126,7 +137,7 @@ func (a *API) sendStream(ctx, call context.Context, ad core.Adapter, t core.Targ
 	}
 	idleTimer := time.AfterFunc(idle, func() { cancel(errIdle) })
 	defer idleTimer.Stop()
-	callerIdle := false // true once the call's shorter idle deadline is the bound
+	idleFrom := "" // what set the idle bound when not the server: the call's idle deadline or the route vendor's idle_ms
 
 	// What the stream said so far.
 	var (
@@ -181,7 +192,7 @@ func (a *API) sendStream(ctx, call context.Context, ad core.Adapter, t core.Targ
 		c, err := st.Next(sctx)
 		idleTimer.Stop()
 		if err == nil && lim.Idle > 0 && lim.Idle < idle {
-			idle, callerIdle = lim.Idle, true // the gap between two chunks: it starts at the vendor's first one
+			idle, idleFrom = lim.Idle, core.HeaderIdleDeadline // the gap between two chunks: it starts at the vendor's first one
 		}
 		if err == io.EOF {
 			break
@@ -251,6 +262,9 @@ func (a *API) sendStream(ctx, call context.Context, ad core.Adapter, t core.Targ
 			}
 			err := sink.Begin(start)
 			out.Committed, out.TTFT, out.FirstChunkAt = true, time.Since(began), a.p.Clock.Now()
+			if ri := routeTimeout(t.Route.IdleMS); ri > 0 && ri < idle {
+				idle, idleFrom = ri, routeIdle // the gaps after the first content, which no other vendor can replace
+			}
 			if err != nil {
 				out.Err = gone()
 				break
@@ -275,8 +289,8 @@ func (a *API) sendStream(ctx, call context.Context, ad core.Adapter, t core.Targ
 	if out.Err != nil && sctx.Err() != nil {
 		cause := context.Cause(sctx)
 		out.Err = streamTimeoutError(cause, idle)
-		if callerIdle && errors.Is(cause, errIdle) {
-			out.Err.Message += " (" + core.HeaderIdleDeadline + ")"
+		if idleFrom != "" && errors.Is(cause, errIdle) {
+			out.Err.Message += " (" + idleFrom + ")"
 		}
 	}
 	if out.Err == nil && !out.Committed {
@@ -411,6 +425,8 @@ func streamTimeoutError(cause error, idle time.Duration) *core.VendorError {
 		return &core.VendorError{Kind: core.ErrTimeout, Message: "bobr: no content within the route vendor's timeout_ms"}
 	case errors.Is(cause, errFirstToken):
 		return &core.VendorError{Kind: core.ErrTimeout, Message: "bobr: no content within " + core.HeaderFirstTokenDeadline}
+	case errors.Is(cause, errRouteFirstToken):
+		return &core.VendorError{Kind: core.ErrTimeout, Message: "bobr: no content within the route vendor's first_token_ms"}
 	case errors.Is(cause, errIdle):
 		return &core.VendorError{Kind: core.ErrTimeout, Message: "bobr: the stream sent nothing for " + idle.String()}
 	case errors.Is(cause, core.ErrReserve):
