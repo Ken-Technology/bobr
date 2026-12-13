@@ -146,9 +146,132 @@ func TestFastEntryNeedsAHostThatTakesIt(t *testing.T) {
 	wantRow(t, fastRow(t, s, callID), "fake-a", fastCostUSD, core.CostPriceTable, core.SpeedFast)
 }
 
+// An AI-SDK gateway's answer to a fast entry, in the shape the gateway sends it (fakevendor.GatewayChat): the
+// provider_metadata that says the speed sits inside the choice, and a stream's last chunk carries it with the finish
+// reason and the usage. The call bills the entry's fast price from the price table and its row says speed fast,
+// streamed or not. An answer that says it ran at the standard speed, or carries no provider_metadata at all, bills
+// the model's price and its row says speed standard: only the answer's own word bills the fast rate. The gateway's
+// own usage.cost is not read on a vendor without cost_field. A money rule.
+func TestFastEntryBillsTheGatewaysAnswer(t *testing.T) {
+	s := newFastSetup(t)
+	s.putModel(t, "small-1", fastModel("fake-a", "claude"))
+	for _, c := range []struct {
+		name, speed string // speed is the one the answer says, "" for no provider_metadata
+		stream      bool
+		usd         float64
+		want        string
+	}{
+		{"stream", core.SpeedFast, true, fastCostUSD, core.SpeedFast},
+		{"stream, no provider_metadata", "", true, syncCostUSD, core.SpeedStandard},
+		{"stream at the standard speed", core.SpeedStandard, true, syncCostUSD, core.SpeedStandard},
+		{"chat", core.SpeedFast, false, fastCostUSD, core.SpeedFast},
+		{"chat, no provider_metadata", "", false, syncCostUSD, core.SpeedStandard},
+		{"chat at the standard speed", core.SpeedStandard, false, syncCostUSD, core.SpeedStandard},
+	} {
+		body := `{"model":"small-1","messages":[{"role":"user","content":"Say hi"}]}`
+		reply := fakevendor.Reply{Body: fakevendor.GatewayChat(false, c.speed)}
+		if c.stream {
+			body = `{"model":"small-1","stream":true,"messages":[{"role":"user","content":"Say hi"}]}`
+			reply = fakevendor.Reply{Stream: &fakevendor.StreamReply{Raw: fakevendor.GatewayChat(true, c.speed)}}
+		}
+		s.a.Script(reply)
+		callID := fastChat(t, s, body, "fake-a")
+		t.Run(c.name, func(t *testing.T) {
+			wantRow(t, fastRow(t, s, callID), "fake-a", c.usd, core.CostPriceTable, c.want)
+		})
+	}
+}
+
+// A fast entry's stream bills at the last speed it says, wherever that sits against its usage: a usage on its own
+// chunk before the chunk that says the speed, or a usage on every chunk with the last one saying another speed than
+// the first. So does one the connection cuts after a chunk says another speed than its usage's: the row is an
+// error, billed at the speed said last. The usage is counted once, in the row and in the caller's stream, which
+// gets it once at the end of a stream that ended well and never on one that broke. A money rule.
+func TestFastStreamBillsItsLastSpeed(t *testing.T) {
+	s := newFastSetup(t)
+	s.putModel(t, "small-1", fastModel("fake-a", "claude"))
+	const usage = `,"usage":{"prompt_tokens":12,"completion_tokens":5,"total_tokens":17}`
+	ev := func(choices, tail string) string {
+		return `data: {"id":"gen-1","object":"chat.completion.chunk","model":"small-1","choices":[` + choices + `]` + tail + `}` + "\n\n"
+	}
+	choice := func(delta, finish string) string {
+		return `{"index":0,"delta":{` + delta + `},"finish_reason":` + finish + `}`
+	}
+	said := func(speed string) string {
+		return `"provider_metadata":{"gateway":{"routing":{"speed":"` + speed + `"}}}`
+	}
+	const done = "data: [DONE]\n\n"
+	for _, c := range []struct {
+		name, raw string
+		status    string // the row's: ok, or error for a stream the connection cuts
+		usd       float64
+		want      string
+	}{
+		{"the usage on its own chunk, then a chunk that says standard",
+			ev(choice(`"role":"assistant","content":"Hi.",`+said("fast"), "null"), "") + ev(choice("", `"stop"`), "") + ev("", usage) +
+				ev(choice(said("standard"), "null"), "") + done, "ok", syncCostUSD, core.SpeedStandard},
+		{"the usage on its own chunk, then a chunk that says fast",
+			ev(choice(`"role":"assistant","content":"Hi."`, "null"), "") + ev(choice("", `"stop"`), "") + ev("", usage) +
+				ev(choice(said("fast"), "null"), "") + done, "ok", fastCostUSD, core.SpeedFast},
+		{"the usage on every chunk, the last says standard",
+			ev(choice(`"role":"assistant","content":"Hi.",`+said("fast"), "null"), usage) + ev(choice(said("standard"), `"stop"`), usage) + done,
+			"ok", syncCostUSD, core.SpeedStandard},
+		{"the usage on every chunk, the last says fast",
+			ev(choice(`"role":"assistant","content":"Hi.",`+said("standard"), "null"), usage) + ev(choice(said("fast"), `"stop"`), usage) + done,
+			"ok", fastCostUSD, core.SpeedFast},
+		{"fast with the usage, then a chunk that says standard, then the connection drops",
+			ev(choice(`"role":"assistant","content":"Hi.",`+said("fast"), "null"), usage) + ev(choice(said("standard"), "null"), ""),
+			"error", syncCostUSD, core.SpeedStandard},
+		{"standard with the usage, then a chunk that says fast, then the connection drops",
+			ev(choice(`"role":"assistant","content":"Hi.",`+said("standard"), "null"), usage) + ev(choice(said("fast"), "null"), ""),
+			"error", fastCostUSD, core.SpeedFast},
+	} {
+		s.a.Script(fakevendor.Reply{Stream: &fakevendor.StreamReply{Raw: c.raw}})
+		resp, out := s.srv.Do(t, "POST", "/v1/chat/completions",
+			`{"model":"small-1","stream":true,"stream_options":{"include_usage":true},"messages":[{"role":"user","content":"Say hi"}]}`,
+			core.HeaderOperation, "support.reply")
+		if resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderVendor) != "fake-a" {
+			t.Fatalf("%s: answer %d from %q, want 200 from fake-a: %s", c.name, resp.StatusCode, resp.Header.Get(core.HeaderVendor), out)
+		}
+		callID := resp.Header.Get(core.HeaderCallID)
+		t.Run(c.name, func(t *testing.T) {
+			row := fastRow(t, s, callID)
+			if row.Vendor != "fake-a" || row.Status != c.status || row.CostSource != core.CostPriceTable || math.Abs(row.CostUSD-c.usd) > 1e-12 ||
+				row.Usage.Facts[core.FactSpeed] != c.want || row.Usage.InputTokens != 12 || row.Usage.OutputTokens != 5 {
+				t.Errorf("row %s %s %g from %s, usage %+v: want fake-a %s at %g from %s, 12/5 tokens, speed %q", row.Vendor, row.Status,
+					row.CostUSD, row.CostSource, row.Usage, c.status, c.usd, core.CostPriceTable, c.want)
+			}
+			wantUsage := map[string]int{"ok": 1, "error": 0}[c.status]
+			if n := strings.Count(string(out), `"usage"`); n != wantUsage || (n == 1 && !strings.Contains(string(out), `"prompt_tokens":12,"completion_tokens":5,`)) {
+				t.Errorf("the caller's stream has %d usages, want %d of 12/5 tokens: %s", n, wantUsage, out)
+			}
+		})
+	}
+}
+
+// A fast entry's stream that breaks before its last chunk, the one an AI-SDK gateway says the speed and the usage
+// on, never said its speed: it is booked at the model's price, the standard rate, on bobr's estimate of its usage,
+// and its row says speed standard.
+func TestBrokenFastStreamBillsStandard(t *testing.T) {
+	s := newFastSetup(t)
+	s.putModel(t, "small-1", fastModel("fake-a", "claude"))
+	whole := fakevendor.GatewayChat(true, core.SpeedFast)
+	cut := whole[:strings.Index(whole, `"finish_reason":"stop"`)]
+	cut = cut[:strings.LastIndex(cut, "data: ")] // the chunks before the last, then the connection drops
+	s.a.Script(fakevendor.Reply{Stream: &fakevendor.StreamReply{Raw: cut}})
+	callID := fastChat(t, s, `{"model":"small-1","stream":true,"messages":[{"role":"user","content":"Say hi"}]}`, "fake-a")
+	row := fastRow(t, s, callID)
+	standard := float64(row.Usage.InputTokens)*1e-6 + float64(row.Usage.OutputTokens)*2e-6
+	if row.Status != "error" || row.CostSource != core.CostEstimate || row.Usage.Facts[core.FactSpeed] != core.SpeedStandard ||
+		row.Usage.OutputTokens == 0 || math.Abs(row.CostUSD-standard) > 1e-12 {
+		t.Errorf("row %s %g from %s, usage %+v: want an error at the standard rate's %g, an estimate, speed standard",
+			row.Status, row.CostUSD, row.CostSource, row.Usage, standard)
+	}
+}
+
 // A fast entry whose answer does not say it ran fast, as a host answers for a model with no fast tier, bills at the
 // model's price, the standard rate, streamed or not, and its row says speed standard. A cost the vendor reports
-// still wins. A money rule.
+// still wins, whatever the speed, and is read from the gateway's own answer, streamed or not. A money rule.
 func TestFastEntryServedStandardBillsStandard(t *testing.T) {
 	s := newFastSetup(t)
 	for _, c := range []struct{ name, model, vendor, body string }{
@@ -178,6 +301,17 @@ func TestFastEntryServedStandardBillsStandard(t *testing.T) {
 		callID := fastChat(t, s, `{"model":"small-1","messages":[{"role":"user","content":"Say hi"}]}`, "fake-a")
 		want := map[string]string{"standard": core.SpeedStandard, "": core.SpeedFast}[speed]
 		wantRow(t, fastRow(t, s, callID), "fake-a", cost, core.CostVendorReported, want)
+	}
+	for _, stream := range []bool{false, true} {
+		body := `{"model":"small-1","messages":[{"role":"user","content":"Say hi"}]}`
+		reply := fakevendor.Reply{Body: fakevendor.GatewayChat(false, core.SpeedFast)}
+		if stream {
+			body = `{"model":"small-1","stream":true,"messages":[{"role":"user","content":"Say hi"}]}`
+			reply = fakevendor.Reply{Stream: &fakevendor.StreamReply{Raw: fakevendor.GatewayChat(true, core.SpeedFast)}}
+		}
+		s.a.Script(reply)
+		callID := fastChat(t, s, body, "fake-a")
+		wantRow(t, fastRow(t, s, callID), "fake-a", 0.000296, core.CostVendorReported, core.SpeedFast)
 	}
 }
 

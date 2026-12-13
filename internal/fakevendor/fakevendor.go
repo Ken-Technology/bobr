@@ -42,7 +42,8 @@ type Reply struct {
 	// Speed is the speed a built chat answer says it was served at. "" answers at the speed the request asked
 	// for (servedSpeed), as a vendor with a fast mode does; "standard" answers at the standard speed whatever was
 	// asked, as for a model with no fast tier. Anthropic's answer says it in usage.speed; an OpenAI-format answer
-	// sets provider_metadata.gateway.routing.speed only when it is fast, as an AI-SDK gateway does.
+	// sets provider_metadata.gateway.routing.speed, inside the choice, only when it is fast (gatewayMetadata). An
+	// answer that says standard is GatewayChat's, scripted as a Body or a Stream's Raw.
 	Speed string
 }
 
@@ -68,7 +69,8 @@ func servedSpeed(body []byte, r Reply) string {
 }
 
 // gatewayMetadata is the provider_metadata an AI-SDK gateway answers for a call served at speed: the routing speed
-// when it is fast, else nil (none).
+// when it is fast, else nil (none), as a host may answer. The gateway puts it inside the choice: in
+// choices[].message of an answer, and in choices[].delta of a stream's last chunk.
 func gatewayMetadata(speed string) any {
 	if speed != "fast" {
 		return nil

@@ -36,8 +36,6 @@ type streamChunk struct {
 	Model   string         `json:"model"`
 	Choices []streamChoice `json:"choices"`
 	Usage   any            `json:"usage,omitempty"`
-	// ProviderMetadata is on the last chunk of a call an AI-SDK gateway served fast (gatewayMetadata).
-	ProviderMetadata any `json:"provider_metadata,omitempty"`
 }
 
 type streamChoice struct {
@@ -50,6 +48,8 @@ type streamChoice struct {
 type streamDelta struct {
 	Role    string  `json:"role,omitempty"`
 	Content *string `json:"content,omitempty"`
+	// ProviderMetadata is in the delta of the last chunk of a call an AI-SDK gateway served fast (gatewayMetadata).
+	ProviderMetadata any `json:"provider_metadata,omitempty"`
 }
 
 // answerOpenAIStream writes a streamed chat completion in OpenAI's format.
@@ -123,9 +123,19 @@ func answerOpenAIStream(w http.ResponseWriter, req Request, r Reply) {
 	if sr.BreakAfter > 0 {
 		return
 	}
-	metadata := gatewayMetadata(servedSpeed(req.Body, r))
-	if !in.StreamOptions.IncludeUsage {
-		head.ProviderMetadata = metadata // the last chunk is the finish chunk
+	if metadata := gatewayMetadata(servedSpeed(req.Body, r)); metadata != nil {
+		// An AI-SDK gateway ends in one chunk: the finish reason, the provider_metadata in its delta, and the usage
+		// when asked for.
+		c := head
+		c.Choices = []streamChoice{{Delta: streamDelta{ProviderMetadata: metadata}, FinishReason: &finish}}
+		if in.StreamOptions.IncludeUsage {
+			c.Usage = openAIUsage(r.Usage)
+		}
+		if b, _ := json.Marshal(c); !send(b) {
+			return
+		}
+		send([]byte("[DONE]"))
+		return
 	}
 	if !delta(streamDelta{}, &finish) {
 		return
@@ -133,7 +143,7 @@ func answerOpenAIStream(w http.ResponseWriter, req Request, r Reply) {
 	if in.StreamOptions.IncludeUsage {
 		c := head
 		c.Choices = []streamChoice{}
-		c.Usage, c.ProviderMetadata = openAIUsage(r.Usage), metadata
+		c.Usage = openAIUsage(r.Usage)
 		b, _ := json.Marshal(c)
 		if !send(b) {
 			return

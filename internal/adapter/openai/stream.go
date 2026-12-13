@@ -92,9 +92,29 @@ type chatStream struct {
 	outBytes       int    // the streamed text, and each tool call's name and arguments
 	reasoningBytes int    // the streamed reasoning text
 
-	// fast is set for a fast route entry: each chunk is read for the speed it was served at (servedFast), and once
-	// one says fast, the usage of that chunk and of every later one carries the fact.
-	fast, sawFast bool
+	// fast is set for a fast route entry. Each chunk is read for the speed it says it was served at (servedSpeed),
+	// and speed is the last one said. Every usage the stream returns carries the fact speed it bills at (markSpeed),
+	// which marked holds, and last is the last such usage: a chunk that says another speed after it carries it again
+	// with that speed (event), so a stream that breaks later still bills the last speed it said.
+	fast   bool
+	speed  string
+	marked string
+	last   *core.Usage
+}
+
+// markSpeed sets the fact speed on u, a usage of a fast entry's stream: fast when the last chunk so far that said a
+// speed said fast (servedFast), else standard. Every usage carries it, so the stream's last word wins (the pipeline
+// keeps each fact's last value).
+func (s *chatStream) markSpeed(u *core.Usage) {
+	if !s.fast {
+		return
+	}
+	s.marked = core.SpeedStandard
+	if servedFast(s.speed) {
+		s.marked = core.SpeedFast
+	}
+	base.MarkSpeed(u, s.marked)
+	s.last = u
 }
 
 var _ core.Stream = (*chatStream)(nil)
@@ -163,9 +183,7 @@ func (s *chatStream) end() (*core.Chunk, error) {
 	s.done = true
 	if s.count && !s.sawUsage {
 		u := countedUsage(s.inBytes, s.outBytes, s.reasoningBytes)
-		if s.sawFast {
-			base.MarkServedFast(u)
-		}
+		s.markSpeed(u)
 		return &core.Chunk{Usage: u}, nil
 	}
 	return nil, io.EOF
@@ -203,17 +221,24 @@ func (s *chatStream) event(data []byte) (*core.Chunk, error) {
 	for _, tc := range c.ToolCalls { // a tool call is output too
 		s.outBytes += len(tc.Name) + len(tc.Arguments)
 	}
-	if s.fast && !s.sawFast {
-		s.sawFast = servedFast(data)
+	if s.fast {
+		if said := servedSpeed(data); said != "" {
+			s.speed = said
+		}
 	}
 	if c.Usage != nil {
 		s.sawUsage = true
 		if s.costField == core.DialectOpenRouter {
 			c.Usage.VendorCostUSD = vendorCost(data)
 		}
-		if s.sawFast {
-			base.MarkServedFast(c.Usage)
-		}
+		s.markSpeed(c.Usage)
+	} else if s.last != nil && servedFast(s.speed) != (s.marked == core.SpeedFast) {
+		// A chunk that says another speed than the last usage bills carries that usage again with the speed it says,
+		// so a stream that breaks later still bills it. The counts and the cost are the same, and the stream's merge
+		// keeps the higher of each count, so nothing is counted twice; only the fact changes, in a map of its own.
+		u := *s.last
+		c.Usage = &u
+		s.markSpeed(c.Usage)
 	}
 	if c.FinishReason != "" {
 		s.sawFinish = true

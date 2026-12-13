@@ -53,10 +53,16 @@ func CallerProviderOptions(v json.RawMessage) (out json.RawMessage, ok bool) {
 // MarkServedFast sets the fact speed fast (core.FactSpeed) on u, whose answer says it ran in fast mode. It never
 // changes the map u had, which another usage may share.
 func MarkServedFast(u *core.Usage) {
+	MarkSpeed(u, core.SpeedFast)
+}
+
+// MarkSpeed sets the fact speed (core.FactSpeed) on u to speed, as MarkServedFast does: for a stream whose every
+// usage says the speed, so the last one it sends wins.
+func MarkSpeed(u *core.Usage, speed string) {
 	facts := maps.Clone(u.Facts)
 	if facts == nil {
 		facts = map[string]string{}
 	}
-	facts[core.FactSpeed] = core.SpeedFast
+	facts[core.FactSpeed] = speed
 	u.Facts = facts
 }
