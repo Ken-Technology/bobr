@@ -157,7 +157,7 @@ sends an animated GIF call with `"providerOptions": {"gateway": {"disallowPrompt
 bobr: the request writes providerOptions.openai.outputFormat, which a privacy claim sets to another value: the call was not sent
 ```
 
-An image call's optional fields, `output_compression` (or `providerOptions.<maker>.outputCompression`), `moderation`, `style` and `user`, are the exception: when a claim sets one, the claim's value is sent and the caller's is left out, so the call is neither refused nor sent the caller's value ([Images](adapters/types.md#image-output-options)). Every other call type compares a top-level field whole.
+On `openai`, an image call's optional fields, `output_compression`, `moderation` and `style` (or `providerOptions.<maker>.outputCompression`, `.moderation` and `.style`) and `user`, are the exception: when a claim sets one, the claim's value is sent and the caller's is left out, so the call is neither refused nor sent the caller's value ([Images](adapters/types.md#image-output-options)). That rule is `openai`'s alone: `mapped` compares those fields as it does every other, so a mapping that writes `req.user` to a `user` the claim sets to another value is refused. Every other call type compares a top-level field whole.
 
 On a [realtime socket](realtime.md#privacy), bobr sends a `request` claim's body fields as query parameters, or at the top level of the voice agent's first message, its `Settings`, and refuses or closes the socket rather than relay it without them.
 
