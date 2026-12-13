@@ -275,7 +275,7 @@ func TestRulesRoute(t *testing.T) {
 
 	full := `[{"body":"{}","contains":"a","delay":"1ms","fields":{"dimensions":"8"},"finish_reason":"length",` +
 		`"flip":{"share":0.5,"text":"w"},"headers":{"X-A":"b"},"model":"e-1","path":"/v1/embeddings","retry_after":"2",` +
-		`"status":503,"stream":{"break_after":1,"gap":"2ms","pieces":["p"]},"text":"t",` +
+		`"status":503,"stream":{"break_after":1,"gap":"2ms","pieces":["p"],"reasoning":["r"]},"text":"t",` +
 		`"usage":{"prompt":40,"completion":2,"cached":10,"reasoning":1,"cache_write":20,"cache_write_long":5,"cost":0.5,"completion_span":3}},{"text":"rest"}]`
 	if status, _, body := fakeCall(t, v, "PUT", "/_fake/rules", full); status != 200 || string(body) != `{"rules":2}` {
 		t.Fatalf("PUT: %d %s", status, body)

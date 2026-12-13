@@ -27,8 +27,9 @@ type streamEvent struct {
 	Model   string `json:"model"`
 	Choices []struct {
 		Delta struct {
-			Role    *string `json:"role"`
-			Content *string `json:"content"`
+			Role             *string `json:"role"`
+			Content          *string `json:"content"`
+			ReasoningContent *string `json:"reasoning_content"`
 		} `json:"delta"`
 		FinishReason *string `json:"finish_reason"`
 	} `json:"choices"`
@@ -100,7 +101,8 @@ func decodeEvent(t *testing.T, data string) streamEvent {
 	return e
 }
 
-// shape turns events into short names: role, the piece text in quotes, finish:<reason>, usage:<p>/<c>/<t>, [DONE] and EOF.
+// shape turns events into short names: role, the piece text in quotes, reasoning:<text>, finish:<reason>,
+// usage:<p>/<c>/<t>, [DONE] and EOF.
 func shape(t *testing.T, events []string) []string {
 	t.Helper()
 	var out []string
@@ -136,6 +138,8 @@ func shape(t *testing.T, events []string) []string {
 			out = append(out, "finish:"+*e.Choices[0].FinishReason)
 		case e.Choices[0].Delta.Content != nil:
 			out = append(out, `"`+*e.Choices[0].Delta.Content+`"`)
+		case e.Choices[0].Delta.ReasoningContent != nil:
+			out = append(out, "reasoning:"+*e.Choices[0].Delta.ReasoningContent)
 		default:
 			t.Fatalf("event %s", d)
 		}
@@ -179,6 +183,23 @@ func TestStreamPiecesAndBreak(t *testing.T) {
 	sameShape(t, shape(t, allData(t, openStream(t, fv, streamBody))), "role", "finish:stop", "usage:12/5/17", "[DONE]", "EOF")
 	sameShape(t, shape(t, allData(t, openStream(t, fv, streamBody))), "role", `"one"`, "EOF")
 	sameShape(t, shape(t, allData(t, openStream(t, fv, streamBodyNoUsage))), "role", `"a"`, `"b"`, "finish:stop", "[DONE]", "EOF")
+}
+
+// A stream reply's reasoning goes out before its text, one reasoning_content delta per piece, with the gap before
+// each piece after the first, reasoning and text alike. A client that leaves during the reasoning ends the answer.
+func TestStreamReasoning(t *testing.T) {
+	fv := fakevendor.Start(t)
+	fv.Script(
+		fakevendor.Reply{Text: "one two", Stream: &fakevendor.StreamReply{Reasoning: []string{"Let me", " think."}}},
+		fakevendor.Reply{Text: "one", Stream: &fakevendor.StreamReply{Reasoning: []string{"a", "b"}, Gap: 100 * time.Millisecond}},
+	)
+	sameShape(t, shape(t, allData(t, openStream(t, fv, streamBody))),
+		"role", "reasoning:Let me", "reasoning: think.", `"one"`, `" two"`, "finish:stop", "usage:12/5/17", "[DONE]", "EOF")
+	start := time.Now()
+	sameShape(t, shape(t, allData(t, openStream(t, fv, streamBodyNoUsage))), "role", "reasoning:a", "reasoning:b", `"one"`, "finish:stop", "[DONE]", "EOF")
+	if took := time.Since(start); took < 200*time.Millisecond {
+		t.Fatalf("the stream took %v, want a gap of 100ms before the second reasoning piece and before the text", took)
+	}
 }
 
 func TestStreamHold(t *testing.T) {
