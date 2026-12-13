@@ -5,12 +5,13 @@ package fakevendor
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
-	"math/rand/v2"
 	"net/http"
 	"os"
 	"slices"
@@ -24,7 +25,7 @@ func init() {
 	addControl("rules", controlRules)
 	addFlags(func(fs *flag.FlagSet) func(v *Vendor) error {
 		file := fs.String("rules", "", "a JSON file of rules, as PUT /_fake/rules takes them, loaded at start; POST /_fake/reset brings them back")
-		seed := fs.Int64("seed", 1, "seeds the random source that picks which answers of a rule with a flip use its text; 0 means 1")
+		seed := fs.Int64("seed", 1, "seeds the draw that picks which answers of a rule with a flip use its text; 0 means 1")
 		return func(v *Vendor) error {
 			v.Seed = *seed
 			if *file == "" {
@@ -55,8 +56,9 @@ type Rule struct {
 	Flip     *Flip             // when set, a share of the rule's answers use another text
 }
 
-// Flip makes a share of a rule's answers use another text, as a model that is sometimes wrong does. Which
-// answers flip is drawn from the vendor's random source, seeded with Vendor.Seed.
+// Flip makes a share of a rule's answers use another text, as a model that is sometimes wrong does. Whether
+// an answer flips is drawn from Vendor.Seed, the request and how many times the fake answered that same
+// request before (ruleState.draw), so it does not depend on the order in which requests sent at once arrive.
 type Flip struct {
 	Share float64 // 0 to 1
 	Text  string  // used in place of the Reply's Text
@@ -65,8 +67,8 @@ type Flip struct {
 // ruleState is the rules a vendor answers by.
 type ruleState struct {
 	list  []Rule
-	start []Rule     // what -rules loaded; POST /_fake/reset brings them back
-	rng   *rand.Rand // nil until the first flip after the start or a reset
+	start []Rule           // what -rules loaded; POST /_fake/reset brings them back
+	drawn map[[32]byte]int // the draws made for each request (sha256 of its path and body) since the start or a reset
 }
 
 // SetRules replaces the rules; an empty list clears them. POST /_fake/reset brings back the rules the vendor
@@ -85,7 +87,7 @@ func (v *Vendor) ruleSet() *ruleState {
 		v.OnReset = append(v.OnReset, func() {
 			v.mu.Lock()
 			defer v.mu.Unlock()
-			v.rules.list, v.rules.rng = slices.Clone(v.rules.start), nil
+			v.rules.list, v.rules.drawn = slices.Clone(v.rules.start), nil
 		})
 	}
 	return v.rules
@@ -102,7 +104,7 @@ func (v *Vendor) rule(path string, b *body) (Reply, bool) {
 		}
 		reply := r.Reply
 		reply.Path, reply.Contains = "", ""
-		if r.Flip != nil && v.rules.draw(v.Seed) < r.Flip.Share {
+		if r.Flip != nil && v.rules.draw(v.Seed, path, b.raw) < r.Flip.Share {
 			reply.Text = r.Flip.Text
 		}
 		return reply, true
@@ -110,15 +112,33 @@ func (v *Vendor) rule(path string, b *body) (Reply, bool) {
 	return Reply{}, false
 }
 
-// draw returns the next number in [0, 1) from the random source, seeding it on first use; seed 0 means 1.
-func (rs *ruleState) draw(seed int64) float64 {
-	if rs.rng == nil {
-		if seed == 0 {
-			seed = 1
-		}
-		rs.rng = rand.New(rand.NewPCG(uint64(seed), 0))
+// draw returns a number in [0, 1) for the n-th draw (from 0) for a request on path with body raw since the
+// start or a reset: read from sha256 of the seed, the request and n; seed 0 means 1. One random source shared
+// by every request would hand its numbers out in the order requests arrive, and requests sent at once, such
+// as an eval run's items, arrive in a different order on every run: the same request would flip on one fresh
+// fake and not on the next. Drawn per request, each request gets the same numbers whatever arrives around it,
+// and the repeats of one request still differ.
+func (rs *ruleState) draw(seed int64, path string, raw []byte) float64 {
+	if seed == 0 {
+		seed = 1
 	}
-	return rs.rng.Float64()
+	h := sha256.New()
+	h.Write([]byte(path))
+	h.Write([]byte{0})
+	h.Write(raw)
+	var req [32]byte
+	h.Sum(req[:0])
+	if rs.drawn == nil {
+		rs.drawn = map[[32]byte]int{}
+	}
+	n := rs.drawn[req]
+	rs.drawn[req] = n + 1
+	var in [8 + 32 + 8]byte
+	binary.BigEndian.PutUint64(in[:8], uint64(seed))
+	copy(in[8:40], req[:])
+	binary.BigEndian.PutUint64(in[40:], uint64(n))
+	sum := sha256.Sum256(in[:])
+	return float64(binary.BigEndian.Uint64(sum[:8])>>11) / (1 << 53)
 }
 
 // body is a request body as the queue's Contains and the rules read it: parsed on first use, and only once.
