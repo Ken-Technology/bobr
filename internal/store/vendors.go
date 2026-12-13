@@ -198,22 +198,24 @@ func (s *PG) checkVendors(ctx context.Context, tx pgx.Tx, in core.PutObject, bat
 }
 
 // checkTimeouts refuses a model whose route vendor sets timeout_ms, first_token_ms or idle_ms above
-// core.MaxTimeoutMS, a first_token_ms at or above its timeout_ms, or a retry_ms the write changes to one out of
-// bounds: from 1 to core.MinRetryLeftMS, which makes no retry, or above core.MaxRetryMS. The write changes an entry's
-// retry_ms unless stored, the model as it is before the write (nil for a new one), has an entry of the same vendor,
-// vendor model, lane, service tier and speed with the same value, so a write that carries a value stored before a
-// bound, a catalog pass's or a person's, goes through. It is a write check, not part of core.DecodeSpec, so a model
-// stored out of a bound still loads: a first_token_ms at or above timeout_ms then waits for timeout_ms alone.
+// core.MaxTimeoutMS, a first_token_ms at or above its timeout_ms the write changes, or a retry_ms the write changes to
+// one out of bounds: from 1 to core.MinRetryLeftMS, which makes no retry, or above core.MaxRetryMS. The write changes
+// an entry's retry_ms, or its timeout_ms and first_token_ms, unless stored, the model as it is before the write (nil
+// for a new one), has an entry of the same vendor, vendor model, lane, service tier and speed with the same values, so
+// a write that carries values stored out of a bound, a catalog pass's or a person's, goes through. It is a write
+// check, not part of core.DecodeSpec, so a model stored out of a bound still loads: a first_token_ms at or above
+// timeout_ms then waits for timeout_ms alone.
 func checkTimeouts(decoded any, stored *core.ModelSpec) error {
 	m, ok := decoded.(*core.ModelSpec)
 	if !ok {
 		return nil
 	}
-	kept := map[retryEntry]bool{}
+	keptRetry, keptWait := map[routeEntry]bool{}, map[routeEntry]bool{}
 	if stored != nil {
 		for _, tier := range stored.Route {
 			for _, rv := range tier.Vendors {
-				kept[retryEntryOf(rv)] = true
+				keptRetry[routeEntryOf(rv, rv.RetryMS)] = true
+				keptWait[routeEntryOf(rv, rv.TimeoutMS, rv.FirstTokenMS)] = true
 			}
 		}
 	}
@@ -228,12 +230,13 @@ func checkTimeouts(decoded any, stored *core.ModelSpec) error {
 						i, j, f.name, core.MaxTimeoutMS, f.ms)
 				}
 			}
-			if rv.FirstTokenMS > 0 && rv.TimeoutMS > 0 && rv.FirstTokenMS >= rv.TimeoutMS {
+			if rv.FirstTokenMS > 0 && rv.TimeoutMS > 0 && rv.FirstTokenMS >= rv.TimeoutMS &&
+				!keptWait[routeEntryOf(rv, rv.TimeoutMS, rv.FirstTokenMS)] {
 				return core.Errorf(core.ErrInvalid, "invalid model spec: route[%d].vendors[%d].first_token_ms: must be below timeout_ms (%d), "+
 					"which bounds the same wait, got %d", i, j, rv.TimeoutMS, rv.FirstTokenMS)
 			}
 			switch {
-			case kept[retryEntryOf(rv)]:
+			case keptRetry[routeEntryOf(rv, rv.RetryMS)]:
 			case rv.RetryMS > 0 && rv.RetryMS <= core.MinRetryLeftMS:
 				return core.Errorf(core.ErrInvalid, "invalid model spec: route[%d].vendors[%d].retry_ms: must be 0 or above %d "+
 					"(no retry starts with 5 s or less of it left), got %d", i, j, core.MinRetryLeftMS, rv.RetryMS)
@@ -246,14 +249,17 @@ func checkTimeouts(decoded any, stored *core.ModelSpec) error {
 	return nil
 }
 
-// retryEntry is a route entry with its retry_ms, as checkTimeouts matches a write's entries to the stored ones.
-type retryEntry struct {
+// routeEntry is a route entry with the values of one bound, its retry_ms or its timeout_ms and first_token_ms, as
+// checkTimeouts matches a write's entries to the stored ones.
+type routeEntry struct {
 	vendor, vendorModel, lane, serviceTier, speed string
-	retryMS                                       int
+	ms                                            [2]int
 }
 
-func retryEntryOf(rv core.RouteVendor) retryEntry {
-	return retryEntry{rv.Vendor, rv.VendorModel, rv.LaneOf(), rv.ServiceTier, rv.Speed, rv.RetryMS}
+func routeEntryOf(rv core.RouteVendor, ms ...int) routeEntry {
+	e := routeEntry{vendor: rv.Vendor, vendorModel: rv.VendorModel, lane: rv.LaneOf(), serviceTier: rv.ServiceTier, speed: rv.Speed}
+	copy(e.ms[:], ms)
+	return e
 }
 
 // storedModel is a model as the table holds it before the write: nil when it does not exist or does not decode.

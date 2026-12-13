@@ -204,7 +204,8 @@ func TestTimeoutMSUpperBound(t *testing.T) {
 
 // TestStreamBoundsWriteCheck: a model write, alone or in a batch, refuses a route vendor's first_token_ms or idle_ms
 // above an hour, and a first_token_ms at or above its timeout_ms; a model whose stored timeout_ms was later lowered
-// under its first_token_ms still loads, with both values.
+// under its first_token_ms still loads, with both values, and takes a write that carries them unchanged, such as a
+// catalog price update, while a write that changes either to another such pair is still refused.
 func TestStreamBoundsWriteCheck(t *testing.T) {
 	ctx := context.Background()
 	st := testdb.Store(t)
@@ -247,6 +248,26 @@ func TestStreamBoundsWriteCheck(t *testing.T) {
 	}
 	if m, ok := snap.Models["small-1"]; !ok || len(snap.Skipped) > 0 || m.Route[0].Vendors[0].TimeoutMS != 1000 || m.Route[0].Vendors[0].FirstTokenMS != 3000 {
 		t.Fatalf("a model stored with timeout_ms under first_token_ms: loaded %v, skipped %v, model %+v", ok, snap.Skipped, m)
+	}
+
+	priced := func(input int, entry string) core.PutObject {
+		p := obj(core.KindModel, "small-1", fmt.Sprintf(`{"types":["chat"],"price":{"input":%d},"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"a-1"%s}]}]}`, input, entry))
+		p.ActorKind = "system"
+		return p
+	}
+	if _, _, err := st.Put(ctx, priced(3, `,"timeout_ms":1000,"first_token_ms":3000`)); err != nil {
+		t.Fatalf("a system write that changes only the price: %v", err)
+	}
+	if _, _, err := st.PutMany(ctx, []core.PutObject{priced(4, `,"timeout_ms":1000,"first_token_ms":3000`)}); err != nil {
+		t.Fatalf("a batch that changes only the price: %v", err)
+	}
+	for _, c := range []struct{ entry, want string }{
+		{`,"timeout_ms":1000,"first_token_ms":2000`, "first_token_ms: must be below timeout_ms (1000), which bounds the same wait, got 2000"},
+		{`,"timeout_ms":2000,"first_token_ms":3000`, "first_token_ms: must be below timeout_ms (2000), which bounds the same wait, got 3000"},
+	} {
+		if _, _, err := st.Put(ctx, priced(5, c.entry)); !errors.Is(err, core.ErrInvalid) || !strings.Contains(err.Error(), c.want) {
+			t.Fatalf("stored timeout_ms 1000 and first_token_ms 3000, a write of %s: got %v, want ErrInvalid with %q", c.entry, err, c.want)
+		}
 	}
 }
 
