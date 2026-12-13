@@ -484,6 +484,16 @@ type VendorError struct {
 	// and never streams opens the circuit.
 	FirstToken bool
 
+	// FirstAnswer is set on a streamed attempt that its route vendor's first_answer_ms cut before the vendor sent any
+	// output: no text, no tool call and no reasoning. A gate counts it as it counts a FirstToken cut, once the try ran
+	// for first_answer_ms.
+	FirstAnswer bool
+
+	// Thinking is set on a streamed attempt that its route vendor's first_answer_ms cut after the vendor streamed
+	// reasoning but before its first text or tool call delta. The vendor is working, only slower to start its answer
+	// than the route allows, so like Reserve the cut never counts toward a gate's circuit.
+	Thinking bool
+
 	// Waited is set by the route engine on a call's error, never an attempt's, when a route vendor's retry_ms ran out
 	// in the call, stopping a retry, whatever ended the call: bobr already waited as long as the route allows, so the
 	// answer tells the caller not to retry it (x-should-retry false), even for a kind bobr refused before sending,

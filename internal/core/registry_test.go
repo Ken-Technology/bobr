@@ -106,11 +106,17 @@ func TestDecodeSpec(t *testing.T) {
 		{"route vendor stream bounds", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","timeout_ms":30000,"first_token_ms":3000,"idle_ms":10000}]}]}`, ""},
 		{"route vendor first token bound with no timeout", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","first_token_ms":3600000}]}]}`, ""},
 		{"route vendor negative first token bound", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","first_token_ms":-1}]}]}`, "route[0].vendors[0].first_token_ms: must be >= 0"},
+		{"route vendor first answer bound", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","timeout_ms":30000,"first_token_ms":1000,"first_answer_ms":3000}]}]}`, ""},
+		{"route vendor negative first answer bound", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","first_answer_ms":-1}]}]}`, "route[0].vendors[0].first_answer_ms: must be >= 0"},
+		{"route vendor non-integer first answer bound", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","first_answer_ms":2.5}]}]}`, "first_answer_ms"},
 		{"route vendor negative idle bound", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","idle_ms":-5}]}]}`, "route[0].vendors[0].idle_ms: must be >= 0"},
-		// A write refuses a stream bound above MaxTimeoutMS, or a first_token_ms at or above timeout_ms (the store's
-		// check); a model stored with one, or whose timeout_ms was lowered under it, still loads.
+		// A write refuses a stream bound above MaxTimeoutMS, a first_token_ms or first_answer_ms at or above timeout_ms,
+		// or a first_token_ms at or above first_answer_ms (the store's checks); a model stored with one, or whose
+		// timeout_ms was lowered under it, still loads.
 		{"route vendor first token bound above an hour", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","first_token_ms":3600001}]}]}`, ""},
 		{"route vendor first token bound past timeout", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","timeout_ms":2000,"first_token_ms":5000}]}]}`, ""},
+		{"route vendor first answer bound past timeout", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","timeout_ms":2000,"first_answer_ms":5000}]}]}`, ""},
+		{"route vendor first token bound past first answer", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","first_token_ms":5000,"first_answer_ms":2000}]}]}`, ""},
 		{"route vendor idle bound above an hour", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","idle_ms":3600001}]}]}`, ""},
 		{"route vendor non-integer first token bound", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","first_token_ms":1.5}]}]}`, "first_token_ms"},
 		{"route vendor retry budget", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","on":{"server_error":"retry"},"retry_ms":120000}]}]}`, ""},

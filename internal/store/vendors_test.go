@@ -271,6 +271,94 @@ func TestStreamBoundsWriteCheck(t *testing.T) {
 	}
 }
 
+// TestFirstAnswerMSWriteCheck: a model write, alone or in a batch, refuses a route vendor's first_answer_ms above an
+// hour, at or above its timeout_ms, or at or under its first_token_ms. A model stored with either pair out of order
+// still loads, with its values, and takes a write that carries the pair unchanged, such as a catalog price update,
+// while a write that changes the pair to another out of order is still refused.
+func TestFirstAnswerMSWriteCheck(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	newProject(t, st, "demo")
+	model := func(name string, input int, entry string) core.PutObject {
+		return core.PutObject{Project: "demo", Kind: core.KindModel, Name: name, Reason: "test", Actor: "admin", ActorKind: "key",
+			Spec: json.RawMessage(fmt.Sprintf(`{"types":["chat"],"price":{"input":%d},"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"a-1"%s}]}]}`, input, entry))}
+	}
+	if _, _, err := st.Put(ctx, core.PutObject{Project: "demo", Kind: core.KindVendor, Name: "fake-a", Spec: json.RawMessage(`{"adapter":"openai","base_url":"http://127.0.0.1:9/v1"}`),
+		Reason: "test", Actor: "admin", ActorKind: "key"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range []string{
+		`,"first_answer_ms":3600000`,
+		`,"timeout_ms":3001,"first_answer_ms":3000`,
+		`,"first_token_ms":2999,"first_answer_ms":3000`,
+		`,"timeout_ms":60000,"first_token_ms":1000,"first_answer_ms":3000,"idle_ms":15000`,
+	} {
+		if _, _, err := st.Put(ctx, model("small-1", 1, entry)); err != nil {
+			t.Fatalf("%s: %v", entry, err)
+		}
+	}
+	for _, c := range []struct{ entry, want string }{
+		{`,"first_answer_ms":3600001`, "route[0].vendors[0].first_answer_ms: must be <= 3600000 (one hour), got 3600001"},
+		{`,"timeout_ms":3000,"first_answer_ms":3000`, "route[0].vendors[0].first_answer_ms: must be below timeout_ms (3000), which bounds the same wait, got 3000"},
+		{`,"timeout_ms":2000,"first_answer_ms":5000`, "route[0].vendors[0].first_answer_ms: must be below timeout_ms (2000), which bounds the same wait, got 5000"},
+		{`,"first_token_ms":3000,"first_answer_ms":3000`, "route[0].vendors[0].first_token_ms: must be below first_answer_ms (3000), which ends the wait first, got 3000"},
+		{`,"first_token_ms":5000,"first_answer_ms":2000`, "route[0].vendors[0].first_token_ms: must be below first_answer_ms (2000), which ends the wait first, got 5000"},
+	} {
+		if _, _, err := st.Put(ctx, model("small-1", 1, c.entry)); !errors.Is(err, core.ErrInvalid) || !strings.Contains(err.Error(), c.want) {
+			t.Fatalf("put %s: got %v, want ErrInvalid with %q", c.entry, err, c.want)
+		}
+		if _, _, err := st.PutMany(ctx, []core.PutObject{model("small-1", 1, c.entry)}); !errors.Is(err, core.ErrInvalid) || !strings.Contains(err.Error(), c.want) {
+			t.Fatalf("put many %s: got %v, want ErrInvalid with %q", c.entry, err, c.want)
+		}
+	}
+
+	// small-1's timeout_ms lowered under its first_answer_ms, small-2's first_answer_ms under its first_token_ms.
+	for _, c := range []struct{ name, entry, field, value string }{
+		{"small-1", `,"timeout_ms":5000,"first_answer_ms":3000`, "timeout_ms", "1000"},
+		{"small-2", `,"first_token_ms":1000,"first_answer_ms":3000`, "first_answer_ms", "500"},
+	} {
+		if _, _, err := st.Put(ctx, model(c.name, 1, c.entry)); err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if _, err := st.Pool().Exec(ctx, `UPDATE registry_objects SET spec = jsonb_set(spec, ARRAY['route','0','vendors','0',$1::text], $2::jsonb)
+			WHERE project = 'demo' AND kind = 'model' AND name = $3`, c.field, c.value, c.name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	snap, err := st.LoadSnapshot(ctx, "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m, ok := snap.Models["small-1"]; !ok || len(snap.Skipped) > 0 || m.Route[0].Vendors[0].TimeoutMS != 1000 || m.Route[0].Vendors[0].FirstAnswerMS != 3000 {
+		t.Fatalf("a model stored with timeout_ms under first_answer_ms: loaded %v, skipped %v, model %+v", ok, snap.Skipped, m)
+	}
+	if m, ok := snap.Models["small-2"]; !ok || m.Route[0].Vendors[0].FirstTokenMS != 1000 || m.Route[0].Vendors[0].FirstAnswerMS != 500 {
+		t.Fatalf("a model stored with first_answer_ms under first_token_ms: loaded %v, model %+v", ok, m)
+	}
+
+	kept := []core.PutObject{model("small-1", 3, `,"timeout_ms":1000,"first_answer_ms":3000`), model("small-2", 3, `,"first_token_ms":1000,"first_answer_ms":500`)}
+	for _, p := range kept {
+		p.ActorKind = "system"
+		if _, _, err := st.Put(ctx, p); err != nil {
+			t.Fatalf("a system write of %s that changes only the price: %v", p.Name, err)
+		}
+	}
+	if _, _, err := st.PutMany(ctx, []core.PutObject{model("small-1", 4, `,"timeout_ms":1000,"first_answer_ms":3000`),
+		model("small-2", 4, `,"first_token_ms":1000,"first_answer_ms":500`)}); err != nil {
+		t.Fatalf("a batch that changes only the prices: %v", err)
+	}
+	for _, c := range []struct{ name, entry, want string }{
+		{"small-1", `,"timeout_ms":1000,"first_answer_ms":2000`, "first_answer_ms: must be below timeout_ms (1000), which bounds the same wait, got 2000"},
+		{"small-1", `,"timeout_ms":2000,"first_answer_ms":3000`, "first_answer_ms: must be below timeout_ms (2000), which bounds the same wait, got 3000"},
+		{"small-2", `,"first_token_ms":800,"first_answer_ms":500`, "first_token_ms: must be below first_answer_ms (500), which ends the wait first, got 800"},
+		{"small-2", `,"first_token_ms":1000,"first_answer_ms":600`, "first_token_ms: must be below first_answer_ms (600), which ends the wait first, got 1000"},
+	} {
+		if _, _, err := st.Put(ctx, model(c.name, 5, c.entry)); !errors.Is(err, core.ErrInvalid) || !strings.Contains(err.Error(), c.want) {
+			t.Fatalf("%s stored out of order, a write of %s: got %v, want ErrInvalid with %q", c.name, c.entry, err, c.want)
+		}
+	}
+}
+
 // TestRetryMSUpperBound: a model write, alone or in a batch, refuses a route vendor's retry_ms above four minutes,
 // so a call with no deadline ends its retries before a proxy's 300-second timeout, and a model stored with more before
 // the bound still loads, with its value.

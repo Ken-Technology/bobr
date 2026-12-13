@@ -589,6 +589,52 @@ func TestFirstTokenTimeoutRule(t *testing.T) {
 	}
 }
 
+// A stream that its route vendor's first_answer_ms cut before the vendor sent any output (VendorError.FirstAnswer)
+// counts once it ran for that bound, as a first_token_ms cut does, and its own bound, not first_token_ms. One it cut
+// while the vendor streamed reasoning (VendorError.Thinking) never counts, however long it ran: the vendor is working.
+func TestFirstAnswerTimeoutRule(t *testing.T) {
+	c := newClock()
+	g := newGate(c)
+	cut := func(tg core.Target, ran time.Duration, err *core.VendorError) {
+		t.Helper()
+		for i := 0; i < 5; i++ {
+			done := allow(t, g, tg)
+			c.Add(ran)
+			e := *err
+			done(core.Usage{}, &e)
+		}
+	}
+	silent := &core.VendorError{Kind: core.ErrTimeout, FirstAnswer: true}
+	thinking := &core.VendorError{Kind: core.ErrTimeout, Thinking: true}
+
+	a := target("fake-a")
+	a.Route.FirstTokenMS, a.Route.FirstAnswerMS = 100, 300
+	cut(a, 299*time.Millisecond, silent)
+	if r := try(t, g, a, nil); r != nil {
+		t.Fatalf("after five first_answer_ms cuts under 300 ms: %v", r)
+	}
+	cut(a, 300*time.Millisecond, thinking)
+	if r := try(t, g, a, nil); r != nil {
+		t.Fatalf("after five first_answer_ms cuts of a vendor that streamed reasoning: %v", r)
+	}
+	cut(a, 300*time.Millisecond, silent)
+	if r := try(t, g, a, nil); r == nil || r.Kind != core.ErrCircuitOpen {
+		t.Fatalf("after five first_answer_ms cuts of 300 ms with no output: %+v", r)
+	}
+
+	// A first_answer_ms of 5 s or more counts at 5 s, as timeout_ms does; a cut after reasoning never does.
+	b := target("fake-b")
+	b.Route.FirstAnswerMS = 60000
+	cut(b, time.Minute, thinking)
+	if r := try(t, g, b, nil); r != nil {
+		t.Fatalf("after five first_answer_ms cuts of a minute of reasoning: %v", r)
+	}
+	cut(b, 5*time.Second, silent)
+	if r := try(t, g, b, nil); r == nil || r.Kind != core.ErrCircuitOpen {
+		t.Fatalf("after five first_answer_ms cuts of 5 s with no output: %+v", r)
+	}
+}
+
 func TestVendorCircuitWait(t *testing.T) {
 	c := newClock()
 	g := newGate(c)

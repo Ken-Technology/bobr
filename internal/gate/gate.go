@@ -35,8 +35,8 @@ const maxOpen = time.Hour
 const idleDrop = 2 * maxOpen
 
 // slowTimeout is how long a try must have run for its timeout to count, unless the route vendor's
-// timeout_ms, or its first_token_ms for a stream that bound cut before any output, is shorter: a shorter try that
-// timed out met the caller's own deadline.
+// timeout_ms, or its first_token_ms or first_answer_ms for a stream that bound cut before any output, is shorter: a
+// shorter try that timed out met the caller's own deadline.
 const slowTimeout = 5 * time.Second
 
 // Gate implements core.Gate.
@@ -101,8 +101,8 @@ func New(clock core.Clock, log *slog.Logger, o Options) *Gate {
 // rate_limit, server_error, timeout, empty_output, bad_output, auth, billing and unavailable do.
 // A timeout counts only after 5 s, or after the route's timeout_ms when that is shorter, and an adapter's refusal
 // made before anything was sent (VendorError.NotSent), a vendor's answer that it does not take a field the caller
-// set (VendorError.Declined) or a try the route's reserve_ms cut (VendorError.Reserve) never counts, whatever its
-// kind.
+// set (VendorError.Declined), a try the route's reserve_ms cut (VendorError.Reserve) or a stream its first_answer_ms
+// cut while it streamed reasoning (VendorError.Thinking) never counts, whatever its kind.
 func Counts(k core.ErrorKind) bool {
 	switch k {
 	case core.ErrRateLimit, core.ErrServer, core.ErrTimeout, core.ErrEmptyOutput, core.ErrBadOutput,
@@ -361,19 +361,23 @@ func (g *Gate) sweep(now time.Time) {
 // adapter's refusal made before anything was sent (NotSent) never counts: the caller's request chose it, and the
 // vendor did nothing. Nor does a vendor's answer that it does not take a field the caller set (Declined): the
 // caller's request chose that too. Nor does a try the route's reserve_ms cut (Reserve): the caller's deadline ended
-// it, however long it ran. A timeout counts once the try ran for slowTimeout, or for the entry's own bound when that
-// is shorter: its first_token_ms for a stream that bound cut before the vendor sent any output (FirstToken), else
-// its timeout_ms.
+// it, however long it ran. Nor does a stream its first_answer_ms cut while the vendor streamed reasoning (Thinking):
+// the vendor is working. A timeout counts once the try ran for slowTimeout, or for the entry's own bound when that
+// is shorter: its first_token_ms or first_answer_ms for a stream that bound cut before the vendor sent any output
+// (FirstToken, FirstAnswer), else its timeout_ms.
 func (g *Gate) counts(err *core.VendorError, ran time.Duration, rv core.RouteVendor) bool {
-	if err.NotSent || err.Declined != "" || err.Reserve || !Counts(err.Kind) {
+	if err.NotSent || err.Declined != "" || err.Reserve || err.Thinking || !Counts(err.Kind) {
 		return false
 	}
 	if err.Kind != core.ErrTimeout {
 		return true
 	}
 	bound := rv.TimeoutMS
-	if err.FirstToken {
+	switch {
+	case err.FirstToken:
 		bound = rv.FirstTokenMS
+	case err.FirstAnswer:
+		bound = rv.FirstAnswerMS
 	}
 	// Compare in milliseconds: a huge bound times time.Millisecond would wrap to a tiny duration.
 	if bound > 0 && int64(bound) < slowTimeout.Milliseconds() {
