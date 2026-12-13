@@ -267,15 +267,15 @@ func (s *PG) DeleteScore(ctx context.Context, project, id, externalID string) (c
 	return gone, nil
 }
 
-// scoreText drops the reason and the comment of each score on a trace that is capture off, or on a session with such
-// a trace (textOffTargets): with capture off, bobr keeps no text of a trace, and a reason may quote the user. Its
-// trace's lock is held until tx ends, so a span write that turns the trace capture off at the same time comes first
-// and is seen, or comes after and clears them.
+// scoreText drops the reason and the comment of each score on a trace that is capture off, on a call of such a trace,
+// or on a session with such a trace (textOffTargets): with capture off, bobr keeps no text of a trace, and a reason may
+// quote the user. Its trace's lock is held until tx ends, so a span write that turns the trace capture off at the same
+// time comes first and is seen, or comes after and clears them.
 func scoreText(ctx context.Context, tx pgx.Tx, scores []core.Score) error {
-	targets := make([][3]string, 0, len(scores))
+	targets := make([]textTarget, 0, len(scores))
 	for _, sc := range scores {
 		if sc.Reason != "" || sc.Comment != "" {
-			targets = append(targets, [3]string{sc.Project, sc.TraceID, sc.SessionID})
+			targets = append(targets, textTarget{sc.Project, sc.TraceID, sc.SessionID, sc.CallID})
 		}
 	}
 	off, err := textOffTargets(ctx, tx, targets)
@@ -283,7 +283,7 @@ func scoreText(ctx context.Context, tx pgx.Tx, scores []core.Score) error {
 		return err
 	}
 	for i := range scores {
-		if sc := &scores[i]; off.holds(sc.Project, sc.TraceID, sc.SessionID) {
+		if sc := &scores[i]; off.holds(textTarget{sc.Project, sc.TraceID, sc.SessionID, sc.CallID}) {
 			sc.Reason, sc.Comment = "", ""
 		}
 	}

@@ -73,7 +73,21 @@ v0.2.10 adds `observability.traces.keep_attributes` to a project's settings ([Tr
 
 v0.2.10 also adds migration 1103, a `capture_off` column on `spans`, and decides capture for a whole trace. A process of v0.2.9 or older keeps working on the migrated database, but neither reads nor writes the column: it decides capture for each span on its own, as v0.2.9 does, a span it stores reads as not capture off, and it writes a trace's text without checking whether the trace is capture off. So finish a rolling upgrade before you rely on capture off reaching every span and every text of a trace.
 
-Migration 1104, also in v0.2.10, adds an index of the spans stored with capture off, which every write of a trace's text reads. Postgres reads the whole `spans` table once to build it, and span writes wait until it is built, so a large trace store takes longer to start the first time.
+## Capture off at every write, after v0.2.10
+
+The release after v0.2.10 checks capture off at every write of a trace's text ([Traces](../traces.md#privacy)). Migration 1105 adds the small table that check reads, `capture_off_traces`, one row per capture-off trace. It reads no row of `spans`, so it starts as fast on a large trace store as on an empty one:
+
+- It adds two triggers on `spans` that record the capture-off traces of every span written from then on, the spans an older process writes included. Adding them locks `spans` against writes, not reads, until 1105 commits, a moment later. That lock waits for a write of `spans` already in progress, such as a long trace deletion, and the span writes that come after it wait behind it, so 1105 waits at most 5 seconds for it. When it times out, 1105 rolls back and `bobr serve` exits with an error that names `1105_capture_off_traces.sql` and says `lock timeout`. Start bobr again; under Docker Compose the container restarts by itself. Nothing of 1105 stays, and the next start applies it.
+- The traces of the spans stored before the upgrade are recorded in the background. The job `observability.capture_off` reads the `spans` table in key order, 5,000 rows at a time, for up to 5 seconds every 5 seconds. Until it is done, a check also reads the trace's own spans, through their primary key, so capture off holds from the first start.
+
+Migration 1104 does nothing. A build from the source between v0.2.10 and the next release ran its first form, which built an index on `spans` and read the whole table to do it. That index stays where it was built: it holds only the capture-off spans, and it makes the checks cheap until the job has read the earlier spans.
+
+During a rolling upgrade, a process of v0.2.10 keeps working on a database migrated to 1105, and the triggers record the capture-off traces of the spans it writes, so the new processes find them and the job cleans what those traces stored before. The triggers also take the lock of each trace a v0.2.10 process writes a span of, a lock it does not take itself, so that write and a cleanup or a [deletion](../traces.md#export-and-deletion) of the trace wait for each other, as the new processes' writes do:
+
+- When a v0.2.10 process stores a span with capture on in a trace recorded capture off, or in one a new process is turning capture off at that moment, the trigger makes the trace's cleanup pending again, or the cleanup waits for that span. Either way the span is cleaned, with the text of the trace's spans and calls, including what that process stored of them.
+- A capture-off span it stores while the trace is deleted records the trace again once the deletion ends, so the trace stays capture off.
+
+But a v0.2.10 process writes a trace's text, a gateway call's, a media upload or a score's reason, without checking whether the trace is capture off, and two of its requests of one trace can miss each other's capture off. Such text is cleaned only when a later span with capture on makes the trace's cleanup pending again; otherwise it stays. A process of v0.2.9 or older does neither, as above. So finish a rolling upgrade before you rely on capture off holding at every write of a trace.
 
 ## Migrations
 

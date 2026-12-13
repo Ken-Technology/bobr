@@ -5,9 +5,11 @@ package store
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 )
@@ -22,27 +24,39 @@ const captureBatch = 5000
 // is no error either: the flag was set while the call ran, or after the snapshot
 // the call was resolved on. Nor is the text of a span, of the model call a span
 // stands for, or of any call of a trace that is capture off: the writer queues text,
-// so it can come after a request turned capture off for its trace. The check holds the
-// trace's lock (textOff), so a span write that turns the trace capture off at the same
-// time either comes first and is seen, or comes after and deletes the text.
+// so it can come after a request turned capture off for its trace.
+//
+// The check holds the project's text lock and the trace's lock shared (textOff), so a
+// registry write or a span write that turns the trace capture off at the same time
+// either comes first and is seen, or comes after and deletes the text. It waits for
+// each lock captureLockWait at most: the capture writer stores one capture at a time,
+// and a capture that waited out a big trace's span write would hold back every capture
+// queued behind it, of every trace. A lock another write holds longer answers
+// core.ErrBusy, and the writer tries the capture again after the others. A wait, not a
+// try: a capture that waits is granted the lock as soon as the write ends, ahead of a
+// write that comes after it, so writes that come back to back, such as the batches of
+// a trace deletion, cannot keep it out. A capture the store already finds skipped, such
+// as one of a trace recorded capture off, needs no lock.
 func (s *PG) PutCapture(ctx context.Context, c core.Capture, ciphertextRequest, ciphertextResponse []byte) error {
 	if !core.ValidID(c.CallID) {
 		return core.Errorf(core.ErrInvalid, "call id %q is not a UUID", c.CallID)
 	}
-	// The project's lock is taken shared: a capture writes no change row, and it only waits for a registry write in progress.
-	return s.writeTx(ctx, nil, func(tx pgx.Tx) error {
+	err := s.writeTx(ctx, nil, func(tx pgx.Tx) error {
+		// Skipping is always safe, so a capture found skipped without the locks is: a trace stays capture off.
+		if skip, err := skipCapture(ctx, tx, c); err != nil || skip {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `SET LOCAL lock_timeout = '`+captureLockWait+`'`); err != nil {
+			return err
+		}
+		// The project's lock, then the trace's, as a trace deletion takes them.
 		if err := lockTextWrites(ctx, tx, []string{c.Project}); err != nil {
 			return err
 		}
 		if err := lockTraces(ctx, tx, c.Project, []string{c.TraceID}, true); err != nil {
 			return err
 		}
-		var skip bool
-		if err := tx.QueryRow(ctx, `SELECT `+sensitiveIn("$1", "$2")+`
-			OR EXISTS (SELECT 1 FROM spans s WHERE s.id = $3::uuid AND s.project = $1 AND s.capture_off)
-			OR EXISTS (SELECT 1 FROM spans s WHERE s.call_id = $3::uuid AND s.project = $1 AND s.capture_off)
-			OR EXISTS (SELECT 1 FROM spans s WHERE s.project = $1 AND s.trace_id = $4 AND s.capture_off)`,
-			c.Project, c.Operation, c.CallID, c.TraceID).Scan(&skip); err != nil || skip {
+		if skip, err := skipCapture(ctx, tx, c); err != nil || skip {
 			return err
 		}
 		_, err := tx.Exec(ctx, `
@@ -52,6 +66,25 @@ func (s *PG) PutCapture(ctx context.Context, c core.Capture, ciphertextRequest, 
 			c.CallID, c.Project, c.Operation, c.CreatedAt, c.ExpiresAt, ciphertextRequest, ciphertextResponse)
 		return err
 	})
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "55P03" { // lock_not_available: a wait passed captureLockWait
+		return core.Errorf(core.ErrBusy, "a write of project %s or trace %s holds a lock the capture waits for", c.Project, c.TraceID)
+	}
+	return err
+}
+
+// captureLockWait is the longest PutCapture waits for a lock: the project's, the trace's, or a row's.
+const captureLockWait = "200ms"
+
+// skipCapture reports whether c is not stored: its operation is sensitive now, the span it is the text of (by its id
+// or its call id) is stored with capture off, or its trace is capture off.
+func skipCapture(ctx context.Context, tx pgx.Tx, c core.Capture) (bool, error) {
+	var skip bool
+	err := tx.QueryRow(ctx, `SELECT `+sensitiveIn("$1", "$2")+`
+		OR EXISTS (SELECT 1 FROM spans s WHERE s.id = $3::uuid AND s.project = $1 AND s.capture_off)
+		OR EXISTS (SELECT 1 FROM spans s WHERE s.call_id = $3::uuid AND s.project = $1 AND s.capture_off)
+		OR ($4 <> '' AND `+offTrace("$1", "$4")+`)`, c.Project, c.Operation, c.CallID, c.TraceID).Scan(&skip)
+	return skip, err
 }
 
 // GetCapture returns the two sealed texts of a capture of the project that has

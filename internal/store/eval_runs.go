@@ -328,18 +328,19 @@ func (s *PG) PutResults(ctx context.Context, k core.EvalKeys, results []core.Eva
 	return inserted, nil
 }
 
-// insertResults is PutResults inside tx. A result on a trace that is capture off, or on a session with such a trace,
-// is stored with no output (textOffTargets): a trace run's output is the trace's own answer, and its trace may have
-// turned capture off while the run scored it.
+// insertResults is PutResults inside tx. A result on a trace that is capture off, on a call of such a trace, or on a
+// session with such a trace, is stored with no output (textOffTargets): a trace run's output is the trace's own
+// answer, a call run's recorded output is the call's, and the trace may have turned capture off while the run scored
+// it.
 func insertResults(ctx context.Context, tx pgx.Tx, k core.EvalKeys, results []core.EvalResult) (inserted int, err error) {
-	// Every trace the results and their scores name is locked here, in one order: the scores' check takes only
-	// locks this transaction holds.
-	targets := make([][3]string, 0, len(results))
+	// Every trace the results and their scores name, by itself or by a call of it, is locked here, in one order: the
+	// scores' check takes only locks this transaction holds.
+	targets := make([]textTarget, 0, len(results))
 	for _, r := range results {
-		targets = append(targets, [3]string{r.Project, r.TraceID, r.SessionID})
+		targets = append(targets, textTarget{r.Project, r.TraceID, r.SessionID, r.CallID})
 		for _, sc := range r.Scores {
-			if sc.TraceID != "" || sc.SessionID != "" {
-				targets = append(targets, [3]string{r.Project, sc.TraceID, sc.SessionID})
+			if sc.TraceID != "" || sc.SessionID != "" || sc.CallID != "" {
+				targets = append(targets, textTarget{r.Project, sc.TraceID, sc.SessionID, sc.CallID})
 			}
 		}
 	}
@@ -349,7 +350,7 @@ func insertResults(ctx context.Context, tx pgx.Tx, k core.EvalKeys, results []co
 	}
 	for _, r := range results {
 		var output []byte
-		if r.Output != nil && !off.holds(r.Project, r.TraceID, r.SessionID) {
+		if r.Output != nil && !off.holds(textTarget{r.Project, r.TraceID, r.SessionID, r.CallID}) {
 			plain, err := json.Marshal(r.Output)
 			if err != nil {
 				return 0, fmt.Errorf("result %s: its output does not encode", r.ID)
@@ -401,8 +402,8 @@ func insertResults(ctx context.Context, tx pgx.Tx, k core.EvalKeys, results []co
 
 // insertScores inserts scores in tx, each with a new id when it has none, its reason and comment
 // sealed. created_at is the score's CreatedAt when set (an imported label keeps its time), else the clock
-// at each insert, so a list in created_at order keeps the write order. A score on a trace that is capture off, or
-// on a session with such a trace, keeps no reason and no comment (scoreText).
+// at each insert, so a list in created_at order keeps the write order. A score on a trace that is capture off, on a
+// call of such a trace, or on a session with such a trace, keeps no reason and no comment (scoreText).
 func insertScores(ctx context.Context, tx pgx.Tx, k core.EvalKeys, scores []core.Score) error {
 	scores = slices.Clone(scores)
 	if err := scoreText(ctx, tx, scores); err != nil {

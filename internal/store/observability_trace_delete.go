@@ -14,8 +14,8 @@ import (
 )
 
 // Trace deletion, audited by a trace_deletion change (observability task 52). A trace's spans, summary,
-// comments, media, the scores that target it or a span of it, the captures of its spans and of its calls, and
-// its dirty mark go. Its ledger rows stay, with their costs and without text, and so do the scores on its calls.
+// comments, media, the scores that target it or a span of it, the captures of its spans and of its calls, its
+// dirty mark and its capture-off record go. Its ledger rows stay, with their costs and without text, and so do the scores on its calls.
 
 const (
 	maxDeleteTraces = 100_000 // traces one filter delete matches at most
@@ -25,8 +25,17 @@ const (
 
 // deleteTraceBatch deletes the traces ids of project and everything of them inside tx, and counts what went. A
 // trace counts once when its summary or a span of it went.
+//
+// It takes the traces' capture locks first (lockTraces), as a span write does, so a span of one of them that a
+// request writes meanwhile waits for tx to end and then decides capture off again, the trace's record gone; a span an
+// older process writes waits too, in migration 1105's spans trigger, and then records the trace again. Without them,
+// such a span could be stored capture off after the spans' DELETE and before the record's, and its trace would read
+// capture on from then on.
 func (s *PG) deleteTraceBatch(ctx context.Context, tx pgx.Tx, project string, ids []string) (core.TraceDeletion, error) {
 	var d core.TraceDeletion
+	if err := lockTraces(ctx, tx, project, ids, false); err != nil {
+		return d, err
+	}
 	var spanIDs []string
 	gone := map[string]bool{}
 	var id, trace string
@@ -69,8 +78,15 @@ func (s *PG) deleteTraceBatch(ctx context.Context, tx pgx.Tx, project string, id
 		gone[t] = true
 	}
 	d.Traces = int64(len(gone))
-	_, err = tx.Exec(ctx, `DELETE FROM traces_dirty WHERE project = $1 AND trace_id = ANY($2)`, project, ids)
-	return d, err
+	for _, q := range []string{
+		`DELETE FROM traces_dirty WHERE project = $1 AND trace_id = ANY($2)`,
+		`DELETE FROM capture_off_traces WHERE project = $1 AND trace_id = ANY($2)`,
+	} {
+		if _, err := tx.Exec(ctx, q, project, ids); err != nil {
+			return d, err
+		}
+	}
+	return d, nil
 }
 
 // DeleteTrace deletes one trace and everything of it, and writes one trace_deletion change with the trace id

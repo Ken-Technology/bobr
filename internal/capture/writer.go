@@ -60,6 +60,16 @@ const (
 	flagCut      = 1
 )
 
+// A capture the store answers core.ErrBusy for is tried again busyRetry later, after the captures queued meanwhile,
+// until busyFor has passed since it was first busy; then it counts as failed. The store waits a moment for the
+// project's and the trace's locks before it answers so: a span write of a big trace holds the trace's lock for at
+// most its request's insert timeout, and a trace deletion holds the project's lock a batch at a time, so a capture
+// that waits gets in between two batches.
+const (
+	busyRetry = 100 * time.Millisecond
+	busyFor   = 30 * time.Second
+)
+
 // The parts of a call, in the associated data of each sealed text.
 const (
 	partRequest  = "request"
@@ -71,6 +81,12 @@ type job struct {
 	c    core.Capture // CallID, Project, Operation, TraceID, CreatedAt, Request, Response
 	cut  [2]bool      // the copy of the request, the response, already dropped the end of the text
 	size int64        // the bytes of both texts
+
+	// Set by the first write: the texts masked, cut and sealed (c.Request and c.Response are dropped then), so a
+	// capture tried again is not sealed again.
+	sealed    [2][]byte
+	truncated bool
+	busySince time.Time // when the store first answered core.ErrBusy; zero before
 }
 
 // Writer is the core.Capturer that masks, seals and stores texts off the call path.
@@ -91,10 +107,13 @@ type Writer struct {
 	mu       sync.Mutex
 	closed   bool
 	queued   int64 // bytes of text queued or being written
+	waiting  int   // captures set aside to be tried again (busy): they count against QueueSize too
 	stats    Stats
 	progress chan struct{} // closed and replaced each time a job is handled
 
 	failEvery time.Duration // failLogEvery; tests shorten it
+	busyRetry time.Duration // busyRetry; tests shorten it
+	busyFor   time.Duration // busyFor; tests shorten it
 	failing   int64         // writes failed since the last "captures not stored" line
 	failErr   error         // the last of them
 	failLine  *time.Timer   // writes that line when it fires; nil while none is due
@@ -128,6 +147,8 @@ func New(st core.Store, box core.SecretBox, reg Registry, clock core.Clock, log 
 		sweeps:    make(chan struct{}),
 		progress:  make(chan struct{}),
 		failEvery: failLogEvery,
+		busyRetry: busyRetry,
+		busyFor:   busyFor,
 	}
 	go w.run()
 	go w.sweepLoop()
@@ -180,9 +201,10 @@ func (w *Writer) Capture(_ context.Context, row core.CallRow, request, response 
 }
 
 // full reports whether a capture of size bytes finds no room: the writer is closed, or the
-// queue holds QueueSize captures or would pass MaxQueueBytes. The caller holds w.mu.
+// queue, with the captures set aside to be tried again, holds QueueSize captures or would pass
+// MaxQueueBytes. The caller holds w.mu.
 func (w *Writer) full(size int64) bool {
-	return w.closed || len(w.jobs) == cap(w.jobs) || w.queued+size > w.o.MaxQueueBytes
+	return w.closed || len(w.jobs)+w.waiting >= cap(w.jobs) || w.queued+size > w.o.MaxQueueBytes
 }
 
 // cut returns b's first n bytes, fewer when byte n is inside a UTF-8 character: the
@@ -200,29 +222,111 @@ func cut(b []byte, n int) []byte {
 	return b[:n]
 }
 
-// run writes the queued captures one at a time until Close closes the queue.
+// run writes the queued captures one at a time until Close closes the queue and every capture is handled. A capture
+// whose trace or project another write holds (core.ErrBusy) is set aside and tried again busyRetry later, after the
+// captures queued meanwhile, so one trace never holds back the captures of other traces. The captures of one trace
+// wait together: a capture queued while another of its trace is set aside goes behind it untried, and a round tries a
+// trace's captures in order until one is busy again. Each try of a busy trace waits a moment in the store, so a busy
+// trace costs the others one such wait a round, however many of its captures wait.
 func (w *Writer) run() {
 	defer close(w.worker)
-	for j := range w.jobs {
-		truncated, err := w.write(j)
-		w.mu.Lock()
-		w.queued -= j.size
-		if err != nil {
-			w.stats.Failed++
-			// Once Close has run out of time, the rest are not counted for the log: the server logs one line.
-			if w.ctx.Err() == nil {
-				w.noteFailure(err)
+	jobs := w.jobs
+	var busy []*job              // set aside, oldest first
+	aside := map[[2]string]int{} // the captures in busy, by project and trace
+	var due <-chan time.Time     // fires when busy is to be tried again; nil while busy is empty
+	setAside := func(j *job) {
+		busy = append(busy, j)
+		aside[j.key()]++
+	}
+	for jobs != nil || len(busy) > 0 {
+		select {
+		case j, ok := <-jobs:
+			if !ok {
+				jobs = nil
+				continue
 			}
-		} else {
-			w.stats.Written++
-			if truncated {
-				w.stats.Truncated++
+			if aside[j.key()] > 0 {
+				if w.behind(&j) {
+					setAside(&j)
+				}
+			} else if w.handle(&j) {
+				setAside(&j)
+			}
+		case <-due:
+			due = nil
+			again := busy
+			busy, aside = nil, map[[2]string]int{}
+			held := map[[2]string]bool{} // the traces found busy in this round
+			for _, j := range again {
+				if held[j.key()] {
+					if w.behind(j) {
+						setAside(j)
+					}
+				} else if w.handle(j) {
+					held[j.key()] = true
+					setAside(j)
+				}
 			}
 		}
-		close(w.progress)
-		w.progress = make(chan struct{})
-		w.mu.Unlock()
+		if len(busy) > 0 && due == nil {
+			due = time.After(w.busyRetry)
+		}
 	}
+}
+
+// key is the project and the trace of j's capture: the captures of one key wait for the same locks.
+func (j *job) key() [2]string { return [2]string{j.c.Project, j.c.TraceID} }
+
+// handle writes j and counts it, or reports true when j is to be tried again (settle).
+func (w *Writer) handle(j *job) (again bool) {
+	truncated, err := w.write(j)
+	return w.settle(j, truncated, err)
+}
+
+// behind keeps j set aside untried, behind a capture of its trace that the store found busy, as if the store had
+// answered core.ErrBusy for it too (settle).
+func (w *Writer) behind(j *job) (again bool) {
+	return w.settle(j, false, core.Errorf(core.ErrBusy, "a capture of the same trace waits for its lock"))
+}
+
+// settle counts j's write, which answered err, or reports true when err is core.ErrBusy and j is to be tried again: it
+// has not been busy for busyFor yet and Close has not run out of time.
+func (w *Writer) settle(j *job, truncated bool, err error) (again bool) {
+	if errors.Is(err, core.ErrBusy) && w.ctx.Err() == nil {
+		first := j.busySince.IsZero()
+		if first {
+			j.busySince = time.Now()
+		}
+		if time.Since(j.busySince) < w.busyFor {
+			if first {
+				w.mu.Lock()
+				w.waiting++
+				w.mu.Unlock()
+			}
+			return true
+		}
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.queued -= j.size
+	if !j.busySince.IsZero() {
+		w.waiting--
+	}
+	if err != nil {
+		w.stats.Failed++
+		// Once Close has run out of time, the rest are not counted for the log: the server logs one line.
+		if w.ctx.Err() == nil {
+			w.noteFailure(err)
+		}
+	} else {
+		w.stats.Written++
+		if truncated {
+			w.stats.Truncated++
+		}
+	}
+	close(w.progress)
+	w.progress = make(chan struct{})
+	return false
 }
 
 // noteFailure counts a failed write for the next "captures not stored" line, and starts the timer that writes
@@ -251,38 +355,38 @@ func (w *Writer) logFailures() {
 	}
 }
 
-// write masks, cuts and seals both texts and stores them, and reports whether a text was cut.
-func (w *Writer) write(j job) (truncated bool, err error) {
+// write masks, cuts and seals both texts, the first time, and stores them, and reports whether a text was cut.
+func (w *Writer) write(j *job) (truncated bool, err error) {
 	if err := w.ctx.Err(); err != nil {
 		return false, err // Close ran out of time: give up on the rest
 	}
-	c := j.c
-	days := defaultDays
-	if w.reg != nil {
-		if snap, err := w.reg.Snapshot(c.Project); err == nil && snap != nil && snap.Settings.CaptureDays > 0 {
-			days = snap.Settings.CaptureDays
+	if j.sealed[0] == nil {
+		days := defaultDays
+		if w.reg != nil {
+			if snap, err := w.reg.Snapshot(j.c.Project); err == nil && snap != nil && snap.Settings.CaptureDays > 0 {
+				days = snap.Settings.CaptureDays
+			}
 		}
+		j.c.ExpiresAt = j.c.CreatedAt.AddDate(0, 0, days) // a Duration of days*24h overflows past 106,751 days
+		for i, text := range [][]byte{j.c.Request, j.c.Response} {
+			masked := []byte(redact.Text(string(text)))
+			kept := cut(masked, w.o.MaxTextBytes)
+			flag := byte(flagWhole)
+			if j.cut[i] || len(kept) < len(masked) {
+				flag, j.truncated = flagCut, true
+			}
+			plain := make([]byte, 0, 1+len(kept))
+			plain = append(append(plain, flag), kept...)
+			if j.sealed[i], err = w.box.Seal(plain, aad(j.c.Project, j.c.CallID, i)); err != nil {
+				j.sealed = [2][]byte{}
+				return false, err
+			}
+		}
+		j.c.Request, j.c.Response = nil, nil // the store gets the sealed texts only
 	}
-	c.ExpiresAt = c.CreatedAt.AddDate(0, 0, days) // a Duration of days*24h overflows past 106,751 days
-
-	var sealed [2][]byte
-	for i, text := range [][]byte{c.Request, c.Response} {
-		masked := []byte(redact.Text(string(text)))
-		kept := cut(masked, w.o.MaxTextBytes)
-		flag := byte(flagWhole)
-		if j.cut[i] || len(kept) < len(masked) {
-			flag, truncated = flagCut, true
-		}
-		plain := make([]byte, 0, 1+len(kept))
-		plain = append(append(plain, flag), kept...)
-		if sealed[i], err = w.box.Seal(plain, aad(c.Project, c.CallID, i)); err != nil {
-			return false, err
-		}
-	}
-	c.Request, c.Response = nil, nil // the store gets the sealed texts only
 	ctx, cancel := context.WithTimeout(w.ctx, writeTimeout)
 	defer cancel()
-	return truncated, w.st.PutCapture(ctx, c, sealed[0], sealed[1])
+	return j.truncated, w.st.PutCapture(ctx, j.c, j.sealed[0], j.sealed[1])
 }
 
 // aad binds a sealed text to its project, call and part (0 the request, 1 the response),

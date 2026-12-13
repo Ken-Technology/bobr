@@ -35,7 +35,8 @@ type put struct {
 }
 
 // fakeStore records captures. PutCapture fails with fail when it is set, and waits on hold
-// (or for its context to end) when hold is set, after it signals entered.
+// (or for its context to end) when hold is set, after it signals entered. A capture of a trace busy
+// holds answers core.ErrBusy; tries records the sealed request of every PutCapture, by call id.
 type fakeStore struct {
 	core.Store
 	mu      sync.Mutex
@@ -45,9 +46,21 @@ type fakeStore struct {
 	entered chan string
 	alias   map[string]string // GetCapture of a key returns the capture recorded for its value
 	sweptAt time.Time
+	busy    map[string]bool
+	tries   map[string][][]byte
 }
 
 func (s *fakeStore) PutCapture(ctx context.Context, c core.Capture, req, resp []byte) error {
+	s.mu.Lock()
+	if s.tries == nil {
+		s.tries = map[string][][]byte{}
+	}
+	s.tries[c.CallID] = append(s.tries[c.CallID], req)
+	busy := s.busy[c.TraceID]
+	s.mu.Unlock()
+	if busy {
+		return core.Errorf(core.ErrBusy, "trace %s is busy", c.TraceID)
+	}
 	if s.entered != nil {
 		s.entered <- c.CallID
 	}
@@ -86,6 +99,23 @@ func (s *fakeStore) DeleteExpiredCaptures(_ context.Context, now time.Time) (int
 	defer s.mu.Unlock()
 	s.sweptAt = now
 	return 4, nil
+}
+
+// setBusy makes the captures of trace answer core.ErrBusy, or stops it.
+func (s *fakeStore) setBusy(trace string, busy bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.busy == nil {
+		s.busy = map[string]bool{}
+	}
+	s.busy[trace] = busy
+}
+
+// triesOf answers the sealed requests of call's PutCaptures, in order.
+func (s *fakeStore) triesOf(call string) [][]byte {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([][]byte(nil), s.tries[call]...)
 }
 
 func (s *fakeStore) stored() []put {
@@ -513,6 +543,103 @@ func TestWriterClose(t *testing.T) {
 	// The server logs one line for a Close that ran out of time, not one per capture.
 	if logs := h2.log.String(); strings.Contains(logs, "not stored") {
 		t.Fatalf("log:\n%s", logs)
+	}
+}
+
+// A capture of a trace whose lock a span write holds (core.ErrBusy) does not hold back the captures queued behind it:
+// the writer sets it aside, stores the others, and tries it again, sealed once, until the trace is free.
+func TestWriterSetsABusyTraceAside(t *testing.T) {
+	st := &fakeStore{}
+	st.setBusy("busy", true)
+	h := newHarness(t, st, nil, capture.Options{})
+	capture.SetBusyTimes(h.w, 5*time.Millisecond, time.Minute)
+	ctx := context.Background()
+	held, free := row(call1), row(call2)
+	held.TraceID, free.TraceID = "busy", "free"
+	h.w.Capture(ctx, held, []byte("ask-1"), []byte("answer-1"))
+	h.w.Capture(ctx, free, []byte("ask-2"), []byte("answer-2"))
+	waitUntil(t, "the other trace's capture is stored", func() bool { return len(st.stored()) == 1 })
+	waitUntil(t, "the busy capture is tried again", func() bool { return len(st.triesOf(call1)) >= 3 })
+	if got := st.stored()[0].c.CallID; got != call2 {
+		t.Fatalf("stored %s while the trace was busy, want %s", got, call2)
+	}
+	st.setBusy("busy", false)
+	flush(t, h.w)
+	if n := len(st.stored()); n != 2 {
+		t.Fatalf("stored %d captures, want both", n)
+	}
+	tries := st.triesOf(call1)
+	for _, sealed := range tries[1:] {
+		if !bytes.Equal(sealed, tries[0]) {
+			t.Fatal("a capture tried again was sealed again")
+		}
+	}
+	if s := h.w.Stats(); s.Written != 2 || s.Failed != 0 || s.Accepted != 2 {
+		t.Fatalf("stats %+v", s)
+	}
+}
+
+// The store waits a moment for a busy trace before it answers core.ErrBusy, so the captures of one busy trace wait
+// together: one queued while another of its trace is set aside goes behind it untried, and each round tries the
+// trace's first capture only. A busy trace then costs the other traces one wait a round, however many of its
+// captures wait. Once the trace is free, every capture of it is stored, and each counts as accepted once.
+func TestWriterTriesABusyTraceOnceARound(t *testing.T) {
+	st := &fakeStore{}
+	st.setBusy("busy", true)
+	h := newHarness(t, st, nil, capture.Options{})
+	capture.SetBusyTimes(h.w, 5*time.Millisecond, time.Minute)
+	ctx := context.Background()
+	for _, id := range []string{call1, call2, call3} {
+		r := row(id)
+		r.TraceID = "busy"
+		h.w.Capture(ctx, r, []byte("ask"), []byte("answer"))
+	}
+	free := row(call4)
+	free.TraceID = "free"
+	h.w.Capture(ctx, free, []byte("ask-4"), []byte("answer-4"))
+	waitUntil(t, "the other trace's capture is stored", func() bool { return len(st.stored()) == 1 })
+	waitUntil(t, "the busy trace's first capture is tried again", func() bool { return len(st.triesOf(call1)) >= 5 })
+	for _, id := range []string{call2, call3} {
+		if n := len(st.triesOf(id)); n != 0 {
+			t.Errorf("a capture behind another of its busy trace was tried %d times, want none", n)
+		}
+	}
+	st.setBusy("busy", false)
+	flush(t, h.w)
+	if n := len(st.stored()); n != 4 {
+		t.Fatalf("stored %d captures, want 4", n)
+	}
+	if s := h.w.Stats(); s.Written != 4 || s.Failed != 0 || s.Accepted != 4 {
+		t.Fatalf("stats %+v", s)
+	}
+}
+
+// A capture whose trace stays busy is given up on once it has been tried for busyFor: it counts as failed, and
+// Flush does not wait for it longer.
+func TestWriterGivesUpOnABusyTrace(t *testing.T) {
+	st := &fakeStore{}
+	st.setBusy("busy", true)
+	h := newHarness(t, st, nil, capture.Options{})
+	capture.SetBusyTimes(h.w, 5*time.Millisecond, 50*time.Millisecond)
+	held := row(call1)
+	held.TraceID = "busy"
+	h.w.Capture(context.Background(), held, []byte("ask-1"), []byte("answer-1"))
+	flush(t, h.w)
+	if s := h.w.Stats(); s.Written != 0 || s.Failed != 1 {
+		t.Fatalf("stats %+v", s)
+	}
+	if n := len(st.triesOf(call1)); n < 2 {
+		t.Fatalf("tried %d times, want it tried again before it was given up on", n)
+	}
+}
+
+// waitUntil waits up to 5 seconds for ok.
+func waitUntil(t *testing.T, what string, ok func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); !ok(); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting until %s", what)
+		}
 	}
 }
 

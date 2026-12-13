@@ -145,6 +145,7 @@ var (
 	ErrUnreadable      = errors.New("unreadable")     // a call that needs a stored object this binary cannot decode; wrap it with which
 	ErrForbidden       = errors.New("forbidden")      // the caller's role may not make this write; 403
 	ErrCheckFailed     = errors.New("check failed")   // a promotion check failed; 409; wrapped by *CheckError
+	ErrBusy            = errors.New("busy")           // a write that would wait for a lock another write holds: try it again later
 )
 
 // ErrNoModel is a resolve of an operation that sets no model when the request names none: its callers name the
@@ -273,8 +274,10 @@ type Store interface {
 	// PutCapture stores c's CallID, Project, Operation, CreatedAt and ExpiresAt with
 	// the two sealed texts. It ignores c.Request and c.Response, the plaintext,
 	// and never writes them. It stores nothing, with no error, when the store
-	// holds c.Operation as sensitive now, or when c.TraceID is capture off: a span
-	// of it is stored with capture_off.
+	// holds c.Operation as sensitive now, or when c.TraceID is capture off. It
+	// waits for a write in progress that holds c.Project's or c.TraceID's lock,
+	// a moment at most: when the write holds it longer, it answers ErrBusy and
+	// stores nothing, and the capture is tried again later.
 	PutCapture(ctx context.Context, c Capture, ciphertextRequest, ciphertextResponse []byte) error
 	GetCapture(ctx context.Context, project, callID string) (ciphertextRequest, ciphertextResponse []byte, err error)
 	DeleteExpiredCaptures(ctx context.Context, now time.Time) (int64, error)
