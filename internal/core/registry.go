@@ -538,7 +538,8 @@ func (rv RouteVendor) BilledAs(u Usage) RouteVendor {
 // made a decline of its speed: kind unavailable, Declined "speed". A vendor answers an error to fast mode on a
 // model that has none, and the route then moves on to its next tier at the standard speed, as it does when a host
 // does not take an image field; like any decline, it never counts toward the vendor's circuit or a gone streak.
-// A request the next tier refuses too still ends the call as bad_request. Any other error comes back as it is.
+// Unlike one, it names no field the caller set, so the route engine never answers it as one: a failed call answers
+// its last real error, which for the decline itself is the vendor's bad_request. Any other error comes back as it is.
 func DeclineSpeed(rv RouteVendor, e *VendorError) *VendorError {
 	if rv.Speed == "" || e == nil || e.Kind != ErrBadRequest || e.NotSent || e.HTTPStatus < 400 || e.HTTPStatus > 499 {
 		return e

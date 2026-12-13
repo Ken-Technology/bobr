@@ -261,3 +261,43 @@ func TestFastEntryDeclinedMovesOn(t *testing.T) {
 		}
 	}
 }
+
+// A speed decline only moves the call on to the standard tier: it names no field the caller set. So when the
+// standard tier cannot be tried (here it is limited) a fast entry's genuine 400 answers 400 bad_request on both
+// routes, not unavailable (502, and 404 on the Anthropic route, which its SDK never retries). And when the standard
+// tier answers a 400 of its own, the call answers that one, not the fast vendor's as the caller's bad request.
+func TestFastEntryDeclineAnswersTheLastRealError(t *testing.T) {
+	s := newFastSetup(t)
+	fast400 := fakevendor.Reply{Status: http.StatusBadRequest, Body: `{"type":"error","error":{"type":"invalid_request_error","message":"messages.0: the fast vendor refuses it"}}`}
+	limited := `{"spec":{"types":["chat"],"price":{"input":1,"output":2},"capabilities":{"thinking_levels":["low","medium","high"]},"route":[` +
+		`{"vendors":[{"vendor":"claude","vendor_model":"small-1","speed":"fast","price":{"input":8,"output":40}}]},` +
+		`{"vendors":[{"vendor":"fake-a","vendor_model":"small-1","limits":{"rpm":1}}]}]}}`
+	s.putModel(t, "small-1", limited)
+	s.b.Script(fast400)
+	fastChat(t, s, `{"model":"small-1","messages":[{"role":"user","content":"Say hi"}]}`, "fake-a") // spends fake-a's one request a minute
+
+	for _, c := range []struct{ path, body string }{
+		{"/v1/chat/completions", `{"model":"small-1","messages":[{"role":"user","content":"Say hi"}]}`},
+		{"/v1/messages", `{"model":"small-1","max_tokens":64,"messages":[{"role":"user","content":"Say hi"}]}`},
+	} {
+		s.b.Script(fast400)
+		resp, body := s.srv.Do(t, "POST", c.path, c.body, core.HeaderOperation, "support.reply")
+		if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(body), "the fast vendor refuses it") ||
+			resp.Header.Get(core.HeaderShouldRetry) != "false" {
+			t.Errorf("%s, the standard tier limited: %d, x-should-retry %q: %s; want 400 with the fast vendor's error",
+				c.path, resp.StatusCode, resp.Header.Get(core.HeaderShouldRetry), body)
+		}
+	}
+
+	s.putModel(t, "small-1", fastModel("claude", "fake-a"))
+	for _, path := range []string{"/v1/chat/completions", "/v1/messages"} {
+		s.b.Script(fast400)
+		s.a.Script(fakevendor.Reply{Status: http.StatusBadRequest, Body: `{"error":{"message":"messages: the standard vendor refuses it","type":"invalid_request_error"}}`})
+		body := `{"model":"small-1","max_tokens":64,"messages":[{"role":"user","content":"Say hi"}]}`
+		resp, out := s.srv.Do(t, "POST", path, body, core.HeaderOperation, "support.reply")
+		if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(out), "the standard vendor refuses it") ||
+			strings.Contains(string(out), "the fast vendor refuses it") {
+			t.Errorf("%s, the standard tier's own 400: %d: %s; want 400 with the standard vendor's error", path, resp.StatusCode, out)
+		}
+	}
+}

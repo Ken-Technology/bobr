@@ -420,9 +420,11 @@ type Declines struct {
 	open     bool
 }
 
-// Add counts the error of one failed attempt, sent or not.
+// Add counts the error of one failed attempt, sent or not. A fast entry's speed decline (core.DeclineSpeed) names no
+// field the caller set, so it is never the declined error: it counts as its kind, unavailable, which is settled.
 func (d *Declines) Add(e *core.VendorError) {
 	switch {
+	case e.Declined == core.DeclinedSpeed:
 	case e.Declined != "":
 		d.declined = e
 	case !settled(e.Kind):
@@ -476,6 +478,10 @@ func (d *Declines) Apply(err error) error {
 //
 // It carries Waited when a route vendor's retries spent its retry_ms.
 //
+// A speed decline (core.DeclineSpeed) is bobr's reading of a vendor's 4xx to a fast entry, made only to move the
+// call on to a standard tier. When it is the error the call would answer, the call answers the vendor's bad_request
+// it was instead: the request may be at fault, and no field the caller set was declined.
+//
 // It keeps the field a vendor declined (Declined), which the caller's answer
 // depends on, only when no other attempt is open: every vendor the route
 // considered declined the call or could not serve it either (settled). Then
@@ -494,6 +500,11 @@ func (c *callErr) err() error {
 	keep := c.keep()
 	if keep {
 		e = c.declined
+	}
+	if e.Declined == core.DeclinedSpeed {
+		bad := *e
+		bad.Kind, bad.Declined = core.ErrBadRequest, ""
+		e = &bad
 	}
 	if len(c.tried) < 2 && (keep || e.Declined == "") && !c.waited {
 		return e
