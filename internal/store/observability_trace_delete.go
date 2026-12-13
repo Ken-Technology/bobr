@@ -27,9 +27,10 @@ const (
 // trace counts once when its summary or a span of it went.
 //
 // It takes the traces' capture locks first (lockTraces), as a span write does, so a span of one of them that a
-// request writes meanwhile waits for tx to end and then decides capture off again, the trace's record gone. Without
-// them, such a span could be stored capture off after the spans' DELETE and before the record's, and its trace would
-// read capture on from then on.
+// request writes meanwhile waits for tx to end and then decides capture off again, the trace's record gone; a span an
+// older process writes waits too, in migration 1105's spans trigger, and then records the trace again. Without them,
+// such a span could be stored capture off after the spans' DELETE and before the record's, and its trace would read
+// capture on from then on.
 func (s *PG) deleteTraceBatch(ctx context.Context, tx pgx.Tx, project string, ids []string) (core.TraceDeletion, error) {
 	var d core.TraceDeletion
 	if err := lockTraces(ctx, tx, project, ids, false); err != nil {

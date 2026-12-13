@@ -31,7 +31,9 @@ import (
 // of them; the write that turned the trace capture off runs them for up to a second (captureOffRequestBudget), and
 // the job observability.capture_off finishes the rest. Meanwhile every later write already finds the trace capture
 // off. A span stored without capture_off on a recorded trace, which only a process of an older version writes, makes
-// its record pending again (migration 1105's spans trigger), so the job cleans that too.
+// its record pending again (migration 1105's spans trigger), so the job cleans that too. That trigger also takes the
+// lock of each trace whose span an older process writes, which takes none itself, so such a write and a cleanup or a
+// deletion of the trace wait for each other as this version's writes do.
 
 // cleanBatch is the most spans, and the most captures of the trace's calls, one cleanup transaction takes.
 const cleanBatch = 1000
@@ -533,7 +535,8 @@ func captureOffBatch(ctx context.Context, tx pgx.Tx, project, traceID string, fi
 			WHERE c.project = $1 AND c.trace_id = $2 AND r.project = $1 AND r.case_id = c.call_id::text
 			AND r.call_id = c.call_id AND r.output IS NOT NULL`,
 		// A span an older process stored without capture_off meanwhile, which this batch did not read, keeps the
-		// record pending; one it stores later makes it pending again (the spans trigger of migration 1105).
+		// record pending. One it is still writing holds the trace's lock until it commits, so this batch waited for
+		// it, and one it writes after this batch makes the record pending again (the spans trigger of migration 1105).
 		`UPDATE capture_off_traces SET pending = false WHERE project = $1 AND trace_id = $2 AND pending
 			AND NOT EXISTS (SELECT 1 FROM spans WHERE project = $1 AND trace_id = $2 AND NOT capture_off)`,
 	} {

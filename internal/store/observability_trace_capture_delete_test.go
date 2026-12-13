@@ -40,6 +40,28 @@ func waitForLockWait(t *testing.T, st *store.PG, event, what string, done <-chan
 //
 // The test holds the record's row, so the deletion waits right before it deletes the record.
 func TestDeletingATraceKeepsALaterCaptureOffSpanOff(t *testing.T) {
+	deleteWhileASpanComes(t, "pg_advisory_xact_lock", func(ctx context.Context, st *store.PG) error {
+		later := minimalSpan("demo", 1)
+		later.Name, later.CaptureOff = "execute_tool", true
+		_, err := st.PutSpans(ctx, []core.SpanRecord{later}, nil)
+		return err
+	})
+}
+
+// A process of an older version, still running during a rolling upgrade, takes no trace lock of its own, but the
+// statement that stores its span takes it (the spans trigger of migration 1105). So its capture-off span of a trace
+// being deleted waits for the deletion too, then records the trace again. Without the lock, the span met the record
+// before the deletion removed it, recorded nothing, and stayed stored capture off while its trace read capture on.
+func TestDeletingATraceKeepsAnOlderProcessCaptureOffSpanOff(t *testing.T) {
+	deleteWhileASpanComes(t, "INSERT INTO spans", func(ctx context.Context, st *store.PG) error {
+		return storeOlderSpan(ctx, st.Pool(), "00000000000000a1", "0190a000-0000-7000-8000-0000000000c1", true)
+	})
+}
+
+// deleteWhileASpanComes deletes a capture-off trace, with bobr traces delete and by retention, while put stores a
+// capture-off span of it; waits is part of the statement of put that waits for the deletion's trace lock. Then the
+// trace reads capture off if a capture-off span of it is stored, and its later span and texts keep nothing.
+func deleteWhileASpanComes(t *testing.T, waits string, put func(context.Context, *store.PG) error) {
 	for name, del := range map[string]func(context.Context, *store.PG) error{
 		"bobr traces delete": func(ctx context.Context, st *store.PG) error {
 			_, err := st.DeleteTrace(ctx, "demo", traceT, false, delAudit)
@@ -74,15 +96,12 @@ func TestDeletingATraceKeepsALaterCaptureOffSpanOff(t *testing.T) {
 			waitForLockWait(t, st, "transactionid", "DELETE FROM capture_off_traces", nil)
 
 			// A request of the trace stores a capture-off span while the deletion runs.
-			later := minimalSpan("demo", 1)
-			later.Name, later.CaptureOff = "execute_tool", true
-			put, stored := make(chan struct{}), make(chan error, 1)
+			putDone, stored := make(chan struct{}), make(chan error, 1)
 			go func() {
-				defer close(put)
-				_, err := st.PutSpans(ctx, []core.SpanRecord{later}, nil)
-				stored <- err
+				defer close(putDone)
+				stored <- put(ctx, st)
 			}()
-			waitForLockWait(t, st, "advisory", "pg_advisory_xact_lock", put)
+			waitForLockWait(t, st, "advisory", waits, putDone)
 			if err := hold.Rollback(ctx); err != nil {
 				t.Fatal(err)
 			}
@@ -90,7 +109,7 @@ func TestDeletingATraceKeepsALaterCaptureOffSpanOff(t *testing.T) {
 				t.Fatalf("delete: %v", err)
 			}
 			if err := <-stored; err != nil {
-				t.Fatalf("PutSpans: %v", err)
+				t.Fatalf("storing the span: %v", err)
 			}
 
 			if n := delCount(t, st, `spans WHERE project = 'demo' AND trace_id = $1 AND capture_off`, traceT); n > 0 {

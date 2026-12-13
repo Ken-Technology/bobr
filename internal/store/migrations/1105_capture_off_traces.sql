@@ -15,14 +15,23 @@ CREATE TABLE capture_off_traces (
 CREATE INDEX capture_off_traces_pending ON capture_off_traces (project, trace_id) WHERE pending;
 
 -- A span stored or updated with capture_off adds its trace, whichever version of bobr wrote it: a process of an older
--- version, running beside this one during a rolling upgrade, writes capture_off but not this table. It adds the rows
--- in byte order of project, then trace id, so two writes never wait on each other in a cycle.
+-- version, running beside this one during a rolling upgrade, writes capture_off but not this table.
 --
 -- A span stored or updated without capture_off on a trace recorded with its cleanup done makes the cleanup pending
 -- again, so the job cleans the span and the text stored with it. This version stores no such span: it reads the record
 -- under the trace's lock first. An older process does not read it.
+--
+-- First the statement takes the capture lock of each trace it writes a span of, until its transaction ends. This
+-- version's span writes already hold those locks; an older process takes none. So an older process's span write and
+-- a cleanup step or a deletion of the trace wait for each other: a cleanup step never finds the trace clean while a
+-- span of it is still being written, and a deletion never removes a record that such a span met. It takes the locks
+-- and adds the rows in byte order of project, then trace id, as every write takes its trace locks, so two writes never
+-- wait on each other in a cycle.
 CREATE FUNCTION spans_note_capture_off() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
+  PERFORM pg_advisory_xact_lock(hashtextextended('bobr.trace/' || s.project || '/' || s.trace_id, 0))
+  FROM (SELECT DISTINCT project COLLATE "C" AS project, trace_id COLLATE "C" AS trace_id FROM changed_spans) s
+  ORDER BY s.project, s.trace_id;
   INSERT INTO capture_off_traces (project, trace_id)
   SELECT DISTINCT project COLLATE "C", trace_id COLLATE "C" FROM changed_spans WHERE capture_off
   ORDER BY 1, 2
