@@ -13022,11 +13022,13 @@ components:
             its tries and the waits between them together. Set, the retries
             have no count limit: the first wait is 1 second, each next one
             doubles up to 30 seconds, with a jitter of 20% either way, a
-            longer `Retry-After` wins, and the last wait is cut so its try
-            still has 1 second. Each retry's `timeout_ms` is cut to what is
-            left. A wait that would end past the call's deadline, or a
-            `Retry-After` that leaves the try less than 1 second, makes no
-            retry, and the call moves on to the next vendor. A stream that
+            longer `Retry-After` wins, and no retry starts with less than 5
+            seconds of the budget left, so the last wait is cut so its try
+            still has 5 seconds, and a `retry_ms` of 5000 or less makes no
+            retry. Each retry's `timeout_ms` is cut to what is left. A wait
+            that would end past the call's deadline, or a `Retry-After` that
+            leaves the try less than 5 seconds, makes no retry, and the call
+            moves on to the next vendor. A stream that
             sent its first chunk is never retried. 0 or absent means two
             retries, each waiting at most 10 seconds. A write that sets more
             than 240000 (4 minutes, under a proxy's common 300-second

@@ -53,9 +53,9 @@ func sameWaits(a, b []time.Duration) bool {
 }
 
 // TestRetryBudget: an entry with retry_ms retries with no count limit, from 1 s doubling up to 30 s (the low end of
-// the jitter here, 80%), until the budget runs out; the last wait is cut so its try still has a second of the budget,
-// a longer Retry-After wins, and one that does not leave that second makes no retry. Then the entry's rule moves on.
-// The tries take no time here, so only the waits spend the budget.
+// the jitter here, 80%), until the budget runs out; the last wait is cut so its try still has route.MinRetryLeft (5 s)
+// of the budget, a longer Retry-After wins, and one that does not leave those 5 s makes no retry, nor does a budget
+// of 5 s or less. Then the entry's rule moves on. The tries take no time here, so only the waits spend the budget.
 func TestRetryBudget(t *testing.T) {
 	server := ve(core.ErrServer)
 	cases := []struct {
@@ -69,14 +69,16 @@ func TestRetryBudget(t *testing.T) {
 			[]string{"v1", "v1", "v1", "v1", "v1", "v1"}, seconds(0.8, 1.6, 3.2, 6.4, 12.8)},
 		{"the backoff stops growing at 30 seconds", budgeted(3_600_000, core.ErrServer), repeat(server, 8),
 			[]string{"v1", "v1", "v1", "v1", "v1", "v1", "v1", "v1", "v1"}, seconds(0.8, 1.6, 3.2, 6.4, 12.8, 24, 24, 24)},
-		{"the last wait leaves its try a second of the budget, then the next vendor", budgeted(10_000, core.ErrServer), repeat(server, 9),
-			[]string{"v1", "v1", "v1", "v1", "v1", "v2"}, seconds(0.8, 1.6, 3.2, 3.4)},
+		{"the last wait leaves its try five seconds of the budget, then the next vendor", budgeted(10_000, core.ErrServer), repeat(server, 9),
+			[]string{"v1", "v1", "v1", "v1", "v2"}, seconds(0.8, 1.6, 2.6)},
 		{"a longer Retry-After wins", budgeted(120_000, core.ErrServer), []*core.VendorError{{Kind: core.ErrServer, RetryAfter: 5 * time.Second}},
 			[]string{"v1", "v1"}, seconds(5)},
-		{"a Retry-After past the budget makes no retry", budgeted(3_000, core.ErrServer), []*core.VendorError{{Kind: core.ErrServer, RetryAfter: 4 * time.Second}},
+		{"a Retry-After past the budget makes no retry", budgeted(10_000, core.ErrServer), []*core.VendorError{{Kind: core.ErrServer, RetryAfter: 11 * time.Second}},
 			[]string{"v1", "v2"}, nil},
-		{"a Retry-After that leaves its try less than a second makes no retry", budgeted(3_000, core.ErrServer),
-			[]*core.VendorError{{Kind: core.ErrServer, RetryAfter: 2500 * time.Millisecond}}, []string{"v1", "v2"}, nil},
+		{"a Retry-After that leaves its try less than five seconds makes no retry", budgeted(10_000, core.ErrServer),
+			[]*core.VendorError{{Kind: core.ErrServer, RetryAfter: 5500 * time.Millisecond}}, []string{"v1", "v2"}, nil},
+		{"a budget of five seconds makes no retry", budgeted(5_000, core.ErrServer), repeat(server, 9),
+			[]string{"v1", "v2"}, nil},
 		{"a kind with no retry rule moves on", budgeted(120_000, core.ErrServer), []*core.VendorError{ve(core.ErrTimeout)},
 			[]string{"v1", "v2"}, nil},
 	}
@@ -163,12 +165,12 @@ func TestRetryBudgetIsTheCalls(t *testing.T) {
 		sent  int
 		waits []time.Duration
 	}{
-		// 0.8 s, then 0.2 s so the third try keeps the last second; the second run's try finds no retry left.
-		{"inside Rule", true, 4, seconds(0.8, 0.2)},
-		{"without Rule", false, 6, seconds(0.8, 0.2, 0.8, 0.2)},
+		// 0.8 s, then 1.2 s so the third try keeps the last 5 s; the second run's try finds no retry left.
+		{"inside Rule", true, 4, seconds(0.8, 1.2)},
+		{"without Rule", false, 6, seconds(0.8, 1.2, 0.8, 1.2)},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			snap, r := world([]core.RouteVendor{budgeted(2_000, core.ErrServer)})
+			snap, r := world([]core.RouteVendor{budgeted(7_000, core.ErrServer)})
 			f := &fakeSend{queue: map[string][]*core.VendorError{"v1": repeat(ve(core.ErrServer), 20)}}
 			var waits []time.Duration
 			clock := &fakeClock{}
@@ -229,6 +231,35 @@ func TestRetryBudgetCountsTryTime(t *testing.T) {
 	}
 }
 
+// TestRetryBudgetLeavesEveryRetryFiveSeconds: no retry starts with less than route.MinRetryLeft (5 s) of its budget
+// left, so a retry's try is never cut so short that it can only be billed and cut off. A vendor that hangs on an entry
+// with timeout_ms 10 s and retry_ms 25 s gets two tries, 10 s each with a 0.8 s wait between: the 4.2 s left after
+// them makes no third, and the call answers the last try's timeout, which says the budget ran out (x-should-retry
+// false), at 20.8 s.
+func TestRetryBudgetLeavesEveryRetryFiveSeconds(t *testing.T) {
+	if route.MinRetryLeft != 5*time.Second {
+		t.Fatalf("MinRetryLeft %v, want 5s", route.MinRetryLeft)
+	}
+	entry := budgeted(25_000, core.ErrTimeout)
+	entry.TimeoutMS = 10_000
+	snap, r := world([]core.RouteVendor{entry})
+	clock := &fakeClock{}
+	var timeouts []int
+	var waits []time.Duration
+	e := &route.Engine{Gate: &gate{}, Rand: func() float64 { return 0 }, Now: clock.Now,
+		Sleep: func(_ context.Context, d time.Duration) error { waits = append(waits, d); clock.add(d); return nil }}
+	err := e.Do(context.Background(), snap, r, core.RouteHints{}, hangs(clock, &timeouts), func(core.Attempt) {})
+	var vErr *core.VendorError
+	if !errors.As(err, &vErr) || vErr.Kind != core.ErrTimeout || !vErr.Waited {
+		t.Fatalf("err %#v, want the last try's timeout, which says the budget ran out", err)
+	}
+	if took := clock.since(time.Time{}); len(timeouts) != 2 || timeouts[0] != 10_000 || timeouts[1] != 10_000 ||
+		!sameWaits(waits, seconds(0.8)) || took != 20800*time.Millisecond {
+		t.Fatalf("%d tries with timeout_ms %v and waits %v took %v; want 2 tries of 10000, one wait of 0.8s, 20.8s",
+			len(timeouts), timeouts, waits, took)
+	}
+}
+
 // TestRetryBudgetRanOutSaysWaited: once an entry's budget ran out, the call's error carries Waited whatever ended
 // the call: a retry cut at the end of the budget that times out where only server_error retries, and, inside Rule, a
 // later run whose try is refused limited, which no rule retries and which would otherwise tell the caller to retry.
@@ -239,7 +270,7 @@ func TestRetryBudgetRanOutSaysWaited(t *testing.T) {
 		var timeouts []int
 		failed := 0
 		send := func(ctx context.Context, tg core.Target) core.Attempt {
-			if failed < 4 { // four quick 5xx, then a vendor that hangs
+			if failed < 3 { // three quick 5xx, then a vendor that hangs
 				failed++
 				return core.Attempt{Target: tg, Err: ve(core.ErrServer)}
 			}
@@ -248,10 +279,10 @@ func TestRetryBudgetRanOutSaysWaited(t *testing.T) {
 		e := &route.Engine{Gate: &gate{}, Rand: func() float64 { return 0 }, Now: clock.Now,
 			Sleep: func(_ context.Context, d time.Duration) error { clock.add(d); return nil }}
 		err := e.Do(context.Background(), snap, r, core.RouteHints{}, send, func(core.Attempt) {})
-		// Waits 0.8, 1.6 and 3.2 s, then 3.4 s so the fifth try keeps the last second, which it hangs through.
+		// Waits 0.8 and 1.6 s, then 2.6 s so the fourth try keeps the last 5 s, which it hangs through.
 		var vErr *core.VendorError
-		if !errors.As(err, &vErr) || vErr.Kind != core.ErrTimeout || !vErr.Waited || len(timeouts) != 1 || timeouts[0] != 1000 {
-			t.Fatalf("err %#v, timeouts %v; want a timeout after a 1000 ms try that says the budget ran out", err, timeouts)
+		if !errors.As(err, &vErr) || vErr.Kind != core.ErrTimeout || !vErr.Waited || len(timeouts) != 1 || timeouts[0] != 5000 {
+			t.Fatalf("err %#v, timeouts %v; want a timeout after a 5000 ms try that says the budget ran out", err, timeouts)
 		}
 	})
 	t.Run("a later run refused limited", func(t *testing.T) {

@@ -39,7 +39,8 @@ const MaxWeight = 1_000_000
 //
 // A route vendor with retry_ms (RouteVendor.RetryMS) retries by that budget instead of MaxRetries and MaxWait: its
 // tries and the waits between them take at most retry_ms of wall time from its first try in the call, over every run
-// of the engine inside Rule. Each retry's timeout_ms is cut to what is left of the budget.
+// of the engine inside Rule. No retry starts with less than MinRetryLeft of the budget, and each retry's timeout_ms is
+// cut to what is left of it.
 type Engine struct {
 	Gate       core.Gate
 	MaxRetries int                                              // retries of one target in one call; 0 means 2, below 0 means none
@@ -110,8 +111,8 @@ func (e *Engine) Do(ctx context.Context, snap *core.Snapshot, r *core.Resolved, 
 				}
 				c.add(att, sent)
 				left := budgets.left(rv, e.now())
-				if rv.RetryMS > 0 && left <= budgetTry {
-					budgets.spend() // whatever ends the call now, it waited as long as the route allows
+				if rv.RetryMS > 0 && left <= MinRetryLeft {
+					budgets.spend() // no retry starts now: whatever ends the call, it waited as long as the route allows
 				}
 				action := ActionFor(rv, att.Err.Kind)
 				if missing || att.Err.Reserve || att.Err.Declined != "" {
@@ -234,12 +235,15 @@ func reserveFor(ctx context.Context, route []core.Tier, reserve time.Duration) (
 	return at, last
 }
 
-// The backoff of a route vendor with retry_ms: from budgetFirst, doubling up to budgetMax. A retry's try keeps at
-// least budgetTry of the budget.
+// MinRetryLeft is the least of a route vendor's retry_ms a retry starts with. No retry starts with less: a try cut
+// that short would often only be billed and cut off. The last wait is cut so its try still has it, so a retry_ms of
+// MinRetryLeft or less makes no retry.
+const MinRetryLeft = 5 * time.Second
+
+// The backoff of a route vendor with retry_ms: from budgetFirst, doubling up to budgetMax.
 const (
 	budgetFirst = time.Second
 	budgetMax   = 30 * time.Second
-	budgetTry   = time.Second
 )
 
 // retryWait is the wait before retry number retries+1 of rv, and whether that retry may be made: a wait that
@@ -247,12 +251,12 @@ const (
 // MaxRetries and at most MaxWait.
 //
 // With retry_ms, left is what is left of rv's budget. The wait is the backoff, from budgetFirst doubling up to
-// budgetMax, cut so that the retry's try still has budgetTry of the budget, or retryAfter when that is longer; a wait
-// that leaves less makes no retry. spent reports that the budget, not the deadline or cut, made none.
+// budgetMax, cut so that the retry's try still has MinRetryLeft of the budget, or retryAfter when that is longer; a
+// wait that leaves less makes no retry. spent reports that the budget, not the deadline or cut, made none.
 func (e *Engine) retryWait(ctx context.Context, rv core.RouteVendor, retries int, retryAfter time.Duration, cut time.Time, left time.Duration) (wait time.Duration, ok, spent bool) {
 	if rv.RetryMS > 0 {
-		wait = max(retryAfter, min(e.jitter(min(budgetFirst<<min(retries, 5), budgetMax)), left-budgetTry))
-		if wait <= 0 || wait+budgetTry > left {
+		wait = max(retryAfter, min(e.jitter(min(budgetFirst<<min(retries, 5), budgetMax)), left-MinRetryLeft))
+		if wait <= 0 || wait+MinRetryLeft > left {
 			return 0, false, true
 		}
 	} else {

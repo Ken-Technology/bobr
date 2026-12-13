@@ -457,9 +457,10 @@ type RouteVendor struct {
 	TimeoutMS int `json:"timeout_ms,omitempty"`
 	// RetryMS is how long this entry's retries (an On rule that says ActionRetry) may go on in one live call: wall
 	// time from the entry's first try, its tries and the waits between them together. Set, the retries have no count
-	// limit: the backoff starts at 1 s and doubles up to 30 s, a longer Retry-After wins, the last wait is cut so its
-	// try still has 1 s, and each retry's TimeoutMS is cut to what is left. 0 means two retries, each waiting at most
-	// 10 s. A write sets 0 to MaxRetryMS, and only on an entry with a retry rule.
+	// limit: the backoff starts at 1 s and doubles up to 30 s, a longer Retry-After wins, no retry starts with less
+	// than 5 s of the budget left (route.MinRetryLeft), so the last wait is cut to leave its try those 5 s, and each
+	// retry's TimeoutMS is cut to what is left. 0 means two retries, each waiting at most 10 s. A write sets 0 to
+	// MaxRetryMS, and only on an entry with a retry rule.
 	RetryMS int `json:"retry_ms,omitempty"`
 	// PromptCacheRules is how this vendor's own prompt cache behaves; nil means DefaultPromptCacheRules
 	// of the vendor's adapter. It is apart from Capabilities.PromptCache, which only says whether the
