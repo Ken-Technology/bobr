@@ -48,8 +48,7 @@ type streamChoice struct {
 type streamDelta struct {
 	Role    string  `json:"role,omitempty"`
 	Content *string `json:"content,omitempty"`
-	// ProviderMetadata is in the delta of the last chunk of a call that asked an AI-SDK gateway for a speed
-	// (gatewayMetadata).
+	// ProviderMetadata is in the delta of the last chunk of a call an AI-SDK gateway served fast (gatewayMetadata).
 	ProviderMetadata any `json:"provider_metadata,omitempty"`
 }
 

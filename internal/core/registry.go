@@ -404,8 +404,8 @@ const (
 // SpeedFast is RouteVendor.Speed for the vendor's fast mode: the same model, served faster at a higher rate.
 const SpeedFast = "fast"
 
-// SpeedStandard is the fact speed (FactSpeed) on the row of a fast entry's attempt whose answer its adapter did not
-// read as served in fast mode: it bills at the model's price (RouteVendor.BilledAs).
+// SpeedStandard is the fact speed (FactSpeed) on the row of a fast entry's attempt whose answer did not say it ran
+// in fast mode: it bills at the model's price (RouteVendor.BilledAs).
 const SpeedStandard = "standard"
 
 // DeclinedSpeed is VendorError.Declined on a fast entry's attempt that a vendor answered with a 4xx (DeclineSpeed).
@@ -443,8 +443,8 @@ type RouteVendor struct {
 	// Speed is the vendor's serving speed a call at this entry asks for: "" for its standard one, or SpeedFast for
 	// its fast mode, which bills at a higher rate. Only the route sets it, as only the route sets the service tier.
 	// A fast entry carries its own Price, the vendor's fast-mode rate, and is on the sync lane; the store refuses
-	// it on a vendor whose adapter cannot send it (AdapterInfo.FastMode). A call there bills that Price only for an
-	// answer its adapter reads as served fast (BilledAs).
+	// it on a vendor whose adapter cannot send it (AdapterInfo.FastMode). A call there bills that Price only when
+	// its answer says it ran fast (BilledAs).
 	Speed string `json:"speed,omitempty"`
 	// Capabilities replaces the model's Capabilities for this vendor when set.
 	// The pipeline maps the thinking level with it, once per target.
@@ -537,9 +537,9 @@ func (rv RouteVendor) PriceOf(model Price) Price {
 }
 
 // BilledAs is the entry an attempt at rv bills as, given the usage its answer reported: rv itself, except a fast
-// entry whose answer its adapter did not read as served in fast mode (no fact speed fast, FactSpeed). That one bills
-// as a standard entry, at the model's price: a host that served the call at its standard speed charges that. A cost
-// the vendor reports still wins over either price (the Pricer).
+// entry whose answer did not say it ran in fast mode (the fact speed fast). That one bills as a standard entry, at
+// the model's price: a host serves a model with no fast tier at its standard speed, and charges that. A cost the
+// vendor reports still wins over either price (the Pricer).
 func (rv RouteVendor) BilledAs(u Usage) RouteVendor {
 	if rv.Speed == "" || u.Facts[FactSpeed] == SpeedFast {
 		return rv

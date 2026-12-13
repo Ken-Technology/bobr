@@ -149,10 +149,9 @@ func TestFastEntryNeedsAHostThatTakesIt(t *testing.T) {
 // An AI-SDK gateway's answer to a fast entry, in the shape the gateway sends it (fakevendor.GatewayChat): the
 // provider_metadata that says the speed sits inside the choice, and a stream's last chunk carries it with the finish
 // reason and the usage. The call bills the entry's fast price from the price table and its row says speed fast,
-// streamed or not, also when the answer carries no provider_metadata at all: the call asked for fast or nothing, and
-// a host that will not serve it fast answers a 4xx (TestFastEntryDeclinedMovesOn). An answer that says it ran at the
-// standard speed bills the model's price. The gateway's own usage.cost is not read on a vendor without cost_field.
-// A money rule.
+// streamed or not. An answer that says it ran at the standard speed, or carries no provider_metadata at all, bills
+// the model's price and its row says speed standard: only the answer's own word bills the fast rate. The gateway's
+// own usage.cost is not read on a vendor without cost_field. A money rule.
 func TestFastEntryBillsTheGatewaysAnswer(t *testing.T) {
 	s := newFastSetup(t)
 	s.putModel(t, "small-1", fastModel("fake-a", "claude"))
@@ -163,10 +162,10 @@ func TestFastEntryBillsTheGatewaysAnswer(t *testing.T) {
 		want        string
 	}{
 		{"stream", core.SpeedFast, true, fastCostUSD, core.SpeedFast},
-		{"stream, no provider_metadata", "", true, fastCostUSD, core.SpeedFast},
+		{"stream, no provider_metadata", "", true, syncCostUSD, core.SpeedStandard},
 		{"stream at the standard speed", core.SpeedStandard, true, syncCostUSD, core.SpeedStandard},
 		{"chat", core.SpeedFast, false, fastCostUSD, core.SpeedFast},
-		{"chat, no provider_metadata", "", false, fastCostUSD, core.SpeedFast},
+		{"chat, no provider_metadata", "", false, syncCostUSD, core.SpeedStandard},
 		{"chat at the standard speed", core.SpeedStandard, false, syncCostUSD, core.SpeedStandard},
 	} {
 		body := `{"model":"small-1","messages":[{"role":"user","content":"Say hi"}]}`
@@ -183,9 +182,72 @@ func TestFastEntryBillsTheGatewaysAnswer(t *testing.T) {
 	}
 }
 
-// A fast entry whose answer says it ran at the standard speed, as a host that broke the fast-or-fail request would,
-// bills at the model's price, the standard rate, streamed or not, and its row says speed standard. A cost the vendor
-// reports still wins, whatever the speed, and is read from the gateway's own answer, streamed or not. A money rule.
+// A fast entry's stream bills at the last speed it says, wherever that sits against its usage: a usage on its own
+// chunk before the chunk that says the speed, or a usage on every chunk with the last one saying another speed than
+// the first. A money rule.
+func TestFastStreamBillsItsLastSpeed(t *testing.T) {
+	s := newFastSetup(t)
+	s.putModel(t, "small-1", fastModel("fake-a", "claude"))
+	const usage = `,"usage":{"prompt_tokens":12,"completion_tokens":5,"total_tokens":17}`
+	ev := func(choices, tail string) string {
+		return `data: {"id":"gen-1","object":"chat.completion.chunk","model":"small-1","choices":[` + choices + `]` + tail + `}` + "\n\n"
+	}
+	choice := func(delta, finish string) string {
+		return `{"index":0,"delta":{` + delta + `},"finish_reason":` + finish + `}`
+	}
+	said := func(speed string) string {
+		return `"provider_metadata":{"gateway":{"routing":{"speed":"` + speed + `"}}}`
+	}
+	const done = "data: [DONE]\n\n"
+	for _, c := range []struct {
+		name, raw string
+		usd       float64
+		want      string
+	}{
+		{"the usage on its own chunk, then a chunk that says standard",
+			ev(choice(`"role":"assistant","content":"Hi.",`+said("fast"), "null"), "") + ev(choice("", `"stop"`), "") + ev("", usage) +
+				ev(choice(said("standard"), "null"), "") + done, syncCostUSD, core.SpeedStandard},
+		{"the usage on its own chunk, then a chunk that says fast",
+			ev(choice(`"role":"assistant","content":"Hi."`, "null"), "") + ev(choice("", `"stop"`), "") + ev("", usage) +
+				ev(choice(said("fast"), "null"), "") + done, fastCostUSD, core.SpeedFast},
+		{"the usage on every chunk, the last says standard",
+			ev(choice(`"role":"assistant","content":"Hi.",`+said("fast"), "null"), usage) + ev(choice(said("standard"), `"stop"`), usage) + done,
+			syncCostUSD, core.SpeedStandard},
+		{"the usage on every chunk, the last says fast",
+			ev(choice(`"role":"assistant","content":"Hi.",`+said("standard"), "null"), usage) + ev(choice(said("fast"), `"stop"`), usage) + done,
+			fastCostUSD, core.SpeedFast},
+	} {
+		s.a.Script(fakevendor.Reply{Stream: &fakevendor.StreamReply{Raw: c.raw}})
+		callID := fastChat(t, s, `{"model":"small-1","stream":true,"stream_options":{"include_usage":true},"messages":[{"role":"user","content":"Say hi"}]}`, "fake-a")
+		t.Run(c.name, func(t *testing.T) {
+			wantRow(t, fastRow(t, s, callID), "fake-a", c.usd, core.CostPriceTable, c.want)
+		})
+	}
+}
+
+// A fast entry's stream that breaks before its last chunk, the one an AI-SDK gateway says the speed and the usage
+// on, never said its speed: it is booked at the model's price, the standard rate, on bobr's estimate of its usage,
+// and its row says speed standard.
+func TestBrokenFastStreamBillsStandard(t *testing.T) {
+	s := newFastSetup(t)
+	s.putModel(t, "small-1", fastModel("fake-a", "claude"))
+	whole := fakevendor.GatewayChat(true, core.SpeedFast)
+	cut := whole[:strings.Index(whole, `"finish_reason":"stop"`)]
+	cut = cut[:strings.LastIndex(cut, "data: ")] // the chunks before the last, then the connection drops
+	s.a.Script(fakevendor.Reply{Stream: &fakevendor.StreamReply{Raw: cut}})
+	callID := fastChat(t, s, `{"model":"small-1","stream":true,"messages":[{"role":"user","content":"Say hi"}]}`, "fake-a")
+	row := fastRow(t, s, callID)
+	standard := float64(row.Usage.InputTokens)*1e-6 + float64(row.Usage.OutputTokens)*2e-6
+	if row.Status != "error" || row.CostSource != core.CostEstimate || row.Usage.Facts[core.FactSpeed] != core.SpeedStandard ||
+		row.Usage.OutputTokens == 0 || math.Abs(row.CostUSD-standard) > 1e-12 {
+		t.Errorf("row %s %g from %s, usage %+v: want an error at the standard rate's %g, an estimate, speed standard",
+			row.Status, row.CostUSD, row.CostSource, row.Usage, standard)
+	}
+}
+
+// A fast entry whose answer does not say it ran fast, as a host answers for a model with no fast tier, bills at the
+// model's price, the standard rate, streamed or not, and its row says speed standard. A cost the vendor reports
+// still wins, whatever the speed, and is read from the gateway's own answer, streamed or not. A money rule.
 func TestFastEntryServedStandardBillsStandard(t *testing.T) {
 	s := newFastSetup(t)
 	for _, c := range []struct{ name, model, vendor, body string }{

@@ -6197,10 +6197,8 @@ export interface components {
              *     `speed`, and any `providerOptions` key but the gateway's `caching`,
              *     `user` and `tags`, are never sent. The entry needs its own `price`,
              *     the vendor's fast-mode rate, and the sync lane. A call there bills
-             *     that price for an answer served fast, else the model's: `anthropic`
-             *     reads the answer's `usage.speed`, and `openai`, whose call asks for
-             *     fast or nothing, takes every answer as fast unless it says another
-             *     speed. A chat model only. A write is refused when the vendor cannot send
+             *     that price only when the answer says it ran fast, else the model's.
+             *     A chat model only. A write is refused when the vendor cannot send
              *     it: `anthropic` sends the top-level `speed` only to Anthropic's own
              *     API, `https://api.anthropic.com`; `openai` sends it only where the
              *     merged dialect's `speed` says how the host takes it. A catalog build

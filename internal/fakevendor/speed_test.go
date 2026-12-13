@@ -11,10 +11,9 @@ import (
 )
 
 // A built chat answer says the speed it ran at: the one the request asked for, or the reply's own. Anthropic's says
-// it in usage.speed. An OpenAI-format answer to a call that asked for a speed says it in
-// provider_metadata.gateway.routing.speed inside the choice, as an AI-SDK gateway does: in the message, or in the
-// delta of a stream's last chunk, which carries the finish reason and the usage too. A call that asked for none gets
-// no provider_metadata.
+// it in usage.speed. An OpenAI-format answer served fast says it in provider_metadata.gateway.routing.speed inside
+// the choice, as an AI-SDK gateway does: in the message, or in the delta of a stream's last chunk, which carries the
+// finish reason and the usage too. One served at the standard speed, or to a call that asked for none, says nothing.
 func TestServedSpeed(t *testing.T) {
 	v := Start(t)
 	const fastBody = `{"model":"m-1","max_tokens":64,"speed":"fast","messages":[{"role":"user","content":"hi"}]}`
@@ -45,15 +44,13 @@ func TestServedSpeed(t *testing.T) {
 		b, _ := io.ReadAll(resp.Body)
 		return string(b)
 	}
-	md := func(speed string) string {
-		return `"provider_metadata":{"gateway":{"routing":{"speed":"` + speed + `"}}}`
-	}
+	const md = `"provider_metadata":{"gateway":{"routing":{"speed":"fast"}}}`
 	const fastChat = `{"model":"m-1","messages":[{"role":"user","content":"hi"}],"providerOptions":{"gateway":{"speed":"fast"}}`
 	for _, c := range []struct{ name, body, want string }{
-		{"chat", fastChat + `}`, `"message":{"annotations":[],"content":"Hello from the fake vendor.",` + md("fast")},
+		{"chat", fastChat + `}`, `"message":{"annotations":[],"content":"Hello from the fake vendor.",` + md},
 		{"stream with usage", fastChat + `,"stream":true,"stream_options":{"include_usage":true}}`,
-			`"delta":{` + md("fast") + `},"logprobs":null,"finish_reason":"stop"}],"usage":{`},
-		{"stream without usage", fastChat + `,"stream":true}`, `"delta":{` + md("fast") + `},"logprobs":null,"finish_reason":"stop"}]}`},
+			`"delta":{` + md + `},"logprobs":null,"finish_reason":"stop"}],"usage":{`},
+		{"stream without usage", fastChat + `,"stream":true}`, `"delta":{` + md + `},"logprobs":null,"finish_reason":"stop"}]}`},
 	} {
 		got := post(c.body)
 		if !strings.Contains(got, c.want) || strings.Count(got, "provider_metadata") != 1 {
@@ -61,11 +58,11 @@ func TestServedSpeed(t *testing.T) {
 		}
 	}
 	v.Script(Reply{Speed: "standard"})
-	if got := post(fastChat + `}`); !strings.Contains(got, md("standard")) {
+	if got := post(fastChat + `}`); strings.Contains(got, "provider_metadata") {
 		t.Errorf("openai answered at the standard speed: %s", got)
 	}
 	v.Script(Reply{Speed: "standard"})
-	if got := post(fastChat + `,"stream":true,"stream_options":{"include_usage":true}}`); !strings.Contains(got, `"delta":{`+md("standard")) {
+	if got := post(fastChat + `,"stream":true,"stream_options":{"include_usage":true}}`); strings.Contains(got, "provider_metadata") {
 		t.Errorf("openai streamed at the standard speed: %s", got)
 	}
 	for _, body := range []string{`{"model":"m-1","messages":[{"role":"user","content":"hi"}]}`,

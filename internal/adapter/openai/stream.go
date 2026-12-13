@@ -92,19 +92,28 @@ type chatStream struct {
 	outBytes       int    // the streamed text, and each tool call's name and arguments
 	reasoningBytes int    // the streamed reasoning text
 
-	// fast is set for a fast route entry: each chunk is read for the speed it says it was served at (servedSpeed)
-	// until one says a speed, which speed then holds. The usage of a chunk carries the fact speed fast unless a
-	// chunk up to it said another speed (servedFast).
-	fast  bool
-	speed string
+	// fast is set for a fast route entry. Each chunk is read for the speed it says it was served at (servedSpeed),
+	// and speed is the last one said. Every usage the stream returns carries the fact speed it bills at (markSpeed),
+	// which marked holds, and last is the last such usage: a speed said after it changes the bill at the end (end).
+	fast   bool
+	speed  string
+	marked string
+	last   *core.Usage
 }
 
-// markFast sets the fact speed fast on u, the usage of a fast entry's stream that no chunk so far said ran at another
-// speed (servedFast).
-func (s *chatStream) markFast(u *core.Usage) {
-	if s.fast && servedFast(s.speed) {
-		base.MarkServedFast(u)
+// markSpeed sets the fact speed on u, a usage of a fast entry's stream: fast when the last chunk so far that said a
+// speed said fast (servedFast), else standard. Every usage carries it, so the stream's last word wins (the pipeline
+// keeps each fact's last value).
+func (s *chatStream) markSpeed(u *core.Usage) {
+	if !s.fast {
+		return
 	}
+	s.marked = core.SpeedStandard
+	if servedFast(s.speed) {
+		s.marked = core.SpeedFast
+	}
+	base.MarkSpeed(u, s.marked)
+	s.last = u
 }
 
 var _ core.Stream = (*chatStream)(nil)
@@ -168,13 +177,19 @@ func (s *chatStream) Next(ctx context.Context) (*core.Chunk, error) {
 }
 
 // end ends the stream: every later Next is io.EOF. It returns the counted usage chunk when the stream counts and
-// no chunk carried usage, else io.EOF.
+// no chunk carried usage; for a fast entry whose last usage bills another speed than the stream last said, that
+// usage again with the speed said; else io.EOF.
 func (s *chatStream) end() (*core.Chunk, error) {
 	s.done = true
 	if s.count && !s.sawUsage {
 		u := countedUsage(s.inBytes, s.outBytes, s.reasoningBytes)
-		s.markFast(u)
+		s.markSpeed(u)
 		return &core.Chunk{Usage: u}, nil
+	}
+	if s.last != nil && servedFast(s.speed) != (s.marked == core.SpeedFast) {
+		u := *s.last // the same counts and cost: only the fact changes, in a map of its own (base.MarkSpeed)
+		s.markSpeed(&u)
+		return &core.Chunk{Usage: &u}, nil
 	}
 	return nil, io.EOF
 }
@@ -211,15 +226,17 @@ func (s *chatStream) event(data []byte) (*core.Chunk, error) {
 	for _, tc := range c.ToolCalls { // a tool call is output too
 		s.outBytes += len(tc.Name) + len(tc.Arguments)
 	}
-	if s.fast && s.speed == "" {
-		s.speed = servedSpeed(data)
+	if s.fast {
+		if said := servedSpeed(data); said != "" {
+			s.speed = said
+		}
 	}
 	if c.Usage != nil {
 		s.sawUsage = true
 		if s.costField == core.DialectOpenRouter {
 			c.Usage.VendorCostUSD = vendorCost(data)
 		}
-		s.markFast(c.Usage)
+		s.markSpeed(c.Usage)
 	}
 	if c.FinishReason != "" {
 		s.sawFinish = true
