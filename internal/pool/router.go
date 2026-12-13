@@ -17,8 +17,9 @@ import (
 )
 
 const (
-	defaultInitial = 4 // where a member starts when its pool sets no initial and nothing was saved
-	maxPasses      = 4 // runs of one call at most: the last goes as configured
+	defaultInitial = 4                     // where a member starts when its pool sets no initial and nothing was saved
+	maxPasses      = 4                     // runs of one call at most: the last goes as configured
+	limitedHold    = 20 * time.Millisecond // the longest the gate's limited refusal holds a member out of the copies
 )
 
 // member is one (vendor credential, vendor model) of this process's pools. Every pool entry that goes out
@@ -34,7 +35,7 @@ type member struct {
 	lastHi          float64 // the ceiling of the entry last planned with it: a save holds L to it
 	learner         *Learner
 	inFlight        int
-	coolUntil       time.Time // a vendor 429 asked to wait until then: the gate holds the member's circuit open
+	coolUntil       time.Time // a vendor 429 or a gate refusal asked to wait until then: the copies leave the member out
 	halfOpen        bool      // after a cool-down the gate lets one try through until one succeeds
 	lastUsed        time.Time // the last try or wait, or when the member was made
 	project, vendor string    // of the last try: a saved row names them
@@ -61,14 +62,20 @@ var _ core.Router = (*router)(nil)
 // When a run on the copy fails before anything was committed, with a pool member it never sent to and a
 // failure the engine would move past, the call runs again, so a pool never makes a call fail that its
 // route as configured would have served. It runs on a fresh copy, waiting for a free slot in what is left
-// of its queue_ms, only when the run's last failure cooled a pool member down (a vendor 429 or the gate's
-// open circuit, with a Retry-After): only then does the copy change. After any other failure a fresh copy
-// would fail the same way, so the call runs as configured, and that run is its last. A run whose every pool
-// member got a try, the last answering a vendor 429 with a Retry-After, also runs again on a fresh copy
-// when the cool-down ends before the call's queue_ms and its deadline do: it waits for the cool-down at the
-// front of its queue, as it held a slot before the waiting calls, so the pool absorbs the 429. A call waits
-// queue_ms at most over all its runs, and runs maxPasses times at most, the last as configured. Its error
-// is the last run's, or, when that run sent nothing, the error of the last run that did, as the engine's is.
+// of its queue_ms, only when the run's last failure cooled a pool member down or held it out (a vendor 429,
+// the gate's open circuit, or the gate's refusal for bobr's own limit, with a Retry-After): only then does
+// the copy change. After any other failure a fresh copy would fail the same way, so the call runs as
+// configured, and that run is its last. A run whose every pool member got a try, the last answering a
+// vendor 429 with a Retry-After, also runs again on a fresh copy when the cool-down ends before the call's
+// queue_ms and its deadline do: it waits for the cool-down at the front of its queue, as it held a slot
+// before the waiting calls, so the pool absorbs the 429. A run whose last failure is the gate's refusal of
+// a pool member for bobr's own limit (limited) runs again on a fresh copy at the front of its queue too,
+// while the call may still wait: the pool frees a slot as its try's send returns, a moment before the gate
+// frees its own, so a call woken by that slot can meet the gate's refusal; the member is held out of the
+// copies for a moment (limitedHold), and the call waits for a slot the gate takes instead of going on as
+// configured into a full route. A call waits queue_ms at most over all its runs, and runs maxPasses times
+// at most, the last as configured. Its error is the last run's, or, when that run sent nothing, the error
+// of the last run that did, as the engine's is.
 // A member a copy left out, full or cooling down, that no run sent a try counts as open (route.Opened): it might
 // serve the call on a retry, so a field another vendor declined does not make the call answer 400.
 func (r *router) Do(ctx context.Context, snap *core.Snapshot, res *core.Resolved, h core.RouteHints,
@@ -305,7 +312,7 @@ func limitOf(m *member, spec core.PoolSpec, rv core.RouteVendor) (l float64, slo
 }
 
 // hasRoom reports whether m may take one more try of the pool entry rv now: its tries in flight are under
-// its learned limit, and it is not cooling down after a vendor 429. p.mu is held.
+// its learned limit, and it is not cooling down after a vendor 429 or held out after a gate refusal. p.mu is held.
 func hasRoom(m *member, spec core.PoolSpec, rv core.RouteVendor, now time.Time) bool {
 	_, slots := limitOf(m, spec, rv)
 	return m.inFlight < slots && !now.Before(m.coolUntil)
@@ -539,7 +546,7 @@ type tracker struct {
 	lastKind   core.ErrorKind
 	declined   bool // the last attempt declined a field the caller set (VendorError.Declined)
 	lastRoute  core.RouteVendor
-	lastCooled *member // the pool member the last attempt's failure cooled down, or nil: a fresh copy leaves it out
+	lastCooled *member // the pool member the last attempt's failure cooled down or held out, or nil: a fresh copy leaves it out
 }
 
 // sentAny reports whether a try of the run went to a vendor.
@@ -576,20 +583,28 @@ func (p *Pool) wakeMemberLocked(m *member) {
 // observe passes each attempt on to onAttempt unchanged, after noting how it ended. The run's first
 // attempt, sent or refused, ends its reservation. A pool member the gate refused with its circuit open
 // cools down for the refusal's Retry-After, so the next copy waits for a member the gate takes instead of
-// failing on this one. It moves no learned limit: bobr's own refusals never do. An attempt the route's
-// reserve_ms skipped or cut counts every member before the last tier as tried, so rescue never runs the call
-// again only to skip them and send the last tier twice.
+// failing on this one. One the gate refused for bobr's own limit (limited) is held out of the copies for
+// the refusal's Retry-After, limitedHold at most, with no half-open trial after: the gate frees a slot a
+// moment after the pool does, and a rate limit's refusal is tried again soon. It moves no learned limit:
+// bobr's own refusals never do. An attempt the route's reserve_ms skipped or cut counts every member
+// before the last tier as tried, so rescue never runs the call again only to skip them and send the last
+// tier twice.
 func (p *Pool) observe(byEntry map[entry]*member, tr *tracker, onAttempt func(core.Attempt)) func(core.Attempt) {
 	return func(att core.Attempt) {
-		// A vendor 429 (learn cools its member) or an open circuit (cooled here), with a Retry-After.
+		// A vendor 429 (learn cools its member), an open circuit (cooled here) or bobr's own limit (held here),
+		// with a Retry-After.
 		var m *member
-		if e := att.Err; e != nil && e.RetryAfter > 0 && (e.Kind == core.ErrCircuitOpen || e.Kind == core.ErrRateLimit) {
+		if e := att.Err; e != nil && e.RetryAfter > 0 && (e.Kind == core.ErrCircuitOpen || e.Kind == core.ErrRateLimit || e.Kind == core.ErrLimited) {
 			m = byEntry[entry{att.Target.Vendor, att.Target.VendorModel, att.Target.Route.Credential}]
 		}
 		p.locked(func() {
 			p.unreserveLocked(tr)
-			if m != nil && att.Err.Kind == core.ErrCircuitOpen {
+			switch {
+			case m == nil:
+			case att.Err.Kind == core.ErrCircuitOpen:
 				p.coolLocked(m, att.Err.RetryAfter)
+			case att.Err.Kind == core.ErrLimited:
+				p.holdLocked(m, min(att.Err.RetryAfter, limitedHold))
 			}
 		})
 		tr.mu.Lock()
@@ -613,12 +628,14 @@ func (p *Pool) observe(byEntry map[entry]*member, tr *tracker, onAttempt func(co
 
 // rescue reports whether a failed run of a call runs again, and whether on a fresh copy. It runs again
 // when nothing was committed, the last failure is one the engine moves past (not a stop, and not bobr's
-// own budget, privacy or expiry), and either a pool member got no try in the run, or the last failure is a
-// vendor 429 whose cool-down of its member ends within left, what the call may still wait. A declined
-// field is never a stop: it came from the caller's request, so it moves past whatever the vendor's rule,
-// as in the engine. It runs on a fresh copy only when that failure cooled its pool member down; after any
-// other one the copy would be the same and fail the same way, so it runs as configured. After the 429 the
-// fresh copy waits for the cool-down at the front of its queue (front). A panic answers false.
+// own budget, privacy or expiry), and either a pool member got no try in the run, or the last failure is
+// the gate's limited refusal of a pool member while left, what the call may still wait, is not over, or a
+// vendor 429 whose cool-down of its member ends within left. A declined field is never a stop: it came
+// from the caller's request, so it moves past whatever the vendor's rule, as in the engine. It runs on a
+// fresh copy only when that failure cooled its pool member down or held it out; after any other one the
+// copy would be the same and fail the same way, so it runs as configured. After the 429, and after the
+// limited refusal while the call may still wait, the fresh copy waits at the front of its queue (front):
+// the call held its turn when the try failed. A panic answers false.
 func (p *Pool) rescue(tr *tracker, members map[entry]*member, left time.Duration) (again, fresh, front bool) {
 	defer func() {
 		if recover() != nil {
@@ -639,8 +656,9 @@ func (p *Pool) rescue(tr *tracker, members map[entry]*member, left time.Duration
 	case core.ErrBudget, core.ErrPrivacy, core.ErrExpired:
 		return false, false, false
 	}
-	if untried {
-		return true, cooled != nil, false
+	limited := kind == core.ErrLimited && cooled != nil && left > 0
+	if untried || limited {
+		return true, cooled != nil, limited
 	}
 	if kind != core.ErrRateLimit || cooled == nil {
 		return false, false, false
@@ -723,10 +741,17 @@ func (p *Pool) learn(m *member, l *Learner, att core.Attempt, before int, read f
 // coolLocked keeps m out of the copies for d from now, or longer when it already cools longer, and then
 // lets one try at a time through until one succeeds, as the gate does with an open circuit. p.mu is held.
 func (p *Pool) coolLocked(m *member, d time.Duration) {
+	p.holdLocked(m, d)
+	m.halfOpen = true
+}
+
+// holdLocked keeps m out of the copies for d from now, or longer when it already cools longer. Unlike a
+// cool-down it lets m take its full slots after: the gate refused m for bobr's own limit, not the vendor
+// for its health. p.mu is held.
+func (p *Pool) holdLocked(m *member, d time.Duration) {
 	if until := p.now().Add(d); until.After(m.coolUntil) {
 		m.coolUntil = until
 	}
-	m.halfOpen = true
 }
 
 // warn logs a pool failure at Warn, at most once a minute, with the model and the error and nothing else.

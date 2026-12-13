@@ -690,8 +690,8 @@ func TestNoFreshCopyAfterOtherFailures(t *testing.T) {
 		}
 	})
 
-	// The gate refuses every member for its learned limit, with a Retry-After: no member cooled, so the
-	// second run goes as configured, and is the last.
+	// The gate refuses every member for its learned limit, with a Retry-After, and the pool has no queue_ms:
+	// both members are held out, so the fresh copy is the route as configured, and its run is the last.
 	t.Run("the gate refuses for its limit", func(t *testing.T) {
 		p, _, _ := testPool(t)
 		snap := testSnap()
