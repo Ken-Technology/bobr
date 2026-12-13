@@ -741,9 +741,17 @@ func TestRollupReadDirtyHoursByIndex(t *testing.T) {
 
 // TestRefreshRollupsAnalyzesDirty: a refresh that drains the dirty hours analyzes calls_hourly_dirty when its
 // statistics still count more than a batch of hours, so the planner stops costing reads by the hours just emptied.
+//
+// Autovacuum is off on the table here: on a busy server the drain takes seconds, and an autovacuum or
+// autoanalyze of the table in the middle of it counts the hours left then. With a batch or fewer left, the drain's
+// own check finds the statistics fresh enough and rightly skips its ANALYZE, and the count stays above 0. Only this
+// test's own ANALYZE and the drain's then write the statistics.
 func TestRefreshRollupsAnalyzesDirty(t *testing.T) {
 	ctx := context.Background()
 	st := testdb.Store(t)
+	if _, err := st.Pool().Exec(ctx, `ALTER TABLE calls_hourly_dirty SET (autovacuum_enabled = false)`); err != nil {
+		t.Fatal(err)
+	}
 	h := rollupHour()
 	if err := st.MarkRollupsDirty(ctx, ledgerProject, h.Add(-3*24*time.Hour), h); err != nil {
 		t.Fatal(err)
