@@ -243,3 +243,85 @@ func TestChatServedImageThroughFakeVendor(t *testing.T) {
 		t.Fatalf("row %+v", row)
 	}
 }
+
+// output_compression, moderation, style and user reach the adapter on both routes, but for an edit's style, which
+// OpenAI's edit body does not have: an edit ignores it, whatever its shape. A value of the wrong shape answers 400
+// and reaches no adapter.
+func TestImageOptionalFields(t *testing.T) {
+	srv, stub := shapeImageServer(t)
+	ref := "data:image/png;base64," + base64.StdEncoding.EncodeToString([]byte("\x89PNG\r\n\x1a\nreference"))
+	call := func(path, body string) (*http.Response, []byte) {
+		t.Helper()
+		return srv.Do(t, "POST", path, body, core.HeaderOperation, "art.make")
+	}
+	long := strings.Repeat("u", 256)
+
+	for _, c := range []struct {
+		name, path, body string
+		want             core.ImageRequest
+	}{
+		{"generation", "/v1/images/generations",
+			`{"model":"img-s","prompt":"p","output_format":"jpeg","output_compression":90,"moderation":"low","style":"vivid","user":"end-user-7"}`,
+			core.ImageRequest{Prompt: "p", OutputFormat: "jpeg", OutputCompression: new(90), Moderation: "low", Style: "vivid", User: "end-user-7"}},
+		{"compression 0 and a 256-byte user", "/v1/images/generations",
+			`{"model":"img-s","prompt":"p","output_compression":0,"user":"` + long + `"}`,
+			core.ImageRequest{Prompt: "p", OutputCompression: new(0), User: long}},
+		{"nulls are unset", "/v1/images/generations",
+			`{"model":"img-s","prompt":"p","output_compression":null,"moderation":null,"style":null,"user":null}`,
+			core.ImageRequest{Prompt: "p"}},
+		{"edit", "/v1/images/edits",
+			`{"model":"img-s","prompt":"p","output_compression":90,"moderation":"low","style":"` + strings.Repeat("s", 40) + `","user":"end-user-7",` +
+				`"images":[{"image_url":"` + ref + `"}]}`,
+			core.ImageRequest{Prompt: "p", OutputCompression: new(90), Moderation: "low", User: "end-user-7", Images: []core.MediaInput{{URL: ref}}}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			stub.set(oneShapeImage)
+			resp, body := call(c.path, c.body)
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("%d %s", resp.StatusCode, body)
+			}
+			if got := stub.calls(); len(got) != 1 || !reflect.DeepEqual(got[0].Req, c.want) {
+				t.Fatalf("the stub got %+v, want %+v", got, c.want)
+			}
+		})
+	}
+
+	const (
+		comp = "output_compression must be a whole number from 0 to 100"
+		mod  = "moderation must be a string of at most 32 bytes"
+		user = "user must be a string of at most 256 bytes"
+	)
+	for _, c := range []struct{ name, fields, want string }{
+		{"compression below 0", `"output_compression":-1`, comp},
+		{"compression above 100", `"output_compression":101`, comp},
+		{"compression a fraction", `"output_compression":90.5`, comp},
+		{"compression a string", `"output_compression":"90"`, comp},
+		{"moderation too long", `"moderation":"` + strings.Repeat("m", 33) + `"`, mod},
+		{"moderation a number", `"moderation":1`, mod},
+		{"user too long", `"user":"` + long + `u"`, user},
+		{"user a number", `"user":7`, user},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			stub.set(oneShapeImage)
+			for _, path := range []string{"/v1/images/generations", "/v1/images/edits"} {
+				body := `{"model":"img-s","prompt":"p",` + c.fields
+				if strings.HasSuffix(path, "/edits") {
+					body += `,"images":[{"image_url":"` + ref + `"}]`
+				}
+				resp, out := call(path, body+"}")
+				if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(out), c.want) {
+					t.Fatalf("%s: %d %s, want 400 %q", path, resp.StatusCode, out, c.want)
+				}
+			}
+			if got := stub.calls(); len(got) != 0 {
+				t.Fatalf("a refused call reached the adapter: %+v", got)
+			}
+		})
+	}
+	t.Run("a generation's style too long", func(t *testing.T) {
+		resp, out := call("/v1/images/generations", `{"model":"img-s","prompt":"p","style":"`+strings.Repeat("s", 33)+`"}`)
+		if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(out), "style must be a string of at most 32 bytes") {
+			t.Fatalf("%d %s", resp.StatusCode, out)
+		}
+	})
+}

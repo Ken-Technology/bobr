@@ -22,9 +22,12 @@ import (
 // as data URIs, may be as large as the media limit (mediaMaxBytes).
 const maxImageBody = 1 << 20
 
-// maxImageField is the longest size, quality, background, output_format or resolution an image request may give,
-// in bytes.
+// maxImageField is the longest size, quality, background, output_format, moderation, style or resolution an image
+// request may give, in bytes.
 const maxImageField = 32
+
+// maxImageUser is the longest user (the caller's end-user id) an image request may give, in bytes.
+const maxImageUser = 256
 
 // imageGenerations is POST /v1/images/generations: OpenAI's format in and out. An image the vendor answers by URL
 // is passed on as that URL, never fetched.
@@ -206,8 +209,9 @@ func imageCapture(model string, req *core.ImageRequest, out *core.ImageResponse,
 	return request, response
 }
 
-// imageRequest reads an OpenAI image body: the request and the model it names. Fields it does not know (user,
-// style, moderation, output_compression and any other) are ignored. aspect_ratio must be W:H, and frame_count and
+// imageRequest reads an OpenAI image body: the request and the model it names. Fields it does not know are
+// ignored, and so is an edit's style, which OpenAI's edit body does not have. output_compression must be a whole
+// number from 0 to 100, user a string of at most maxImageUser bytes, aspect_ratio W:H, and frame_count and
 // frame_duration_ms need output_format gif: bobr checks only their shape, each vendor its own ranges. An edit body
 // (edit true) must also carry images, 1 to 16 {"image_url": ...} objects, and may carry a mask; a generation body
 // may carry neither, so a reference image sent to the wrong route is refused, never dropped. Its error names the
@@ -231,10 +235,24 @@ func imageRequest(body []byte, edit bool) (*core.ImageRequest, string, error) {
 	for _, f := range []struct {
 		name string
 		dst  *string
-	}{{"size", &req.Size}, {"quality", &req.Quality}, {"background", &req.Background}, {"output_format", &req.OutputFormat}} {
+	}{{"size", &req.Size}, {"quality", &req.Quality}, {"background", &req.Background}, {"output_format", &req.OutputFormat},
+		{"moderation", &req.Moderation}, {"style", &req.Style}} {
+		if f.name == "style" && edit {
+			continue // OpenAI's edit body has no style: an edit ignores it as any field it does not know
+		}
 		if raw, ok := embedField(top, f.name); ok && (json.Unmarshal(raw, f.dst) != nil || len(*f.dst) > maxImageField) {
 			return nil, "", errors.New(f.name + " must be a string of at most 32 bytes")
 		}
+	}
+	if raw, ok := embedField(top, "user"); ok && (json.Unmarshal(raw, &req.User) != nil || len(req.User) > maxImageUser) {
+		return nil, "", errors.New("user must be a string of at most " + strconv.Itoa(maxImageUser) + " bytes")
+	}
+	if raw, ok := embedField(top, "output_compression"); ok {
+		var c int
+		if json.Unmarshal(raw, &c) != nil || c < 0 || c > 100 {
+			return nil, "", errors.New("output_compression must be a whole number from 0 to 100")
+		}
+		req.OutputCompression = &c
 	}
 	if raw, ok := embedField(top, "aspect_ratio"); ok && (json.Unmarshal(raw, &req.AspectRatio) != nil || !aspectRatio(req.AspectRatio)) {
 		return nil, "", errors.New("aspect_ratio must be W:H, two whole numbers from 1 to 9999")

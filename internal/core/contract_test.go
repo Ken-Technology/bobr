@@ -552,10 +552,11 @@ var contractCases = []contractCase{
 		keys:  "index markdown images dimensions", always: "index markdown"},
 	{name: "ImageRequest",
 		value: ImageRequest{Prompt: "a red cube", N: 2, Size: "1024x1024", Quality: "high", ResponseFormat: "b64_json",
-			Background: "transparent", OutputFormat: "gif", AspectRatio: "3:2", Resolution: "1k", FrameCount: 9, FrameDurationMs: 200,
+			Background: "transparent", OutputFormat: "gif", OutputCompression: new(80), Moderation: "low", Style: "vivid", User: "u-1",
+			AspectRatio: "3:2", Resolution: "1k", FrameCount: 9, FrameDurationMs: 200,
 			Images: []MediaInput{{URL: "https://example.com/ref.png"}}, Mask: &MediaInput{URL: "data:image/png;base64,aGk="}},
-		keys: "prompt n size quality response_format background output_format aspect_ratio resolution frame_count frame_duration_ms " +
-			"images mask",
+		keys: "prompt n size quality response_format background output_format output_compression moderation style user " +
+			"aspect_ratio resolution frame_count frame_duration_ms images mask",
 		always: "prompt"},
 	{name: "ImageResponse",
 		value: ImageResponse{Created: 1700000000, Images: []ImageData{{URL: "https://example.com/i.png"}}, Usage: Usage{Units: 1, UnitKind: UnitImage}},

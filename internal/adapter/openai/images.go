@@ -38,6 +38,12 @@ type imageRequest struct {
 	ResponseFormat string `json:"response_format,omitempty"`
 	Background     string `json:"background,omitempty"`
 	OutputFormat   string `json:"output_format,omitempty"`
+	// OutputCompression, Moderation, Style and User are the optional fields (imageOptionals): sent when the caller
+	// set them, left out where the host refuses one.
+	OutputCompression *int   `json:"output_compression,omitempty"`
+	Moderation        string `json:"moderation,omitempty"`
+	Style             string `json:"style,omitempty"`
+	User              string `json:"user,omitempty"`
 	// AspectRatio and Resolution are xAI's image fields; FrameCount and FrameDurationMs shape OpenAI's animated GIF.
 	AspectRatio     string       `json:"aspect_ratio,omitempty"`
 	Resolution      string       `json:"resolution,omitempty"`
@@ -98,7 +104,8 @@ type imageUsage struct {
 // vendor answers by URL is passed on as that URL, never fetched; a reference image goes as the caller sent it. A
 // dialect with image_options provider_options moves the output options under providerOptions.<maker>
 // (imageProviderOptions), and a privacy claim's body merges into an object the body already holds (withClaimDeep).
-// A dialect with image_api chat serves the call through Chat Completions instead (imageChat).
+// output_compression, moderation, style and user go only where the host takes them (imagePostOptional). A
+// dialect with image_api chat serves the call through Chat Completions instead (imageChat).
 func (a *Adapter) Image(ctx context.Context, t core.Target, req *core.ImageRequest) (*core.ImageResponse, error) {
 	if t.Dialect.ImageAPI == core.DialectChat {
 		return a.imageChat(ctx, t, req)
@@ -106,11 +113,13 @@ func (a *Adapter) Image(ctx context.Context, t core.Target, req *core.ImageReque
 	wire := imageRequest{
 		Model: t.VendorModel, Prompt: req.Prompt, N: max(0, req.N), Size: req.Size, Quality: req.Quality,
 		ResponseFormat: req.ResponseFormat, Background: req.Background, OutputFormat: req.OutputFormat,
+		OutputCompression: req.OutputCompression, Moderation: req.Moderation, User: req.User,
 		AspectRatio: req.AspectRatio, Resolution: req.Resolution, FrameCount: req.FrameCount, FrameDurationMs: req.FrameDurationMs,
 	}
 	path := "/images/generations"
-	if len(req.Images) > 0 {
-		path = "/images/edits"
+	switch {
+	case len(req.Images) > 0:
+		path = "/images/edits" // with no style: OpenAI's edits endpoint takes none
 		wire.Images = make([]imageInput, len(req.Images))
 		for i, m := range req.Images {
 			wire.Images[i] = imageInput{ImageURL: m.URL}
@@ -118,9 +127,27 @@ func (a *Adapter) Image(ctx context.Context, t core.Target, req *core.ImageReque
 		if req.Mask != nil {
 			wire.Mask = &imageInput{ImageURL: req.Mask.URL}
 		}
-	} else if req.Mask != nil {
+	case req.Mask != nil:
 		return nil, &core.VendorError{Kind: core.ErrBadRequest, Message: "bobr: a mask needs reference images"}
+	default:
+		wire.Style = req.Style
 	}
+	status, h, raw, err := a.imagePostOptional(ctx, t, path, imageOptionals(&wire, t), func() ([]byte, error) {
+		return imageBody(t, wire)
+	})
+	if err != nil {
+		return nil, err
+	}
+	if status < 200 || status > 299 {
+		return nil, imageClassify(status, h, raw, req)
+	}
+	return imageDecode(status, raw, req)
+}
+
+// imageBody is the body of an image call made of wire, a copy: its output options moved under
+// providerOptions.<maker> when t's dialect says so (imageProviderOptions), and a request privacy claim's fields
+// merged in (withClaimDeep).
+func imageBody(t core.Target, wire imageRequest) ([]byte, error) {
 	options, err := imageProviderOptions(t, &wire)
 	if err != nil {
 		return nil, err
@@ -133,17 +160,105 @@ func (a *Adapter) Image(ctx context.Context, t core.Target, req *core.ImageReque
 	if err != nil {
 		return nil, &core.VendorError{Kind: core.ErrBadRequest, Message: "bobr: the request could not be encoded"}
 	}
-	if body, err = withClaimDeep(body, t); err != nil { // a "request" privacy claim's fields
-		return nil, err
+	return withClaimDeep(body, t) // a "request" privacy claim's fields
+}
+
+// imageOptional is one optional field of an image body: output_compression, moderation, style or user. bobr
+// dropped them all until it passed them on, so where a host or a claim does not let one through, the call goes
+// without it as it did then, never failing for it. path is where the body holds the field: its name, or for
+// output_compression on a provider_options dialect providerOptions.<maker>.outputCompression.
+type imageOptional struct {
+	path  []string
+	held  func() bool // whether the body still holds it
+	clear func()      // leaves it out of the next body built
+}
+
+// imageOptionals are wire's optional fields, at the path t's dialect sends each at.
+func imageOptionals(wire *imageRequest, t core.Target) []imageOptional {
+	compression := []string{"output_compression"}
+	if maker, ok := providerOptionsMaker(t.VendorModel); ok && t.Dialect.ImageOptions == core.DialectProviderOptions {
+		compression = []string{"providerOptions", maker, "outputCompression"}
 	}
-	status, h, raw, err := a.imagePost(ctx, t, path, body)
-	if err != nil {
-		return nil, err
+	return []imageOptional{
+		{compression, func() bool { return wire.OutputCompression != nil }, func() { wire.OutputCompression = nil }},
+		{[]string{"moderation"}, func() bool { return wire.Moderation != "" }, func() { wire.Moderation = "" }},
+		{[]string{"style"}, func() bool { return wire.Style != "" }, func() { wire.Style = "" }},
+		{[]string{"user"}, func() bool { return wire.User != "" }, func() { wire.User = "" }},
 	}
-	if status < 200 || status > 299 {
-		return nil, imageClassify(status, h, raw, req)
+}
+
+// imagePostOptional posts the body build makes to path (imagePost) and gives back the answer, with the optional
+// fields left out where they cannot go. First, one a request privacy claim sets is left out: the claim's value is
+// sent, never the caller's, and the call is not refused for it. Then, while the host answers 400 naming an
+// optional field the body still holds (imageRefusedOptional), it leaves that field out and posts again, so a host
+// or a model that does not take one, such as style on a GPT image model, serves the call as it did before bobr
+// passed the field on. It posts at most once more per optional field.
+func (a *Adapter) imagePostOptional(ctx context.Context, t core.Target, path string, opts []imageOptional,
+	build func() ([]byte, error)) (int, http.Header, []byte, error) {
+	for _, o := range opts {
+		if o.held() && claimSets(t.ExtraBody, o.path) {
+			o.clear()
+		}
 	}
-	return imageDecode(status, raw, req)
+	for {
+		body, err := build()
+		if err != nil {
+			return 0, nil, nil, err
+		}
+		status, h, raw, err := a.imagePost(ctx, t, path, body)
+		if err != nil || status != http.StatusBadRequest {
+			return status, h, raw, err
+		}
+		o := imageRefusedOptional(raw, opts)
+		if o == nil {
+			return status, h, raw, nil
+		}
+		o.clear()
+	}
+}
+
+// imageRefusedOptional is the optional field of opts the body still holds that a 400 answer refuses, nil for none:
+// the answer's error.param names it (its last path element) as a whole word, or its error.code is
+// unknown_parameter or unsupported_parameter and its message does. A moderation_blocked answer refuses none: it is
+// about the prompt.
+func imageRefusedOptional(raw []byte, opts []imageOptional) *imageOptional {
+	var e struct {
+		Error struct {
+			Message json.RawMessage `json:"message"`
+			Param   json.RawMessage `json:"param"`
+			Code    json.RawMessage `json:"code"`
+		} `json:"error"`
+	}
+	if json.Unmarshal(raw, &e) != nil {
+		return nil
+	}
+	code := imageLenient[string](e.Error.Code)
+	if code == "moderation_blocked" {
+		return nil
+	}
+	param, msg := imageLenient[string](e.Error.Param), imageLenient[string](e.Error.Message)
+	unknown := code == "unknown_parameter" || code == "unsupported_parameter"
+	for i, o := range opts {
+		name := o.path[len(o.path)-1]
+		if o.held() && (namesWord(param, name) || unknown && namesWord(msg, name)) {
+			return &opts[i]
+		}
+	}
+	return nil
+}
+
+// claimSets reports whether a privacy claim's body fields hold a value at path: path[0] at the top level, each
+// further element a key of the object above it.
+func claimSets(extra map[string]json.RawMessage, path []string) bool {
+	raw, ok := extra[path[0]]
+	for _, k := range path[1:] {
+		var obj map[string]json.RawMessage
+		if !ok || json.Unmarshal(raw, &obj) != nil {
+			return false
+		}
+		raw, ok = obj[k]
+	}
+	return ok
 }
 
 // imagePost posts body to path (imageNewRequest) and reads the answer: its status, headers and at most
@@ -168,22 +283,31 @@ func (a *Adapter) imagePost(ctx context.Context, t core.Target, path string, bod
 	return resp.StatusCode, resp.Header, raw, nil
 }
 
-// imageProviderOptions moves wire's output_format, frame_count and frame_duration_ms into providerOptions.<maker>,
-// in camelCase as outputFormat, frameCount and frameDurationMs, when t's dialect sets image_options
-// provider_options: an AI-SDK gateway reads a model maker's own options there and drops them at the top level. It
-// returns the body fields to add (nil when the dialect is top_level or none of the three is set). A model that
-// names no maker is unavailable, not sent, so the route tries its next vendor.
+// imageProviderOptions moves wire's output_format, output_compression, frame_count and frame_duration_ms into
+// providerOptions.<maker>, in camelCase as outputFormat, outputCompression, frameCount and frameDurationMs, when
+// t's dialect sets image_options provider_options: an AI-SDK gateway reads a model maker's own options there and
+// drops them at the top level. It returns the body fields to add (nil when the dialect is top_level or none of the
+// four is set). A model that names no maker is unavailable, not sent, so the route tries its next vendor; only
+// output_compression, an optional field (imageOptional), is then left out instead, as before bobr passed it on.
 func imageProviderOptions(t core.Target, wire *imageRequest) (map[string]json.RawMessage, error) {
-	if t.Dialect.ImageOptions != core.DialectProviderOptions || (wire.OutputFormat == "" && wire.FrameCount <= 0 && wire.FrameDurationMs <= 0) {
+	if t.Dialect.ImageOptions != core.DialectProviderOptions ||
+		(wire.OutputFormat == "" && wire.OutputCompression == nil && wire.FrameCount <= 0 && wire.FrameDurationMs <= 0) {
 		return nil, nil
 	}
 	maker, ok := providerOptionsMaker(t.VendorModel)
 	if !ok {
+		wire.OutputCompression = nil
+		if wire.OutputFormat == "" && wire.FrameCount <= 0 && wire.FrameDurationMs <= 0 {
+			return nil, nil
+		}
 		return nil, noMakerError(t)
 	}
 	o := map[string]any{}
 	if wire.OutputFormat != "" {
 		o["outputFormat"] = wire.OutputFormat
+	}
+	if wire.OutputCompression != nil {
+		o["outputCompression"] = *wire.OutputCompression
 	}
 	if wire.FrameCount > 0 {
 		o["frameCount"] = wire.FrameCount
@@ -195,7 +319,7 @@ func imageProviderOptions(t core.Target, wire *imageRequest) (map[string]json.Ra
 	if err != nil {
 		return nil, &core.VendorError{Kind: core.ErrBadRequest, Message: "bobr: the request could not be encoded"}
 	}
-	wire.OutputFormat, wire.FrameCount, wire.FrameDurationMs = "", 0, 0
+	wire.OutputFormat, wire.OutputCompression, wire.FrameCount, wire.FrameDurationMs = "", nil, 0, 0
 	return map[string]json.RawMessage{"providerOptions": raw}, nil
 }
 

@@ -124,3 +124,31 @@ func TestImageShapeFieldsNeedMapping(t *testing.T) {
 		t.Fatalf("reads req.aspect_ratio and req.resolution: %v %+v", err, got())
 	}
 }
+
+// output_compression, moderation, style and user are req.* names a mapping may read, each absent when the caller did
+// not set it. A mapping that reads none of them serves the call without them, as before bobr passed them on.
+func TestImageOptionalFieldsMapped(t *testing.T) {
+	ctx := context.Background()
+	spec := func(request string) core.VendorSpec {
+		return core.VendorSpec{Adapter: core.AdapterMapped, Mapping: map[core.OperationType]core.Mapping{core.TypeImage: {
+			Path: "/draw", Request: request, Response: `{"images": resp.body.data.map(d, {"b64_json": d.b64})}`}}}
+	}
+	req := &core.ImageRequest{Prompt: "p", OutputFormat: "jpeg", OutputCompression: new(90), Moderation: "low", Style: "vivid", User: "u"}
+	for _, c := range []struct{ request, want string }{
+		{`{"prompt": req.prompt, "quality": int(req.output_compression), "mod": req.moderation, "style": req.style, "user": req.user}`,
+			`{"mod":"low","prompt":"p","quality":90,"style":"vivid","user":"u"}`},
+		{`{"prompt": req.prompt}`, `{"prompt":"p"}`},
+		{`{"prompt": req.prompt, "has": [has(req.output_compression), has(req.moderation), has(req.style), has(req.user)]}`,
+			`{"has":[true,true,true,true],"prompt":"p"}`},
+	} {
+		url, got := testVendor(t, 200, []byte(`{"data": [{"b64": "aGk="}]}`))
+		if _, err := New(nil).Image(ctx, target(url, spec(c.request)), req); err != nil || len(got()) != 1 || string(got()[0].Body) != c.want {
+			t.Fatalf("%s: %v %+v, want %s", c.request, err, got(), c.want)
+		}
+	}
+	url, got := testVendor(t, 200, []byte(`{"data": [{"b64": "aGk="}]}`))
+	tg := target(url, spec(`{"prompt": req.prompt, "has": [has(req.output_compression), has(req.moderation), has(req.style), has(req.user)]}`))
+	if _, err := New(nil).Image(ctx, tg, &core.ImageRequest{Prompt: "p"}); err != nil || string(got()[0].Body) != `{"has":[false,false,false,false],"prompt":"p"}` {
+		t.Fatalf("unset: %v %+v", err, got())
+	}
+}

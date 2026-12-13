@@ -9703,6 +9703,14 @@ export interface components {
             response_format?: "url" | "b64_json";
             background?: string;
             output_format?: string;
+            /** @description The compression of a `jpeg` or `webp` image, 0 to 100 (OpenAI's default is 100). It changes the image's bytes, never its price. Like `moderation`, `style` and `user`, it is sent only where the vendor takes it; where it does not, the call is served without it. */
+            output_compression?: number;
+            /** @description The moderation level, such as `low` or `auto`. */
+            moderation?: string;
+            /** @description The legacy style, such as `vivid` or `natural`. Generations only; an edit ignores it. */
+            style?: string;
+            /** @description Your end user's id, which the vendor may use to detect abuse. */
+            user?: string;
             /** @description The image's aspect ratio as `W:H`, each side a whole number from 1 to 9999. An adapter that knows its vendor takes none skips that vendor before the call. The `openai` adapter sends it as is, so a host that answers 400 naming it is skipped, but a host that ignores fields it does not know answers its default shape; route such a model only to hosts that take it. */
             aspect_ratio?: string;
             /** @description The vendor's resolution class, such as `1k` or `2K`. A vendor that takes none is handled as for `aspect_ratio`. */
@@ -9726,6 +9734,12 @@ export interface components {
             response_format?: "url" | "b64_json";
             background?: string;
             output_format?: string;
+            /** @description The compression of a `jpeg` or `webp` image, 0 to 100 (OpenAI's default is 100). It changes the image's bytes, never its price. Like `moderation` and `user`, it is sent only where the vendor takes it; where it does not, the call is served without it. */
+            output_compression?: number;
+            /** @description The moderation level, such as `low` or `auto`. */
+            moderation?: string;
+            /** @description Your end user's id, which the vendor may use to detect abuse. */
+            user?: string;
             /** @description The image's aspect ratio as `W:H`, each side a whole number from 1 to 9999. An adapter that knows its vendor takes none skips that vendor before the call. The `openai` adapter sends it as is, so a host that answers 400 naming it is skipped, but a host that ignores fields it does not know answers its default shape; route such a model only to hosts that take it. */
             aspect_ratio?: string;
             /** @description The vendor's resolution class, such as `1k` or `2K`. A vendor that takes none is handled as for `aspect_ratio`. */
