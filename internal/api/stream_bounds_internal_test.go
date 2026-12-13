@@ -6,6 +6,7 @@ package api
 import (
 	"context"
 	"log/slog"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -78,8 +79,9 @@ func waitGroupDone(wg *sync.WaitGroup, d time.Duration) bool {
 // nothing went to the caller, and the usage is only what the vendor reported, with no estimate of tokens it never sent.
 func TestStreamFirstTokenMSCancelsTheVendor(t *testing.T) {
 	ad := &hangAdapter{chunks: []*core.Chunk{
-		{ID: "r1", Content: []core.ContentPart{{Type: core.PartText, Text: ""}}}, // a role chunk: no content
-		{Usage: &core.Usage{InputTokens: 7}},                                     // the input, as Anthropic sends it at message_start
+		{ID: "r1", Content: []core.ContentPart{{Type: core.PartText, Text: ""}}},     // a role chunk: no content
+		{Usage: &core.Usage{InputTokens: 7}},                                         // the input, as Anthropic sends it at message_start
+		{Content: []core.ContentPart{{Type: core.PartThinking, Signature: "sig-1"}}}, // a reasoning block's signature: no reasoning text
 	}}
 	start := time.Now()
 	out, sink := streamBounded(ad, core.RouteVendor{FirstTokenMS: 100}, streamLimits{})
@@ -240,5 +242,99 @@ func TestStreamShorterIdleBoundWins(t *testing.T) {
 		if out.Err == nil || out.Err.Kind != core.ErrTimeout || out.Err.Message != c.want || !out.Committed {
 			t.Errorf("%s: err %+v, want %q", name, out.Err, c.want)
 		}
+	}
+}
+
+func thinkingParts(s string) []core.ContentPart {
+	return []core.ContentPart{{Type: core.PartThinking, Text: s}}
+}
+
+// gapAdapter streams its chunks with a wait of gap before each one, as a vendor that streams steadily does.
+type gapAdapter struct {
+	core.Adapter
+	chunks []*core.Chunk
+	gap    time.Duration
+}
+
+func (*gapAdapter) Name() string { return "fake" }
+
+func (a *gapAdapter) ChatStream(context.Context, core.Target, *core.Request) (core.Stream, error) {
+	return &gapStream{chunkStream: chunkStream{chunks: a.chunks}, gap: a.gap}, nil
+}
+
+type gapStream struct {
+	chunkStream
+	gap time.Duration
+}
+
+func (s *gapStream) Next(ctx context.Context) (*core.Chunk, error) {
+	if err := sleepCtx(ctx, s.gap); err != nil {
+		return nil, err
+	}
+	return s.chunkStream.Next(ctx)
+}
+
+// Reasoning text is first content: a vendor that streams its reasoning for longer than first_token_ms, and than
+// idle_ms, before its first text keeps the attempt. The reasoning commits it, and each reasoning delta restarts the
+// idle_ms wait.
+func TestStreamReasoningIsFirstContent(t *testing.T) {
+	chunks := []*core.Chunk{{ID: "r1", Content: thinkingParts("Let me")}}
+	for range 14 {
+		chunks = append(chunks, &core.Chunk{Content: thinkingParts(" think.")})
+	}
+	chunks = append(chunks, &core.Chunk{Content: textParts("hi")}, &core.Chunk{FinishReason: "stop"})
+	start := time.Now()
+	out, sink := streamBounded(&gapAdapter{chunks: chunks, gap: 20 * time.Millisecond}, core.RouteVendor{FirstTokenMS: 150, IdleMS: 150}, streamLimits{})
+	if took := time.Since(start); took < 300*time.Millisecond {
+		t.Fatalf("the stream took %v, want its 17 chunks 20 ms apart", took)
+	}
+	if out.Err != nil || !out.Committed || out.Response == nil || out.Response.Content[0].Text != "hi" || out.TTFT >= 150*time.Millisecond {
+		t.Fatalf("err %+v, committed %v, ttft %v, response %+v", out.Err, out.Committed, out.TTFT, out.Response)
+	}
+	sink.mu.Lock()
+	defer sink.mu.Unlock()
+	if len(sink.got) != len(chunks) {
+		t.Fatalf("the sink got %d chunks, want all %d", len(sink.got), len(chunks))
+	}
+}
+
+// After reasoning committed the attempt, a gap longer than idle_ms ends it as for any committed stream, and the
+// row counts the reasoning streamed: the vendor billed it.
+func TestStreamIdleMSAfterReasoning(t *testing.T) {
+	ad := &hangAdapter{chunks: []*core.Chunk{{ID: "r1", Content: thinkingParts(strings.Repeat("a thought ", 40))}}}
+	out, _ := streamBounded(ad, core.RouteVendor{FirstTokenMS: 2000, IdleMS: 100}, streamLimits{})
+	if out.Err == nil || out.Err.Kind != core.ErrTimeout || out.Err.Message != "bobr: the stream sent nothing for 100ms (the route vendor's idle_ms)" ||
+		!out.Committed {
+		t.Fatalf("err %+v, committed %v", out.Err, out.Committed)
+	}
+	if u := out.Usage; u.OutputTokens+u.ReasoningTokens < 100 || !u.UnitsCounted {
+		t.Fatalf("usage %+v, want the 400 bytes of reasoning counted", u)
+	}
+	if !ad.canceled.Load() || !ad.closed.Load() {
+		t.Fatalf("canceled %v, closed %v; want the vendor's request ended", ad.canceled.Load(), ad.closed.Load())
+	}
+}
+
+// A stream that ends with reasoning alone is not an answer, as one that is not streamed is not: the reasoning
+// committed it, so it fails with empty_output, or refused when the vendor's finish says so, its usage counts the
+// reasoning, and the vendor's finish never goes to the caller before the error.
+func TestStreamReasoningAloneIsNoAnswer(t *testing.T) {
+	for finish, want := range map[string]core.ErrorKind{"stop": core.ErrEmptyOutput, "length": core.ErrEmptyOutput, "content_filter": core.ErrRefused} {
+		ad := chunkAdapter{chunks: []*core.Chunk{{ID: "r1", Content: thinkingParts(strings.Repeat("hmm ", 50))}, {FinishReason: finish}}}
+		out, sink := streamBounded(ad, core.RouteVendor{FirstTokenMS: 1000}, streamLimits{})
+		if out.Err == nil || out.Err.Kind != want || !out.Committed || out.Response != nil {
+			t.Errorf("finish %s: err %+v, committed %v, response %+v; want %s", finish, out.Err, out.Committed, out.Response, want)
+			continue
+		}
+		if u := out.Usage; u.OutputTokens+u.ReasoningTokens < 50 {
+			t.Errorf("finish %s: usage %+v, want the reasoning counted", finish, u)
+		}
+		sink.mu.Lock()
+		for _, c := range sink.got {
+			if c.FinishReason != "" {
+				t.Errorf("finish %s: the sink got the finish", finish)
+			}
+		}
+		sink.mu.Unlock()
 	}
 }

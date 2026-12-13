@@ -35,7 +35,8 @@ const maxOpen = time.Hour
 const idleDrop = 2 * maxOpen
 
 // slowTimeout is how long a try must have run for its timeout to count, unless the route vendor's
-// timeout_ms is shorter: a shorter try that timed out met the caller's own deadline.
+// timeout_ms, or its first_token_ms for a stream that bound cut, is shorter: a shorter try that timed out met the
+// caller's own deadline.
 const slowTimeout = 5 * time.Second
 
 // Gate implements core.Gate.
@@ -308,7 +309,7 @@ func (g *Gate) circuits(a *admitted, now time.Time, err *core.VendorError) (line
 			lines = append(lines, line{slog.LevelInfo, "circuit closed", logArgs(t, "project", t.Project, "model", t.Model, "vendor", t.Vendor)})
 		}
 		st.trial = false
-	case g.counts(err, now.Sub(a.start), t.Route.TimeoutMS):
+	case g.counts(err, now.Sub(a.start), t.Route):
 		d := g.o.CoolDown
 		trip := err.Kind == core.ErrRateLimit && err.RetryAfter > 0
 		if trip {
@@ -356,21 +357,27 @@ func (g *Gate) sweep(now time.Time) {
 	}
 }
 
-// counts reports whether err counts toward opening a circuit, for a try that ran for ran on a route
-// vendor whose timeout_ms is timeoutMS. An adapter's refusal made before anything was sent (NotSent) never
-// counts: the caller's request chose it, and the vendor did nothing. Nor does a vendor's answer that it does not
-// take a field the caller set (Declined): the caller's request chose that too. Nor does a try the route's
-// reserve_ms cut (Reserve): the caller's deadline ended it, however long it ran.
-func (g *Gate) counts(err *core.VendorError, ran time.Duration, timeoutMS int) bool {
+// counts reports whether err counts toward opening a circuit, for a try that ran for ran on route vendor rv. An
+// adapter's refusal made before anything was sent (NotSent) never counts: the caller's request chose it, and the
+// vendor did nothing. Nor does a vendor's answer that it does not take a field the caller set (Declined): the
+// caller's request chose that too. Nor does a try the route's reserve_ms cut (Reserve): the caller's deadline ended
+// it, however long it ran. A timeout counts once the try ran for slowTimeout, or for the entry's own bound when that
+// is shorter: its first_token_ms for a stream that bound cut before its first content (FirstToken), else its
+// timeout_ms.
+func (g *Gate) counts(err *core.VendorError, ran time.Duration, rv core.RouteVendor) bool {
 	if err.NotSent || err.Declined != "" || err.Reserve || !Counts(err.Kind) {
 		return false
 	}
 	if err.Kind != core.ErrTimeout {
 		return true
 	}
-	// Compare in milliseconds: a huge timeout_ms times time.Millisecond would wrap to a tiny duration.
-	if timeoutMS > 0 && int64(timeoutMS) < slowTimeout.Milliseconds() {
-		return ran >= time.Duration(timeoutMS)*time.Millisecond
+	bound := rv.TimeoutMS
+	if err.FirstToken {
+		bound = rv.FirstTokenMS
+	}
+	// Compare in milliseconds: a huge bound times time.Millisecond would wrap to a tiny duration.
+	if bound > 0 && int64(bound) < slowTimeout.Milliseconds() {
+		return ran >= time.Duration(bound)*time.Millisecond
 	}
 	return ran >= slowTimeout
 }

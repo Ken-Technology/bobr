@@ -53,7 +53,7 @@ type streamResult struct {
 	Usage     core.Usage        // every usage the vendor sent, merged by mergeUsage; zero when it sent none
 	Err       *core.VendorError // nil when the stream ended well
 	Committed bool              // Begin ran
-	TTFT      time.Duration     // from the attempt's start to its first content
+	TTFT      time.Duration     // from the attempt's start to its first content, reasoning included
 	Response  *core.Response    // the assembled answer when the stream ended well, else nil
 
 	FirstChunkAt time.Time // when Begin ran; zero when the attempt never committed
@@ -92,9 +92,13 @@ const defaultStreamIdle = 60 * time.Second
 // sendStream runs one streamed attempt on ad. ctx is the attempt's context from the router, call the call's own.
 // It returns when the stream has ended.
 //
-// Chunks with no content (a role, reasoning, usage only) are held until the first chunk with content (text or
-// a tool call delta). That chunk commits the attempt: sink.Begin, then the held chunks and every later one go to
-// sink.Chunk in order. A failure before it leaves the attempt uncommitted, so the router may try another vendor.
+// Chunks with no content (a role, a usage, reasoning with no text) are held until the first chunk with content
+// (text, a tool call delta or reasoning text, chunkCommits): a vendor that streams its reasoning is working. That
+// chunk commits the attempt: sink.Begin, then the held chunks and every later one go to sink.Chunk in order. A
+// failure before it leaves the attempt uncommitted, so the router may try another vendor; the vendor sent no output
+// by then, so the row misses none it billed. A stream that ends with no text and no tool call, reasoning alone
+// included, fails as empty_output (or refused), as an answer that is not streamed does, and its finish never goes
+// to the sink.
 // Until commit, the shortest of the route vendor's timeout_ms, its first_token_ms, the call's first-token deadline
 // and the route's reserve for its last tier (core.ReserveAt) bounds the attempt; after it only the call's deadline
 // does. When it passes, the attempt's context is canceled, which ends the vendor's request, and the attempt fails
@@ -243,7 +247,7 @@ func (a *API) sendStream(ctx, call context.Context, ad core.Adapter, t core.Targ
 			mergeUsage(&usage, *c.Usage)
 		}
 		if !out.Committed {
-			if !chunkHasContent(c) {
+			if !chunkCommits(c) {
 				// A chunk with nothing a sink uses is not held: a vendor may send empty deltas for minutes.
 				if len(c.Content) == 0 && len(c.ToolCalls) == 0 && c.FinishReason == "" && c.Usage == nil {
 					continue
@@ -280,6 +284,9 @@ func (a *API) sendStream(ctx, call context.Context, ad core.Adapter, t core.Targ
 				break
 			}
 		}
+		if c.FinishReason != "" && text.Len() == 0 && len(calls) == 0 {
+			continue // reasoning alone: the stream fails below, and the caller gets no finish before its error event
+		}
 		if err := sink.Chunk(c); err != nil {
 			out.Err = gone()
 		}
@@ -293,7 +300,7 @@ func (a *API) sendStream(ctx, call context.Context, ad core.Adapter, t core.Targ
 			out.Err.Message += " (" + idleFrom + ")"
 		}
 	}
-	if out.Err == nil && !out.Committed {
+	if out.Err == nil && text.Len() == 0 && len(calls) == 0 { // no content, or reasoning alone: not an answer
 		if finish == "content_filter" {
 			out.Err = &core.VendorError{Kind: core.ErrRefused, HTTPStatus: 200, Message: "the vendor refused to answer"}
 		} else {
@@ -426,7 +433,7 @@ func streamTimeoutError(cause error, idle time.Duration) *core.VendorError {
 	case errors.Is(cause, errFirstToken):
 		return &core.VendorError{Kind: core.ErrTimeout, Message: "bobr: no content within " + core.HeaderFirstTokenDeadline}
 	case errors.Is(cause, errRouteFirstToken):
-		return &core.VendorError{Kind: core.ErrTimeout, Message: "bobr: no content within the route vendor's first_token_ms"}
+		return &core.VendorError{Kind: core.ErrTimeout, FirstToken: true, Message: "bobr: no content within the route vendor's first_token_ms"}
 	case errors.Is(cause, errIdle):
 		return &core.VendorError{Kind: core.ErrTimeout, Message: "bobr: the stream sent nothing for " + idle.String()}
 	case errors.Is(cause, core.ErrReserve):
@@ -437,13 +444,27 @@ func streamTimeoutError(cause error, idle time.Duration) *core.VendorError {
 	return &core.VendorError{Kind: core.ErrCanceled, Message: "bobr: the caller went away"}
 }
 
-// chunkHasContent reports whether c has a text part with text or a tool call delta.
+// chunkHasContent reports whether c has a text part with text or a tool call delta: what a sink writes.
 func chunkHasContent(c *core.Chunk) bool {
 	if len(c.ToolCalls) > 0 {
 		return true
 	}
 	for _, p := range c.Content {
 		if p.Type == core.PartText && p.Text != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// chunkCommits reports whether c commits a streamed attempt: it has content (chunkHasContent) or a thinking part
+// with text. A sink that drops thinking, as the OpenAI format's does, writes nothing for a reasoning chunk.
+func chunkCommits(c *core.Chunk) bool {
+	if chunkHasContent(c) {
+		return true
+	}
+	for _, p := range c.Content {
+		if p.Type == core.PartThinking && p.Text != "" {
 			return true
 		}
 	}
