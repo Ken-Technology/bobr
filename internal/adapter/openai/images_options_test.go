@@ -92,51 +92,56 @@ func TestImageOptionalFieldsSent(t *testing.T) {
 	}
 }
 
-// A host that answers 400 naming an optional field the body holds gets the call again without it, so a host or a
-// model that does not take one serves the call as it did before bobr sent the field. Only the named field is left
-// out; a second refusal leaves out a second field. A 400 that names a field the body no longer holds, or any other
-// field, or a moderation block, ends the call as before.
+// A host that answers 400 or 422 naming an optional field the body holds, anywhere in its body as a whole word in
+// any case, gets the call once more without every optional field the body holds: the body bobr sent before it
+// passed them on, so a host or a model that refuses one, in whatever error format, serves the call as it did then.
+// The second answer is the call's answer, whatever it is. An answer that names none of them, or only one the body
+// does not hold, or with another status, ends the call as before.
 func TestImageOptionalFieldRefused(t *testing.T) {
 	ok := imageAnswerSeq{200, string(imageOK)}
 	all := `{"background":"opaque","model":"m","moderation":"low","n":2,"output_compression":90,"output_format":"jpeg",` +
 		`"prompt":"p","quality":"high","size":"1024x1024","style":"vivid","user":"end-user-7"}`
-	noStyle := `{"background":"opaque","model":"m","moderation":"low","n":2,"output_compression":90,"output_format":"jpeg",` +
+	none := `{"background":"opaque","model":"m","n":2,"output_format":"jpeg","prompt":"p","quality":"high","size":"1024x1024"}`
+	noStyle := imageAllOptions
+	noStyle.Style = ""
+	noStyleBody := `{"background":"opaque","model":"m","moderation":"low","n":2,"output_compression":90,"output_format":"jpeg",` +
 		`"prompt":"p","quality":"high","size":"1024x1024","user":"end-user-7"}`
-	noStyleNoModeration := `{"background":"opaque","model":"m","n":2,"output_compression":90,"output_format":"jpeg",` +
-		`"prompt":"p","quality":"high","size":"1024x1024","user":"end-user-7"}`
-	noCompression := `{"background":"opaque","model":"m","moderation":"low","n":2,"output_format":"jpeg",` +
-		`"prompt":"p","quality":"high","size":"1024x1024","style":"vivid","user":"end-user-7"}`
-	noUser := `{"background":"opaque","model":"m","moderation":"low","n":2,"output_compression":90,"output_format":"jpeg",` +
-		`"prompt":"p","quality":"high","size":"1024x1024","style":"vivid"}`
 	for _, c := range []struct {
 		name    string
+		req     *core.ImageRequest // nil for imageAllOptions
 		answers []imageAnswerSeq
 		bodies  []string
 		kind    core.ErrorKind // "" for a served call
 	}{
-		{"style by param", []imageAnswerSeq{imageRefusal("style", "invalid_value", "style is not supported for this model."), ok},
-			[]string{all, noStyle}, ""},
-		{"compression by param, any code", []imageAnswerSeq{imageRefusal("output_compression", "",
-			"Compression less than 100 is not supported for PNG output format."), ok}, []string{all, noCompression}, ""},
-		{"user by an unknown_parameter message", []imageAnswerSeq{imageRefusal("", "unknown_parameter", "Unknown parameter: 'user'."), ok},
-			[]string{all, noUser}, ""},
-		{"two fields, one at a time", []imageAnswerSeq{imageRefusal("style", "unsupported_parameter", "Unsupported parameter: 'style'."),
-			imageRefusal("moderation", "unsupported_parameter", "Unsupported parameter: 'moderation'."), ok},
-			[]string{all, noStyle, noStyleNoModeration}, ""},
-		{"a refusal of a field already left out", []imageAnswerSeq{imageRefusal("style", "invalid_value", "no"),
-			imageRefusal("style", "invalid_value", "no")}, []string{all, noStyle}, core.ErrBadRequest},
-		{"another field", []imageAnswerSeq{imageRefusal("quality", "invalid_value", "Invalid value: 'high'.")}, []string{all}, core.ErrBadRequest},
-		{"a field named with another code", []imageAnswerSeq{imageRefusal("", "invalid_request", "style must be vivid or natural.")},
+		{"OpenAI's form, by param", nil, []imageAnswerSeq{imageRefusal("style", "invalid_value", "no"), ok}, []string{all, none}, ""},
+		{"OpenAI's form, by message under any code", nil,
+			[]imageAnswerSeq{imageRefusal("", "invalid_request", "user must be at most 64 characters."), ok}, []string{all, none}, ""},
+		{"a 422 in OpenAI's form", nil, []imageAnswerSeq{{422, imageRefusal("style", "invalid_value", "no").body}, ok},
+			[]string{all, none}, ""},
+		{"a string error", nil, []imageAnswerSeq{{400, `{"code":"Client specified an invalid argument","error":"Argument not supported: style"}`}, ok},
+			[]string{all, none}, ""},
+		{"a 422 detail loc", nil, []imageAnswerSeq{{422, `{"detail":[{"type":"extra_forbidden","loc":["body","moderation"],` +
+			`"msg":"Extra inputs are not permitted"}]}`}, ok}, []string{all, none}, ""},
+		{"a top-level message in another case", nil, []imageAnswerSeq{{400, `{"message":"Output_Compression is not supported."}`}, ok},
+			[]string{all, none}, ""},
+		{"a text body", nil, []imageAnswerSeq{{400, `unknown field "user"`}, ok}, []string{all, none}, ""},
+		{"a second refusal is the answer", nil, []imageAnswerSeq{imageRefusal("style", "invalid_value", "no"),
+			imageRefusal("user", "invalid_value", "no")}, []string{all, none}, core.ErrBadRequest},
+		{"another field", nil, []imageAnswerSeq{imageRefusal("quality", "invalid_value", "Invalid value: 'high'.")}, []string{all}, core.ErrBadRequest},
+		{"a longer name", nil, []imageAnswerSeq{{400, `{"error":"Unknown parameter: 'end_user', 'output_compression_level', 'stylesheet'."}`}},
 			[]string{all}, core.ErrBadRequest},
-		{"a longer name in the message", []imageAnswerSeq{imageRefusal("", "unknown_parameter", "Unknown parameter: 'end_user'.")},
-			[]string{all}, core.ErrBadRequest},
-		{"a moderation block", []imageAnswerSeq{imageRefusal("moderation", "moderation_blocked", "Your request was rejected.")},
+		{"a field the body does not hold", &noStyle, []imageAnswerSeq{imageRefusal("style", "invalid_value", "no")},
+			[]string{noStyleBody}, core.ErrBadRequest},
+		{"a moderation block", nil, []imageAnswerSeq{imageRefusal("", "moderation_blocked", "Your request was rejected by the safety system.")},
 			[]string{all}, core.ErrRefused},
-		{"a 422", []imageAnswerSeq{{422, imageRefusal("style", "invalid_value", "no").body}}, []string{all}, core.ErrBadRequest},
+		{"another status", nil, []imageAnswerSeq{{500, imageRefusal("style", "invalid_value", "no").body}}, []string{all}, core.ErrServer},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			srv, bodies := imageScriptServer(t, c.answers...)
 			req := imageAllOptions
+			if c.req != nil {
+				req = *c.req
+			}
 			out, err := New(srv.Client()).Image(context.Background(), imageTarget(srv, "m"), &req)
 			if c.kind == "" && (err != nil || out == nil || len(out.Images) != 1) {
 				t.Fatalf("got %+v, %v; want the image", out, err)
@@ -153,7 +158,7 @@ func TestImageOptionalFieldRefused(t *testing.T) {
 					t.Errorf("request %d\n got %s\nwant %s", i+1, got[i], c.bodies[i])
 				}
 			}
-			if req.Style != "vivid" || req.User != "end-user-7" || *req.OutputCompression != 90 {
+			if req.User != "end-user-7" || *req.OutputCompression != 90 {
 				t.Errorf("the caller's request changed: %+v", req)
 			}
 		})
@@ -180,14 +185,42 @@ func TestImageOptionalFieldClaimed(t *testing.T) {
 	t.Run("under providerOptions", func(t *testing.T) {
 		srv, got := imageServer(t, 200, nil, imageOK)
 		tg := providerOptionsTarget(srv, "openai/gpt-image-x")
-		tg.ExtraBody = map[string]json.RawMessage{"providerOptions": json.RawMessage(`{"openai": {"outputCompression": 50}}`)}
-		req := core.ImageRequest{Prompt: "p", OutputFormat: "jpeg", OutputCompression: new(90)}
+		tg.ExtraBody = map[string]json.RawMessage{"providerOptions": json.RawMessage(`{"openai": {"outputCompression": 50, "moderation": "auto"}}`)}
+		req := core.ImageRequest{Prompt: "p", OutputFormat: "jpeg", OutputCompression: new(90), Moderation: "low", Style: "vivid"}
 		if _, err := New(srv.Client()).Image(context.Background(), tg, &req); err != nil {
 			t.Fatal(err)
 		}
-		want := `{"model":"openai/gpt-image-x","prompt":"p","providerOptions":{"openai":{"outputCompression":50,"outputFormat":"jpeg"}}}`
-		if r := <-got; string(r.Body) != want {
+		want := `{"model":"openai/gpt-image-x","prompt":"p","providerOptions":{"openai":{"moderation":"auto","outputCompression":50,` +
+			`"outputFormat":"jpeg","style":"vivid"}}}`
+		if r := <-got; !imageJSONEqual(t, r.Body, []byte(want)) {
 			t.Errorf("body\n got %s\nwant %s", r.Body, want)
+		}
+	})
+
+	// A refusal never strips the claim's value: a host that names the claimed field alone gets no second request, and
+	// one that names a field the caller set gets it again with the claim's value still in.
+	t.Run("a refusal keeps the claim's field", func(t *testing.T) {
+		claimed := map[string]json.RawMessage{"user": json.RawMessage(`"tenant-a"`)}
+		req := core.ImageRequest{Prompt: "p", Style: "vivid", User: "end-user-7"}
+		srv, bodies := imageScriptServer(t, imageRefusal("user", "invalid_value", "no"))
+		tg := imageTarget(srv, "m")
+		tg.ExtraBody = claimed
+		_, err := New(srv.Client()).Image(context.Background(), tg, &req)
+		if ve, ok := errors.AsType[*core.VendorError](err); !ok || ve.Kind != core.ErrBadRequest {
+			t.Fatalf("got %v, want bad_request", err)
+		}
+		if got, want := bodies(), `{"model":"m","prompt":"p","style":"vivid","user":"tenant-a"}`; len(got) != 1 || !imageJSONEqual(t, []byte(got[0]), []byte(want)) {
+			t.Errorf("requests %q, want one\n%s", got, want)
+		}
+
+		srv, bodies = imageScriptServer(t, imageRefusal("style", "invalid_value", "no"), imageAnswerSeq{200, string(imageOK)})
+		tg = imageTarget(srv, "m")
+		tg.ExtraBody = claimed
+		if _, err := New(srv.Client()).Image(context.Background(), tg, &req); err != nil {
+			t.Fatal(err)
+		}
+		if got, want := bodies(), `{"model":"m","prompt":"p","user":"tenant-a"}`; len(got) != 2 || !imageJSONEqual(t, []byte(got[1]), []byte(want)) {
+			t.Errorf("requests %q, want the second\n%s", got, want)
 		}
 	})
 
@@ -203,10 +236,11 @@ func TestImageOptionalFieldClaimed(t *testing.T) {
 	})
 }
 
-// With image_options provider_options, output_compression goes as outputCompression under providerOptions.<maker>
-// beside outputFormat, while moderation, style and user stay at the top level. A host's 400 naming it there gets
-// the call again without it. On a model that names no maker it is left out, as before, rather than refusing a call
-// that sets no other maker option.
+// With image_options provider_options, output_compression goes as outputCompression under providerOptions.<maker>,
+// and moderation and style under their own names, beside outputFormat, while user stays at the top level. A host's
+// 400 naming one there, by its name in the body, gets the call again without them. On a model that names no maker
+// they are left out, as before, rather than refusing a call that sets no other maker option, and a 400 naming one
+// then gets no second request: the body does not hold it.
 func TestImageOptionalFieldProviderOptions(t *testing.T) {
 	req := core.ImageRequest{Prompt: "p", OutputFormat: "jpeg", OutputCompression: new(90), Moderation: "low", Style: "vivid", User: "u"}
 
@@ -215,30 +249,34 @@ func TestImageOptionalFieldProviderOptions(t *testing.T) {
 		if _, err := New(srv.Client()).Image(context.Background(), providerOptionsTarget(srv, "openai/gpt-image-x"), &req); err != nil {
 			t.Fatal(err)
 		}
-		want := `{"model":"openai/gpt-image-x","moderation":"low","prompt":"p","providerOptions":{"gateway":{"disallowPromptTraining":true},` +
-			`"openai":{"outputCompression":90,"outputFormat":"jpeg"}},"style":"vivid","user":"u"}`
+		want := `{"model":"openai/gpt-image-x","prompt":"p","providerOptions":{"gateway":{"disallowPromptTraining":true},` +
+			`"openai":{"moderation":"low","outputCompression":90,"outputFormat":"jpeg","style":"vivid"}},"user":"u"}`
 		if r := <-got; string(r.Body) != want {
 			t.Errorf("body\n got %s\nwant %s", r.Body, want)
 		}
 	})
 
-	t.Run("refused under the maker", func(t *testing.T) {
-		srv, bodies := imageScriptServer(t, imageRefusal("providerOptions.openai.outputCompression", "invalid_value", "no"),
-			imageAnswerSeq{200, string(imageOK)})
-		if _, err := New(srv.Client()).Image(context.Background(), providerOptionsTarget(srv, "openai/gpt-image-x"), &req); err != nil {
-			t.Fatal(err)
-		}
-		got := bodies()
-		want := `{"model":"openai/gpt-image-x","moderation":"low","prompt":"p","providerOptions":{"gateway":{"disallowPromptTraining":true},` +
-			`"openai":{"outputFormat":"jpeg"}},"style":"vivid","user":"u"}`
-		if len(got) != 2 || got[1] != want {
-			t.Errorf("requests %q, want the second\n%s", got, want)
-		}
-	})
+	for name, refusal := range map[string]imageAnswerSeq{
+		"refused by its path":    imageRefusal("providerOptions.openai.outputCompression", "invalid_value", "no"),
+		"refused by a bare name": {400, `{"error":"Invalid providerOptions: unrecognized key 'style'"}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv, bodies := imageScriptServer(t, refusal, imageAnswerSeq{200, string(imageOK)})
+			if _, err := New(srv.Client()).Image(context.Background(), providerOptionsTarget(srv, "openai/gpt-image-x"), &req); err != nil {
+				t.Fatal(err)
+			}
+			got := bodies()
+			want := `{"model":"openai/gpt-image-x","prompt":"p","providerOptions":{"gateway":{"disallowPromptTraining":true},` +
+				`"openai":{"outputFormat":"jpeg"}}}`
+			if len(got) != 2 || got[1] != want {
+				t.Errorf("requests %q, want the second\n%s", got, want)
+			}
+		})
+	}
 
 	t.Run("a model that names no maker", func(t *testing.T) {
 		srv, got := imageServer(t, 200, nil, imageOK)
-		alone := core.ImageRequest{Prompt: "p", OutputCompression: new(90)}
+		alone := core.ImageRequest{Prompt: "p", OutputCompression: new(90), Moderation: "low", Style: "vivid"}
 		if _, err := New(srv.Client()).Image(context.Background(), providerOptionsTarget(srv, "gpt-image-x"), &alone); err != nil {
 			t.Fatal(err)
 		}
@@ -252,6 +290,18 @@ func TestImageOptionalFieldProviderOptions(t *testing.T) {
 			t.Fatalf("got %v, want unavailable, not sent", err)
 		}
 		imageNothingSent(t, got)
+	})
+
+	t.Run("a model that names no maker, refused", func(t *testing.T) {
+		srv, bodies := imageScriptServer(t, imageRefusal("output_compression", "invalid_value", "no"), imageAnswerSeq{200, string(imageOK)})
+		alone := core.ImageRequest{Prompt: "p", OutputCompression: new(90)}
+		_, err := New(srv.Client()).Image(context.Background(), providerOptionsTarget(srv, "gpt-image-x"), &alone)
+		if ve, ok := errors.AsType[*core.VendorError](err); !ok || ve.Kind != core.ErrBadRequest {
+			t.Fatalf("got %v, want bad_request", err)
+		}
+		if got := bodies(); len(got) != 1 {
+			t.Errorf("requests %q, want one", got)
+		}
 	})
 }
 

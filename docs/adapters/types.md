@@ -191,14 +191,14 @@ curl -s "$BOBR_URL/v1/images/generations" -H "Authorization: Bearer $BOBR_KEY" \
 
 | Adapter | What it sends |
 | -- | -- |
-| `openai` | Each one you set, at the body's top level under its own name; `style` on generations only. On a vendor whose dialect sets `image_options: provider_options`, `output_compression` goes as `outputCompression` under `providerOptions.<maker>`, beside `outputFormat`; on a model that names no maker it is left out. |
+| `openai` | Each one you set, at the body's top level under its own name; `style` on generations only. On a vendor whose dialect sets `image_options: provider_options`, `output_compression` goes as `outputCompression`, and `moderation` and `style` under their own names, under `providerOptions.<maker>` beside `outputFormat`, while `user` stays at the top level; on a model that names no maker those three are left out. |
 | `openai` with `image_api: chat` | `user`, as the chat request's `user`. Chat has no field for the other three, so they are left out. |
 | `mapped` | What its image mapping's `request` reads: `req.output_compression`, `req.moderation`, `req.style` and `req.user`, each absent when you did not set it. A mapping that reads none of them sends none. |
 | `wire` | None of them: they are not part of the [wire protocol](wire.md). |
 
-`openai` cannot know which hosts and models take each one: OpenAI itself takes `style` only on its older models, and `output_compression` only for `jpeg` and `webp`. So when a host answers 400 and its `error.param` names an optional field the request holds, or its `error.code` is `unknown_parameter` or `unsupported_parameter` and its message names one, `openai` sends the request again at once without that field, and the call goes on as if you had not set it. It leaves out only the named field, at most once per field, inside the same attempt, so the attempt's row is the answer to the last request. A 400 that names any other field, or a `moderation_blocked` answer, ends the call as before.
+`openai` cannot know which hosts and models take each one: OpenAI itself takes `style` only on its older models and `output_compression` only for `jpeg` and `webp`, and other hosts refuse a field in their own error formats. So when a host answers 400 or 422 and its body names an optional field the request holds, anywhere and in any case, as a whole word (`style` in `Argument not supported: style` or in a validator's `"loc": ["body", "style"]`, but not in `stylesheet`), `openai` sends the request once more at once without every optional field it holds: the body bobr sent before it passed them on. The call then goes on as if you had not set them. It does that once, inside the same attempt, so the attempt's row is the answer to the second request, whatever it is. A 400 or 422 that names none of them ends the call as before.
 
-A `request` [privacy claim](../tenancy.md) that sets one of them wins: the claim's value is sent and yours is left out, and the call is not refused for it.
+A `request` [privacy claim](../tenancy.md) that sets one of them wins: the claim's value is sent and yours is left out, the call is not refused for it, and a host's refusal never leaves the claim's value out.
 
 The options change the bytes of the images, never their price. The call is billed exactly as one without them: per image (with the `size` and `quality` facts of a [unit price](#units-and-prices)) or by its tokens, whichever the price uses.
 

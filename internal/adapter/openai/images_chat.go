@@ -57,7 +57,7 @@ func (a *Adapter) imageChat(ctx context.Context, t core.Target, req *core.ImageR
 	if req.User != "" {
 		out["user"] = req.User
 	}
-	user := imageOptional{[]string{"user"}, func() bool { return out["user"] != nil }, func() { delete(out, "user") }}
+	user := imageOptional{"user", []string{"user"}, func() bool { return out["user"] != nil }, func() { delete(out, "user") }}
 	status, h, raw, err := a.imagePostOptional(ctx, t, "/chat/completions", []imageOptional{user}, func() ([]byte, error) {
 		body, err := json.Marshal(out)
 		if err != nil {
