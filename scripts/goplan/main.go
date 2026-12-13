@@ -18,7 +18,7 @@
 //	    go times drift warning when they are more than 30% off scripts/go-times.txt.
 //	goplan passed [-workflow ci.yml]
 //	    Prints passed=true when another complete run of the workflow (an event of schedule or
-//	    workflow_dispatch) already passed on this commit, from GITHUB_* variables.
+//	    workflow_dispatch) already passed on this commit on its first attempt, from GITHUB_* variables.
 //
 // A change runs the packages whose tests depend, at any depth, on a package it changed: a file in a
 // package's folder counts as that package. scripts/go-readers.txt places the files the import graph does

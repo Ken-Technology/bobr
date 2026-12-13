@@ -28,7 +28,8 @@ run-name: ${{ inputs.dry_run && 'ci (dry run)' || '' }}
 # commit that already passed a complete run skips every job, unless the run is a dry run.
 # workflow_dispatch takes dry_run, which the jobs ignore: a CI fixer's rerun of a red commit sets it, so
 # that rerun runs every job even when an earlier run of the commit passed, and the run is then named
-# "ci (dry run)". A dry run that passes counts as a complete run for the runs after it.
+# "ci (dry run)". A dry run that passes counts as a complete run for the runs after it. A rerun never
+# counts: a run that passed on a later attempt (Re-run failed jobs) never lets a later run skip the commit.
 #
 # The ci job is the check branch protection requires for Go: it passes when changes, go lint and every go
 # test leg passed or were skipped. Branch protection of main also requires web, docs, python,

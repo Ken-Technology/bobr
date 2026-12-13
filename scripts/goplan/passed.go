@@ -43,16 +43,19 @@ func runPassed(args []string, w io.Writer) error {
 
 // passedRun returns the id of a complete run of the workflow, other than self, that passed on the commit,
 // or 0. A run that skipped its jobs, because the commit had already passed, concludes success too: a run
-// counts only when its go test jobs ran and passed.
+// counts only when its go test jobs ran and passed. A rerun never counts: a run whose run_attempt is not
+// 1 concludes from its last attempt, so a red run made green by rerunning its failed jobs would vouch for
+// a flaky commit.
 func passedRun(c *http.Client, api, repo, token, workflow, sha string, self int64) (int64, error) {
 	if api == "" || repo == "" || sha == "" {
 		return 0, fmt.Errorf("GITHUB_API_URL, GITHUB_REPOSITORY and GITHUB_SHA must be set")
 	}
 	var runs struct {
 		Runs []struct {
-			ID      int64  `json:"id"`
-			Event   string `json:"event"`
-			JobsURL string `json:"jobs_url"`
+			ID         int64  `json:"id"`
+			Event      string `json:"event"`
+			RunAttempt int    `json:"run_attempt"`
+			JobsURL    string `json:"jobs_url"`
 		} `json:"workflow_runs"`
 	}
 	q := url.Values{"head_sha": {sha}, "status": {"success"}, "per_page": {"100"}}
@@ -61,7 +64,7 @@ func passedRun(c *http.Client, api, repo, token, workflow, sha string, self int6
 		return 0, err
 	}
 	for _, r := range runs.Runs {
-		if r.ID == self || !completeEvents[r.Event] {
+		if r.ID == self || !completeEvents[r.Event] || r.RunAttempt != 1 {
 			continue
 		}
 		var jobs struct {
