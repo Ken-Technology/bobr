@@ -24,6 +24,10 @@ A stored value a release narrows can be set within range at upgrade instead, so 
 
 - **`tests.output_days` below 0 or above 36500** (v0.2.8). It is now 0 to 36500 days, as `tests.imported_output_days` is: a value past the database's time range made every eval result write of the project fail. Migration 0504 sets a stored value out of range to what it meant: below 0 meant the default, 90 days, so it removes the key, which means the same; above 36500 becomes 36500, since both keep an output more than 100 years. Each project it changes gets a new settings version, with a change by actor `migration` in its history, and its settings keep loading, defaults and members included. From then on a write that sets a value out of range answers 400, and the database refuses one from a process of v0.2.7 or older during a rolling upgrade: that write fails and stores nothing. The migration fixes the database, not a registry file you keep in git ([The registry in git](../recipes/the-registry-in-git.md)), and `bobr apply` writes a file in one transaction, so a file that still holds the old value is refused whole, with every other change in it. After upgrading, run `bobr export`, or set `tests.output_days` within 0-36500 in a registry file kept in git, before the next `bobr apply`.
 
+A bound a release lowers for writes only leaves a stored value as it is:
+
+- **A route entry's `retry_ms` above 240000.** v0.2.10 took up to one hour; a write now takes at most 4 minutes, so a call with no deadline ends before a proxy's common 300-second timeout ([retries](../concepts/models-vendors-and-routes.md#retry-a-vendor-through-a-short-outage)). A model stored with more keeps loading and keeps its budget, but the next write of it is refused, and `bobr apply` of a registry file that still holds the old value is refused whole. Lower it to 240000 or less in that write.
+
 ## Upgrade with Docker Compose
 
 Download the new release's `compose.yaml` over the old one, in the folder that holds your `.env`, and start it again:

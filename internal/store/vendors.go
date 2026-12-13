@@ -16,7 +16,8 @@ import (
 // checkVendors refuses a write whose settings name a vendor order
 // (Settings.Vendors) the model does not route to, a write that puts an
 // operation on a model that does not serve the operation's type, and a model
-// write whose route vendor sets timeout_ms above core.MaxTimeoutMS. The model a
+// write whose route vendor sets timeout_ms above core.MaxTimeoutMS or retry_ms
+// above core.MaxRetryMS. The model a
 // block applies to is the nearest one set, from the block itself outwards: a
 // variant, its operation, the group, the project defaults; for an override,
 // its own, then those of the operation or group it names. A block whose model
@@ -190,8 +191,9 @@ func (s *PG) checkVendors(ctx context.Context, tx pgx.Tx, in core.PutObject, bat
 	return nil
 }
 
-// checkTimeouts refuses a model whose route vendor sets timeout_ms above core.MaxTimeoutMS. It is a write check,
-// not part of core.DecodeSpec, so a model stored with more before the bound still loads.
+// checkTimeouts refuses a model whose route vendor sets timeout_ms above core.MaxTimeoutMS or retry_ms above
+// core.MaxRetryMS. It is a write check, not part of core.DecodeSpec, so a model stored with more before a bound
+// still loads.
 func checkTimeouts(decoded any) error {
 	m, ok := decoded.(*core.ModelSpec)
 	if !ok {
@@ -202,6 +204,10 @@ func checkTimeouts(decoded any) error {
 			if rv.TimeoutMS > core.MaxTimeoutMS {
 				return core.Errorf(core.ErrInvalid, "invalid model spec: route[%d].vendors[%d].timeout_ms: must be <= %d (one hour), got %d",
 					i, j, core.MaxTimeoutMS, rv.TimeoutMS)
+			}
+			if rv.RetryMS > core.MaxRetryMS {
+				return core.Errorf(core.ErrInvalid, "invalid model spec: route[%d].vendors[%d].retry_ms: must be <= %d (four minutes, "+
+					"under a proxy's 300-second timeout), got %d", i, j, core.MaxRetryMS, rv.RetryMS)
 			}
 		}
 	}

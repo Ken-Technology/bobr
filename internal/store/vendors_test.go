@@ -201,3 +201,44 @@ func TestTimeoutMSUpperBound(t *testing.T) {
 		t.Fatalf("a model stored with two hours: loaded %v, skipped %v, model %+v", ok, snap.Skipped, m)
 	}
 }
+
+// TestRetryMSUpperBound: a model write, alone or in a batch, refuses a route vendor's retry_ms above four minutes,
+// so a call with no deadline ends before a proxy's 300-second timeout, and a model stored with more before the
+// bound still loads, with its budget.
+func TestRetryMSUpperBound(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	newProject(t, st, "demo")
+	obj := func(kind core.Kind, name, spec string) core.PutObject {
+		return core.PutObject{Project: "demo", Kind: kind, Name: name, Spec: json.RawMessage(spec), Reason: "test", Actor: "admin", ActorKind: "key"}
+	}
+	model := func(ms int) core.PutObject {
+		return obj(core.KindModel, "small-1", fmt.Sprintf(
+			`{"types":["chat"],"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"a-1","on":{"server_error":"retry"},"retry_ms":%d}]}]}`, ms))
+	}
+	if _, _, err := st.Put(ctx, obj(core.KindVendor, "fake-a", `{"adapter":"openai","base_url":"http://127.0.0.1:9/v1"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := st.Put(ctx, model(core.MaxRetryMS)); err != nil {
+		t.Fatalf("retry_ms of four minutes: %v", err)
+	}
+	const want = "route[0].vendors[0].retry_ms: must be <= 240000 (four minutes, under a proxy's 300-second timeout), got 240001"
+	if _, _, err := st.Put(ctx, model(core.MaxRetryMS+1)); !errors.Is(err, core.ErrInvalid) || !strings.Contains(err.Error(), want) {
+		t.Fatalf("put: got %v, want ErrInvalid with %q", err, want)
+	}
+	if _, _, err := st.PutMany(ctx, []core.PutObject{model(3_600_000)}); !errors.Is(err, core.ErrInvalid) || !strings.Contains(err.Error(), "retry_ms: must be <= 240000") {
+		t.Fatalf("put many: got %v, want ErrInvalid for retry_ms", err)
+	}
+
+	if _, err := st.Pool().Exec(ctx, `UPDATE registry_objects SET spec = jsonb_set(spec, '{route,0,vendors,0,retry_ms}', '3600000')
+		WHERE project = 'demo' AND kind = 'model' AND name = 'small-1'`); err != nil {
+		t.Fatal(err)
+	}
+	snap, err := st.LoadSnapshot(ctx, "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m, ok := snap.Models["small-1"]; !ok || len(snap.Skipped) > 0 || m.Route[0].Vendors[0].RetryMS != 3_600_000 {
+		t.Fatalf("a model stored with one hour: loaded %v, skipped %v, model %+v", ok, snap.Skipped, m)
+	}
+}

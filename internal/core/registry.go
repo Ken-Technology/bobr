@@ -416,8 +416,11 @@ const DeclinedSpeed = "speed"
 // still loads.
 const MaxTimeoutMS = 3_600_000
 
-// MaxRetryMS is the most a route vendor's retry_ms may be: one hour.
-const MaxRetryMS = 3_600_000
+// MaxRetryMS is the most a write may set a route vendor's retry_ms to: four minutes, so a call with no deadline
+// (HeaderDeadline) ends before the 300-second timeout common to proxies in front of bobr, which would answer 504 first.
+// The store refuses more when a model is written. The spec's own validation does not check it, so a model stored with
+// more before the bound (one hour) still loads, and keeps its budget.
+const MaxRetryMS = 240_000
 
 // RouteVendor is one vendor in a route tier.
 type RouteVendor struct {
@@ -452,9 +455,10 @@ type RouteVendor struct {
 	// deadline. For a stream it runs up to the first chunk. A write sets at
 	// most MaxTimeoutMS.
 	TimeoutMS int `json:"timeout_ms,omitempty"`
-	// RetryMS is how long, in all, the waits before this entry's retries (an On rule that says ActionRetry) may
-	// take in one live call. Set, the retries have no count limit: the backoff starts at 1 s and doubles up to 30 s,
-	// a longer Retry-After wins, and the last wait is cut to what is left. 0 means two retries, each waiting at most
+	// RetryMS is how long this entry's retries (an On rule that says ActionRetry) may go on in one live call: wall
+	// time from the entry's first try, its tries and the waits between them together. Set, the retries have no count
+	// limit: the backoff starts at 1 s and doubles up to 30 s, a longer Retry-After wins, the last wait is cut so its
+	// try still has 1 s, and each retry's TimeoutMS is cut to what is left. 0 means two retries, each waiting at most
 	// 10 s. A write sets 0 to MaxRetryMS, and only on an entry with a retry rule.
 	RetryMS int `json:"retry_ms,omitempty"`
 	// PromptCacheRules is how this vendor's own prompt cache behaves; nil means DefaultPromptCacheRules
@@ -1235,10 +1239,10 @@ func (rv *RouteVendor) validate(p *problems, field string) {
 		p.add(field+".timeout_ms", "must be >= 0")
 	}
 	switch {
-	case rv.RetryMS < 0 || rv.RetryMS > MaxRetryMS:
-		p.add(field+".retry_ms", "must be from 0 to %d (one hour)", MaxRetryMS)
+	case rv.RetryMS < 0:
+		p.add(field+".retry_ms", "must be >= 0")
 	case rv.RetryMS > 0 && !rv.Retries():
-		p.add(field+".retry_ms", "needs an on rule that says retry: it bounds those retries' waits")
+		p.add(field+".retry_ms", "needs an on rule that says retry: it bounds those retries")
 	}
 	if rv.MaxTokens < 0 || rv.MaxTokens > MaxEntryMaxTokens {
 		p.add(field+".max_tokens", "must be from 0 (no bound) to %d", MaxEntryMaxTokens)

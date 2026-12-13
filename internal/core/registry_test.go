@@ -104,9 +104,9 @@ func TestDecodeSpec(t *testing.T) {
 		{"route vendor bad thinking level", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","capabilities":{"thinking_levels":["huge"]}}]}]}`, "route[0].vendors[0].capabilities.thinking_levels[0]"},
 		{"route vendor negative timeout", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","timeout_ms":-1}]}]}`, "timeout_ms"},
 		{"route vendor retry budget", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","on":{"server_error":"retry"},"retry_ms":120000}]}]}`, ""},
-		{"route vendor retry budget of one hour", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","on":{"circuit_open":"retry"},"retry_ms":3600000}]}]}`, ""},
-		{"route vendor retry budget above one hour", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","on":{"server_error":"retry"},"retry_ms":3600001}]}]}`, "route[0].vendors[0].retry_ms: must be from 0 to 3600000 (one hour)"},
-		{"route vendor negative retry budget", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","on":{"server_error":"retry"},"retry_ms":-1}]}]}`, "route[0].vendors[0].retry_ms: must be from 0 to 3600000 (one hour)"},
+		// A write refuses retry_ms above MaxRetryMS (the store's check); a model stored with more before still loads.
+		{"route vendor retry budget above the write bound", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","on":{"circuit_open":"retry"},"retry_ms":3600000}]}]}`, ""},
+		{"route vendor negative retry budget", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","on":{"server_error":"retry"},"retry_ms":-1}]}]}`, "route[0].vendors[0].retry_ms: must be >= 0"},
 		{"route vendor retry budget with no retry rule", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","on":{"server_error":"next_tier"},"retry_ms":1000}]}]}`, "route[0].vendors[0].retry_ms: needs an on rule that says retry"},
 		// Route vendor request caps: max_tokens 0 to 1,000,000 (0 or absent: no bound), reasoning a thinking level.
 		{"route vendor max_tokens 0", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","max_tokens":0}]}]}`, ""},
