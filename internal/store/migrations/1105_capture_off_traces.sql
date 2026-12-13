@@ -17,12 +17,22 @@ CREATE INDEX capture_off_traces_pending ON capture_off_traces (project, trace_id
 -- A span stored or updated with capture_off adds its trace, whichever version of bobr wrote it: a process of an older
 -- version, running beside this one during a rolling upgrade, writes capture_off but not this table. It adds the rows
 -- in byte order of project, then trace id, so two writes never wait on each other in a cycle.
+--
+-- A span stored or updated without capture_off on a trace recorded with its cleanup done makes the cleanup pending
+-- again, so the job cleans the span and the text stored with it. This version stores no such span: it reads the record
+-- under the trace's lock first. An older process does not read it.
 CREATE FUNCTION spans_note_capture_off() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   INSERT INTO capture_off_traces (project, trace_id)
   SELECT DISTINCT project COLLATE "C", trace_id COLLATE "C" FROM changed_spans WHERE capture_off
   ORDER BY 1, 2
   ON CONFLICT DO NOTHING;
+  UPDATE capture_off_traces o SET pending = true
+  FROM (SELECT c.project, c.trace_id
+    FROM (SELECT DISTINCT project, trace_id FROM changed_spans WHERE NOT capture_off) s
+    JOIN capture_off_traces c ON c.project = s.project AND c.trace_id = s.trace_id
+    WHERE NOT c.pending ORDER BY c.project COLLATE "C", c.trace_id COLLATE "C" FOR UPDATE OF c) r
+  WHERE o.project = r.project AND o.trace_id = r.trace_id;
   RETURN NULL;
 END $$;
 

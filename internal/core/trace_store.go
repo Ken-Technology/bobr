@@ -38,7 +38,8 @@ type TraceStore interface {
 	// of it, and the outputs of results on them. When a span changed, its summary loses its names, tags and metadata
 	// until it is rebuilt. It runs in transactions of at most 1,000 spans and 1,000 captures, each under the trace's
 	// lock, so what one did stays when a later one fails or ctx ends; the last makes the trace's record no longer
-	// pending. A trace with nothing to change and nothing pending is not written. It answers the spans it changed and
+	// pending, unless a span without capture_off was stored meanwhile. A trace with nothing to change and nothing
+	// pending is not written. It answers the spans it changed and
 	// the captures it deleted. OTLP ingest calls it when traces are disabled, and the job observability.capture_off for
 	// the pending traces: PutSpans does it otherwise.
 	ApplyCaptureOff(ctx context.Context, project string, traceIDs []string, filter func(*SpanRecord)) (spans int, captures int64, err error)
