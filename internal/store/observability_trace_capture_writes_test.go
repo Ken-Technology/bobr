@@ -181,7 +181,8 @@ func TestCaptureOffClearsEvalTextStoredBefore(t *testing.T) {
 // sees the earlier's capture off. A span whose request decided capture on before another request stored the trace's
 // capture-off span is stored with capture off, through the filter, and its text is deleted; a capture-off span stored
 // after a request stored spans of the trace with capture on takes them through capture off, their text and the trace's
-// media with them.
+// media with them. A capture of a trace another request holds is not stored and answers ErrBusy, for the writer to try
+// again.
 func TestPutSpansDecidesCaptureOffUnderTheTraceLock(t *testing.T) {
 	ctx := context.Background()
 	st, _ := dsSetup(t)
@@ -283,18 +284,17 @@ func TestPutSpansDecidesCaptureOffUnderTheTraceLock(t *testing.T) {
 		}
 		waiting := span(trace, 5, false)
 		gw := core.NewID()
-		spansDone, textDone := make(chan error, 1), make(chan error, 1)
+		gwText := core.Capture{CallID: gw, Project: "demo", TraceID: trace, CreatedAt: time.Now(), ExpiresAt: time.Now().Add(time.Hour)}
+		spansDone := make(chan error, 1)
 		go func() { _, err := st.PutSpans(ctx, []core.SpanRecord{waiting}, filter); spansDone <- err }()
-		go func() {
-			c := core.Capture{CallID: gw, Project: "demo", TraceID: trace, CreatedAt: time.Now(), ExpiresAt: time.Now().Add(time.Hour)}
-			textDone <- st.PutCapture(ctx, c, []byte("req"), []byte("resp"))
-		}()
 		put(filter, span(other, 6, false)) // another trace does not wait
+		// A capture does not wait for the lock: the writer tries it again later.
+		if err := st.PutCapture(ctx, gwText, []byte("req"), []byte("resp")); !errors.Is(err, core.ErrBusy) {
+			t.Fatalf("PutCapture of a trace another request holds: %v, want ErrBusy", err)
+		}
 		select {
 		case err := <-spansDone:
 			t.Fatalf("PutSpans of a trace another request holds did not wait: %v", err)
-		case err := <-textDone:
-			t.Fatalf("PutCapture of a trace another request holds did not wait: %v", err)
 		case <-time.After(300 * time.Millisecond):
 		}
 		// The other request stores the trace's capture-off span and commits.
@@ -306,10 +306,11 @@ func TestPutSpansDecidesCaptureOffUnderTheTraceLock(t *testing.T) {
 		if err := tx.Commit(ctx); err != nil {
 			t.Fatal(err)
 		}
-		for _, done := range []chan error{spansDone, textDone} {
-			if err := <-done; err != nil {
-				t.Fatalf("after the other request: %v", err)
-			}
+		if err := <-spansDone; err != nil {
+			t.Fatalf("after the other request: %v", err)
+		}
+		if err := st.PutCapture(ctx, gwText, []byte("req"), []byte("resp")); err != nil { // tried again
+			t.Fatalf("PutCapture after the other request: %v", err)
 		}
 		clean(trace, waiting.ID, gw)
 		if n := delCount(t, st, `spans WHERE project = 'demo' AND trace_id = $1 AND NOT capture_off`, other); n != 1 {

@@ -29,7 +29,7 @@ func TestMigrateTwiceIsANoOp(t *testing.T) {
 	}
 	rows, _ := st.Pool().Query(ctx, `SELECT version FROM schema_migrations ORDER BY version`)
 	versions, err := pgx.CollectRows(rows, pgx.RowTo[int32])
-	if err != nil || !slices.Equal(versions, []int32{1, 2, 3, 4, 100, 101, 102, 300, 400, 401, 402, 500, 501, 502, 503, 504, 505, 600, 606, 609, 610, 700, 800, 900, 901, 902, 903, 904, 905, 1000, 1001, 1011, 1012, 1020, 1021, 1022, 1100, 1101, 1102, 1103, 1104}) {
+	if err != nil || !slices.Equal(versions, []int32{1, 2, 3, 4, 100, 101, 102, 300, 400, 401, 402, 500, 501, 502, 503, 504, 505, 600, 606, 609, 610, 700, 800, 900, 901, 902, 903, 904, 905, 1000, 1001, 1011, 1012, 1020, 1021, 1022, 1100, 1101, 1102, 1103, 1104, 1105}) {
 		t.Fatalf("schema_migrations: %v %v", versions, err)
 	}
 	rows, _ = st.Pool().Query(ctx, `SELECT table_name::text FROM information_schema.tables WHERE table_schema = 'public' ORDER BY 1`)
@@ -38,7 +38,7 @@ func TestMigrateTwiceIsANoOp(t *testing.T) {
 		"ab_reports", "alert_events", "alert_states", "api_keys", "batch_chunks",
 		"batch_events", "batch_files", "batch_jobs", "batch_rows", "budget_alerts", "budget_defs", "budget_leases",
 		"budget_nodes", "budget_spend", "cache_alerts", "cache_calibrations", "cache_plans", "cache_predictions",
-		"call_prefixes", "call_verdicts", "calls", "calls_hourly", "calls_hourly_dirty", "captures", "catalog_history",
+		"call_prefixes", "call_verdicts", "calls", "calls_hourly", "calls_hourly_dirty", "capture_off_scan", "capture_off_traces", "captures", "catalog_history",
 		"catalog_models", "catalog_offers", "catalog_runs", "catalog_source_state", "change_webhook_cursors",
 		"eval_calibrations", "eval_cases", "eval_datasets", "eval_label_items", "eval_results", "eval_runs", "eval_scores",
 		"export_health", "family_moves", "ingest_stats", "notices", "picks", "projects", "prompt_archive", "registry_changes", "registry_objects",

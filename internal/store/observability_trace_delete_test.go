@@ -75,8 +75,13 @@ func TestDeleteTraceKeepsLedger(t *testing.T) {
 	}
 	other := core.NewID()
 	putCapture(t, st, "demo", other)
-	if _, err := st.Pool().Exec(ctx, `INSERT INTO traces_dirty (project, trace_id) VALUES ('demo', $1)`, traceT); err != nil {
-		t.Fatal(err)
+	for _, q := range []string{
+		`INSERT INTO traces_dirty (project, trace_id) VALUES ('demo', $1)`,
+		`INSERT INTO capture_off_traces (project, trace_id) VALUES ('demo', $1) ON CONFLICT DO NOTHING`,
+	} {
+		if _, err := st.Pool().Exec(ctx, q, traceT); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	d, err := st.DeleteTrace(ctx, "demo", traceT, false, delAudit)
@@ -86,7 +91,7 @@ func TestDeleteTraceKeepsLedger(t *testing.T) {
 	if want := (core.TraceDeletion{Traces: 1, Spans: 4, Comments: 1, Media: 1, Scores: 2, Captures: 4}); d != want {
 		t.Fatalf("deleted %+v, want %+v", d, want)
 	}
-	for table, want := range map[string]int{"spans": 0, "traces": 0, "trace_comments": 0, "trace_media": 0, "traces_dirty": 0, "calls": 3} {
+	for table, want := range map[string]int{"spans": 0, "traces": 0, "trace_comments": 0, "trace_media": 0, "traces_dirty": 0, "capture_off_traces": 0, "calls": 3} {
 		if n := delCount(t, st, table+` WHERE project = 'demo' AND trace_id = $1`, traceT); n != want {
 			t.Errorf("%s: %d left, want %d", table, n, want)
 		}

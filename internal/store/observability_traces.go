@@ -7,6 +7,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -113,6 +114,9 @@ func toSpanRow(r core.SpanRecord) spanRow {
 // transaction, in statements of at most 1,000 spans, in key order, so two posts of the same spans never wait
 // on each other in a cycle. It decides capture off first, under each trace's lock (decideCaptureOff): a span of a
 // trace that is capture off goes through filter (nil keeps no free text) and is stored with capture off and no text.
+// Once the spans are stored, it cleans what each trace it turned capture off, or whose record is pending, stored
+// before (finishCaptureOff), while ctx lasts: a cleanup that runs out of time stays pending for the job
+// observability.capture_off, and the spans stay stored either way.
 func (s *PG) PutSpans(ctx context.Context, spans []core.SpanRecord, filter func(*core.SpanRecord)) (int, error) {
 	if len(spans) == 0 {
 		return 0, nil
@@ -125,8 +129,10 @@ func (s *PG) PutSpans(ctx context.Context, spans []core.SpanRecord, filter func(
 		return cmp.Or(strings.Compare(a.Project, b.Project), strings.Compare(a.TraceID, b.TraceID), strings.Compare(a.SpanID, b.SpanID))
 	})
 	inserted := 0
+	var clean map[string][]string // by project, the traces whose cleanup runs once the spans are stored
 	err := s.writeTx(ctx, nil, func(tx pgx.Tx) error {
-		if err := decideCaptureOff(ctx, tx, sorted, filter); err != nil {
+		var err error
+		if clean, err = decideCaptureOff(ctx, tx, sorted, filter); err != nil {
 			return err
 		}
 		for chunk := range slices.Chunk(sorted, putSpansChunk) {
@@ -148,6 +154,13 @@ func (s *PG) PutSpans(ctx context.Context, spans []core.SpanRecord, filter func(
 	})
 	if err != nil {
 		return 0, err
+	}
+	for _, p := range slices.Sorted(maps.Keys(clean)) {
+		for _, t := range clean[p] {
+			if _, _, err := s.finishCaptureOff(ctx, p, t, filter); err != nil {
+				return inserted, nil // ctx ended, or a batch failed: the trace stays pending for the job
+			}
+		}
 	}
 	return inserted, nil
 }

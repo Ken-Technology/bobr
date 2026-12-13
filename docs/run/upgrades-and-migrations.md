@@ -69,7 +69,16 @@ v0.2.10 adds `observability.traces.keep_attributes` to a project's settings ([Tr
 
 v0.2.10 also adds migration 1103, a `capture_off` column on `spans`, and decides capture for a whole trace. A process of v0.2.9 or older keeps working on the migrated database, but neither reads nor writes the column: it decides capture for each span on its own, as v0.2.9 does, a span it stores reads as not capture off, and it writes a trace's text without checking whether the trace is capture off. So finish a rolling upgrade before you rely on capture off reaching every span and every text of a trace.
 
-Migration 1104, also in v0.2.10, adds an index of the spans stored with capture off, which every write of a trace's text reads. Postgres reads the whole `spans` table once to build it, and span writes wait until it is built, so a large trace store takes longer to start the first time.
+## Capture off at every write, after v0.2.10
+
+The release after v0.2.10 checks capture off at every write of a trace's text ([Traces](../traces.md#privacy)). Migration 1105 adds the small table that check reads, `capture_off_traces`, one row per capture-off trace. It reads no row of `spans`, so it starts as fast on a large trace store as on an empty one:
+
+- It holds a lock on `spans` only for the moment it drops the index 1104 built, where there is one, and adds two triggers that record the capture-off traces of every span written from then on, the spans an older process writes included.
+- The traces of the spans stored before the upgrade are recorded in the background. The job `observability.capture_off` reads the `spans` table in key order, 5,000 rows at a time, for up to 5 seconds every 5 seconds. Until it is done, a check also reads the trace's own spans, through their primary key, so capture off holds from the first start.
+
+Migration 1104 does nothing. A build from the source between v0.2.10 and the next release ran its first form, which built an index on `spans` and read the whole table to do it; 1105 drops that index.
+
+During a rolling upgrade, a process of v0.2.10 keeps working on a database migrated to 1105, and the triggers record the capture-off traces of the spans it writes, so the new processes find them and the job cleans what those traces stored before. But a v0.2.10 process writes a trace's text, a gateway call's, a media upload or a score's reason, without checking whether the trace is capture off, and two of its requests of one trace can miss each other's capture off. A process of v0.2.9 or older does neither, as above. So finish a rolling upgrade before you rely on capture off holding at every write of a trace.
 
 ## Migrations
 

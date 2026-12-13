@@ -421,6 +421,12 @@ var wantSchema = map[string][]string{
 	"traces_dirty": {
 		"project text NO", "trace_id text NO", "marked_at timestamp with time zone NO",
 	},
+	"capture_off_traces": { // observability: 1105
+		"project text NO", "trace_id text NO", "pending boolean NO",
+	},
+	"capture_off_scan": { // observability: 1105
+		"project text NO", "trace_id text NO", "span_id text NO",
+	},
 	"trace_comments": {
 		"id uuid NO", "project text NO", "trace_id text NO", "span_id text NO", "session_id text NO",
 		"author text NO", "body bytea NO", "created_at timestamp with time zone NO", "posted_by text YES",
@@ -559,8 +565,8 @@ var wantIndexes = []string{
 	// tenancy: 1100
 	"tenant_keys_live",
 
-	// observability: 1104
-	"spans_capture_off",
+	// observability: 1105
+	"capture_off_traces_pkey", "capture_off_traces_pending",
 }
 
 func TestInitSchema(t *testing.T) {
