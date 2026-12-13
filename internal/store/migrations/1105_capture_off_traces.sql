@@ -1,14 +1,12 @@
 -- Copyright 2026 The bobr Authors
 -- SPDX-License-Identifier: Apache-2.0
 
--- The index 1104 built before a release, where it did: capture_off_traces below takes its place. First, so this
--- migration takes its strongest lock on spans once; it reads no table while it holds it.
-DROP INDEX IF EXISTS spans_capture_off;
-
--- The traces that are capture off, one row each. Every write of a trace's text, media or a score's reason reads it
--- under the trace's lock, so the check is one primary-key read however many spans the trace has. pending is true
--- until what the trace stored before it turned capture off is cleaned: the write that turns the trace capture off
--- cleans it in small transactions, and the job observability.capture_off finishes what that write had no time for.
+-- The traces that are capture off, one row each: capture_off_traces. Every write of a trace's text, media or a score's
+-- reason reads it under the trace's lock, so the check is one primary-key read however many spans the trace has.
+-- pending is true until what the trace stored before it turned capture off is cleaned: the write that turns the trace
+-- capture off cleans it in small transactions, and the job observability.capture_off finishes what that write had no
+-- time for. This migration reads no table whole and takes no lock that waits for a read of spans; the index of
+-- capture-off spans that 1104's first form built, where it did, stays.
 CREATE TABLE capture_off_traces (
   project text NOT NULL,
   trace_id text NOT NULL,
@@ -27,6 +25,11 @@ BEGIN
   ON CONFLICT DO NOTHING;
   RETURN NULL;
 END $$;
+
+-- Adding a trigger locks spans against writes, not reads, until this migration commits. It waits for a write of spans
+-- in progress, and every span write that comes after waits behind it, so it waits 5 seconds at most: then the
+-- migration rolls back, bobr serve exits with a lock timeout, and the next start applies it.
+SET LOCAL lock_timeout = '5s';
 CREATE TRIGGER spans_capture_off_insert AFTER INSERT ON spans
   REFERENCING NEW TABLE AS changed_spans
   FOR EACH STATEMENT EXECUTE FUNCTION spans_note_capture_off();
