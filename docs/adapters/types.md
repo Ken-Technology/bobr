@@ -177,11 +177,36 @@ curl -s "$BOBR_URL/v1/images/edits" -H "Authorization: Bearer $BOBR_KEY" \
 
 Which adapters serve an edit: `openai` posts the JSON edit body to the vendor's `/images/edits`; `mapped` serves it only when its image mapping's `request` reads `req.images` (and `req.mask`, for an edit with a mask); every other adapter, `wire` included, answers `unavailable` before any call, so the route goes on to its next vendor and a reference image is never dropped. That refusal writes a row with status `refused`, since nothing was sent, and it never counts toward the vendor's circuit, so edits never hold up that model's generations. A route that starts with a vendor that serves edits saves the extra attempt.
 
+### Image output options
+
+Both image routes take OpenAI's output options: `n`, `size`, `quality`, `background`, `output_format`, `output_compression` (0 to 100, for `jpeg` and `webp`), `moderation` (such as `low` or `auto`) and `user` (your end user's id, at most 256 bytes). A generation also takes `style` (`vivid` or `natural`); OpenAI's edit body has none, so an edit ignores it. `output_compression` must be a whole number from 0 to 100, and `moderation` and `style` strings of at most 32 bytes; another value answers 400.
+
+```sh
+curl -s "$BOBR_URL/v1/images/generations" -H "Authorization: Bearer $BOBR_KEY" \
+  -H 'X-Bobr-Operation: poster.draw' -H 'Content-Type: application/json' \
+  -d '{"prompt": "a red bicycle on a white wall", "output_format": "jpeg", "output_compression": 80}'
+```
+
+`output_compression`, `moderation`, `style` and `user` are optional fields: each goes to the vendor where its API takes it, and where it does not, the call is served without it, as bobr served every call before it passed them on. None of them ever makes a call fail.
+
+| Adapter | What it sends |
+| -- | -- |
+| `openai` | Each one you set, at the body's top level under its own name; `style` on generations only. On a vendor whose dialect sets `image_options: provider_options`, `output_compression` goes as `outputCompression`, and `moderation` and `style` under their own names, under `providerOptions.<maker>` beside `outputFormat`, while `user` stays at the top level; on a model that names no maker those three are left out. |
+| `openai` with `image_api: chat` | `user`, as the chat request's `user`. Chat has no field for the other three, so they are left out. |
+| `mapped` | What its image mapping's `request` reads: `req.output_compression`, `req.moderation`, `req.style` and `req.user`, each absent when you did not set it. A mapping that reads none of them sends none. |
+| `wire` | None of them: they are not part of the [wire protocol](wire.md). |
+
+`openai` cannot know which hosts and models take each one: OpenAI itself takes `style` only on its older models and `output_compression` only for `jpeg` and `webp`, and other hosts refuse a field in their own error formats. So when a host answers 400 or 422 and its body names an optional field the request holds, anywhere and in any case, as a whole word (`style` in `Argument not supported: style` or in a validator's `"loc": ["body", "style"]`, but not in `stylesheet`), `openai` sends the request once more at once without every optional field it holds: the body bobr sent before it passed them on. The call then goes on as if you had not set them. It does that once, inside the same attempt, so the attempt's row is the answer to the second request, whatever it is. A 400 or 422 that names none of them ends the call as before.
+
+On `openai`, a `request` [privacy claim](../tenancy.md) that sets one of them wins: the claim's value is sent and yours is left out, the call is not refused for it, and a host's refusal never leaves the claim's value out. `mapped` compares a field its mapping writes with the claim's, as it does every other field: a mapping that writes `"user": req.user`, on a vendor whose claim sets another `user`, is refused with kind `privacy`, and nothing is sent.
+
+The options change the bytes of the images, never their price. The call is billed exactly as one without them: per image (with the `size` and `quality` facts of a [unit price](#units-and-prices)) or by its tokens, whichever the price uses.
+
 ### Image models served through chat
 
 Some hosts serve an image model only through Chat Completions with image output, such as Gemini's image models on OpenRouter or an AI-SDK gateway. On a route vendor whose [dialect](dialects-and-presets.md#dialects) sets `image_api: chat`, `openai` serves a generation or an edit there: it posts to the vendor's `/chat/completions` one user message holding the prompt, then each reference image as an `image_url` part, in order and as you sent it, with `modalities: ["image", "text"]`. `aspect_ratio` and `resolution` go to `image_config` as `aspect_ratio` and `image_size` (`image_options: top_level`, the default), or to `providerOptions.<maker>.imageConfig` as `aspectRatio` and `imageSize` (`image_options: provider_options`), each only when you set it. With `cost_field: openrouter` it also asks for `usage: {include: true}`.
 
-Chat carries none of `mask`, `n` above 1, `size`, `quality`, `background`, `output_format`, `frame_count`, `frame_duration_ms` or `response_format` `url`: a call that sets one is `unavailable` before any call ("bobr: vendor router-a serves images through chat, which takes no size"), so the route tries its next vendor and nothing you asked for is dropped.
+Chat carries none of `mask`, `n` above 1, `size`, `quality`, `background`, `output_format`, `frame_count`, `frame_duration_ms` or `response_format` `url`: a call that sets one is `unavailable` before any call ("bobr: vendor router-a serves images through chat, which takes no size"), so the route tries its next vendor and nothing you asked for is dropped. The optional fields are the exception ([Image output options](#image-output-options)): `user` goes as chat's `user`, and `output_compression`, `moderation` and `style` are left out.
 
 The images are every `choices[].message.images[].image_url.url` of the answer, in order. A base64 data URI labeled `image/*` whose bytes are a PNG, JPEG, WebP or GIF comes back as `b64_json`, and its capture descriptor records the type the bytes show, whatever the label names: a host may label a JPEG `image/jpg`, and a label can hide another type. An `http` or `https` URL comes back as `url`: chat lets the host pick, so you may get a `url` though you asked for `b64_json`. Any other entry, such as a data URI whose label or bytes are of another type, is skipped and counts no image unit. An answer with no image is `refused` when a choice's `finish_reason` is `content_filter`, else `empty_output`; either way its row keeps the usage, since the vendor billed it. A 2xx answer that is not a chat completion is `bad_output`, and an error answer is classified as a chat call's. The usage is one image unit per image, with the prompt and completion tokens as chat reads them, `completion_tokens_details.image_tokens` as the image output tokens, and with `cost_field: openrouter` the host's `usage.cost` as the vendor's cost. No size or quality fact is recorded. A per-image price bills the images; a token price bills the tokens.
 

@@ -25,6 +25,13 @@ type ImageRequest struct {
 	ResponseFormat string `json:"response_format,omitempty"` // "url" | "b64_json"
 	Background     string `json:"background,omitempty"`
 	OutputFormat   string `json:"output_format,omitempty"`
+	// OutputCompression is the JPEG or WebP compression, 0 to 100; nil for the vendor's default (OpenAI's is 100).
+	// A pointer, since 0 is a value. Like the other output options it changes the image's bytes, never its price.
+	OutputCompression *int `json:"output_compression,omitempty"`
+	// Moderation, Style and User are OpenAI's moderation level, legacy style and end-user id, "" for none.
+	Moderation string `json:"moderation,omitempty"`
+	Style      string `json:"style,omitempty"`
+	User       string `json:"user,omitempty"`
 	// AspectRatio is "W:H" (both 1 to 9999), Resolution a vendor's size class such as "1k" or "2K". "" for none.
 	AspectRatio string `json:"aspect_ratio,omitempty"`
 	Resolution  string `json:"resolution,omitempty"`

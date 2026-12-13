@@ -18731,6 +18731,23 @@ components:
         output_format:
           type: string
           maxLength: 32
+        output_compression:
+          type: integer
+          minimum: 0
+          maximum: 100
+          description: The compression of a `jpeg` or `webp` image, 0 to 100 (OpenAI's default is 100). It changes the image's bytes, never its price. Like `moderation`, `style` and `user`, it is sent only where the vendor takes it; where it does not, the call is served without it.
+        moderation:
+          type: string
+          maxLength: 32
+          description: The moderation level, such as `low` or `auto`.
+        style:
+          type: string
+          maxLength: 32
+          description: The legacy style, such as `vivid` or `natural`. Generations only; an edit ignores it.
+        user:
+          type: string
+          maxLength: 256
+          description: Your end user's id, which the vendor may use to detect abuse.
         aspect_ratio:
           type: string
           maxLength: 9
@@ -18788,6 +18805,19 @@ components:
         output_format:
           type: string
           maxLength: 32
+        output_compression:
+          type: integer
+          minimum: 0
+          maximum: 100
+          description: The compression of a `jpeg` or `webp` image, 0 to 100 (OpenAI's default is 100). It changes the image's bytes, never its price. Like `moderation` and `user`, it is sent only where the vendor takes it; where it does not, the call is served without it.
+        moderation:
+          type: string
+          maxLength: 32
+          description: The moderation level, such as `low` or `auto`.
+        user:
+          type: string
+          maxLength: 256
+          description: Your end user's id, which the vendor may use to detect abuse.
         aspect_ratio:
           type: string
           maxLength: 9
