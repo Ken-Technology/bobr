@@ -60,9 +60,11 @@ const (
 	flagCut      = 1
 )
 
-// A capture whose trace a span write holds (core.ErrBusy) is tried again busyRetry later, after the captures queued
-// meanwhile, until busyFor has passed since it was first busy; then it counts as failed. A span write holds a trace for
-// at most its request's insert timeout.
+// A capture the store answers core.ErrBusy for is tried again busyRetry later, after the captures queued meanwhile,
+// until busyFor has passed since it was first busy; then it counts as failed. The store waits a moment for the
+// project's and the trace's locks before it answers so: a span write of a big trace holds the trace's lock for at
+// most its request's insert timeout, and a trace deletion holds the project's lock a batch at a time, so a capture
+// that waits gets in between two batches.
 const (
 	busyRetry = 100 * time.Millisecond
 	busyFor   = 30 * time.Second
@@ -221,13 +223,21 @@ func cut(b []byte, n int) []byte {
 }
 
 // run writes the queued captures one at a time until Close closes the queue and every capture is handled. A capture
-// whose trace a span write holds (core.ErrBusy) is set aside and tried again busyRetry later, after the captures
-// queued meanwhile, so one trace never holds back the captures of other traces.
+// whose trace or project another write holds (core.ErrBusy) is set aside and tried again busyRetry later, after the
+// captures queued meanwhile, so one trace never holds back the captures of other traces. The captures of one trace
+// wait together: a capture queued while another of its trace is set aside goes behind it untried, and a round tries a
+// trace's captures in order until one is busy again. Each try of a busy trace waits a moment in the store, so a busy
+// trace costs the others one such wait a round, however many of its captures wait.
 func (w *Writer) run() {
 	defer close(w.worker)
 	jobs := w.jobs
-	var busy []*job          // set aside, oldest first
-	var due <-chan time.Time // fires when busy is to be tried again; nil while busy is empty
+	var busy []*job              // set aside, oldest first
+	aside := map[[2]string]int{} // the captures in busy, by project and trace
+	var due <-chan time.Time     // fires when busy is to be tried again; nil while busy is empty
+	setAside := func(j *job) {
+		busy = append(busy, j)
+		aside[j.key()]++
+	}
 	for jobs != nil || len(busy) > 0 {
 		select {
 		case j, ok := <-jobs:
@@ -235,16 +245,26 @@ func (w *Writer) run() {
 				jobs = nil
 				continue
 			}
-			if w.handle(&j) {
-				busy = append(busy, &j)
+			if aside[j.key()] > 0 {
+				if w.behind(&j) {
+					setAside(&j)
+				}
+			} else if w.handle(&j) {
+				setAside(&j)
 			}
 		case <-due:
 			due = nil
 			again := busy
-			busy = nil
+			busy, aside = nil, map[[2]string]int{}
+			held := map[[2]string]bool{} // the traces found busy in this round
 			for _, j := range again {
-				if w.handle(j) {
-					busy = append(busy, j)
+				if held[j.key()] {
+					if w.behind(j) {
+						setAside(j)
+					}
+				} else if w.handle(j) {
+					held[j.key()] = true
+					setAside(j)
 				}
 			}
 		}
@@ -254,10 +274,24 @@ func (w *Writer) run() {
 	}
 }
 
-// handle writes j and counts it, or reports true when the store answered core.ErrBusy and j is to be tried again: it
-// has not been busy for busyFor yet and Close has not run out of time.
+// key is the project and the trace of j's capture: the captures of one key wait for the same locks.
+func (j *job) key() [2]string { return [2]string{j.c.Project, j.c.TraceID} }
+
+// handle writes j and counts it, or reports true when j is to be tried again (settle).
 func (w *Writer) handle(j *job) (again bool) {
 	truncated, err := w.write(j)
+	return w.settle(j, truncated, err)
+}
+
+// behind keeps j set aside untried, behind a capture of its trace that the store found busy, as if the store had
+// answered core.ErrBusy for it too (settle).
+func (w *Writer) behind(j *job) (again bool) {
+	return w.settle(j, false, core.Errorf(core.ErrBusy, "a capture of the same trace waits for its lock"))
+}
+
+// settle counts j's write, which answered err, or reports true when err is core.ErrBusy and j is to be tried again: it
+// has not been busy for busyFor yet and Close has not run out of time.
+func (w *Writer) settle(j *job, truncated bool, err error) (again bool) {
 	if errors.Is(err, core.ErrBusy) && w.ctx.Err() == nil {
 		first := j.busySince.IsZero()
 		if first {

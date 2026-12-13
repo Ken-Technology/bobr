@@ -69,6 +69,12 @@ func SetPreviewCaps(t testing.TB, timeout time.Duration, maxRows int) {
 // RequeueStaleRowsQuery is the statement RequeueStaleRows runs, with its arguments.
 var RequeueStaleRowsQuery = requeueStaleRows
 
+// LockProjectForTest takes the change lock of project in tx, as a registry write or a trace deletion does, until tx
+// ends.
+func LockProjectForTest(ctx context.Context, tx pgx.Tx, project string) error {
+	return lockProjectWrites(ctx, tx, project)
+}
+
 // LockTracesForTest takes the capture locks of traceIDs of project in tx, as a span write (shared false) or a text
 // write (shared true) does, until tx ends.
 func LockTracesForTest(ctx context.Context, tx pgx.Tx, project string, traceIDs []string, shared bool) error {

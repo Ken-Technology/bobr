@@ -82,3 +82,73 @@ func TestCaptureWriterDoesNotWaitForABusyTrace(t *testing.T) {
 		t.Errorf("writer stats %+v, want both written", s)
 	}
 }
+
+// A capture waits a moment for a write that holds its project's or its trace's lock, so it is stored in the gap
+// between two writes that come back to back, such as the batches of a trace deletion, each of which holds the
+// project's lock. A capture that only tried the lock found it held at almost every try, and was given up on.
+func TestCaptureWriterGetsThroughBackToBackProjectWrites(t *testing.T) {
+	ctx := context.Background()
+	st, _ := dsSetup(t)
+	box, err := secretbox.New(bytes.Repeat([]byte{0x42}, 32), capture.BoxPurpose)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := capture.New(st, box, nil, wallClock{}, slog.New(slog.NewTextHandler(io.Discard, nil)), capture.Options{})
+	defer func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = w.Close(ctx)
+	}()
+
+	conn, err := st.Pool().Acquire(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Release()
+	stop, ended, first := make(chan struct{}), make(chan error, 1), make(chan struct{})
+	go func() { // project writes back to back, each holding the project's lock for half a second
+		for n := 0; ; n++ {
+			select {
+			case <-stop:
+				ended <- nil
+				return
+			default:
+			}
+			tx, err := conn.Begin(ctx)
+			if err == nil {
+				err = store.LockProjectForTest(ctx, tx, "demo")
+			}
+			if err != nil {
+				ended <- err
+				return
+			}
+			if n == 0 {
+				close(first)
+			}
+			time.Sleep(500 * time.Millisecond)
+			if err := tx.Commit(ctx); err != nil {
+				ended <- err
+				return
+			}
+		}
+	}()
+	<-first
+	call := core.NewID()
+	if !w.Capture(ctx, core.CallRow{CallID: call, Project: "demo", Operation: "support.reply", TraceID: traceT},
+		[]byte("my invoice for march is wrong"), []byte("a refund is on its way")) {
+		t.Fatal("Capture refused")
+	}
+	fctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	flushed := w.Flush(fctx)
+	close(stop)
+	if err := <-ended; err != nil {
+		t.Fatal(err)
+	}
+	if s := w.Stats(); flushed != nil || s.Written != 1 || s.Failed != 0 {
+		t.Errorf("writer stats %+v (flush: %v), want the capture written within 10s", s, flushed)
+	}
+	if n := delCount(t, st, `captures WHERE call_id = $1::uuid`, call); n != 1 {
+		t.Errorf("the capture: %d stored, want 1", n)
+	}
+}
