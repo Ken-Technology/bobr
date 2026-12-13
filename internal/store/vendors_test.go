@@ -203,8 +203,8 @@ func TestTimeoutMSUpperBound(t *testing.T) {
 }
 
 // TestRetryMSUpperBound: a model write, alone or in a batch, refuses a route vendor's retry_ms above four minutes,
-// so a call with no deadline ends before a proxy's 300-second timeout, and a model stored with more before the
-// bound still loads, with its budget.
+// so a call with no deadline ends its retries before a proxy's 300-second timeout, and a model stored with more before
+// the bound still loads, with its value.
 func TestRetryMSUpperBound(t *testing.T) {
 	ctx := context.Background()
 	st := testdb.Store(t)
@@ -240,5 +240,56 @@ func TestRetryMSUpperBound(t *testing.T) {
 	}
 	if m, ok := snap.Models["small-1"]; !ok || len(snap.Skipped) > 0 || m.Route[0].Vendors[0].RetryMS != 3_600_000 {
 		t.Fatalf("a model stored with one hour: loaded %v, skipped %v, model %+v", ok, snap.Skipped, m)
+	}
+}
+
+// TestRetryMSBoundsOnlyAChange: the write bounds on retry_ms, above four minutes and from 1 to 5000 (a budget that
+// makes no retry), refuse a value only where the write changes it: a new entry, or another value than the one stored
+// for the entry. A model stored out of bounds before them takes any write that carries the stored value unchanged,
+// alone or in a batch, whoever makes it.
+func TestRetryMSBoundsOnlyAChange(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	newProject(t, st, "demo")
+	model := func(ms, weight int, vendorModel, actorKind string) core.PutObject {
+		return core.PutObject{Project: "demo", Kind: core.KindModel, Name: "small-1", Spec: json.RawMessage(fmt.Sprintf(
+			`{"types":["chat"],"route":[{"vendors":[{"vendor":"fake-a","vendor_model":%q,"weight":%d,"on":{"server_error":"retry"},"retry_ms":%d}]}]}`,
+			vendorModel, weight, ms)), Reason: "test", Actor: "admin", ActorKind: actorKind}
+	}
+	if _, _, err := st.Put(ctx, core.PutObject{Project: "demo", Kind: core.KindVendor, Name: "fake-a",
+		Spec: json.RawMessage(`{"adapter":"openai","base_url":"http://127.0.0.1:9/v1"}`), Reason: "test", Actor: "admin", ActorKind: "key"}); err != nil {
+		t.Fatal(err)
+	}
+	const low = "route[0].vendors[0].retry_ms: must be 0 or above 5000 (no retry starts with 5 s or less of it left), got "
+	const high = "route[0].vendors[0].retry_ms: must be <= 240000 (four minutes, under a proxy's 300-second timeout), got "
+	for _, c := range []struct {
+		ms   int
+		want string
+	}{{1, low + "1"}, {3_000, low + "3000"}, {5_000, low + "5000"}, {240_001, high + "240001"}} {
+		if _, _, err := st.Put(ctx, model(c.ms, 2, "a-1", "key")); !errors.Is(err, core.ErrInvalid) || !strings.Contains(err.Error(), c.want) {
+			t.Fatalf("a new model with retry_ms %d: got %v, want ErrInvalid with %q", c.ms, err, c.want)
+		}
+	}
+	if _, _, err := st.Put(ctx, model(5_001, 2, "a-1", "key")); err != nil {
+		t.Fatalf("retry_ms 5001: %v", err)
+	}
+
+	for _, stored := range []int{3_000, 300_000} {
+		if _, err := st.Pool().Exec(ctx, `UPDATE registry_objects SET spec = jsonb_set(spec, '{route,0,vendors,0,retry_ms}', $1::jsonb)
+			WHERE project = 'demo' AND kind = 'model' AND name = 'small-1'`, fmt.Sprint(stored)); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := st.Put(ctx, model(stored, 3, "a-1", "system")); err != nil {
+			t.Fatalf("stored %d, a system write that carries it: %v", stored, err)
+		}
+		if _, _, err := st.PutMany(ctx, []core.PutObject{model(stored, 4, "a-1", "key")}); err != nil {
+			t.Fatalf("stored %d, a batch that carries it: %v", stored, err)
+		}
+		if _, _, err := st.Put(ctx, model(stored+1_000, 5, "a-1", "system")); !errors.Is(err, core.ErrInvalid) || !strings.Contains(err.Error(), "retry_ms: must be") {
+			t.Fatalf("stored %d, a write that changes it to %d: got %v, want ErrInvalid", stored, stored+1_000, err)
+		}
+		if _, _, err := st.Put(ctx, model(stored, 5, "a-2", "key")); !errors.Is(err, core.ErrInvalid) || !strings.Contains(err.Error(), "retry_ms: must be") {
+			t.Fatalf("stored %d, a write that sets it on another entry: got %v, want ErrInvalid", stored, err)
+		}
 	}
 }
