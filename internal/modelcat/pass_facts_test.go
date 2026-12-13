@@ -692,3 +692,24 @@ func TestFactsReason(t *testing.T) {
 		t.Errorf("a unit kind change says %q", kind.parts)
 	}
 }
+
+// A model stored with a retry_ms past the write bound, as an older bobr let a person set, still follows the catalog's
+// price: the facts pass carries the stored value unchanged, which the store takes.
+func TestFactsFollowCatalogPriceWithOldRetryMS(t *testing.T) {
+	e := factsEnv(t)
+	ctx := context.Background()
+	factsPut(t, e, core.KindModel, "swift-3", `{"catalog":"acme/swift-3","types":["chat"],`+
+		`"capabilities":{"context_window":128000,"max_output_tokens":8192},"price":`+factsCatalogPrice+`,`+
+		`"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"swift-3","on":{"server_error":"retry"},"retry_ms":200000}]}]}`)
+	if _, err := e.st.Pool().Exec(ctx, `UPDATE registry_objects SET spec = jsonb_set(spec, '{route,0,vendors,0,retry_ms}', '300000')
+		WHERE project = 'demo' AND kind = 'model' AND name = 'swift-3'`); err != nil {
+		t.Fatal(err)
+	}
+	factsFile(t, e, "demo-v4.yaml")
+	factsRunOK(t, e)
+	m, v := factsModel(t, e, "swift-3")
+	if v != 2 || m.Price.Input != 2.4 || m.Route[0].Vendors[0].RetryMS != 300_000 {
+		t.Fatalf("swift-3 version %d: input price %v, retry_ms %d; want version 2, the catalog's 2.4, retry_ms 300000 kept",
+			v, m.Price.Input, m.Route[0].Vendors[0].RetryMS)
+	}
+}

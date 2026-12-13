@@ -53,7 +53,7 @@ const (
 	HeaderFellBack = "X-Bobr-Fell-Back" // "true" when an earlier attempt failed
 	// HeaderShouldRetry is on every error answer of a call route. The official
 	// OpenAI and Anthropic SDKs read it before their own retry rules: "false"
-	// when bobr already walked the route, waited out an entry's retry_ms, or
+	// when bobr already walked the route, ran out an entry's retry_ms, or
 	// the request itself is wrong,
 	// "true" only for limited, circuit_open and rate_limited, which come with Retry-After.
 	HeaderShouldRetry = "x-should-retry"

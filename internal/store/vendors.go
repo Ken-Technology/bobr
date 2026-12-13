@@ -16,7 +16,8 @@ import (
 // checkVendors refuses a write whose settings name a vendor order
 // (Settings.Vendors) the model does not route to, a write that puts an
 // operation on a model that does not serve the operation's type, and a model
-// write whose route vendor sets timeout_ms above core.MaxTimeoutMS. The model a
+// write whose route vendor sets timeout_ms above core.MaxTimeoutMS or changes
+// retry_ms to one out of bounds (checkTimeouts). The model a
 // block applies to is the nearest one set, from the block itself outwards: a
 // variant, its operation, the group, the project defaults; for an override,
 // its own, then those of the operation or group it names. A block whose model
@@ -53,8 +54,14 @@ func (s *PG) checkVendors(ctx context.Context, tx pgx.Tx, in core.PutObject, bat
 	if err != nil {
 		return nil // check already refused it
 	}
-	if err := checkTimeouts(decoded); err != nil {
-		return err
+	if _, ok := decoded.(*core.ModelSpec); ok {
+		stored, err := s.storedModel(ctx, tx, in.Project, in.Name)
+		if err != nil {
+			return err
+		}
+		if err := checkTimeouts(decoded, stored); err != nil {
+			return err
+		}
 	}
 	if err := s.checkAdapterTypes(ctx, tx, in, decoded, batch); err != nil {
 		return err
@@ -190,12 +197,24 @@ func (s *PG) checkVendors(ctx context.Context, tx pgx.Tx, in core.PutObject, bat
 	return nil
 }
 
-// checkTimeouts refuses a model whose route vendor sets timeout_ms above core.MaxTimeoutMS. It is a write check,
-// not part of core.DecodeSpec, so a model stored with more before the bound still loads.
-func checkTimeouts(decoded any) error {
+// checkTimeouts refuses a model whose route vendor sets timeout_ms above core.MaxTimeoutMS, or a retry_ms the write
+// changes to one out of bounds: from 1 to core.MinRetryLeftMS, which makes no retry, or above core.MaxRetryMS. The
+// write changes an entry's retry_ms unless stored, the model as it is before the write (nil for a new one), has an
+// entry of the same vendor, vendor model, lane, service tier and speed with the same value, so a write that carries a
+// value stored before a bound, a catalog pass's or a person's, goes through. It is a write check, not part of
+// core.DecodeSpec, so a model stored out of a bound still loads.
+func checkTimeouts(decoded any, stored *core.ModelSpec) error {
 	m, ok := decoded.(*core.ModelSpec)
 	if !ok {
 		return nil
+	}
+	kept := map[retryEntry]bool{}
+	if stored != nil {
+		for _, tier := range stored.Route {
+			for _, rv := range tier.Vendors {
+				kept[retryEntryOf(rv)] = true
+			}
+		}
 	}
 	for i, tier := range m.Route {
 		for j, rv := range tier.Vendors {
@@ -203,9 +222,42 @@ func checkTimeouts(decoded any) error {
 				return core.Errorf(core.ErrInvalid, "invalid model spec: route[%d].vendors[%d].timeout_ms: must be <= %d (one hour), got %d",
 					i, j, core.MaxTimeoutMS, rv.TimeoutMS)
 			}
+			switch {
+			case kept[retryEntryOf(rv)]:
+			case rv.RetryMS > 0 && rv.RetryMS <= core.MinRetryLeftMS:
+				return core.Errorf(core.ErrInvalid, "invalid model spec: route[%d].vendors[%d].retry_ms: must be 0 or above %d "+
+					"(no retry starts with 5 s or less of it left), got %d", i, j, core.MinRetryLeftMS, rv.RetryMS)
+			case rv.RetryMS > core.MaxRetryMS:
+				return core.Errorf(core.ErrInvalid, "invalid model spec: route[%d].vendors[%d].retry_ms: must be <= %d (four minutes, "+
+					"under a proxy's 300-second timeout), got %d", i, j, core.MaxRetryMS, rv.RetryMS)
+			}
 		}
 	}
 	return nil
+}
+
+// retryEntry is a route entry with its retry_ms, as checkTimeouts matches a write's entries to the stored ones.
+type retryEntry struct {
+	vendor, vendorModel, lane, serviceTier, speed string
+	retryMS                                       int
+}
+
+func retryEntryOf(rv core.RouteVendor) retryEntry {
+	return retryEntry{rv.Vendor, rv.VendorModel, rv.LaneOf(), rv.ServiceTier, rv.Speed, rv.RetryMS}
+}
+
+// storedModel is a model as the table holds it before the write: nil when it does not exist or does not decode.
+func (s *PG) storedModel(ctx context.Context, tx pgx.Tx, project, name string) (*core.ModelSpec, error) {
+	spec, err := s.specAfter(ctx, tx, project, core.KindModel, name, nil)
+	if err != nil || spec == nil {
+		return nil, err
+	}
+	v, err := core.DecodeSpec(core.KindModel, spec)
+	if err != nil {
+		return nil, nil
+	}
+	m, _ := v.(*core.ModelSpec)
+	return m, nil
 }
 
 // specAfter returns the spec an object will have once the batch is written: nil when it will not exist.
