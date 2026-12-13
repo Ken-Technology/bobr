@@ -54,8 +54,8 @@ func (in *Ingester) keepSpanText(ctx context.Context, snap *core.Snapshot, s *sp
 		output = marshal(t.Output)
 	}
 	// A capture the writer refuses leaves its media rows to expire.
-	return in.capturer.Capture(ctx, core.CallRow{ID: rec.ID, CallID: rec.ID, Project: rec.Project, Operation: rec.Operation},
-		input, output), false
+	return in.capturer.Capture(ctx, core.CallRow{ID: rec.ID, CallID: rec.ID, Project: rec.Project, Operation: rec.Operation,
+		TraceID: rec.TraceID}, input, output), false
 }
 
 // spanText builds a span's text in the stored shape: each side keyed by the attribute names found on it, the

@@ -63,7 +63,7 @@ func (s *rowStore) AddIngestStats(context.Context, string, time.Time, map[string
 }
 
 // PutSpans takes every span (task 41): this store keeps no trace.
-func (s *rowStore) PutSpans(_ context.Context, spans []core.SpanRecord) (int, error) {
+func (s *rowStore) PutSpans(_ context.Context, spans []core.SpanRecord, _ func(*core.SpanRecord)) (int, error) {
 	return len(spans), nil
 }
 

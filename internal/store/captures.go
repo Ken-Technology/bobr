@@ -20,9 +20,11 @@ const captureBatch = 5000
 // plaintext. A second capture of the same call keeps the first and is not an error.
 // A capture of an operation the store holds as sensitive now is not stored, and
 // is no error either: the flag was set while the call ran, or after the snapshot
-// the call was resolved on. Nor is the text of a span, or of the model call a span
-// stands for, stored with capture off: the writer queues text, so a span's text can
-// come after a later request turned capture off for its trace (ApplyCaptureOff).
+// the call was resolved on. Nor is the text of a span, of the model call a span
+// stands for, or of any call of a trace that is capture off: the writer queues text,
+// so it can come after a request turned capture off for its trace. The check holds the
+// trace's lock (textOff), so a span write that turns the trace capture off at the same
+// time either comes first and is seen, or comes after and deletes the text.
 func (s *PG) PutCapture(ctx context.Context, c core.Capture, ciphertextRequest, ciphertextResponse []byte) error {
 	if !core.ValidID(c.CallID) {
 		return core.Errorf(core.ErrInvalid, "call id %q is not a UUID", c.CallID)
@@ -32,11 +34,15 @@ func (s *PG) PutCapture(ctx context.Context, c core.Capture, ciphertextRequest, 
 		if err := lockTextWrites(ctx, tx, []string{c.Project}); err != nil {
 			return err
 		}
+		if err := lockTraces(ctx, tx, c.Project, []string{c.TraceID}, true); err != nil {
+			return err
+		}
 		var skip bool
 		if err := tx.QueryRow(ctx, `SELECT `+sensitiveIn("$1", "$2")+`
 			OR EXISTS (SELECT 1 FROM spans s WHERE s.id = $3::uuid AND s.project = $1 AND s.capture_off)
-			OR EXISTS (SELECT 1 FROM spans s WHERE s.call_id = $3::uuid AND s.project = $1 AND s.capture_off)`,
-			c.Project, c.Operation, c.CallID).Scan(&skip); err != nil || skip {
+			OR EXISTS (SELECT 1 FROM spans s WHERE s.call_id = $3::uuid AND s.project = $1 AND s.capture_off)
+			OR EXISTS (SELECT 1 FROM spans s WHERE s.project = $1 AND s.trace_id = $4 AND s.capture_off)`,
+			c.Project, c.Operation, c.CallID, c.TraceID).Scan(&skip); err != nil || skip {
 			return err
 		}
 		_, err := tx.Exec(ctx, `

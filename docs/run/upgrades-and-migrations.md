@@ -67,7 +67,9 @@ v0.2.10 adds `observability.traces.keep_attributes` to a project's settings ([Tr
 - During a rolling upgrade, set `keep_attributes` only once every process on the database runs v0.2.10 or later.
 - Before you go back to v0.2.9 or older, remove it first, with `bobr traces settings --no-keep-attributes`, while a v0.2.10 process still runs.
 
-v0.2.10 also adds migration 1103, a `capture_off` column on `spans`, and decides capture for a whole trace. A process of v0.2.9 or older keeps working on the migrated database, but neither reads nor writes the column: it decides capture for each span on its own, as v0.2.9 does, and a span it stores reads as not capture off. So finish a rolling upgrade before you rely on capture off reaching every span of a trace.
+v0.2.10 also adds migration 1103, a `capture_off` column on `spans`, and decides capture for a whole trace. A process of v0.2.9 or older keeps working on the migrated database, but neither reads nor writes the column: it decides capture for each span on its own, as v0.2.9 does, a span it stores reads as not capture off, and it writes a trace's text without checking whether the trace is capture off. So finish a rolling upgrade before you rely on capture off reaching every span and every text of a trace.
+
+Migration 1104, also in v0.2.10, adds an index of the spans stored with capture off, which every write of a trace's text reads. Postgres reads the whole `spans` table once to build it, and span writes wait until it is built, so a large trace store takes longer to start the first time.
 
 ## Migrations
 

@@ -111,10 +111,14 @@ func toSpanRow(r core.SpanRecord) spanRow {
 
 // PutSpans stores spans, skipping one already stored, and answers how many it stored. It writes them in one
 // transaction, in statements of at most 1,000 spans, in key order, so two posts of the same spans never wait
-// on each other in a cycle.
-func (s *PG) PutSpans(ctx context.Context, spans []core.SpanRecord) (int, error) {
+// on each other in a cycle. It decides capture off first, under each trace's lock (decideCaptureOff): a span of a
+// trace that is capture off goes through filter (nil keeps no free text) and is stored with capture off and no text.
+func (s *PG) PutSpans(ctx context.Context, spans []core.SpanRecord, filter func(*core.SpanRecord)) (int, error) {
 	if len(spans) == 0 {
 		return 0, nil
+	}
+	if filter == nil {
+		filter = keepNoFreeText
 	}
 	sorted := slices.Clone(spans)
 	slices.SortStableFunc(sorted, func(a, b core.SpanRecord) int {
@@ -122,6 +126,9 @@ func (s *PG) PutSpans(ctx context.Context, spans []core.SpanRecord) (int, error)
 	})
 	inserted := 0
 	err := s.writeTx(ctx, nil, func(tx pgx.Tx) error {
+		if err := decideCaptureOff(ctx, tx, sorted, filter); err != nil {
+			return err
+		}
 		for chunk := range slices.Chunk(sorted, putSpansChunk) {
 			rows := make([]spanRow, len(chunk))
 			for i, r := range chunk {

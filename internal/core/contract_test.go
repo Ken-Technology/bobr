@@ -197,7 +197,8 @@ var contractCases = []contractCase{
 		always: "key calls cost_usd wasted_cost_usd unpriced_calls input_tokens cache_read_tokens cache_write_tokens cache_write_long_tokens " +
 			"reasoning_tokens output_tokens errors"},
 	{name: "Capture",
-		value:  Capture{CallID: "c", Project: "p", Operation: "o", CreatedAt: t0, ExpiresAt: t1, Request: []byte("req"), Response: []byte("resp")},
+		value: Capture{CallID: "c", Project: "p", Operation: "o", CreatedAt: t0, ExpiresAt: t1, Request: []byte("req"), Response: []byte("resp"),
+			TraceID: "4bf92f3577b34da6a3ce929d0e0e4736"},
 		keys:   "call_id project operation created_at expires_at request response",
 		always: "call_id project operation created_at expires_at request response"},
 	{name: "APIKey",

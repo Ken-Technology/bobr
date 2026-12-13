@@ -273,7 +273,8 @@ type Store interface {
 	// PutCapture stores c's CallID, Project, Operation, CreatedAt and ExpiresAt with
 	// the two sealed texts. It ignores c.Request and c.Response, the plaintext,
 	// and never writes them. It stores nothing, with no error, when the store
-	// holds c.Operation as sensitive now.
+	// holds c.Operation as sensitive now, or when c.TraceID is capture off: a span
+	// of it is stored with capture_off.
 	PutCapture(ctx context.Context, c Capture, ciphertextRequest, ciphertextResponse []byte) error
 	GetCapture(ctx context.Context, project, callID string) (ciphertextRequest, ciphertextResponse []byte, err error)
 	DeleteExpiredCaptures(ctx context.Context, now time.Time) (int64, error)

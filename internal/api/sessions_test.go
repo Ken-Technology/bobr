@@ -58,7 +58,7 @@ func sessCallRow(n int, session, traceID, parent string, start time.Time, cost f
 func putSummarized(t *testing.T, srv *servertest.Server, spans []core.SpanRecord, rows []core.CallRow, want ...string) {
 	t.Helper()
 	ctx := context.Background()
-	if _, err := srv.Store.PutSpans(ctx, spans); err != nil {
+	if _, err := srv.Store.PutSpans(ctx, spans, nil); err != nil {
 		t.Fatal(err)
 	}
 	if len(rows) > 0 {

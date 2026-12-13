@@ -31,7 +31,7 @@ func TestTracesExportCommand(t *testing.T) {
 			Type: core.SpanTypeAgent, Kind: "internal", StartedAt: start, EndedAt: start.Add(time.Second), LatencyMS: 1000,
 			Status: core.SpanStatusOK, Level: core.SpanLevelDefault, Service: "support-bot", ReceivedAt: start})
 	}
-	if _, err := srv.Store.PutSpans(ctx, spans); err != nil {
+	if _, err := srv.Store.PutSpans(ctx, spans, nil); err != nil {
 		t.Fatal(err)
 	}
 	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(50 * time.Millisecond) {

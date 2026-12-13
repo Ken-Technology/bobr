@@ -27,7 +27,7 @@ func TestObservationTrace(t *testing.T) {
 	old.StartedAt, old.EndedAt, old.ReceivedAt = now.Add(-30*24*time.Hour), now.Add(-30*24*time.Hour+time.Second), now
 	other := sumSpan("other", 0x77002, "77f067aa0ba90202", "", "step", 0, 1000)
 	other.TraceID = "7a000000000000000000000000000002"
-	if _, err := st.PutSpans(ctx, []core.SpanRecord{old, other}); err != nil {
+	if _, err := st.PutSpans(ctx, []core.SpanRecord{old, other}, nil); err != nil {
 		t.Fatal(err)
 	}
 	recent := sessRow(0x7701, 1, "", "7a000000000000000000000000000001", "77f067aa0ba90201", "error", 0, 0.001)
@@ -76,7 +76,7 @@ func TestObservationTraceBounded(t *testing.T) {
 	ctx := context.Background()
 	st := testdb.Store(t)
 	span := sumSpan("demo", 0x77011, "77f067aa0ba90211", "", "invoke_agent support-bot", 0, 1000)
-	if _, err := st.PutSpans(ctx, []core.SpanRecord{span}); err != nil {
+	if _, err := st.PutSpans(ctx, []core.SpanRecord{span}, nil); err != nil {
 		t.Fatal(err)
 	}
 	since := time.Now().UTC().Add(-core.LangfuseDefaultWindow)

@@ -20,12 +20,16 @@ import (
 
 // PutMedia stores a media item, or answers the project's copy with the same SHA-256: that copy keeps its id,
 // takes sealed when it had no bytes yet, and keeps the later of the two expiries. m.ID "" gets a new id; sealed
-// nil leaves the bytes null until an upload.
+// nil leaves the bytes null until an upload. Media of a trace that is capture off is refused (mediaCaptureOff),
+// whatever capture said when the app sent it.
 func (s *PG) PutMedia(ctx context.Context, m core.TraceMedia, sealed []byte) (id string, existed bool, err error) {
 	if m.ID == "" {
 		m.ID = core.NewID()
 	}
 	err = s.writeTx(ctx, nil, func(tx pgx.Tx) error {
+		if err := mediaCaptureOff(ctx, tx, m.Project, m.TraceID); err != nil {
+			return err
+		}
 		err := tx.QueryRow(ctx, `
 			INSERT INTO trace_media (id, project, trace_id, span_id, content_type, size, sha256, source, data, uploaded_at, expires_at)
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
@@ -83,13 +87,25 @@ func (s *PG) GetMedia(ctx context.Context, project, id string) (core.TraceMedia,
 }
 
 // MarkMediaUploaded stores an uploaded media item's sealed bytes and upload time. An item that has its bytes
-// keeps the first ones and the first time; an unknown id is core.ErrNotFound.
+// keeps the first ones and the first time; an unknown id is core.ErrNotFound. The bytes of an item whose trace is
+// capture off are refused (mediaCaptureOff): the trace turned capture off after the upload's start.
 func (s *PG) MarkMediaUploaded(ctx context.Context, project, id string, sealed []byte, at time.Time) error {
 	notFound := core.Errorf(core.ErrNotFound, "media %s does not exist", id)
 	if !core.ValidID(id) {
 		return notFound
 	}
 	return s.writeTx(ctx, nil, func(tx pgx.Tx) error {
+		var trace string
+		err := tx.QueryRow(ctx, `SELECT trace_id FROM trace_media WHERE project = $1 AND id = $2`, project, id).Scan(&trace)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return notFound
+		}
+		if err != nil {
+			return err
+		}
+		if err := mediaCaptureOff(ctx, tx, project, trace); err != nil {
+			return err
+		}
 		tag, err := tx.Exec(ctx, `
 			UPDATE trace_media SET data = COALESCE(data, $3), uploaded_at = COALESCE(uploaded_at, $4)
 			WHERE project = $1 AND id = $2`, project, id, sealed, at)
@@ -98,4 +114,20 @@ func (s *PG) MarkMediaUploaded(ctx context.Context, project, id string, sealed [
 		}
 		return err
 	})
+}
+
+// mediaCaptureOff takes the trace's lock for a text write and answers ErrInvalid when the trace is capture off: with
+// capture off, bobr keeps no media of a trace. A media item with no trace is not checked.
+func mediaCaptureOff(ctx context.Context, tx pgx.Tx, project, traceID string) error {
+	if traceID == "" {
+		return nil
+	}
+	off, err := textOff(ctx, tx, project, []string{traceID})
+	if err != nil {
+		return err
+	}
+	if off[traceID] {
+		return core.Errorf(core.ErrInvalid, "capture is off for trace %s: bobr keeps no media of it", traceID)
+	}
+	return nil
 }

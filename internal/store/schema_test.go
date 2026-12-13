@@ -558,6 +558,9 @@ var wantIndexes = []string{
 
 	// tenancy: 1100
 	"tenant_keys_live",
+
+	// observability: 1104
+	"spans_capture_off",
 }
 
 func TestInitSchema(t *testing.T) {

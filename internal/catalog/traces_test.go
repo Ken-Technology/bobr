@@ -65,7 +65,7 @@ func TestTracesListCLI(t *testing.T) {
 	const failed, ok = "0af7651916cd43dd8448eb211c80319c", "1af7651916cd43dd8448eb211c80319c"
 	spans := []core.SpanRecord{listSpan(failed, 1, core.SpanStatusError, 10*time.Minute), listSpan(ok, 2, core.SpanStatusOK, 5*time.Minute),
 		listSpan("2af7651916cd43dd8448eb211c80319c", 3, core.SpanStatusError, 2*time.Hour)} // failed, but before --since 1h
-	if _, err := srv.Store.PutSpans(ctx, spans); err != nil {
+	if _, err := srv.Store.PutSpans(ctx, spans, nil); err != nil {
 		t.Fatal(err)
 	}
 	for deadline := time.Now().Add(20 * time.Second); ; {

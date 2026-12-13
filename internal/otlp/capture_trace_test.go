@@ -34,7 +34,7 @@ type spanStore struct {
 	offTraces map[string]bool
 }
 
-func (s *spanStore) PutSpans(_ context.Context, spans []core.SpanRecord) (int, error) {
+func (s *spanStore) PutSpans(_ context.Context, spans []core.SpanRecord, _ func(*core.SpanRecord)) (int, error) {
 	s.spans = append(s.spans, spans...)
 	return len(spans), nil
 }
@@ -342,13 +342,21 @@ func TestCaptureOffKeepsNoTraceNameOrTagsAttribute(t *testing.T) {
 	}
 }
 
-// lateStore is a spanStore that answers CaptureOffTraces from the spans it stored, as the Postgres store does, and
-// applies capture off to what it stored of a trace as ApplyCaptureOff does: each span stored without capture off goes
+// lateStore is a spanStore that answers CaptureOffTraces from the spans it stored, and decides capture off when it
+// stores spans, as the Postgres store's PutSpans does: a trace of the spans is capture off when a span of it is stored
+// with capture off or comes with it, and then each span of the trace without capture off, stored or coming, goes
 // through the filter, and the texts of those spans and of the trace's calls are deleted.
 type lateStore struct {
 	spanStore
-	asked   [][]string      // the traces of each ApplyCaptureOff
+	off     [][]string      // the capture-off traces of each PutSpans
 	deleted map[string]bool // the capture ids deleted
+	asked   [][]string      // the traces of each ApplyCaptureOff
+}
+
+// ApplyCaptureOff records the traces it is asked for: ingest calls it only when the project keeps no spans.
+func (s *lateStore) ApplyCaptureOff(_ context.Context, _ string, ids []string, _ func(*core.SpanRecord)) (int, int64, error) {
+	s.asked = append(s.asked, ids)
+	return 0, 0, nil
 }
 
 func (s *lateStore) CaptureOffTraces(_ context.Context, _ string, ids []string) (map[string]bool, error) {
@@ -361,17 +369,23 @@ func (s *lateStore) CaptureOffTraces(_ context.Context, _ string, ids []string) 
 	return out, nil
 }
 
-func (s *lateStore) ApplyCaptureOff(_ context.Context, _ string, ids []string, filter func(*core.SpanRecord)) (int, int64, error) {
-	s.asked = append(s.asked, ids)
+func (s *lateStore) PutSpans(_ context.Context, spans []core.SpanRecord, filter func(*core.SpanRecord)) (int, error) {
 	if s.deleted == nil {
 		s.deleted = map[string]bool{}
 	}
-	n := 0
+	var ids []string
+	for _, r := range spans {
+		if !slices.Contains(ids, r.TraceID) && slices.ContainsFunc(append(slices.Clone(s.spans), spans...),
+			func(x core.SpanRecord) bool { return x.TraceID == r.TraceID && x.CaptureOff }) {
+			ids = append(ids, r.TraceID)
+		}
+	}
+	s.off = append(s.off, ids)
+	s.spans = append(s.spans, spans...)
 	for i := range s.spans {
 		if r := &s.spans[i]; !r.CaptureOff && slices.Contains(ids, r.TraceID) {
 			filter(r)
 			r.CaptureOff, r.HasText, s.deleted[r.ID] = true, false, true
-			n++
 		}
 	}
 	for _, row := range s.rows {
@@ -379,7 +393,7 @@ func (s *lateStore) ApplyCaptureOff(_ context.Context, _ string, ids []string, f
 			s.deleted[row.CallID] = true
 		}
 	}
-	return n, 0, nil
+	return len(spans), nil
 }
 
 // An SDK sends a span when it ends, so the agent span around a model call and a tool call comes in a later request
@@ -420,13 +434,34 @@ func TestCaptureOffDecidedByALaterSpan(t *testing.T) {
 		t.Errorf("%d captures stored for a capture-off trace", kept)
 	}
 
-	// A request whose trace has capture on asks nothing.
-	st.asked = nil
+	// A request whose trace has capture on takes nothing through capture off.
+	st.off = nil
 	other := chatSpan(5)
 	other.TraceId = bytes.Repeat([]byte{0x6c}, 16)
 	captureIngest(t, st, c, snap, other)
-	if len(st.asked) != 0 {
-		t.Errorf("ApplyCaptureOff asked for %v, want no call", st.asked)
+	if len(st.off) != 1 || len(st.off[0]) != 0 {
+		t.Errorf("capture-off traces of the request %v, want none", st.off)
+	}
+}
+
+// When the project keeps no spans, what is stored of a trace (a gateway call's text) still goes through capture off
+// before the request that turns the trace capture off writes anything; when it keeps spans, PutSpans does it.
+func TestCaptureOffWithTracesDisabled(t *testing.T) {
+	off := false
+	for _, disabled := range []bool{true, false} {
+		snap := &core.Snapshot{Project: "demo", Overrides: []core.OverrideSpec{{Tenant: "acme", Settings: core.Settings{Capture: &off}}},
+			Settings: core.SettingsSpec{Observability: &core.ObservabilitySettings{Traces: &core.TraceSettings{Disabled: disabled}}}}
+		st, c := &lateStore{}, &recordCapturer{}
+		agent := agentSpan(1)
+		agent.Attributes = append(agent.Attributes, attr("bobr.tenant", "acme"))
+		captureIngest(t, st, c, snap, agent)
+		want := [][]string{{strings.Repeat("5b", 16)}}
+		if !disabled {
+			want = nil
+		}
+		if !slices.EqualFunc(st.asked, want, slices.Equal) {
+			t.Errorf("traces disabled %v: ApplyCaptureOff asked for %v, want %v", disabled, st.asked, want)
+		}
 	}
 }
 
