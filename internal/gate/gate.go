@@ -35,8 +35,8 @@ const maxOpen = time.Hour
 const idleDrop = 2 * maxOpen
 
 // slowTimeout is how long a try must have run for its timeout to count, unless the route vendor's
-// timeout_ms, or its first_token_ms or first_answer_ms for a stream that bound cut before any output, is shorter: a
-// shorter try that timed out met the caller's own deadline.
+// timeout_ms, or its first_token_ms for a stream that bound cut before any output, is shorter: a shorter try that
+// timed out met the caller's own deadline.
 const slowTimeout = 5 * time.Second
 
 // Gate implements core.Gate.
@@ -363,8 +363,10 @@ func (g *Gate) sweep(now time.Time) {
 // caller's request chose that too. Nor does a try the route's reserve_ms cut (Reserve): the caller's deadline ended
 // it, however long it ran. Nor does a stream its first_answer_ms cut while the vendor streamed reasoning (Thinking):
 // the vendor is working. A timeout counts once the try ran for slowTimeout, or for the entry's own bound when that
-// is shorter: its first_token_ms or first_answer_ms for a stream that bound cut before the vendor sent any output
-// (FirstToken, FirstAnswer), else its timeout_ms.
+// is shorter: its first_token_ms for a stream that bound cut before the vendor sent any output (FirstToken), else
+// its timeout_ms. A first_answer_ms cut with no reasoning (FirstAnswer) counts as that plain timeout, never at its
+// own bound: a vendor whose model reasons without streaming it sends nothing until its answer, so a cut there says
+// the vendor is slow to answer, not down. first_token_ms, set lower, is what finds a vendor that sends nothing fast.
 func (g *Gate) counts(err *core.VendorError, ran time.Duration, rv core.RouteVendor) bool {
 	if err.NotSent || err.Declined != "" || err.Reserve || err.Thinking || !Counts(err.Kind) {
 		return false
@@ -373,11 +375,8 @@ func (g *Gate) counts(err *core.VendorError, ran time.Duration, rv core.RouteVen
 		return true
 	}
 	bound := rv.TimeoutMS
-	switch {
-	case err.FirstToken:
+	if err.FirstToken {
 		bound = rv.FirstTokenMS
-	case err.FirstAnswer:
-		bound = rv.FirstAnswerMS
 	}
 	// Compare in milliseconds: a huge bound times time.Millisecond would wrap to a tiny duration.
 	if bound > 0 && int64(bound) < slowTimeout.Milliseconds() {

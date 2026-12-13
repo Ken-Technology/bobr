@@ -452,9 +452,11 @@ func (s *thinkStream) Next(ctx context.Context) (*core.Chunk, error) {
 func (*thinkStream) Close() error { return nil }
 
 // A vendor that streams only reasoning past the route vendor's first_answer_ms loses the attempt uncommitted, though
-// its reasoning ends first_token_ms: the vendor's request is canceled, nothing went to the caller, and the cut says the
-// vendor was thinking (Thinking), so it never counts toward the circuit, and is no cut with no output (FirstAnswer).
-// Each vendor here sends no text ever, so only first_answer_ms can end its attempt: the outcome does not hang on time.
+// its reasoning ends first_token_ms: the vendor's request is canceled, nothing went to the caller, and the cut says
+// first_answer_ms cut it (FirstAnswer) while the vendor was thinking (Thinking), so it never counts toward the
+// circuit. The vendor billed the reasoning it streamed, so the usage is estimated from it, with the cost source
+// estimate. Each vendor here sends no text ever, so only first_answer_ms can end its attempt; the one that sends its
+// reasoning at once has a second of first_token_ms to spare, so a loaded machine does not turn its cut into that one.
 func TestStreamFirstAnswerMSCutsReasoning(t *testing.T) {
 	stall := &hangAdapter{chunks: []*core.Chunk{{ID: "r1", Content: thinkingParts("Let me think.")}}}
 	stallAfterFirstToken := &hangAdapter{chunks: []*core.Chunk{{ID: "r1", Content: thinkingParts("Let me think.")}}}
@@ -466,7 +468,7 @@ func TestStreamFirstAnswerMSCutsReasoning(t *testing.T) {
 	}{
 		"reasoning, then a stall":         {stall, core.RouteVendor{FirstAnswerMS: 100}, stall.canceled.Load},
 		"reasoning that never stops":      {endless, core.RouteVendor{FirstAnswerMS: 100, IdleMS: 60000}, endless.canceled.Load},
-		"reasoning within first_token_ms": {stallAfterFirstToken, core.RouteVendor{FirstTokenMS: 300, FirstAnswerMS: 400}, stallAfterFirstToken.canceled.Load},
+		"reasoning within first_token_ms": {stallAfterFirstToken, core.RouteVendor{FirstTokenMS: 1000, FirstAnswerMS: 1100}, stallAfterFirstToken.canceled.Load},
 	} {
 		start := time.Now()
 		out, sink := streamBounded(c.ad, c.rv, streamLimits{})
@@ -474,8 +476,11 @@ func TestStreamFirstAnswerMSCutsReasoning(t *testing.T) {
 			t.Errorf("%s: the attempt took %v, under first_answer_ms", name, took)
 		}
 		if out.Err == nil || out.Err.Kind != core.ErrTimeout || out.Err.Message != firstAnswerCut || !out.Err.Thinking ||
-			out.Err.FirstAnswer || out.Err.FirstToken || out.Committed || out.Response != nil || out.TTFT != 0 {
+			!out.Err.FirstAnswer || out.Err.FirstToken || out.Committed || out.Response != nil || out.TTFT != 0 {
 			t.Errorf("%s: result %+v, err %+v; want an uncommitted first_answer_ms timeout of a thinking vendor", name, out, out.Err)
+		}
+		if u := out.Usage; u.OutputTokens < 1 || !u.UnitsCounted {
+			t.Errorf("%s: usage %+v, want the streamed reasoning counted", name, u)
 		}
 		if !c.canceled() {
 			t.Errorf("%s: the vendor's wait saw no cancel", name)
@@ -493,9 +498,9 @@ func TestStreamFirstAnswerMSCutsReasoning(t *testing.T) {
 	}
 }
 
-// A vendor that sends no output at all within first_answer_ms loses the attempt as at first_token_ms: the cut says the
-// vendor sent nothing (FirstAnswer), so it counts toward the circuit, and the usage is only what the vendor reported,
-// with nothing estimated.
+// A vendor that sends no output at all within first_answer_ms loses the attempt as at first_token_ms. The cut says
+// first_answer_ms cut it (FirstAnswer) and not that the vendor was thinking, so a gate counts it only as a plain
+// timeout, and the usage is only what the vendor reported, with nothing estimated: it streamed nothing.
 func TestStreamFirstAnswerMSCutsSilence(t *testing.T) {
 	ad := &hangAdapter{chunks: []*core.Chunk{
 		{ID: "r1", Content: []core.ContentPart{{Type: core.PartText, Text: ""}}}, // a role chunk: no content
@@ -524,8 +529,9 @@ func TestStreamFirstAnswerMSCutsSilence(t *testing.T) {
 }
 
 // A vendor whose answer starts within first_answer_ms, as text or as a tool call, after reasoning or not, keeps the
-// attempt: the bound ends at the commit, so the answer then runs on past it. Each answer starts at once and pauses
-// for twice the bound after its first chunk.
+// attempt: the bound ends at the commit, so the answer then runs on past it. Each answer starts at once, a second
+// within the bound, so a loaded machine still commits in time, and pauses for 1.5 times the bound after its first
+// content: the bound passes during that pause, as a sleep never ends early.
 func TestStreamFirstAnswerMSEndsAtTheCommit(t *testing.T) {
 	think := &core.Chunk{ID: "r1", Content: thinkingParts("Let me think.")}
 	for name, c := range map[string]struct {
@@ -537,39 +543,86 @@ func TestStreamFirstAnswerMSEndsAtTheCommit(t *testing.T) {
 		"a tool call after reasoning": {[]*core.Chunk{think, {ToolCalls: []core.ToolCallDelta{{Index: 0, ID: "call_1", Name: "lookup", Arguments: `{"q":`}}},
 			{ToolCalls: []core.ToolCallDelta{{Index: 0, Arguments: `"x"}`}}}, {FinishReason: "tool_calls"}}, "", `{"q":"x"}`},
 	} {
-		ad := &pauseAdapter{chunks: c.chunks, pause: 300 * time.Millisecond, before: len(c.chunks) - 2}
-		out, sink := streamBounded(ad, core.RouteVendor{FirstAnswerMS: 150}, streamLimits{})
-		if out.Err != nil || !out.Committed || out.Response == nil {
-			t.Errorf("%s: err %+v, committed %v; want the whole answer", name, out.Err, out.Committed)
-			continue
-		}
-		switch r := out.Response; {
-		case c.text != "" && (len(r.Content) != 1 || r.Content[0].Text != c.text):
-			t.Errorf("%s: content %+v, want %q", name, r.Content, c.text)
-		case c.arg != "" && (len(r.ToolCalls) != 1 || r.ToolCalls[0].Name != "lookup" || string(r.ToolCalls[0].Arguments) != c.arg):
-			t.Errorf("%s: tool calls %+v, want lookup with %s", name, r.ToolCalls, c.arg)
-		}
-		sink.mu.Lock()
-		if len(sink.got) != len(c.chunks) {
-			t.Errorf("%s: the caller got %d chunks, want all %d", name, len(sink.got), len(c.chunks))
-		}
-		sink.mu.Unlock()
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ad := &pauseAdapter{chunks: c.chunks, pause: 1500 * time.Millisecond, before: len(c.chunks) - 2}
+			out, sink := streamBounded(ad, core.RouteVendor{FirstAnswerMS: 1000}, streamLimits{})
+			if out.Err != nil || !out.Committed || out.Response == nil {
+				t.Fatalf("err %+v, committed %v; want the whole answer", out.Err, out.Committed)
+			}
+			switch r := out.Response; {
+			case c.text != "" && (len(r.Content) != 1 || r.Content[0].Text != c.text):
+				t.Errorf("content %+v, want %q", r.Content, c.text)
+			case c.arg != "" && (len(r.ToolCalls) != 1 || r.ToolCalls[0].Name != "lookup" || string(r.ToolCalls[0].Arguments) != c.arg):
+				t.Errorf("tool calls %+v, want lookup with %s", r.ToolCalls, c.arg)
+			}
+			sink.mu.Lock()
+			defer sink.mu.Unlock()
+			if len(sink.got) != len(c.chunks) {
+				t.Errorf("the caller got %d chunks, want all %d", len(sink.got), len(c.chunks))
+			}
+		})
 	}
 }
 
-// Text that comes after first_answer_ms passed is too late: the attempt is cut, as at timeout_ms. The vendor did send
-// output, so the cut is no cut with no output (FirstAnswer), and it sent no reasoning, so no Thinking cut either: it
-// counts toward the circuit as any timeout does.
-func TestStreamLateTextIsNoFirstAnswerCut(t *testing.T) {
+// Text that comes after first_answer_ms passed is too late: the attempt is cut, as at timeout_ms, and the cut is a
+// first_answer_ms cut (FirstAnswer). The vendor sent no reasoning, so it is no Thinking cut: a gate counts it as a
+// plain timeout.
+func TestStreamLateTextIsAFirstAnswerCut(t *testing.T) {
 	out, sink := streamBounded(&lateAdapter{chunk: &core.Chunk{ID: "r1", Content: textParts("hi")}, wait: 300 * time.Millisecond},
 		core.RouteVendor{FirstAnswerMS: 30}, streamLimits{})
-	if out.Err == nil || out.Err.Kind != core.ErrTimeout || out.Err.Message != firstAnswerCut || out.Err.FirstAnswer || out.Err.Thinking ||
+	if out.Err == nil || out.Err.Kind != core.ErrTimeout || out.Err.Message != firstAnswerCut || !out.Err.FirstAnswer || out.Err.Thinking ||
 		out.Committed {
-		t.Fatalf("err %+v, committed %v; want an uncommitted first_answer_ms timeout with neither flag", out.Err, out.Committed)
+		t.Fatalf("err %+v, committed %v; want an uncommitted first_answer_ms timeout, no Thinking", out.Err, out.Committed)
 	}
 	sink.mu.Lock()
 	defer sink.mu.Unlock()
 	if len(sink.got) != 0 {
 		t.Fatalf("the caller got %d chunks", len(sink.got))
+	}
+}
+
+// A stream that ends on an error after reasoning, before its first text, was billed for the reasoning, though an
+// OpenAI-format vendor reports usage only in its last chunk: whichever bound cut it, first_answer_ms, idle_ms or
+// timeout_ms, its usage is estimated as a broken stream's is. The input is at least bobr's count of the request, the
+// output at least the reasoning's bytes over 4, and the usage counted, so its cost source is estimate. A stream that
+// reached its end with reasoning alone keeps the usage the vendor sent.
+func TestStreamCutAfterReasoningIsEstimated(t *testing.T) {
+	const reasoning = "Let me think about the sea for a while." // 39 bytes: 10 tokens
+	req := &core.Request{Messages: []core.Message{{Role: core.RoleUser, Content: textParts("Write three words about the sea, please.")}}}
+	run := func(ad core.Adapter, rv core.RouteVendor) streamResult {
+		a := New(Parts{Log: slog.New(slog.DiscardHandler), Clock: fixedClock{}, Ledger: &rows{}, StreamIdleTimeout: time.Minute})
+		ctx := context.Background()
+		return a.sendStream(ctx, ctx, ad, core.Target{Route: rv}, req, &slowSink{}, StreamStart{CallID: core.NewID()}, streamLimits{})
+	}
+	think := func() *hangAdapter {
+		return &hangAdapter{chunks: []*core.Chunk{{ID: "r1", Content: thinkingParts(reasoning)}, {Usage: &core.Usage{InputTokens: 3}}}}
+	}
+	for name, c := range map[string]struct {
+		rv   core.RouteVendor
+		want string
+	}{
+		"first_answer_ms": {core.RouteVendor{FirstAnswerMS: 50}, firstAnswerCut},
+		"idle_ms":         {core.RouteVendor{IdleMS: 50}, "bobr: the stream sent nothing for 50ms (the route vendor's idle_ms)"},
+		"timeout_ms":      {core.RouteVendor{TimeoutMS: 50}, "bobr: no content within the route vendor's timeout_ms"},
+	} {
+		out := run(think(), c.rv)
+		if out.Err == nil || out.Err.Kind != core.ErrTimeout || out.Err.Message != c.want || out.Committed {
+			t.Errorf("%s: err %+v, committed %v; want an uncommitted timeout", name, out.Err, out.Committed)
+		}
+		// "Write three words about the sea, please." is 40 bytes: 10 tokens, over the 3 the vendor reported.
+		if u := out.Usage; u.InputTokens != 10 || u.OutputTokens != 10 || !u.UnitsCounted {
+			t.Errorf("%s: usage %+v, want 10 input and 10 output tokens, counted", name, u)
+		}
+	}
+
+	ended := chunkAdapter{chunks: []*core.Chunk{{ID: "r1", Content: thinkingParts(reasoning)},
+		{FinishReason: "stop", Usage: &core.Usage{InputTokens: 3, OutputTokens: 2}}}}
+	out := run(ended, core.RouteVendor{})
+	if out.Err == nil || out.Err.Kind != core.ErrEmptyOutput || out.Committed {
+		t.Fatalf("err %+v, committed %v; want an uncommitted empty_output", out.Err, out.Committed)
+	}
+	if u := out.Usage; u.InputTokens != 3 || u.OutputTokens != 2 || u.UnitsCounted {
+		t.Fatalf("usage %+v, want the vendor's 3 and 2 tokens as it sent them", u)
 	}
 }

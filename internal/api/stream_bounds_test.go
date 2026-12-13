@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -586,16 +587,18 @@ func thinking() fakevendor.Reply {
 
 // A tier that streams reasoning past its first_answer_ms without starting its answer loses the call to the next tier,
 // though its reasoning keeps it within idle_ms: the caller gets the next tier's stream as if it were the first. The cut
-// attempt is a row with kind timeout whose message says first_answer_ms, in the ledger and the call's attempts.
+// attempt is a row with kind timeout whose message says first_answer_ms, in the ledger and the call's attempts. The
+// vendor billed the reasoning it streamed, which the fake vendor, as an OpenAI-format one, reports no usage for before
+// its last chunk: the row counts the request and the streamed reasoning, and its cost is an estimate.
 func TestStreamFirstAnswerMSCutsReasoningToTheNextTier(t *testing.T) {
 	srv, fakeA, fakeB := routeTwoVendors(t)
-	boundsRoute(t, srv, `,"timeout_ms":30000,"first_answer_ms":300,"idle_ms":1000`)
+	boundsRoute(t, srv, `,"timeout_ms":30000,"first_answer_ms":1000,"idle_ms":1000`)
 	fakeA.Script(thinking())
 
 	start := time.Now()
 	resp := streamPostWith(t, srv, streamSayHi)
 	events := streamEvents(t, resp)
-	if took := time.Since(start); took < 300*time.Millisecond {
+	if took := time.Since(start); took < time.Second {
 		t.Fatalf("the answer took %v, under first_answer_ms", took)
 	}
 	if text, finish, _ := streamText(t, events); text != "Hello from the fake vendor." || finish != "stop" || events[len(events)-2] != "[DONE]" {
@@ -612,8 +615,13 @@ func TestStreamFirstAnswerMSCutsReasoningToTheNextTier(t *testing.T) {
 		t.Fatalf("rows = %+v", rows)
 	}
 	if a := rows[0]; a.Vendor != "fake-a" || a.Tier != 0 || a.Status != "error" || a.ErrorKind != core.ErrTimeout || a.ErrorMessage != firstAnswerTimeout ||
-		!a.Stream || a.TTFTMS != 0 || a.LatencyMS < 300 {
+		!a.Stream || a.TTFTMS != 0 || a.LatencyMS < 1000 {
 		t.Fatalf("first attempt = %+v", a)
+	}
+	// "Say hi" is 6 bytes: 1 token. Each reasoning delta is 18 bytes, and the first comes a second before the cut.
+	if a := rows[0]; a.Usage.InputTokens != 1 || a.Usage.OutputTokens < 5 || !a.Usage.UnitsCounted || a.CostUSD <= 0 ||
+		a.CostSource != core.CostEstimate {
+		t.Fatalf("first attempt's usage %+v, cost %v from %q; want the reasoning estimated", a.Usage, a.CostUSD, a.CostSource)
 	}
 	if b := rows[1]; b.Vendor != "fake-b" || b.Tier != 1 || b.Status != "ok" || !b.FellBack || !b.Stream {
 		t.Fatalf("second attempt = %+v", b)
@@ -704,12 +712,13 @@ func TestStreamFirstAnswerMSRetriesATimeout(t *testing.T) {
 }
 
 // The time a first_answer_ms cut takes counts toward the entry's retry_ms, as any try's time does. With
-// first_answer_ms 600 and retry_ms 6500, the first try leaves 5.9 s, so one retry starts after a wait of at most
-// 0.9 s; it leaves at most 4.5 s, under the 5 s a retry needs, so the call moves on to the next tier after two tries.
+// first_answer_ms 600 and retry_ms 5500, the first try leaves at most 4.9 s, under the 5 s a retry needs, so the call
+// moves on to the next tier after one try; were the cut's time left out, 5.5 s would be left and the tier would retry.
+// A slower machine only leaves less, so the outcome does not hang on time.
 func TestStreamFirstAnswerMSCountsTowardRetryMS(t *testing.T) {
 	srv, fakeA, fakeB := routeTwoVendors(t)
-	boundsRoute(t, srv, `,"first_answer_ms":600,"on":{"timeout":"retry"},"retry_ms":6500`)
-	fakeA.Script(thinking(), thinking(), thinking(), thinking())
+	boundsRoute(t, srv, `,"first_answer_ms":600,"on":{"timeout":"retry"},"retry_ms":5500`)
+	fakeA.Script(thinking(), thinking(), thinking())
 
 	start := time.Now()
 	resp := streamPostWith(t, srv, streamSayHi)
@@ -717,33 +726,32 @@ func TestStreamFirstAnswerMSCountsTowardRetryMS(t *testing.T) {
 	if text, _, _ := streamText(t, events); text != "Hello from the fake vendor." || resp.Header.Get(core.HeaderVendor) != "fake-b" {
 		t.Fatalf("vendor %q, events %q", resp.Header.Get(core.HeaderVendor), events)
 	}
-	if took := time.Since(start); took < 2*time.Second || took > 4*time.Second {
-		t.Fatalf("the answer took %v, want two tries of 0.6 s and a wait of 0.8 to 0.9 s", took)
+	if took := time.Since(start); took < 600*time.Millisecond {
+		t.Fatalf("the answer took %v, under first_answer_ms", took)
 	}
-	if len(fakeA.Requests()) != 2 || len(fakeB.Requests()) != 1 {
+	if len(fakeA.Requests()) != 1 || len(fakeB.Requests()) != 1 {
 		t.Fatalf("fake-a got %d requests, fake-b %d", len(fakeA.Requests()), len(fakeB.Requests()))
 	}
-	if rows := streamRows(t, srv, resp); len(rows) != 3 || rows[0].ErrorMessage != firstAnswerTimeout || rows[1].ErrorMessage != firstAnswerTimeout ||
-		rows[2].Vendor != "fake-b" {
+	if rows := streamRows(t, srv, resp); len(rows) != 2 || rows[0].ErrorMessage != firstAnswerTimeout || rows[1].Vendor != "fake-b" {
 		t.Fatalf("rows = %+v", rows)
 	}
 }
 
-// A vendor that takes requests and sends nothing opens its circuit at first_answer_ms as at first_token_ms: each cut
-// counts once the try ran for first_answer_ms, so after five, later calls skip it. A vendor that streams reasoning
-// past first_answer_ms is working, only too slow to answer: its cuts never count, so every call still tries it.
-func TestStreamFirstAnswerMSCircuit(t *testing.T) {
-	for name, c := range map[string]struct {
-		reply fakevendor.Reply
-		tries int
-	}{
-		"no output opens it":         {fakevendor.Reply{Delay: 3 * time.Second}, 5},
-		"reasoning leaves it closed": {thinking(), 8},
+// A first_answer_ms cut never counts toward the vendor's circuit at its own bound, silent or thinking: a model that
+// reasons without streaming it sends nothing until its answer, so the vendor may be up. Under 5 s it never counts,
+// so after eight cuts every streamed call still tries tier 0, and a call that is not streamed, which first_answer_ms
+// leaves alone, still gets its answer there. That a cut after reasoning never counts even past 5 s, and that a silent
+// one does from there, is the gate's own rule (gate's TestFirstAnswerTimeoutRule): a cut that long would make this
+// test take minutes.
+func TestStreamFirstAnswerMSLeavesTheCircuitClosed(t *testing.T) {
+	for name, reply := range map[string]fakevendor.Reply{
+		"no output": {Delay: 3 * time.Second},
+		"reasoning": thinking(),
 	} {
 		t.Run(name, func(t *testing.T) {
 			srv, fakeA, fakeB := routeTwoVendors(t)
 			boundsRoute(t, srv, `,"first_answer_ms":200`)
-			fakeA.SetDefault(c.reply)
+			fakeA.SetDefault(reply)
 
 			for i := range 8 {
 				resp := streamPostWith(t, srv, streamSayHi)
@@ -751,19 +759,74 @@ func TestStreamFirstAnswerMSCircuit(t *testing.T) {
 				if text, _, _ := streamText(t, events); text != "Hello from the fake vendor." || resp.Header.Get(core.HeaderVendor) != "fake-b" {
 					t.Fatalf("call %d: vendor %q, events %q", i+1, resp.Header.Get(core.HeaderVendor), events)
 				}
-				rows := streamRows(t, srv, resp)
-				kind, msg := core.ErrTimeout, firstAnswerTimeout
-				if i >= c.tries {
-					kind, msg = core.ErrCircuitOpen, ""
-				}
-				if len(rows) != 2 || rows[0].Vendor != "fake-a" || rows[0].ErrorKind != kind || (msg != "" && rows[0].ErrorMessage != msg) ||
-					rows[1].Vendor != "fake-b" || rows[1].Status != "ok" {
-					t.Fatalf("call %d: rows = %+v, want fake-a's %s then fake-b", i+1, rows, kind)
+				if rows := streamRows(t, srv, resp); len(rows) != 2 || rows[0].Vendor != "fake-a" || rows[0].ErrorKind != core.ErrTimeout ||
+					rows[0].ErrorMessage != firstAnswerTimeout || rows[1].Vendor != "fake-b" || rows[1].Status != "ok" {
+					t.Fatalf("call %d: rows = %+v, want fake-a's first_answer_ms timeout then fake-b", i+1, rows)
 				}
 			}
-			if len(fakeA.Requests()) != c.tries || len(fakeB.Requests()) != 8 {
-				t.Fatalf("fake-a got %d requests, fake-b %d; want %d and 8", len(fakeA.Requests()), len(fakeB.Requests()), c.tries)
+			if len(fakeA.Requests()) != 8 || len(fakeB.Requests()) != 8 {
+				t.Fatalf("fake-a got %d requests, fake-b %d; want 8 each", len(fakeA.Requests()), len(fakeB.Requests()))
+			}
+
+			fakeA.SetDefault(fakevendor.Reply{})
+			resp, body := routeChat(t, srv)
+			if resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderVendor) != "fake-a" || resp.Header.Get(core.HeaderFellBack) == "true" {
+				t.Fatalf("the call that is not streamed: %d, vendor %q: %s", resp.StatusCode, resp.Header.Get(core.HeaderVendor), body)
 			}
 		})
+	}
+}
+
+// A sensitive operation's rows keep no error message, but a first_answer_ms cut keeps bobr's fixed text, as a
+// reserve_ms cut does: it holds nothing of the call, and without it the cut reads as the vendor's own timeout.
+func TestStreamFirstAnswerMSMessageOnASensitiveRow(t *testing.T) {
+	srv, fakeA, _ := routeTwoVendors(t)
+	boundsRoute(t, srv, `,"first_answer_ms":200`)
+	srv.MustCLI(t, "op", "add", "support.secret", "--group", "support", "--model", "small-1", "--sensitive")
+	for name, reply := range map[string]fakevendor.Reply{"no output": {Delay: 3 * time.Second}, "reasoning": thinking()} {
+		fakeA.Script(reply)
+		resp := streamPostWith(t, srv, streamSayHi, core.HeaderOperation, "support.secret")
+		streamEvents(t, resp)
+		if rows := streamRows(t, srv, resp); len(rows) != 2 || !rows[0].Sensitive || rows[0].Vendor != "fake-a" ||
+			rows[0].ErrorKind != core.ErrTimeout || rows[0].ErrorMessage != firstAnswerTimeout {
+			t.Fatalf("%s: rows = %+v", name, rows)
+		}
+	}
+}
+
+// A cut after reasoning charges the call's budgets with the estimated cost its row records: budget settle and the
+// ledger see one cost.
+func TestStreamFirstAnswerMSCutChargesTheBudget(t *testing.T) {
+	srv, fakeA, _ := routeTwoVendors(t)
+	boundsRoute(t, srv, `,"first_answer_ms":1000`)
+	putBudget(t, srv, "fake-a-monthly", `{"match":{"vendor":["fake-a"]},"limit":1000}`)
+	srv.WaitBudgetState(t)
+	fakeA.Script(thinking())
+
+	resp := streamPostWith(t, srv, streamSayHi)
+	streamEvents(t, resp)
+	rows := streamRows(t, srv, resp)
+	if len(rows) != 2 || rows[0].Vendor != "fake-a" || rows[0].ErrorMessage != firstAnswerTimeout || rows[0].CostUSD <= 0 ||
+		rows[0].CostSource != core.CostEstimate {
+		t.Fatalf("rows = %+v, want fake-a's cut with an estimated cost", rows)
+	}
+	srv.Settle(t)
+	snap, err := srv.Parts.Registry.Snapshot(srv.Project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := snap.Budgets["fake-a-monthly"]
+	start, _ := spec.WindowAt(rows[0].StartedAt)
+	counts, _, err := srv.Store.BudgetState(context.Background(), srv.Project,
+		[]core.BudgetKey{{Budget: "fake-a-monthly", DefHash: spec.CountHash(), WindowStart: start}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	counter := 0.0
+	for _, v := range counts[0].Buckets {
+		counter += v
+	}
+	if math.Abs(counter-rows[0].CostUSD) > 1e-12 {
+		t.Fatalf("the budget counted %g, the cut row cost %g", counter, rows[0].CostUSD)
 	}
 }

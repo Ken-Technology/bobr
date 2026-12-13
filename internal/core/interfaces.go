@@ -484,14 +484,16 @@ type VendorError struct {
 	// and never streams opens the circuit.
 	FirstToken bool
 
-	// FirstAnswer is set on a streamed attempt that its route vendor's first_answer_ms cut before the vendor sent any
-	// output: no text, no tool call and no reasoning. A gate counts it as it counts a FirstToken cut, once the try ran
-	// for first_answer_ms.
+	// FirstAnswer is set on a streamed attempt that its route vendor's first_answer_ms cut before its first text or
+	// tool call delta, reasoning or not. It is the route's choice, not the vendor's load: a model that reasons
+	// without streaming its reasoning sends nothing until its answer. So a gate counts it only as a plain timeout,
+	// once the try ran for 5 s or its timeout_ms, never at first_answer_ms; a pool's concurrency learner never reads
+	// it as load; and a sensitive row keeps its message, bobr's fixed text, as for Reserve.
 	FirstAnswer bool
 
-	// Thinking is set on a streamed attempt that its route vendor's first_answer_ms cut after the vendor streamed
-	// reasoning but before its first text or tool call delta. The vendor is working, only slower to start its answer
-	// than the route allows, so like Reserve the cut never counts toward a gate's circuit.
+	// Thinking is set, with FirstAnswer, on a streamed attempt that its route vendor's first_answer_ms cut after the
+	// vendor streamed reasoning. The vendor is working, only slower to start its answer than the route allows, so
+	// like Reserve the cut never counts toward a gate's circuit.
 	Thinking bool
 
 	// Waited is set by the route engine on a call's error, never an attempt's, when a route vendor's retry_ms ran out

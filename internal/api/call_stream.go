@@ -113,8 +113,12 @@ const defaultStreamIdle = 60 * time.Second
 // shorter than the other idle bounds, bounds each gap. Neither moves the commit: a gap after reasoning, before any
 // content, fails the attempt uncommitted, as timeout_ms does, so the route's rules pick what runs next. The route
 // vendor's first_answer_ms, unlike first_token_ms, does not end at reasoning: it bounds the wait for the first
-// content, as timeout_ms does for a stream, so a vendor that streams only reasoning past it is cut. A cut with no
-// output says so (FirstAnswer), and one after reasoning says the vendor was thinking (Thinking).
+// content, as timeout_ms does for a stream, so a vendor that streams only reasoning past it is cut. Its cut says so
+// (FirstAnswer), and one after reasoning also says the vendor was thinking (Thinking).
+//
+// A stream that ends on an error after the vendor's first output, committed or not, was billed for what the vendor
+// streamed, though an OpenAI-format vendor reports usage only in its last chunk: its usage is estimated
+// (estimateBroken). One that reached its end keeps the usage the vendor reported.
 //
 // A panic in the adapter's stream or in the sink ends the attempt as a server_error, committed or not, so the
 // attempt's row is written and the inbound route ends the stream with its error event. Only the panic's type and
@@ -162,6 +166,7 @@ func (a *API) sendStream(ctx, call context.Context, ad core.Adapter, t core.Targ
 		text              strings.Builder
 		thinking          int  // the bytes of thinking text
 		output            bool // the vendor sent content or reasoning text
+		ended             bool // the vendor's stream reached its end (io.EOF)
 		usage             core.Usage
 		held              []*core.Chunk
 		calls             = map[int]*streamedCall{} // by ToolCallDelta.Index
@@ -169,9 +174,9 @@ func (a *API) sendStream(ctx, call context.Context, ad core.Adapter, t core.Targ
 	gone := func() *core.VendorError {
 		return &core.VendorError{Kind: core.ErrCanceled, Message: "bobr: the caller went away"}
 	}
-	// Runs after the recover below, so a panic after commit is estimated too.
+	// Runs after the recover below, so a panic after the first output is estimated too.
 	defer func() {
-		if out.Committed && out.Err != nil {
+		if out.Err != nil && (out.Committed || output && !ended) {
 			streamed := text.Len() + thinking
 			for _, sc := range calls {
 				streamed += sc.args.Len()
@@ -213,6 +218,7 @@ func (a *API) sendStream(ctx, call context.Context, ad core.Adapter, t core.Targ
 			idle, idleFrom = lim.Idle, core.HeaderIdleDeadline // the gap between two chunks: it starts at the vendor's first one
 		}
 		if err == io.EOF {
+			ended = true
 			break
 		}
 		if err != nil {
@@ -321,7 +327,6 @@ func (a *API) sendStream(ctx, call context.Context, ad core.Adapter, t core.Targ
 		}
 		// A cut that came with the first output, as the timer fired, does not say the vendor sent none.
 		out.Err.FirstToken = errors.Is(cause, errRouteFirstToken) && !output
-		out.Err.FirstAnswer = errors.Is(cause, errRouteFirstAnswer) && !output
 		out.Err.Thinking = errors.Is(cause, errRouteFirstAnswer) && thinking > 0
 	}
 	if out.Err == nil && !out.Committed {
@@ -348,11 +353,12 @@ func (a *API) sendStream(ctx, call context.Context, ad core.Adapter, t core.Targ
 	return out
 }
 
-// estimateBroken raises the usage of a stream that broke after commit to what bobr counts: input tokens to at
-// least inputTokens of the request, and output tokens, reasoning included, to at least the streamed text, thinking
-// and tool arguments (streamed bytes) over 4. The vendor billed what it streamed, but an OpenAI-format vendor
-// reports usage only in its last chunk, so without this the row would cost nothing. A raised count sets
-// UnitsCounted, so the row's cost source is estimate; counts the vendor sent that are higher stay.
+// estimateBroken raises the usage of a stream that broke after the vendor's first output, committed or not (a cut
+// after reasoning, before the first text, included), to what bobr counts: input tokens to at least inputTokens of
+// the request, and output tokens, reasoning included, to at least the streamed text, thinking and tool arguments
+// (streamed bytes) over 4. The vendor billed what it streamed, but an OpenAI-format vendor reports usage only in its
+// last chunk, so without this the row would cost nothing. A raised count sets UnitsCounted, so the row's cost
+// source is estimate; counts the vendor sent that are higher stay.
 func estimateBroken(u *core.Usage, input, streamed int) {
 	raised := false
 	if n := int64(input); u.InputTokens < n {
@@ -459,7 +465,7 @@ func streamTimeoutError(cause error, idle time.Duration) *core.VendorError {
 	case errors.Is(cause, errRouteFirstToken):
 		return &core.VendorError{Kind: core.ErrTimeout, Message: "bobr: no output within the route vendor's first_token_ms"}
 	case errors.Is(cause, errRouteFirstAnswer):
-		return &core.VendorError{Kind: core.ErrTimeout, Message: "bobr: no answer within the route vendor's first_answer_ms"}
+		return &core.VendorError{Kind: core.ErrTimeout, FirstAnswer: true, Message: "bobr: no answer within the route vendor's first_answer_ms"}
 	case errors.Is(cause, errIdle):
 		return &core.VendorError{Kind: core.ErrTimeout, Message: "bobr: the stream sent nothing for " + idle.String()}
 	case errors.Is(cause, core.ErrReserve):

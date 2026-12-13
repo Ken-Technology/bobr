@@ -589,9 +589,11 @@ func TestFirstTokenTimeoutRule(t *testing.T) {
 	}
 }
 
-// A stream that its route vendor's first_answer_ms cut before the vendor sent any output (VendorError.FirstAnswer)
-// counts once it ran for that bound, as a first_token_ms cut does, and its own bound, not first_token_ms. One it cut
-// while the vendor streamed reasoning (VendorError.Thinking) never counts, however long it ran: the vendor is working.
+// A stream that its route vendor's first_answer_ms cut (VendorError.FirstAnswer) never counts at that bound: a model
+// that reasons without streaming it sends nothing until its answer, so a cut with no output says the vendor is slow
+// to answer, not down. It counts as a plain timeout does, once the try ran for 5 s, or for its timeout_ms when that
+// is shorter. One it cut while the vendor streamed reasoning (VendorError.Thinking) never counts, however long it
+// ran: the vendor is working.
 func TestFirstAnswerTimeoutRule(t *testing.T) {
 	c := newClock()
 	g := newGate(c)
@@ -605,32 +607,47 @@ func TestFirstAnswerTimeoutRule(t *testing.T) {
 		}
 	}
 	silent := &core.VendorError{Kind: core.ErrTimeout, FirstAnswer: true}
-	thinking := &core.VendorError{Kind: core.ErrTimeout, Thinking: true}
+	thinking := &core.VendorError{Kind: core.ErrTimeout, FirstAnswer: true, Thinking: true}
 
+	// A reasoning model at first_answer_ms 3000 that streams no reasoning: five cuts of 3 s leave the circuit closed,
+	// so every call, a call that is not streamed too, still tries the vendor.
 	a := target("fake-a")
-	a.Route.FirstTokenMS, a.Route.FirstAnswerMS = 100, 300
-	cut(a, 299*time.Millisecond, silent)
+	a.Route.FirstTokenMS, a.Route.FirstAnswerMS = 100, 3000
+	cut(a, 3*time.Second, silent)
 	if r := try(t, g, a, nil); r != nil {
-		t.Fatalf("after five first_answer_ms cuts under 300 ms: %v", r)
+		t.Fatalf("after five first_answer_ms cuts of 3 s with no output: %v", r)
 	}
-	cut(a, 300*time.Millisecond, thinking)
+	cut(a, 3*time.Second, thinking)
 	if r := try(t, g, a, nil); r != nil {
-		t.Fatalf("after five first_answer_ms cuts of a vendor that streamed reasoning: %v", r)
+		t.Fatalf("after five first_answer_ms cuts of 3 s of reasoning: %v", r)
 	}
-	cut(a, 300*time.Millisecond, silent)
+	// From 5 s, a silent cut counts as any timeout does.
+	cut(a, 5*time.Second, silent)
 	if r := try(t, g, a, nil); r == nil || r.Kind != core.ErrCircuitOpen {
-		t.Fatalf("after five first_answer_ms cuts of 300 ms with no output: %+v", r)
+		t.Fatalf("after five first_answer_ms cuts of 5 s with no output: %+v", r)
 	}
 
-	// A first_answer_ms of 5 s or more counts at 5 s, as timeout_ms does; a cut after reasoning never does.
+	// A timeout_ms under 5 s is the floor instead: a silent cut counts once the try ran for it.
 	b := target("fake-b")
-	b.Route.FirstAnswerMS = 60000
-	cut(b, time.Minute, thinking)
+	b.Route.FirstAnswerMS, b.Route.TimeoutMS = 3000, 4000
+	cut(b, 3*time.Second, silent)
 	if r := try(t, g, b, nil); r != nil {
+		t.Fatalf("after five first_answer_ms cuts of 3 s under timeout_ms 4000: %v", r)
+	}
+	cut(b, 4*time.Second, silent)
+	if r := try(t, g, b, nil); r == nil || r.Kind != core.ErrCircuitOpen {
+		t.Fatalf("after five first_answer_ms cuts that ran for timeout_ms 4000: %+v", r)
+	}
+
+	// A cut after reasoning never counts, however long the try ran.
+	d := target("fake-d")
+	d.Route.FirstAnswerMS = 60000
+	cut(d, time.Minute, thinking)
+	if r := try(t, g, d, nil); r != nil {
 		t.Fatalf("after five first_answer_ms cuts of a minute of reasoning: %v", r)
 	}
-	cut(b, 5*time.Second, silent)
-	if r := try(t, g, b, nil); r == nil || r.Kind != core.ErrCircuitOpen {
+	cut(d, 5*time.Second, silent)
+	if r := try(t, g, d, nil); r == nil || r.Kind != core.ErrCircuitOpen {
 		t.Fatalf("after five first_answer_ms cuts of 5 s with no output: %+v", r)
 	}
 }
