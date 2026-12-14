@@ -6,6 +6,7 @@ package api
 import (
 	"context"
 	"log/slog"
+	"math"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/pricing"
 )
 
 // hangAdapter streams its chunks, then waits on the vendor until the attempt's context ends, as
@@ -624,5 +626,56 @@ func TestStreamCutAfterReasoningIsEstimated(t *testing.T) {
 	}
 	if u := out.Usage; u.InputTokens != 3 || u.OutputTokens != 2 || u.UnitsCounted {
 		t.Fatalf("usage %+v, want the vendor's 3 and 2 tokens as it sent them", u)
+	}
+}
+
+// An Anthropic-format vendor reports a prompt's cached part apart from its input (cache_read_input_tokens), at the
+// stream's start. A cut after reasoning tops the input up only by what no count the vendor sent holds: a request bobr
+// counts at 10,005 tokens, of which the vendor reported 12 as input and 10,000 as read from its cache, keeps both
+// counts as sent, so the cached part is not billed again at the input rate. The reasoning still raises the output,
+// and the cost is an estimate that bills the cache read at its own rate.
+func TestStreamCutAfterReasoningKeepsCachedInput(t *testing.T) {
+	const reasoning = "Let me think about the sea for a while." // 39 bytes: 10 tokens
+	req := &core.Request{Messages: []core.Message{{Role: core.RoleUser, Content: textParts(strings.Repeat("sea ", 10005))}}}
+	ad := &hangAdapter{chunks: []*core.Chunk{
+		{ID: "r1", Usage: &core.Usage{InputTokens: 12, CacheReadTokens: 10000}},
+		{Content: thinkingParts(reasoning)},
+	}}
+	rv := core.RouteVendor{FirstAnswerMS: 50}
+	a := New(Parts{Log: slog.New(slog.DiscardHandler), Clock: fixedClock{}, Ledger: &rows{}, StreamIdleTimeout: time.Minute})
+	ctx := context.Background()
+	out := a.sendStream(ctx, ctx, ad, core.Target{Route: rv}, req, &slowSink{}, StreamStart{CallID: core.NewID()}, streamLimits{})
+	if out.Err == nil || out.Err.Kind != core.ErrTimeout || out.Err.Message != firstAnswerCut || out.Committed {
+		t.Fatalf("err %+v, committed %v; want an uncommitted first_answer_ms timeout", out.Err, out.Committed)
+	}
+	u := out.Usage
+	if u.InputTokens != 12 || u.CacheReadTokens != 10000 || u.CacheWriteTokens != 0 || u.OutputTokens != 10 || !u.UnitsCounted {
+		t.Fatalf("usage %+v, want 12 input and 10,000 cache read tokens as sent, 10 output tokens, counted", u)
+	}
+	cost, src := pricing.Pricer{}.Cost(core.ModelSpec{Price: core.Price{Input: 1, CacheRead: 0.1, Output: 2}}, rv, u)
+	if want := (12*1 + 10000*0.1 + 10*2) / 1e6; math.Abs(cost-want) > 1e-12 || src != core.CostEstimate {
+		t.Fatalf("cost %g (%s), want %g (estimate)", cost, src, want)
+	}
+}
+
+// estimateBroken holds bobr's count of the request against every prompt count the vendor sent, cache reads and both
+// cache writes included, and adds only what none of them covers to the input.
+func TestEstimateBrokenCountsEachCacheClass(t *testing.T) {
+	for name, c := range map[string]struct {
+		u     core.Usage
+		input int64 // the input tokens after the estimate
+	}{
+		"cache read":       {core.Usage{InputTokens: 12, CacheReadTokens: 1000}, 12},
+		"cache write":      {core.Usage{InputTokens: 12, CacheWriteTokens: 1000}, 12},
+		"cache write long": {core.Usage{InputTokens: 12, CacheWriteLongTokens: 1000}, 12},
+		"short of it":      {core.Usage{InputTokens: 12, CacheReadTokens: 900}, 100},
+		"none reported":    {core.Usage{}, 1000},
+	} {
+		u := c.u
+		estimateBroken(&u, 1000, 0)
+		if u.InputTokens != c.input || u.CacheReadTokens != c.u.CacheReadTokens || u.CacheWriteTokens != c.u.CacheWriteTokens ||
+			u.CacheWriteLongTokens != c.u.CacheWriteLongTokens || u.UnitsCounted != (c.input != c.u.InputTokens) {
+			t.Errorf("%s: usage %+v, want %d input tokens and the cache counts as sent", name, u, c.input)
+		}
 	}
 }

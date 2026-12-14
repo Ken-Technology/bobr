@@ -7,6 +7,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"io"
+	"math"
 	"net/http"
 	"strings"
 	"testing"
@@ -70,6 +71,46 @@ func TestStreamBrokenKeepsInputUsage(t *testing.T) {
 	if row.Status != "error" || row.Vendor != "fake-b" || !row.Stream || row.Usage.InputTokens != 1000 ||
 		row.Usage.OutputTokens != 1 || row.CostSource != core.CostEstimate || row.CostUSD <= 0 {
 		t.Fatalf("row = %+v", row)
+	}
+}
+
+// TestStreamBrokenKeepsCachedInput: Anthropic reports a prompt's cached part apart from its input, as
+// cache_read_input_tokens at message_start. A stream that breaks after its first text keeps both counts as the vendor
+// sent them, though bobr counts the whole request at more than the input alone: the cached part is not billed again
+// at the input rate. Only the output is raised, to the text streamed, and the cost is an estimate.
+func TestStreamBrokenKeepsCachedInput(t *testing.T) {
+	srv, fakeB := usageSlice(t)
+	anthPut(t, srv, "model", "small-1", `{"types":["chat"],"price":{"input":1,"cache_read":0.1,"output":2},`+
+		`"route":[{"vendors":[{"vendor":"fake-b","vendor_model":"small-1"}]}]}`)
+	start := strings.Replace(usageStart, `"input_tokens":1000,"cache_creation_input_tokens":0,"cache_read_input_tokens":0`,
+		`"input_tokens":12,"cache_creation_input_tokens":0,"cache_read_input_tokens":10000`, 1)
+	// 39 bytes of text, 10 tokens by bobr's count, then the body ends: the connection broke before message_stop.
+	fakeB.Script(fakevendor.Reply{Body: sseEvents(
+		"message_start", start,
+		"content_block_start", `{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`,
+		"content_block_delta", `{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"one two three four five six seven eight"}}`,
+	)})
+
+	// 40,020 bytes of prompt: 10,005 tokens by bobr's count, over the 12 input tokens the vendor reported.
+	resp := streamPost(t, srv, `{"model":"small-1","stream":true,"messages":[{"role":"user","content":"`+strings.Repeat("sea ", 10005)+`"}]}`)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+	callID := resp.Header.Get(core.HeaderCallID)
+	if _, err := io.ReadAll(resp.Body); err != nil {
+		t.Fatal(err)
+	}
+	rows := anthAttempts(t, srv, callID)
+	if len(rows) != 1 {
+		t.Fatalf("rows = %+v", rows)
+	}
+	row := rows[0]
+	if row.Status != "error" || row.Usage.InputTokens != 12 || row.Usage.CacheReadTokens != 10000 || row.Usage.OutputTokens != 10 ||
+		row.CostSource != core.CostEstimate {
+		t.Fatalf("row = %+v, want 12 input and 10,000 cache read tokens as sent, 10 output tokens, an estimate", row)
+	}
+	if want := (12*1 + 10000*0.1 + 10*2) / 1e6; math.Abs(row.CostUSD-want) > 1e-9 {
+		t.Fatalf("cost %g, want %g", row.CostUSD, want)
 	}
 }
 

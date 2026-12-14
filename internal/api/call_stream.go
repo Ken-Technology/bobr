@@ -354,15 +354,18 @@ func (a *API) sendStream(ctx, call context.Context, ad core.Adapter, t core.Targ
 }
 
 // estimateBroken raises the usage of a stream that broke after the vendor's first output, committed or not (a cut
-// after reasoning, before the first text, included), to what bobr counts: input tokens to at least inputTokens of
-// the request, and output tokens, reasoning included, to at least the streamed text, thinking and tool arguments
-// (streamed bytes) over 4. The vendor billed what it streamed, but an OpenAI-format vendor reports usage only in its
-// last chunk, so without this the row would cost nothing. A raised count sets UnitsCounted, so the row's cost
-// source is estimate; counts the vendor sent that are higher stay.
+// after reasoning, before the first text, included), to what bobr counts: the prompt's tokens, input and cache reads
+// and writes together, to at least inputTokens of the request, and output tokens, reasoning included, to at least
+// the streamed text, thinking and tool arguments (streamed bytes) over 4. The vendor billed what it streamed, but an
+// OpenAI-format vendor reports usage only in its last chunk, so without this the row would cost nothing. Only the
+// part of the prompt no count holds is added, to the input: Anthropic reports the cached part apart, at the stream's
+// start, and it is not billed again at the input rate. A raised count sets UnitsCounted, so the row's cost source is
+// estimate; counts the vendor sent that are higher stay.
 func estimateBroken(u *core.Usage, input, streamed int) {
 	raised := false
-	if n := int64(input); u.InputTokens < n {
-		u.InputTokens, raised = n, true
+	have := u.InputTokens + u.CacheReadTokens + u.CacheWriteTokens + u.CacheWriteLongTokens
+	if n := int64(input); have < n {
+		u.InputTokens, raised = u.InputTokens+n-have, true
 	}
 	if n := base.TokensFromBytes(streamed); u.OutputTokens+u.ReasoningTokens < n {
 		u.OutputTokens, raised = n-u.ReasoningTokens, true
