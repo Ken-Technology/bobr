@@ -463,7 +463,8 @@ type RouteVendor struct {
 	// of all the text the vendor reads divided by 4, rounded up (RouteHints.InputEstimate). A live chat call whose
 	// estimate is over it skips the entry before anything goes to the vendor, with a refused attempt of kind
 	// context_length (VendorError.OverInput), and the route goes on to its next entry. Absent (nil) means no limit; a
-	// write refuses 0 or less. The estimate is rough, so set it about a quarter below the vendor's own limit.
+	// write refuses 0 or less, and refuses it on a lane batch entry, whose vendor batch lines are never checked. The
+	// estimate is rough, so set it about a quarter below the vendor's own limit.
 	MaxInputTokens *int `json:"max_input_tokens,omitempty"`
 	// TimeoutMS bounds one attempt at this vendor; 0 means only the call's
 	// deadline. For a stream it runs up to the first chunk. A write sets at
@@ -1305,8 +1306,12 @@ func (rv *RouteVendor) validate(p *problems, field string) {
 	if rv.Reasoning != ThinkingUnset && !onLadder(rv.Reasoning) {
 		p.add(field+".reasoning", "unknown thinking level %q", rv.Reasoning)
 	}
-	if rv.MaxInputTokens != nil && *rv.MaxInputTokens < 1 {
+	switch {
+	case rv.MaxInputTokens == nil:
+	case *rv.MaxInputTokens < 1:
 		p.add(field+".max_input_tokens", "must be at least 1; leave it out for no limit")
+	case rv.Lane == LaneBatch:
+		p.add(field+".max_input_tokens", "applies to live calls only; a lane batch entry's vendor batch lines are never checked against it")
 	}
 	if rv.PromptCacheRules != nil {
 		rv.PromptCacheRules.validate(p, field+".prompt_cache_rules")
