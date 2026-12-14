@@ -27,6 +27,7 @@ var (
 	f     = func(v float64) *float64 { return &v }
 	yes   = true
 	id42  = int64(42)
+	maxIn = 2400
 	raw   = json.RawMessage(`{"a":1}`)
 	price = Price{Input: 1, CacheRead: 0.1, CacheWrite: 1.25, CacheWriteLong: 2, Reasoning: 4, Output: 4, PerUnit: 0.5, UnitKind: "second", SourceURL: "https://example.com/p", AsOf: "2026-11-01", Source: "catalog",
 		AudioInput: 3, ImageInput: 2.5, AudioOutput: 8, ImageOutput: 30, UnitName: "credits", UnitRules: []UnitRule{unitRule}, Included: true}
@@ -39,7 +40,7 @@ var (
 	endpoint = VendorEndpoint{Adapter: "openai", BaseURL: "https://example.com/v1", KeyHeader: "api-key", MaxTokensField: "max_completion_tokens"}
 	sett     = Settings{Model: "m1", Vendors: []string{"v1"}, Thinking: ThinkingLow, MaxTokens: 100, Temperature: f(0.5), Prompt: &PromptRef{Name: "p", Label: "prod"}, Cache: &CachePolicy{Response: true, TTLSeconds: 60, Scope: "project", Sampling: true, Buckets: 2, IgnoreFields: []string{"user_ref"}, Plan: "off", HoldMS: 500, Predict: &yes}, Capture: &yes, Privacy: &need, Picks: &picks, TenantKeys: TenantKeysRequired, Flex: &flex, EvalGate: EvalGateRequired}
 	rv       = RouteVendor{Vendor: "v1", VendorModel: "vm1", Weight: 2, Limits: Limits{Concurrency: 1, RPM: 2, TPM: 3}, On: map[ErrorKind]Action{ErrTimeout: ActionRetry}, ServiceTier: "flex", Lane: LaneBatch, Price: &price, Speed: SpeedFast, Capabilities: &Capabilities{ThinkingLevels: []ThinkingLevel{ThinkingHigh}}, TimeoutMS: 30000, FirstTokenMS: 3000, FirstAnswerMS: 5000, IdleMS: 10000, RetryMS: 60000,
-		PromptCacheRules: &PromptCacheRules{Mode: "auto", BlockTokens: 64}, Dialect: &dialect, Via: TypeChat, Privacy: &vpriv, Credential: "tk_1", Send: &sendExtra, NoTemperature: &yes, MaxTokens: 3000, Reasoning: ThinkingHigh}
+		PromptCacheRules: &PromptCacheRules{Mode: "auto", BlockTokens: 64}, Dialect: &dialect, Via: TypeChat, Privacy: &vpriv, Credential: "tk_1", Send: &sendExtra, NoTemperature: &yes, MaxTokens: 3000, Reasoning: ThinkingHigh, MaxInputTokens: &maxIn}
 	model = ModelSpec{Family: "fam", Catalog: "lab/m1", Aliases: []string{"lab/m1"}, Types: []OperationType{TypeChat}, Capabilities: Capabilities{ThinkingLevels: []ThinkingLevel{ThinkingLow}, Tools: true, JSONSchema: true, Streaming: true, PromptCache: true, MaxOutputTokens: 8192, ContextWindow: 128000,
 		NoTemperature: true, ThinkingBudgets: map[ThinkingLevel]int{ThinkingLow: 1024}}, Price: price, Route: []Tier{{Vendors: []RouteVendor{rv}}}, ReserveMS: 3000}
 	expSpec     = ExperimentSpec{Operation: "op1", Control: "default", Unit: UnitTenant, Primary: MetricRef{Metric: "cost_per_call", Better: BetterLower}, Guardrails: []Guardrail{{Metric: "error_rate", MaxWorse: 0.02, Relative: true}}, Metrics: []string{"outcome:reply"}, OutcomeWindowSeconds: 3600, MDE: 0.05, PlannedUnits: 1000, Alpha: 0.05, Mode: ExperimentModeFixed, AutoStop: &yes, State: ExperimentConcluded, StartedAt: &t0, EndedAt: &t1, EndReason: "concluded", Shipped: "concise"}
@@ -97,7 +98,7 @@ var contractCases = []contractCase{
 		always: ""},
 	{name: "Limits", value: rv.Limits, keys: "concurrency rpm tpm", always: ""},
 	{name: "RouteVendor", value: rv,
-		keys:   "vendor vendor_model weight limits on service_tier lane price speed capabilities no_temperature max_tokens reasoning timeout_ms first_token_ms first_answer_ms idle_ms retry_ms prompt_cache_rules dialect via privacy credential send",
+		keys:   "vendor vendor_model weight limits on service_tier lane price speed capabilities no_temperature max_tokens reasoning max_input_tokens timeout_ms first_token_ms first_answer_ms idle_ms retry_ms prompt_cache_rules dialect via privacy credential send",
 		always: "vendor vendor_model"},
 	{name: "Tier", value: Tier{Vendors: []RouteVendor{rv}, Pool: &budPool}, keys: "vendors pool", always: "vendors"},
 	{name: "ModelSpec", value: model,

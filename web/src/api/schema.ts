@@ -6235,6 +6235,22 @@ export interface components {
              */
             reasoning?: components["schemas"]["ThinkingLevel"];
             /**
+             * @description The most input the entry's vendor takes, in tokens as bobr
+             *     estimates them: the bytes of all the text the vendor reads (the
+             *     system prompt, every message part's text, tool calls, the tools
+             *     and the response format's schema) divided by 4, rounded up. A live
+             *     call whose estimate is over it skips the entry before anything is
+             *     sent: the attempt's row has status `refused`, error kind
+             *     `context_length` and a message with the estimate and the limit,
+             *     and the route goes on to its next entry whatever the entry's `on`
+             *     rule says. A call answers 400 `context_length` only when every
+             *     entry it reached was skipped this way. The estimate is rough, so
+             *     set this below the vendor's own limit. Absent means no limit; 0
+             *     or less is refused. Chat calls only: a write is refused on a model
+             *     whose `types` include no `chat`.
+             */
+            max_input_tokens?: number;
+            /**
              * @description The most one attempt at this vendor may take, up to the first chunk
              *     of a stream. 0 or absent means only the call's own deadline.
              */

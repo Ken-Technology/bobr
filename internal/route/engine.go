@@ -37,6 +37,11 @@ const MaxWeight = 1_000_000
 // to the next vendor, whatever its rule, and never counts toward a circuit.
 // So does an attempt that declined a field the caller set (VendorError.Declined).
 //
+// A route vendor whose max_input_tokens the call's input estimate (RouteHints.InputEstimate) is over is skipped
+// before the gate: nothing goes to it, and it is reported as a refused attempt of kind context_length with
+// VendorError.OverInput. The engine moves on to the next vendor, whatever its rule. The call answers that error only
+// when it is all there is: when every vendor the call reached was skipped for its input.
+//
 // A route vendor with retry_ms (RouteVendor.RetryMS) retries by that budget instead of MaxRetries and MaxWait: its
 // tries and the waits between them take at most retry_ms of wall time from its first try in the call, over every run
 // of the engine inside Rule, and no more than core.MaxRetryMS from the call's first try, whichever ends first. No
@@ -98,6 +103,13 @@ func (e *Engine) Do(ctx context.Context, snap *core.Snapshot, r *core.Resolved, 
 			for retries := 0; ; retries++ {
 				if err := ctx.Err(); err != nil {
 					return c.stopped(err)
+				}
+				if rv.OverInput(h.InputEstimate) {
+					// Never on a retry: the skip moves on, and the vendor could not take the input on any try.
+					att := overInput(snap, r.ModelName, tier, rv, h.InputEstimate)
+					onAttempt(att)
+					c.add(att, false)
+					continue vendors
 				}
 				target := rv
 				// A retry, or the first try in this run of an entry the call tried before (an earlier run, or another
@@ -212,6 +224,18 @@ func (e *Engine) try(ctx context.Context, snap *core.Snapshot, model string, tie
 	cancel()
 	done(att.Usage, att.Err)
 	return att, true, false
+}
+
+// overInput is the attempt of rv skipped because the call's input estimate n is over its max_input_tokens: kind
+// context_length, NotSent and OverInput, with bobr's own message, which holds no request text. A vendor missing from
+// the registry gets the bare target try would report: the skip, not the registry, is why nothing went to it.
+func overInput(snap *core.Snapshot, model string, tier int, rv core.RouteVendor, n int) core.Attempt {
+	t, err := simple.TargetFor(snap, model, tier, rv)
+	if err != nil {
+		t = core.Target{Project: snap.Project, Model: model, Vendor: rv.Vendor, VendorModel: rv.VendorModel, Route: rv, Tier: tier}
+	}
+	return core.Attempt{Target: t, Err: &core.VendorError{Kind: core.ErrContextLength, NotSent: true, OverInput: true,
+		Message: fmt.Sprintf("bobr: skipped: the input is about %d tokens, over this entry's max_input_tokens of %d", n, *rv.MaxInputTokens)}}
 }
 
 // send is send(ctx, t), with a panic turned into an attempt that failed with a server_error. A send that
@@ -458,6 +482,7 @@ func hasVendor(route []core.Tier) bool {
 // callErr keeps what the call's error is made of: why each reported attempt
 // failed, the last reported error, the last error of an attempt that was sent,
 // the last speed decline (core.DeclineSpeed), which last and lastSent leave out,
+// the last skip for the input's size (VendorError.OverInput), which they leave out too,
 // whether the run skipped an entry whose retry_ms an earlier run spent, and what
 // decides whether it keeps the field a vendor declined (Declines).
 type callErr struct {
@@ -465,8 +490,9 @@ type callErr struct {
 	last     *core.VendorError
 	lastSent *core.VendorError
 	speed    *core.VendorError
-	skipped  bool          // an entry was skipped, not tried: no retry of it fit what was left of its retry_ms
-	budgets  *retryBudgets // whether a route vendor's retry_ms ran out (VendorError.Waited)
+	over     *core.VendorError // an entry skipped because the input is over its max_input_tokens
+	skipped  bool              // an entry was skipped, not tried: no retry of it fit what was left of its retry_ms
+	budgets  *retryBudgets     // whether a route vendor's retry_ms ran out (VendorError.Waited)
 	Declines
 }
 
@@ -475,6 +501,8 @@ func (c *callErr) add(att core.Attempt, sent bool) {
 	switch {
 	case att.Err.Declined == core.DeclinedSpeed:
 		c.speed = att.Err
+	case att.Err.OverInput:
+		c.over = att.Err
 	case sent:
 		c.last, c.lastSent = att.Err, att.Err
 	default:
@@ -558,6 +586,10 @@ func (d *Declines) Apply(err error) error {
 // It carries Waited when a route vendor's retry_ms ran out in the call, whatever ended it. A run that tried nothing,
 // as every entry it reached had spent its retry_ms in an earlier run of the call, answers a timeout that says so.
 //
+// A skip for the input's size (VendorError.OverInput) is the call's error only when nothing else is: any other
+// attempt's error, sent or refused, wins, since that vendor might take the input. So a run whose every entry was
+// skipped for it answers context_length, as a vendor that refused the input itself would.
+//
 // A speed decline (core.DeclineSpeed) is bobr's reading of a vendor's 4xx to a fast entry, made only to move the
 // call on to a standard tier. It is not the caller's error, so the call never answers it while another attempt
 // failed: the standard tier's own error wins, sent or not, so a standard tier whose circuit is open or that is limited
@@ -584,6 +616,9 @@ func (c *callErr) err() error {
 	if e == nil && c.skipped {
 		return &core.VendorError{Kind: core.ErrTimeout, Waited: true,
 			Message: "bobr: no try was made: the route's retry_ms ran out earlier in the call"}
+	}
+	if e == nil {
+		e = c.over // every entry the run reached was skipped for the input's size
 	}
 	if e == nil {
 		return &core.VendorError{Kind: core.ErrServer, Message: "bobr: no attempt was made"}
@@ -613,8 +648,10 @@ func (c *callErr) err() error {
 // stopped is the call's error when ctx ended before a try: the call's error
 // when an attempt was reported, else a timeout or a cancellation of its own.
 // The try ctx ended before was skipped for time, which a retry can change.
+// Entries skipped for the input's size were never tried: with nothing else
+// reported, the call ended before an attempt could start.
 func (c *callErr) stopped(ctxErr error) error {
-	if len(c.tried) > 0 {
+	if c.last != nil || c.speed != nil {
 		c.Open()
 		return c.err()
 	}

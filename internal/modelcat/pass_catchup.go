@@ -231,10 +231,10 @@ func catchupLacks(spec core.ModelSpec, offer core.Offer, hasOffer bool) string {
 }
 
 // catchupEntry is the route entry built for a vendor from the template entry, as buildSpec builds one: the id the
-// vendor lists, the template's weight, limits, rules, service tier, lane, timeout and request caps (max_tokens,
-// reasoning, the latter left out when spec's capabilities give it a thinking budget at or above max_tokens), and the
-// price by the source rule; the price is the entry's own only when it differs from the model's. A fast template
-// entry is built as a standard one (standardEntry).
+// vendor lists, the template's weight, limits, rules, service tier, lane, timeout, max_input_tokens and request caps
+// (max_tokens, reasoning, the latter left out when spec's capabilities give it a thinking budget at or above
+// max_tokens), and the price by the source rule; the price is the entry's own only when it differs from the model's.
+// A fast template entry is built as a standard one (standardEntry).
 func catchupEntry(snap *core.Snapshot, from, spec core.ModelSpec, tv core.RouteVendor, l core.Listing, offer core.Offer,
 	hasOffer bool) core.RouteVendor {
 	tv = standardEntry(tv)

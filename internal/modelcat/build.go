@@ -120,7 +120,9 @@ func buildSpecFrom(snap *core.Snapshot, from core.ModelSpec, m core.CatalogModel
 			}
 			seen[rv.Vendor] = true
 			// The entry's request caps stay: max_tokens bounds what a call asks, and the new capabilities map
-			// reasoning to a level the new model accepts (one whose budget no longer fits goes, below).
+			// reasoning to a level the new model accepts (one whose budget no longer fits goes, below). Its
+			// max_input_tokens stays too: a vendor's input limit is the operator's measure, and a stale one only
+			// skips the entry sooner than needed, never sends it an input it refuses.
 			nv := rv
 			// The new model's capabilities decide what the entry accepts: its own capabilities and no_temperature go.
 			nv.VendorModel, nv.Capabilities, nv.NoTemperature, nv.Price = l.VendorModel, nil, nil, nil

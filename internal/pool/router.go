@@ -531,13 +531,15 @@ type tracker struct {
 	early []*member // the members of pool tiers before the route's last (beforeLast); plan sets it before the run
 	left  []*member // the members the run's copy left out, full or cooling down; plan sets it before the run
 
-	mu         sync.Mutex
-	sent       map[*member]bool
-	anySent    bool // a try of the run, a pool member's or not, went to a vendor
-	committed  bool
-	failed     bool
-	lastKind   core.ErrorKind
-	declined   bool // the last attempt declined a field the caller set (VendorError.Declined)
+	mu        sync.Mutex
+	sent      map[*member]bool
+	anySent   bool // a try of the run, a pool member's or not, went to a vendor
+	committed bool
+	failed    bool
+	lastKind  core.ErrorKind
+	// declined: the last attempt declined a field the caller set (VendorError.Declined), or the engine skipped its
+	// entry for the input's size (OverInput). Either moves on whatever the entry's rule.
+	declined   bool
 	lastRoute  core.RouteVendor
 	lastCooled *member // the pool member the last attempt's failure cooled down, or nil: a fresh copy leaves it out
 }
@@ -602,7 +604,7 @@ func (p *Pool) observe(byEntry map[entry]*member, tr *tracker, onAttempt func(co
 		}
 		tr.committed = tr.committed || att.Committed
 		tr.failed, tr.lastRoute, tr.lastCooled = att.Err != nil, att.Target.Route, m
-		tr.declined = att.Err != nil && att.Err.Declined != ""
+		tr.declined = att.Err != nil && (att.Err.Declined != "" || att.Err.OverInput)
 		if att.Err != nil {
 			tr.lastKind = att.Err.Kind
 		}
@@ -616,7 +618,7 @@ func (p *Pool) observe(byEntry map[entry]*member, tr *tracker, onAttempt func(co
 // own budget, privacy or expiry), and either a pool member got no try in the run, or the last failure is a
 // vendor 429 whose cool-down of its member ends within left, what the call may still wait. A declined
 // field is never a stop: it came from the caller's request, so it moves past whatever the vendor's rule,
-// as in the engine. It runs on a fresh copy only when that failure cooled its pool member down; after any
+// as in the engine. Nor is a skip for the input's size, which the engine moves past whatever the rule too. It runs on a fresh copy only when that failure cooled its pool member down; after any
 // other one the copy would be the same and fail the same way, so it runs as configured. After the 429 the
 // fresh copy waits for the cool-down at the front of its queue (front). A panic answers false.
 func (p *Pool) rescue(tr *tracker, members map[entry]*member, left time.Duration) (again, fresh, front bool) {

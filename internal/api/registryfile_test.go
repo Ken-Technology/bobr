@@ -212,7 +212,7 @@ func registryfileJSON(t *testing.T, v any) string {
 func TestApplyRoundTripAndPrune(t *testing.T) {
 	srv := registryfileSlice(t)
 	model := `{"types":["chat"],"capabilities":{"thinking_levels":["low","medium","high"]},"price":{"input":1,"output":2},` +
-		`"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"small-1","capabilities":{"thinking_levels":["high"]},"timeout_ms":30000,"first_token_ms":3000,"first_answer_ms":6000,"idle_ms":10000}]},` +
+		`"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"small-1","capabilities":{"thinking_levels":["high"]},"timeout_ms":30000,"first_token_ms":3000,"first_answer_ms":6000,"idle_ms":10000,"max_input_tokens":2400}]},` +
 		`{"vendors":[{"vendor":"fake-b","vendor_model":"small-1"}]}]}`
 	if resp, body := srv.Do(t, "PUT", "/admin/v1/objects/model/small-1", `{"spec":`+model+`}`, core.HeaderReason, "test"); resp.StatusCode != http.StatusOK {
 		t.Fatalf("put small-1: %d %s", resp.StatusCode, body)
@@ -225,7 +225,7 @@ func TestApplyRoundTripAndPrune(t *testing.T) {
 	for _, d := range docs {
 		if d.Kind == core.KindModel && (!strings.Contains(string(d.Spec), `"timeout_ms":30000`) ||
 			!strings.Contains(string(d.Spec), `"first_token_ms":3000`) || !strings.Contains(string(d.Spec), `"first_answer_ms":6000`) ||
-			!strings.Contains(string(d.Spec), `"idle_ms":10000`) ||
+			!strings.Contains(string(d.Spec), `"idle_ms":10000`) || !strings.Contains(string(d.Spec), `"max_input_tokens":2400`) ||
 			!strings.Contains(string(d.Spec), `"capabilities":{"thinking_levels":["high"]}`)) {
 			t.Fatalf("export lacks the route vendor's timeouts or capabilities: %s\n%s", d.Spec, exported)
 		}
@@ -367,6 +367,10 @@ func TestApplyBadBodies(t *testing.T) {
 		{"application/json", `[{"kind":"group","name":"a","spec":{},"extra":1}]`, "extra"},
 		{"application/json", `[{"kind":"model","name":"small-1","spec":{"types":["chat"],"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"small-1","timeout_ms":2000,"first_token_ms":2000}]}]}}]`,
 			"route[0].vendors[0].first_token_ms: must be below timeout_ms (2000)"},
+		{"application/json", `[{"kind":"model","name":"small-1","spec":{"types":["chat"],"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"small-1","max_input_tokens":0}]}]}}]`,
+			"route[0].vendors[0].max_input_tokens: must be at least 1; leave it out for no limit"},
+		{"application/yaml", "kind: model\nname: small-1\nspec:\n  types: [chat]\n  route:\n    - vendors:\n        - {vendor: fake-a, vendor_model: small-1, max_input_tokens: -2400}\n",
+			"route[0].vendors[0].max_input_tokens: must be at least 1; leave it out for no limit"},
 		{"application/json", `[{"kind":"model","name":"small-1","spec":{"types":["chat"],"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"small-1","timeout_ms":2000,"first_answer_ms":2500}]}]}}]`,
 			"route[0].vendors[0].first_answer_ms: must be below timeout_ms (2000)"},
 		{"application/json", `[{"kind":"model","name":"small-1","spec":{"types":["chat"],"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"small-1","first_token_ms":3000,"first_answer_ms":3000}]}]}}]`,

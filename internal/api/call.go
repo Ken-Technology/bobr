@@ -304,7 +304,7 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 		if rs.Settings.Thinking == core.ThinkingUnset {
 			asked = req.Thinking
 		}
-		h.InputTokens, h.MaxTokens = inputTokens(req), req.MaxTokens
+		h.InputTokens, h.MaxTokens, h.InputEstimate = inputTokens(req), req.MaxTokens, inputEstimate(req)
 	}
 
 	// 3. Response cache lookup. A stored answer is replayed to a stream as a stream.
@@ -564,6 +564,34 @@ func inputTokens(req *core.Request) int {
 		count(m.Content)
 	}
 	return n / 4
+}
+
+// inputEstimate is RouteHints.InputEstimate, which a route entry's max_input_tokens is checked against: the bytes
+// of all the text the vendor reads, divided by 4 and rounded up. It counts more than inputTokens, which budgets
+// price with, so that a large tool result or tool list is not missed: every part's text (an image or a document
+// has none), each tool call's name and arguments, each tool's name, description and schema, and the response
+// format's schema. It only adds lengths, so it costs one pass over the parts.
+func inputEstimate(req *core.Request) int {
+	n := 0
+	count := func(parts []core.ContentPart) {
+		for _, p := range parts {
+			n += len(p.Text)
+		}
+	}
+	count(req.System)
+	for _, m := range req.Messages {
+		count(m.Content)
+		for _, tc := range m.ToolCalls {
+			n += len(tc.Name) + len(tc.Arguments)
+		}
+	}
+	for _, t := range req.Tools {
+		n += len(t.Name) + len(t.Description) + len(t.Schema)
+	}
+	if rf := req.ResponseFormat; rf != nil {
+		n += len(rf.Schema)
+	}
+	return (n + 3) / 4
 }
 
 // attempt makes one attempt at t through do: it finds the adapter, opens the
@@ -984,8 +1012,9 @@ func (a *API) attemptRow(res *CallResult, in CallInput, n int, att core.Attempt,
 		// call's text may be. bobr's own errors (a gate or budget refusal, a timeout, a network error) have none.
 		// A skip or cut by the route's reserve_ms, or a cut by its first_answer_ms, carries bobr's fixed text alone,
 		// so even a sensitive row keeps it: it is the only thing that tells the cut from the vendor's own timeout.
+		// So does a skip for the input's size, whose text holds only the estimate and the entry's limit.
 		vendorText := e.HTTPStatus != 0
-		if e.Reserve || e.FirstAnswer || !row.Sensitive && (!vendorText || res.Resolved == nil || res.Resolved.CaptureOn()) {
+		if e.Reserve || e.FirstAnswer || e.OverInput || !row.Sensitive && (!vendorText || res.Resolved == nil || res.Resolved.CaptureOn()) {
 			row.ErrorMessage = cutRunes(e.Message, 500)
 		}
 	}

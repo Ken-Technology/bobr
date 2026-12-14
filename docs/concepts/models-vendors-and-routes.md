@@ -102,7 +102,7 @@ A stored pick (`PUT /admin/v1/picks`) takes an alias too and stores the model, w
 
 ## Routes
 
-A route is a list of tiers, and each tier a list of vendors. Each route vendor names the `vendor` and its own id for the model, `vendor_model`, since two vendors rarely call one model by the same name. A route vendor can also carry its own `price` (which replaces the model's), `speed` ([fast mode](#fast-mode)), `limits` (concurrency, requests and tokens per minute), `timeout_ms` for one attempt, `first_token_ms` and `idle_ms`, which bound a streamed attempt ([below](#bound-a-slow-stream)), a `weight` that shares a tier's traffic, `on`, its own rule for each failure kind, `retry_ms`, how long its retries may wait in all ([below](#retry-a-vendor-through-a-short-outage)), and `no_temperature`, which drops the call's temperature at this entry (`true`) or keeps it (`false`) whatever the capabilities say. Unset, the entry's `capabilities.no_temperature` decides when the entry sets `capabilities`, else the model's. `max_tokens` and `reasoning` cap what a call asks for at the entry ([below](#cap-max-tokens-and-reasoning-per-entry)).
+A route is a list of tiers, and each tier a list of vendors. Each route vendor names the `vendor` and its own id for the model, `vendor_model`, since two vendors rarely call one model by the same name. A route vendor can also carry its own `price` (which replaces the model's), `speed` ([fast mode](#fast-mode)), `limits` (concurrency, requests and tokens per minute), `timeout_ms` for one attempt, `first_token_ms` and `idle_ms`, which bound a streamed attempt ([below](#bound-a-slow-stream)), a `weight` that shares a tier's traffic, `on`, its own rule for each failure kind, `retry_ms`, how long its retries may wait in all ([below](#retry-a-vendor-through-a-short-outage)), and `no_temperature`, which drops the call's temperature at this entry (`true`) or keeps it (`false`) whatever the capabilities say. Unset, the entry's `capabilities.no_temperature` decides when the entry sets `capabilities`, else the model's. `max_tokens` and `reasoning` cap what a call asks for at the entry ([below](#cap-max-tokens-and-reasoning-per-entry)). `max_input_tokens` is the most input the entry's vendor takes: a call with more skips the entry ([below](#skip-a-vendor-that-cannot-take-the-input)).
 
 A model on two vendors, with a second tier to fall back to, could look like this:
 
@@ -164,6 +164,34 @@ A call that asks for `max_tokens: 6000` and `reasoning_effort: high` sends 6000 
 Both shape chat requests only: chat calls, streams, native calls, flex, pools and vendor batch lines. A realtime session, an embedding, an evaluation through a chat vendor and the other types build their own requests and never read them, so a write that sets either on an entry of a model whose `types` include no `chat` is refused 400 `invalid`. On a model with `chat` and other types, they apply to its chat calls only.
 
 A write with `max_tokens` outside 0 to 1,000,000 or an unknown `reasoning` level is refused 400 `invalid`, and so is an entry whose own `reasoning`, mapped by the capabilities that apply there, has a thinking budget at or above its own `max_tokens`: a call there could never send it.
+
+### Skip a vendor that cannot take the input
+
+Some vendors refuse an input above a size far under the model's context window, often with a 413. bobr does not know that size, so every long call spends an attempt there and leaves a failed row before the next entry answers. A route entry's `max_input_tokens` says how much input its vendor takes, and a call whose input is over it skips the entry:
+
+```yaml
+kind: model
+name: small-1
+spec:
+  types: [chat]
+  price: {input: 0.2, output: 0.8}
+  route:
+    - vendors:
+        - {vendor: fake-a, vendor_model: small-1, max_input_tokens: 2000}
+    - vendors:
+        - {vendor: fake-b, vendor_model: small-1}
+```
+
+A call whose input bobr estimates at 1,800 tokens goes to `fake-a` as before. One it estimates at 3,000 never reaches `fake-a`: `fake-b` answers it on the call's first send.
+
+- **The estimate.** bobr does not run the vendor's tokenizer. It counts the bytes of all the text the vendor reads and divides by 4, rounding up: the system prompt, the text of every message part (tool results and thinking passed back included), each tool call's name and arguments, each tool's name, description and schema, and the response format's schema. Images, documents and the vendor's chat template count nothing. It costs one pass over the request's parts, with no tokenizer.
+- **Headroom.** 4 bytes a token is close for English prose. It under-counts text with more tokens to the byte: JSON and code, often about 3 bytes a token, and scripts a vendor's tokenizer splits finely. Set `max_input_tokens` about a quarter below the largest input the vendor takes, in its own tokens. An input the estimate still under-counts reaches the vendor, which refuses it as it did before, and the route moves on.
+- **The row.** The skipped entry is an attempt of its own, so the answer carries `X-Bobr-Fell-Back: true`. Its row has status `refused`, error kind `context_length`, no HTTP status, and a message with the estimate and the limit: `bobr: skipped: the input is about 3000 tokens, over this entry's max_input_tokens of 2000`. Nothing went to the vendor, so the row never counts toward its circuit, its limits or a `calls` budget. A [sensitive](capture-and-sensitive-calls.md#sensitive-operations) row keeps the message too: it holds no text of the call.
+- **The rest of the route.** The call goes on to the next vendor of the tier, then the next tier, whatever the entry's `on` rule for `context_length` says: a `retry` would only skip again, and a `stop` or `next_tier` would leave out vendors that take the input. The next entry runs on its own terms, with its own limit, rules and timeouts.
+- **Every entry skipped.** Nothing is sent, and the call answers 400 `context_length` with `x-should-retry: false`, as it does when the last vendor refuses the input itself. When another entry failed or was refused for any other reason, such as a 5xx or an open circuit, the call answers that error instead ([Call API](../surfaces/call-api.md#errors)), since that vendor might take the input.
+- **Where it applies.** Live chat calls: sync and streamed, native, flex, pools, and a batch job's rows on a live lane. A vendor batch line is not checked: a vendor that refuses one sends the row back to the queue without that entry, as before ([Batch jobs](../batch.md)). An entry without `max_input_tokens` skips nothing.
+
+A write takes 1 or more. It refuses 0 or a negative number with 400 `invalid`, so that 0 is never read as no limit: leave the field out for none. Only chat calls read it, so a model whose `types` include no `chat` refuses it. A catalog upgrade or catch-up keeps it on the new model's entries, with the entry's other choices: raise or remove it when the vendor takes more for the new model.
 
 ### Keep time for the last tier
 
