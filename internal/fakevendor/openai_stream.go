@@ -14,7 +14,8 @@ import (
 // StreamReply shapes a streamed answer. The zero value streams the reply's text one word at a time, at once.
 type StreamReply struct {
 	Pieces     []string        // the text, one piece per chunk; nil splits Text (or the default text) before each space; an empty non-nil slice sends no text
-	Gap        time.Duration   // the pause before each piece after the first
+	Reasoning  []string        // reasoning sent before the text, one piece per chunk as the delta's reasoning_content; OpenAI chat streams only
+	Gap        time.Duration   // the pause before each piece after the first, reasoning and text alike
 	Hold       <-chan struct{} // when set, the stream stops after the first piece until Hold is closed; a test that sets it must close it
 	BreakAfter int             // above 0: the answer ends after that many pieces, with no finish chunk, no usage and no [DONE]
 	Raw        string          // when set, written as is as the event-stream body instead of the built stream
@@ -46,8 +47,9 @@ type streamChoice struct {
 }
 
 type streamDelta struct {
-	Role    string  `json:"role,omitempty"`
-	Content *string `json:"content,omitempty"`
+	Role             string  `json:"role,omitempty"`
+	Content          *string `json:"content,omitempty"`
+	ReasoningContent *string `json:"reasoning_content,omitempty"`
 	// ProviderMetadata is in the delta of the last chunk of a call an AI-SDK gateway served fast (gatewayMetadata).
 	ProviderMetadata any `json:"provider_metadata,omitempty"`
 }
@@ -106,8 +108,16 @@ func answerOpenAIStream(w http.ResponseWriter, req Request, r Reply) {
 	if !delta(streamDelta{Role: "assistant", Content: &empty}, nil) {
 		return
 	}
+	for i, p := range sr.Reasoning {
+		if i > 0 && !wait(req.in.Context(), sr.Gap) {
+			return
+		}
+		if !delta(streamDelta{ReasoningContent: &p}, nil) {
+			return
+		}
+	}
 	for i, p := range pieces {
-		if i > 0 && !wait(req.in.Context(), sr.Gap) { // a client that leaves during a gap frees its slot at once
+		if (i > 0 || len(sr.Reasoning) > 0) && !wait(req.in.Context(), sr.Gap) { // a client that leaves during a gap frees its slot at once
 			return
 		}
 		if !delta(streamDelta{Content: &p}, nil) {

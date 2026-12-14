@@ -86,6 +86,7 @@ type entry struct {
 	Usage        *Usage            `json:"usage"`
 	Stream       *struct {
 		Pieces     []string `json:"pieces"`
+		Reasoning  []string `json:"reasoning"`
 		Gap        string   `json:"gap"`
 		BreakAfter int      `json:"break_after"`
 	} `json:"stream"`
@@ -125,7 +126,7 @@ func (e entry) reply(script bool) (Reply, error) {
 		if err != nil {
 			return Reply{}, err
 		}
-		r.Stream = &StreamReply{Pieces: e.Stream.Pieces, Gap: gap, BreakAfter: e.Stream.BreakAfter}
+		r.Stream = &StreamReply{Pieces: e.Stream.Pieces, Reasoning: e.Stream.Reasoning, Gap: gap, BreakAfter: e.Stream.BreakAfter}
 	}
 	return r, nil
 }

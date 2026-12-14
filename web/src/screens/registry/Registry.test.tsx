@@ -26,7 +26,7 @@ const OBJECTS: Objects = {
     obj('model', 'large-1', {
       types: ['chat'], capabilities: { thinking_levels: ['low', 'medium', 'high'] }, price: { input: 3, output: 15 },
       route: [
-        { vendors: [{ vendor: 'fake-a', vendor_model: 'a-large', weight: 3, timeout_ms: 30000, first_token_ms: 3000, idle_ms: 10000 }, { vendor: 'fake-b', vendor_model: 'b-large' }] },
+        { vendors: [{ vendor: 'fake-a', vendor_model: 'a-large', weight: 3, timeout_ms: 30000, first_token_ms: 3000, first_answer_ms: 6000, idle_ms: 10000 }, { vendor: 'fake-b', vendor_model: 'b-large' }] },
         { vendors: [{ vendor: 'fake-c', vendor_model: 'c-large', capabilities: { thinking_levels: ['low', 'high'] } }] },
       ],
     }),
@@ -120,8 +120,8 @@ describe('registry', () => {
     const [c] = screen.getAllByText('fake-c');
     const [a] = screen.getAllByText('fake-a');
     expect(c.compareDocumentPosition(a) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    const bounds = screen.getByText('No limits, 30 s per attempt, first token within 3.0 s, 10 s idle');
-    expect(bounds.getAttribute('title')).toBe('First token and idle bound streamed calls only');
+    const bounds = screen.getByText('No limits, 30 s per attempt, first token within 3.0 s, answer within 6.0 s, 10 s idle');
+    expect(bounds.getAttribute('title')).toBe('First token, answer and idle bound streamed calls only');
     expect(screen.getByText('Own capabilities').getAttribute('title')).toContain('low, high');
   });
 

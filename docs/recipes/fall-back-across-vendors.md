@@ -125,7 +125,7 @@ route:
       - {vendor: fake-b, vendor_model: small-1}
 ```
 
-The try at `fake-a` is a row with error kind `timeout`. Calls that are not streamed ignore it. [Bound a slow stream](../concepts/models-vendors-and-routes.md#bound-a-slow-stream) has the details, and `idle_ms`, which ends an attempt that stalls after the vendor started sending.
+The try at `fake-a` is a row with error kind `timeout`. Calls that are not streamed ignore it. [Bound a slow stream](../concepts/models-vendors-and-routes.md#bound-a-slow-stream) has the details, `idle_ms`, which ends an attempt that stalls after the vendor started sending, and `first_answer_ms`, which waits for the answer itself, so a reasoning model that is still thinking when it passes loses the call too.
 
 ## Undo
 

@@ -263,7 +263,7 @@ spec:
 
 ### Bound a slow stream
 
-A streamed chat call shows the caller its first words as soon as a vendor sends them, so a vendor that is slow to start makes the caller wait, while one that starts on time is fine however long its answer runs. `timeout_ms` bounds a stream's wait up to its first content, but it also bounds every call that is not streamed, which gets nothing until the whole answer is done: a value short enough to catch a slow start would cut those calls off. Two route entry fields bound streamed attempts only:
+A streamed chat call shows the caller its first words as soon as a vendor sends them, so a vendor that is slow to start makes the caller wait, while one that starts on time is fine however long its answer runs. `timeout_ms` bounds a stream's wait up to its first content, but it also bounds every call that is not streamed, which gets nothing until the whole answer is done: a value short enough to catch a slow start would cut those calls off. Three route entry fields bound streamed attempts only: `first_token_ms` and `idle_ms` here, and `first_answer_ms` [further down](#wait-for-the-answer-not-the-reasoning):
 
 ```yaml
 kind: model
@@ -282,13 +282,65 @@ A streamed call tries `fake-a` first. When `fake-a` sends no output within 3 sec
 
 - `first_token_ms` bounds the wait from the start of a streamed attempt, the request to the vendor included, to the vendor's first output: text, a tool call delta or reasoning. A model that streams its reasoning is working, so its first reasoning delta ends this wait as text would. A role chunk or a usage is not output. When the bound passes, bobr cancels the vendor's request, and the attempt fails with kind `timeout` and the message `bobr: no output within the route vendor's first_token_ms`. The entry's `on` rule for `timeout` decides what comes next, as for any timeout: by default the next vendor of the tier, then the next tier. With no vendor left, the call answers 504 `timeout`.
 - A rule `on: {timeout: retry}` retries the same entry first: twice, or for as long as its `retry_ms` lasts. The time each cut try took counts toward `retry_ms`, as any try's time does, so with `first_token_ms: 3000` and `retry_ms: 10000` a vendor that never starts gets two tries, about 4 seconds apart, before the call moves on. A retry that `retry_ms` cuts to what is left of its budget can end before its `first_token_ms`: the cut `timeout_ms` is shorter.
-- Neither field moves the point where the caller's stream begins: the vendor's first text or tool call delta, on every route, as without them. Reasoning ends the wait of `first_token_ms` but sends the caller nothing. Until then, an attempt that fails, ends with reasoning alone or runs out of time is an attempt like any other that failed before it answered, and the route's rules pick what runs next. After it, no other vendor runs.
+- None of the three moves the point where the caller's stream begins: the vendor's first text or tool call delta, on every route, as without them. Reasoning ends the wait of `first_token_ms` but sends the caller nothing. Until then, an attempt that fails, ends with reasoning alone or runs out of time is an attempt like any other that failed before it answered, and the route's rules pick what runs next. After it, no other vendor runs.
 - `idle_ms` bounds each gap between two chunks from the vendor's first output, reasoning included. A longer gap fails the attempt with kind `timeout`, and its row says `bobr: the stream sent nothing for 15s (the route vendor's idle_ms)`. Before the first text, nothing has gone to the caller, so that timeout goes through the entry's `on` rule for `timeout` as a `timeout_ms` cut does: by default the next vendor or tier runs, and a `retry` rule retries the entry. After the first text, the stream ends with a `timeout` error event. `idle_ms` never bounds the wait for the first output: that is `first_token_ms`. It can only lower the server's idle timeout, `BOBR_STREAM_IDLE_TIMEOUT`: a value above it changes nothing.
-- Calls that are not streamed ignore both: non-streamed calls, vendor batch lines and realtime sessions. Every streamed chat call follows them, in any inbound format.
-- Until the first output, `first_token_ms` ends the attempt when it is the shortest bound. Until the first text, the shortest of `timeout_ms`, the caller's `X-Bobr-First-Token-Deadline-Ms` and the time `reserve_ms` keeps for the last tier ends it, reasoning or not, as on a route without these fields, so a model that thinks longer than `timeout_ms` before its first text is still cut. The row's message names the bound that ended the attempt. Each gap between two chunks is bounded by the shortest of the server's `BOBR_STREAM_IDLE_TIMEOUT` (60 seconds), the caller's `X-Bobr-Idle-Deadline-Ms` from the vendor's first chunk, and `idle_ms` from its first output.
-- The cut attempt is a row like any failed attempt: status `error`, kind `timeout`, with its message, in the call's attempts, its trace and the `bobr_attempts_total` counts of `GET /metrics`. Reasoning satisfies `first_token_ms`, so a first-token cut only comes when the vendor sent no output before it: the row's usage is what the vendor reported, such as the input, with no estimate added. An attempt that fails after reasoning and before its first text, an `idle_ms` cut included, also counts only the usage the vendor reported, as on any route: an OpenAI-format vendor reports usage only in its last chunk, so the reasoning it streamed is not in the row. A stream that breaks after its first text counts what it streamed, reasoning included, as any broken stream does.
-- A first-token timeout where the vendor sent no output counts toward the vendor's circuit once the attempt ran for its `first_token_ms`, as any timeout that ran for its entry's `timeout_ms` does. A vendor that takes requests and never streams fails every streamed call that way, so after the run of failures that opens a circuit, later calls skip it and go straight to the next vendor until the circuit's cool-down ends. Any other timeout, an `idle_ms` cut included, counts as it does on a route without these fields.
-- A write refuses a value above 3600000 (one hour), and a `first_token_ms` at or above the entry's `timeout_ms` when both are set, since `timeout_ms` would end the wait first. A negative value is invalid. The other two are write checks only, so a model stored out of them still loads and serves: one whose `timeout_ms` was later lowered under its `first_token_ms` waits for `timeout_ms`. A write that carries an entry's stored `timeout_ms` and `first_token_ms` unchanged is never refused for them, so that model still takes every other write, the catalog's price updates included. Both are exported and applied like every other entry field, a catalog build or catch-up keeps them on the new model's entries, and the app's route view shows them next to the entry's timeout.
+- Calls that are not streamed ignore all three: non-streamed calls, vendor batch lines and realtime sessions. Every streamed chat call follows them, in any inbound format.
+- Until the first output, `first_token_ms` ends the attempt when it is the shortest bound. Until the first text, the shortest of `timeout_ms`, `first_answer_ms`, the caller's `X-Bobr-First-Token-Deadline-Ms` and the time `reserve_ms` keeps for the last tier ends it, reasoning or not, as on a route without these fields, so a model that thinks longer than `timeout_ms` before its first text is still cut. The row's message names the bound that ended the attempt. Each gap between two chunks is bounded by the shortest of the server's `BOBR_STREAM_IDLE_TIMEOUT` (60 seconds), the caller's `X-Bobr-Idle-Deadline-Ms` from the vendor's first chunk, and `idle_ms` from its first output.
+- The cut attempt is a row like any failed attempt: status `error`, kind `timeout`, with its message, in the call's attempts, its trace and the `bobr_attempts_total` counts of `GET /metrics`. Reasoning satisfies `first_token_ms`, so a first-token cut only comes when the vendor sent no output before it: the row's usage is what the vendor reported, such as the input, with no estimate added. An attempt that fails after the vendor's first output counts what the vendor streamed, whether its text had begun or not: the vendor billed the reasoning it streamed, but an OpenAI-format vendor reports usage only in its last chunk. As for any broken stream, bobr then counts the request's text and what was streamed, reasoning included, 4 bytes to a token, and adds to the input only the part of the request the vendor's input and cache counts do not cover, so a cached prompt is not billed twice. The row's cost source is `estimate`, and the call's budgets are charged that cost. A `timeout_ms`, `idle_ms` or `first_answer_ms` cut after reasoning is such an attempt. One whose stream ended with reasoning alone keeps the usage the vendor sent in its last chunk.
+- A first-token timeout where the vendor sent no output counts toward the vendor's circuit once the attempt ran for its `first_token_ms`, as any timeout that ran for its entry's `timeout_ms` does. A vendor that takes requests and never streams fails every streamed call that way, so after the run of failures that opens a circuit, later calls skip it and go straight to the next vendor until the circuit's cool-down ends. A first-answer timeout never counts at its own bound: a model may reason without streaming its reasoning, so a vendor that sends nothing within `first_answer_ms` may be up and thinking. One where the vendor sent no output counts as a plain timeout does, once the attempt ran for 5 seconds, or for the entry's `timeout_ms` when that is shorter. One where the vendor streamed reasoning never counts: that vendor is up and working, only slower to answer than the route allows. So a `first_answer_ms` under 5 seconds moves calls on without opening a circuit that would skip the vendor for every call, streamed or not. The other side of that: an entry with only `first_answer_ms` under 5 seconds never trips the circuit on a vendor that accepts requests and stays silent, for as long as its traffic is all streamed; each streamed call waits out the bound and moves on. And a `first_answer_ms` of 5 seconds or more, on a model that reasons without streaming its reasoning, counts each hard prompt it cuts, so a run of them can open the circuit, and calls that are not streamed then skip the vendor until the cool-down ends. No first-answer cut lowers a [pool's learned limit](../capacity.md#learned-limits-and-where-they-come-from). To skip a vendor that sends nothing at all, set a lower `first_token_ms` too, on a model that streams its reasoning: on one that reasons without streaming it, `first_token_ms` cuts every prompt it thinks about past that bound, and counts it. Any other timeout, an `idle_ms` cut included, counts as it does on a route without these fields.
+- A write refuses a value above 3600000 (one hour), a `first_token_ms` or `first_answer_ms` at or above the entry's `timeout_ms` when both are set, since `timeout_ms` would end the wait first, and a `first_token_ms` at or above the entry's `first_answer_ms`, since the first text or tool call comes no sooner than the first output, so `first_answer_ms` would end the wait first. A negative value is invalid. The others are write checks only, so a model stored out of them still loads and serves, and the shorter bound ends the wait: one whose `timeout_ms` was later lowered under its `first_token_ms` waits for `timeout_ms`. A write that carries such a pair of an entry's stored values unchanged is never refused for it, so that model still takes every other write, the catalog's price updates included. All three are exported and applied like every other entry field, a catalog build or catch-up keeps them on the new model's entries, and the app's route view shows them next to the entry's timeout.
+
+#### Wait for the answer, not the reasoning
+
+`first_token_ms` ends its wait at the first reasoning delta, since a model that streams its reasoning is working. A caller that never shows its user the reasoning needs another bound: to that user, a model that thinks for 20 seconds before its first word is as slow as one that sends nothing. `first_answer_ms` bounds the wait for the answer itself, the first text or tool call delta, and reasoning does not end it. Here the first tier of `fast-1` runs `think-1` at `fake-a`, a reasoning model that must start its answer within 3 seconds, and the second tier `small-1` at `fake-b`, a cheaper model that does not reason. On the demo, `fake-b` is the fake vendor under a second name:
+
+```sh test
+bobr vendor add fake-b --adapter openai --base-url "$BOBR_FAKE_URL/v1" --reason "docs: a second vendor"
+printf '%s' sk-demo | bobr vendor key set fake-b --value - --reason "docs: fake-b key"
+```
+
+```text output
+vendor fake-b is now version <any> (change <any>)
+key stored
+```
+
+```sh test
+f=$(mktemp)
+cat > "$f" <<'EOF'
+kind: model
+name: fast-1
+spec:
+  types: [chat]
+  price: {input: 1, output: 2}
+  route:
+    - vendors:
+        - {vendor: fake-a, vendor_model: think-1, first_answer_ms: 3000}
+    - vendors:
+        - {vendor: fake-b, vendor_model: small-1}
+EOF
+bobr apply "$f" --reason "docs: start the answer within 3 seconds"
+rm "$f"
+bobr get model fast-1 --json | jq -c '.spec.route[].vendors[]'
+```
+
+```text output
+created model fast-1 (change <any>)
+  price.input: (none) -> 1
+  price.output: (none) -> 2
+  route[0].vendors[0].first_answer_ms: (none) -> 3000
+  route[0].vendors[0].vendor: (none) -> "fake-a"
+  route[0].vendors[0].vendor_model: (none) -> "think-1"
+  route[1].vendors[0].vendor: (none) -> "fake-b"
+  route[1].vendors[0].vendor_model: (none) -> "small-1"
+  types[0]: (none) -> "chat"
+{"vendor":"fake-a","vendor_model":"think-1","first_answer_ms":3000}
+{"vendor":"fake-b","vendor_model":"small-1"}
+```
+
+A streamed call to `fast-1` tries `think-1` at `fake-a` first. When it has not started its answer within 3 seconds, thinking or silent, bobr cancels its request and runs `small-1` at `fake-b`, whose stream the caller gets as if it were the first. When it starts within 3 seconds, it keeps the call, however long the answer then runs. A call that is not streamed runs `think-1` as long as it takes.
+
+- `first_answer_ms` bounds the wait from the start of a streamed attempt, the request to the vendor included, to its first text or tool call delta: the point where the caller's stream begins, after which no other vendor runs. Reasoning, a role chunk or a usage does not end it. When it passes, bobr cancels the vendor's request, and the attempt fails with kind `timeout` and the message `bobr: no answer within the route vendor's first_answer_ms`. From there it is like a `first_token_ms` cut: the entry's `on` rule for `timeout` decides what comes next, a `retry` rule retries the entry, the time each cut try took counts toward `retry_ms`, and with no vendor left the call answers 504 `timeout`.
+- It works next to the other two: `first_token_ms`, set lower, still ends the attempt of a vendor that sends nothing at all sooner, and `idle_ms` one whose reasoning stalls. On a stream, `timeout_ms` bounds the same wait as `first_answer_ms`, but it bounds calls that are not streamed too; `first_answer_ms` leaves those alone.
 
 ## Prices
 

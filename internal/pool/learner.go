@@ -34,8 +34,8 @@ const (
 // slow first token, under 5% of the request quota left), at most once a second. Near the level
 // where the last 429 came, growth slows to 0.1/L for 10 minutes: CUBIC's idea of probing slowly
 // around the last loss point, in its simplest form. Both are written from their descriptions; no
-// code is ported. Only the vendor's answers, headers and timings move L: bobr's own refusals and a
-// caller's cancel never do.
+// code is ported. Only the vendor's answers, headers and timings move L: bobr's own refusals, a
+// caller's cancel and a timeout the route chose (a reserve_ms or first_answer_ms cut) never do.
 type Learner struct {
 	clock core.Clock
 
@@ -146,8 +146,10 @@ func (l *Learner) Observe(att core.Attempt, inFlightAtStart int) {
 		return
 	}
 
-	if att.Err.Reserve {
-		return // the route's reserve_ms cut it: the caller's deadline, not the vendor's load
+	if att.Err.Reserve || att.Err.FirstAnswer {
+		// The route's reserve_ms cut it, the caller's deadline, or its first_answer_ms did, the route's wish for a
+		// faster start, thinking or silent: neither is the vendor's load.
+		return
 	}
 	switch att.Err.Kind {
 	case core.ErrLimited, core.ErrCircuitOpen, core.ErrBudget, core.ErrPrivacy, core.ErrCanceled:

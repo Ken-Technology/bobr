@@ -365,6 +365,7 @@ func ruleJSON(r Rule) map[string]any {
 	if s := r.Stream; s != nil {
 		stream := map[string]any{}
 		set(stream, "pieces", s.Pieces, s.Pieces != nil)
+		set(stream, "reasoning", s.Reasoning, len(s.Reasoning) > 0)
 		set(stream, "gap", s.Gap.String(), s.Gap > 0)
 		set(stream, "break_after", s.BreakAfter, s.BreakAfter > 0)
 		m["stream"] = stream

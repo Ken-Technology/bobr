@@ -44,7 +44,7 @@ const SEEDS: [ObjectKind, string, unknown][] = [
     price: { input: 3, output: 15, cache_write: 3.75, cache_write_long: 6 },
     route: [
       { vendors: [
-        { vendor: 'fake-a', vendor_model: 'fake-a/large-1', weight: 3, timeout_ms: 30000, first_token_ms: 3000, idle_ms: 10000 },
+        { vendor: 'fake-a', vendor_model: 'fake-a/large-1', weight: 3, timeout_ms: 30000, first_token_ms: 3000, first_answer_ms: 6000, idle_ms: 10000 },
         { vendor: 'fake-b', vendor_model: 'large-1-b', weight: 1, limits: { concurrency: 10, rpm: 600, tpm: 90000 } },
       ] },
       { vendors: [{

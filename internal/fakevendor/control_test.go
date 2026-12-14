@@ -200,6 +200,16 @@ func TestControlStreamBreakAfter(t *testing.T) {
 	}
 }
 
+func TestControlStreamReasoning(t *testing.T) {
+	v := Start(t)
+	fakeCall(t, v, "POST", "/_fake/script", `[{"stream": {"reasoning": ["r1", "r2"], "pieces": ["a"]}}]`)
+	data, _ := streamData(t, v)
+	if len(data) < 4 || !strings.Contains(data[1], `"reasoning_content":"r1"`) || !strings.Contains(data[2], `"reasoning_content":"r2"`) ||
+		!strings.Contains(data[3], `"content":"a"`) {
+		t.Fatalf("events %q, want the role chunk, the two reasoning pieces, then the text", data)
+	}
+}
+
 func TestControlUsageCost(t *testing.T) {
 	v := Start(t)
 	fakeCall(t, v, "POST", "/_fake/script", `[{"usage": {"prompt": 10, "completion": 2, "cost": 0.25}}, {}]`)

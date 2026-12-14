@@ -150,6 +150,8 @@ func TestDecreases(t *testing.T) {
 		{"503 on the attempt only", core.Attempt{HTTPStatus: 503, Err: &core.VendorError{Kind: core.ErrServer}}, 8},
 		{"timeout", failedAttempt(core.ErrTimeout, 0), 9},
 		{"timeout the route's reserve cut", core.Attempt{Err: &core.VendorError{Kind: core.ErrTimeout, Reserve: true}}, 10},
+		{"first_answer_ms cut with no output", core.Attempt{Err: &core.VendorError{Kind: core.ErrTimeout, FirstAnswer: true}}, 10},
+		{"first_answer_ms cut after reasoning", core.Attempt{Err: &core.VendorError{Kind: core.ErrTimeout, FirstAnswer: true, Thinking: true}}, 10},
 		{"500", failedAttempt(core.ErrServer, 500), 10},
 		{"bad_request", failedAttempt(core.ErrBadRequest, 400), 10},
 		{"auth", failedAttempt(core.ErrAuth, 401), 10},
@@ -193,6 +195,28 @@ func TestDecreases(t *testing.T) {
 		if got := l.Limit(); !nearly(got, want) {
 			t.Errorf("after %s: L = %v, want %v", step.att.Err.Kind, got, want)
 		}
+	}
+}
+
+// A route vendor's first_answer_ms cuts a share of a reasoning model's calls on purpose: the route wants a faster
+// start, which says nothing of the vendor's load. Ten cuts, thinking or silent, each a second past the last decrease,
+// leave L where it was; ten plain timeouts the same way lower it each time.
+func TestFirstAnswerCutsKeepTheLimit(t *testing.T) {
+	clock := newTestClock()
+	l := NewLearner(20, 1, 256, clock)
+	for i := range 10 {
+		clock.Advance(2 * time.Second)
+		l.Observe(core.Attempt{Err: &core.VendorError{Kind: core.ErrTimeout, FirstAnswer: true, Thinking: i%2 == 0}}, 19)
+	}
+	if got := l.Limit(); !nearly(got, 20) {
+		t.Fatalf("L after 10 first_answer_ms cuts = %v, want 20", got)
+	}
+	for range 10 {
+		clock.Advance(2 * time.Second)
+		l.Observe(failedAttempt(core.ErrTimeout, 0), 19)
+	}
+	if got, want := l.Limit(), 20*math.Pow(0.9, 10); !nearly(got, want) {
+		t.Fatalf("L after 10 plain timeouts = %v, want %v", got, want)
 	}
 }
 

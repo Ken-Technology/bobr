@@ -157,7 +157,7 @@ The limit `L` moves by these rules, at most one decrease a second whatever its c
 | the vendor answered 503 or 529 (overloaded) | times 0.8 |
 | a timeout, or a first token more than 3 times slower than the fastest of the last 5 minutes | times 0.9 |
 | the vendor's headers say under 5% of the request quota is left | times 0.9 |
-| bobr's own refusals (its limits, open circuit, budgets, privacy), a caller's cancel, a caller's bad request | no change |
+| bobr's own refusals (its limits, open circuit, budgets, privacy), a caller's cancel, a caller's bad request, a timeout the route chose: a cut by its `reserve_ms`, or by a stream's [`first_answer_ms`](concepts/models-vendors-and-routes.md#wait-for-the-answer-not-the-reasoning) | no change |
 
 The first rule is the additive increase and multiplicative decrease (AIMD) of network congestion control. The slow growth near the last 429 is the idea of CUBIC, which probes slowly around the point where it last lost. bobr writes both from their descriptions; no code is ported.
 

@@ -469,6 +469,14 @@ type RouteVendor struct {
 	// one runs. The caller's stream still begins at the first text or tool call delta. 0 means no bound of its own.
 	// Calls that are not streamed ignore it. A write sets at most MaxTimeoutMS, and below TimeoutMS when that is set.
 	FirstTokenMS int `json:"first_token_ms,omitempty"`
+	// FirstAnswerMS bounds how long a streamed attempt at this vendor may go before its first text or tool call
+	// delta, the point where the caller's stream begins (its commit); reasoning does not end the wait. It is for a
+	// caller that shows its user no reasoning: a model that thinks past it is as slow, to that user, as one that
+	// sends nothing. Nothing has gone to the caller by then, so a breach is a timeout the route's rules handle as a
+	// FirstTokenMS breach: the same vendor retries, or the next one runs. 0 means no bound of its own. Calls that are
+	// not streamed ignore it. A write sets at most MaxTimeoutMS, below TimeoutMS when that is set, and above
+	// FirstTokenMS when that is set.
+	FirstAnswerMS int `json:"first_answer_ms,omitempty"`
 	// IdleMS bounds each gap between two chunks of a streamed attempt at this vendor from its first output,
 	// reasoning included. A longer gap is a timeout: before the first text or tool call delta nothing has gone to the
 	// caller, so the route's rules handle it as they do a breach of TimeoutMS; after it, the stream ends and no other
@@ -1263,6 +1271,9 @@ func (rv *RouteVendor) validate(p *problems, field string) {
 	}
 	if rv.FirstTokenMS < 0 {
 		p.add(field+".first_token_ms", "must be >= 0")
+	}
+	if rv.FirstAnswerMS < 0 {
+		p.add(field+".first_answer_ms", "must be >= 0")
 	}
 	if rv.IdleMS < 0 {
 		p.add(field+".idle_ms", "must be >= 0")
