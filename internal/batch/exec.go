@@ -340,8 +340,11 @@ func (r *chunkRun) decide(ctx context.Context, row core.BatchRow, res *api.CallR
 		}
 		return outcome{to: core.RowSucceeded, result: sealed}
 	}
-	kind, last := callKind(res.Err), core.CallRow{}
-	if n := len(res.Rows); n > 0 {
+	// The call ended on its last row that is not a skip for the input's size: a skip sent nothing, and the call
+	// answers another attempt's error over it. A call that only skipped ended on its last skip.
+	kind := callKind(res.Err)
+	last, tried := core.LastTried(res.Rows)
+	if n := len(res.Rows); !tried && n > 0 {
 		last = res.Rows[n-1]
 	}
 	msg := cut(cmp.Or(last.ErrorMessage, msgCallFailed+string(kind)), maxMessage)
@@ -375,9 +378,13 @@ func (r *chunkRun) decide(ctx context.Context, row core.BatchRow, res *api.CallR
 		}
 		return outcome{to: core.RowRunning, kind: kind, msg: msg, wait: wait}
 	}
-	// The failure table: the rule of the entry the last attempt used.
+	// The failure table: the rule of the entry the last attempt used. A skip moves on whatever its entry's rule, as in
+	// the route engine, so a call that only skipped goes to another target, with every skipped one excluded.
 	rv, _ := r.entryOf(last)
 	action := route.ActionFor(rv, kind)
+	if !tried {
+		action = core.ActionNextVendor
+	}
 	if action == core.ActionStop || placed >= core.BatchMaxAttempts {
 		return outcome{to: core.RowFailed, kind: kind, msg: msg}
 	}
