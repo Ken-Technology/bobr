@@ -43,3 +43,25 @@ func TestInputEstimate(t *testing.T) {
 		t.Fatalf("empty request = %d tokens, want 0", got)
 	}
 }
+
+// TestInputEstimateRaw: a block bobr carries only as it came (Raw, with no text, image or document URL), such as a
+// document with a text source or a search result on /v1/messages, counts all its JSON bytes, and so does each request
+// field bobr passes through (Extra). A part with text counts its text alone, whatever Raw it keeps, and an image or a
+// document URL counts nothing.
+func TestInputEstimateRaw(t *testing.T) {
+	doc := json.RawMessage(`{"type":"document","source":{"type":"text","media_type":"text/plain","data":"` + strings.Repeat("d", 4000) + `"}}`)
+	req := &core.Request{
+		Messages: []core.Message{{Role: core.RoleUser, Content: []core.ContentPart{
+			{Type: core.PartDocument, Raw: doc},
+			{Type: core.PartText, Text: strings.Repeat("u", 40), Raw: json.RawMessage(`{"type":"text","text":"` + strings.Repeat("u", 40) + `","x":1}`)},
+			{Type: core.PartImage, ImageURL: "https://example.com/a.png", Raw: json.RawMessage(`{"type":"image_url","image_url":{"url":"https://example.com/a.png"}}`)},
+			{Type: core.PartDocument, DocumentURL: "https://example.com/a.pdf", Raw: json.RawMessage(`{"type":"file"}`)},
+		}}},
+		Extra: map[string]json.RawMessage{"documents": json.RawMessage(`["` + strings.Repeat("e", 398) + `"]`)},
+	}
+	// The raw document, 40 text bytes, and the 402-byte extra.
+	want := (len(doc) + 40 + 402 + 3) / 4
+	if got := inputEstimate(req); got != want {
+		t.Fatalf("inputEstimate = %d, want %d", got, want)
+	}
+}

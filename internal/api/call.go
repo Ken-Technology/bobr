@@ -569,13 +569,19 @@ func inputTokens(req *core.Request) int {
 // inputEstimate is RouteHints.InputEstimate, which a route entry's max_input_tokens is checked against: the bytes
 // of all the text the vendor reads, divided by 4 and rounded up. It counts more than inputTokens, which budgets
 // price with, so that a large tool result or tool list is not missed: every part's text (an image or a document
-// has none), each tool call's name and arguments, each tool's name, description and schema, and the response
-// format's schema. It only adds lengths, so it costs one pass over the parts.
+// URL has none), each tool call's name and arguments, each tool's name, description and schema, and the response
+// format's schema. A part bobr carries only as it came (Raw, with no text, image or document URL: a block it does
+// not model, such as a document with a text source) counts all its JSON bytes, and so does each request field it
+// passes through (Extra): an over-count, which skips an entry sooner, never sends it more than its limit. It only
+// adds lengths, so it costs one pass over the parts.
 func inputEstimate(req *core.Request) int {
 	n := 0
 	count := func(parts []core.ContentPart) {
 		for _, p := range parts {
 			n += len(p.Text)
+			if p.Text == "" && p.ImageURL == "" && p.DocumentURL == "" {
+				n += len(p.Raw)
+			}
 		}
 	}
 	count(req.System)
@@ -590,6 +596,9 @@ func inputEstimate(req *core.Request) int {
 	}
 	if rf := req.ResponseFormat; rf != nil {
 		n += len(rf.Schema)
+	}
+	for _, v := range req.Extra {
+		n += len(v)
 	}
 	return (n + 3) / 4
 }
