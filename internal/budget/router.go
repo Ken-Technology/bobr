@@ -142,9 +142,9 @@ func (rt *router) Do(ctx context.Context, snap *core.Snapshot, r *core.Resolved,
 		switch {
 		case reached:
 			tried = err
-		case reported && tried != nil && errors.As(err, &ve) && ve.Kind == core.ErrContextLength:
-			// The run only skipped: an earlier run's vendor failed for another reason, so it might take the input,
-			// and its error stays the call's, as the engine keeps another attempt's error over a skip.
+		case reported && tried != nil && errors.As(err, &ve) && ve.Kind == core.ErrContextLength && !route.SkipWins(tried):
+			// The run only skipped: an earlier run's vendor failed for a reason that might let it take the input, so
+			// its error stays the call's, as the engine keeps such an error over a skip.
 			err = tried
 		}
 		return err

@@ -49,36 +49,46 @@ func TestInputLimitSkipBeforeAHeldBackRoute(t *testing.T) {
 // TestInputLimitHeldBackSkipKeepsTheEarlierError: a soft budget holds fake-b back, so the first run reaches fake-a
 // alone, which answers 503. The held-back run reaches fake-b, which the engine skips for the input's size. The call
 // answers fake-a's 503, which a retry can change, not the skip's context_length, which says not to retry: a run that
-// only skipped never replaces an earlier run's error. When every run only skipped, the call answers context_length.
+// only skipped never replaces such an error of an earlier run. It does replace a refusal no vendor answered of a kind
+// no retry changes, as the engine does inside one run, and when every run only skipped, the call answers
+// context_length.
 func TestInputLimitHeldBackSkipKeepsTheEarlierError(t *testing.T) {
 	limit := 100
-	for _, aFails := range []bool{true, false} {
-		e := newEnv(t, map[string]string{"b-cap": `{"match":{"vendor":["fake-b"]},"limit":3}`})
-		e.spend(t, "b-cap", map[string]float64{"": 3})
-		a := core.RouteVendor{Vendor: "fake-a", VendorModel: "small-1"}
-		if !aFails {
-			a.MaxInputTokens = &limit
-		}
-		r := e.resolved(t)
-		r.Model.Route = []core.Tier{{Vendors: []core.RouteVendor{{Vendor: "fake-b", VendorModel: "small-1", MaxInputTokens: &limit}}},
-			{Vendors: []core.RouteVendor{a}}}
-		var sent []string
-		send := func(_ context.Context, tg core.Target) core.Attempt {
-			sent = append(sent, tg.Vendor)
-			return core.Attempt{Target: tg, Err: &core.VendorError{Kind: core.ErrServer, HTTPStatus: 503, Message: "busy"}}
-		}
-		var atts []string
-		inner := &route.Engine{Gate: openGate{}, Rand: func() float64 { return 0 }, MaxRetries: -1}
-		err := e.s.Router(inner).Do(context.Background(), e.snap(t), r, core.RouteHints{CallID: "c1", InputEstimate: 500}, send,
-			func(a core.Attempt) { atts = append(atts, a.Target.Vendor+":"+string(a.Err.Kind)) })
-		var ve *core.VendorError
-		switch {
-		case aFails && (!errors.As(err, &ve) || ve.Kind != core.ErrServer || ve.HTTPStatus != 503 ||
-			!reflect.DeepEqual(sent, []string{"fake-a"}) || !reflect.DeepEqual(atts, []string{"fake-a:server_error", "fake-b:context_length"})):
-			t.Fatalf("fake-a 503, then fake-b skipped: err %v, sent %v, attempts %v", err, sent, atts)
-		case !aFails && (!errors.As(err, &ve) || ve.Kind != core.ErrContextLength || len(sent) != 0 ||
-			!reflect.DeepEqual(atts, []string{"fake-a:context_length", "fake-b:context_length"})):
-			t.Fatalf("both skipped: err %v, sent %v, attempts %v", err, sent, atts)
-		}
+	cases := []struct {
+		name  string
+		aErr  *core.VendorError // fake-a's answer; nil when the engine skips fake-a too
+		want  core.ErrorKind
+		wantA []string // what was sent
+	}{
+		{"503", &core.VendorError{Kind: core.ErrServer, HTTPStatus: 503, Message: "busy"}, core.ErrServer, []string{"fake-a"}},
+		{"refused before sending", &core.VendorError{Kind: core.ErrUnavailable, NotSent: true, Message: "bobr: cannot send this shape"},
+			core.ErrContextLength, []string{"fake-a"}},
+		{"skipped too", nil, core.ErrContextLength, nil},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			e := newEnv(t, map[string]string{"b-cap": `{"match":{"vendor":["fake-b"]},"limit":3}`})
+			e.spend(t, "b-cap", map[string]float64{"": 3})
+			a := core.RouteVendor{Vendor: "fake-a", VendorModel: "small-1"}
+			if c.aErr == nil {
+				a.MaxInputTokens = &limit
+			}
+			r := e.resolved(t)
+			r.Model.Route = []core.Tier{{Vendors: []core.RouteVendor{{Vendor: "fake-b", VendorModel: "small-1", MaxInputTokens: &limit}}},
+				{Vendors: []core.RouteVendor{a}}}
+			var sent []string
+			send := func(_ context.Context, tg core.Target) core.Attempt {
+				sent = append(sent, tg.Vendor)
+				return core.Attempt{Target: tg, Err: c.aErr}
+			}
+			var atts []string
+			inner := &route.Engine{Gate: openGate{}, Rand: func() float64 { return 0 }, MaxRetries: -1}
+			err := e.s.Router(inner).Do(context.Background(), e.snap(t), r, core.RouteHints{CallID: "c1", InputEstimate: 500}, send,
+				func(a core.Attempt) { atts = append(atts, a.Target.Vendor+":"+string(a.Err.Kind)) })
+			var ve *core.VendorError
+			if !errors.As(err, &ve) || ve.Kind != c.want || !reflect.DeepEqual(sent, c.wantA) || len(atts) != 2 || atts[1] != "fake-b:context_length" {
+				t.Fatalf("err %v, sent %v, attempts %v; want kind %s", err, sent, atts, c.want)
+			}
+		})
 	}
 }

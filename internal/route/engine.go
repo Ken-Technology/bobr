@@ -587,10 +587,10 @@ func (d *Declines) Apply(err error) error {
 // as every entry it reached had spent its retry_ms in an earlier run of the call, answers a timeout that says so.
 //
 // A skip for the input's size (VendorError.OverInput) loses to any error a retry can change, sent or refused, since
-// that vendor might take the input, and to a vendor's own answer, sent. It wins over a speed decline and over a
-// refusal made before sending (NotSent) of a kind no retry changes (settled), such as an adapter that cannot send the
-// call's shape: neither says anything about the input, which is what the caller has to change. So a run whose every
-// entry was skipped for it answers context_length, as a vendor that refused the input itself would.
+// that vendor might take the input, and to a vendor's own answer (SkipWins). It wins over a speed decline and over a
+// refusal no vendor answered of a kind no retry changes (settled), such as an adapter that cannot send the call's
+// shape: neither says anything about the input, which is what the caller has to change. So a run whose every entry
+// was skipped for it answers context_length, as a vendor that refused the input itself would.
 //
 // A speed decline (core.DeclineSpeed) is bobr's reading of a vendor's 4xx to a fast entry, made only to move the
 // call on to a standard tier. It is not the caller's error, so the call never answers it while another attempt
@@ -610,8 +610,8 @@ func (c *callErr) err() error {
 	if e == nil {
 		e = c.last
 	}
-	if c.over != nil && (e == nil && !c.skipped || e != nil && e.NotSent && settled(e.Kind)) {
-		e = c.over // nothing else, or a refusal before sending that no retry changes: the input is what to fix
+	if c.over != nil && (e == nil && !c.skipped || e != nil && skipWins(e)) {
+		e = c.over // nothing else, or a refusal that says nothing about the input, which is what to fix
 	}
 	if e == nil && c.speed != nil {
 		failed := *c.speed
@@ -645,6 +645,25 @@ func (c *callErr) err() error {
 		out.Declined = e.Declined
 	}
 	return out
+}
+
+// SkipWins reports whether a skip for the input's size (VendorError.OverInput) is a call's error over err, the error
+// of another attempt or run of the call: err is nil, a fast entry's speed decline, or a refusal no vendor answered
+// (no HTTP status) of a kind no retry changes (settled), such as an adapter that cannot send the call's shape. None
+// of these says anything about the input. Any other error wins over the skip: a vendor's own answer, or a failure a
+// retry can change, since that vendor might take the input. The engine rules on one run's attempts with it; the
+// budget router and a flex call that goes on to sync, which run the route more than once, rule on a run's error.
+func SkipWins(err error) bool {
+	if err == nil {
+		return true
+	}
+	var e *core.VendorError
+	return errors.As(err, &e) && skipWins(e)
+}
+
+// skipWins is SkipWins for e, which is not nil.
+func skipWins(e *core.VendorError) bool {
+	return e.Declined == core.DeclinedSpeed || e.HTTPStatus == 0 && settled(e.Kind)
 }
 
 // stopped is the call's error when ctx ended before a try: the call's error
