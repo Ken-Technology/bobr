@@ -111,7 +111,7 @@ func (in *CallInput) SetBatchDeadline(ms int64) { in.DeadlineMS, in.batchDeadlin
 type CallResult struct {
 	CallID   string
 	Resolved *core.Resolved // nil when resolution failed
-	Vendor   string         // the vendor of the last attempt; "" when none was tried
+	Vendor   string         // the vendor of the last attempt that was not a skip for the input's size, else the last skip's; "" when none was tried
 	Response *core.Response // the chat answer; nil unless a chat attempt succeeded or the cache answered
 	CostUSD  float64        // the cost of every attempt of the call, summed, rounded to 9 decimal places
 	FellBack bool           // an attempt before the last one failed
@@ -120,15 +120,19 @@ type CallResult struct {
 	Prompt   core.PromptUse    // the prompt version the call ran with; zero for none
 	Cache    core.CacheLookup  // the response cache's answer; Status off when no lookup ran
 	PlanID   int64             // the cache plan in force; 0 for none
-	Budget   *core.BudgetMark  // the last attempt's budget mark; nil for none
+	Budget   *core.BudgetMark  // the budget mark of the attempt Vendor names; nil for none
 	Trace    core.TraceContext // the call's trace context; TraceID always set
 	Overhead time.Duration     // bobr's own time: before the first vendor attempt and after the last, less RateWait
 	Rows     []core.CallRow    // every row the call recorded, in order
 	Attempts bool              // the call sent X-Bobr-Attempts: 1, so setCallHeaders lists Rows in the answer's header
 
-	// accountRefused: the last attempt was refused by its vendor's account circuit (core.VendorError.Account),
+	// accountRefused: the attempt Vendor names was refused by its vendor's account circuit (core.VendorError.Account),
 	// which an auth or billing answer opened, not by a route circuit that server errors or timeouts opened.
 	accountRefused bool
+
+	// reached: the call reported an attempt that was not a skip for the input's size (core.VendorError.OverInput);
+	// skipped: it reported such a skip. A call that skipped and reached nothing was refused for its input alone.
+	reached, skipped bool
 
 	// The thinking levels behind X-Bobr-Thinking-Override; both "" until the call is resolved.
 	ThinkingCaller   core.ThinkingLevel // the level the request asked, after the prompt fill; "" for none
@@ -511,8 +515,15 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 			answered = row
 		}
 		record(row)
-		res.Vendor, res.FellBack, res.Budget = att.Target.Vendor, attempts > 1, att.Budget
-		res.accountRefused = att.Err != nil && att.Err.Account
+		res.FellBack = attempts > 1
+		// A skip for the input's size sent nothing: it names the call's vendor, budget mark and account refusal only
+		// while no other attempt has, as the call answers another attempt's error over a skip.
+		skip := att.Err != nil && att.Err.OverInput
+		if !skip || !res.reached {
+			res.Vendor, res.Budget = att.Target.Vendor, att.Budget
+			res.accountRefused = att.Err != nil && att.Err.Account
+		}
+		res.reached, res.skipped = res.reached || !skip, res.skipped || skip
 		last = att
 	}
 
@@ -1180,12 +1191,23 @@ func setCallHeaders(w http.ResponseWriter, res *CallResult) {
 		}
 		h.Set(core.HeaderAttemptsTotal, strconv.Itoa(len(res.Rows)))
 	}
-	// tenancy: who paid for the last attempt. A streamed answer leaves it out: sseSink.Begin in chat_stream.go
-	// builds its CallResult from stream state, with no rows, and its headers go out before any attempt ends. A
-	// stream that never began answers as a call that is not streamed, after its attempts, and carries it.
-	if n := len(res.Rows); n > 0 && res.Rows[n-1].Vendor != "" {
-		h.Set(core.HeaderPayer, res.Rows[n-1].Payer)
+	// tenancy: who paid for the last attempt, not counting a skip for the input's size after it (endRow). A streamed
+	// answer leaves it out: sseSink.Begin in chat_stream.go builds its CallResult from stream state, with no rows, and
+	// its headers go out before any attempt ends. A stream that never began answers as a call that is not streamed,
+	// after its attempts, and carries it.
+	if row := endRow(res.Rows); row.Vendor != "" {
+		h.Set(core.HeaderPayer, row.Payer)
 	}
+}
+
+// endRow is the row a call ended on: its last row that is not a skip for the input's size (core.LastTried), as a
+// skip sent nothing and never replaces the attempt before it, else its last row; the zero row when it has none.
+func endRow(rows []core.CallRow) core.CallRow {
+	row, ok := core.LastTried(rows)
+	if n := len(rows); !ok && n > 0 {
+		row = rows[n-1]
+	}
+	return row
 }
 
 // setRateHeaders sets X-Bobr-Rate-Wait when the call waited for a rate limit and X-Bobr-Rate-Limit when one acted

@@ -13,6 +13,7 @@ import (
 
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/modelcat"
+	"github.com/Ken-Technology/bobr/internal/route"
 )
 
 // Live calls on the flex lane: the rule for a native call (POST /v1/calls).
@@ -20,9 +21,12 @@ import (
 //  2. With no header, a call runs on flex first when its deadline is at least the operation's flex.min_deadline_ms,
 //     its model's route has a flex entry, and the deadline is longer than the sync lane's p95 latency plus 1 s.
 //  3. The flex run gets the deadline minus the sync p95 and that 1 s. When it fails busy (rate_limit, limited,
-//     unavailable, circuit_open, timeout or privacy), or the flex lane cannot resolve it, and at least the sync p95
-//     is left, the same call continues on sync with the time left.
-//  4. A forced flex never continues on sync. The answer's X-Bobr-Lane is the lane of the call's last row.
+//     unavailable, circuit_open, timeout or privacy), or the flex lane cannot resolve it, or every flex entry it
+//     reached was skipped for the input's size (max_input_tokens), and at least the sync p95 is left, the same call
+//     continues on sync with the time left. A sync run that only skips entries for the input's size answers the flex
+//     run's error when the engine would keep it over a skip (route.SkipWins): that vendor might take the input.
+//  4. A forced flex never continues on sync. The answer's X-Bobr-Lane is the lane of the call's last row that is not
+//     a skip for the input's size, else of its last row.
 //  5. The rate limits count the call once, whatever lane serves it: the first run that reaches them. A rate
 //     limit's refusal is the call's answer, except when the flex run was refused only for its share of the deadline:
 //     the wait it needed is longer than that share. The call then continues on sync, which takes from the limits
@@ -69,7 +73,7 @@ func (a *API) callFlexFirst(ctx context.Context, in CallInput, lane string) *Cal
 	first := a.Call(ctx, fin)
 	left := ms(in.DeadlineMS) - time.Since(start)
 	onSync := first.Err != nil && (flexFallback(first.Err) || first.Resolved == nil && errors.Is(first.Err, core.ErrInvalid) ||
-		shareRateRefused(first, share, left))
+		shareRateRefused(first, share, left) || first.skipped && !first.reached)
 	if !onSync || left < p95 {
 		return first
 	}
@@ -83,6 +87,11 @@ func (a *API) callFlexFirst(ctx context.Context, in CallInput, lane string) *Cal
 	second.Rows = append(first.Rows[:len(first.Rows):len(first.Rows)], second.Rows...)
 	second.CostUSD = round9(first.CostUSD + second.CostUSD) // the answer's cost includes every billed attempt
 	second.FellBack = true
+	if second.Err != nil && second.skipped && !second.reached && first.reached && !route.SkipWins(first.Err) {
+		// Sync only skipped entries for the input's size, and flex failed for a reason that might let its vendor take
+		// the input: the call answers flex's failure, as the route engine answers such an error over a skip.
+		second.Err, second.Vendor, second.Budget, second.accountRefused = first.Err, first.Vendor, first.Budget, first.accountRefused
+	}
 	if first.counted {
 		second.RateWait, second.RateLimit, second.counted = first.RateWait, first.RateLimit, true
 	}
@@ -197,10 +206,10 @@ func shareRateRefused(res *CallResult, share, left time.Duration) bool {
 		rf.RetryAfter > share && rf.RetryAfter <= left
 }
 
-// servedLane is the lane of the call's last row: "flex" or "sync".
+// servedLane is the lane of the row the call ended on (endRow): "flex" or "sync".
 func servedLane(res *CallResult) string {
-	if n := len(res.Rows); n > 0 && res.Rows[n-1].Lane != "" {
-		return res.Rows[n-1].Lane
+	if row := endRow(res.Rows); row.Lane != "" {
+		return row.Lane
 	}
 	return core.LaneSync
 }
