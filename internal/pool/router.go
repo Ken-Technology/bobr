@@ -70,7 +70,9 @@ var _ core.Router = (*router)(nil)
 // queue_ms at most over all its runs, and runs maxPasses times at most, the last as configured. Its error
 // is the last run's, or, when that run sent nothing, the error of the last run that did, as the engine's is.
 // A member a copy left out, full or cooling down, that no run sent a try counts as open (route.Opened): it might
-// serve the call on a retry, so a field another vendor declined does not make the call answer 400.
+// serve the call on a retry, so a field another vendor declined does not make the call answer 400. A member whose
+// every entry the call's input estimate is over (max_input_tokens) counts as tried before each run: the engine skips
+// it on every run, so it is never a reason to run again, and never open.
 func (r *router) Do(ctx context.Context, snap *core.Snapshot, res *core.Resolved, h core.RouteHints,
 	send core.Send, onAttempt func(core.Attempt)) error {
 	if !hasPool(res.Model.Route) {
@@ -95,7 +97,7 @@ func (r *router) Do(ctx context.Context, snap *core.Snapshot, res *core.Resolved
 		if fresh && pass < maxPasses {
 			var err error
 			start := time.Now()
-			run, members, err = r.p.plan(ctx, snap, res, start.Add(queue), tr)
+			run, members, err = r.p.plan(ctx, snap, res, h.InputEstimate, start.Add(queue), tr)
 			queue -= time.Since(start)
 			if err != nil {
 				r.p.locked(func() { r.p.unreserveLocked(tr) })
@@ -103,6 +105,11 @@ func (r *router) Do(ctx context.Context, snap *core.Snapshot, res *core.Resolved
 				return r.inner.Do(ctx, snap, res, h, send, onAttempt)
 			}
 		}
+		tr.mu.Lock()
+		for _, m := range overInput(res, members, h.InputEstimate) {
+			tr.sent[m] = true // the engine skips it on every run: a run again would only skip it once more
+		}
+		tr.mu.Unlock()
 		err := r.inner.Do(ctx, snap, run, h, r.p.watch(members, send, tr), r.p.observe(members, tr, onAttempt))
 		r.p.locked(func() { r.p.unreserveLocked(tr) })
 		tr.mu.Lock()
@@ -143,6 +150,35 @@ func (r *router) Do(ctx context.Context, snap *core.Snapshot, res *core.Resolved
 	}
 }
 
+// overInput is the pool members of res's route that the input estimate n (RouteHints.InputEstimate) is over at every
+// entry of theirs (RouteVendor.OverInput): the route engine skips each such entry before the gate, on every run, so
+// the member can take no try of the call. byEntry maps each pool entry to its member.
+func overInput(res *core.Resolved, byEntry map[entry]*member, n int) []*member {
+	over, takes := map[*member]bool{}, map[*member]bool{}
+	for _, tier := range res.Model.Route {
+		if tier.Pool == nil {
+			continue
+		}
+		for _, rv := range tier.Vendors {
+			m := byEntry[entry{rv.Vendor, targetModel(res.ModelName, rv), rv.Credential}]
+			switch {
+			case m == nil:
+			case rv.OverInput(n):
+				over[m] = true
+			default:
+				takes[m] = true
+			}
+		}
+	}
+	var out []*member
+	for m := range over {
+		if !takes[m] {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
 // hasPool reports whether a tier of route is a pool.
 func hasPool(route []core.Tier) bool {
 	for _, t := range route {
@@ -164,10 +200,10 @@ func targetModel(model string, rv core.RouteVendor) string {
 
 // plan builds the route copy one run of a call goes with, and the members its targets map to. Each pool
 // tier keeps its members with room (spill); a tier whose members are all full is put back as configured.
-// When the first tier is a pool, the call first waits its turn for a free slot (take). It answers res
-// itself when every pool tier went back as configured. It writes nothing into res: the route's slices are
+// When the first tier is a pool, the call first waits its turn for a free slot (take) of a member whose entry takes
+// its input estimate n (RouteHints.InputEstimate). It answers res itself when every pool tier went back as configured. It writes nothing into res: the route's slices are
 // shared with the registry snapshot.
-func (p *Pool) plan(ctx context.Context, snap *core.Snapshot, res *core.Resolved, until time.Time, tr *tracker) (run *core.Resolved, byEntry map[entry]*member, err error) {
+func (p *Pool) plan(ctx context.Context, snap *core.Snapshot, res *core.Resolved, n int, until time.Time, tr *tracker) (run *core.Resolved, byEntry map[entry]*member, err error) {
 	defer func() {
 		if v := recover(); v != nil {
 			run, byEntry, err = nil, nil, fmt.Errorf("pool: panic while building the route: %v", v)
@@ -208,7 +244,7 @@ func (p *Pool) plan(ctx context.Context, snap *core.Snapshot, res *core.Resolved
 		}
 	})
 	tr.early = beforeLast(rt, tiers)
-	out, full := p.take(ctx, queueKey(tiers[0]), until, rt, tiers, tr)
+	out, full := p.take(ctx, queueKey(tiers[0]), n, until, rt, tiers, tr)
 	narrowed := false
 	for i := range out {
 		switch {
@@ -408,10 +444,14 @@ func queueKey(ms []*member) string {
 // as configured when none has. While every member cools down, a call whose wait (until) or deadline ends
 // before the first cool-down does goes on at once: waiting would end at the same open circuit.
 //
+// Only the members whose entry takes the call's input estimate n count (RouteVendor.OverInput): the route engine
+// skips the others before the gate, so their slots never serve the call. A call none of the first tier's members
+// takes neither waits nor reserves a slot: it goes on at once, to be skipped past them.
+//
 // A call that goes on with the pool's first tier reserves one of its slots, in tr, until the run's first
 // attempt: calls planned at the same moment, or woken by the same free slot, then see each other, instead
 // of all taking one slot the gate then refuses to all but one.
-func (p *Pool) take(ctx context.Context, key string, until time.Time, rt []core.Tier, tiers [][]*member, tr *tracker) (out []core.Tier, full []bool) {
+func (p *Pool) take(ctx context.Context, key string, n int, until time.Time, rt []core.Tier, tiers [][]*member, tr *tracker) (out []core.Tier, full []bool) {
 	me := &waiter{}
 	queued := false
 	defer func() {
@@ -425,6 +465,7 @@ func (p *Pool) take(ctx context.Context, key string, until time.Time, rt []core.
 		p.locked(func() {
 			now := p.now()
 			wake = time.Until(until)
+			takes := false // a member of the first tier takes the call's input
 			if rt[0].Pool != nil {
 				q := p.queues[key]
 				ahead := 0
@@ -434,7 +475,10 @@ func (p *Pool) take(ctx context.Context, key string, until time.Time, rt []core.
 						ahead = i
 					}
 				}
-				room, slots, cool, allCool := roomLocked(rt[0], tiers[0], now)
+				var room, slots int
+				var cool time.Duration
+				var allCool bool
+				room, slots, cool, allCool, takes = roomLocked(rt[0], tiers[0], n, now)
 				room -= p.reserved[key]
 				if allCool && (cool >= wake || pastDeadline(ctx, cool)) {
 					// The cool-down outlasts the call's wait or its deadline: waiting would only hold the call
@@ -444,7 +488,7 @@ func (p *Pool) take(ctx context.Context, key string, until time.Time, rt []core.
 				wake = min(wake, cool)
 				// While every member cools down, the tier as configured meets the gate's open circuit: the
 				// call waits for the cool-down to end, however many wait before it.
-				if room <= ahead && wake > 0 && ctx.Err() == nil && (queued || allCool || ahead < 4*slots) {
+				if takes && room <= ahead && wake > 0 && ctx.Err() == nil && (queued || allCool || ahead < 4*slots) {
 					if !queued {
 						if q == nil {
 							q = &queue{members: tiers[0], freed: make(chan struct{})}
@@ -468,7 +512,7 @@ func (p *Pool) take(ctx context.Context, key string, until time.Time, rt []core.
 				queued = false
 			}
 			out, full = buildLocked(rt, tiers, now)
-			if rt[0].Pool != nil && !full[0] && tr.key == "" {
+			if takes && !full[0] && tr.key == "" {
 				p.reserved[key]++
 				tr.key = key
 			}
@@ -494,10 +538,15 @@ func pastDeadline(ctx context.Context, d time.Duration) bool {
 
 // roomLocked is the free slots of a pool tier's members now (a member cooling down has none), their total
 // slots, how long until the first cool-down ends (a day when none does), and whether every member cools
-// down. p.mu is held.
-func roomLocked(tier core.Tier, ms []*member, now time.Time) (room, slots int, cool time.Duration, allCool bool) {
-	cool, allCool = 24*time.Hour, len(ms) > 0
+// down, counting only the members whose entry takes a call's input estimate n (RouteVendor.OverInput); takes
+// reports whether any does. p.mu is held.
+func roomLocked(tier core.Tier, ms []*member, n int, now time.Time) (room, slots int, cool time.Duration, allCool, takes bool) {
+	cool, allCool = 24*time.Hour, true
 	for j, m := range ms {
+		if tier.Vendors[j].OverInput(n) {
+			continue // the engine skips the entry: its slots never serve the call
+		}
+		takes = true
 		_, s := limitOf(m, *tier.Pool, tier.Vendors[j])
 		slots += s
 		if d := m.coolUntil.Sub(now); d > 0 {
@@ -507,7 +556,7 @@ func roomLocked(tier core.Tier, ms []*member, now time.Time) (room, slots int, c
 		allCool = false
 		room += max(0, s-m.inFlight)
 	}
-	return room, slots, cool, allCool
+	return room, slots, cool, allCool && takes, takes
 }
 
 // dequeueLocked takes me out of its queue (key), and wakes the calls behind it. p.mu is held.

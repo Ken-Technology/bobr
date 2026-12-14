@@ -6,6 +6,7 @@ package budget
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -88,7 +89,9 @@ var testPlanHook func(budget string, unreadable bool) error
 // error (a block), or runs inner on the planned copy of the route, with each attempt marked. When every
 // attempt failed, and the last one's failure lets the call try another vendor (its rule is not stop, or it
 // declined a field the caller set, or the engine skipped its entry for the input's size, either of which moves on
-// whatever the rule), it runs inner again on each route the plan held back (Later), in turn, marked over.
+// whatever the rule), it runs inner again on each route the plan held back (Later), in turn, marked over. A run
+// that only skipped entries for the input's size never replaces the error of an earlier run that reached a vendor
+// otherwise: that vendor might take the input, so the call answers its error, not context_length.
 //
 // When the plan held an entry back or dropped one, the error's Declined is ruled on by every attempt of the
 // call (route.Declines), not by the last run's alone: an entry a hard budget dropped counts as open, and so does
@@ -115,7 +118,9 @@ func (rt *router) Do(ctx context.Context, snap *core.Snapshot, r *core.Resolved,
 	if dropped {
 		declines.Open()
 	}
+	var tried error // the error of the last run that reported an attempt other than a skip for the input's size
 	run := func(c *core.Resolved, mark *core.BudgetMark) error {
+		reported, reached := false, false // the run reported an attempt; one the engine did not skip for the input's size
 		wrapped := func(a core.Attempt) {
 			if rank(a.Budget) < rank(mark) {
 				m := *mark
@@ -124,6 +129,7 @@ func (rt *router) Do(ctx context.Context, snap *core.Snapshot, r *core.Resolved,
 			if a.Err != nil {
 				declines.Add(a.Err)
 			}
+			reported, reached = true, reached || a.Err == nil || !a.Err.OverInput
 			last = &a
 			onAttempt(a)
 		}
@@ -131,7 +137,17 @@ func (rt *router) Do(ctx context.Context, snap *core.Snapshot, r *core.Resolved,
 		if mark != nil {
 			mctx = context.WithValue(ctx, routeMarkKey{}, mark)
 		}
-		return rt.inner.Do(mctx, snap, c, h, send, wrapped)
+		err := rt.inner.Do(mctx, snap, c, h, send, wrapped)
+		var ve *core.VendorError
+		switch {
+		case reached:
+			tried = err
+		case reported && tried != nil && errors.As(err, &ve) && ve.Kind == core.ErrContextLength:
+			// The run only skipped: an earlier run's vendor failed for another reason, so it might take the input,
+			// and its error stays the call's, as the engine keeps another attempt's error over a skip.
+			err = tried
+		}
+		return err
 	}
 	err := run(cp, mark)
 	for _, l := range later {

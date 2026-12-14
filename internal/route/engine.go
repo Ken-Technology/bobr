@@ -586,9 +586,11 @@ func (d *Declines) Apply(err error) error {
 // It carries Waited when a route vendor's retry_ms ran out in the call, whatever ended it. A run that tried nothing,
 // as every entry it reached had spent its retry_ms in an earlier run of the call, answers a timeout that says so.
 //
-// A skip for the input's size (VendorError.OverInput) is the call's error only when nothing else is: any other
-// attempt's error, sent or refused, wins, since that vendor might take the input. So a run whose every entry was
-// skipped for it answers context_length, as a vendor that refused the input itself would.
+// A skip for the input's size (VendorError.OverInput) loses to any error a retry can change, sent or refused, since
+// that vendor might take the input, and to a vendor's own answer, sent. It wins over a speed decline and over a
+// refusal made before sending (NotSent) of a kind no retry changes (settled), such as an adapter that cannot send the
+// call's shape: neither says anything about the input, which is what the caller has to change. So a run whose every
+// entry was skipped for it answers context_length, as a vendor that refused the input itself would.
 //
 // A speed decline (core.DeclineSpeed) is bobr's reading of a vendor's 4xx to a fast entry, made only to move the
 // call on to a standard tier. It is not the caller's error, so the call never answers it while another attempt
@@ -608,6 +610,9 @@ func (c *callErr) err() error {
 	if e == nil {
 		e = c.last
 	}
+	if c.over != nil && (e == nil && !c.skipped || e != nil && e.NotSent && settled(e.Kind)) {
+		e = c.over // nothing else, or a refusal before sending that no retry changes: the input is what to fix
+	}
 	if e == nil && c.speed != nil {
 		failed := *c.speed
 		failed.Kind, failed.Declined = core.ErrServer, ""
@@ -616,9 +621,6 @@ func (c *callErr) err() error {
 	if e == nil && c.skipped {
 		return &core.VendorError{Kind: core.ErrTimeout, Waited: true,
 			Message: "bobr: no try was made: the route's retry_ms ran out earlier in the call"}
-	}
-	if e == nil {
-		e = c.over // every entry the run reached was skipped for the input's size
 	}
 	if e == nil {
 		return &core.VendorError{Kind: core.ErrServer, Message: "bobr: no attempt was made"}

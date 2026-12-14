@@ -164,3 +164,40 @@ func TestInputLimitStopped(t *testing.T) {
 		t.Fatalf("err %v, sent %v, reported %d", err, f.sent, len(reported))
 	}
 }
+
+// TestInputLimitBeatsSettledRefusals: a skip loses only to an error a retry can change or to a vendor's own answer.
+// A refusal bobr or the adapter made before sending (NotSent) of a kind no retry changes, or a fast entry's speed
+// decline, says nothing about the input, so the skip's context_length answers: it points the caller at the input,
+// and a retry would not help. A vendor's own answer of a settled kind still wins.
+func TestInputLimitBeatsSettledRefusals(t *testing.T) {
+	refusals := map[string]*core.VendorError{
+		"unavailable":    {Kind: core.ErrUnavailable, NotSent: true, Message: "bobr: cannot send this shape"},
+		"privacy":        {Kind: core.ErrPrivacy, NotSent: true, Message: "bobr: no vendor meets the privacy requirement"},
+		"bad_request":    {Kind: core.ErrBadRequest, NotSent: true, Message: "bobr: cannot relay"},
+		"speed declined": {Kind: core.ErrUnavailable, Declined: core.DeclinedSpeed, HTTPStatus: 400, Message: "no fast mode"},
+	}
+	for name, refusal := range refusals {
+		for _, skipFirst := range []bool{false, true} {
+			f := &fakeSend{queue: map[string][]*core.VendorError{"v1": {refusal}}}
+			v1 := rv("v1")
+			v1.On = map[core.ErrorKind]core.Action{refusal.Kind: core.ActionNextTier} // bad_request stops by default
+			tiers := [][]core.RouteVendor{{v1}, {limited("v2", 100)}}
+			if skipFirst {
+				tiers = [][]core.RouteVendor{{limited("v2", 100)}, {v1}}
+			}
+			out := doInput(context.Background(), &gate{}, f, 500, tiers...)
+			var ve *core.VendorError
+			if !errors.As(out.err, &ve) || ve.Kind != core.ErrContextLength || ve.Declined != "" || !strings.Contains(ve.Message, "max_input_tokens of 100") {
+				t.Fatalf("%s, skip first %v: err %v", name, skipFirst, out.err)
+			}
+		}
+	}
+
+	// A vendor's own answer of a settled kind, with its HTTP status, is still the call's error.
+	f := &fakeSend{queue: map[string][]*core.VendorError{"v1": {{Kind: core.ErrUnavailable, HTTPStatus: 404, Message: "no such model"}}}}
+	out := doInput(context.Background(), &gate{}, f, 500, []core.RouteVendor{rv("v1")}, []core.RouteVendor{limited("v2", 100)})
+	var ve *core.VendorError
+	if !errors.As(out.err, &ve) || ve.Kind != core.ErrUnavailable || ve.HTTPStatus != 404 {
+		t.Fatalf("a vendor's 404, then a skip: err %v", out.err)
+	}
+}
