@@ -13,6 +13,7 @@ import {
   type ReactNode,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
 } from 'react';
@@ -108,8 +109,24 @@ export function Segmented<T extends string>({ value, options, onChange, iconOnly
 // Tabs are underline tabs; each is a link.
 export function Tabs<T extends string>({ value, tabs, className, ...rest }:
   { value: T; tabs: { value: T; label: string; href: string }[] } & HTMLAttributes<HTMLDivElement>) {
+  const row = useRef<HTMLDivElement>(null);
+  // A row narrower than its tabs scrolls sideways (a section's tabs on a phone): it shows the tab that is on,
+  // not only the first ones. By hand, since scrollIntoView would scroll the page under the header too. Again
+  // once the fonts are in, since a web font that loads late widens the tabs.
+  useLayoutEffect(() => {
+    const show = () => {
+      const on = row.current?.querySelector('.tab.on');
+      if (!row.current || !on) return;
+      const r = row.current.getBoundingClientRect();
+      const t = on.getBoundingClientRect();
+      if (t.right > r.right) row.current.scrollLeft += t.right - r.right;
+      else if (t.left < r.left) row.current.scrollLeft -= r.left - t.left;
+    };
+    show();
+    void document.fonts?.ready.then(show);
+  }, [value]);
   return (
-    <div {...rest} className={cx('tabs', className)}>
+    <div {...rest} ref={row} className={cx('tabs', className)}>
       {tabs.map((t) => (
         <a key={t.value} href={t.href} className={cx('tab', t.value === value && 'on')} aria-current={t.value === value ? 'page' : undefined}>
           {t.label}

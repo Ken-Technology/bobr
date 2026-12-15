@@ -36,3 +36,4 @@ export type RouteVendor = S['RouteVendor'];
 export type ThinkingLevel = S['ThinkingLevel'];
 export type Kind = S['Kind'];
 export type ObjectKind = S['ObjectKind'];
+export type ExportDocument = S['ExportDocument'];

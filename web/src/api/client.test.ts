@@ -46,6 +46,52 @@ describe('api client', () => {
     expect(seen[0].query.toString()).toBe('limit=5&model=small-1');
   });
 
+  it('asks for JSON on every read', async () => {
+    const seen = record(200, { ok: true });
+    await api.get('/x');
+    expect(seen[0].headers['Accept']).toBe('application/json');
+  });
+
+  it('getText sends its own Accept and the key, and answers the body as it is', async () => {
+    sessionStorage.setItem('bobr-key', 'bobr_k');
+    const seen: ApiRequest[] = [];
+    setTransport(async (req) => {
+      seen.push(req);
+      return { status: 200, body: 'kind: vendor\n' };
+    });
+    expect(await api.getText('/x', 'application/yaml', { limit: 5, skip: undefined })).toBe('kind: vendor\n');
+    expect(seen[0].method).toBe('GET');
+    expect(seen[0].headers['Accept']).toBe('application/yaml');
+    expect(seen[0].headers['Authorization']).toBe('Bearer bobr_k');
+    expect(seen[0].query.toString()).toBe('limit=5');
+  });
+
+  it('get and getText answer a 404 envelope as the same ApiError', async () => {
+    record(404, { error: { code: 'not_found', message: 'no such thing' } });
+    for (const read of [() => api.get('/x'), () => api.getText('/x', 'application/yaml')]) {
+      const e = (await read().catch((x: unknown) => x)) as ApiError;
+      expect(e).toBeInstanceOf(ApiError);
+      expect([e.status, e.code, e.message]).toEqual([404, 'not_found', 'no such thing']);
+    }
+  });
+
+  it('getText tells the listeners about a 401, as get does', async () => {
+    const fn = vi.fn();
+    const off = onUnauthorized(fn);
+    record(401, { error: { code: 'unauthorized', message: 'missing API key' } });
+    const e = (await api.getText('/admin/v1/export', 'application/yaml').catch((x: unknown) => x)) as ApiError;
+    expect([e.status, e.code]).toEqual([401, 'unauthorized']);
+    expect(fn).toHaveBeenCalledTimes(1);
+    off();
+  });
+
+  it('asks for no type on a write: only reads name one', async () => {
+    const seen = record(200, {});
+    await api.send('POST', '/x', { a: 1 });
+    await api.sendText('PUT', '/x', 'a', 'text/plain');
+    expect(seen.map((r) => r.headers['Accept'])).toEqual([undefined, undefined]);
+  });
+
   it('reads an empty answer as undefined', async () => {
     record(204, undefined);
     expect(await api.send('POST', '/auth/logout')).toBeUndefined();

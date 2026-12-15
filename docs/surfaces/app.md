@@ -40,7 +40,7 @@ The footer of the sidebar shows who you are and your role, the light or dark the
 
 ## The screens
 
-The sidebar lists five sections, Spend, Operations, Models, Evals and Calls, with Settings as the fixed link at its foot. Each section opens on a header with its tabs, and a tab with parts of its own shows them as a second row under the header. Every screen reads with the role `read`; on Keys and agents, only an admin sees which callers are API keys and agents.
+The sidebar lists five sections, Spend, Operations, Models, Evals and Calls, with Settings as the fixed link at its foot; Settings' tabs end with Export. Each section opens on a header with its tabs, and a tab with parts of its own shows them as a second row under the header. Every screen reads with the role `read`; on Keys and agents, only an admin sees which callers are API keys and agents.
 
 | Section > tab | What it shows | What you can do there |
 | -- | -- | -- |
@@ -66,6 +66,7 @@ The sidebar lists five sections, Spend, Operations, Models, Evals and Calls, wit
 | Settings > Access | the members, each an email or anyone at a domain, with their roles; on a server that signs in with keys only, a note that the members apply once single sign-on is set up. API keys and connected agents stay under Spend > Keys and agents | an admin edits the members, in the same editor as the settings |
 | Settings > Notifications | two parts: Alert rules, the project's alerts and their state; and Channels, where notifications go (moved here from Observability) | open an alert: its rule, a 24-hour chart against its threshold and its events; mute, disable or edit it. Send a test to a channel; an admin adds, edits and deletes channels |
 | Settings > Integrations | two parts: Exporters, where bobr sends each call as spans, with each exporter's health today; and Ingest, what apps that skip the gateway send it | send a test to an exporter; an admin adds, edits and deletes them and sets the trace link |
+| Settings > Export | what the project's registry holds, kind by kind | download it as the YAML file `bobr export` writes |
 
 Two old addresses redirect: `#/agents` opens Spend > Keys and agents > Connect an agent (`#/keys/connect`), and `#/observability/channels` opens Settings > Notifications > Channels (`#/channels`). Every other address stays where it was.
 
