@@ -79,3 +79,37 @@ func TestStartRunDryRun(t *testing.T) {
 		t.Fatalf("a start opened %d test spend counters, want 1", n)
 	}
 }
+
+// TestStartRunDryRunCountsWhatAStartScores: on each split, a preview's cases are the cases a start of the same request
+// then scores, and its items are those cases times its candidates times its repeats.
+func TestStartRunDryRunCountsWhatAStartScores(t *testing.T) {
+	const n = 10 // c09 is the one holdout case (core.CaseSplit)
+	e := rtEnv(t, n)
+	total := 0
+	for _, split := range []string{core.SplitDev, core.SplitHoldout} {
+		req := `{"suite":"smoke","candidates":["stable","variant:default"],"split":"` + split + `"}`
+		resp, body := e.Srv.Do(t, "POST", "/admin/v1/eval/runs?dry_run=true", req)
+		dsWant(t, split+" preview", resp, body, http.StatusOK)
+		pv := dsDecode[core.EvalRunPreview](t, body)
+		if pv.Run.Split != split || pv.Items != pv.Tested.Cases*2*pv.Run.Repeats {
+			t.Errorf("%s preview: split %s, %d items for %d cases x 2 x %d", split, pv.Run.Split, pv.Items, pv.Tested.Cases, pv.Run.Repeats)
+		}
+		if pv.Tested.Cases == 0 || pv.Tested.Cases == n {
+			t.Fatalf("%s preview: %d of %d cases; the test needs cases on both splits", split, pv.Tested.Cases, n)
+		}
+		total += pv.Tested.Cases
+
+		resp, body = e.Srv.Do(t, "POST", "/admin/v1/eval/runs", req)
+		dsWant(t, split+" start", resp, body, http.StatusCreated)
+		id := dsDecode[core.EvalRun](t, body).ID
+		e.Wait(t, id)
+		resp, body = e.Srv.Do(t, "GET", "/admin/v1/eval/runs/"+id, "")
+		dsWant(t, split+" run", resp, body, http.StatusOK)
+		if got := dsDecode[core.EvalRunDetail](t, body); got.Tested == nil || got.Tested.Cases != pv.Tested.Cases {
+			t.Errorf("%s: the preview counted %d cases, the start scored %+v", split, pv.Tested.Cases, got.Tested)
+		}
+	}
+	if total != n {
+		t.Errorf("the dev and holdout previews counted %d cases, want the dataset's %d", total, n)
+	}
+}

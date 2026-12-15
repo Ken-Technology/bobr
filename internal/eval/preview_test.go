@@ -70,3 +70,29 @@ func TestPreviewWritesNothing(t *testing.T) {
 		}
 	}
 }
+
+// TestPreviewRefusesACapAboveTheRunCap: a change key's preview with a cap above tests.run_cap_usd is refused as its
+// start is, forbidden, and opens no counter; an admin's preview keeps the cap it asked for.
+func TestPreviewRefusesACapAboveTheRunCap(t *testing.T) {
+	ctx := context.Background()
+	e := spendEnv(t, 1, map[string]any{"run_cap_usd": 5})
+	svc := e.Srv.Parts.Evals.(*eval.Service)
+	p := core.Principal{Project: e.Srv.Project, Name: "dev", Kind: "key", Role: core.RoleChange}
+	in := core.StartRun{Suite: "smoke", Candidates: []string{"stable"}, CapUSD: 6}
+
+	_, perr := svc.Preview(ctx, p, in)
+	_, serr := svc.Start(ctx, p, in)
+	if perr == nil || serr == nil || perr.Error() != serr.Error() || !errors.Is(perr, core.ErrForbidden) {
+		t.Errorf("a change key's cap above the run cap: preview %v, start %v, want the same forbidden error", perr, serr)
+	}
+	p.Role = core.RoleAdmin
+	run, err := svc.Preview(ctx, p, in)
+	if err != nil || run.CapUSD != 6 {
+		t.Fatalf("an admin's preview with cap 6: %+v %v", run, err)
+	}
+	var counters int
+	if err := e.Srv.Store.Pool().QueryRow(ctx, `SELECT count(*) FROM test_spend_runs WHERE project = $1`,
+		e.Srv.Project).Scan(&counters); err != nil || counters != 0 {
+		t.Errorf("previews opened %d test spend counters (%v), want 0", counters, err)
+	}
+}

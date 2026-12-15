@@ -292,3 +292,18 @@ func evalGoBin() string {
 	}
 	return "go"
 }
+
+// TestEvalRunTakesNoDryRun: only bobr eval start previews; bobr eval run always runs, so it refuses --dry-run and starts
+// nothing.
+func TestEvalRunTakesNoDryRun(t *testing.T) {
+	e := evaltest.Start(t)
+	e.Dataset(t, "gold", "support.reply", evaltest.Cases(1)...)
+	e.Suite(t, "smoke", "gold", core.ScorerSpec{Name: "good", Type: core.ScorerRegex, Pattern: "^GOOD"})
+	out, errOut, code := e.Srv.CLI(t, "eval", "run", "--suite", "smoke", "--candidate", "stable", "--dry-run")
+	if code == 0 || !strings.Contains(errOut, "dry-run") {
+		t.Errorf("eval run --dry-run: exit %d, stdout %q, stderr %q; want a refusal naming dry-run", code, out, errOut)
+	}
+	if list := e.Srv.MustCLI(t, "eval", "list", "--json"); strings.Contains(list, `"id"`) {
+		t.Errorf("after eval run --dry-run, eval list printed %s, want no run", list)
+	}
+}
