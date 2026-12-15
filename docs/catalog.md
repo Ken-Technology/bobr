@@ -160,7 +160,7 @@ fake-a  swift-1  acme/swift-1  offer       -
 fake-a  swift-2  acme/swift-2  offer       -
 ```
 
-In the app, a vendor's page (`#/vendors/<name>`) shows the same list: each id with the identity it matched, the project's models that route to it on that vendor, when bobr first saw it, and whether it is new (first seen in the last 7 days) or gone. Its Prices card says the `catalog` block in words.
+In the app, a vendor's page (`#/vendors/<name>`) shows the vendor's ids as [What a vendor lists](upstream.md#what-a-vendor-lists) says, and adds models from them; the identity each id matched is in `bobr catalog listings`. Its Prices card says the `catalog` block in words.
 
 A vendor key goes only to that vendor's base URL, the way its calls send it, and no error text holds it. A vendor whose secret is not a header key (another auth mode, a service account), or that is on a platform, is not listed: its secret is never sent as a key. A vendor whose list fails is counted in the run's `failed_vendors`, and its listings stay as they were.
 
@@ -248,6 +248,8 @@ Accepting a `guard` item runs its source again with the guards skipped, then acc
 ## The review queue
 
 This section lists what bobr will not decide alone, and how a person decides it.
+
+Each open item also shows in [the inbox](inbox.md) as a `catalog_review` item. Dismissing it there hides it from the inbox only; the item stays open here.
 
 | Kind | Opens when | Scope |
 | -- | -- | -- |
@@ -425,6 +427,8 @@ This report does not move or revert swift. Undo the move: bobr family revert swi
 ## Notices
 
 This section lists the notices, how to read them, and how they reach a person.
+
+A family the catalog moved on its own also shows in [the inbox](inbox.md) as a `family_move` item, applied automatically, with undo.
 
 The types:
 

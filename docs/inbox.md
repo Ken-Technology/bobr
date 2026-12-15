@@ -1,0 +1,92 @@
+---
+test: none
+---
+
+# The inbox
+
+The inbox is one list of what needs a person's decision in a project, and of what bobr did on its own. bobr fills it from what it already tracks: the catalog's review queue, the families that follow the latest version, price changes and new models at your vendors, retirements, failing vendor keys, budgets near their limit, firing alerts, undecided eval gates and judges that need labels. The web app opens on it; the CLI and the MCP tools read and act on the same list.
+
+## What an item says
+
+Each item has:
+
+- `kind` and `group`: what it is about, and the tab it shows under (`models`, `vendors`, `spend`, `quality` or `config`).
+- `title`: one plain sentence, such as `fake-a lists small-1-1214, and no catalog model matches it.`
+- `subject`: the one object it is about, such as a model, a vendor, a family or an alert, and `touches`: what acting on it would change, such as the operations that name a family.
+- `actions`: what you can do with it, the main one first.
+- `id`: its key. The id says what changed, so it stays the same while the cause lasts, and a new change gets a new id.
+
+## Kinds
+
+| Kind | Group | Shows when | Actions |
+| -- | -- | -- | -- |
+| `price_change` | models | a vendor's price for a model in use changed | `apply_price`, `dismiss`, and `follow_price` when a person set the price |
+| `new_version` | models | a vendor lists a newer version of a model in use | `review_switch`, `add_model`, `dismiss` |
+| `new_model` | vendors | a vendor lists a model it did not list before | `add_model`, `dismiss` |
+| `limits_change` | models | a model's context window, max output or features changed (not listed yet) | - |
+| `retiring` | models | a model in use retires on a known date | `review_switch`, `dismiss` |
+| `gone` | models | a vendor no longer lists a model in use | `review_switch`, `dismiss` |
+| `catalog_review` | models | an item of the catalog's [review queue](catalog.md#the-review-queue) is open | `open`, `dismiss` |
+| `family_move` | models | a family set to follow the latest version moved on its own in the last 30 days | `undo` |
+| `source_failing` | vendors | a catalog source or a vendor's list keeps failing | `open`, `dismiss` |
+| `vendor_key` | vendors | a vendor answers bobr's calls with an authentication error | `open`, `dismiss` |
+| `price_drift` | spend | what a vendor reports it charged drifts from its list price | `open`, `dismiss` |
+| `budget` | spend | a budget is near or over its limit | `open`, `dismiss` |
+| `alert` | quality | an alert is firing | `open`, `dismiss` |
+| `eval_gate` | quality | an eval run's gate could not decide | `open`, `dismiss` |
+| `judge_labels` | quality | a judge needs more labels before it can gate | `open`, `dismiss` |
+| `thinking_level` | config | an operation asks for a thinking level its model does not take (not listed yet) | - |
+
+The actions above are an open item's. An item bobr applied on its own, or a person applied, offers `undo` in their place when it wrote a change, and keeps `review_switch` when it had it. A dismissed or undone item offers nothing.
+
+The server carries out `apply_price`, `follow_price`, `add_model` and `undo` (`POST /admin/v1/inbox/act`) and `dismiss` (`POST /admin/v1/inbox/dismiss`). The other three are the web app's: `open` opens the item's subject, `review_switch` opens Replace with the new version chosen, and `fix_levels` opens the operations to fix.
+
+## States
+
+A person sees three states:
+
+- `open`: needs you.
+- `auto_applied`: bobr applied it on its own, such as a family that moved to a newer version. The counts show the ones of the last 7 days.
+- `dismissed`: a person dismissed it.
+
+The server keeps two more: `applied`, an item a person applied from the inbox, and `undone`, an applied item a person undid.
+
+The counts cover the whole project, whatever `state` and `kind` a list asks for.
+
+## Where items come from
+
+Items of `price_change`, `new_version`, `new_model` and `limits_change` are stored when bobr detects them. Every other kind is derived: bobr computes it when the inbox is read, from the table that holds its cause (the review queue, the alerts, the budgets, the eval runs and the rest), at most every 20 seconds per project. A derived item shows while its cause lasts and leaves on its own when the cause ends: an alert that stops firing leaves the inbox. When one kind cannot be read, the list names it in `unavailable` and still answers every other kind.
+
+## Dismiss and undo
+
+Dismissing hides an item, all or none for up to 200 ids. It changes no config, so it writes no change row and takes no note. A dismissed item does not come back while its id lasts; a new change of the same cause gets a new id and shows. Restoring a dismissed item (`undo: true`, or `bobr inbox dismiss --undo`) opens a stored item again, and lets a derived item show again while its cause lasts.
+
+Acting on an item writes through the audited path, as any change to the registry does: it needs the `change` role (and `admin` where the object routes need it, such as for a locked family), and its change row says who and why. Over the API the note (`X-Bobr-Reason`) is optional on this route: with none, the change says what the action did, such as `apply the new fake-a price to small-1 (from the inbox)`.
+
+- `apply_price` makes the item's new price what calls at its vendor bill on its model. A price a person set stays marked as set by a person. Other vendors' bills never change.
+- `follow_price` does the same and marks the price as the catalog's, so the catalog keeps it current from now on.
+- `add_model` adds the model the vendor lists. A newer version copies the model it replaces; its price is marked as copied until a catalog lists one.
+- `undo` reverts what an applied item changed, newest change first, each as a change marked as a revert. For a `family_move`, it moves the family back. An undone item never opens again. One change can apply several items (an automatic price change of one model at two vendors is one change): undoing one of them marks all of them undone. An item whose change was already reverted elsewhere, such as with `POST /admin/v1/changes/{id}/revert`, answers `conflict`: there is nothing to undo.
+
+## The CLI and the MCP tools
+
+| Command | MCP tool | What it does |
+| -- | -- | -- |
+| `bobr inbox list` | `inbox_list` | the counts, then one line per item, newest first; `--state`, `--kind` (repeat for more), `--limit`, `--cursor` |
+| `bobr inbox dismiss` | `inbox_dismiss` | dismiss items, all or none; `--id` (repeat for more) and `--undo` to restore |
+| `bobr inbox apply <id>` | `inbox_apply` | apply a `price_change` item's new price |
+| `bobr inbox follow-price <id>` | `inbox_follow_price` | apply a `price_change` item's new price and let the catalog keep it current; offered when a person set the price |
+| `bobr inbox add-model <id>` | `inbox_add_model` | add the model a `new_version` or `new_model` item names |
+| `bobr inbox undo <id>` | `inbox_undo` | revert what an applied item changed |
+
+The four commands that act are audited writes: each takes the note flag every write takes, `--on-behalf-of` and `--dry-run`.
+
+```text
+$ bobr inbox list
+2 need you, 2 applied automatically this week
+KIND            TITLE                                                                      ACTIONS               ID
+price_change    fake-a lowered the price of small-1: input $3 -> $2.4 per million tokens.  apply_price, dismiss  price_change:small-1:fake-a:3f9a0c1b2d4e
+catalog_review  fake-a lists small-1-1214, and no catalog model matches it.                open, dismiss         catalog_review:12
+```
+
+The routes are `GET /admin/v1/inbox`, `POST /admin/v1/inbox/dismiss` and `POST /admin/v1/inbox/act`; the API reference has their fields.

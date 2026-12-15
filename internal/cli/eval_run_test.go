@@ -98,6 +98,17 @@ func TestEvalRunCommand(t *testing.T) {
 			t.Errorf("eval show printed %q, want it to hold %q", human, want)
 		}
 	}
+	// The result leads: a lone candidate of a suite with no min has none, and the gate's lines say why.
+	lines := strings.Split(human, "\n")
+	result := []string{
+		"result: variant:default has no result: the run has no other candidate and the suite sets no min.",
+		"  why: the run is on split dev; the gate reads holdout",
+		"  why: the run has no other candidate and the suite sets no min",
+	}
+	if len(lines) <= len(result)+1 || strings.Join(lines[1:len(result)+1], "\n") != strings.Join(result, "\n") ||
+		!strings.HasPrefix(lines[len(result)+1], "tested: ") {
+		t.Errorf("eval show printed\n%s\nwant its first line followed by\n%s\nthen the tested line", human, strings.Join(result, "\n"))
+	}
 	if list := srv.MustCLI(t, "eval", "list"); !strings.Contains(list, run.ID) || !strings.Contains(list, "1.000") {
 		t.Errorf("eval list printed %q", list)
 	}
