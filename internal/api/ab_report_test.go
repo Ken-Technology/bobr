@@ -349,3 +349,24 @@ func TestReportResultAndSent(t *testing.T) {
 		t.Fatalf("fresh: result %+v, arms %+v; want both", fresh.Result, fresh.Arms)
 	}
 }
+
+// TestResultOnlyOnTheReportRoute: only the report route answers the result. The experiment list keeps its row
+// (the stored report's verdict and primary) and the experiment its phases and events, with no result in either.
+func TestResultOnlyOnTheReportRoute(t *testing.T) {
+	srv := reportSlice(t, noReportJob(nil))
+	reportCalls(t, srv, 8)
+	rep := getReport(t, srv, "") // stores the report
+	if rep.Result == nil {
+		t.Fatal("the report route answered no result")
+	}
+	for _, path := range []string{"/admin/v1/experiments", "/admin/v1/experiments/draft-concise"} {
+		resp, body := srv.Do(t, "GET", path, "")
+		if resp.StatusCode != http.StatusOK || strings.Contains(string(body), `"result"`) || strings.Contains(string(body), `"sent"`) {
+			t.Errorf("%s: %d %s; want no result and no sent", path, resp.StatusCode, body)
+		}
+	}
+	list := listBody(t, srv, "")
+	if len(list) != 1 || list[0].Verdict == nil || list[0].Verdict.Status != rep.Verdict.Status || list[0].Primary == nil {
+		t.Errorf("list %+v, want draft-concise with the stored report's verdict %s and primary", list, rep.Verdict.Status)
+	}
+}

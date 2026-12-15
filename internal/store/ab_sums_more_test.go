@@ -115,6 +115,44 @@ func TestArmSent(t *testing.T) {
 	}
 }
 
+// TestArmSentOrder: groups with as many calls come by model, then thinking level, prompt and version; a draft
+// (version 0) is a group of its own beside a released version of the same prompt; a call's group is its last
+// attempt's even when an earlier attempt sent another prompt version.
+func TestArmSentOrder(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	sent := func(r core.CallRow, model string, thinking core.ThinkingLevel, prompt string, version int64) core.CallRow {
+		r.Model, r.ThinkingSent, r.PromptName, r.PromptVersion = model, thinking, prompt, version
+		return r
+	}
+	retried := core.NewID()
+	first := sent(sumsRow(retried, 1, "default", "a5", 5, 0.001), "m-b", core.ThinkingHigh, "support-reply", 2)
+	first.Status = "error"
+	rows := []core.CallRow{
+		sent(sumsRow(core.NewID(), 1, "default", "a1", 1, 0.001), "m-b", "", "support-reply", 0),
+		sent(sumsRow(core.NewID(), 1, "default", "a2", 2, 0.001), "m-b", "", "support-reply", 1),
+		sent(sumsRow(core.NewID(), 1, "default", "a3", 3, 0.001), "m-a", core.ThinkingLow, "", 0),
+		sent(sumsRow(core.NewID(), 1, "default", "a4", 4, 0.001), "m-b", core.ThinkingLow, "", 0),
+		first,
+		sent(sumsRow(retried, 2, "default", "a5", 5.5, 0.001), "m-a", core.ThinkingLow, "", 0),
+	}
+	insertRows(t, st, rows...)
+
+	got, err := st.ArmSent(ctx, "demo", sumsQuery(core.UnitUnit))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string][]core.ArmSent{"default": {
+		{Model: "m-a", Thinking: core.ThinkingLow, Calls: 2},
+		{Model: "m-b", Prompt: "support-reply", Calls: 1},
+		{Model: "m-b", Prompt: "support-reply", PromptVersion: 1, Calls: 1},
+		{Model: "m-b", Thinking: core.ThinkingLow, Calls: 1},
+	}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("sent = %+v,\nwant %+v", got, want)
+	}
+}
+
 // TestLatencySample: per unit, the call latencies (first start to last end) and the ttft of streamed ok calls
 // only; with a cap, the units of smallest SHA-256, the same ones every time, sorted by name.
 func TestLatencySample(t *testing.T) {

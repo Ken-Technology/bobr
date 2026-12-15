@@ -8,6 +8,8 @@ import (
 	"math"
 	"strings"
 	"testing"
+
+	"github.com/Ken-Technology/bobr/internal/core"
 )
 
 func TestReportEvidence(t *testing.T) {
@@ -73,5 +75,19 @@ func TestCallCount(t *testing.T) {
 		if got := callCount(n); got != want {
 			t.Errorf("callCount(%d) = %q, want %q", n, got, want)
 		}
+	}
+}
+
+// TestPrintSentDraft: a prompt with no version is a draft, a call with no model says so, and a thinking level shows
+// only when one was sent.
+func TestPrintSentDraft(t *testing.T) {
+	var out bytes.Buffer
+	arms := []core.ArmSummary{{Variant: "default", Calls: 3, Sent: []core.ArmSent{
+		{Model: "small-1", Prompt: "support-reply", Calls: 2}, {Prompt: "support-reply", PromptVersion: 7, Calls: 1}}}}
+	if err := printSent(&out, arms); err != nil {
+		t.Fatal(err)
+	}
+	if want := "default sent: small-1, prompt support-reply draft - 2 calls; no model, prompt support-reply v7 - 1 call\n"; out.String() != want {
+		t.Errorf("printed %q, want %q", out.String(), want)
 	}
 }

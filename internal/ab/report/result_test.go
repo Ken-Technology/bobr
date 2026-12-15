@@ -4,6 +4,7 @@
 package report
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -129,6 +130,67 @@ func TestThousands(t *testing.T) {
 	for n, want := range map[int64]string{0: "0", 999: "999", 1000: "1,000", 1234567: "1,234,567", -1200: "-1,200", -120: "-120"} {
 		if got := thousands(n); got != want {
 			t.Errorf("thousands(%d) = %q, want %q", n, got, want)
+		}
+	}
+}
+
+// TestResultArm: the arm the result is about when it is not the first treatment: the winner wherever it stands,
+// the first equivalent treatment when no arm wins, and the first broken guardrail in report order. A guardrail on
+// a metric the report has no result for keeps its limit positive, as the alerts write it.
+func TestResultArm(t *testing.T) {
+	undecided := rel(cmpOf("b", core.VerdictUndecided, 0.004, -0.01, 0.018), 0.025, 0.008, -0.02, 0.036)
+	better := rel(cmpOf("c", core.VerdictBetter, 0.02, 0.005, 0.035), 0.025, 0.041, 0.010, 0.072)
+	worse := rel(cmpOf("b", core.VerdictWorse, -0.015, -0.026, -0.004), 0.05, -0.03, -0.052, -0.008)
+	equivalent := rel(cmpOf("c", core.VerdictEquivalent, 0.001, -0.01, 0.012), 0.05, 0.002, -0.020, 0.024)
+
+	guard := resultReport(better, undecided)
+	guard.Guardrails = []core.GuardrailResult{
+		{Metric: "error_rate", MaxWorse: 0.02, Variant: "b", Change: f(0.01), Broken: false},
+		{Metric: "latency_ms", MaxWorse: 25, Variant: "c", Change: f(40), Low: f(31), High: f(49), Broken: true},
+		{Metric: "error_rate", MaxWorse: 0.02, Variant: "b", Change: f(0.25), Broken: true},
+	}
+
+	for _, c := range []struct {
+		name, arm string
+		r         *core.Report
+		want      string
+	}{
+		{"winner second", "c", resultReport(undecided, better),
+			"c is better than control ctl on reply_rate: +4.1% (97.5% interval +1.0% to +7.2%). Other arms: b undecided."},
+		{"equivalent second, no winner", "c", resultReport(worse, equivalent),
+			"No arm beats control ctl: c is equivalent on reply_rate but not shown to be cheaper per call. Other arms: b worse."},
+		{"first broken guardrail", "c", redecide(guard),
+			"Guardrail broken: c made latency_ms worse than control ctl by more than its guardrail allows: +40, limit +25."},
+	} {
+		res := Result(c.r)
+		if res.Sentence != c.want || res.Arm != c.arm {
+			t.Errorf("%s: arm %q, sentence\n %q\nwant arm %q,\n %q", c.name, res.Arm, res.Sentence, c.arm, c.want)
+		}
+	}
+
+	leak := resultReport(better)
+	leak.SplitCheck = core.SplitCheck{Status: core.SplitLeak, LeakUnits: 1}
+	if got, want := Result(redecide(leak)).Sentence, "Untrustworthy: 1 unit reached an arm of weight 0, so no number on this report counts until the callers are checked."; got != want {
+		t.Errorf("one leaked unit: %q, want %q", got, want)
+	}
+	leak.SplitCheck.LeakUnits = 1200
+	if got := Result(redecide(leak)).Sentence; !strings.HasPrefix(got, "Untrustworthy: 1,200 units reached") {
+		t.Errorf("1200 leaked units: %q, want 1,200 units", got)
+	}
+}
+
+// TestIntervalName: the interval is named by the comparison's own level, so three treatments at alpha 0.05 read
+// 98.3%; an alpha outside (0, 1) names no level.
+func TestIntervalName(t *testing.T) {
+	for alpha, want := range map[float64]string{0.05: "95% interval", 0.025: "97.5% interval", 0.05 / 3: "98.3% interval",
+		0.1: "90% interval", 0: "interval", 1: "interval"} {
+		if got := intervalName(alpha); got != want {
+			t.Errorf("intervalName(%v) = %q, want %q", alpha, got, want)
+		}
+	}
+	for v, want := range map[float64]string{0.041: "+4.1%", -0.0001: "+0.0%", -0.03: "-3.0%", 0: "+0.0%"} {
+		if got := pct(v); got != want {
+			t.Errorf("pct(%v) = %q, want %q", v, got, want)
 		}
 	}
 }
