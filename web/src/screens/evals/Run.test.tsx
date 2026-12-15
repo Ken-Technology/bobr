@@ -3,13 +3,14 @@
 
 import { describe, expect, it } from 'vitest';
 import { screen, within } from '@testing-library/react';
-import { api, setTransport } from '../../api/client';
+import { api, ApiError, setTransport } from '../../api/client';
 import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
 import { renderWithApp } from '../../test/render';
-import type { EvalRunDetail, PairedDiff, RunDiff, RunTested, RunVerdict } from './evals';
+import type { EvalRunDetail, PairedDiff, RunDiff, RunList, RunTested, RunVerdict } from './evals';
 import { fixtures, runs } from './fixtures';
 import { runTested } from './fixtures.tested';
 import { runVerdicts } from './fixtures.verdicts';
+import { runHref } from './RunState';
 
 const at = (hash: string, routes: FixtureRoute[] = []) => renderWithApp({ hash, routes: [...routes, ...fixtures] });
 const diffAnswer = (body: RunDiff): FixtureRoute => ({ method: 'GET', path: '/admin/v1/eval/runs/run-q2/diff', reply: () => ({ body }) });
@@ -131,5 +132,53 @@ describe('the run fixtures', () => {
       expect('verdicts' in got).toBe(false);
       expect('tested' in got).toBe(false);
     });
+  });
+});
+
+describe('a run: what the split keeps', () => {
+  const verdict: RunVerdict = {
+    candidate: 'variant:concise', role: 'candidate', result: 'passed', against: 'baseline', baseline: 'variant:default',
+    n: 33, score: 1, low: 0.898, high: 1, min_n: 20, sentence: 'variant:concise passed.', reasons: [],
+  };
+  const tested: RunTested = { split: 'dev', cases: 34, repeats: 1, item_pass: 0.5, checks: [], sides: [] };
+
+  // RunState moved out of the runs list; the header still shows a failed run's status, stop reason and all.
+  it("shows a failed run's status and stop reason in the header", async () => {
+    const failed = { ...runs['run-q1'], status: 'failed', stop_reason: 'spend cap reached' };
+    at('#/evals/runs/run-q1', [{ method: 'GET', path: '/admin/v1/eval/runs/run-q1', reply: () => ({ body: failed }) }]);
+    const header = (await screen.findByRole('heading', { level: 1 })).closest('header') as HTMLElement;
+    const status = await within(header).findByText('failed: spend cap reached');
+    expect(status.closest('.st')?.className).toContain('fail');
+  });
+
+  // A server that answers verdicts and what was tested must not break the page before the sections that
+  // draw them land: the facts, the cases and the numbers are all still there.
+  it('draws the page whole for a run whose detail carries verdicts and what it tested', async () => {
+    await withParts('run-q2', [verdict], tested, async () => {
+      at('#/evals/runs/run-q2');
+      expect(await screen.findByRole('heading', { name: 'Candidates' })).toBeTruthy();
+      expect(screen.getByRole('heading', { name: 'Cases' })).toBeTruthy();
+      expect(screen.getByText('split dev')).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    });
+  });
+
+  it('answers an unknown run with a worded 404, and lists runs without the detail fields', async () => {
+    setTransport(fixtureTransport(fixtures));
+    const err = await api.get('/admin/v1/eval/runs/nope').catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ApiError);
+    expect((err as ApiError).status).toBe(404);
+    expect((err as ApiError).message).toBe('no run nope');
+    await withParts('run-q2', [verdict], tested, async () => {
+      const list = await api.get<RunList>('/admin/v1/eval/runs');
+      const q2 = list.runs.find((r) => r.id === 'run-q2')!;
+      expect('verdicts' in q2).toBe(false);
+      expect('tested' in q2).toBe(false);
+    });
+  });
+
+  it("keeps a run's address and its case's", () => {
+    expect(runHref('run-q2')).toBe('#/evals/runs/run-q2');
+    expect(runHref('run q2', 'c/12')).toBe('#/evals/runs/run%20q2?case=c%2F12');
   });
 });
