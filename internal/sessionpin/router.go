@@ -64,10 +64,9 @@ func New(inner core.Router, clock core.Clock) *Router {
 // operation's flag, or a zdr requirement) is pinned as any other, but gets no session prompt-cache key.
 //
 // A pin outlives a full minute at its entry: when the bucket of the entry's rate limit at entry refuses the try
-// (VendorError.EntryRate), or a pool left the entry out of the call because that bucket was full at the call's
-// start (RouteHints.RateFull), the call is served elsewhere with the pin kept and no entry pinned for it, and the
-// next call tries the pinned entry first again. An entry max_input_tokens left out has left the route like any
-// other: a session's input only grows, so the pin moves to the entry that serves the call.
+// (VendorError.EntryRate), the call is served elsewhere with the pin kept and no entry pinned for it, and the next
+// call tries the pinned entry first again. An entry max_input_tokens left out has left the route like any other: a
+// session's input only grows, so the pin moves to the entry that serves the call.
 //
 // tenancy: on a route with a tenant-key entry, an operator entry is never pinned and a pin on one is
 // dropped. The operator's key serves such a call only when the tenant's key failed in that call (fallback
@@ -92,17 +91,13 @@ func (r *Router) Do(ctx context.Context, snap *core.Snapshot, res *core.Resolved
 	var orig []int // the original tier of each tier of the route the inner router gets; nil means the same
 	keyed := onTenantKey(res.Model.Route)
 	had, pinned := r.lookup(pinKey)
-	var kept atomic.Bool // the pinned entry was left out of this call alone: the pin stays, and nothing is pinned
+	var kept atomic.Bool // the pinned entry's rate limit at entry was full for this call: the pin stays, and nothing is pinned
 	if pinned {
 		i, j := findVendor(res.Model.Route, had)
-		switch {
-		case keyed && had.cred == "", i < 0 && !rateFull(h.RateFull, had):
+		if i < 0 || (keyed && had.cred == "") {
 			r.drop(pinKey, had) // the entry left the route, or is the operator's on a route with the tenant's key
 			pinned = false
-		case i < 0:
-			kept.Store(true) // a pool left the entry out: its bucket was full for this call alone
-			pinned = false
-		default:
+		} else {
 			cp := *res
 			cp.Model.Route, orig = pinRoute(res.Model.Route, i, j)
 			run = &cp
@@ -116,18 +111,18 @@ func (r *Router) Do(ctx context.Context, snap *core.Snapshot, res *core.Resolved
 		if t := att.Target.Tier; orig != nil && t >= 0 && t < len(orig) {
 			att.Target.Tier = orig[t]
 		}
-		onPinned := pinned && att.Target.Vendor == had.vendor && att.Target.Route.Credential == had.cred
 		switch {
-		case att.Err != nil && onPinned && att.Err.EntryRate:
+		case att.Err != nil && att.Err.EntryRate && pinned && att.Target.Vendor == had.vendor && att.Target.Route.Credential == had.cred:
 			kept.Store(true) // the call's bucket was full there, not the entry: it takes the session's next call
 		case att.Err != nil:
 			// A canceled attempt says the caller gave up, not that the vendor failed.
 			// Nor does an attempt the route's reserve skipped or cut: the caller's deadline ended it.
-			if onPinned && att.Err.Kind != core.ErrCanceled && !att.Err.Reserve {
+			if pinned && att.Err.Kind != core.ErrCanceled && !att.Err.Reserve && att.Target.Vendor == had.vendor &&
+				att.Target.Route.Credential == had.cred {
 				r.drop(pinKey, had)
 			}
 		case kept.Load():
-			// The pinned entry was left out of this call alone: the entry that served it is not pinned.
+			// The pinned entry's bucket was full for this call alone: the entry that served it is not pinned.
 		case keyed && att.Target.Route.Credential == "":
 			// The operator's key served after the tenant's failed: no pin, so the next call tries the tenant's.
 		default:
@@ -262,11 +257,6 @@ func findVendor(route []core.Tier, p pin) (i, j int) {
 		}
 	}
 	return -1, -1
-}
-
-// rateFull reports whether p's entry, its vendor on its credential, is one of full (RouteHints.RateFull).
-func rateFull(full []core.RouteVendor, p pin) bool {
-	return slices.ContainsFunc(full, func(rv core.RouteVendor) bool { return rv.Vendor == p.vendor && rv.Credential == p.cred })
 }
 
 // onTenantKey reports whether route has an entry on a tenant key.

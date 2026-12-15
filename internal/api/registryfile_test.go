@@ -382,6 +382,8 @@ func TestApplyBadBodies(t *testing.T) {
 			"route[0].vendors[0].rate_limit: applies to chat and evaluation calls only, and the model's types include neither"},
 		{"application/json", `[{"kind":"model","name":"small-1","spec":{"types":["chat"],"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"small-1","lane":"batch","rate_limit":"per-entry"}]}]}}]`,
 			"route[0].vendors[0].rate_limit: applies to live calls only"},
+		{"application/yaml", "kind: model\nname: small-1\nspec:\n  types: [chat]\n  route:\n    - vendors:\n        - {vendor: fake-a, vendor_model: small-1, rate_limit: per-entry}\n      pool: {}\n",
+			"route[0].vendors[0].rate_limit: not supported on pool tiers"},
 		{"application/json", `[{"kind":"model","name":"small-1","spec":{"types":["chat"],"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"small-1","timeout_ms":2000,"first_answer_ms":2500}]}]}}]`,
 			"route[0].vendors[0].first_answer_ms: must be below timeout_ms (2000)"},
 		{"application/json", `[{"kind":"model","name":"small-1","spec":{"types":["chat"],"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"small-1","first_token_ms":3000,"first_answer_ms":3000}]}]}}]`,

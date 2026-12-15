@@ -415,49 +415,6 @@ func TestPinStaysWhenTheReserveSkipsIt(t *testing.T) {
 	wantPin(t, r, "s-1", "v1", 0)
 }
 
-// TestPinStaysWhenAPoolPassesOverAFullEntry: the pinned entry's rate limit at entry was full for one call at its start
-// (RouteHints.RateFull), and a pool left it out of the call's route. The call runs on the route it got, the entry that
-// serves it is not pinned, and the pin stays: the next call, whose route has the entry again, tries it first. An entry
-// that left the route without being full still ends the pin.
-func TestPinStaysWhenAPoolPassesOverAFullEntry(t *testing.T) {
-	r, inner, clock := pinTest()
-	h := core.RouteHints{SessionID: "s-1"}
-	route := routeOf([]string{"v1"}, []string{"v2"})
-	if _, err := run(t, r, resolvedWith(route), h); err != nil {
-		t.Fatal(err)
-	}
-	wantPin(t, r, "s-1", "v1", 0)
-
-	clock.add(4 * time.Minute)
-	full := h
-	full.RateFull = []core.RouteVendor{route[0].Vendors[0]}
-	got, err := run(t, r, resolvedWith(routeOf(nil, []string{"v2"})), full)
-	if err != nil || len(got) != 1 || got[0].Target.Vendor != "v2" {
-		t.Fatalf("full: attempts %+v, err %v", got, err)
-	}
-	wantPin(t, r, "s-1", "v1", 0)
-	clock.add(2 * time.Minute) // the call that passed over it did not move the pin's expiry either
-	wantNoPin(t, r, "s-1")
-
-	if _, err := run(t, r, resolvedWith(route), h); err != nil {
-		t.Fatal(err)
-	}
-	got, err = run(t, r, resolvedWith(routeOf(nil, []string{"v2"})), full)
-	if err != nil || len(got) != 1 {
-		t.Fatalf("full again: attempts %+v, err %v", got, err)
-	}
-	got, err = run(t, r, resolvedWith(route), h)
-	if err != nil || len(got) != 1 || got[0].Target.Vendor != "v1" || !reflect.DeepEqual(inner.calls[4].route, [][]string{{"v1"}, {"v2"}}) {
-		t.Fatalf("back: route %v, attempts %+v, err %v", inner.calls[4].route, got, err)
-	}
-	wantPin(t, r, "s-1", "v1", 0)
-
-	if _, err := run(t, r, resolvedWith(routeOf(nil, []string{"v2"})), h); err != nil {
-		t.Fatal(err)
-	}
-	wantPin(t, r, "s-1", "v2", 1)
-}
-
 // TestPinMovesWhenItsEntryIsLeftOutForInput: max_input_tokens left the pinned entry out of the call's route, as it
 // does for a session whose input outgrew the entry. That entry cannot take the session's longer calls again, so the
 // pin moves to the entry that serves the call, and the session's next calls go there.

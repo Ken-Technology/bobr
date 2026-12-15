@@ -475,8 +475,8 @@ type RouteVendor struct {
 	// try that finds that bucket full sends nothing: the call leaves the entry out, as for MaxInputTokens, and the
 	// next entry or tier serves it. Every entry that names the limit shares its buckets, and an entry on a tenant's
 	// own key (Credential) is never counted. "" means none. A write refuses a name with no such rate limit, a model
-	// whose types include neither chat nor evaluation, and a lane batch entry, whose vendor batch lines are never
-	// counted.
+	// whose types include neither chat nor evaluation, a lane batch entry, whose vendor batch lines are never
+	// counted, and an entry of a pool tier (Tier.Pool), whose queue and slots a full bucket would not see.
 	RateLimit string `json:"rate_limit,omitempty"`
 	// TimeoutMS bounds one attempt at this vendor; 0 means only the call's
 	// deadline. For a stream it runs up to the first chunk. A write sets at
@@ -1231,6 +1231,9 @@ func (s *ModelSpec) validate(p *problems) {
 			}
 			if !sized && rv.RateLimit != "" {
 				p.add(vfield+".rate_limit", "applies to chat and evaluation calls only, and the model's types include neither")
+			}
+			if tier.Pool != nil && rv.RateLimit != "" {
+				p.add(vfield+".rate_limit", "not supported on pool tiers: a pool has its own queue and slot accounting")
 			}
 			if !chat && rv.Speed != "" {
 				p.add(vfield+".speed", "applies to chat calls only, and the model's types include no chat")

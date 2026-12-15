@@ -10,7 +10,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"hash"
-	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -217,7 +216,7 @@ func applyKeyFor(t *testing.T, plan core.CachePlan, in core.PlanInput, fp *core.
 	h := &core.RouteHints{SessionID: sessionID}
 	before := *h
 	id := applyRun(in, applyTestPlan(plan), fp, req, h)
-	if !reflect.DeepEqual(*h, before) {
+	if *h != before {
 		t.Errorf("Apply changed the route hints: %+v, was %+v", *h, before)
 	}
 	if (id == 42) != (req.PromptCacheKey != "") {

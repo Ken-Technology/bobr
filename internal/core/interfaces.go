@@ -502,13 +502,12 @@ type VendorError struct {
 	// which says true.
 	Waited bool
 
-	// EntryRate is set, with kind limited and NotSent, on a try refused before it was sent because the bucket of the
-	// rate limit at entry its route entry names (RouteVendor.RateLimit) held no request for the call. It says the
-	// call's bucket was full, often one tenant's, not that the entry is busy: the call leaves the entry out as step
-	// 3a would and writes no row for the try, the engine goes on to the next entry whatever the entry's rule for
-	// limited (RouteVendor.On) and never answers it over another failed try, a session pin on the entry stays, and a
-	// gate gives back the rpm token the try took. A pool reports one, never sent, for a member it passed over because
-	// the bucket was full at the call's start (RouteHints.RateFull).
+	// EntryRate is set, with kind limited and NotSent, on a try refused before it was admitted or sent because the
+	// bucket of the rate limit at entry its route entry names (RouteVendor.RateLimit) held no request for the call. It
+	// says the call's bucket was full, often one tenant's, not that the entry is busy: the call leaves the entry out
+	// as step 3a would and writes no row for the try, every reader of the entry's rules moves on to the next entry
+	// whatever its rule for limited (route.MovesOn), the engine never answers it over another failed try, a session
+	// pin on the entry stays, and a gate gives back the rpm token the try took.
 	EntryRate bool
 }
 
@@ -588,11 +587,6 @@ type RouteHints struct {
 	CallID, Tenant, Entity, UnitKey string
 	InputTokens                     int // the bytes of the request's text parts / 4; 0 for a call that is not a chat
 	MaxTokens                       int // the max tokens sent; 0 when unset
-	// RateFull is each route entry whose rate limit at entry (RouteVendor.RateLimit) had no request for this call at
-	// its start, when some other entry did: the entry stays in the route, and its try decides, since the bucket may
-	// refill before the route reaches it. A pool leaves such a member out of its copy instead of waiting in its queue
-	// for a slot the try would refuse, and a session pin on such an entry stays when the pool left it out. nil for none.
-	RateFull []RouteVendor
 	// Reserve is the part of the call's deadline the route keeps for its last tier: X-Bobr-Reserve-Ms, else the
 	// model's reserve_ms. 0 for none, and always 0 for a call with no deadline of its own.
 	Reserve time.Duration

@@ -4,9 +4,11 @@
 package api_test
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -29,13 +31,15 @@ const rateNote = "left out for rate limit per-entry, full for tenant=acme (rpm 1
 
 // entryLimitRoute boots bobr with a rate limiter on a frozen clock (rlLimiter, which only a wait moves on), and the
 // rate limiter given (nil for that one), writes rate limit per-entry with spec, and routes small-1 to fake-a, then
-// fake-b, one tier each, both OpenAI-format, with entryA and entryB added to the entries ("" for none).
-func entryLimitRoute(t *testing.T, rl core.RateLimiter, spec, entryA, entryB string) (*servertest.Server, *fakevendor.Vendor, *fakevendor.Vendor) {
+// fake-b, one tier each, both OpenAI-format, with entryA and entryB added to the entries ("" for none). Each tweak
+// then changes the parts.
+func entryLimitRoute(t *testing.T, rl core.RateLimiter, spec, entryA, entryB string, tweaks ...func(*api.Parts)) (*servertest.Server,
+	*fakevendor.Vendor, *fakevendor.Vendor) {
 	t.Helper()
 	if rl == nil {
 		rl = rlLimiter()
 	}
-	srv := servertest.Start(t, func(p *api.Parts) { p.RateLimiter = rl })
+	srv := servertest.Start(t, append([]func(*api.Parts){func(p *api.Parts) { p.RateLimiter = rl }}, tweaks...)...)
 	fakeA, fakeB := fakevendor.Start(t), fakevendor.Start(t)
 	srv.RegisterSlice(t, fakeA, nil)
 	routePut(t, srv, "vendor", "fake-b", `{"adapter":"openai","base_url":"`+fakeB.URL+`/v1","key_ref":"fake-b"}`)
@@ -110,7 +114,8 @@ func TestEntryRateLimitLeavesOutAnEntry(t *testing.T) {
 // TestEntryRateLimitTakenOnlyWhenTried: the rate limit is on fake-b's entry, the second tier. A call fake-a serves
 // spends none of fake-b's minute: when fake-a fails the next call, fake-b still takes it. That try spent the minute,
 // so on the call after, fake-b's try is refused before it is sent, and fake-a's failure is the answer. fake-a's row,
-// the call's only one, is written after fake-b's try, so it names fake-b in left_out.
+// the call's only one, was written before fake-b's try, so it does not name fake-b: only the rows written after a
+// refusal do.
 func TestEntryRateLimitTakenOnlyWhenTried(t *testing.T) {
 	srv, fakeA, fakeB := entryLimitRoute(t, nil, entryLimit, "", `,"rate_limit":"per-entry"`)
 
@@ -127,8 +132,7 @@ func TestEntryRateLimitTakenOnlyWhenTried(t *testing.T) {
 	if resp.StatusCode != http.StatusBadGateway || resp.Header.Get(core.HeaderVendor) != "fake-a" || len(fakeB.Requests()) != 1 {
 		t.Fatalf("fake-b's minute spent: status %d vendor %q, fake-b got %d requests: %s", resp.StatusCode, resp.Header.Get(core.HeaderVendor), len(fakeB.Requests()), body)
 	}
-	const noteB = "left out for rate limit per-entry, full for tenant=acme (rpm 1): fake-b small-1"
-	if rows := routeAttempts(t, srv, resp.Header.Get(core.HeaderCallID)); len(rows) != 1 || rows[0].Vendor != "fake-a" || rows[0].Status != "error" || rows[0].LeftOut != noteB {
+	if rows := routeAttempts(t, srv, resp.Header.Get(core.HeaderCallID)); len(rows) != 1 || rows[0].Vendor != "fake-a" || rows[0].Status != "error" || rows[0].LeftOut != "" {
 		t.Fatalf("rows = %+v", rows)
 	}
 }
@@ -307,8 +311,9 @@ func TestEntryRateLimitOverrides(t *testing.T) {
 }
 
 // TestEntryRateLimitWrites: a route entry names a rate limit that exists and counts at entry. A missing name, a
-// limit that counts calls, a model of another type, a lane batch entry, a bad name and an at entry limit that waits
-// or only observes are refused; so are deleting a limit an entry names and turning it back to at call.
+// limit that counts calls, a model of another type, a lane batch entry, an entry of a pool tier, a bad name and an at
+// entry limit that waits or only observes are refused; so are deleting a limit an entry names and turning it back to
+// at call.
 func TestEntryRateLimitWrites(t *testing.T) {
 	srv, _, _ := entryLimitRoute(t, nil, entryLimit, `,"rate_limit":"per-entry"`, "")
 	routePut(t, srv, "rate_limit", "per-call", `{"rpm":60}`)
@@ -320,6 +325,8 @@ func TestEntryRateLimitWrites(t *testing.T) {
 		{"model", "small-2", model(`,"rate_limit":"per-call"`), "names rate limit per-call, which counts calls, not tries at an entry: set its at to entry"},
 		{"model", "small-2", model(`,"rate_limit":"Per Entry"`), "route[0].vendors[0].rate_limit: must be a rate limit name"},
 		{"model", "small-2", model(`,"rate_limit":"per-entry","lane":"batch"`), "route[0].vendors[0].rate_limit: applies to live calls only"},
+		{"model", "small-2", `{"spec":{"types":["chat"],"price":{"input":1,"output":2},"route":[{"pool":{"initial":1},"vendors":[` +
+			`{"vendor":"fake-a","vendor_model":"small-1","rate_limit":"per-entry"}]}]}}`, "route[0].vendors[0].rate_limit: not supported on pool tiers"},
 		{"model", "emb-2", `{"spec":{"types":["embedding"],"price":{"input":1},"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"e","rate_limit":"per-entry"}]}]}}`,
 			"route[0].vendors[0].rate_limit: applies to chat and evaluation calls only"},
 		{"rate_limit", "waits", `{"spec":{"rpm":5,"at":"entry","wait_ms":1000}}`, "wait_ms: must be 0 with at entry"},
@@ -596,6 +603,87 @@ func TestEntryRateLimitKeepsTheSessionPin(t *testing.T) {
 	call("the new session", "s-2", "fake-b")
 }
 
+// settleRec wraps an admitter and records each attempt it admits and each settle of one, by vendor.
+type settleRec struct {
+	core.Admitter
+	mu      sync.Mutex
+	admits  []string
+	settles []string
+}
+
+func (r *settleRec) Admit(ctx context.Context, in core.AdmitInput) core.Admission {
+	adm := r.Admitter.Admit(ctx, in)
+	r.mu.Lock()
+	r.admits = append(r.admits, in.Target.Vendor)
+	r.mu.Unlock()
+	if settle := adm.Settle; settle != nil {
+		adm.Settle = func(cost float64) {
+			r.mu.Lock()
+			r.settles = append(r.settles, fmt.Sprintf("%s=%g", in.Target.Vendor, cost))
+			r.mu.Unlock()
+			settle(cost)
+		}
+	}
+	return adm
+}
+
+// TestEntryRateLimitRefusalReservesNothing: a budget holds money for each attempt it admits, session s-1 is pinned to
+// fake-a, whose entry names the limit, and acme's minute there is spent after the first call. The pinned entry goes
+// first, and its bucket refuses the try before it is admitted: no hold is taken for it, so none is settled, and the
+// attempt fake-b then serves is settled with its own row's cost.
+func TestEntryRateLimitRefusalReservesNothing(t *testing.T) {
+	rec := &settleRec{}
+	srv, fakeA, fakeB := entryLimitRoute(t, nil, entryLimit, `,"rate_limit":"per-entry"`, "", func(p *api.Parts) {
+		rec.Admitter = p.Admitter
+		p.Admitter = rec
+	})
+	putBudget(t, srv, "roomy", `{"match":{"operation":["support.reply"]},"limit":100,"hard":true}`)
+	srv.WaitBudgetState(t)
+	for i, want := range []string{"fake-a", "fake-b", "fake-b"} {
+		resp, body := chat(t, srv, sayHi, core.HeaderTenant, "acme", core.HeaderSession, "s-1")
+		note := ""
+		if i > 0 {
+			note = rateNote
+		}
+		wantServed(t, srv, fmt.Sprintf("call %d", i+1), resp, body, want, map[string]int{"fake-a": 0, "fake-b": 1}[want], note)
+		rows := routeAttempts(t, srv, resp.Header.Get(core.HeaderCallID))
+		rec.mu.Lock()
+		admits, settles := slices.Clone(rec.admits), slices.Clone(rec.settles)
+		rec.mu.Unlock()
+		if wantSettle := fmt.Sprintf("%s=%g", want, rows[0].CostUSD); rows[0].CostUSD == 0 || len(admits) != i+1 || admits[i] != want ||
+			len(settles) != i+1 || settles[i] != wantSettle {
+			t.Fatalf("call %d: admits %v, settles %v, want %s admitted and settled as %s", i+1, admits, settles, want, wantSettle)
+		}
+	}
+	if len(fakeA.Requests()) != 1 || len(fakeB.Requests()) != 2 {
+		t.Fatalf("fake-a got %d requests, fake-b %d", len(fakeA.Requests()), len(fakeB.Requests()))
+	}
+}
+
+// TestEntryRateLimitMovesOnPastABudgetsHeldRoute: fake-a's entry names the limit with on: {limited: stop}, and acme's
+// bucket is always full. Once a soft budget on fake-b is spent, the budget router holds fake-b back to a later route,
+// so the call's first run is fake-a alone, whose try the full bucket refuses. That moves the call on whatever fake-a's
+// rule says, in the budget router too: fake-b serves it from the later route, marked over, never a 429.
+func TestEntryRateLimitMovesOnPastABudgetsHeldRoute(t *testing.T) {
+	srv, fakeA, fakeB := entryLimitRoute(t, fullLimiter{wait: time.Second}, entryLimit, `,"rate_limit":"per-entry","on":{"limited":"stop"}`, "")
+	putBudget(t, srv, "fake-b-soft", `{"match":{"vendor":["fake-b"]},"limit":0.00001}`)
+	srv.WaitBudgetState(t)
+	resp, body := chat(t, srv, sayHi, core.HeaderTenant, "acme")
+	wantServed(t, srv, "the budget's first call", resp, body, "fake-b", 1, rateNote)
+	resp, body = chat(t, srv, sayHi, core.HeaderTenant, "acme")
+	if hdr := resp.Header.Get(core.HeaderBudget); resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderVendor) != "fake-b" ||
+		!strings.Contains(hdr, `name="fake-b-soft"`) || !strings.Contains(hdr, "action=over") {
+		t.Fatalf("budget spent: status %d vendor %q budget %q: %s", resp.StatusCode, resp.Header.Get(core.HeaderVendor), hdr, body)
+	}
+	if rows := routeAttempts(t, srv, resp.Header.Get(core.HeaderCallID)); len(rows) != 1 || rows[0].Vendor != "fake-b" ||
+		rows[0].BudgetAction != core.BudgetOver || rows[0].LeftOut != rateNote {
+		t.Fatalf("budget spent: rows = %+v", rows)
+	}
+	if len(fakeA.Requests()) != 0 || len(fakeB.Requests()) != 2 {
+		t.Fatalf("fake-a got %d requests, fake-b %d", len(fakeA.Requests()), len(fakeB.Requests()))
+	}
+}
+
 // TestEntryRateLimitDecidedAtTheTry: fake-b's entry names the limit, and its minute is spent when the call starts.
 // fake-a, tried first, times out; by then fake-b's minute has refilled, so fake-b takes the call. Step 3a did not
 // leave fake-b out for being full at the start: only every entry being full then refuses a call there.
@@ -726,62 +814,11 @@ func TestEntryRateLimitIgnoresTheLimitedRule(t *testing.T) {
 	})
 }
 
-// TestEntryRateLimitPoolPassesOverAFullMember: the first tier is a pool of fake-p1 alone, with room for one call and
-// a 10 s queue, and fake-p1's entry names the limit. Acme spends its minute there; then a slow globex call takes
-// fake-p1's slot. Acme's next call does not wait in the pool's queue for a slot its try would refuse: fake-b answers
-// it at once, its row naming fake-p1.
-func TestEntryRateLimitPoolPassesOverAFullMember(t *testing.T) {
-	srv := servertest.Start(t, func(p *api.Parts) { p.RateLimiter = rlLimiter() })
-	p1, b := fakevendor.Start(t), fakevendor.Start(t)
-	for name, v := range map[string]*fakevendor.Vendor{"fake-p1": p1, "fake-b": b} {
-		srv.MustCLI(t, "vendor", "add", name, "--adapter", "openai", "--base-url", v.URL+"/v1")
-		srv.MustCLI(t, "vendor", "key", "set", name, "--value", "sk-"+name)
-		v.Key = "sk-" + name
-	}
-	routePut(t, srv, "rate_limit", "per-entry", entryLimit)
-	srv.MustCLI(t, "set", "model", "pooled-1", "--reason", "pool test", "--spec", `{"types":["chat"],"price":{"input":1,"output":2},"route":[`+
-		`{"pool":{"initial":1,"queue_ms":10000},"vendors":[{"vendor":"fake-p1","vendor_model":"m-1","limits":{"concurrency":1},"rate_limit":"per-entry"}]},`+
-		`{"vendors":[{"vendor":"fake-b","vendor_model":"m-1"}]}]}`)
-	srv.MustCLI(t, "group", "add", "support")
-	srv.MustCLI(t, "op", "add", "support.pooled", "--group", "support", "--model", "pooled-1")
-	call := func(tenant string) (*http.Response, []byte) {
-		return srv.Do(t, "POST", "/v1/chat/completions", strings.Replace(sayHi, "small-1", "pooled-1", 1),
-			core.HeaderOperation, "support.pooled", core.HeaderTenant, tenant)
-	}
-	if resp, body := call("acme"); resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderVendor) != "fake-p1" {
-		t.Fatalf("acme's first call: %d vendor %q: %s", resp.StatusCode, resp.Header.Get(core.HeaderVendor), body)
-	}
-	p1.SetDefault(fakevendor.Reply{Delay: 3 * time.Second})
-	slow := make(chan int, 1)
-	go func() {
-		resp, _ := call("globex")
-		slow <- resp.StatusCode
-	}()
-	for deadline := time.Now().Add(2 * time.Second); len(p1.Requests()) < 2; time.Sleep(10 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatal("the slow globex call never reached fake-p1")
-		}
-	}
-	start := time.Now()
-	resp, body := call("acme")
-	took := time.Since(start)
-	if resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderVendor) != "fake-b" || took > 1500*time.Millisecond {
-		t.Fatalf("acme's full minute: %d vendor %q after %v: %s", resp.StatusCode, resp.Header.Get(core.HeaderVendor), took, body)
-	}
-	const note = "left out for rate limit per-entry, full for tenant=acme (rpm 1): fake-p1 m-1"
-	if rows := routeAttempts(t, srv, resp.Header.Get(core.HeaderCallID)); len(rows) != 1 || rows[0].Vendor != "fake-b" || rows[0].LeftOut != note {
-		t.Fatalf("rows = %+v", rows)
-	}
-	if s := <-slow; s != http.StatusOK || len(p1.Requests()) != 2 || len(b.Requests()) != 1 {
-		t.Fatalf("slow call %d; fake-p1 got %d requests, fake-b %d", s, len(p1.Requests()), len(b.Requests()))
-	}
-}
-
 // TestEntryRateLimitGateRefusalIsTheAnswer: both entries name the limit, with room at every step 3a (roomyLimiter),
 // and fake-a's entry also has limits.rpm 2. Acme and globex spend fake-a's two requests a minute and their own minutes
 // there. Acme's next call is refused by the gate at fake-a, then by its own full bucket at fake-b's try. The gate's
 // refusal is the answer, with its own wait: 503 limited naming fake-a's rpm limit, Retry-After 30, never fake-b's
-// bucket, with no X-Bobr-Rate-Limit. The call's one row, fake-a's refused attempt, names fake-b in left_out.
+// bucket, with no X-Bobr-Rate-Limit. The call's one row is fake-a's refused attempt.
 func TestEntryRateLimitGateRefusalIsTheAnswer(t *testing.T) {
 	srv, fakeA, fakeB := entryLimitRoute(t, roomyLimiter{rlLimiter()}, entryLimit, `,"rate_limit":"per-entry","limits":{"rpm":2}`, `,"rate_limit":"per-entry"`)
 	for _, tenant := range []string{"acme", "globex"} {
@@ -793,9 +830,8 @@ func TestEntryRateLimitGateRefusalIsTheAnswer(t *testing.T) {
 		!strings.Contains(string(body), "rpm limit for fake-a") || strings.Contains(string(body), "rate limit per-entry is full") {
 		t.Fatalf("status %d, Retry-After %q, X-Bobr-Rate-Limit %q: %s", resp.StatusCode, resp.Header.Get("Retry-After"), resp.Header.Get(core.HeaderRateLimit), body)
 	}
-	const noteB = "left out for rate limit per-entry, full for tenant=acme (rpm 1): fake-b small-1"
 	if rows := routeAttempts(t, srv, resp.Header.Get(core.HeaderCallID)); len(rows) != 1 || rows[0].Vendor != "fake-a" || rows[0].Status != "error" ||
-		rows[0].ErrorKind != core.ErrLimited || rows[0].LeftOut != noteB {
+		rows[0].ErrorKind != core.ErrLimited {
 		t.Fatalf("rows = %+v", rows)
 	}
 	if len(fakeA.Requests()) != 2 || len(fakeB.Requests()) != 0 {

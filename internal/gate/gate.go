@@ -113,8 +113,8 @@ func Counts(k core.ErrorKind) bool {
 }
 
 // Allow checks the vendor circuit, the route circuit, concurrency, rpm and tpm, in that order, and takes a
-// trial slot, a concurrency slot and an rpm token only when every check passes. A try that then sent nothing
-// (VendorError.NotSent: an adapter's refusal, a full rate limit at entry) gives its rpm token back when it ends.
+// trial slot, a concurrency slot and an rpm token only when every check passes. A try its rate limit at entry
+// then refused (VendorError.EntryRate) sent nothing, and gives its rpm token back when it ends.
 func (g *Gate) Allow(t core.Target) (done func(u core.Usage, err *core.VendorError), refused *core.VendorError) {
 	_, done, refused = g.AllowScored(t)
 	return done, refused
@@ -267,7 +267,7 @@ func (g *Gate) settle(a *admitted, u core.Usage, err *core.VendorError) []line {
 
 	st.inFlight--
 	st.used = now
-	if a.lim.RPM > 0 && err != nil && err.NotSent {
+	if a.lim.RPM > 0 && err != nil && err.EntryRate {
 		// Nothing went to the vendor, so the try spent none of its requests a minute.
 		st.rpm.fill(now, a.lim.RPM)
 		st.rpm.tokens = min(st.rpm.tokens+1, float64(a.lim.RPM))
