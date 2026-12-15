@@ -32,6 +32,12 @@ func listerName(spec core.VendorSpec) string {
 	return spec.Adapter
 }
 
+// vendorTarget is what a lister needs to reach vendor, with no key.
+func vendorTarget(project, vendor string, spec core.VendorSpec) core.Target {
+	return core.Target{Project: project, Vendor: vendor, Adapter: spec.Adapter, BaseURL: spec.BaseURL,
+		KeyHeader: spec.KeyHeader, Headers: spec.Headers, VendorSpec: spec}
+}
+
 // target is what a lister needs to reach one vendor of the snapshot: its address, headers and key. The key is
 // opened from the snapshot's sealed secrets, as for a call; a vendor with no key_ref has none.
 func (s *Service) target(snap *core.Snapshot, vendor string) (core.Target, error) {
@@ -39,8 +45,7 @@ func (s *Service) target(snap *core.Snapshot, vendor string) (core.Target, error
 	if !ok {
 		return core.Target{}, core.Errorf(core.ErrNotFound, "vendor %s does not exist", vendor)
 	}
-	t := core.Target{Project: snap.Project, Vendor: vendor, Adapter: spec.Adapter, BaseURL: spec.BaseURL,
-		KeyHeader: spec.KeyHeader, Headers: spec.Headers, VendorSpec: spec}
+	t := vendorTarget(snap.Project, vendor, spec)
 	if spec.KeyRef == "" {
 		return t, nil
 	}

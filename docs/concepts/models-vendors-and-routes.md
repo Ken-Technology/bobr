@@ -35,7 +35,15 @@ The vendor names its key's secret, never the key. An admin stores the key, encry
 printf '%s' "$VENDOR_KEY" | bobr vendor key set fake-a --value - --reason "new vendor key"
 ```
 
-bobr never shows a stored key again. Setting a key is a CLI command only: no MCP tool takes a key, so an agent cannot set or read one.
+To replace a key, `bobr vendor key rotate` asks the vendor first: it lists the vendor's models with the new key, and when the vendor refuses it (401 or 403), nothing is stored. The key goes into the secret the vendor's `key_ref` names. The answer names any other vendor whose `key_ref` is the same secret, since it sends the new key too.
+
+```sh
+printf '%s' "$NEW_VENDOR_KEY" | bobr vendor key rotate fake-a --value - --reason "rotate the vendor key"
+```
+
+`--no-check` stores the key without asking. bobr can only check a vendor it can list: an OpenAI or Anthropic API with the key in a header. Any other vendor's key is stored and answered `checked: false`.
+
+bobr never shows a stored key again. Setting or rotating a key is a CLI command only: no MCP tool takes a key, so an agent cannot set or read one.
 
 ## Models
 

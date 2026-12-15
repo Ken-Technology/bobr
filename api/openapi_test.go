@@ -236,6 +236,7 @@ var routes = []struct{ method, path, role string }{
 	{"POST", "/v1/images/edits", "call"},
 	{"GET", "/admin/v1/calls/{id}/verdicts", "read"},
 	{"POST", "/admin/v1/vendors/{name}/test", "admin"},
+	{"POST", "/admin/v1/vendors/{name}/key", "admin"},
 	{"GET", "/admin/v1/adapters", "read"},
 	{"GET", "/admin/v1/presets", "read"},
 	{"GET", "/admin/v1/verdicts/drift", "read"},
@@ -754,6 +755,7 @@ func TestOpenAPIRouteHeaders(t *testing.T) {
 		"POST /admin/v1/keys":                         {core.HeaderReason, core.HeaderOnBehalf},
 		"DELETE /admin/v1/keys/{id}":                  {core.HeaderReason, core.HeaderOnBehalf},
 		"PUT /admin/v1/secrets/{name}":                {core.HeaderReason, core.HeaderOnBehalf},
+		"POST /admin/v1/vendors/{name}/key":           {core.HeaderReason, core.HeaderOnBehalf},
 	}
 	// A call route is one whose success answer carries X-Bobr-Call-Id: it reads X-Bobr-Attempts, and each of its
 	// answers that carries the call id lists both attempts headers, but a 499, which nobody reads. A call route
@@ -848,7 +850,8 @@ func TestOpenAPIDryRun(t *testing.T) {
 			}
 		}
 	}
-	// Object put, patch, delete and revert, change revert, apply, key create and revoke, secret put and delete.
+	// Object put, patch, delete and revert, change revert, apply, key create and revoke, secret put and delete,
+	// and the vendor key rotate.
 	// The catalog's: sync, the source write, import, review accept and reject, family move and revert.
 	// The cache's: purge and calibrate.
 	// The budgets': recount, capacity reset, hold release, bills import.
@@ -858,8 +861,8 @@ func TestOpenAPIDryRun(t *testing.T) {
 	// The batch workstream's: chunk repoll.
 	// The evals': dataset put and delete, cases put and delete, cases from calls, dataset revert.
 	// The observability workstream's: the trace delete, cases from traces.
-	if audited != 49 {
-		t.Errorf("%d routes take %s, want 49", audited, core.HeaderReason)
+	if audited != 50 {
+		t.Errorf("%d routes take %s, want 50", audited, core.HeaderReason)
 	}
 	for _, key := range []string{"POST /admin/v1/projects", "POST /v1/ledger/calls", "POST /admin/v1/ledger/import",
 		"POST /admin/v1/budgets/{name}/recount"} {

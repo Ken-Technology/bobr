@@ -2839,6 +2839,65 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /admin/v1/vendors/{name}/key:
+    post:
+      operationId: rotateVendorKey
+      tags: [admin]
+      summary: Store a new key for a vendor, checked with the vendor first
+      description: |
+        Stores `value`, sealed, in the secret the vendor's `key_ref` names.
+        Unless `check` is false, bobr first lists the vendor's models with
+        the new key, on a dry run too. A vendor that answers 401 or 403
+        refused it: 400 `invalid` "<vendor> refused the key: <reason>", and
+        nothing is stored. Any other failure to list, such as a vendor that
+        does not answer, is 400 `invalid` "could not check the key with
+        <vendor>: <reason>"; send `"check": false` to store it unchecked. A
+        vendor bobr cannot list (its catalog `list` is `off`, no lister has
+        its lister name, its `auth` is not `header`, or it has a `platform`)
+        is stored with `checked` false. The value is checked as
+        `PUT /admin/v1/secrets/{name}` checks it. A vendor with no `key_ref`
+        is 400 `invalid`; a vendor that does not exist is 404. Writes a
+        change of kind `secret` whose `after` holds only the secret's name.
+        `also_used_by` names the other vendors whose `key_ref` is the same
+        secret: they send the new key too. With `dry_run=true`, nothing is
+        stored and `change` has `id` 0. The key is never in an answer, a log
+        line or a change. The CLI command is `bobr vendor key rotate`; no
+        MCP tool takes a key.
+      x-bobr-role: admin
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: name
+          in: path
+          required: true
+          description: The vendor's name.
+          schema:
+            type: string
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VendorKeyRequest"
+      responses:
+        "200":
+          description: Stored; on a dry run, nothing was stored.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VendorKeyResult"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
   /admin/v1/adapters:
     get:
       operationId: listAdapters
@@ -18061,6 +18120,40 @@ components:
         change:
           $ref: "#/components/schemas/Change"
           description: On a dry run only, the change the write would make, with `id` 0.
+        warnings:
+          $ref: "#/components/schemas/ReloadWarnings"
+    VendorKeyRequest:
+      type: object
+      description: A new vendor key. It is never shown again.
+      additionalProperties: false
+      required: [value]
+      properties:
+        value:
+          type: string
+          minLength: 1
+          description: The key.
+        check:
+          type: boolean
+          default: true
+          description: List the vendor's models with the key before storing it. false stores it unchecked.
+    VendorKeyResult:
+      type: object
+      description: The answer to a vendor key write. It never holds the key.
+      required: [change, checked, also_used_by]
+      properties:
+        change:
+          $ref: "#/components/schemas/Change"
+          description: The change of the vendor's key secret; on a dry run, the change the write would make, with `id` 0.
+        checked:
+          type: boolean
+          description: |
+            True when the vendor listed its models with the new key. False
+            when `check` was false or bobr cannot list this vendor.
+        also_used_by:
+          type: array
+          description: The other vendors whose `key_ref` is the same secret, sorted; they send the new key too. Empty when none.
+          items:
+            type: string
         warnings:
           $ref: "#/components/schemas/ReloadWarnings"
     SecretInfo:
