@@ -12,6 +12,7 @@ import { type ModelState, stateText, stateTitle } from './upstream';
 const s = (over: Partial<ModelState>): ModelState => ({
   model: 'small-1', state: 'up_to_date', item_id: '', retires_at: '', newer: '', price: 'follows', price_vendor: 'fake-b', ...over,
 });
+const NOW = new Date('2026-12-16T10:00:00Z');
 const rowOf = (name: string) => screen.getByRole('link', { name }).closest('.rg-tr') as HTMLElement;
 
 describe('model upstream states', () => {
@@ -21,9 +22,18 @@ describe('model upstream states', () => {
     expect(stateTitle(s({ state: 'newer_version', newer: 'small-1-1214', price_vendor: 'fake-b' }))).toBe('A newer version is out: small-1-1214');
     expect(stateText(s({ state: 'price_changed' }))).toBe('Price changed');
     expect(stateTitle(s({ state: 'price_changed' }))).toBe('A vendor changed the price calls to this model bill');
-    expect(stateText(s({ state: 'retiring', retires_at: '2027-01-04' }))).toBe('Retiring Jan 4');
-    expect(stateTitle(s({ state: 'retiring', retires_at: '2027-01-04' }))).toBe('Retires on 2027-01-04');
+    expect(stateText(s({ state: 'retiring', retires_at: '2027-01-04' }), NOW)).toBe('Retiring Jan 4');
+    expect(stateTitle(s({ state: 'retiring', retires_at: '2027-01-04' }), NOW)).toBe('Retires on 2027-01-04');
     expect(stateText(s({ state: 'retiring', retires_at: '' }))).toBe('Retiring');
+  });
+
+  // The server lists a retire date that has passed as retiring too: the words say it is gone.
+  it('says a model whose date has passed retired', () => {
+    expect(stateText(s({ state: 'retiring', retires_at: '2026-11-01' }), NOW)).toBe('Retired Nov 1');
+    expect(stateTitle(s({ state: 'retiring', retires_at: '2026-11-01' }), NOW)).toBe('Retired on 2026-11-01');
+    // the day itself still reads retiring: the date is a UTC day and the model serves until it ends
+    expect(stateText(s({ state: 'retiring', retires_at: '2026-12-16' }), NOW)).toBe('Retiring Dec 16');
+    expect(stateTitle(s({ state: 'retiring', retires_at: '2026-12-16' }), NOW)).toBe('Retires on 2026-12-16');
   });
 
   it('shows a state per model on the list', async () => {

@@ -22,20 +22,27 @@ export function useUpstreamStates(): Map<string, ModelState> | undefined {
 // A date-only "2027-01-04" read as UTC midnight shows the day before west of UTC: read it at noon.
 const day = (d: string) => `${d}T12:00:00Z`;
 
-export function stateText(s: ModelState): string {
+// retired: the retire date, a UTC day, has passed. The server lists those as retiring too.
+const retired = (s: ModelState, now: Date) => s.retires_at < now.toISOString().slice(0, 10);
+
+export function stateText(s: ModelState, now = new Date()): string {
   switch (s.state) {
     case 'newer_version': return 'Newer version';
     case 'price_changed': return 'Price changed';
-    case 'retiring': return s.retires_at ? `Retiring ${dateShort(day(s.retires_at))}` : 'Retiring';
+    case 'retiring':
+      if (!s.retires_at) return 'Retiring';
+      return `${retired(s, now) ? 'Retired' : 'Retiring'} ${dateShort(day(s.retires_at))}`;
     default: return 'Up to date';
   }
 }
 
-export function stateTitle(s: ModelState): string {
+export function stateTitle(s: ModelState, now = new Date()): string {
   switch (s.state) {
     case 'newer_version': return s.newer ? `A newer version is out: ${s.newer}` : 'A newer version is out';
     case 'price_changed': return 'A vendor changed the price calls to this model bill';
-    case 'retiring': return s.retires_at ? `Retires on ${s.retires_at}` : 'Retiring';
+    case 'retiring':
+      if (!s.retires_at) return 'Retiring';
+      return retired(s, now) ? `Retired on ${s.retires_at}` : `Retires on ${s.retires_at}`;
     default: return 'Nothing new upstream';
   }
 }
