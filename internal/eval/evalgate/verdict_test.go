@@ -555,3 +555,97 @@ func TestHeadline(t *testing.T) {
 		t.Error("Headline(nil) is not nil")
 	}
 }
+
+// TestVerdictsEveryCandidate: in a run of three, every candidate that is not the baseline gets the gate's answer for
+// that candidate, line for line, in the run's order; the baseline is held to min.
+func TestVerdictsEveryCandidate(t *testing.T) {
+	const other = "model:large-1"
+	r := baseRun()
+	r.Candidates = append(r.Candidates, core.Candidate{Kind: core.CandidateSettings, Raw: other, Override: &core.Settings{Model: "large-1"}})
+	reg := summary(regressing, regressing)
+	side := reg.Candidates[1]
+	side.Candidate, side.LatencyP95MS = other, 300
+	r.Summary.Candidates = append(r.Summary.Candidates, side)
+	d, cd := reg.Diffs[0], reg.CodeDiffs[0]
+	d.Candidate, cd.Candidate = other, other
+	r.Summary.Diffs, r.Summary.CodeDiffs = append(r.Summary.Diffs, d), append(r.Summary.CodeDiffs, cd)
+
+	vs := verdicts(t, nil, r)
+	if len(vs) != 3 || vs[0].Candidate != base || vs[1].Candidate != cand || vs[2].Candidate != other {
+		t.Fatalf("verdicts %+v, want %s, %s and %s in the run's order", vs, base, cand, other)
+	}
+	results := map[string]string{core.GatePass: core.RunResultPassed, core.GateRegression: core.RunResultFailed,
+		core.GateUndecided: core.RunResultUndecided}
+	for _, v := range vs[1:] {
+		g, err := evalgate.DecideCandidate(context.Background(), &fakeStore{}, r, v.Candidate)
+		if err != nil {
+			t.Fatalf("DecideCandidate %s: %v", v.Candidate, err)
+		}
+		if got := texts(v.Reasons); !slices.Equal(got, g.Reasons) || v.Result != results[g.Answer] || v.NeedMore != g.NeedMore {
+			t.Errorf("%s: verdict %s %q need %d, gate %s %q need %d", v.Candidate, v.Result, got, v.NeedMore, g.Answer, g.Reasons, g.NeedMore)
+		}
+		if v.Baseline != base || v.Against != core.AgainstBaseline {
+			t.Errorf("%s: against %s %s, want the baseline %s", v.Candidate, v.Against, v.Baseline, base)
+		}
+	}
+	if vs[1].Result != core.RunResultPassed || vs[2].Result != core.RunResultFailed || *vs[2].Score != 0.333 || *vs[2].LatencyP95MS != 300 {
+		t.Errorf("candidates %+v and %+v, want passed and failed at 0.333", vs[1], vs[2])
+	}
+	if vs[0].Against != core.AgainstMin || vs[0].Result != core.RunResultPassed {
+		t.Errorf("baseline %+v, want passed against min", vs[0])
+	}
+}
+
+// TestDecideLinesUnchanged: the gate's lines stay word for word and in the order the gate has always written them.
+func TestDecideLinesUnchanged(t *testing.T) {
+	lone := baseRun()
+	lone.Candidates = lone.Candidates[:1]
+	lone.Summary = &core.RunSummary{Candidates: lone.Summary.Candidates[:1]}
+
+	blocked := baseRun()
+	blocked.Status, blocked.Split = core.RunRunning, core.SplitDev
+	few := passing
+	few.n = 4
+	blocked.Summary = summary(few, few)
+
+	errs := judgeRun()
+	errs.Summary = summary(passing, passing)
+	errs.Summary.Candidates[1].GraderErrors, errs.Summary.Candidates[1].Errors, errs.Summary.Candidates[0].Errors = 1, 1, 1
+
+	limits := baseRun()
+	limits.Specs.Suite.Gate.MaxCostUSD, limits.Specs.Suite.Gate.MaxLatencyMS = 0.00005, 150
+
+	const diff, min = "diff 0.000 [0.000, 0.000] on 6 cases, max_drop 0.050", "candidate 1.000 [0.610, 1.000], min 0.500"
+	for _, tc := range []struct {
+		name    string
+		st      core.Store
+		run     *core.EvalRun
+		answer  string
+		need    int
+		reasons []string
+	}{
+		{"lone", nil, lone, core.GateUndecided, 0, []string{"the run has no candidate besides its baseline"}},
+		{"judge uncalibrated", nil, judgeRun(), core.GatePass, 0, []string{"decided on the code checks",
+			"judge helpful v2 is uncalibrated: its scores are shown, not counted", diff, min}},
+		{"blocked", nil, blocked, core.GateUndecided, 0, []string{"the run is still running",
+			"the run is on split dev; the gate reads holdout", "4 cases scored by both sides, fewer than min_n 6",
+			"diff 0.000 [0.000, 0.000] on 4 cases, max_drop 0.050", min}},
+		{"error shares", &fakeStore{cals: gateCal(core.JudgeGate, "")}, errs, core.GateUndecided, 0, []string{
+			"grader errors on model:small-2: 1 of 6, above max_grader_errors 0.100",
+			"generation errors on model:small-2: 1 of 6, above max_errors 0.100",
+			"generation errors on variant:default: 1 of 6, above max_errors 0.100", diff, min}},
+		{"limits", nil, limits, core.GateRegression, 0, []string{diff, min,
+			"cost per item 0.0001 above max_cost_usd 0.00005", "latency p95 200 ms above max_latency_ms 150"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			st := tc.st
+			if st == nil {
+				st = &fakeStore{}
+			}
+			d := decide(t, st, tc.run)
+			if d.Answer != tc.answer || d.NeedMore != tc.need || !slices.Equal(d.Reasons, tc.reasons) {
+				t.Errorf("gate %s need %d %q, want %s need %d %q", d.Answer, d.NeedMore, d.Reasons, tc.answer, tc.need, tc.reasons)
+			}
+		})
+	}
+}
