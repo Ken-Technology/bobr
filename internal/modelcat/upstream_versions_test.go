@@ -315,3 +315,47 @@ func TestUpstreamVersionsIgnore(t *testing.T) {
 		t.Errorf("fake-b ignores: %v, want %v", got, want)
 	}
 }
+
+// An undone add is never redone, by its own key or by another vendor's: small-1 sends small-1-1017 at fake-a and
+// fake-b, both list small-1-1214, and the model added for fake-a's entry also sent it at fake-b. Once a person
+// undoes that add, or deletes the model by hand, fake-b's entry adds nothing and opens nothing.
+func TestUpstreamVersionsUndoneNeverRedone(t *testing.T) {
+	for _, undo := range []bool{true, false} {
+		e := versionsEnv(t, `{"upstream":{"new_version":"auto"}}`)
+		key := "new_version:fake-a/small-1-1214:small-1"
+		if it := versionsRun(t, e)[key]; it.State != core.InboxAutoApplied || it.NewModel != "small-1-1214" {
+			t.Fatalf("item %+v, want auto_applied with new model small-1-1214", it)
+		}
+		ctx := context.Background()
+		if _, _, err := e.st.Put(ctx, core.PutObject{Project: "demo", Kind: core.KindModel, Name: "small-1-1214", Delete: true,
+			Reason: "not now", Actor: "ana@example.com", ActorKind: "user"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := e.s.registry.Refresh(ctx, "demo"); err != nil {
+			t.Fatal(err)
+		}
+		want := core.InboxAutoApplied
+		if undo {
+			want = core.InboxUndone
+			if _, err := e.st.MoveInboxItems(ctx, core.InboxMove{Project: "demo", Keys: []string{key}, To: core.InboxUndone,
+				By: "ana@example.com"}); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		items := versionsRun(t, e)
+		if it := items[key]; it.State != want {
+			t.Errorf("undo %v: fake-a's item %+v, want %s", undo, it, want)
+		}
+		if it, ok := items["new_version:fake-b/small-1-1214:small-1"]; ok {
+			t.Errorf("undo %v: fake-b's entry stored %+v after a person removed the model", undo, it)
+		}
+		snap, err := e.s.registry.Snapshot("demo")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if name := routedAt(snap, "fake-a", "small-1-1214") + routedAt(snap, "fake-b", "small-1-1214"); name != "" {
+			t.Errorf("undo %v: model %s sends small-1-1214 again after a person removed it", undo, name)
+		}
+	}
+}

@@ -165,15 +165,30 @@ func newestByStamp(id string, ids []string) (string, bool) {
 }
 
 // addNewerVersion stores found's item, once per key: a key already stored, whatever its state, is skipped, so a
-// dismissed item never comes back and an undone add is never redone. Rule auto first adds the newer version as a
-// model copied from the model in use (ModelFromListing) and stores the item applied; when that fails, the item is
-// stored open. It answers the snapshot after any write.
+// dismissed item never comes back and an undone add is never redone. So is an item of another vendor of the model's
+// route for the same id once that id was added (applied, auto applied or undone): an add sends the id at every vendor
+// of the route that lists it, so a route that no longer sends it there lost it to a person. Rule auto first adds the
+// newer version as a model copied from the model in use (ModelFromListing) and stores the item applied; when that
+// fails, the item is stored open. It answers the snapshot after any write.
 func (s *Service) addNewerVersion(ctx context.Context, project string, snap *core.Snapshot, found newerFound,
 	refs []RetiringRef) (*core.Snapshot, error) {
-	key := fmt.Sprintf("%s:%s/%s:%s", core.InboxNewVersion, found.vendor, found.id, found.model)
-	stored, err := s.store.ListInboxItems(ctx, core.InboxQuery{Project: project, Keys: []string{key}, Limit: 1})
-	if err != nil || len(stored) > 0 {
+	key := versionsKey(found.vendor, found.id, found.model)
+	keys := []string{key}
+	for _, tier := range snap.Models[found.model].Route {
+		for _, rv := range tier.Vendors {
+			if rv.Vendor != found.vendor {
+				keys = append(keys, versionsKey(rv.Vendor, found.id, found.model))
+			}
+		}
+	}
+	stored, err := s.store.ListInboxItems(ctx, core.InboxQuery{Project: project, Keys: keys})
+	if err != nil {
 		return snap, err
+	}
+	for _, it := range stored {
+		if it.ID == key || it.State == core.InboxApplied || it.State == core.InboxAutoApplied || it.State == core.InboxUndone {
+			return snap, nil
+		}
 	}
 	title := fmt.Sprintf("%s lists %s, a newer version of %s.", found.vendor, found.id, found.model)
 	if found.guess {
@@ -202,6 +217,11 @@ func (s *Service) addNewerVersion(ctx context.Context, project string, snap *cor
 	}
 	_, _, err = s.store.AddInboxItem(ctx, project, it)
 	return snap, err
+}
+
+// versionsKey is the key of the item about id at vendor, a newer version of model.
+func versionsKey(vendor, id, model string) string {
+	return fmt.Sprintf("%s:%s/%s:%s", core.InboxNewVersion, vendor, id, model)
 }
 
 // versionsAdd writes b create only as bobr's own change, with note, and marks it applied: the change, the new model,
