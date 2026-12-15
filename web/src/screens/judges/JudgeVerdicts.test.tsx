@@ -1,0 +1,229 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+import { describe, expect, it } from 'vitest';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { type ApiRequest, setTransport } from '../../api/client';
+import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
+import { renderWithApp } from '../../test/render';
+import { fixtures, overviews } from './fixtures';
+import { at } from './fixtures.data';
+import { verdicts } from './fixtures.verdicts';
+import type { JudgeOverview } from './judges';
+import { JudgeRecentVerdicts, NOT_COUNTED, caseHref, choiceWords, leftOutLine } from './JudgeVerdicts';
+
+const PATH = (name: string) => `/admin/v1/eval/judges/${name}/verdicts`;
+
+const overviewRoute = (name: string, body: unknown): FixtureRoute => ({
+  method: 'GET', path: `/admin/v1/eval/judges/${name}`, reply: () => ({ body }),
+});
+const verdictsRoute = (name: string, reply: FixtureRoute['reply']): FixtureRoute => ({ method: 'GET', path: PATH(name), reply });
+
+// section is what the section draws under its heading: the card, or the "No verdicts yet." line.
+async function section(): Promise<HTMLElement> {
+  const h = await screen.findByRole('heading', { name: 'Recent verdicts' });
+  return h.nextElementSibling as HTMLElement;
+}
+
+const rows = (card: HTMLElement) => [...card.querySelectorAll('tbody tr')] as HTMLElement[];
+
+const DOWN = { status: 500, body: { error: { code: 'internal', message: 'the store is down' } } };
+
+describe("a judge's recent verdicts", () => {
+  it('lists the newest verdicts: when, the case on its run, the answer, the choice and why', async () => {
+    const { calls } = renderWithApp({ routes: fixtures, hash: '#/judges/helpful' });
+    const card = await section();
+    within(card).getByRole('table', { name: 'Recent verdicts' });
+    const all = rows(card);
+    expect(all).toHaveLength(20);
+    const v = verdicts.helpful.verdicts[0];
+    for (const text of ['4 h ago', v.answer!, 'yes', v.reason!]) expect(all[0].textContent).toContain(text);
+    expect(within(all[0]).getByRole('link', { name: 'c12' }).getAttribute('href')).toBe('#/evals/runs/run-q2?case=c12');
+    expect(within(all[0]).getByRole('link', { name: 'run-q2' }).getAttribute('href')).toBe('#/evals/runs/run-q2');
+    // The UTC time is the relative time's title.
+    expect(within(all[0]).getByText('4 h ago').getAttribute('title')).toMatch(/^[A-Z][a-z]{2} \d{1,2}, \d{2}:\d{2} UTC$/);
+    // c12 on variant:default: the judge said no.
+    expect(all[1].textContent).toContain('The reply does not answer the question.');
+    // One question: the criterion is not named.
+    expect(within(all[0]).queryByText('helpful')).toBeNull();
+    const read = calls.find((c) => c.path === PATH('helpful'));
+    expect(read?.query.get('version')).toBe('2');
+    expect(read?.query.get('limit')).toBe('20');
+    expect(read?.query.get('cursor')).toBeNull();
+  });
+
+  it('sits after what it judges and before the numbers', async () => {
+    renderWithApp({ routes: fixtures, hash: '#/judges/helpful' });
+    const h = await screen.findByRole('heading', { name: 'Recent verdicts' });
+    const what = screen.getByRole('heading', { name: 'What it judges' });
+    const numbers = screen.getByRole('heading', { name: 'The numbers' });
+    expect(what.compareDocumentPosition(h) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(h.compareDocumentPosition(numbers) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('shows older verdicts by the next cursor until there are none', async () => {
+    const { calls, user } = renderWithApp({ routes: fixtures, hash: '#/judges/helpful' });
+    const card = await section();
+    expect(rows(card)).toHaveLength(20);
+    await user.click(within(card).getByRole('button', { name: 'Show more' }));
+    await waitFor(() => expect(rows(card)).toHaveLength(26));
+    expect(within(card).queryByRole('button', { name: 'Show more' })).toBeNull();
+    const reads = calls.filter((c) => c.path === PATH('helpful'));
+    const last = reads[reads.length - 1];
+    expect(last.query.get('cursor')).toBe('v20');
+    expect(last.query.get('version')).toBe('2');
+    expect(last.query.get('limit')).toBe('20');
+    // The judge erred on c05 of run-q1.
+    const c05 = rows(card).find((r) => within(r).queryByRole('link', { name: 'c05' }));
+    expect(c05?.textContent).toContain('Could not score');
+    expect(c05?.textContent).toContain('the judge answered text that is not JSON');
+  });
+
+  it('keeps the rows and says why when an older page fails', async () => {
+    const first = { judge: 'helpful', version: 2, verdicts: verdicts.helpful.verdicts.slice(0, 20), next_cursor: 'v20' };
+    const { user } = renderWithApp({
+      routes: [verdictsRoute('helpful', (req) => (req.query.get('cursor') ? DOWN : { body: first })), ...fixtures],
+      hash: '#/judges/helpful',
+    });
+    const card = await section();
+    await user.click(within(card).getByRole('button', { name: 'Show more' }));
+    expect((await within(card).findByRole('alert')).textContent).toContain('the store is down');
+    expect(rows(card)).toHaveLength(20);
+    expect(within(card).getByRole('button', { name: 'Show more' })).toBeTruthy();
+  });
+
+  it('says the verdicts are shown and not counted while the version is not trusted', async () => {
+    renderWithApp({ routes: fixtures, hash: '#/judges/helpful' });
+    expect((await section()).textContent).toContain('Shown and not counted: this version is not trusted yet.');
+  });
+
+  it('says nothing of the kind once the version is trusted', async () => {
+    const trusted = { ...overviews.helpful, trust: { ...overviews.helpful.trust, counts: true, status: 'gate' } };
+    renderWithApp({ routes: [overviewRoute('helpful', trusted), ...fixtures], hash: '#/judges/helpful' });
+    const card = await section();
+    expect(rows(card)).toHaveLength(20);
+    expect(card.textContent).not.toContain('not counted');
+  });
+
+  it('leaves out held-out verdicts this key may not see, and says how many', async () => {
+    const [a, b, c] = verdicts.helpful.verdicts;
+    const hidden = { at: a.at, version: 2, run: 'run-q2', candidate: 'variant:default', criterion: 'helpful', choice: 'yes', value: 1, state: 'scored', held_out: true };
+    renderWithApp({
+      routes: [verdictsRoute('helpful', () => ({ body: { judge: 'helpful', version: 2, verdicts: [a, hidden, b, hidden, c] } })), ...fixtures],
+      hash: '#/judges/helpful',
+    });
+    const card = await section();
+    expect(rows(card)).toHaveLength(3);
+    expect(card.textContent).toContain('2 held-out verdicts are left out: your key may not see held-out answers.');
+    expect(within(card).queryByRole('button', { name: 'Show more' })).toBeNull();
+  });
+
+  it('marks a held-out verdict a person may see', async () => {
+    renderWithApp({ routes: fixtures, hash: '#/judges/tone' });
+    const card = await section();
+    const all = rows(card);
+    expect(all).toHaveLength(6);
+    expect(all.every((r) => r.textContent?.includes('run-cal-t4'))).toBe(true);
+    expect(all.filter((r) => within(r).queryByText('held out'))).toHaveLength(3);
+    expect(within(all[0]).queryByText('held out')).toBeNull();
+    const x03 = all.find((r) => within(r).queryByRole('link', { name: 'x-t03' }));
+    expect(x03 && within(x03).getByText('held out')).toBeTruthy();
+    expect(within(x03!).getByRole('link', { name: 'x-t03' }).getAttribute('href')).toBe('#/evals/runs/run-cal-t4?case=x-t03');
+    expect(card.textContent).not.toContain('left out');
+  });
+
+  it('names the question beside the choice when the rubric asks more than one', async () => {
+    const clarity = { name: 'clarity', question: 'Is the reply clear?', choices: [{ key: 'yes', score: 1 }, { key: 'no', score: 0 }] };
+    const two = { ...overviews.tone, what: { ...overviews.tone.what, criteria: [...overviews.tone.what.criteria, clarity] } };
+    renderWithApp({ routes: [overviewRoute('tone', two), ...fixtures], hash: '#/judges/tone' });
+    const first = rows(await section())[0];
+    expect(within(first).getByText('warmth')).toBeTruthy();
+    expect(first.textContent).toContain('warm');
+  });
+
+  it('links a verdict on a call to the call', async () => {
+    const onCall = { at: new Date().toISOString(), version: 2, call: 'call-7', criterion: 'helpful', choice: 'yes', value: 1, state: 'scored', reason: 'It answers.' };
+    renderWithApp({
+      routes: [verdictsRoute('helpful', () => ({ body: { judge: 'helpful', version: 2, verdicts: [onCall] } })), ...fixtures],
+      hash: '#/judges/helpful',
+    });
+    const row = rows(await section())[0];
+    expect(within(row).getByRole('link', { name: 'call-7' }).getAttribute('href')).toBe('#/calls/call-7');
+    expect(row.textContent).toContain('just now');
+  });
+
+  it('says when there are no verdicts yet', async () => {
+    renderWithApp({ routes: fixtures, hash: '#/judges/helpful-pair' });
+    const none = await section();
+    expect(none.textContent).toBe('No verdicts yet.');
+    expect(screen.queryByRole('table', { name: 'Recent verdicts' })).toBeNull();
+  });
+
+  it('shows a failed read with a retry', async () => {
+    let fail = true;
+    const first = { judge: 'helpful', version: 2, verdicts: verdicts.helpful.verdicts.slice(0, 20), next_cursor: 'v20' };
+    const { user } = renderWithApp({
+      routes: [verdictsRoute('helpful', () => (fail ? DOWN : { body: first })), ...fixtures],
+      hash: '#/judges/helpful',
+    });
+    const card = await section();
+    expect(within(card).getByText('the store is down')).toBeTruthy();
+    fail = false;
+    await user.click(within(card).getByRole('button', { name: 'Try again' }));
+    await screen.findByRole('table', { name: 'Recent verdicts' });
+    expect(rows(await section())).toHaveLength(20);
+  });
+
+  it('starts over on a new calibration or version', async () => {
+    const calls: ApiRequest[] = [];
+    const answer = fixtureTransport(fixtures);
+    setTransport((req) => {
+      calls.push(req);
+      return answer(req);
+    });
+    const user = userEvent.setup();
+    const o = overviews.helpful;
+    const draw = (ov: JudgeOverview) => <div className="jg"><JudgeRecentVerdicts overview={ov} /></div>;
+    const { rerender } = render(draw(o));
+    const card = await section();
+    await user.click(within(card).getByRole('button', { name: 'Show more' }));
+    await waitFor(() => expect(rows(card)).toHaveLength(26));
+    // The same version calibrated again: the first page again, without the older ones.
+    rerender(draw({ ...o, trust: { ...o.trust, calibrated_at: at(25) } }));
+    await waitFor(() => expect(rows(document.body)).toHaveLength(20));
+    expect(within(await section()).getByRole('button', { name: 'Show more' })).toBeTruthy();
+    // A new version reads that version.
+    rerender(draw({ ...o, version: 3 }));
+    expect((await screen.findByText('No verdicts yet.')).tagName).toBe('P');
+    const last = calls.filter((c) => c.path === PATH('helpful')).pop();
+    expect(last?.query.get('version')).toBe('3');
+    expect(last?.query.get('cursor')).toBeNull();
+  });
+});
+
+describe('the words of a verdict', () => {
+  const v = { at: '2026-11-24T09:00:00Z', version: 1, state: 'scored' as const };
+
+  it('says the choice, a value, or why there is none', () => {
+    expect(choiceWords({ ...v, choice: 'warm', value: 1 })).toBe('warm');
+    expect(choiceWords({ ...v, value: 0.75 })).toBe('0.75');
+    expect(choiceWords({ ...v, state: 'grader_error' })).toBe('Could not score');
+    expect(choiceWords({ ...v, state: 'unscored' })).toBe('Not scored');
+    expect(choiceWords(v)).toBe('');
+  });
+
+  it('says how many held-out verdicts are left out', () => {
+    expect(leftOutLine(1)).toBe('1 held-out verdict is left out: your key may not see held-out answers.');
+    expect(leftOutLine(3)).toBe('3 held-out verdicts are left out: your key may not see held-out answers.');
+  });
+
+  it('says a version not yet trusted does not count', () => {
+    expect(NOT_COUNTED).toBe('Shown and not counted: this version is not trusted yet.');
+  });
+
+  it('links a case on its run', () => {
+    expect(caseHref('run-q2', 'c12')).toBe('#/evals/runs/run-q2?case=c12');
+    expect(caseHref('run 1', 'a/b')).toBe('#/evals/runs/run%201?case=a%2Fb');
+  });
+});
