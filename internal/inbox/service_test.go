@@ -259,3 +259,39 @@ func TestDerivedCache(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+// A read that started before Forget keeps nothing: the next read runs the collectors again, so what an action
+// changed shows at once.
+func TestForgetDuringRead(t *testing.T) {
+	clk := &testClock{now: time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)}
+	s := New(Deps{Clock: clk})
+	started, release := make(chan struct{}), make(chan struct{})
+	var mu sync.Mutex
+	runs := 0
+	s.Register(core.InboxCatalogReview, func(context.Context, string, time.Time) ([]core.InboxItem, error) {
+		mu.Lock()
+		runs++
+		first := runs == 1
+		mu.Unlock()
+		if first {
+			close(started)
+			<-release
+		}
+		return nil, nil
+	})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		s.derived(context.Background(), "demo")
+	}()
+	<-started
+	s.Forget("demo")
+	close(release)
+	<-done
+	s.derived(context.Background(), "demo")
+	mu.Lock()
+	defer mu.Unlock()
+	if runs != 2 {
+		t.Fatalf("a read from before Forget was kept: %d runs", runs)
+	}
+}

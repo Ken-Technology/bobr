@@ -70,6 +70,7 @@ type Service struct {
 	mu         sync.Mutex
 	collectors map[string]Collector
 	cache      map[string]derivedSet // by project; read-only once stored
+	forgets    uint64                // Forget and Register calls: a read that overlapped one keeps nothing
 }
 
 type wallClock struct{}
@@ -106,6 +107,7 @@ func (s *Service) Register(kind string, c Collector) {
 	defer s.mu.Unlock()
 	s.collectors[kind] = c
 	clear(s.cache)
+	s.forgets++
 }
 
 // Forget drops the project's derived items, so the next read runs the collectors again.
@@ -113,6 +115,7 @@ func (s *Service) Forget(project string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.cache, project)
+	s.forgets++
 }
 
 // derived answers the project's derived items and the kinds whose collector failed, from the cache when it is
@@ -134,6 +137,7 @@ func (s *Service) derived(ctx context.Context, project string) ([]core.InboxItem
 	for i, kind := range kinds {
 		run[i] = s.collectors[kind]
 	}
+	forgets := s.forgets
 	s.mu.Unlock()
 
 	items, unavailable := []core.InboxItem{}, []string{}
@@ -152,16 +156,18 @@ func (s *Service) derived(ctx context.Context, project string) ([]core.InboxItem
 			items = append(items, it)
 		}
 	}
-	if ctx.Err() == nil { // a cancelled read keeps nothing: its collectors may have stopped part way
-		s.mu.Lock()
+	// A cancelled read keeps nothing: its collectors may have stopped part way. Nor does a read that a Forget or a
+	// Register overlapped: it may hold what an action just changed, and Forget promises the next read runs again.
+	s.mu.Lock()
+	if ctx.Err() == nil && s.forgets == forgets {
 		for p, c := range s.cache { // drop the projects nobody read lately, so the cache holds only live ones
 			if now.Sub(c.at) >= cacheTTL {
 				delete(s.cache, p)
 			}
 		}
 		s.cache[project] = derivedSet{at: now, items: items, unavailable: unavailable}
-		s.mu.Unlock()
 	}
+	s.mu.Unlock()
 	return items, unavailable
 }
 
