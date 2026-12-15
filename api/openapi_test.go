@@ -795,8 +795,8 @@ func TestOpenAPIRouteHeaders(t *testing.T) {
 			switch {
 			case !ok:
 				t.Errorf("route %s does not list header %s", key, h)
-			case h == core.HeaderReason && !p.Required:
-				t.Errorf("route %s does not require %s", key, h)
+			case h == core.HeaderReason && p.Required:
+				t.Errorf("route %s requires %s; the note is optional", key, h)
 			}
 		}
 	}

@@ -162,9 +162,9 @@ type Change struct {
 	Version    int64           `json:"version"`
 	Before     json.RawMessage `json:"before,omitempty"` // null on create
 	After      json.RawMessage `json:"after,omitempty"`  // null on delete
-	Reason     string          `json:"reason"`
-	Actor      string          `json:"actor"`      // key name, user email, "bootstrap", or the part of bobr that wrote it, like "gateway"
-	ActorKind  string          `json:"actor_kind"` // "key" | "user" | "bootstrap" (a project's first admin key) | "system" (a write bobr makes itself)
+	Reason     string          `json:"reason"`           // the note given with the change; "" when none
+	Actor      string          `json:"actor"`            // key name, user email, "bootstrap", or the part of bobr that wrote it, like "gateway"
+	ActorKind  string          `json:"actor_kind"`       // "key" | "user" | "bootstrap" (a project's first admin key) | "system" (a write bobr makes itself)
 	OnBehalfOf string          `json:"on_behalf_of,omitempty"`
 	RevertOf   *int64          `json:"revert_of,omitempty"`
 	OriginAt   *time.Time      `json:"origin_at,omitempty"` // when the version was first made, elsewhere; nil when bobr made it

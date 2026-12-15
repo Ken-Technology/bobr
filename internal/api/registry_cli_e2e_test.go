@@ -105,7 +105,6 @@ func TestRegistryCLI(t *testing.T) {
 		{"get", "vendors", "fake-a"},
 		{"set", "model", "small-1", "--patch", `[1]`, "--reason", "r"},
 		{"set", "model", "small-1", "--patch", `{}`, "--spec", `{}`, "--reason", "r"},
-		{"set", "model", "small-1", "--patch", `{}`},
 	} {
 		if _, _, code := srv.CLI(t, line...); code != 2 {
 			t.Errorf("bobr %q: exit %d, want 2", line, code)

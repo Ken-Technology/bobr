@@ -228,10 +228,13 @@ func TestObjects(t *testing.T) {
 		t.Fatalf("empty list: %d %s", resp.StatusCode, body)
 	}
 
-	resp, body = srv.Do(t, "PUT", path, `{"spec":{"owners":["a@example.com"]}}`)
-	wantError(t, resp, body, 400, "invalid", "X-Bobr-Reason is required")
-	resp, body = srv.Do(t, "PUT", path, `{"spec":{"owners":["a@example.com"]}}`, "X-Bobr-Reason", "  ")
-	wantError(t, resp, body, 400, "invalid", "X-Bobr-Reason is required")
+	// A write needs no note: a dry run with none, or with a blank one, answers what it would write.
+	for _, h := range [][]string{nil, {"X-Bobr-Reason", "  "}} {
+		resp, body = srv.Do(t, "PUT", path+"?dry_run=true", `{"spec":{"owners":["a@example.com"]}}`, h...)
+		if resp.StatusCode != 200 || at(decode(t, body), "change", "id") != 0.0 || at(decode(t, body), "change", "reason") != "" {
+			t.Fatalf("dry run with the note header %q: %d %s", h, resp.StatusCode, body)
+		}
+	}
 
 	resp, body = srv.Do(t, "PUT", path, `{"spec":{"owners":["a@example.com"]}}`, "X-Bobr-Reason", "set up support", "X-Bobr-On-Behalf-Of", "OPS-1")
 	if resp.StatusCode != 200 {
@@ -291,9 +294,7 @@ func TestObjects(t *testing.T) {
 	}
 
 	// Delete: a dry run first, then the delete.
-	resp, body = srv.Do(t, "DELETE", path, "")
-	wantError(t, resp, body, 400, "invalid", "X-Bobr-Reason is required")
-	resp, body = srv.Do(t, "DELETE", path+"?dry_run=true", "", reason...)
+	resp, body = srv.Do(t, "DELETE", path+"?dry_run=true", "")
 	if resp.StatusCode != 200 || at(decode(t, body), "change", "id") != 0.0 {
 		t.Fatalf("dry run delete: %d %s", resp.StatusCode, body)
 	}
@@ -319,8 +320,8 @@ func TestSecrets(t *testing.T) {
 	srv := servertest.Start(t)
 	ctx := context.Background()
 
-	resp, body := srv.Do(t, "PUT", "/admin/v1/secrets/fake-a", `{"value":"sk-test"}`)
-	wantError(t, resp, body, 400, "invalid", "X-Bobr-Reason is required")
+	resp, body := srv.Do(t, "PUT", "/admin/v1/secrets/fake-a", `{"value":"sk-test"}`, "X-Bobr-Reason", longNote)
+	wantError(t, resp, body, 400, "invalid", tooLongNote)
 	if _, err := srv.Store.GetSecret(ctx, "demo", "fake-a"); !errors.Is(err, core.ErrNotFound) {
 		t.Fatalf("a refused write stored the secret: %v", err)
 	}

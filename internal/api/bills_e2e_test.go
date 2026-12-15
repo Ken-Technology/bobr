@@ -203,8 +203,8 @@ func TestBillsBadRequests(t *testing.T) {
 
 	resp, body := srv.Do(t, "PUT", "/admin/v1/bills", `{"csv":"vendor,day,amount_usd\nfake-a,2026-11-01,1\n","extra":1}`, core.HeaderReason, "test")
 	wantError(t, resp, body, http.StatusBadRequest, "invalid", "")
-	resp, body = srv.Do(t, "PUT", "/admin/v1/bills", `{"csv":"vendor,day,amount_usd\nfake-a,2026-11-01,1\n"}`)
-	wantError(t, resp, body, http.StatusBadRequest, "invalid", core.HeaderReason+" is required")
+	resp, body = srv.Do(t, "PUT", "/admin/v1/bills", `{"csv":"vendor,day,amount_usd\nfake-a,2026-11-01,1\n"}`, core.HeaderReason, longNote)
+	wantError(t, resp, body, http.StatusBadRequest, "invalid", tooLongNote)
 
 	for _, c := range []struct{ csv, msg string }{
 		{"vendor,day\nfake-a,2026-11-01\n", "the first line must be vendor,day,amount_usd"},

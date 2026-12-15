@@ -86,8 +86,6 @@ func secretJSON(name string) []byte {
 
 func checkAudit(a core.Audit) error {
 	switch {
-	case a.Reason == "":
-		return core.Errorf(core.ErrInvalid, "a write needs a reason")
 	case a.Actor == "":
 		return core.Errorf(core.ErrInvalid, "a write needs an actor")
 	case !validActorKind(a.ActorKind):

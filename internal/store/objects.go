@@ -260,8 +260,6 @@ func (s *PG) check(ctx context.Context, tx pgx.Tx, in core.PutObject) (*planned,
 		return nil, invalidObjectName(in.Kind, in.Name)
 	case in.Kind == core.KindSettings && in.Name != "project":
 		return nil, core.Errorf(core.ErrInvalid, "the settings object is named project, not %q", in.Name)
-	case in.Reason == "":
-		return nil, core.Errorf(core.ErrInvalid, "a write needs a reason")
 	case in.Actor == "":
 		return nil, core.Errorf(core.ErrInvalid, "a write needs an actor")
 	case !validActorKind(in.ActorKind):

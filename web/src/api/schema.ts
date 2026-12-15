@@ -2161,7 +2161,7 @@ export interface paths {
          *     other arm as a candidate, each run as the registry holds it now. The
          *     run's cap is the smaller of the project's `ab.replay_cap_usd` and
          *     `tests.run_cap_usd`. The dataset is written with the request's
-         *     reason. With `dry_run=true`, nothing is written and the answer says
+         *     note. With `dry_run=true`, nothing is written and the answer says
          *     what the replay would do, with an empty `run_id`.
          */
         post: operations["replayExperiment"];
@@ -4621,8 +4621,8 @@ export interface paths {
         /**
          * Fit each vendor's cache to recorded calls now
          * @description Fits each vendor model's replica count and affinity stickiness to a
-         *     window of recorded calls, and stores the fits. The reason is required
-         *     like every audited write's, but it is stored on no change row, since a
+         *     window of recorded calls, and stores the fits. The note is optional,
+         *     as on every audited write, and is stored on no change row, since a
          *     fit is derived state. With `dry_run=true`, the fits are computed and
          *     answered, and nothing is stored.
          */
@@ -5934,6 +5934,7 @@ export interface components {
             before?: Record<string, never> | null;
             /** @description The spec after the change; null on delete. */
             after?: Record<string, never> | null;
+            /** @description The note given with the change; empty when none was given. */
             reason: string;
             /** @description Key name, user email, or "bootstrap". */
             actor: string;
@@ -13743,7 +13744,7 @@ export interface components {
              * @description Absent means now.
              */
             until?: string;
-            /** @description Stored on the `trace_deletion` change. */
+            /** @description An optional note, stored on the `trace_deletion` change. */
             reason?: string;
             dry_run?: boolean;
         };
@@ -14421,7 +14422,10 @@ export interface components {
         Since: string;
         /** @description Only rows that started before this time. */
         Until: string;
-        /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+        /**
+         * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+         *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+         */
         Reason: string;
         /**
          * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
@@ -14863,9 +14867,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -14923,9 +14930,12 @@ export interface operations {
                 /** @description Delete only when the stored version is this one. */
                 expected_version?: number;
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -14977,9 +14987,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -15022,9 +15035,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -15093,9 +15109,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -15195,9 +15214,12 @@ export interface operations {
                 dry_run?: components["parameters"]["DryRun"];
                 prune?: boolean;
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -15258,9 +15280,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -15307,9 +15332,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -15381,9 +15409,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -15423,9 +15454,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -17849,9 +17883,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -17893,9 +17930,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -17975,9 +18015,12 @@ export interface operations {
                  */
                 at?: string;
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -18020,9 +18063,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -18061,9 +18107,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -18104,9 +18153,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -18984,9 +19036,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -19028,9 +19083,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -19072,9 +19130,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -19112,9 +19173,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -19228,9 +19292,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -19313,9 +19380,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -19357,9 +19427,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -19399,9 +19472,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -19669,9 +19745,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -19715,9 +19794,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -19756,9 +19838,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -19899,9 +19984,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -19944,9 +20032,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -20096,9 +20187,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -20195,9 +20289,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -20241,9 +20338,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -20430,9 +20530,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -20475,9 +20578,12 @@ export interface operations {
                 /** @description Reopen a rejected `unmatched` item instead of rejecting. */
                 undo?: boolean;
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -20651,9 +20757,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -20695,9 +20804,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -20957,9 +21069,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -21003,9 +21118,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -21104,9 +21222,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -21240,9 +21361,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -22025,9 +22149,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -22799,9 +22926,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -23049,9 +23179,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -23324,9 +23457,12 @@ export interface operations {
     recountBudget: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -23482,9 +23618,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -23523,9 +23662,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -23564,9 +23706,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -24045,9 +24190,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -24326,9 +24474,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own

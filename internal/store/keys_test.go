@@ -52,7 +52,6 @@ func TestKeysAndSecretsWithAuditRows(t *testing.T) {
 	last, _ := st.LastChangeID(ctx, "demo")
 	k2 := core.APIKey{ID: core.NewID(), Project: "demo", Name: "k2", Role: core.RoleRead, Prefix: "bobr_k2prefx"}
 	for name, a := range map[string]core.Audit{
-		"no reason":  {Actor: "admin", ActorKind: "key"},
 		"no actor":   {Reason: "test", ActorKind: "key"},
 		"actor kind": {Reason: "test", Actor: "admin", ActorKind: "bootstrap"},
 	} {
@@ -107,8 +106,8 @@ func TestKeysAndSecretsWithAuditRows(t *testing.T) {
 	if _, _, err := st.RevokeKey(ctx, "other", k1.ID, audit); !errors.Is(err, core.ErrNotFound) {
 		t.Fatalf("key of another project: want ErrNotFound, got %v", err)
 	}
-	if _, _, err := st.RevokeKey(ctx, "demo", k1.ID, core.Audit{Actor: "admin", ActorKind: "key"}); !errors.Is(err, core.ErrInvalid) {
-		t.Fatalf("revoke with no reason: want ErrInvalid, got %v", err)
+	if _, _, err := st.RevokeKey(ctx, "demo", k1.ID, core.Audit{Reason: "test", ActorKind: "key"}); !errors.Is(err, core.ErrInvalid) {
+		t.Fatalf("revoke with no actor: want ErrInvalid, got %v", err)
 	}
 	if found, _ := st.FindKey(ctx, k1Hash); found == nil || found.RevokedAt == nil {
 		t.Fatalf("FindKey of a revoked key: %+v", found)
@@ -142,8 +141,8 @@ func TestKeysAndSecretsWithAuditRows(t *testing.T) {
 	if _, err := st.PutSecret(ctx, "demo", "Bad Name", c1, audit); !errors.Is(err, core.ErrInvalid) {
 		t.Fatalf("bad secret name: want ErrInvalid, got %v", err)
 	}
-	if _, err := st.PutSecret(ctx, "demo", "fake-b", c1, core.Audit{Actor: "admin", ActorKind: "key"}); !errors.Is(err, core.ErrInvalid) {
-		t.Fatalf("secret with no reason: want ErrInvalid, got %v", err)
+	if _, err := st.PutSecret(ctx, "demo", "fake-b", c1, core.Audit{Reason: "test", ActorKind: "key"}); !errors.Is(err, core.ErrInvalid) {
+		t.Fatalf("secret with no actor: want ErrInvalid, got %v", err)
 	}
 	if _, err := st.PutSecret(ctx, "nope", "fake-a", c1, audit); !errors.Is(err, core.ErrNotFound) {
 		t.Fatalf("secret of an unknown project: want ErrNotFound, got %v", err)

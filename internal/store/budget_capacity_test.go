@@ -479,7 +479,6 @@ func TestResetCapacity(t *testing.T) {
 		r core.CapacityReset
 		a core.Audit
 	}{
-		{core.CapacityReset{Vendor: "vx"}, core.Audit{Actor: "admin", ActorKind: "key"}},
 		{core.CapacityReset{Vendor: "vx"}, core.Audit{Reason: "x", ActorKind: "key"}},
 		{core.CapacityReset{Vendor: "vx"}, core.Audit{Reason: "x", Actor: "admin", ActorKind: "robot"}},
 		{core.CapacityReset{}, audit},
