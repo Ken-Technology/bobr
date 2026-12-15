@@ -33,152 +33,240 @@ func Decide(ctx context.Context, st core.Store, run *core.EvalRun) (core.GateDec
 // DecideCandidate is Decide for the named candidate; "" names the first candidate that is not the
 // baseline. A candidate the run does not have, or its baseline, is an error wrapping core.ErrInvalid.
 func DecideCandidate(ctx context.Context, st core.Store, run *core.EvalRun, candidate string) (core.GateDecision, error) {
-	var suite core.SuiteSpec
-	if run.Specs.Suite != nil {
-		suite = *run.Specs.Suite
-	}
-	g := GateOf(suite.Gate)
 	base, cand, err := pair(run, candidate)
 	if err != nil {
 		return core.GateDecision{}, err
 	}
-	var reasons, failed []string
-	fail := func(format string, args ...any) {
-		r := fmt.Sprintf(format, args...)
-		reasons, failed = append(reasons, r), append(failed, r)
+	d, err := decide(ctx, st, run, base, cand)
+	if err != nil {
+		return core.GateDecision{}, err
+	}
+	out := core.GateDecision{Answer: d.answer, NeedMore: d.needMore}
+	for _, r := range d.reasons {
+		out.Reasons = append(out.Reasons, r.Text)
+	}
+	return out, nil
+}
+
+// decision is what the gate found for a candidate against its baseline: the gate with its defaults, its lines in
+// the gate's order, what it read, which score counts and its answer.
+type decision struct {
+	g                        core.GateSpec
+	reasons                  []core.VerdictReason
+	rd                       reading
+	count, codeRead, noScore bool
+	answer                   string
+	needMore                 int
+}
+
+// measure is the score the gate reads: the full score when the judges count, the code score when it reads the code
+// checks, "" when no score counts.
+func (d decision) measure() string {
+	switch {
+	case d.count:
+		return core.MeasureScore
+	case d.codeRead:
+		return core.MeasureCodeScore
+	}
+	return ""
+}
+
+// line is one line of the gate with its code and effect.
+func line(code, effect, text string) core.VerdictReason {
+	return core.VerdictReason{Code: code, Effect: effect, Text: text}
+}
+
+// countEffect counts the lines of effect.
+func countEffect(rs []core.VerdictReason, effect string) int {
+	n := 0
+	for _, r := range rs {
+		if r.Effect == effect {
+			n++
+		}
+	}
+	return n
+}
+
+// decide is DecideCandidate for base and cand; cand is "" when the run has no candidate besides its baseline, and
+// then only the run's own checks are read. Each line that keeps the answer undecided blocks; the judges' lines,
+// the diff and the min explain, and the diff, the min and the limits fail the answer that is a regression. err is
+// only a store failure other than not found.
+func decide(ctx context.Context, st core.Store, run *core.EvalRun, base, cand string) (decision, error) {
+	var suite core.SuiteSpec
+	if run.Specs.Suite != nil {
+		suite = *run.Specs.Suite
+	}
+	d := decision{g: GateOf(suite.Gate), answer: core.GateUndecided}
+	g := d.g
+	// add appends a line and answers it, so the caller can set its fields.
+	add := func(code, effect, format string, args ...any) *core.VerdictReason {
+		d.reasons = append(d.reasons, line(code, effect, fmt.Sprintf(format, args...)))
+		return &d.reasons[len(d.reasons)-1]
 	}
 
 	// The run has ended well.
 	switch run.Status {
 	case core.RunDone:
 	case core.RunRunning:
-		fail("the run is still running")
+		add(core.ReasonRunRunning, core.EffectBlocks, "the run is still running")
 	case core.RunPaused:
 		if run.StopReason == core.StopDailyCap && run.ResumeAt != nil {
-			fail("the run is paused by the daily test cap until %s", run.ResumeAt.UTC().Format(time.RFC3339))
+			add(core.ReasonRunPausedDailyCap, core.EffectBlocks, "the run is paused by the daily test cap until %s",
+				run.ResumeAt.UTC().Format(time.RFC3339)).Until = new(run.ResumeAt.UTC())
 		} else {
-			fail("the run is paused")
+			add(core.ReasonRunPaused, core.EffectBlocks, "the run is paused")
 		}
 	case core.RunStopped:
 		if run.StopReason == core.StopBudget {
-			fail("the run's cap was reached before it finished")
+			add(core.ReasonRunCapReached, core.EffectBlocks, "the run's cap was reached before it finished")
 		} else {
-			fail("the run was stopped: %s", run.StopReason)
+			add(core.ReasonRunStopped, core.EffectBlocks, "the run was stopped: %s", run.StopReason).Why = run.StopReason
 		}
 	case core.RunFailed:
-		fail("the run failed")
+		add(core.ReasonRunFailed, core.EffectBlocks, "the run failed")
 	default:
-		fail("the run is %s", run.Status)
+		add(core.ReasonRunStatus, core.EffectBlocks, "the run is %s", run.Status).Why = run.Status
 	}
 
 	// An imported score never decides a gate.
 	if run.Kind == core.RunKindImport {
-		fail("an imported run never decides a gate")
+		add(core.ReasonImportedRun, core.EffectBlocks, "an imported run never decides a gate")
 	}
 	if c := candidateOf(run, base); c.Kind == core.CandidateRecordedRun {
 		rec, err := st.GetEvalRun(ctx, run.Project, c.RecordedRun)
 		switch {
 		case errors.Is(err, core.ErrNotFound):
 		case err != nil:
-			return core.GateDecision{}, err
+			return decision{}, err
 		case rec.Kind == core.RunKindImport:
-			fail("the baseline %s is an imported run", base)
+			add(core.ReasonBaselineImported, core.EffectBlocks, "the baseline %s is an imported run", base).Candidate = base
 		}
 	}
 
 	if run.Split != g.Split {
-		fail("the run is on split %s; the gate reads %s", run.Split, g.Split)
+		r := add(core.ReasonWrongSplit, core.EffectBlocks, "the run is on split %s; the gate reads %s", run.Split, g.Split)
+		r.Split, r.WantSplit = run.Split, g.Split
 	}
 	if run.Specs.Suite == nil {
-		fail("the run has no suite")
+		add(core.ReasonNoSuite, core.EffectBlocks, "the run has no suite")
 	}
 
 	// Which score counts: the judges at status gate, else the code score.
-	count, judgeReasons, err := JudgesCount(ctx, st, run)
+	count, judges, err := judgeLines(ctx, st, run)
 	if err != nil {
-		return core.GateDecision{}, err
+		return decision{}, err
 	}
-	reasons = append(reasons, judgeReasons...)
-	codeRead, noScore := !count && HasCodeScorer(suite), !count && !HasCodeScorer(suite)
-	if noScore {
-		fail("no score counts: the judges are not at status gate and the suite has no code scorer")
+	d.reasons = append(d.reasons, judges...)
+	d.count, d.codeRead, d.noScore = count, !count && HasCodeScorer(suite), !count && !HasCodeScorer(suite)
+	if d.noScore {
+		add(core.ReasonNoScoreCounts, core.EffectBlocks, "no score counts: the judges are not at status gate and the suite has no code scorer")
 	}
 	if cand == "" {
-		fail("the run has no candidate besides its baseline")
+		add(core.ReasonNoCandidate, core.EffectBlocks, "the run has no candidate besides its baseline")
 	}
 
 	// The summary: the error shares of both sides, then the diff's cases.
-	var rd reading
 	minNFailed := false
 	switch sum := run.Summary; {
-	case cand == "" || noScore:
+	case cand == "" || d.noScore:
 	case sum == nil:
-		fail("the run has no summary yet")
+		add(core.ReasonNoSummary, core.EffectBlocks, "the run has no summary yet")
 	default:
 		cs, bs := summaryOf(sum, cand), summaryOf(sum, base)
 		for _, side := range []*core.CandidateSummary{cs, bs} {
-			if side == nil || side.N == 0 {
-				continue
-			}
-			if count && share(side.GraderErrors, side.N) > *g.MaxGraderErrors {
-				fail("grader errors on %s: %d of %d, above max_grader_errors %s", side.Candidate, side.GraderErrors, side.N, num(*g.MaxGraderErrors))
-			}
-			if share(side.Errors, side.N) > *g.MaxErrors {
-				fail("generation errors on %s: %d of %d, above max_errors %s", side.Candidate, side.Errors, side.N, num(*g.MaxErrors))
+			if side != nil && side.N > 0 {
+				d.reasons = append(d.reasons, errorLines(side, g, d.count)...)
 			}
 		}
 		// A summary with no diff of the pair (every case of a side errored) reads as 0 cases scored by both.
-		if rd = read(sum, cs, cand, base, codeRead); rd.n < g.MinN || rd.d == nil {
-			fail("%d cases scored by both sides, fewer than min_n %d", rd.n, g.MinN)
+		if d.rd = read(sum, cs, cand, base, d.codeRead); d.rd.n < g.MinN || d.rd.d == nil {
+			r := add(core.ReasonTooFewCases, core.EffectBlocks, "%d cases scored by both sides, fewer than min_n %d", d.rd.n, g.MinN)
+			r.Count, r.Limit = new(d.rd.n), new(float64(g.MinN))
 			minNFailed = true
 		}
 	}
+	rd := d.rd
 	if rd.d != nil {
-		reasons = append(reasons, fmt.Sprintf("diff %s [%s, %s] on %d cases, max_drop %s", num(*rd.d), num(*rd.dlo), num(*rd.dhi), rd.n, num(g.MaxDrop)))
+		r := add(core.ReasonDiff, core.EffectInfo, "diff %s [%s, %s] on %d cases, max_drop %s", num(*rd.d), num(*rd.dlo), num(*rd.dhi), rd.n, num(g.MaxDrop))
+		r.Value, r.Limit = new(*rd.d), new(g.MaxDrop)
 		if g.Min != nil && rd.score != nil {
-			reasons = append(reasons, fmt.Sprintf("candidate %s [%s, %s], min %s", num(*rd.score), num(*rd.clo), num(*rd.chi), num(*g.Min)))
+			r := add(core.ReasonScoreVsMin, core.EffectInfo, "candidate %s [%s, %s], min %s", num(*rd.score), num(*rd.clo), num(*rd.chi), num(*g.Min))
+			r.Value, r.Limit = new(*rd.score), new(*g.Min)
 		}
 	}
-	if codeRead {
-		reasons = append([]string{CodeChecks}, reasons...)
+	if d.codeRead {
+		d.reasons = append([]core.VerdictReason{line(core.ReasonCodeChecks, core.EffectInfo, CodeChecks)}, d.reasons...)
 	}
-
-	d := core.GateDecision{Answer: core.GateUndecided, Reasons: reasons}
-	if len(failed) > 0 {
-		if len(failed) == 1 && minNFailed {
-			d.NeedMore = needMore(rd, g)
+	if n := countEffect(d.reasons, core.EffectBlocks); n > 0 {
+		if n == 1 && minNFailed {
+			d.needMore = needMore(rd, g)
 		}
 		return d, nil
 	}
 
 	// The answer: the limits are measured, and only the intervals decide.
-	limitFailed := false
-	if cs := summaryOf(run.Summary, cand); g.MaxCostUSD > 0 || g.MaxLatencyMS > 0 {
-		switch {
-		case cs.Generated == 0:
-			d.Reasons = append(d.Reasons, "cost and latency not measured: no output was generated in this run")
-		default:
-			if g.MaxCostUSD > 0 && cs.GenCostPerItemUSD > g.MaxCostUSD {
-				d.Reasons = append(d.Reasons, fmt.Sprintf("cost per item %s above max_cost_usd %s", usd(cs.GenCostPerItemUSD), usd(g.MaxCostUSD)))
-				limitFailed = true
-			}
-			if g.MaxLatencyMS > 0 && cs.LatencyP95MS > g.MaxLatencyMS {
-				d.Reasons = append(d.Reasons, fmt.Sprintf("latency p95 %d ms above max_latency_ms %d", cs.LatencyP95MS, g.MaxLatencyMS))
-				limitFailed = true
-			}
-		}
-	}
+	limits, limitFailed := limitLines(summaryOf(run.Summary, cand), g)
+	d.reasons = append(d.reasons, limits...)
+	dropped := *rd.dhi < -g.MaxDrop
 	belowMin := g.Min != nil && rd.chi != nil && *rd.chi < *g.Min
 	clearsMin := g.Min == nil || (rd.clo != nil && *rd.clo >= *g.Min)
 	switch {
-	case *rd.dhi < -g.MaxDrop || belowMin || limitFailed:
-		d.Answer = core.GateRegression
+	case dropped || belowMin || limitFailed:
+		d.answer = core.GateRegression
+		for i := range d.reasons {
+			if r := &d.reasons[i]; (r.Code == core.ReasonDiff && dropped) || (r.Code == core.ReasonScoreVsMin && belowMin) {
+				r.Effect = core.EffectFails
+			}
+		}
 	case *rd.dlo >= -g.MaxDrop && clearsMin:
-		d.Answer = core.GatePass
+		d.answer = core.GatePass
 	default:
-		d.NeedMore = needMore(rd, g)
+		d.needMore = needMore(rd, g)
 	}
 	return d, nil
+}
+
+// errorLines are a side's grader and generation error shares above the gate's; grader errors count only when the
+// judges do.
+func errorLines(side *core.CandidateSummary, g core.GateSpec, count bool) []core.VerdictReason {
+	var out []core.VerdictReason
+	if count && share(side.GraderErrors, side.N) > *g.MaxGraderErrors {
+		r := line(core.ReasonGraderErrors, core.EffectBlocks, fmt.Sprintf("grader errors on %s: %d of %d, above max_grader_errors %s",
+			side.Candidate, side.GraderErrors, side.N, num(*g.MaxGraderErrors)))
+		r.Candidate, r.Count, r.Of = side.Candidate, new(side.GraderErrors), new(side.N)
+		r.Value, r.Limit = new(share(side.GraderErrors, side.N)), new(*g.MaxGraderErrors)
+		out = append(out, r)
+	}
+	if share(side.Errors, side.N) > *g.MaxErrors {
+		r := line(core.ReasonGenerationErrors, core.EffectBlocks, fmt.Sprintf("generation errors on %s: %d of %d, above max_errors %s",
+			side.Candidate, side.Errors, side.N, num(*g.MaxErrors)))
+		r.Candidate, r.Count, r.Of = side.Candidate, new(side.Errors), new(side.N)
+		r.Value, r.Limit = new(share(side.Errors, side.N)), new(*g.MaxErrors)
+		out = append(out, r)
+	}
+	return out
+}
+
+// limitLines measure a side against the gate's cost and latency limits; failed reports a limit it is over. A side
+// that generated nothing in this run is not measured.
+func limitLines(cs *core.CandidateSummary, g core.GateSpec) (out []core.VerdictReason, failed bool) {
+	if cs == nil || (g.MaxCostUSD <= 0 && g.MaxLatencyMS <= 0) {
+		return nil, false
+	}
+	if cs.Generated == 0 {
+		return []core.VerdictReason{line(core.ReasonLimitsNotMeasured, core.EffectInfo, "cost and latency not measured: no output was generated in this run")}, false
+	}
+	if g.MaxCostUSD > 0 && cs.GenCostPerItemUSD > g.MaxCostUSD {
+		r := line(core.ReasonCostOver, core.EffectFails, fmt.Sprintf("cost per item %s above max_cost_usd %s", usd(cs.GenCostPerItemUSD), usd(g.MaxCostUSD)))
+		r.Candidate, r.Value, r.Limit = cs.Candidate, new(cs.GenCostPerItemUSD), new(g.MaxCostUSD)
+		out, failed = append(out, r), true
+	}
+	if g.MaxLatencyMS > 0 && cs.LatencyP95MS > g.MaxLatencyMS {
+		r := line(core.ReasonLatencyOver, core.EffectFails, fmt.Sprintf("latency p95 %d ms above max_latency_ms %d", cs.LatencyP95MS, g.MaxLatencyMS))
+		r.Candidate, r.Value, r.Limit = cs.Candidate, new(float64(cs.LatencyP95MS)), new(float64(g.MaxLatencyMS))
+		out, failed = append(out, r), true
+	}
+	return out, failed
 }
 
 // JudgesCount reports whether the judges count toward the gate: every scorer of type judge in the suite
@@ -187,6 +275,18 @@ func DecideCandidate(ctx context.Context, st core.Store, run *core.EvalRun, cand
 // judge version with no calibration, or one taken on another judge model version or rubric version
 // than the run's copy, is uncalibrated. err is only a store failure other than not found.
 func JudgesCount(ctx context.Context, st core.Store, run *core.EvalRun) (count bool, reasons []string, err error) {
+	count, lines, err := judgeLines(ctx, st, run)
+	if err != nil {
+		return false, nil, err
+	}
+	for _, l := range lines {
+		reasons = append(reasons, l.Text)
+	}
+	return count, reasons, nil
+}
+
+// judgeLines is JudgesCount with its lines as reasons of code judge_not_counted.
+func judgeLines(ctx context.Context, st core.Store, run *core.EvalRun) (count bool, lines []core.VerdictReason, err error) {
 	count = true
 	if run.Specs.Suite == nil {
 		return count, nil, nil
@@ -202,20 +302,26 @@ func JudgesCount(ctx context.Context, st core.Store, run *core.EvalRun) (count b
 		if err != nil {
 			return false, nil, err
 		}
+		var text string
 		switch status {
 		case core.JudgeGate:
 			continue
 		case core.JudgeAdvisory:
+			paren := ""
 			if why != "" {
-				why = " (" + why + ")"
+				paren = " (" + why + ")"
 			}
-			reasons = append(reasons, fmt.Sprintf("judge %s v%d is advisory%s: its scores are shown, not counted", sc.Judge, rj.Version, why))
+			text = fmt.Sprintf("judge %s v%d is advisory%s: its scores are shown, not counted", sc.Judge, rj.Version, paren)
 		default:
-			reasons = append(reasons, fmt.Sprintf("judge %s v%d is uncalibrated: its scores are shown, not counted", sc.Judge, rj.Version))
+			status, why = core.JudgeUncalibrated, ""
+			text = fmt.Sprintf("judge %s v%d is uncalibrated: its scores are shown, not counted", sc.Judge, rj.Version)
 		}
+		r := line(core.ReasonJudgeNotCounted, core.EffectInfo, text)
+		r.Judge, r.JudgeVersion, r.JudgeStatus, r.Why = sc.Judge, rj.Version, status, why
+		lines = append(lines, r)
 		count = false
 	}
-	return count, reasons, nil
+	return count, lines, nil
 }
 
 // JudgeStatus answers the status of judge's version copied on run (core.JudgeGate, core.JudgeAdvisory or

@@ -119,6 +119,27 @@ func TestGetRunRan(t *testing.T) {
 	}
 }
 
+// TestGetRunVerdicts: GET /admin/v1/eval/runs/{id} answers a verdict for each candidate, the baseline first.
+func TestGetRunVerdicts(t *testing.T) {
+	e := rtEnv(t, 3)
+	run := e.Run(t, core.StartRun{Suite: "smoke", Candidates: []string{"stable", "variant:default"}})
+	resp, body := e.Srv.Do(t, "GET", "/admin/v1/eval/runs/"+run.ID, "")
+	dsWant(t, "get", resp, body, http.StatusOK, `"verdicts":[`, `"reasons":[`, `"sentence":""`)
+	d := dsDecode[core.EvalRunDetail](t, body)
+	if len(d.Verdicts) != 2 {
+		t.Fatalf("%d verdicts, want 2: %s", len(d.Verdicts), body)
+	}
+	b, c := d.Verdicts[0], d.Verdicts[1]
+	if b.Candidate != "stable" || b.Role != core.SideBaseline || b.Against != core.AgainstNone {
+		t.Errorf("baseline verdict %+v", b)
+	}
+	// smoke has no gate block: min_n 20 and no min, so 3 cases leave the candidate undecided.
+	if c.Candidate != "variant:default" || c.Role != core.SideCandidate || c.Against != core.AgainstBaseline || c.Baseline != "stable" ||
+		c.Result != core.RunResultUndecided || c.MinN != 20 {
+		t.Errorf("candidate verdict %+v", c)
+	}
+}
+
 // TestListRunsEveryContractKind lists runs by each kind the contract's listRuns offers, the trace kinds
 // included: each answers 200, and only kind run finds the one run started here.
 func TestListRunsEveryContractKind(t *testing.T) {
