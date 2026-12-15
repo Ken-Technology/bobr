@@ -319,13 +319,13 @@ func (pl *planner) plan(r *ReplaceRef, asked core.ThinkingLevel) error {
 	return pl.put(k, path, value)
 }
 
-// vendors checks the vendor order the block at base runs (its own, else the one it inherits as the plan leaves it)
-// against To's route. A vendor To is not routed to leaves the order, and the block holds the rest as its own;
+// vendors checks the vendor order the block at base runs on To (its own, else the one it inherits as the plan leaves
+// it) against To's route. A vendor To is not routed to leaves the order, and the block holds the rest as its own;
 // none left is a problem.
 func (pl *planner) vendors(r *ReplaceRef, k objKey, base string) error {
 	order := strs(at(pl.spec(k), base+"/vendors"))
 	if len(order) == 0 {
-		order = strs(pl.inherit(k, base, "vendors", true))
+		order = pl.inheritedVendors(k, base)
 	}
 	var fit []string
 	for _, v := range order {
@@ -396,39 +396,70 @@ func (pl *planner) thinking(r *ReplaceRef, k objKey, base string, asked core.Thi
 	return pl.put(k, base+"/thinking", string(r.NewThinking))
 }
 
-// inherit is the value of field that the block at base takes from the blocks above it, in the resolver's order: a
-// variant from its operation's settings, an operation from its group, a group from the project defaults. It reads
-// the specs as they are (after false) or as the plan leaves them (after true). The project defaults, an override
-// and a judge inherit nothing here.
-func (pl *planner) inherit(k objKey, base, field string, after bool) any {
-	get := func(kind core.Kind, name, path string) any {
-		spec := pl.objs[kind][name]
-		if s, ok := pl.p.specs[objKey{kind, name}]; ok && after {
-			spec = s
-		}
-		return at(spec, path)
-	}
-	type link struct {
-		kind       core.Kind
-		name, path string
-	}
-	var chain []link
+// block is one settings block: the object that holds it and its pointer there.
+type block struct {
+	objKey
+	base string
+}
+
+// above lists the settings blocks the block at base inherits from, nearest first, in the resolver's order: a
+// variant from its operation's settings, an operation from its group, a group from the project defaults. The
+// project defaults, an override and a judge inherit nothing here.
+func (pl *planner) above(k objKey, base string) []block {
+	defaults := block{objKey{core.KindSettings, "project"}, "/defaults"}
 	switch k.kind {
 	case core.KindOperation:
+		var chain []block
 		if base != "/settings" {
-			chain = append(chain, link{core.KindOperation, k.name, "/settings/" + field})
+			chain = append(chain, block{k, "/settings"})
 		}
-		group, _ := get(core.KindOperation, k.name, "/group").(string)
-		chain = append(chain, link{core.KindGroup, group, "/settings/" + field}, link{core.KindSettings, "project", "/defaults/" + field})
+		group, _ := at(pl.spec(k), "/group").(string)
+		return append(chain, block{objKey{core.KindGroup, group}, "/settings"}, defaults)
 	case core.KindGroup:
-		chain = append(chain, link{core.KindSettings, "project", "/defaults/" + field})
+		return []block{defaults}
 	}
-	for _, l := range chain {
-		if v := get(l.kind, l.name, l.path); present(v) {
+	return nil
+}
+
+// inherit is the value of field that the block at base takes from the nearest block above it that sets one. It
+// reads the specs as they are (after false) or as the plan leaves them (after true).
+func (pl *planner) inherit(k objKey, base, field string, after bool) any {
+	for _, b := range pl.above(k, base) {
+		spec := pl.objs[b.kind][b.name]
+		if after {
+			spec = pl.spec(b.objKey)
+		}
+		if v := at(spec, b.base+"/"+field); present(v) {
 			return v
 		}
 	}
 	return nil
+}
+
+// inheritedVendors is the vendor order the block at base takes from the blocks above it once it runs To, as the plan
+// leaves them. A call merges the blocks from the project defaults down and drops the order it holds so far at each
+// block that sets another model (core.MergeSettings: an order belongs to the model it was written for), so the
+// block keeps an inherited order only while the model above it is To as well.
+func (pl *planner) inheritedVendors(k objKey, base string) []string {
+	var model string
+	var order []string
+	chain := pl.above(k, base)
+	for i := len(chain) - 1; i >= 0; i-- {
+		spec := pl.spec(chain[i].objKey)
+		if m, _ := at(spec, chain[i].base+"/model").(string); m != "" {
+			if m != model {
+				order = nil
+			}
+			model = m
+		}
+		if v := strs(at(spec, chain[i].base+"/vendors")); len(v) > 0 {
+			order = v
+		}
+	}
+	if model != pl.p.to {
+		return nil
+	}
+	return order
 }
 
 // spec is k's spec as the plan leaves it so far.

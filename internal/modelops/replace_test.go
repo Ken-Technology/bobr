@@ -210,8 +210,8 @@ func TestPlanReplaceTicked(t *testing.T) {
 		if r.ID == helpful && (r.Thinking != "minimal" || r.NewThinking != "high" || r.ThinkingNote != "") {
 			t.Fatalf("asked level: %+v", r)
 		}
-		if r.ID == classify && !slices.Equal(r.DroppedVendors, []string{"fake-b"}) {
-			t.Fatalf("group support is not ticked, so classify inherits fake-b, fake-a: %+v", r)
+		if r.ID == classify && r.DroppedVendors != nil {
+			t.Fatalf("group support is not ticked and keeps small-1, so a call drops its vendor order on classify, which runs large-1: %+v", r)
 		}
 	}
 	if len(p.Refs) != 16 || !slices.Equal(ticked, []string{helpful, classify}) {
@@ -222,10 +222,11 @@ func TestPlanReplaceTicked(t *testing.T) {
 		t.Fatalf("puts %q", order)
 	}
 	sameJSON(t, "helpful", specs["judge/helpful"], `{"rubric":"helpful","kind":"classify","model":"large-1","thinking":"high"}`)
-	// A follower ticked gets a model of its own, and pins the level and vendor order its group's would break.
+	// A follower ticked gets a model of its own, and pins the level its group's rounds to. Its group's vendor order
+	// was written for small-1: a call drops it on a block that runs large-1, so there is no order to fix.
 	sameJSON(t, "classify", specs["operation/support.classify"],
-		`{"group":"support","type":"chat","settings":{"model":"large-1","thinking":"low","vendors":["fake-a"]}}`)
-	if want := []string{classify + ": large-1 is not routed to fake-b: the vendor order here is now fake-a"}; !slices.Equal(p.Warnings, want) {
+		`{"group":"support","type":"chat","settings":{"model":"large-1","thinking":"low"}}`)
+	if len(p.Warnings) != 0 {
 		t.Fatalf("warnings %q", p.Warnings)
 	}
 }
@@ -442,4 +443,75 @@ func TestPlanReplaceListsAndInheritance(t *testing.T) {
 	}
 	specs, _ = written(p.Puts(core.PutObject{}))
 	sameJSON(t, "panel", specs["judge/panel"], `{"rubric":"helpful","kind":"classify","panel":["large-1","small-2"]}`)
+}
+
+// A call keeps a vendor order it inherits only while the block runs the model the order was written for
+// (core.MergeSettings drops it on a change of model). So a block that moves to To while the block above it keeps
+// another model inherits no order: there is nothing to drop, nothing to pin and nothing to refuse.
+func TestPlanReplaceInheritedVendorsOfAnotherModel(t *testing.T) {
+	reply := "operation/support.reply#/settings/model"
+	for _, order := range []string{`["fake-b"]`, `["fake-b","fake-a"]`} {
+		objs := fixture()
+		objs[core.KindGroup]["support"] = json.RawMessage(`{"settings":{"model":"small-1","thinking":"minimal","vendors":` + order + `}}`)
+		p := plan(t, objs, modelops.ReplaceRequest{From: []string{"small-1"}, To: "large-1", Refs: []string{reply}})
+		if err := p.Err(); err != nil {
+			t.Fatalf("group order %s: %v", order, err)
+		}
+		for _, r := range p.Refs {
+			if r.ID == reply && (r.DroppedVendors != nil || r.Problem != "") {
+				t.Fatalf("group order %s: %+v", order, r)
+			}
+		}
+		if len(p.Warnings) != 0 {
+			t.Fatalf("group order %s: warnings %q", order, p.Warnings)
+		}
+		specs, puts := written(p.Puts(core.PutObject{}))
+		if !slices.Equal(puts, []string{"operation/support.reply"}) {
+			t.Fatalf("group order %s: puts %q", order, puts)
+		}
+		sameJSON(t, "support.reply", specs["operation/support.reply"],
+			`{"group":"support","type":"chat","settings":{"model":"large-1","thinking":"low"}}`)
+	}
+
+	// The block's own order is still checked: an operation's warning names no operations below it.
+	objs := fixture()
+	objs[core.KindOperation]["support.reply"] = json.RawMessage(`{"group":"support","type":"chat",` +
+		`"settings":{"model":"small-1","thinking":"minimal","vendors":["fake-b","fake-a"]}}`)
+	p := plan(t, objs, modelops.ReplaceRequest{From: []string{"small-1"}, To: "large-1", Refs: []string{reply}})
+	if want := []string{reply + ": large-1 is not routed to fake-b: the vendor order here is now fake-a"}; !slices.Equal(p.Warnings, want) {
+		t.Fatalf("warnings %q", p.Warnings)
+	}
+	specs, _ := written(p.Puts(core.PutObject{}))
+	sameJSON(t, "support.reply", specs["operation/support.reply"],
+		`{"group":"support","type":"chat","settings":{"model":"large-1","thinking":"low","vendors":["fake-a"]}}`)
+}
+
+// A block that runs the same model as the block above it keeps taking that block's level and vendor order as the
+// replace leaves them, so it holds neither as its own.
+func TestPlanReplaceFollowerOfTickedGroup(t *testing.T) {
+	group, classify := "group/support#/settings/model", "operation/support.classify#/settings/model"
+	p := plan(t, fixture(), modelops.ReplaceRequest{From: []string{"small-1"}, To: "large-1", Refs: []string{group, classify}})
+	for _, r := range p.Refs {
+		if r.ID == classify && (r.DroppedVendors != nil || r.Thinking != "minimal" || r.NewThinking != "low") {
+			t.Fatalf("%+v", r)
+		}
+	}
+	specs, order := written(p.Puts(core.PutObject{}))
+	if !slices.Equal(order, []string{"group/support", "operation/support.classify"}) {
+		t.Fatalf("puts %q", order)
+	}
+	sameJSON(t, "classify", specs["operation/support.classify"], `{"group":"support","type":"chat","settings":{"model":"large-1"}}`)
+	sameJSON(t, "group/support", specs["group/support"], `{"settings":{"model":"large-1","thinking":"low","vendors":["fake-a"]}}`)
+
+	// A level asked for a follows row is taken only when the row is ticked.
+	_, err := modelops.PlanReplace(fixture(), snapOf(t, fixture()), modelops.ReplaceRequest{From: []string{"small-1"}, To: "large-1",
+		Thinking: map[string]core.ThinkingLevel{classify: "high"}})
+	if want := "thinking for " + classify + ": it is no ticked place that sets a model and its thinking level"; err == nil || err.Error() != want {
+		t.Fatalf("err %v", err)
+	}
+	p = plan(t, fixture(), modelops.ReplaceRequest{From: []string{"small-1"}, To: "large-1", Refs: []string{group, classify},
+		Thinking: map[string]core.ThinkingLevel{classify: "high"}})
+	specs, _ = written(p.Puts(core.PutObject{}))
+	sameJSON(t, "classify", specs["operation/support.classify"],
+		`{"group":"support","type":"chat","settings":{"model":"large-1","thinking":"high"}}`)
 }
