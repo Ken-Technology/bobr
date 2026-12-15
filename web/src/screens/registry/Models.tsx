@@ -11,6 +11,7 @@ import { SectionHeader } from '../../shell/SectionHeader';
 import { ago, count } from '../../lib/format';
 import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader } from '../../ui/kit';
 import { Changes } from './Changes';
+import { RouteLoad } from './Load';
 import { billsTokens, listPrices, type Price, priceSource, priceText, sourceText, span, unitRates } from './price';
 import { byName, editRole, modelsRun, opView, priceUsd, type Registry, routeText, specOf } from './registry';
 import { RouteTiers } from './RouteTiers';
@@ -162,6 +163,7 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
           <Card className="rg-gap">
             <CardHeader title="Route" />
             <RouteTiers model={m} name={name} />
+            <RouteLoad model={name} spec={m} />
           </Card>
           <Card className="rg-gap">
             <CardHeader title="Used by" />

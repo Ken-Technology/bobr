@@ -73,11 +73,11 @@ describe('capacity', () => {
     // fake-a: 24 of 256, a bar of 4 x 24 = 96, below the ceiling: no tick.
     const a = large.getByRole('meter', { name: 'fake-a learned limit' });
     expect(a.textContent).toBe('');
-    expect(a.querySelector('.cap-ceil')).toBeNull();
+    expect(a.querySelector('.ld-ceil')).toBeNull();
     // fake-b: 7.2 of 10, 4 x 7.2 is past the ceiling, so the bar ends at the ceiling, ticked.
     const b = large.getByRole('meter', { name: 'fake-b learned limit' });
     expect(b.textContent).toBe('');
-    expect(b.querySelector('.cap-ceil')).toBeTruthy();
+    expect(b.querySelector('.ld-ceil')).toBeTruthy();
     expect(screen.getByText(/^A bar is scaled to four times the larger of the learned limit and the tries in flight/)).toBeTruthy();
   });
 
