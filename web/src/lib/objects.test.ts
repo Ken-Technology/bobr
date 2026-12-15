@@ -6,7 +6,8 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { type ApiRequest, setTransport } from '../api/client';
 import { fixtureTransport } from '../fixtures/transport';
 import { ApiError } from '../api/client';
-import { deleteObject, patch, rebase, unlessDefault, useObjects, useSharedGet, writeObject } from './objects';
+import type { NoChange, WriteResult } from '../api/types';
+import { deleteObject, getObject, isNoChange, patch, rebase, specKey, unlessDefault, useObjects, useSharedGet, writeObject } from './objects';
 import * as registry from '../screens/registry/registry';
 import * as objects from './objects';
 
@@ -66,6 +67,15 @@ describe('the helpers moved from registry.ts', () => {
   it('say a change in words', () => {
     expect(objects.changeLines({ settings: { max_tokens: 1024 } }, { settings: { max_tokens: 2048 } })).toEqual(['max tokens: 1,024 to 2,048']);
     expect(objects.changeLines(null, { limit: 1 })).toEqual(['Created']);
+  });
+
+  it('without an order, say the changes by path, as the registry screens always have', () => {
+    const before = { settings: { temperature: 0.2, model: 'small-1' }, name_hint: 'a' };
+    const after = { settings: { temperature: 0.5, model: 'large-1' }, name_hint: 'b' };
+    expect(objects.changeLines(before, after, 3)).toEqual([
+      'Reverted change 3', 'name_hint: a to b', 'model: small-1 to large-1', 'temperature: 0.2 to 0.5',
+    ]);
+    expect(registry.changeLines(before, after, 3)).toEqual(objects.changeLines(before, after, 3, []));
   });
 
   it('keep the kinds a change key may write, and rate limits need admin', () => {
@@ -189,6 +199,25 @@ describe('useObjects', () => {
     a.unmount();
   });
 
+  it('reads the list again after a delete of its kind, and leaves another kind\'s list alone', async () => {
+    const calls = serve((req) => (req.method === 'GET'
+      ? { body: [obj('large-1')] }
+      : { body: { object: obj('large-1'), change: { id: 8 } } }));
+    const reads = (path: string) => calls.filter((c) => c.method === 'GET' && c.path === path).length;
+    const models = renderHook(() => useObjects('model'));
+    const groups = renderHook(() => useObjects('group'));
+    await waitFor(() => expect(models.result.current.data).toHaveLength(1));
+    await waitFor(() => expect(groups.result.current.data).toHaveLength(1));
+    // A dry run deletes nothing, so the list is not read again.
+    await act(() => deleteObject('model', 'large-1', { expectedVersion: 2, dryRun: true }));
+    expect(reads('/admin/v1/objects/model')).toBe(1);
+    await act(() => deleteObject('model', 'large-1', { expectedVersion: 2 }));
+    await waitFor(() => expect(reads('/admin/v1/objects/model')).toBe(2));
+    expect(reads('/admin/v1/objects/group')).toBe(1);
+    models.unmount();
+    groups.unmount();
+  });
+
   it('reports an error', async () => {
     serve(() => ({ status: 403, body: { error: { code: 'forbidden', message: 'needs read' } } }));
     const a = renderHook(() => useObjects('vendor'));
@@ -244,6 +273,32 @@ describe('useSharedGet', () => {
     await waitFor(() => expect(hooks[29].result.current.data).toEqual({ rows: [] }));
     expect(calls).toHaveLength(1);
     hooks.forEach((h) => h.unmount());
+  });
+});
+
+describe('getObject, isNoChange and specKey', () => {
+  it('getObject reads one object by its escaped name', async () => {
+    const calls: ApiRequest[] = [];
+    const answer = fixtureTransport([{ method: 'GET', path: /^\/admin\/v1\/objects\/prompt\/[^/]+$/, reply: () => ({ body: obj('support/reply', {}, 4) }) }]);
+    setTransport((req) => {
+      calls.push(req);
+      return answer(req);
+    });
+    const o = await getObject('prompt', 'support/reply');
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual(['GET /admin/v1/objects/prompt/support%2Freply']);
+    expect(o.version).toBe(4);
+  });
+
+  it('isNoChange tells the server\'s no_change answer from a write result', () => {
+    const none = { changed: false, object: obj('large-1'), error: { code: 'no_change', message: 'the spec equals the stored one' } } as unknown as NoChange;
+    expect(isNoChange(none)).toBe(true);
+    expect(isNoChange({ object: obj('large-1'), change: { id: 3 } } as unknown as WriteResult)).toBe(false);
+  });
+
+  it('specKey is the same for equal specs whatever the order of their keys, and differs when a value does', () => {
+    expect(specKey({ a: 1, b: { d: [1, 2], c: 'x' } })).toBe(specKey({ b: { c: 'x', d: [1, 2] }, a: 1 }));
+    expect(specKey({ a: 1, b: { d: [2, 1] } })).not.toBe(specKey({ a: 1, b: { d: [1, 2] } }));
+    expect(specKey(undefined)).toBe('');
   });
 });
 
