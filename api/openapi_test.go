@@ -526,6 +526,7 @@ var coreEnums = map[string][]string{
 	// rate limits:
 	"RateLimitMode":     strs([]core.RateLimitMode{core.RateLimitEnforce, core.RateLimitObserve}),
 	"RateLimitNoTenant": strs([]core.RateLimitNoTenant{core.RateLimitSkip, core.RateLimitCount}),
+	"RateLimitAt":       strs([]core.RateLimitAt{core.RateLimitAtCall, core.RateLimitAtEntry}),
 
 	// batch:
 	"BatchJobState": strs([]core.BatchJobState{core.JobDraft, core.JobRunning, core.JobCanceling, core.JobCompleted, core.JobCanceled}),

@@ -11,6 +11,7 @@ import (
 	"encoding/hex"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -62,6 +63,11 @@ func New(inner core.Router, clock core.Clock) *Router {
 // its last use (LongTTL when the call asked for a cache entry of more than 5 minutes). A sensitive call (the
 // operation's flag, or a zdr requirement) is pinned as any other, but gets no session prompt-cache key.
 //
+// A pin outlives a full minute at its entry: when the bucket of the entry's rate limit at entry refuses the try
+// (VendorError.EntryRate), the call is served elsewhere with the pin kept and no entry pinned for it, and the next
+// call tries the pinned entry first again. An entry max_input_tokens left out has left the route like any other: a
+// session's input only grows, so the pin moves to the entry that serves the call.
+//
 // tenancy: on a route with a tenant-key entry, an operator entry is never pinned and a pin on one is
 // dropped. The operator's key serves such a call only when the tenant's key failed in that call (fallback
 // mode), so the next call of the session tries the tenant's key first again.
@@ -85,6 +91,7 @@ func (r *Router) Do(ctx context.Context, snap *core.Snapshot, res *core.Resolved
 	var orig []int // the original tier of each tier of the route the inner router gets; nil means the same
 	keyed := onTenantKey(res.Model.Route)
 	had, pinned := r.lookup(pinKey)
+	var kept atomic.Bool // the pinned entry's rate limit at entry was full for this call: the pin stays, and nothing is pinned
 	if pinned {
 		i, j := findVendor(res.Model.Route, had)
 		if i < 0 || (keyed && had.cred == "") {
@@ -105,6 +112,8 @@ func (r *Router) Do(ctx context.Context, snap *core.Snapshot, res *core.Resolved
 			att.Target.Tier = orig[t]
 		}
 		switch {
+		case att.Err != nil && att.Err.EntryRate && pinned && att.Target.Vendor == had.vendor && att.Target.Route.Credential == had.cred:
+			kept.Store(true) // the call's bucket was full there, not the entry: it takes the session's next call
 		case att.Err != nil:
 			// A canceled attempt says the caller gave up, not that the vendor failed.
 			// Nor does an attempt the route's reserve skipped or cut: the caller's deadline ended it.
@@ -112,6 +121,8 @@ func (r *Router) Do(ctx context.Context, snap *core.Snapshot, res *core.Resolved
 				att.Target.Route.Credential == had.cred {
 				r.drop(pinKey, had)
 			}
+		case kept.Load():
+			// The pinned entry's bucket was full for this call alone: the entry that served it is not pinned.
 		case keyed && att.Target.Route.Credential == "":
 			// The operator's key served after the tenant's failed: no pin, so the next call tries the tenant's.
 		default:

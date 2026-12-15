@@ -130,8 +130,10 @@ type CallRow struct {
 	// call's. "" when the request asked none.
 	ThinkingCaller ThinkingLevel `json:"thinking_caller,omitempty"`
 	// LeftOut names each route entry the call left out before routing because its input estimate was over the
-	// entry's max_input_tokens, with the estimate and the limit: bobr's own text, which holds no request text, so a
-	// sensitive row keeps it. Every row of the call's run carries it; "" when no entry was left out.
+	// entry's max_input_tokens, with the estimate and the limit, which every row of the call's run carries, or because
+	// the bucket of the rate limit at entry it names was full for the call, at its start or at the entry's try, with
+	// the limit and the bucket, which the rows written from then on carry: bobr's own text, which holds no request
+	// text, so a sensitive row keeps it. "" when no entry was left out.
 	LeftOut string `json:"left_out,omitempty"`
 }
 

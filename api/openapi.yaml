@@ -13035,6 +13035,25 @@ components:
             refused on a model whose `types` include neither `chat` nor
             `evaluation`, and on a `lane: batch` entry, whose vendor batch
             lines are never checked.
+        rate_limit:
+          type: string
+          description: |
+            A rate limit with `at: entry` that counts each try at this entry.
+            A try takes one request from the bucket the limit puts the call
+            in (by its `split_by`, `bucket_limits` and `no_tenant`) just
+            before it is sent, so a call another entry serves spends none. A
+            chat or evaluation call whose bucket is full at the try passes
+            over the entry, like `max_input_tokens`: nothing sent, no attempt
+            and no row, the rows written after it name the entry in
+            `left_out`, and the next entry or tier serves the call. When
+            every entry is full, as the call starts or at each of its tries,
+            the call answers 429 `rate_limited` with `Retry-After`, as a full
+            rate limit does. Every entry that names the limit shares its
+            buckets, a token bucket split over the live processes; an entry on
+            a tenant's own key is never counted. A write is refused when no
+            rate limit with `at: entry` has the name, on a model whose `types`
+            include neither `chat` nor `evaluation`, on a `lane: batch`
+            entry, and on an entry of a pool tier.
         timeout_ms:
           type: integer
           minimum: 0
@@ -16686,10 +16705,15 @@ components:
             The route entries the call left out before routing because its
             input estimate was over their `max_input_tokens`, with the
             estimate and each limit, such as `left out for an input of about
-            3000 tokens: fake-a small-1 (max_input_tokens 2000)`. bobr's own
-            text, never the request's, so a sensitive row keeps it. Every row
-            of the call's run carries it; absent when no entry was left out.
-            A row posted to the ledger never carries it.
+            3000 tokens: fake-a small-1 (max_input_tokens 2000)`, which every
+            row of the call's run carries, or because the bucket of the rate
+            limit at entry an entry names was full for the call, at its start
+            or at the entry's try, such as `left out for rate limit
+            per-tenant, full for tenant=acme (rpm 600): fake-b small-1`, which
+            the rows written from then on carry; both joined by `; `. bobr's
+            own text, never the request's, so a sensitive row keeps it; absent
+            when no entry was left out. A row posted to the ledger never
+            carries it.
     Capture:
       type: object
       description: The stored texts of one call, as the server holds them. The API returns them as CaptureText.
@@ -21084,6 +21108,18 @@ components:
       enum:
         - enforce
         - observe
+    RateLimitAt:
+      type: string
+      description: |
+        Where a rate limit counts. `call` (default): each gateway call once,
+        before any vendor is picked; a full bucket waits up to `wait_ms` or
+        refuses the call. `entry`: each try, from any call, at the route
+        entries that name it in their `rate_limit`; a full bucket leaves that
+        entry out of the call and the next entry serves it. It never waits,
+        so `wait_ms` must be 0 and `mode` `enforce`.
+      enum:
+        - call
+        - entry
     RateLimitNoTenant:
       type: string
       description: |
@@ -21130,7 +21166,10 @@ components:
         `match` and `exclude` is refused. A project holds at most 100 rate
         limits. Writing a rate limit needs `admin`, except a PATCH that
         changes only `bucket_limits` by a key holding the grant
-        `rate-limits:<name>`.
+        `rate-limits:<name>`. With `at: entry` it counts the tries at the
+        route entries that name it instead of calls (see `at`); a route entry
+        names it, so it cannot be deleted or set back to `at: call` while
+        one does (`conflict`, `invalid`).
       additionalProperties: false
       required: [rpm]
       properties:
@@ -21176,6 +21215,8 @@ components:
           $ref: "#/components/schemas/RateLimitNoTenant"
         mode:
           $ref: "#/components/schemas/RateLimitMode"
+        at:
+          $ref: "#/components/schemas/RateLimitAt"
         note:
           type: string
           maxLength: 500

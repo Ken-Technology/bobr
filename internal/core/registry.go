@@ -470,6 +470,14 @@ type RouteVendor struct {
 	// batch lines are never checked. The estimate is not the vendor's count, so keep about a quarter of headroom below
 	// the vendor's limit, and leave the last tier's entries without one.
 	MaxInputTokens *int `json:"max_input_tokens,omitempty"`
+	// RateLimit names a rate limit with at: entry (RateLimitSpec.At) that counts each try at this entry: a try takes
+	// one request from the bucket the limit puts the call in (RateLimitSpec.Bucket), just before it is sent, and a
+	// try that finds that bucket full sends nothing: the call leaves the entry out, as for MaxInputTokens, and the
+	// next entry or tier serves it. Every entry that names the limit shares its buckets, and an entry on a tenant's
+	// own key (Credential) is never counted. "" means none. A write refuses a name with no such rate limit, a model
+	// whose types include neither chat nor evaluation, a lane batch entry, whose vendor batch lines are never
+	// counted, and an entry of a pool tier (Tier.Pool), whose queue and slots a full bucket would not see.
+	RateLimit string `json:"rate_limit,omitempty"`
 	// TimeoutMS bounds one attempt at this vendor; 0 means only the call's
 	// deadline. For a stream it runs up to the first chunk. A write sets at
 	// most MaxTimeoutMS.
@@ -1221,6 +1229,12 @@ func (s *ModelSpec) validate(p *problems) {
 			if !sized && rv.MaxInputTokens != nil {
 				p.add(vfield+".max_input_tokens", "applies to chat and evaluation calls only, and the model's types include neither")
 			}
+			if !sized && rv.RateLimit != "" {
+				p.add(vfield+".rate_limit", "applies to chat and evaluation calls only, and the model's types include neither")
+			}
+			if tier.Pool != nil && rv.RateLimit != "" {
+				p.add(vfield+".rate_limit", "not supported on pool tiers: a pool has its own queue and slot accounting")
+			}
 			if !chat && rv.Speed != "" {
 				p.add(vfield+".speed", "applies to chat calls only, and the model's types include no chat")
 			}
@@ -1318,6 +1332,13 @@ func (rv *RouteVendor) validate(p *problems, field string) {
 		p.add(field+".max_input_tokens", "must be at least 1; leave it out for no limit")
 	case rv.Lane == LaneBatch:
 		p.add(field+".max_input_tokens", "applies to live calls only; a lane batch entry's vendor batch lines are never checked against it")
+	}
+	switch {
+	case rv.RateLimit == "":
+	case !ValidName(rv.RateLimit):
+		p.add(field+".rate_limit", "must be a rate limit name, got %q", rv.RateLimit)
+	case rv.Lane == LaneBatch:
+		p.add(field+".rate_limit", "applies to live calls only; a lane batch entry's vendor batch lines are never counted")
 	}
 	if rv.PromptCacheRules != nil {
 		rv.PromptCacheRules.validate(p, field+".prompt_cache_rules")

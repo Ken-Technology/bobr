@@ -5,6 +5,7 @@ package simple
 
 import (
 	"context"
+	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 )
@@ -59,6 +60,12 @@ var _ core.RateLimiter = RateLimiter{}
 func (RateLimiter) Take(context.Context, core.RateLimitInput) core.RateLimitTake {
 	return core.RateLimitTake{}
 }
+
+// Room says every entry bucket has room.
+func (RateLimiter) Room(core.EntryBucket) time.Duration { return 0 }
+
+// TakeTry lets every try through and takes nothing.
+func (RateLimiter) TakeTry(core.EntryBucket) (give func(), wait time.Duration) { return func() {}, 0 }
 
 // Admitters asks each admitter in order, all or nothing. The first refusal wins: the admitters
 // before it are settled with 0 and the ones after it are not asked. The attempt carries the first

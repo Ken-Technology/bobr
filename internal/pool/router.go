@@ -541,7 +541,7 @@ type tracker struct {
 	committed  bool
 	failed     bool
 	lastKind   core.ErrorKind
-	declined   bool // the last attempt declined a field the caller set (VendorError.Declined)
+	movesOn    bool // the last attempt moves on whatever its entry's rule says (route.MovesOn)
 	lastRoute  core.RouteVendor
 	lastCooled *member // the pool member the last attempt's failure cooled down, or nil: a fresh copy leaves it out
 }
@@ -606,7 +606,7 @@ func (p *Pool) observe(byEntry map[entry]*member, tr *tracker, onAttempt func(co
 		}
 		tr.committed = tr.committed || att.Committed
 		tr.failed, tr.lastRoute, tr.lastCooled = att.Err != nil, att.Target.Route, m
-		tr.declined = att.Err != nil && att.Err.Declined != ""
+		tr.movesOn = att.Err != nil && route.MovesOn(att.Err)
 		if att.Err != nil {
 			tr.lastKind = att.Err.Kind
 		}
@@ -620,7 +620,7 @@ func (p *Pool) observe(byEntry map[entry]*member, tr *tracker, onAttempt func(co
 // own budget, privacy or expiry), and either a pool member got no try in the run, or the last failure is a
 // vendor 429 whose cool-down of its member ends within left, what the call may still wait. A declined
 // field is never a stop: it came from the caller's request, so it moves past whatever the vendor's rule,
-// as in the engine. It runs on a fresh copy only when that failure cooled its pool member down; after any
+// as in the engine; nor is a try a full rate limit at entry refused (route.MovesOn). It runs on a fresh copy only when that failure cooled its pool member down; after any
 // other one the copy would be the same and fail the same way, so it runs as configured. After the 429 the
 // fresh copy waits for the cool-down at the front of its queue (front). A panic answers false.
 func (p *Pool) rescue(tr *tracker, members map[entry]*member, left time.Duration) (again, fresh, front bool) {
@@ -630,13 +630,13 @@ func (p *Pool) rescue(tr *tracker, members map[entry]*member, left time.Duration
 		}
 	}()
 	tr.mu.Lock()
-	committed, failed, kind, rv, cooled, declined := tr.committed, tr.failed, tr.lastKind, tr.lastRoute, tr.lastCooled, tr.declined
+	committed, failed, kind, rv, cooled, movesOn := tr.committed, tr.failed, tr.lastKind, tr.lastRoute, tr.lastCooled, tr.movesOn
 	untried := false
 	for _, m := range members {
 		untried = untried || !tr.sent[m]
 	}
 	tr.mu.Unlock()
-	if committed || !failed || !declined && route.ActionFor(rv, kind) == core.ActionStop {
+	if committed || !failed || !movesOn && route.ActionFor(rv, kind) == core.ActionStop {
 		return false, false, false
 	}
 	switch kind {

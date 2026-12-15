@@ -87,8 +87,8 @@ var testPlanHook func(budget string, unreadable bool) error
 // Do plans the call's route with the budgets, then either reports one refused attempt and returns its
 // error (a block), or runs inner on the planned copy of the route, with each attempt marked. When every
 // attempt failed, and the last one's failure lets the call try another vendor (its rule is not stop, or it
-// declined a field the caller set, which moves on whatever the rule), it runs inner again on each route the
-// plan held back (Later), in turn, marked over.
+// moves on whatever the rule: a declined field the caller set, a full rate limit at entry, route.MovesOn), it runs
+// inner again on each route the plan held back (Later), in turn, marked over.
 //
 // When the plan held an entry back or dropped one, the error's Declined is ruled on by every attempt of the
 // call (route.Declines), not by the last run's alone: an entry a hard budget dropped counts as open, and so does
@@ -136,7 +136,7 @@ func (rt *router) Do(ctx context.Context, snap *core.Snapshot, r *core.Resolved,
 	err := run(cp, mark)
 	for _, l := range later {
 		if err == nil || ctx.Err() != nil || last == nil || last.Committed || last.Err == nil ||
-			last.Err.Declined == "" && route.ActionFor(last.Target.Route, last.Err.Kind) == core.ActionStop {
+			!route.MovesOn(last.Err) && route.ActionFor(last.Target.Route, last.Err.Kind) == core.ActionStop {
 			break
 		}
 		rt.s.fire(*l.alert, l.alertEnd)

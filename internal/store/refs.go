@@ -62,8 +62,9 @@ var refRules = []refRule{
 	// budgets: a budget names what exists
 	budgetRefsRule,
 
-	// rate limits: a rate limit names what exists
+	// rate limits: a rate limit names what exists, and a route entry a rate limit at entry
 	rateLimitRefsRule,
+	entryRateLimitRule,
 
 	// observability: an alert names channels that exist
 	channelRule,

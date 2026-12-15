@@ -17,6 +17,7 @@ import (
 	"github.com/Ken-Technology/bobr/internal/fakevendor"
 	"github.com/Ken-Technology/bobr/internal/ratelimit"
 	"github.com/Ken-Technology/bobr/internal/server/servertest"
+	"github.com/Ken-Technology/bobr/internal/simple"
 	"github.com/Ken-Technology/bobr/internal/wsproto"
 )
 
@@ -207,8 +208,9 @@ func TestRateLimitSkipsCatalogProbe(t *testing.T) {
 
 // recLimiter records what each call asked the rate limiter and lets it through.
 type recLimiter struct {
-	mu  sync.Mutex
-	got []core.RateLimitInput
+	simple.RateLimiter // every entry bucket has room
+	mu                 sync.Mutex
+	got                []core.RateLimitInput
 }
 
 func (r *recLimiter) Take(_ context.Context, in core.RateLimitInput) core.RateLimitTake {

@@ -501,6 +501,14 @@ type VendorError struct {
 	// answer tells the caller not to retry it (x-should-retry false), even for a kind bobr refused before sending,
 	// which says true.
 	Waited bool
+
+	// EntryRate is set, with kind limited and NotSent, on a try refused before it was admitted or sent because the
+	// bucket of the rate limit at entry its route entry names (RouteVendor.RateLimit) held no request for the call. It
+	// says the call's bucket was full, often one tenant's, not that the entry is busy: the call leaves the entry out
+	// as step 3a would and writes no row for the try, every reader of the entry's rules moves on to the next entry
+	// whatever its rule for limited (route.MovesOn), the engine never answers it over another failed try, a session
+	// pin on the entry stays, and a gate gives back the rpm token the try took.
+	EntryRate bool
 }
 
 func (e *VendorError) Error() string {

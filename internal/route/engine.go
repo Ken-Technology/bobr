@@ -70,6 +70,12 @@ func ActionFor(rv core.RouteVendor, k core.ErrorKind) core.Action {
 	return core.ActionNextVendor
 }
 
+// MovesOn reports whether a try that failed with e moves the call on to the next entry whatever its entry's rule
+// for e's kind (RouteVendor.On) says: a field the vendor declined came from the caller's request, and a try its rate
+// limit at entry refused (VendorError.EntryRate) found the call's bucket full, not the vendor failing. Every reader of
+// the rules asks it first: the engine, a budget's later routes and a pool's rescue.
+func MovesOn(e *core.VendorError) bool { return e.Declined != "" || e.EntryRate }
+
 // Do runs one call. It implements core.Router: it never reads the route from
 // snap, never writes into r.Model.Route, and reports every try, sent or
 // refused, to onAttempt exactly once. A send that panics is a try that failed
@@ -124,9 +130,10 @@ func (e *Engine) Do(ctx context.Context, snap *core.Snapshot, r *core.Resolved, 
 				c.add(att, sent)
 				left, _ = budgets.left(rv, e.now())
 				action := ActionFor(rv, att.Err.Kind)
-				if missing || att.Err.Reserve || att.Err.Declined != "" {
+				if missing || att.Err.Reserve || MovesOn(att.Err) {
 					// A reserve cut skips every other try before the last tier, down to it. A declined field came
-					// from the caller's request, not the vendor's health, and another vendor may take it.
+					// from the caller's request, not the vendor's health, and another vendor may take it; a full
+					// rate limit at entry is the call's, and the call goes on to the next entry at once.
 					action = core.ActionNextVendor
 				}
 				if rv.RetryMS > 0 && left <= MinRetryLeft && (budgeted || action == core.ActionRetry) {
@@ -475,6 +482,12 @@ func (c *callErr) add(att core.Attempt, sent bool) {
 	switch {
 	case att.Err.Declined == core.DeclinedSpeed:
 		c.speed = att.Err
+	case att.Err.EntryRate:
+		// A try a rate limit at entry refused sent nothing, and says only that the call's bucket was full: it is the
+		// answer only when no other try failed, never over another refusal or one that was sent.
+		if c.last == nil {
+			c.last = att.Err
+		}
 	case sent:
 		c.last, c.lastSent = att.Err, att.Err
 	default:

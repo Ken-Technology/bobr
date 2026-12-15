@@ -145,6 +145,7 @@ type CallResult struct {
 	RateWait  time.Duration       // how long the call waited for room; 0 for none
 	RateLimit *core.RateLimitMark // the limit that waited, refused or would have acted; nil for none
 	counted   bool                // the rate limits counted the call and let it go ahead
+	callMark  *core.RateLimitMark // RateLimit as step 3b left it, before a rate limit at entry refused the call
 
 	maxTokens map[string]int // core.CallEnd.MaxTokens: the max tokens each attempt sent, by row id
 	lastSent  *core.Request  // the chat request the last attempt sent, as its route entry shaped it; nil for none
@@ -155,6 +156,16 @@ type CallResult struct {
 	LeftOut   []core.RouteVendor
 	leftOut   string
 	overInput bool
+	// RateLeftOut is each route entry the call left out because the bucket of the rate limit at entry it names held
+	// no request for the call: at step 3a, which leaves out every entry or none (entryRateLimit), or at its try
+	// (takeTry); nil for none. Unlike LeftOut, the entry may take the call a moment later. rateFulls holds the
+	// bucket of each, rateFulls[i] that of RateLeftOut[i]. Their note joins inputNote, the note on LeftOut, in
+	// leftOut, and rateFull is set when they were every entry the call had, nothing sent: the call was refused 429
+	// (rateRefusal).
+	RateLeftOut []core.RouteVendor
+	rateFulls   []entryFull
+	inputNote   string
+	rateFull    bool
 
 	// lane is the lane whose answer this is when it is not the lane of the last row: callFlexFirst sets it to flex
 	// when the flex run's error stands over a sync run that left out every entry. "" for the last row's (servedLane).
@@ -225,7 +236,7 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 		res.Overhead = max(0, res.Overhead-res.RateWait) // rate limits: waiting for room is not bobr's own time
 		a.p.Observer.CallEnded(core.CallEnd{CallID: res.CallID, Project: project, Trace: res.Trace,
 			Resolved: res.Resolved, StartedAt: startedAt, EndedAt: a.p.Clock.Now(), FirstChunkAt: firstChunkAt, Rows: res.Rows,
-			MaxTokens: res.maxTokens, LeftOut: res.LeftOut})
+			MaxTokens: res.maxTokens, LeftOut: res.LeftOut, RateLeftOut: res.RateLeftOut})
 	}()
 	record := func(row core.CallRow) {
 		a.p.Ledger.Record(row)
@@ -360,16 +371,21 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 	// filter leaves out the entries that cannot take this call, as a resolver leaves out an entry for a static reason:
 	// the engine, a pool, a budget and the session pin see a shorter route. Every call type runs them; a route with no
 	// rule a filter reads builds none. When a filter leaves out the route's last entries, the call is refused with its
-	// error and nothing is sent. Today: max_input_tokens, which refuses 400 context_length.
-	for _, f := range a.routeFilters(snap, rs, req, in.InputSize) {
+	// error and nothing is sent. Today: max_input_tokens, which refuses 400 context_length, then the rate limits at
+	// entry, which leave out every entry or none and refuse 429 rate_limited as a full rate limit does: an entry whose
+	// bucket is full now, when another entry has room, stays in the route, and its try decides.
+	for _, f := range a.routeFilters(snap, rs, req, &in) {
 		route, out := filterRoute(ctx, rs.Model.Route, f.leaves)
 		if out == nil {
+			continue
+		}
+		last := !slices.ContainsFunc(route, func(t core.Tier) bool { return len(t.Vendors) > 0 })
+		if f.whole && !last {
 			continue
 		}
 		cp := *rs
 		cp.Model.Route = route
 		rs, res.Resolved = &cp, &cp
-		last := !slices.ContainsFunc(route, func(t core.Tier) bool { return len(t.Vendors) > 0 })
 		if err := f.left(res, out, last); last {
 			return stopped(err)
 		}
@@ -381,7 +397,7 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 	if in.Source == core.SourceGateway && in.JobID == "" && !in.uncounted {
 		take := a.p.RateLimiter.Take(ctx, core.RateLimitInput{Project: project, Snap: snap,
 			Call: core.RateLimitCall{Group: rs.Group, Operation: rs.Operation, Model: rs.ModelName, Tenant: in.Tenant}})
-		res.RateWait, res.RateLimit = take.Waited, take.Mark
+		res.RateWait, res.RateLimit, res.callMark = take.Waited, take.Mark, take.Mark
 		if take.Err != nil {
 			return stopped(take.Err)
 		}
@@ -452,6 +468,14 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 				}
 			}
 		}
+		giveBack := func() {}
+		if b, ok := entryBucket(snap, rs, t.Model, &in, t.Route); ok {
+			// A rate limit at entry: the try takes its request before it is admitted, so a full bucket reserves
+			// nothing and sends nothing (onAttempt), and the request goes back when the try sends nothing after all.
+			if do, giveBack, att.Err = a.takeTry(b, do); att.Err != nil {
+				return att
+			}
+		}
 		adm := a.p.Admitter.Admit(ctx, core.AdmitInput{CallID: res.CallID, Project: project, Tenant: in.Tenant,
 			Entity: in.Entity, UnitKey: in.Unit, Run: in.Run, Resolved: rs, Target: t, Request: sent,
 			InputTokens: h.InputTokens, MaxTokens: maxTokens, HoldFor: in.HoldFor})
@@ -460,6 +484,7 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 			if adm.Settle != nil { // a refused attempt spent nothing
 				adm.Settle(0)
 			}
+			giveBack()
 			att.Err = adm.Refused // nothing was sent: no usage, no HTTP status
 			return att
 		}
@@ -471,6 +496,7 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 		// Also when the attempt panics: the router reports it as failed, and the call's overhead ends here.
 		defer func() { lastEnd = time.Now() }()
 		att.Usage, att.Err = a.attempt(ctx, snap, t, in.Hop, do)
+		giveBack()
 		att.Usage, att.Err = a.boundUsage(rs.Model, t.Route, att.Usage, att.Err)
 		att.Latency = time.Since(start)
 		if in.Committed != nil && in.Committed() {
@@ -490,6 +516,15 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 	var last core.Attempt
 	var answered core.CallRow // the row of the attempt that answered
 	onAttempt := func(att core.Attempt) {
+		if att.Err != nil && att.Err.EntryRate {
+			// The entry's rate limit at entry had no request for the call at its try, which send refused before it
+			// was admitted: no hold to settle, and no row. The call leaves the entry out, as step 3a does, the route
+			// goes on, and the rows written from here on name the entry.
+			if b, ok := entryBucket(snap, rs, att.Target.Model, &in, att.Target.Route); ok {
+				res.rateLeft(att.Target.Route, entryFull{b, att.Err.RetryAfter})
+			}
+			return
+		}
 		attempts++
 		ranWith := asked // the level the attempt ran with: its route entry's reasoning when set and not overridden
 		if req != nil {
@@ -559,6 +594,11 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 	}
 	if err == nil && !succeeded {
 		err = errors.New("the router reported success without an answer")
+	}
+	if ve := (*core.VendorError)(nil); attempts == 0 && len(res.rateFulls) > 0 && errors.As(err, &ve) && ve.Kind == core.ErrLimited {
+		// Every try was refused by its entry's rate limit at entry, nothing sent: another call took the last request
+		// between step 3a and the try. The call is refused as step 3a refuses one with every entry full.
+		err = res.rateRefusal()
 	}
 	if err != nil && attempts == 0 {
 		record(a.refusedRow(ctx, res, in, asked, err))

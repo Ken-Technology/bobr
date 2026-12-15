@@ -23,13 +23,14 @@ bobr get rate_limit per-tenant
 | `wait_ms` | how long a call may wait for room, 0 (default) to 120000 |
 | `no_tenant` | with `split_by: [tenant]`: `skip` (default) leaves calls with no tenant out; `count` counts them in bucket `tenant=` |
 | `mode` | `enforce` (default), or `observe`: count and report, never wait or refuse |
+| `at` | `call` (default): count each call once, before a vendor is picked, as this page describes; or `entry`: count the tries at the route entries that name the limit, and leave a full entry out of the call's route ([below](#at-a-route-entry)) |
 | `note` | free text |
 
 A project holds up to 100 rate limits. The groups, operations and models a limit names must exist. `bobr audit list --kind rate_limit` lists the changes.
 
 ## What a call sees
 
-A bucket holds up to `rpm` requests and refills at `rpm` a minute, so a quiet tenant can burst up to its rate at once. When a call finds its bucket empty:
+A bucket holds up to `rpm` requests and refills at `rpm` a minute, so a quiet tenant can burst up to its rate at once, and send about twice its rate in the first minute after a quiet spell: the full bucket, then what refills. When a call finds its bucket empty:
 
 - It waits for the next free request, in the order calls arrived, when that comes within `wait_ms` and before the call's own deadline (`X-Bobr-Deadline-Ms`). It then goes to the vendor, and its answer carries `X-Bobr-Rate-Wait` (the milliseconds it waited) and `X-Bobr-Rate-Limit` with `action=waited`. `X-Bobr-Overhead-Ms` leaves the wait out.
 - Else it is refused: HTTP 429, code `rate_limited`, `Retry-After` in whole seconds, `x-should-retry: true`, and `X-Bobr-Rate-Limit` with `action=refused`. The official OpenAI and Anthropic SDKs retry it after `Retry-After`. The ledger gets one row with status `refused` and error kind `limited`, and no vendor is called or billed.
@@ -53,7 +54,7 @@ A realtime socket (`GET /v1/realtime/{kind}`) is one call: the 101 that opens it
 
 ## Which calls count
 
-A rate limit counts calls, not attempts: a call that falls back to a second vendor counts once. It counts the calls that come in through the gateway routes and that the response cache did not answer, whatever lane serves them: a call forced onto the flex lane with `X-Bobr-Lane: flex` counts like a sync one, so a limit means the same on either lane. A flex-first call that moves on to the sync lane counts once, and its answer carries the `X-Bobr-Rate-Wait` and `X-Bobr-Rate-Limit` of the run that counted it. A rate limit's refusal is that call's answer: it does not move on to sync, where the same limit counts it. The one exception is a flex run refused because the wait is longer than its share of the deadline (the deadline less the sync p95 and 1 second) but fits the whole deadline: the call then moves on to sync, which waits under the time left, so it is answered as the same call on sync would be. Batch rows, playground runs, eval runs and bobr's own catalog probes are never counted.
+A rate limit counts calls, not attempts: a call that falls back to a second vendor counts once. It counts the calls that come in through the gateway routes and that the response cache did not answer, whatever lane serves them: a call forced onto the flex lane with `X-Bobr-Lane: flex` counts like a sync one, so a limit means the same on either lane. A flex-first call that moves on to the sync lane counts once, and its answer carries the `X-Bobr-Rate-Wait` and `X-Bobr-Rate-Limit` of the run that counted it, unless [rate limits at entry](#at-a-route-entry) refuse the sync run: its 429 names their bucket. A rate limit's refusal is that call's answer: it does not move on to sync, where the same limit counts it. The one exception is a flex run refused because the wait is longer than its share of the deadline (the deadline less the sync p95 and 1 second) but fits the whole deadline: the call then moves on to sync, which waits under the time left, so it is answered as the same call on sync would be. Batch rows, playground runs, eval runs and bobr's own catalog probes are never counted.
 
 ## Several bobr processes
 
@@ -71,9 +72,13 @@ BOBR_KEY=$PLAN_KEY bobr set rate_limit per-tenant --patch '{"bucket_limits": {"a
 
 The patch is a JSON merge patch: a key with a number sets that tenant's rate, a key with `null` clears it back to `rpm`, and keys left out stay as they are. So one write pushes every change at once. Over HTTP it is `PATCH /admin/v1/objects/rate_limit/per-tenant` with the body `{"patch": {"bucket_limits": {...}}}` and an `X-Bobr-Reason` header. To exempt a tenant, set its rate to `0`.
 
+## At a route entry
+
+A rate limit with `at: entry` counts no calls at the call-level step. It counts tries at each route entry whose `rate_limit` names it, and a call whose bucket at an entry is full when it tries the entry passes over it and goes on to the next entry at once, without waiting, whatever the entry's `on` rule for `limited` says. An entry of a [pool](capacity.md) tier cannot name one yet: a pool has its own queue and slot accounting. Use it to keep each tenant near a vendor's rate per customer while the model's other entries take the rest. It is the same token bucket as above, split over the live processes, so a quiet tenant can send about twice `rpm` in its first minute, and a tenant whose calls reach one process of N gets `rpm / N` there: set it below the vendor's hard cap, about half of it when a burst must stay under. Only when every entry is full, at the call's start or at each of its tries, is the call refused, with the same 429 as above. `wait_ms` must be `0` and `mode` `enforce`; `split_by`, `rpm`, `bucket_limits`, `match`, `exclude` and `no_tenant` work as above, and so does the grant below. A try counts when it is sent, whatever the vendor answers, and a try on a tenant's own key is never counted. [Cap a tenant's requests a minute at one entry](concepts/models-vendors-and-routes.md#cap-a-tenants-requests-a-minute-at-one-entry) has the details.
+
 ## Why not a budget, the gate or a pool
 
-A [budget](budgets.md) counts spend over a day or more, refreshes from the database every few seconds, and when spent moves a call to another vendor or model, or refuses it; it never waits. The gate's `limits.rpm` on a route entry protects one vendor account and refuses an attempt at once so the next vendor is tried. A [pool](capacity.md) waits for a free concurrent slot at a vendor. A rate limit is about who is calling and how often: it counts calls before any vendor is picked, per tenant or other slice, and it waits.
+A [budget](budgets.md) counts spend over a day or more, refreshes from the database every few seconds, and when spent moves a call to another vendor or model, or refuses it; it never waits. The gate's `limits.rpm` on a route entry protects one vendor account and refuses an attempt at once so the next vendor is tried. A [pool](capacity.md) waits for a free concurrent slot at a vendor. A rate limit is about who is calling and how often: it counts calls before any vendor is picked, per tenant or other slice, and it waits. A rate limit at entry is the gate's `limits.rpm` per tenant or other slice: it leaves a full entry out instead of refusing an attempt there.
 
 ## Errors
 
@@ -81,5 +86,6 @@ A [budget](budgets.md) counts spend over a day or more, refreshes from the datab
 | -- | -- |
 | 429 `rate_limited` | a bucket is full and the call could not wait within `wait_ms` or its deadline |
 | 499 `canceled` | the caller went away while the call waited |
-| 400 `invalid` | a write with a bad spec, a missing group, operation or model, or a 101st rate limit |
+| 400 `invalid` | a write with a bad spec, a missing group, operation or model, or a 101st rate limit; a model whose entry names a missing rate limit or one at `call` |
+| 409 | a delete of a rate limit a route entry names |
 | 403 `forbidden` | a grant key changed more than `bucket_limits`, or another limit |

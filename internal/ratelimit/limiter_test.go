@@ -317,3 +317,110 @@ func TestTakeNoLimits(t *testing.T) {
 		t.Fatalf("no limits: %+v", tk)
 	}
 }
+
+// entry is the bucket of tenant acme of rate limit at entry "e" at rpm.
+func entry(rpm int) core.EntryBucket {
+	return core.EntryBucket{Project: "p1", Limit: "e", Bucket: "tenant=acme", RPM: rpm}
+}
+
+// A rate limit at entry: Room takes nothing, TakeTry takes a whole request or none and never waits, give puts one
+// back once, and the bucket refills at its rate.
+func TestEntryBucket(t *testing.T) {
+	l, clk, waits := newLimiter(t, nil)
+	b := entry(2)
+	for range 3 {
+		if w := l.Room(b); w != 0 {
+			t.Fatalf("Room %v on a full bucket", w)
+		}
+	}
+	give1, w1 := l.TakeTry(b)
+	_, w2 := l.TakeTry(b)
+	give3, w3 := l.TakeTry(b)
+	if give1 == nil || w1 != 0 || w2 != 0 || give3 != nil || w3 != 30*time.Second {
+		t.Fatalf("takes: %v %v, then %v after %v; want two, then none for 30s", give1 != nil, w1, give3 != nil, w3)
+	}
+	if w := l.Room(b); w != 30*time.Second {
+		t.Fatalf("Room %v on an empty bucket, want 30s", w)
+	}
+	give1()
+	give1() // once only
+	if give, _ := l.TakeTry(b); give == nil {
+		t.Fatal("the request given back was not there")
+	}
+	if give, w := l.TakeTry(b); give != nil || w != 30*time.Second {
+		t.Fatalf("a request given back twice: %v %v", give != nil, w)
+	}
+	clk.Advance(30 * time.Second)
+	if give, _ := l.TakeTry(b); give == nil {
+		t.Fatal("no request after 30 s at 2 a minute")
+	}
+	if other := (core.EntryBucket{Project: "p1", Limit: "e", Bucket: "tenant=globex", RPM: 2}); l.Room(other) != 0 {
+		t.Fatal("another tenant's bucket is full")
+	}
+	if len(*waits) != 0 {
+		t.Fatalf("a try waited: %v", *waits)
+	}
+}
+
+// Many tries at once at one bucket: exactly its size go through.
+func TestEntryBucketConcurrent(t *testing.T) {
+	l, _, _ := newLimiter(t, nil)
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	got := 0
+	for range 50 {
+		wg.Go(func() {
+			if give, _ := l.TakeTry(entry(7)); give != nil {
+				mu.Lock()
+				got++
+				mu.Unlock()
+			}
+		})
+	}
+	wg.Wait()
+	if got != 7 {
+		t.Fatalf("%d tries went through, want 7", got)
+	}
+}
+
+// Each process takes its share of a rate limit at entry, as of a limit at call: with two live processes, two limiters
+// on the same clock let through rpm in all, half each.
+func TestEntryBucketShare(t *testing.T) {
+	nodes := []core.NodeInfo{{ID: "n1"}, {ID: "n2"}}
+	l1, _, _ := newLimiter(t, nodes)
+	l2, _, _ := newLimiter(t, nodes)
+	for _, l := range []*Limiter{l1, l2} {
+		if err := l.Refresh(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := 0
+	for range 10 {
+		for _, l := range []*Limiter{l1, l2} {
+			if give, _ := l.TakeTry(entry(6)); give != nil {
+				got++
+			}
+		}
+	}
+	if got != 6 {
+		t.Fatalf("%d tries went through two processes, want 6", got)
+	}
+	if w := l1.Room(entry(6)); w != 20*time.Second {
+		t.Fatalf("Room %v, want 20s: one request of 3 a minute in this process", w)
+	}
+}
+
+// Take, the call-level step, never counts a rate limit at entry, and TakeTry's buckets are apart from a limit at
+// call's of the same bucket.
+func TestTakeSkipsEntryLimits(t *testing.T) {
+	l, _, _ := newLimiter(t, nil)
+	s := snap(t, map[string]string{"e": `{"split_by":["tenant"],"rpm":1,"at":"entry"}`})
+	for range 3 {
+		if tk := take(l, s, "acme"); tk.Err != nil || tk.Mark != nil {
+			t.Fatalf("take %+v, want nothing counted", tk)
+		}
+	}
+	if give, _ := l.TakeTry(entry(1)); give == nil {
+		t.Fatal("Take spent the entry bucket")
+	}
+}
