@@ -57,7 +57,8 @@ func (s *Service) VendorListedModels(ctx context.Context, project, vendor string
 	if err != nil {
 		return VendorListedModelList{}, err
 	}
-	offers := map[string]core.Offer{} // the vendor's catalog provider's offers, by provider model
+	offers := map[string]core.Offer{}       // the vendor's catalog provider's offers, by provider model
+	identities := map[string][]core.Offer{} // and by identity, each identity's by provider model
 	if vs.Catalog != nil && vs.Catalog.Provider != "" {
 		list, err := s.store.OffersFor(ctx, vs.Catalog.Provider, "")
 		if err != nil {
@@ -65,6 +66,7 @@ func (s *Service) VendorListedModels(ctx context.Context, project, vendor string
 		}
 		for _, o := range list {
 			offers[o.ProviderModel] = o
+			identities[o.ModelID] = append(identities[o.ModelID], o)
 		}
 	}
 	now := s.clock.Now().UTC()
@@ -76,6 +78,9 @@ func (s *Service) VendorListedModels(ctx context.Context, project, vendor string
 			out.ListedAt = &at
 		}
 		o, hasOffer := offers[cmp.Or(l.BaseID, l.VendorModel)]
+		if l.ModelID != "" { // the offer ModelFromListing prices the id at, for an id an admin mapped too
+			o, hasOffer = capabilityOffer(snap, identities[l.ModelID], vendor, l)
+		}
 		row := VendorListedModel{ID: l.VendorModel, Model: routedAt(snap, vendor, l.VendorModel), FirstSeen: l.FirstSeen,
 			ContextWindow: cmp.Or(o.ContextWindow, o.Capabilities.ContextWindow)}
 		if hasOffer && priced(o.Price) {

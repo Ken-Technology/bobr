@@ -286,6 +286,64 @@ func TestVendorListedModels(t *testing.T) {
 	}
 }
 
+// TestVendorListedModelsOffers pins how the list reads an offer against what a model bills: amounts the model bills
+// already are in use whatever the price's source and date; an entry's own price is the one compared; a retire date
+// before today is not retiring and today is; and an id an admin mapped (no offer at its own id) shows the offer the
+// builder prices it at.
+func TestVendorListedModelsOffers(t *testing.T) {
+	e := listingEnv(t)
+	ctx := context.Background()
+	today, yesterday := now.UTC().Format(time.DateOnly), now.UTC().Add(-24*time.Hour).Format(time.DateOnly)
+	at1017 := retireOffer("demo-b", "small-1-1017", "acme/small-1-1017", "")
+	at1017.Price.Input, at1017.Price.Output = 2, 5 // what small-1's own price at fake-b says
+	retireBatch(t, e, []core.CatalogModel{retireIdentity("acme/small-1-1017", "acme/small", "2026-10-17", "ga")},
+		[]core.Offer{retireOffer("demo-a", "small-1-1017", "acme/small-1-1017", yesterday), at1017})
+	retirePut(t, e, core.KindModel, "large", `{"types":["chat"],
+		"price":{"input":2,"output":8,"source":"manual","as_of":"2026-01-01","source_url":"https://example.com/other"},
+		"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"large-1"}]}]}`)
+	listed := []core.Listing{{VendorModel: "small-1-1017"}, {VendorModel: "small-1-1214", ModelID: "acme/small-1-1214", MatchedBy: "offer"},
+		{VendorModel: "large-1", ModelID: "acme/large-1", MatchedBy: "offer"}, {VendorModel: "fast-small", ModelID: "acme/small-1-1214", MatchedBy: "person"},
+		{VendorModel: "Acme/Small.2:Fast", Facts: json.RawMessage(`{"retires_at":"` + today + `"}`)}}
+	if _, err := e.st.PutListings(ctx, "demo", "fake-a", listed, now); err != nil {
+		t.Fatal(err)
+	}
+	rows := func(vendor string) map[string]VendorListedModel {
+		t.Helper()
+		list, err := e.s.VendorListedModels(ctx, "demo", vendor)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]VendorListedModel{}
+		for _, m := range list.Models {
+			out[m.ID] = m
+		}
+		return out
+	}
+	got := rows("fake-a")
+	for id, want := range map[string]string{
+		"large-1":           ListedInUse,        // the offer's 2 and 8 are what large bills; source and date differ
+		"small-1-1017":      ListedPriceChanged, // its offer retired yesterday; 2 and 8 against small-1's 1 and 4
+		"Acme/Small.2:Fast": ListedRetiring,     // the listing's own date is today
+		"fast-small":        ListedNew,
+	} {
+		if got[id].Status != want {
+			t.Errorf("fake-a %s: %+v, want %s", id, got[id], want)
+		}
+	}
+	built, err := e.s.ModelFromListing(ctx, "demo", ListingModel{Vendor: "fake-a", VendorModel: "fast-small"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m := got["fast-small"]; m.Price == nil || m.Price.Input != built.Spec.Price.Input || m.Price.Output != built.Spec.Price.Output ||
+		m.ContextWindow != 200000 || !built.PriceConfirmed {
+		t.Errorf("a mapped id: listed %+v, built at %+v (confirmed %v)", m, built.Spec.Price, built.PriceConfirmed)
+	}
+	// fake-b bills small-1-1017 at small-1's own entry price, 2 and 5, which its offer says: in use, not changed.
+	if m := rows("fake-b")["small-1-1017"]; m.Model != "small-1" || m.Status != ListedInUse {
+		t.Errorf("fake-b small-1-1017: %+v, want in use by small-1", m)
+	}
+}
+
 // TestModelFromListingEdges pins the made name (leading "-._" dropped, cut to 128, an id with none refused, a family's
 // name taken), and that another vendor whose listing of the id is gone is not kept.
 func TestModelFromListingEdges(t *testing.T) {
