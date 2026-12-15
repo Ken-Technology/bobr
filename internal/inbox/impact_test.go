@@ -1,0 +1,162 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package inbox
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"math"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/modelcat"
+	"github.com/Ken-Technology/bobr/internal/outbound"
+	"github.com/Ken-Technology/bobr/internal/registry"
+	"github.com/Ken-Technology/bobr/internal/testdb"
+)
+
+// impactNow is the impact tests' clock: noon UTC on 1 December 2026.
+var impactNow = time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+
+type impactClock struct{}
+
+func (impactClock) Now() time.Time { return impactNow }
+
+// newImpactDeps is project demo with vendors fake-a and fake-b; models small-1 (both vendors, input $2 and output
+// $8 per million tokens) and large-1 (fake-a); operations support.reply and support.classify on small-1 and
+// agents.plan on large-1; override pin-t1 pinning tenant t-1 to small-1; and one call a day for 7 days at each of
+// fake-a and fake-b on small-1, each of 1,000,000 input tokens recorded at $2.
+func newImpactDeps(t *testing.T, withCatalog bool) Deps {
+	t.Helper()
+	ctx := context.Background()
+	st := testdb.Store(t)
+	admin := core.APIKey{ID: core.NewID(), Project: "demo", Name: "admin", Role: core.RoleAdmin, Prefix: "bobr_demo"}
+	if _, err := st.CreateProject(ctx, "demo", admin, "hash-demo", false); err != nil {
+		t.Fatal(err)
+	}
+	log := slog.New(slog.DiscardHandler)
+	reg := registry.New(st, time.Minute, log)
+	for _, o := range []struct {
+		kind       core.Kind
+		name, spec string
+	}{
+		{core.KindVendor, "fake-a", `{"adapter":"openai","base_url":"http://127.0.0.1:9/v1"}`},
+		{core.KindVendor, "fake-b", `{"adapter":"openai","base_url":"http://127.0.0.1:9/v1"}`},
+		{core.KindModel, "small-1", `{"types":["chat"],"price":{"input":2,"output":8},"route":[{"vendors":[
+			{"vendor":"fake-a","vendor_model":"small-1"},{"vendor":"fake-b","vendor_model":"small-1"}]}]}`},
+		{core.KindModel, "large-1", `{"types":["chat"],"price":{"input":3,"output":15},"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"large-1"}]}]}`},
+		{core.KindGroup, "support", `{}`},
+		{core.KindGroup, "agents", `{}`},
+		{core.KindOperation, "support.reply", `{"group":"support","type":"chat","settings":{"model":"small-1"}}`},
+		{core.KindOperation, "support.classify", `{"group":"support","type":"chat","settings":{"model":"small-1"}}`},
+		{core.KindOperation, "agents.plan", `{"group":"agents","type":"chat","settings":{"model":"large-1"}}`},
+		{core.KindOverride, "pin-t1", `{"tenant":"t-1","settings":{"model":"small-1"}}`},
+	} {
+		if _, _, err := st.Put(ctx, core.PutObject{Project: "demo", Kind: o.kind, Name: o.name, Spec: json.RawMessage(o.spec),
+			Reason: "test", Actor: "admin", ActorKind: "key"}); err != nil {
+			t.Fatalf("put %s %s: %v", o.kind, o.name, err)
+		}
+	}
+	if err := reg.Refresh(ctx, "demo"); err != nil {
+		t.Fatal(err)
+	}
+	var rows []core.CallRow
+	for day := range 7 {
+		for _, vendor := range []string{"fake-a", "fake-b"} {
+			id := core.NewID()
+			rows = append(rows, core.CallRow{ID: id, CallID: id, Attempt: 1, Project: "demo",
+				StartedAt: impactNow.Add(-time.Duration(day)*24*time.Hour - time.Hour), Operation: "support.reply", Group: "support",
+				Variant: "default", Type: core.TypeChat, Model: "small-1", Vendor: vendor, VendorModel: "small-1", Status: "ok",
+				Usage: core.Usage{InputTokens: 1_000_000}, CostSource: core.CostPriceTable, CostUSD: 2, Trusted: true,
+				Source: core.SourceGateway, Payer: core.PayerOperator})
+		}
+	}
+	if _, err := st.InsertCalls(ctx, rows); err != nil {
+		t.Fatal(err)
+	}
+	d := Deps{Store: st, Registry: reg, Clock: impactClock{}, Log: log}
+	if withCatalog {
+		d.Catalog = modelcat.New(modelcat.Options{Store: st, Registry: reg, Client: outbound.NewClient(false), Clock: impactClock{}, Log: log})
+	}
+	return d
+}
+
+func impactNear(p *float64, want float64) bool { return p != nil && math.Abs(*p-want) < 1e-9 }
+
+func TestImpactEnricher(t *testing.T) {
+	d := newImpactDeps(t, true)
+	items := []core.InboxItem{
+		// A price cut at fake-a: input $1, output $4.
+		{ID: "price_change:t-1", Kind: core.InboxPriceChange, Model: "small-1", Vendor: "fake-a",
+			PriceBefore: &core.Price{Input: 2, Output: 8}, PriceAfter: &core.Price{Input: 1, Output: 4}, Touches: []core.InboxRef{}},
+		// A collector that named its own touches keeps them; large-1 had no calls.
+		{ID: "retiring:large-1:2027-01-10", Kind: core.InboxRetiring, Model: "large-1", Touches: []core.InboxRef{{Kind: "operation", Name: "agents.plan"}}},
+		// No model: left alone.
+		{ID: "budget:team-a:h:1", Kind: core.InboxBudget, Touches: []core.InboxRef{{Kind: "budget", Name: "team-a"}}},
+	}
+	impactEnricher(d)(context.Background(), "demo", items)
+
+	price := items[0].Impact
+	if price == nil || price.Operations != 2 || price.Calls7d != 14 || !impactNear(price.CostUSD7d, 28) {
+		t.Fatalf("price impact %+v, want 2 operations, 14 calls, $28", price)
+	}
+	// fake-a's 7 calls at the new price cost $1 each; fake-b's 7 keep their $2.
+	if !impactNear(price.NewCostUSD7d, 21) {
+		t.Fatalf("new cost %v, want 21", price.NewCostUSD7d)
+	}
+	wantTouches := []core.InboxRef{{Kind: "operation", Name: "support.classify"}, {Kind: "operation", Name: "support.reply"}, {Kind: "override", Name: "pin-t1"}}
+	if !slices.Equal(items[0].Touches, wantTouches) {
+		t.Fatalf("touches %+v, want %+v", items[0].Touches, wantTouches)
+	}
+
+	ret := items[1].Impact
+	if ret == nil || ret.Operations != 1 || ret.Calls7d != 0 || !impactNear(ret.CostUSD7d, 0) || ret.NewCostUSD7d != nil {
+		t.Fatalf("retiring impact %+v, want 1 operation, no calls, $0, no new cost", ret)
+	}
+	if !slices.Equal(items[1].Touches, []core.InboxRef{{Kind: "operation", Name: "agents.plan"}}) {
+		t.Fatalf("retiring touches changed: %+v", items[1].Touches)
+	}
+	if items[2].Impact != nil || len(items[2].Touches) != 1 {
+		t.Fatalf("budget item changed: %+v", items[2])
+	}
+
+	// A new price that prices nothing the calls used: the new cost is unknown, not $0.
+	unknown := []core.InboxItem{{ID: "price_change:t-2", Kind: core.InboxPriceChange, Model: "small-1", Vendor: "fake-a",
+		PriceAfter: &core.Price{PerUnit: 0.01}, Touches: []core.InboxRef{}}}
+	impactEnricher(d)(context.Background(), "demo", unknown)
+	if unknown[0].Impact == nil || unknown[0].Impact.NewCostUSD7d != nil {
+		t.Fatalf("unpriced new cost %+v, want absent", unknown[0].Impact)
+	}
+}
+
+func TestImpactWithoutCatalog(t *testing.T) {
+	d := newImpactDeps(t, false)
+	items := []core.InboxItem{{ID: "price_drift:fake-a/small-1:1", Kind: core.InboxPriceDrift, Model: "small-1", Vendor: "fake-a", Touches: []core.InboxRef{}}}
+	impactEnricher(d)(context.Background(), "demo", items)
+	if it := items[0]; it.Impact == nil || it.Impact.Operations != 2 || it.Impact.NewCostUSD7d != nil ||
+		!slices.Equal(it.Touches, []core.InboxRef{{Kind: "operation", Name: "support.classify"}, {Kind: "operation", Name: "support.reply"}}) {
+		t.Fatalf("item %+v, impact %+v", it, it.Impact)
+	}
+}
+
+// impactFailingStore fails every usage read.
+type impactFailingStore struct{ core.Store }
+
+func (impactFailingStore) UsageSums(context.Context, core.UsageQuery) ([]core.UsageSum, error) {
+	return nil, errors.New("the ledger is away")
+}
+
+func TestImpactReadFails(t *testing.T) {
+	d := newImpactDeps(t, true)
+	d.Store = impactFailingStore{d.Store}
+	items := []core.InboxItem{{ID: "price_drift:fake-a/small-1:1", Kind: core.InboxPriceDrift, Model: "small-1", Vendor: "fake-a", Touches: []core.InboxRef{}}}
+	impactEnricher(d)(context.Background(), "demo", items)
+	if it := items[0]; it.Impact != nil || len(it.Touches) != 0 {
+		t.Fatalf("a failed read left impact %+v, touches %+v", it.Impact, it.Touches)
+	}
+}
