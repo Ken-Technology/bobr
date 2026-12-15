@@ -2762,7 +2762,9 @@ export interface paths {
         /**
          * The catalog's sources, their settings and their fetch state
          * @description Needs the `read` role. Lists the built-in sources and every source a
-         *     `catalog_source` object of the catalog admin project adds.
+         *     `catalog_source` object of the catalog admin project adds. The
+         *     `vendors` source's entry lists each vendor of the caller's project
+         *     it lists, with how that vendor's own list went.
          */
         get: operations["catalogSources"];
         put?: never;
@@ -10904,6 +10906,31 @@ export interface components {
             last_status: "" | "running" | "ok" | "failed" | "guarded" | "dry_run" | "not_modified";
             /** @description Empty when it runs; else `offline`, `disabled`, or another reason it does not. */
             skipped: string;
+            /**
+             * @description On the `vendors` source only: each vendor of the caller's project
+             *     that it lists, by name, with how that vendor's own list went.
+             */
+            vendors?: components["schemas"]["CatalogVendorListState"][];
+        };
+        /** @description How one vendor's own model list went in the `vendors` source. */
+        CatalogVendorListState: {
+            vendor: string;
+            /**
+             * Format: date-time
+             * @description When its list was last tried (that run's start); absent when never.
+             */
+            last_run?: string;
+            /**
+             * Format: date-time
+             * @description When it last listed; absent when never.
+             */
+            last_ok_at?: string;
+            /** @description Failed lists in a row. */
+            failures: number;
+            /** @description Why its last list failed; empty when it listed. */
+            last_error: string;
+            /** @description The ids it lists now (its listings not gone). */
+            listed: number;
         };
         CatalogSourceList: {
             sources: components["schemas"]["CatalogSourceInfo"][];

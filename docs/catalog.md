@@ -162,6 +162,19 @@ fake-a  swift-2  acme/swift-2  offer       -
 
 A vendor key goes only to that vendor's base URL, the way its calls send it, and no error text holds it. A vendor whose secret is not a header key (another auth mode, a service account), or that is on a platform, is not listed: its secret is never sent as a key. A vendor whose list fails is counted in the run's `failed_vendors`, and its listings stay as they were.
 
+**Vendors with no catalog block.** The `vendors` source also lists each vendor on the `openai` adapter that has no `catalog` block, when its key goes in a header, so its own list says which ids it serves. A vendor's list gives ids only. They are stored as listings matched to no identity: `bobr catalog listings --vendor fake-a` shows them, `--unmatched` includes them, and they open no review item. Like any listing, one whose calls keep failing `unavailable` is marked gone and sends `model.gone` (see [Retirement, gone and drift](#retirement-gone-and-drift)). A vendor on another adapter is listed only with a `catalog` block that names a lister, such as `{"catalog": {"list": "openai"}}`, and `{"catalog": {"list": "off"}}` stops the listing of any vendor. When a vendor with no catalog block fails, the run counts it in `failed_vendors` but does not fail: only a run in which a bound vendor failed and none listed does.
+
+**Each vendor's status.** Each vendor the source lists keeps its own state: when its list was last tried, when it last listed, its failures in a row, its last error, and how many ids it lists now. `GET /admin/v1/catalog/sources` (`bobr catalog source list --json`) shows them under the `vendors` source's `vendors`:
+
+```json
+"vendors": [
+  {"vendor": "fake-a", "last_run": "2026-11-20T09:30:00Z", "last_ok_at": "2026-11-20T09:30:00Z", "failures": 0, "last_error": "", "listed": 2},
+  {"vendor": "fake-c", "last_run": "2026-11-20T09:30:00Z", "failures": 1, "last_error": "GET https://fake-c.example.com/v1/models: HTTP 401", "listed": 0}
+]
+```
+
+To check every vendor now, run `bobr catalog sync --source vendors`: it lists all of the project's vendors at once.
+
 ## Upstream rules
 
 This section says what bobr does with each kind of change it finds upstream, and where you set it.

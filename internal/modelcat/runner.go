@@ -236,12 +236,18 @@ func dbText(text string) string {
 	return strings.ReplaceAll(strings.ToValidUTF8(text, "?"), "\x00", "")
 }
 
-// fail ends a run failed with err's text, and counts the failure in the source's state.
-func (s *Service) fail(rr *RunResult, st *core.SourceState, err error) {
-	text := dbText(err.Error())
+// errorText is an error text as a run or a state keeps it: dbText, cut to 4000 bytes.
+func errorText(text string) string {
+	text = dbText(text)
 	if len(text) > 4000 {
 		text = strings.ToValidUTF8(text[:4000], "") // the cut may split a character
 	}
+	return text
+}
+
+// fail ends a run failed with err's text, and counts the failure in the source's state.
+func (s *Service) fail(rr *RunResult, st *core.SourceState, err error) {
+	text := errorText(err.Error())
 	rr.Run.Status, rr.Run.Error = "failed", text
 	st.Failures++
 	st.LastError = text
@@ -405,8 +411,9 @@ func (s *Service) notify(ctx context.Context, rr *RunResult, n core.Notice) {
 // unmatchedID is one listed id no rule matched.
 type unmatchedID struct{ vendor, id, reason string }
 
-// applyListings matches what each vendor lists and stores the project's listings, with one unmatched review
-// item per id no rule matched.
+// applyListings matches what each vendor with a catalog block lists, stores the project's listings (an unbound
+// vendor's matched to nothing), opens one unmatched review item per id of a bound vendor no rule matched, and
+// records each tried vendor's own state.
 func (s *Service) applyListings(ctx context.Context, rr *RunResult, st *core.SourceState, project string, batch core.SourceBatch, opts RunOptions) error {
 	snap, err := s.registry.Snapshot(project)
 	if err != nil {
@@ -419,11 +426,17 @@ func (s *Service) applyListings(ctx context.Context, rr *RunResult, st *core.Sou
 			continue
 		}
 		spec, ok := snap.Vendors[vendor]
-		if !ok || spec.Catalog == nil {
+		if !ok {
 			continue
 		}
-		vc := *spec.Catalog
+		// A vendor with no catalog block is listed for its ids alone: they are stored matched to nothing, count
+		// in neither matched nor unmatched, and open no review item.
+		bound := spec.Catalog != nil
+		var vc core.VendorCatalog
 		offers := map[string]core.Offer{}
+		if bound {
+			vc = *spec.Catalog
+		}
 		if vc.Provider != "" {
 			list, err := s.store.OffersFor(ctx, vc.Provider, "")
 			if err != nil {
@@ -436,23 +449,25 @@ func (s *Service) applyListings(ctx context.Context, rr *RunResult, st *core.Sou
 		var listings []core.Listing
 		var unmatched []unmatchedID
 		for _, l := range batch.Listed[vendor] {
-			identity, by, reason, err := s.match(ctx, vendor, vc, l, offers)
-			if err != nil {
-				return err
-			}
-			listing := core.Listing{Project: project, Vendor: vendor, VendorModel: l.ID, ModelID: identity, MatchedBy: by,
-				Facts: listedFacts(l)}
+			listing := core.Listing{Project: project, Vendor: vendor, VendorModel: l.ID, Facts: listedFacts(l)}
 			if l.BaseID != l.ID {
 				listing.BaseID = l.BaseID
 			}
-			listings = append(listings, listing)
 			counts["listings"]++
-			if identity == "" {
-				counts["unmatched"]++
-				unmatched = append(unmatched, unmatchedID{vendor, l.ID, reason})
-			} else {
-				counts["matched"]++
+			if bound {
+				identity, by, reason, err := s.match(ctx, vendor, vc, l, offers)
+				if err != nil {
+					return err
+				}
+				listing.ModelID, listing.MatchedBy = identity, by
+				if identity == "" {
+					counts["unmatched"]++
+					unmatched = append(unmatched, unmatchedID{vendor, l.ID, reason})
+				} else {
+					counts["matched"]++
+				}
 			}
+			listings = append(listings, listing)
 		}
 		if opts.DryRun {
 			continue
@@ -479,13 +494,54 @@ func (s *Service) applyListings(ctx context.Context, rr *RunResult, st *core.Sou
 		failed = append(failed, vendor+": "+batch.Failed[vendor])
 	}
 	rr.Run.Error = strings.Join(failed, "; ")
+	if !opts.DryRun {
+		if err := s.putVendorStates(ctx, project, rr.Run.ID, batch); err != nil {
+			return err
+		}
+	}
+	// A vendor with no catalog block that fails is in the run's error and its own state, and fails no run: only
+	// a run in which a bound vendor failed and none listed does.
+	boundListed, boundFailed := 0, 0
+	for vendor := range batch.Listed {
+		if snap.Vendors[vendor].Catalog != nil {
+			boundListed++
+		}
+	}
+	for vendor := range batch.Failed {
+		if snap.Vendors[vendor].Catalog != nil {
+			boundFailed++
+		}
+	}
 	switch {
 	case opts.DryRun:
 		rr.Run.Status = "dry_run"
-	case len(batch.Failed) > 0 && len(batch.Listed) == 0:
+	case boundFailed > 0 && boundListed == 0:
 		s.fail(rr, st, errors.New(rr.Run.Error))
 	default:
 		s.succeed(rr, st, batch)
+	}
+	return nil
+}
+
+// putVendorStates records in each tried vendor's own state, VendorStateName, how its list went in run runID: a
+// good list, or one more failure in a row and its error.
+func (s *Service) putVendorStates(ctx context.Context, project string, runID int64, batch core.SourceBatch) error {
+	names := slices.Concat(slices.Collect(maps.Keys(batch.Listed)), slices.Collect(maps.Keys(batch.Failed)))
+	slices.Sort(names)
+	for _, vendor := range slices.Compact(names) {
+		st, err := s.store.GetSourceState(ctx, VendorStateName(project, vendor))
+		if err != nil {
+			return err
+		}
+		st.LastRun = runID
+		if text, failed := batch.Failed[vendor]; failed {
+			st.Failures, st.LastError = st.Failures+1, errorText(text)
+		} else {
+			st.LastOKRun, st.LastOKAt, st.Failures, st.LastError = runID, s.clock.Now(), 0, ""
+		}
+		if err := s.store.PutSourceState(ctx, st); err != nil {
+			return err
+		}
 	}
 	return nil
 }
