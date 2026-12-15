@@ -15,6 +15,7 @@ import (
 	"golang.org/x/sync/semaphore"
 
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/inbox"
 	"github.com/Ken-Technology/bobr/internal/modelcat"
 	"github.com/Ken-Technology/bobr/internal/outbound"
 	"github.com/Ken-Technology/bobr/internal/registry"
@@ -148,6 +149,8 @@ type API struct {
 	tenantLookups *keyLookups[core.TenantKeyState] // the tenant key check's lookups in the database; see checkTenantKeys
 
 	sockets *realtimeSockets // the realtime sockets open in the process: the cap, the gauge, DrainRealtime
+
+	inbox *inbox.Service // the inbox, built in New from the final parts; see Inbox
 }
 
 // New returns the API on p. Each call hook and the notifier left nil is its no-op from internal/simple,
@@ -201,6 +204,9 @@ func New(p Parts) *API {
 	a.tenantLookups = newKeyLookups(func(ctx context.Context, ids []string) (map[string]core.TenantKeyState, error) {
 		return a.p.Store.TenantKeyStates(ctx, ids)
 	})
+	// inbox: built from a.p, the parts after the defaults and every test tweak. It reads nothing until a request
+	// comes, so a nil Store (api.New(api.Parts{}) in the roles test) is fine.
+	a.inbox = inbox.New(inbox.Deps{Store: a.p.Store, Registry: a.p.Registry, Catalog: a.p.Catalog, Clock: a.p.Clock, Log: a.p.Log})
 	for _, bind := range p.Bind {
 		bind(a)
 	}
@@ -211,6 +217,9 @@ func New(p Parts) *API {
 // hook part (the resolver, router, admitter, observer or notifier) reads it here when it runs: wire.go
 // wraps those parts after the line that builds the part, so a value taken in wire.go is the wrong one.
 func (a *API) Parts() Parts { return a.p }
+
+// Inbox returns the inbox service New built from the final parts.
+func (a *API) Inbox() *inbox.Service { return a.inbox }
 
 // Handler returns the mux with every route of Routes, each wrapped by wrap, plus a catch-all "/".
 // The catch-all hands a GET or HEAD outside the API to Parts.Web when it is set, and answers
