@@ -141,8 +141,7 @@ describe('item details, edges', () => {
     const row = (await screen.findByText(title)).closest('tr') as HTMLElement;
     expect(row.querySelector('.ib-title')?.textContent).toBe(title);
     expect(within(row).getByText('5 h ago')).toBeTruthy();
-    expect(within(row).getByRole('link', { name: 'Open model' })).toBeTruthy();
-    expect(within(row).getByRole('button', { name: 'Dismiss' })).toBeTruthy();
+    expect(within(row).getAllByRole('button').map((b) => b.textContent)).toEqual(['Apply price', 'Dismiss', 'Follow price']);
     const confirmed = (await screen.findByText(/^fake-a lists nimbus-2/)).closest('tr') as HTMLElement;
     expect(confirmed.querySelector('.ib-marks')).toBeNull();
     expect(confirmed.querySelector('.ib-meta')).toBeNull();
