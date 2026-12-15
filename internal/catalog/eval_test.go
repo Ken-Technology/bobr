@@ -109,3 +109,51 @@ func TestEvalCasesBuild(t *testing.T) {
 			c.Destructive, c.CLIOnly)
 	}
 }
+
+// TestEvalStartDryRun: bobr eval start --dry-run asks for a preview and prints what the run would be; without it the
+// request has no dry_run.
+func TestEvalStartDryRun(t *testing.T) {
+	start, _, ok := catalog.Find([]string{"eval", "start"})
+	if !ok {
+		t.Fatal("no command eval start")
+	}
+	v := catalog.Values{"suite": "smoke", "candidate": []string{"stable", "variant:default"}}
+	req, err := start.Build(v)
+	if err != nil || req.Query.Get("dry_run") != "" {
+		t.Fatalf("eval start: %+v %v", req, err)
+	}
+	v["dry-run"] = true
+	req, err = start.Build(v)
+	if err != nil || req.Method != "POST" || req.Path != "/admin/v1/eval/runs" || req.Query.Get("dry_run") != "true" {
+		t.Fatalf("eval start --dry-run: %+v %v", req, err)
+	}
+	body := `{"run":{"id":"","kind":"run","suite":"smoke","status":"paused","resume_at":"2026-01-02T00:00:00Z","repeats":1,` +
+		`"cap_usd":5,"spent_usd":0,"candidates":[{"kind":"stable","raw":"stable"},{"kind":"variant","raw":"variant:default"}]},` +
+		`"tested":{"split":"all","cases":3,"repeats":1,"item_pass":0.5,"checks":[],"sides":[]},"items":6}`
+	var out bytes.Buffer
+	if err := start.PrintArgs(&out, v, []byte(body)); err != nil {
+		t.Fatal(err)
+	}
+	s := out.String()
+	if !strings.HasPrefix(s, "would run 3 cases x 2 candidates x 1 repeat = 6 items, cap $5.000000\n"+
+		"it would start paused until 2026-01-02T00:00:00Z: the day's test spend has reached the daily cap\n") ||
+		!strings.HasSuffix(s, "nothing was started\n") {
+		t.Errorf("eval start --dry-run printed %q", s)
+	}
+
+	// Without --dry-run the command prints the started run, as before.
+	delete(v, "dry-run")
+	out.Reset()
+	if err := start.PrintArgs(&out, v, []byte(`{"id":"r1","status":"running"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if s := out.String(); !strings.Contains(s, "next: bobr eval show r1") || strings.Contains(s, "nothing was started") {
+		t.Errorf("eval start printed %q", s)
+	}
+
+	for _, a := range catalog.EvalStartArgs {
+		if a.Name == "dry-run" {
+			t.Error("EvalStartArgs has dry-run: bobr eval run would take it too")
+		}
+	}
+}

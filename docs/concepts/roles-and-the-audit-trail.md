@@ -81,6 +81,62 @@ echo "$row" | jq -c '{actor, actor_kind, reason, on_behalf_of, before: .before.s
 {"actor":"admin","actor_kind":"key","reason":"docs: try high","on_behalf_of":"ana@example.com","before":"low","after":"high"}
 ```
 
+## Change sets
+
+A write that changes two or more objects together, such as `bobr apply` or `bobr audit write-set`, keeps them as one change set: all of them or none. Each of its changes carries `change_set`, the set's id, and history can show the set as one entry. A write that changes only one object makes a plain change and no set.
+
+`bobr audit write-set` takes a JSON file (or `-` for standard input) with an optional `title` and a list of `writes`. Each write names a `kind` and a `name` and gives one of `spec` (the whole new spec), `patch` (a JSON merge patch over the live spec) or `"delete": true`, and may give `expected_version`. A set holds at most 1,000 writes. When one write is refused, nothing is written: a `change` key's set is refused whole when one of its writes needs the `admin` role.
+
+```sh test
+f=$(mktemp)
+cat > "$f" <<'EOF'
+{"title": "Add the billing team", "writes": [
+  {"kind": "group", "name": "billing", "spec": {"owners": ["ana@example.com"]}},
+  {"kind": "group", "name": "support", "patch": {"owners": ["ana@example.com"]}}
+]}
+EOF
+bobr audit write-set "$f" --note "docs: billing joins support" --dry-run
+```
+
+```text output
+would create group billing
+  owners[0]: (none) -> "ana@example.com"
+would update group support to version <any>
+  owners[0]: (none) -> "ana@example.com"
+dry run: change set "Add the billing team" would hold 2 changes; nothing was written
+```
+
+The same writes without `--dry-run` make one set:
+
+```sh test
+bobr audit write-set "$f" --note "docs: billing joins support"
+rm "$f"
+```
+
+```text output
+change set <any>: Add the billing team (2 changes)
+created group billing (change <any>)
+  owners[0]: (none) -> "ana@example.com"
+updated group support to version <any> (change <any>)
+  owners[0]: (none) -> "ana@example.com"
+```
+
+`bobr audit set <set-id>` shows a set: its title, who wrote it and when, its note (the `--note`), and its changes:
+
+```sh test
+set_id=$(bobr audit list --kind group --name billing --limit 1 --json | jq -r '.changes[0].change_set')
+bobr audit set "$set_id"
+```
+
+```text output
+change set <any>: Add the billing team (2 changes) by admin, <any>
+docs: billing joins support
+created group billing (change <any>)
+  owners[0]: (none) -> "ana@example.com"
+updated group support to version <any> (change <any>)
+  owners[0]: (none) -> "ana@example.com"
+```
+
 ## Undoing a change
 
 `bobr audit revert <change-id>` writes the object back to how it was before that change. `bobr revert <kind> <name>` (or `bobr op revert <name>` for an operation) undoes the object's newest change. A revert is a write like any other: it can carry a note, and it is itself a change row, which points at the change it undid.

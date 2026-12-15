@@ -55,6 +55,10 @@ func (a *API) Routes() []Route {
 
 		{"POST /admin/v1/apply", core.RoleChange, FormatAdmin, a.applyRegistry},
 
+		{"POST /admin/v1/change-sets", core.RoleChange, FormatAdmin, a.writeChangeSet},
+
+		{"GET /admin/v1/change-sets/{id}", core.RoleRead, FormatAdmin, a.getChangeSet},
+
 		{"GET /admin/v1/keys", core.RoleAdmin, FormatAdmin, a.listKeys},
 
 		{"POST /admin/v1/keys", core.RoleAdmin, FormatAdmin, a.createKey},
@@ -391,6 +395,10 @@ func (a *API) Routes() []Route {
 		{"GET /admin/v1/budget-check", core.RoleCall, FormatAdmin, a.checkBudgets},
 
 		{"GET /admin/v1/budget-alerts", core.RoleRead, FormatAdmin, a.listBudgetAlerts},
+
+		{"GET /admin/v1/quotas", core.RoleRead, FormatAdmin, a.listQuotas},
+
+		{"PUT /admin/v1/quotas", core.RoleAdmin, FormatAdmin, a.putQuotas},
 
 		{"GET /admin/v1/capacity", core.RoleRead, FormatAdmin, a.listCapacity},
 

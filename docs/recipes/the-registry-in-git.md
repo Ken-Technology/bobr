@@ -41,7 +41,7 @@ kind: operation	name: support.triage
 
 ## 2. Apply it back: no change
 
-Applying a file writes each object whose spec differs, one change per object, all in one transaction. The file is what bobr has, so the dry run finds nothing to write:
+Applying a file writes each object whose spec differs, one change per object, all in one transaction. When two or more objects change, their changes form one change set, so history shows the file as one entry ([Change sets](../concepts/roles-and-the-audit-trail.md#change-sets)). The file is what bobr has, so the dry run finds nothing to write:
 
 ```sh test
 bobr apply "$REGISTRY" --dry-run --note "check the export"

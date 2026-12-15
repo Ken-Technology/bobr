@@ -697,6 +697,9 @@ paths:
         an object that changed while apply ran answers `conflict`. With
         `dry_run=true`, nothing is written and the answer lists the changes it
         would make, with `id` 0.
+        When it changes two or more objects, its changes form one change set
+        (`change_set` on each), titled from the changes and noted with
+        `X-Bobr-Reason`. A file of more than 1,000 documents makes no set.
         A write whose result names an object that does not exist answers 400
         `invalid`; deleting an object that something still uses answers 409
         `conflict` and names the users. Problems already in the registry do
@@ -739,6 +742,98 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "409":
           $ref: "#/components/responses/Conflict"
+
+  /admin/v1/change-sets:
+    post:
+      operationId: writeChangeSet
+      tags: [admin]
+      summary: Write many objects as one change set
+      description: |
+        Writes up to 1,000 registry objects in one transaction: all of them
+        or none, one entry in history. Each write names a `kind` and `name`
+        and gives exactly one of `spec` (the whole new spec), `patch` (a JSON
+        merge patch, RFC 7396, over the live spec) or `delete: true`. A patch
+        without `expected_version` expects the version it read, as
+        `PATCH /admin/v1/objects/{kind}/{name}` does. `X-Bobr-Reason` is the
+        set's `note` and each change's `reason`.
+        When two or more objects change, the changes form one change set
+        (`change_set` on each); with fewer, `change_set` is null and a change
+        is a plain change. `unchanged` lists each write whose result equals
+        the live object. With `dry_run=true`, nothing is written and the
+        answer has the same shape, with the set's `id` and each change's `id`
+        0.
+        Each write is held to the rule of a single write: below `admin`, the
+        whole set is refused with `forbidden` when one write needs `admin`
+        (a vendor or settings write, or one that changes `sensitive` or a
+        capture setting), and each write is pinned to the version the role
+        check read, so a write that lands in between answers `conflict`.
+        A patch or delete of an object that does not exist answers 404
+        `not_found`; an `expected_version` that does not match answers 409
+        `conflict`; a write whose result names an object that does not exist
+        answers 400 `invalid`; deleting an object that something still uses
+        answers 409 `conflict` and names the users. Nothing is written on any
+        of them.
+      x-bobr-role: change
+      parameters:
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChangeSetWrite"
+      responses:
+        "200":
+          description: The set and its changes, or on a dry run the ones it would write.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChangeSetResult"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /admin/v1/change-sets/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+    get:
+      operationId: getChangeSet
+      tags: [admin]
+      summary: Show one change set and its changes
+      description: |
+        The set and its changes, in id order. A set of another project, or
+        none, answers 404 `not_found`.
+      x-bobr-role: read
+      responses:
+        "200":
+          description: The set and its changes.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChangeSetDetail"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
 
   /admin/v1/keys:
     get:
@@ -3766,8 +3861,21 @@ paths:
       description: |
         Every call the run makes goes through the gateway with the run's id as
         its run tag, under the project's test spend caps. A run is not a
-        config change: this takes no `X-Bobr-Reason` and has no dry run.
+        config change: this takes no `X-Bobr-Reason`. With `dry_run=true` it
+        answers what the run would be, with 200, and starts nothing.
       x-bobr-role: change
+      parameters:
+        - name: dry_run
+          in: query
+          description: |
+            true answers a preview of the run - its candidates with what each
+            would run, what it would test, how many cases and items, its cap,
+            and whether the day's test cap would pause it - and writes nothing:
+            no run, no spend. It refuses what a start refuses, with the same
+            errors.
+          schema:
+            type: boolean
+            default: false
       requestBody:
         required: true
         content:
@@ -3775,6 +3883,12 @@ paths:
             schema:
               $ref: "#/components/schemas/StartRun"
       responses:
+        "200":
+          description: A preview (`dry_run=true`) - nothing was started.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EvalRunPreview"
         "201":
           description: The run, as started.
           content:
@@ -10332,6 +10446,74 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /admin/v1/quotas:
+    get:
+      operationId: listQuotas
+      tags: [admin]
+      summary: List quotas
+      description: |
+        Needs the `read` role. Every budget that is a quota: a budget limited
+        to one caller (the key or person that made a call) or one tenant,
+        named `quota.caller.<slug>` or `quota.tenant.<slug>`, that matches
+        that caller or tenant alone, with no exclude or split, in dollars per
+        day or month. Each has what its budget has spent in its current
+        window, and that over its limit. A budget edited out of that shape
+        is a plain budget again and is not listed.
+      x-bobr-role: read
+      responses:
+        "200":
+          description: The quotas, sorted by budget name.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/QuotaList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    put:
+      operationId: putQuotas
+      tags: [admin]
+      summary: Set a quota on callers and tenants
+      description: |
+        Needs the `admin` role, as every budget write does. Writes one budget
+        per caller and tenant named, each limited to it, all in one change
+        set: all of them or none. `at_limit` is what a quota does once spent:
+        `block` (a hard budget), `switch` (calls run on `switch_to`, a model
+        that must exist) or `alert` (observe mode). A quota written again
+        keeps its budget's notify, note, timezone, fail and exempt; every
+        other field is what the request says. Each quota in the answer has
+        what its caller or tenant spent so far in the quota's window: the
+        trusted calls the operator paid for. With `dry_run=true` nothing is
+        written, `change_set.id` and each change's `id` are 0, and the spend
+        is answered the same. `change_set` is null when fewer than two
+        budgets changed. There is no quota delete: to remove a quota, delete
+        its budget (`DELETE /admin/v1/objects/budget/{name}`).
+      x-bobr-role: admin
+      parameters:
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/QuotaRequest"
+      responses:
+        "200":
+          description: Written; on a dry run, nothing was written.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/QuotaSetResult"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
   /admin/v1/budget-alerts:
     get:
       operationId: listBudgetAlerts
@@ -13506,6 +13688,79 @@ components:
         created_at:
           type: string
           format: date-time
+    ChangeSetWrite:
+      type: object
+      additionalProperties: false
+      required: [writes]
+      properties:
+        title:
+          type: string
+          maxLength: 200
+          description: What the set does, shown in history. Without it the title is made from the changes, like "Edit 5 operations".
+        writes:
+          type: array
+          minItems: 1
+          maxItems: 1000
+          items:
+            $ref: "#/components/schemas/ChangeSetWriteItem"
+    ChangeSetWriteItem:
+      type: object
+      additionalProperties: false
+      required: [kind, name]
+      description: One write of the set. Give exactly one of spec, patch or delete.
+      properties:
+        kind:
+          $ref: "#/components/schemas/ObjectKind"
+        name:
+          type: string
+        spec:
+          type: object
+          description: The whole new spec.
+        patch:
+          type: object
+          description: A JSON merge patch (RFC 7396) over the live spec. Without expected_version it expects the version it read.
+        delete:
+          type: boolean
+        expected_version:
+          type: integer
+          format: int64
+          description: The version the write expects; 0 means the object must not exist.
+    ChangeSetResult:
+      type: object
+      required: [change_set, changes, unchanged, warnings]
+      properties:
+        change_set:
+          description: The set written, or on a dry run the set it would write (id 0). Null when fewer than two objects changed.
+          anyOf:
+            - $ref: "#/components/schemas/ChangeSet"
+            - type: "null"
+        changes:
+          type: array
+          items:
+            $ref: "#/components/schemas/Change"
+        unchanged:
+          type: array
+          description: Each write whose result equals the live object, as "<kind> <name>".
+          items:
+            type: string
+        warnings:
+          type: array
+          description: |
+            The failed checks of an advisory eval gate, and `registry_reload` when this process could not
+            reload the registry after the write. The writes were applied.
+          items:
+            $ref: "#/components/schemas/CheckResult"
+    ChangeSetDetail:
+      type: object
+      required: [change_set, changes]
+      properties:
+        change_set:
+          $ref: "#/components/schemas/ChangeSet"
+        changes:
+          type: array
+          description: The set's changes, in id order.
+          items:
+            $ref: "#/components/schemas/Change"
     VendorSpec:
       type: object
       description: Where and how to reach a vendor's API.
@@ -22503,6 +22758,119 @@ components:
           items:
             type: string
             maxLength: 128
+    QuotaAction:
+      type: string
+      description: |
+        What a quota does at its limit: `block` refuses the call (a hard
+        budget), `switch` runs it on the quota's `switch_to` model, and
+        `alert` lets it go and only alerts (observe mode).
+      enum:
+        - block
+        - switch
+        - alert
+    Quota:
+      type: object
+      description: |
+        One quota: a budget limited to one caller or one tenant. Exactly one
+        of `caller` and `tenant` is set.
+      required: [budget, limit_usd, window, alert_at, at_limit, spent_usd, share]
+      properties:
+        budget:
+          type: string
+          description: The budget that holds the quota, like `quota.caller.ci-bot`.
+        caller:
+          type: string
+          description: The key or person the quota limits. Absent on a tenant's quota.
+        tenant:
+          type: string
+          description: The tenant the quota limits. Absent on a caller's quota.
+        limit_usd:
+          type: number
+        window:
+          type: string
+          enum:
+            - day
+            - month
+        alert_at:
+          type: number
+          description: The share of the limit that alerts; 0.8 when the budget names none.
+        at_limit:
+          $ref: "#/components/schemas/QuotaAction"
+        switch_to:
+          type: string
+          description: The model calls run on once the quota is spent. Only with at_limit switch.
+        spent_usd:
+          type: number
+          description: Spent in the current window.
+        share:
+          type: number
+          description: spent_usd over limit_usd; above 1 past the limit.
+    QuotaList:
+      type: object
+      required: [quotas]
+      properties:
+        quotas:
+          type: array
+          items:
+            $ref: "#/components/schemas/Quota"
+    QuotaRequest:
+      type: object
+      description: One quota for each caller and tenant named, at most 1,000 names in all.
+      additionalProperties: false
+      required: [limit_usd, window, at_limit]
+      properties:
+        callers:
+          type: array
+          description: Keys or people, by the name calls record as their caller.
+          items:
+            type: string
+            minLength: 1
+            maxLength: 128
+        tenants:
+          type: array
+          items:
+            type: string
+            minLength: 1
+            maxLength: 128
+        limit_usd:
+          type: number
+          exclusiveMinimum: 0
+        window:
+          type: string
+          enum:
+            - day
+            - month
+        alert_at:
+          type: number
+          description: The share of the limit that alerts. Default 0.8.
+          exclusiveMinimum: 0
+          exclusiveMaximum: 1
+        at_limit:
+          $ref: "#/components/schemas/QuotaAction"
+        switch_to:
+          type: string
+          description: The cheaper model. Required with at_limit switch, refused otherwise.
+    QuotaSetResult:
+      type: object
+      required: [change_set, quotas, changes]
+      properties:
+        change_set:
+          description: The change set the write made; null when fewer than two budgets changed.
+          anyOf:
+            - $ref: "#/components/schemas/ChangeSet"
+            - type: "null"
+        quotas:
+          type: array
+          description: One per caller and tenant named, callers first, in the order of the request.
+          items:
+            $ref: "#/components/schemas/Quota"
+        changes:
+          type: array
+          description: The budgets that changed; [] when none did.
+          items:
+            $ref: "#/components/schemas/Change"
+        warnings:
+          $ref: "#/components/schemas/ReloadWarnings"
     BudgetSpec:
       type: object
       description: |
@@ -24605,6 +24973,21 @@ components:
             - type: "null"
         parent:
           type: string
+    EvalRunPreview:
+      type: object
+      description: |
+        What starting a run would do, answered by `POST /admin/v1/eval/runs?dry_run=true`: the run as it
+        would start (not stored, `id` empty), what it would test with `cases` the cases it would score (on
+        the run's split, at most its sample, 0 for a run that reads calls), and `items`, the cases times the
+        candidates times the repeats.
+      required: [run, tested, items]
+      properties:
+        run:
+          $ref: "#/components/schemas/EvalRun"
+        tested:
+          $ref: "#/components/schemas/RunTested"
+        items:
+          type: integer
     RunCalls:
       type: object
       description: The calls a backfill or online run scores.

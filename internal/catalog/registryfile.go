@@ -69,8 +69,23 @@ func printApply(w io.Writer, body []byte) error {
 		_, err := fmt.Fprintln(w, "no changes")
 		return err
 	}
+	dry, err := printChangeLines(w, changes)
+	if err != nil {
+		return err
+	}
+	if dry {
+		_, err := fmt.Fprintln(w, "dry run: nothing was written")
+		return err
+	}
+	return nil
+}
+
+// printChangeLines prints each change as one line and then its Diff lines indented by two spaces, as bobr apply
+// does: "created group billing (change 7)", "updated model small-1 to version 2 (change 8)", "deleted ..."; on a dry
+// run "would create ...", "would update ... to version 2", "would delete ...". dry is true when any change is a dry
+// run's (ID 0).
+func printChangeLines(w io.Writer, changes []core.Change) (dry bool, err error) {
 	absent := func(spec json.RawMessage) bool { return len(spec) == 0 || string(spec) == "null" }
-	dry := false
 	for _, c := range changes {
 		var line string
 		switch {
@@ -89,17 +104,13 @@ func printApply(w io.Writer, body []byte) error {
 		}
 		dry = dry || c.ID == 0
 		if _, err := fmt.Fprintln(w, line); err != nil {
-			return err
+			return dry, err
 		}
 		for _, d := range registryfile.Diff(c.Before, c.After) {
 			if _, err := fmt.Fprintln(w, "  "+d); err != nil {
-				return err
+				return dry, err
 			}
 		}
 	}
-	if dry {
-		_, err := fmt.Fprintln(w, "dry run: nothing was written")
-		return err
-	}
-	return nil
+	return dry, nil
 }
