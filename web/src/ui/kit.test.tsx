@@ -151,6 +151,61 @@ describe('kit', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps a side panel as it was: a plain aside that takes no focus and leaves the page usable', async () => {
+    const user = userEvent.setup();
+    function Page() {
+      const [open, setOpen] = useState(false);
+      return (
+        <div className="app">
+          <nav aria-label="Sections"><a href="#/spend">Spend</a></nav>
+          <main>
+            <button type="button" onClick={() => setOpen(true)}>Open call</button>
+            {open && <Panel title="Call" onClose={() => setOpen(false)}><input aria-label="Note" /></Panel>}
+          </main>
+        </div>
+      );
+    }
+    render(<Page />);
+    const opener = screen.getByRole('button', { name: 'Open call' });
+    await user.click(opener);
+    const aside = screen.getByRole('complementary', { name: 'Call' });
+    expect(aside.tagName).toBe('ASIDE');
+    expect(aside.className).toBe('panel');
+    expect(aside.querySelector('.ph-t')!.hasAttribute('tabindex')).toBe(false);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.querySelector('.panel-scrim, .panel-modal, [inert], [aria-modal]')).toBeNull();
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it('gives the focus back to what opened a loading panel when the form drawn in its place closes', async () => {
+    const user = userEvent.setup();
+    function Page() {
+      const [state, setState] = useState<'closed' | 'loading' | 'form'>('closed');
+      useEffect(() => {
+        if (state !== 'loading') return;
+        const t = setTimeout(() => setState('form'), 20);
+        return () => clearTimeout(t);
+      }, [state]);
+      return (
+        <main>
+          <button type="button" onClick={() => setState('loading')}>Edit</button>
+          {state === 'loading' && <Panel modal title="Loading" onClose={() => setState('closed')}><p>Loading</p></Panel>}
+          {state === 'form' && <Panel modal title="Edit budget" onClose={() => setState('closed')}><input aria-label="Name" /></Panel>}
+        </main>
+      );
+    }
+    render(<Page />);
+    const edit = screen.getByRole('button', { name: 'Edit' });
+    await user.click(edit);
+    expect(document.activeElement?.textContent).toBe('Loading');
+    const name = await screen.findByLabelText('Name');
+    expect(document.activeElement).toBe(name);
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.querySelector('[inert]')).toBeNull();
+    expect(document.activeElement).toBe(edit);
+  });
+
   it('says what went wrong', () => {
     const { rerender } = render(<ErrorState error={new ApiError(503, 'unavailable', 'bobr cannot check keys right now; try again')} />);
     expect(screen.getByText('bobr cannot check keys right now; try again')).toBeTruthy();
