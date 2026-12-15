@@ -358,8 +358,22 @@ func (s *PG) ListCalls(ctx context.Context, project string, f core.CallFilter) (
 		args = append(args, v)
 		where = append(where, fmt.Sprintf(sql, len(args)))
 	}
+	// An operation, group, model or vendor filter also matches the rows written under a former name of it;
+	// each row still shows the name it was written with.
+	for _, x := range []struct {
+		col, v string
+		kind   core.Kind
+	}{{"operation", f.Operation, core.KindOperation}, {"grp", f.Group, core.KindGroup},
+		{"model", f.Model, core.KindModel}, {"vendor", f.Vendor, core.KindVendor}} {
+		switch names := core.ExpandFormerNames(f.FormerNames, x.kind, x.v); {
+		case x.v == "":
+		case len(names) > 1:
+			cond(x.col+" = ANY($%d)", names)
+		default:
+			cond(eqSQL(x.col), x.v)
+		}
+	}
 	for _, eq := range []struct{ col, v string }{
-		{"operation", f.Operation}, {"grp", f.Group}, {"model", f.Model}, {"vendor", f.Vendor},
 		{"status", f.Status}, {"tenant", f.Tenant}, {"call_id", f.CallID},
 		{"run", f.Run}, {"source", f.Source}, {"experiment", f.Experiment}, {"lane", f.Lane},
 		{"job_id", f.JobID}, {"trace_id", f.TraceID},

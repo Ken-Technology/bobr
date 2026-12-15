@@ -104,6 +104,7 @@ spec:
   switch_to: ""                      # a model; when spent with no vendor left, calls run on it
   exempt:                            # models that do not count until a date; at most 20 entries
     - {models: [promo-1], until: "2030-01-01T00:00:00Z"}
+  # former_names: {model: {chat-0: chat-1}}  # renames it counts across; a rename writes it, see Renames
   note: "per-customer cap"           # free text
 ```
 
@@ -171,7 +172,7 @@ The new budget reads `counting` for its first seconds, until it has counted the 
 
 Rate limits have the same grant for their per-tenant rates, `rate-limits:<name>`: see [Setting limits from your app](rate-limits.md#setting-limits-from-your-app).
 
-**When a change applies.** A change to `limit`, `bucket_limits`, `alert_at`, `notify`, `hard`, `mode`, `fail`, `switch_to` or `note` applies at once and keeps the count, with no recount. A change to `match`, `exclude`, `split_by`, `metric`, `window`, `timezone`, `starts_at` or `exempt` starts a recount: the budget reads `counting` for a few seconds, then holds the whole window so far. So a budget created mid-month counts the month so far.
+**When a change applies.** A change to `limit`, `bucket_limits`, `alert_at`, `notify`, `hard`, `mode`, `fail`, `switch_to` or `note` applies at once and keeps the count, with no recount. A change to `match`, `exclude`, `split_by`, `metric`, `window`, `timezone`, `starts_at`, `exempt` or `former_names` starts a recount: the budget reads `counting` for a few seconds, then holds the whole window so far. So a budget created mid-month counts the month so far.
 
 ## What counts
 
@@ -248,6 +249,14 @@ X-Bobr-Vendor: fake-a
 Each model of an entry must exist, and `until` must be in the future when the entry is written. After `until` the model counts again, and `bobr get budget` marks the entry `(expired)`. Adding an entry also takes back the window's earlier rows on those models: the budget recounts. Set the list with `--patch '{"exempt": [...]}'`, which replaces it whole, and clear it with `--patch '{"exempt": null}'`.
 
 Removing an entry, or clearing the list, recounts as well: the window's rows on those models from before `until` count again, which can spend a hard budget at once. An expired entry still keeps those rows out, so when a trial ends, leave its entry in place until the window has reset.
+
+## Renames
+
+When an operation, a model, a vendor or a group is renamed, each budget that counts it gets a `former_names` entry, so the calls made before the rename keep counting: `{"match": {"model": ["small-2"]}, "former_names": {"model": {"small-1": "small-2"}}}` counts the calls of `small-1` and `small-2`, and a budget split by model has one bucket, `model=small-2`. Adding the entry recounts the window once. Spend and the calls list follow renames the same way.
+
+The ledger keeps the name each call was made with, and bobr never rewrites it: a row's vendor, model, group and operation are read as their current names before `match`, `exclude`, `exempt` and `split_by` see them. `former_names` maps a field (`vendor`, `model`, `group` or `operation`) to former name -> current name, at most 1,000 names in all. A former name need not exist any more. A name is either former or current within a field, never both: a second rename of `small-2` to `small-3` makes both `small-1` and `small-2` lead to `small-3`. A budget with no `former_names` counts as it always did.
+
+`GET /admin/v1/spend` sums a former name's rows into its current name's row when it groups by operation, model, vendor or group, and its `group` and `operation` filters match the former name's rows too. The calls list's `operation`, `group`, `model` and `vendor` filters do the same, and each row still shows the name it was written with. The Analytics screen keeps the names as written until its window passes.
 
 ## Pair a split budget with an unsplit one
 

@@ -31,7 +31,8 @@ type budgetQuery struct {
 	where  []string         // each with $n placeholders, ANDed
 	args   []any            // the value of each $n
 	amount string           // the amount expression of the spec's metric
-	dims   []string         // the column of each split_by dimension, in core.BudgetDims order
+	dims   []string         // the column of each split_by dimension, in core.BudgetDims order: its name in a result
+	exprs  []string         // the value of each column of dims: the column, or its value mapped to current names
 	split  []core.BudgetDim // the dimension of each column of dims
 }
 
@@ -69,13 +70,15 @@ func newBudgetQuery(project string, spec core.BudgetSpec, start, end time.Time, 
 		payers = []string{core.PayerOperator}
 	}
 	q.add(budgetPayer+" = ANY($%d)", sortedCopy(payers))
-	for _, f := range scopeColumns(spec.Match) {
+	// Former names: each renamed field matches the names whose rows count as its values (Preimage), so a row
+	// written under a former name is selected exactly when MatchesRow, which maps it first, selects it.
+	for _, f := range scopeColumns(spec.Match, spec.FormerNames) {
 		if f.col != budgetPayer { // the payer rule above already holds match.payer
 			q.add(f.col+" = ANY($%d)", f.values)
 		}
 	}
 	// An exclude drops a row only when every field it sets selects the row, as MatchesRow reads it.
-	if ex := scopeColumns(spec.Exclude); len(ex) > 0 {
+	if ex := scopeColumns(spec.Exclude, spec.FormerNames); len(ex) > 0 {
 		parts := make([]string, len(ex))
 		for i, f := range ex {
 			q.args = append(q.args, f.values)
@@ -86,7 +89,7 @@ func newBudgetQuery(project string, spec core.BudgetSpec, start, end time.Time, 
 	// An exempt entry drops the rows on its models that started before its until, as MatchesRow reads it
 	// (ExemptAt): the until to the microsecond, as Postgres keeps a row's start.
 	for _, e := range spec.Exempt {
-		q.args = append(q.args, sortedCopy(e.Models), e.Until.UTC().Truncate(time.Microsecond))
+		q.args = append(q.args, spec.FormerNames.Preimage("model", e.Models), e.Until.UTC().Truncate(time.Microsecond))
 		q.where = append(q.where, fmt.Sprintf("NOT (model = ANY($%d) AND started_at < $%d)", len(q.args)-1, len(q.args)))
 	}
 
@@ -106,13 +109,35 @@ func newBudgetQuery(project string, spec core.BudgetSpec, start, end time.Time, 
 	// The counter skips a row that adds nothing (countRows), so no bucket holds only such rows.
 	q.where = append(q.where, q.amount+" > 0")
 
+	// A split column whose field has former names is mapped to current names, so the rows of a former name
+	// fall in the current name's bucket, as BucketOfRow puts them: the current name at the former name's place
+	// in one list, else the column as it is.
 	for _, d := range core.BudgetDims {
-		if slices.Contains(spec.SplitBy, d) {
-			q.dims = append(q.dims, budgetDimColumn[d])
-			q.split = append(q.split, d)
+		if !slices.Contains(spec.SplitBy, d) {
+			continue
 		}
+		col, expr := budgetDimColumn[d], budgetDimColumn[d]
+		if formers, currents := spec.FormerNames.Pairs(d.FieldOf()); len(formers) > 0 {
+			q.args = append(q.args, formers, currents)
+			expr = fmt.Sprintf("COALESCE(($%d::text[])[array_position($%d::text[], %s)], %s)", len(q.args), len(q.args)-1, col, col)
+		}
+		q.dims = append(q.dims, col)
+		q.exprs = append(q.exprs, expr)
+		q.split = append(q.split, d)
 	}
 	return q
+}
+
+// dimSelect is the dims as a select list: each column, or its mapped value under the column's name.
+func (q *budgetQuery) dimSelect() []string {
+	out := make([]string, len(q.dims))
+	for i, col := range q.dims {
+		out[i] = col
+		if q.exprs[i] != col {
+			out[i] = q.exprs[i] + " AS " + col
+		}
+	}
+	return out
 }
 
 // add appends one condition holding one $n, and its value.
@@ -127,15 +152,21 @@ type scopeColumn struct {
 	values []string
 }
 
-// scopeColumns lists the fields s sets, in JSON order.
-func scopeColumns(s core.BudgetScope) []scopeColumn {
+// scopeColumns lists the fields s sets, in JSON order. The values of a renamed field are the names whose rows
+// count as them (core.BudgetFormerNames.Preimage): each value that is no former name, and each former name of
+// a value.
+func scopeColumns(s core.BudgetScope, former core.BudgetFormerNames) []scopeColumn {
 	var out []scopeColumn
-	for _, f := range []scopeColumn{
-		{"vendor", s.Vendor}, {"model", s.Model}, {"grp", s.Group},
-		{"operation", s.Operation}, {"tenant", s.Tenant}, {budgetPayer, s.Payer}, {"caller", s.Caller},
+	for _, f := range []struct {
+		field, col string
+		values     []string
+	}{
+		{"vendor", "vendor", s.Vendor}, {"model", "model", s.Model}, {"group", "grp", s.Group},
+		{"operation", "operation", s.Operation}, {"tenant", "tenant", s.Tenant}, {"payer", budgetPayer, s.Payer},
+		{"caller", "caller", s.Caller},
 	} {
 		if len(f.values) > 0 {
-			out = append(out, scopeColumn{f.col, sortedCopy(f.values)})
+			out = append(out, scopeColumn{f.col, former.Preimage(f.field, f.values)})
 		}
 	}
 	return out
@@ -153,12 +184,13 @@ func (q *budgetQuery) sum() (string, []any) {
 }
 
 // grouped is the sum per bucket column values: each row holds the dims columns, then spent, an exact
-// numeric. With no split it is one row, whose spent is NULL when no row is in scope.
+// numeric. With no split it is one row, whose spent is NULL when no row is in scope. A mapped column groups
+// by its mapped value, so a former name and its current name are one row.
 func (q *budgetQuery) grouped() (string, []any) {
-	cols := append(slices.Clone(q.dims), "sum("+q.amount+")::numeric AS spent")
+	cols := append(q.dimSelect(), "sum("+q.amount+")::numeric AS spent")
 	sql := "SELECT " + strings.Join(cols, ", ") + "\nFROM calls\nWHERE " + q.whereSQL()
 	if len(q.dims) > 0 {
-		sql += "\nGROUP BY " + strings.Join(q.dims, ", ")
+		sql += "\nGROUP BY " + strings.Join(q.exprs, ", ")
 	}
 	return sql, q.args
 }
@@ -181,8 +213,10 @@ func (q *budgetQuery) total() (string, []any) {
 }
 
 // budgetBucket names the bucket of one grouped row, from the values of its dims columns in order; ok is
-// false when a value may not name a bucket, as core.BudgetSpec.BucketOfRow says.
+// false when a value may not name a bucket, as core.BudgetSpec.BucketOfRow says. The query already mapped
+// each value to its current name, so the spec's former names are not applied a second time.
 func budgetBucket(spec core.BudgetSpec, split []core.BudgetDim, values []string) (string, bool) {
+	spec.FormerNames = nil
 	var r core.CallRow
 	for i, d := range split {
 		switch d {
@@ -269,6 +303,9 @@ func literal(sql string, args []any) (string, error) {
 			v, err := quoteValue(args[n-1])
 			if err != nil {
 				return "", err
+			}
+			if strings.HasPrefix(sql[j:], "::text[]") { // the query casts it already
+				v = strings.TrimSuffix(v, "::text[]")
 			}
 			b.WriteString(v)
 			i = j - 1

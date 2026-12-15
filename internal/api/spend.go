@@ -82,6 +82,7 @@ func (a *API) getSpend(w http.ResponseWriter, r *http.Request) {
 		}
 		f.Limit = n
 	}
+	f.FormerNames = a.formerNames(principal(r).Project)
 	rows, err := a.p.Store.Spend(r.Context(), principal(r).Project, f)
 	if err != nil {
 		a.writeStoreError(w, FormatAdmin, err)
@@ -97,6 +98,17 @@ func (a *API) getSpend(w http.ResponseWriter, r *http.Request) {
 		Rows  []core.SpendRow `json:"rows"`
 		Total spendTotal      `json:"total"`
 	}{rows, spendTotal{SpendRow: total}})
+}
+
+// formerNames is the project's former names, from its snapshot, so spend and the call list count a renamed
+// object's old rows under its current name. When the snapshot does not read it is nil: the answer is then what
+// it was before renames were followed.
+func (a *API) formerNames(project string) core.FormerNames {
+	snap, err := a.p.Registry.Snapshot(project)
+	if err != nil {
+		return nil
+	}
+	return snap.FormerNames
 }
 
 // spendTotal is the total as answered: a SpendRow without key, day and others. Its own Key, always nil,

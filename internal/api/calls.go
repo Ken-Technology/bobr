@@ -88,6 +88,7 @@ func (a *API) listCalls(w http.ResponseWriter, r *http.Request) {
 		}
 		f.Limit = n
 	}
+	f.FormerNames = a.formerNames(principal(r).Project)
 	rows, next, err := a.p.Store.ListCalls(r.Context(), principal(r).Project, f)
 	if err != nil {
 		a.writeStoreError(w, FormatAdmin, err)

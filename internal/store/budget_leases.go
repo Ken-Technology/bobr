@@ -197,14 +197,11 @@ func (s *PG) BudgetBounds(ctx context.Context, project, name string, spec core.B
 		input_tokens, cache_read_tokens, cache_write_tokens, cache_write_long_tokens, reasoning_tokens, output_tokens, started_at
 		FROM calls WHERE project = $1 AND trusted AND started_at >= $2`
 	args := []any{project, start}
-	for _, f := range []struct {
-		column string
-		values []string
-	}{{"vendor", spec.Match.Vendor}, {"model", spec.Match.Model}, {"grp", spec.Match.Group},
-		{"operation", spec.Match.Operation}, {"tenant", spec.Match.Tenant}, {"caller", spec.Match.Caller}} {
-		if len(f.values) > 0 {
+	// The match narrows the scan; MatchesRow below decides. A renamed field matches its former names too.
+	for _, f := range scopeColumns(spec.Match, spec.FormerNames) {
+		if f.col != budgetPayer {
 			args = append(args, f.values)
-			q += fmt.Sprintf(" AND %s = ANY($%d)", f.column, len(args))
+			q += fmt.Sprintf(" AND %s = ANY($%d)", f.col, len(args))
 		}
 	}
 	args = append(args, boundsScan)
