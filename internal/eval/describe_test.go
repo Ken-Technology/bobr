@@ -5,8 +5,12 @@ package eval_test
 
 import (
 	"encoding/json"
+	"maps"
+	"net/http"
 	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -125,5 +129,92 @@ func TestRunKeepsWhatRanFileAndRunner(t *testing.T) {
 	client := e.StartRun(t, core.StartRun{Suite: "support-quality", Candidates: []string{"runner:claude/haiku"}, Executor: core.ExecutorClient})
 	if r := client.Candidates[0].Ran; r == nil || r.Source != core.RanRunner || r.Runner != "claude" || r.Model != "haiku" || r.ConfigHash != "" {
 		t.Errorf("runner:claude/haiku ran %+v, want runner claude and model haiku", r)
+	}
+}
+
+// TestRunKeepsTheVariantThatRan: on an operation with variants, a variant: candidate keeps its own variant and
+// settings, and a model: candidate keeps the live stable variant it runs on with its own max tokens winning. A
+// pinned prompt and a settings file keep what they bind, and each side's results carry the config hash ran keeps.
+func TestRunKeepsTheVariantThatRan(t *testing.T) {
+	e := smokeEnv(t, 2)
+	e.Put(t, core.KindOperation, "support.reply", map[string]any{"group": "support", "type": "chat",
+		"settings": map[string]any{"model": "small-1"},
+		"variants": []map[string]any{
+			{"name": "control", "weight": 90, "settings": map[string]any{"max_tokens": 200}},
+			{"name": "concise", "weight": 10, "settings": map[string]any{"max_tokens": 100, "temperature": 0.3}},
+		}})
+	putPrompt(t, e, pinnedPrompt, "PROMPT ONE")
+	path := filepath.Join(t.TempDir(), "settings.json")
+	run := e.Run(t, core.StartRun{Suite: "smoke",
+		Candidates: []string{"variant:concise", "model:small-1,max_tokens=50", pinV1, "settings:" + path},
+		Files:      map[string]string{path: `{"max_tokens": 123}`}})
+	if run.Status != core.RunDone {
+		t.Fatalf("status %s (%s), want done", run.Status, run.StopReason)
+	}
+	concise, model, pinned, file := run.Candidates[0].Ran, run.Candidates[1].Ran, run.Candidates[2].Ran, run.Candidates[3].Ran
+	if concise == nil || concise.Variant != "concise" || concise.MaxTokens != 100 || concise.Temperature == nil || *concise.Temperature != 0.3 {
+		t.Errorf("variant:concise ran %+v, want variant concise with its max tokens and temperature", concise)
+	}
+	if model == nil || model.Variant != "control" || model.MaxTokens != 50 || model.Temperature != nil {
+		t.Errorf("model:small-1,max_tokens=50 ran %+v, want the stable variant control with max tokens 50", model)
+	}
+	if pinned == nil || pinned.Variant != "control" || pinned.Prompt != pinnedPrompt || pinned.PromptVersion != 1 {
+		t.Errorf("%s ran %+v, want the stable variant with %s v1", pinV1, pinned, pinnedPrompt)
+	}
+	if file == nil || file.Variant != "control" || file.MaxTokens != 123 || file.Error != "" {
+		t.Errorf("settings:<file> ran %+v, want the file's max tokens 123 on the stable variant", file)
+	}
+	byRaw := map[string]string{}
+	for _, c := range run.Candidates {
+		if c.Ran == nil || c.Ran.ConfigHash == "" {
+			t.Fatalf("candidate %s ran %+v, want a config hash", c.Raw, c.Ran)
+		}
+		byRaw[c.Raw] = c.Ran.ConfigHash
+	}
+	if len(slices.Compact(slices.Sorted(maps.Values(byRaw)))) != len(byRaw) {
+		t.Errorf("config hashes %v, want one per side", byRaw)
+	}
+	results := e.Results(t, run.ID)
+	if len(results) != 8 {
+		t.Fatalf("%d results, want 8", len(results))
+	}
+	for _, r := range results {
+		if r.ConfigHash != byRaw[r.Candidate] {
+			t.Errorf("result %s of %s: config hash %q, want the one ran keeps, %q", r.CaseID, r.Candidate, r.ConfigHash, byRaw[r.Candidate])
+		}
+	}
+}
+
+// TestDescribeLeavesTheCandidatesAsTheyRun: keeping what ran changes nothing else on a candidate: a file: candidate
+// stays a file candidate with no override, a stable one gets none, and a start check still refuses a request.
+func TestDescribeLeavesTheCandidatesAsTheyRun(t *testing.T) {
+	e := fileEnv(t, evaltest.Cases(1))
+	path := writeFile(t, doc(t, core.KindOperation, "support.reply", map[string]any{"group": "support", "type": "chat",
+		"settings": map[string]any{"model": "small-2"}}))
+	text, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := "file:" + path + "#support.reply"
+	run := e.StartRun(t, core.StartRun{Suite: "support-quality", Candidates: []string{"stable", raw}, Files: map[string]string{path: string(text)}})
+	e.Wait(t, run.ID)
+	stored, err := e.Srv.Store.GetEvalRun(t.Context(), e.Srv.Project, run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, cands := range [][]core.Candidate{run.Candidates, stored.Candidates} {
+		st, fc := cands[0], cands[1]
+		if st.Kind != core.CandidateStable || st.Override != nil {
+			t.Errorf("stable candidate %+v, want kind stable with no override", st)
+		}
+		if fc.Kind != core.CandidateFile || fc.File != path || fc.Operation != "support.reply" || fc.Override != nil || fc.Raw != raw {
+			t.Errorf("file candidate %+v, want kind file with its file and operation and no override", fc)
+		}
+	}
+
+	resp, body := e.Srv.Do(t, "POST", "/admin/v1/eval/runs",
+		`{"suite": "support-quality", "candidates": ["settings:missing.json"]}`)
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(body), "did not send") {
+		t.Fatalf("a settings file the request did not send: %d %s, want 400", resp.StatusCode, body)
 	}
 }
