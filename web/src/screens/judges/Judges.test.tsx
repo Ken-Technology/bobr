@@ -7,11 +7,15 @@ import { baseFixtures } from '../../fixtures/base';
 import { dateShort } from '../../lib/format';
 import { renderWithApp } from '../../test/render';
 import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
-import { calibrations, fixtures, judgeObjects, rubricObjects } from './fixtures';
-import type { CalibrationAnswer, JudgeObject } from './judges';
+import { calibrations, fixtures, judgeObjects, overviews } from './fixtures';
+import { type CalibrationAnswer, fewestLabels, type JudgeObject, type JudgeOverview, lowestBound } from './judges';
 
 const calRoute = (name: string, reply: { status?: number; body?: unknown }): FixtureRoute => ({
   method: 'GET', path: `/admin/v1/eval/judges/${name}/calibration`, reply: () => reply,
+});
+
+const overviewRoute = (name: string, reply: { status?: number; body?: unknown }): FixtureRoute => ({
+  method: 'GET', path: `/admin/v1/eval/judges/${name}`, reply: () => reply,
 });
 
 // gateHelpful is helpful's answer at gate, with 34 held-out labels.
@@ -30,6 +34,13 @@ const gateHelpful: CalibrationAnswer = {
   },
 };
 
+// gateOverview is helpful's overview at gate: 34 held-out labels, all agreed.
+const gateOverview: JudgeOverview = {
+  ...overviews.helpful,
+  trust: { ...overviews.helpful.trust, counts: true, status: 'gate', reason: '', labels: 34, agreed: 34, to_go: 0 },
+  calibration: gateHelpful,
+};
+
 const runner: JudgeObject = {
   project: 'demo', kind: 'judge', name: 'helpful-runner', version: 1, updated_at: '2026-11-20T09:00:00Z', updated_by: 'ana@example.com',
   spec: { rubric: 'helpful', kind: 'classify', runner: 'claude/sonnet' },
@@ -37,6 +48,14 @@ const runner: JudgeObject = {
 const runnerRoutes: FixtureRoute[] = [
   { method: 'GET', path: '/admin/v1/objects/judge', reply: () => ({ body: [...judgeObjects, runner] }) },
   { method: 'GET', path: '/admin/v1/objects/judge/helpful-runner', reply: () => ({ body: runner }) },
+  overviewRoute('helpful-runner', {
+    body: {
+      judge: 'helpful-runner', version: 1, used_by: [],
+      trust: { counts: false, status: 'uncalibrated', reason: '', labels: 0, agreed: 0, min_labels: 30, kappa: null, min_kappa: 0.6, labels_now: 34, to_go: 30 },
+      what: { rubric: 'helpful', rubric_version: 1, criteria: overviews.helpful.what.criteria, kind: 'classify', runner: 'claude/sonnet', reasoning: false },
+      calibration: { judge: 'helpful-runner', version: 1, status: 'uncalibrated', calibration: null, history: [] },
+    } satisfies JudgeOverview,
+  }),
   calRoute('helpful-runner', { body: { judge: 'helpful-runner', version: 1, status: 'uncalibrated', calibration: null, history: [] } }),
 ];
 
@@ -139,6 +158,8 @@ describe('judges list', () => {
     expect(within(r).getByText('not run')).toBeTruthy();
     window.location.hash = '#/judges/helpful-runner';
     expect(await screen.findByText(/This version runs no runner judge/)).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Not run here: it runs claude/sonnet' })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: /^Label (answers|[\d,]+ more)$/ })).toBeNull();
     expect(screen.queryByText(/bobr judge calibrate/)).toBeNull();
     expect(screen.queryByText('Not calibrated yet')).toBeNull();
     expect(within(await card('Versions')).getByText('uncalibrated')).toBeTruthy();
@@ -158,8 +179,7 @@ describe('judge page', () => {
     const header = document.querySelector('header.hdr') as HTMLElement;
     expect(within(header).getByRole('link', { name: 'Judges' }).getAttribute('href')).toBe('#/judges');
     expect(within(header).getByText('v2')).toBeTruthy();
-    expect(within(header).getByText('advisory')).toBeTruthy();
-    expect(within(header).getByText('too few held-out labels')).toBeTruthy();
+    expect(within(header).queryByText('advisory')).toBeNull();
   });
 
   it('shows kappa with its interval and the bar per criterion', async () => {
@@ -170,7 +190,7 @@ describe('judge page', () => {
       expect(within(warmth).getByText(text)).toBeTruthy();
     }
     window.location.hash = '#/judges/helpful';
-    await screen.findByText('Does the reply answer what the customer asked?');
+    await screen.findAllByText('Does the reply answer what the customer asked?');
     const helpful = await criterionRow('helpful');
     for (const text of ['1.00', '[1.00, 1.00]', '19 of 30 held-out labels', 'below the bar', 'too few labels']) {
       expect(within(helpful).getByText(text)).toBeTruthy();
@@ -180,13 +200,14 @@ describe('judge page', () => {
   });
 
   it('shows a judge at gate', async () => {
-    renderWithApp({ routes: [calRoute('helpful', { body: gateHelpful }), ...fixtures], hash: '#/judges' });
+    renderWithApp({ routes: [calRoute('helpful', { body: gateHelpful }), overviewRoute('helpful', { body: gateOverview }), ...fixtures], hash: '#/judges' });
     const helpful = await row('helpful');
     const pill = await within(helpful).findByText('gate');
     expect(pill.className).toContain('gr');
     expect(within(helpful).getByText('34 of 30 held-out labels')).toBeTruthy();
     window.location.hash = '#/judges/helpful';
-    await screen.findByText('Does the reply answer what the customer asked?');
+    expect(await screen.findByRole('heading', { name: 'Trusted: its scores count' })).toBeTruthy();
+    await screen.findAllByText('Does the reply answer what the customer asked?');
     const c = await criterionRow('helpful');
     expect(within(c).getByText('34 of 30 held-out labels')).toBeTruthy();
     expect(within(c).queryByText('below the bar')).toBeNull();
@@ -226,7 +247,7 @@ describe('judge page', () => {
     expect(within(check('Same model family as the candidate')).getByText('yes').className).toContain('warn');
     expect(within(bias).queryByText('Position flips')).toBeNull();
     window.location.hash = '#/judges/helpful';
-    await screen.findByText('Does the reply answer what the customer asked?');
+    await screen.findAllByText('Does the reply answer what the customer asked?');
     bias = await card('Bias checks');
     expect(within(check('Length bias')).getByText('0.05')).toBeTruthy();
     expect(within(bias).queryByText('flagged')).toBeNull();
@@ -242,7 +263,7 @@ describe('judge page', () => {
         metrics: { ...calibrations.helpful.calibration.metrics, bias: { length_corr_diff: null, same_family: false, flip_rate: 0.125 } },
       },
     };
-    renderWithApp({ routes: [calRoute('helpful-pair', { body: pair }), ...fixtures], hash: '#/judges/helpful-pair' });
+    renderWithApp({ routes: [overviewRoute('helpful-pair', { body: { ...overviews['helpful-pair'], calibration: pair } }), ...fixtures], hash: '#/judges/helpful-pair' });
     const bias = await card('Bias checks');
     const check = (label: string) => within(bias).getByText(label).closest('.jg-check') as HTMLElement;
     expect(within(check('Position flips')).getByText('13%')).toBeTruthy();
@@ -255,7 +276,7 @@ describe('judge page', () => {
     let people = await card('People\'s agreement');
     expect(people.textContent).toContain('Krippendorff\'s alpha 0.64 on 8 items two people labelled');
     window.location.hash = '#/judges/helpful';
-    await screen.findByText('Does the reply answer what the customer asked?');
+    await screen.findAllByText('Does the reply answer what the customer asked?');
     people = await card('People\'s agreement');
     expect(people.textContent).toContain('Not computed: no item has two labels yet.');
     expect(within(people).getByText('double_label_share')).toBeTruthy();
@@ -265,7 +286,7 @@ describe('judge page', () => {
     renderWithApp({ routes: fixtures, hash: '#/judges/helpful' });
     expect((await card('Dev labels')).textContent).toContain('15 pairs, 1 disagreement, 1 grader error');
     window.location.hash = '#/judges/tone';
-    await screen.findByText('How warm is the reply?');
+    await screen.findAllByText('How warm is the reply?');
     expect((await card('Dev labels')).textContent).toContain('10 pairs, 3 disagreements, 0 grader errors');
   });
 
@@ -276,7 +297,7 @@ describe('judge page', () => {
     expect(iv.querySelector('.jg-fill')).toBeNull();
     expect((iv.querySelector('.jg-dot') as HTMLElement).style.left).toBe('100%');
     window.location.hash = '#/judges/tone';
-    await screen.findByText('How warm is the reply?');
+    await screen.findAllByText('How warm is the reply?');
     const tone = (await criterionRow('warmth')).querySelector('.jg-iv') as HTMLElement;
     expect(tone.querySelector('.jg-fill')).toBeTruthy();
     expect(tone.querySelector('.jg-dot')).toBeNull();
@@ -324,22 +345,38 @@ describe('judge page', () => {
   });
 
   it('draws one point with one calibration so far', async () => {
-    renderWithApp({ routes: [calRoute('helpful', { body: { ...calibrations.helpful, history: [] } }), ...fixtures], hash: '#/judges/helpful' });
+    renderWithApp({ routes: [overviewRoute('helpful', { body: { ...overviews.helpful, calibration: { ...calibrations.helpful, history: [] } } }), ...fixtures], hash: '#/judges/helpful' });
     const drift = await card('Drift');
     expect(drift.querySelectorAll('svg circle')).toHaveLength(1);
     expect(within(drift).getByText('One calibration so far')).toBeTruthy();
     expect([...drift.querySelectorAll('svg text.jg-date')].map((t) => t.textContent)).toEqual([dateShort(calibrations.helpful.calibration.created_at)]);
   });
 
-  it('explains an uncalibrated judge', async () => {
-    renderWithApp({ routes: fixtures, hash: '#/judges/helpful-pair' });
+  it('explains a judge that is not calibrated yet', async () => {
+    const fresh: JudgeOverview = {
+      ...overviews.helpful, judge: 'fresh', version: 1,
+      trust: { ...overviews.helpful.trust, status: 'uncalibrated', reason: '', labels: 0, agreed: 0, kappa: null, to_go: 30, calibrated_at: undefined, run: undefined },
+      calibration: { judge: 'fresh', version: 1, status: 'uncalibrated', calibration: null, history: [] },
+    };
+    renderWithApp({ routes: [overviewRoute('fresh', { body: fresh }), ...fixtures], hash: '#/judges/fresh' });
+    expect(await screen.findByRole('heading', { name: 'Not trusted yet: it has not been calibrated' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Label answers' }).getAttribute('href')).toBe('#/labels/helpful');
     const empty = (await screen.findByText('Not calibrated yet')).closest('.empty') as HTMLElement;
-    expect(within(empty).getByRole('link', { name: 'Labels' }).getAttribute('href')).toBe('#/labels');
-    expect(within(empty).getByText('bobr judge calibrate helpful-pair')).toBeTruthy();
-    expect(screen.queryByRole('table')).toBeNull();
+    expect(within(empty).getByRole('link', { name: 'Labels' }).getAttribute('href')).toBe('#/labels/helpful');
+    expect(within(empty).getByText('bobr judge calibrate fresh')).toBeTruthy();
+    expect(screen.queryByRole('table', { name: /Confusion matrix/ })).toBeNull();
     expect(screen.queryByRole('heading', { name: 'Drift' })).toBeNull();
     expect(screen.queryByRole('heading', { name: 'Bias checks' })).toBeNull();
     expect(within(await card('Versions')).getByText('Never calibrated')).toBeTruthy();
+  });
+
+  it('says a pairwise judge is not calibrated yet and has no numbers', async () => {
+    renderWithApp({ routes: fixtures, hash: '#/judges/helpful-pair' });
+    expect(await screen.findByRole('heading', { name: 'Not trusted: a judge that compares two answers is not calibrated yet' })).toBeTruthy();
+    expect(screen.getByText('No numbers')).toBeTruthy();
+    // Exact words: a bare /^Label/ would also match the section's "Labels" tab.
+    expect(screen.queryByRole('link', { name: /^Label (answers|[\d,]+ more)$/ })).toBeNull();
+    expect(screen.queryByText(/bobr judge calibrate/)).toBeNull();
   });
 
   it('says when the judge does not exist, at the top of the page', async () => {
@@ -355,8 +392,8 @@ describe('judge page', () => {
     const { user } = renderWithApp({
       routes: [
         {
-          method: 'GET', path: '/admin/v1/eval/judges/tone/calibration',
-          reply: () => (fail ? { status: 500, body: { error: { code: 'internal', message: 'the store is down' } } } : { body: calibrations.tone }),
+          method: 'GET', path: '/admin/v1/eval/judges/tone',
+          reply: () => (fail ? { status: 500, body: { error: { code: 'internal', message: 'the store is down' } } } : { body: overviews.tone }),
         },
         ...fixtures,
       ],
@@ -365,46 +402,54 @@ describe('judge page', () => {
     expect(await screen.findByText('the store is down')).toBeTruthy();
     fail = false;
     await user.click(screen.getByRole('button', { name: 'Try again' }));
-    expect(await screen.findByText('How warm is the reply?')).toBeTruthy();
+    expect(await screen.findAllByText('How warm is the reply?')).not.toHaveLength(0);
   });
 
-  it('shows a failed judge read with a retry', async () => {
-    renderWithApp({
-      routes: [{ method: 'GET', path: '/admin/v1/objects/judge/tone', reply: () => ({ status: 500, body: { error: { code: 'internal', message: 'the registry is down' } } }) }, ...fixtures],
-      hash: '#/judges/tone',
+  it('leads with whether its scores count, then what it judges, and the numbers lower down', async () => {
+    const { calls } = renderWithApp({ routes: fixtures, hash: '#/judges/helpful' });
+    const lead = await screen.findByRole('heading', {
+      name: 'Not trusted yet: it agrees with people on 19 of 19 labelled answers, but 30 are needed before its scores count',
     });
-    expect(await screen.findByText('the registry is down')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
-    expect(screen.queryByText(/No judge named/)).toBeNull();
+    const trust = lead.closest('section') as HTMLElement;
+    // The trust card is the page's first card.
+    expect((document.querySelector('.scroll > .content') as HTMLElement).firstElementChild).toBe(trust);
+    expect(within(trust).getByRole('link', { name: 'Label 11 more' }).getAttribute('href')).toBe('#/labels/helpful');
+    expect(within(trust).getByRole('progressbar', { name: 'Held-out labels' }).getAttribute('aria-valuenow')).toBe('19');
+    for (const text of ['19 of 30 held-out labels', '11 to go', 'kappa 1.00, the bar is 0.60', `Calibrated ${dateShort(calibrations.helpful.calibration.created_at)} in run run-cal-h3`]) {
+      expect(trust.textContent).toContain(text);
+    }
+    expect(within(trust).getByRole('link', { name: 'run-cal-h3' }).getAttribute('href')).toBe('#/evals/runs/run-cal-h3');
+    // Then what it judges, then "The numbers" with today's cards under it.
+    const order = [lead, ...['What it judges', 'The numbers', 'Versions', 'Agreement by criterion'].map((name) => screen.getByRole('heading', { name }))];
+    for (let i = 1; i < order.length; i++) {
+      expect(order[i - 1].compareDocumentPosition(order[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+    // One read: the overview carries the calibration, the judge's kind and the rubric's questions and bar.
+    const paths = calls.map((c) => c.path);
+    expect(paths.filter((p) => p === '/admin/v1/eval/judges/helpful')).toHaveLength(1);
+    for (const p of ['/admin/v1/eval/judges/helpful/calibration', '/admin/v1/objects/judge/helpful', '/admin/v1/objects/rubric/helpful']) {
+      expect(paths).not.toContain(p);
+    }
   });
 
-  it('falls back to the default bar when the rubric cannot be read, and reads it again on retry', async () => {
-    let fail = true;
-    const down = { status: 500, body: { error: { code: 'internal', message: 'the store is down' } } };
-    const { user } = renderWithApp({
-      routes: [
-        { method: 'GET', path: '/admin/v1/eval/judges/tone/calibration', reply: () => (fail ? down : { body: calibrations.tone }) },
-        { method: 'GET', path: '/admin/v1/objects/rubric/tone', reply: () => (fail ? down : { body: rubricObjects[1] }) },
-        ...fixtures,
-      ],
-      hash: '#/judges/tone',
-    });
-    expect(await screen.findByText('the store is down')).toBeTruthy();
-    fail = false;
-    await user.click(screen.getByRole('button', { name: 'Try again' }));
-    expect(await screen.findByText('How warm is the reply?')).toBeTruthy();
-    expect(screen.queryByText(/could not be read/)).toBeNull();
-  });
-
-  it('says when the rubric cannot be read, and shows the page without it', async () => {
-    renderWithApp({
-      routes: [{ method: 'GET', path: '/admin/v1/objects/rubric/tone', reply: () => ({ status: 500, body: { error: { code: 'internal', message: 'the store is down' } } }) }, ...fixtures],
-      hash: '#/judges/tone',
-    });
-    expect(await screen.findByText('The rubric tone could not be read, so the bar shows its defaults.')).toBeTruthy();
-    const warmth = await criterionRow('warmth');
-    expect(within(warmth).getByText('12 of 30 held-out labels')).toBeTruthy();
-    expect(within(warmth).queryByText('How warm is the reply?')).toBeNull();
+  it('says what it judges, what it runs on and who uses it', async () => {
+    renderWithApp({ routes: fixtures, hash: '#/judges/helpful' });
+    const what = await card('What it judges');
+    expect(within(what).getByText('Does the reply answer what the customer asked?')).toBeTruthy();
+    expect(within(what).getByRole('list', { name: 'Choices for helpful' }).textContent).toBe('yesscores 1noscores 0');
+    expect(within(what).getByRole('link', { name: 'judge-1' }).getAttribute('href')).toBe('#/models/judge-1');
+    expect(what.textContent).toContain(', thinking Low');
+    expect(what.textContent).toContain('It gives a short reason before each choice.');
+    expect(within(what).getByRole('link', { name: 'support-quality' }).getAttribute('href')).toBe('#/evals?suite=support-quality');
+    expect(what.textContent).toContain('v2');
+    window.location.hash = '#/judges/tone';
+    // The question shows in What it judges and in Agreement by criterion.
+    await screen.findAllByText('How warm is the reply?');
+    const tone = await card('What it judges');
+    expect(tone.textContent).toContain('No suite uses it yet');
+    expect(tone.textContent).not.toContain('short reason');
+    // The next step sits in the trust card above.
+    expect(screen.getByRole('link', { name: 'Label 18 more' }).getAttribute('href')).toBe('#/labels/tone');
   });
 
   it('is a tab of Evals', async () => {
@@ -413,7 +458,7 @@ describe('judge page', () => {
     expect(within(nav).getByRole('link', { name: 'Evals' }).getAttribute('aria-current')).toBe('page');
     expect(within(screen.getByRole('navigation', { name: 'Evals' })).getByRole('link', { name: 'Judges' }).getAttribute('aria-current')).toBe('page');
     window.location.hash = '#/judges/tone';
-    await screen.findByText('How warm is the reply?');
+    await screen.findAllByText('How warm is the reply?');
     await waitFor(() => expect(within(nav).getByRole('link', { name: 'Evals' }).getAttribute('aria-current')).toBe('page'));
   });
 });
@@ -430,6 +475,24 @@ describe('the demo', () => {
       expect(res.status).toBe(200);
       const body = JSON.parse(res.body) as CalibrationAnswer;
       expect(body.calibration?.metrics.criteria[0].kappa).toBe(calibrations[name].calibration.metrics.criteria[0].kappa);
+    }
+  });
+
+  it("answers a judge's overview from this screen's fixtures, with the numbers of its calibration", async () => {
+    for (const name of ['helpful', 'tone', 'helpful-pair'] as const) {
+      const res = await get(`/admin/v1/eval/judges/${name}`);
+      expect(res.status).toBe(200);
+      const o = JSON.parse(res.body) as JudgeOverview;
+      const c = calibrations[name].calibration;
+      expect(o.trust.labels).toBe(c ? fewestLabels(c) : 0);
+      expect(o.trust.kappa).toBe(c ? lowestBound(c) : null);
+      expect(o.trust.to_go).toBe(Math.max(0, o.trust.min_labels - o.trust.labels));
+      if (c) {
+        const m = c.metrics.criteria[0];
+        expect(o.trust.agreed).toBe(m.confusion.reduce((n, row, i) => n + (row[i] ?? 0), 0));
+        expect(o.trust.run).toBe(c.run_id);
+        expect(o.trust.calibrated_at).toBe(c.created_at);
+      }
     }
   });
 });
