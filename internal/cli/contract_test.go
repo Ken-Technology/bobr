@@ -30,6 +30,8 @@ import (
 var contractArgs = map[string][]string{
 	// The change id must be a positive number.
 	"audit revert": {"7"},
+	// The change set id must be a positive number too.
+	"audit set": {"7"},
 	// op set needs at least one setting to change.
 	"op set": {"support.reply", "--model", "small-2", "--reason", "test"},
 	// The generic object commands need a kind, and set needs a JSON object.
@@ -364,6 +366,12 @@ func TestCLIContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	contractArgs["bills import"] = []string{billsFile, "--reason", "test"}
+	// audit write-set reads a JSON body, which contractFile, a YAML registry file, is not.
+	setFile := filepath.Join(filepath.Dir(contractFile), "writes.json")
+	if err := os.WriteFile(setFile, []byte(`{"writes": [{"kind": "group", "name": "billing", "spec": {}}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	contractArgs["audit write-set"] = []string{setFile}
 	srv := contractStartServer(t)
 	dead := contractDeadURL(t)
 	for _, c := range catalog.All() {

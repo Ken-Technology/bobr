@@ -697,6 +697,9 @@ paths:
         an object that changed while apply ran answers `conflict`. With
         `dry_run=true`, nothing is written and the answer lists the changes it
         would make, with `id` 0.
+        When it changes two or more objects, its changes form one change set
+        (`change_set` on each), titled from the changes and noted with
+        `X-Bobr-Reason`. A file of more than 1,000 documents makes no set.
         A write whose result names an object that does not exist answers 400
         `invalid`; deleting an object that something still uses answers 409
         `conflict` and names the users. Problems already in the registry do
@@ -739,6 +742,98 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "409":
           $ref: "#/components/responses/Conflict"
+
+  /admin/v1/change-sets:
+    post:
+      operationId: writeChangeSet
+      tags: [admin]
+      summary: Write many objects as one change set
+      description: |
+        Writes up to 1,000 registry objects in one transaction: all of them
+        or none, one entry in history. Each write names a `kind` and `name`
+        and gives exactly one of `spec` (the whole new spec), `patch` (a JSON
+        merge patch, RFC 7396, over the live spec) or `delete: true`. A patch
+        without `expected_version` expects the version it read, as
+        `PATCH /admin/v1/objects/{kind}/{name}` does. `X-Bobr-Reason` is the
+        set's `note` and each change's `reason`.
+        When two or more objects change, the changes form one change set
+        (`change_set` on each); with fewer, `change_set` is null and a change
+        is a plain change. `unchanged` lists each write whose result equals
+        the live object. With `dry_run=true`, nothing is written and the
+        answer has the same shape, with the set's `id` and each change's `id`
+        0.
+        Each write is held to the rule of a single write: below `admin`, the
+        whole set is refused with `forbidden` when one write needs `admin`
+        (a vendor or settings write, or one that changes `sensitive` or a
+        capture setting), and each write is pinned to the version the role
+        check read, so a write that lands in between answers `conflict`.
+        A patch or delete of an object that does not exist answers 404
+        `not_found`; an `expected_version` that does not match answers 409
+        `conflict`; a write whose result names an object that does not exist
+        answers 400 `invalid`; deleting an object that something still uses
+        answers 409 `conflict` and names the users. Nothing is written on any
+        of them.
+      x-bobr-role: change
+      parameters:
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChangeSetWrite"
+      responses:
+        "200":
+          description: The set and its changes, or on a dry run the ones it would write.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChangeSetResult"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /admin/v1/change-sets/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+    get:
+      operationId: getChangeSet
+      tags: [admin]
+      summary: Show one change set and its changes
+      description: |
+        The set and its changes, in id order. A set of another project, or
+        none, answers 404 `not_found`.
+      x-bobr-role: read
+      responses:
+        "200":
+          description: The set and its changes.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChangeSetDetail"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
 
   /admin/v1/keys:
     get:
@@ -13445,6 +13540,79 @@ components:
         created_at:
           type: string
           format: date-time
+    ChangeSetWrite:
+      type: object
+      additionalProperties: false
+      required: [writes]
+      properties:
+        title:
+          type: string
+          maxLength: 200
+          description: What the set does, shown in history. Without it the title is made from the changes, like "Edit 5 operations".
+        writes:
+          type: array
+          minItems: 1
+          maxItems: 1000
+          items:
+            $ref: "#/components/schemas/ChangeSetWriteItem"
+    ChangeSetWriteItem:
+      type: object
+      additionalProperties: false
+      required: [kind, name]
+      description: One write of the set. Give exactly one of spec, patch or delete.
+      properties:
+        kind:
+          $ref: "#/components/schemas/ObjectKind"
+        name:
+          type: string
+        spec:
+          type: object
+          description: The whole new spec.
+        patch:
+          type: object
+          description: A JSON merge patch (RFC 7396) over the live spec. Without expected_version it expects the version it read.
+        delete:
+          type: boolean
+        expected_version:
+          type: integer
+          format: int64
+          description: The version the write expects; 0 means the object must not exist.
+    ChangeSetResult:
+      type: object
+      required: [change_set, changes, unchanged, warnings]
+      properties:
+        change_set:
+          description: The set written, or on a dry run the set it would write (id 0). Null when fewer than two objects changed.
+          anyOf:
+            - $ref: "#/components/schemas/ChangeSet"
+            - type: "null"
+        changes:
+          type: array
+          items:
+            $ref: "#/components/schemas/Change"
+        unchanged:
+          type: array
+          description: Each write whose result equals the live object, as "<kind> <name>".
+          items:
+            type: string
+        warnings:
+          type: array
+          description: |
+            The failed checks of an advisory eval gate, and `registry_reload` when this process could not
+            reload the registry after the write. The writes were applied.
+          items:
+            $ref: "#/components/schemas/CheckResult"
+    ChangeSetDetail:
+      type: object
+      required: [change_set, changes]
+      properties:
+        change_set:
+          $ref: "#/components/schemas/ChangeSet"
+        changes:
+          type: array
+          description: The set's changes, in id order.
+          items:
+            $ref: "#/components/schemas/Change"
     VendorSpec:
       type: object
       description: Where and how to reach a vendor's API.

@@ -41,6 +41,8 @@ var routes = []struct{ method, path, role string }{
 	{"PATCH", "/admin/v1/changes/{id}/origin", "admin"},
 	{"GET", "/admin/v1/export", "read"},
 	{"POST", "/admin/v1/apply", "change"},
+	{"POST", "/admin/v1/change-sets", "change"},
+	{"GET", "/admin/v1/change-sets/{id}", "read"},
 	{"GET", "/admin/v1/keys", "admin"},
 	{"POST", "/admin/v1/keys", "admin"},
 	{"DELETE", "/admin/v1/keys/{id}", "admin"},
@@ -791,6 +793,7 @@ func TestOpenAPIRouteHeaders(t *testing.T) {
 		"POST /admin/v1/models/{name}/duplicate":      {core.HeaderReason, core.HeaderOnBehalf},
 		"POST /admin/v1/changes/{id}/revert":          {core.HeaderReason, core.HeaderOnBehalf},
 		"POST /admin/v1/apply":                        {core.HeaderReason, core.HeaderOnBehalf},
+		"POST /admin/v1/change-sets":                  {core.HeaderReason, core.HeaderOnBehalf},
 		"POST /admin/v1/keys":                         {core.HeaderReason, core.HeaderOnBehalf},
 		"DELETE /admin/v1/keys/{id}":                  {core.HeaderReason, core.HeaderOnBehalf},
 		"POST /admin/v1/keys/revoke":                  {core.HeaderReason, core.HeaderOnBehalf},
@@ -891,8 +894,9 @@ func TestOpenAPIDryRun(t *testing.T) {
 			}
 		}
 	}
-	// Object put, patch, delete and revert, model duplicate, change revert, apply, key create and revoke, the key
-	// batches (revoke many, set the role of many), secret put and delete, and the vendor key rotate.
+	// Object put, patch, delete and revert, model duplicate, change revert, apply, the change set write, key create
+	// and revoke, the key batches (revoke many, set the role of many), secret put and delete, and the vendor key
+	// rotate.
 	// The catalog's: sync, the source write, import, review accept and reject, family move and revert.
 	// The cache's: purge and calibrate.
 	// The budgets': recount, capacity reset, hold release, bills import.
@@ -903,8 +907,8 @@ func TestOpenAPIDryRun(t *testing.T) {
 	// The evals': dataset put and delete, cases put and delete, cases from calls, dataset revert.
 	// The observability workstream's: the trace delete, cases from traces.
 	// The upstream workstream's: models added from a vendor's list (its note is optional, but the header is listed).
-	if audited != 54 {
-		t.Errorf("%d routes take %s, want 54", audited, core.HeaderReason)
+	if audited != 55 {
+		t.Errorf("%d routes take %s, want 55", audited, core.HeaderReason)
 	}
 	for _, key := range []string{"POST /admin/v1/projects", "POST /v1/ledger/calls", "POST /admin/v1/ledger/import",
 		"POST /admin/v1/budgets/{name}/recount"} {
