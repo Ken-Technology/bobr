@@ -150,10 +150,15 @@ function Act({ action, item, canChange, notify, done }: ActionProps & { action: 
     } : undefined);
     done();
   };
+  // Opening clears the error of a request the dialog was closed during: it answered a question no longer asked.
+  const show = () => {
+    setError(undefined);
+    setOpen(true);
+  };
   const variant = action === 'undo' ? 'ghost' : item.actions[0] === action ? 'primary' : 'outline';
   return (
     <>
-      <Button size="sm" variant={variant} onClick={() => setOpen(true)}>{words}</Button>
+      <Button size="sm" variant={variant} onClick={show}>{words}</Button>
       {open && (
         <ConfirmDialog title={title(item, action)} confirmLabel={words} note busy={busy} error={error}
           onConfirm={(note) => void confirm(note)} onClose={close}>

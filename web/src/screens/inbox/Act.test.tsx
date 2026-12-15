@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { screen, within } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { renderWithApp } from '../../test/render';
@@ -116,6 +116,24 @@ describe('inbox actions', () => {
     expect(await within(dialog).findByText('inbox item "x" is applied, not open')).toBeTruthy();
     expect(screen.getByRole('dialog', { name: 'Apply price to large-1' })).toBe(dialog);
     expect(screen.getByText(PRICE)).toBeTruthy();
+  });
+
+  it('opens again with no error from a request it was closed during', async () => {
+    let release = () => {};
+    const refuse: FixtureRoute = { method: 'POST', path: '/admin/v1/inbox/act', reply: () => new Promise((ok) => {
+      release = () => ok({ status: 409, body: { error: { code: 'conflict', message: 'inbox item "x" is applied, not open' } } });
+    }) };
+    const { user } = renderWithApp({ hash: '#/inbox', routes: [refuse, ...inboxRoutes()] });
+    await screen.findByText(PRICE);
+    await user.click(within(rowOf(PRICE)).getByRole('button', { name: 'Apply price' }));
+    const dialog = screen.getByRole('dialog', { name: 'Apply price to large-1' });
+    await user.click(within(dialog).getByRole('button', { name: 'Apply price' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await act(async () => release());
+    await user.click(within(rowOf(PRICE)).getByRole('button', { name: 'Apply price' }));
+    const again = screen.getByRole('dialog', { name: 'Apply price to large-1' });
+    expect(within(again).queryByRole('alert')).toBeNull();
   });
 
   it('shows a read person no action buttons', async () => {
