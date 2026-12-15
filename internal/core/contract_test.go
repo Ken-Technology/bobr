@@ -81,9 +81,13 @@ var contractCases = []contractCase{
 		keys:   "project kind name version spec deleted updated_at updated_by",
 		always: "project kind name version spec updated_at updated_by"},
 	{name: "Change",
-		value:  Change{ID: 1, Project: "p", Kind: KindModel, Name: "m1", Version: 3, Before: raw, After: raw, Reason: "r", Actor: "a", ActorKind: "key", OnBehalfOf: "o", RevertOf: &id42, OriginAt: &t0, OriginBy: "git:ana", CreatedAt: t1},
-		keys:   "id project kind name version before after reason actor actor_kind on_behalf_of revert_of origin_at origin_by created_at",
+		value:  Change{ID: 1, Project: "p", Kind: KindModel, Name: "m1", Version: 3, Before: raw, After: raw, Reason: "r", Actor: "a", ActorKind: "key", OnBehalfOf: "o", RevertOf: &id42, OriginAt: &t0, OriginBy: "git:ana", ChangeSet: &id42, RenamedFrom: "m0", CreatedAt: t1},
+		keys:   "id project kind name version before after reason actor actor_kind on_behalf_of revert_of origin_at origin_by change_set renamed_from created_at",
 		always: "id project kind name version reason actor actor_kind created_at"},
+	{name: "ChangeSet",
+		value:  ChangeSet{ID: 7, Project: "p", Title: "Edit 2 models", Note: "n", Actor: "a", ActorKind: "key", OnBehalfOf: "o", RevertOf: &id42, Size: 2, CreatedAt: t1},
+		keys:   "id project title note actor actor_kind on_behalf_of revert_of size created_at",
+		always: "id project title note actor actor_kind size created_at"},
 	{name: "VendorSpec",
 		value: VendorSpec{Adapter: "openai", BaseURL: "https://example.com/v1", KeyRef: "k", KeyHeader: "api-key", Headers: map[string]string{"h": "v"}, MaxTokensField: "max_completion_tokens", Catalog: &vcat,
 			Auth: AuthSigV4, Region: "us-east-1", Service: "bedrock", Platform: "vertex", Project: "p1", Query: map[string]string{"api-version": "1"},
@@ -230,7 +234,7 @@ var contractCases = []contractCase{
 		always: "kind title text severity at"},
 
 	// budgets: the budgets' types.
-	{name: "BudgetScope", value: budScope, keys: "vendor model group operation tenant payer", always: ""},
+	{name: "BudgetScope", value: budScope, keys: "vendor model group operation tenant payer caller", always: ""},
 	{name: "BudgetSpec", value: budSpec,
 		keys:   "match exclude split_by metric limit bucket_limits window timezone starts_at alert_at notify hard mode fail switch_to exempt note",
 		always: "limit"},
@@ -332,9 +336,13 @@ var contractCases = []contractCase{
 		always: "status units expected crossovers leak_units no_unit_calls"},
 	{name: "ArmSummary",
 		value: ArmSummary{Variant: "concise", Weight: 50, Control: true, Units: 10, Calls: 20, SpendUSD: 0.5, Crossovers: 1, NoUnitCalls: 2,
-			Models: map[string]int64{"m1": 20}, ExtraCostPerDayUSD: f(1.5)},
-		keys:   "variant weight control units calls spend_usd crossovers no_unit_calls models extra_cost_per_day_usd",
+			Models: map[string]int64{"m1": 20}, Sent: []ArmSent{{Model: "m1", Calls: 20}}, ExtraCostPerDayUSD: f(1.5)},
+		keys:   "variant weight control units calls spend_usd crossovers no_unit_calls models sent extra_cost_per_day_usd",
 		always: "variant weight units calls spend_usd crossovers no_unit_calls"},
+	{name: "ArmSent",
+		value:  ArmSent{Model: "m1", Thinking: ThinkingLow, Prompt: "support-reply", PromptVersion: 4, Calls: 20},
+		keys:   "model thinking prompt prompt_version calls",
+		always: "model calls"},
 	{name: "ArmValue", value: armValue, keys: "variant value n low high", always: "variant n"},
 	{name: "Comparison", value: comparison,
 		keys:   "variant change low high relative relative_low relative_high verdict alpha units_needed units_needed_over_10x",
@@ -401,10 +409,17 @@ var contractCases = []contractCase{
 			NoControl: true, NotInForce: true, Stale: true, Hourly: true, SplitCheck: SplitCheck{Status: SplitOK},
 			Arms: []ArmSummary{{Variant: "default"}}, Metrics: []MetricResult{metric},
 			Guardrails: []GuardrailResult{{Metric: "error_rate", Variant: "concise"}}, Verdict: verdict,
+			Result: &ExperimentResult{Status: StatusUndecided, Control: "default", Sentence: "s"},
 			Events: []PhaseEvent{event}, Replay: &replay, Alerts: []ReportAlert{alert}},
 		keys: "project experiment operation phase phases start end computed_at state control unit mode alpha no_control " +
-			"not_in_force stale hourly split_check arms metrics guardrails verdict events replay alerts",
+			"not_in_force stale hourly split_check arms metrics guardrails verdict result events replay alerts",
 		always: "project experiment operation phase phases start computed_at state control unit mode alpha split_check arms metrics verdict"},
+	{name: "ExperimentResult",
+		value: ExperimentResult{Status: StatusUndecided, Winner: "concise", Control: "default", Arm: "concise", Metric: "cost_per_call",
+			Change: f(-0.1), Low: f(-0.2), High: f(0.01), Relative: f(-0.2), RelativeLow: f(-0.3), RelativeHigh: f(0.02),
+			UnitsNeeded: &id42, Sentence: "Undecided: concise against control default on cost_per_call is -20.0%."},
+		keys:   "status winner control arm metric change low high relative relative_low relative_high units_needed sentence",
+		always: "status control sentence"},
 	{name: "ReportPoint",
 		value:  ReportPoint{Hour: t0, ComputedAt: t1, Phase: 2, Metric: "cost_per_call", Arms: []ArmValue{armValue}, Comparisons: []Comparison{comparison}},
 		keys:   "hour computed_at phase metric arms comparisons",
@@ -785,6 +800,13 @@ var contractCases = []contractCase{
 		value:  OpenAIBatchList{Object: "list", Data: []OpenAIBatch{oaBatch}, FirstID: &fileID, LastID: &fileID, HasMore: true},
 		keys:   "object data first_id last_id has_more",
 		always: "object data first_id last_id has_more"},
+
+	// where used: a field of a live object that names another object (reference.go).
+	{name: "Reference",
+		value: Reference{ID: "group/support#/settings/model", Kind: KindGroup, Name: "support", Path: "/settings/model", Field: "model",
+			Role: "model", Follows: []string{"operation/support.classify"}},
+		keys:   "id kind name path field role follows",
+		always: "id kind name path field role"},
 }
 
 // Values of the batch workstream's types the contract cases share.
@@ -837,7 +859,7 @@ var (
 // Values of the budgets' types the contract cases share.
 var (
 	budScope = BudgetScope{Vendor: []string{"v1"}, Model: []string{"m1"}, Group: []string{"g"}, Operation: []string{"o"},
-		Tenant: []string{"t1"}, Payer: []string{PayerTenant}}
+		Tenant: []string{"t1"}, Payer: []string{PayerTenant}, Caller: []string{"c1"}}
 	budSpec = BudgetSpec{Match: budScope, Exclude: BudgetScope{Vendor: []string{"v2"}}, SplitBy: []BudgetDim{BudgetDimTenant},
 		Metric: BudgetTokens, Limit: 300, BucketLimits: map[string]float64{"t-big": 2000}, Window: BudgetTotal, Timezone: "Europe/Paris",
 		StartsAt: &t0, AlertAt: []float64{0.5, 0.8}, Notify: []string{"ops"}, Hard: true, Mode: BudgetObserve, Fail: BudgetFailClosed,

@@ -1,0 +1,149 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package core
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+)
+
+// ChangeSet is one bulk edit: the changes one write made together, all of them or none. History lists it as one
+// entry, and one undo reverts all of it. A write that changes fewer than two objects makes no set.
+type ChangeSet struct {
+	ID         int64     `json:"id"`
+	Project    string    `json:"project"`
+	Title      string    `json:"title"`
+	Note       string    `json:"note"`
+	Actor      string    `json:"actor"`
+	ActorKind  string    `json:"actor_kind"`
+	OnBehalfOf string    `json:"on_behalf_of,omitempty"`
+	RevertOf   *int64    `json:"revert_of,omitempty"` // the set this one undoes
+	Size       int       `json:"size"`                // how many changes it holds
+	CreatedAt  time.Time `json:"created_at"`
+}
+
+// ChangeSetInput is what a caller says about a set it writes. The store fills in the rest.
+type ChangeSetInput struct {
+	Title      string // "" means DefaultChangeSetTitle of the changes
+	Note       string // the note of the request (X-Bobr-Reason); may be ""
+	Actor      string
+	ActorKind  string
+	OnBehalfOf string
+	RevertOf   *int64 // the set this one undoes
+}
+
+// MaxChangeSetWrites is the most writes one change set holds: one transaction, one lock, bounded time.
+const MaxChangeSetWrites = 1000
+
+type changeSetKey struct{}
+
+type changeSetCtx struct {
+	in  ChangeSetInput
+	out *ChangeSet
+}
+
+// WithChangeSet marks ctx so the next PutMany writes its changes as one change set when two or more objects change,
+// and fills *out with the set. It travels on the context so every store wrapper (the eval gate, the prompts guard,
+// the change webhook) still sees the write.
+func WithChangeSet(ctx context.Context, in ChangeSetInput, out *ChangeSet) context.Context {
+	return context.WithValue(ctx, changeSetKey{}, changeSetCtx{in, out})
+}
+
+// ChangeSetOf is the set ctx asks for, and where to report it.
+func ChangeSetOf(ctx context.Context) (ChangeSetInput, *ChangeSet, bool) {
+	v, ok := ctx.Value(changeSetKey{}).(changeSetCtx)
+	return v.in, v.out, ok
+}
+
+// PutSet writes puts through st.PutMany as one change set: all of them or none. It returns the set, or nil when
+// fewer than two objects changed. A dry run returns the set it would write, with ID 0.
+func PutSet(ctx context.Context, st Store, in ChangeSetInput, puts []PutObject) (*ChangeSet, []Object, []Change, error) {
+	if len(puts) > MaxChangeSetWrites {
+		return nil, nil, nil, Errorf(ErrInvalid, "a change set holds at most %d writes, not %d", MaxChangeSetWrites, len(puts))
+	}
+	var out ChangeSet
+	objs, changes, err := st.PutMany(WithChangeSet(ctx, in, &out), puts)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	switch {
+	case out.Size > 0:
+		return &out, objs, changes, nil
+	case len(changes) >= 2 && puts[0].DryRun:
+		// A guard answered a dry run itself and the store never saw it: the preview set is built here.
+		title := in.Title
+		if title == "" {
+			title = DefaultChangeSetTitle(changes)
+		}
+		return &ChangeSet{Project: puts[0].Project, Title: title, Note: in.Note, Actor: in.Actor, ActorKind: in.ActorKind,
+			OnBehalfOf: in.OnBehalfOf, RevertOf: in.RevertOf, Size: len(changes), CreatedAt: time.Now().UTC()}, objs, changes, nil
+	}
+	return nil, objs, changes, nil
+}
+
+// DefaultChangeSetTitle names a set by what it does: "Add 3 groups", "Edit 5 operations", "Delete 2 families", or
+// "Edit 7 objects" when it changes more than one kind.
+func DefaultChangeSetTitle(changes []Change) string {
+	if len(changes) == 0 {
+		return "Edit nothing"
+	}
+	kind := changes[0].Kind
+	adds, deletes := 0, 0
+	for _, c := range changes {
+		if c.Kind != kind {
+			return fmt.Sprintf("Edit %d objects", len(changes))
+		}
+		if len(c.Before) == 0 {
+			adds++
+		}
+		if len(c.After) == 0 {
+			deletes++
+		}
+	}
+	verb := "Edit"
+	switch len(changes) {
+	case adds:
+		verb = "Add"
+	case deletes:
+		verb = "Delete"
+	}
+	return fmt.Sprintf("%s %d %s", verb, len(changes), kindPlural(kind))
+}
+
+// kindPlural is a kind as plural words: "rate_limit" -> "rate limits", "family" -> "families".
+func kindPlural(k Kind) string {
+	w := strings.ReplaceAll(string(k), "_", " ")
+	switch {
+	case strings.HasSuffix(w, "y"):
+		return strings.TrimSuffix(w, "y") + "ies"
+	case strings.HasSuffix(w, "s"):
+		return w
+	}
+	return w + "s"
+}
+
+// FormerNames is each former name of a project's objects, by kind: former name -> current name. A name renamed back
+// is live again and no longer listed. The kind is any kind string, registry or not ("key", "dataset").
+type FormerNames map[Kind]map[string]string
+
+// Current is the name the object once called name goes by now; false when name is no former name.
+func (f FormerNames) Current(kind Kind, name string) (string, bool) {
+	cur, ok := f[kind][name]
+	return cur, ok
+}
+
+// Of lists the former names of the object now called name, sorted; nil when it has none.
+func (f FormerNames) Of(kind Kind, name string) []string {
+	var out []string
+	for former, cur := range f[kind] {
+		if cur == name {
+			out = append(out, former)
+		}
+	}
+	slices.Sort(out)
+	return out
+}

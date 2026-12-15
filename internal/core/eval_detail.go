@@ -186,7 +186,7 @@ type RunTested struct {
 	DatasetAsOf  *time.Time `json:"dataset_as_of,omitempty"`
 	Split        string     `json:"split"`
 	Cases        int        `json:"cases"`                   // distinct cases with a result in this run
-	DatasetCases *int       `json:"dataset_cases,omitempty"` // cases in the dataset at dataset_as_of, every split; nil with no dataset
+	DatasetCases *int       `json:"dataset_cases,omitempty"` // cases in the dataset at dataset_as_of, every split; nil with no dataset or one deleted since
 	SampleN      int        `json:"sample_n,omitempty"`
 	Repeats      int        `json:"repeats"`
 	ItemPass     float64    `json:"item_pass"` // the default filled

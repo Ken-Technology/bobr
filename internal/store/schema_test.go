@@ -47,6 +47,14 @@ var wantSchema = map[string][]string{
 		"before jsonb YES", "after jsonb YES", "reason text NO", "actor text NO", "actor_kind text NO",
 		"on_behalf_of text NO", "revert_of bigint YES", "created_at timestamp with time zone NO",
 		"origin_at timestamp with time zone YES", "origin_by text NO",
+		"change_set bigint YES", "renamed_from text NO", // change sets: 1120
+	},
+	"registry_change_sets": { // change sets: 1120
+		"id bigint NO", "project text NO", "title text NO", "note text NO", "actor text NO", "actor_kind text NO",
+		"on_behalf_of text NO", "revert_of bigint YES", "size integer NO", "created_at timestamp with time zone NO",
+	},
+	"registry_former_names": { // change sets: 1120
+		"project text NO", "kind text NO", "former text NO", "name text NO", "renamed_at timestamp with time zone NO",
 	},
 	"prompt_archive": { // 0402
 		"project text NO", "tenant text NO", "name text NO", "version bigint NO", "spec jsonb NO", "source text NO",
@@ -575,6 +583,9 @@ var wantIndexes = []string{
 
 	// observability: 1105
 	"capture_off_traces_pkey", "capture_off_traces_pending",
+
+	// change sets: 1120
+	"registry_change_sets_project_id", "registry_changes_change_set", "registry_former_names_name",
 
 	// inbox: 1140
 	"inbox_items_key", "inbox_items_state",

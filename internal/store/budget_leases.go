@@ -193,7 +193,7 @@ func (s *PG) BudgetBounds(ctx context.Context, project, name string, spec core.B
 		return core.BudgetBounds{}, err
 	}
 
-	q := `SELECT vendor, model, grp, operation, tenant, payer, trusted, status, error_kind, cost_usd::float8,
+	q := `SELECT vendor, model, grp, operation, tenant, payer, caller, trusted, status, error_kind, cost_usd::float8,
 		input_tokens, cache_read_tokens, cache_write_tokens, cache_write_long_tokens, reasoning_tokens, output_tokens, started_at
 		FROM calls WHERE project = $1 AND trusted AND started_at >= $2`
 	args := []any{project, start}
@@ -201,7 +201,7 @@ func (s *PG) BudgetBounds(ctx context.Context, project, name string, spec core.B
 		column string
 		values []string
 	}{{"vendor", spec.Match.Vendor}, {"model", spec.Match.Model}, {"grp", spec.Match.Group},
-		{"operation", spec.Match.Operation}, {"tenant", spec.Match.Tenant}} {
+		{"operation", spec.Match.Operation}, {"tenant", spec.Match.Tenant}, {"caller", spec.Match.Caller}} {
 		if len(f.values) > 0 {
 			args = append(args, f.values)
 			q += fmt.Sprintf(" AND %s = ANY($%d)", f.column, len(args))
@@ -216,7 +216,7 @@ func (s *PG) BudgetBounds(ctx context.Context, project, name string, spec core.B
 		var r core.CallRow
 		var errorKind string
 		u := &r.Usage
-		if err := rows.Scan(&r.Vendor, &r.Model, &r.Group, &r.Operation, &r.Tenant, &r.Payer, &r.Trusted, &r.Status, &errorKind, &r.CostUSD,
+		if err := rows.Scan(&r.Vendor, &r.Model, &r.Group, &r.Operation, &r.Tenant, &r.Payer, &r.Caller, &r.Trusted, &r.Status, &errorKind, &r.CostUSD,
 			&u.InputTokens, &u.CacheReadTokens, &u.CacheWriteTokens, &u.CacheWriteLongTokens, &u.ReasoningTokens, &u.OutputTokens, &r.StartedAt); err != nil {
 			return core.BudgetBounds{}, err
 		}

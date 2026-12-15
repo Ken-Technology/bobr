@@ -17,7 +17,7 @@ export type BudgetPreview = S['BudgetPreview'];
 export type BudgetPreviewWindow = S['BudgetPreviewWindow'];
 export type BudgetPreviewBucket = S['BudgetPreviewBucket'];
 
-const SCOPE_FIELDS: (keyof BudgetScope)[] = ['vendor', 'model', 'group', 'operation', 'tenant', 'payer'];
+const SCOPE_FIELDS: (keyof BudgetScope)[] = ['vendor', 'model', 'group', 'operation', 'tenant', 'caller', 'payer'];
 
 // scopeWords is what a budget counts, in words: "vendor fake-a, not tenant t-9, each tenant";
 // "everything" when it names nothing.

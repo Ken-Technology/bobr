@@ -188,6 +188,8 @@ bobr eval run --suite support-quality --candidate variant:concise --candidate mo
 
 `--split` picks the cases: `dev`, `holdout` or `all` (the default). `--repeat` overrides the suite's repeats and `--cap` its spending cap.
 
+**What each side ran.** When a run starts, bobr resolves each candidate once, as the first call of a case would, and keeps what it found on the run, in `candidates[].ran` of `GET /admin/v1/eval/runs/{id}`: the model and its version, the vendor order, the thinking level asked (`thinking`) and the level the route's first entry sends (`thinking_sent`, before an attempt steps it down to fit its max tokens), max tokens, temperature, the prompt with its version and label, and the config hash its results carry. A `recorded` candidate keeps `source: recorded` (and `recorded_run` for `recorded:<run>/<candidate>`), and a `runner:` candidate its runner and model. It is resolved for a case with no tenant, so a case whose tenant has its own settings may run differently; that result's `config_hash` then differs from `ran.config_hash`. A candidate that does not resolve, such as an unknown variant, still starts, and `ran.error` says why. A run started before bobr kept this has no `ran`.
+
 ### Reuse and --fresh
 
 A run reuses what earlier runs already paid for: when a candidate's answer to a case was generated with the same settings, it is taken again at cost 0, and when a judge already gave its verdict on the same answer with the same judge version, the verdict is taken again too. The summary counts these as `reused`. `--fresh` turns reuse off and generates everything again, which is what you want to measure cost and latency, or a model that changed behind the same name.
@@ -209,6 +211,28 @@ A run reuses what earlier runs already paid for: when a candidate's answer to a 
 
 With a baseline, `bobr eval diff <run>` prints the **paired diff**: the candidate's score minus the baseline's over the cases both scored, with its interval, and the **flips**, the cases that pass on one side and fail on the other. A pairwise scorer adds its wins, losses and ties, and its flip rate. When the suite has a code scorer, each pair's block ends with a `code score` line: the same diff and flips over the code score alone, which is what the gate counts while a judge is not at `gate` (see [Which score counts](#which-score-counts)). With `--json` it is the answer's `code_diffs`.
 
+### What was tested
+
+`bobr eval show <run>` says what the run tested, right after its first line:
+
+```text
+tested: operation support.reply, dataset support-gold, 33 of 120 cases, split dev, as of 2026-12-10, 1 repeat
+sides:
+  baseline stable: variant default, small-1 v3, thinking low, prompt support/reply-system v4, max tokens 400
+  candidate variant:concise: variant concise, small-1 v3, thinking low, prompt support/reply-system v5, max tokens 200
+checks:
+  non-empty (code, required): the answer matches "\S"
+  helpful (judge helpful v2 on large-1, advisory: shown, not counted): judge helpful asks: Does the reply answer the question?
+bar: a case passes at 0.500; the gate reads split holdout, at least 20 cases, a drop of at most 0.020, at most 10% grader errors and 10% errors
+```
+
+- **tested** names the operation, the dataset with the cases that have a result in this run out of the dataset's cases at the run's start (every split), the split, the sample and the repeats.
+- **sides** say what each candidate ran, resolved when the run started: the variant, the model and its version, the thinking level asked (and the level sent, when the model maps it to another), the prompt and its version, max tokens, temperature and the vendor order. A run started before bobr kept this says `not recorded`.
+- **checks** are the suite's scorers in order, each in words, with its kind and whether its scores count: a code check always counts; a judge counts only while every judge of the suite is at status `gate` (see [Which score counts](#which-score-counts)); a pairwise judge never does.
+- **bar** is what a case needs to pass (`item_pass`) and what the gate reads, its defaults filled.
+
+`GET /admin/v1/eval/runs/{id}` answers the same as `tested`, with `cases` and `dataset_cases`.
+
 ### Explain
 
 ```sh
@@ -217,6 +241,23 @@ bobr eval explain <run> c12
 ```
 
 `bobr eval explain` shows one case: its input, each candidate's answer, every scorer's score and reason, and which scorer decided it. Start here when a number surprises you.
+
+### Results by check
+
+```sh
+bobr eval checks <run>
+```
+
+```text
+CHECK            KIND    stable              variant:concise
+non-empty        code    33/33 (mean 1.000)  33/33 (mean 1.000)
+mentions-order   code    21/33 (mean 0.636)  24/33 (mean 0.727)
+short            code    33/33 (mean 1.000)  30/33 (mean 0.909)
+helpful/helpful  judge   30/33 (mean 0.909)  31/32 (mean 0.969, 1 grader error)
+helpful/helpful  people  4/5 (mean 0.800)    -
+```
+
+`bobr eval checks` says, for each check and each candidate, how many cases it scored, how many passed, how many had a grader error, and the mean. A case's value on a check is the mean over its scored repeats, and it passes at the suite's `item_pass`. The suite's checks come first in suite order, a judge's criteria in its rubric's order, then every other score the run's results carry: people's labels (`people`), an app's scores (`feedback`) and imported ones (`imported`). A check the cascade did not reach on a case (an earlier required or sufficient check settled it) has no score there, so it can count fewer cases than the run has. Held-out cases count like the others; no case is named. `GET /admin/v1/eval/runs/{id}/checks` answers the same as JSON.
 
 ## Judges and calibration
 
@@ -322,6 +363,15 @@ Run `bobr judge calibrate` to win `gate` back. Every status change is a change r
 ### Bias checks
 
 A calibration also reports three bias checks: `length_corr_diff`, how much more the judge's scores follow the answer's length than the people's do; `same_family`, whether the judge's model is of the same family as a model whose answers it graded, which can favour its own kind; and `flip_rate`, for a pairwise judge, how often its choice changes when the two answers swap places. Read them before you trust a judge with a close decision.
+
+### Recent verdicts
+
+```sh
+bobr judge verdicts helpful --limit 20
+bobr judge verdicts helpful --version 2
+```
+
+`bobr judge verdicts` (`GET /admin/v1/eval/judges/{name}/verdicts`, role `read`) lists one judge version's newest scores across every run, newest first: when, the run, the case, its choice (or its value, or `grader_error`), its reason and the first line of the answer it judged. It reads the judge's current version; a change to the judge makes a new version, so pass `--version` to read an older one. It prints `more: --cursor <c>` when there are older scores; pass that cursor for the next page. A `read` or `change` key sees a held-out case as `held out`, without its case, reason or answer.
 
 ### Grader errors
 
@@ -867,7 +917,7 @@ People's labels from before can come too: `bobr label import --file labels.csv`,
 
 | Role | May |
 | -- | -- |
-| `read` | `bobr eval list`, `bobr eval show`, `bobr eval results`, `bobr eval diff`, `bobr eval explain` (dev cases), `bobr eval export`, `bobr dataset list`, `bobr dataset show`, `bobr dataset export` (dev cases), `bobr judge status`, `bobr label queues`, `bobr score list` |
+| `read` | `bobr eval list`, `bobr eval show`, `bobr eval checks`, `bobr eval results`, `bobr eval diff`, `bobr eval explain` (dev cases), `bobr eval export`, `bobr dataset list`, `bobr dataset show`, `bobr dataset export` (dev cases), `bobr judge status`, `bobr label queues`, `bobr score list` |
 | `change` | everything `read` may, and `bobr eval start`, `bobr eval run`, `bobr eval gate`, `bobr eval stop`, `bobr eval rescore`, `bobr eval backfill`, `bobr eval import`, `bobr dataset create`, `bobr dataset add`, `bobr dataset revert`, `bobr dataset rm`, `bobr label enqueue`, `bobr judge calibrate`, and writing rubrics, judges and suites |
 | `admin` | everything, and: held-out case text and ids, `--include-holdout`, a run cap above `tests.run_cap_usd`, the `tests` settings, lowering an `eval_gate`, `bobr label import` and `bobr eval import langfuse` |
 | `call` | calls, and `POST /v1/scores` from the SDKs |

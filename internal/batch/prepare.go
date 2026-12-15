@@ -143,7 +143,7 @@ func (g *groups) onModel(ctx context.Context, k groupKey, drawn *core.Resolved) 
 			continue
 		}
 		in := core.ResolveInput{Project: g.job.Project, Operation: g.job.Operation, Type: opType(op), Tenant: k.Tenant,
-			Entity: k.Entity, UnitKey: k.Unit, Privacy: need, Variant: v.Name}
+			Caller: g.job.CreatedBy, Entity: k.Entity, UnitKey: k.Unit, Privacy: need, Variant: v.Name}
 		res, err := g.tk.Parts.Resolver.Resolve(registry.WithoutRegistering(ctx), g.snap, in)
 		if err == nil && res.ModelName == g.model {
 			res.Experiment = drawn.Experiment // a named variant leaves the experiment's draw: the row is still in it

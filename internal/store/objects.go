@@ -122,6 +122,19 @@ func (s *PG) PutMany(ctx context.Context, puts []core.PutObject) ([]core.Object,
 		seen[k] = true
 	}
 
+	// A change set is one bulk edit of one project, bounded so its transaction holds the project's lock briefly.
+	setIn, setOut, inSet := core.ChangeSetOf(ctx)
+	if inSet {
+		if len(puts) > core.MaxChangeSetWrites {
+			return nil, nil, core.Errorf(core.ErrInvalid, "a change set holds at most %d writes, not %d", core.MaxChangeSetWrites, len(puts))
+		}
+		for _, p := range puts {
+			if p.Project != puts[0].Project {
+				return nil, nil, core.Errorf(core.ErrInvalid, "a change set belongs to one project, not %s and %s", puts[0].Project, p.Project)
+			}
+		}
+	}
+
 	projects := make([]string, len(puts))
 	for i, p := range puts {
 		projects[i] = p.Project
@@ -160,6 +173,11 @@ func (s *PG) PutMany(ctx context.Context, puts []core.PutObject) ([]core.Object,
 		}
 		if err := s.checkTenancy(ctx, tx, changed); err != nil {
 			return err
+		}
+		if inSet {
+			if err := s.stampChangeSet(ctx, tx, puts[0], setIn, setOut, plans); err != nil {
+				return err
+			}
 		}
 		for _, pl := range plans {
 			obj, ch, err := s.write(ctx, tx, pl)
@@ -400,14 +418,15 @@ func sameJSON(a, b []byte) bool {
 }
 
 const changeColumns = `id, project, kind, name, version, before, after, reason, actor, actor_kind, on_behalf_of, revert_of, created_at,
-	origin_at, origin_by`
+	origin_at, origin_by, change_set, renamed_from`
 
 func scanChange(row pgx.Row) (core.Change, error) {
 	var c core.Change
 	var kind string
 	var before, after []byte
 	err := row.Scan(&c.ID, &c.Project, &kind, &c.Name, &c.Version, &before, &after,
-		&c.Reason, &c.Actor, &c.ActorKind, &c.OnBehalfOf, &c.RevertOf, &c.CreatedAt, &c.OriginAt, &c.OriginBy)
+		&c.Reason, &c.Actor, &c.ActorKind, &c.OnBehalfOf, &c.RevertOf, &c.CreatedAt, &c.OriginAt, &c.OriginBy,
+		&c.ChangeSet, &c.RenamedFrom)
 	c.Kind = core.Kind(kind)
 	c.Before, c.After = before, after
 	c.CreatedAt = c.CreatedAt.UTC()
@@ -613,6 +632,11 @@ func (s *PG) LoadSnapshot(ctx context.Context, project string) (*core.Snapshot, 
 		}
 		rows.Close()
 		snap.IndexRunning() // ab: the experiment in force on each operation, so a call scans none
+		former, err := loadFormerNames(ctx, tx, project)
+		if err != nil {
+			return err
+		}
+		snap.FormerNames = former
 
 		// The sealed secrets, so a call reads none from the database, and the live keys, so the key check refuses
 		// any other key with no query and serves these while the database does not answer.

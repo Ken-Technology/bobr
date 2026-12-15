@@ -27,7 +27,7 @@ func admitRow(ctx context.Context, tk *Tick, job *core.BatchJob, res *core.Resol
 	if window == 0 {
 		window = 24
 	}
-	in := core.AdmitInput{CallID: p.Row.ID, Project: job.Project, Tenant: p.Row.Tenant, Entity: p.Row.Entity, UnitKey: p.Row.Unit,
+	in := core.AdmitInput{CallID: p.Row.ID, Project: job.Project, Tenant: p.Row.Tenant, Caller: job.CreatedBy, Entity: p.Row.Entity, UnitKey: p.Row.Unit,
 		Resolved: res, Target: t, InputTokens: p.Row.EstInputTokens,
 		HoldFor: time.Duration(window)*time.Hour + time.Hour} // the vendor's window, and an hour to read the results
 	var lent core.Request
@@ -161,7 +161,7 @@ func (rc *recorder) admit(ctx context.Context, vb core.VendorBatch, rows []core.
 		}
 		mark := adm.Budget
 		if mark == nil {
-			mark = exemptMark(rc.snap, rc.job.Project, res, rc.tg, r.Tenant, rc.started)
+			mark = exemptMark(rc.snap, rc.job.Project, res, rc.tg, r.Tenant, rc.job.CreatedBy, rc.started)
 		}
 		book.put(rc.c.ID, r.Seq, admitted{Settle: adm.Settle, Budget: mark, Res: res, Prepared: p})
 		sends = append(sends, p)
@@ -173,11 +173,11 @@ func (rc *recorder) admit(ctx context.Context, vb core.VendorBatch, rows []core.
 // row goes through the admitter only, never the router): exempt, naming the first enforced budget by name
 // that exempts the row's model at its start and matches the row on the chunk's vendor, with its bucket. A
 // budget the resolver switched the row for counts it, so it never exempts it. nil when no budget exempts it.
-func exemptMark(snap *core.Snapshot, project string, res *core.Resolved, t core.Target, tenant string, at time.Time) *core.BudgetMark {
+func exemptMark(snap *core.Snapshot, project string, res *core.Resolved, t core.Target, tenant, caller string, at time.Time) *core.BudgetMark {
 	if snap == nil || res == nil {
 		return nil
 	}
-	scope := core.CallScope{Project: project, Group: res.Group, Operation: res.Operation, Variant: res.Variant, Model: res.ModelName, Tenant: tenant}
+	scope := core.CallScope{Project: project, Group: res.Group, Operation: res.Operation, Variant: res.Variant, Model: res.ModelName, Tenant: tenant, Caller: caller}
 	payer, _ := core.PayerOf(t.Route)
 	for _, name := range slices.Sorted(maps.Keys(snap.Budgets)) {
 		spec := snap.Budgets[name]

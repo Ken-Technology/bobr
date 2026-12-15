@@ -4,6 +4,7 @@
 package catalog
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -17,7 +18,7 @@ import (
 func init() {
 	register(Command{
 		Path:    []string{"ab", "report"},
-		Summary: "Show the report of one phase of an experiment: the split check, each metric by arm, and the verdict",
+		Summary: "Show the report of one phase of an experiment: its result, what each arm sent, the split check, each metric by arm, and the verdict",
 		Args: []Arg{
 			{Name: "name", Kind: ArgString, Positional: true, Required: true, Help: "experiment name"},
 			{Name: "phase", Kind: ArgInt, Help: "the phase; the current one when left out"},
@@ -43,12 +44,21 @@ func init() {
 	})
 }
 
-// printReport prints a report: one line with the phase, the split check and the verdict, such as
+// printReport prints a report: its result in one sentence, then one line per arm with what its calls sent, then
+// one line with the phase, the split check and the verdict, such as
 // "draft-concise phase 2 of 2, running: split ok (evidence 0.24), verdict better, winner concise", then one
 // line per metric with each arm's value and n, and per treatment the change, its interval and verdict.
 func printReport(w io.Writer, body []byte) error {
 	var r core.Report
 	if err := json.Unmarshal(body, &r); err != nil {
+		return err
+	}
+	if r.Result != nil {
+		if _, err := fmt.Fprintln(w, "result: "+r.Result.Sentence); err != nil {
+			return err
+		}
+	}
+	if err := printSent(w, r.Arms); err != nil {
 		return err
 	}
 	split := "split " + r.SplitCheck.Status
@@ -89,6 +99,53 @@ func printReport(w io.Writer, body []byte) error {
 		}
 	}
 	return nil
+}
+
+// printSent writes one line per arm with what its calls sent, most calls first, such as
+// "default sent: small-1 thinking low, prompt support-reply v4 - 1,204 calls; large-1 - 1 call". An arm with no
+// calls says "no calls"; one with calls and no groups comes from a report stored before bobr recorded them:
+// "not recorded".
+func printSent(w io.Writer, arms []core.ArmSummary) error {
+	for _, a := range arms {
+		groups := make([]string, 0, len(a.Sent))
+		for _, s := range a.Sent {
+			g := cmp.Or(s.Model, "no model")
+			if s.Thinking != "" {
+				g += " thinking " + string(s.Thinking)
+			}
+			switch {
+			case s.Prompt != "" && s.PromptVersion == 0:
+				g += ", prompt " + s.Prompt + " draft"
+			case s.Prompt != "":
+				g += fmt.Sprintf(", prompt %s v%d", s.Prompt, s.PromptVersion)
+			}
+			groups = append(groups, g+" - "+callCount(s.Calls))
+		}
+		line := strings.Join(groups, "; ")
+		switch {
+		case len(groups) > 0:
+		case a.Calls == 0:
+			line = "no calls"
+		default:
+			line = "not recorded"
+		}
+		if _, err := fmt.Fprintf(w, "%s sent: %s\n", a.Variant, line); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// callCount writes n calls with a comma every three digits: "1 call", "1,204 calls".
+func callCount(n int64) string {
+	s := strconv.FormatInt(n, 10)
+	for i := len(s) - 3; i > 0 && s[i-1] != '-'; i -= 3 {
+		s = s[:i] + "," + s[i:]
+	}
+	if n == 1 {
+		return s + " call"
+	}
+	return s + " calls"
 }
 
 // reportEvidence is a Bayes factor with two decimals under 100, whole up to a million, else with four

@@ -21,6 +21,8 @@ describe('budgets: words', () => {
       split_by: ['tenant', 'vendor'],
     })).toBe('vendor fake-a, tenant t-1, payer tenant, not vendor fake-b, not model large-1, each tenant and vendor');
     expect(scopeWords({ limit: 1, split_by: ['tenant'] })).toBe('each tenant');
+    expect(scopeWords({ limit: 1, match: { caller: ['ci-bot'] }, exclude: { caller: ['nightly-job'] } }))
+      .toBe('caller ci-bot, not caller nightly-job');
   });
 
   it('says the window, with a time zone other than UTC', () => {

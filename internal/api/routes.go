@@ -41,6 +41,10 @@ func (a *API) Routes() []Route {
 
 		{"POST /admin/v1/objects/{kind}/{name}/revert", core.RoleChange, FormatAdmin, a.revertObject},
 
+		{"POST /admin/v1/models/{name}/duplicate", core.RoleChange, FormatAdmin, a.duplicateModel},
+
+		{"GET /admin/v1/objects/{kind}/{name}/references", core.RoleRead, FormatAdmin, a.objectReferences},
+
 		{"GET /admin/v1/changes", core.RoleRead, FormatAdmin, a.listChanges},
 
 		{"POST /admin/v1/changes/{id}/revert", core.RoleChange, FormatAdmin, a.revertChange},
@@ -269,6 +273,7 @@ func (a *API) Routes() []Route {
 		{"GET /admin/v1/eval/runs/{id}/results/{case}", core.RoleRead, FormatAdmin, a.explainResult},
 		{"GET /admin/v1/eval/runs/{id}/diff", core.RoleRead, FormatAdmin, a.diffRun},
 		{"GET /admin/v1/eval/runs/{id}/gate", core.RoleRead, FormatAdmin, a.gateRun},
+		{"GET /admin/v1/eval/runs/{id}/checks", core.RoleRead, FormatAdmin, a.runChecks},
 		{"POST /admin/v1/eval/runs/{id}/rescore", core.RoleChange, FormatAdmin, a.rescoreRun},
 		{"POST /admin/v1/eval/runs/{id}/results", core.RoleChange, FormatAdmin, a.postResults},
 		{"POST /admin/v1/eval/runs/{id}/finish", core.RoleChange, FormatAdmin, a.finishRun},
@@ -278,6 +283,7 @@ func (a *API) Routes() []Route {
 		{"POST /admin/v1/eval/import/langfuse", core.RoleAdmin, FormatAdmin, a.importLangfuse},
 		{"GET /admin/v1/eval/judges/{name}", core.RoleRead, FormatAdmin, a.getJudge},
 		{"GET /admin/v1/eval/judges/{name}/calibration", core.RoleRead, FormatAdmin, a.getCalibration},
+		{"GET /admin/v1/eval/judges/{name}/verdicts", core.RoleRead, FormatAdmin, a.listJudgeVerdicts},
 		{"POST /admin/v1/eval/judges/{name}/calibrate", core.RoleChange, FormatAdmin, a.calibrateJudge},
 		{"GET /admin/v1/eval/labels", core.RoleRead, FormatAdmin, a.listLabelQueues},
 		{"POST /admin/v1/eval/labels/enqueue", core.RoleChange, FormatAdmin, a.enqueueLabels},
@@ -438,6 +444,11 @@ func (a *API) Routes() []Route {
 		{"GET /admin/v1/catalog/drift", core.RoleRead, FormatAdmin, a.catalogDrift},
 
 		{"POST /admin/v1/catalog/models/{lab}/{model}/import", core.RoleChange, FormatAdmin, a.importCatalogModel},
+
+		// upstream: what a vendor lists, and models added from it; handlers in internal/api/upstream.go.
+		{"GET /admin/v1/upstream/vendors/{name}/models", core.RoleRead, FormatAdmin, a.upstreamVendorModels},
+
+		{"POST /admin/v1/upstream/vendors/{name}/models", core.RoleChange, FormatAdmin, a.addVendorModels},
 
 		// cache: the response cache and cache prediction.
 		{"GET /admin/v1/cache/stats", core.RoleRead, FormatAdmin, a.cacheStats},

@@ -275,7 +275,7 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 		// snapshot it resolved on, without a key it found revoked.
 		snap, res.Resolved, err = a.resolveLive(rctx, snap, core.ResolveInput{
 			Project: project, Operation: in.Operation, RequestedModel: in.Model, Type: in.Type,
-			Tenant: in.Tenant, Entity: in.Entity, UnitKey: in.Unit, Lane: in.Lane,
+			Tenant: in.Tenant, Caller: in.Principal.Name, Entity: in.Entity, UnitKey: in.Unit, Lane: in.Lane,
 			Variant: in.Variant, Override: in.Override,
 			Privacy: privacy, Pick: in.Pick,
 		})
@@ -292,7 +292,7 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 	var base core.Request
 	var req *core.Request // the request as it will be sent, before the per-target thinking map; nil for a call Do makes
 	var asked core.ThinkingLevel
-	h := core.RouteHints{SessionID: in.Session, CallID: res.CallID, Tenant: in.Tenant, Entity: in.Entity, UnitKey: in.Unit}
+	h := core.RouteHints{SessionID: in.Session, CallID: res.CallID, Tenant: in.Tenant, Caller: in.Principal.Name, Entity: in.Entity, UnitKey: in.Unit}
 	if in.DeadlineMS > 0 && !in.batchDeadline { // a reserve for the route's last tier is kept only from a deadline the call set
 		reserve := int64(rs.Model.ReserveMS)
 		if in.ReserveMS != nil {
@@ -477,7 +477,7 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 			}
 		}
 		adm := a.p.Admitter.Admit(ctx, core.AdmitInput{CallID: res.CallID, Project: project, Tenant: in.Tenant,
-			Entity: in.Entity, UnitKey: in.Unit, Run: in.Run, Resolved: rs, Target: t, Request: sent,
+			Caller: in.Principal.Name, Entity: in.Entity, UnitKey: in.Unit, Run: in.Run, Resolved: rs, Target: t, Request: sent,
 			InputTokens: h.InputTokens, MaxTokens: maxTokens, HoldFor: in.HoldFor})
 		att.Budget = adm.Budget
 		if adm.Refused != nil {

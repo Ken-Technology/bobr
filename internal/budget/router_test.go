@@ -259,7 +259,7 @@ func TestExemptionEnds(t *testing.T) {
 	e.spend(t, "op-cap", map[string]float64{"": 2})
 	r := e.resolved(t) // the clock is at T - 1s
 
-	p, err := e.s.planRoute(e.snap(t), r, "", e.clock.Now())
+	p, err := e.s.planRoute(e.snap(t), r, "", "", e.clock.Now())
 	if err != nil || p.Mark != nil || p.Block != nil || len(p.Cover) != 0 || !slices.Equal(p.Exempt, []string{"op-cap"}) {
 		t.Fatalf("at T - 1s: plan %+v %v, want no mark, no block and exempt [op-cap]", p, err)
 	}
@@ -285,13 +285,13 @@ func TestExemptionEnds(t *testing.T) {
 	// Another model is not exempt.
 	other := e.resolved(t)
 	other.ModelName = "small-2"
-	if p, err := e.s.planRoute(e.snap(t), other, "", e.clock.Now()); err != nil || p.Block == nil || len(p.Exempt) != 0 {
+	if p, err := e.s.planRoute(e.snap(t), other, "", "", e.clock.Now()); err != nil || p.Block == nil || len(p.Exempt) != 0 {
 		t.Errorf("small-2 at T - 1s: plan %+v %v, want a block", p, err)
 	}
 
 	e.clock.add(2 * time.Second) // T + 1s
 	e.spend(t, "op-cap", map[string]float64{"": 2})
-	p, err = e.s.planRoute(e.snap(t), r, "", e.clock.Now())
+	p, err = e.s.planRoute(e.snap(t), r, "", "", e.clock.Now())
 	if err != nil || p.Block == nil || p.Mark == nil || p.Mark.Action != core.BudgetBlocked || p.Mark.Budget != "op-cap" || len(p.Exempt) != 0 {
 		t.Fatalf("at T + 1s: plan %+v %v, want blocked by op-cap", p, err)
 	}
@@ -307,7 +307,7 @@ func TestPlanRouteCover(t *testing.T) {
 	e.spend(t, "op-2", map[string]float64{"": 6})
 	e.spend(t, "a-1", map[string]float64{"": 1})
 	r := e.resolved(t)
-	p, err := e.s.planRoute(e.snap(t), r, "", e.clock.Now())
+	p, err := e.s.planRoute(e.snap(t), r, "", "", e.clock.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -332,7 +332,7 @@ func TestPlanRouteCover(t *testing.T) {
 		return nil
 	}
 	t.Cleanup(func() { testPlanHook = nil })
-	p, err = e.s.planRoute(e.snap(t), r, "", e.clock.Now())
+	p, err = e.s.planRoute(e.snap(t), r, "", "", e.clock.Now())
 	if err != nil || p.Mark == nil || p.Mark.Action != core.BudgetOver || p.Mark.Budget != "op-1" || len(p.Cover) != 0 {
 		t.Fatalf("with op-2 unreadable: %+v %v, want over by op-1 and no cover", p, err)
 	}

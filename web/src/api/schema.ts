@@ -211,6 +211,68 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/models/{name}/duplicate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add a model copied from another
+         * @description Adds model `to` with this model's route, limits, prices,
+         *     capabilities, types, family and reserve. Its aliases are not copied.
+         *     `catalog` sets the new model's catalog identity. `vendor_models` sets
+         *     the new model's id at each vendor; an entry whose id was this model's
+         *     own name gets the new name, and any other keeps its id with a warning.
+         *     A duplicate never overwrites: an existing `to` answers `conflict`.
+         *     With `dry_run=true`, nothing is written.
+         */
+        post: operations["duplicateModel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/objects/{kind}/{name}/references": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: components["parameters"]["Kind"];
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        /**
+         * List where an object is used
+         * @description Every field of the project's live objects that names this object,
+         *     sorted by `id`: the operations, variants, overrides, group and project
+         *     defaults, pick lists, budgets, rate limits, families, judges, suites,
+         *     experiments and model routes that name it, and for the settings object
+         *     each alert channel. A model-name field may hold a model or a family,
+         *     so it is listed for both. A project or group default model lists, in
+         *     `follows`, the operations that take it. An object that does not exist
+         *     answers `not_found`; the settings object always exists. Fields held
+         *     outside registry objects (stored picks, tenant keys, key grants,
+         *     secrets) are not listed.
+         */
+        get: operations["listObjectReferences"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/changes": {
         parameters: {
             query?: never;
@@ -576,7 +638,8 @@ export interface paths {
         /**
          * The config a call with these inputs would run with, for SDKs
          * @description The query holds what a call would say about itself (`ResolveInput`).
-         *     `vendors` holds the adapter, base URL, key header and max tokens field
+         *     The key that asks is the call's caller, so a budget on that caller
+         *     applies as it would to the key's own call. `vendors` holds the adapter, base URL, key header and max tokens field
          *     of every vendor on the model's route, never a key reference or headers,
          *     so an SDK can call the first vendor directly when the gateway is down.
          */
@@ -1643,6 +1706,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/eval/runs/{id}/checks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The run's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Get an eval run's results by check
+         * @description For each check and each candidate, the cases it scored, the cases that passed (a case's value, the mean
+         *     over its scored repeats, at least the suite's `item_pass`), the cases with a grader error, and the mean of
+         *     the case values. The suite's checks come first in suite order, a judge's criteria in its rubric's order,
+         *     then every other score on the run's results - people's labels, an app's scores, imported ones. Held-out
+         *     cases count like the others; the answer names no case.
+         */
+        get: operations["getRunChecks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/eval/runs/{id}/rescore": {
         parameters: {
             query?: never;
@@ -1824,6 +1914,32 @@ export interface paths {
         };
         /** Get a judge's status and calibrations */
         get: operations["getCalibration"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/eval/judges/{name}/verdicts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The judge's name. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * List a judge's recent verdicts
+         * @description One judge version's scores across every run, newest first, each with its run, case, choice, reason and the
+         *     first line of the answer it judged. The version is the judge's current one unless `version` names another.
+         *     A verdict on a held-out case has `held_out: true`; for a `read` or `change` key it also has no `case`,
+         *     `call`, `reason` or `answer`.
+         */
+        get: operations["listJudgeVerdicts"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2727,6 +2843,37 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/upstream/vendors/{name}/models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        /**
+         * What a vendor lists, and where the project stands with each id
+         * @description Needs the `read` role. One row per id the vendor lists or listed. `status` is the first that holds: `gone`,
+         *     `retiring` (a retire date today or later), `price_changed` (a model sends it here at another price),
+         *     `in_use`, `new` (first listed in the last 7 days), `available`.
+         */
+        get: operations["upstreamVendorModels"];
+        put?: never;
+        /**
+         * Add models to the project from ids a vendor lists
+         * @description Needs the `change` role. One model per id, written create only, all or none. With `from`, a copy of that
+         *     model sending the id here (no aliases, no family); else built from the catalog. A price copied from `from`
+         *     is `carried` and `price_confirmed` false. With no note, the change says `add small-1-1214 from fake-a`.
+         */
+        post: operations["addVendorModels"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/catalog/families/{lab}/{line}": {
         parameters: {
             query?: never;
@@ -2762,7 +2909,9 @@ export interface paths {
         /**
          * The catalog's sources, their settings and their fetch state
          * @description Needs the `read` role. Lists the built-in sources and every source a
-         *     `catalog_source` object of the catalog admin project adds.
+         *     `catalog_source` object of the catalog admin project adds. The
+         *     `vendors` source's entry lists each vendor of the caller's project
+         *     it lists, with how that vendor's own list went.
          */
         get: operations["catalogSources"];
         put?: never;
@@ -5962,6 +6111,38 @@ export interface components {
             updated_at: string;
             updated_by: string;
         };
+        /** @description Where an object is used. */
+        ReferenceList: {
+            references: components["schemas"]["Reference"][];
+        };
+        /** @description One field of a live object that names another object. */
+        Reference: {
+            /** @description "<kind>/<name>#<json pointer>", like "operation/support.reply#/settings/model". */
+            id: string;
+            kind: components["schemas"]["ObjectKind"];
+            /** @description The object that holds the reference. */
+            name: string;
+            /** @description An RFC 6901 pointer into that object's spec. */
+            path: string;
+            /** @description The field in words, like "variant b model" or "match models". */
+            field: string;
+            /**
+             * @description What the field is, as a stable code: `model`, `pick`,
+             *     `vendor_order`, `prompt_binding` (a settings block's fields);
+             *     `budget_model`, `group` (an operation's); `budget_match`,
+             *     `budget_exclude`, `budget_switch_to`, `budget_exempt` (a
+             *     budget's); `rate_limit_match`, `rate_limit_exclude`;
+             *     `family_current`; `judge_model`, `judge_rubric`; `route`,
+             *     `route_rate_limit` (a model's route); `override_operation`,
+             *     `override_group`; `experiment_operation`; `suite_operation`,
+             *     `suite_dataset`, `suite_judge`; `admin_only` (the settings
+             *     object's admin_only list); `alert_channel` (an alert's notify
+             *     channel, a use of the settings object).
+             */
+            role: string;
+            /** @description On a project or group default model, "operation/<name>" of each operation that takes it, sorted. */
+            follows?: string[];
+        };
         /** @description An object that is already deleted, as a revert that has nothing to delete answers it. */
         DeletedObject: {
             project: string;
@@ -6021,9 +6202,47 @@ export interface components {
             /** @description Who first made the version. Absent when unknown. */
             origin_by?: string;
             /**
+             * Format: int64
+             * @description The change set this change belongs to: one write that changed two
+             *     or more objects together. History lists a set as one entry, and
+             *     one undo reverts all of it. Absent on a change made alone.
+             */
+            change_set?: number;
+            /** @description The object's name before this change, when the change renamed it. Absent otherwise. */
+            renamed_from?: string;
+            /**
              * Format: date-time
              * @description When bobr wrote the change, also when it has an `origin_at`.
              */
+            created_at: string;
+        };
+        /**
+         * @description One bulk edit: the changes one write made together, all of them or
+         *     none. A write that changes fewer than two objects makes no set.
+         */
+        ChangeSet: {
+            /**
+             * Format: int64
+             * @description 0 on a dry run.
+             */
+            id: number;
+            project: string;
+            /** @description What the set does, like "Edit 5 operations". The caller's title when it gave one. */
+            title: string;
+            /** @description The note of the write (X-Bobr-Reason); "" when none was given. */
+            note: string;
+            actor: string;
+            /** @enum {string} */
+            actor_kind: "key" | "user" | "system";
+            on_behalf_of?: string;
+            /**
+             * Format: int64
+             * @description The change set this one undoes.
+             */
+            revert_of?: number;
+            /** @description How many changes the set holds. */
+            size: number;
+            /** Format: date-time */
             created_at: string;
         };
         /** @description Where and how to reach a vendor's API. */
@@ -7881,6 +8100,8 @@ export interface components {
             models?: {
                 [key: string]: number;
             };
+            /** @description The arm's calls grouped by what they sent, most calls first. Absent on a report stored before it was recorded. */
+            sent?: components["schemas"]["ArmSent"][];
             /** @description Treatments only. */
             extra_cost_per_day_usd?: number;
         };
@@ -8042,9 +8263,56 @@ export interface components {
             metrics: components["schemas"]["MetricResult"][];
             guardrails?: components["schemas"]["GuardrailResult"][];
             verdict: components["schemas"]["Verdict"];
+            result?: components["schemas"]["ExperimentResult"];
             events?: components["schemas"]["PhaseEvent"][];
             replay?: components["schemas"]["ReplaySummary"];
             alerts?: components["schemas"]["ReportAlert"][];
+        };
+        /**
+         * @description A report's result in one sentence, with the numbers the sentence reads - the verdict's status, the arm it
+         *     is about and that arm's change against the control. Worked out at every read of the report, so a stored
+         *     report has one too; it is never stored.
+         */
+        ExperimentResult: {
+            /**
+             * @description The verdict's status.
+             * @enum {string}
+             */
+            status: "untrustworthy" | "guardrail" | "better" | "worse" | "equivalent" | "undecided" | "no_control";
+            winner?: string;
+            control: string;
+            /** @description The treatment the sentence is about - the winner, else the first treatment on the primary metric, or the arm of a broken guardrail. */
+            arm?: string;
+            /** @description The primary metric, or the broken guardrail's metric. */
+            metric?: string;
+            /** @description The arm's value minus the control's. */
+            change?: number;
+            low?: number;
+            high?: number;
+            /** @description The arm's value over the control's, minus 1. */
+            relative?: number;
+            relative_low?: number;
+            relative_high?: number;
+            /**
+             * Format: int64
+             * @description The units per arm that would settle an undecided arm.
+             */
+            units_needed?: number;
+            /** @description The result in words, as the CLI prints it first. */
+            sentence: string;
+        };
+        /** @description One group of an arm's calls by what they sent - the model, thinking level and prompt version of each call's last attempt. */
+        ArmSent: {
+            model: string;
+            thinking?: components["schemas"]["ThinkingLevel"];
+            prompt?: string;
+            /**
+             * Format: int64
+             * @description 0 for a draft.
+             */
+            prompt_version?: number;
+            /** Format: int64 */
+            calls: number;
         };
         /** @description One hour's stored value of one metric. */
         ReportPoint: {
@@ -10905,6 +11173,31 @@ export interface components {
             last_status: "" | "running" | "ok" | "failed" | "guarded" | "dry_run" | "not_modified";
             /** @description Empty when it runs; else `offline`, `disabled`, or another reason it does not. */
             skipped: string;
+            /**
+             * @description On the `vendors` source only: each vendor of the caller's project
+             *     that it lists, by name, with how that vendor's own list went.
+             */
+            vendors?: components["schemas"]["CatalogVendorListState"][];
+        };
+        /** @description How one vendor's own model list went in the `vendors` source. */
+        CatalogVendorListState: {
+            vendor: string;
+            /**
+             * Format: date-time
+             * @description When its list was last tried (that run's start); absent when never.
+             */
+            last_run?: string;
+            /**
+             * Format: date-time
+             * @description When it last listed; absent when never.
+             */
+            last_ok_at?: string;
+            /** @description Failed lists in a row. */
+            failures: number;
+            /** @description Why its last list failed; empty when it listed. */
+            last_error: string;
+            /** @description The ids it lists now (its listings not gone). */
+            listed: number;
         };
         CatalogSourceList: {
             sources: components["schemas"]["CatalogSourceInfo"][];
@@ -10934,6 +11227,43 @@ export interface components {
         };
         ListingList: {
             listings: components["schemas"]["Listing"][];
+        };
+        /** @description One id a vendor lists or listed, and where the project stands with it. */
+        VendorListedModel: {
+            id: string;
+            /** @description The first model, by name, whose route sends this id at the vendor; empty when none. */
+            model: string;
+            /** @enum {string} */
+            status: "new" | "in_use" | "available" | "price_changed" | "retiring" | "gone";
+            /** Format: date-time */
+            first_seen: string;
+            /** @description The catalog offer's price at the vendor's catalog provider; null when none. */
+            price: components["schemas"]["Price"] | null;
+            context_window: number;
+        };
+        VendorListedModelList: {
+            vendor: string;
+            /** Format: date-time */
+            listed_at: string | null;
+            models: components["schemas"]["VendorListedModel"][];
+        };
+        AddVendorModelsRequest: {
+            models: {
+                id: string;
+                /** @description The new model's name. Empty makes one from the id, else `<name>-<vendor>` when taken. */
+                name?: string;
+                /** @description A model to copy. Empty builds the model from the catalog. */
+                from?: string;
+            }[];
+        };
+        AddVendorModelsResult: {
+            created: {
+                name: string;
+                vendor_model: string;
+                price_confirmed: boolean;
+            }[];
+            changes: components["schemas"]["Change"][];
+            warnings?: components["schemas"]["ReloadWarnings"];
         };
         ReviewList: {
             items: components["schemas"]["ReviewItem"][];
@@ -11101,6 +11431,13 @@ export interface components {
             tenant?: string[];
             /** @description Who paid the call, the values of the call row's `payer`. */
             payer?: ("operator" | "tenant")[];
+            /**
+             * @description The key or person that made the call: an API key's name, or a
+             *     person's email when they call from the app. Each at most 128
+             *     printable characters, with no comma. A caller is not a bobr
+             *     object, so it is not checked to exist.
+             */
+            caller?: string[];
         };
         /**
          * @description A budget object: a cap on what one slice of traffic spends, per
@@ -12519,7 +12856,7 @@ export interface components {
             split: components["schemas"]["EvalSplit"];
             /** @description Distinct cases with a result in this run. */
             cases: number;
-            /** @description Cases in the dataset at `dataset_as_of`, every split. Absent with no dataset. */
+            /** @description Cases in the dataset at `dataset_as_of`, every split. Absent with no dataset, or when the dataset was deleted since. */
             dataset_cases?: number;
             sample_n?: number;
             repeats: number;
@@ -12669,6 +13006,38 @@ export interface components {
             latency_p50_ms: number;
             /** Format: int64 */
             latency_p95_ms: number;
+        };
+        /** @description A run's results by check - the answer of `GET /admin/v1/eval/runs/{id}/checks`. */
+        RunCheckResults: {
+            run: string;
+            /** @description The value a case needs on a check to pass - the suite's item_pass, 0.5 by default. */
+            item_pass: number;
+            checks: components["schemas"]["RunCheckRow"][];
+        };
+        /**
+         * @description One check - a scorer, one criterion of a judge, people's labels or an app's scores - with one side per
+         *     candidate in the run's order.
+         */
+        RunCheckRow: {
+            /** @description The scorer's name; for people's labels, the rubric's. */
+            name: string;
+            /** @description The criterion of a judge or a rubric; absent on a code check. */
+            criterion?: string;
+            /** @enum {string} */
+            kind: "code" | "judge" | "people" | "feedback" | "imported";
+            sides: components["schemas"]["RunCheckSide"][];
+        };
+        /** @description One candidate's numbers on one check. */
+        RunCheckSide: {
+            candidate: string;
+            /** @description The cases with a scored value on this check. */
+            cases: number;
+            /** @description The cases whose value, the mean over their scored repeats, is at least item_pass. */
+            passed: number;
+            /** @description The cases with a grader error on this check in any repeat. */
+            errors: number;
+            /** @description The mean of the case values; null when no case scored. */
+            mean: number | null;
         };
         /** @description The candidate minus the baseline over the cases both scored, with a 95% interval. */
         PairedDiff: {
@@ -12910,6 +13279,43 @@ export interface components {
             runs: components["schemas"]["EvalRun"][];
             /** @description Pass as `cursor` for the next page; absent on the last. */
             next_cursor?: string;
+        };
+        /** @description A page of one judge version's verdicts, newest first. */
+        JudgeVerdicts: {
+            judge: string;
+            /**
+             * Format: int64
+             * @description The judge version read.
+             */
+            version: number;
+            verdicts: components["schemas"]["JudgeVerdict"][];
+            /** @description Pass as `cursor` for the next page; absent on the last. */
+            next_cursor?: string;
+        };
+        /** @description One score a judge gave. */
+        JudgeVerdict: {
+            /** Format: date-time */
+            at: string;
+            /**
+             * Format: int64
+             * @description The judge version that gave it.
+             */
+            version: number;
+            run?: string;
+            /** @description Absent on a score on no result, and on a held-out case for a caller that may not see it. */
+            case?: string;
+            candidate?: string;
+            call?: string;
+            criterion?: string;
+            choice?: string;
+            value?: number;
+            state: components["schemas"]["ScoreState"];
+            /** @description The judge's reason. */
+            reason?: string;
+            /** @description The first line of the answer it judged; absent once the output expired. */
+            answer?: string;
+            /** @description The case is held out. */
+            held_out?: boolean;
         };
         ResultList: {
             results: components["schemas"]["EvalResult"][];
@@ -15461,6 +15867,89 @@ export interface operations {
             409: components["responses"]["Conflict"];
         };
     };
+    duplicateModel: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path: {
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The new model's name. */
+                    to: string;
+                    /** @description The new model's catalog identity, like "acme/large-1". Left out, the source's. */
+                    catalog?: string;
+                    /** @description Vendor name to the new model's id at that vendor. Each vendor must be in the route, and each id not empty. */
+                    vendor_models?: {
+                        [key: string]: string;
+                    };
+                };
+            };
+        };
+        responses: {
+            /** @description The new model and its change; `warnings` holds each id kept and a catalog change to check. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WriteResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    listObjectReferences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: components["parameters"]["Kind"];
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The references, empty when nothing names the object. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReferenceList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
     listChanges: {
         parameters: {
             query?: {
@@ -16013,8 +16502,8 @@ export interface operations {
     getSpend: {
         parameters: {
             query?: {
-                /** @description The dimension each row sums. For `day`, the key is the UTC date as YYYY-MM-DD. For `tier`, the key is the tier number, 0 for the first tier. For `run`, `experiment` and `tenant`, rows without one sum under an empty key. */
-                by?: "group" | "operation" | "model" | "vendor" | "tier" | "status" | "day" | "run" | "lane" | "experiment" | "source" | "variant" | "payer" | "tenant";
+                /** @description The dimension each row sums. For `day`, the key is the UTC date as YYYY-MM-DD. For `tier`, the key is the tier number, 0 for the first tier. For `run`, `experiment`, `tenant` and `caller`, rows without one sum under an empty key. */
+                by?: "group" | "operation" | "model" | "vendor" | "tier" | "status" | "day" | "run" | "lane" | "experiment" | "source" | "variant" | "payer" | "tenant" | "caller";
                 /** @description Split every row by UTC day and set its `day`. Not allowed with `by=day` (`invalid`). */
                 interval?: "day";
                 /** @description Only rows that started at or after this time. */
@@ -16035,6 +16524,8 @@ export interface operations {
                 payer?: "operator" | "tenant";
                 /** @description Only calls of this tenant. */
                 tenant?: string;
+                /** @description Only calls of this caller, the key or person that made them. */
+                caller?: string;
                 /** @description The keys kept, the costliest first; the rest is the others row. Not used with `by=day`. */
                 limit?: number;
             };
@@ -18892,6 +19383,32 @@ export interface operations {
             404: components["responses"]["NotFound"];
         };
     };
+    getRunChecks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The run's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The run's results by check. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunCheckResults"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
     rescoreRun: {
         parameters: {
             query?: never;
@@ -19130,6 +19647,40 @@ export interface operations {
                     "application/json": components["schemas"]["CalibrationAnswer"];
                 };
             };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listJudgeVerdicts: {
+        parameters: {
+            query?: {
+                /** @description The judge version to read. Default the judge's current version. */
+                version?: number;
+                /** @description Answer the verdicts older than this one; the `next_cursor` of the page before. */
+                cursor?: string;
+                /** @description Page size. Default 20, max 100. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The judge's name. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of the judge version's verdicts. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JudgeVerdicts"];
+                };
+            };
+            400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
@@ -20681,6 +21232,76 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WriteResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    upstreamVendorModels: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The vendor's ids. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VendorListedModelList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    addVendorModels: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header?: {
+                /** @description An optional note on each change, at most 1,000 bytes. */
+                "X-Bobr-Reason"?: string;
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path: {
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddVendorModelsRequest"];
+            };
+        };
+        responses: {
+            /** @description The models built, and their changes. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddVendorModelsResult"];
                 };
             };
             400: components["responses"]["Invalid"];

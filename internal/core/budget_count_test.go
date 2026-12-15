@@ -286,3 +286,12 @@ func TestRowAmount(t *testing.T) {
 		}
 	}
 }
+
+// TestCountHashKeepsScopes pins the hash of a spec that sets match and exclude fields, as it was before the
+// caller field: a new scope field must not recount any existing budget.
+func TestCountHashKeepsScopes(t *testing.T) {
+	s := countSpec(t, `{"limit":5,"match":{"vendor":["fake-a"],"tenant":["t-acme"]},"exclude":{"model":["small-1"]}}`)
+	if got, want := s.CountHash(), "329e87dddc0739ca3d89cbccc754860add45773c3e4510b8259dabc58ca10f09"; got != want {
+		t.Fatalf("hash %s, want %s", got, want)
+	}
+}

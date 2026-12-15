@@ -405,6 +405,32 @@ bobr set operation support.triage --patch '{"settings": {"max_tokens": 128}}' --
 
 `bobr member set ana@example.com --role admin --note "first admin"` lets a person (or, with `@example.com`, everyone of a domain) sign in to the web app with a role; `member delete` and `member list` remove and show them.
 
+### Where an object is used
+
+Before you replace, rename or delete an object, `bobr refs <kind> <name>` lists every field of another object that names it: which object, the field in words, and the field's id, `<kind>/<name>#<pointer>`, where the pointer (RFC 6901) is the field's place in that object's spec. A model name may be a model or a family, so `refs model` and `refs family` both list it. A project or group default model also lists, under the table, the operations that take it. For `settings` the name is `project`, and it can be left out; its uses are the alerts' notify channels. Fields held outside registry objects, such as stored picks, tenant keys and secrets, are not listed. It is a read, and an MCP tool, `refs`, with `kind` and `name`; the API route is `GET /admin/v1/objects/{kind}/{name}/references`.
+
+On the demo, only `support.triage` names `small-1`:
+
+```sh test
+bobr refs model small-1
+```
+
+```text output
+OBJECT                    FIELD  ID
+operation support.triage  model  operation/support.triage#/settings/model
+```
+
+When a group sets the model, the operations of the group that set none follow it:
+
+```text
+OBJECT                   FIELD         ID
+group support            model         group/support#/settings/model
+operation support.reply  budget model  operation/support.reply#/budget_model
+follow group support's model: operation support.classify
+```
+
+When nothing names the object, it prints one line, `nothing names <kind> <name>`, such as `nothing names budget team-cap`.
+
 ## Batch jobs
 
 A batch job runs one operation on many rows by a deadline, each row on the cheapest lane (`sync`, `flex` or a vendor's `batch` API) that meets it; [Batch jobs](batch.md) explains lanes, deadlines and escalation. Every batch command but `batch submit` is one request and an MCP tool of its words joined by `_` (`batch_create`, `batch_add`, `batch_start`, `batch_close`, `batch_cancel`, `batch_list`, `batch_show`, `batch_results`, `batch_plan`, `batch_explain`, `batch_targets`, `batch_repoll`). A job is not registry config, so the job commands are not audited writes: they take no `--dry-run`, and the `--reason` of `batch cancel` is stored on the job, not on an audit change. `batch repoll` is the one exception: it takes an optional `--note`, `--on-behalf-of` and `--dry-run`, and stores the note and `--on-behalf-of` on the job's `repoll` event, not on an audit change.
@@ -475,6 +501,8 @@ bobr model lane add small-1 --vendor fake-a --lane batch --tier 0 --price-input 
 bobr model lane remove small-1 --vendor fake-a --lane batch --note "no batch for small-1"
 ```
 
+`bobr model duplicate MODEL --to NEW` adds NEW as a copy of MODEL: its route, limits, prices and capabilities, without its aliases. `--catalog` sets NEW's catalog identity, and `--vendor-model vendor=id`, repeated for each vendor, its id at that vendor; an entry whose id was MODEL's own name gets NEW, and any other keeps its id with a warning. It needs role `change`, takes `--note`, `--on-behalf-of` and `--dry-run`, and is the MCP tool `model_duplicate`. NEW must not exist: an existing name is refused 409 `conflict`, exit 5. [Duplicate a model](concepts/models-vendors-and-routes.md#duplicate-a-model) has the details.
+
 A vendor's `batch` block, an operation's `flex` setting and the project's `batch` settings go through `get` and `set`, like any registry field: for example `bobr set vendor fake-a --patch '{"batch": {"max_active": 10, "expected_minutes": 60}}' --note "fake-a takes batches"`.
 
 ## Realtime operations
@@ -509,7 +537,7 @@ An experiment is created as a draft with the generic `bobr set experiment <name>
 | `bobr ab conclude <name>` | `--ship V`, required | ship V at 100 and every other variant at 0; the experiment cannot start again |
 | `bobr ab list` | `--op`, `--state` | the experiments with their current phase and the summary of their newest stored report; the phase reads `2 (report 1)` when that report is of an earlier phase |
 | `bobr ab show <name>` | | one experiment with every phase and its events |
-| `bobr ab report <name>` | `--phase N`, `--fresh` | the report of a phase: the newest stored one, or with `--fresh` one computed now |
+| `bobr ab report <name>` | `--phase N`, `--fresh` | the report of a phase, led by its result in one sentence and what each arm sent: the newest stored one, or with `--fresh` one computed now |
 | `bobr ab verdict <name>` | `--phase N` | CLI-only: the verdict as JSON, with the exit codes below |
 | `bobr ab history <name>` | `--metric M`, required; `--phase N` | one metric's hourly values over a phase |
 | `bobr ab plan` | `--op O --metric M --mde 0.05`, required; `--alpha` (default 0.05), `--power` (default 0.8), `--share` (default 1), `--since` (default 14d), `--variant` (default every variant), `--unit` (default unit) | the units per arm and the days a 50/50 test needs, from the operation's ledger |

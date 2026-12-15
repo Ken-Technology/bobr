@@ -34,6 +34,8 @@ var routes = []struct{ method, path, role string }{
 	{"DELETE", "/admin/v1/objects/{kind}/{name}", "change"},
 	{"PATCH", "/admin/v1/objects/{kind}/{name}", "change"},
 	{"POST", "/admin/v1/objects/{kind}/{name}/revert", "change"},
+	{"POST", "/admin/v1/models/{name}/duplicate", "change"},
+	{"GET", "/admin/v1/objects/{kind}/{name}/references", "read"},
 	{"GET", "/admin/v1/changes", "read"},
 	{"POST", "/admin/v1/changes/{id}/revert", "change"},
 	{"PATCH", "/admin/v1/changes/{id}/origin", "admin"},
@@ -160,6 +162,7 @@ var routes = []struct{ method, path, role string }{
 	{"GET", "/admin/v1/eval/runs/{id}/results/{case}", "read"},
 	{"GET", "/admin/v1/eval/runs/{id}/diff", "read"},
 	{"GET", "/admin/v1/eval/runs/{id}/gate", "read"},
+	{"GET", "/admin/v1/eval/runs/{id}/checks", "read"},
 	{"POST", "/admin/v1/eval/runs/{id}/rescore", "change"},
 	{"POST", "/admin/v1/eval/runs/{id}/results", "change"},
 	{"POST", "/admin/v1/eval/runs/{id}/finish", "change"},
@@ -169,6 +172,7 @@ var routes = []struct{ method, path, role string }{
 	{"POST", "/admin/v1/eval/import/langfuse", "admin"},
 	{"GET", "/admin/v1/eval/judges/{name}", "read"},
 	{"GET", "/admin/v1/eval/judges/{name}/calibration", "read"},
+	{"GET", "/admin/v1/eval/judges/{name}/verdicts", "read"},
 	{"POST", "/admin/v1/eval/judges/{name}/calibrate", "change"},
 	{"GET", "/admin/v1/eval/labels", "read"},
 	{"POST", "/admin/v1/eval/labels/enqueue", "change"},
@@ -225,6 +229,10 @@ var routes = []struct{ method, path, role string }{
 	{"GET", "/admin/v1/catalog/retiring", "read"},
 	{"GET", "/admin/v1/catalog/drift", "read"},
 	{"POST", "/admin/v1/catalog/models/{lab}/{model}/import", "change"},
+
+	// upstream:
+	{"GET", "/admin/v1/upstream/vendors/{name}/models", "read"},
+	{"POST", "/admin/v1/upstream/vendors/{name}/models", "change"},
 
 	// adapters:
 	{"POST", "/v1/evaluations", "call"},
@@ -313,7 +321,7 @@ var routes = []struct{ method, path, role string }{
 
 // coreSchemas maps each component schema named after a core struct to that struct.
 var coreSchemas = map[string]any{
-	"Object": core.Object{}, "Change": core.Change{},
+	"Object": core.Object{}, "Change": core.Change{}, "ChangeSet": core.ChangeSet{},
 	"VendorSpec": core.VendorSpec{}, "Price": core.Price{}, "Capabilities": core.Capabilities{},
 	"Limits": core.Limits{}, "RouteVendor": core.RouteVendor{}, "Tier": core.Tier{}, "ModelSpec": core.ModelSpec{},
 	"CachePolicy": core.CachePolicy{}, "PromptRef": core.PromptRef{}, "Settings": core.Settings{},
@@ -406,10 +414,12 @@ var coreSchemas = map[string]any{
 	"CandidateRan": core.CandidateRan{}, "RunVerdict": core.RunVerdict{}, "VerdictReason": core.VerdictReason{},
 	"RunTested": core.RunTested{}, "RunCheck": core.RunCheck{}, "RunSide": core.RunSide{},
 	"PairedDiff": core.PairedDiff{}, "Flip": core.Flip{}, "PairwiseSummary": core.PairwiseSummary{}, "Funnel": core.Funnel{},
+	"RunCheckResults": core.RunCheckResults{}, "RunCheckRow": core.RunCheckRow{}, "RunCheckSide": core.RunCheckSide{},
 	"GateDecision": core.GateDecision{}, "LabelItem": core.LabelItem{}, "LabelQueue": core.LabelQueue{},
 	"LabelTask": core.LabelTask{}, "Calibration": core.Calibration{}, "CalibrationMetrics": core.CalibrationMetrics{},
 	"CriterionMetrics": core.CriterionMetrics{}, "CalibrationBias": core.CalibrationBias{},
 	"CalibrationDev": core.CalibrationDev{},
+	"JudgeVerdicts":  core.JudgeVerdicts{}, "JudgeVerdict": core.JudgeVerdict{},
 
 	// ab:
 	"ExperimentSpec": core.ExperimentSpec{}, "MetricRef": core.MetricRef{}, "Guardrail": core.Guardrail{},
@@ -419,6 +429,7 @@ var coreSchemas = map[string]any{
 	"ScoreDetail": core.ScoreDetail{}, "ScoreGroup": core.ScoreGroup{},
 	"Verdict": core.Verdict{}, "AlertDelivery": core.AlertDelivery{}, "ReportAlert": core.ReportAlert{},
 	"ReplaySummary": core.ReplaySummary{}, "Report": core.Report{}, "ReportPoint": core.ReportPoint{},
+	"ExperimentResult": core.ExperimentResult{}, "ArmSent": core.ArmSent{},
 	"ExperimentSummary": core.ExperimentSummary{}, "ExperimentDetail": core.ExperimentDetail{},
 	"PlanCounts": core.PlanCounts{}, "Plan": core.Plan{},
 	"ABArchiveImportResult": core.ABArchiveResult{}, "ABArchiveRowCounts": core.ABArchiveRowCounts{},
@@ -489,6 +500,9 @@ var coreSchemas = map[string]any{
 	"RouteDrop":     core.RouteDrop{},
 
 	// surfaces:
+
+	// where used:
+	"Reference": core.Reference{},
 }
 
 // coreEnums maps each component schema named after a core string type to its values.
@@ -752,6 +766,7 @@ func TestOpenAPIRouteHeaders(t *testing.T) {
 		"DELETE /admin/v1/objects/{kind}/{name}":      {core.HeaderReason, core.HeaderOnBehalf},
 		"PATCH /admin/v1/objects/{kind}/{name}":       {core.HeaderReason, core.HeaderOnBehalf},
 		"POST /admin/v1/objects/{kind}/{name}/revert": {core.HeaderReason, core.HeaderOnBehalf},
+		"POST /admin/v1/models/{name}/duplicate":      {core.HeaderReason, core.HeaderOnBehalf},
 		"POST /admin/v1/changes/{id}/revert":          {core.HeaderReason, core.HeaderOnBehalf},
 		"POST /admin/v1/apply":                        {core.HeaderReason, core.HeaderOnBehalf},
 		"POST /admin/v1/keys":                         {core.HeaderReason, core.HeaderOnBehalf},
@@ -852,8 +867,8 @@ func TestOpenAPIDryRun(t *testing.T) {
 			}
 		}
 	}
-	// Object put, patch, delete and revert, change revert, apply, key create and revoke, secret put and delete,
-	// and the vendor key rotate.
+	// Object put, patch, delete and revert, model duplicate, change revert, apply, key create and revoke, secret put
+	// and delete, and the vendor key rotate.
 	// The catalog's: sync, the source write, import, review accept and reject, family move and revert.
 	// The cache's: purge and calibrate.
 	// The budgets': recount, capacity reset, hold release, bills import.
@@ -863,8 +878,9 @@ func TestOpenAPIDryRun(t *testing.T) {
 	// The batch workstream's: chunk repoll.
 	// The evals': dataset put and delete, cases put and delete, cases from calls, dataset revert.
 	// The observability workstream's: the trace delete, cases from traces.
-	if audited != 50 {
-		t.Errorf("%d routes take %s, want 50", audited, core.HeaderReason)
+	// The upstream workstream's: models added from a vendor's list (its note is optional, but the header is listed).
+	if audited != 52 {
+		t.Errorf("%d routes take %s, want 52", audited, core.HeaderReason)
 	}
 	for _, key := range []string{"POST /admin/v1/projects", "POST /v1/ledger/calls", "POST /admin/v1/ledger/import",
 		"POST /admin/v1/budgets/{name}/recount"} {
@@ -887,7 +903,9 @@ func TestOpenAPIResolveQueryMatchesResolveInput(t *testing.T) {
 	typ := reflect.TypeOf(core.ResolveInput{})
 	for i := 0; i < typ.NumField(); i++ {
 		name := typ.Field(i).Name
-		if name == "Project" || name == "Lane" || name == "Override" { // a live call always resolves the sync lane; settings come only in a native call's body
+		// The project and the caller come from the key that asks, never the query; a live call always resolves
+		// the sync lane; settings come only in a native call's body.
+		if name == "Project" || name == "Caller" || name == "Lane" || name == "Override" {
 			continue
 		}
 		param, ok := byField[name]
