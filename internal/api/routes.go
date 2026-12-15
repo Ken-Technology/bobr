@@ -51,6 +51,10 @@ func (a *API) Routes() []Route {
 
 		{"POST /admin/v1/changes/{id}/revert", core.RoleChange, FormatAdmin, a.revertChange},
 
+		{"GET /admin/v1/change-sets", core.RoleRead, FormatAdmin, a.listChangeSets},
+
+		{"POST /admin/v1/change-sets/{id}/revert", core.RoleChange, FormatAdmin, a.revertChangeSet},
+
 		{"PATCH /admin/v1/changes/{id}/origin", core.RoleAdmin, FormatAdmin, a.setChangeOrigin},
 
 		{"GET /admin/v1/export", core.RoleRead, FormatAdmin, a.exportRegistry},
