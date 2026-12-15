@@ -125,3 +125,95 @@ describe('findReferences for the other kinds', () => {
     expect(findReferences(MORE, 'judge', 'tone')).toEqual([]);
   });
 });
+
+// internal/refs's TestFindEveryRole project, less what the demo leaves out (rate limits, alerts, a judge's rubric,
+// a suite's dataset and a spec that does not decode): every answer below is the server's, less those rows.
+const EVERY = objects({
+  model: { 'small-1': { route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'a-1' }] }, { vendors: [{ vendor: 'fake-b', vendor_model: 'b-1', rate_limit: 'entry-cap' }] }] } },
+  settings: {
+    project: {
+      defaults: { model: 'swift', vendors: ['fake-b'], prompt: { name: 'support/reply', label: 'production' }, picks: { models: [{ model: 'large-1' }, { model: 'swift' }] } },
+      admin_only: ['support', 'support.reply'],
+    },
+  },
+  group: { support: { settings: { prompt: { name: 'support/reply', label: 'latest' } } } },
+  operation: {
+    'support.reply': {
+      group: 'support', budget_model: 'swift',
+      variants: [{ name: 'b', weight: 1, settings: { vendors: ['fake-a'], prompt: { name: 'support/reply' }, picks: { models: [{ model: 'swift' }] } } }],
+    },
+  },
+  override: { t1: { tenant: 't1', group: 'support', settings: { max_tokens: 10 } } },
+  experiment: { 'reply-ab': { operation: 'support.reply', state: 'stopped' } },
+  budget: {
+    'team-cap': { match: { group: ['support'], operation: ['support.reply'] }, exclude: { model: ['swift'] }, switch_to: 'swift', exempt: [{ models: ['large-1', 'swift'] }] },
+    'vendor-cap': { match: { vendor: ['fake-a'] }, exclude: { vendor: ['fake-b'] } },
+  },
+  judge: { helpful: { rubric: 'helpful', panel: ['large-1', 'swift'] }, single: { rubric: 'helpful', model: 'swift' } },
+  suite: { 'reply-gold': { operation: 'support.reply', dataset: 'support-gold', scorers: [{ name: 'helpful', type: 'judge', judge: 'helpful' }] } },
+});
+
+describe('findReferences as the server answers', () => {
+  it.each([
+    ['group', 'support', [
+      'budget/team-cap#/match/group/0 budget_match match groups',
+      'operation/support.reply#/group group group',
+      'override/t1#/group override_group group',
+      'settings/project#/admin_only/0 admin_only admin only',
+    ]],
+    ['operation', 'support.reply', [
+      'budget/team-cap#/match/operation/0 budget_match match operations',
+      'experiment/reply-ab#/operation experiment_operation operation',
+      'settings/project#/admin_only/1 admin_only admin only',
+      'suite/reply-gold#/operation suite_operation operation',
+    ]],
+    ['vendor', 'fake-a', [
+      'budget/vendor-cap#/match/vendor/0 budget_match match vendors',
+      'model/small-1#/route/0/vendors/0/vendor route route tier 1',
+      'operation/support.reply#/variants/0/settings/vendors/0 vendor_order variant b vendor order',
+    ]],
+    ['vendor', 'fake-b', [
+      'budget/vendor-cap#/exclude/vendor/0 budget_exclude exclude vendors',
+      'model/small-1#/route/1/vendors/0/vendor route route tier 2',
+      'settings/project#/defaults/vendors/0 vendor_order default vendor order',
+    ]],
+    ['prompt', 'support/reply', [
+      'group/support#/settings/prompt/name prompt_binding prompt',
+      'operation/support.reply#/variants/0/settings/prompt/name prompt_binding variant b prompt',
+      'settings/project#/defaults/prompt/name prompt_binding default prompt',
+    ]],
+    ['prompt_labels', 'support/reply', ['settings/project#/defaults/prompt/label prompt_binding default prompt label']],
+    ['judge', 'helpful', ['suite/reply-gold#/scorers/0/judge suite_judge scorer helpful judge']],
+    // What names a model or a family reads as it did before the other kinds came.
+    ['family', 'swift', [
+      'budget/team-cap#/exclude/model/0 budget_exclude exclude models',
+      'budget/team-cap#/exempt/0/models/1 budget_exempt exempt models',
+      'budget/team-cap#/switch_to budget_switch_to switch to',
+      'judge/helpful#/panel/1 judge_model panel',
+      'judge/single#/model judge_model judge model',
+      'operation/support.reply#/budget_model budget_model budget model',
+      'operation/support.reply#/variants/0/settings/picks/models/0/model pick variant b picks',
+      'settings/project#/defaults/model model default model',
+      'settings/project#/defaults/picks/models/1/model pick default picks',
+    ]],
+    ['model', 'large-1', [
+      'budget/team-cap#/exempt/0/models/0 budget_exempt exempt models',
+      'judge/helpful#/panel/0 judge_model panel',
+      'settings/project#/defaults/picks/models/0/model pick default picks',
+    ]],
+  ])('finds what names %s %s', (kind, name, want) => {
+    expect(findReferences(EVERY, kind, name).map(line)).toEqual(want);
+  });
+
+  it('counts a value only for the kind its field names', () => {
+    // support is a group and support.reply an operation: a field that names one never names the other, or a vendor.
+    // Only admin_only, a list of operations and groups alike, counts for both, as the server reads it.
+    expect(findReferences(EVERY, 'operation', 'support').map(line)).toEqual(['settings/project#/admin_only/0 admin_only admin only']);
+    expect(findReferences(EVERY, 'group', 'support.reply').map(line)).toEqual(['settings/project#/admin_only/1 admin_only admin only']);
+    expect(findReferences(EVERY, 'vendor', 'support')).toEqual([]);
+    // A vendor's name names no model; a prompt's names no judge; a judge's names no operation.
+    expect(findReferences(EVERY, 'model', 'fake-a')).toEqual([]);
+    expect(findReferences(EVERY, 'judge', 'support/reply')).toEqual([]);
+    expect(findReferences(EVERY, 'operation', 'helpful')).toEqual([]);
+  });
+});
