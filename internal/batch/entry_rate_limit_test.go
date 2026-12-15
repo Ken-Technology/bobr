@@ -5,6 +5,7 @@ package batch_test
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -193,3 +194,83 @@ func TestExecutorEntryRateLimitHold(t *testing.T) {
 type roomyLimiter struct{ *ratelimit.Limiter }
 
 func (roomyLimiter) Room(core.EntryBucket) time.Duration { return 0 }
+
+// TestExecutorEntryRateLimitTenantBacklog: fake-a's sync entry names a rate limit at entry of one request a minute per
+// tenant, and acme has 20 rows, a backlog of 20 minutes, beside globex's 2. Acme's rows start with 90 refusals each, as
+// rows late in a backlog of more than 17 minutes would have had, 10 short of the 100 that fail a row. The rounds come
+// every 11 seconds, as the scheduler's do. After acme's minute is spent, acme's rows wait at fake-a for the bucket to
+// refill without a call, one row a minute, instead of each being refused every round until it fails; globex's rows go
+// on meanwhile. Every row is answered, and only the few rows already in flight when the minute ran out were refused.
+func TestExecutorEntryRateLimitTenantBacklog(t *testing.T) {
+	h := newExec(t, onlyARoute(""), func(p *api.Parts) { p.RateLimiter = ratelimit.New(ratelimit.Options{Clock: p.Clock}) })
+	h.srv.MustCLI(t, "set", "rate_limit", "per-entry", "--spec", `{"split_by":["tenant"],"rpm":1,"at":"entry"}`, "--reason", "r")
+	h.srv.MustCLI(t, "set", "model", "small-1", "--patch",
+		`{"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"small-1","rate_limit":"per-entry"}]}]}`, "--reason", "r")
+	var rows []string
+	for i := range 20 {
+		rows = append(rows, row(fmt.Sprintf("a%02d", i), "acme", ""))
+	}
+	rows = append(rows, row("g1", "globex", ""), row("g2", "globex", ""))
+	job := h.start(t, `{"operation":"support.reply","lanes":["sync"],"max_concurrency":4}`, rows...)
+	sqlExec(t, h.srv, `UPDATE batch_rows SET attempts = 90, attempt_log = (SELECT jsonb_agg(jsonb_build_object('attempt', i, 'lane', 'sync',
+		'status', 'refused', 'error_kind', 'limited')) FROM generate_series(1, 90) AS i) WHERE job_id = $1 AND tenant = 'acme'`, job.ID)
+
+	open := func() int {
+		return sqlInt(t, h.srv, `SELECT count(*) FROM batch_rows WHERE job_id = $1 AND state NOT IN ('succeeded', 'failed')`, job.ID)
+	}
+	for round := 0; open() > 0; round++ {
+		if round == 200 {
+			t.Fatalf("%d rows still open after 200 rounds", open())
+		}
+		h.round(t)
+		time.Sleep(20 * time.Millisecond)
+		h.nextTick()
+	}
+	h.settle(t, job.ID)
+	if n := sqlInt(t, h.srv, `SELECT count(*) FROM batch_rows WHERE job_id = $1 AND state <> 'succeeded'`, job.ID); n != 0 {
+		t.Fatalf("%d rows not answered", n)
+	}
+	if n := sqlInt(t, h.srv, `SELECT coalesce(max(attempts), 0) FROM batch_rows WHERE job_id = $1`, job.ID); n > 93 {
+		t.Fatalf("a row was refused %d times", n-90)
+	}
+	if n := sqlInt(t, h.srv, `SELECT count(*) FROM calls WHERE job_id = $1 AND status = 'refused'`, job.ID); n > 12 {
+		t.Fatalf("%d refused rows: the rows waiting for acme's bucket were refused while they waited", n)
+	}
+}
+
+// TestExecutorEntryRateLimitNoTenantBucket: under no_tenant: count, the rows with no tenant share the bucket
+// tenant=, and so one spell at the entry: once one of them was refused, the next waits without a call, while
+// globex's row, with a bucket of its own, goes on. It goes when the shared bucket refills.
+func TestExecutorEntryRateLimitNoTenantBucket(t *testing.T) {
+	h := newExec(t, onlyARoute(""), func(p *api.Parts) { p.RateLimiter = ratelimit.New(ratelimit.Options{Clock: p.Clock}) })
+	h.srv.MustCLI(t, "set", "rate_limit", "per-entry", "--spec", `{"split_by":["tenant"],"rpm":1,"no_tenant":"count","at":"entry"}`, "--reason", "r")
+	h.srv.MustCLI(t, "set", "model", "small-1", "--patch",
+		`{"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"small-1","rate_limit":"per-entry"}]}]}`, "--reason", "r")
+	job := h.start(t, `{"operation":"support.reply","lanes":["sync"],"max_concurrency":1}`,
+		row("n1", "", ""), row("n2", "", ""), row("n3", "", ""), row("g1", "globex", ""))
+	h.round(t)
+	state := func(id string) string {
+		var s string
+		if err := h.srv.Store.Pool().QueryRow(context.Background(), `SELECT state FROM batch_rows WHERE job_id = $1 AND custom_id = $2`, job.ID, id).Scan(&s); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	for deadline := time.Now().Add(10 * time.Second); state("g1") != string(core.RowSucceeded); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("globex's row was held by the rows with no tenant: n1 %s, n2 %s, n3 %s, g1 %s", state("n1"), state("n2"), state("n3"), state("g1"))
+		}
+	}
+	h.srv.Settle(t)
+	if s1, s2, s3 := state("n1"), state("n2"), state("n3"); s1 != string(core.RowSucceeded) || s2 != string(core.RowQueued) || s3 != string(core.RowRunning) {
+		t.Fatalf("n1 %s, n2 %s, n3 %s; want n1 answered, n2 back to queued and n3 waiting", s1, s2, s3)
+	}
+	if n := sqlInt(t, h.srv, `SELECT count(*) FROM calls c JOIN batch_rows r ON r.id = c.call_id AND r.job_id::text = c.job_id WHERE r.job_id = $1 AND r.custom_id = 'n3'`, job.ID); n != 0 {
+		t.Fatalf("n3 has %d rows: it was called while its bucket was full", n)
+	}
+	h.clock.add(61 * time.Second)
+	h.settle(t, job.ID)
+	if s := state("n3"); s != string(core.RowSucceeded) {
+		t.Fatalf("n3 %s after the shared bucket refilled, want answered", s)
+	}
+}

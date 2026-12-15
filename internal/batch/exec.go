@@ -38,6 +38,7 @@ const (
 	storeRetryWait   = 500 * time.Millisecond // the wait before the second try, doubled before each next one
 	backOffFor       = time.Minute            // how long a limited refusal halves an entry's cap
 	limitedHold      = time.Second            // the least time a limited refusal holds an entry
+	tenantSpellIdle  = time.Minute            // how long a tenant's spell at an entry lasts after its turn came with no row
 	maxTargetRetries = 2                      // the retries of one target a rule "retry" allows a row
 	maxCallMS        = 600_000                // the largest deadline Call takes
 	maxRowCalls      = 100                    // the most ledger rows a row bobr keeps refusing may hold: Call's attempt base
@@ -56,13 +57,24 @@ type executor struct {
 	workers int
 
 	mu       sync.Mutex
-	running  int                    // goroutines started and not returned: what Wait waits for
-	inFlight int                    // rows holding a slot
-	jobs     map[string]int         // rows holding a slot, by job
-	entries  map[string]int         // rows holding a slot, by entry
-	starts   map[string][]time.Time // slots taken in the last minute, by entry
-	halved   map[string]time.Time   // until when a limited refusal halves an entry's cap
-	busy     map[string]*busySpell  // entries held: a busy flex vendor, or a limited refusal
+	running  int                     // goroutines started and not returned: what Wait waits for
+	inFlight int                     // rows holding a slot
+	jobs     map[string]int          // rows holding a slot, by job
+	entries  map[string]int          // rows holding a slot, by entry
+	starts   map[string][]time.Time  // slots taken in the last minute, by entry
+	halved   map[string]time.Time    // until when a limited refusal halves an entry's cap
+	busy     map[string]*busySpell   // entries held: a busy flex vendor, or a limited refusal
+	tenants  map[string]*tenantSpell // tenants held at an entry by their own full bucket, by tenantKey
+}
+
+// tenantSpell holds one tenant's rows at one entry after the rate limits at entry refused one of them with every
+// full bucket the tenant's own (api.CallResult.TenantRateRefused): the tenant's minute is spent, not the entry's. A
+// row of the tenant starts on the entry only from until on, and each start moves until on by every, the pace at which
+// the bucket refills, so the tenant's backlog goes at its rate without a refusal for each row that waits. The spell
+// ends tenantSpellIdle after until with no row of the tenant started.
+type tenantSpell struct {
+	until time.Time
+	every time.Duration
 }
 
 // busySpell is an entry held back: a flex entry the vendor said was busy, or any entry bobr's own limits refused.
@@ -75,7 +87,8 @@ type busySpell struct {
 
 func newExecutor(workers int) *executor {
 	return &executor{workers: max(workers, 1), jobs: map[string]int{}, entries: map[string]int{},
-		starts: map[string][]time.Time{}, halved: map[string]time.Time{}, busy: map[string]*busySpell{}}
+		starts: map[string][]time.Time{}, halved: map[string]time.Time{}, busy: map[string]*busySpell{},
+		tenants: map[string]*tenantSpell{}}
 }
 
 // chunkRun is one sync or flex chunk being run: what its goroutines need, copied out of the round's tick,
@@ -184,28 +197,54 @@ func (x *executor) goroutine(r *chunkRun, fn func()) {
 	}()
 }
 
-// run starts each row still running in the chunk as a slot frees, waits for them all, then ends the chunk. Rows
-// not started when ctx ends go back to queued.
+// run starts each row still running in the chunk as a slot frees, waits for them all, then ends the chunk. A row
+// whose tenant is held at the chunk's entry (tenantSpell) waits for its turn without a slot, while the rows behind it
+// go on; the rows held come up again when the first of their turns comes. Rows not started when ctx ends go back to
+// queued.
 func (r *chunkRun) run(ctx context.Context, rows []core.BatchRow) {
 	var wg sync.WaitGroup
-	for i, row := range rows {
-		if row.State != core.RowRunning || row.ChunkID != r.c.ID {
-			continue
+	pending := slices.DeleteFunc(slices.Clone(rows), func(row core.BatchRow) bool {
+		return row.State != core.RowRunning || row.ChunkID != r.c.ID
+	})
+	requeue := func(rows []core.BatchRow) {
+		for _, row := range rows {
+			r.store(ctx, row, nil, outcome{to: core.RowQueued})
 		}
-		probe, ok := r.x.acquire(ctx, r)
-		if !ok {
-			for _, left := range rows[i:] {
-				if left.State == core.RowRunning && left.ChunkID == r.c.ID {
-					r.store(ctx, left, nil, outcome{to: core.RowQueued})
-				}
+	}
+rows:
+	for len(pending) > 0 {
+		var held []core.BatchRow
+		var turn time.Time // when the first held row's turn comes
+		for i, row := range pending {
+			if until, ok := r.x.tenantTurn(r, row.Tenant, r.clock.Now(), false); !ok {
+				held, turn = append(held, row), earliest(turn, until)
+				continue
 			}
-			break
+			probe, ok := r.x.acquire(ctx, r)
+			if !ok {
+				requeue(append(held, pending[i:]...))
+				break rows
+			}
+			if until, ok := r.x.tenantTurn(r, row.Tenant, r.clock.Now(), true); !ok { // another chunk's row took the turn
+				r.x.release(r, probe)
+				held, turn = append(held, row), earliest(turn, until)
+				continue
+			}
+			wg.Add(1)
+			r.x.goroutine(r, func() {
+				defer wg.Done()
+				r.runRow(ctx, row, probe)
+			})
 		}
-		wg.Add(1)
-		r.x.goroutine(r, func() {
-			defer wg.Done()
-			r.runRow(ctx, row, probe)
-		})
+		pending = held
+		for len(pending) > 0 && r.clock.Now().Before(turn) {
+			select {
+			case <-ctx.Done():
+				requeue(pending)
+				break rows
+			case <-time.After(min(turn.Sub(r.clock.Now()), slotPoll)):
+			}
+		}
 	}
 	wg.Wait()
 	wctx, cancel := storeCtx(ctx)
@@ -257,7 +296,7 @@ func (r *chunkRun) runRow(ctx context.Context, row core.BatchRow, probe bool) {
 		}
 		res, embed := r.call(ctx, row, txt)
 		o := r.decide(ctx, row, res, embed)
-		r.x.hold(r, o, res, probe)
+		r.x.hold(r, row.Tenant, o, res, probe)
 		if !r.store(ctx, row, res, o) || o.to != core.RowRunning {
 			return
 		}
@@ -677,9 +716,11 @@ func (x *executor) release(r *chunkRun, probe bool) {
 // its Retry-After, else 30 seconds), or a limited refusal on any lane (for its Retry-After, at least 1 second),
 // so the chunk's other rows wait for the entry instead of each being refused. A refusal by the rate limits at entry
 // holds it for the wait of the bucket that has room first, unless every one of those buckets was the row's
-// tenant's: another tenant's row may go now (api.CallResult.TenantRateRefused). A row answered ends the spell, and
-// so does any other answer of the spell's probe row.
-func (x *executor) hold(r *chunkRun, o outcome, res *api.CallResult, probe bool) {
+// tenant's (api.CallResult.TenantRateRefused): then only the tenant's rows are held, by a spell of the tenant's at the
+// entry (tenantSpell) that paces them at the bucket's rate, and other tenants' rows go on. Under no_tenant: count, the
+// calls with no tenant share one bucket, and the rows with no tenant one spell. A row answered ends the entry's
+// spell, and so does any other answer of the spell's probe row.
+func (x *executor) hold(r *chunkRun, tenant string, o outcome, res *api.CallResult, probe bool) {
 	var after time.Duration
 	var ve *core.VendorError
 	var rf *core.Refusal
@@ -693,6 +734,7 @@ func (x *executor) hold(r *chunkRun, o outcome, res *api.CallResult, probe bool)
 	switch {
 	case res.Err != nil && o.kind == core.ErrLimited && res.TenantRateRefused():
 		// One tenant's full minute: the entry is free for the chunk's other tenants, and this row goes back to queued.
+		x.holdTenant(r, tenant, after, res.RateLimit)
 	case res.Err != nil && o.kind == core.ErrLimited:
 		wait = max(after, limitedHold)
 	case res.Err != nil && r.c.Lane == core.LaneFlex && busyKind(o.kind):
@@ -716,6 +758,70 @@ func (x *executor) hold(r *chunkRun, o outcome, res *api.CallResult, probe bool)
 	case o.to == core.RowSucceeded || probe:
 		delete(x.busy, r.entry)
 	}
+}
+
+// holdTenant starts or extends tenant's spell at the chunk's entry after the rate limits at entry refused its row
+// for the tenant's own full bucket: its next row starts after the refusal's wait, and each row after it a refill of
+// the bucket later, at least a minute over the bucket's rpm (mark's) and never sooner than an earlier refusal said.
+// Starting a spell ends every other one idle for tenantSpellIdle past its turn, so spells of tenants gone quiet do
+// not pile up.
+func (x *executor) holdTenant(r *chunkRun, tenant string, after time.Duration, mark *core.RateLimitMark) {
+	every := max(after, limitedHold)
+	if mark != nil && mark.RPM > 0 {
+		every = max(after, time.Minute/time.Duration(mark.RPM))
+	}
+	now := r.clock.Now()
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	k := tenantKey(r.entry, tenant)
+	s := x.tenants[k]
+	if s == nil {
+		for ok, os := range x.tenants {
+			if now.Sub(os.until) > tenantSpellIdle {
+				delete(x.tenants, ok)
+			}
+		}
+		s = &tenantSpell{}
+		x.tenants[k] = s
+	}
+	s.every = max(s.every, every)
+	if until := now.Add(after); until.After(s.until) {
+		s.until = until
+	}
+}
+
+// tenantTurn reports whether a row of tenant may start on the chunk's entry now: its tenant has no spell there, or
+// the spell's turn has come; when not, until is when it comes. take takes the turn: the next row of the tenant
+// waits the spell's pace. A spell idle for tenantSpellIdle past its turn ends here.
+func (x *executor) tenantTurn(r *chunkRun, tenant string, now time.Time, take bool) (until time.Time, ok bool) {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	k := tenantKey(r.entry, tenant)
+	s := x.tenants[k]
+	switch {
+	case s == nil:
+		return time.Time{}, true
+	case now.Sub(s.until) > tenantSpellIdle:
+		delete(x.tenants, k)
+		return time.Time{}, true
+	case now.Before(s.until):
+		return s.until, false
+	}
+	if take {
+		s.until = now.Add(s.every)
+	}
+	return time.Time{}, true
+}
+
+// tenantKey names a tenant at a route entry in the executor's tenant spells.
+func tenantKey(entry, tenant string) string { return entry + "\x00" + tenant }
+
+// earliest is the earlier of a and b; a zero a is none.
+func earliest(a, b time.Time) time.Time {
+	if a.IsZero() || b.Before(a) {
+		return b
+	}
+	return a
 }
 
 // backOff halves the executor's cap on the entry of each limited attempt for a minute.
