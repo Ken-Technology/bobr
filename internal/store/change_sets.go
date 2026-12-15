@@ -112,6 +112,41 @@ func (s *PG) GetChangeSet(ctx context.Context, project string, id int64) (*core.
 	return &cs, changes, nil
 }
 
+// ListChangeSets returns change sets newest first, a page at a time.
+func (s *PG) ListChangeSets(ctx context.Context, project string, f core.ChangeSetFilter) ([]core.ChangeSet, error) {
+	limit := f.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	limit = min(limit, 500)
+	rows, _ := s.pool.Query(ctx, `SELECT `+changeSetColumns+` FROM registry_change_sets
+		WHERE project = $1 AND ($2::text = '' OR actor = $2) AND ($3::bigint = 0 OR id < $3)
+		ORDER BY id DESC LIMIT $4`, project, f.Actor, f.BeforeID, limit)
+	return collectChangeSets(rows)
+}
+
+// GetChangeSets returns the sets of ids that exist in project, in id order.
+func (s *PG) GetChangeSets(ctx context.Context, project string, ids []int64) ([]core.ChangeSet, error) {
+	if len(ids) == 0 {
+		return []core.ChangeSet{}, nil
+	}
+	rows, _ := s.pool.Query(ctx, `SELECT `+changeSetColumns+` FROM registry_change_sets
+		WHERE project = $1 AND id = ANY($2) ORDER BY id`, project, ids)
+	return collectChangeSets(rows)
+}
+
+// collectChangeSets reads every row of rows as a change set; an empty list, never nil.
+func collectChangeSets(rows pgx.Rows) ([]core.ChangeSet, error) {
+	sets, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (core.ChangeSet, error) { return scanChangeSet(r) })
+	if err != nil {
+		return nil, err
+	}
+	if sets == nil {
+		sets = []core.ChangeSet{}
+	}
+	return sets, nil
+}
+
 // RecordRename records that the object of kind once called from is now called to, in its own transaction. Renames
 // write it inside their own transaction with recordRename; tests call this one.
 func (s *PG) RecordRename(ctx context.Context, project string, kind core.Kind, from, to string) error {

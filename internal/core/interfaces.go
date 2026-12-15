@@ -208,6 +208,13 @@ type Store interface {
 	GetChange(ctx context.Context, project string, id int64) (*Change, error)
 	// GetChangeSet returns a change set and its changes in id order. ErrNotFound when the project has no such set.
 	GetChangeSet(ctx context.Context, project string, id int64) (*ChangeSet, []Change, error)
+	// ListChangesBy returns the changes f picks, newest first. With f.CollapseSets, a change set appears once, as
+	// its newest change f keeps, and a later page does not bring it back.
+	ListChangesBy(ctx context.Context, project string, f ChangeFilter) ([]Change, error)
+	// ListChangeSets returns the change sets f picks, newest first.
+	ListChangeSets(ctx context.Context, project string, f ChangeSetFilter) ([]ChangeSet, error)
+	// GetChangeSets returns the sets of ids that exist in project, in id order; unknown ids are left out.
+	GetChangeSets(ctx context.Context, project string, ids []int64) ([]ChangeSet, error)
 	// SetChangeOrigin sets the original time and author of a change that has none and answers the change. It
 	// writes one change of kind origin with a's actor and reason in the same transaction. A change that has one
 	// is ErrConflict; no such change is ErrNotFound; a change of a kind in ChangeOnlyKinds is ErrInvalid.

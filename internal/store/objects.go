@@ -511,13 +511,25 @@ func (s *PG) GetChange(ctx context.Context, project string, id int64) (*core.Cha
 
 // ListChanges returns changes newest first, a page at a time.
 func (s *PG) ListChanges(ctx context.Context, project string, kind core.Kind, name string, beforeID int64, limit int) ([]core.Change, error) {
+	return s.ListChangesBy(ctx, project, core.ChangeFilter{Kind: kind, Name: name, BeforeID: beforeID, Limit: limit})
+}
+
+// ListChangesBy returns changes newest first, a page at a time. With CollapseSets, a change set appears once, as its
+// newest change of the kind and name asked for. The cursor stays out of that newest change, so a later page does not
+// bring a set back as an older change of it.
+func (s *PG) ListChangesBy(ctx context.Context, project string, f core.ChangeFilter) ([]core.Change, error) {
+	limit := f.Limit
 	if limit <= 0 {
 		limit = 50
 	}
 	limit = min(limit, 500)
-	rows, _ := s.pool.Query(ctx, `SELECT `+changeColumns+` FROM registry_changes
+	rows, _ := s.pool.Query(ctx, `SELECT `+changeColumns+` FROM registry_changes c
 		WHERE project = $1 AND ($2::text = '' OR kind = $2) AND ($3::text = '' OR name = $3) AND ($4::bigint = 0 OR id < $4)
-		ORDER BY id DESC LIMIT $5`, project, string(kind), name, beforeID, limit)
+		  AND ($6::bigint = 0 OR change_set = $6)
+		  AND (NOT $7::boolean OR change_set IS NULL OR id = (SELECT max(m.id) FROM registry_changes m
+		        WHERE m.project = c.project AND m.change_set = c.change_set
+		          AND ($2::text = '' OR m.kind = $2) AND ($3::text = '' OR m.name = $3)))
+		ORDER BY id DESC LIMIT $5`, project, string(f.Kind), f.Name, f.BeforeID, limit, f.ChangeSet, f.CollapseSets)
 	changes, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (core.Change, error) { return scanChange(row) })
 	if err != nil {
 		return nil, err
