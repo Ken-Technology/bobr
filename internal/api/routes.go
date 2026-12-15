@@ -43,6 +43,8 @@ func (a *API) Routes() []Route {
 
 		{"POST /admin/v1/models/{name}/duplicate", core.RoleChange, FormatAdmin, a.duplicateModel},
 
+		{"POST /admin/v1/models/replace", core.RoleChange, FormatAdmin, a.replaceModel},
+
 		{"GET /admin/v1/objects/{kind}/{name}/references", core.RoleRead, FormatAdmin, a.objectReferences},
 
 		{"GET /admin/v1/changes", core.RoleRead, FormatAdmin, a.listChanges},

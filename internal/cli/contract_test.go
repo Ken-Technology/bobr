@@ -748,3 +748,8 @@ func TestCLIContractDetails(t *testing.T) {
 func init() {
 	contractArgs["dataset create"] = []string{"sample-1", "--op", "support.reply"}
 }
+
+// The inbox: dismiss posts without being a Write command.
+func init() {
+	contractNotAudited["inbox dismiss"] = "a dismissal hides an inbox item, which is not config: it writes no change row and has no dry run"
+}
