@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/server/servertest"
@@ -66,5 +67,49 @@ func TestInboxJudgeLabelsKind(t *testing.T) {
 	srv.API.Inbox().Forget(srv.Project)
 	if ids := inboxEvalIDs(t, srv, "judge_labels"); !slices.Equal(ids, []string{"judge_labels:tone-check:2"}) {
 		t.Fatalf("new version: %v", ids)
+	}
+}
+
+// An undecided run's item is dismissed as any derived item is, and stays hidden; a new run of the same candidate is a
+// new item.
+func TestInboxEvalGateKind(t *testing.T) {
+	srv := servertest.Start(t)
+	large, err := core.ParseCandidate("model:large-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	newRun := func() string {
+		t.Helper()
+		finished := time.Now().UTC().Add(-time.Hour)
+		suite := core.SuiteSpec{Operation: "support.reply", Dataset: "support-gold",
+			Scorers: []core.ScorerSpec{{Name: "good", Type: core.ScorerRegex, Required: true, Pattern: "^GOOD"}}}
+		run := &core.EvalRun{ID: core.NewID(), Project: srv.Project, Kind: core.RunKindRun, Suite: "support-suite",
+			Specs: core.RunSpecs{Suite: &suite}, Dataset: "support-gold", Split: core.SplitHoldout, Repeats: 1,
+			Candidates: []core.Candidate{{Kind: core.CandidateStable, Raw: core.CandidateStable}, large}, Baseline: core.CandidateStable,
+			Executor: core.ExecutorServer, Status: core.RunDone, CapUSD: 1, CreatedBy: "admin", CreatedByKind: "key",
+			CreatedAt: finished.Add(-time.Minute), FinishedAt: &finished}
+		if err := srv.Store.CreateRun(context.Background(), run); err != nil {
+			t.Fatal(err)
+		}
+		return "eval_gate:" + run.ID + ":model:large-1"
+	}
+
+	first := newRun()
+	if ids := inboxEvalIDs(t, srv, "eval_gate"); !slices.Equal(ids, []string{first}) {
+		t.Fatalf("ids %v, want %s", ids, first)
+	}
+	resp, body := srv.Do(t, "POST", "/admin/v1/inbox/dismiss", `{"ids":["`+first+`"]}`)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("dismiss: %d %s", resp.StatusCode, body)
+	}
+	srv.API.Inbox().Forget(srv.Project)
+	if ids := inboxEvalIDs(t, srv, "eval_gate"); len(ids) != 0 {
+		t.Fatalf("after dismiss: %v", ids)
+	}
+
+	second := newRun()
+	srv.API.Inbox().Forget(srv.Project)
+	if ids := inboxEvalIDs(t, srv, "eval_gate"); !slices.Equal(ids, []string{second}) {
+		t.Fatalf("new run: %v, want %s", ids, second)
 	}
 }

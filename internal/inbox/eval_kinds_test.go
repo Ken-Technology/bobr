@@ -6,6 +6,7 @@ package inbox
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"testing"
@@ -208,5 +209,130 @@ func TestEvalGateKindJudgeLineIsNotTheReason(t *testing.T) {
 		if it := got["eval_gate:"+id+":model:large-1"]; it.Title != want {
 			t.Errorf("title %q, want %q", it.Title, want)
 		}
+	}
+}
+
+// Only an undecided answer makes an item: a regression, which the run's page already reports, makes none, and
+// neither does a run that is not done.
+func TestEvalGateKindOnlyUndecided(t *testing.T) {
+	st := newEvalStore(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	f := func(v float64) *float64 { return &v }
+	evalRun(t, st, core.RunKindRun, now.Add(-time.Hour), &core.RunSummary{
+		Candidates: []core.CandidateSummary{evalSide(core.CandidateStable, 25), evalSide("model:large-1", 25)},
+		Diffs: []core.PairedDiff{{Candidate: "model:large-1", Baseline: core.CandidateStable, N: 25,
+			Diff: f(-0.4), Low: f(-0.5), High: f(-0.3)}},
+	}, "model:large-1")
+	evalRunEdit(t, st, core.RunKindRun, now.Add(-time.Hour), nil, func(r *core.EvalRun) { r.Status, r.FinishedAt = core.RunRunning, nil },
+		"model:large-1")
+	evalRunEdit(t, st, core.RunKindRun, now.Add(-time.Hour), nil, func(r *core.EvalRun) { r.Status = core.RunFailed }, "model:large-1")
+
+	if got := evalCollect(t, st, evalGateCollector, now); len(got) != 0 {
+		t.Fatalf("items %v, want none", evalIDs(got))
+	}
+}
+
+// evalCalibrate writes a calibration of judge j's current version with heldOut labels on criterion tone.
+func evalCalibrate(t *testing.T, st core.Store, j *core.Object, heldOut int, status string) {
+	t.Helper()
+	c := core.Calibration{ID: core.NewID(), Project: "demo", Judge: j.Name, JudgeVersion: j.Version, RubricVersion: 1,
+		Metrics: core.CalibrationMetrics{Criteria: []core.CriterionMetrics{{Criterion: "tone", HeldOut: heldOut}}}, Status: status}
+	if err := st.PutCalibration(context.Background(), c, "", nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// One case and one label read singular; a rubric with no bar asks the default 30 labels; a judge at status gate makes
+// no item; a run with no finish time dates its item at its creation, and a suite that names no operation touches
+// nothing.
+func TestEvalKindsEdges(t *testing.T) {
+	st := newEvalStore(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	one := evalRun(t, st, core.RunKindRun, now.Add(-time.Hour), &core.RunSummary{
+		Candidates: []core.CandidateSummary{evalSide(core.CandidateStable, 25), evalSide("model:large-1", 19)},
+		Diffs:      []core.PairedDiff{evalDiff("model:large-1", 19, 0, 0)},
+	}, "model:large-1")
+	bare := evalRunEdit(t, st, core.RunKindRun, now.Add(-time.Hour), nil, func(r *core.EvalRun) {
+		r.Specs.Suite.Operation, r.FinishedAt = "", nil
+	}, "model:large-1")
+
+	gates := evalCollect(t, st, evalGateCollector, now)
+	if it := gates["eval_gate:"+one.ID+":model:large-1"]; it.Title != fmt.Sprintf("The eval run %s could not decide on large-1: about 1 more case would settle it.", one.ID) {
+		t.Fatalf("one case: %+v", it)
+	}
+	if it := gates["eval_gate:"+bare.ID+":model:large-1"]; it.Touches == nil || len(it.Touches) != 0 || !it.CreatedAt.Equal(bare.CreatedAt) {
+		t.Fatalf("no operation, no finish time: %+v", it)
+	}
+
+	evalPut(t, st, core.KindRubric, "plain", `{"criteria":[{"name":"tone","question":"Is the reply polite?",
+		"choices":[{"key":"yes","score":1},{"key":"no","score":0}],"weight":1}]}`)
+	judge := func(name, rubric string) *core.Object {
+		return evalPut(t, st, core.KindJudge, name, `{"rubric":"`+rubric+`","kind":"classify","model":"large-1"}`)
+	}
+	plain := judge("plain-check", "plain")
+	evalCalibrate(t, st, judge("near-check", "tone"), 19, core.JudgeAdvisory)
+	evalCalibrate(t, st, judge("gate-check", "tone"), 25, core.JudgeGate)
+
+	judges := evalCollect(t, st, judgeLabelsCollector, now)
+	if ids := evalIDs(judges); !slices.Equal(ids, []string{"judge_labels:near-check:1", fmt.Sprintf("judge_labels:plain-check:%d", plain.Version)}) {
+		t.Fatalf("ids %v", ids)
+	}
+	if it := judges["judge_labels:near-check:1"]; it.Title != "The judge near-check needs 1 more label before it can gate." {
+		t.Fatalf("one label: %+v", it)
+	}
+	if it := judges[fmt.Sprintf("judge_labels:plain-check:%d", plain.Version)]; it.Title !=
+		"The judge plain-check has no calibration yet: it needs 30 held-out labels for each criterion before it can gate." {
+		t.Fatalf("default bar: %+v", it)
+	}
+}
+
+// evalFailStore is a store whose eval run list or calibration reads fail.
+type evalFailStore struct {
+	core.Store
+	runs, calibrations bool
+}
+
+func (s evalFailStore) ListEvalRuns(ctx context.Context, project string, f core.RunFilter) ([]core.EvalRun, string, error) {
+	if s.runs {
+		return nil, "", errors.New("the database is away")
+	}
+	return s.Store.ListEvalRuns(ctx, project, f)
+}
+
+func (s evalFailStore) LatestCalibration(ctx context.Context, project, judge string, version int64) (*core.Calibration, error) {
+	if s.calibrations {
+		return nil, errors.New("the database is away")
+	}
+	return s.Store.LatestCalibration(ctx, project, judge, version)
+}
+
+// A store error fails the collector, so the list names the kind unavailable and still answers; a gate that cannot
+// read its judges' calibrations fails it too.
+func TestEvalKindsStoreErrors(t *testing.T) {
+	st := newEvalStore(t)
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Second)
+	evalRunEdit(t, st, core.RunKindRun, now.Add(-time.Hour), nil, func(r *core.EvalRun) {
+		r.Specs.Suite.Scorers = append(r.Specs.Suite.Scorers, core.ScorerSpec{Name: "polite", Type: core.ScorerJudge, Judge: "tone-check"})
+	}, "model:large-1")
+	evalPut(t, st, core.KindJudge, "tone-check", `{"rubric":"tone","kind":"classify","model":"large-1"}`)
+
+	for _, c := range []struct {
+		name  string
+		store evalFailStore
+		build func(Deps) Collector
+	}{
+		{"runs", evalFailStore{Store: st, runs: true}, evalGateCollector},
+		{"gate", evalFailStore{Store: st, calibrations: true}, evalGateCollector},
+		{"judges", evalFailStore{Store: st, calibrations: true}, judgeLabelsCollector},
+	} {
+		if _, err := c.build(Deps{Store: c.store})(ctx, "demo", now); err == nil {
+			t.Errorf("%s: no error", c.name)
+		}
+	}
+
+	page, err := New(Deps{Store: evalFailStore{Store: st, runs: true, calibrations: true}}).List(ctx, "demo", ListQuery{})
+	if err != nil || !slices.Contains(page.Unavailable, core.InboxEvalGate) || !slices.Contains(page.Unavailable, core.InboxJudgeLabels) {
+		t.Fatalf("list: %v, unavailable %v", err, page.Unavailable)
 	}
 }
