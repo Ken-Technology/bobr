@@ -2,13 +2,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { screen, within } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { money } from '../../lib/format';
 import { renderWithApp } from '../../test/render';
 import { fixtures } from './fixtures';
 import { runs } from './fixtures.data';
 import { runTested } from './fixtures.tested';
+import { TestedCard } from './RunTested';
 import { casesWords, NOT_RECORDED, passWords } from './tested';
 
 const at = (hash: string, routes: FixtureRoute[] = []) => renderWithApp({ hash, routes: [...routes, ...fixtures] });
@@ -100,5 +101,38 @@ describe('a run: what was tested', () => {
     const links = within(row).getAllByRole('link', { name: 'support/reply-system' });
     expect(links.map((a) => a.getAttribute('href'))).toEqual(['#/prompts/support%2Freply-system', '#/prompts/support%2Freply-system']);
     expect(within(row).getByText('v1')).toBeTruthy();
+  });
+
+  it('links the run a side recorded its answers in, and names the runner of a side', async () => {
+    const t = runTested['run-q3'];
+    const sides = [
+      { ...t.sides[0], kind: 'recorded' as const, ran: { source: 'recorded' as const, recorded_run: 'run-q1' } },
+      { ...t.sides[1], kind: 'runner' as const, ran: { source: 'runner' as const, runner: 'local', model: 'small-1' } },
+    ];
+    at('#/evals/runs/run-q3', [{ method: 'GET', path: '/admin/v1/eval/runs/run-q3', reply: () => ({ body: { ...runs['run-q3'], tested: { ...t, sides } } }) }]);
+    const table = await screen.findByRole('table', { name: 'What each side ran' });
+    expect(within(table).getByRole('link', { name: 'run-q1' }).getAttribute('href')).toBe('#/evals/runs/run-q1');
+    const runner = within(table).getByText('local').closest('td')!;
+    expect(runner.textContent).toBe('Runs local with small-1');
+    expect(within(runner).getByRole('link', { name: 'small-1' }).getAttribute('href')).toBe('#/models/small-1');
+    expect(within(table).queryByRole('rowheader')).toBeNull();
+  });
+
+  it('draws the card alone with no run facts, as the start preview does, and no role over a lone side', () => {
+    const t = runTested['run-q3'];
+    render(<TestedCard tested={{ ...t, subject: 'trace', sides: [t.sides[0]] }} />);
+    const c = screen.getByRole('region', { name: 'What was tested' });
+    expect([...c.querySelectorAll('.rt-props dt')].map((d) => d.textContent)).toEqual(['Operation', 'Each case', 'Dataset']);
+    expect(within(c).getByText('A whole trace')).toBeTruthy();
+    expect(c.querySelector('thead th')!.textContent).toBe('variant:default');
+    expect(within(c).queryByText('differs')).toBeNull();
+  });
+
+  it('keeps the facts line and the imported-run line when the server answers nothing on what an import tested', async () => {
+    at('#/evals/runs/run-imp-1', [{ method: 'GET', path: '/admin/v1/eval/runs/run-imp-1', reply: () => ({ body: runs['run-imp-1'] }) }]);
+    expect(await screen.findByText(/^Imported from promptfoo \(eval-demo-0001\)/)).toBeTruthy();
+    expect(screen.getByText('split dev')).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'What was tested' })).toBeNull();
+    expect(screen.queryByText('From the answers recorded on each case')).toBeNull();
   });
 });
