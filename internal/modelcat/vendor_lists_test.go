@@ -207,4 +207,20 @@ func TestVendorListsBoundUnchanged(t *testing.T) {
 		t.Errorf("fake-c state %+v %v, want none", st, err)
 	}
 
+	// fake-a's catalog block taken away: its next list keeps its listings, matched to no identity, and opens no item.
+	e.clock.Add(time.Hour)
+	factsPut(t, e, core.KindVendor, "fake-a", `{"adapter":"openai","base_url":"`+a.URL+`/v1"}`)
+	if rr, err := e.s.Run(ctx, "vendors", "demo", RunOptions{}); err != nil || rr.Run.Status != "ok" ||
+		rr.Run.Counts["listings"] != 3 || rr.Run.Counts["matched"] != 0 || rr.Run.Counts["unmatched"] != 0 {
+		t.Fatalf("vendors run with fake-a unbound %+v %v, want 3 listings matched to nothing", rr.Run, err)
+	}
+	if ls, err = e.st.ListListings(ctx, "demo", "fake-a"); err != nil {
+		t.Fatal(err)
+	}
+	if len(ls) != 2 || ls[0].ModelID != "" || ls[1].ModelID != "" || ls[1].VendorModel != "swift-1" || !ls[1].GoneSince.IsZero() {
+		t.Errorf("fake-a listings %+v, want small-1 and swift-1 live and matched to nothing", ls)
+	}
+	if n := e.count(t, "review_items", "kind = 'unmatched'"); n != 1 {
+		t.Errorf("%d unmatched items, want still only the first run's", n)
+	}
 }
