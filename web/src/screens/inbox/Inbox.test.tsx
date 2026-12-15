@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it, vi } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { parseHash } from '../../shell/route';
@@ -30,6 +30,35 @@ describe('inbox', () => {
     const link = within(nav).getByRole('link', { name: /Inbox/ });
     await waitFor(() => expect(link.querySelector('.count')?.textContent).toBe('12'));
     expect(link.getAttribute('aria-current')).toBe('page');
+  });
+
+  it('reads the sidebar count again every minute, on any page', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      let open = 3; // what needs a decision grows by one between reads, as when bobr notices something new
+      const count: FixtureRoute = {
+        method: 'GET', path: '/admin/v1/inbox',
+        reply: () => ({ body: { items: [], counts: { open: open++, auto_applied: 0, dismissed: 0, by_kind: {}, by_group: {} }, next_cursor: '', unavailable: [] } }),
+      };
+      const { calls } = renderWithApp({ hash: '#/nothing', routes: [count] });
+      const nav = await screen.findByRole('navigation', { name: 'Sections' });
+      const badge = () => within(nav).getByRole('link', { name: /Inbox/ }).querySelector('.count')?.textContent;
+      await waitFor(() => expect(badge()).toBe('3'));
+      await act(() => vi.advanceTimersByTimeAsync(59_000));
+      expect(badge()).toBe('3');
+      await act(() => vi.advanceTimersByTimeAsync(1_000));
+      await waitFor(() => expect(badge()).toBe('4'));
+      expect(calls.filter((c) => c.path === '/admin/v1/inbox').map((c) => c.query.get('limit'))).toEqual(['1', '1']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('opens only an empty address on the inbox: an address that names a page keeps it', () => {
+    expect(parseHash('#/').path).toBe('inbox');
+    expect(parseHash('#/?state=dismissed')).toMatchObject({ path: 'inbox', rest: [] });
+    expect(parseHash('#/spend').path).toBe('spend');
+    expect(parseHash('#/budget/fake-a-monthly')).toMatchObject({ path: 'budget', rest: ['fake-a-monthly'] });
   });
 
   it('lists what needs a decision, newest first, with the counts on the sub-tabs', async () => {
