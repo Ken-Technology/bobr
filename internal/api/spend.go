@@ -100,15 +100,27 @@ func (a *API) getSpend(w http.ResponseWriter, r *http.Request) {
 	}{rows, spendTotal{SpendRow: total}})
 }
 
-// formerNames is the project's former names, from its snapshot, so spend and the call list count a renamed
-// object's old rows under its current name. When the snapshot does not read it is nil: the answer is then what
-// it was before renames were followed.
+// formerNames is the project's former names that still stand for an object, from its snapshot, so spend and the
+// call list count a renamed object's old rows under its current name. A former name a live object holds again
+// means that object, as a call to it does (core.Snapshot.CurrentName): its rows stay its own. When the snapshot
+// does not read it is nil: the answer is then what it was before renames were followed.
 func (a *API) formerNames(project string) core.FormerNames {
 	snap, err := a.p.Registry.Snapshot(project)
-	if err != nil {
+	if err != nil || len(snap.FormerNames) == 0 {
 		return nil
 	}
-	return snap.FormerNames
+	out := core.FormerNames{}
+	for kind, m := range snap.FormerNames {
+		for former := range m {
+			if cur, renamed := snap.CurrentName(kind, former); renamed {
+				if out[kind] == nil {
+					out[kind] = map[string]string{}
+				}
+				out[kind][former] = cur
+			}
+		}
+	}
+	return out
 }
 
 // spendTotal is the total as answered: a SpendRow without key, day and others. Its own Key, always nil,

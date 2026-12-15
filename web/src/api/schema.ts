@@ -613,7 +613,9 @@ export interface paths {
          * List ledger rows, newest first
          * @description The `operation`, `group`, `model` and `vendor` filters also match the
          *     rows written under a former name of the object they name, after a
-         *     rename. Each row still shows the name it was written with.
+         *     rename. Each row still shows the name it was written with. A former
+         *     name that a live object of the same kind holds again belongs to that
+         *     object.
          */
         get: operations["listCalls"];
         put?: never;
@@ -688,7 +690,8 @@ export interface paths {
          *     Rows written under a former name of an operation, model, vendor or
          *     group count as its current name: by one of those they sum into the
          *     current name's row, and the `group` and `operation` filters match
-         *     them.
+         *     them. A former name that a live object of the same kind holds again
+         *     belongs to that object.
          */
         get: operations["getSpend"];
         put?: never;

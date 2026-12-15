@@ -256,7 +256,7 @@ When an operation, a model, a vendor or a group is renamed, each budget that cou
 
 The ledger keeps the name each call was made with, and bobr never rewrites it: a row's vendor, model, group and operation are read as their current names before `match`, `exclude`, `exempt` and `split_by` see them. `former_names` maps a field (`vendor`, `model`, `group` or `operation`) to former name -> current name, at most 1,000 names in all. A former name need not exist any more. A name is either former or current within a field, never both: a second rename of `small-2` to `small-3` makes both `small-1` and `small-2` lead to `small-3`. A budget with no `former_names` counts as it always did.
 
-`GET /admin/v1/spend` sums a former name's rows into its current name's row when it groups by operation, model, vendor or group, and its `group` and `operation` filters match the former name's rows too. The calls list's `operation`, `group`, `model` and `vendor` filters do the same, and each row still shows the name it was written with. The Analytics screen keeps the names as written until its window passes.
+`GET /admin/v1/spend` sums a former name's rows into its current name's row when it groups by operation, model, vendor or group, and its `group` and `operation` filters match the former name's rows too. The calls list's `operation`, `group`, `model` and `vendor` filters do the same, and each row still shows the name it was written with. A former name that a live object of the same kind holds again belongs to that object, as a call to it does, so its rows stay its own. The Analytics screen keeps the names as written until its window passes.
 
 ## Pair a split budget with an unsplit one
 
