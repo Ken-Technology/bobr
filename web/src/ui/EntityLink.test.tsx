@@ -16,6 +16,7 @@ const OBJECTS: Partial<Record<ObjectKind, ApiObject[]>> = {
   operation: [obj('operation', 'support.reply', { group: 'support', type: 'chat' })],
   group: [obj('group', 'support', { settings: { model: 'large-1' } })],
   model: [obj('model', 'large-1', { types: ['chat'], route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'l2' }] }] })],
+  vendor: [obj('vendor', 'fake-a', { adapter: 'openai', base_url: 'https://fake-a.example.com/v1' })],
 };
 
 function serve() {
@@ -51,6 +52,7 @@ describe('entityHref and callsHref', () => {
     expect(entityHref('group', 'support')).toBe('#/operations?group=support');
     expect(entityHref('run', 'run-q3')).toBe('#/evals/runs/run-q3');
     expect(entityHref('prompt', 'support/triage')).toBe('#/prompts/support%2Ftriage');
+    expect(entityHref('vendor', 'fake-a')).toBe('#/vendors/fake-a');
   });
 
   it('writes the call list with its filters, leaving out empty ones', () => {
@@ -65,6 +67,21 @@ describe('EntityLink', () => {
     const a = screen.getByRole('link', { name: 'large-1' });
     expect(a.getAttribute('href')).toBe('#/models/large-1');
     expect(a.className).toBe('ent mono');
+  });
+
+  it("opens a vendor's page, from the name and from its preview", async () => {
+    serve();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    render(<EntityLink kind="vendor" name="fake-a" />);
+    const a = screen.getByRole('link', { name: 'fake-a' });
+    expect(a.getAttribute('href')).toBe('#/vendors/fake-a');
+    fireEvent.mouseEnter(a);
+    await act(async () => {
+      vi.advanceTimersByTime(400);
+    });
+    const card = await screen.findByRole('dialog', { name: 'Vendor fake-a' });
+    await waitFor(() => expect(within(card).getByText('openai')).toBeTruthy());
+    expect(within(card).getByRole('link', { name: 'Open vendor' }).getAttribute('href')).toBe('#/vendors/fake-a');
   });
 
   it('opens a preview on hover with the facts and the last 7 days, and closes on Escape', async () => {
