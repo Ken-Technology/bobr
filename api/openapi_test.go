@@ -235,6 +235,8 @@ var routes = []struct{ method, path, role string }{
 	// upstream:
 	{"GET", "/admin/v1/upstream/vendors/{name}/models", "read"},
 	{"POST", "/admin/v1/upstream/vendors/{name}/models", "change"},
+	{"GET", "/admin/v1/upstream/models", "read"},
+	{"GET", "/admin/v1/upstream/stats", "read"},
 
 	// inbox:
 	{"GET", "/admin/v1/inbox", "read"},

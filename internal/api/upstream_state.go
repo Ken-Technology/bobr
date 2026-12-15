@@ -1,0 +1,168 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package api
+
+import (
+	"maps"
+	"net/http"
+	"slices"
+	"time"
+
+	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/modelcat"
+)
+
+// Upstream state: where each model of the project stands with what its vendors and the catalog say, and how
+// many upstream items the last 30 days brought.
+
+// Upstream states of a model, the first that holds, and how its price is kept.
+const (
+	upstreamRetiring     = "retiring"
+	upstreamNewerVersion = "newer_version"
+	upstreamPriceChanged = "price_changed"
+	upstreamUpToDate     = "up_to_date"
+
+	priceFollows      = "follows"
+	priceNotConfirmed = "not_confirmed"
+	priceSetByHand    = "set_by_hand"
+	priceNone         = "none"
+)
+
+// upstreamStatsDays is the window of GET /admin/v1/upstream/stats.
+const upstreamStatsDays = 30
+
+// upstreamRuleKinds are the kinds a rule (ask, auto or ignore) governs, in the order the stats list them.
+var upstreamRuleKinds = []string{core.InboxPriceChange, core.InboxNewVersion, core.InboxNewModel, core.InboxLimitsChange}
+
+// ModelUpstreamState is one model of the project and where it stands upstream.
+type ModelUpstreamState struct {
+	Model       string `json:"model"`
+	State       string `json:"state"`        // retiring, newer_version, price_changed or up_to_date
+	ItemID      string `json:"item_id"`      // the open inbox item behind newer_version or price_changed; "" otherwise
+	RetiresAt   string `json:"retires_at"`   // YYYY-MM-DD when retiring; "" otherwise
+	Newer       string `json:"newer"`        // the vendor's newer id when newer_version; "" otherwise
+	Price       string `json:"price"`        // follows, not_confirmed, set_by_hand or none
+	PriceVendor string `json:"price_vendor"` // the first route entry's vendor when follows or not_confirmed; "" otherwise
+}
+
+// ModelUpstreamStateList is the answer of GET /admin/v1/upstream/models.
+type ModelUpstreamStateList struct {
+	Models []ModelUpstreamState `json:"models"`
+}
+
+// UpstreamKindStats is one kind's items updated in the window: all of them, and those applied, applied
+// automatically and dismissed.
+type UpstreamKindStats struct {
+	Kind        string `json:"kind"`
+	Seen        int    `json:"seen"`
+	Applied     int    `json:"applied"`
+	AutoApplied int    `json:"auto_applied"`
+	Dismissed   int    `json:"dismissed"`
+}
+
+// UpstreamStats is the answer of GET /admin/v1/upstream/stats.
+type UpstreamStats struct {
+	Days  int                 `json:"days"`
+	Kinds []UpstreamKindStats `json:"kinds"`
+}
+
+// upstreamModels is GET /admin/v1/upstream/models: each model of the project, by name, with its upstream state.
+func (a *API) upstreamModels(w http.ResponseWriter, r *http.Request) {
+	ctx, project := r.Context(), principal(r).Project
+	snap, err := a.p.Registry.Snapshot(project)
+	if err != nil {
+		a.writeStoreError(w, FormatAdmin, err)
+		return
+	}
+	// With no catalog service, no model is retiring.
+	retiring := map[string]string{}
+	if a.p.Catalog != nil {
+		ret, err := a.p.Catalog.Retiring(ctx, project, 3650)
+		if err != nil {
+			a.writeStoreError(w, FormatAdmin, err)
+			return
+		}
+		for _, m := range ret.Models {
+			retiring[m.Model] = m.RetiresAt
+		}
+	}
+	open, err := a.p.Store.ListInboxItems(ctx, core.InboxQuery{Project: project, States: []string{core.InboxOpen},
+		Kinds: []string{core.InboxNewVersion, core.InboxPriceChange}})
+	if err != nil {
+		a.writeStoreError(w, FormatAdmin, err)
+		return
+	}
+	// The list is the most recently updated first, so the first item of a kind and model is its newest.
+	newer, priced := map[string]core.InboxItem{}, map[string]core.InboxItem{}
+	for _, it := range open {
+		byModel := priced
+		if it.Kind == core.InboxNewVersion {
+			byModel = newer
+		}
+		if _, ok := byModel[it.Model]; !ok && it.Model != "" {
+			byModel[it.Model] = it
+		}
+	}
+	out := ModelUpstreamStateList{Models: []ModelUpstreamState{}}
+	for _, name := range slices.Sorted(maps.Keys(snap.Models)) {
+		m := ModelUpstreamState{Model: name, State: upstreamUpToDate}
+		if at, ok := retiring[name]; ok {
+			m.State, m.RetiresAt = upstreamRetiring, at
+		} else if it, ok := newer[name]; ok {
+			m.State, m.ItemID, m.Newer = upstreamNewerVersion, it.ID, it.VendorModel
+		} else if it, ok := priced[name]; ok {
+			m.State, m.ItemID = upstreamPriceChanged, it.ID
+		}
+		m.Price, m.PriceVendor = upstreamPrice(snap.Models[name])
+		out.Models = append(out.Models, m)
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// upstreamPrice is how the price calls at a model's first route entry bill is kept, and that entry's vendor when
+// it follows a vendor or is not confirmed yet.
+func upstreamPrice(spec core.ModelSpec) (label, vendor string) {
+	if len(spec.Route) == 0 || len(spec.Route[0].Vendors) == 0 {
+		return priceNone, ""
+	}
+	first := spec.Route[0].Vendors[0].Vendor
+	p, ok := modelcat.PriceAt(spec, first)
+	if !ok {
+		p = spec.Price
+	}
+	amounts := p
+	amounts.Source, amounts.SourceURL, amounts.AsOf = "", "", ""
+	switch {
+	case amounts.IsZero():
+		return priceNone, ""
+	case p.Source == "catalog" || p.Source == "listing":
+		return priceFollows, first
+	case p.Source == "carried":
+		return priceNotConfirmed, first
+	default: // "" or manual: a person set it
+		return priceSetByHand, ""
+	}
+}
+
+// upstreamStats is GET /admin/v1/upstream/stats: the last 30 days of each kind a rule governs.
+func (a *API) upstreamStats(w http.ResponseWriter, r *http.Request) {
+	project := principal(r).Project
+	since := a.p.Clock.Now().Add(-upstreamStatsDays * 24 * time.Hour)
+	counts, err := a.p.Store.CountInboxItems(r.Context(), project, since)
+	if err != nil {
+		a.writeStoreError(w, FormatAdmin, err)
+		return
+	}
+	out := UpstreamStats{Days: upstreamStatsDays, Kinds: []UpstreamKindStats{}}
+	for _, kind := range upstreamRuleKinds {
+		byState := counts[kind] // nil for a kind with no rows: every count of it is 0
+		k := UpstreamKindStats{Kind: kind, Applied: byState[core.InboxApplied], AutoApplied: byState[core.InboxAutoApplied],
+			Dismissed: byState[core.InboxDismissed]}
+		for _, n := range byState {
+			k.Seen += n
+		}
+		out.Kinds = append(out.Kinds, k)
+	}
+	writeJSON(w, http.StatusOK, out)
+}
