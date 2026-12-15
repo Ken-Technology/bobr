@@ -30,7 +30,7 @@ A project holds up to 100 rate limits. The groups, operations and models a limit
 
 ## What a call sees
 
-A bucket holds up to `rpm` requests and refills at `rpm` a minute, so a quiet tenant can burst up to its rate at once. When a call finds its bucket empty:
+A bucket holds up to `rpm` requests and refills at `rpm` a minute, so a quiet tenant can burst up to its rate at once, and send about twice its rate in the first minute after a quiet spell: the full bucket, then what refills. When a call finds its bucket empty:
 
 - It waits for the next free request, in the order calls arrived, when that comes within `wait_ms` and before the call's own deadline (`X-Bobr-Deadline-Ms`). It then goes to the vendor, and its answer carries `X-Bobr-Rate-Wait` (the milliseconds it waited) and `X-Bobr-Rate-Limit` with `action=waited`. `X-Bobr-Overhead-Ms` leaves the wait out.
 - Else it is refused: HTTP 429, code `rate_limited`, `Retry-After` in whole seconds, `x-should-retry: true`, and `X-Bobr-Rate-Limit` with `action=refused`. The official OpenAI and Anthropic SDKs retry it after `Retry-After`. The ledger gets one row with status `refused` and error kind `limited`, and no vendor is called or billed.
@@ -74,7 +74,7 @@ The patch is a JSON merge patch: a key with a number sets that tenant's rate, a 
 
 ## At a route entry
 
-A rate limit with `at: entry` counts no calls at the call-level step. It counts tries at each route entry whose `rate_limit` names it, and a call whose bucket at an entry is full leaves that entry out of its route and goes on to the next entry at once, without waiting. Use it to keep each tenant under a vendor's rate per customer while the model's other entries take the rest. Only when every entry left is full is the call refused, with the same 429 as above. `wait_ms` must be `0` and `mode` `enforce`; `split_by`, `rpm`, `bucket_limits`, `match`, `exclude` and `no_tenant` work as above, and so does the grant below. A try counts when it is sent, whatever the vendor answers. [Cap a tenant's requests a minute at one entry](concepts/models-vendors-and-routes.md#cap-a-tenants-requests-a-minute-at-one-entry) has the details.
+A rate limit with `at: entry` counts no calls at the call-level step. It counts tries at each route entry whose `rate_limit` names it, and a call whose bucket at an entry is full when it tries the entry passes over it and goes on to the next entry at once, without waiting. Use it to keep each tenant near a vendor's rate per customer while the model's other entries take the rest. It is the same token bucket as above, split over the live processes, so a quiet tenant can send about twice `rpm` in its first minute, and a tenant whose calls reach one process of N gets `rpm / N` there: set it below the vendor's hard cap, about half of it when a burst must stay under. Only when every entry is full, at the call's start or at each of its tries, is the call refused, with the same 429 as above. `wait_ms` must be `0` and `mode` `enforce`; `split_by`, `rpm`, `bucket_limits`, `match`, `exclude` and `no_tenant` work as above, and so does the grant below. A try counts when it is sent, whatever the vendor answers, and a try on a tenant's own key is never counted. [Cap a tenant's requests a minute at one entry](concepts/models-vendors-and-routes.md#cap-a-tenants-requests-a-minute-at-one-entry) has the details.
 
 ## Why not a budget, the gate or a pool
 
