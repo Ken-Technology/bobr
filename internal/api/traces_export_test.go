@@ -127,6 +127,10 @@ func TestDeleteRoutes(t *testing.T) {
 	}
 	resp, body = srv.Do(t, "POST", "/admin/v1/traces/delete", `{"where":"user:nobody","since":"2026-01-01T00:00:00Z","reason":"`+longNote+`","dry_run":true}`)
 	wantError(t, resp, body, http.StatusBadRequest, "invalid", tooLongNote)
+	// A blank header leaves the note to the body, which is checked as the header is.
+	resp, body = srv.Do(t, "POST", "/admin/v1/traces/delete", `{"where":"user:nobody","since":"2026-01-01T00:00:00Z","reason":"`+longNote+`","dry_run":true}`,
+		core.HeaderReason, "  ")
+	wantError(t, resp, body, http.StatusBadRequest, "invalid", tooLongNote)
 	since := time.Now().UTC().Add(-time.Hour).Format(time.RFC3339)
 	resp, body = srv.Do(t, "POST", "/admin/v1/traces/delete", `{"where":"trace_id:`+exportTrace+`","since":"`+since+`","reason":"r","dry_run":true}`)
 	if resp.StatusCode != http.StatusOK || strings.TrimSpace(string(body)) != `{"traces":1}` {

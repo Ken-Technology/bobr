@@ -33,6 +33,10 @@ func TestRevertedText(t *testing.T) {
 		t.Errorf("a 300-character reason gives %q", lines)
 	}
 
+	if lines := strings.Split(revertText(notice("")), "\n"); len(lines) != 3 || lines[1] != "Reverted by admin." {
+		t.Errorf("a revert without a note gives %q", lines)
+	}
+
 	if got := revertText(core.Notice{Type: "family.reverted", Subject: "family:swift", Data: json.RawMessage(`[]`)}); got != "family.reverted: family:swift" {
 		t.Errorf("data that does not decode: %q", got)
 	}
