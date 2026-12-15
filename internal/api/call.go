@@ -428,6 +428,18 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 	var settle func(costUSD float64) // the admitted attempt's, until onAttempt reports it
 	callCtx := ctx
 	attempts, succeeded := 0, false
+	// A failed attempt's row waits for the call's next attempt to be sent or reported, or for its end (flush), so its
+	// left_out also names each entry a rate limit at entry left out at a try after it: the rows of a call that failed
+	// name every entry it left out. It never waits longer: an attempt reported only when it ends, such as a realtime
+	// socket's, writes it at the send.
+	var failed *core.CallRow // the last failed attempt's row, not recorded yet
+	flush := func() {
+		if failed != nil {
+			failed.LeftOut = res.leftOut
+			record(*failed)
+			failed = nil
+		}
+	}
 	send := func(ctx context.Context, t core.Target) core.Attempt {
 		sent, resp, settle = nil, nil, nil
 		att := core.Attempt{Target: t, StartedAt: a.p.Clock.Now()}
@@ -473,6 +485,11 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 				}
 			}
 		}
+		sendDo := do
+		do = func(ctx context.Context, ad core.Adapter, t core.Target) (core.Usage, error) {
+			flush() // the try goes to the vendor now: every entry left out before it is known
+			return sendDo(ctx, ad, t)
+		}
 		if b, ok := entryBucket(snap, rs, t.Model, &in, t.Route); ok {
 			do = a.limitTry(b, do) // a rate limit at entry: the try takes its request just before it is sent
 		}
@@ -510,19 +527,9 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 		return att
 	}
 
-	// Price, settle, capture, then record one row per attempt. A failed attempt's row waits for the call's next
-	// attempt or its end (flush), so its left_out also names each entry a rate limit at entry left out at a try after
-	// it: the rows of a call that failed name every entry it left out.
+	// Price, settle, capture, then record one row per attempt (onAttempt).
 	var last core.Attempt
 	var answered core.CallRow // the row of the attempt that answered
-	var failed *core.CallRow  // the last failed attempt's row, not recorded yet
-	flush := func() {
-		if failed != nil {
-			failed.LeftOut = res.leftOut
-			record(*failed)
-			failed = nil
-		}
-	}
 	onAttempt := func(att core.Attempt) {
 		if att.Err != nil && att.Err.EntryRate {
 			// The entry's rate limit at entry had no request for the call at its try: the call leaves the entry out,

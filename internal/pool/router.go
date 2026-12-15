@@ -111,7 +111,7 @@ func (r *router) Do(ctx context.Context, snap *core.Snapshot, res *core.Resolved
 				return r.inner.Do(ctx, snap, res, h, send, onAttempt)
 			}
 		}
-		err := r.inner.Do(ctx, snap, run, h, r.p.watch(members, send, tr), r.p.observe(members, tr, onAttempt))
+		err := r.inner.Do(ctx, snap, run, h, r.p.watch(members, send, tr, onAttempt), r.p.observe(members, tr, onAttempt))
 		r.p.locked(func() { r.p.unreserveLocked(tr) })
 		tr.mu.Lock()
 		for _, m := range tr.left {
@@ -598,8 +598,8 @@ type tracker struct {
 	// passed is the members the run's copy passed over because the call's rate limit at entry was full for them at its
 	// start (RouteHints.RateFull), also in left; plan sets it before the run. A run again would see their tries refused.
 	passed []*member
-	// unreported is a refused try (VendorError.EntryRate) for each entry of passed that observe has not reported yet:
-	// it reports one just before the run's first attempt at the entry's tier or a later one.
+	// unreported is a refused try (VendorError.EntryRate) for each entry of passed not reported yet: watch or observe
+	// reports one just before the run's first try or attempt at the entry's tier or a later one (due).
 	unreported []core.Attempt
 
 	mu         sync.Mutex
@@ -644,26 +644,32 @@ func (p *Pool) wakeMemberLocked(m *member) {
 	}
 }
 
+// due takes from unreported each refused try whose tier is tier or comes before it: the ones to report before a try or
+// an attempt at tier.
+func (tr *tracker) due(tier int) []core.Attempt {
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+	var due []core.Attempt
+	tr.unreported = slices.DeleteFunc(tr.unreported, func(pa core.Attempt) bool {
+		if pa.Target.Tier <= tier {
+			due = append(due, pa)
+			return true
+		}
+		return false
+	})
+	return due
+}
+
 // observe passes each attempt on to onAttempt unchanged, after noting how it ended. The run's first
 // attempt, sent or refused, ends its reservation. A pool member the gate refused with its circuit open
 // cools down for the refusal's Retry-After, so the next copy waits for a member the gate takes instead of
 // failing on this one. It moves no learned limit: bobr's own refusals never do. An attempt the route's
 // reserve_ms skipped or cut counts every member before the last tier as tried, so rescue never runs the call
 // again only to skip them and send the last tier twice. Before an attempt, it reports each entry the run's copy
-// passed over (tracker.unreported) whose tier the attempt's is or comes after.
+// passed over that watch has not reported yet (tracker.due).
 func (p *Pool) observe(byEntry map[entry]*member, tr *tracker, onAttempt func(core.Attempt)) func(core.Attempt) {
 	return func(att core.Attempt) {
-		tr.mu.Lock()
-		var due []core.Attempt
-		tr.unreported = slices.DeleteFunc(tr.unreported, func(pa core.Attempt) bool {
-			if pa.Target.Tier <= att.Target.Tier {
-				due = append(due, pa)
-				return true
-			}
-			return false
-		})
-		tr.mu.Unlock()
-		for _, pa := range due {
+		for _, pa := range tr.due(att.Target.Tier) {
 			onAttempt(pa)
 		}
 		// A vendor 429 (learn cools its member) or an open circuit (cooled here), with a Retry-After.
@@ -743,8 +749,15 @@ func (p *Pool) rescue(tr *tracker, members map[entry]*member, left time.Duration
 //
 // A target is matched by its vendor, vendor model and tenant key id, not by Target.Tier: session pinning,
 // inside this wrapper, hands send the tier of its reordered route.
-func (p *Pool) watch(byEntry map[entry]*member, send core.Send, tr *tracker) core.Send {
+//
+// Before the try, it reports each entry the run's copy passed over whose tier the try's is or comes after
+// (tracker.due), so the call has left them out before it sends: an attempt reported only when it ends, such as a
+// realtime socket, comes after rows the call writes at the send.
+func (p *Pool) watch(byEntry map[entry]*member, send core.Send, tr *tracker, onAttempt func(core.Attempt)) core.Send {
 	return func(ctx context.Context, t core.Target) core.Attempt {
+		for _, pa := range tr.due(t.Tier) {
+			onAttempt(pa)
+		}
 		m := byEntry[entry{t.Vendor, t.VendorModel, t.Route.Credential}]
 		tr.mu.Lock()
 		tr.anySent = true
