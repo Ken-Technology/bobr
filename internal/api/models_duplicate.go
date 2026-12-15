@@ -53,8 +53,12 @@ func (a *API) duplicateModel(w http.ResponseWriter, r *http.Request) {
 	}
 	src := *decoded.(*core.ModelSpec)
 	for _, vendor := range slices.Sorted(maps.Keys(body.VendorModels)) {
-		if !routesTo(src, vendor) {
+		switch {
+		case !routesTo(src, vendor):
 			invalid(fmt.Sprintf("vendor_models names %s, which is not in the route of %s", vendor, from))
+			return
+		case body.VendorModels[vendor] == "":
+			invalid(fmt.Sprintf("vendor_models gives %s an empty id: give the new model's id at %s", vendor, vendor))
 			return
 		}
 	}

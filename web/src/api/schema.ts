@@ -15304,7 +15304,7 @@ export interface operations {
                     to: string;
                     /** @description The new model's catalog identity, like "acme/large-1". Left out, the source's. */
                     catalog?: string;
-                    /** @description Vendor name to the new model's id at that vendor. Each vendor must be in the route. */
+                    /** @description Vendor name to the new model's id at that vendor. Each vendor must be in the route, and each id not empty. */
                     vendor_models?: {
                         [key: string]: string;
                     };
