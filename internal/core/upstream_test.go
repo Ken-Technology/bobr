@@ -3,7 +3,40 @@
 
 package core
 
-import "testing"
+import (
+	"encoding/json"
+	"testing"
+)
+
+// A spec that sets no upstream rule decodes and encodes as it did before the rules existed, an empty upstream block
+// on the settings is not stored, and an upstream block does not bind a vendor to the catalog.
+func TestUpstreamLeavesOtherSpecsAlone(t *testing.T) {
+	for _, c := range []struct {
+		kind       Kind
+		spec, want string
+	}{
+		{KindVendor, `{"adapter":"openai","base_url":"https://api.example.com/v1","catalog":{"provider":"demo-a","prices":"manual"}}`, ""},
+		{KindSettings, `{"catalog":{"probe":false,"notify":["ops"],"eval_monthly_cap_usd":250}}`, ""},
+		{KindSettings, `{"catalog":{"upstream":{}}}`, `{}`},
+		{KindSettings, `{"catalog":{"probe":false,"upstream":{}}}`, `{"catalog":{"probe":false}}`},
+	} {
+		out, err := json.Marshal(decodes(t, c.kind, c.spec))
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := c.want
+		if want == "" {
+			want = c.spec
+		}
+		if string(out) != want {
+			t.Errorf("%s %s encodes as %s, want %s", c.kind, c.spec, out, want)
+		}
+	}
+	v := decodes(t, KindVendor, `{"adapter":"openai","base_url":"https://api.example.com/v1","upstream":{"new_model":"ignore"}}`).(*VendorSpec)
+	if v.Catalog != nil {
+		t.Errorf("an upstream block bound the vendor to the catalog: %+v", v.Catalog)
+	}
+}
 
 // The rule for a change is the vendor's own, else the project's, else ask; a kind outside the four is ask.
 func TestUpstreamRule(t *testing.T) {
