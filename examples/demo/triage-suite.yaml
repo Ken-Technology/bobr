@@ -6,9 +6,9 @@
 # (examples/demo/registry.yaml), with the judge model judge-1, and a dataset named
 # triage made from examples/demo/triage.jsonl:
 #
-#   bobr dataset create triage --op support.triage --reason "triage eval"
-#   bobr dataset add triage --file examples/demo/triage.jsonl --reason "triage eval"
-#   bobr apply examples/demo/triage-suite.yaml --reason "triage eval"
+#   bobr dataset create triage --op support.triage --note "triage eval"
+#   bobr dataset add triage --file examples/demo/triage.jsonl --note "triage eval"
+#   bobr apply examples/demo/triage-suite.yaml --note "triage eval"
 #
 # The recipe docs/recipes/run-an-eval.md runs both suites. Every name here is invented.
 

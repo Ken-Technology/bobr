@@ -29,7 +29,7 @@ From the repo root:
 docker compose -f examples/batch/compose.yaml up -d --build
 bobr init --project demo
 export BOBR_KEY=<the admin key bobr init printed once>
-bobr apply examples/batch/demo.yaml --reason "batch demo"
+bobr apply examples/batch/demo.yaml --note "batch demo"
 bobr get model small-1 --json
 ```
 

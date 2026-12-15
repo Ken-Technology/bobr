@@ -184,8 +184,8 @@ Each rule is one of:
 The project's rules are `catalog.upstream` in its settings. A vendor's own `upstream` block overrides any of them for changes at that vendor. A kind the vendor leaves unset takes the project's rule, and a kind neither sets is `ask`, in a new project and an old one alike. Retirements and ids a vendor no longer lists have no rule: they always show. A price set by hand always asks, whatever the rule. A change of a feature always asks too, since applying it could change what a saved call does. An automatic rule never moves an operation to another model.
 
 ```sh
-bobr set settings --patch '{"catalog": {"upstream": {"price_change": "auto"}}}' --reason "prices follow the vendors"
-bobr set vendor fake-b --patch '{"upstream": {"price_change": "ask"}}' --reason "ask before fake-b's prices change"
+bobr set settings --patch '{"catalog": {"upstream": {"price_change": "auto"}}}' --note "prices follow the vendors"
+bobr set vendor fake-b --patch '{"upstream": {"price_change": "ask"}}' --note "ask before fake-b's prices change"
 ```
 
 Writing either needs `admin`, as every settings and vendor write does.
