@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -107,7 +108,8 @@ func TestEntryRateLimitLeavesOutAnEntry(t *testing.T) {
 
 // TestEntryRateLimitTakenOnlyWhenTried: the rate limit is on fake-b's entry, the second tier. A call fake-a serves
 // spends none of fake-b's minute: when fake-a fails the next call, fake-b still takes it. That try spent the minute,
-// so on the call after, fake-b is left out before routing and fake-a's failure is the answer.
+// so on the call after, fake-b's try is refused before it is sent, and fake-a's failure is the answer. fake-a's row
+// came before fake-b was left out, so it does not name it.
 func TestEntryRateLimitTakenOnlyWhenTried(t *testing.T) {
 	srv, fakeA, fakeB := entryLimitRoute(t, nil, entryLimit, "", `,"rate_limit":"per-entry"`)
 
@@ -124,8 +126,7 @@ func TestEntryRateLimitTakenOnlyWhenTried(t *testing.T) {
 	if resp.StatusCode != http.StatusBadGateway || resp.Header.Get(core.HeaderVendor) != "fake-a" || len(fakeB.Requests()) != 1 {
 		t.Fatalf("fake-b's minute spent: status %d vendor %q, fake-b got %d requests: %s", resp.StatusCode, resp.Header.Get(core.HeaderVendor), len(fakeB.Requests()), body)
 	}
-	const note = "left out for rate limit per-entry, full for tenant=acme (rpm 1): fake-b small-1"
-	if rows := routeAttempts(t, srv, resp.Header.Get(core.HeaderCallID)); len(rows) != 1 || rows[0].Vendor != "fake-a" || rows[0].Status != "error" || rows[0].LeftOut != note {
+	if rows := routeAttempts(t, srv, resp.Header.Get(core.HeaderCallID)); len(rows) != 1 || rows[0].Vendor != "fake-a" || rows[0].Status != "error" || rows[0].LeftOut != "" {
 		t.Fatalf("rows = %+v", rows)
 	}
 }
@@ -226,21 +227,17 @@ type roomyLimiter struct{ *ratelimit.Limiter }
 func (roomyLimiter) Room(core.EntryBucket) time.Duration { return 0 }
 
 // TestEntryRateLimitTakenAtTheTry: when the minute is spent between step 3a and the try, the try takes nothing and
-// sends nothing: it is refused with kind limited, its row says so, and the route moves on to fake-b.
+// sends nothing: the call leaves fake-a out there, as step 3a would have, with no row for the try, and fake-b answers
+// as the call's one attempt, in its configured tier 1, its row naming fake-a in left_out.
 func TestEntryRateLimitTakenAtTheTry(t *testing.T) {
 	srv, fakeA, fakeB := entryLimitRoute(t, roomyLimiter{rlLimiter()}, entryLimit, `,"rate_limit":"per-entry"`, "")
 	resp, body := chat(t, srv, sayHi, core.HeaderTenant, "acme")
 	wantServed(t, srv, "first", resp, body, "fake-a", 0, "")
 
 	resp, body = chat(t, srv, sayHi, core.HeaderTenant, "acme")
-	if resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderVendor) != "fake-b" || resp.Header.Get(core.HeaderFellBack) != "true" {
-		t.Fatalf("status %d vendor %q fell back %q: %s", resp.StatusCode, resp.Header.Get(core.HeaderVendor), resp.Header.Get(core.HeaderFellBack), body)
-	}
-	rows := routeAttempts(t, srv, resp.Header.Get(core.HeaderCallID))
-	if len(rows) != 2 || rows[0].Vendor != "fake-a" || rows[0].Status != "refused" || rows[0].ErrorKind != core.ErrLimited || rows[0].HTTPStatus != 0 ||
-		rows[0].ErrorMessage != "bobr: rate limit per-entry is full for tenant=acme (rpm 1)" || rows[0].LeftOut != "" ||
-		rows[1].Vendor != "fake-b" || rows[1].Status != "ok" {
-		t.Fatalf("rows = %+v", rows)
+	wantServed(t, srv, "at the try", resp, body, "fake-b", 1, rateNote)
+	if resp.Header.Get(core.HeaderFellBack) == "true" {
+		t.Fatal("X-Bobr-Fell-Back on a call fake-a sent nothing for")
 	}
 	if len(fakeA.Requests()) != 1 || len(fakeB.Requests()) != 1 {
 		t.Fatalf("fake-a got %d requests, fake-b %d", len(fakeA.Requests()), len(fakeB.Requests()))
@@ -481,5 +478,195 @@ func TestEntryRateLimitFlexGoesOnSync(t *testing.T) {
 	}
 	if got := len(flexChats(s.a)) + len(s.b.Requests()); got != sent {
 		t.Fatalf("%d more requests sent with every entry full", got-sent)
+	}
+}
+
+// TestEntryRateLimitLostRaceAnswers429: both entries name per-entry, and every call finds room at step 3a
+// (roomyLimiter), so each finds out at its tries. One call takes the minute; every other is refused at both tries,
+// nothing sent, and answers what step 3a answers when every entry is full: 429 rate_limited with Retry-After and
+// X-Bobr-Rate-Limit, never a vendor's 503 limited. With the real limiter, concurrent calls get only 200s and 429s.
+func TestEntryRateLimitLostRaceAnswers429(t *testing.T) {
+	const n = 30
+	for _, c := range []struct {
+		name string
+		rl   core.RateLimiter
+	}{{"at the try", roomyLimiter{rlLimiter()}}, {"either", nil}} {
+		t.Run(c.name, func(t *testing.T) {
+			srv, fakeA, fakeB := entryLimitRoute(t, c.rl, entryLimit, `,"rate_limit":"per-entry"`, `,"rate_limit":"per-entry"`)
+			type answer struct {
+				status            int
+				retry, mark, body string
+				callID            string
+			}
+			answers := make(chan answer, n)
+			var wg sync.WaitGroup
+			for range n {
+				wg.Go(func() {
+					req, _ := http.NewRequest("POST", srv.URL+"/v1/chat/completions", strings.NewReader(sayHi))
+					req.Header.Set("Authorization", "Bearer "+srv.AdminKey)
+					req.Header.Set(core.HeaderOperation, "support.reply")
+					req.Header.Set(core.HeaderTenant, "acme")
+					resp, err := http.DefaultClient.Do(req)
+					if err != nil {
+						answers <- answer{}
+						return
+					}
+					body, _ := io.ReadAll(resp.Body)
+					resp.Body.Close()
+					answers <- answer{resp.StatusCode, resp.Header.Get("Retry-After"), resp.Header.Get(core.HeaderRateLimit), string(body),
+						resp.Header.Get(core.HeaderCallID)}
+				})
+			}
+			wg.Wait()
+			close(answers)
+			ok, refused := 0, 0
+			var oneRefused string
+			for a := range answers {
+				switch a.status {
+				case http.StatusOK:
+					ok++
+				case http.StatusTooManyRequests:
+					refused++
+					oneRefused = a.callID
+					if a.retry != "60" || a.mark != `name="per-entry", bucket="tenant=acme", rpm=1, action=refused` ||
+						!strings.Contains(a.body, `"code":"rate_limited"`) {
+						t.Fatalf("429: Retry-After %q, X-Bobr-Rate-Limit %q: %s", a.retry, a.mark, a.body)
+					}
+				default:
+					t.Fatalf("a call answered %d: %s", a.status, a.body)
+				}
+			}
+			if ok != 1 || refused != n-1 || len(fakeA.Requests())+len(fakeB.Requests()) != 1 {
+				t.Fatalf("%d 200s and %d 429s, %d requests sent; want 1, %d and 1", ok, refused, len(fakeA.Requests())+len(fakeB.Requests()), n-1)
+			}
+			srv.Settle(t)
+			const note = "left out for rate limit per-entry, full for tenant=acme (rpm 1): fake-a small-1, fake-b small-1"
+			if rows := routeAttempts(t, srv, oneRefused); len(rows) != 1 || rows[0].Status != "refused" || rows[0].ErrorKind != core.ErrLimited ||
+				rows[0].Vendor != "" || rows[0].LeftOut != note {
+				t.Fatalf("a refused call's rows = %+v", rows)
+			}
+		})
+	}
+}
+
+// toggleLimiter is a rate limiter whose entry buckets are all full while full is set, whatever they hold.
+type toggleLimiter struct {
+	*ratelimit.Limiter
+	full atomic.Bool
+}
+
+func (l *toggleLimiter) Room(b core.EntryBucket) time.Duration {
+	if l.full.Load() {
+		return time.Minute
+	}
+	return l.Limiter.Room(b)
+}
+
+func (l *toggleLimiter) TakeTry(b core.EntryBucket) (func(), time.Duration) {
+	if l.full.Load() {
+		return nil, time.Minute
+	}
+	return l.Limiter.TakeTry(b)
+}
+
+// TestEntryRateLimitKeepsTheSessionPin: a session pinned on fake-a stays pinned through a minute its bucket is full.
+// The call in that minute goes to fake-b, which does not take the pin, and the session's calls go back to fake-a as
+// soon as its bucket has room. A session's first call made while fake-a is full pins fake-b, as any first call pins
+// the entry that serves it.
+func TestEntryRateLimitKeepsTheSessionPin(t *testing.T) {
+	rl := &toggleLimiter{Limiter: rlLimiter()}
+	srv, _, _ := entryLimitRoute(t, rl, `{"split_by":["tenant"],"rpm":600,"at":"entry"}`, `,"rate_limit":"per-entry"`, "")
+	call := func(what, session, want string) {
+		t.Helper()
+		resp, body := chat(t, srv, sayHi, core.HeaderTenant, "acme", core.HeaderSession, session)
+		if resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderVendor) != want {
+			t.Fatalf("%s: status %d vendor %q, want %s: %s", what, resp.StatusCode, resp.Header.Get(core.HeaderVendor), want, body)
+		}
+	}
+	call("first", "s-1", "fake-a")
+	rl.full.Store(true)
+	call("full", "s-1", "fake-b")
+	call("a new session while full", "s-2", "fake-b")
+	rl.full.Store(false)
+	for i := range 3 {
+		call(fmt.Sprintf("room again %d", i), "s-1", "fake-a")
+	}
+	call("the new session", "s-2", "fake-b")
+}
+
+// TestEntryRateLimitDecidedAtTheTry: fake-b's entry names the limit, and its minute is spent when the call starts.
+// fake-a, tried first, times out; by then fake-b's minute has refilled, so fake-b takes the call. Step 3a did not
+// leave fake-b out for being full at the start: only every entry being full then refuses a call there.
+func TestEntryRateLimitDecidedAtTheTry(t *testing.T) {
+	clk := &rlClock{t: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
+	srv, fakeA, fakeB := entryLimitRoute(t, ratelimit.New(ratelimit.Options{Clock: clk}), entryLimit, `,"timeout_ms":300`, `,"rate_limit":"per-entry"`)
+	fakeA.Script(fakevendor.Reply{Status: http.StatusInternalServerError})
+	resp, body := chat(t, srv, sayHi, core.HeaderTenant, "acme")
+	if resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderVendor) != "fake-b" {
+		t.Fatalf("first: status %d vendor %q: %s", resp.StatusCode, resp.Header.Get(core.HeaderVendor), body)
+	}
+
+	fakeA.Script(fakevendor.Reply{Delay: 3 * time.Second})
+	refilled := make(chan struct{})
+	go func() { // fake-b's minute refills while fake-a holds the call
+		defer close(refilled)
+		for deadline := time.Now().Add(10 * time.Second); len(fakeA.Requests()) < 2 && time.Now().Before(deadline); {
+			time.Sleep(5 * time.Millisecond)
+		}
+		clk.mu.Lock()
+		clk.t = clk.t.Add(61 * time.Second)
+		clk.mu.Unlock()
+	}()
+	resp, body = chat(t, srv, sayHi, core.HeaderTenant, "acme")
+	<-refilled
+	if resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderVendor) != "fake-b" || len(fakeB.Requests()) != 2 {
+		t.Fatalf("refilled: status %d vendor %q, fake-b got %d requests: %s", resp.StatusCode, resp.Header.Get(core.HeaderVendor), len(fakeB.Requests()), body)
+	}
+	if rows := routeAttempts(t, srv, resp.Header.Get(core.HeaderCallID)); len(rows) != 2 || rows[0].Vendor != "fake-a" || rows[0].ErrorKind != core.ErrTimeout ||
+		rows[1].Vendor != "fake-b" || rows[1].Status != "ok" || rows[1].LeftOut != "" {
+		t.Fatalf("rows = %+v", rows)
+	}
+}
+
+// TestEntryRateLimitTenantKeyNotCounted: a tenant whose calls run on its own key for fake-a (exclusive mode) is not
+// counted in the operator's per-tenant limit on fake-a's entry: the tenant's key has a rate of its own. Its calls all
+// reach fake-a on its key, while another tenant on the operator's key is limited as before.
+func TestEntryRateLimitTenantKeyNotCounted(t *testing.T) {
+	if !keyRoutingOpen() {
+		t.Skip("the call path does not open tenant keys")
+	}
+	srv, fakeA, _ := entryLimitRoute(t, nil, entryLimit, `,"rate_limit":"per-entry"`, "")
+	fakeA.Keys = append(fakeA.Keys, "acme-key-1")
+	putTenantKey(t, srv, "acme", "fake-a", acmeKeyID, "acme-key-1", core.KeyModeExclusive)
+	for i := range 3 {
+		resp, body := chat(t, srv, sayHi, core.HeaderTenant, "acme")
+		if resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderVendor) != "fake-a" {
+			t.Fatalf("acme %d: status %d vendor %q: %s", i, resp.StatusCode, resp.Header.Get(core.HeaderVendor), body)
+		}
+		if rows := routeAttempts(t, srv, resp.Header.Get(core.HeaderCallID)); len(rows) != 1 || rows[0].TenantKeyID != acmeKeyID || rows[0].LeftOut != "" {
+			t.Fatalf("acme %d: rows = %+v", i, rows)
+		}
+	}
+	for i, want := range []string{"fake-a", "fake-b"} {
+		resp, body := chat(t, srv, sayHi, core.HeaderTenant, "globex")
+		if resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderVendor) != want {
+			t.Fatalf("globex %d: status %d vendor %q, want %s: %s", i, resp.StatusCode, resp.Header.Get(core.HeaderVendor), want, body)
+		}
+	}
+}
+
+// TestEntryRateLimitGivesBackTheGateToken: fake-a's entry also has limits.rpm 2. A try its rate limit at entry
+// refuses was let through by the gate, which took an rpm token; it sent nothing, so the token comes back, and another
+// tenant's call still finds one at fake-a.
+func TestEntryRateLimitGivesBackTheGateToken(t *testing.T) {
+	srv, fakeA, _ := entryLimitRoute(t, nil, entryLimit, `,"rate_limit":"per-entry","limits":{"rpm":2}`, "")
+	for i, c := range []struct{ tenant, want string }{{"acme", "fake-a"}, {"acme", "fake-b"}, {"globex", "fake-a"}} {
+		resp, body := chat(t, srv, sayHi, core.HeaderTenant, c.tenant)
+		if resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderVendor) != c.want {
+			t.Fatalf("call %d (%s): status %d vendor %q, want %s: %s", i, c.tenant, resp.StatusCode, resp.Header.Get(core.HeaderVendor), c.want, body)
+		}
+	}
+	if n := len(fakeA.Requests()); n != 2 {
+		t.Fatalf("fake-a got %d requests, want 2", n)
 	}
 }

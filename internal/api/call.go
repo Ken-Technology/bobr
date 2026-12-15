@@ -155,11 +155,15 @@ type CallResult struct {
 	LeftOut   []core.RouteVendor
 	leftOut   string
 	overInput bool
-	// RateLeftOut is each route entry the call left out before routing because the bucket of the rate limit at entry
-	// it names held no request for the call (step 3a's entryRateLimit); nil for none. Unlike LeftOut, the entry may
-	// take the call a moment later. Its note joins leftOut, and rateFull is set when the entries left out for either
-	// reason were the whole route, the last of them for this one: the call was refused 429 and sent nothing.
+	// RateLeftOut is each route entry the call left out because the bucket of the rate limit at entry it names held
+	// no request for the call: at step 3a, which leaves out every entry or none (entryRateLimit), or at its try
+	// (limitTry); nil for none. Unlike LeftOut, the entry may take the call a moment later. rateFulls holds the
+	// bucket of each, rateFulls[i] that of RateLeftOut[i]. Their note joins inputNote, the note on LeftOut, in
+	// leftOut, and rateFull is set when they were every entry the call had, nothing sent: the call was refused 429
+	// (rateRefusal).
 	RateLeftOut []core.RouteVendor
+	rateFulls   []entryFull
+	inputNote   string
 	rateFull    bool
 
 	// lane is the lane whose answer this is when it is not the lane of the last row: callFlexFirst sets it to flex
@@ -367,20 +371,25 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 	// the engine, a pool, a budget and the session pin see a shorter route. Every call type runs them; a route with no
 	// rule a filter reads builds none. When a filter leaves out the route's last entries, the call is refused with its
 	// error and nothing is sent. Today: max_input_tokens, which refuses 400 context_length, then the rate limits at
-	// entry, which refuse 429 rate_limited as a full rate limit does.
+	// entry, which leave out every entry or none and refuse 429 rate_limited as a full rate limit does. The session
+	// pin gets the entries left out (RouteHints.LeftOut): it keeps a pin on one for the session's next call.
 	for _, f := range a.routeFilters(snap, rs, req, &in) {
 		route, out := filterRoute(ctx, rs.Model.Route, f.leaves)
 		if out == nil {
 			continue
 		}
+		last := !slices.ContainsFunc(route, func(t core.Tier) bool { return len(t.Vendors) > 0 })
+		if f.whole && !last {
+			continue
+		}
 		cp := *rs
 		cp.Model.Route = route
 		rs, res.Resolved = &cp, &cp
-		last := !slices.ContainsFunc(route, func(t core.Tier) bool { return len(t.Vendors) > 0 })
 		if err := f.left(res, out, last); last {
 			return stopped(err)
 		}
 	}
+	h.LeftOut = res.LeftOut
 
 	// 3b. Rate limits: a gateway call the cache did not answer takes one request from each rate limit that counts
 	// it, waiting its turn when one is full. Batch rows, the playground, evals and bobr's own catalog probe are not
@@ -500,6 +509,18 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 	var last core.Attempt
 	var answered core.CallRow // the row of the attempt that answered
 	onAttempt := func(att core.Attempt) {
+		if att.Err != nil && att.Err.EntryRate {
+			// The entry's rate limit at entry had no request for the call at its try: the call leaves the entry out,
+			// as step 3a does, with no row. The route goes on, and the rows from here on name the entry.
+			if settle != nil {
+				settle(0)
+				settle = nil
+			}
+			if b, ok := entryBucket(snap, rs, att.Target.Model, &in, att.Target.Route); ok {
+				res.rateLeft(att.Target.Route, entryFull{b, att.Err.RetryAfter})
+			}
+			return
+		}
 		attempts++
 		ranWith := asked // the level the attempt ran with: its route entry's reasoning when set and not overridden
 		if req != nil {
@@ -569,6 +590,11 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 	}
 	if err == nil && !succeeded {
 		err = errors.New("the router reported success without an answer")
+	}
+	if ve := (*core.VendorError)(nil); attempts == 0 && len(res.rateFulls) > 0 && errors.As(err, &ve) && ve.Kind == core.ErrLimited {
+		// Every try was refused by its entry's rate limit at entry, nothing sent: another call took the last request
+		// between step 3a and the try. The call is refused as step 3a refuses one with every entry full.
+		err = res.rateRefusal()
 	}
 	if err != nil && attempts == 0 {
 		record(a.refusedRow(ctx, res, in, asked, err))

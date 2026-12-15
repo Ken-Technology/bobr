@@ -13042,15 +13042,18 @@ components:
             A try takes one request from the bucket the limit puts the call
             in (by its `split_by`, `bucket_limits` and `no_tenant`) just
             before it is sent, so a call another entry serves spends none. A
-            chat or evaluation call that finds its bucket full leaves the
-            entry out of its route before routing, like `max_input_tokens`:
-            no attempt and no row, the rows name the entry in `left_out`, and
-            the next entry or tier serves the call. With no entry left, the
-            call answers 429 `rate_limited` with `Retry-After`, as a full rate
-            limit does. Every entry that names the limit shares its buckets.
-            A write is refused when no rate limit with `at: entry` has the
-            name, on a model whose `types` include neither `chat` nor
-            `evaluation`, and on a `lane: batch` entry.
+            chat or evaluation call whose bucket is full at the try passes
+            over the entry, like `max_input_tokens`: nothing sent, no attempt
+            and no row, the rows written after it name the entry in
+            `left_out`, and the next entry or tier serves the call. When
+            every entry is full, as the call starts or at each of its tries,
+            the call answers 429 `rate_limited` with `Retry-After`, as a full
+            rate limit does. Every entry that names the limit shares its
+            buckets, a token bucket split over the live processes; an entry on
+            a tenant's own key is never counted. A write is refused when no
+            rate limit with `at: entry` has the name, on a model whose `types`
+            include neither `chat` nor `evaluation`, and on a `lane: batch`
+            entry.
         timeout_ms:
           type: integer
           minimum: 0
@@ -16702,13 +16705,15 @@ components:
             The route entries the call left out before routing because its
             input estimate was over their `max_input_tokens`, with the
             estimate and each limit, such as `left out for an input of about
-            3000 tokens: fake-a small-1 (max_input_tokens 2000)`, or because
-            the bucket of the rate limit at entry an entry names was full for
-            the call, such as `left out for rate limit per-tenant, full for
-            tenant=acme (rpm 600): fake-b small-1`; both joined by `; `. bobr's own
-            text, never the request's, so a sensitive row keeps it. Every row
-            of the call's run carries it; absent when no entry was left out.
-            A row posted to the ledger never carries it.
+            3000 tokens: fake-a small-1 (max_input_tokens 2000)`, which every
+            row of the call's run carries, or because the bucket of the rate
+            limit at entry an entry names was full for the call, at its start
+            or at the entry's try, such as `left out for rate limit
+            per-tenant, full for tenant=acme (rpm 600): fake-b small-1`, which
+            the rows written from then on carry; both joined by `; `. bobr's
+            own text, never the request's, so a sensitive row keeps it; absent
+            when no entry was left out. A row posted to the ledger never
+            carries it.
     Capture:
       type: object
       description: The stored texts of one call, as the server holds them. The API returns them as CaptureText.

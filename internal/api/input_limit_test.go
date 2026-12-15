@@ -166,29 +166,6 @@ func TestInputLimitBudgetHeldBack(t *testing.T) {
 	}
 }
 
-// TestInputLimitDropsThePin: a session pinned to fake-a sends a long call, which runs on the route without fake-a:
-// fake-b serves it and the session's pin moves there, so its next short call goes to fake-b first.
-func TestInputLimitDropsThePin(t *testing.T) {
-	srv, fakeA, fakeB := inputLimitRoute(t, `,"max_input_tokens":300`, "")
-	call := func(content string) string {
-		t.Helper()
-		resp, body := srv.Do(t, "POST", "/v1/chat/completions", chatBody(content, false), core.HeaderOperation, "support.reply", core.HeaderSession, "s-1")
-		if resp.StatusCode != http.StatusOK {
-			t.Fatalf("status %d: %s", resp.StatusCode, body)
-		}
-		return resp.Header.Get(core.HeaderVendor)
-	}
-	if v := call("Say hi"); v != "fake-a" {
-		t.Fatalf("first call served by %q, want fake-a, which the session pins", v)
-	}
-	if v := call(longInput); v != "fake-b" || len(fakeA.Requests()) != 1 {
-		t.Fatalf("long call served by %q, fake-a got %d requests", v, len(fakeA.Requests()))
-	}
-	if v := call("Say hi"); v != "fake-b" || len(fakeB.Requests()) != 2 {
-		t.Fatalf("short call after it served by %q, want fake-b, which now holds the pin", v)
-	}
-}
-
 // TestInputLimitPoolMember: the first tier is a pool of fake-p1 alone, with max_input_tokens 100 and room for one
 // call, which a slow short call takes. A long call leaves fake-p1 out: it neither waits in the pool's queue for
 // fake-p1's slot nor goes to it, and fake-b answers at once.
@@ -316,5 +293,27 @@ func TestInputLimitSyncLeftOutAfterFlexRefused(t *testing.T) {
 	}
 	if n := len(s.a.Requests()) + len(s.b.Requests()); n != 0 {
 		t.Fatalf("the vendors got %d requests, want none", n)
+	}
+}
+
+// TestInputLimitKeepsTheSessionPin: a session pinned on fake-a stays pinned through one call whose input is over
+// fake-a's max_input_tokens. fake-b serves that call without taking the pin, and the session's next short call goes
+// back to fake-a, which holds its prompt cache.
+func TestInputLimitKeepsTheSessionPin(t *testing.T) {
+	srv, fakeA, fakeB := inputLimitRoute(t, `,"max_input_tokens":300`, "")
+	call := func(what, content, want string) {
+		t.Helper()
+		resp, body := srv.Do(t, "POST", "/v1/chat/completions", chatBody(content, false), core.HeaderOperation, "support.reply",
+			core.HeaderTenant, "acme", core.HeaderSession, "s-1")
+		if resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderVendor) != want {
+			t.Fatalf("%s: status %d vendor %q, want %s: %s", what, resp.StatusCode, resp.Header.Get(core.HeaderVendor), want, body)
+		}
+	}
+	call("short", "Say hi", "fake-a")
+	call("long", longInput, "fake-b")
+	call("short again", "Say hi", "fake-a")
+	call("short once more", "Say hi", "fake-a")
+	if len(fakeA.Requests()) != 3 || len(fakeB.Requests()) != 1 {
+		t.Fatalf("fake-a got %d requests, fake-b %d", len(fakeA.Requests()), len(fakeB.Requests()))
 	}
 }

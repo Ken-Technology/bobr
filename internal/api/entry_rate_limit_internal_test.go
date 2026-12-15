@@ -69,7 +69,7 @@ func TestLimitTry(t *testing.T) {
 		return core.Usage{}, nil
 	})(context.Background(), nil, core.Target{})
 	var ve *core.VendorError
-	if !errors.As(err, &ve) || ve.Kind != core.ErrLimited || !ve.NotSent || ve.RetryAfter != 30*time.Second || ran != 0 ||
+	if !errors.As(err, &ve) || ve.Kind != core.ErrLimited || !ve.NotSent || !ve.EntryRate || ve.RetryAfter != 30*time.Second || ran != 0 ||
 		ve.Message != "bobr: rate limit per-entry is full for tenant=acme (rpm 1)" {
 		t.Fatalf("full bucket: ran %d, error %+v", ran, err)
 	}
