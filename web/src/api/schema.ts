@@ -10976,6 +10976,13 @@ export interface components {
             tenant?: string[];
             /** @description Who paid the call, the values of the call row's `payer`. */
             payer?: ("operator" | "tenant")[];
+            /**
+             * @description The key or person that made the call: an API key's name, or a
+             *     person's email when they call from the app. Each at most 128
+             *     printable characters, with no comma. A caller is not a bobr
+             *     object, so it is not checked to exist.
+             */
+            caller?: string[];
         };
         /**
          * @description A budget object: a cap on what one slice of traffic spends, per
@@ -15591,8 +15598,8 @@ export interface operations {
     getSpend: {
         parameters: {
             query?: {
-                /** @description The dimension each row sums. For `day`, the key is the UTC date as YYYY-MM-DD. For `tier`, the key is the tier number, 0 for the first tier. For `run`, `experiment` and `tenant`, rows without one sum under an empty key. */
-                by?: "group" | "operation" | "model" | "vendor" | "tier" | "status" | "day" | "run" | "lane" | "experiment" | "source" | "variant" | "payer" | "tenant";
+                /** @description The dimension each row sums. For `day`, the key is the UTC date as YYYY-MM-DD. For `tier`, the key is the tier number, 0 for the first tier. For `run`, `experiment`, `tenant` and `caller`, rows without one sum under an empty key. */
+                by?: "group" | "operation" | "model" | "vendor" | "tier" | "status" | "day" | "run" | "lane" | "experiment" | "source" | "variant" | "payer" | "tenant" | "caller";
                 /** @description Split every row by UTC day and set its `day`. Not allowed with `by=day` (`invalid`). */
                 interval?: "day";
                 /** @description Only rows that started at or after this time. */
@@ -15613,6 +15620,8 @@ export interface operations {
                 payer?: "operator" | "tenant";
                 /** @description Only calls of this tenant. */
                 tenant?: string;
+                /** @description Only calls of this caller, the key or person that made them. */
+                caller?: string;
                 /** @description The keys kept, the costliest first; the rest is the others row. Not used with `by=day`. */
                 limit?: number;
             };

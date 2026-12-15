@@ -287,5 +287,5 @@ func TestSpendByVariantEndToEnd(t *testing.T) {
 
 	resp, body := srv.Do(t, "GET", "/admin/v1/spend?by=nope", "")
 	wantError(t, resp, body, http.StatusBadRequest, "invalid",
-		"by must be group, operation, model, vendor, tier, status, day, run, lane, experiment, source, payer, tenant or variant")
+		"by must be group, operation, model, vendor, tier, status, day, run, lane, experiment, source, payer, tenant, variant or caller")
 }

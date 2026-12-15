@@ -229,7 +229,7 @@ var contractCases = []contractCase{
 		always: "kind title text severity at"},
 
 	// budgets: the budgets' types.
-	{name: "BudgetScope", value: budScope, keys: "vendor model group operation tenant payer", always: ""},
+	{name: "BudgetScope", value: budScope, keys: "vendor model group operation tenant payer caller", always: ""},
 	{name: "BudgetSpec", value: budSpec,
 		keys:   "match exclude split_by metric limit bucket_limits window timezone starts_at alert_at notify hard mode fail switch_to exempt note",
 		always: "limit"},
@@ -819,7 +819,7 @@ var (
 // Values of the budgets' types the contract cases share.
 var (
 	budScope = BudgetScope{Vendor: []string{"v1"}, Model: []string{"m1"}, Group: []string{"g"}, Operation: []string{"o"},
-		Tenant: []string{"t1"}, Payer: []string{PayerTenant}}
+		Tenant: []string{"t1"}, Payer: []string{PayerTenant}, Caller: []string{"c1"}}
 	budSpec = BudgetSpec{Match: budScope, Exclude: BudgetScope{Vendor: []string{"v2"}}, SplitBy: []BudgetDim{BudgetDimTenant},
 		Metric: BudgetTokens, Limit: 300, BucketLimits: map[string]float64{"t-big": 2000}, Window: BudgetTotal, Timezone: "Europe/Paris",
 		StartsAt: &t0, AlertAt: []float64{0.5, 0.8}, Notify: []string{"ops"}, Hard: true, Mode: BudgetObserve, Fail: BudgetFailClosed,

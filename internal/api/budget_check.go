@@ -45,7 +45,7 @@ func (a *API) checkBudgets(w http.ResponseWriter, r *http.Request) {
 		a.writeStoreError(w, FormatAdmin, err)
 		return
 	}
-	in := core.ResolveInput{Project: project, Operation: op, Type: core.TypeChat, Tenant: tenant, Entity: q.Get("entity")}
+	in := core.ResolveInput{Project: project, Operation: op, Type: core.TypeChat, Tenant: tenant, Caller: principal(r).Name, Entity: q.Get("entity")}
 	if spec, ok := snap.Operations[op]; ok && spec.Type != "" {
 		in.Type = spec.Type
 	}
@@ -67,7 +67,7 @@ func (a *API) checkBudgets(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	scope := core.CallScope{Project: project, Group: res.Group, Operation: res.Operation, Variant: res.Variant, Model: res.ModelName, Tenant: tenant}
+	scope := core.CallScope{Project: project, Group: res.Group, Operation: res.Operation, Variant: res.Variant, Model: res.ModelName, Tenant: tenant, Caller: principal(r).Name}
 	var entries []core.RouteVendor
 	for _, tr := range res.Model.Route {
 		entries = append(entries, tr.Vendors...)

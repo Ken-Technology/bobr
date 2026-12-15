@@ -65,7 +65,9 @@ A budget counts one **metric** over a **window**:
 - The metric is dollars (`usd`, the default), `tokens` or `calls`.
 - The window is a `day`, a `week` (from Monday), a `month` (the default) or `total`: one period from `starts_at` on, which never resets. `total` requires `starts_at`, and no other window allows it. A window starts at 00:00 in the budget's `timezone`, an IANA name such as `Europe/Berlin` (default `UTC`).
 
-It applies to any mix of vendor, model, group, operation, tenant and payer. `match` selects rows: the values in one field are OR, the fields are AND, and a field left out matches everything. `exclude` takes rows back out, with the same fields.
+It applies to any mix of vendor, model, group, operation, tenant, payer and caller. `match` selects rows: the values in one field are OR, the fields are AND, and a field left out matches everything. `exclude` takes rows back out, with the same fields.
+
+**Caller.** `caller` is the key or the person that made the call: an API key's name, or a person's email when they call from the app (the ledger's `caller`). bobr does not check that a caller exists. A budget cannot split by caller; give each caller its own budget, as a quota does.
 
 **Buckets.** `split_by` names zero, one or two of `vendor`, `model`, `group`, `operation` and `tenant`. The budget then keeps one bucket per value, named like `tenant=t1`, or `tenant=t1,vendor=fake-a` with two dimensions. A call with no tenant falls in the bucket `tenant=`. With no `split_by` there is one bucket. `limit` is per bucket. `bucket_limits` gives some values their own limit: it needs exactly one `split_by` dimension and holds at most 1,000 values.
 
@@ -86,6 +88,7 @@ name: support-tenants
 spec:
   match: {group: [support]}          # every field optional; values in a field are OR, fields are AND
   exclude: {vendor: [fake-b]}        # rows that match here never count, such as a vendor paid apart
+  # match: {caller: [ci-bot]}        # caller: the key or person that made the call
   split_by: [tenant]                 # zero, one or two of: vendor, model, group, operation, tenant
   metric: usd                        # usd (default) | tokens | calls
   limit: 300                         # per bucket, in the metric's unit; above 0
@@ -547,12 +550,13 @@ A hard budget would have blocked the calls after the limit; a soft one rerouted 
 
 ## Spend by tenant and variant
 
-`bobr spend` sums the ledger by any of its dimensions. For budgets, the useful ones are `--by tenant`, `--by variant` and `--by payer`, and `--tenant <tenant>` keeps one tenant's calls:
+`bobr spend` sums the ledger by any of its dimensions. For budgets, the useful ones are `--by tenant`, `--by variant`, `--by payer` and `--by caller`, and `--tenant <tenant>` keeps one tenant's calls:
 
 ```sh
 bobr spend --by tenant
 bobr spend --by variant
 bobr spend --by payer
+bobr spend --by caller
 bobr spend --by operation --tenant t1
 ```
 
@@ -568,6 +572,8 @@ TOTAL    11     1.976220  0.000000    0         1308  0           0            0
 ```
 
 `bobr spend` sums every row, trusted or not: `t1` holds the row the other app posted. `--trusted true` keeps only the rows bobr wrote or an admin imported.
+
+`--by caller` sums by the key or person that made each call; `--caller <name>` keeps one caller's calls.
 
 ## Vendor bills
 

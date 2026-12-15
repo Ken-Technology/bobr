@@ -181,6 +181,29 @@ func TestResolverWithNoStorePassesThrough(t *testing.T) {
 	}
 }
 
+// TestCanMatchCaller: the caller is as unknown as the tenant when the call is planned, so a hard budget on one
+// caller can match, and an exclude.caller rules out only the callers it names.
+func TestCanMatchCaller(t *testing.T) {
+	scope := core.CallScope{Project: "demo", Group: "support", Operation: "support.reply", Model: "small-1"}
+	on := core.BudgetSpec{Match: core.BudgetScope{Caller: []string{"ci-bot"}}, Limit: 1, Hard: true}
+	if !canMatch(on, scope, "fake-a", core.PayerOperator) {
+		t.Error("a hard budget on caller ci-bot can match some call")
+	}
+	off := core.BudgetSpec{Exclude: core.BudgetScope{Caller: []string{""}}, Limit: 1, Hard: true}
+	if !canMatch(off, scope, "fake-a", core.PayerOperator) {
+		t.Error("a budget excluding the empty caller still matches a named caller")
+	}
+	both := core.BudgetSpec{Match: core.BudgetScope{Caller: []string{"ci-bot"}, Tenant: []string{"t-acme"}},
+		Exclude: core.BudgetScope{Caller: []string{"ci-bot"}, Tenant: []string{"t-acme"}}, Limit: 1, Hard: true}
+	if canMatch(both, scope, "fake-a", core.PayerOperator) {
+		t.Error("a budget that excludes the only tenant and caller it matches can match")
+	}
+	other := core.BudgetSpec{Match: core.BudgetScope{Caller: []string{"ci-bot"}, Vendor: []string{"fake-b"}}, Limit: 1, Hard: true}
+	if canMatch(other, scope, "fake-a", core.PayerOperator) {
+		t.Error("a budget on caller ci-bot and vendor fake-b can match an entry on fake-a")
+	}
+}
+
 // TestCanMatchAgreesWithMatchesCall holds the "can match" rule to MatchesCall: for a budget that names no
 // tenant, it equals MatchesCall with any tenant; for every budget, it is true exactly when MatchesCall is
 // true for some tenant, among the ones the budget names and a few it does not.

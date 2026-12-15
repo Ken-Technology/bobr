@@ -204,7 +204,7 @@ func resolveGroup(ctx context.Context, t *Tick, job *core.BatchJob, snap *core.S
 		return nil, err
 	}
 	in := core.ResolveInput{Project: job.Project, Operation: job.Operation, Type: opType(snap.Operations[job.Operation]),
-		Tenant: g.Tenant, Entity: g.Entity, UnitKey: g.Unit, Privacy: need}
+		Tenant: g.Tenant, Caller: job.CreatedBy, Entity: g.Entity, UnitKey: g.Unit, Privacy: need}
 	return t.Parts.Resolver.Resolve(registry.WithoutRegistering(ctx), snap, in)
 }
 

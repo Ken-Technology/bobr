@@ -79,7 +79,7 @@ func (a *admitter) admit(ctx context.Context, in core.AdmitInput) (adm core.Admi
 	}
 	now := s.clock.Now()
 	r := in.Resolved
-	scope := core.CallScope{Project: in.Project, Group: r.Group, Operation: r.Operation, Variant: r.Variant, Model: r.ModelName, Tenant: in.Tenant}
+	scope := core.CallScope{Project: in.Project, Group: r.Group, Operation: r.Operation, Variant: r.Variant, Model: r.ModelName, Tenant: in.Tenant, Caller: in.Caller}
 	payer, _ := core.PayerOf(in.Target.Route)
 	hashes := s.hashesOf(snap)
 	var parts []flightPart
@@ -423,7 +423,7 @@ func (a *admitter) afterPanic(in core.AdmitInput) (adm core.Admission) {
 	}
 	now := s.clock.Now()
 	r := in.Resolved
-	scope := core.CallScope{Project: in.Project, Group: r.Group, Operation: r.Operation, Variant: r.Variant, Model: r.ModelName, Tenant: in.Tenant}
+	scope := core.CallScope{Project: in.Project, Group: r.Group, Operation: r.Operation, Variant: r.Variant, Model: r.ModelName, Tenant: in.Tenant, Caller: in.Caller}
 	payer, _ := core.PayerOf(in.Target.Route)
 	for _, name := range slices.Sorted(maps.Keys(snap.Budgets)) {
 		spec := snap.Budgets[name]

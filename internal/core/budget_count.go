@@ -93,7 +93,7 @@ func (s BudgetSpec) CountHash() string {
 func (s BudgetScope) sorted() BudgetScope {
 	sort := func(v []string) []string { return slices.Sorted(slices.Values(v)) }
 	return BudgetScope{Vendor: sort(s.Vendor), Model: sort(s.Model), Group: sort(s.Group),
-		Operation: sort(s.Operation), Tenant: sort(s.Tenant), Payer: sort(s.Payer)}
+		Operation: sort(s.Operation), Tenant: sort(s.Tenant), Payer: sort(s.Payer), Caller: sort(s.Caller)}
 }
 
 // WindowAt returns the window holding t: 00:00 of t's day, of the Monday of t's week or of the 1st
@@ -134,18 +134,18 @@ func (s BudgetSpec) InWindow(t time.Time) bool {
 // at its start. Payer rule: a row with Payer "tenant" counts only when match.payer names tenant; a
 // budget with no payer in match counts only operator rows ("" counts as operator).
 func (s BudgetSpec) MatchesRow(r CallRow) bool {
-	return r.Trusted && s.matches(budgetValues{r.Vendor, r.Model, r.Group, r.Operation, r.Tenant}, r.Payer) &&
+	return r.Trusted && s.matches(budgetValues{r.Vendor, r.Model, r.Group, r.Operation, r.Tenant, r.Caller}, r.Payer) &&
 		!s.ExemptAt(r.Model, r.StartedAt)
 }
 
 // MatchesCall reports whether an attempt of a call with scope c on route entry vendor, paid by
 // payer, would add to the budget. The same rules as MatchesRow, with the call's fields.
 func (s BudgetSpec) MatchesCall(c CallScope, vendor, payer string) bool {
-	return s.matches(budgetValues{vendor, c.Model, c.Group, c.Operation, c.Tenant}, payer)
+	return s.matches(budgetValues{vendor, c.Model, c.Group, c.Operation, c.Tenant, c.Caller}, payer)
 }
 
 // budgetValues is what a row or a call holds for each scope field but the payer.
-type budgetValues struct{ vendor, model, group, operation, tenant string }
+type budgetValues struct{ vendor, model, group, operation, tenant, caller string }
 
 // matches is MatchesRow and MatchesCall: the scope rules and the payer rule. An exclude with no field
 // set excludes nothing; one with fields set excludes what it selects, by the same rules as match.
@@ -167,24 +167,24 @@ func (s BudgetSpec) matches(v budgetValues, payer string) bool {
 func (s BudgetScope) selects(v budgetValues, payer string) bool {
 	in := func(vals []string, x string) bool { return len(vals) == 0 || slices.Contains(vals, x) }
 	return in(s.Vendor, v.vendor) && in(s.Model, v.model) && in(s.Group, v.group) &&
-		in(s.Operation, v.operation) && in(s.Tenant, v.tenant) && in(s.Payer, payer)
+		in(s.Operation, v.operation) && in(s.Tenant, v.tenant) && in(s.Payer, payer) && in(s.Caller, v.caller)
 }
 
 // empty reports whether no field of the scope is set.
 func (s BudgetScope) empty() bool {
-	return len(s.Vendor)+len(s.Model)+len(s.Group)+len(s.Operation)+len(s.Tenant)+len(s.Payer) == 0
+	return len(s.Vendor)+len(s.Model)+len(s.Group)+len(s.Operation)+len(s.Tenant)+len(s.Payer)+len(s.Caller) == 0
 }
 
 // BucketOf names the bucket the attempt adds to: "" with no split_by, else "dim=value" for each
 // split_by dimension in BudgetDims order, joined by ",". ok is false when a value fails
 // ValidBucketValue: the attempt then adds to no bucket of this budget.
 func (s BudgetSpec) BucketOf(c CallScope, vendor string) (bucket string, ok bool) {
-	return s.bucket(budgetValues{vendor, c.Model, c.Group, c.Operation, c.Tenant})
+	return s.bucket(budgetValues{vendor, c.Model, c.Group, c.Operation, c.Tenant, c.Caller})
 }
 
 // BucketOfRow is BucketOf for a ledger row.
 func (s BudgetSpec) BucketOfRow(r CallRow) (bucket string, ok bool) {
-	return s.bucket(budgetValues{r.Vendor, r.Model, r.Group, r.Operation, r.Tenant})
+	return s.bucket(budgetValues{r.Vendor, r.Model, r.Group, r.Operation, r.Tenant, r.Caller})
 }
 
 func (s BudgetSpec) bucket(v budgetValues) (string, bool) {

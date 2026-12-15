@@ -67,8 +67,13 @@ func TestSpendCommand(t *testing.T) {
 		t.Fatalf("--by variant --op support.reply: %s %s", req.Path, req.Query.Encode())
 	}
 	i := slices.IndexFunc(c.Args, func(a Arg) bool { return a.Name == "by" })
-	if i < 0 || !strings.HasSuffix(c.Args[i].Help, "payer, tenant or variant") || !strings.HasSuffix(c.Summary, "payer, tenant or variant") {
-		t.Fatalf("the by help and the summary do not name variant: %+v, %q", c.Args, c.Summary)
+	if i < 0 || !strings.HasSuffix(c.Args[i].Help, "variant or caller") || !strings.HasSuffix(c.Summary, "variant or caller") {
+		t.Fatalf("the by help and the summary do not name variant and caller: %+v, %q", c.Args, c.Summary)
+	}
+	// --by caller and --caller pass through as by=caller and caller=.
+	req, err = c.Prepare(Values{"by": "caller", "caller": "ci-bot"})
+	if err != nil || req.Query.Encode() != "by=caller&caller=ci-bot" {
+		t.Fatalf("--by caller --caller ci-bot: %v %s", err, req.Query.Encode())
 	}
 }
 

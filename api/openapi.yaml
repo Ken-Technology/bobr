@@ -1067,7 +1067,7 @@ paths:
       parameters:
         - name: by
           in: query
-          description: The dimension each row sums. For `day`, the key is the UTC date as YYYY-MM-DD. For `tier`, the key is the tier number, 0 for the first tier. For `run`, `experiment` and `tenant`, rows without one sum under an empty key.
+          description: The dimension each row sums. For `day`, the key is the UTC date as YYYY-MM-DD. For `tier`, the key is the tier number, 0 for the first tier. For `run`, `experiment`, `tenant` and `caller`, rows without one sum under an empty key.
           schema:
             type: string
             enum:
@@ -1085,6 +1085,7 @@ paths:
               - variant
               - payer
               - tenant
+              - caller
             default: group
         - name: interval
           in: query
@@ -1144,6 +1145,12 @@ paths:
         - name: tenant
           in: query
           description: Only calls of this tenant.
+          schema:
+            type: string
+            maxLength: 256
+        - name: caller
+          in: query
+          description: Only calls of this caller, the key or person that made them.
           schema:
             type: string
             maxLength: 256
@@ -20989,6 +20996,16 @@ components:
             enum:
               - operator
               - tenant
+        caller:
+          type: array
+          description: |
+            The key or person that made the call: an API key's name, or a
+            person's email when they call from the app. Each at most 128
+            printable characters, with no comma. A caller is not a bobr
+            object, so it is not checked to exist.
+          items:
+            type: string
+            maxLength: 128
     BudgetSpec:
       type: object
       description: |

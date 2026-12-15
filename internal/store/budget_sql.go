@@ -132,7 +132,7 @@ func scopeColumns(s core.BudgetScope) []scopeColumn {
 	var out []scopeColumn
 	for _, f := range []scopeColumn{
 		{"vendor", s.Vendor}, {"model", s.Model}, {"grp", s.Group},
-		{"operation", s.Operation}, {"tenant", s.Tenant}, {budgetPayer, s.Payer},
+		{"operation", s.Operation}, {"tenant", s.Tenant}, {budgetPayer, s.Payer}, {"caller", s.Caller},
 	} {
 		if len(f.values) > 0 {
 			out = append(out, scopeColumn{f.col, sortedCopy(f.values)})

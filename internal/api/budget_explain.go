@@ -182,7 +182,7 @@ func scopeWords(s core.BudgetScope, match bool) []string {
 		values                   []string
 	}{
 		{"sent to vendor", "vendor", s.Vendor}, {"on model", "model", s.Model}, {"in group", "group", s.Group},
-		{"of operation", "operation", s.Operation}, {"for tenant", "tenant", s.Tenant},
+		{"of operation", "operation", s.Operation}, {"for tenant", "tenant", s.Tenant}, {"made by", "caller", s.Caller},
 	} {
 		if len(f.values) == 0 {
 			continue

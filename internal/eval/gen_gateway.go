@@ -55,7 +55,7 @@ func resolve(ctx context.Context, x *Exec, it *Item, variant string, override *c
 	meta := it.Case.Meta
 	return parts.Resolver.Resolve(registry.WithoutRegistering(ctx), snap, core.ResolveInput{
 		Project: x.Run.Project, Operation: suite.Operation, Type: core.TypeChat,
-		Tenant: meta.Tenant, Entity: meta.Entity, UnitKey: meta.Unit,
+		Tenant: meta.Tenant, Caller: RunPrincipal(x.Run).Name, Entity: meta.Entity, UnitKey: meta.Unit,
 		Variant: variant, Fallback: variant == "", Override: override,
 	})
 }
