@@ -148,6 +148,10 @@ type CallResult struct {
 	LeftOut   []core.RouteVendor
 	leftOut   string
 	overInput bool
+
+	// lane is the lane whose answer this is when it is not the lane of the last row: callFlexFirst sets it to flex
+	// when the flex run's error stands over a sync run that left out every entry. "" for the last row's (servedLane).
+	lane string
 }
 
 // maxHops is the most bobr gateways a call may have passed through before this one.

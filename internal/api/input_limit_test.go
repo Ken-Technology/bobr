@@ -258,8 +258,10 @@ func TestInputLimitSyncLeftOutKeepsFlexError(t *testing.T) {
 	s.putModel(t, "small-1", model(""))
 	s.a.SetDefault(fakevendor.Reply{Status: 429})
 	resp, out := s.call(t, "support.reply", 600000)
-	if resp.StatusCode != http.StatusTooManyRequests || out.Error.Kind != core.ErrRateLimit || resp.Header.Get(core.HeaderVendor) != "fake-a" {
-		t.Fatalf("answer %d, error %+v, vendor %q", resp.StatusCode, out.Error, resp.Header.Get(core.HeaderVendor))
+	if resp.StatusCode != http.StatusTooManyRequests || out.Error.Kind != core.ErrRateLimit || resp.Header.Get(core.HeaderVendor) != "fake-a" ||
+		resp.Header.Get(core.HeaderLane) != core.LaneFlex {
+		t.Fatalf("answer %d, error %+v, vendor %q, lane %q; want flex's 429 on lane flex", resp.StatusCode, out.Error,
+			resp.Header.Get(core.HeaderVendor), resp.Header.Get(core.HeaderLane))
 	}
 	rows := s.rows(t, resp.Header.Get(core.HeaderCallID))
 	if n := len(rows); n < 2 || rows[0].Lane != core.LaneFlex || rows[0].ErrorKind != core.ErrRateLimit ||
@@ -279,8 +281,40 @@ func TestInputLimitSyncLeftOutKeepsFlexError(t *testing.T) {
 	if len(s.a.Requests()) != seen || len(s.b.Requests()) != 0 {
 		t.Fatalf("every lane: fake-a got %d requests, fake-b %d", len(s.a.Requests())-seen, len(s.b.Requests()))
 	}
+	if lane := resp.Header.Get(core.HeaderLane); lane != core.LaneSync {
+		t.Fatalf("every lane: lane %q, want sync, the last row's", lane)
+	}
 	if rows := s.rows(t, resp.Header.Get(core.HeaderCallID)); len(rows) != 2 || rows[0].Lane != core.LaneFlex || rows[1].Lane != core.LaneSync ||
 		rows[0].ErrorKind != core.ErrContextLength || rows[1].ErrorKind != core.ErrContextLength {
 		t.Fatalf("every lane: rows = %+v", rows)
+	}
+}
+
+// TestInputLimitSyncLeftOutAfterFlexRefused: the flex lane refuses the call before resolving it, here for the
+// call's own privacy requirement, which comes back on every call, so the call goes on to sync. The input is over
+// every sync entry the requirement leaves, so the answer is sync's 400 context_length, which tells the caller to
+// shorten the input, not flex's privacy refusal. Nothing is sent.
+func TestInputLimitSyncLeftOutAfterFlexRefused(t *testing.T) {
+	s := newFlexSetup(t)
+	s.srv.MustCLI(t, "set", "vendor", "fake-a", "--patch",
+		`{"privacy":{"no_training":"account","evidence":"assumed for this test, not proven"}}`, "--reason", "test: no training")
+	s.putModel(t, "small-1", `{"spec":{"types":["chat"],"price":{"input":1,"output":2},"route":[`+
+		`{"vendors":[{"vendor":"fake-a","vendor_model":"small-1","max_input_tokens":2},`+
+		`{"vendor":"fake-a","vendor_model":"small-1","lane":"flex","service_tier":"flex","price":{"input":0.5,"output":1}}]},`+
+		`{"vendors":[{"vendor":"fake-b","vendor_model":"small-1","max_input_tokens":2}]}]}}`)
+	resp, out := s.call(t, "support.reply", 600000, core.HeaderPrivacy, "no-training")
+	if resp.StatusCode != http.StatusBadRequest || out.Error.Kind != core.ErrContextLength || resp.Header.Get(core.HeaderShouldRetry) != "false" ||
+		resp.Header.Get(core.HeaderLane) != core.LaneSync {
+		t.Fatalf("answer %d, error %+v, x-should-retry %q, lane %q; want sync's 400 context_length", resp.StatusCode, out.Error,
+			resp.Header.Get(core.HeaderShouldRetry), resp.Header.Get(core.HeaderLane))
+	}
+	rows := s.rows(t, resp.Header.Get(core.HeaderCallID))
+	if len(rows) != 2 || rows[0].Lane != core.LaneFlex || rows[0].Status != "refused" || rows[0].ErrorKind != core.ErrPrivacy ||
+		rows[1].Lane != core.LaneSync || rows[1].Status != "refused" || rows[1].ErrorKind != core.ErrContextLength ||
+		!strings.Contains(rows[1].LeftOut, "fake-a small-1 (max_input_tokens 2)") {
+		t.Fatalf("rows = %+v", rows)
+	}
+	if n := len(s.a.Requests()) + len(s.b.Requests()); n != 0 {
+		t.Fatalf("the vendors got %d requests, want none", n)
 	}
 }
