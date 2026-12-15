@@ -1,0 +1,354 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package api_test
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/fakevendor"
+	"github.com/Ken-Technology/bobr/internal/modelcat"
+	"github.com/Ken-Technology/bobr/internal/server/servertest"
+)
+
+type actAnswer struct {
+	Item     core.InboxItem     `json:"item"`
+	Changes  []core.Change      `json:"changes"`
+	Warnings []core.CheckResult `json:"warnings"`
+}
+
+// inboxAct posts one action; header pairs go to srv.Do.
+func inboxAct(t *testing.T, srv *servertest.Server, query, id, action string, header ...string) (*http.Response, []byte) {
+	t.Helper()
+	return srv.Do(t, "POST", "/admin/v1/inbox/act"+query, `{"id":"`+id+`","action":"`+action+`"}`, header...)
+}
+
+// actOK posts one action and decodes its 200 answer.
+func actOK(t *testing.T, srv *servertest.Server, query, id, action string, header ...string) actAnswer {
+	t.Helper()
+	resp, body := inboxAct(t, srv, query, id, action, header...)
+	var a actAnswer
+	if resp.StatusCode != http.StatusOK || json.Unmarshal(body, &a) != nil || a.Changes == nil || a.Warnings == nil {
+		t.Fatalf("act %s %s: %d %s", action, id, resp.StatusCode, body)
+	}
+	return a
+}
+
+func storeItem(t *testing.T, srv *servertest.Server, it core.InboxItem) {
+	t.Helper()
+	if _, added, err := srv.Store.AddInboxItem(context.Background(), srv.Project, it); err != nil || !added {
+		t.Fatalf("add %s: %v %v", it.ID, added, err)
+	}
+}
+
+func modelObject(t *testing.T, srv *servertest.Server, name string) (core.Object, core.ModelSpec) {
+	t.Helper()
+	var obj core.Object
+	var spec core.ModelSpec
+	resp, body := srv.Do(t, "GET", "/admin/v1/objects/model/"+name, "")
+	if resp.StatusCode != http.StatusOK || json.Unmarshal(body, &obj) != nil || json.Unmarshal(obj.Spec, &spec) != nil {
+		t.Fatalf("model %s: %d %s", name, resp.StatusCode, body)
+	}
+	return obj, spec
+}
+
+// entryPrice is the own price of spec's first route entry at vendor; nil when it bills at the model's.
+func entryPrice(t *testing.T, spec core.ModelSpec, vendor string) *core.Price {
+	t.Helper()
+	for _, tier := range spec.Route {
+		for _, v := range tier.Vendors {
+			if v.Vendor == vendor {
+				return v.Price
+			}
+		}
+	}
+	t.Fatalf("no route entry at %s", vendor)
+	return nil
+}
+
+func priceItem(id string, after core.Price, actions ...string) core.InboxItem {
+	return core.InboxItem{ID: id, Kind: core.InboxPriceChange, Title: "fake-a lowered the price of small-1.",
+		Subject: core.InboxRef{Kind: "model", Name: "small-1"}, Actions: actions, Vendor: "fake-a", Model: "small-1",
+		PriceBefore: &core.Price{Input: 1, Output: 2}, PriceAfter: &after}
+}
+
+func TestInboxActPrice(t *testing.T) {
+	srv := servertest.Start(t)
+	srv.RegisterSlice(t, fakevendor.Start(t), nil)
+	ctx := context.Background()
+	const id1, id2, id3 = "price_change:small-1:fake-a:000000000001", "price_change:small-1:fake-a:000000000002", "price_change:small-1:fake-a:000000000003"
+	storeItem(t, srv, priceItem(id1, core.Price{Input: 0.5, Output: 1.5}, core.InboxActApplyPrice, core.InboxActFollowPrice, core.InboxActDismiss))
+
+	// A dry run answers the item as it would be, and writes nothing.
+	a := actOK(t, srv, "?dry_run=true", id1, "apply_price")
+	if a.Item.State != core.InboxApplied {
+		t.Fatalf("dry run item: %+v", a.Item)
+	}
+	if _, spec := modelObject(t, srv, "small-1"); entryPrice(t, spec, "fake-a") != nil {
+		t.Fatalf("the dry run wrote: %+v", spec.Route)
+	}
+	if p := inboxList(t, srv, "?kind=price_change"); !slices.Equal(inboxIDs(p.Items), []string{id1}) {
+		t.Fatalf("the dry run moved the item: %v", inboxIDs(p.Items))
+	}
+
+	// apply_price with no note: only fake-a's bill changes, the price stays set by a person, and the change says why.
+	a = actOK(t, srv, "", id1, "apply_price")
+	if a.Item.State != core.InboxApplied || len(a.Changes) != 1 || !slices.Equal(a.Item.ChangeIDs, []int64{a.Changes[0].ID}) ||
+		a.Changes[0].Reason != "apply the new fake-a price to small-1 (from the inbox)" || !slices.Equal(a.Item.Actions, []string{core.InboxActUndo}) {
+		t.Fatalf("apply_price: %+v", a)
+	}
+	_, spec := modelObject(t, srv, "small-1")
+	if p := entryPrice(t, spec, "fake-a"); p == nil || p.Input != 0.5 || p.Output != 1.5 || p.Source != "" {
+		t.Fatalf("fake-a's price: %+v", p)
+	}
+	if p := entryPrice(t, spec, "fake-b"); p != nil || spec.Price.Input != 1 || spec.Price.Output != 2 {
+		t.Fatalf("fake-b's bill changed: %+v %+v", p, spec.Price)
+	}
+	// A second apply is a conflict.
+	resp, body := inboxAct(t, srv, "", id1, "apply_price")
+	wantError(t, resp, body, http.StatusConflict, "conflict", `inbox item "`+id1+`" is applied: apply_price takes an item that is open`)
+
+	// follow_price by a change key, with a note: the price is marked catalog and the note is kept.
+	storeItem(t, srv, priceItem(id2, core.Price{Input: 0.4, Output: 1.2}, core.InboxActApplyPrice, core.InboxActFollowPrice, core.InboxActDismiss))
+	changer, _ := rolesNewKey(t, srv, "inbox-changer", core.RoleChange)
+	resp, body = inboxAct(t, srv, "", id2, "follow_price", "Authorization", "Bearer "+changer)
+	wantError(t, resp, body, http.StatusBadRequest, "invalid", "X-Bobr-On-Behalf-Of is required for a change key: name the person or issue the change is for")
+	a = actOK(t, srv, "", id2, "follow_price", rolesAs(changer, core.HeaderReason, "keep small-1 current")...)
+	if a.Changes[0].Reason != "keep small-1 current" || a.Changes[0].OnBehalfOf != "OPS-1" || a.Item.ResolvedBy != "inbox-changer" {
+		t.Fatalf("follow_price: %+v", a)
+	}
+	obj, spec := modelObject(t, srv, "small-1")
+	if p := entryPrice(t, spec, "fake-a"); p == nil || p.Input != 0.4 || p.Source != "catalog" {
+		t.Fatalf("followed price: %+v", p)
+	}
+
+	// An automatic apply, undone: the old spec comes back, the item reads undone and never opens again.
+	before := obj.Spec
+	next, _ := modelcat.WithPrice(spec, "fake-a", core.Price{Input: 0.3, Output: 0.9, Source: "catalog"})
+	raw, _ := json.Marshal(next)
+	v := obj.Version
+	_, ch, err := srv.Store.Put(ctx, core.PutObject{Project: srv.Project, Kind: core.KindModel, Name: "small-1", Spec: raw,
+		Reason: "follow the fake-a price of small-1", Actor: "catalog", ActorKind: "system", ExpectedVersion: &v})
+	if err != nil {
+		t.Fatal(err)
+	}
+	auto := priceItem(id3, core.Price{Input: 0.3, Output: 0.9}, core.InboxActUndo)
+	auto.State, auto.ChangeIDs = core.InboxAutoApplied, []int64{ch.ID}
+	storeItem(t, srv, auto)
+	if p := inboxList(t, srv, "?state=auto_applied&kind=price_change"); !slices.Equal(inboxIDs(p.Items), []string{id3}) || p.Counts.AutoApplied < 1 {
+		t.Fatalf("auto_applied list: %v %+v", inboxIDs(p.Items), p.Counts)
+	}
+	a = actOK(t, srv, "", id3, "undo")
+	if a.Item.State != core.InboxUndone || len(a.Changes) != 1 || a.Changes[0].RevertOf == nil || *a.Changes[0].RevertOf != ch.ID ||
+		a.Changes[0].Reason != "undo fake-a lowered the price of small-1 (from the inbox)" || len(a.Item.Actions) != 0 {
+		t.Fatalf("undo: %+v", a)
+	}
+	if obj, _ := modelObject(t, srv, "small-1"); !sameJSON(t, decodeAny(t, obj.Spec), string(before)) {
+		t.Fatalf("undo did not restore the spec: %s", obj.Spec)
+	}
+	if got, added, _ := srv.Store.AddInboxItem(ctx, srv.Project, priceItem(id3, core.Price{Input: 0.3, Output: 0.9})); added || got.State != core.InboxUndone {
+		t.Fatalf("the undone item opened again: %+v", got)
+	}
+}
+
+// Two automatic price items of one model, one per vendor, hold the one change that applied both. Undoing one reverts
+// that change and marks both undone. An item whose change was reverted outside the inbox answers conflict.
+func TestInboxActUndoShared(t *testing.T) {
+	srv := servertest.Start(t)
+	srv.RegisterSlice(t, fakevendor.Start(t), nil)
+	ctx := context.Background()
+	obj, spec := modelObject(t, srv, "small-1")
+	both, _ := modelcat.WithPrice(spec, "fake-a", core.Price{Input: 0.5, Output: 1.5, Source: "catalog"})
+	both, _ = modelcat.WithPrice(both, "fake-b", core.Price{Input: 0.6, Output: 1.6, Source: "catalog"})
+	raw, _ := json.Marshal(both)
+	v := obj.Version
+	_, ch, err := srv.Store.Put(ctx, core.PutObject{Project: srv.Project, Kind: core.KindModel, Name: "small-1", Spec: raw,
+		Reason: "follow the catalog prices of small-1", Actor: "catalog", ActorKind: "system", ExpectedVersion: &v})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const idA, idB, idC = "price_change:small-1:fake-a:00000000000a", "price_change:small-1:fake-b:00000000000b", "price_change:small-1:fake-a:00000000000c"
+	itA := priceItem(idA, core.Price{Input: 0.5, Output: 1.5}, core.InboxActUndo)
+	itB := priceItem(idB, core.Price{Input: 0.6, Output: 1.6}, core.InboxActUndo)
+	itB.Vendor, itB.Title = "fake-b", "fake-b lowered the price of small-1."
+	for _, it := range []core.InboxItem{itA, itB} {
+		it.State, it.ChangeIDs = core.InboxAutoApplied, []int64{ch.ID}
+		storeItem(t, srv, it)
+	}
+
+	// Undoing one reverts the shared change once, and both items read undone.
+	a := actOK(t, srv, "", idA, "undo")
+	if a.Item.State != core.InboxUndone || len(a.Changes) != 1 || a.Changes[0].RevertOf == nil || *a.Changes[0].RevertOf != ch.ID {
+		t.Fatalf("undo: %+v", a)
+	}
+	if got, _ := modelObject(t, srv, "small-1"); !sameJSON(t, decodeAny(t, got.Spec), string(obj.Spec)) {
+		t.Fatalf("undo did not restore the spec: %s", got.Spec)
+	}
+	undone := inboxIDs(inboxList(t, srv, "?state=undone&kind=price_change").Items)
+	slices.Sort(undone)
+	if !slices.Equal(undone, []string{idA, idB}) {
+		t.Fatalf("undone: %v", undone)
+	}
+	if p := inboxList(t, srv, "?state=auto_applied&kind=price_change"); len(p.Items) != 0 {
+		t.Fatalf("still applied automatically: %v", inboxIDs(p.Items))
+	}
+	resp, body := inboxAct(t, srv, "", idB, "undo")
+	wantError(t, resp, body, http.StatusConflict, "conflict", `inbox item "`+idB+`" is undone: undo takes an item that is auto_applied or applied`)
+
+	// A change reverted outside the inbox: undo answers conflict, writes nothing and leaves the item as it was.
+	obj, spec = modelObject(t, srv, "small-1")
+	next, _ := modelcat.WithPrice(spec, "fake-a", core.Price{Input: 0.3, Output: 0.9, Source: "catalog"})
+	raw, _ = json.Marshal(next)
+	v = obj.Version
+	_, ch2, err := srv.Store.Put(ctx, core.PutObject{Project: srv.Project, Kind: core.KindModel, Name: "small-1", Spec: raw,
+		Reason: "follow the fake-a price of small-1", Actor: "catalog", ActorKind: "system", ExpectedVersion: &v})
+	if err != nil {
+		t.Fatal(err)
+	}
+	itC := priceItem(idC, core.Price{Input: 0.3, Output: 0.9}, core.InboxActUndo)
+	itC.State, itC.ChangeIDs = core.InboxAutoApplied, []int64{ch2.ID}
+	storeItem(t, srv, itC)
+	if resp, body := srv.Do(t, "POST", fmt.Sprintf("/admin/v1/changes/%d/revert", ch2.ID), "", core.HeaderReason, "put the price back"); resp.StatusCode != http.StatusOK {
+		t.Fatalf("revert: %d %s", resp.StatusCode, body)
+	}
+	before, _ := modelObject(t, srv, "small-1")
+	resp, body = inboxAct(t, srv, "", idC, "undo")
+	wantError(t, resp, body, http.StatusConflict, "conflict",
+		fmt.Sprintf(`change %d of inbox item "%s" was already reverted; there is nothing to undo`, ch2.ID, idC))
+	if after, _ := modelObject(t, srv, "small-1"); after.Version != before.Version {
+		t.Fatalf("the refused undo wrote: version %d, then %d", before.Version, after.Version)
+	}
+	if p := inboxList(t, srv, "?state=auto_applied&kind=price_change"); !slices.Equal(inboxIDs(p.Items), []string{idC}) {
+		t.Fatalf("auto_applied: %v", inboxIDs(p.Items))
+	}
+}
+
+func TestInboxActAddModel(t *testing.T) {
+	srv := servertest.Start(t)
+	srv.RegisterSlice(t, fakevendor.Start(t), nil)
+	ctx := context.Background()
+	if _, err := srv.Store.PutListings(ctx, srv.Project, "fake-a", []core.Listing{
+		{Project: srv.Project, Vendor: "fake-a", VendorModel: "small-1"},
+		{Project: srv.Project, Vendor: "fake-a", VendorModel: "small-1-1214"},
+	}, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	const id = "new_version:fake-a/small-1-1214:small-1"
+	storeItem(t, srv, core.InboxItem{ID: id, Kind: core.InboxNewVersion, Title: "fake-a lists small-1-1214, a newer version of small-1.",
+		Subject: core.InboxRef{Kind: "model", Name: "small-1"}, Actions: []string{core.InboxActReviewSwitch, core.InboxActAddModel, core.InboxActDismiss},
+		Vendor: "fake-a", Model: "small-1", VendorModel: "small-1-1214"})
+
+	a := actOK(t, srv, "", id, "add_model")
+	if a.Item.State != core.InboxApplied || a.Item.NewModel != "small-1-1214" || a.Item.PriceConfirmed == nil || *a.Item.PriceConfirmed ||
+		len(a.Changes) != 1 || a.Changes[0].Reason != "add small-1-1214 from fake-a (from the inbox)" ||
+		!slices.Equal(a.Item.Actions, []string{core.InboxActReviewSwitch, core.InboxActUndo}) {
+		t.Fatalf("add_model: %+v", a)
+	}
+	_, spec := modelObject(t, srv, "small-1-1214")
+	if len(spec.Route) != 1 || len(spec.Route[0].Vendors) != 1 || spec.Route[0].Vendors[0].Vendor != "fake-a" ||
+		spec.Route[0].Vendors[0].VendorModel != "small-1-1214" || spec.Price.Source != "carried" || spec.Price.Input != 1 {
+		t.Fatalf("small-1-1214: %+v", spec)
+	}
+	if p := inboxList(t, srv, "?state=applied&kind=new_version"); len(p.Items) != 1 || p.Items[0].NewModel != "small-1-1214" {
+		t.Fatalf("applied list: %+v", p.Items)
+	}
+	resp, body := inboxAct(t, srv, "", id, "add_model")
+	wantError(t, resp, body, http.StatusConflict, "conflict", "")
+
+	// Undo of an added model deletes it.
+	a = actOK(t, srv, "", id, "undo")
+	if a.Item.State != core.InboxUndone || len(a.Changes) != 1 {
+		t.Fatalf("undo: %+v", a)
+	}
+	if resp, _ := srv.Do(t, "GET", "/admin/v1/objects/model/small-1-1214", ""); resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("small-1-1214 still exists: %d", resp.StatusCode)
+	}
+}
+
+func TestInboxActFamilyMove(t *testing.T) {
+	m := startMove(t, "latest", nil)
+	m.MustCLI(t, "set", "operation", "support.family", "--spec", `{"group": "support", "type": "chat", "settings": {"model": "swift"}}`,
+		"--reason", "r")
+	setList(m.a, "swift-1", "swift-2")
+	m.vendorsRun(t)
+	setList(m.a, "swift-1", "swift-2", "swift-3")
+	m.vendorsRun(t)
+	moves := m.moves(t, "swift")
+	if len(moves) == 0 || moves[0].Status != "moved" || moves[0].Trigger != "catalog" {
+		t.Fatalf("moves: %+v", moves)
+	}
+	id := fmt.Sprintf("family_move:%d", moves[0].ID)
+
+	p := inboxList(t, m.Server, "?state=auto_applied&kind=family_move")
+	if len(p.Items) != 1 {
+		t.Fatalf("items: %+v", p.Items)
+	}
+	it := p.Items[0]
+	if it.ID != id || it.Title != "swift moved from swift-2 to swift-3 on its own." || it.Subject != (core.InboxRef{Kind: "family", Name: "swift"}) ||
+		!slices.Equal(it.Touches, []core.InboxRef{{Kind: "operation", Name: "support.family"}}) || !slices.Equal(it.Actions, []string{core.InboxActUndo}) ||
+		!slices.Equal(it.ChangeIDs, []int64{moves[0].ChangeID}) {
+		t.Fatalf("item: %+v", it)
+	}
+
+	// A locked family's move needs the admin role to undo, as the family routes do; the refusal writes nothing.
+	if resp, body := m.Do(t, "PATCH", "/admin/v1/objects/family/swift", `{"patch":{"locked":true}}`, core.HeaderReason, "lock swift"); resp.StatusCode != http.StatusOK {
+		t.Fatalf("lock: %d %s", resp.StatusCode, body)
+	}
+	changer, _ := rolesNewKey(t, m.Server, "inbox-changer", core.RoleChange)
+	resp, body := inboxAct(t, m.Server, "", id, "undo", rolesAs(changer)...)
+	wantError(t, resp, body, http.StatusForbidden, "forbidden", "this change to family swift needs the admin role")
+	if got := m.snapshot(t).Families["swift"].Current; got != "swift-3" {
+		t.Fatalf("the refused undo moved family swift to %s", got)
+	}
+
+	a := actOK(t, m.Server, "", id, "undo")
+	if a.Item.State != core.InboxUndone || len(a.Changes) != 1 || a.Changes[0].Reason != "undo swift moved from swift-2 to swift-3 on its own (from the inbox)" {
+		t.Fatalf("undo: %+v", a)
+	}
+	if got := m.snapshot(t).Families["swift"].Current; got != "swift-2" {
+		t.Fatalf("family swift is on %s, want swift-2", got)
+	}
+	if mv := m.moves(t, "swift"); mv[0].Status != "reverted" {
+		t.Fatalf("move: %+v", mv[0])
+	}
+	if p := inboxList(t, m.Server, "?state=auto_applied&kind=family_move"); len(p.Items) != 0 {
+		t.Fatalf("still listed: %+v", p.Items)
+	}
+	if p := inboxList(t, m.Server, "?state=undone&kind=family_move"); !slices.Equal(inboxIDs(p.Items), []string{id}) {
+		t.Fatalf("undone list: %v", inboxIDs(p.Items))
+	}
+}
+
+func TestInboxActRefusals(t *testing.T) {
+	srv := servertest.Start(t)
+	srv.RegisterSlice(t, fakevendor.Start(t), nil)
+	const id = "price_change:small-1:fake-a:000000000009"
+	storeItem(t, srv, priceItem(id, core.Price{Input: 0.5, Output: 1.5}, core.InboxActApplyPrice, core.InboxActDismiss))
+
+	resp, body := inboxAct(t, srv, "", id, "nope")
+	wantError(t, resp, body, http.StatusBadRequest, "invalid", "")
+	resp, body = srv.Do(t, "POST", "/admin/v1/inbox/act", `{"action":"apply_price"}`)
+	wantError(t, resp, body, http.StatusBadRequest, "invalid", "id is required")
+	resp, body = inboxAct(t, srv, "", "price_change:nope", "apply_price")
+	wantError(t, resp, body, http.StatusNotFound, "not_found", `no inbox item "price_change:nope"`)
+	resp, body = inboxAct(t, srv, "", id, "follow_price")
+	wantError(t, resp, body, http.StatusConflict, "conflict", `inbox item "`+id+`" does not offer follow_price; it offers apply_price, dismiss`)
+	resp, body = inboxAct(t, srv, "", id, "undo")
+	wantError(t, resp, body, http.StatusConflict, "conflict", `inbox item "`+id+`" is open: undo takes an item that is auto_applied or applied`)
+	reader, _ := rolesNewKey(t, srv, "inbox-reader", core.RoleRead)
+	resp, body = inboxAct(t, srv, "", id, "apply_price", "Authorization", "Bearer "+reader)
+	wantError(t, resp, body, http.StatusForbidden, "forbidden", "")
+	resp, body = inboxAct(t, srv, "", id, "apply_price", core.HeaderReason, strings.Repeat("a", 1001))
+	wantError(t, resp, body, http.StatusBadRequest, "invalid", "X-Bobr-Reason must be at most 1000 bytes of valid UTF-8, with no control characters")
+	if p := inboxList(t, srv, "?kind=price_change"); !slices.Equal(inboxIDs(p.Items), []string{id}) {
+		t.Fatalf("a refusal moved the item: %v", inboxIDs(p.Items))
+	}
+}

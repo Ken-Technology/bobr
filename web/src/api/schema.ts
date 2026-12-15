@@ -3612,6 +3612,36 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/inbox/act": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Carry out one action on an inbox item
+         * @description Needs the `change` role, and the admin role for a write the object routes keep for admins, like a locked
+         *     family. `apply_price` writes an open `price_change` item's new price as what calls at its vendor bill on its
+         *     model, keeping the source the price has, so a price a person set stays theirs; other vendors' bills never
+         *     change. `follow_price` does the same and marks the price `catalog`, so the catalog keeps it current.
+         *     `add_model` creates the model an open `new_version` or `new_model` item names, create only. `undo` reverts
+         *     what an `applied` or `auto_applied` item changed, newest change first, and every other item that holds a
+         *     change it reverts reads `undone` too; an undone item never opens again. A `family_move` item undoes through
+         *     the family's revert. An action the item does not offer, an item in a state the action does not take, or a
+         *     change already reverted answers `conflict`. `X-Bobr-Reason` is optional: with none, the change says what
+         *     the action did, like `apply the new fake-a price to small-1 (from the inbox)`. A dry run writes nothing and
+         *     moves no item.
+         */
+        post: operations["actInbox"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/prompts": {
         parameters: {
             query?: never;
@@ -11928,6 +11958,21 @@ export interface components {
         };
         InboxDismissResult: {
             items: components["schemas"]["InboxItem"][];
+        };
+        InboxActRequest: {
+            id: string;
+            /**
+             * @description `apply_price` and `follow_price` take an open `price_change` item; `add_model` an open `new_version` or
+             *     `new_model` item; `undo` an `applied` or `auto_applied` item that lists it.
+             * @enum {string}
+             */
+            action: "apply_price" | "follow_price" | "add_model" | "undo";
+        };
+        InboxActResult: {
+            item: components["schemas"]["InboxItem"];
+            /** @description The audited changes the action wrote, in the order it wrote them; a dry run's are unsaved. Empty when it changed nothing. */
+            changes: components["schemas"]["Change"][];
+            warnings: components["schemas"]["CheckResult"][];
         };
         /**
          * @description A dimension a budget splits its count by. A bucket name lists its dimensions in this order, such as `tenant=t1,vendor=fake-a`.
@@ -22985,6 +23030,47 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InboxDismissResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    actInbox: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header?: {
+                /** @description Why. Optional; at most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Reason"?: string;
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InboxActRequest"];
+            };
+        };
+        responses: {
+            /** @description The item after the action, the changes it wrote and the registry's warnings. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboxActResult"];
                 };
             };
             400: components["responses"]["Invalid"];

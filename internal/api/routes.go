@@ -474,6 +474,8 @@ func (a *API) Routes() []Route {
 
 		{"POST /admin/v1/inbox/dismiss", core.RoleChange, FormatAdmin, a.dismissInbox},
 
+		{"POST /admin/v1/inbox/act", core.RoleChange, FormatAdmin, a.actInbox},
+
 		// cache: the response cache and cache prediction.
 		{"GET /admin/v1/cache/stats", core.RoleRead, FormatAdmin, a.cacheStats},
 
