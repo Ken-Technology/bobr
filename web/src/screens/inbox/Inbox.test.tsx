@@ -1,7 +1,7 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
@@ -40,6 +40,26 @@ describe('inbox', () => {
     const titles = within(table()).getAllByRole('row').slice(1).map((r) => r.querySelector('.ib-title')?.textContent);
     expect(titles[0]).toBe('fake-b lists small-1-1214, which looks like a newer version of small-1 (a guess from its name).');
     expect(titles).toHaveLength(12);
+  });
+
+  it('scrolls the sub-tabs to the one that is on when a phone is too narrow for them', async () => {
+    // jsdom lays nothing out: the row is 390px wide, as on a phone, and each sub-tab 150px wide with 10px after it,
+    // so Dismissed spans 320 to 470.
+    const real = HTMLElement.prototype.getBoundingClientRect;
+    const spy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const row = this.closest<HTMLElement>('.tabs.subnav');
+      if (!row) return real.call(this);
+      if (this === row) return new DOMRect(0, 0, 390, 40);
+      return new DOMRect(160 * [...row.children].indexOf(this) - row.scrollLeft, 0, 150, 40);
+    });
+    try {
+      renderWithApp({ hash: '#/inbox?state=dismissed', routes: inboxRoutes() });
+      const tabs = await screen.findByRole('navigation', { name: 'Inbox states' });
+      expect(within(tabs).getByRole('link', { current: 'page' }).textContent).toMatch(/^Dismissed/);
+      expect(tabs.scrollLeft).toBe(80);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('filters by group, keeping the group in the address', async () => {

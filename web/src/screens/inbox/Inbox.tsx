@@ -11,7 +11,7 @@ import { can, useSession } from '../../session/session';
 import { href, navigate } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
 import { type Column, DataTable } from '../../ui/DataTable';
-import { Button, Card, EmptyState, ErrorState, Segmented } from '../../ui/kit';
+import { Button, Card, EmptyState, ErrorState, Segmented, Tabs } from '../../ui/kit';
 import { dismissItems, failed, ItemActions } from './actions';
 import { INBOX, useReloadInbox } from './count';
 import { ItemDetails } from './ItemDetails';
@@ -166,15 +166,9 @@ export function Inbox({ query }: { query: URLSearchParams }) {
   return (
     <div className="ib">
       <SectionHeader tab="inbox" />
-      <div className="tabs subnav" role="navigation" aria-label="Inbox states">
-        {STATES.map((s) => (
-          <a key={s.value} href={address(s.value, group)} className={s.value === state ? 'tab on' : 'tab'}
-            aria-current={s.value === state ? 'page' : undefined}>
-            {s.label}
-            {counts && <span className="ib-n">{count(counts[s.value])}</span>}
-          </a>
-        ))}
-      </div>
+      <Tabs className="subnav" role="navigation" aria-label="Inbox states" value={state}
+        tabs={STATES.map((s) => ({ value: s.value, href: address(s.value, group),
+          label: <>{s.label}{counts && <span className="ib-n">{count(counts[s.value])}</span>}</> }))} />
       {page.error ? (
         <ErrorState error={page.error} onRetry={page.reload} />
       ) : data && (
