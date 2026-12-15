@@ -281,6 +281,11 @@ func TestInboxDismissBodyAndNoChange(t *testing.T) {
 	manyJSON, _ := json.Marshal(many)
 	resp, body := srv.Do(t, "POST", "/admin/v1/inbox/dismiss", `{"ids":`+string(manyJSON)+`}`)
 	wantError(t, resp, body, http.StatusBadRequest, "invalid", "ids must list 1 to 200 item ids")
+	// The contract's ids are unique and not empty (uniqueItems, minLength): the route refuses either.
+	resp, body = srv.Do(t, "POST", "/admin/v1/inbox/dismiss", `{"ids":["alert:slow:all:1","alert:slow:all:1"]}`)
+	wantError(t, resp, body, http.StatusBadRequest, "invalid", `ids lists "alert:slow:all:1" twice`)
+	resp, body = srv.Do(t, "POST", "/admin/v1/inbox/dismiss", `{"ids":["alert:slow:all:1",""]}`)
+	wantError(t, resp, body, http.StatusBadRequest, "invalid", "ids must not hold an empty id")
 	if p := inboxList(t, srv, "?kind=alert"); len(p.Items) != 1 {
 		t.Fatalf("a refused body dismissed: %v", inboxIDs(p.Items))
 	}
