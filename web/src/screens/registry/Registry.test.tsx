@@ -366,8 +366,8 @@ describe('registry: screens', () => {
     renderWithApp({ routes: routes([]), hash: '#/models' });
     await screen.findByRole('link', { name: 'large-1' });
     const cells = (name: string) => [...rowOf(name).children].map((c) => c.textContent);
-    expect(cells('large-1')).toEqual(['large-1', 'chat', '$3.00 in, $15.00 out per 1M tokens', 'fake-a, fake-b → fake-c', 'chat · fake-a, fake-b → fake-c · $3.00 in, $15.00 out']);
-    expect(cells('small-1')).toEqual(['small-1', 'chat', '$0.20 in, $0.80 out per 1M tokens', 'fake-b', 'chat · fake-b · $0.20 in, $0.80 out']);
+    expect(cells('large-1')).toEqual(['large-1', 'chat', '$3.00 in, $15.00 out per 1M tokens', 'fake-a, fake-b → fake-c', '', 'chat · fake-a, fake-b → fake-c · $3.00 in, $15.00 out']);
+    expect(cells('small-1')).toEqual(['small-1', 'chat', '$0.20 in, $0.80 out per 1M tokens', 'fake-b', '', 'chat · fake-b · $0.20 in, $0.80 out']);
   });
 
   it("titles each route segment with its vendor and share, since a narrow one cuts them", async () => {
@@ -485,7 +485,7 @@ describe('registry: screens', () => {
     await screen.findByRole('link', { name: 'mid-1' });
     const cells = (name: string) => [...rowOf(name).children].map((c) => c.textContent);
     expect(cells('mid-1')[2]).toBe('$0.1113 to $0.20 in, $0.4451 to $0.80 out per 1M tokens');
-    expect(cells('mid-1')[4]).toBe('chat · fake-a, fake-b → fake-c · $0.1113 to $0.20 in, $0.4451 to $0.80 out');
+    expect(cells('mid-1')[5]).toBe('chat · fake-a, fake-b → fake-c · $0.1113 to $0.20 in, $0.4451 to $0.80 out');
     expect(cells('bare-1')[2]).toBe('No price');
     expect(cells('large-1')[2]).toBe('$3.00 in, $15.00 out per 1M tokens');
     // over-1's own price bills no call: every route vendor bills its own.
@@ -542,7 +542,7 @@ describe('registry: screens', () => {
     await screen.findByRole('link', { name: 'plan-1' });
     const cells = [...rowOf('plan-1').children].map((c) => c.textContent);
     expect(cells[2]).toBe('Included');
-    expect(cells[4]).toBe('chat · fake-a · Included');
+    expect(cells[5]).toBe('chat · fake-a · Included');
   });
 
   it('draws an included price as Included with the plan note, on the Price card and the route', async () => {
@@ -604,7 +604,7 @@ describe('registry: screens', () => {
     await screen.findByRole('link', { name: 'mix-1' });
     const cells = [...rowOf('mix-1').children].map((c) => c.textContent);
     expect(cells[2]).toBe('$1.00 in, $2.00 out per 1M tokens; included at some vendors');
-    expect(cells[4]).toBe('chat · fake-a → fake-b · $1.00 in, $2.00 out; included at some vendors');
+    expect(cells[5]).toBe('chat · fake-a → fake-b · $1.00 in, $2.00 out; included at some vendors');
   });
 
   // A price that names its units but is not included bills nothing: it still reads No price, with no plan note.

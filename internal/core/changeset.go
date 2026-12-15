@@ -36,6 +36,23 @@ type ChangeSetInput struct {
 	RevertOf   *int64 // the set this one undoes
 }
 
+// ChangeFilter picks a page of changes, newest first.
+type ChangeFilter struct {
+	Kind         Kind   // "": every kind
+	Name         string // "": every name
+	ChangeSet    int64  // 0: any
+	CollapseSets bool   // each change set appears once, as its newest change the filter keeps
+	BeforeID     int64  // 0: start at the newest change; otherwise only changes with an ID below it
+	Limit        int    // 1..500, default 50
+}
+
+// ChangeSetFilter picks a page of change sets, newest first.
+type ChangeSetFilter struct {
+	Actor    string // "": any
+	BeforeID int64  // 0: start at the newest set; otherwise only sets with an ID below it
+	Limit    int    // 1..500, default 50
+}
+
 // MaxChangeSetWrites is the most writes one change set holds: one transaction, one lock, bounded time.
 const MaxChangeSetWrites = 1000
 
