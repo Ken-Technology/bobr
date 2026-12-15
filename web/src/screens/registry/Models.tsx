@@ -13,7 +13,7 @@ import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader } from '..
 import { Changes } from './Changes';
 import { RouteLoad } from './Load';
 import { CatalogFactsCard, ModelUsedBy, ThinkingCard, useCatalogIdentity } from './ModelCards';
-import { billsTokens, listPrices, type Price, priceSource, priceText, sourceText, span, unitRates } from './price';
+import { billsTokens, included, listPrices, type Price, priceSource, priceText, sourceText, span, unitRates } from './price';
 import { byName, editRole, priceUsd, type Registry, routeText, specOf } from './registry';
 import { RouteTiers } from './RouteTiers';
 import { SpecEditor } from './SpecEditor';
@@ -96,6 +96,20 @@ function PriceRows({ p }: { p: Price }) {
   );
 }
 
+// INCLUDED_NOTE says what an included price means, as the ledger bills it (internal/pricing/pricer.go).
+const INCLUDED_NOTE = 'The plan or allowance pays for these calls: each costs $0, unless the vendor reports a cost.';
+
+// IncludedRows is an included price: no rates, and the units it counts when it names them.
+function IncludedRows({ p }: { p: Price }) {
+  const units = p.unit_name || p.unit_kind;
+  return (
+    <dl className="kv rg-price">
+      <div className="rg-kvr"><dt>Price</dt><dd>Included</dd></div>
+      {units && <div className="rg-kvr"><dt>Counted in</dt><dd>{units}</dd></div>}
+    </dl>
+  );
+}
+
 const yes = (b: boolean | undefined) => (b ? 'Yes' : 'No');
 
 export function ModelPage({ r, name }: { r: Registry; name: string }) {
@@ -151,10 +165,19 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
           <div className="two rg-top">
             <Card>
               <CardHeader title="Price">
-                {price && <span className="muted rg-hint">{billsTokens(price) ? 'USD per 1M tokens' : `USD per ${price.unit_kind ?? 'unit'}`}</span>}
+                {price && !included(price) && <span className="muted rg-hint">{billsTokens(price) ? 'USD per 1M tokens' : `USD per ${price.unit_kind ?? 'unit'}`}</span>}
               </CardHeader>
               <div className="cb">
-                {price ? <PriceRows p={price} /> : <p className="rg-plain">No price</p>}
+                {!price ? (
+                  <p className="rg-plain">No price</p>
+                ) : included(price) ? (
+                  <>
+                    <IncludedRows p={price} />
+                    <p className="foot">{INCLUDED_NOTE}</p>
+                  </>
+                ) : (
+                  <PriceRows p={price} />
+                )}
                 <p className="foot rg-source">{sourceText(source)}</p>
               </div>
             </Card>

@@ -76,6 +76,10 @@ const SEEDS: [ObjectKind, string, unknown][] = [
       { vendors: [{ vendor: 'fake-c', vendor_model: 'c-mid-1', price: { input: 0.2, output: 0.8, cache_read: 0.05 } }] },
     ],
   }],
+  // An included price: the operator's plan pays for its calls on fake-c, so each costs $0 unless fake-c reports a cost.
+  ['model', 'included-1', {
+    types: ['chat'], route: [{ vendors: [{ vendor: 'fake-c', vendor_model: 'c-included', price: { included: true } }] }],
+  }],
   // fake-a takes its prices from the catalog's fake-a offers (src/screens/catalog/fixtures.ts).
   ['vendor', 'fake-a', {
     ...vendor('a', 'openai'), privacy: { zdr: 'account', no_training: 'account', regions: ['eu-west-1'], evidence: 'Demo DPA, section 4' },

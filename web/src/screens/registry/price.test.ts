@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import type { ModelSpec } from '../../api/types';
-import { billedPrice, billsTokens, listPrices, priced, priceSource, priceText, ratesText, routePrices, sourceText, span, unitRates } from './price';
+import { billedPrice, billsTokens, included, listPrices, type Price, priced, priceSource, priceText, ratesText, routePrices, sourceText, span, unitRates } from './price';
 
 // A model priced only on its route vendors: tier 0's two vendors bill one price, the fallback another.
 const routeOnly: ModelSpec = {
@@ -211,5 +211,51 @@ describe('ratesText', () => {
   it('says No price for a price that bills nothing', () => {
     expect(ratesText(undefined)).toBe('No price');
     expect(ratesText({})).toBe('No price');
+  });
+});
+
+// An included price: the operator's plan or allowance pays for the calls, so each costs 0 unless the vendor reports a cost.
+describe('included', () => {
+  const inc: Price = { included: true };
+  const model = (spec: Partial<ModelSpec>): ModelSpec => ({ types: ['chat'], ...spec }) as ModelSpec;
+
+  it('counts an included price as a price, and never as a rate', () => {
+    expect(included(inc)).toBe(true);
+    expect(included({ included: false })).toBe(false);
+    expect(included(undefined)).toBe(false);
+    expect(priced(inc)).toBe(false);
+    expect(ratesText(inc)).toBe('Included');
+    expect(ratesText({ included: true, unit_kind: 'page', unit_name: 'pages' })).toBe('Included');
+    const own = model({ price: inc, route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'a-1' }] }] });
+    expect(priceSource(own)).toEqual({ from: 'model', price: inc, overrides: [] });
+    expect(sourceText(priceSource(own))).toBe("The model's own price: the plan pays for these calls, so each costs $0 unless the vendor reports a cost.");
+    expect(listPrices(own)).toEqual({ prices: [inc] });
+    expect(priceText(listPrices(own).prices)).toBe('Included');
+    expect(priceText(listPrices(own).prices, false)).toBe('Included');
+  });
+
+  it('says some vendors are included when the route mixes them', () => {
+    const mixed = model({ route: [{ vendors: [
+      { vendor: 'fake-a', vendor_model: 'a-1', price: inc },
+      { vendor: 'fake-b', vendor_model: 'b-1', price: { input: 1, output: 2 } },
+    ] }] });
+    expect(routePrices(mixed).map((e) => e.vendor)).toEqual(['fake-a', 'fake-b']);
+    expect(priceText(listPrices(mixed).prices)).toBe('$1.00 in, $2.00 out per 1M tokens; included at some vendors');
+    expect(priceSource(mixed)).toMatchObject({ from: 'route', vendor: 'fake-a', tier: 0, count: 2, same: false });
+    expect(sourceText(priceSource(mixed))).toBe(
+      'From fake-a in tier 0. The model has no price of its own, so each call bills at the price of the route vendor that serves it. Other vendors bill other prices, shown on the Route card.',
+    );
+  });
+
+  it('reads a route of only included entries as one price, Included', () => {
+    const plan = model({ route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'a-1', price: inc }, { vendor: 'fake-b', vendor_model: 'b-1', price: inc }] }] });
+    expect(priceSource(plan)).toMatchObject({ from: 'route', vendor: 'fake-a', count: 2, same: true });
+    expect(priceText(listPrices(plan).prices)).toBe('Included');
+  });
+
+  it("lists a route vendor's included price when every vendor replaces the model's", () => {
+    const over = model({ price: { input: 3, output: 15 }, route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'a-1', price: inc }] }] });
+    expect(listPrices(over)).toEqual({ prices: [inc], note: "Every route vendor bills its own price, not the model's" });
+    expect(priceText(listPrices(over).prices)).toBe('Included');
   });
 });
