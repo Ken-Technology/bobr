@@ -71,9 +71,9 @@ func (a *API) listObjects(w http.ResponseWriter, r *http.Request) {
 		a.writeStoreError(w, FormatAdmin, err)
 		return
 	}
-	former := a.formerNames(project)
+	snap, _ := a.p.Registry.Snapshot(project) // nil when it cannot be read: the objects answer without former names
 	for i := range objs {
-		objs[i].FormerNames = former.Of(kind, objs[i].Name)
+		objs[i].FormerNames = formerNamesOf(snap, kind, objs[i].Name)
 	}
 	writeJSON(w, http.StatusOK, objs)
 }
@@ -88,31 +88,36 @@ func (a *API) getObject(w http.ResponseWriter, r *http.Request) {
 	}
 	project, name := principal(r).Project, r.PathValue("name")
 	obj, err := a.readObject(r.Context(), project, kind, name)
+	snap, _ := a.p.Registry.Snapshot(project) // nil when it cannot be read: the object answers without former names
 	if errors.Is(err, core.ErrNotFound) {
-		if snap, serr := a.p.Registry.Snapshot(project); serr == nil {
-			if cur, renamed := snap.CurrentName(kind, name); renamed {
-				writeError(w, FormatAdmin, http.StatusNotFound, "not_found",
-					fmt.Sprintf("%s %s does not exist: it was renamed to %s", kind, name, cur))
-				return
-			}
+		if cur, renamed := snap.CurrentName(kind, name); renamed {
+			writeError(w, FormatAdmin, http.StatusNotFound, "not_found",
+				fmt.Sprintf("%s %s does not exist: it was renamed to %s", kind, name, cur))
+			return
 		}
 	}
 	if err != nil {
 		a.writeStoreError(w, FormatAdmin, err)
 		return
 	}
-	obj.FormerNames = a.formerNames(project).Of(kind, obj.Name)
+	obj.FormerNames = formerNamesOf(snap, kind, obj.Name)
 	writeJSON(w, http.StatusOK, obj)
 }
 
-// formerNames is the project's former names from its snapshot; nil when the snapshot cannot be read, so an object
-// read answers without them rather than fail.
-func (a *API) formerNames(project string) core.FormerNames {
-	snap, err := a.p.Registry.Snapshot(project)
-	if err != nil {
+// formerNamesOf lists the former names that still stand for the object of kind called name, sorted: a former name
+// a live object holds again stands for that object, so it is left out, as CurrentName leaves it. nil when snap is
+// nil or none does.
+func formerNamesOf(snap *core.Snapshot, kind core.Kind, name string) []string {
+	if snap == nil {
 		return nil
 	}
-	return snap.FormerNames
+	var out []string
+	for _, former := range snap.FormerNames.Of(kind, name) {
+		if cur, renamed := snap.CurrentName(kind, former); renamed && cur == name {
+			out = append(out, former)
+		}
+	}
+	return out
 }
 
 // readObject reads one live object. The settings object always reads as existing: before its first write,

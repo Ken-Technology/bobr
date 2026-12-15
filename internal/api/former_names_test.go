@@ -154,6 +154,9 @@ func TestFormerModelNameAnswers(t *testing.T) {
 		t.Fatalf("streamed call naming the former model: %d %v %s", resp.StatusCode, resp.Header, body)
 	}
 	wantRenamed(t, "a streamed answer", resp, "model small-1 is now small-2")
+	if _, got := srv.Do(t, "GET", "/admin/v1/objects/model/small-2", ""); !strings.Contains(string(got), `"former_names":["small-1"]`) {
+		t.Fatalf("the renamed model does not list its former name: %s", got)
+	}
 
 	// The current name carries no header.
 	resp, body = srv.Do(t, "POST", "/v1/chat/completions", `{"model":"small-2","messages":[{"role":"user","content":"Say hi"}]}`,
@@ -195,6 +198,9 @@ func TestFormerPromptNameAnswers(t *testing.T) {
 		t.Fatalf("Langfuse read by the former name: %d %s", resp.StatusCode, body)
 	}
 	wantRenamed(t, "Langfuse read", resp, "prompt support/greeting is now support/welcome")
+	if _, got := srv.Do(t, "GET", "/admin/v1/objects/prompt/support%2Fwelcome", ""); !strings.Contains(string(got), `"former_names":["support/greeting"]`) {
+		t.Fatalf("the renamed prompt does not list its former name: %s", got)
+	}
 
 	resp, body = srv.Do(t, "GET", "/v1/prompts/support%2Fwelcome", "")
 	if resp.StatusCode != http.StatusOK {
@@ -243,5 +249,32 @@ func TestFormerOperationNameBatch(t *testing.T) {
 	}
 	if job.Operation != "support.answer" || job.Spec.Operation != "support.answer" {
 		t.Fatalf("job operation %q, spec %q; want support.answer", job.Operation, job.Spec.Operation)
+	}
+}
+
+// A live name always wins: once an operation holds a former name again, a call to it runs on that operation, with
+// no X-Bobr-Renamed, and the renamed operation no longer lists it among its former names.
+func TestFormerNameLiveNameWins(t *testing.T) {
+	srv := servertest.Start(t)
+	srv.RegisterSlice(t, fakevendor.Start(t), nil)
+	fakeRename(t, srv, core.KindOperation, "support.reply", "support.answer")
+	srv.MustCLI(t, "op", "add", "support.reply", "--group", "support", "--model", "small-1")
+
+	resp, body := srv.Do(t, "POST", "/v1/calls", `{"operation":"support.reply",`+formerNamesTurn+`}`)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("call to the live name: %d %s", resp.StatusCode, body)
+	}
+	wantRenamed(t, "a live name", resp)
+	if n := callsOf(t, srv, "support.reply"); n != 1 {
+		t.Fatalf("support.reply has %d calls, want 1", n)
+	}
+	if n := callsOf(t, srv, "support.answer"); n != 0 {
+		t.Fatalf("support.answer has %d calls, want 0", n)
+	}
+	if resp, got := srv.Do(t, "GET", "/admin/v1/objects/operation/support.reply", ""); resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET the live name: %d %s", resp.StatusCode, got)
+	}
+	if _, got := srv.Do(t, "GET", "/admin/v1/objects/operation/support.answer", ""); strings.Contains(string(got), "former_names") {
+		t.Fatalf("a former name a live operation holds again is still listed: %s", got)
 	}
 }

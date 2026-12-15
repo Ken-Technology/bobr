@@ -6210,7 +6210,7 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
             updated_by: string;
-            /** @description The names the object had before it was renamed, sorted; left out when it has none. Calls and prompt reads that use one of them still answer, for operations, models and prompts. */
+            /** @description The names the object had before it was renamed, sorted; left out when it has none. Calls and prompt reads that use one of them still answer, for operations, models and prompts. A former name that a live object of the same kind holds again belongs to that object, and is not listed here. */
             former_names?: string[];
         };
         /** @description Where an object is used. */
