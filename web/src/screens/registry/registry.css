@@ -63,6 +63,20 @@
 .rg .cb .foot{margin-top:12px;font-size:12.5px;color:var(--muted)}
 .rg .cb .foot.rg-warn{color:var(--amber)}
 
+/* a model's thinking levels, each with how many operations ask for it */
+.rg .rg-levels{display:flex;flex-direction:column;margin:0;padding:0;list-style:none}
+.rg .rg-levels li{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid var(--line)}
+.rg .rg-levels li:first-child{border-top:0;padding-top:2px}
+.rg .rg-levels a{color:inherit}
+.rg .rg-levels a:hover{text-decoration:underline;text-underline-offset:3px}
+.rg .rg-retry{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+/* the catalog's facts on a model's page: as many columns as its half-page card fits, so it stays near its neighbour's height */
+.rg .ct-facts{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:12px 20px;margin:0;padding:4px 16px 0;font-size:13.5px}
+.rg .ct-facts dt{font-size:12px;color:var(--muted)}
+.rg .ct-facts dd{margin:2px 0 0;font-weight:500;overflow-wrap:anywhere}
+.rg .ct-facts .ct-link:hover{text-decoration:underline;text-underline-offset:3px}
+.rg .rg-facts-foot{margin:0;padding:14px 16px 16px}
+
 /* A/B test */
 .rg .wbar{display:flex;height:8px;border-radius:8px;overflow:hidden;gap:2px;margin:4px 16px 0}
 .rg .wbar i{display:block;height:100%}
@@ -158,6 +172,8 @@
   .rg .cb{padding:4px 14px 14px}
   .rg .rg-note{padding:4px 14px 14px}
   .rg .rg-unread{justify-content:flex-start;padding:8px 14px}
+  .rg .ct-facts{padding:4px 14px 0}
+  .rg .rg-facts-foot{padding:12px 14px 14px}
   .rg .tier{grid-template-columns:1fr;gap:10px;padding:14px}
   .rg .tier .tl{display:flex;gap:8px;align-items:baseline}
   .rg .hop{padding:0 14px;margin:0}

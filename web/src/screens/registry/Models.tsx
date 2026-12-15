@@ -1,22 +1,23 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// The models: a list, and one model's price, capabilities, route, the operations that run it
-// and its changes.
+// The models: a list, and one model's page: its price, thinking levels, route, capabilities, the catalog's
+// facts, the operations that run it, its week of use and its history.
 import { useState } from 'react';
 import type { ModelSpec } from '../../api/types';
 import { can, useSession } from '../../session/session';
 import { href } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
-import { ago, count } from '../../lib/format';
+import { ago, count, money } from '../../lib/format';
 import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader } from '../../ui/kit';
 import { Changes } from './Changes';
 import { RouteLoad } from './Load';
+import { CatalogFactsCard, ModelUsedBy, ThinkingCard, useCatalogIdentity } from './ModelCards';
 import { billsTokens, listPrices, type Price, priceSource, priceText, sourceText, span, unitRates } from './price';
-import { byName, editRole, modelsRun, opView, priceUsd, type Registry, routeText, specOf } from './registry';
+import { byName, editRole, priceUsd, type Registry, routeText, specOf } from './registry';
 import { RouteTiers } from './RouteTiers';
-import { FROM_LABEL } from './Settings';
 import { SpecEditor } from './SpecEditor';
+import { UnreadUseProp, useUsage } from './usage';
 
 export function ModelList({ r }: { r: Registry }) {
   let body;
@@ -101,6 +102,8 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
   const session = useSession();
   const [editing, setEditing] = useState(false);
   const o = byName(r.models, name);
+  const facts = useCatalogIdentity(specOf<ModelSpec>(o).catalog);
+  const use = useUsage('model');
   const crumbs = [{ label: 'Models', href: href('models') }];
   const header = (
     <PageHeader
@@ -124,7 +127,8 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
   const source = priceSource(m);
   const price = source.from === 'none' ? undefined : source.price;
   const caps = m.capabilities ?? {};
-  const users = r.operations.map((op) => opView(r, op)).filter((v) => modelsRun(v).has(name));
+  const known = facts.data?.model;
+  const week = use.of(name);
   return (
     <>
       {header}
@@ -133,6 +137,14 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
           <dl className="props">
             {m.family && <div><dt>Family</dt><dd className="mono">{m.family}</dd></div>}
             <div><dt>Types</dt><dd>{(m.types ?? []).join(', ')}</dd></div>
+            {known?.context_window ? <div><dt>Context</dt><dd>{count(known.context_window)}</dd></div> : null}
+            {known?.release_date ? <div><dt>Released</dt><dd>{known.release_date}</dd></div> : null}
+            {use.error ? <UnreadUseProp /> : (
+              <>
+                <div><dt>Calls, 7 days</dt><dd>{week ? count(week.calls) : '-'}</dd></div>
+                <div><dt>Spend, 7 days</dt><dd>{week ? money(week.cost) : '-'}</dd></div>
+              </>
+            )}
             <div><dt>Version</dt><dd>v{o.version}</dd></div>
             <div><dt>Updated</dt><dd>{o.updated_by}, {ago(o.updated_at)}</dd></div>
           </dl>
@@ -146,11 +158,18 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
                 <p className="foot rg-source">{sourceText(source)}</p>
               </div>
             </Card>
+            <ThinkingCard r={r} name={name} levels={caps.thinking_levels} />
+          </div>
+          <Card className="rg-gap">
+            <CardHeader title="Route" />
+            <RouteTiers model={m} name={name} />
+            <RouteLoad model={name} spec={m} />
+          </Card>
+          <div className="two rg-gap">
             <Card>
               <CardHeader title="Capabilities" />
               <div className="cb">
                 <dl className="kv rg-price">
-                  <div className="rg-kvr"><dt>Thinking levels</dt><dd>{caps.thinking_levels?.length ? caps.thinking_levels.join(', ') : 'No thinking control'}</dd></div>
                   <div className="rg-kvr"><dt>Tools</dt><dd>{yes(caps.tools)}</dd></div>
                   <div className="rg-kvr"><dt>JSON schema</dt><dd>{yes(caps.json_schema)}</dd></div>
                   <div className="rg-kvr"><dt>Streaming</dt><dd>{yes(caps.streaming)}</dd></div>
@@ -159,31 +178,11 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
                 </dl>
               </div>
             </Card>
+            <CatalogFactsCard id={m.catalog} detail={facts} />
           </div>
-          <Card className="rg-gap">
-            <CardHeader title="Route" />
-            <RouteTiers model={m} name={name} />
-            <RouteLoad model={name} spec={m} />
-          </Card>
-          <Card className="rg-gap">
-            <CardHeader title="Used by" />
-            {users.length ? (
-              <div className="rg-rows">
-                {users.map((v) => (
-                  <div key={v.name} className="rg-tr rg-user">
-                    <a className="mono rg-name" href={href('operations', v.name)}>{v.name}</a>
-                    <span className="muted">
-                      {v.settings.model?.value === name ? (FROM_LABEL[v.settings.model.source] ?? '') : 'in an A/B variant'}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <p className="rg-note">No operation runs this model.</p>
-            )}
-          </Card>
+          <ModelUsedBy r={r} name={name} />
           <div className="rg-gap">
-            <Changes kind="model" name={name} title="Changes" version={o.version} onReverted={r.reload} />
+            <Changes kind="model" name={name} title="History" version={o.version} onReverted={r.reload} />
           </div>
         </div>
       </div>

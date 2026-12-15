@@ -19,7 +19,9 @@ const list = (xs?: string[]) => (xs?.length ? xs.join(', ') : '-');
 // webLink reports whether a fetched URL may be a link: only http and https, never javascript: or data:.
 const webLink = (url?: string) => !!url && /^https?:\/\//i.test(url);
 
-function Facts({ m }: { m: CatalogModel }) {
+// Facts is an identity's facts in a card, titled "Facts" unless title says otherwise; children sit under them.
+// A model's page draws it too, as its Catalog facts card.
+export function Facts({ m, title = 'Facts', children }: { m: CatalogModel; title?: string; children?: ReactNode }) {
   const facts: [string, ReactNode][] = [
     ['Lab', <span className="mono">{m.lab}</span>],
     ['Family', m.family ? <a className="mono ct-link" href={filterHref('catalog', { family: m.family })}>{m.family}</a> : '-'],
@@ -36,7 +38,7 @@ function Facts({ m }: { m: CatalogModel }) {
   ];
   return (
     <Card>
-      <CardHeader title="Facts" />
+      <CardHeader title={title} />
       <dl className="ct-facts">
         {facts.map(([label, value]) => (
           <div key={label}>
@@ -45,6 +47,7 @@ function Facts({ m }: { m: CatalogModel }) {
           </div>
         ))}
       </dl>
+      {children}
     </Card>
   );
 }
