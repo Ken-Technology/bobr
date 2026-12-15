@@ -14,6 +14,7 @@ import { href } from '../../shell/route';
 import { type Column, DataTable } from '../../ui/DataTable';
 import { callsHref } from '../../ui/EntityLink';
 import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader, Pill, Segmented } from '../../ui/kit';
+import { WhereUsed } from '../../ui/WhereUsed';
 import { type CapacityMember, isNotBuilt } from '../capacity/capacity';
 import { identityHref, notBuilt } from '../catalog/catalog';
 import type { Listing, ListingList } from '../catalog/types';
@@ -282,6 +283,9 @@ export function VendorPage({ r, name }: { r: Registry; name: string }) {
           </div>
           <LimitsAndLoad r={r} name={name} />
           <VendorListings vendor={name} r={r} />
+          <div className="rg-gap">
+            <WhereUsed kind="vendor" name={name} />
+          </div>
           <div className="rg-gap">
             <Changes kind="vendor" name={name} title="History" version={o.version} onReverted={r.reload} />
           </div>

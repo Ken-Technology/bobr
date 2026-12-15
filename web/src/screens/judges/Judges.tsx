@@ -13,6 +13,7 @@ import { useApi } from '../../lib/useApi';
 import { href } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
 import { Card, CardHeader, EmptyState, ErrorState, PageHeader, Pill, Status } from '../../ui/kit';
+import { WhereUsed } from '../../ui/WhereUsed';
 import { JudgeDisagreements } from './JudgeDisagreements';
 import { JudgeTrustCard } from './JudgeTrust';
 import { JudgeRecentVerdicts } from './JudgeVerdicts';
@@ -542,6 +543,7 @@ export function JudgePage({ name }: { name: string }) {
         ) : (
           <NotCalibrated overview={o} />
         )}
+        <WhereUsed kind="judge" name={name} />
       </>
     );
   }
