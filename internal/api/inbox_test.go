@@ -189,3 +189,119 @@ func TestInboxCatalogReview(t *testing.T) {
 		t.Fatalf("the review queue changed: %+v", q)
 	}
 }
+
+// kind repeats, since keeps the items updated at or after it, the counts ignore every filter, and a dismissal
+// answers the items in the order of ids.
+func TestInboxFiltersAndOrder(t *testing.T) {
+	srv := servertest.Start(t)
+	now := time.Now()
+	srv.API.Inbox().Register(core.InboxAlert, func(context.Context, string, time.Time) ([]core.InboxItem, error) {
+		return []core.InboxItem{{ID: "alert:slow:all:1", Title: "Alert slow is firing.", Subject: core.InboxRef{Kind: "alert", Name: "slow"},
+			Actions: []string{core.InboxActOpen, core.InboxActDismiss}, CreatedAt: now.Add(-time.Hour)}}, nil
+	})
+	srv.API.Inbox().Register(core.InboxEvalGate, func(context.Context, string, time.Time) ([]core.InboxItem, error) {
+		var out []core.InboxItem
+		for i := 1; i <= 2; i++ {
+			out = append(out, core.InboxItem{ID: fmt.Sprintf("eval_gate:run-%d:large-1", i), Title: "The gate of an eval run could not decide.",
+				Subject: core.InboxRef{Kind: "eval_run", Name: fmt.Sprintf("run-%d", i)}, Actions: []string{core.InboxActOpen, core.InboxActDismiss},
+				CreatedAt: now.Add(-time.Duration(10-i) * time.Hour)})
+		}
+		return out, nil
+	})
+
+	all := inboxList(t, srv, "")
+	both := inboxList(t, srv, "?kind=alert&kind=eval_gate")
+	if want := []string{"alert:slow:all:1", "eval_gate:run-2:large-1", "eval_gate:run-1:large-1"}; !slices.Equal(inboxIDs(both.Items), want) {
+		t.Fatalf("kind twice: %v, want %v", inboxIDs(both.Items), want)
+	}
+	since := now.Add(-2 * time.Hour).UTC().Format(time.RFC3339)
+	recent := inboxList(t, srv, "?kind=alert&kind=eval_gate&since="+since)
+	if !slices.Equal(inboxIDs(recent.Items), []string{"alert:slow:all:1"}) {
+		t.Fatalf("since %s: %v", since, inboxIDs(recent.Items))
+	}
+	for _, p := range []inbox.Page{both, recent, inboxList(t, srv, "?state=dismissed&kind=budget")} {
+		if p.Counts.Open != all.Counts.Open || p.Counts.ByKind[core.InboxEvalGate] != 2 || p.Counts.ByGroup[core.InboxGroupQuality] < 3 {
+			t.Fatalf("counts follow the filters: %+v, want %+v", p.Counts, all.Counts)
+		}
+	}
+
+	for _, q := range []string{"?limit=501", "?limit=ten", "?since=2026-01-02"} {
+		resp, body := srv.Do(t, "GET", "/admin/v1/inbox"+q, "")
+		wantError(t, resp, body, http.StatusBadRequest, "invalid", "")
+	}
+
+	ids := []string{"eval_gate:run-1:large-1", "alert:slow:all:1", "eval_gate:run-2:large-1"}
+	idsJSON, _ := json.Marshal(ids)
+	resp, body := srv.Do(t, "POST", "/admin/v1/inbox/dismiss", `{"ids":`+string(idsJSON)+`}`)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("dismiss: %d %s", resp.StatusCode, body)
+	}
+	var res struct {
+		Items []core.InboxItem `json:"items"`
+	}
+	if err := json.Unmarshal(body, &res); err != nil || !slices.Equal(inboxIDs(res.Items), ids) {
+		t.Fatalf("dismiss answer order: %s %v", body, err)
+	}
+	for _, it := range res.Items {
+		if it.State != core.InboxDismissed || it.ResolvedBy == "" || len(it.Actions) != 0 {
+			t.Fatalf("dismissed item: %+v", it)
+		}
+	}
+	if p := inboxList(t, srv, "?kind=alert&kind=eval_gate"); len(p.Items) != 0 || p.Counts.Dismissed != 3 {
+		t.Fatalf("after dismiss: %v %+v", inboxIDs(p.Items), p.Counts)
+	}
+	// Restoring an item that is open is a conflict, and nothing moves.
+	resp, body = srv.Do(t, "POST", "/admin/v1/inbox/dismiss", `{"ids":["alert:slow:all:1","eval_gate:run-1:large-1"],"undo":true}`)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("undo: %d %s", resp.StatusCode, body)
+	}
+	resp, body = srv.Do(t, "POST", "/admin/v1/inbox/dismiss", `{"ids":["eval_gate:run-2:large-1","alert:slow:all:1"],"undo":true}`)
+	wantError(t, resp, body, http.StatusConflict, "conflict", `inbox item "alert:slow:all:1" is open, not dismissed`)
+	if p := inboxList(t, srv, "?state=dismissed"); !slices.Equal(inboxIDs(p.Items), []string{"eval_gate:run-2:large-1"}) {
+		t.Fatalf("all or none on undo: %v", inboxIDs(p.Items))
+	}
+}
+
+// The dismiss body is checked before the service: unknown fields, a reason or a dry run in the body, and more than
+// 200 ids are refused. A dismissal changes no config: it writes no change row, with or without X-Bobr-Reason.
+func TestInboxDismissBodyAndNoChange(t *testing.T) {
+	srv := servertest.Start(t)
+	srv.API.Inbox().Register(core.InboxAlert, func(context.Context, string, time.Time) ([]core.InboxItem, error) {
+		return []core.InboxItem{{ID: "alert:slow:all:1", Title: "Alert slow is firing.", Subject: core.InboxRef{Kind: "alert", Name: "slow"},
+			Actions: []string{core.InboxActOpen, core.InboxActDismiss}, CreatedAt: time.Now().Add(-time.Hour)}}, nil
+	})
+	for _, body := range []string{`{"ids":["alert:slow:all:1"],"reason":"noise"}`, `{"ids":["alert:slow:all:1"],"dry_run":true}`, `[]`, ``} {
+		resp, got := srv.Do(t, "POST", "/admin/v1/inbox/dismiss", body)
+		wantError(t, resp, got, http.StatusBadRequest, "invalid", "")
+	}
+	many := make([]string, 201)
+	for i := range many {
+		many[i] = fmt.Sprintf("alert:slow:all:%d", i)
+	}
+	manyJSON, _ := json.Marshal(many)
+	resp, body := srv.Do(t, "POST", "/admin/v1/inbox/dismiss", `{"ids":`+string(manyJSON)+`}`)
+	wantError(t, resp, body, http.StatusBadRequest, "invalid", "ids must list 1 to 200 item ids")
+	if p := inboxList(t, srv, "?kind=alert"); len(p.Items) != 1 {
+		t.Fatalf("a refused body dismissed: %v", inboxIDs(p.Items))
+	}
+
+	before, err := srv.Store.ListChanges(context.Background(), srv.Project, "", "", 0, 500)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, body = srv.Do(t, "POST", "/admin/v1/inbox/dismiss", `{"ids":["alert:slow:all:1"]}`, "X-Bobr-Reason", "noise")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("dismiss: %d %s", resp.StatusCode, body)
+	}
+	resp, body = srv.Do(t, "POST", "/admin/v1/inbox/dismiss", `{"ids":["alert:slow:all:1"],"undo":true}`)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("undo: %d %s", resp.StatusCode, body)
+	}
+	after, err := srv.Store.ListChanges(context.Background(), srv.Project, "", "", 0, 500)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(after) != len(before) {
+		t.Fatalf("a dismissal wrote %d change rows", len(after)-len(before))
+	}
+}
