@@ -1,0 +1,201 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package inbox
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/store"
+	"github.com/Ken-Technology/bobr/internal/testdb"
+)
+
+// opsNow is the operations kinds' test clock: 15:00 UTC on 1 December 2026.
+var opsNow = time.Date(2026, 12, 1, 15, 0, 0, 0, time.UTC)
+
+// newOpsStore is project demo on a fresh database.
+func newOpsStore(t *testing.T) *store.PG {
+	t.Helper()
+	st := testdb.Store(t)
+	admin := core.APIKey{ID: core.NewID(), Project: "demo", Name: "admin", Role: core.RoleAdmin, Prefix: "bobr_demo"}
+	if _, err := st.CreateProject(context.Background(), "demo", admin, "hash-demo", false); err != nil {
+		t.Fatal(err)
+	}
+	return st
+}
+
+func opsPut(t *testing.T, st *store.PG, kind core.Kind, name, spec string) {
+	t.Helper()
+	if _, _, err := st.Put(context.Background(), core.PutObject{Project: "demo", Kind: kind, Name: name, Spec: json.RawMessage(spec),
+		Reason: "test", Actor: "admin", ActorKind: "key"}); err != nil {
+		t.Fatalf("put %s %s: %v", kind, name, err)
+	}
+}
+
+// opsCollect runs one kind's collector for demo at now and answers its items by id.
+func opsCollect(t *testing.T, st *store.PG, build func(Deps) Collector, now time.Time) map[string]core.InboxItem {
+	t.Helper()
+	items, err := build(Deps{Store: st})(context.Background(), "demo", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]core.InboxItem{}
+	for _, it := range items {
+		out[it.ID] = it
+	}
+	if len(out) != len(items) {
+		t.Fatalf("duplicate ids in %+v", items)
+	}
+	return out
+}
+
+func opsKeys(m map[string]core.InboxItem) []string {
+	ids := []string{}
+	for id := range m {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	return ids
+}
+
+func TestAlertKind(t *testing.T) {
+	st := newOpsStore(t)
+	ctx := context.Background()
+	opsPut(t, st, core.KindAlert, "support-errors", `{"measure":"error_rate","by":"operation","window":"5m","condition":{"op":">","value":0.1}}`)
+	opsPut(t, st, core.KindAlert, "spend-jump", `{"measure":"cost_usd","window":"1h","condition":{"op":">","value":20},"compare":"previous"}`)
+	opsPut(t, st, core.KindAlert, "muted", `{"measure":"error_rate","window":"5m","condition":{"op":">","value":0.1},"muted_until":"2026-12-02T00:00:00Z"}`)
+	opsPut(t, st, core.KindAlert, "off", `{"measure":"error_rate","window":"5m","condition":{"op":">","value":0.1},"disabled":true}`)
+	at := time.Date(2026, 12, 1, 14, 5, 0, 0, time.UTC)
+	yesterday := time.Date(2026, 11, 30, 22, 0, 0, 0, time.UTC)
+	state := func(alert, series, s string, since time.Time, value float64) core.AlertState {
+		return core.AlertState{Project: "demo", Alert: alert, Series: series, State: s, Since: since, Value: value, Calls: 40}
+	}
+	if err := st.PutAlertStates(ctx, []core.AlertState{
+		state("support-errors", "support.reply", "firing", at, 0.18),
+		state("support-errors", "support.classify", "pending", at, 0.15), // not firing yet
+		state("spend-jump", "", "firing", yesterday, 45.2),
+		state("spend-jump", "support.reply", "firing", at, 50), // written before by was removed: no longer belongs
+		state("muted", "", "firing", at, 0.5),
+		state("off", "", "firing", at, 0.5),
+		state("deleted-alert", "", "firing", at, 0.5), // no alert object
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	got := opsCollect(t, st, alertCollector, opsNow)
+	errorsID := fmt.Sprintf("alert:support-errors:support.reply:%d", at.Unix())
+	jumpID := fmt.Sprintf("alert:spend-jump::%d", yesterday.Unix())
+	if ids := opsKeys(got); !slices.Equal(ids, []string{jumpID, errorsID}) {
+		t.Fatalf("ids %v, want %s and %s", ids, jumpID, errorsID)
+	}
+	e := got[errorsID]
+	if e.Kind != core.InboxAlert || e.Title != "The alert support-errors is firing since 14:05 UTC: error_rate for operation support.reply is 18% over 5m, above 10%." ||
+		e.Subject != (core.InboxRef{Kind: "alert", Name: "support-errors"}) || !e.CreatedAt.Equal(at) ||
+		!slices.Equal(e.Touches, []core.InboxRef{{Kind: "alert", Name: "support-errors"}, {Kind: "operation", Name: "support.reply"}}) ||
+		!slices.Equal(e.Actions, []string{core.InboxActOpen, core.InboxActDismiss}) {
+		t.Fatalf("support-errors %+v", e)
+	}
+	if j := got[jumpID]; j.Title != "The alert spend-jump is firing since 2026-11-30 22:00 UTC: cost_usd changed +45.2% against the previous window, above 20%." ||
+		!slices.Equal(j.Touches, []core.InboxRef{{Kind: "alert", Name: "spend-jump"}}) {
+		t.Fatalf("spend-jump %+v", j)
+	}
+
+	// Muted until a time that passed: it shows again.
+	if ids := opsKeys(opsCollect(t, st, alertCollector, time.Date(2026, 12, 2, 1, 0, 0, 0, time.UTC))); !slices.Contains(ids, fmt.Sprintf("alert:muted::%d", at.Unix())) {
+		t.Fatalf("after the mute: %v", ids)
+	}
+}
+
+// opsBudget writes a counted budget of demo with spend by bucket in its window at opsNow, and answers its def hash.
+func opsBudget(t *testing.T, st *store.PG, name, js string, spent map[string]float64) string {
+	t.Helper()
+	ctx := context.Background()
+	opsPut(t, st, core.KindBudget, name, js)
+	var spec core.BudgetSpec
+	if err := json.Unmarshal([]byte(js), &spec); err != nil {
+		t.Fatal(err)
+	}
+	spec = spec.Defaults()
+	hash := spec.CountHash()
+	if _, err := st.Pool().Exec(ctx, `INSERT INTO budget_defs (project, budget, def_hash, counted_at) VALUES ('demo', $1, $2, now())`, name, hash); err != nil {
+		t.Fatal(err)
+	}
+	start, _ := spec.WindowAt(opsNow)
+	for bucket, s := range spent {
+		if _, err := st.Pool().Exec(ctx, `INSERT INTO budget_spend (project, budget, def_hash, window_start, bucket, spent)
+			VALUES ('demo', $1, $2, $3, $4, $5)`, name, hash, start, bucket, s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return hash
+}
+
+func TestBudgetKind(t *testing.T) {
+	st := newOpsStore(t)
+	month := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC).Unix() // the month and the day of opsNow start together
+	teamA := opsBudget(t, st, "team-a", `{"limit":500}`, map[string]float64{"": 460})
+	daily := opsBudget(t, st, "daily-calls", `{"limit":100,"metric":"calls","window":"day"}`, map[string]float64{"": 100})
+	teamB := opsBudget(t, st, "team-b", `{"limit":10}`, map[string]float64{"": 12})
+	opsBudget(t, st, "quiet", `{"limit":10}`, map[string]float64{"": 1})
+	split := opsBudget(t, st, "per-tenant", `{"limit":10,"split_by":["tenant"]}`,
+		map[string]float64{"tenant=t-1": 9, "tenant=t-2": 11, "tenant=t-3": 1})
+	got := opsCollect(t, st, budgetCollector, opsNow)
+	want := map[string]string{
+		fmt.Sprintf("budget:team-a:%s:%d", teamA, month):      "The budget team-a has used 92% of $500.00 this month.",
+		fmt.Sprintf("budget:daily-calls:%s:%d", daily, month): "The budget daily-calls has reached its limit of 100 calls today.",
+		fmt.Sprintf("budget:team-b:%s:%d", teamB, month):      "The budget team-b is over its limit: $12.00 of $10.00 this month.",
+		fmt.Sprintf("budget:per-tenant:%s:%d", split, month):  "The budget per-tenant has 2 buckets at or past their alert level this month.",
+	}
+	if len(got) != len(want) {
+		t.Fatalf("ids %v, want 4 (quiet is ok)", opsKeys(got))
+	}
+	for id, title := range want {
+		it, ok := got[id]
+		if !ok || it.Title != title || it.Kind != core.InboxBudget || it.Subject.Kind != "budget" || !it.CreatedAt.Equal(time.Unix(month, 0)) ||
+			!slices.Equal(it.Actions, []string{core.InboxActOpen, core.InboxActDismiss}) {
+			t.Errorf("%s: %+v, want title %q", id, it, title)
+		}
+	}
+}
+
+func TestVendorKeyKind(t *testing.T) {
+	st := newOpsStore(t)
+	ctx := context.Background()
+	for _, v := range []string{"fake-a", "fake-b"} {
+		opsPut(t, st, core.KindVendor, v, `{"adapter":"openai","base_url":"http://127.0.0.1:9/v1"}`)
+	}
+	first := time.Date(2026, 12, 1, 9, 12, 0, 0, time.UTC)
+	var rows []core.CallRow
+	for i := range 14 {
+		id := core.NewID()
+		rows = append(rows, core.CallRow{ID: id, CallID: id, Attempt: 1, Project: "demo", StartedAt: first.Add(time.Duration(i) * 10 * time.Minute),
+			Operation: "support.reply", Group: "support", Variant: "default", Type: core.TypeChat, Model: "small-1", Vendor: "fake-a",
+			VendorModel: "small-1", Status: "error", ErrorKind: core.ErrAuth, HTTPStatus: 401, CostSource: core.CostNone, Trusted: true,
+			Source: core.SourceGateway, Payer: core.PayerOperator})
+	}
+	// fake-b's last refusal is two days old: no longer news.
+	id := core.NewID()
+	rows = append(rows, core.CallRow{ID: id, CallID: id, Attempt: 1, Project: "demo", StartedAt: opsNow.Add(-48 * time.Hour),
+		Operation: "support.reply", Group: "support", Variant: "default", Type: core.TypeChat, Model: "small-1", Vendor: "fake-b",
+		VendorModel: "small-1", Status: "error", ErrorKind: core.ErrAuth, HTTPStatus: 401, CostSource: core.CostNone, Trusted: true,
+		Source: core.SourceGateway, Payer: core.PayerOperator})
+	if _, err := st.InsertCalls(ctx, rows); err != nil {
+		t.Fatal(err)
+	}
+	got := opsCollect(t, st, vendorKeyCollector, opsNow)
+	want := fmt.Sprintf("vendor_key:fake-a:%d", first.Truncate(time.Hour).Unix())
+	if ids := opsKeys(got); !slices.Equal(ids, []string{want}) {
+		t.Fatalf("ids %v, want %s", ids, want)
+	}
+	it := got[want]
+	if it.Kind != core.InboxVendorKey || it.Title != "fake-a has refused bobr's key since 09:12 UTC (HTTP 401, 14 calls)." || it.Vendor != "fake-a" ||
+		it.Subject != (core.InboxRef{Kind: "vendor", Name: "fake-a"}) || !it.CreatedAt.Equal(first) ||
+		!slices.Equal(it.Actions, []string{core.InboxActOpen, core.InboxActDismiss}) {
+		t.Fatalf("item %+v", it)
+	}
+}
