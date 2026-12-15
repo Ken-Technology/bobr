@@ -175,7 +175,7 @@ A change set is undone as a whole: `bobr audit undo-set 12` writes every object 
 The undo is all or none, and its own set points at the set it undid, so undoing the undo puts the edit back. An object the set created is deleted. A single change of a set can still be reverted alone with `bobr audit revert`.
 
 ```sh
-bobr audit undo-set 12 --reason "back to small-1"
+bobr audit undo-set 12 --note "back to small-1"
 ```
 
 ```text
