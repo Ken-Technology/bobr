@@ -222,7 +222,7 @@ bobr set budget tenant-paid --spec '{"match": {"payer": ["tenant"]}, "split_by":
 | `tokens` | its input, cache read, cache write, long cache write, reasoning and output tokens |
 | `calls` | 1 for each attempt sent to a vendor; a response-cache hit adds nothing |
 
-**Names that must exist.** Every vendor, model, group and operation a budget names must exist, except the group `unsorted`. So must the model in a budget's `switch_to` and in an operation's `budget_model`. A write that names a missing one is refused, naming it, and deleting an object a budget names is refused, naming the budget. Tenant and payer values are not checked against anything that exists (a tenant value is at most 128 printable characters with no comma, and a payer is `operator` or `tenant`), and neither are the channel names in `notify`.
+**Names that must exist.** Every vendor, model, group and operation a budget names must exist, except the group `unsorted`. So must the model in a budget's `switch_to` and in an operation's `budget_model`. A write that names a missing one is refused, naming it, and deleting an object a budget names is refused, naming the budget. Tenant, payer and caller values are not checked against anything that exists (a tenant or caller value is at most 128 printable characters with no comma, and a payer is `operator` or `tenant`), and neither are the channel names in `notify`.
 
 ```sh
 bobr delete model promo-1 --reason "the promotion is over"
