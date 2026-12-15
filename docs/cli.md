@@ -490,6 +490,8 @@ bobr model lane add small-1 --vendor fake-a --lane batch --tier 0 --price-input 
 bobr model lane remove small-1 --vendor fake-a --lane batch --reason "no batch for small-1"
 ```
 
+`bobr model duplicate MODEL --to NEW` adds NEW as a copy of MODEL: its route, limits, prices and capabilities, without its aliases. `--catalog` sets NEW's catalog identity, and `--vendor-model vendor=id`, repeated for each vendor, its id at that vendor; an entry whose id was MODEL's own name gets NEW, and any other keeps its id with a warning. It needs role `change`, takes `--reason`, `--on-behalf-of` and `--dry-run`, and is the MCP tool `model_duplicate`. NEW must not exist: an existing name is refused 409 `conflict`, exit 5. [Duplicate a model](concepts/models-vendors-and-routes.md#duplicate-a-model) has the details.
+
 A vendor's `batch` block, an operation's `flex` setting and the project's `batch` settings go through `get` and `set`, like any registry field: for example `bobr set vendor fake-a --patch '{"batch": {"max_active": 10, "expected_minutes": 60}}' --reason "fake-a takes batches"`.
 
 ## Realtime operations
