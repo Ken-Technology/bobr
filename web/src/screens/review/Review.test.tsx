@@ -5,7 +5,8 @@ import { describe, expect, it } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
-import { findScreen, navEntries } from '../../shell/screens';
+import { findScreen } from '../../shell/screens';
+import { sectionOf } from '../../shell/sections';
 import { renderWithApp } from '../../test/render';
 import { retiringRows, reviewRoutes } from './fixtures';
 import type { ReviewItem } from './types';
@@ -31,9 +32,9 @@ const rowOf = (model: string) => screen.getByRole('link', { name: model }).close
 const linkIn = (el: HTMLElement, name: string) => within(el).getByRole('link', { name }).getAttribute('href');
 
 describe('review screen', () => {
-  it('highlights Catalog and adds no sidebar entry', () => {
+  it('lights Models > Catalog and is not a tab of its own', () => {
     expect(findScreen('review')?.nav).toBe('catalog');
-    expect(navEntries.some((e) => e.path === 'review')).toBe(false);
+    expect(sectionOf('review')).toBeUndefined();
   });
 
   it('lists the open items with their details', async () => {

@@ -72,7 +72,7 @@ describe('trace list', () => {
   it('lists traces with their columns', async () => {
     renderWithApp({ routes: [traces(), viewsRoute()], hash: '#/traces' });
     await screen.findByRole('table', { name: 'Traces' });
-    expect(screen.getByRole('heading', { name: 'Traces' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Calls' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Sessions' }).getAttribute('href')).toBe('#/traces/sessions');
     expect(screen.getByRole('link', { name: 'Users' }).getAttribute('href')).toBe('#/traces/users');
     expect(within(table()).getAllByRole('columnheader').map((th) => th.textContent)).toEqual(

@@ -67,15 +67,16 @@ describe('batch targets', () => {
     expect((screen.getByLabelText('Filter targets') as HTMLInputElement).value).toBe('vendor:fake-b');
   });
 
-  it('highlights Batch in the sidebar', async () => {
+  it('lights Calls in the sidebar and Batch in the header', async () => {
     renderWithApp({ routes: fixtures, hash: HASH });
     await row('fake-a@batch');
     const links = within(screen.getByRole('navigation', { name: 'Sections' })).getAllByRole('link');
     const current = links.filter((a) => a.getAttribute('aria-current') === 'page');
-    // The Batch entry is the jobs screen's; nav keeps it the current one on this tab.
-    const batch = links.find((a) => a.getAttribute('href') === '#/batch');
-    expect(batch).toBeDefined();
-    expect(current).toEqual([batch]);
+    const calls = links.find((a) => a.getAttribute('href') === '#/calls');
+    expect(calls).toBeDefined();
+    expect(current).toEqual([calls]);
+    // The Batch tab is the jobs screen's; nav keeps it the current one on this part.
+    expect(within(screen.getByRole('navigation', { name: 'Calls' })).getByRole('link', { name: 'Batch' }).getAttribute('aria-current')).toBe('page');
     expect(findScreen('batch-targets')?.nav).toBe('batch');
   });
 

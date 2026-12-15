@@ -8,8 +8,8 @@ import { tokens } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { href } from '../../shell/route';
 import { filterHref } from '../../ui/filter';
-import { Card, CardHeader, EmptyState, ErrorState, PageHeader, Pill, Tabs } from '../../ui/kit';
-import { CATALOG_TABS, identityHref, priceCell, retryable } from './catalog';
+import { Card, CardHeader, EmptyState, ErrorState, PageHeader, Pill } from '../../ui/kit';
+import { identityHref, priceCell, retryable } from './catalog';
 import { StatusText } from './Catalog';
 import type { CatalogModel, CatalogModelDetail, Offer } from './types';
 
@@ -139,7 +139,6 @@ export function IdentityPage({ id }: { id: string }) {
       icon="book"
       crumbs={[{ label: 'Catalog', href: href('catalog') }]}
       title={<span className="mono">{id}</span>}
-      tabs={<Tabs value="catalog" tabs={CATALOG_TABS} />}
     />
   );
   if (!valid) return <>{header}<EmptyState title="A catalog model is <lab>/<model>, such as acme/swift-3." action={back} /></>;

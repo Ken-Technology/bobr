@@ -230,7 +230,7 @@ describe('registry: screens', () => {
     for (const role of ['read', 'admin'] as const) {
       renderWithApp({ routes: [signedInAs(role), ...routes([], vendors)], hash: '#/vendors' });
       expect(await screen.findByText('fake-a')).toBeTruthy();
-      const header = screen.getByRole('heading', { name: 'Vendors' }).closest('header') as HTMLElement;
+      const header = screen.getByRole('heading', { name: 'Models' }).closest('header') as HTMLElement;
       expect(within(header).getByRole('link', { name: 'Verdict drift' }).getAttribute('href')).toBe('#/drift');
       cleanup();
     }

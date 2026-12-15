@@ -1,7 +1,7 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// The budget detail: #/budget/<name> shows one budget, under the Budgets entry of the sidebar.
+// The budget detail: #/budget/<name> shows one budget, under Spend > Budgets.
 // #/budget/<name>?bucket=<bucket> shows one of its buckets. The router has decoded <name> already.
 import type { ScreenDef } from '../../shell/screens';
 import { Budget } from './Budget';

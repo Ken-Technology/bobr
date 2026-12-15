@@ -7,7 +7,8 @@ import { useState } from 'react';
 import type { ApiObject, VendorSpec } from '../../api/types';
 import { count } from '../../lib/format';
 import { can, useSession } from '../../session/session';
-import { Button, Card, EmptyState, ErrorState, Field, PageHeader, Panel, Pill } from '../../ui/kit';
+import { SectionHeader } from '../../shell/SectionHeader';
+import { Button, Card, EmptyState, ErrorState, Field, Panel, Pill } from '../../ui/kit';
 import { claimBadges, editRole, type Registry, specOf, type VendorPrivacy } from './registry';
 import { type EditTarget, SpecEditor } from './SpecEditor';
 import { VendorMappingPanel } from './VendorMapping';
@@ -74,9 +75,8 @@ export function VendorList({ r }: { r: Registry }) {
   }
   return (
     <>
-      <PageHeader
-        icon="vendor"
-        title="Vendors"
+      <SectionHeader
+        tab="vendors"
         actions={
           <>
             {/* The drift report is a read: every role sees the link. */}

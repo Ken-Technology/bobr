@@ -10,9 +10,10 @@ import { api } from '../../api/client';
 import { ago, count } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { href, navigate } from '../../shell/route';
+import { SectionHeader } from '../../shell/SectionHeader';
 import { FilterBar } from '../../ui/FilterBar';
 import { type Facet, filterHref, filtersFrom } from '../../ui/filter';
-import { Card, EmptyState, ErrorState, Icon, PageHeader } from '../../ui/kit';
+import { Card, EmptyState, ErrorState, Icon } from '../../ui/kit';
 import { bindingText, LabelPills } from './Detail';
 import type { PromptStats, PromptSummary, Summaries } from './shared/types';
 
@@ -244,7 +245,7 @@ export function List({ query }: { query: URLSearchParams }) {
   }
   return (
     <>
-      <PageHeader icon="prompt" title="Prompts" />
+      <SectionHeader tab="prompts" />
       {body}
     </>
   );

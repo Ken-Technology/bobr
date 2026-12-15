@@ -7,7 +7,7 @@ import type { UserEvent } from '@testing-library/user-event';
 import { EditorView } from '@codemirror/view';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
-import { navEntries } from '../../shell/screens';
+import { sectionOf } from '../../shell/sections';
 import { renderWithApp } from '../../test/render';
 import { CAPTURED, type ColumnError, GREETING, NAME, playgroundFixtures, SENSITIVE, SENSITIVE_CAPTURED, TRIAGE, V2 } from './fixtures';
 import type { RunRequest } from './run';
@@ -114,10 +114,10 @@ describe('playground', () => {
     expect(field('Operation', col).value).toBe('support.reply');
     expect(screen.queryByRole('region', { name: 'Column 2' })).toBeNull();
     expect(formNames()).toEqual(['product', 'customer_name']);
-    // It highlights Prompts and adds no line of its own.
+    // It lights Operations > Prompts and is not a tab of its own.
     const nav = screen.getByRole('navigation', { name: 'Sections' });
-    expect(within(nav).getByRole('link', { name: 'Prompts' }).getAttribute('aria-current')).toBe('page');
-    expect(navEntries.some((e) => e.path === 'playground')).toBe(false);
+    expect(within(nav).getByRole('link', { name: 'Operations' }).getAttribute('aria-current')).toBe('page');
+    expect(sectionOf('playground')).toBeUndefined();
   });
 
   it('opens on a label', async () => {

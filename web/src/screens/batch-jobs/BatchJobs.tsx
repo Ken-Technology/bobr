@@ -9,7 +9,8 @@ import { api } from '../../api/client';
 import { count, moneyShort } from '../../lib/format';
 import { usePhone } from '../../lib/usePhone';
 import { href, navigate } from '../../shell/route';
-import { Button, Card, EmptyState, ErrorState, PageHeader, Segmented, Status, Tabs } from '../../ui/kit';
+import { SectionHeader, SubTabs } from '../../shell/SectionHeader';
+import { Button, Card, EmptyState, ErrorState, Segmented, Status } from '../../ui/kit';
 import { doneOf, etaOf, type Job, type JobPage, lanesOf, shortId, when } from './batch';
 
 const LIST = '/admin/v1/batch/jobs';
@@ -17,10 +18,12 @@ const STATES = ['all', 'running', 'completed', 'canceled', 'draft'] as const;
 type StateFilter = (typeof STATES)[number];
 const STATE_LABEL: Record<StateFilter, string> = { all: 'All', running: 'Running', completed: 'Completed', canceled: 'Canceled', draft: 'Draft' };
 
-// BatchTabs are the header's two tabs: the jobs here and the targets screen.
+// BatchTabs are the two parts of Calls > Batch, the row under its header: the jobs here and the
+// targets screen.
 export function BatchTabs({ on }: { on: 'jobs' | 'targets' }) {
   return (
-    <Tabs
+    <SubTabs
+      label="Batch"
       value={on}
       tabs={[
         { value: 'jobs', label: 'Jobs', href: href('batch') },
@@ -194,7 +197,8 @@ export function BatchJobs({ query }: { query: URLSearchParams }) {
 
   return (
     <div className="bj">
-      <PageHeader icon="stack" title="Batch" tabs={<BatchTabs on="jobs" />} />
+      <SectionHeader tab="batch" />
+      <BatchTabs on="jobs" />
       <div className="scroll">
         <div className="content bj-content">
           <div className="bj-bar">

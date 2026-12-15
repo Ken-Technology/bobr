@@ -37,6 +37,12 @@ export function navigate(to: string): void {
   location.hash = to;
 }
 
+// replaceHash goes to to without a new history entry, so Back skips the address it replaces.
+export function replaceHash(to: string): void {
+  history.replaceState(history.state, '', to);
+  window.dispatchEvent(new HashChangeEvent('hashchange'));
+}
+
 // href is the link to a path: href('operations', 'support.reply') is "#/operations/support.reply".
 export function href(...segments: string[]): string {
   return '#/' + segments.map(encodeURIComponent).join('/');

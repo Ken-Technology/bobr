@@ -2,18 +2,18 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, screen, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { api } from '../api/client';
 import { renderWithApp } from '../test/render';
 import { initials } from './Shell';
-import { navEntries } from './screens';
+import { SECTIONS } from './sections';
 
-// The shell's own tests use the real nav entries but render no screen, so they hold however many
+// The shell's own tests use the real sections but render no screen, so they hold however many
 // screen folders exist.
 vi.mock('./screens', async (importOriginal) => ({ ...(await importOriginal<typeof import('./screens')>()), findScreen: () => undefined }));
 
 const names = (el: HTMLElement, role: 'link' | 'button') => within(el).getAllByRole(role).map((x) => x.textContent);
-const labels = (bar: boolean) => navEntries.filter((e) => !!e.bar === bar).map((e) => e.label);
+const labels = (bar: boolean) => SECTIONS.filter((x) => !!x.bar === bar).map((x) => x.label);
 
 describe('shell', () => {
   afterEach(() => vi.restoreAllMocks());
@@ -22,8 +22,7 @@ describe('shell', () => {
     renderWithApp();
     const nav = await screen.findByRole('navigation', { name: 'Sections' });
     const links = names(nav, 'link');
-    expect(links).toEqual(navEntries.map((e) => e.label));
-    expect(links.filter((l) => ['Spend', 'Operations', 'Models', 'Vendors', 'Calls'].includes(l!))).toEqual(['Spend', 'Operations', 'Models', 'Vendors', 'Calls']);
+    expect(links).toEqual(['Spend', 'Operations', 'Models', 'Evals', 'Calls']);
     expect(within(nav).getByRole('link', { name: 'Spend' }).getAttribute('aria-current')).toBe('page');
     const side = screen.getByRole('complementary');
     expect(within(side).getByRole('link', { name: 'Settings' }).getAttribute('href')).toBe('#/settings');
@@ -87,6 +86,30 @@ describe('shell', () => {
     expect(screen.getByRole('heading', { name: 'Models' })).toBeTruthy();
     const nav = screen.getByRole('navigation', { name: 'Sections' });
     expect(within(nav).getByRole('link', { name: 'Models' }).getAttribute('aria-current')).toBe('page');
+  });
+
+  it('lights the section of a tab, and the tab', async () => {
+    renderWithApp({ hash: '#/vendors' });
+    const nav = await screen.findByRole('navigation', { name: 'Sections' });
+    expect(within(nav).getByRole('link', { name: 'Models' }).getAttribute('aria-current')).toBe('page');
+    const header = document.querySelector('header.hdr') as HTMLElement;
+    expect(within(header).getByRole('heading', { name: 'Models' })).toBeTruthy();
+    expect(within(header).getByRole('link', { name: 'Vendors' }).getAttribute('aria-current')).toBe('page');
+    expect(within(header).getAllByRole('link').map((a) => a.textContent)).toEqual(['Models', 'Vendors', 'Catalog', 'Capacity']);
+  });
+
+  it('lights Settings for Notifications', async () => {
+    renderWithApp({ hash: '#/alerts' });
+    const side = await screen.findByRole('complementary');
+    expect(within(side).getByRole('link', { name: 'Settings' }).getAttribute('aria-current')).toBe('page');
+  });
+
+  it('sends an old address to its new place', async () => {
+    renderWithApp({ hash: '#/agents?from=mail' });
+    await screen.findByRole('navigation', { name: 'Sections' });
+    await waitFor(() => expect(window.location.hash).toBe('#/keys/connect?from=mail'));
+    const nav = screen.getByRole('navigation', { name: 'Sections' });
+    expect(within(nav).getByRole('link', { name: 'Spend' }).getAttribute('aria-current')).toBe('page');
   });
 
   it('shows "Nothing here" for an unknown path, with a link to Spend', async () => {

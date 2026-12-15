@@ -20,10 +20,12 @@ const listed = () => screen.getAllByRole('link', { name: /^[a-z]+\/[a-z]+-\d$/ }
 const cells = (row: HTMLElement) => within(row).getAllByRole('cell').map((c) => c.textContent);
 
 describe('catalog list', () => {
-  it('adds Catalog to the sidebar and opens it', async () => {
+  it('opens as Models > Catalog > Identities', async () => {
     renderWithApp({ routes: fixtures, hash: '#/catalog' });
     const nav = await screen.findByRole('navigation', { name: 'Sections' });
-    expect(within(nav).getByRole('link', { name: 'Catalog' }).getAttribute('aria-current')).toBe('page');
+    expect(within(nav).getByRole('link', { name: 'Models' }).getAttribute('aria-current')).toBe('page');
+    expect(within(screen.getByRole('navigation', { name: 'Models' })).getByRole('link', { name: 'Catalog' }).getAttribute('aria-current')).toBe('page');
+    expect(within(screen.getByRole('navigation', { name: 'Catalog' })).getByRole('link', { name: 'Identities' }).getAttribute('aria-current')).toBe('page');
     await screen.findByRole('link', { name: 'acme/swift-4' });
     expect(listed()).toEqual(['acme/swift-1', 'acme/swift-2', 'acme/swift-3', 'acme/swift-4', 'nimbus/cirrus-1']);
     expect(screen.getByRole('link', { name: 'acme/swift-3' }).getAttribute('href')).toBe('#/catalog/acme/swift-3');

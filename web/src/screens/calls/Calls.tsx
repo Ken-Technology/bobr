@@ -11,7 +11,8 @@ import { count, duration, money, utcWhen } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { usePhone } from '../../lib/usePhone';
 import { navigate } from '../../shell/route';
-import { Button, EmptyState, ErrorState, Icon, IconButton, PageHeader, Pill, Segmented, Status } from '../../ui/kit';
+import { SectionHeader } from '../../shell/SectionHeader';
+import { Button, EmptyState, ErrorState, Icon, IconButton, Pill, Segmented, Status } from '../../ui/kit';
 import { CallPanel } from './CallPanel';
 import { type CallGroup, callQuery, groupCalls, outcomeOf, pickOf, readText, span, statusOf, terms, textOf, type View, viewFromUrl } from './calls';
 import './calls.css';
@@ -346,7 +347,7 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
 
   return (
     <div className="calls-page">
-      <PageHeader icon="calls" title="Calls" actions={phone ? undefined : showControl} />
+      <SectionHeader tab="calls" actions={phone ? undefined : showControl} />
       <div className="calls-bar">
         {/* Keyed by the open call: opening or closing one resets the field to the filters, so a typed call id does not stay. */}
         <QueryBar key={openId ?? ''} value={textOf(view)} refused={list.refused} placeholder={hint(list.rows.find((r) => r.vendor)?.vendor)} onApply={onApply} />

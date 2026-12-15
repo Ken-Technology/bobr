@@ -9,9 +9,9 @@ import { ago } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { href } from '../../shell/route';
-import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader, Pill, Status, Tabs } from '../../ui/kit';
+import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader, Pill, Status } from '../../ui/kit';
 import {
-  byMove, CATALOG_TABS, catalogFamilyHref, catalogHref, changeText, editRole, evalText, familyNotices, familyPath, familySpec, objectPath,
+  byMove, catalogFamilyHref, catalogHref, changeText, editRole, evalText, familyNotices, familyPath, familySpec, objectPath,
 } from './families';
 import { FollowPanel, FollowSwitch, MovePanel, RevertPanel } from './Forms';
 import type { ApiObject, FamilyStatus, Follow, Move, MoveList, Notice, NoticeList } from './types';
@@ -135,7 +135,6 @@ export function FamilyPage({ name }: { name: string }) {
       className="fm-page-hdr"
       crumbs={[{ label: 'Families', href: href('families') }]}
       title={<span className="mono">{name}</span>}
-      tabs={<Tabs value="families" tabs={CATALOG_TABS} />}
       actions={!failed && editor && (
         <>
           <Button size="sm" onClick={() => setOpen({ what: 'move' })}>Move</Button>

@@ -7,7 +7,8 @@ import { useState } from 'react';
 import { ApiError } from '../../api/client';
 import { useApi } from '../../lib/useApi';
 import { href } from '../../shell/route';
-import { Card, EmptyState, ErrorState, Icon, PageHeader, Pill, Status, Tabs } from '../../ui/kit';
+import { SectionHeader, SubTabs } from '../../shell/SectionHeader';
+import { Card, EmptyState, ErrorState, Icon, Pill, Status } from '../../ui/kit';
 import { CATALOG_TABS, catalogFamilyHref, familyPath, familySpec } from './families';
 import { FollowPanel, FollowSwitch } from './Forms';
 import type { ApiObject, FamilyStatus, Follow } from './types';
@@ -82,7 +83,8 @@ export function FamilyList() {
   }
   return (
     <>
-      <PageHeader icon="book" title="Families" tabs={<Tabs value="families" tabs={CATALOG_TABS} />} />
+      <SectionHeader tab="catalog" />
+      <SubTabs label="Catalog" value="families" tabs={CATALOG_TABS} />
       {body}
       {follow && <FollowPanel object={follow.object} follow={follow.to} onClose={() => setFollow(null)} onDone={list.reload} />}
     </>

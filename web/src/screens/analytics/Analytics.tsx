@@ -12,7 +12,8 @@ import { percent } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { navigate } from '../../shell/route';
-import { Button, Card, EmptyState, ErrorState, Icon, PageHeader, Segmented } from '../../ui/kit';
+import { SectionHeader } from '../../shell/SectionHeader';
+import { Button, Card, EmptyState, ErrorState, Icon, Segmented } from '../../ui/kit';
 import { byFor, bysOf, TRACE_BYS, TRACE_MEASURES, traceDrillHref, traceMeasure, traceSpecs, traceView } from '../traces/list';
 import {
   buckets,
@@ -141,15 +142,17 @@ export function Analytics({ query }: { query: URLSearchParams }) {
   const custom = view.since !== undefined || !RANGES.some((r) => r.name === view.range);
   return (
     <div className="an">
-      <PageHeader
-        icon="chart"
-        title={
-          <button type="button" className="an-views" aria-haspopup="dialog" aria-expanded={menu === 'views'} onClick={() => toggle('views')}>
-            {titleOf(view, views)}
-            <Icon name="chev" size={14} />
-          </button>
+      <SectionHeader
+        tab="analytics"
+        actions={
+          <>
+            <button type="button" className="an-views" aria-haspopup="dialog" aria-expanded={menu === 'views'} onClick={() => toggle('views')}>
+              {titleOf(view, views)}
+              <Icon name="chev" size={14} />
+            </button>
+            <Button size="sm" aria-expanded={menu === 'save'} onClick={() => toggle('save')}>Save</Button>
+          </>
         }
-        actions={<Button size="sm" aria-expanded={menu === 'save'} onClick={() => toggle('save')}>Save</Button>}
       />
       {menu && <div className="an-scrim" onClick={() => setMenu(null)} />}
       {menu === 'views' && (

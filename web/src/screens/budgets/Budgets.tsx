@@ -8,8 +8,9 @@ import { useState } from 'react';
 import { count, dateShort, percent } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { href, navigate } from '../../shell/route';
+import { SectionHeader } from '../../shell/SectionHeader';
 import { can, useSession } from '../../session/session';
-import { Button, Card, EmptyState, ErrorState, PageHeader, Pill, Segmented, Status } from '../../ui/kit';
+import { Button, Card, EmptyState, ErrorState, Pill, Segmented, Status } from '../../ui/kit';
 import {
   badge, type BudgetLevel, type BudgetList, type BudgetStatus, fillTone, LEVEL_LABEL, scopeWords, sortBudgets, stateTone, ticks, usedText,
   windowWords,
@@ -91,7 +92,7 @@ export function Budgets({ query }: { query: URLSearchParams }) {
 
   return (
     <div className="bud">
-      <PageHeader icon="budget" title="Budgets" actions={newButton} />
+      <SectionHeader tab="budgets" actions={newButton} />
       {body}
       {editing && (
         <EditDrawer

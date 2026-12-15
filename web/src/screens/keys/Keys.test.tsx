@@ -10,7 +10,6 @@ import { renderWithApp } from '../../test/render';
 import { agentFixtures } from '../agents/fixtures';
 import { authors, boundText, split, stamp, stampFull } from './Keys';
 import { DEMO_KEY, keyFixtures } from './fixtures';
-import { nav } from './index';
 
 type APIKey = components['schemas']['APIKey'];
 type Change = components['schemas']['Change'];
@@ -31,38 +30,39 @@ const names = (title: string) => [...card(title).querySelectorAll('.ky-row:not(.
 const WHOLE_KEY = /bobr_[A-Za-z0-9]{40}/;
 
 describe('keys', () => {
-  it('registers Keys at order 72 for admins, off the phone bar, next to Agents', async () => {
-    expect(nav).toEqual([{ path: 'keys', label: 'Keys', icon: 'key', order: 72, role: 'admin' }]);
+  it('opens under Spend > Keys and agents > API keys', async () => {
     renderWithApp({ routes: keyFixtures(), hash: '#/keys' });
     const side = await screen.findByRole('navigation', { name: 'Sections' });
-    const links = within(side).getAllByRole('link').map((a) => a.textContent);
-    expect(links.indexOf('Keys')).toBe(links.indexOf('Agents') + 1);
-    expect(within(side).getByRole('link', { name: 'Keys' }).getAttribute('aria-current')).toBe('page');
-    expect(screen.getByRole('heading', { level: 1, name: 'Keys' })).toBeTruthy();
+    expect(within(side).getByRole('link', { name: 'Spend' }).getAttribute('aria-current')).toBe('page');
+    expect(screen.getByRole('heading', { level: 1, name: 'Spend' })).toBeTruthy();
+    const header = document.querySelector('header.hdr') as HTMLElement;
+    expect(within(header).getByRole('link', { name: 'Keys and agents' }).getAttribute('aria-current')).toBe('page');
+    const parts = screen.getByRole('navigation', { name: 'Keys and agents' });
+    expect(within(parts).getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href'), a.getAttribute('aria-current')])).toEqual([
+      ['API keys', '#/keys', 'page'],
+      ['Connect an agent', '#/keys/connect', null],
+    ]);
   });
 
   for (const role of ['read', 'change']) {
-    it(`hides the entry from a ${role} role and reads no keys`, async () => {
-      const { calls, user } = renderWithApp({ routes: [me(role), ...keyFixtures()], hash: '#/keys' });
+    it(`tells a ${role} role only an admin sees keys, reads none, and still offers Connect an agent`, async () => {
+      const { calls } = renderWithApp({ routes: [me(role), ...keyFixtures()], hash: '#/keys' });
       expect(await screen.findByText("Only an admin can see the project's API keys.")).toBeTruthy();
-      const side = screen.getByRole('navigation', { name: 'Sections' });
-      expect(within(side).queryByRole('link', { name: 'Keys' })).toBeNull();
-      expect(within(side).getByRole('link', { name: 'Agents' })).toBeTruthy();
-      const bar = screen.getByRole('navigation', { name: 'Sections on phone' });
-      await user.click(within(bar).getByRole('button', { name: 'More' }));
-      const sheet = screen.getByRole('dialog', { name: 'More' });
-      expect(within(sheet).queryByRole('link', { name: 'Keys' })).toBeNull();
-      expect(within(sheet).getByRole('link', { name: 'Agents' })).toBeTruthy();
+      const header = document.querySelector('header.hdr') as HTMLElement;
+      expect(within(header).getByRole('link', { name: 'Keys and agents' }).getAttribute('aria-current')).toBe('page');
+      const parts = screen.getByRole('navigation', { name: 'Keys and agents' });
+      expect(within(parts).getByRole('link', { name: 'Connect an agent' }).getAttribute('href')).toBe('#/keys/connect');
       expect(reads(calls, '/admin/v1/keys')).toHaveLength(0);
       expect(reads(calls, '/admin/v1/changes')).toHaveLength(0);
     });
   }
 
-  it('an admin sees Keys in the More sheet', async () => {
+  it('is a tab of Spend', async () => {
     const { user } = renderWithApp({ routes: keyFixtures(), hash: '#/spend' });
-    const bar = await screen.findByRole('navigation', { name: 'Sections on phone' });
-    await user.click(within(bar).getByRole('button', { name: 'More' }));
-    expect(within(screen.getByRole('dialog', { name: 'More' })).getByRole('link', { name: 'Keys' })).toBeTruthy();
+    const tabs = await screen.findByRole('navigation', { name: 'Spend' });
+    await user.click(within(tabs).getByRole('link', { name: 'Keys and agents' }));
+    expect(window.location.hash).toBe('#/keys');
+    expect(await screen.findByRole('heading', { level: 2, name: 'Live keys' })).toBeTruthy();
   });
 
   it('lists live keys newest first and revoked keys apart, with who made and revoked each, never a whole key', async () => {
@@ -159,8 +159,8 @@ describe('keys', () => {
     expect(screen.getByText('You are signed in with this key. Revoking it signs you out.')).toBeTruthy();
   });
 
-  it('lists a key made on Agents', async () => {
-    const { user } = renderWithApp({ routes: agentFixtures(), hash: '#/agents' });
+  it('lists a key made on Connect an agent', async () => {
+    const { user } = renderWithApp({ routes: agentFixtures(), hash: '#/keys/connect' });
     await user.type(await screen.findByLabelText('Name'), 'release-bot');
     await user.type(screen.getByLabelText('Reason'), 'for the release agent');
     await user.click(screen.getByRole('button', { name: 'Create key' }));
@@ -168,11 +168,11 @@ describe('keys', () => {
     // No link leaves the shown-once key: the hint to Keys is back with the form after Done.
     expect(screen.queryByText(/when its agent is done\.$/)).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Done' }));
-    await user.click(within(screen.getByText(/when its agent is done\.$/)).getByRole('link', { name: 'Keys' }));
+    await user.click(within(screen.getByText(/when its agent is done\.$/)).getByRole('link', { name: 'API keys' }));
     await screen.findByRole('heading', { level: 2, name: 'Live keys' });
     expect(names('Live keys')[0]).toBe('release-bot');
     expect(within(row('Live keys', 'release-bot')).getByText('bobr_DEMOdem…')).toBeTruthy();
-    // Leaving Agents dropped the key: Keys shows its first 12 characters only.
+    // Leaving Connect an agent dropped the key: Keys shows its first 12 characters only.
     expect(document.body.textContent).not.toContain(DEMO_KEY);
   });
 

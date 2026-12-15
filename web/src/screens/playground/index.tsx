@@ -3,8 +3,8 @@
 
 // The playground: #/playground runs a prompt for real, in up to four columns side by side.
 // #/playground?prompt=<name>&version=<N> (or &label=<L>, and &op=<operation>) opens on one prompt.
-// It highlights Prompts and adds no line to the sidebar. The editor hosts and the save dialog take
-// their look from the prompts folder's styles.
+// It lights Operations > Prompts and is not a tab of its own. The editor hosts and the save dialog
+// take their look from the prompts folder's styles.
 import '../prompts/prompts.css';
 import './playground.css';
 import type { ScreenDef } from '../../shell/screens';
