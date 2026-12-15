@@ -306,7 +306,7 @@ bobr judge status helpful
 bobr judge disagreements helpful
 ```
 
-`bobr judge disagreements` (`GET /admin/v1/eval/judges/{name}/disagreements`, role `read`) lists the labelled examples where the judge chose differently from people on its newest calibration: what was asked, the answer, people's choice, the judge's choice and its reason. Read them before you tune a judge's prompt or relabel: a pattern in them is usually the rubric's question being read two ways. The counts match `bobr judge status`, dev and held-out labels together; a `read` or `change` key sees no held-out example, only how many there are.
+`bobr judge disagreements` (`GET /admin/v1/eval/judges/{name}/disagreements`, role `read`) lists the labelled examples where the judge chose differently from people on its newest calibration: what was asked, the answer, people's choice, the judge's choice and its reason. When the judge has changed since its last calibration, the list comes from that calibration, and its first line names the version it measured. Read them before you tune a judge's prompt or relabel: a pattern in them is usually the rubric's question being read two ways. It compares the examples the calibration counted, dev and held-out labels together: for a one-criterion rubric, the held-out labels plus the dev pairs that `bobr judge status` shows. A `read` or `change` key sees no held-out example, only how many there are.
 
 ### The three statuses
 
