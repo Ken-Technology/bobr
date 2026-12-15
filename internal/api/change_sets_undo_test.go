@@ -347,3 +347,110 @@ func TestUndoChangeSetAdminRule(t *testing.T) {
 		t.Fatalf("a change key's undo: %d %s", resp.StatusCode, body)
 	}
 }
+
+// TestUndoChangeSetNamesEachAndForces: the 409 names every object that changed after the set, in the set's order, and
+// writes nothing; a forced undo writes the rest back, lists an object the set created that is gone as unchanged, and
+// answers no set when only one object changed.
+func TestUndoChangeSetNamesEachAndForces(t *testing.T) {
+	srv := undoSlice(t)
+	ctx := context.Background()
+	reply, err := srv.Store.GetObject(ctx, "demo", core.KindOperation, "support.reply")
+	if err != nil {
+		t.Fatal(err)
+	}
+	moved := strings.Replace(string(reply.Spec), `"small-1"`, `"large-1"`, 1)
+	set, _, _, err := core.PutSet(ctx, srv.Store, core.ChangeSetInput{Title: "Try billing", Actor: "admin", ActorKind: "key"}, []core.PutObject{
+		{Project: "demo", Kind: core.KindOperation, Name: "support.reply", Spec: json.RawMessage(moved), Reason: "t", Actor: "admin", ActorKind: "key"},
+		{Project: "demo", Kind: core.KindGroup, Name: "billing", Spec: json.RawMessage(`{}`), Reason: "t", Actor: "admin", ActorKind: "key"},
+	})
+	if err != nil || set == nil {
+		t.Fatalf("write set: %v %v", set, err)
+	}
+	if err := srv.Parts.Registry.Refresh(ctx, "demo"); err != nil {
+		t.Fatal(err)
+	}
+	if resp, got := srv.Do(t, "PATCH", "/admin/v1/objects/operation/support.reply", `{"patch":{"settings":{"max_tokens":256}}}`,
+		core.HeaderReason, "shorter answers"); resp.StatusCode != http.StatusOK {
+		t.Fatalf("patch: %d %s", resp.StatusCode, got)
+	}
+	if resp, got := srv.Do(t, "DELETE", "/admin/v1/objects/group/billing", "", core.HeaderReason, "gone"); resp.StatusCode != http.StatusOK {
+		t.Fatalf("delete: %d %s", resp.StatusCode, got)
+	}
+	now, err := srv.Store.GetObject(ctx, "demo", core.KindOperation, "support.reply")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, body := srv.Do(t, "POST", fmt.Sprintf("/admin/v1/change-sets/%d/revert", set.ID), "", core.HeaderReason, "undo")
+	wantError(t, resp, body, http.StatusConflict, "conflict", fmt.Sprintf("change set %d cannot be undone as it is: "+
+		"operation support.reply changed after it (now version %d), group billing was deleted after it. "+
+		"Undo with force=true to write their state from before the set anyway.", set.ID, now.Version))
+	if after, _ := srv.Store.GetObject(ctx, "demo", core.KindOperation, "support.reply"); after.Version != now.Version {
+		t.Fatalf("a refused undo wrote support.reply: version %d, want %d", after.Version, now.Version)
+	}
+
+	code, ans, raw := undo(t, srv, set.ID, "force=true")
+	if code != http.StatusOK || ans.ChangeSet != nil || len(ans.Changes) != 1 || ans.Changes[0].Name != "support.reply" ||
+		ans.Changes[0].RevertOf == nil || len(ans.Unchanged) != 1 || ans.Unchanged[0] != "group billing" {
+		t.Fatalf("forced undo: %d %s", code, raw)
+	}
+	back, err := srv.Store.GetObject(ctx, "demo", core.KindOperation, "support.reply")
+	if err != nil || !jsonEqual(t, back.Spec, reply.Spec) {
+		t.Fatalf("support.reply after the forced undo: %s %v, want %s", back.Spec, err, reply.Spec)
+	}
+}
+
+// TestUndoChangeSetAllOrNone: when the store refuses one write of the undo, it writes none of them and no set.
+func TestUndoChangeSetAllOrNone(t *testing.T) {
+	srv := undoSlice(t)
+	set := moveToLarge(t, srv, fiveOps)
+	// Nothing uses small-1 any more, so it can go; then no operation can move back to it.
+	if resp, got := srv.Do(t, "DELETE", "/admin/v1/objects/model/small-1", "", core.HeaderReason, "retire"); resp.StatusCode != http.StatusOK {
+		t.Fatalf("delete small-1: %d %s", resp.StatusCode, got)
+	}
+	code, _, raw := undo(t, srv, set.ID, "")
+	if code != http.StatusBadRequest || !strings.Contains(raw, "operation support.reply names model small-1, which does not exist") {
+		t.Fatalf("undo onto a deleted model: %d %s", code, raw)
+	}
+	for _, op := range fiveOps {
+		if m := modelOf(t, srv, op); m != "large-1" {
+			t.Fatalf("%s is on %s after a refused undo, want large-1", op, m)
+		}
+	}
+	sets, err := srv.Store.ListChangeSets(context.Background(), "demo", core.ChangeSetFilter{})
+	if err != nil || len(sets) != 1 || sets[0].ID != set.ID {
+		t.Fatalf("sets after a refused undo: %+v %v", sets, err)
+	}
+}
+
+// TestRevertOneChangeOfASet: a single change of a set is still reverted alone, outside any set, and the set's undo then
+// names that object as changed after it.
+func TestRevertOneChangeOfASet(t *testing.T) {
+	srv := undoSlice(t)
+	set := moveToLarge(t, srv, fiveOps[:3])
+	_, changes, err := srv.Store.GetChangeSet(context.Background(), "demo", set.ID)
+	if err != nil || len(changes) != 3 {
+		t.Fatalf("set changes: %d %v", len(changes), err)
+	}
+	one := changes[1]
+	resp, got := srv.Do(t, "POST", fmt.Sprintf("/admin/v1/changes/%d/revert", one.ID), "", core.HeaderReason, "just this one")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("revert one change: %d %s", resp.StatusCode, got)
+	}
+	if m := modelOf(t, srv, one.Name); m != "small-1" {
+		t.Fatalf("%s is on %s after its revert", one.Name, m)
+	}
+	for _, c := range []core.Change{changes[0], changes[2]} {
+		if m := modelOf(t, srv, c.Name); m != "large-1" {
+			t.Fatalf("%s is on %s after another change's revert", c.Name, m)
+		}
+	}
+	newest, err := srv.Store.ListChanges(context.Background(), "demo", core.KindOperation, one.Name, 0, 1)
+	if err != nil || len(newest) != 1 || newest[0].ChangeSet != nil || newest[0].RevertOf == nil || *newest[0].RevertOf != one.ID {
+		t.Fatalf("the single revert's change: %+v %v", newest, err)
+	}
+	code, _, raw := undo(t, srv, set.ID, "")
+	if code != http.StatusConflict || !strings.Contains(raw, "operation "+one.Name+" changed after it") ||
+		strings.Contains(raw, changes[0].Name) || strings.Contains(raw, changes[2].Name) {
+		t.Fatalf("undo after one revert: %d %s", code, raw)
+	}
+}
