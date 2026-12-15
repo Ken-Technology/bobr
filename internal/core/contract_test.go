@@ -87,8 +87,8 @@ var contractCases = []contractCase{
 		value: VendorSpec{Adapter: "openai", BaseURL: "https://example.com/v1", KeyRef: "k", KeyHeader: "api-key", Headers: map[string]string{"h": "v"}, MaxTokensField: "max_completion_tokens", Catalog: &vcat,
 			Auth: AuthSigV4, Region: "us-east-1", Service: "bedrock", Platform: "vertex", Project: "p1", Query: map[string]string{"api-version": "1"},
 			Dialect: &dialect, Mapping: map[OperationType]Mapping{TypeChat: mapping}, Samples: []Sample{sample}, Privacy: &vpriv, OTelProvider: "aws.bedrock",
-			Batch: &vbatch},
-		keys:   "adapter base_url key_ref key_header headers max_tokens_field catalog auth region service platform project query dialect mapping samples privacy otel_provider batch",
+			Batch: &vbatch, Upstream: &upstreamRules},
+		keys:   "adapter base_url key_ref key_header headers max_tokens_field catalog upstream auth region service platform project query dialect mapping samples privacy otel_provider batch",
 		always: "adapter base_url"},
 	{name: "Price", value: price,
 		keys:   "input cache_read cache_write cache_write_long reasoning output audio_input image_input audio_output image_output per_unit unit_kind unit_name unit_rules source_url as_of source included",
@@ -445,7 +445,8 @@ var contractCases = []contractCase{
 		always: "kind"},
 	{name: "VendorCatalog", value: vcat, keys: "provider list prices templates map", always: ""},
 	{name: "IDTemplate", value: tmpl, keys: "labs template", always: "labs template"},
-	{name: "CatalogSettings", value: catSettings, keys: "probe notify eval_monthly_cap_usd", always: ""},
+	{name: "CatalogSettings", value: catSettings, keys: "probe notify eval_monthly_cap_usd upstream", always: ""},
+	{name: "UpstreamRules", value: upstreamRules, keys: "price_change new_version new_model limits_change", always: ""},
 	{name: "CatalogModel", value: catModel,
 		keys: "id lab name family release_date knowledge_cutoff status open_weights input_modalities output_modalities " +
 			"context_window max_input max_output facts source first_seen_run last_seen_run updated_run",
@@ -875,9 +876,10 @@ var (
 	since     = VendorSince{Vendor: "v1", Since: t0}
 	priceLine = PriceLine{Vendor: "v1", Old: price, New: price, Unknown: true}
 
-	vcat        = VendorCatalog{Provider: "demo-a", List: "off", Prices: "manual", Templates: []IDTemplate{tmpl}, Map: map[string]string{"Swift-2": "acme/swift-2"}}
-	tmpl        = IDTemplate{Labs: []string{"acme"}, Template: "acme-{model}"}
-	catSettings = CatalogSettings{Probe: &yes, Notify: []string{"ops"}, EvalMonthlyCapUSD: 250}
+	vcat          = VendorCatalog{Provider: "demo-a", List: "off", Prices: "manual", Templates: []IDTemplate{tmpl}, Map: map[string]string{"Swift-2": "acme/swift-2"}}
+	tmpl          = IDTemplate{Labs: []string{"acme"}, Template: "acme-{model}"}
+	catSettings   = CatalogSettings{Probe: &yes, Notify: []string{"ops"}, EvalMonthlyCapUSD: 250, Upstream: upstreamRules}
+	upstreamRules = UpstreamRules{PriceChange: UpstreamAuto, NewVersion: UpstreamAsk, NewModel: UpstreamIgnore, LimitsChange: UpstreamAsk}
 )
 
 func TestJSONContract(t *testing.T) {

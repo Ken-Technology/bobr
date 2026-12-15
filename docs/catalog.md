@@ -162,6 +162,41 @@ fake-a  swift-2  acme/swift-2  offer       -
 
 A vendor key goes only to that vendor's base URL, the way its calls send it, and no error text holds it. A vendor whose secret is not a header key (another auth mode, a service account), or that is on a platform, is not listed: its secret is never sent as a key. A vendor whose list fails is counted in the run's `failed_vendors`, and its listings stay as they were.
 
+## Upstream rules
+
+This section says what bobr does with each kind of change it finds upstream, and where you set it.
+
+Four kinds of change take a rule:
+
+| Kind | What changed |
+| -- | -- |
+| `price_change` | A vendor's price for a model in use |
+| `new_version` | A vendor lists a newer version of a model in use |
+| `new_model` | A vendor lists a model it did not list before |
+| `limits_change` | A model's context window or max output, or a feature such as tool use |
+
+Each rule is one of:
+
+- `ask`: the change waits in the inbox, and nothing changes until a person applies it.
+- `auto`: bobr applies it as an audited change, and lists it with an undo.
+- `ignore`: bobr does nothing.
+
+The project's rules are `catalog.upstream` in its settings. A vendor's own `upstream` block overrides any of them for changes at that vendor. A kind the vendor leaves unset takes the project's rule, and a kind neither sets is `ask`, in a new project and an old one alike. Retirements and ids a vendor no longer lists have no rule: they always show. A price set by hand always asks, whatever the rule. A change of a feature always asks too, since applying it could change what a saved call does. An automatic rule never moves an operation to another model.
+
+```sh
+bobr set settings --patch '{"catalog": {"upstream": {"price_change": "auto"}}}' --reason "prices follow the vendors"
+bobr set vendor fake-b --patch '{"upstream": {"price_change": "ask"}}' --reason "ask before fake-b's prices change"
+```
+
+Writing either needs `admin`, as every settings and vendor write does.
+
+Which rules the catalog reads today:
+
+- `price_change`: not yet. Prices follow as [Prices and limits kept current](#prices-and-limits-kept-current) says.
+- `limits_change`: not yet. Limits follow the same way.
+- `new_version`: not yet.
+- `new_model`: not yet.
+
 ## Guards
 
 This section says what stops a bad batch before it is written.
@@ -540,6 +575,7 @@ This section lists the environment variables and project settings the catalog re
 | `catalog.probe` | unset, which is true | false: a move sends no probe |
 | `catalog.notify` | none: notices are only kept | The channels notices go to, at most 20 |
 | `catalog.eval_monthly_cap_usd` | 0, which means 100 USD a month | The most the project's move evals spend in one UTC calendar month. Two moves at the same moment can each start evals for the room left, so the month can end up to that room over |
+| `catalog.upstream` | unset: every kind is `ask` | The project's [upstream rules](#upstream-rules): `price_change`, `new_version`, `new_model` and `limits_change`, each `ask`, `auto` or `ignore`. A vendor's `upstream` block overrides them for its own changes |
 
 A settings write needs `admin`.
 
