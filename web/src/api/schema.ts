@@ -3666,6 +3666,36 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/prompt-variables": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Every template variable across prompts
+         * @description Each template variable of the project's prompts, by name, with every
+         *     prompt that uses it: whether it requires the variable, the default
+         *     and the description. A prompt's variables are the ones a call to it
+         *     checks: its own and its includes', merged as the call path merges
+         *     them. A prompt that declares none requires every variable its
+         *     template uses. `prefix` and `tag` filter the prompts as on
+         *     `GET /admin/v1/prompts`. `label` reads each prompt that has the label
+         *     at the label's version and leaves out the others; without it, or
+         *     with `latest`, each prompt's newest version is read. A prompt whose
+         *     variables do not merge, so that a call to it is refused, is listed
+         *     in `errors`.
+         */
+        get: operations["listPromptVariables"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/prompts/{name}": {
         parameters: {
             query?: never;
@@ -9450,6 +9480,35 @@ export interface components {
             default?: string;
             description?: string;
         };
+        PromptVariableList: {
+            /** @description By name. */
+            variables: components["schemas"]["PromptVariableUse"][];
+            /** @description Each prompt version whose variables do not merge, so that a call to it is refused. */
+            errors: components["schemas"]["PromptVariablesError"][];
+        };
+        PromptVariableUse: {
+            name: string;
+            /** @description Each prompt that uses the variable, by prompt name. */
+            prompts: components["schemas"]["PromptVariableIn"][];
+        };
+        PromptVariableIn: {
+            prompt: string;
+            /**
+             * Format: int64
+             * @description The version read, the newest or the label's.
+             */
+            version: number;
+            required: boolean;
+            /** @description Absent when the variable has none. */
+            default?: string;
+            description?: string;
+        };
+        PromptVariablesError: {
+            prompt: string;
+            /** Format: int64 */
+            version: number;
+            message: string;
+        };
         PromptExample: {
             name: string;
             variables: {
@@ -9972,6 +10031,36 @@ export interface components {
              *     is sensitive, so none is captured. Empty when there is none.
              */
             skipped_objects: string[];
+            breaker?: components["schemas"]["Breaker"];
+        };
+        /**
+         * @description When bobr stops sending a model's calls to a vendor, and for how
+         *     long. Fixed for the server; absent when the server's gate does not
+         *     tell.
+         */
+        Breaker: {
+            /** @description Failures in a row that open the circuit of a model at a vendor. */
+            failures: number;
+            /**
+             * Format: int64
+             * @description How long an open circuit refuses calls before it lets one through to try the vendor again.
+             */
+            cool_down_ms: number;
+            /**
+             * Format: int64
+             * @description How long a billing or key failure skips every model of that vendor.
+             */
+            vendor_cool_down_ms: number;
+            /**
+             * Format: int64
+             * @description The longest any circuit stays open, a vendor's Retry-After included.
+             */
+            max_open_ms: number;
+            /**
+             * Format: int64
+             * @description How long a try must run before its timeout counts as a failure, unless the route entry's own timeout is shorter.
+             */
+            slow_timeout_ms: number;
         };
         CreateProjectRequest: {
             name: string;
@@ -23113,6 +23202,36 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    listPromptVariables: {
+        parameters: {
+            query?: {
+                /** @description Only prompts whose name starts with this. */
+                prefix?: string;
+                /** @description Read each prompt at this label's version; prompts without it are left out. `latest` is the newest version. */
+                label?: string;
+                /** @description Only prompts whose newest version has this tag. */
+                tag?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The variables, by name. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromptVariableList"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
         };
     };
     getPrompt: {

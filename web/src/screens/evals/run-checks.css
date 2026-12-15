@@ -1,0 +1,38 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* A run's results by check (RunChecks.tsx): the app's table look (datatable.css) in a plain table, one
+   column per side with a thin bar, a Difference column and a tinted Score row. Every rule sits under
+   .ev-page, the screen's root. */
+.ev-page .rc-wrap{overflow-x:auto}
+.ev-page .rc-tbl{min-width:560px}
+.ev-page .rc-tbl thead th{vertical-align:bottom;height:auto;padding-top:10px;padding-bottom:8px}
+.ev-page .rc-sh{min-width:150px}
+.ev-page .rc-role{display:block;font-size:11.5px;color:var(--faint)}
+.ev-page .rc-col{color:var(--text-2)}
+.ev-page .rc-check{min-width:180px}
+.ev-page .rc-name{display:block}
+.ev-page .rc-says{display:block;max-width:44ch;margin-top:2px;font-size:12.5px;line-height:1.4;color:var(--muted);white-space:normal}
+.ev-page .rc-kind{color:var(--muted);white-space:nowrap}
+.ev-page .rc-top{display:flex;align-items:center;gap:10px}
+.ev-page .rc-n{min-width:64px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.ev-page .rc-trk{position:relative;flex:none;width:96px;height:6px;border-radius:99px;background:var(--track);overflow:hidden}
+.ev-page .rc-trk i{position:absolute;inset:0 auto 0 0;border-radius:99px;background:var(--text-2)}
+.ev-page .rc-sub{display:flex;flex-wrap:wrap;gap:2px 10px;margin-top:2px;font-size:12px;color:var(--muted)}
+.ev-page .rc-sub .st{font-size:12px}
+.ev-page .rc-d{white-space:nowrap;font-variant-numeric:tabular-nums}
+.ev-page .rc-d.up{font-weight:600}
+.ev-page .rc-d.same{color:var(--muted)}
+.ev-page .rc-tot > *{background:var(--well);font-weight:600}
+.ev-page .rc-tot .muted{font-weight:400}
+.ev-page .rc-score{font-variant-numeric:tabular-nums}
+.ev-page .rc-note{margin:0;padding:10px 16px 12px;border-top:1px solid var(--line);font-size:12.5px;color:var(--muted)}
+
+/* a phone: datatable.css turns its tables into cards; this one stays a table and scrolls sideways */
+@media (max-width:767px){
+  .ev-page .rc-tbl{display:table}
+  .ev-page .rc-tbl thead{display:table-header-group}
+  .ev-page .rc-tbl tbody{display:table-row-group}
+  .ev-page .rc-tbl tbody tr{display:table-row}
+  .ev-page .rc-wrap{overflow-x:auto}
+}

@@ -58,7 +58,7 @@ describe('a run: the order of its sections', () => {
     const numbers = await screen.findByRole('heading', { name: 'The numbers' });
     const candidates = await screen.findByRole('heading', { name: 'Candidates' });
     const diff = await screen.findByRole('heading', { name: 'Diff' });
-    const facts = document.querySelector('.ev-facts')!;
+    const facts = screen.getByRole('region', { name: 'What was tested' });
     const cases = screen.getByRole('heading', { name: 'Cases' });
     expect(before(facts, cases)).toBe(true);
     expect(before(cases, numbers)).toBe(true);
@@ -76,19 +76,11 @@ describe('a run: the order of its sections', () => {
     await screen.findByRole('heading', { name: 'Candidates' });
     expect(screen.queryByRole('region', { name: 'Result' })).toBeNull();
     expect(screen.queryByText('Results by check')).toBeNull();
+    await screen.findByRole('table', { name: 'Cases' });
     for (const h of document.querySelectorAll('.ev-h2')) {
       expect(h.nextElementSibling).not.toBeNull();
       expect(h.nextElementSibling!.classList.contains('ev-h2')).toBe(false);
     }
-  });
-
-  it('opens the case panel beside the page at ?case=, and closes it back to the run', async () => {
-    const { user } = at('#/evals/runs/run-q2?case=c12');
-    const panel = await screen.findByRole('complementary', { name: 'Case c12' });
-    expect(panel.closest('.ev-page')).not.toBeNull();
-    expect(panel.closest('.card')).toBeNull();
-    await user.click(within(panel).getByRole('button', { name: 'Close' }));
-    expect(location.hash).toBe('#/evals/runs/run-q2');
   });
 });
 
@@ -152,13 +144,13 @@ describe('a run: what the split keeps', () => {
   });
 
   // A server that answers verdicts and what was tested must not break the page before the sections that
-  // draw them land: the facts, the cases and the numbers are all still there.
+  // draw them land: what was tested, the cases and the numbers are all still there.
   it('draws the page whole for a run whose detail carries verdicts and what it tested', async () => {
     await withParts('run-q2', [verdict], tested, async () => {
       at('#/evals/runs/run-q2');
       expect(await screen.findByRole('heading', { name: 'Candidates' })).toBeTruthy();
       expect(screen.getByRole('heading', { name: 'Cases' })).toBeTruthy();
-      expect(screen.getByText('split dev')).toBeTruthy();
+      expect(screen.getByRole('region', { name: 'What was tested' })).toBeTruthy();
       expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
     });
   });

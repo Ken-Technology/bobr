@@ -95,6 +95,7 @@ On a phone, the sections with `bar: true` sit on the bottom bar, in order, follo
 | Models | Catalog | Identities at `#/catalog` and `#/catalog/<lab>/<model>`, Families at `#/families...`, Review at `#/review` |
 | Models | Capacity | `#/capacity`, until the model and vendor pages show load |
 | Evals | Runs | `#/evals`, `#/evals/runs/<id>`; verdict drift at `#/drift` |
+| Evals | Suites | `#/suites`; a suite's name opens its runs at `#/evals?suite=<name>` |
 | Evals | Judges | `#/judges...` |
 | Evals | Labels | `#/labels...` |
 | Evals | Datasets | `#/datasets...` |

@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The judges screen: #/judges lists every judge with its status and its distance from the bar,
-// #/judges/<name> shows one judge: whether its scores count, what it judges and its numbers. It only reads.
+// #/judges/<name> shows one judge: whether its scores count, what it judges and its numbers. Its one write
+// is Calibrate on a judge's page (Calibrate.tsx).
 import type { ScreenDef } from '../../shell/screens';
 import { JudgeList, JudgePage } from './Judges';
 import './judges.css';

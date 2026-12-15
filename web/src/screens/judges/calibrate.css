@@ -1,0 +1,5 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* The line about a calibration run (Calibrate.tsx), under .jg, the judges screen's root. */
+.jg .jg-run{margin:0;font-size:13px;color:var(--text-2);overflow-wrap:anywhere}

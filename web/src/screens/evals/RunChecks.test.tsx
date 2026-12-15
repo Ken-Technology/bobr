@@ -1,0 +1,208 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+import { describe, expect, it } from 'vitest';
+import { screen, waitFor, within } from '@testing-library/react';
+import type { FixtureRoute } from '../../fixtures/transport';
+import { NONE } from '../../lib/format';
+import { renderSettled, renderWithApp } from '../../test/render';
+import { checkName, differenceWords, KIND_WORDS, passedText, type RunCheckRow, type RunCheckSide } from './checks';
+import type { EvalRunDetail, RunTested } from './evals';
+import { fixtures, runs } from './fixtures';
+
+const at = (hash: string, routes: FixtureRoute[] = []) => renderWithApp({ hash, routes: [...routes, ...fixtures] });
+const checksAnswer = (id: string, reply: FixtureRoute['reply']): FixtureRoute => ({ method: 'GET', path: `/admin/v1/eval/runs/${id}/checks`, reply });
+const rowsAnswer = (id: string, checks: RunCheckRow[]) => checksAnswer(id, () => ({ body: { run: id, item_pass: 0.5, checks } }));
+const runAnswer = (run: EvalRunDetail): FixtureRoute => ({ method: 'GET', path: `/admin/v1/eval/runs/${run.id}`, reply: () => ({ body: run }) });
+const side = (candidate: string, cases: number, passed: number, errors = 0, mean: number | null = cases ? passed / cases : null): RunCheckSide =>
+  ({ candidate, cases, passed, errors, mean });
+const D = 'variant:default';
+const C = 'variant:concise';
+
+const table = () => screen.findByRole('table', { name: 'Results by check' });
+const heads = (t: HTMLElement) => [...t.querySelectorAll('thead th')].map((th) => th.querySelector('.rc-col')?.textContent ?? th.textContent);
+const body = (t: HTMLElement) => [...t.querySelectorAll<HTMLTableRowElement>('tbody tr:not(.rc-tot)')];
+const nameOf = (tr: HTMLTableRowElement) => tr.querySelector('.rc-name')!.textContent;
+const kindOf = (tr: HTMLTableRowElement) => tr.querySelector('.rc-kind')!.textContent;
+const counts = (tr: HTMLTableRowElement) => [...tr.querySelectorAll('.rc-side')].map((td) => td.querySelector('.rc-n')?.textContent ?? td.textContent);
+const diffOf = (tr: HTMLTableRowElement) => tr.querySelector('.rc-d')?.textContent;
+
+describe('a run: results by check', () => {
+  it('shows each check with each side, under its heading', async () => {
+    at('#/evals/runs/run-q2');
+    const t = await table();
+    expect(screen.getByRole('heading', { level: 2, name: 'Results by check' })).toBeTruthy();
+    expect(heads(t)).toEqual(['Check', 'Kind', D, C, 'Difference']);
+    expect([...t.querySelectorAll('thead .rc-role')].map((e) => e.textContent)).toEqual(['Baseline', 'Candidate']);
+    expect([...t.querySelectorAll('thead .mono')].map((e) => e.textContent)).toEqual([D, C]);
+
+    const [format, judge, people] = body(t);
+    expect(body(t)).toHaveLength(3);
+    expect([nameOf(format), kindOf(format), ...counts(format), diffOf(format)]).toEqual(['format', 'Code', '34 of 34', '34 of 34', 'Same']);
+    expect([nameOf(judge), kindOf(judge), ...counts(judge), diffOf(judge)]).toEqual(['helpful', 'Judge', '31 of 33', '32 of 33', '+1 case']);
+    expect([...judge.querySelectorAll('.rc-mean')].map((e) => e.textContent)).toEqual(['mean 0.939', 'mean 0.970']);
+    expect(within(judge).getAllByText('1 grader error').map((e) => e.className)).toEqual(['st warn', 'st warn']);
+    expect([nameOf(people), kindOf(people), ...counts(people), diffOf(people)]).toEqual(['helpful', 'People', '4 of 5', NONE, NONE]);
+    expect(people.querySelector('.rc-mean')).toBeNull();
+    // jsdom keeps four decimals of an inline width, so the bar's share is compared as a number.
+    const bar = (judge.querySelector('.rc-trk i') as HTMLElement).style.width;
+    expect(bar.endsWith('%')).toBe(true);
+    expect(parseFloat(bar)).toBeCloseTo((31 / 33) * 100, 3);
+  });
+
+  it('ends with the score of all checks and its paired diff, and says what passing means', async () => {
+    at('#/evals/runs/run-q2');
+    const t = await table();
+    const tot = t.querySelector<HTMLTableRowElement>('tr.rc-tot')!;
+    expect([...tot.children].map((c) => c.textContent)).toEqual(['Score all checks', '', '0.939', '0.970', '+0.030']);
+    expect(screen.getByText('Cases that passed, of the cases each check scored. A case passes a check when its value is 0.5 or more.')).toBeTruthy();
+  });
+
+  it('words every kind and every difference', async () => {
+    at('#/evals/runs/run-q2', [rowsAnswer('run-q2', [
+      { name: 'format', kind: 'code', sides: [side(D, 34, 30), side(C, 34, 32)] },
+      { name: 'helpful', criterion: 'helpful', kind: 'judge', sides: [side(D, 33, 31), side(C, 33, 30)] },
+      { name: 'tone', criterion: 'warmth', kind: 'people', sides: [side(D, 5, 4), side(C, 5, 4)] },
+      { name: 'thumbs', kind: 'feedback', sides: [side(D, 10, 6), side(C, 10, 7)] },
+      { name: 'pass', kind: 'imported', sides: [side(D, 5, 4), side(C, 5, 3)] },
+    ])]);
+    const t = await table();
+    expect(body(t).map(kindOf)).toEqual(['Code', 'Judge', 'People', 'App feedback', 'Imported']);
+    expect(body(t).map(diffOf)).toEqual(['+2 cases', '-1 case', 'Same', '+1 case', '-1 case']);
+    expect(body(t).map(nameOf)).toEqual(['format', 'helpful', 'tone/warmth', 'thumbs', 'pass']);
+  });
+
+  it("puts a check's sentence under its name, from what was tested", async () => {
+    const tested: RunTested = {
+      split: 'dev', cases: 34, repeats: 1, item_pass: 0.5,
+      checks: [
+        { name: 'format', type: 'regex', kind: 'code', says: 'The reply starts with GOOD.', required: false, sufficient: false, counts: true },
+        { name: 'helpful', type: 'judge', kind: 'judge', says: 'A judge asks whether the reply answers the question.', required: false, sufficient: false, counts: false, judge: 'helpful', judge_version: 2 },
+      ],
+      sides: [{ candidate: D, role: 'baseline', kind: 'variant' }, { candidate: C, role: 'candidate', kind: 'variant' }],
+    };
+    at('#/evals/runs/run-q2', [runAnswer({ ...runs['run-q2'], tested })]);
+    const [format, judge, people] = body(await table());
+    expect(format.querySelector('.rc-says')!.textContent).toBe('The reply starts with GOOD.');
+    expect(judge.querySelector('.rc-says')!.textContent).toBe('A judge asks whether the reply answers the question.');
+    expect(people.querySelector('.rc-says')).toBeNull();
+  });
+
+  it('has no difference column for a run of one side', async () => {
+    at('#/evals/runs/run-q1', [rowsAnswer('run-q1', [{ name: 'format', kind: 'code', sides: [side(D, 34, 34)] }])]);
+    const t = await table();
+    expect(heads(t)).toEqual(['Check', 'Kind', D]);
+    expect(t.querySelector('.rc-d')).toBeNull();
+    expect(t.querySelector('thead .rc-role')).toBeNull();
+  });
+
+  it('draws nothing when the run has no check', async () => {
+    const { calls } = await renderSettled({ hash: '#/evals/runs/run-q1', routes: fixtures });
+    expect(calls.some((c) => c.path === '/admin/v1/eval/runs/run-q1/checks')).toBe(true);
+    expect(screen.queryByText('Results by check')).toBeNull();
+  });
+
+  it('draws nothing while the answer loads', async () => {
+    at('#/evals/runs/run-q2', [checksAnswer('run-q2', () => new Promise<{ body: unknown }>(() => {}))]);
+    await screen.findByRole('heading', { name: 'Candidates' });
+    expect(screen.queryByText('Results by check')).toBeNull();
+  });
+
+  it('draws nothing for a server without the route', async () => {
+    const { calls } = await renderSettled({
+      hash: '#/evals/runs/run-q2',
+      routes: [checksAnswer('run-q2', () => ({ status: 404, body: { error: { code: 'not_found', message: 'no route' } } })), ...fixtures],
+    });
+    expect(calls.some((c) => c.path === '/admin/v1/eval/runs/run-q2/checks')).toBe(true);
+    expect(screen.queryByText('Results by check')).toBeNull();
+  });
+
+  it('says when the results could not be read, and tries again', async () => {
+    const { calls, user } = at('#/evals/runs/run-q2', [
+      checksAnswer('run-q2', () => ({ status: 500, body: { error: { code: 'internal', message: 'The store did not answer.' } } })),
+    ]);
+    await screen.findByRole('heading', { level: 2, name: 'Results by check' });
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(calls.filter((c) => c.path === '/admin/v1/eval/runs/run-q2/checks')).toHaveLength(2));
+  });
+});
+
+describe('a run: results by check, the rarer cases', () => {
+  it('has no score row while a run has no summary', async () => {
+    at('#/evals/runs/run-q3');
+    const t = await table();
+    expect(body(t).map((tr) => [nameOf(tr), ...counts(tr), diffOf(tr)])).toEqual([
+      ['format', '9 of 9', '9 of 9', 'Same'],
+      ['helpful', '8 of 8', '8 of 8', 'Same'],
+    ]);
+    expect(t.querySelector('tr.rc-tot')).toBeNull();
+  });
+
+  it('compares against the baseline when the server lists it second', async () => {
+    at('#/evals/runs/run-q2', [runAnswer({ ...runs['run-q2'], baseline: C })]);
+    const t = await table();
+    expect(heads(t)).toEqual(['Check', 'Kind', D, C, 'Difference']);
+    expect([...t.querySelectorAll('thead .rc-role')].map((e) => e.textContent)).toEqual(['Candidate', 'Baseline']);
+    expect(body(t).map(diffOf)).toEqual(['Same', '-1 case', NONE]);
+    // The stored diff is concise against default, the other way round: it is not shown with its sign flipped.
+    const tot = t.querySelector<HTMLTableRowElement>('tr.rc-tot')!;
+    expect([...tot.children].map((c) => c.textContent)).toEqual(['Score all checks', '', '0.939', '0.970', NONE]);
+  });
+
+  it('compares against the first side, with no role words, when the run has no baseline', async () => {
+    at('#/evals/runs/run-imp-1', [rowsAnswer('run-imp-1', [
+      { name: 'contains', kind: 'imported', sides: [side('bobr:small-1', 5, 4), side('bobr:small-2', 5, 3)] },
+    ])]);
+    const t = await table();
+    expect(heads(t)).toEqual(['Check', 'Kind', 'bobr:small-1', 'bobr:small-2', 'Difference']);
+    expect(t.querySelector('thead .rc-role')).toBeNull();
+    expect(body(t).map(diffOf)).toEqual(['-1 case']);
+    const tot = t.querySelector<HTMLTableRowElement>('tr.rc-tot')!;
+    expect([...tot.children].map((c) => c.textContent)).toEqual(['Score all checks', '', '0.800', '0.600', NONE]);
+  });
+
+  it('shows the grader errors of a side that scored no case, without a count or a dash', async () => {
+    at('#/evals/runs/run-q2', [rowsAnswer('run-q2', [
+      { name: 'helpful', criterion: 'helpful', kind: 'judge', sides: [side(D, 33, 31, 1), side(C, 0, 0, 2)] },
+    ])]);
+    const [judge] = body(await table());
+    const [, concise] = [...judge.querySelectorAll<HTMLElement>('.rc-side')];
+    expect(concise.querySelector('.rc-n')).toBeNull();
+    expect(concise.querySelector('.rc-mean')).toBeNull();
+    expect(concise.textContent).toBe('2 grader errors');
+    expect(diffOf(judge)).toBe(NONE);
+  });
+
+  it('has role words and no difference column for a run of three sides', async () => {
+    const third = 'variant:short';
+    at('#/evals/runs/run-q2', [rowsAnswer('run-q2', [
+      { name: 'format', kind: 'code', sides: [side(D, 34, 34), side(C, 34, 33), side(third, 34, 30)] },
+    ])]);
+    const t = await table();
+    expect(heads(t)).toEqual(['Check', 'Kind', D, C, third]);
+    expect([...t.querySelectorAll('thead .rc-role')].map((e) => e.textContent)).toEqual(['Baseline', 'Candidate', 'Candidate']);
+    expect(t.querySelector('.rc-d')).toBeNull();
+    expect(counts(body(t)[0])).toEqual(['34 of 34', '33 of 34', '30 of 34']);
+  });
+
+  it('leaves the rest of the run page as it was', async () => {
+    await renderSettled({ hash: '#/evals/runs/run-q2', routes: fixtures });
+    const headings = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
+    expect(headings.indexOf('Results by check')).toBeLessThan(headings.indexOf('The numbers'));
+    expect(screen.getByText('Cases')).toBeTruthy();
+    expect(screen.getAllByRole('table', { name: 'Results by check' })).toHaveLength(1);
+  });
+});
+
+describe('the words of a check', () => {
+  it('names, counts and compares', () => {
+    expect(KIND_WORDS).toEqual({ code: 'Code', judge: 'Judge', people: 'People', feedback: 'App feedback', imported: 'Imported' });
+    expect(checkName({ name: 'helpful', criterion: 'helpful', kind: 'judge', sides: [] })).toBe('helpful');
+    expect(checkName({ name: 'tone', criterion: 'warmth', kind: 'people', sides: [] })).toBe('tone/warmth');
+    expect(passedText(side(D, 1200, 1187))).toBe('1,187 of 1,200');
+    expect(passedText(side(D, 0, 0))).toBeUndefined();
+    expect(differenceWords(side(D, 33, 31), side(C, 33, 29))).toBe('-2 cases');
+    expect(differenceWords(side(D, 33, 31), side(C, 0, 0))).toBeUndefined();
+    expect(differenceWords(undefined, side(C, 33, 29))).toBeUndefined();
+  });
+});

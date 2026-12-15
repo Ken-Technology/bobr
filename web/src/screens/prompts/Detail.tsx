@@ -1,7 +1,7 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// #/prompts/<name>: one prompt's versions, a diff of any two, its labels and its bindings. The
+// #/prompts/<name>: one prompt's versions, a diff of any two, its labels and what uses it. The
 // hash query holds the tab, the version shown (default the newest) and the diff's from and to.
 import { useState, useSyncExternalStore } from 'react';
 import { api, ApiError } from '../../api/client';
@@ -10,7 +10,8 @@ import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { href } from '../../shell/route';
 import { findScreen } from '../../shell/screens';
-import { Button, Card, CardHeader, EmptyState, ErrorState, Field, PageHeader, Panel, Pill, Tabs } from '../../ui/kit';
+import { Button, Card, CardHeader, ErrorState, Field, PageHeader, Panel, Pill, Tabs } from '../../ui/kit';
+import { WhereUsed } from '../../ui/WhereUsed';
 import { DiffTab } from './Diff';
 import { Promote } from './Promote';
 import { CodeEditor } from './shared/CodeEditor';
@@ -22,7 +23,7 @@ import type {
 
 type Tab = 'versions' | 'diff' | 'labels' | 'bindings';
 const TABS: { value: Tab; label: string }[] = [
-  { value: 'versions', label: 'Versions' }, { value: 'diff', label: 'Diff' }, { value: 'labels', label: 'Labels' }, { value: 'bindings', label: 'Bindings' },
+  { value: 'versions', label: 'Versions' }, { value: 'diff', label: 'Diff' }, { value: 'labels', label: 'Labels' }, { value: 'bindings', label: 'Used by' },
 ];
 
 const messageOf = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong.');
@@ -231,27 +232,6 @@ function RemoveLabel({ name, label, onClose, onDone }: { name: string; label: st
   );
 }
 
-function Bindings({ bindings }: { bindings: PromptBinding[] }) {
-  if (!bindings.length) return <EmptyState title="Nothing binds this prompt." />;
-  return (
-    <Card>
-      <table className="pr-table" aria-label="Bindings">
-        <thead><tr><th>Bound by</th><th>Variant</th><th>Binds</th></tr></thead>
-        <tbody>
-          {bindings.map((b, i) => (
-            <tr key={i}>
-              <td>{b.kind === 'operation' ? <a className="link mono" href={href('operations', b.name)}>{b.name}</a> : <span className="mono">{`${b.kind} ${b.name}`}</span>}</td>
-              <td className="mono">{b.variant ?? <span className="faint">-</span>}</td>
-              {/* A binding with no label and no version means production. */}
-              <td className="mono">{b.version ? `v${b.version}` : (b.label ?? 'production')}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </Card>
-  );
-}
-
 export function Detail({ name, query }: { name: string; query: URLSearchParams }) {
   const session = useSession();
   const phone = usePhone();
@@ -353,7 +333,7 @@ export function Detail({ name, query }: { name: string; query: URLSearchParams }
       </Card>
     );
   } else {
-    body = summaries.error ? <ErrorState error={summaries.error} onRetry={summaries.reload} /> : summary ? <Bindings bindings={summary.bindings} /> : null;
+    body = summaries.error ? <ErrorState error={summaries.error} onRetry={summaries.reload} /> : summary ? <WhereUsed kind="prompt" name={name} /> : null;
   }
 
   return (
