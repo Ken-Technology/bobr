@@ -221,3 +221,20 @@ func TestTestedOfPairwise(t *testing.T) {
 		t.Errorf("the pairwise check %+v, want a judge check that never counts, on the panel's models", c)
 	}
 }
+
+// TestCheckSaysNumbers: a bound is written as a person reads it, never in exponent notation.
+func TestCheckSaysNumbers(t *testing.T) {
+	num := func(v float64) *float64 { return &v }
+	for _, c := range []struct {
+		sc   core.ScorerSpec
+		want string
+	}{
+		{core.ScorerSpec{Type: core.ScorerNumeric, Min: num(0), Max: num(1000000)}, "the answer is a number from 0 to 1000000"},
+		{core.ScorerSpec{Type: core.ScorerLength, Max: num(2000000)}, "the answer is at most 2000000 characters long"},
+		{core.ScorerSpec{Type: core.ScorerTraceLimits, Limits: &core.TraceLimits{MaxCostUSD: num(0.00005)}}, "the trace has a cost of at most $0.00005"},
+	} {
+		if got := checkSays(c.sc, nil); got != c.want {
+			t.Errorf("checkSays(%s) = %q, want %q", c.sc.Type, got, c.want)
+		}
+	}
+}

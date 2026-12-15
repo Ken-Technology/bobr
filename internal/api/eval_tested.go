@@ -115,7 +115,7 @@ func testedSides(run *core.EvalRun) []core.RunSide {
 // checkSays answers what a check checks, in one plain sentence. rj is the judge the run copied for a judge or
 // pairwise check, nil when there is none.
 func checkSays(sc core.ScorerSpec, rj *core.RunJudge) string {
-	num := func(v float64) string { return strconv.FormatFloat(v, 'g', -1, 64) }
+	num := func(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) }
 	quote := func(s string) string { return `"` + s + `"` }
 	switch sc.Type {
 	case core.ScorerRegex:
