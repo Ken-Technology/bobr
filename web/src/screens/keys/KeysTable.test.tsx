@@ -120,6 +120,25 @@ describe('keys and agents', () => {
     expect(names()).toContain('ci-deploy');
   });
 
+  it('lets a revoked date wrap, so the Revoked table fits its card', async () => {
+    // Under Revoked a row has two dates with a name each. Both kept to one line made the table wider than
+    // its card at 1280 px, and the card cut the revoked date off. jsdom lays nothing out, so this reads the
+    // stylesheet and the cells' classes: the revoked date neither keeps to one line nor ellipsizes.
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
+    const css = fs.readFileSync(`${dir}/keys.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const when = [...css.matchAll(/\.ky \.ky-when\{([^}]*)\}/g)].map((m) => m[1]);
+    expect(when.length).toBeGreaterThan(0);
+    expect(when.join(';')).not.toMatch(/nowrap|ellipsis/);
+
+    const { user } = await renderSettled({ routes: routes(), hash: '#/keys' });
+    await user.click(within(screen.getByRole('group', { name: 'Show' })).getByRole('button', { name: 'Revoked' }));
+    const revoked = [...table().querySelectorAll('.ky-when')].filter((d) => d.textContent?.startsWith('Revoked '));
+    expect(revoked.map((d) => d.textContent)).toEqual(expect.arrayContaining([expect.stringMatching(/^Revoked .+ by bo@example\.com$/)]));
+    expect(revoked.filter((d) => d.classList.contains('ky-ell'))).toEqual([]);
+  });
+
   it('shows someone who is not an admin the callers and their spend, without kinds', async () => {
     const { calls } = await renderSettled({ routes: [me('read'), ...routes()], hash: '#/keys' });
     expect(names().sort()).toEqual(['ana@example.com', 'checkout-web', 'support-bot']);

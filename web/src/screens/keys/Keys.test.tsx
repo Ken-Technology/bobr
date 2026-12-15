@@ -74,7 +74,7 @@ describe('keys', () => {
     const { calls, user } = renderWithApp({ routes: keyFixtures(), hash: '#/keys' });
     await shown();
     expect([...names()].sort()).toEqual(['admin', 'checkout-web', 'ci-deploy', 'dashboard-reader', 'support-bot']);
-    expect(await within(row('ci-deploy')).findByText(/by ana@example\.com$/, { selector: '.ky-ell' })).toBeTruthy();
+    expect(await within(row('ci-deploy')).findByText(/by ana@example\.com$/, { selector: '.ky-when' })).toBeTruthy();
 
     const ci = row('ci-deploy');
     // The key's first 12 characters are on the name's hover.
@@ -82,7 +82,7 @@ describe('keys', () => {
     expect(within(ci).getByText('change')).toBeTruthy();
     expect(within(ci).getByText('Agent')).toBeTruthy();
     expect(within(ci).getByRole('button', { name: 'Revoke key ci-deploy' })).toBeTruthy();
-    expect(within(row('admin')).getByText(/by bootstrap$/, { selector: '.ky-ell' })).toBeTruthy();
+    expect(within(row('admin')).getByText(/by bootstrap$/, { selector: '.ky-when' })).toBeTruthy();
     // What a key is bound to: its tenant and its grants, beside its role.
     expect(within(row('checkout-web')).getByText('tenant tenant-a')).toBeTruthy();
     expect(within(row('checkout-web')).getByText('API key')).toBeTruthy();
@@ -92,17 +92,17 @@ describe('keys', () => {
     expect(screen.getByText('2 revoked keys are under Revoked.')).toBeTruthy();
 
     // A key from another year shows the year; the hover has the full date and time.
-    expect(within(ci).getByText(/by ana@example\.com$/, { selector: '.ky-ell' }).getAttribute('title')).toMatch(/, \d{4}, \d{2}:\d{2} by ana@example\.com$/);
+    expect(within(ci).getByText(/by ana@example\.com$/, { selector: '.ky-when' }).getAttribute('title')).toMatch(/, \d{4}, \d{2}:\d{2} by ana@example\.com$/);
 
     await filter(user, 'Revoked');
     expect(names()).toEqual(expect.arrayContaining(['triage-agent', 'old-ingest']));
     expect(names()).toHaveLength(2);
     // A revoked key says when and by whom, and has no Revoke.
     const triage = row('triage-agent');
-    expect(within(triage).getByText(/^Revoked .+ by bo@example\.com$/, { selector: '.ky-ell' })).toBeTruthy();
+    expect(within(triage).getByText(/^Revoked .+ by bo@example\.com$/, { selector: '.ky-when' })).toBeTruthy();
     expect(within(triage).queryByRole('button')).toBeNull();
     const old = row('old-ingest');
-    const made = within(old).getByText(/, \d{4} by admin$/, { selector: '.ky-ell' });
+    const made = within(old).getByText(/, \d{4} by admin$/, { selector: '.ky-when' });
     expect(made.getAttribute('title')).toMatch(/^[A-Z][a-z]{2} \d{1,2}, \d{4}, \d{2}:\d{2} by admin$/);
 
     expect(document.body.textContent).not.toMatch(WHOLE_KEY);
@@ -132,7 +132,7 @@ describe('keys', () => {
     expect(names()).not.toContain('ci-deploy');
     await filter(user, 'Revoked');
     expect(names()).toContain('ci-deploy');
-    expect(await within(row('ci-deploy')).findByText(/^Revoked just now by ana@example\.com$/, { selector: '.ky-ell' })).toBeTruthy();
+    expect(await within(row('ci-deploy')).findByText(/^Revoked just now by ana@example\.com$/, { selector: '.ky-when' })).toBeTruthy();
   });
 
   it('Cancel and Escape close the confirm and send nothing', async () => {

@@ -10,7 +10,9 @@
 .ky .ky-hint{margin:16px 0 0;font-size:12.5px;color:var(--muted)}
 .ky .ky-hint .link{font-size:inherit}
 
-/* a row's cells: the name and the you pill, the role and what the key is bound to, a date that ellipsizes */
+/* a row's cells: the name and the you pill, the role and what the key is bound to, a date. The created date
+   keeps to one line (ky-ell); the revoked one wraps, or the Revoked filter's two dates a row widen the table
+   past its card */
 .ky .ky-name{display:flex;align-items:center;gap:6px;min-width:0;font-weight:500}
 .ky .ky-nw{white-space:nowrap}
 .ky .ky-ell{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

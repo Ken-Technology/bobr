@@ -165,7 +165,7 @@ export const SPENDER_COLUMNS = (opts: { admin: boolean; who: Map<string, Authors
         if (!k) return <span />;
         if (k.revoked_at) {
           const v = when(k.revoked_at, opts.who.get(k.name)?.revoked);
-          return <span className="ky-ell ky-when muted" title={`Revoked ${v.title}`}>Revoked {v.text}</span>;
+          return <span className="ky-when muted" title={`Revoked ${v.title}`}>Revoked {v.text}</span>;
         }
         return <Button size="xs" aria-label={`Revoke key ${k.name}`} onClick={() => opts.onRevoke(k)}>Revoke</Button>;
       },
