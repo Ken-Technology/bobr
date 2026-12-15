@@ -147,7 +147,7 @@ func (s BudgetSpec) InWindow(t time.Time) bool {
 // budget with no payer in match counts only operator rows ("" counts as operator).
 func (s BudgetSpec) MatchesRow(r CallRow) bool {
 	v := s.FormerNames.apply(budgetValues{r.Vendor, r.Model, r.Group, r.Operation, r.Tenant, r.Caller})
-	return r.Trusted && s.matches(v, r.Payer) && !s.ExemptAt(v.model, r.StartedAt)
+	return r.Trusted && s.matches(v, r.Payer) && !s.ExemptAt(r.Model, r.StartedAt) // ExemptAt maps the model itself
 }
 
 // MatchesCall reports whether an attempt of a call with scope c on route entry vendor, paid by

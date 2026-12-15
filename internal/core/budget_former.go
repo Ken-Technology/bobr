@@ -4,6 +4,7 @@
 package core
 
 import (
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -37,8 +38,8 @@ func (f BudgetFormerNames) validate(p *problems) {
 	for _, field := range slices.Sorted(maps.Keys(f)) {
 		if !slices.Contains(BudgetRenameFields, field) {
 			last := len(BudgetRenameFields) - 1
-			p.add("former_names."+field, "former_names may only hold %s and %s, not %q",
-				strings.Join(BudgetRenameFields[:last], ", "), BudgetRenameFields[last], field)
+			*p = append(*p, fmt.Sprintf("former_names may only hold %s and %s, not %q",
+				strings.Join(BudgetRenameFields[:last], ", "), BudgetRenameFields[last], field))
 			continue
 		}
 		kind := budgetFieldKind[field]
@@ -62,7 +63,7 @@ func (f BudgetFormerNames) validate(p *problems) {
 		}
 	}
 	if n > MaxBudgetFormerNames {
-		p.add("former_names", "former_names holds at most %d names, got %d", MaxBudgetFormerNames, n)
+		*p = append(*p, fmt.Sprintf("former_names holds at most %d names, got %d", MaxBudgetFormerNames, n))
 	}
 }
 

@@ -203,6 +203,16 @@ func TestSpendFormerNames(t *testing.T) {
 	if got := keys(rows); got != "fake-c=7/3" {
 		t.Fatalf("by vendor, filtered on group help: %s", got)
 	}
+	// By group, named or by default, the group key follows too.
+	for _, by := range []string{"group", ""} {
+		if rows, err = st.Spend(ctx, "demo", core.SpendFilter{By: by, FormerNames: byVendor}); err != nil || keys(rows) != "help=7/3" {
+			t.Fatalf("by %q: %s %v, want support summed into help", by, keys(rows), err)
+		}
+	}
+	// A filter on the former name still finds only its own rows.
+	if rows, err = st.Spend(ctx, "demo", core.SpendFilter{By: "operation", Operation: "support.reply", FormerNames: former}); err != nil || keys(rows) != "support.answer=1/1" {
+		t.Fatalf("by operation, filtered on support.reply: %s %v", keys(rows), err)
+	}
 	// By a key no rename changes, the rows are as before.
 	if rows, err = st.Spend(ctx, "demo", core.SpendFilter{By: "status", FormerNames: former}); err != nil || keys(rows) != "ok=7/3" {
 		t.Fatalf("by status: %s %v", keys(rows), err)

@@ -45,7 +45,7 @@ func TestBudgetFormerNames(t *testing.T) {
 	}
 	until := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
 	exempt := budgetOf(t, `{"exempt":[{"models":["small-2"],"until":"`+until+`"}],"former_names":{"model":{"small-1":"small-2"}},"limit":10}`)
-	if exempt.MatchesRow(old) {
+	if exempt.MatchesRow(old) || !exempt.ExemptAt("small-1", time.Now()) {
 		t.Fatal("an exempt model's former name still counts")
 	}
 	// A name listed in match that is itself a former name selects nothing: its rows count as the current name.
@@ -144,6 +144,10 @@ func TestBudgetAddFormerName(t *testing.T) {
 	}
 	if _, err := DecodeSpec(KindBudget, mustJSON(t, s)); err != nil {
 		t.Fatalf("a spec AddFormerName wrote does not validate: %v", err)
+	}
+	s.AddFormerName("model", "small-1", "small-1") // no rename
+	if len(s.FormerNames["model"]) != 2 {
+		t.Fatalf("a rename to the same name changed the former names: %v", s.FormerNames)
 	}
 }
 
