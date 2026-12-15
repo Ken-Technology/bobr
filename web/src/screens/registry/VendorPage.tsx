@@ -49,6 +49,22 @@ function entriesOf(r: Registry, vendor: string): Entry[] {
       (t.vendors ?? []).filter((v) => v.vendor === vendor).map((v) => ({ model: o.name, tier, v }))));
 }
 
+// usersOf is, for each of the vendor's ids, the project models that send it calls on any lane (sync, flex or
+// batch), by model name: an id a model uses only for batch is still in this project.
+function usersOf(r: Registry, vendor: string): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const o of [...r.models].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
+    for (const t of specOf<ModelSpec>(o).route ?? []) {
+      for (const v of t.vendors ?? []) {
+        if (v.vendor !== vendor) continue;
+        const models = out.get(v.vendor_model) ?? [];
+        if (!models.includes(o.name)) out.set(v.vendor_model, [...models, o.name]);
+      }
+    }
+  }
+  return out;
+}
+
 const modelLink = (m: string) => <a className="mono rg-mlink" href={href('models', m)}>{m}</a>;
 
 // VendorProps is the line under the header: the vendor's calls and spend of the last 7 days, the project models
@@ -172,14 +188,14 @@ const LIST_FILTERS: { value: ListFilter; label: string }[] = [
 ];
 
 // VendorListings is the vendor's own model list, as bobr last read it: each listed id, the catalog model it
-// matched, the project models that route to that id on this vendor, and whether it is new or gone. Without r the
-// card stands alone and names no project model.
+// matched, the project models that route to that id on this vendor (on any lane), and whether it is new or gone.
+// Without r the card stands alone and names no project model.
 export function VendorListings({ vendor, r }: { vendor: string; r?: Registry }) {
   const list = useApi<ListingList>('/admin/v1/catalog/listings', { vendor });
   const [filter, setFilter] = useState<ListFilter>('all');
   const now = new Date();
-  const entries = r ? entriesOf(r, vendor) : [];
-  const usedBy = (l: Listing) => [...new Set(entries.filter((e) => e.v.vendor_model === l.vendor_model).map((e) => e.model))];
+  const users = r ? usersOf(r, vendor) : new Map<string, string[]>();
+  const usedBy = (l: Listing) => users.get(l.vendor_model) ?? [];
   const all = [...(list.data?.listings ?? [])].sort((a, b) => (a.vendor_model < b.vendor_model ? -1 : a.vendor_model > b.vendor_model ? 1 : 0));
   const rows = all.filter((l) => filter === 'all' || (filter === 'project' ? usedBy(l).length > 0 : listingState(l, now) === filter));
   const columns: Column<Listing>[] = [

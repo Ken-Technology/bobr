@@ -214,6 +214,17 @@ describe('vendor page', () => {
     expect(propOf('Models')).toBe('1 in this project');
   });
 
+  it('names a model that uses a listed id on any lane as in this project', async () => {
+    const models = modelsAre([
+      ['bat-1', { types: ['chat'], route: [{ vendors: [{ vendor: 'fake-b', vendor_model: 'b-1' }, { vendor: 'fake-a', vendor_model: 'fake-a/small-1', lane: 'batch' }] }] }],
+    ]);
+    const { user } = await renderSettled({ routes: [models, ...all], hash: '#/vendors/fake-a' });
+    const table = screen.getByRole('table', { name: 'Models fake-a lists' });
+    expect(within(table).getByRole('link', { name: 'bat-1' }).getAttribute('href')).toBe('#/models/bat-1');
+    await user.click(within(card('Models fake-a lists')).getByRole('button', { name: 'In this project' }));
+    expect(rowsOf('Models fake-a lists')).toEqual([expect.stringMatching(/^fake-a\/small-1.*bat-1/)]);
+  });
+
   it('marks a listing new for 7 days and gone once dropped', () => {
     const now = new Date('2026-12-15T12:00:00Z');
     const l = (first_seen: string, gone_since?: string) => ({ project: 'p', vendor: 'v', vendor_model: 'm', model_id: '', first_seen, last_seen: first_seen, missed: 0, gone_since });
