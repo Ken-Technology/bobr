@@ -79,6 +79,7 @@ export const SETTINGS: Section = {
     { path: 'access', label: 'Access' },
     { path: 'alerts', label: 'Notifications' },
     { path: 'observability', label: 'Integrations' },
+    { path: 'export', label: 'Export' }, // last
   ],
 };
 

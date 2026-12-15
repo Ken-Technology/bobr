@@ -19,7 +19,7 @@ scripts/demo.sh up &&
 
 ## 1. Export the registry
 
-`bobr export` prints the whole registry as YAML, one document per object, each with its `kind`, `name` and `spec`. Vendor keys are not in it: a vendor names its key by `key_ref`, so the file is safe to commit. In your repo you would write it to `registry.yaml`; here it goes to a temp folder, so the checkout stays clean:
+`bobr export` prints the whole registry as YAML, one document per object, each with its `kind`, `name` and `spec`. The app's Settings > Export downloads the same file. Vendor keys are not in it: a vendor names its key by `key_ref`, so the file is safe to commit. In your repo you would write it to `registry.yaml`; here it goes to a temp folder, so the checkout stays clean:
 
 ```sh test
 export REGISTRY="$(mktemp -d)/registry.yaml"

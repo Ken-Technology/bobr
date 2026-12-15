@@ -106,6 +106,7 @@ On a phone, the sections with `bar: true` sit on the bottom bar, in order, follo
 | Settings | Access | `#/access` |
 | Settings | Notifications | Alert rules at `#/alerts` and `#/alerts/<name>`, Channels at `#/channels` |
 | Settings | Integrations | Exporters at `#/observability` and `#/observability/exporters`, Ingest at `#/observability/ingest` |
+| Settings | Export | `#/export` |
 
 Two addresses moved and redirect: `#/agents` opens `#/keys/connect`, and `#/observability/channels` opens `#/channels`.
 
