@@ -116,3 +116,96 @@ func TestInboxItems(t *testing.T) {
 		t.Fatalf("unknown kind: %v", err)
 	}
 }
+
+// Storing a key again changes nothing whatever state its row is in, and answers the stored row, not the one given.
+func TestInboxItemsKeepAStoredKey(t *testing.T) {
+	st := catalogTestStore(t)
+	ctx := context.Background()
+	at := time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)
+
+	for i, state := range []string{core.InboxAutoApplied, core.InboxApplied, core.InboxDismissed, core.InboxUndone} {
+		it := core.InboxItem{ID: "limits_change:small-1:" + state, Kind: core.InboxLimitsChange, State: state,
+			Title: "small-1 takes a longer context.", Subject: core.InboxRef{Kind: "model", Name: "small-1"},
+			Changes:   []core.InboxChange{{Field: "context_window", Before: "128000", After: "200000"}},
+			ChangeIDs: []int64{int64(i + 1)}, ResolvedBy: "ana@example.com", CreatedAt: at}
+		stored, added, err := st.AddInboxItem(ctx, "demo", it)
+		if err != nil || !added || stored.State != state {
+			t.Fatalf("%s: add: %+v %v %v", state, stored, added, err)
+		}
+		again := it
+		again.State, again.Title, again.ChangeIDs, again.ResolvedBy = core.InboxOpen, "small-1 changed again.", []int64{99}, ""
+		again.CreatedAt = at.Add(time.Hour)
+		got, added, err := st.AddInboxItem(ctx, "demo", again)
+		if err != nil || added || got.State != state || got.Title != it.Title || !slices.Equal(got.ChangeIDs, it.ChangeIDs) ||
+			got.ResolvedBy != "ana@example.com" || !got.UpdatedAt.Equal(at) || len(got.Changes) != 1 {
+			t.Fatalf("%s: add again changed the row: %+v %v %v", state, got, added, err)
+		}
+	}
+
+	// An empty id or title, or an unknown state, is refused; so is a move to an unknown state.
+	for _, it := range []core.InboxItem{
+		{Kind: core.InboxGone, Title: "x"},
+		{ID: "gone:x", Kind: core.InboxGone},
+		{ID: "gone:x", Kind: core.InboxGone, Title: "x", State: "nope"},
+	} {
+		if _, _, err := st.AddInboxItem(ctx, "demo", it); !errors.Is(err, core.ErrInvalid) {
+			t.Fatalf("add %+v: %v", it, err)
+		}
+	}
+	if _, err := st.MoveInboxItems(ctx, core.InboxMove{Project: "demo", Keys: []string{"limits_change:small-1:applied"}, To: "nope"}); !errors.Is(err, core.ErrInvalid) {
+		t.Fatalf("move to an unknown state: %v", err)
+	}
+}
+
+// A move touches only its project's rows; nil change ids and an empty new model keep the row's; a refused move
+// leaves every row as it was, its time and who resolved it included.
+func TestInboxMoveKeepsWhatItDoesNotSet(t *testing.T) {
+	st := catalogTestStore(t)
+	ctx := context.Background()
+	at := time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)
+
+	auto := core.InboxItem{ID: "new_version:fake-a/small-2:small-1", Kind: core.InboxNewVersion, State: core.InboxAutoApplied,
+		Title: "fake-a lists small-2, a newer version of small-1.", Subject: core.InboxRef{Kind: "model", Name: "small-1"},
+		NewModel: "small-2", ChangeIDs: []int64{7, 8}, CreatedAt: at}
+	open := core.InboxItem{ID: "price_change:large-1:fake-b:0123456789ab", Kind: core.InboxPriceChange,
+		Title: "fake-b raised the price of large-1.", Subject: core.InboxRef{Kind: "model", Name: "large-1"}, CreatedAt: at}
+	for _, p := range []string{"demo", "other"} {
+		for _, it := range []core.InboxItem{auto, open} {
+			if _, added, err := st.AddInboxItem(ctx, p, it); err != nil || !added {
+				t.Fatalf("add %s %s: %v %v", p, it.ID, added, err)
+			}
+		}
+	}
+
+	undone, err := st.MoveInboxItems(ctx, core.InboxMove{Project: "demo", Keys: []string{auto.ID}, From: []string{core.InboxAutoApplied},
+		To: core.InboxUndone, By: "ana@example.com", At: at.Add(time.Hour)})
+	if err != nil || len(undone) != 1 || undone[0].State != core.InboxUndone || undone[0].NewModel != "small-2" ||
+		!slices.Equal(undone[0].ChangeIDs, []int64{7, 8}) || !undone[0].UpdatedAt.Equal(at.Add(time.Hour)) || !undone[0].CreatedAt.Equal(at) {
+		t.Fatalf("undo: %+v %v", undone, err)
+	}
+
+	// The same key in another project did not move.
+	if list, _ := st.ListInboxItems(ctx, core.InboxQuery{Project: "other", Keys: []string{auto.ID}}); len(list) != 1 ||
+		list[0].State != core.InboxAutoApplied || list[0].ResolvedBy != "" || !list[0].UpdatedAt.Equal(at) {
+		t.Fatalf("other project moved: %+v", list)
+	}
+
+	// A refused move (the undone key is no longer auto_applied) leaves the open key as it was.
+	_, err = st.MoveInboxItems(ctx, core.InboxMove{Project: "demo", Keys: []string{open.ID, auto.ID}, From: []string{core.InboxOpen, core.InboxAutoApplied},
+		To: core.InboxDismissed, By: "bo@example.com", At: at.Add(2 * time.Hour)})
+	if !errors.Is(err, core.ErrConflict) {
+		t.Fatalf("refused move: %v", err)
+	}
+	if list, _ := st.ListInboxItems(ctx, core.InboxQuery{Project: "demo", Keys: []string{open.ID}}); len(list) != 1 ||
+		list[0].State != core.InboxOpen || list[0].ResolvedBy != "" || !list[0].UpdatedAt.Equal(at) {
+		t.Fatalf("a refused move changed a row: %+v", list)
+	}
+
+	// Deleting a key in one project leaves the other project's row.
+	if err := st.DeleteInboxItems(ctx, "demo", []string{open.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if list, _ := st.ListInboxItems(ctx, core.InboxQuery{Project: "other", Keys: []string{open.ID}}); len(list) != 1 {
+		t.Fatalf("delete reached another project: %+v", list)
+	}
+}
