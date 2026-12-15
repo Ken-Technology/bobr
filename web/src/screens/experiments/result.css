@@ -23,10 +23,13 @@
 .exp-page .xr-ah .sp{flex:1}
 .exp-page .xr-an{font-weight:600}
 .exp-page .xr-none{margin:0;padding:0 16px 10px;font-size:13px}
-.exp-page .xr-sent .exp-table th,.exp-page .xr-sent .exp-table td{padding-left:10px;padding-right:10px}
-.exp-page .xr-sent .exp-table :is(th,td):first-child{padding-left:16px}
-.exp-page .xr-sent .exp-table :is(th,td):last-child{padding-right:16px}
 .exp-page .xr-sent .r{text-align:right}
+/* tighter cells in the half-width tables; on a phone the rows stack as page.css draws them */
+@media (min-width:768px){
+  .exp-page .xr-sent .exp-table th,.exp-page .xr-sent .exp-table td{padding-left:10px;padding-right:10px}
+  .exp-page .xr-sent .exp-table :is(th,td):first-child{padding-left:16px}
+  .exp-page .xr-sent .exp-table :is(th,td):last-child{padding-right:16px}
+}
 .exp-page .xr-sent .ent,.exp-page .xr-share,.exp-page .xr-calls{white-space:nowrap}
 .exp-page .xr-share{font-variant-numeric:tabular-nums}
-@media (max-width:640px){.exp-page .xr-nums{margin-left:0}.exp-page .xr-arms{grid-template-columns:1fr}}
+@media (max-width:767px){.exp-page .xr-nums{margin-left:0}.exp-page .xr-arms{grid-template-columns:1fr}.exp-page .xr-sent .r{text-align:left}}

@@ -78,6 +78,13 @@ describe('experiment result', () => {
     expect(within(arm('low-thinking')).getByRole('link', { name: 'small-1' }).getAttribute('href')).toBe('#/models/small-1');
   });
 
+  it("names each cell's column, for the phone, where the rows stack", async () => {
+    open('#/experiments/reply-thinking');
+    await result();
+    const labels = [...arm('low-thinking').querySelectorAll('tbody td')].map((td) => td.getAttribute('data-label'));
+    expect(labels).toEqual(['Model', 'Thinking', 'Prompt', 'Share']);
+  });
+
   it("adds each variant's shares up to 100", async () => {
     open('#/experiments/draft-concise');
     await result();

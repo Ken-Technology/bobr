@@ -181,10 +181,10 @@ function ArmBlock({ arm, control }: { arm: Arm; control: boolean }) {
           <tbody>
             {sent.map((s, i) => (
               <tr key={i}>
-                <td><EntityLink kind="model" name={s.model} /></td>
-                <td>{s.thinking ? (LEVEL_WORDS[s.thinking] ?? s.thinking) : <span className="muted">Not sent</span>}</td>
-                <td><PromptSent s={s} /></td>
-                <td className="r">
+                <td data-label="Model"><EntityLink kind="model" name={s.model} /></td>
+                <td data-label="Thinking">{s.thinking ? (LEVEL_WORDS[s.thinking] ?? s.thinking) : <span className="muted">Not sent</span>}</td>
+                <td data-label="Prompt"><PromptSent s={s} /></td>
+                <td className="r" data-label="Share">
                   <span className="xr-share">{shareWords(shares[i], s.calls)}</span>{' '}
                   <span className="muted xr-calls">{callsWords(s.calls)}</span>
                 </td>
