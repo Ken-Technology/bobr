@@ -33,11 +33,11 @@ Each kind takes one rule: `ask` (the change waits in the inbox, and nothing chan
 | Kind | What changed | What `auto` does |
 | -- | -- | -- |
 | `price_change` | A vendor's price for a model you send there | Writes the new price for that vendor's route entry only; what calls at other vendors bill stays |
-| `new_version` | A vendor lists a newer version of a model you use | Not read yet: the rule is stored, and nothing applies it |
+| `new_version` | A vendor lists a newer version of a model you use | Adds the newer version as a model of its own, copied from the one in use with the new id at that vendor, as `bobr vendor add-models --from` does: at the catalog's price, else the old model's, marked not confirmed. [Newer versions](catalog.md#retirement-gone-and-drift) says how bobr finds one |
 | `new_model` | A vendor lists an id it did not list before | Adds a model for the id, built from the catalog, as `bobr vendor add-models` without `--from` does |
 | `limits_change` | A model's context window or max output | Not read yet: limits follow on their own, as [Prices and limits kept current](catalog.md#prices-and-limits-kept-current) says |
 
-`ignore` on `price_change` leaves the price as it is; on `new_model` it keeps the vendor's new ids out of the inbox.
+`ignore` on `price_change` leaves the price as it is; on `new_version` and `new_model` it keeps that vendor's newer versions or new ids out of the inbox.
 
 Some things hold whatever the rule:
 
