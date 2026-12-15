@@ -197,16 +197,17 @@ export function Inbox({ query }: { query: URLSearchParams }) {
                 </>
               )}
             </div>
+            {/* The bar stays at the top of the page while it scrolls, so Dismiss is in view from any ticked row. */}
+            {selectable && picked.length > 0 && (
+              <div className="ib-bulk">
+                <b>{count(picked.length)} selected</b>
+                <Button size="sm" disabled={busy} aria-label={`${verb} ${count(picked.length)}`}
+                  onClick={() => void change(picked, state === 'dismissed')}>{verb}</Button>
+                <span className="sp" />
+                <Button size="sm" variant="ghost" onClick={() => setSelected(NO_IDS)}>Clear</Button>
+              </div>
+            )}
             <Card className="ib-card">
-              {selectable && picked.length > 0 && (
-                <div className="ib-bulk">
-                  <b>{count(picked.length)} selected</b>
-                  <Button size="sm" disabled={busy} aria-label={`${verb} ${count(picked.length)}`}
-                    onClick={() => void change(picked, state === 'dismissed')}>{verb}</Button>
-                  <span className="sp" />
-                  <Button size="sm" variant="ghost" onClick={() => setSelected(NO_IDS)}>Clear</Button>
-                </div>
-              )}
               <DataTable label="Inbox" rows={rows} columns={columns} rowKey={(it) => it.id}
                 selected={selectable ? selected : undefined} onSelect={selectable ? setSelected : undefined}
                 empty={listed.length ? <EmptyState title="Nothing in this group" /> : <Empty state={state} />} />
