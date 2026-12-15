@@ -213,7 +213,7 @@ Which rules the catalog reads today:
 
 - `price_change`: yes, after every catalog run: see [Prices and limits kept current](#prices-and-limits-kept-current).
 - `limits_change`: not yet. Limits follow on their own, as [Prices and limits kept current](#prices-and-limits-kept-current) says.
-- `new_version`: not yet.
+- `new_version`: yes, after every catalog run: see [Retirement, gone and drift](#retirement-gone-and-drift).
 - `new_model`: yes, after every check of the vendors' lists: see [Vendor bindings and listings](#vendor-bindings-and-listings).
 
 ## Guards
@@ -521,6 +521,8 @@ no model retires within 90 days
 ```
 
 **Gone.** Within the last 24 hours, five attempts in a row with error kind `unavailable` on one vendor and vendor model, across at least two calls and ten minutes, mark the listing gone (reason `ledger`) and send `model.gone`. Only rows bobr wrote count. An attempt bobr never sent, such as an adapter's refusal of a call it cannot serve as asked (status `refused`) or an open circuit, neither counts nor breaks the run. Nor does a vendor's 400 that it does not take a field the caller set, such as an image call's `aspect_ratio` (the fact `declined`): the caller's request chose it. Nothing else changes: a followed family whose current model is gone everywhere moves at the next run if a newer member is served. A call bobr makes on that vendor and vendor model that ends `ok` after the mark clears it at the next run. When the vendor's list leaves the id out twice in a row, reason `listing` replaces `ledger`, and only a list that has the id again clears it.
+
+**Newer versions.** After each catalog run, bobr looks at every route entry of a model in use (one an operation, variant, override, group, the project's defaults or a family names). When the vendor lists a newer version of the entry's id, the inbox gets a `new_version` item. The newer id is the successor the vendor's own list names, else the successor the catalog names for that offer, when the vendor lists it; else a guess from the name: the same id with a greater stamp of the same form, such as `small-1-1214` next to `small-1-1017`, or `embed-1-v10` next to `embed-1-v2`. A guess is marked as one: a four-digit stamp such as `1214` may be a month and day, and those cannot be ordered across a year end. The rule `new_version` (on the settings' `catalog.upstream`, or on the vendor's `upstream`) decides what happens: `ask`, the default, opens the item with Review switch and Add model; `auto` adds the newer version as a model of its own, copied from the one in use with the new id at that vendor, and lists it as applied with an undo; `ignore` does nothing. Its price is the catalog's when the catalog lists one, else the old model's, marked not confirmed. Nothing that uses the old model moves: switching is always a person's decision.
 
 **Drift.** `bobr catalog drift` (`--days N`, 1 to 90, default 7) compares the cost a vendor reported with the cost at the row's price, per vendor, model and model version, over production rows. A ratio outside 0.9 to 1.1 over at least 10 calls sends `price.drift`, at most weekly per vendor and model. Drift reads costs and token sums only and never writes a price.
 
