@@ -200,8 +200,9 @@ func (x *executor) goroutine(r *chunkRun, fn func()) {
 
 // run starts each row still running in the chunk as a slot frees, waits for them all, then ends the chunk. A row
 // whose tenant is held at the chunk's entry (tenantSpell) waits for its turn without a slot, while the rows behind it
-// go on; the rows held come up again when the first of their turns comes. Meanwhile they are stamped every heldTouch
-// (touchHeld), so the recoverer does not take them for rows a dead process left. A row that took its tenant's turn
+// go on; the rows held come up again when the first of their turns comes. Meanwhile, a row behind them waiting for a
+// slot included, they are stamped every heldTouch (touchHeld), so the recoverer does not take them for rows a dead
+// process left. A row that took its tenant's turn
 // and made no call gives it back. Rows not started when ctx ends go back to queued.
 func (r *chunkRun) run(ctx context.Context, rows []core.BatchRow) {
 	var wg sync.WaitGroup
@@ -214,6 +215,12 @@ func (r *chunkRun) run(ctx context.Context, rows []core.BatchRow) {
 		}
 	}
 	touched := r.clock.Now()
+	touch := func(held []core.BatchRow) []core.BatchRow { // stamps held once heldTouch has passed since the last stamp
+		if now := r.clock.Now(); now.Sub(touched) >= heldTouch {
+			held, touched = r.touchHeld(ctx, held), now
+		}
+		return held
+	}
 	given := make(chan struct{}, 1) // a row gave its tenant's turn back: a held row may start now
 rows:
 	for len(pending) > 0 {
@@ -224,7 +231,7 @@ rows:
 				held, turn = append(held, row), earliest(turn, until)
 				continue
 			}
-			probe, ok := r.x.acquire(ctx, r)
+			probe, ok := r.x.acquire(ctx, r, func() { held = touch(held) }) // held rows wait while this row waits for a slot
 			if !ok {
 				requeue(append(held, pending[i:]...))
 				break rows
@@ -248,10 +255,7 @@ rows:
 		}
 		pending = held
 		for len(pending) > 0 {
-			if now := r.clock.Now(); now.Sub(touched) >= heldTouch {
-				pending, touched = r.touchHeld(ctx, pending), now
-			}
-			if len(pending) == 0 || !r.clock.Now().Before(turn) {
+			if pending = touch(pending); len(pending) == 0 || !r.clock.Now().Before(turn) {
 				break
 			}
 			select {
@@ -341,7 +345,7 @@ func (r *chunkRun) runRow(ctx context.Context, row core.BatchRow, probe bool) (c
 		case <-ctx.Done():
 		case <-time.After(o.wait):
 		}
-		if probe, held = r.x.acquire(ctx, r); !held {
+		if probe, held = r.x.acquire(ctx, r, nil); !held {
 			r.store(ctx, row, nil, outcome{to: core.RowQueued})
 			return
 		}
@@ -674,12 +678,15 @@ func (r *chunkRun) entryOf(cr core.CallRow) (core.RouteVendor, bool) {
 	return core.RouteVendor{}, false
 }
 
-// acquire waits for a slot for one of r's rows, in steps of 50 ms; false when ctx ended first. probe is true
-// when the row is the probe of a busy flex entry.
-func (x *executor) acquire(ctx context.Context, r *chunkRun) (probe, ok bool) {
+// acquire waits for a slot for one of r's rows, in steps of 50 ms, calling poll (when not nil) at each; false when
+// ctx ended first. probe is true when the row is the probe of a busy flex entry.
+func (x *executor) acquire(ctx context.Context, r *chunkRun, poll func()) (probe, ok bool) {
 	for {
 		if probe, ok = x.take(r, r.clock.Now()); ok {
 			return probe, true
+		}
+		if poll != nil {
+			poll()
 		}
 		select {
 		case <-ctx.Done():

@@ -314,6 +314,56 @@ func TestExecutorTenantSpellTouchesHeldRows(t *testing.T) {
 	}
 }
 
+// TestExecutorTenantSpellTouchesHeldRowsWhileASlotWaits: in one chunk, acme's row waits at fake-a for its spell's turn,
+// an hour away, while globex's rows start one a minute, behind the entry's limits.rpm. When the stamp interval passes
+// while globex's last row waits for its slot, acme's row is stamped then, not only once globex's rows have all started.
+func TestExecutorTenantSpellTouchesHeldRowsWhileASlotWaits(t *testing.T) {
+	const entry = "fake-a/small-1@sync"
+	h := newExec(t, onlyARoute(`{"rpm":2}`))
+	batch.ExecHoldTenant(h.srv.Parts.Batch, entry, "acme", h.clock.Now().Add(time.Hour), time.Minute)
+	job := h.start(t, `{"operation":"support.reply","lanes":["sync"]}`,
+		row("a1", "acme", ""), row("g1", "globex", ""), row("g2", "globex", ""), row("g3", "globex", ""))
+	rows, err := h.srv.Store.QueuedRows(context.Background(), job.ID, 10)
+	if err != nil || len(rows) != 4 {
+		t.Fatalf("queued rows: %v %d", err, len(rows))
+	}
+	seqs := make([]int64, len(rows))
+	for i, r := range rows {
+		seqs[i] = r.Seq
+	}
+	ch := core.BatchChunk{ID: core.NewID(), JobID: job.ID, Project: h.srv.Project, Lane: core.LaneSync, Model: "small-1",
+		Vendor: "fake-a", VendorModel: "small-1"}
+	if out, err := h.srv.Store.CreateChunk(context.Background(), ch, seqs); err != nil || out == nil || out.Rows != 4 {
+		t.Fatalf("sync chunk: %v %+v", err, out)
+	}
+	h.round(t)
+	waitChats(t, h.a, 1) // g1 took the entry's one start a minute
+	sqlExec(t, h.srv, `UPDATE batch_rows SET updated_at = now() - interval '20 minutes' WHERE job_id = $1 AND custom_id = 'a1'`, job.ID)
+	h.clock.add(batch.ExecHeldTouch + time.Second)
+	waitChats(t, h.a, 2) // g2 started, and g3 waits for the next minute
+	const stamped = `SELECT count(*) FROM batch_rows WHERE job_id = $1 AND custom_id = 'a1' AND state = 'running' AND updated_at > now() - interval '1 minute'`
+	for deadline := time.Now().Add(10 * time.Second); sqlInt(t, h.srv, stamped, job.ID) != 1; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("acme's held row was not stamped while globex's row waited for a slot")
+		}
+	}
+	if n := len(chats(h.a)); n != 2 {
+		t.Fatalf("%d chat requests, want g1's and g2's: g3 waits for its slot", n)
+	}
+	// The gate counts the entry's limits.rpm on the real clock: with the limit off the route, it lets g3 and a1 go,
+	// and the chunk, which keeps the limit it started with, still starts them a minute apart.
+	h.srv.MustCLI(t, "set", "model", "small-1", "--patch", onlyARoute(""), "--reason", "r")
+	h.clock.add(time.Hour)
+	waitChats(t, h.a, 3)
+	h.clock.add(61 * time.Second) // past g3's start: a1 takes the next one
+	h.settle(t, job.ID)
+	for id, r := range h.rowsByID(t, job.ID) {
+		if r.State != core.RowSucceeded {
+			t.Fatalf("%s %+v, want every row answered", id, r)
+		}
+	}
+}
+
 // leftStore answers ExecRowRunning false, once, for the row whose seq is left-1, as for a row that left its chunk
 // just before its call.
 type leftStore struct {
