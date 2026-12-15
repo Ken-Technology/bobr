@@ -58,6 +58,7 @@ export function Inbox({ query }: { query: URLSearchParams }) {
   const [selected, setSelected] = useState<Set<string>>(NO_IDS);
   const [notice, setNotice] = useState<Notice>();
   const [busy, setBusy] = useState(false);
+  const [reading, setReading] = useState(false); // Show more's request runs
   // gone are the items a change here took out of this tab, hidden until the list is read again.
   const [gone, setGone] = useState<Set<string>>(NO_IDS);
 
@@ -119,11 +120,14 @@ export function Inbox({ query }: { query: URLSearchParams }) {
 
   async function showMore() {
     if (!data || !cursor) return;
+    setReading(true);
     try {
       const next = await api.get<InboxList>(INBOX, { state, limit: LIMIT, cursor });
       setMore((m) => ({ of: data, items: [...(m && m.of === data ? m.items : []), ...next.items], cursor: next.next_cursor }));
     } catch (e) {
       notify(failed(e));
+    } finally {
+      setReading(false);
     }
   }
 
@@ -181,9 +185,11 @@ export function Inbox({ query }: { query: URLSearchParams }) {
                 options={[{ value: 'all', label: chip('All', chipCount()) }, ...GROUPS.map((g) => ({ value: g, label: chip(GROUP_LABEL[g], chipCount(g)) }))]}
                 onChange={(v) => navigate(address(state, v === 'all' ? undefined : v))} />
             </div>
-            <p className="ib-lede">
-              {state === 'open' ? `${things(data.counts.open)} a decision, newest first. Nothing changes until you pick an action.` : LEDE[state]}
-            </p>
+            {listed.length > 0 && (
+              <p className="ib-lede">
+                {state === 'open' ? `${things(data.counts.open)} a decision, newest first. Nothing changes until you pick an action.` : LEDE[state]}
+              </p>
+            )}
             {unavailable.length > 0 && (
               <p className="ib-warn">
                 Some kinds could not be read just now: {andList(unavailable.map((k) => KIND_WORDS[k] ?? k))}. The rest are listed.
@@ -213,7 +219,7 @@ export function Inbox({ query }: { query: URLSearchParams }) {
             </Card>
             {cursor && (
               <div className="ib-more">
-                <Button size="sm" onClick={() => void showMore()}>Show more</Button>
+                <Button size="sm" disabled={reading} onClick={() => void showMore()}>Show more</Button>
               </div>
             )}
           </div>

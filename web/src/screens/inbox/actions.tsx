@@ -4,7 +4,7 @@
 // An item's actions, in the order the item lists them (the first is the main one). ACTIONS has one line
 // per action the API names; a line that is undefined draws nothing yet. Every row also gets Open when
 // nothing else it draws leads anywhere.
-import type { ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import { Button } from '../../ui/kit';
 import { openHref, openLabel, replaceHref } from './links';
@@ -37,19 +37,24 @@ function ReviewSwitch({ item }: ActionProps) {
   return <a className="btn out sm" href={replaceHref(item)}>Review switch</a>;
 }
 
+// DismissAction is held while its request runs, so a second click sends nothing.
 function DismissAction({ item, canChange, notify, done }: ActionProps) {
+  const [busy, setBusy] = useState(false);
   if (!canChange) return null;
   const run = async () => {
+    setBusy(true);
     try {
       await dismissItems([item.id]);
     } catch (e) {
       notify(failed(e));
       return;
+    } finally {
+      setBusy(false);
     }
     notify('1 dismissed. It is under Dismissed.', () => dismissItems([item.id], true).then(() => undefined));
     done();
   };
-  return <Button size="sm" variant="ghost" onClick={() => void run()}>Dismiss</Button>;
+  return <Button size="sm" variant="ghost" disabled={busy} onClick={() => void run()}>Dismiss</Button>;
 }
 
 export const ACTIONS: Record<string, ActionButton | undefined> = {

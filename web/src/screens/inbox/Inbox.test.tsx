@@ -96,10 +96,32 @@ describe('inbox', () => {
     expect(await screen.findByText('1 dismissed. It is under Dismissed.')).toBeTruthy();
     expect(screen.queryByText(title)).toBeNull();
     await waitFor(() => expect(badge()).toBe('11'));
+    const tabs = screen.getByRole('navigation', { name: 'Inbox states' });
+    await waitFor(() => expect(within(tabs).getAllByRole('link').map((a) => a.textContent)).toEqual(['Needs you11', 'Applied automatically3', 'Dismissed2']));
     await user.click(screen.getByRole('button', { name: 'Undo' }));
     expect(await screen.findByText(title)).toBeTruthy();
     await waitFor(() => expect(badge()).toBe('12'));
     expect(screen.queryByText('1 dismissed. It is under Dismissed.')).toBeNull();
+  });
+
+  it("holds a row's Dismiss while its request runs, so a second click sends nothing", async () => {
+    let release = () => {};
+    const routes = inboxRoutes();
+    const dismiss = routes.find((r) => r.method === 'POST')!;
+    const held: FixtureRoute = {
+      ...dismiss, reply: (req, m) => new Promise((ok) => { release = () => ok(dismiss.reply(req, m)); }),
+    };
+    const { user, calls } = renderWithApp({ hash: '#/inbox', routes: [held, ...routes] });
+    await screen.findByRole('table', { name: 'Inbox' });
+    const title = 'The budget fake-a-monthly is at 82% of its limit with 16 days left.';
+    const button = within(rowOf(title)).getByRole('button', { name: 'Dismiss' });
+    await user.click(button);
+    await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(true));
+    await user.click(button);
+    expect(dismissCalls(calls)).toHaveLength(1);
+    release();
+    expect(await screen.findByText('1 dismissed. It is under Dismissed.')).toBeTruthy();
+    expect(dismissCalls(calls)).toHaveLength(1);
   });
 
   it('says why a dismiss was refused, and changes nothing', async () => {
@@ -130,10 +152,11 @@ describe('inbox', () => {
     expect(await screen.findByText('Nothing dismissed')).toBeTruthy();
   });
 
-  it('says when nothing needs you, and when a group holds nothing', async () => {
+  it('says when nothing needs you, with no lede', async () => {
     renderWithApp({ hash: '#/inbox', routes: inboxRoutes([]) });
     expect(await screen.findByText('Nothing needs you')).toBeTruthy();
     expect(screen.getByText('bobr lists here what changed outside it and what needs a decision.')).toBeTruthy();
+    expect(screen.queryByText(/a decision, newest first/)).toBeNull();
   });
 
   it('says when a group filter leaves nothing', async () => {
@@ -141,6 +164,17 @@ describe('inbox', () => {
     renderWithApp({ hash: '#/inbox?group=config', routes: inboxRoutes(seed) });
     expect(await screen.findByText('Nothing in this group')).toBeTruthy();
     expect(screen.getByText('11 things need a decision, newest first. Nothing changes until you pick an action.')).toBeTruthy();
+  });
+
+  it('counts the listed rows on the chips off Needs you, and says when a group there holds nothing', async () => {
+    const { user } = renderWithApp({ hash: '#/inbox?state=auto_applied', routes: inboxRoutes() });
+    expect(await screen.findByText('swift moved from swift-2 to large-1 on its own.')).toBeTruthy();
+    const chips = screen.getByRole('group', { name: 'Show' });
+    expect(within(chips).getAllByRole('button').map((b) => b.textContent)).toEqual(
+      ['All3', 'Models2', 'Vendors1', 'Spend0', 'Quality0', 'Config0']);
+    await user.click(within(chips).getByRole('button', { name: /Quality/ }));
+    expect(await screen.findByText('Nothing in this group')).toBeTruthy();
+    expect(location.hash).toBe('#/inbox?state=auto_applied&group=quality');
   });
 
   it('restores from Dismissed and lists what bobr applied by itself', async () => {
@@ -161,6 +195,27 @@ describe('inbox', () => {
     expect(screen.queryAllByRole('button', { name: 'Dismiss' })).toHaveLength(0);
   });
 
+  it('shows a read person a dismissed item with its Open link and no Restore', async () => {
+    renderWithApp({ hash: '#/inbox?state=dismissed', routes: [signedInAs('read'), ...inboxRoutes()] });
+    const row = (await screen.findByText("fake-a reports charging 14% more than bobr's price for mid-1 over the last 7 days.")).closest('tr') as HTMLElement;
+    expect(within(row).getByRole('link', { name: 'Open model' }).getAttribute('href')).toBe('#/models/mid-1');
+    expect(within(row).queryByRole('button', { name: 'Restore' })).toBeNull();
+    expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
+  });
+
+  it('names what an item touches as a sentence, up to four names', async () => {
+    const op = (name: string) => ({ kind: 'operation', name });
+    const seed = [
+      one({ id: 'alert:a:1', title: 'Alert one is firing.', touches: [op('support.reply'), op('support.classify'), op('agents.plan')] }),
+      one({ id: 'alert:a:2', title: 'Alert two is firing.', touches: ['a', 'b', 'c', 'd', 'e', 'f'].map((n) => op(`op.${n}`)) }),
+    ];
+    renderWithApp({ hash: '#/inbox', routes: inboxRoutes(seed) });
+    await screen.findByRole('table', { name: 'Inbox' });
+    const meta = (title: string) => rowOf(title).querySelector('.ib-meta')?.textContent;
+    expect(meta('Alert one is firing.')).toBe('Touchessupport.reply, support.classify and agents.plan');
+    expect(meta('Alert two is firing.')).toBe('Touchesop.a, op.b, op.c, op.d and 2 more');
+  });
+
   it('says which kinds could not be read, and pages with Show more', async () => {
     const items = Array.from({ length: 3 }, (_, i) => one({ id: `alert:a:${i}`, kind: 'alert', group: 'quality', title: `Alert ${i} is firing.` }));
     const list = (cursor: string | null) => ({
@@ -168,10 +223,22 @@ describe('inbox', () => {
       counts: { open: 3, auto_applied: 0, dismissed: 0, by_kind: { alert: 3 }, by_group: { quality: 3 } },
       next_cursor: cursor ? '' : '2', unavailable: ['budget', 'alert'],
     });
-    const { user } = renderWithApp({ hash: '#/inbox', routes: [{ method: 'GET', path: '/admin/v1/inbox', reply: (r) => ({ body: list(r.query.get('cursor')) }) }] });
+    // The second page waits for release, so the test sees Show more held while it is read.
+    let release = () => {};
+    const reply = (r: ApiRequest) => {
+      const cursor = r.query.get('cursor');
+      return cursor ? new Promise<{ body: unknown }>((ok) => { release = () => ok({ body: list(cursor) }); }) : { body: list(null) };
+    };
+    const { user, calls } = renderWithApp({ hash: '#/inbox', routes: [{ method: 'GET', path: '/admin/v1/inbox', reply }] });
     expect(await screen.findByText('Some kinds could not be read just now: budgets and alerts. The rest are listed.')).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Show more' }));
+    const more = screen.getByRole('button', { name: 'Show more' }) as HTMLButtonElement;
+    await user.click(more);
+    await waitFor(() => expect(more.disabled).toBe(true));
+    await user.click(more);
+    release();
     expect(await screen.findByText('Alert 2 is firing.')).toBeTruthy();
+    expect(screen.getAllByText('Alert 2 is firing.')).toHaveLength(1);
+    expect(calls.filter((c) => c.path === '/admin/v1/inbox' && c.query.get('cursor'))).toHaveLength(1);
     expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
   });
 

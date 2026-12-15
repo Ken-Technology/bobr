@@ -25,6 +25,7 @@ export interface Section {
 }
 
 export const SECTIONS: Section[] = [
+  // The landing page. Not on the phone bar, which is full: on a phone it is the first line of More.
   { key: 'inbox', label: 'Inbox', icon: 'bell', tabs: [{ path: 'inbox', label: 'Inbox' }], useCount: useInboxCount },
   {
     key: 'spend', label: 'Spend', icon: 'spend', bar: true,
