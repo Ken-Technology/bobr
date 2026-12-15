@@ -315,7 +315,13 @@ export interface paths {
         /**
          * List changes, newest first
          * @description Changes to registry objects, keys and secrets. Without `kind` and
-         *     `name`, every change of the project.
+         *     `name`, every change of the project. `change_set` keeps the changes of
+         *     one change set. With `collapse=sets`, each change set appears once, as
+         *     its newest change the other filters keep, and changes made alone
+         *     appear as they do without it; the page cursor works the same, and a
+         *     later page does not bring a set back. With `collapse` or `change_set`,
+         *     the answer also carries `change_sets`: the sets the page's changes
+         *     belong to, with their titles and sizes.
          */
         get: operations["listChanges"];
         put?: never;
@@ -353,6 +359,44 @@ export interface paths {
          *     not block a write.
          */
         post: operations["revertChange"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/change-sets/{id}/revert": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Undo a change set
+         * @description Writes each object of the set back to its state before the set: its
+         *     `before`, or deleted when the set created it. All of them or none, as
+         *     one new change set whose `revert_of` is the undone set's id and whose
+         *     title is `Undo: <the set's title>`; each change's `revert_of` is the
+         *     change it reverts. An object already at its state before the set is
+         *     listed in `unchanged`.
+         *     An object changed since when its newest change is not the set's
+         *     change for it. Without `force=true`, such an object answers 409
+         *     `conflict`, naming each one, and nothing is written; with it, every
+         *     object is written back whatever happened since.
+         *     A set holding a change of a kind only the change log has, such as
+         *     `key` or `secret`, cannot be undone (`invalid`), and neither, yet,
+         *     can a set that renames an object.
+         *     Below `admin`, each write meets the admin rule a single write meets,
+         *     and is pinned to the version the role check read, so a write that
+         *     lands in between answers `conflict`. With `dry_run=true`, nothing is
+         *     written.
+         */
+        post: operations["revertChangeSet"];
         delete?: never;
         options?: never;
         head?: never;
@@ -463,7 +507,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * List change sets, newest first
+         * @description The project's change sets: each bulk edit that changed two or more
+         *     objects together. `actor` keeps the sets of one actor, matched
+         *     exactly; `upstream` is bobr's own.
+         */
+        get: operations["listChangeSets"];
         put?: never;
         /**
          * Write many objects as one change set
@@ -6778,7 +6828,7 @@ export interface components {
             /** @description The set written, or on a dry run the set it would write (id 0). Null when fewer than two objects changed. */
             change_set: components["schemas"]["ChangeSet"] | null;
             changes: components["schemas"]["Change"][];
-            /** @description Each write whose result equals the live object, as "<kind> <name>". */
+            /** @description Each object the write left as it was, as "<kind> <name>". */
             unchanged: string[];
             /**
              * @description The failed checks of an advisory eval gate, and `registry_reload` when this process could not
@@ -6790,6 +6840,11 @@ export interface components {
             change_set: components["schemas"]["ChangeSet"];
             /** @description The set's changes, in id order. */
             changes: components["schemas"]["Change"][];
+        };
+        ChangeSetList: {
+            change_sets: components["schemas"]["ChangeSet"][];
+            /** @description Pass as `cursor` for the next page; empty on the last page. */
+            next_cursor: string;
         };
         /** @description Where and how to reach a vendor's API. */
         VendorSpec: {
@@ -10368,6 +10423,8 @@ export interface components {
             changes: components["schemas"]["Change"][];
             /** @description Pass as `cursor` for the next page; empty on the last page. */
             next_cursor: string;
+            /** @description The change sets the page's changes belong to, in id order; present with `collapse` or `change_set`. */
+            change_sets?: components["schemas"]["ChangeSet"][];
         };
         CaptureText: {
             request: string;
@@ -16973,6 +17030,10 @@ export interface operations {
             query?: {
                 kind?: components["schemas"]["Kind"];
                 name?: string;
+                /** @description Only the changes of this change set. */
+                change_set?: number;
+                /** @description Each change set appears once, as its newest change. */
+                collapse?: "sets";
                 /** @description Page size. Default 50, max 500. */
                 limit?: components["parameters"]["Limit"];
                 /** @description Opaque, the `next_cursor` of the previous page. */
@@ -17028,6 +17089,47 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WriteResult"] | components["schemas"]["NoChange"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    revertChangeSet: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+                /** @description Undo even when an object changed after the set, writing its state from before the set. */
+                force?: boolean;
+            };
+            header: {
+                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Reason": components["parameters"]["Reason"];
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The undo's change set and changes, or on a dry run, what it would write. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSetResult"];
                 };
             };
             400: components["responses"]["Invalid"];
@@ -17139,6 +17241,36 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             409: components["responses"]["Conflict"];
+        };
+    };
+    listChangeSets: {
+        parameters: {
+            query?: {
+                /** @description Only the sets of this actor, matched exactly. At most 256 bytes. */
+                actor?: string;
+                /** @description Page size. Default 50, max 500. */
+                limit?: components["parameters"]["Limit"];
+                /** @description Opaque, the `next_cursor` of the previous page. */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of change sets, newest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSetList"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
         };
     };
     writeChangeSet: {

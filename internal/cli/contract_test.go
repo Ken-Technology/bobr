@@ -32,6 +32,8 @@ var contractArgs = map[string][]string{
 	"audit revert": {"7"},
 	// The change set id must be a positive number too.
 	"audit set": {"7"},
+	// So must the id of the set audit undo-set undoes.
+	"audit undo-set": {"7"},
 	// op set needs at least one setting to change.
 	"op set": {"support.reply", "--model", "small-2", "--reason", "test"},
 	// The generic object commands need a kind, and set needs a JSON object.
