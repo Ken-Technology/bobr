@@ -99,6 +99,16 @@ func NewExecutor(workers int) Executor { return newExecutor(workers) }
 // ExecutorOf is the Executor step of the server whose batch parts p are.
 func ExecutorOf(p api.BatchParts) Executor { return envOf(p).Steps.Executor }
 
+// ExecHeld reports whether the server's executor holds route entry (vendor/vendor_model@lane) at now: a spell a
+// busy or limited answer started is still on.
+func ExecHeld(p api.BatchParts, entry string, now time.Time) bool {
+	x := envOf(p).Steps.Executor.(*executor)
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	b := x.busy[entry]
+	return b != nil && now.Before(b.until)
+}
+
 // ExecCap is the cap the server's executor puts now on route entry (vendor/vendor_model@lane) with limit.
 func ExecCap(p api.BatchParts, entry string, limit int, now time.Time) int {
 	x := envOf(p).Steps.Executor.(*executor)

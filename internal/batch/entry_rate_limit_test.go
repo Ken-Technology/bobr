@@ -9,15 +9,20 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/Ken-Technology/bobr/internal/api"
+	"github.com/Ken-Technology/bobr/internal/batch"
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/fakevendor"
+	"github.com/Ken-Technology/bobr/internal/ratelimit"
 )
 
 // TestExecutorEntryRateLimit: fake-a's sync entry names a rate limit at entry of one request a minute per tenant. A
-// sync chunk on fake-a runs acme's row there, which takes the minute. The next job's row leaves fake-a out before
-// routing and fake-c answers it, so fake-a gets nothing. When fake-c fails it, the row goes back to queued with only
-// fake-c@sync excluded: unlike an entry the input is over, fake-a may take the row once its minute refills.
+// sync chunk on fake-a runs acme's row there, which takes the minute. The next job's row is left out at fake-a's
+// try, with no row for it, and fake-c answers it, so fake-a gets nothing. When fake-c fails it, the row goes back to
+// queued with only fake-c@sync excluded: unlike an entry the input is over, fake-a may take the row once its minute
+// refills.
 func TestExecutorEntryRateLimit(t *testing.T) {
 	h := newExec(t, execRoute)
 	c := fakevendor.Start(t)
@@ -74,9 +79,8 @@ func TestExecutorEntryRateLimit(t *testing.T) {
 
 // TestWarmEntryRateLimit: fake-a's sync entry names a rate limit at entry of one request a minute for every call,
 // and fake-b is excluded. Two prefixes warm in one vendor batch, at once: one warm takes the minute at fake-a, and the
-// other finds it spent, at step 3a, where it leaves fake-a out as a live call does and its row names the entry in
-// left_out, or at its try, which is refused before sending. Either way it sends nothing and fails limited. The
-// vendor batch is submitted.
+// other finds it spent, at step 3a or at its try. Either way it sends nothing, is refused as a live call is, with one
+// refused row that names the entry in left_out, and fails limited. The vendor batch is submitted.
 func TestWarmEntryRateLimit(t *testing.T) {
 	h, b := newWarmSched(t, func(demo string) string {
 		entry := "        - vendor: fake-a\n          vendor_model: s1\n          lane: sync\n"
@@ -122,9 +126,7 @@ func TestWarmEntryRateLimit(t *testing.T) {
 			continue
 		}
 		refused++
-		atStep3a := c.Vendor == "" && c.LeftOut == "left out for rate limit warm-minute, full for all calls (rpm 1): fake-a s1"
-		atTry := c.Vendor == "fake-a" && c.LeftOut == "" && c.ErrorMessage == "bobr: rate limit warm-minute is full for all calls (rpm 1)"
-		if c.ErrorKind != core.ErrLimited || !atStep3a && !atTry {
+		if c.ErrorKind != core.ErrLimited || c.Vendor != "" || c.LeftOut != "left out for rate limit warm-minute, full for all calls (rpm 1): fake-a s1" {
 			t.Fatalf("warm row %+v, want limited at fake-a's entry", c)
 		}
 	}
@@ -132,3 +134,62 @@ func TestWarmEntryRateLimit(t *testing.T) {
 		t.Fatalf("%d refused warm rows, want 1", refused)
 	}
 }
+
+// TestExecutorEntryRateLimitHold: a row the rate limits at entry refuse, every entry full, holds the chunk's entry for
+// the wait of the bucket, as any limited refusal holds it, when that bucket counts every tenant: the limit's minute,
+// not the second a refusal with no wait holds it. When the bucket is one tenant's, the entry is neither held nor
+// backed off: the chunk's other tenants' rows go on. A try refused after step 3a found room writes no row, so it is
+// never excluded and backs off nothing.
+func TestExecutorEntryRateLimitHold(t *testing.T) {
+	const entry = "fake-a/small-1@sync"
+	route := `{"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"small-1","limits":{"concurrency":4},"rate_limit":"per-entry"}]}]}`
+
+	t.Run("every tenant", func(t *testing.T) {
+		h := newExec(t, onlyARoute(""))
+		h.srv.MustCLI(t, "set", "rate_limit", "per-entry", "--spec", `{"rpm":1,"at":"entry"}`, "--reason", "r")
+		h.srv.MustCLI(t, "set", "model", "small-1", "--patch", route, "--reason", "r")
+		job := h.start(t, `{"operation":"support.reply","lanes":["sync"],"max_concurrency":1}`, row("x1", "acme", ""), row("x2", "globex", ""))
+		h.round(t)
+		h.settle(t, job.ID)
+		rows := h.rowsByID(t, job.ID)
+		if rows["x1"].State != core.RowSucceeded || rows["x2"].State != core.RowQueued {
+			t.Fatalf("rows %+v, want x1 answered and x2 back to queued", rows)
+		}
+		if !batch.ExecHeld(h.srv.Parts.Batch, entry, h.clock.Now().Add(30*time.Second)) {
+			t.Fatal("the entry is not held for the limit's minute")
+		}
+	})
+
+	t.Run("one tenant", func(t *testing.T) {
+		h := newExec(t, onlyARoute(""), func(p *api.Parts) { p.RateLimiter = roomyLimiter{ratelimit.New(ratelimit.Options{Clock: p.Clock})} })
+		h.srv.MustCLI(t, "set", "rate_limit", "per-entry", "--spec", `{"split_by":["tenant"],"rpm":1,"at":"entry"}`, "--reason", "r")
+		h.srv.MustCLI(t, "set", "model", "small-1", "--patch", route, "--reason", "r")
+		job := h.start(t, `{"operation":"support.reply","lanes":["sync"],"max_concurrency":1}`,
+			row("a1", "acme", ""), row("g1", "globex", ""), row("a2", "acme", ""))
+		h.round(t)
+		h.settle(t, job.ID)
+		rows := h.rowsByID(t, job.ID)
+		if rows["a1"].State != core.RowSucceeded || rows["g1"].State != core.RowSucceeded || rows["a2"].State != core.RowQueued {
+			t.Fatalf("rows %+v, want a1 and g1 answered and a2 back to queued", rows)
+		}
+		if n := sqlInt(t, h.srv, `SELECT count(*) FROM batch_rows WHERE job_id = $1 AND custom_id = 'a2' AND excluded = '{}'`, job.ID); n != 1 {
+			t.Fatal("a2 has an excluded target")
+		}
+		if n := sqlInt(t, h.srv, `SELECT count(*) FROM calls WHERE job_id = $1 AND status = 'refused' AND coalesce(vendor, '') = ''`, job.ID); n != 1 {
+			t.Fatalf("%d refused rows with no vendor, want a2's one", n)
+		}
+		now := h.clock.Now()
+		if batch.ExecHeld(h.srv.Parts.Batch, entry, now) {
+			t.Fatal("acme's full minute holds the entry for every tenant")
+		}
+		if c := batch.ExecCap(h.srv.Parts.Batch, entry, 4, now); c != 2 {
+			t.Fatalf("cap %d after acme's full minute, want 2", c)
+		}
+	})
+}
+
+// roomyLimiter is a rate limiter whose entry buckets always say they have room at step 3a, so each try finds out at
+// TakeTry, as a call does when another call took the last request between its step 3a and its try.
+type roomyLimiter struct{ *ratelimit.Limiter }
+
+func (roomyLimiter) Room(core.EntryBucket) time.Duration { return 0 }

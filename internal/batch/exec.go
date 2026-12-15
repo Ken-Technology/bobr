@@ -353,7 +353,8 @@ func (r *chunkRun) decide(ctx context.Context, row core.BatchRow, res *api.CallR
 		return outcome{to: core.RowQueued, kind: kind, msg: msg}
 	case kind == core.ErrLimited: // back-pressure from bobr's own limits; the entry is held meanwhile (hold)
 		// The refusal sent nothing, so it is not one of the row's 4; maxRowCalls bounds a limiter that never lets
-		// the row through.
+		// the row through. A try a rate limit at entry refused writes no row, so it backs off no entry: the
+		// bucket, often one tenant's, is what was full, not the entry.
 		r.x.backOff(r, res.Rows)
 		if placed >= core.BatchMaxAttempts || attempts >= maxRowCalls {
 			return outcome{to: core.RowFailed, kind: kind, msg: msg}
@@ -392,9 +393,11 @@ func (r *chunkRun) decide(ctx context.Context, row core.BatchRow, res *api.CallR
 			exclude = append(exclude, k)
 		}
 	}
-	// A target the call left out for the input's size (api.CallResult.LeftOut) cannot take the row either, unless
-	// another entry of it stayed in the call's route. A call that left out every entry sent nothing: its kind,
-	// context_length, moves on, so the row goes back to queued for another lane, or fails with no target left.
+	// A target a rate limit at entry left out (api.CallResult.RateLeftOut) wrote no row, so it is never excluded: its
+	// bucket refills. A target the call left out for the input's size (api.CallResult.LeftOut) cannot take the row
+	// either, unless another entry of it stayed in the call's route. A call that left out every entry sent nothing:
+	// its kind, context_length, moves on, so the row goes back to queued for another lane, or fails with no target
+	// left.
 	for _, rv := range res.LeftOut {
 		k := core.TargetKey{Vendor: rv.Vendor, VendorModel: rv.VendorModel, Lane: rv.LaneOf()}.String()
 		if !slices.Contains(exclude, k) && !inRoute(res.Resolved, k) {
@@ -672,16 +675,24 @@ func (x *executor) release(r *chunkRun, probe bool) {
 
 // hold starts or extends a spell on the chunk's entry when a row found it busy: a flex vendor's busy answer (for
 // its Retry-After, else 30 seconds), or a limited refusal on any lane (for its Retry-After, at least 1 second),
-// so the chunk's other rows wait for the entry instead of each being refused. A row answered ends the spell, and
+// so the chunk's other rows wait for the entry instead of each being refused. A refusal by the rate limits at entry
+// holds it for the wait of the bucket that has room first, unless every one of those buckets was the row's
+// tenant's: another tenant's row may go now (api.CallResult.TenantRateRefused). A row answered ends the spell, and
 // so does any other answer of the spell's probe row.
 func (x *executor) hold(r *chunkRun, o outcome, res *api.CallResult, probe bool) {
 	var after time.Duration
 	var ve *core.VendorError
-	if errors.As(res.Err, &ve) {
+	var rf *core.Refusal
+	switch {
+	case errors.As(res.Err, &ve):
 		after = ve.RetryAfter
+	case errors.As(res.Err, &rf): // the rate limits at entry left out every entry, nothing sent
+		after = rf.RetryAfter
 	}
 	var wait time.Duration
 	switch {
+	case res.Err != nil && o.kind == core.ErrLimited && res.TenantRateRefused():
+		// One tenant's full minute: the entry is free for the chunk's other tenants, and this row goes back to queued.
 	case res.Err != nil && o.kind == core.ErrLimited:
 		wait = max(after, limitedHold)
 	case res.Err != nil && r.c.Lane == core.LaneFlex && busyKind(o.kind):
