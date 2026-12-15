@@ -180,6 +180,125 @@ describe('calibrate a judge from its page', () => {
   });
 });
 
+describe('calibrate: the edges', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("counts a panel judge's calls as each of its models on every labelled answer", async () => {
+    const panel = { ...overviews.tone, what: { ...overviews.tone.what, model: undefined, panel: ['small-1', 'large-1', 'judge-2'] } };
+    const { user } = renderWithApp({ routes: [overviewRoute('tone', panel), ...fixtures], hash: '#/judges/tone' });
+    await user.click(await within(await trust()).findByRole('button', { name: 'Calibrate' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Calibrate tone v1?' });
+    expect(within(dialog).getByText(/^This runs the judge/).textContent).toBe('This runs the judge on 22 labelled answers: about 66 judge calls.');
+  });
+
+  it('says a run the server answered as already ended, reads the page again and never reads the run', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const failed = { ...toneRun('failed'), stop_reason: 'the judge model is not reachable' };
+    const ended: FixtureRoute = { method: 'POST', path: CALIBRATE('tone'), reply: () => ({ status: 202, body: failed }) };
+    const { user, calls } = renderWithApp({ routes: [ended, ...fixtures], hash: '#/judges/tone' });
+    const card = await trust();
+    const before = reads(calls, OVERVIEW('tone'));
+    await start(user, 'Calibrate tone v1?');
+    const line = await within(card).findByText(/^The calibration run/);
+    expect(line.textContent).toBe('The calibration run run-cal-t5 failed: the judge model is not reachable.');
+    await waitFor(() => expect(reads(calls, OVERVIEW('tone'))).toBe(before + 1));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(within(card).getByRole('button', { name: 'Calibrate' }).hasAttribute('aria-disabled')).toBe(false);
+    await tick();
+    await tick();
+    expect(reads(calls, RUN)).toBe(0);
+    // The page read again keeps the line: it says why there is no new calibration.
+    expect(within(card).getByText(/^The calibration run/).textContent).toBe(line.textContent);
+  });
+
+  it.each([
+    ['stopped', undefined, 'The calibration run run-cal-t5 was stopped.'],
+    ['paused', 'the run reached its cap', 'The calibration run run-cal-t5 is paused: the run reached its cap.'],
+  ] as const)('says a run that ended %s', async (status, reason, words) => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const run = { ...toneRun(status), stop_reason: reason };
+    const { user } = renderWithApp({ routes: [{ method: 'GET', path: RUN, reply: () => ({ body: run }) }, ...fixtures], hash: '#/judges/tone' });
+    const card = await trust();
+    await start(user, 'Calibrate tone v1?');
+    await within(card).findByText(/^Calibrating in run/);
+    await tick();
+    expect((await within(card).findByText(/^The calibration run/)).textContent).toBe(words);
+  });
+
+  it('reads the run again on the next tick when a read fails', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    let n = 0;
+    const flaky: FixtureRoute = {
+      method: 'GET', path: RUN,
+      reply: () => (++n === 1 ? { status: 503, body: { error: { code: 'unavailable', message: 'try again' } } } : { body: toneRun('done') }),
+    };
+    const { user, calls } = renderWithApp({ routes: [flaky, ...fixtures], hash: '#/judges/tone' });
+    const card = await trust();
+    await start(user, 'Calibrate tone v1?');
+    await within(card).findByText(/^Calibrating in run/);
+    const before = reads(calls, OVERVIEW('tone'));
+    await tick();
+    await waitFor(() => expect(reads(calls, RUN)).toBe(1));
+    expect(within(card).getByText(/^Calibrating in run/)).toBeTruthy();
+    expect(reads(calls, OVERVIEW('tone'))).toBe(before);
+    await tick();
+    await waitFor(() => expect(within(card).queryByText(/^Calibrating in run/)).toBeNull());
+    expect(reads(calls, RUN)).toBe(2);
+    await waitFor(() => expect(reads(calls, OVERVIEW('tone'))).toBe(before + 1));
+  });
+
+  it('holds Calibrate while a calibration whose dialog was closed starts, then follows its run', async () => {
+    let release!: () => void;
+    const slow: FixtureRoute = {
+      method: 'POST', path: CALIBRATE('tone'),
+      reply: () => new Promise((resolve) => {
+        release = () => resolve({ status: 202, body: toneRun('running') });
+      }),
+    };
+    const { user, calls } = renderWithApp({ routes: [slow, ...fixtures], hash: '#/judges/tone' });
+    const card = await trust();
+    const dialog = await start(user, 'Calibrate tone v1?');
+    await within(dialog).findByRole('button', { name: 'Calibrating...' });
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    const button = within(card).getByRole('button', { name: 'Calibrate' });
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    expect(button.getAttribute('title')).toBe('A calibration is starting.');
+    await user.click(button);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    release();
+    await within(card).findByText(/^Calibrating in run/);
+    expect(posts(calls, 'tone')).toHaveLength(1);
+  });
+
+  it('draws Calibrate for a key with the change role, the role the route asks for', async () => {
+    const changeKey: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'rae@example.com', kind: 'user', role: 'change' } }),
+    };
+    renderWithApp({ routes: [changeKey, overviewRoute('helpful', never), ...fixtures], hash: '#/judges/helpful' });
+    expect(await within(await trust()).findByRole('button', { name: 'Calibrate' })).toBeTruthy();
+    const empty = (await screen.findByText('Not calibrated yet')).closest('.empty') as HTMLElement;
+    expect(empty.textContent).toContain('then calibrate it with Calibrate at the top of the page.');
+  });
+
+  it('leaves a key that may only read the rest of the trust card: its label link, and no Calibrate', async () => {
+    renderWithApp({ routes: [readKey, ...fixtures], hash: '#/judges/tone' });
+    const card = await trust();
+    expect((await within(card).findByRole('link', { name: 'Label 18 more' })).getAttribute('href')).toBe('#/labels/tone');
+    expect(within(card).queryByRole('button', { name: 'Calibrate' })).toBeNull();
+    expect(within(card).queryByRole('status')).toBeNull();
+  });
+
+  it('draws no Calibrate for a runner judge, whose card still says it is not run', async () => {
+    const runner = { ...never, what: { ...never.what, model: undefined, runner: 'acme/agent' } };
+    renderWithApp({ routes: [overviewRoute('helpful', runner), ...fixtures], hash: '#/judges/helpful' });
+    await trust();
+    await screen.findByText('Not run');
+    expect(screen.queryByRole('button', { name: 'Calibrate' })).toBeNull();
+    expect(screen.queryByText(/calibrate it with Calibrate/)).toBeNull();
+  });
+});
+
 describe('the confirm', () => {
   it('says the labelled answers and about how many judge calls, a panel calling each model', () => {
     expect(calibrateWords(22, 1)).toBe('This runs the judge on 22 labelled answers: about 22 judge calls.');
