@@ -1,0 +1,186 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+import { describe, expect, it } from 'vitest';
+import { screen, waitFor, within } from '@testing-library/react';
+import type { ApiRequest } from '../../api/client';
+import type { FixtureRoute } from '../../fixtures/transport';
+import { parseHash } from '../../shell/route';
+import { SECTIONS } from '../../shell/sections';
+import { renderWithApp } from '../../test/render';
+import { inboxItems, inboxRoutes } from './fixtures';
+import { openHref, replaceHref } from './links';
+import type { InboxItem } from './types';
+
+const signedInAs = (role: 'read' | 'change' | 'admin'): FixtureRoute => ({
+  method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role } }),
+});
+const table = () => screen.getByRole('table', { name: 'Inbox' });
+const rowOf = (title: string) => screen.getByText(title).closest('tr') as HTMLElement;
+const dismissCalls = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'POST' && c.path === '/admin/v1/inbox/dismiss');
+const one = (over: Partial<InboxItem>) => ({ ...inboxItems(new Date())[0], ...over }) as InboxItem;
+
+describe('inbox', () => {
+  it('is the first section, with a count, and the landing page', async () => {
+    expect(SECTIONS[0].key).toBe('inbox');
+    expect(SECTIONS[0].tabs).toEqual([{ path: 'inbox', label: 'Inbox' }]);
+    expect(parseHash('').path).toBe('inbox');
+    renderWithApp({ hash: '#', routes: inboxRoutes() });
+    const nav = await screen.findByRole('navigation', { name: 'Sections' });
+    const link = within(nav).getByRole('link', { name: /Inbox/ });
+    await waitFor(() => expect(link.querySelector('.count')?.textContent).toBe('12'));
+    expect(link.getAttribute('aria-current')).toBe('page');
+  });
+
+  it('lists what needs a decision, newest first, with the counts on the sub-tabs', async () => {
+    renderWithApp({ hash: '#/inbox', routes: inboxRoutes() });
+    expect(await screen.findByText('12 things need a decision, newest first. Nothing changes until you pick an action.')).toBeTruthy();
+    const tabs = screen.getByRole('navigation', { name: 'Inbox states' });
+    expect(within(tabs).getAllByRole('link').map((a) => a.textContent)).toEqual(['Needs you12', 'Applied automatically3', 'Dismissed1']);
+    const titles = within(table()).getAllByRole('row').slice(1).map((r) => r.querySelector('.ib-title')?.textContent);
+    expect(titles[0]).toBe('fake-b lists small-1-1214, which looks like a newer version of small-1 (a guess from its name).');
+    expect(titles).toHaveLength(12);
+  });
+
+  it('filters by group, keeping the group in the address', async () => {
+    const { user } = renderWithApp({ hash: '#/inbox', routes: inboxRoutes() });
+    await screen.findByRole('table', { name: 'Inbox' });
+    const chips = screen.getByRole('group', { name: 'Show' });
+    expect(within(chips).getAllByRole('button').map((b) => b.textContent)).toEqual(
+      ['All12', 'Models5', 'Vendors2', 'Spend1', 'Quality3', 'Config1']);
+    await user.click(within(chips).getByRole('button', { name: /Quality/ }));
+    await waitFor(() => expect(location.hash).toBe('#/inbox?group=quality'));
+    expect(within(table()).getAllByRole('row')).toHaveLength(4);
+  });
+
+  it('draws each row its open, switch and dismiss actions, and nothing it cannot do yet', async () => {
+    renderWithApp({ hash: '#/inbox', routes: inboxRoutes() });
+    await screen.findByRole('table', { name: 'Inbox' });
+    const budget = rowOf('The budget fake-a-monthly is at 82% of its limit with 16 days left.');
+    expect(within(budget).getByRole('link', { name: 'Open budget' }).getAttribute('href')).toBe('#/budget/fake-a-monthly');
+    const version = rowOf('fake-b lists small-1-1214, which looks like a newer version of small-1 (a guess from its name).');
+    expect(within(version).getByRole('link', { name: 'Review switch' }).getAttribute('href'))
+      .toBe('#/models/small-1?replace_vendor=fake-b&replace_id=small-1-1214');
+    expect(within(version).queryByRole('button', { name: 'Add model' })).toBeNull();
+    const price = rowOf('fake-a lowered the price of large-1: input $3 -> $2.4 per million tokens. You set this price by hand.');
+    expect(within(price).queryByRole('button', { name: 'Apply price' })).toBeNull();
+    expect(within(price).getByRole('link', { name: 'Open model' }).getAttribute('href')).toBe('#/models/large-1');
+    expect(within(price).getByRole('button', { name: 'Dismiss' })).toBeTruthy();
+    expect(within(rowOf('fake-a lists swift-latest, and no catalog model matches it.')).getByRole('link', { name: 'Open the review queue' })
+      .getAttribute('href')).toBe('#/review');
+    expect(within(price).getByText('support.reply')).toBeTruthy();
+  });
+
+  it('dismisses many rows at once, and undoes it', async () => {
+    const { user, calls } = renderWithApp({ hash: '#/inbox', routes: inboxRoutes() });
+    await screen.findByRole('table', { name: 'Inbox' });
+    await user.click(within(rowOf('The judge tone needs 6 more labels before it can gate.')).getByRole('checkbox'));
+    await user.click(within(rowOf("fake-c has refused bobr's key since 14:02 UTC (HTTP 401, 12 calls).")).getByRole('checkbox'));
+    expect(screen.getByText('2 selected')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Dismiss 2' }));
+    expect(await screen.findByText('2 dismissed. They are under Dismissed.')).toBeTruthy();
+    expect(JSON.parse(dismissCalls(calls)[0].body!)).toEqual({ ids: ['vendor_key:fake-c:1765800000', 'judge_labels:tone:3'] });
+    expect(screen.queryByText('The judge tone needs 6 more labels before it can gate.')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(await screen.findByText('The judge tone needs 6 more labels before it can gate.')).toBeTruthy();
+    expect(JSON.parse(dismissCalls(calls)[1].body!)).toEqual({ ids: ['vendor_key:fake-c:1765800000', 'judge_labels:tone:3'], undo: true });
+  });
+
+  it("dismisses one row from its own button, and reads the sidebar's count again", async () => {
+    const { user } = renderWithApp({ hash: '#/inbox', routes: inboxRoutes() });
+    const nav = await screen.findByRole('navigation', { name: 'Sections' });
+    const badge = () => within(nav).getByRole('link', { name: /Inbox/ }).querySelector('.count')?.textContent;
+    await waitFor(() => expect(badge()).toBe('12'));
+    const title = 'The budget fake-a-monthly is at 82% of its limit with 16 days left.';
+    await user.click(within(rowOf(title)).getByRole('button', { name: 'Dismiss' }));
+    expect(await screen.findByText('1 dismissed. It is under Dismissed.')).toBeTruthy();
+    expect(screen.queryByText(title)).toBeNull();
+    await waitFor(() => expect(badge()).toBe('11'));
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(await screen.findByText(title)).toBeTruthy();
+    await waitFor(() => expect(badge()).toBe('12'));
+    expect(screen.queryByText('1 dismissed. It is under Dismissed.')).toBeNull();
+  });
+
+  it('says why a dismiss was refused, and changes nothing', async () => {
+    const refuse: FixtureRoute = {
+      method: 'POST', path: '/admin/v1/inbox/dismiss',
+      reply: () => ({ status: 409, body: { error: { code: 'conflict', message: 'inbox item "judge_labels:tone:3" is dismissed, not open' } } }),
+    };
+    const { user } = renderWithApp({ hash: '#/inbox', routes: [refuse, ...inboxRoutes()] });
+    await screen.findByRole('table', { name: 'Inbox' });
+    const title = 'The judge tone needs 6 more labels before it can gate.';
+    await user.click(within(rowOf(title)).getByRole('checkbox'));
+    await user.click(screen.getByRole('button', { name: 'Dismiss 1' }));
+    expect((await screen.findByRole('status')).textContent).toBe('inbox item "judge_labels:tone:3" is dismissed, not open');
+    expect(screen.getByText(title)).toBeTruthy();
+    expect(screen.getByText('1 selected')).toBeTruthy();
+  });
+
+  it('restores many dismissed rows at once', async () => {
+    const seed = inboxItems(new Date()).map((it) => (it.kind === 'alert' || it.kind === 'budget' ? { ...it, state: 'dismissed' as const } : it));
+    const { user, calls } = renderWithApp({ hash: '#/inbox?state=dismissed', routes: inboxRoutes(seed) });
+    await screen.findByRole('table', { name: 'Inbox' });
+    expect(screen.getByText('Restore an item to see it under Needs you again while its cause lasts.')).toBeTruthy();
+    await user.click(screen.getByRole('checkbox', { name: 'Select all shown rows' }));
+    expect(screen.getByText('3 selected')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Restore 3' }));
+    expect(await screen.findByText('3 restored.')).toBeTruthy();
+    expect(JSON.parse(dismissCalls(calls)[0].body!).undo).toBe(true);
+    expect(await screen.findByText('Nothing dismissed')).toBeTruthy();
+  });
+
+  it('says when nothing needs you, and when a group holds nothing', async () => {
+    renderWithApp({ hash: '#/inbox', routes: inboxRoutes([]) });
+    expect(await screen.findByText('Nothing needs you')).toBeTruthy();
+    expect(screen.getByText('bobr lists here what changed outside it and what needs a decision.')).toBeTruthy();
+  });
+
+  it('says when a group filter leaves nothing', async () => {
+    const seed = inboxItems(new Date()).filter((it) => it.group !== 'config');
+    renderWithApp({ hash: '#/inbox?group=config', routes: inboxRoutes(seed) });
+    expect(await screen.findByText('Nothing in this group')).toBeTruthy();
+    expect(screen.getByText('11 things need a decision, newest first. Nothing changes until you pick an action.')).toBeTruthy();
+  });
+
+  it('restores from Dismissed and lists what bobr applied by itself', async () => {
+    const { user } = renderWithApp({ hash: '#/inbox?state=dismissed', routes: inboxRoutes() });
+    const row = (await screen.findByText("fake-a reports charging 14% more than bobr's price for mid-1 over the last 7 days.")).closest('tr')!;
+    await user.click(within(row as HTMLElement).getByRole('button', { name: 'Restore' }));
+    expect(await screen.findByText('1 restored.')).toBeTruthy();
+    location.hash = '#/inbox?state=auto_applied';
+    expect(await screen.findByText('swift moved from swift-2 to large-1 on its own.')).toBeTruthy();
+    expect(screen.getByText('What bobr applied by itself under your rules, newest first. Each one can be undone.')).toBeTruthy();
+    expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
+  });
+
+  it('gives a read person the list and no way to dismiss', async () => {
+    renderWithApp({ hash: '#/inbox', routes: [signedInAs('read'), ...inboxRoutes()] });
+    await screen.findByRole('table', { name: 'Inbox' });
+    expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
+    expect(screen.queryAllByRole('button', { name: 'Dismiss' })).toHaveLength(0);
+  });
+
+  it('says which kinds could not be read, and pages with Show more', async () => {
+    const items = Array.from({ length: 3 }, (_, i) => one({ id: `alert:a:${i}`, kind: 'alert', group: 'quality', title: `Alert ${i} is firing.` }));
+    const list = (cursor: string | null) => ({
+      items: cursor ? items.slice(2) : items.slice(0, 2),
+      counts: { open: 3, auto_applied: 0, dismissed: 0, by_kind: { alert: 3 }, by_group: { quality: 3 } },
+      next_cursor: cursor ? '' : '2', unavailable: ['budget', 'alert'],
+    });
+    const { user } = renderWithApp({ hash: '#/inbox', routes: [{ method: 'GET', path: '/admin/v1/inbox', reply: (r) => ({ body: list(r.query.get('cursor')) }) }] });
+    expect(await screen.findByText('Some kinds could not be read just now: budgets and alerts. The rest are listed.')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Show more' }));
+    expect(await screen.findByText('Alert 2 is firing.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
+  });
+
+  it('links each subject to its page', () => {
+    expect(openHref(one({ kind: 'alert', subject: { kind: 'alert', name: 'support-errors' } }))).toBe('#/alerts/support-errors');
+    expect(openHref(one({ kind: 'eval_gate', subject: { kind: 'eval_run', name: 'run-q2' } }))).toBe('#/evals/runs/run-q2');
+    expect(openHref(one({ kind: 'family_move', subject: { kind: 'family', name: 'swift' } }))).toBe('#/families/swift');
+    expect(openHref(one({ kind: 'thinking_level', subject: { kind: 'override', name: 'tenant-7.support.reply' } }))).toBeUndefined();
+    expect(replaceHref(one({ model: 'small-1', new_model: 'small-1-1214' }))).toBe('#/models/small-1?replace=small-1-1214');
+    expect(replaceHref(one({ kind: 'retiring', model: 'mid-1', new_model: undefined, vendor: undefined, vendor_model: undefined }))).toBe('#/models/mid-1');
+  });
+});

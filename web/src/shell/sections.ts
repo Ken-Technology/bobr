@@ -5,6 +5,7 @@
 // that is not a tab (one budget, the prompt editor) names the tab it belongs to in its ScreenDef's
 // nav. To add a tab, add a line here and a screen with that path; docs/web.md has the rules.
 import type { Role4Key } from '../api/types';
+import { useInboxCount } from '../screens/inbox/count';
 import { can, type Session } from '../session/session';
 import type { IconName } from '../ui/icons';
 
@@ -24,6 +25,7 @@ export interface Section {
 }
 
 export const SECTIONS: Section[] = [
+  { key: 'inbox', label: 'Inbox', icon: 'bell', tabs: [{ path: 'inbox', label: 'Inbox' }], useCount: useInboxCount },
   {
     key: 'spend', label: 'Spend', icon: 'spend', bar: true,
     tabs: [

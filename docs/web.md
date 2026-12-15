@@ -15,7 +15,7 @@ export const screens: ScreenDef[] = [{ path: 'spend', render: (_rest, query) => 
 
 ## Sections and tabs
 
-The sidebar lists five sections, Spend, Operations, Models, Evals and Calls, with Settings as the fixed link at its foot. Each section opens on a header with its tabs. `web/src/shell/sections.ts` holds them, each a `Section` with its `Tab`s:
+The sidebar lists six sections, Inbox, Spend, Operations, Models, Evals and Calls, with Settings as the fixed link at its foot. Each section opens on a header with its tabs. `web/src/shell/sections.ts` holds them, each a `Section` with its `Tab`s:
 
 ```ts
 export interface Tab {
@@ -76,13 +76,14 @@ When an address moves, add a line to `MOVES` in `web/src/shell/redirects.ts`. Th
 
 ## The phone bar
 
-On a phone, the sections with `bar: true` sit on the bottom bar, in order, followed by More. More opens a sheet with every other section, in order, then Settings. At most four sections set `bar`: Spend, Operations, Models and Calls hold the four places, so More holds Evals, then Settings.
+On a phone, the sections with `bar: true` sit on the bottom bar, in order, followed by More. More opens a sheet with every other section, in order, then Settings. At most four sections set `bar`: Spend, Operations, Models and Calls hold the four places, so More holds Inbox, Evals, then Settings.
 
 ## The sections
 
 | Section | Tab | Address |
 | -- | -- | -- |
-| Spend | Overview | `#/spend`, and an empty address |
+| Inbox | Inbox | `#/inbox`, and an empty address; `?state=auto_applied`, `?state=dismissed`, `&group=<group>` |
+| Spend | Overview | `#/spend` |
 | Spend | Budgets | `#/budgets`; one budget at `#/budget/<name>` |
 | Spend | Keys and agents | API keys at `#/keys`, Connect an agent at `#/keys/connect` |
 | Spend | Tenants | `#/tenants`, `#/tenants/<name>` |

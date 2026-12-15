@@ -1,0 +1,183 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// Invented inbox items for `pnpm demo` and the tests: twelve that need a decision (at least one of most
+// kinds), three bobr applied by itself and one dismissed. Names are the demo registry's.
+import type { ApiRequest } from '../../api/client';
+import type { FixtureRoute } from '../../fixtures/transport';
+import type { InboxItem } from './types';
+
+const H = 3600e3;
+const ago = (now: Date, hours: number) => new Date(now.getTime() - hours * H).toISOString();
+const dateIn = (now: Date, days: number) => new Date(now.getTime() + days * 24 * H).toISOString().slice(0, 10);
+const GROUP: Record<string, string> = {
+  price_change: 'models', new_version: 'models', limits_change: 'models', retiring: 'models', gone: 'models',
+  catalog_review: 'models', family_move: 'models', new_model: 'vendors', source_failing: 'vendors', vendor_key: 'vendors',
+  price_drift: 'spend', budget: 'spend', alert: 'quality', eval_gate: 'quality', judge_labels: 'quality', thinking_level: 'config',
+};
+
+type Seed = Partial<InboxItem> & Pick<InboxItem, 'id' | 'kind' | 'title' | 'subject' | 'actions'> & { hours: number };
+const item = (now: Date, s: Seed): InboxItem => {
+  const { hours, ...rest } = s;
+  const at = ago(now, hours);
+  return { state: 'open', touches: [], created_at: at, updated_at: at, ...rest, group: GROUP[s.kind] as InboxItem['group'] };
+};
+
+export function inboxItems(now: Date): InboxItem[] {
+  const op = (name: string) => ({ kind: 'operation', name });
+  return [
+    item(now, {
+      id: 'new_version:fake-b/small-1-1214:small-1', kind: 'new_version', hours: 0.7,
+      title: 'fake-b lists small-1-1214, which looks like a newer version of small-1 (a guess from its name).',
+      subject: { kind: 'model', name: 'small-1' }, touches: [op('support.classify'), op('lead.fit'), { kind: 'group', name: 'support' }],
+      actions: ['review_switch', 'add_model', 'dismiss'], guess: true, vendor: 'fake-b', model: 'small-1', vendor_model: 'small-1-1214',
+      price_confirmed: false, price_after: { input: 0.2, output: 0.8 },
+      impact: { operations: 2, calls_7d: 1840, cost_usd_7d: 3.12, new_cost_usd_7d: 3.12 },
+    }),
+    item(now, {
+      id: 'price_change:large-1:fake-a:3f9a0c1b2d4e', kind: 'price_change', hours: 5,
+      title: 'fake-a lowered the price of large-1: input $3 -> $2.4 per million tokens. You set this price by hand.',
+      subject: { kind: 'model', name: 'large-1' }, touches: [op('support.reply'), op('agents.plan')],
+      actions: ['apply_price', 'dismiss', 'follow_price'], vendor: 'fake-a', model: 'large-1', vendor_model: 'fake-a/large-1',
+      price_before: { input: 3, output: 15 }, price_after: { input: 2.4, output: 12, source: 'catalog' }, set_by_hand: true,
+      impact: { operations: 2, calls_7d: 2904, cost_usd_7d: 61.2, new_cost_usd_7d: 48.96 },
+    }),
+    item(now, {
+      id: `retiring:mid-1:${dateIn(now, 31)}`, kind: 'retiring', hours: 24,
+      title: `mid-1 retires on ${dateIn(now, 31)}, in 31 days. The newest version its vendors serve is large-1.`,
+      subject: { kind: 'model', name: 'mid-1' }, actions: ['review_switch', 'dismiss'], model: 'mid-1', due: dateIn(now, 31),
+    }),
+    item(now, {
+      id: 'limits_change:large-1:9b1c2d3e4f5a', kind: 'limits_change', hours: 9,
+      title: "The catalog raised large-1's max output from 32,000 to 64,000 tokens.",
+      subject: { kind: 'model', name: 'large-1' }, actions: ['apply_limits', 'dismiss'], model: 'large-1',
+      changes: [{ field: 'max_output_tokens', before: '32000', after: '64000' }],
+    }),
+    item(now, {
+      id: 'catalog_review:11', kind: 'catalog_review', hours: 30,
+      title: 'fake-a lists swift-latest, and no catalog model matches it.',
+      subject: { kind: 'vendor', name: 'fake-a' }, actions: ['open', 'dismiss'], vendor: 'fake-a', vendor_model: 'swift-latest',
+    }),
+    item(now, {
+      id: 'new_model:fake-a/nimbus-2', kind: 'new_model', hours: 2,
+      title: 'fake-a lists nimbus-2, a model this project does not use yet.',
+      subject: { kind: 'vendor', name: 'fake-a' }, actions: ['add_model', 'dismiss'], vendor: 'fake-a', vendor_model: 'nimbus-2',
+      price_confirmed: true, price_after: { input: 1, output: 4, source: 'catalog' },
+    }),
+    item(now, {
+      id: 'vendor_key:fake-c:1765800000', kind: 'vendor_key', hours: 3,
+      title: "fake-c has refused bobr's key since 14:02 UTC (HTTP 401, 12 calls).",
+      subject: { kind: 'vendor', name: 'fake-c' }, touches: [{ kind: 'vendor', name: 'fake-c' }], actions: ['open', 'dismiss'], vendor: 'fake-c',
+    }),
+    item(now, {
+      id: 'budget:fake-a-monthly:5c2e:1764547200', kind: 'budget', hours: 4,
+      title: 'The budget fake-a-monthly is at 82% of its limit with 16 days left.',
+      subject: { kind: 'budget', name: 'fake-a-monthly' }, touches: [{ kind: 'budget', name: 'fake-a-monthly' }], actions: ['open', 'dismiss'],
+    }),
+    item(now, {
+      id: 'thinking_level:support.classify:small-1:low', kind: 'thinking_level', hours: 6,
+      title: 'support.classify asks for thinking level low, which small-1 does not take. Calls are sent no thinking level instead.',
+      subject: op('support.classify'), touches: [op('support.classify'), { kind: 'model', name: 'small-1' }],
+      actions: ['fix_levels', 'dismiss'], model: 'small-1',
+    }),
+    item(now, {
+      id: 'alert:support-errors:all:1765810000', kind: 'alert', hours: 1.5,
+      title: 'The alert support-errors is firing since 14:05 UTC: error_rate for operation support.reply is 18%, above 5%.',
+      subject: { kind: 'alert', name: 'support-errors' }, touches: [op('support.reply')], actions: ['open', 'dismiss'],
+    }),
+    item(now, {
+      id: 'eval_gate:run-q2:small-2', kind: 'eval_gate', hours: 26,
+      title: 'The eval run run-q2 could not decide on small-2: about 40 more scored cases would settle it.',
+      subject: { kind: 'eval_run', name: 'run-q2' }, touches: [op('support.reply')], actions: ['open', 'dismiss'],
+    }),
+    item(now, {
+      id: 'judge_labels:tone:3', kind: 'judge_labels', hours: 50,
+      title: 'The judge tone needs 6 more labels before it can gate.',
+      subject: { kind: 'judge', name: 'tone' }, touches: [{ kind: 'judge', name: 'tone' }], actions: ['open', 'dismiss'],
+    }),
+    item(now, {
+      id: 'price_change:small-2:fake-b:7c1d2e3f4a5b', kind: 'price_change', hours: 48, state: 'auto_applied',
+      title: 'fake-b lowered the price of small-2: output $1.6 -> $1.2 per million tokens.',
+      subject: { kind: 'model', name: 'small-2' }, actions: ['undo'], vendor: 'fake-b', model: 'small-2', change_ids: [41],
+      price_before: { input: 0.4, output: 1.6 }, price_after: { input: 0.4, output: 1.2, source: 'catalog' },
+    }),
+    item(now, {
+      id: 'new_model:fake-b/embed-2', kind: 'new_model', hours: 72, state: 'auto_applied',
+      title: 'fake-b lists embed-2, a model this project does not use yet.',
+      subject: { kind: 'vendor', name: 'fake-b' }, actions: ['undo'], vendor: 'fake-b', vendor_model: 'embed-2', new_model: 'embed-2',
+      price_confirmed: false, change_ids: [42],
+    }),
+    item(now, {
+      id: 'family_move:4', kind: 'family_move', hours: 120, state: 'auto_applied',
+      title: 'swift moved from swift-2 to large-1 on its own.',
+      subject: { kind: 'family', name: 'swift' }, touches: [op('support.reply')], actions: ['undo'], change_ids: [43],
+    }),
+    item(now, {
+      id: 'price_drift:fake-a/mid-1:3', kind: 'price_drift', hours: 80, state: 'dismissed', resolved_by: 'ana@example.com',
+      title: "fake-a reports charging 14% more than bobr's price for mid-1 over the last 7 days.",
+      subject: { kind: 'model', name: 'mid-1' }, actions: [],
+    }),
+  ];
+}
+
+const err = (status: number, code: string, message: string) => ({ status, body: { error: { code, message } } });
+const WEEK = 7 * 24 * H;
+
+// inboxRoutes answers the list and dismiss from one store of its own, so each test starts fresh. A dismissed
+// item offers no actions; a restored one gets back the actions it had, as on the server.
+export function inboxRoutes(seed?: InboxItem[]): FixtureRoute[] {
+  const store = { items: seed ?? inboxItems(new Date()) };
+  const kept = new Map<string, InboxItem['actions']>(); // the actions of each dismissed item
+  const counts = () => {
+    const open = store.items.filter((i) => i.state === 'open');
+    const tally = (key: (i: InboxItem) => string) =>
+      open.reduce<Record<string, number>>((m, i) => ({ ...m, [key(i)]: (m[key(i)] ?? 0) + 1 }), {});
+    return {
+      open: open.length,
+      auto_applied: store.items.filter((i) => i.state === 'auto_applied' && Date.now() - Date.parse(i.updated_at) < WEEK).length,
+      dismissed: store.items.filter((i) => i.state === 'dismissed').length,
+      by_kind: tally((i) => i.kind), by_group: tally((i) => i.group),
+    };
+  };
+  return [
+    {
+      method: 'GET', path: '/admin/v1/inbox',
+      reply: (req: ApiRequest) => {
+        const state = req.query.get('state') ?? 'open';
+        const kinds = req.query.getAll('kind');
+        const limit = Number(req.query.get('limit') ?? 50);
+        const from = Number(req.query.get('cursor') ?? 0);
+        const all = store.items.filter((i) => i.state === state && (!kinds.length || kinds.includes(i.kind)))
+          .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+        const items = all.slice(from, from + limit);
+        return { body: { items, counts: counts(), next_cursor: from + limit < all.length ? String(from + limit) : '', unavailable: [] } };
+      },
+    },
+    {
+      method: 'POST', path: '/admin/v1/inbox/dismiss',
+      reply: (req: ApiRequest) => {
+        const { ids, undo } = JSON.parse(req.body ?? '{}') as { ids: string[]; undo?: boolean };
+        const [from, to] = undo ? ['dismissed', 'open'] as const : ['open', 'dismissed'] as const;
+        for (const id of ids) {
+          const it = store.items.find((i) => i.id === id);
+          if (!it) return err(404, 'not_found', `no inbox item "${id}"`);
+          if (it.state !== from) return err(409, 'conflict', `inbox item "${id}" is ${it.state}, not ${from}`);
+        }
+        const now = new Date().toISOString();
+        const items = ids.map((id) => {
+          const it = store.items.find((i) => i.id === id)!;
+          if (undo) {
+            Object.assign(it, { state: to, updated_at: now, resolved_by: undefined, actions: kept.get(id) ?? [] });
+          } else {
+            kept.set(id, it.actions);
+            Object.assign(it, { state: to, updated_at: now, resolved_by: 'ana@example.com', actions: [] });
+          }
+          return it;
+        });
+        return { body: { items } };
+      },
+    },
+  ];
+}
+
+export const fixtures: FixtureRoute[] = inboxRoutes();

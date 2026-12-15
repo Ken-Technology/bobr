@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Routing by hash: #/calls/abc?status=error is path "calls", rest ["abc"], query status=error.
-// An empty hash is #/spend.
+// An empty hash is #/inbox.
 import { useMemo, useSyncExternalStore } from 'react';
 
 export interface Route { path: string; rest: string[]; query: URLSearchParams }
@@ -19,7 +19,7 @@ export function parseHash(hash: string): Route {
   const h = hash.replace(/^#\/?/, '');
   const q = h.indexOf('?');
   const segments = (q < 0 ? h : h.slice(0, q)).split('/').filter(Boolean).map(decode);
-  return { path: segments[0] ?? 'spend', rest: segments.slice(1), query: new URLSearchParams(q < 0 ? '' : h.slice(q + 1)) };
+  return { path: segments[0] ?? 'inbox', rest: segments.slice(1), query: new URLSearchParams(q < 0 ? '' : h.slice(q + 1)) };
 }
 
 // A guard can hold a change of the address back, such as an editor with unsaved changes asking first.
