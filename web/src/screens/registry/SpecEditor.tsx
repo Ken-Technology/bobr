@@ -7,6 +7,7 @@ import { useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import type { ApiObject, NoChange, ObjectKind, WriteResult } from '../../api/types';
 import { Button, Field, Panel } from '../../ui/kit';
+import { NoteField } from '../../ui/NoteField';
 import { changeLines, headerProblem, NAME, TEMPLATES } from './registry';
 
 const CONFLICT = 'This object changed since you opened it. Close the editor and open it again to see the new version.';
@@ -124,10 +125,7 @@ export function SpecEditor({ kind, object, name: fixed, onClose, onSaved }: {
         <Field label="Spec" error={errors.spec} hint={object ? `Version ${object.version}` : 'The smallest spec the server accepts, to fill in'}>
           <textarea className="input mono rg-spec" rows={16} spellCheck={false} value={text} onChange={(e) => setText(e.target.value)} />
         </Field>
-        <Field label="Note (optional)" error={errors.reason}>
-          <input className="input" value={reason} autoComplete="off" placeholder="Why, for whoever reads the history"
-            onChange={(e) => setReason(e.target.value)} />
-        </Field>
+        <NoteField value={reason} onChange={setReason} error={errors.reason} />
         <Field label="On behalf of" error={errors.onBehalfOf} hint="Optional: the person or ticket you act for">
           <input className="input" value={onBehalfOf} autoComplete="off" onChange={(e) => setOnBehalfOf(e.target.value)} />
         </Field>

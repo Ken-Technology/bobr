@@ -7,6 +7,7 @@ import { type ReactElement, useMemo, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import type { NoChange, WriteResult } from '../../api/types';
 import { Button, Field } from '../../ui/kit';
+import { NoteField } from '../../ui/NoteField';
 import { changeLines, headerProblem } from './registry';
 
 const CONFLICT = 'This object changed since you opened it. Close the editor and open it again to see the new version.';
@@ -90,10 +91,7 @@ export function SaveBar({ name, version, before, built, onSaved }: {
 
   return (
     <div className="rg-form vf-save">
-      <Field label="Note (optional)" error={errors.reason}>
-        <input className="input" value={reason} autoComplete="off" placeholder="Why, for whoever reads the history"
-          onChange={(e) => setReason(e.target.value)} />
-      </Field>
+      <NoteField value={reason} onChange={setReason} error={errors.reason} />
       <Field label="On behalf of" error={errors.onBehalfOf} hint="Optional: the person or ticket you act for">
         <input className="input" value={onBehalfOf} autoComplete="off" onChange={(e) => setOnBehalfOf(e.target.value)} />
       </Field>
