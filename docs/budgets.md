@@ -403,7 +403,7 @@ The switch reads the counted spend: it starts once a bucket's counted spend reac
 
 ## Quotas
 
-A quota is a budget limited to one caller (the key or the person that made a call) or one tenant. `bobr quota set` writes one budget for each caller and tenant you name, all in one change set, so each has its own limit and its own bar on the budgets page. History lists the write as one entry, and one undo reverts all of it. Here two keys, `ci-bot` and `nightly-job`, get $50 a month each:
+A quota is a budget limited to one caller (the key or the person that made a call) or one tenant. `bobr quota set` writes one budget for each caller and tenant you name, all in one change set, so each has its own limit and its own bar on the budgets page. Either every budget is written or none is, and each budget's change in history carries the change set's id (`change_set`). Here two keys, `ci-bot` and `nightly-job`, get $50 a month each:
 
 ```sh
 bobr quota set --caller ci-bot --caller nightly-job --limit-usd 50 --window month --at-limit block --reason "a monthly cap per key"
