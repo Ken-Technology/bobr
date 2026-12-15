@@ -3963,6 +3963,38 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
 
+  /admin/v1/eval/judges/{name}:
+    parameters:
+      - name: name
+        in: path
+        required: true
+        description: The judge's name.
+        schema:
+          type: string
+    get:
+      operationId: getJudge
+      tags: [admin]
+      summary: Get a judge - whether its scores count, what it judges and who uses it
+      description: |
+        What a judge's page leads with. `trust` says whether its scores count toward a run's result and, if not,
+        why and how many held-out labels are still needed; `what` is its rubric's questions and choices and the
+        model, panel or runner that answers them; `used_by` names the suites whose scorers name it. `calibration`
+        is the same answer as `GET /admin/v1/eval/judges/{name}/calibration`, for the numbers.
+      x-bobr-role: read
+      responses:
+        "200":
+          description: The judge's overview.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JudgeOverview"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
   /admin/v1/eval/judges/{name}/calibration:
     parameters:
       - name: name
@@ -24163,6 +24195,104 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Calibration"
+    JudgeOverview:
+      type: object
+      description: |
+        What a judge's page leads with - whether its scores count and why (`trust`), what it judges (`what`), the
+        suites whose scorers name it (`used_by`), and its calibration answer for the numbers.
+      required: [judge, version, trust, what, used_by, calibration]
+      properties:
+        judge:
+          type: string
+        version:
+          type: integer
+          format: int64
+          description: The judge's current version.
+        trust:
+          $ref: "#/components/schemas/JudgeTrust"
+        what:
+          $ref: "#/components/schemas/JudgeWhat"
+        used_by:
+          type: array
+          description: The live suites with a scorer that names this judge, sorted.
+          items:
+            type: string
+        calibration:
+          $ref: "#/components/schemas/CalibrationAnswer"
+    JudgeTrust:
+      type: object
+      description: |
+        Whether a judge's scores count, why, and what is left to do. The numbers are the current version's
+        newest calibration's, even when a model change has made the status uncalibrated since.
+      required: [counts, status, labels, agreed, min_labels, kappa, min_kappa, labels_now, to_go]
+      properties:
+        counts:
+          type: boolean
+          description: The status is `gate`, so the judge's scores count toward a run's result.
+        status:
+          $ref: "#/components/schemas/JudgeStatus"
+        reason:
+          type: string
+          description: Why the status is what it is, as the calibration says it.
+        labels:
+          type: integer
+          description: The held-out labels the status rule compares with `min_labels` - the fewest of any criterion. 0 with no calibration.
+        agreed:
+          type: integer
+          description: Of `labels`, the ones where the judge chose what people chose, on that same criterion.
+        min_labels:
+          type: integer
+          description: The held-out labels each criterion needs, from the rubric's calibration bar (default 30).
+        kappa:
+          type: [number, "null"]
+          description: The lowest kappa lower bound of any criterion - the number held to `min_kappa`. Null with no calibration, or when a criterion has none.
+        min_kappa:
+          type: number
+          description: The kappa lower bound each criterion needs, from the rubric's calibration bar (default 0.6).
+        labels_now:
+          type: integer
+          description: The labelled examples in `labels.<rubric>` now, both label splits.
+        to_go:
+          type: integer
+          description: The held-out labels still needed - `min_labels` minus `labels`, at least 0.
+        calibrated_at:
+          type: string
+          format: date-time
+          description: When the newest calibration was taken.
+        run:
+          type: string
+          description: The newest calibration's run.
+    JudgeWhat:
+      type: object
+      description: What a judge judges, and the model, panel or runner that answers for it.
+      required: [rubric, rubric_version, criteria, kind, reasoning]
+      properties:
+        rubric:
+          type: string
+        rubric_version:
+          type: integer
+          format: int64
+        criteria:
+          type: array
+          description: The rubric's questions, each with its choices.
+          items:
+            $ref: "#/components/schemas/Criterion"
+        kind:
+          type: string
+          description: '"classify" grades one answer; "pairwise" compares two.'
+        model:
+          type: string
+        panel:
+          type: array
+          items:
+            type: string
+        runner:
+          type: string
+        thinking:
+          $ref: "#/components/schemas/ThinkingLevel"
+        reasoning:
+          type: boolean
+          description: The judge gives a short reason before each choice.
     LabelQueueList:
       type: object
       required: [queues]
