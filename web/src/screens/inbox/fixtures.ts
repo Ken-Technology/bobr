@@ -123,7 +123,7 @@ export function inboxItems(now: Date): InboxItem[] {
 const err = (status: number, code: string, message: string) => ({ status, body: { error: { code, message } } });
 const WEEK = 7 * 24 * H;
 
-// inboxRoutes answers the list and dismiss from one store of its own, so each test starts fresh. A dismissed
+// inboxRoutes answers the list, dismiss and act from one store of its own, so each test starts fresh. A dismissed
 // item offers no actions; a restored one gets back the actions it had, as on the server. One that was
 // dismissed before the store saw it comes back with Open and Dismiss, as the server's derived kinds do.
 export function inboxRoutes(seed?: InboxItem[]): FixtureRoute[] {
@@ -177,6 +177,32 @@ export function inboxRoutes(seed?: InboxItem[]): FixtureRoute[] {
           return it;
         });
         return { body: { items } };
+      },
+    },
+    {
+      // act applies an open item's action, or undoes an applied one, as the server does: an applied item lists
+      // undo (beside Review switch when it had it); an undone one lists nothing and never opens again.
+      method: 'POST', path: '/admin/v1/inbox/act',
+      reply: (req: ApiRequest) => {
+        const { id, action } = JSON.parse(req.body ?? '{}') as { id: string; action: string };
+        const it = store.items.find((i) => i.id === id);
+        if (!it) return err(404, 'not_found', `no inbox item "${id}"`);
+        const from = action === 'undo' ? ['applied', 'auto_applied'] : ['open'];
+        if (!(it.actions as string[]).includes(action) || !from.includes(it.state)) {
+          return err(409, 'conflict', `inbox item "${id}" is ${it.state} and does not offer ${action}`);
+        }
+        const now = new Date().toISOString();
+        if (action === 'undo') {
+          Object.assign(it, { state: 'undone', actions: [], updated_at: now, resolved_by: 'ana@example.com' });
+        } else {
+          const added = action === 'add_model' ? it.vendor_model : undefined;
+          Object.assign(it, {
+            state: 'applied', updated_at: now, resolved_by: 'ana@example.com', change_ids: [900 + store.items.indexOf(it)],
+            new_model: added ?? it.new_model,
+            actions: it.actions.includes('review_switch') ? ['review_switch', 'undo'] : ['undo'],
+          });
+        }
+        return { body: { item: it, changes: [], warnings: [] } };
       },
     },
   ];

@@ -7,6 +7,7 @@
 import { type ReactNode, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import { Button } from '../../ui/kit';
+import { ActButton } from './ActAction';
 import { openHref, openLabel, replaceHref } from './links';
 import type { InboxItem } from './types';
 
@@ -58,11 +59,11 @@ function DismissAction({ item, canChange, notify, done }: ActionProps) {
 }
 
 export const ACTIONS: Record<string, ActionButton | undefined> = {
-  apply_price: undefined,
-  follow_price: undefined,
-  add_model: undefined,
-  apply_limits: undefined,
-  undo: undefined,
+  apply_price: ActButton('apply_price'),
+  follow_price: ActButton('follow_price'),
+  add_model: ActButton('add_model'),
+  apply_limits: ActButton('apply_limits'),
+  undo: ActButton('undo'),
   open: OpenAction,
   review_switch: ReviewSwitch,
   dismiss: DismissAction,
