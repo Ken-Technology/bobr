@@ -38,6 +38,7 @@ var contractArgs = map[string][]string{
 	"set":    {"model", "small-1", "--patch", `{"price":{"input":2}}`, "--reason", "test"},
 	"delete": {"group", "billing", "--reason", "test"},
 	"revert": {"model", "small-1"},
+	"refs":   {"model", "small-1"},
 	// catalog show needs an identity, <lab>/<model>.
 	"catalog show": {"acme/swift-2"},
 	// model import needs a <lab>/<model> identity and plain vendor names.
