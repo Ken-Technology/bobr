@@ -217,7 +217,9 @@ function Table({ admin, keys, who, month, week, onRevoke, mine }: {
   const shown = show === 'revoked' ? revoked : show === 'all' ? live : live.filter((r) => r.kind === show);
   const failed = month.error !== undefined || week.error !== undefined;
   const folded = (month.data?.rows ?? []).some((r) => r.keys[0] === '_other') || (week.data?.rows ?? []).some((r) => r.keys[0] === '_other');
-  const reading = !keys && shown.length === 0 && (month.loading || week.loading);
+  // All and People list callers too: an empty one says nobody made calls only once both answers came.
+  const callers = show === 'all' || show === 'person';
+  const reading = callers && (month.loading || week.loading);
 
   const lines: ReactNode[] = [];
   if (month.data) lines.push(spendLine(month.data));
@@ -231,7 +233,7 @@ function Table({ admin, keys, who, month, week, onRevoke, mine }: {
         <Segmented<Show> label="Show" value={show} options={admin ? SHOW : SHOW.slice(0, 1)} onChange={setShow} />
       </div>
       <Card className="ky-card">
-        <DataTable label="Keys and agents" rows={shown} columns={columns} rowKey={(r) => r.id} sort={SORT} empty={reading ? 'Reading spend...' : !keys && failed ? 'Could not read the callers.' : EMPTY[show]} />
+        <DataTable label="Keys and agents" rows={shown} columns={columns} rowKey={(r) => r.id} sort={SORT} empty={reading ? 'Reading spend...' : callers && failed ? 'Could not read the callers.' : EMPTY[show]} />
       </Card>
       {failed && (
         <p className="ky-foot ky-failed">

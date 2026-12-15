@@ -30,6 +30,11 @@ const row = (name: string) => within(table()).getAllByRole('rowheader').find((h)
 const filter = (user: { click(e: Element): Promise<void> }, name: string) =>
   user.click(within(screen.getByRole('group', { name: 'Show' })).getByRole('button', { name }));
 
+// noCalls answers the spend queries: nobody made calls.
+const noCalls: FixtureRoute = {
+  method: 'POST', path: '/admin/v1/query', reply: () => ({ body: { columns: [], rows: [], totals: { keys: [], values: [] }, filters: [], source: 'raw', approximate: false } }),
+};
+
 // A whole key: "bobr_" and 40 base62 characters. Prefixes are 12 characters, then an ellipsis.
 const WHOLE_KEY = /bobr_[A-Za-z0-9]{40}/;
 
@@ -189,7 +194,7 @@ describe('keys', () => {
     // answer is set when the request reaches the route, which can be after the screen first says loading.
     let answer: ((r: { body: APIKey[] }) => void) | undefined;
     const slow: FixtureRoute = { method: 'GET', path: '/admin/v1/keys', reply: () => new Promise((r) => { answer = r; }) };
-    renderWithApp({ routes: [slow, ...keyFixtures()], hash: '#/keys' });
+    renderWithApp({ routes: [slow, noCalls, ...keyFixtures()], hash: '#/keys' });
     expect(await screen.findByText('Loading the keys...')).toBeTruthy();
     await waitFor(() => expect(answer).toBeDefined());
     expect(screen.getByText('Loading the keys...')).toBeTruthy(); // still loading while the request is held
@@ -204,7 +209,7 @@ describe('keys', () => {
       method: 'GET', path: '/admin/v1/keys',
       reply: () => (fail ? { status: 500, body: { error: { code: 'internal', message: 'the keys did not load' } } } : { body: [] }),
     };
-    const { user } = renderWithApp({ routes: [flaky, ...keyFixtures()], hash: '#/keys' });
+    const { user } = renderWithApp({ routes: [flaky, noCalls, ...keyFixtures()], hash: '#/keys' });
     expect(await screen.findByText('the keys did not load')).toBeTruthy();
     fail = false;
     await user.click(screen.getByRole('button', { name: 'Try again' }));

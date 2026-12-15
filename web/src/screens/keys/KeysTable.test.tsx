@@ -175,6 +175,42 @@ describe('keys and agents', () => {
     expect(screen.getByText(/Could not read spend\./)).toBeTruthy();
   });
 
+  it('says nobody made calls only once spend is read', async () => {
+    // A project with no live keys: an empty All or People list says nobody made calls only when the
+    // answers say so, not while they load and not when they fail.
+    const noKeys: FixtureRoute = { method: 'GET', path: '/admin/v1/keys', reply: () => ({ body: [] }) };
+    let release: (() => void) | undefined;
+    const held = new Promise<void>((r) => { release = r; });
+    let fail = false;
+    const query: FixtureRoute = {
+      method: 'POST', path: '/admin/v1/query',
+      reply: async (req, m) => {
+        await held;
+        return fail ? { status: 500, body: { error: { code: 'internal', message: 'no spend' } } } : answer([]).reply(req, m);
+      },
+    };
+    const { user } = await renderSettled({ routes: [noKeys, query, ...keyFixtures()], hash: '#/keys' });
+    expect(await screen.findByText('Reading spend...')).toBeTruthy();
+    expect(screen.queryByText(/nobody made calls/)).toBeNull();
+
+    fail = true;
+    release!();
+    expect(await screen.findByText('Could not read the callers.')).toBeTruthy();
+    expect(screen.getByText(/Could not read spend\./)).toBeTruthy();
+    expect(screen.queryByText(/nobody made calls/)).toBeNull();
+    const show = screen.getByRole('group', { name: 'Show' });
+    await user.click(within(show).getByRole('button', { name: 'People' }));
+    expect(screen.getByText('Could not read the callers.')).toBeTruthy();
+    // The keys are known: an empty key filter still says so.
+    await user.click(within(show).getByRole('button', { name: 'API keys' }));
+    expect(screen.getByText('No live API keys.')).toBeTruthy();
+
+    fail = false;
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await user.click(within(show).getByRole('button', { name: 'All' }));
+    expect(await screen.findByText('No live keys, and nobody made calls this month.')).toBeTruthy();
+  });
+
   it('does not know the spend of a key folded past the top 50, and says so', async () => {
     await renderSettled({ routes: [answer([['checkout-web', 40, 300], ['_other', 2, 10]]), ...keyFixtures()], hash: '#/keys' });
     expect(value('checkout-web', 'Spend this month')).toBe('$40.00');
