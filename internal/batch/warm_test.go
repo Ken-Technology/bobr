@@ -622,6 +622,42 @@ func TestWarmNoSyncEntryFails(t *testing.T) {
 	}
 }
 
+// The chunk's vendor's sync entry takes less input than the shared prompt (max_input_tokens), and the other vendor's
+// is excluded: the warm leaves the entry out as a live call does, sends nothing to either vendor, and fails
+// context_length, with the entry named in its row's left_out; the vendor batch is submitted.
+func TestWarmLeavesOutAnEntryTheInputIsOver(t *testing.T) {
+	h, b := newWarmSched(t, func(demo string) string {
+		entry := "        - vendor: fake-a\n          vendor_model: s1\n          lane: sync\n"
+		if strings.Count(demo, entry) != 1 {
+			t.Fatalf("the demo has no sync entry of fake-a on small-1:\n%s", demo)
+		}
+		return strings.Replace(demo, entry, entry+"          max_input_tokens: 1\n", 1)
+	})
+	job := h.start(t, onBatch, prefixRows("a", systemA, true, 50)...)
+	h.round(t)
+	if c := h.onlyChunk(t, job.ID); c.Vendor != "fake-a" || c.Lane != core.LaneBatch {
+		t.Fatalf("chunk %+v, want fake-a@batch", c)
+	}
+	if recs := h.a.Batches(); len(recs) != 1 {
+		t.Fatalf("%d vendor batches, want 1", len(recs))
+	}
+	if _, chats := warmChats(h.a.Requests()); len(chats) != 0 {
+		t.Errorf("fake-a received %d chat calls, want none: the prompt is over its sync entry", len(chats))
+	}
+	if got := b.Requests(); len(got) != 0 {
+		t.Errorf("fake-b received %d requests, want none: it is excluded", len(got))
+	}
+	es, ds := h.warmed(t, job.ID)
+	if len(es) != 1 || ds[0].Status != "error" || ds[0].ErrorKind != string(core.ErrContextLength) || ds[0].Vendor != "" {
+		t.Fatalf("warmed events %+v %+v, want one that failed context_length before any vendor", es, ds)
+	}
+	calls := h.syncCalls(t, job.ID)
+	if len(calls) != 1 || calls[0].Status != "refused" || calls[0].ErrorKind != core.ErrContextLength || calls[0].CallID != ds[0].CallID ||
+		!strings.Contains(calls[0].LeftOut, "fake-a s1 (max_input_tokens 1)") {
+		t.Fatalf("warm ledger rows %+v, want the warm's refused row naming fake-a's entry", calls)
+	}
+}
+
 // An operation whose answers the response cache keeps: the warm neither reads nor fills it (cache status off, as
 // a call that is not a chat), so every warm reaches the vendor.
 func TestWarmSkipsTheResponseCache(t *testing.T) {

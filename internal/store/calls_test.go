@@ -177,6 +177,7 @@ func TestCallsNewColumnsRoundTrip(t *testing.T) {
 	full.Payer, full.TenantKeyID, full.Privacy, full.PrivacyMet, full.Picked = core.PayerTenant, "tk-1", "zdr", true, "small-2"
 	full.Usage.UnitKind, full.Dimensions, full.SchemaMode = "page", 256, "json_schema"
 	full.ThinkingCaller = core.ThinkingNone
+	full.LeftOut = "left out for an input of about 3000 tokens: fake-a small-1 (max_input_tokens 2400)"
 
 	zero := callRow(core.NewID(), 1, "support.reply", t0)
 	zero.CacheStatus, zero.Lane, zero.Payer = "", "", ""

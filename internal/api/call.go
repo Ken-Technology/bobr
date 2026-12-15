@@ -4,6 +4,7 @@
 package api
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/sha256"
@@ -50,6 +51,11 @@ type CallInput struct {
 	// A usage returned with an error is recorded and priced, like a chat's.
 	Do   func(ctx context.Context, ad core.Adapter, t core.Target) (core.Usage, error)
 	Sink StreamSink // the chat answer is streamed to it; nil means it is not streamed
+	// ChatInput is the chat request a call Do makes sends, for step 3a's input estimate (max_input_tokens): a batch
+	// warm's, or the one the chat bridge builds for an evaluation through via chat. For a call of another type than
+	// chat, only the entries that serve it through chat (via chat) are checked. Call calls it once, and only when
+	// such an entry sets max_input_tokens. nil, or a nil answer, leaves out no entry. Unused when Request is set.
+	ChatInput func() *core.Request
 
 	Run          string            // X-Bobr-Run: the eval run or climb the call belongs to; "" for none
 	Prompt       string            // X-Bobr-Prompt: the prompt version the app rendered, passed to Parts.Prompts
@@ -141,6 +147,17 @@ type CallResult struct {
 
 	maxTokens map[string]int // core.CallEnd.MaxTokens: the max tokens each attempt sent, by row id
 	lastSent  *core.Request  // the chat request the last attempt sent, as its route entry shaped it; nil for none
+
+	// LeftOut is each route entry the call left out before routing because its input estimate was over the entry's
+	// max_input_tokens (leaveOut); nil for none. leftOut is the rows' note on them (core.CallRow.LeftOut), and
+	// overInput is set when they were the whole route: the call was refused and sent nothing.
+	LeftOut   []core.RouteVendor
+	leftOut   string
+	overInput bool
+
+	// lane is the lane whose answer this is when it is not the lane of the last row: callFlexFirst sets it to flex
+	// when the flex run's error stands over a sync run that left out every entry. "" for the last row's (servedLane).
+	lane string
 }
 
 // maxHops is the most bobr gateways a call may have passed through before this one.
@@ -207,7 +224,7 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 		res.Overhead = max(0, res.Overhead-res.RateWait) // rate limits: waiting for room is not bobr's own time
 		a.p.Observer.CallEnded(core.CallEnd{CallID: res.CallID, Project: project, Trace: res.Trace,
 			Resolved: res.Resolved, StartedAt: startedAt, EndedAt: a.p.Clock.Now(), FirstChunkAt: firstChunkAt, Rows: res.Rows,
-			MaxTokens: res.maxTokens})
+			MaxTokens: res.maxTokens, LeftOut: res.LeftOut})
 	}()
 	record := func(row core.CallRow) {
 		a.p.Ledger.Record(row)
@@ -336,6 +353,31 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 		record(row)
 		res.Response = &hit
 		return res
+	}
+
+	// 3a. max_input_tokens: a chat call leaves out of its route each entry whose limit its input estimate is over,
+	// before the rate limits, the cache plan and the routers see the route, as a resolver leaves out an entry for a
+	// static reason: the engine, a pool, a budget and the session pin see a shorter route. With no entry left, the
+	// call is refused 400 context_length and nothing is sent. A call Do makes is checked by the chat request it
+	// sends (ChatInput); for another type than chat, only at the entries that serve it through chat.
+	sized, viaChat := req, false
+	if sized == nil && in.ChatInput != nil {
+		if viaChat = in.Type != core.TypeChat; inputLimited(rs.Model.Route, viaChat) {
+			sized = in.ChatInput()
+		}
+	}
+	if sized != nil {
+		if route, out, n := leaveOut(rs.Model.Route, sized, viaChat); out != nil {
+			cp := *rs
+			cp.Model.Route = route
+			rs, res.Resolved = &cp, &cp
+			res.LeftOut, res.leftOut = out, leftOutNote(out, n)
+			if !slices.ContainsFunc(route, func(t core.Tier) bool { return len(t.Vendors) > 0 }) {
+				res.overInput = true
+				return stopped(&core.VendorError{Kind: core.ErrContextLength,
+					Message: fmt.Sprintf("bobr: the input is about %d tokens, over every route entry's max_input_tokens", n)})
+			}
+		}
 	}
 
 	// 3b. Rate limits: a gateway call the cache did not answer takes one request from each rate limit that counts
@@ -564,6 +606,159 @@ func inputTokens(req *core.Request) int {
 		count(m.Content)
 	}
 	return n / 4
+}
+
+// inputEstimate is the input a route entry's max_input_tokens is checked against: the bytes of the text the vendor
+// reads, divided by 4 and rounded up. It counts more than inputTokens, which budgets price with, so that a large
+// tool result or tool list is not missed: every part's text, each tool call's name and arguments, each tool's name,
+// description and schema, the response format's schema, and each request field bobr passes through (Extra). A part
+// bobr carries only as it came (Raw, with no text, image or document URL) counts all its JSON bytes, such as a
+// document with a text source, a search result or redacted thinking on /v1/messages, unless it is media sent as
+// base64 (rawMedia). Media count nothing, as an image or a document URL does. Thinking text passed back from earlier
+// turns counts, though some vendors drop it: an over-count, which only leaves out an entry sooner. It only adds
+// lengths, so it costs one pass over the parts, one small decode of a raw document part, and one search of a raw
+// part's bytes for a data URL.
+func inputEstimate(req *core.Request) int {
+	n := 0
+	count := func(parts []core.ContentPart) {
+		for _, p := range parts {
+			n += len(p.Text)
+			if p.Text == "" && p.ImageURL == "" && p.DocumentURL == "" && !rawMedia(p) {
+				n += len(p.Raw)
+			}
+		}
+	}
+	count(req.System)
+	for _, m := range req.Messages {
+		count(m.Content)
+		for _, tc := range m.ToolCalls {
+			n += len(tc.Name) + len(tc.Arguments)
+		}
+	}
+	for _, t := range req.Tools {
+		n += len(t.Name) + len(t.Description) + len(t.Schema)
+	}
+	if rf := req.ResponseFormat; rf != nil {
+		n += len(rf.Schema)
+	}
+	for _, v := range req.Extra {
+		n += len(v)
+	}
+	return (n + 3) / 4
+}
+
+// rawMedia reports whether inputEstimate leaves out a part's Raw: an image, an input_audio, file, video_url,
+// audio_url or input_video part (the last three of OpenAI-compatible vendors that take video and audio), a document
+// whose source is base64, or any part that holds a base64 data URL (hasBase64DataURL). A vendor reads such media as
+// far fewer tokens than its base64 bytes: 10 s of 16 kHz WAV is about 107,000 tokens by its bytes, against a few
+// hundred at a vendor, and a 1 MiB PDF about 350,000, against a few thousand a page. Counting them would leave out
+// every entry with a limit for an ordinary file.
+func rawMedia(p core.ContentPart) bool {
+	switch p.Type {
+	case core.PartImage, "input_audio", "file", "video_url", "audio_url", "input_video":
+		return true
+	case core.PartDocument:
+		var d struct {
+			Source struct {
+				Type string `json:"type"`
+			} `json:"source"`
+		}
+		if json.Unmarshal(p.Raw, &d) == nil && d.Source.Type == "base64" {
+			return true
+		}
+	}
+	return hasBase64DataURL(p.Raw)
+}
+
+// hasBase64DataURL reports whether raw, a part's JSON, holds a string that is a base64 data URL: "data:", a media
+// type of at most dataURLHead bytes with no quote or backslash, ";base64,", then the data. A data URL written inside
+// a string's text has its quote escaped, so it is text and is not one. It searches raw once, with no decode.
+func hasBase64DataURL(raw []byte) bool {
+	const open = `"data:`
+	for i := 0; ; {
+		j := bytes.Index(raw[i:], []byte(open))
+		if j < 0 {
+			return false
+		}
+		j += i
+		head := raw[j+len(open):]
+		head = head[:min(len(head), dataURLHead)]
+		if k := bytes.IndexByte(head, ','); k >= 0 && (j == 0 || raw[j-1] != '\\') &&
+			bytes.HasSuffix(head[:k], []byte(";base64")) && !bytes.ContainsAny(head[:k], "\"\\") {
+			return true
+		}
+		i = j + len(open)
+	}
+}
+
+// dataURLHead is the longest media type, with its parameters, hasBase64DataURL reads before the comma of a data URL.
+const dataURLHead = 256
+
+// leaveOut is route without each entry whose max_input_tokens the input estimate of req is over
+// (core.RouteVendor.OverInput), those entries, and the estimate. With viaChat, req is the chat request a call of
+// another type sends through chat, and only the entries that serve it so (via chat) are checked. A tier left with no
+// entry stays, empty and with no pool, so tier numbers hold; the slices are new, and route's are never written. With
+// no entry over the estimate it is route itself and nil; with no checked entry that sets max_input_tokens it costs
+// one nil check per entry, and the estimate is not made.
+func leaveOut(route []core.Tier, req *core.Request, viaChat bool) (kept []core.Tier, out []core.RouteVendor, n int) {
+	if !inputLimited(route, viaChat) {
+		return route, nil, 0
+	}
+	n = inputEstimate(req)
+	kept = make([]core.Tier, len(route))
+	for i, t := range route {
+		var vs []core.RouteVendor
+		for _, rv := range t.Vendors {
+			if inputChecked(rv, viaChat) && rv.OverInput(n) {
+				out = append(out, rv)
+			} else {
+				vs = append(vs, rv)
+			}
+		}
+		if len(vs) > 0 {
+			kept[i] = core.Tier{Vendors: vs, Pool: t.Pool}
+		}
+	}
+	if out == nil {
+		return route, nil, n
+	}
+	return kept, out, n
+}
+
+// inputLimited reports whether an entry of route that leaveOut checks (inputChecked) sets max_input_tokens.
+func inputLimited(route []core.Tier, viaChat bool) bool {
+	for _, t := range route {
+		for _, rv := range t.Vendors {
+			if rv.MaxInputTokens != nil && inputChecked(rv, viaChat) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// inputChecked reports whether leaveOut checks rv: every entry for a chat call, else (viaChat) an entry that serves
+// the call through chat.
+func inputChecked(rv core.RouteVendor, viaChat bool) bool {
+	return !viaChat || rv.Via == core.TypeChat
+}
+
+// leftOutNote is the rows' note (core.CallRow.LeftOut) on the entries out a call left out for an input estimate of
+// n: each entry's vendor, vendor model, tenant key when it runs on one, and limit, cut to 500 characters.
+func leftOutNote(out []core.RouteVendor, n int) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "left out for an input of about %d tokens:", n)
+	for i, rv := range out {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		fmt.Fprintf(&b, " %s %s", rv.Vendor, rv.VendorModel)
+		if rv.Credential != "" {
+			fmt.Fprintf(&b, " on tenant key %s", rv.Credential)
+		}
+		fmt.Fprintf(&b, " (max_input_tokens %d)", *rv.MaxInputTokens)
+	}
+	return cutRunes(b.String(), 500)
 }
 
 // attempt makes one attempt at t through do: it finds the adapter, opens the
@@ -854,6 +1049,7 @@ func (a *API) baseRow(res *CallResult, in CallInput) core.CallRow {
 		Run: in.Run, Lane: cmp.Or(in.Lane, core.LaneSync), JobID: in.JobID, Payer: core.PayerOperator,
 		TraceID: res.Trace.TraceID, ParentSpanID: res.Trace.ParentID, SessionID: in.Session, Caller: in.Principal.Name,
 		Dimensions: in.Dimensions, Variant: in.Variant, VariantForced: in.Variant != "", Stream: in.Sink != nil,
+		LeftOut: res.leftOut,
 	}
 	if in.AttemptBase > 0 {
 		row.ID = core.NewID() // an earlier run wrote the row whose id is the call id

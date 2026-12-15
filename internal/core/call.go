@@ -129,6 +129,10 @@ type CallRow struct {
 	// replaced it; ThinkingAsked is the level the attempt ran with: its route entry's reasoning when set, else the
 	// call's. "" when the request asked none.
 	ThinkingCaller ThinkingLevel `json:"thinking_caller,omitempty"`
+	// LeftOut names each route entry the call left out before routing because its input estimate was over the
+	// entry's max_input_tokens, with the estimate and the limit: bobr's own text, which holds no request text, so a
+	// sensitive row keeps it. Every row of the call's run carries it; "" when no entry was left out.
+	LeftOut string `json:"left_out,omitempty"`
 }
 
 // Sent reports whether the row made a vendor request: every row except a refused one, and one bobr stopped

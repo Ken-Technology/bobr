@@ -83,6 +83,7 @@ var wantSchema = map[string][]string{
 		"privacy text NO", "privacy_met boolean NO", "picked text NO",
 		"unit_kind text NO", "dimensions integer NO", "schema_mode text NO",
 		"thinking_caller text NO", // 0002
+		"left_out text NO",        // 0005
 		// adapters: 0800
 		"facts jsonb NO", "units_counted boolean NO", "audio_input_tokens bigint NO", "image_input_tokens bigint NO",
 		"audio_output_tokens bigint NO", "image_output_tokens bigint NO",

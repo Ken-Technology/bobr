@@ -40,6 +40,17 @@ func CanReserve(route []Tier) bool {
 	return live >= 2
 }
 
+// FirstTier is the index of route's first tier with a vendor, the tier a call tries first: a tier a call's input left
+// with no entry (max_input_tokens) is passed over. 0 when none has one.
+func FirstTier(route []Tier) int {
+	for i, tier := range route {
+		if len(tier.Vendors) > 0 {
+			return i
+		}
+	}
+	return 0
+}
+
 // LastTier is the index of route's last tier with a vendor, the tier a reserve keeps time for; 0 when none has one.
 func LastTier(route []Tier) int {
 	last := len(route) - 1

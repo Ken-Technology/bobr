@@ -611,7 +611,10 @@ describe('call panel details', () => {
     variant: 'b', prompt_name: 'reply', prompt_version: 8,
     usage: { ...NO_TOKENS, input_tokens: 900, cache_write_tokens: 1000, cache_write_long_tokens: 500, output_tokens: 40, raw: { prompt_tokens: 2400 } },
   });
-  const R1 = row({ id: '0193a1b2-0000-7000-8000-0000000000e1', call_id: '0193a1b2-0000-7000-8000-0000000000e1', status: 'refused', error_kind: 'limited', cost_usd: 0, latency_ms: 0 });
+  const R1 = row({
+    id: '0193a1b2-0000-7000-8000-0000000000e1', call_id: '0193a1b2-0000-7000-8000-0000000000e1', status: 'refused', error_kind: 'limited', cost_usd: 0, latency_ms: 0,
+    left_out: 'left out for an input of about 500 tokens: fake-a small-1 (max_input_tokens 300)',
+  });
   const HTML = '<img src=x onerror=alert(1)> <a href="https://example.com">see</a>';
   const capture = {
     request: JSON.stringify({
@@ -647,6 +650,7 @@ describe('call panel details', () => {
     expect(screen.getByText('Tool result')).toBeTruthy();
     expect(screen.getByText('Cut at 20,000 characters.')).toBeTruthy();
     expect(screen.queryByText('Cut to the capture size limit: the start was kept.')).toBeNull();
+    expect(screen.queryByText('Left out')).toBeNull();
   });
 
   it('renders captured text as text, never as markup or a link', async () => {
@@ -663,6 +667,7 @@ describe('call panel details', () => {
     expect(screen.getByText('No text was kept')).toBeTruthy();
     expect(screen.getByText("The call was refused: Over bobr's limit.")).toBeTruthy();
     expect(screen.queryByText('Capture was off for this call.')).toBeNull();
+    expect(screen.getByText('left out for an input of about 500 tokens: fake-a small-1 (max_input_tokens 300)')).toBeTruthy();
   });
 
   // The gateway keeps text only for an answer: a failed call's note says how it ended, not that capture was off.

@@ -221,10 +221,13 @@ func warmOne(ctx, wctx context.Context, t *Tick, job *core.BatchJob, ch *core.Ba
 			}
 			return core.Usage{}, err
 		},
-		Lane:    core.LaneSync,
-		JobID:   job.ID,
-		CallID:  core.NewID(),
-		Variant: variant,
+		// The prepared request's input, for each sync entry's max_input_tokens: a chunk vendor's entry the prompt is
+		// over is left out, so with the other vendors excluded the warm sends nothing and fails context_length.
+		ChatInput: func() *core.Request { return &req },
+		Lane:      core.LaneSync,
+		JobID:     job.ID,
+		CallID:    core.NewID(),
+		Variant:   variant,
 	}
 	d.CallID = in.CallID
 	res := t.API.Call(WithRouteHint(registry.WithoutRegistering(wctx), ch.Vendor, excluded), in)

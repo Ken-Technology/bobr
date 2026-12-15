@@ -35,7 +35,7 @@ const callColumns = `id, call_id, attempt, project, started_at, operation, grp, 
 	cache_reason, cache_hit_of, saved_usd, cache_plan_id, budget_action, budget_name, lane, job_id,
 	run, variant_forced, experiment, family, catalog_model, trace_id, parent_span_id, session_id, caller,
 	payer, tenant_key_id, privacy, privacy_met, picked, unit_kind, dimensions, schema_mode, thinking_caller,
-	facts, units_counted, audio_input_tokens, image_input_tokens, audio_output_tokens, image_output_tokens`
+	facts, units_counted, audio_input_tokens, image_input_tokens, audio_output_tokens, image_output_tokens, left_out`
 
 // hasCaptureRead is has_capture as every query reads it: true only while the capture can be read. The
 // pipeline sets has_capture when it queues a capture, which may then fail to be stored, and a capture is
@@ -96,7 +96,8 @@ func callArgs(r core.CallRow) []any {
 		text(r.CatalogModel), indexed(r.TraceID), text(r.ParentSpanID), text(r.SessionID), text(r.Caller),
 		text(cmp.Or(r.Payer, core.PayerOperator)), indexed(r.TenantKeyID), text(r.Privacy), r.PrivacyMet, text(r.Picked),
 		text(u.UnitKind), dimensions, text(r.SchemaMode), text(string(r.ThinkingCaller)),
-		factsJSON(u.Facts, text), u.UnitsCounted, u.AudioInputTokens, u.ImageInputTokens, u.AudioOutputTokens, u.ImageOutputTokens}
+		factsJSON(u.Facts, text), u.UnitsCounted, u.AudioInputTokens, u.ImageInputTokens, u.AudioOutputTokens, u.ImageOutputTokens,
+		text(r.LeftOut)}
 }
 
 // cleanText is s as a text column of a ledger row stores it: invalid bytes become U+FFFD, and NULs are dropped.
@@ -151,7 +152,7 @@ func scanCall(row pgx.Row) (core.CallRow, error) {
 		&r.CacheReason, &r.CacheHitOf, &r.SavedUSD, &r.CachePlanID, &r.BudgetAction, &r.BudgetName, &r.Lane, &r.JobID,
 		&r.Run, &r.VariantForced, &r.Experiment, &r.Family, &r.CatalogModel, &r.TraceID, &r.ParentSpanID, &r.SessionID, &r.Caller,
 		&r.Payer, &r.TenantKeyID, &r.Privacy, &r.PrivacyMet, &r.Picked, &u.UnitKind, &r.Dimensions, &r.SchemaMode, &caller,
-		&facts, &u.UnitsCounted, &u.AudioInputTokens, &u.ImageInputTokens, &u.AudioOutputTokens, &u.ImageOutputTokens)
+		&facts, &u.UnitsCounted, &u.AudioInputTokens, &u.ImageInputTokens, &u.AudioOutputTokens, &u.ImageOutputTokens, &r.LeftOut)
 	r.Type, r.ErrorKind, r.CostSource = core.OperationType(typ), core.ErrorKind(errorKind), core.CostSource(costSource)
 	r.CacheStatus = core.CacheStatus(cacheStatus)
 	r.ThinkingAsked, r.ThinkingSent, r.ThinkingCaller = core.ThinkingLevel(asked), core.ThinkingLevel(sent), core.ThinkingLevel(caller)

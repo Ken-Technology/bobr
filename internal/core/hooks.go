@@ -299,6 +299,9 @@ type CallEnd struct {
 	// MaxTokens is the max tokens each attempt sent, after its route entry's cap, by row id; a row that sent
 	// none, or no chat request, is absent. nil when not known, as on a replay.
 	MaxTokens map[string]int
+	// LeftOut is each route entry the call left out before routing because its input estimate was over the entry's
+	// max_input_tokens (RouteVendor.OverInput); nil for none.
+	LeftOut []RouteVendor
 }
 
 // CallObserver hears about every call once, after its last row. CallEnded must return at once:

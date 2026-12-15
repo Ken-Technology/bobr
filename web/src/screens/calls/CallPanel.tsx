@@ -270,6 +270,7 @@ function Detail({ id, attempts, traceUrl }: { id: string; attempts: CallRow[]; t
       </div>
       <h3 className="ps-h">Attempts</h3>
       <div className="att">{attempts.map((a, i) => <Attempt key={a.id || i} a={a} />)}</div>
+      {last.left_out && <Note icon="info" title="Left out">{last.left_out}</Note>}
       <h3 className="ps-h">Tokens</h3>
       <Tokens a={last} />
       <MediaFacts a={last} />

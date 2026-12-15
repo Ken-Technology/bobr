@@ -20,9 +20,12 @@ import (
 //  2. With no header, a call runs on flex first when its deadline is at least the operation's flex.min_deadline_ms,
 //     its model's route has a flex entry, and the deadline is longer than the sync lane's p95 latency plus 1 s.
 //  3. The flex run gets the deadline minus the sync p95 and that 1 s. When it fails busy (rate_limit, limited,
-//     unavailable, circuit_open, timeout or privacy), or the flex lane cannot resolve it, and at least the sync p95
-//     is left, the same call continues on sync with the time left.
-//  4. A forced flex never continues on sync. The answer's X-Bobr-Lane is the lane of the call's last row.
+//     unavailable, circuit_open, timeout or privacy), or the flex lane cannot resolve it, or its input is over every
+//     flex entry's max_input_tokens, and at least the sync p95 is left, the same call continues on sync with the time
+//     left. When the input is over every sync entry's max_input_tokens instead, the flex run's error is the answer,
+//     unless the flex lane refused the call before resolving it: then the sync lane's context_length is.
+//  4. A forced flex never continues on sync. The answer's X-Bobr-Lane is the lane whose answer it is: the lane of the
+//     call's last row, or flex when the flex run's error stands over a sync run that sent nothing.
 //  5. The rate limits count the call once, whatever lane serves it: the first run that reaches them. A rate
 //     limit's refusal is the call's answer, except when the flex run was refused only for its share of the deadline:
 //     the wait it needed is longer than that share. The call then continues on sync, which takes from the limits
@@ -69,7 +72,7 @@ func (a *API) callFlexFirst(ctx context.Context, in CallInput, lane string) *Cal
 	first := a.Call(ctx, fin)
 	left := ms(in.DeadlineMS) - time.Since(start)
 	onSync := first.Err != nil && (flexFallback(first.Err) || first.Resolved == nil && errors.Is(first.Err, core.ErrInvalid) ||
-		shareRateRefused(first, share, left))
+		shareRateRefused(first, share, left) || first.overInput)
 	if !onSync || left < p95 {
 		return first
 	}
@@ -83,6 +86,14 @@ func (a *API) callFlexFirst(ctx context.Context, in CallInput, lane string) *Cal
 	second.Rows = append(first.Rows[:len(first.Rows):len(first.Rows)], second.Rows...)
 	second.CostUSD = round9(first.CostUSD + second.CostUSD) // the answer's cost includes every billed attempt
 	second.FellBack = true
+	if second.overInput && !first.overInput && first.Resolved != nil {
+		// The sync lane has no entry for the input's size, and flex resolved the call: a busy flex vendor or its share
+		// of a rate limit might take it later, so the flex run's failure stands, as when no sync run is left. A flex
+		// refusal before resolution (a privacy requirement, a tenant key, a pick with no flex entry) comes back on
+		// every call: the sync lane's context_length is the answer.
+		second.Err, second.Vendor, second.Budget, second.accountRefused = first.Err, first.Vendor, first.Budget, first.accountRefused
+		second.lane = core.LaneFlex
+	}
 	if first.counted {
 		second.RateWait, second.RateLimit, second.counted = first.RateWait, first.RateLimit, true
 	}
@@ -197,8 +208,12 @@ func shareRateRefused(res *CallResult, share, left time.Duration) bool {
 		rf.RetryAfter > share && rf.RetryAfter <= left
 }
 
-// servedLane is the lane of the call's last row: "flex" or "sync".
+// servedLane is the lane whose answer res is: res.lane when callFlexFirst set it, else the lane of the call's last
+// row: "flex" or "sync".
 func servedLane(res *CallResult) string {
+	if res.lane != "" {
+		return res.lane
+	}
 	if n := len(res.Rows); n > 0 && res.Rows[n-1].Lane != "" {
 		return res.Rows[n-1].Lane
 	}

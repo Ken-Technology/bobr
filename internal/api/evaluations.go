@@ -90,6 +90,10 @@ func (a *API) evaluations(w http.ResponseWriter, r *http.Request) {
 		out, won = resp, t
 		return resp.Usage, nil
 	}
+	in.ChatInput = func() *core.Request { // the chat request a via chat entry sends, for its max_input_tokens
+		chat, _ := bridge.EvalChat(req) // nil when the schema cannot be built: the attempt refuses it
+		return chat
+	}
 	in.Capture = func() (request, response []byte) {
 		answer, _ := json.Marshal(struct {
 			Verdicts []core.EvalVerdict `json:"verdicts"`

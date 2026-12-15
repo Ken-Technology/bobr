@@ -392,7 +392,28 @@ func (r *chunkRun) decide(ctx context.Context, row core.BatchRow, res *api.CallR
 			exclude = append(exclude, k)
 		}
 	}
+	// A target the call left out for the input's size (api.CallResult.LeftOut) cannot take the row either, unless
+	// another entry of it stayed in the call's route. A call that left out every entry sent nothing: its kind,
+	// context_length, moves on, so the row goes back to queued for another lane, or fails with no target left.
+	for _, rv := range res.LeftOut {
+		k := core.TargetKey{Vendor: rv.Vendor, VendorModel: rv.VendorModel, Lane: rv.LaneOf()}.String()
+		if !slices.Contains(exclude, k) && !inRoute(res.Resolved, k) {
+			exclude = append(exclude, k)
+		}
+	}
 	return r.requeue(ctx, row, placed, kind, msg, exclude)
+}
+
+// inRoute reports whether an entry of res's route is the target k (core.TargetKey.String()).
+func inRoute(res *core.Resolved, k string) bool {
+	for _, tier := range res.Model.Route {
+		for _, rv := range tier.Vendors {
+			if (core.TargetKey{Vendor: rv.Vendor, VendorModel: rv.VendorModel, Lane: rv.LaneOf()}).String() == k {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // requeue sends a row with placed attempts (placements) back to queued with exclude added to its excluded

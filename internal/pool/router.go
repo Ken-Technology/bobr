@@ -76,11 +76,13 @@ func (r *router) Do(ctx context.Context, snap *core.Snapshot, res *core.Resolved
 	if !hasPool(res.Model.Route) {
 		return r.inner.Do(ctx, snap, res, h, send, onAttempt)
 	}
+	// The first and last tiers with a vendor: a tier the call's input left empty (max_input_tokens) changes neither.
 	var queue time.Duration // what the call may still wait for a free slot, over all its runs
-	if first := res.Model.Route[0].Pool; first != nil {
-		queue = time.Duration(first.QueueMS) * time.Millisecond
+	first := core.FirstTier(res.Model.Route)
+	if pool := res.Model.Route[first].Pool; pool != nil {
+		queue = time.Duration(pool.QueueMS) * time.Millisecond
 	}
-	if dl, ok := ctx.Deadline(); ok && h.Reserve > 0 && len(res.Model.Route) > 1 {
+	if dl, ok := ctx.Deadline(); ok && h.Reserve > 0 && core.LastTier(res.Model.Route) > first {
 		queue = min(queue, time.Until(dl.Add(-h.Reserve))) // waiting past the reserve would eat the last tier's time
 	}
 	var members map[entry]*member
@@ -208,7 +210,8 @@ func (p *Pool) plan(ctx context.Context, snap *core.Snapshot, res *core.Resolved
 		}
 	})
 	tr.early = beforeLast(rt, tiers)
-	out, full := p.take(ctx, queueKey(tiers[0]), until, rt, tiers, tr)
+	first := core.FirstTier(rt)
+	out, full := p.take(ctx, queueKey(tiers[first]), until, rt, first, tiers, tr)
 	narrowed := false
 	for i := range out {
 		switch {
@@ -399,7 +402,8 @@ func queueKey(ms []*member) string {
 	return strings.Join(slices.Compact(keys), "\x01")
 }
 
-// take builds the route copy of one run of a call. When the first tier is a pool, its free slots go first
+// take builds the route copy of one run of a call. When the first tier with a vendor, rt[first], is a pool (a tier
+// the call's input left empty is passed over), its free slots go first
 // come, first served: a call whose turn has not come (the slots free now, less those reserved, are no more
 // than the calls queued before it) joins the queue of its members (key), at its back, or at its front for a
 // run that tr marks front, and waits for a slot to free or a cool-down to end, until until and never past
@@ -411,7 +415,7 @@ func queueKey(ms []*member) string {
 // A call that goes on with the pool's first tier reserves one of its slots, in tr, until the run's first
 // attempt: calls planned at the same moment, or woken by the same free slot, then see each other, instead
 // of all taking one slot the gate then refuses to all but one.
-func (p *Pool) take(ctx context.Context, key string, until time.Time, rt []core.Tier, tiers [][]*member, tr *tracker) (out []core.Tier, full []bool) {
+func (p *Pool) take(ctx context.Context, key string, until time.Time, rt []core.Tier, first int, tiers [][]*member, tr *tracker) (out []core.Tier, full []bool) {
 	me := &waiter{}
 	queued := false
 	defer func() {
@@ -425,7 +429,7 @@ func (p *Pool) take(ctx context.Context, key string, until time.Time, rt []core.
 		p.locked(func() {
 			now := p.now()
 			wake = time.Until(until)
-			if rt[0].Pool != nil {
+			if rt[first].Pool != nil {
 				q := p.queues[key]
 				ahead := 0
 				if q != nil {
@@ -434,7 +438,7 @@ func (p *Pool) take(ctx context.Context, key string, until time.Time, rt []core.
 						ahead = i
 					}
 				}
-				room, slots, cool, allCool := roomLocked(rt[0], tiers[0], now)
+				room, slots, cool, allCool := roomLocked(rt[first], tiers[first], now)
 				room -= p.reserved[key]
 				if allCool && (cool >= wake || pastDeadline(ctx, cool)) {
 					// The cool-down outlasts the call's wait or its deadline: waiting would only hold the call
@@ -447,7 +451,7 @@ func (p *Pool) take(ctx context.Context, key string, until time.Time, rt []core.
 				if room <= ahead && wake > 0 && ctx.Err() == nil && (queued || allCool || ahead < 4*slots) {
 					if !queued {
 						if q == nil {
-							q = &queue{members: tiers[0], freed: make(chan struct{})}
+							q = &queue{members: tiers[first], freed: make(chan struct{})}
 							p.queues[key] = q
 						}
 						if tr.front {
@@ -456,7 +460,7 @@ func (p *Pool) take(ctx context.Context, key string, until time.Time, rt []core.
 							q.waiters, queued = append(q.waiters, me), true
 						}
 					}
-					for _, m := range tiers[0] {
+					for _, m := range tiers[first] {
 						m.lastUsed = now
 					}
 					freed = q.freed
@@ -468,7 +472,7 @@ func (p *Pool) take(ctx context.Context, key string, until time.Time, rt []core.
 				queued = false
 			}
 			out, full = buildLocked(rt, tiers, now)
-			if rt[0].Pool != nil && !full[0] && tr.key == "" {
+			if rt[first].Pool != nil && !full[first] && tr.key == "" {
 				p.reserved[key]++
 				tr.key = key
 			}
