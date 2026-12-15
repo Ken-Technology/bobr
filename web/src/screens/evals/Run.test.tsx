@@ -58,7 +58,7 @@ describe('a run: the order of its sections', () => {
     const numbers = await screen.findByRole('heading', { name: 'The numbers' });
     const candidates = await screen.findByRole('heading', { name: 'Candidates' });
     const diff = await screen.findByRole('heading', { name: 'Diff' });
-    const facts = document.querySelector('.ev-facts')!;
+    const facts = screen.getByRole('region', { name: 'What was tested' });
     const cases = screen.getByRole('heading', { name: 'Cases' });
     expect(before(facts, cases)).toBe(true);
     expect(before(cases, numbers)).toBe(true);
@@ -152,13 +152,13 @@ describe('a run: what the split keeps', () => {
   });
 
   // A server that answers verdicts and what was tested must not break the page before the sections that
-  // draw them land: the facts, the cases and the numbers are all still there.
+  // draw them land: what was tested, the cases and the numbers are all still there.
   it('draws the page whole for a run whose detail carries verdicts and what it tested', async () => {
     await withParts('run-q2', [verdict], tested, async () => {
       at('#/evals/runs/run-q2');
       expect(await screen.findByRole('heading', { name: 'Candidates' })).toBeTruthy();
       expect(screen.getByRole('heading', { name: 'Cases' })).toBeTruthy();
-      expect(screen.getByText('split dev')).toBeTruthy();
+      expect(screen.getByRole('region', { name: 'What was tested' })).toBeTruthy();
       expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
     });
   });
