@@ -100,7 +100,7 @@ The CLI writes these codes itself, for failures that are not an answer from bobr
 | `config` | 3 | no usable connection: the config file, a URL that is not `http://` or `https://`, `BOBR_URL` without `BOBR_KEY`, no key at all, `HOME` |
 | `unreachable` | 4 | no answer from bobr |
 | `local` | 1 | a local step failed: standard input, a file to read, printing, saving |
-| `unsupported` | 5 | bobr answered without doing what an argument asked, as a server older than the argument does: `bobr eval list --tenant` against a server before v0.2.8; upgrade the server |
+| `unsupported` | 5 | bobr answered without doing what an argument asked, as a server older than the argument does: `bobr eval list --tenant` against a server before v0.2.8, or `bobr eval list --operation` against a server older than the operation filter; upgrade the server |
 | `http` | 3, 5 or 6 | an error answer whose body is not JSON, usually from a proxy in front of bobr or a `BOBR_URL` that points at another server |
 
 Every other code comes from bobr: `unauthorized` (401, exit 3); `forbidden` (403), `not_found` (404), `invalid` (400, 413), `conflict` (409) and `check_failed` (409), exit 5; `internal` (500) and `unavailable` (503), exit 6; and `no_change` (200, exit 0). The [CLI page](../cli.md) has the full output contract.
