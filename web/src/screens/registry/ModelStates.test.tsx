@@ -65,4 +65,47 @@ describe('model upstream states', () => {
     expect(rowOf('small-1').querySelector('.rg-sub')!.textContent).toBe('chat · fake-b → fake-a · $0.20 in, $0.80 out');
     expect(screen.queryByRole('alert')).toBeNull();
   });
+
+  it('colours a state that needs a look, and leaves up to date plain', async () => {
+    renderWithApp({ hash: '#/models', routes: [...upstreamModelRoutes(), ...registry] });
+    await screen.findByText('Newer version');
+    expect(within(rowOf('small-1')).getByText('Newer version').className).toBe('pill vi');
+    expect(within(rowOf('large-1')).getByText('Price changed').className).toBe('pill am');
+    expect(within(rowOf('mid-1')).getByText(/^Retiring /).className).toBe('pill am');
+    expect(within(rowOf('small-2')).getByText('Up to date').className).toBe('faint');
+  });
+
+  it('reads the states once for the whole list', async () => {
+    const { calls } = renderWithApp({ hash: '#/models', routes: [...upstreamModelRoutes(), ...registry] });
+    await screen.findByText('Newer version');
+    expect(calls.filter((c) => c.path === '/admin/v1/upstream/models')).toHaveLength(1);
+  });
+
+  it('links an up to date model to nothing', async () => {
+    renderWithApp({ hash: '#/models/small-2', routes: [...upstreamModelRoutes(), ...registry] });
+    const word = await screen.findByText('Up to date');
+    const row = word.closest('div') as HTMLElement;
+    expect(within(row).getByText('Upstream')).toBeTruthy();
+    expect(within(row).queryByRole('link')).toBeNull();
+  });
+
+  it('keeps the model page whole when the route fails', async () => {
+    let answered = false;
+    const down: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/upstream/models',
+      reply: () => {
+        answered = true;
+        return { status: 404, body: { error: { code: 'not_found', message: 'no such route' } } };
+      },
+    };
+    renderWithApp({ hash: '#/models/small-1', routes: [down, ...registry] });
+    await screen.findByText('Types');
+    await waitFor(() => expect(answered).toBe(true));
+    await act(async () => {});
+    expect(screen.queryByText('Upstream')).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Open in inbox' })).toBeNull();
+    expect(screen.getByText('Version')).toBeTruthy();
+    // the registry's test routes answer no live load, which says so on its own; nothing says the upstream read failed
+    expect(screen.queryAllByRole('alert').filter((a) => a.textContent?.includes('no such route'))).toEqual([]);
+  });
 });
