@@ -4,8 +4,10 @@
 package eval_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -146,5 +148,61 @@ func TestJudgeDisagreements(t *testing.T) {
 		if !strings.Contains(printedOut, line) {
 			t.Errorf("bobr judge disagreements printed\n%s\nwant a line holding %q", printedOut, line)
 		}
+	}
+}
+
+// TestJudgeDisagreementsAfterANewJudgeVersion: a new version of the judge has no calibration, so the route reads
+// the newest calibration of an earlier version and names the version it measured; a calibration of the new
+// version then takes over. Each example's result is the calibration run's result of its case. Reading changes
+// nothing: the calibration answer bobr judge status prints stays the same, and no judge_status row is written.
+func TestJudgeDisagreementsAfterANewJudgeVersion(t *testing.T) {
+	ce := newCalEnv(t, 10)
+	ce.putLabels(t)
+	v1 := ce.calibrated(t).Calibration
+
+	j := helpfulJudge()
+	j.MaxTokens = 500
+	ce.Put(t, core.KindJudge, "helpful", j)
+	calibrationPath, path := "/admin/v1/eval/judges/helpful/calibration", "/admin/v1/eval/judges/helpful/disagreements"
+	code, before := ce.do(t, "GET", calibrationPath, "")
+	var status api.CalibrationAnswer
+	if code != http.StatusOK || json.Unmarshal(before, &status) != nil || status.Version <= v1.JudgeVersion || status.Calibration != nil {
+		t.Fatalf("calibration after a new judge version: %d %s, want a newer version with no calibration", code, before)
+	}
+	rows := len(ce.statusRows(t))
+
+	code, out := ce.do(t, "GET", path, "")
+	var d api.JudgeDisagreements
+	if code != http.StatusOK || json.Unmarshal(out, &d) != nil || d.Version != v1.JudgeVersion || d.Run != v1.RunID ||
+		d.CalibratedAt == nil || d.Compared != 33 || d.Agreed != 32 || d.Hidden != 0 || len(d.Examples) != 1 ||
+		d.Examples[0].Case != "x-c14" {
+		t.Fatalf("disagreements after a new judge version: %d %s, want v%d's calibration with x-c14", code, out, v1.JudgeVersion)
+	}
+	code, res := ce.do(t, "GET", "/admin/v1/eval/runs/"+d.Run+"/results/"+d.Examples[0].Case, "")
+	var explained struct {
+		Results []core.EvalResult `json:"results"`
+	}
+	if code != http.StatusOK || json.Unmarshal(res, &explained) != nil || len(explained.Results) != 1 ||
+		explained.Results[0].ID != d.Examples[0].Result {
+		t.Errorf("the result of x-c14 in run %s: %d %s, want result %s", d.Run, code, res, d.Examples[0].Result)
+	}
+	printedOut := ce.Srv.MustCLI(t, "judge", "disagreements", "helpful")
+	if want := fmt.Sprintf("judge helpful v%d agreed with people on 32 of 33 compared (calibration run %s)\n", v1.JudgeVersion, v1.RunID); !strings.HasPrefix(printedOut, want) {
+		t.Errorf("bobr judge disagreements printed\n%s\nwant it to start with %q", printedOut, want)
+	}
+
+	if code, after := ce.do(t, "GET", calibrationPath, ""); code != http.StatusOK || !bytes.Equal(after, before) {
+		t.Errorf("the calibration answer after reading disagreements: %d %s, want it unchanged:\n%s", code, after, before)
+	}
+	if n := len(ce.statusRows(t)); n != rows {
+		t.Errorf("%d judge_status rows after reading disagreements, want %d", n, rows)
+	}
+
+	v2 := ce.calibrated(t).Calibration
+	code, out = ce.do(t, "GET", path, "")
+	d = api.JudgeDisagreements{}
+	if code != http.StatusOK || json.Unmarshal(out, &d) != nil || d.Version != v2.JudgeVersion || d.Version != status.Version ||
+		d.Run != v2.RunID || d.Compared != 33 || d.Agreed != 32 || len(d.Examples) != 1 {
+		t.Errorf("disagreements after calibrating v%d: %d %s, want its own calibration", status.Version, code, out)
 	}
 }
