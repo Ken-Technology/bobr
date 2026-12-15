@@ -9,6 +9,8 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -151,6 +153,80 @@ func TestKeyLastUsedOnlyWhenAccepted(t *testing.T) {
 	if after := supportBotLastUsed(t, srv); after == nil || !after.Equal(*used) {
 		t.Errorf("refused requests moved support-bot's last use from %v to %v", used, after)
 	}
+}
+
+// hangingTouch is a store whose TouchKeys, once armed, waits until release is closed before it writes.
+type hangingTouch struct {
+	core.Store
+	armed   atomic.Bool
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (s *hangingTouch) TouchKeys(ctx context.Context, used map[string]time.Time) error {
+	if s.armed.CompareAndSwap(true, false) {
+		close(s.entered)
+		<-s.release
+	}
+	return s.Store.TouchKeys(ctx, used)
+}
+
+// The request path never waits on the database for a key's last use: while a round's write hangs, a request with a
+// key is answered, and the next round writes that use.
+func TestKeyLastUsedNeverHoldsARequest(t *testing.T) {
+	hang := &hangingTouch{entered: make(chan struct{}), release: make(chan struct{})}
+	srv := servertest.Start(t, func(p *api.Parts) { hang.Store, p.Store = p.Store, hang })
+	release := sync.OnceFunc(func() { close(hang.release) })
+	t.Cleanup(release) // before the server stops, so a round still hanging ends
+	job := keyUseJob(t, srv)
+	ctx := context.Background()
+	if resp, body := srv.Do(t, "GET", "/admin/v1/status", ""); resp.StatusCode != http.StatusOK { // a use for the round to write
+		t.Fatalf("status: %d %s", resp.StatusCode, body)
+	}
+	hang.armed.Store(true)
+	ran := make(chan error, 1)
+	go func() { ran <- job.Run(ctx, srv.API) }()
+	select {
+	case <-hang.entered:
+	case <-time.After(10 * time.Second):
+		t.Fatal("no round reached TouchKeys")
+	}
+
+	during := time.Now().Truncate(time.Millisecond)
+	req, err := http.NewRequest("GET", srv.URL+"/admin/v1/status", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+srv.AdminKey)
+	resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
+	if err != nil {
+		t.Fatalf("a request with a key while a round's write hangs: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status while a round's write hangs: %d", resp.StatusCode)
+	}
+
+	release()
+	if err := <-ran; err != nil {
+		t.Fatal(err)
+	}
+	if err := job.Run(ctx, srv.API); err != nil {
+		t.Fatal(err)
+	}
+	keys, err := srv.Store.ListKeys(ctx, srv.Project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range keys {
+		if strings.HasPrefix(srv.AdminKey, k.Prefix) {
+			if k.LastUsedAt == nil || k.LastUsedAt.Before(during) {
+				t.Errorf("the admin key's last use %v, want the request at %v or later", k.LastUsedAt, during)
+			}
+			return
+		}
+	}
+	t.Fatal("no admin key in the key list")
 }
 
 // supportBotLastUsed is the last use of srv's key support-bot, as the store has it.
