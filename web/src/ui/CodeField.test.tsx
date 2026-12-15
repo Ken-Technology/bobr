@@ -62,4 +62,12 @@ describe('CodeField', () => {
     expect(area.rows).toBe(4);
     expect(area.disabled).toBe(true);
   });
+
+  it('says why its text is not JSON when the caller has no problem to show', () => {
+    // An empty error is no problem: the JSON message stays, as the held review does.
+    render(<CodeField label="JSON Schema" value='{"type": ' error="" onChange={() => undefined} />);
+    const area = screen.getByLabelText('JSON Schema');
+    expect(area.getAttribute('aria-invalid')).toBe('true');
+    expect(describedBy(area)).toMatch(/^This is not valid JSON: /);
+  });
 });

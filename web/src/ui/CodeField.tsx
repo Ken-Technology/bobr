@@ -37,7 +37,7 @@ export function CodeField({ label, hint, value, onChange, rows = 8, error, disab
   const bad = jsonProblem(value);
   useFormProblem(bad ? `${label}: ${bad}` : undefined);
   return (
-    <Field label={label} hint={hint} error={error ?? bad} data-code-field="">
+    <Field label={label} hint={hint} error={error || bad} data-code-field="">
       <TextArea id={id} value={value} onChange={onChange} rows={rows} mono disabled={disabled} />
     </Field>
   );
