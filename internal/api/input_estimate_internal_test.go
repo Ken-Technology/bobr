@@ -78,6 +78,42 @@ func TestInputEstimateRaw(t *testing.T) {
 	}
 }
 
+// TestInputEstimateVideoAndDataURLs: the video and audio parts of OpenAI-compatible vendors that take them
+// (video_url, audio_url, input_video), which bobr carries only as they came, count nothing, as other media do. So does
+// a part of any other type that holds a base64 data URL. A data URL written inside a text, with its quote escaped,
+// is text and counts.
+func TestInputEstimateVideoAndDataURLs(t *testing.T) {
+	b64 := strings.Repeat("QUJD", 500000) // 2,000,000 bytes of base64
+	part := func(typ core.PartType, raw string) core.ContentPart {
+		return core.ContentPart{Type: typ, Raw: json.RawMessage(raw)}
+	}
+	quoted := `{"type":"document","source":{"type":"text","media_type":"text/plain","data":"an image as \"data:image/png;base64,QUJD\" in a page"}}`
+	req := &core.Request{Messages: []core.Message{{Role: core.RoleUser, Content: []core.ContentPart{
+		part("video_url", `{"type":"video_url","video_url":{"url":"data:video/mp4;base64,`+b64+`"}}`),
+		part("audio_url", `{"type":"audio_url","audio_url":{"url":"https://example.com/a.wav"}}`),
+		part("input_video", `{"type":"input_video","input_video":{"data":"`+b64+`","format":"mp4"}}`),
+		part("x_media", `{"type":"x_media","x_media":{"url":"data:application/octet-stream;codec=x;base64,`+b64+`"}}`),
+		part(core.PartDocument, quoted),
+		{Type: core.PartText, Text: strings.Repeat("u", 40)},
+	}}}}
+	if got, want := inputEstimate(req), (len(quoted)+40+3)/4; got != want {
+		t.Fatalf("inputEstimate = %d, want %d: the media count nothing, the quoted data URL counts as text", got, want)
+	}
+	for raw, want := range map[string]bool{
+		`{"url":"data:image/png;base64,QUJD"}`:                        true,
+		`"data:audio/wav;rate=16000;base64,QUJD"`:                     true,
+		`{"text":"data:image/png;base64,QUJD"}`:                       true,  // a string that is one, whatever its key
+		`{"text":"see \"data:image/png;base64,QUJD\""}`:               false, // inside a text
+		`{"text":"see data:image/png;base64,QUJD"}`:                   false, // inside a text, unquoted
+		`{"url":"data:text/plain,hello"}`:                             false, // not base64
+		`{"url":"data:` + strings.Repeat("x", 300) + `;base64,QUJD"}`: false, // a media type past dataURLHead
+	} {
+		if got := hasBase64DataURL([]byte(raw)); got != want {
+			t.Errorf("hasBase64DataURL(%.60s) = %v, want %v", raw, got, want)
+		}
+	}
+}
+
 // TestLeaveOut: a route goes without each entry the input estimate is over, keeping its tiers (an emptied one with no
 // pool), a pool on a tier that keeps an entry, and the route's own slices unwritten. A route where no entry sets
 // max_input_tokens, or none is over, is the route itself, and the former never makes the estimate.

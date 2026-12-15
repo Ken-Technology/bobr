@@ -4,6 +4,7 @@
 package api
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/sha256"
@@ -613,8 +614,10 @@ func inputTokens(req *core.Request) int {
 // description and schema, the response format's schema, and each request field bobr passes through (Extra). A part
 // bobr carries only as it came (Raw, with no text, image or document URL) counts all its JSON bytes, such as a
 // document with a text source, a search result or redacted thinking on /v1/messages, unless it is media sent as
-// base64 (rawMedia). Media count nothing, as an image or a document URL does. It only adds lengths, so it costs one
-// pass over the parts, and one small decode of a raw document part.
+// base64 (rawMedia). Media count nothing, as an image or a document URL does. Thinking text passed back from earlier
+// turns counts, though some vendors drop it: an over-count, which only leaves out an entry sooner. It only adds
+// lengths, so it costs one pass over the parts, one small decode of a raw document part, and one search of a raw
+// part's bytes for a data URL.
 func inputEstimate(req *core.Request) int {
 	n := 0
 	count := func(parts []core.ContentPart) {
@@ -644,13 +647,15 @@ func inputEstimate(req *core.Request) int {
 	return (n + 3) / 4
 }
 
-// rawMedia reports whether inputEstimate leaves out a part's Raw: an image, an input_audio or file part, or a
-// document whose source is base64. A vendor reads such media as far fewer tokens than its base64 bytes: 10 s of
-// 16 kHz WAV is about 107,000 tokens by its bytes, against a few hundred at a vendor, and a 1 MiB PDF about 350,000,
-// against a few thousand a page. Counting them would leave out every entry with a limit for an ordinary file.
+// rawMedia reports whether inputEstimate leaves out a part's Raw: an image, an input_audio, file, video_url,
+// audio_url or input_video part (the last three of OpenAI-compatible vendors that take video and audio), a document
+// whose source is base64, or any part that holds a base64 data URL (hasBase64DataURL). A vendor reads such media as
+// far fewer tokens than its base64 bytes: 10 s of 16 kHz WAV is about 107,000 tokens by its bytes, against a few
+// hundred at a vendor, and a 1 MiB PDF about 350,000, against a few thousand a page. Counting them would leave out
+// every entry with a limit for an ordinary file.
 func rawMedia(p core.ContentPart) bool {
 	switch p.Type {
-	case core.PartImage, "input_audio", "file":
+	case core.PartImage, "input_audio", "file", "video_url", "audio_url", "input_video":
 		return true
 	case core.PartDocument:
 		var d struct {
@@ -658,10 +663,36 @@ func rawMedia(p core.ContentPart) bool {
 				Type string `json:"type"`
 			} `json:"source"`
 		}
-		return json.Unmarshal(p.Raw, &d) == nil && d.Source.Type == "base64"
+		if json.Unmarshal(p.Raw, &d) == nil && d.Source.Type == "base64" {
+			return true
+		}
 	}
-	return false
+	return hasBase64DataURL(p.Raw)
 }
+
+// hasBase64DataURL reports whether raw, a part's JSON, holds a string that is a base64 data URL: "data:", a media
+// type of at most dataURLHead bytes with no quote or backslash, ";base64,", then the data. A data URL written inside
+// a string's text has its quote escaped, so it is text and is not one. It searches raw once, with no decode.
+func hasBase64DataURL(raw []byte) bool {
+	const open = `"data:`
+	for i := 0; ; {
+		j := bytes.Index(raw[i:], []byte(open))
+		if j < 0 {
+			return false
+		}
+		j += i
+		head := raw[j+len(open):]
+		head = head[:min(len(head), dataURLHead)]
+		if k := bytes.IndexByte(head, ','); k >= 0 && (j == 0 || raw[j-1] != '\\') &&
+			bytes.HasSuffix(head[:k], []byte(";base64")) && !bytes.ContainsAny(head[:k], "\"\\") {
+			return true
+		}
+		i = j + len(open)
+	}
+}
+
+// dataURLHead is the longest media type, with its parameters, hasBase64DataURL reads before the comma of a data URL.
+const dataURLHead = 256
 
 // leaveOut is route without each entry whose max_input_tokens the input estimate of req is over
 // (core.RouteVendor.OverInput), those entries, and the estimate. With viaChat, req is the chat request a call of
