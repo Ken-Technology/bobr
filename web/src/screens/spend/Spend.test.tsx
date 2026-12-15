@@ -167,6 +167,33 @@ describe('spend', () => {
     expect(web.querySelector('a')).toBeNull();
   });
 
+  it('opens the caller breakdown from its address, and a selected caller opens no calls', async () => {
+    const { user } = renderWithApp({ routes: [spend], hash: '#/spend?by=caller' });
+    await screen.findByRole('button', { name: 'checkout-web' });
+    expect(screen.getByRole('button', { name: 'Caller' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.queryAllByRole('link', { name: /^Calls of/ })).toEqual([]);
+
+    // Selecting a caller follows it in the chart, and a day of it opens nothing, as for a variant.
+    await user.click(screen.getByRole('button', { name: 'checkout-web' }));
+    expect(window.location.hash).toBe('#/spend?by=caller&key=checkout-web');
+    const plot = screen.getByRole('img', { name: 'Daily spend of checkout-web, November 2026 against October 2026' }).querySelector('rect')!;
+    expect(plot.classList.contains('spend-hit')).toBe(false);
+    plot.getBoundingClientRect = () => ({ left: 0, width: 29 * 29, top: 0, height: 236, right: 841, bottom: 236, x: 0, y: 0, toJSON: () => ({}) });
+    await user.pointer({ keys: '[MouseLeft]', target: plot, coords: { clientX: 1 * 29 } });
+    expect(window.location.hash).toBe('#/spend?by=caller&key=checkout-web');
+  });
+
+  it('reads Caller in the phone select when the address asks for it', async () => {
+    vi.stubGlobal('matchMedia', vi.fn((query: string) => ({ matches: query === '(max-width: 767px)', addEventListener() {}, removeEventListener() {} })));
+    try {
+      renderWithApp({ routes: [spend], hash: '#/spend?by=caller' });
+      await screen.findByRole('button', { name: 'checkout-web' });
+      expect((screen.getByRole('combobox', { name: 'Break down by' }) as HTMLSelectElement).value).toBe('caller');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('shows a past month with no projection', async () => {
     const { calls } = renderWithApp({ routes: [spend], hash: '#/spend?month=2026-10' });
     expect(await screen.findByText('Spent in October 2026')).toBeTruthy();

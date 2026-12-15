@@ -239,6 +239,31 @@ describe('keys and agents', () => {
     expect(screen.getByText('More than 1 caller spent $42.00 this month.')).toBeTruthy();
   });
 
+  it('knows the month but not the calls of a key when only the week folded callers', async () => {
+    // The two reads differ by since: the month is whole, the week summed callers past the top 1,000.
+    const byWindow: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/spend',
+      reply: (req, m) => (req.query.get('since') === '2026-12-01T00:00:00Z'
+        ? answer([['checkout-web', 40, 300], ['ana@example.com', 3, 20]])
+        : answer([['checkout-web', 10, 90], ['_other', 1, 5]])).reply(req, m),
+    };
+    await renderSettled({ routes: [byWindow, ...keyFixtures()], hash: '#/keys' });
+    expect(value('checkout-web', 'Calls, 7 days')).toBe('90');
+    expect(value('ana@example.com', 'Spend this month')).toBe('$3.00');
+    expect(value('ana@example.com', 'Calls, 7 days')).toBe('–');
+    expect(value('ci-deploy', 'Spend this month')).toBe('$0.00');
+    expect(value('ci-deploy', 'Calls, 7 days')).toBe('–');
+    expect(screen.getByText('2 callers spent $43.00 this month.')).toBeTruthy();
+    expect(screen.getByText('Spend of callers past the top 1,000 is summed into one row.')).toBeTruthy();
+  });
+
+  it('counts the calls with no caller in the month, and lists no row for them', async () => {
+    await renderSettled({ routes: [answer([['', 5, 10], ['checkout-web', 40, 300]]), ...keyFixtures()], hash: '#/keys' });
+    expect(names()).not.toContain('');
+    expect(screen.getByText('1 caller spent $45.00 this month.')).toBeTruthy();
+    expect(screen.queryByText(/top 1,000/)).toBeNull();
+  });
+
   it('shows the spend Spend shows for the same caller this month', async () => {
     await renderSettled({ routes: routes(), hash: '#/keys' });
     const shown = value('checkout-web', 'Spend this month');
