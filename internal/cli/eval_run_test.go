@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -109,8 +110,20 @@ func TestEvalRunCommand(t *testing.T) {
 		!strings.HasPrefix(lines[len(result)+1], "tested: ") {
 		t.Errorf("eval show printed\n%s\nwant its first line followed by\n%s\nthen the tested line", human, strings.Join(result, "\n"))
 	}
-	if list := srv.MustCLI(t, "eval", "list"); !strings.Contains(list, run.ID) || !strings.Contains(list, "1.000") {
-		t.Errorf("eval list printed %q", list)
+	// The list: the run's operation, its result (one candidate and a suite with no min: undecided) and its cost. This
+	// server filters by operation, so the CLI prints its answer to --operation.
+	var shown core.EvalRun
+	mustJSON(t, srv.MustCLI(t, "eval", "show", run.ID, "--json"), &shown)
+	row := strings.Join([]string{run.ID, "run", "support-smoke", "support.reply", "done", "undecided",
+		"$" + strconv.FormatFloat(shown.SpentUSD, 'f', 6, 64)}, " ")
+	for _, args := range [][]string{{"eval", "list"}, {"eval", "list", "--operation", "support.reply"}} {
+		if list := srv.MustCLI(t, args...); !strings.Contains(strings.Join(strings.Fields(list), " "), row) {
+			t.Errorf("bobr %s printed %q, want a row %q", strings.Join(args, " "), list, row)
+		}
+	}
+	if list := strings.TrimSpace(srv.MustCLI(t, "eval", "list", "--operation", "agents.plan")); strings.Contains(list, "\n") ||
+		!strings.HasPrefix(list, "ID") {
+		t.Errorf("eval list --operation agents.plan printed %q, want the header alone", list)
 	}
 }
 
