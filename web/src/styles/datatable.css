@@ -86,6 +86,8 @@
   .dtbl .dtbl-row:has(> .dtbl-aside){display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:12px;row-gap:3px;align-content:start}
   .dtbl .dtbl-row:has(> .dtbl-aside) > *{grid-column:1 / -1}
   .dtbl .dtbl-row:has(> .dtbl-aside) > .dtbl-title{grid-column:1;grid-row:1}
+  /* the checkbox stays in the left gutter: placed on grid lines, a positioned cell is positioned inside the padding, over the title */
+  .dtbl .dtbl-row:has(> .dtbl-aside) > .dtbl-ck{grid-column:auto;grid-row:auto}
   /* the aside reads as the value and then its header in lower case: "10 cases", "$49.08 saved" */
   .dtbl .dtbl-row > .dtbl-aside{display:flex;flex-direction:row-reverse;align-items:baseline;gap:4px;grid-column:2;grid-row:1;justify-self:end;font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap}
   .dtbl .dtbl-aside .dtbl-lbl{text-transform:lowercase}

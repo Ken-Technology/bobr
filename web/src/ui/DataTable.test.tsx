@@ -262,4 +262,17 @@ describe('DataTable', () => {
     expect(group.classList.contains('hide-phone')).toBe(true);
     expect(container.querySelector('thead th.hide-phone')?.textContent).toBe('Group');
   });
+
+  it('keeps the checkbox in a phone card\'s left gutter when the card has an aside', async () => {
+    // On a phone a card with an aside is a grid whose rule spans every cell across it. A positioned cell
+    // placed on grid lines is positioned inside the card's padding, which put the checkbox over the title.
+    // jsdom lays nothing out, so this reads the stylesheet: the checkbox cell takes back an auto placement.
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
+    const css = fs.readFileSync(`${dir}/../styles/datatable.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const phone = css.slice(css.indexOf('@media (max-width:767px)'));
+    expect(phone).toContain('.dtbl .dtbl-row:has(> .dtbl-aside) > *{grid-column:1 / -1}');
+    expect(phone).toContain('.dtbl .dtbl-row:has(> .dtbl-aside) > .dtbl-ck{grid-column:auto;grid-row:auto}');
+  });
 });
