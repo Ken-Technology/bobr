@@ -4,39 +4,26 @@
 // A vendor's page, #/vendors/<name>: how bobr connects to it, its limits and load across the models that route
 // to it, the models it lists, how its prices are set, and its history. Limits are set on each model's route;
 // this page only shows them. A key's value is never shown, only the secret it comes from.
-import { Fragment, type ReactNode, useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { ApiError } from '../../api/client';
 import type { ApiObject, ModelSpec, RouteVendor, VendorSpec } from '../../api/types';
-import { ago, count, dateShort, money } from '../../lib/format';
-import { useApi } from '../../lib/useApi';
+import { ago, count, money } from '../../lib/format';
 import { can, useSession } from '../../session/session';
 import { href } from '../../shell/route';
 import { type Column, DataTable } from '../../ui/DataTable';
 import { callsHref } from '../../ui/EntityLink';
-import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader, Pill, Segmented } from '../../ui/kit';
+import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader } from '../../ui/kit';
 import { WhereUsed } from '../../ui/WhereUsed';
 import { type CapacityMember, isNotBuilt } from '../capacity/capacity';
-import { identityHref, notBuilt } from '../catalog/catalog';
-import type { Listing, ListingList } from '../catalog/types';
 import { Changes } from './Changes';
 import { HoldList, LoadMeter, tierName, useCapacity } from './Load';
 import { byName, editRole, type Registry, specOf, syncRoute } from './registry';
 import { limitsText } from './RouteTiers';
 import { type EditTarget, SpecEditor } from './SpecEditor';
 import { UnreadUseProp, useUsage } from './usage';
+import { VendorListings } from './VendorListings';
 import { VendorMappingPanel } from './VendorMapping';
 import { headersText, PrivacyBadges, VendorPrivacyForm, whereOf } from './Vendors';
-
-const WEEK = 7 * 86_400_000;
-
-export type ListingState = 'new' | 'gone' | 'listed';
-
-// listingState is a listed model's state: gone once the vendor stopped listing it, new for 7 days after bobr
-// first saw it, else listed.
-export function listingState(l: Pick<Listing, 'first_seen' | 'gone_since'>, now: Date): ListingState {
-  if (l.gone_since) return 'gone';
-  return now.getTime() - Date.parse(l.first_seen) < WEEK ? 'new' : 'listed';
-}
 
 // Entry is one route entry of a project model on this vendor: the model, the entry's place in the model's live
 // route, and the entry.
@@ -48,22 +35,6 @@ function entriesOf(r: Registry, vendor: string): Entry[] {
   return [...r.models].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)).flatMap((o) =>
     syncRoute(specOf<ModelSpec>(o).route ?? []).flatMap((t, tier) =>
       (t.vendors ?? []).filter((v) => v.vendor === vendor).map((v) => ({ model: o.name, tier, v }))));
-}
-
-// usersOf is, for each of the vendor's ids, the project models that send it calls on any lane (sync, flex or
-// batch), by model name: an id a model uses only for batch is still in this project.
-function usersOf(r: Registry, vendor: string): Map<string, string[]> {
-  const out = new Map<string, string[]>();
-  for (const o of [...r.models].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
-    for (const t of specOf<ModelSpec>(o).route ?? []) {
-      for (const v of t.vendors ?? []) {
-        if (v.vendor !== vendor) continue;
-        const models = out.get(v.vendor_model) ?? [];
-        if (!models.includes(o.name)) out.set(v.vendor_model, [...models, o.name]);
-      }
-    }
-  }
-  return out;
 }
 
 const modelLink = (m: string) => <a className="mono rg-mlink" href={href('models', m)}>{m}</a>;
@@ -181,65 +152,6 @@ function LimitsAndLoad({ r, name }: { r: Registry; name: string }) {
       </div>
       {holds.length > 0 && <div className="rg-holds"><HoldList holds={holds} now={now} /></div>}
       <p className="ld-note">Limits are set on each model's route.</p>
-    </Card>
-  );
-}
-
-type ListFilter = 'all' | 'project' | 'new' | 'gone';
-const LIST_FILTERS: { value: ListFilter; label: string }[] = [
-  { value: 'all', label: 'All' }, { value: 'project', label: 'In this project' }, { value: 'new', label: 'New' }, { value: 'gone', label: 'Gone' },
-];
-
-// VendorListings is the vendor's own model list, as bobr last read it: each listed id, the catalog model it
-// matched, the project models that route to that id on this vendor (on any lane), and whether it is new or gone.
-// Without r the card stands alone and names no project model.
-export function VendorListings({ vendor, r }: { vendor: string; r?: Registry }) {
-  const list = useApi<ListingList>('/admin/v1/catalog/listings', { vendor });
-  const [filter, setFilter] = useState<ListFilter>('all');
-  const now = new Date();
-  const users = r ? usersOf(r, vendor) : new Map<string, string[]>();
-  const usedBy = (l: Listing) => users.get(l.vendor_model) ?? [];
-  const all = [...(list.data?.listings ?? [])].sort((a, b) => (a.vendor_model < b.vendor_model ? -1 : a.vendor_model > b.vendor_model ? 1 : 0));
-  const rows = all.filter((l) => filter === 'all' || (filter === 'project' ? usedBy(l).length > 0 : listingState(l, now) === filter));
-  const columns: Column<Listing>[] = [
-    { key: 'id', header: 'Vendor id', mono: true, cell: (l) => l.vendor_model },
-    {
-      key: 'catalog', header: 'Catalog model',
-      cell: (l) => (l.model_id ? <a className="mono rg-mlink" href={identityHref(l.model_id)}>{l.model_id}</a> : <span className="muted">Not matched</span>),
-    },
-    {
-      key: 'project', header: 'In this project',
-      cell: (l) => {
-        const used = usedBy(l);
-        return used.length ? used.map((m, i) => <Fragment key={m}>{i > 0 && ', '}{modelLink(m)}</Fragment>) : '-';
-      },
-    },
-    { key: 'first', header: 'First seen', hidePhone: true, cell: (l) => dateShort(l.first_seen) },
-    {
-      key: 'state', header: 'State',
-      cell: (l) => {
-        const s = listingState(l, now);
-        if (s === 'new') return <Pill tone="green">New</Pill>;
-        if (s === 'gone') return <Pill tone="amber">Gone since {dateShort(l.gone_since!)}</Pill>;
-        return <span className="muted">Listed</span>;
-      },
-    },
-  ];
-  let body: ReactNode = null;
-  if (list.error !== undefined && notBuilt(list.error)) body = <p className="rg-note">This server does not read vendors' model lists.</p>;
-  else if (list.error !== undefined) body = <ErrorState error={list.error} onRetry={list.reload} />;
-  else if (list.data) {
-    body = (
-      <DataTable label={`Models ${vendor} lists`} rows={rows} columns={columns} rowKey={(l) => l.vendor_model}
-        empty={all.length ? 'No listed model matches this filter.' : 'bobr has not read a model list from this vendor.'} />
-    );
-  }
-  return (
-    <Card className="rg-gap">
-      <CardHeader title={<>Models <span className="mono">{vendor}</span> lists</>}>
-        <Segmented<ListFilter> label="Show" value={filter} options={LIST_FILTERS} onChange={setFilter} />
-      </CardHeader>
-      {body}
     </Card>
   );
 }
