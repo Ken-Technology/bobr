@@ -1,13 +1,16 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { renderWithApp } from '../../test/render';
 import { inboxItems, inboxRoutes } from './fixtures';
 import { dueText, impactText, ItemDetails, touchGroups } from './ItemDetails';
 
 const byId = (id: string) => inboxItems(new Date()).find((i) => i.id === id)!;
+const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+
+afterEach(() => vi.useRealTimers());
 
 describe('item details', () => {
   it('says what last week cost and would have cost', () => {
@@ -80,5 +83,68 @@ describe('item details', () => {
     expect(within(guess).getByRole('link', { name: 'support' }).getAttribute('href')).toBe('#/operations?group=support');
     const retiring = (await screen.findByText(/^mid-1 retires on/)).closest('tr') as HTMLElement;
     expect(within(retiring).getByText('In 31 days').className).toContain('am');
+  });
+});
+
+describe('item details, edges', () => {
+  it('writes the impact sentence for one operation, no calls, a rounding-sized change and big numbers', () => {
+    expect(impactText({ operations: 1, calls_7d: 3, cost_usd_7d: 2, new_cost_usd_7d: 1 }))
+      .toBe("1 operation uses it: last week's 3 calls would have cost $1.00 in place of $2.00, $1.00 less.");
+    expect(impactText({ operations: 2, calls_7d: 0, cost_usd_7d: 0, new_cost_usd_7d: 0 })).toBe('2 operations use it: no calls in the last 7 days.');
+    expect(impactText({ operations: 1, calls_7d: 4, cost_usd_7d: 3.12, new_cost_usd_7d: 3.124 }))
+      .toBe("1 operation uses it: last week's 4 calls would have cost the same, $3.12.");
+    expect(impactText({ operations: 0, calls_7d: 9, cost_usd_7d: 1, new_cost_usd_7d: null }))
+      .toBe("Last week's 9 calls; what they would cost at the new price is unknown.");
+    expect(impactText({ operations: 1200, calls_7d: 1234567, cost_usd_7d: 2469, new_cost_usd_7d: 1234.5 }))
+      .toBe("1,200 operations use it: last week's 1,234,567 calls would have cost $1,234.50 in place of $2,469.00, $1,234.50 less.");
+  });
+
+  it('draws a date that has passed in neutral, and one ahead in amber', () => {
+    const base = byId('catalog_review:11');
+    const { unmount } = render(<ItemDetails item={{ ...base, due: day(-3) }} />);
+    const past = screen.getByText('3 days ago');
+    expect(past.className).toContain('nt');
+    expect(past.className).not.toContain('am');
+    unmount();
+    render(<ItemDetails item={{ ...base, due: day(1) }} />);
+    expect(screen.getByText('Tomorrow').className).toContain('am');
+  });
+
+  it('links each kind that has a page to that page, and opens no hover card', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const base = byId('catalog_review:11');
+    render(<ItemDetails item={{ ...base, touches: [
+      { kind: 'model', name: 'small-1' }, { kind: 'vendor', name: 'fake-a' }, { kind: 'budget', name: 'fake-a-monthly' },
+      { kind: 'alert', name: 'support-errors' }, { kind: 'judge', name: 'tone' }, { kind: 'eval_run', name: 'run-q2' },
+      { kind: 'override', name: 'acme/support.reply' },
+    ] }} />);
+    const href = (name: string) => screen.getByRole('link', { name }).getAttribute('href');
+    expect(href('small-1')).toBe('#/models/small-1');
+    expect(href('fake-a')).toBe('#/vendors/fake-a');
+    expect(href('fake-a-monthly')).toBe('#/budget/fake-a-monthly');
+    expect(href('support-errors')).toBe('#/alerts/support-errors');
+    expect(href('tone')).toBe('#/judges/tone');
+    expect(href('run-q2')).toBe('#/evals/runs/run-q2');
+    expect(screen.getAllByRole('link')).toHaveLength(6);
+    expect(document.querySelector('.ib-meta')?.textContent)
+      .toBe('Touchesmodel small-1; vendor fake-a; budget fake-a-monthly; alert support-errors; judge tone; run run-q2; override acme/support.reply');
+    fireEvent.mouseEnter(screen.getByRole('link', { name: 'small-1' }));
+    await act(async () => {
+      vi.advanceTimersByTime(600);
+    });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('leaves the title, the time and the actions of a row as they were, and marks nothing on a confirmed price', async () => {
+    renderWithApp({ hash: '#/inbox', routes: inboxRoutes() });
+    const title = 'fake-a lowered the price of large-1: input $3 -> $2.4 per million tokens. You set this price by hand.';
+    const row = (await screen.findByText(title)).closest('tr') as HTMLElement;
+    expect(row.querySelector('.ib-title')?.textContent).toBe(title);
+    expect(within(row).getByText('5 h ago')).toBeTruthy();
+    expect(within(row).getByRole('link', { name: 'Open model' })).toBeTruthy();
+    expect(within(row).getByRole('button', { name: 'Dismiss' })).toBeTruthy();
+    const confirmed = (await screen.findByText(/^fake-a lists nimbus-2/)).closest('tr') as HTMLElement;
+    expect(confirmed.querySelector('.ib-marks')).toBeNull();
+    expect(confirmed.querySelector('.ib-meta')).toBeNull();
   });
 });
