@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/store"
@@ -176,5 +177,131 @@ func TestRecordRenameChainsAndRenamesBack(t *testing.T) {
 	}
 	if err := st.RecordRename(ctx, "demo", op, "a", "a"); !errors.Is(err, core.ErrInvalid) {
 		t.Fatalf("rename to itself: want ErrInvalid, got %v", err)
+	}
+}
+
+// TestPutSetCarriesItsFields: a caller's title wins over the default, an empty note is fine, revert_of is kept, and
+// every read of a change (ListChanges, the change webhook) names its set. A set of another project is not found.
+func TestPutSetCarriesItsFields(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	newProject(t, st, "demo")
+	newProject(t, st, "other")
+
+	first, _, _, err := core.PutSet(ctx, st, core.ChangeSetInput{Actor: "admin", ActorKind: "key"},
+		[]core.PutObject{groupPut("a", `{}`), groupPut("b", `{}`)})
+	if err != nil || first == nil || first.Note != "" || first.Title != "Add 2 groups" {
+		t.Fatalf("first set: %+v %v", first, err)
+	}
+	in := core.ChangeSetInput{Title: "Undo the split", Actor: "alice@example.com", ActorKind: "user",
+		OnBehalfOf: "ops", RevertOf: &first.ID}
+	set, _, changes, err := core.PutSet(ctx, st, in, []core.PutObject{
+		groupPut("a", `{"owners":["a@example.com"]}`), groupPut("b", `{"owners":["b@example.com"]}`)})
+	if err != nil || set == nil || set.Title != "Undo the split" || set.RevertOf == nil || *set.RevertOf != first.ID ||
+		set.OnBehalfOf != "ops" || set.ActorKind != "user" || len(changes) != 2 {
+		t.Fatalf("second set: %+v %v", set, err)
+	}
+	got, _, err := st.GetChangeSet(ctx, "demo", set.ID)
+	if err != nil || got.Title != "Undo the split" || got.RevertOf == nil || *got.RevertOf != first.ID ||
+		got.OnBehalfOf != "ops" || got.Actor != "alice@example.com" || got.CreatedAt.IsZero() {
+		t.Fatalf("GetChangeSet: %+v %v", got, err)
+	}
+	if _, _, err := st.GetChangeSet(ctx, "other", set.ID); !errors.Is(err, core.ErrNotFound) {
+		t.Fatalf("a set of another project: want ErrNotFound, got %v", err)
+	}
+
+	listed, err := st.ListChanges(ctx, "demo", core.KindGroup, "", 0, 10)
+	if err != nil || len(listed) != 4 {
+		t.Fatalf("ListChanges: %+v %v", listed, err)
+	}
+	for _, c := range listed {
+		want := first.ID
+		if c.Version == 2 {
+			want = set.ID
+		}
+		if c.ChangeSet == nil || *c.ChangeSet != want {
+			t.Fatalf("listed change %s v%d has change_set %v, want %d", c.Name, c.Version, c.ChangeSet, want)
+		}
+	}
+
+	var delivered []core.Change
+	if _, err := st.DeliverWebhook(ctx, "demo", 20, func(changes []core.Change, _ int) (int, time.Duration) {
+		delivered = changes
+		return len(changes), 0
+	}); err != nil {
+		t.Fatal(err)
+	}
+	sets := 0
+	for _, c := range delivered {
+		if c.ChangeSet != nil {
+			sets++
+		}
+	}
+	if sets != 4 {
+		t.Fatalf("the webhook delivered %d changes with a set, want 4: %+v", sets, delivered)
+	}
+}
+
+// TestSingleEditsStayAsTheyWere: a Put, or a PutMany that changes one object, writes no set even under a set's ctx,
+// and the change it returns has neither new field in its JSON, so today's answers do not change.
+func TestSingleEditsStayAsTheyWere(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	newProject(t, st, "demo")
+	var out core.ChangeSet
+	setCtx := core.WithChangeSet(ctx, core.ChangeSetInput{Actor: "admin", ActorKind: "key"}, &out)
+
+	_, ch, err := st.Put(setCtx, groupPut("solo", `{}`))
+	if err != nil || ch.ChangeSet != nil || out.Size != 0 {
+		t.Fatalf("Put under a set: %+v %+v %v", ch, out, err)
+	}
+	_, changes, err := st.PutMany(setCtx, []core.PutObject{groupPut("pair", `{}`)})
+	if err != nil || len(changes) != 1 || changes[0].ChangeSet != nil || out.Size != 0 || setCount(t, st) != 0 {
+		t.Fatalf("PutMany of one under a set: %+v %+v %v", changes, out, err)
+	}
+	read, err := st.GetChange(ctx, "demo", changes[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := json.Marshal(read)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(body), "change_set") || strings.Contains(string(body), "renamed_from") {
+		t.Fatalf("a single change's JSON has a new field: %s", body)
+	}
+	snap, err := st.LoadSnapshot(ctx, "demo")
+	if err != nil || snap.FormerNames != nil {
+		t.Fatalf("a project with no rename has former names %v (%v)", snap.FormerNames, err)
+	}
+}
+
+// TestRecordRenameAnyKindOneProject: a former name may be of a kind outside the registry (an API key, a dataset), and
+// it belongs to its own project.
+func TestRecordRenameAnyKindOneProject(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	newProject(t, st, "demo")
+	newProject(t, st, "other")
+	for _, k := range []core.Kind{"key", "dataset"} {
+		if err := st.RecordRename(ctx, "demo", k, "old", "new"); err != nil {
+			t.Fatalf("rename a %s: %v", k, err)
+		}
+	}
+	demo, err := st.LoadSnapshot(ctx, "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []core.Kind{"key", "dataset"} {
+		if cur, ok := demo.FormerNames.Current(k, "old"); !ok || cur != "new" {
+			t.Fatalf("%s old -> %q %v, want new", k, cur, ok)
+		}
+	}
+	other, err := st.LoadSnapshot(ctx, "other")
+	if err != nil || other.FormerNames != nil {
+		t.Fatalf("another project sees demo's former names: %v %v", other.FormerNames, err)
+	}
+	if err := st.RecordRename(ctx, "nope", core.KindOperation, "a", "b"); !errors.Is(err, core.ErrNotFound) {
+		t.Fatalf("rename in a missing project: want ErrNotFound, got %v", err)
 	}
 }
