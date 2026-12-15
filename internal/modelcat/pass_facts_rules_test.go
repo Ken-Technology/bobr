@@ -536,3 +536,31 @@ func TestFactsPriceRuleKeepsLimits(t *testing.T) {
 		})
 	}
 }
+
+// A carried price the catalog lists at the same amounts bills the same, so nothing asks: under ask, as under auto,
+// one write marks it source catalog, with no item and no notice. Under ignore it stays carried.
+func TestFactsPriceSourceOnly(t *testing.T) {
+	for _, c := range []struct {
+		rule    string
+		version int64
+		source  string
+	}{{"ask", 2, "catalog"}, {"auto", 2, "catalog"}, {"ignore", 1, "carried"}} {
+		t.Run(c.rule, func(t *testing.T) {
+			e := factsEnv(t) // auto
+			if c.rule != core.UpstreamAuto {
+				factsRule(t, e, c.rule)
+			}
+			factsPut(t, e, core.KindModel, "carried-3", factsSwift3(`{"input":3,"output":12,"source":"carried"}`))
+			factsRunOK(t, e) // demo-v3: demo-a lists swift-3 at the carried amounts, 3 and 12
+			if m, v := factsModel(t, e, "carried-3"); v != c.version || m.Price.Input != 3 || m.Price.Output != 12 || m.Price.Source != c.source {
+				t.Errorf("carried-3 version %d at %+v, want version %d at 3 and 12, source %s", v, m.Price, c.version, c.source)
+			}
+			if items := factsItems(t, e); len(items) != 0 {
+				t.Errorf("items %+v, want none: the bill did not change", items)
+			}
+			if n := factsNotices(t, e, "price.changed"); len(n) != 0 {
+				t.Errorf("notices %+v, want none", n)
+			}
+		})
+	}
+}

@@ -472,6 +472,8 @@ After a run that ends `ok` (not a dry run), the facts pass looks at each registr
 - `ask`: nothing is written. The inbox shows the change with Apply price and Dismiss, and the price changes only when a person applies it. A newer price at the same vendor replaces the older item, so only the newest can be applied.
 - `ignore`: nothing happens.
 
+When only the `source` differs, as for a `carried` price that a catalog now lists at the same amounts, the bill stays the same, so nothing asks: under `auto` and `ask` alike, one audited model write marks the price with its new source, with no inbox item and no notice. Under `ignore` the price stays as it is.
+
 An unset rule is `ask`, in every project. A project whose prices followed the catalog on their own before sees each change in the inbox until it sets the rule to `auto`:
 
 ```sh
