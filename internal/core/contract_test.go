@@ -65,6 +65,7 @@ var (
 	pref        = PromptVersionRef{Name: "support/tone", Version: 2}
 	resolved    = ResolvedPrompt{Name: "support/a", Version: 3, Label: "production", Type: "chat", Text: "t",
 		Messages: []PromptMessage{pmsg}, Variables: []PromptVariable{pvar}, Includes: []PromptVersionRef{pref}, Hash: "0123456789abcdef"}
+	inboxCost, inboxNewCost, inboxUnconfirmed = 3.5, 1.75, false
 )
 
 type contractCase struct {
@@ -494,6 +495,22 @@ var contractCases = []contractCase{
 		keys:   "id project type subject text data created_at delivery deliveries next_attempt_at",
 		always: "id project type subject text created_at delivery"},
 	{name: "NoticeDelivery", value: delivery, keys: "state attempts last_error sent_at", always: "state attempts"},
+	{name: "InboxRef", value: InboxRef{Kind: "model", Name: "small-1"}, keys: "kind name", always: "kind name"},
+	{name: "InboxChange", value: InboxChange{Field: "context_window", Before: "128000", After: "200000"},
+		keys: "field before after", always: "field before after"},
+	{name: "InboxImpact", value: InboxImpact{Operations: 2, Calls7d: 1200, CostUSD7d: &inboxCost, NewCostUSD7d: &inboxNewCost},
+		keys: "operations calls_7d cost_usd_7d new_cost_usd_7d", always: "operations calls_7d cost_usd_7d new_cost_usd_7d"},
+	{name: "InboxItem",
+		value: InboxItem{ID: "price_change:small-1:fake-a:0123456789ab", Kind: InboxPriceChange, Group: InboxGroupModels, State: InboxOpen,
+			Title: "fake-a lowered the price of small-1.", Subject: InboxRef{Kind: "model", Name: "small-1"},
+			Touches: []InboxRef{{Kind: "operation", Name: "support.reply"}}, Actions: []string{InboxActApplyPrice, InboxActDismiss},
+			Guess: true, Vendor: "fake-a", Model: "small-1", NewModel: "small-1-1214", VendorModel: "small-1-1214",
+			PriceConfirmed: &inboxUnconfirmed, PriceBefore: &price, PriceAfter: &price, SetByHand: true, Due: "2027-01-15",
+			Changes: []InboxChange{{Field: "context_window", Before: "128000", After: "200000"}},
+			Impact:  &InboxImpact{Operations: 1}, ChangeIDs: []int64{9}, CreatedAt: t0, UpdatedAt: t1, ResolvedBy: "ana@example.com"},
+		keys: "id kind group state title subject touches actions guess vendor model new_model vendor_model price_confirmed " +
+			"price_before price_after set_by_hand due changes impact change_ids created_at updated_at resolved_by",
+		always: "id kind group state title subject touches actions created_at updated_at"},
 	{name: "MoveMessage",
 		value: MoveMessage{MoveID: 1, Family: "swift", From: "swift-2", To: "swift-3", Identity: "acme/swift-3", Released: "2026-11-20",
 			Trigger: "catalog", ServedBy: []VendorSince{since}, NotYet: []string{"v2"}, Prices: []PriceLine{priceLine}, Predicted: estimate,
