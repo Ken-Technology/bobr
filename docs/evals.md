@@ -188,6 +188,8 @@ bobr eval run --suite support-quality --candidate variant:concise --candidate mo
 
 `--split` picks the cases: `dev`, `holdout` or `all` (the default). `--repeat` overrides the suite's repeats and `--cap` its spending cap.
 
+**What each side ran.** When a run starts, bobr resolves each candidate once, as the first call of a case would, and keeps what it found on the run, in `candidates[].ran` of `GET /admin/v1/eval/runs/{id}`: the model and its version, the vendor order, the thinking level asked (`thinking`) and the level the route's first entry sends (`thinking_sent`, before an attempt steps it down to fit its max tokens), max tokens, temperature, the prompt with its version and label, and the config hash its results carry. A `recorded` candidate keeps `source: recorded` (and `recorded_run` for `recorded:<run>/<candidate>`), and a `runner:` candidate its runner and model. It is resolved for a case with no tenant, so a case whose tenant has its own settings may run differently; that result's `config_hash` then differs from `ran.config_hash`. A candidate that does not resolve, such as an unknown variant, still starts, and `ran.error` says why. A run started before bobr kept this has no `ran`.
+
 ### Reuse and --fresh
 
 A run reuses what earlier runs already paid for: when a candidate's answer to a case was generated with the same settings, it is taken again at cost 0, and when a judge already gave its verdict on the same answer with the same judge version, the verdict is taken again too. The summary counts these as `reused`. `--fresh` turns reuse off and generates everything again, which is what you want to measure cost and latency, or a model that changed behind the same name.

@@ -102,8 +102,9 @@ func (s *Service) Jobs() []api.Job {
 var errNotBound = errors.New("the eval service is not bound")
 
 // Start checks the request, copies the suite's spec and every judge and rubric its scorers name into
-// the run, pins the dataset at now, sets the cap, runs the start checks, writes the run and hands a
-// server run to the executor. Every refusal wraps core.ErrInvalid and names what is wrong.
+// the run, pins the dataset at now, sets the cap, runs the start checks, keeps what each candidate runs
+// (describeCandidates), writes the run and hands a server run to the executor. Every refusal wraps
+// core.ErrInvalid and names what is wrong.
 func (s *Service) Start(ctx context.Context, p core.Principal, in core.StartRun) (*core.EvalRun, error) {
 	a := s.API()
 	if a == nil {
@@ -275,6 +276,7 @@ func (s *Service) Start(ctx context.Context, p core.Principal, in core.StartRun)
 		}
 	}
 	x.Files = nil
+	s.describeCandidates(ctx, x)
 	if err := s.store.CreateRun(ctx, run); err != nil {
 		return nil, err
 	}

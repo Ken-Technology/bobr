@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"testing"
 
 	"github.com/getkin/kin-openapi/openapi3"
@@ -102,6 +103,19 @@ func TestGetRunDetail(t *testing.T) {
 	d := dsDecode[core.EvalRunDetail](t, body)
 	if d.ID != run.ID || d.Summary == nil || len(d.Candidates) != 1 {
 		t.Fatalf("get answered %+v", d)
+	}
+}
+
+// TestGetRunRan: GET /admin/v1/eval/runs/{id} answers what each side ran.
+func TestGetRunRan(t *testing.T) {
+	e := rtEnv(t, 1)
+	run := e.Run(t, core.StartRun{Suite: "smoke", Candidates: []string{"stable"}})
+	resp, body := e.Srv.Do(t, "GET", "/admin/v1/eval/runs/"+run.ID, "")
+	dsWant(t, "get", resp, body, http.StatusOK,
+		`"ran":{"source":"gateway","operation":"support.reply","variant":"default","model":"small-1"`)
+	d := dsDecode[core.EvalRunDetail](t, body)
+	if ran := d.Candidates[0].Ran; ran == nil || ran.ConfigHash == "" || !slices.Equal(ran.Vendors, []string{"fake-a"}) {
+		t.Fatalf("ran %+v", ran)
 	}
 }
 
