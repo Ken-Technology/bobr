@@ -199,3 +199,44 @@ func TestVendorKeyKind(t *testing.T) {
 		t.Fatalf("item %+v", it)
 	}
 }
+
+// Each operator, unit and window reads in words: a small cost keeps its digits, as the screens write it.
+func TestOpsTitleWords(t *testing.T) {
+	at := time.Date(2026, 12, 1, 14, 5, 0, 0, time.UTC)
+	alert := func(spec string, series string, value float64) string {
+		var s core.AlertSpec
+		if err := json.Unmarshal([]byte(spec), &s); err != nil {
+			t.Fatal(err)
+		}
+		return opsAlertTitle(core.AlertState{Alert: "a", Series: series, State: "firing", Since: at, Value: value}, s, opsNow)
+	}
+	for _, c := range []struct{ got, want string }{
+		{alert(`{"measure":"cost_per_call_usd","by":"model","window":"1h","condition":{"op":">","value":0.002}}`, "small-1", 0.0031),
+			"The alert a is firing since 14:05 UTC: cost_per_call_usd for model small-1 is $0.0031 over 1h, above $0.0020."},
+		{alert(`{"measure":"cost_usd","window":"1d","condition":{"op":">","value":10}}`, "", 12.4),
+			"The alert a is firing since 14:05 UTC: cost_usd is $12.40 over 1d, above $10.00."},
+		{alert(`{"measure":"cost_usd","window":"1h","condition":{"op":">","value":0.5}}`, "", 0.000022),
+			"The alert a is firing since 14:05 UTC: cost_usd is $0.000022 over 1h, above $0.5000."},
+		{alert(`{"measure":"latency_p95_ms","window":"5m","condition":{"op":">=","value":800}}`, "", 850.4),
+			"The alert a is firing since 14:05 UTC: latency_p95_ms is 850 ms over 5m, at or above 800 ms."},
+		{alert(`{"measure":"calls","by":"tenant","window":"1h","condition":{"op":"<","value":10}}`, "t-1", 3),
+			"The alert a is firing since 14:05 UTC: calls for tenant t-1 is 3 over 1h, below 10."},
+		{alert(`{"measure":"cache_share","window":"1h","condition":{"op":"<=","value":0.2}}`, "", 0.123456),
+			"The alert a is firing since 14:05 UTC: cache_share is 12.3% over 1h, at or below 20%."},
+		{alert(`{"measure":"calls","window":"1h","condition":{"op":"<","value":-20},"compare":"week"}`, "", -30.04),
+			"The alert a is firing since 14:05 UTC: calls changed -30% against the same window a week earlier, below -20%."},
+		{opsBudgetTitle(core.BudgetStatus{Name: "b", Spec: core.BudgetSpec{Window: core.BudgetWeek, SplitBy: []core.BudgetDim{"tenant"}},
+			State: core.BudgetLevelAlert, BucketCounts: map[core.BudgetLevel]int{core.BudgetLevelAlert: 1, core.BudgetLevelOK: 4}}),
+			"The budget b has 1 bucket at or past its alert level this week."},
+		{opsBudgetTitle(core.BudgetStatus{Name: "b", Spec: core.BudgetSpec{Metric: core.BudgetTokens, Window: core.BudgetTotal},
+			State: core.BudgetLevelOver, Spent: 1500, Limit: 1000}),
+			"The budget b is over its limit: 1500 tokens of 1000 tokens in total."},
+		{opsBudgetTitle(core.BudgetStatus{Name: "b", Spec: core.BudgetSpec{Metric: core.BudgetUSD, Window: core.BudgetDay},
+			State: core.BudgetLevelAlert, Spent: 9.99, Limit: 10, Used: 0.999}),
+			"The budget b has used 99% of $10.00 today."},
+	} {
+		if c.got != c.want {
+			t.Errorf("got  %q\nwant %q", c.got, c.want)
+		}
+	}
+}

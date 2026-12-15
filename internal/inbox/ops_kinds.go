@@ -118,11 +118,31 @@ func opsValue(unit string, v float64) string {
 	case core.UnitRatio:
 		return opsNumber(math.Round(v*1000)/10) + "%"
 	case core.UnitUSD:
-		return fmt.Sprintf("$%.2f", v)
+		return opsUSD(v)
 	case core.UnitMS:
 		return fmt.Sprintf("%.0f ms", v)
 	}
 	return opsNumber(v)
+}
+
+// opsUSD writes dollars as the screens do (money in web/src/lib/format.ts): two decimals from $1 and for 0, four
+// from $0.01, and two significant digits under $0.01, so a cost per call keeps its digits: $12.40, $0.5000,
+// $0.0031, $0.000022.
+func opsUSD(v float64) string {
+	a := math.Abs(v)
+	var s string
+	switch r := math.Round(a*1e4) / 1e4; {
+	case a == 0 || r >= 1:
+		s = strconv.FormatFloat(a, 'f', 2, 64)
+	case r < 0.01:
+		s = strconv.FormatFloat(a, 'f', 1-int(math.Floor(math.Log10(a))), 64)
+	default:
+		s = strconv.FormatFloat(a, 'f', 4, 64)
+	}
+	if v < 0 {
+		return "-$" + s
+	}
+	return "$" + s
 }
 
 // opsNumber is internal/alerts' number (evaluator.go:338): at most six significant digits, never an exponent.
