@@ -74,7 +74,11 @@ func (a *API) listRuns(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
-	f := core.RunFilter{Suite: q.Get("suite"), Tenant: q.Get("tenant"), Cursor: q.Get("cursor")}
+	f := core.RunFilter{Suite: q.Get("suite"), Operation: q.Get("operation"), Tenant: q.Get("tenant"), Cursor: q.Get("cursor")}
+	if f.Operation != "" && !core.ValidName(f.Operation) {
+		adminBadRequest(w, "operation must be an operation name")
+		return
+	}
 	if !core.ValidTenant(f.Tenant) {
 		adminBadRequest(w, "tenant must be at most 256 bytes of plain text, with no space at either end")
 		return
@@ -95,13 +99,15 @@ func (a *API) listRuns(w http.ResponseWriter, r *http.Request) {
 		a.writeEvalError(w, err)
 		return
 	}
-	for i := range runs {
-		redactRun(&runs[i], p)
+	items, err := runListItems(r.Context(), a.p.Store, runs, p)
+	if err != nil {
+		a.writeEvalError(w, err)
+		return
 	}
 	writeJSON(w, http.StatusOK, struct {
-		Runs       []core.EvalRun `json:"runs"`
-		NextCursor string         `json:"next_cursor,omitempty"`
-	}{runs, next})
+		Runs       []core.RunListItem `json:"runs"`
+		NextCursor string             `json:"next_cursor,omitempty"`
+	}{items, next})
 }
 
 // startRun serves POST /admin/v1/eval/runs: it starts a run, or with dry_run=true answers what the run would be

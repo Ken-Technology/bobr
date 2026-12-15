@@ -168,6 +168,23 @@ bobr audit list --kind operation --name support.triage --limit 1 --json |
 {"reason":"docs: back to low","undoes":true}
 ```
 
+## Undo a change set
+
+A change set is undone as a whole: `bobr audit undo-set 12` writes every object of set 12 back to its state before the set, as one new change set. When an object changed after the set, the undo names it and writes nothing; `--force` writes their state from before the set anyway. A set that revokes keys cannot be undone. `bobr audit list --sets` shows each set as one row, `bobr audit list --set 12` lists its changes, and `bobr audit sets` lists the sets, newest first.
+
+The undo is all or none, and its own set points at the set it undid, so undoing the undo puts the edit back. An object the set created is deleted. A single change of a set can still be reverted alone with `bobr audit revert`.
+
+```sh
+bobr audit undo-set 12 --reason "back to small-1"
+```
+
+```text
+undid change set 12 as change set 15 (5 changes)
+updated operation support.reply to version 5 (change 61)
+  settings.model: "large-1" -> "small-1"
+...
+```
+
 ## Two writers at once
 
 `bobr set` and `bobr delete` take `--expected-version`: the write goes through only while the object is at that version, else bobr answers `conflict` and writes nothing. Read the version, decide, and write with it, and a write someone made in between is never overwritten. `support.triage` has moved past version 1, so this write is refused:
