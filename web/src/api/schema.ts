@@ -409,12 +409,81 @@ export interface paths {
          *     an object that changed while apply ran answers `conflict`. With
          *     `dry_run=true`, nothing is written and the answer lists the changes it
          *     would make, with `id` 0.
+         *     When it changes two or more objects, its changes form one change set
+         *     (`change_set` on each), titled from the changes and noted with
+         *     `X-Bobr-Reason`. A file of more than 1,000 documents makes no set.
          *     A write whose result names an object that does not exist answers 400
          *     `invalid`; deleting an object that something still uses answers 409
          *     `conflict` and names the users. Problems already in the registry do
          *     not block a write.
          */
         post: operations["applyRegistry"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/change-sets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Write many objects as one change set
+         * @description Writes up to 1,000 registry objects in one transaction: all of them
+         *     or none, one entry in history. Each write names a `kind` and `name`
+         *     and gives exactly one of `spec` (the whole new spec), `patch` (a JSON
+         *     merge patch, RFC 7396, over the live spec) or `delete: true`. A patch
+         *     without `expected_version` expects the version it read, as
+         *     `PATCH /admin/v1/objects/{kind}/{name}` does. `X-Bobr-Reason` is the
+         *     set's `note` and each change's `reason`.
+         *     When two or more objects change, the changes form one change set
+         *     (`change_set` on each); with fewer, `change_set` is null and a change
+         *     is a plain change. `unchanged` lists each write whose result equals
+         *     the live object. With `dry_run=true`, nothing is written and the
+         *     answer has the same shape, with the set's `id` and each change's `id`
+         *     0.
+         *     Each write is held to the rule of a single write: below `admin`, the
+         *     whole set is refused with `forbidden` when one write needs `admin`
+         *     (a vendor or settings write, or one that changes `sensitive` or a
+         *     capture setting), and each write is pinned to the version the role
+         *     check read, so a write that lands in between answers `conflict`.
+         *     A patch or delete of an object that does not exist answers 404
+         *     `not_found`; an `expected_version` that does not match answers 409
+         *     `conflict`; a write whose result names an object that does not exist
+         *     answers 400 `invalid`; deleting an object that something still uses
+         *     answers 409 `conflict` and names the users. Nothing is written on any
+         *     of them.
+         */
+        post: operations["writeChangeSet"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/change-sets/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        /**
+         * Show one change set and its changes
+         * @description The set and its changes, in id order. A set of another project, or
+         *     none, answers 404 `not_found`.
+         */
+        get: operations["getChangeSet"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -6456,6 +6525,43 @@ export interface components {
             size: number;
             /** Format: date-time */
             created_at: string;
+        };
+        ChangeSetWrite: {
+            /** @description What the set does, shown in history. Without it the title is made from the changes, like "Edit 5 operations". */
+            title?: string;
+            writes: components["schemas"]["ChangeSetWriteItem"][];
+        };
+        /** @description One write of the set. Give exactly one of spec, patch or delete. */
+        ChangeSetWriteItem: {
+            kind: components["schemas"]["ObjectKind"];
+            name: string;
+            /** @description The whole new spec. */
+            spec?: Record<string, never>;
+            /** @description A JSON merge patch (RFC 7396) over the live spec. Without expected_version it expects the version it read. */
+            patch?: Record<string, never>;
+            delete?: boolean;
+            /**
+             * Format: int64
+             * @description The version the write expects; 0 means the object must not exist.
+             */
+            expected_version?: number;
+        };
+        ChangeSetResult: {
+            /** @description The set written, or on a dry run the set it would write (id 0). Null when fewer than two objects changed. */
+            change_set: components["schemas"]["ChangeSet"] | null;
+            changes: components["schemas"]["Change"][];
+            /** @description Each write whose result equals the live object, as "<kind> <name>". */
+            unchanged: string[];
+            /**
+             * @description The failed checks of an advisory eval gate, and `registry_reload` when this process could not
+             *     reload the registry after the write. The writes were applied.
+             */
+            warnings: components["schemas"]["CheckResult"][];
+        };
+        ChangeSetDetail: {
+            change_set: components["schemas"]["ChangeSet"];
+            /** @description The set's changes, in id order. */
+            changes: components["schemas"]["Change"][];
         };
         /** @description Where and how to reach a vendor's API. */
         VendorSpec: {
@@ -16614,6 +16720,73 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             409: components["responses"]["Conflict"];
+        };
+    };
+    writeChangeSet: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header: {
+                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Reason": components["parameters"]["Reason"];
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangeSetWrite"];
+            };
+        };
+        responses: {
+            /** @description The set and its changes, or on a dry run the ones it would write. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSetResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    getChangeSet: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The set and its changes. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSetDetail"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     listKeys: {
