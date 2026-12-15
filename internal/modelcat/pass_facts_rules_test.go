@@ -661,9 +661,9 @@ func factsAt(in string) string {
 	return `{"input":` + in + `,"output":12,"source":"catalog","source_url":"` + factsSourceURL + `","as_of":"` + factsAsOf + `"}`
 }
 
-// A price a person dismissed stays dismissed while nothing is applied, even when the catalog moves off it and back.
-// Once a person applies another price of the model at that vendor, the dismissed price coming back asks again, in an
-// item of its own; the dismissed one stays as it was.
+// A price a person dismissed stays dismissed while nothing is applied, even when the catalog moves off it and back,
+// to the model's price or to another price that only waits. Once a person applies another price of the model at that
+// vendor, the dismissed price coming back asks again, in an item of its own; the dismissed one stays as it was.
 func TestFactsPriceDismissedReturns(t *testing.T) {
 	e := factsEnv(t)
 	factsRule(t, e, "ask")
@@ -683,12 +683,26 @@ func TestFactsPriceDismissedReturns(t *testing.T) {
 		t.Fatalf("items %+v, want the one, still dismissed by ana: nothing was applied", items)
 	}
 
-	// A person applies 2: the model bills it and its item is applied.
+	// Another price that only waits is not applied: 2.4 coming back after it stays dismissed, and bobr dismisses 2.
 	factsWriteFile(t, e, factsInput2(t))
 	factsRunOK(t, e)
+	factsFile(t, e, "demo-v4.yaml")
+	factsRunOK(t, e)
 	items := factsItems(t, e)
-	if len(items) != 2 || items[0].State != core.InboxOpen || items[0].PriceAfter == nil || items[0].PriceAfter.Input != 2 {
-		t.Fatalf("items %+v, want an open item for 2 first", items)
+	if len(items) != 2 || items[0].State != core.InboxDismissed || items[0].ResolvedBy != "" || items[0].PriceAfter == nil ||
+		items[0].PriceAfter.Input != 2 || items[1].ID != first[0].ID || items[1].State != core.InboxDismissed ||
+		items[1].ResolvedBy != "ana@example.com" {
+		t.Fatalf("items %+v, want 2 dismissed by bobr and the first 2.4 still dismissed by ana: nothing was applied", items)
+	}
+	replaced := items[0].ID
+
+	// 2 comes back in an item of its own, since bobr dismissed the first. A person applies it: the model bills 2.
+	factsWriteFile(t, e, factsInput2(t))
+	factsRunOK(t, e)
+	items = factsItems(t, e)
+	if len(items) != 3 || items[0].State != core.InboxOpen || items[0].PriceAfter == nil || items[0].PriceAfter.Input != 2 ||
+		items[0].ID == replaced {
+		t.Fatalf("items %+v, want a new open item for 2 first", items)
 	}
 	factsPut(t, e, core.KindModel, "swift-3", factsSwift3(factsAt("2")))
 	factsMove(t, e, items[0].ID, core.InboxOpen, core.InboxApplied)
@@ -696,15 +710,15 @@ func TestFactsPriceDismissedReturns(t *testing.T) {
 	factsFile(t, e, "demo-v4.yaml")
 	factsRunOK(t, e)
 	items = factsItems(t, e)
-	if len(items) != 3 {
-		t.Fatalf("items %+v, want 3: 2.4 dismissed, 2 applied and 2.4 again", items)
+	if len(items) != 4 {
+		t.Fatalf("items %+v, want 4: 2.4 again, 2 applied, 2 dismissed by bobr and the first 2.4 dismissed", items)
 	}
 	again := items[0]
 	if again.State != core.InboxOpen || again.ID == first[0].ID || again.PriceBefore == nil || again.PriceBefore.Input != 2 ||
 		again.PriceAfter == nil || again.PriceAfter.Input != 2.4 || again.Title != "fake-a raised the price of swift-3: input $2 -> $2.4 per million tokens." {
 		t.Errorf("the returning price's item %+v, want open, 2 -> 2.4, under a key of its own", again)
 	}
-	if old := items[2]; old.ID != first[0].ID || old.State != core.InboxDismissed || old.ResolvedBy != "ana@example.com" {
+	if old := items[3]; old.ID != first[0].ID || old.State != core.InboxDismissed || old.ResolvedBy != "ana@example.com" {
 		t.Errorf("the first item %+v, want it as it was, dismissed by ana", old)
 	}
 	if m, _ := factsModel(t, e, "swift-3"); m.Price.Input != 2 {
@@ -822,6 +836,7 @@ func TestFactsPriceOldKeys(t *testing.T) {
 			if c.later {
 				applied(start.Add(-30 * time.Minute))
 			}
+			before := factsItems(t, e)
 			factsFile(t, e, "demo-v4.yaml")
 			factsRunOK(t, e)
 
@@ -832,8 +847,8 @@ func TestFactsPriceOldKeys(t *testing.T) {
 				t.Fatalf("items %+v, want the stored item still %s", items, c.state)
 			}
 			if !c.want {
-				if v != 1 || m.Price.Input != 3 || len(items) != 2 {
-					t.Errorf("swift-3 version %d at %v, items %+v: want version 1 at 3 and nothing stored", v, m.Price.Input, items)
+				if v != 1 || m.Price.Input != 3 || !reflect.DeepEqual(items, before) {
+					t.Errorf("swift-3 version %d at %v, items %+v: want version 1 at 3 and the items as they were %+v", v, m.Price.Input, items, before)
 				}
 				return
 			}

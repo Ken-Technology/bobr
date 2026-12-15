@@ -122,9 +122,9 @@ func (f *factsRun) priceKey(ctx context.Context, model, vendor string, p core.Pr
 }
 
 // factsHolds reports whether a stored price item still holds its price, of items, the price items of its model and
-// vendor. An open item waits for a person. One bobr dismissed ended when the catalog moved off its price. Any other
-// (applied, auto_applied, dismissed by a person, undone) holds until a price of the same model and vendor is applied
-// (applied or auto_applied) after the item last moved.
+// vendor. An open item waits for a person. One bobr dismissed (settle) ended when a newer price replaced it or the
+// entry came to bill it. Any other (applied, auto_applied, dismissed by a person, undone) holds until a price of the
+// same model and vendor is applied (applied or auto_applied) after the item last moved.
 func factsHolds(it core.InboxItem, items []core.InboxItem) bool {
 	switch {
 	case it.State == core.InboxOpen:
