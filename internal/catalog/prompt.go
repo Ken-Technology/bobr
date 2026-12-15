@@ -264,7 +264,11 @@ func printPromptShow(w io.Writer, body []byte) error {
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s v%d (%s), newest v%d, labels: %s\n", d.Name, d.Version, d.Spec.Type, d.NewestVersion, labels)
-	fmt.Fprintf(&b, "written by %s at %s: %s\n", d.Actor, d.CreatedAt.UTC().Format(time.RFC3339), d.Reason)
+	fmt.Fprintf(&b, "written by %s at %s", d.Actor, d.CreatedAt.UTC().Format(time.RFC3339))
+	if d.Reason != "" { // a version written without a note ends at the time
+		b.WriteString(": " + d.Reason)
+	}
+	b.WriteString("\n")
 	fmt.Fprintf(&b, "variables: %s\n\n", strings.Join(names, ", "))
 	if d.Spec.Type == "chat" {
 		for _, m := range messages {
