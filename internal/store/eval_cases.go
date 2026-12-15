@@ -20,12 +20,12 @@ const runCaseCursor = "case|"
 
 // runCaseStatesSQL reads a run's cases: per side the mean of its scored repeats ($3 item_pass), whether a repeat
 // errored or was a grader error, and repeat 0's status; per case whether it changed against the baseline $4,
-// failed on a side or had an error. $5 is whether held-out cases are seen; $6 the show filter; $7 the last case
-// id of the page before ("" for the first); $8 the page size plus one (NULL for every case). Every row carries
-// the counts; with an empty page, one row carries them alone.
+// failed on a side or had an error. A case is held out when any of its results is. $5 is whether held-out cases
+// are seen; $6 the show filter; $7 the last case id of the page before ("" for the first); $8 the page size plus
+// one (NULL for every case). Every row carries the counts; with an empty page, one row carries them alone.
 const runCaseStatesSQL = `
 WITH items AS (
-  SELECT case_id, candidate, min(split) AS split,
+  SELECT case_id, candidate, max(split) AS split,
          avg(score) FILTER (WHERE status NOT IN ('error', 'skipped') AND state = 'scored' AND score IS NOT NULL) AS mean,
          bool_or(status = 'error') AS errored,
          bool_or(state = 'grader_error') AS grader_error,
@@ -34,7 +34,7 @@ WITH items AS (
   WHERE project = $1 AND run_id = $2
   GROUP BY case_id, candidate
 ), cases AS (
-  SELECT i.case_id, min(i.split) AS split,
+  SELECT i.case_id, max(i.split) AS split,
          coalesce(bool_or(i.candidate <> $4::text AND (i.mean >= $3::float8) <> (b.mean >= $3::float8)), false) AS changed,
          coalesce(bool_or(i.mean < $3::float8), false) AS failed,
          bool_or(i.errored OR i.grader_error) AS errors,

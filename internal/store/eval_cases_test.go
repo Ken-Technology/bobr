@@ -135,6 +135,25 @@ func TestRunCaseStates(t *testing.T) {
 	}
 }
 
+// A case with one held-out result is held out, so a caller that may not see held-out cases does not see it.
+func TestRunCaseStatesHeldOutByAnyResult(t *testing.T) {
+	st, keys := dsSetup(t)
+	r := runFixture(t, st)
+	one := 1.0
+	dev, held := rcResult(r, "c01", "stable", 0, core.ResultOK, &one), rcResult(r, "c01", "variant:default", 0, core.ResultOK, &one)
+	dev.Split, held.Split = core.SplitDev, core.SplitHoldout
+	if _, err := st.PutResults(context.Background(), keys, []core.EvalResult{dev, held}); err != nil {
+		t.Fatal(err)
+	}
+	page, err := st.RunCaseStates(context.Background(), "demo", r.ID, core.RunCaseQuery{ItemPass: 0.5, Baseline: "stable"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (core.RunCaseCounts{Hidden: 1}); page.Counts != want || len(page.Cases) != 0 {
+		t.Errorf("counts %+v cases %v, want %+v and no case", page.Counts, rcIDs(page), want)
+	}
+}
+
 func TestRunCaseResults(t *testing.T) {
 	ctx := context.Background()
 	st, keys := dsSetup(t)
