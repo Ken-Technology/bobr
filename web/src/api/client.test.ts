@@ -75,6 +75,23 @@ describe('api client', () => {
     }
   });
 
+  it('getText tells the listeners about a 401, as get does', async () => {
+    const fn = vi.fn();
+    const off = onUnauthorized(fn);
+    record(401, { error: { code: 'unauthorized', message: 'missing API key' } });
+    const e = (await api.getText('/admin/v1/export', 'application/yaml').catch((x: unknown) => x)) as ApiError;
+    expect([e.status, e.code]).toEqual([401, 'unauthorized']);
+    expect(fn).toHaveBeenCalledTimes(1);
+    off();
+  });
+
+  it('asks for no type on a write: only reads name one', async () => {
+    const seen = record(200, {});
+    await api.send('POST', '/x', { a: 1 });
+    await api.sendText('PUT', '/x', 'a', 'text/plain');
+    expect(seen.map((r) => r.headers['Accept'])).toEqual([undefined, undefined]);
+  });
+
   it('reads an empty answer as undefined', async () => {
     record(204, undefined);
     expect(await api.send('POST', '/auth/logout')).toBeUndefined();
