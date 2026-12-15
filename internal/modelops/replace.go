@@ -154,6 +154,7 @@ func PlanReplace(objs refs.Objects, snap *core.Snapshot, req ReplaceRequest) (*R
 			return nil, err
 		}
 	}
+	pl.inheritedLevels()
 	return p, nil
 }
 
@@ -462,6 +463,39 @@ func (pl *planner) inheritedVendors(k objKey, base string) []string {
 	return order
 }
 
+// inheritedLevels warns of each group, operation and variant that the replace leaves on a model other than To with
+// no thinking level of its own, whose inherited level the replace changes: it moves with no write of its own. A
+// block on To is left out, as the level written above it is the one To maps its old level to. An override is
+// left out, as it is everywhere here.
+func (pl *planner) inheritedLevels() {
+	var blocks []block
+	for _, kind := range []core.Kind{core.KindGroup, core.KindOperation} {
+		for _, name := range slices.Sorted(maps.Keys(pl.objs[kind])) {
+			k := objKey{kind, name}
+			blocks = append(blocks, block{k, "/settings"})
+			variants, _ := at(pl.objs[kind][name], "/variants").([]any)
+			for i := range variants {
+				blocks = append(blocks, block{k, fmt.Sprintf("/variants/%d/settings", i)})
+			}
+		}
+	}
+	for _, b := range blocks {
+		if present(at(pl.objs[b.kind][b.name], b.base+"/thinking")) || present(at(pl.spec(b.objKey), b.base+"/thinking")) {
+			continue
+		}
+		model, _ := at(pl.spec(b.objKey), b.base+"/model").(string)
+		if model == "" {
+			model, _ = pl.inherit(b.objKey, b.base, "model", true).(string)
+		}
+		was, now := level(pl.inherit(b.objKey, b.base, "thinking", false)), level(pl.inherit(b.objKey, b.base, "thinking", true))
+		if model == "" || model == pl.p.to || was == now {
+			continue
+		}
+		pl.p.Warnings = append(pl.p.Warnings, fmt.Sprintf("%s: it runs %s and inherits its thinking level, which moves from %s to %s",
+			core.ReferenceID(b.kind, b.name, b.base+"/thinking"), model, levelWord(was), levelWord(now)))
+	}
+}
+
 // spec is k's spec as the plan leaves it so far.
 func (pl *planner) spec(k objKey) json.RawMessage {
 	if s, ok := pl.p.specs[k]; ok {
@@ -647,6 +681,14 @@ func present(v any) bool {
 		return len(v) > 0
 	}
 	return true
+}
+
+// levelWord is l, or "no level" when l is unset.
+func levelWord(l core.ThinkingLevel) string {
+	if l == "" {
+		return "no level"
+	}
+	return string(l)
 }
 
 // levelsText says which levels a model declares: "it has low, medium, high", or "it takes none".

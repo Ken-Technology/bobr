@@ -515,3 +515,49 @@ func TestPlanReplaceFollowerOfTickedGroup(t *testing.T) {
 	sameJSON(t, "classify", specs["operation/support.classify"],
 		`{"group":"support","type":"chat","settings":{"model":"large-1","thinking":"high"}}`)
 }
+
+// A block the replace leaves on another model, with no level of its own, takes the level a replaced group writes:
+// the plan says so, and leaves the block as it is.
+func TestPlanReplaceWarnsInheritedLevel(t *testing.T) {
+	group := "group/support#/settings/model"
+	objsWith := func(embedModel string) refs.Objects {
+		objs := fixture()
+		objs[core.KindOperation]["search.embed"] = json.RawMessage(`{"group":"support","type":"chat","settings":{"model":"` + embedModel + `"}}`)
+		objs[core.KindOperation]["support.reply"] = json.RawMessage(`{"group":"support","type":"chat","settings":{"model":"small-1"}}`)
+		return objs
+	}
+	p := plan(t, objsWith("small-2"), modelops.ReplaceRequest{From: []string{"small-1"}, To: "large-1", Refs: []string{group}})
+	want := []string{
+		group + ": large-1 is not routed to fake-b: the vendor order here is now fake-a, and every operation below it that sets no vendor order takes it",
+		"operation/search.embed#/settings/thinking: it runs small-2 and inherits its thinking level, which moves from minimal to low",
+		// support.reply is left out: it keeps small-1, and the level it takes from its group.
+		"operation/support.reply#/settings/thinking: it runs small-1 and inherits its thinking level, which moves from minimal to low",
+	}
+	if !slices.Equal(p.Warnings, want) {
+		t.Fatalf("warnings %q", p.Warnings)
+	}
+	if _, order := written(p.Puts(core.PutObject{})); !slices.Equal(order, []string{"group/support"}) {
+		t.Fatalf("puts %q", order)
+	}
+
+	// To takes no level: the group's own level is removed, and the blocks below it on other models lose the one they
+	// took. A block on To is not named: To sends no level either way.
+	objs := objsWith("large-1")
+	objs[core.KindOperation]["agents.plan"] = json.RawMessage(`{"group":"support","type":"chat","settings":{"model":"small-2"}}`)
+	p = plan(t, objs, modelops.ReplaceRequest{From: []string{"small-1"}, To: "small-2", Refs: []string{group}})
+	want = []string{
+		group + ": small-2 is not routed to fake-b: the vendor order here is now fake-a, and every operation below it that sets no vendor order takes it",
+		"operation/search.embed#/settings/thinking: it runs large-1 and inherits its thinking level, which moves from minimal to no level",
+		"operation/support.reply#/settings/thinking: it runs small-1 and inherits its thinking level, which moves from minimal to no level",
+	}
+	if !slices.Equal(p.Warnings, want) {
+		t.Fatalf("warnings %q", p.Warnings)
+	}
+
+	// Left out, the group changes nothing below it.
+	p = plan(t, objsWith("small-2"), modelops.ReplaceRequest{From: []string{"small-1"}, To: "large-1",
+		Refs: []string{"operation/support.reply#/settings/model"}})
+	if len(p.Warnings) != 0 {
+		t.Fatalf("warnings %q", p.Warnings)
+	}
+}
