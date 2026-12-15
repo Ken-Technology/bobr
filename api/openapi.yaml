@@ -857,6 +857,124 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
 
+  /admin/v1/keys/revoke:
+    post:
+      operationId: revokeKeys
+      tags: [admin]
+      summary: Revoke many API keys at once
+      description: |
+        Revokes every live key named, in one transaction: every key is
+        revoked, or none is. Each revoke writes a change of kind `key` whose
+        `before` holds the key's name and role, and its `tenant` and `grants`
+        when it has them, and whose `after` is null, as a single revoke does.
+        When two or more keys change, the changes share one change set, titled
+        like "Revoke 3 keys", whose note is the request's reason. A key
+        already revoked is answered as it is, with no change. A batch that
+        would leave the project with no live admin key is refused with 409;
+        the check runs inside the batch's transaction, so two batches at once
+        cannot both pass. With `dry_run=true`, nothing is written and the
+        answer is the same, with change and set ids 0.
+      x-bobr-role: admin
+      parameters:
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/KeyIDs"
+      responses:
+        "200":
+          description: Every key named, as it is after the write, and the changes it made.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KeyBatchResult"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: |
+            A key named does not exist in the project; a key of another
+            project counts as missing. Code `not_found`. Nothing was written.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: |
+            The batch would leave the project with no live admin key. Code
+            `conflict`. Nothing was written.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /admin/v1/keys/update:
+    post:
+      operationId: updateKeys
+      tags: [admin]
+      summary: Give many API keys one role at once
+      description: |
+        Sets the role of every key named, in one transaction: every key
+        changes, or none does. Each change writes a change of kind `key` whose
+        `before` and `after` hold the key's name and role, and its `tenant`
+        and `grants` when it has them. When two or more keys change, the
+        changes share one change set, titled like "Set the role of 3 keys to
+        read", whose note is the request's reason. A key already at the role
+        is unchanged. A revoked key keeps its role, and a key with a `tenant`
+        or `grants` takes only `call` or `change`: either refuses the batch
+        with 400. A batch that would leave the project with no live admin key
+        is refused with 409. Every key check reads the key from the database,
+        so the new role holds from each key's next request. With
+        `dry_run=true`, nothing is written and the answer is the same, with
+        change and set ids 0.
+      x-bobr-role: admin
+      parameters:
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/KeyRoleUpdate"
+      responses:
+        "200":
+          description: Every key named, as it is after the write, and the changes it made.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KeyBatchResult"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: |
+            A key named does not exist in the project; a key of another
+            project counts as missing. Code `not_found`. Nothing was written.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: |
+            The batch would leave the project with no live admin key. Code
+            `conflict`. Nothing was written.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
   /admin/v1/secrets:
     get:
       operationId: listSecrets
@@ -18519,6 +18637,56 @@ components:
           description: The key, shown this one time.
         api_key:
           $ref: "#/components/schemas/APIKey"
+        warnings:
+          $ref: "#/components/schemas/ReloadWarnings"
+    KeyIDs:
+      type: object
+      description: The keys a batch revokes.
+      additionalProperties: false
+      required: [ids]
+      properties:
+        ids:
+          type: array
+          minItems: 1
+          maxItems: 1000
+          description: The ids of the keys, from `GET /admin/v1/keys`, each named once.
+          items:
+            type: string
+    KeyRoleUpdate:
+      type: object
+      description: The keys a batch gives one role, and the role.
+      additionalProperties: false
+      required: [ids, role]
+      properties:
+        ids:
+          type: array
+          minItems: 1
+          maxItems: 1000
+          description: The ids of the keys, from `GET /admin/v1/keys`, each named once.
+          items:
+            type: string
+        role:
+          $ref: "#/components/schemas/Role4Key"
+    KeyBatchResult:
+      type: object
+      description: The answer of a key batch.
+      required: [change_set, keys, changes]
+      properties:
+        change_set:
+          description: The set the changes share when two or more keys changed, with `id` 0 on a dry run; null otherwise.
+          anyOf:
+            - $ref: "#/components/schemas/ChangeSet"
+            - type: "null"
+        keys:
+          type: array
+          description: Every key named, in the order of `ids`, as it is after the write.
+          items:
+            $ref: "#/components/schemas/APIKey"
+        changes:
+          type: array
+          description: One change per key that changed, in the order of `ids`; `id` 0 on a dry run. Empty when none did.
+          items:
+            $ref: "#/components/schemas/Change"
         warnings:
           $ref: "#/components/schemas/ReloadWarnings"
     PutSecretRequest:

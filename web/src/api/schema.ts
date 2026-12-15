@@ -474,6 +474,68 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/keys/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Revoke many API keys at once
+         * @description Revokes every live key named, in one transaction: every key is
+         *     revoked, or none is. Each revoke writes a change of kind `key` whose
+         *     `before` holds the key's name and role, and its `tenant` and `grants`
+         *     when it has them, and whose `after` is null, as a single revoke does.
+         *     When two or more keys change, the changes share one change set, titled
+         *     like "Revoke 3 keys", whose note is the request's reason. A key
+         *     already revoked is answered as it is, with no change. A batch that
+         *     would leave the project with no live admin key is refused with 409;
+         *     the check runs inside the batch's transaction, so two batches at once
+         *     cannot both pass. With `dry_run=true`, nothing is written and the
+         *     answer is the same, with change and set ids 0.
+         */
+        post: operations["revokeKeys"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/keys/update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Give many API keys one role at once
+         * @description Sets the role of every key named, in one transaction: every key
+         *     changes, or none does. Each change writes a change of kind `key` whose
+         *     `before` and `after` hold the key's name and role, and its `tenant`
+         *     and `grants` when it has them. When two or more keys change, the
+         *     changes share one change set, titled like "Set the role of 3 keys to
+         *     read", whose note is the request's reason. A key already at the role
+         *     is unchanged. A revoked key keeps its role, and a key with a `tenant`
+         *     or `grants` takes only `call` or `change`: either refuses the batch
+         *     with 400. A batch that would leave the project with no live admin key
+         *     is refused with 409. Every key check reads the key from the database,
+         *     so the new role holds from each key's next request. With
+         *     `dry_run=true`, nothing is written and the answer is the same, with
+         *     change and set ids 0.
+         */
+        post: operations["updateKeys"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/secrets": {
         parameters: {
             query?: never;
@@ -9657,6 +9719,27 @@ export interface components {
             api_key: components["schemas"]["APIKey"];
             warnings?: components["schemas"]["ReloadWarnings"];
         };
+        /** @description The keys a batch revokes. */
+        KeyIDs: {
+            /** @description The ids of the keys, from `GET /admin/v1/keys`, each named once. */
+            ids: string[];
+        };
+        /** @description The keys a batch gives one role, and the role. */
+        KeyRoleUpdate: {
+            /** @description The ids of the keys, from `GET /admin/v1/keys`, each named once. */
+            ids: string[];
+            role: components["schemas"]["Role4Key"];
+        };
+        /** @description The answer of a key batch. */
+        KeyBatchResult: {
+            /** @description The set the changes share when two or more keys changed, with `id` 0 on a dry run; null otherwise. */
+            change_set: components["schemas"]["ChangeSet"] | null;
+            /** @description Every key named, in the order of `ids`, as it is after the write. */
+            keys: components["schemas"]["APIKey"][];
+            /** @description One change per key that changed, in the order of `ids`; `id` 0 on a dry run. Empty when none did. */
+            changes: components["schemas"]["Change"][];
+            warnings?: components["schemas"]["ReloadWarnings"];
+        };
         PutSecretRequest: {
             value: string;
         };
@@ -16216,6 +16299,132 @@ export interface operations {
             /**
              * @description The key is the project's last admin key, which cannot be revoked.
              *     Code `conflict`.
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    revokeKeys: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header: {
+                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Reason": components["parameters"]["Reason"];
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KeyIDs"];
+            };
+        };
+        responses: {
+            /** @description Every key named, as it is after the write, and the changes it made. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeyBatchResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /**
+             * @description A key named does not exist in the project; a key of another
+             *     project counts as missing. Code `not_found`. Nothing was written.
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /**
+             * @description The batch would leave the project with no live admin key. Code
+             *     `conflict`. Nothing was written.
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    updateKeys: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header: {
+                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Reason": components["parameters"]["Reason"];
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KeyRoleUpdate"];
+            };
+        };
+        responses: {
+            /** @description Every key named, as it is after the write, and the changes it made. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeyBatchResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /**
+             * @description A key named does not exist in the project; a key of another
+             *     project counts as missing. Code `not_found`. Nothing was written.
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /**
+             * @description The batch would leave the project with no live admin key. Code
+             *     `conflict`. Nothing was written.
              */
             409: {
                 headers: {

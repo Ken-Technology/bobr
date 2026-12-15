@@ -247,6 +247,14 @@ type Store interface {
 	// ("this is the project's last admin key"), decided inside the write's
 	// transaction, so two revokes at once cannot both pass.
 	RevokeKey(ctx context.Context, project, id string, a Audit) (*APIKey, *Change, error)
+	// RevokeKeys revokes every live key of ids in one transaction, one change row each; two or more changes share a
+	// change set. A key already revoked is answered as it is. An unknown id is ErrNotFound, a batch that leaves no live
+	// admin key ErrConflict; either writes nothing. A dry run answers ids 0 and writes nothing. The keys come back in
+	// the order of ids, as they are after the write.
+	RevokeKeys(ctx context.Context, project string, ids []string, a Audit, dryRun bool) (*ChangeSet, []APIKey, []Change, error)
+	// UpdateKeyRoles sets role on every key of ids, with the same rules; a revoked key is ErrInvalid, and so is a key
+	// with a tenant or grants given a role other than call or change.
+	UpdateKeyRoles(ctx context.Context, project string, ids []string, role Role4Key, a Audit, dryRun bool) (*ChangeSet, []APIKey, []Change, error)
 
 	// PutSecret creates or replaces a secret.
 	PutSecret(ctx context.Context, project, name string, ciphertext []byte, a Audit) (*Change, error)

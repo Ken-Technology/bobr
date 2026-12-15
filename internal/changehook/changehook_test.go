@@ -583,6 +583,119 @@ func TestChangehookKeysAndSecrets(t *testing.T) {
 	}
 }
 
+// TestChangehookKeyBatches: revoking many keys and changing the role of many send each change, in order, and a dry
+// run sends nothing.
+func TestChangehookKeyBatches(t *testing.T) {
+	ctx := context.Background()
+	st, _ := hookStore(t, &http.Client{}, nil)
+	hooks := newHookReceiver(t)
+	hookPut(t, st, core.KindSettings, "project", hookURL(hooks.URL))
+	st.Wait()
+
+	audit := core.Audit{Reason: "test", Actor: "admin", ActorKind: "key"}
+	var ids []string
+	for i, name := range []string{"bot-1", "bot-2"} {
+		key := core.APIKey{ID: core.NewID(), Project: "demo", Name: name, Role: core.RoleChange, Prefix: "bobr_" + name}
+		if _, err := st.CreateKey(ctx, key, fmt.Sprintf("%064x", 10+i), audit); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, key.ID)
+	}
+	st.Wait()
+	if _, _, changes, err := st.UpdateKeyRoles(ctx, "demo", ids, core.RoleRead, audit, true); err != nil || len(changes) != 2 {
+		t.Fatalf("dry run: %+v %v", changes, err)
+	}
+	st.Wait()
+	if _, _, _, err := st.UpdateKeyRoles(ctx, "demo", ids, core.RoleRead, audit, false); err != nil {
+		t.Fatal(err)
+	}
+	st.Wait()
+	if _, _, _, err := st.RevokeKeys(ctx, "demo", ids, audit, false); err != nil {
+		t.Fatal(err)
+	}
+	st.Wait()
+
+	bodies, _, _ := hooks.got()
+	want := []string{"settings project", "key bot-1", "key bot-2", "key bot-1 read", "key bot-2 read", "key bot-1 revoke", "key bot-2 revoke"}
+	if len(bodies) != len(want) {
+		t.Fatalf("%d deliveries, want %d", len(bodies), len(want))
+	}
+	for i, b := range bodies {
+		var ch core.Change
+		if err := json.Unmarshal(b, &ch); err != nil {
+			t.Fatal(err)
+		}
+		got := string(ch.Kind) + " " + ch.Name
+		switch {
+		case i >= 5 && ch.After == nil:
+			got += " revoke"
+		case i >= 3 && strings.Contains(string(ch.After), `"role":"read"`):
+			got += " read"
+		}
+		if got != want[i] {
+			t.Fatalf("delivery %d is %s, want %s", i, got, want[i])
+		}
+		if i >= 3 && ch.ChangeSet == nil {
+			t.Fatalf("delivery %d has no change set", i)
+		}
+	}
+}
+
+// keyBatchStore answers both key batches with the changes it is given.
+type keyBatchStore struct {
+	core.Store
+	changes []core.Change
+}
+
+func (k keyBatchStore) RevokeKeys(context.Context, string, []string, core.Audit, bool) (*core.ChangeSet, []core.APIKey, []core.Change, error) {
+	return nil, nil, k.changes, nil
+}
+
+func (k keyBatchStore) UpdateKeyRoles(context.Context, string, []string, core.Role4Key, core.Audit, bool) (*core.ChangeSet, []core.APIKey, []core.Change, error) {
+	return nil, nil, k.changes, nil
+}
+
+// TestKeyBatchesWakeDelivery: a key batch that wrote a change wakes the delivery right away; a dry run, whose
+// changes have ID 0, and a batch that changed nothing do not.
+func TestKeyBatchesWakeDelivery(t *testing.T) {
+	audit := core.Audit{Reason: "test", Actor: "admin", ActorKind: "key"}
+	for _, c := range []struct {
+		name    string
+		changes []core.Change
+		wake    bool
+	}{
+		{"written", []core.Change{{ID: 7, Kind: core.KindKey, Name: "bot-1"}, {ID: 8, Kind: core.KindKey, Name: "bot-2"}}, true},
+		{"dry run", []core.Change{{Kind: core.KindKey, Name: "bot-1"}, {Kind: core.KindKey, Name: "bot-2"}}, false},
+		{"nothing changed", []core.Change{}, false},
+	} {
+		st := hookWrap(keyBatchStore{changes: c.changes}, nil, &http.Client{}, nil)
+		for op, call := range map[string]func() error{
+			"revoke": func() error {
+				_, _, _, err := st.RevokeKeys(context.Background(), "demo", []string{"k1", "k2"}, audit, false)
+				return err
+			},
+			"set role": func() error {
+				_, _, _, err := st.UpdateKeyRoles(context.Background(), "demo", []string{"k1", "k2"}, core.RoleRead, audit, false)
+				return err
+			},
+		} {
+			if err := call(); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case <-st.poke:
+				if !c.wake {
+					t.Errorf("%s, %s: woke the delivery with no change written", c.name, op)
+				}
+			default:
+				if c.wake {
+					t.Errorf("%s, %s: wrote changes but did not wake the delivery", c.name, op)
+				}
+			}
+		}
+	}
+}
+
 // purgeStore answers a cache purge with the change row it is given.
 type purgeStore struct {
 	core.Store
