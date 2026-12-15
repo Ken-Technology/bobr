@@ -43,7 +43,8 @@ const (
 	// bucket holds the call back (wait_ms) or refuses it.
 	RateLimitAtCall RateLimitAt = "call"
 	// RateLimitAtEntry counts the tries at each route entry that names the limit (RouteVendor.RateLimit), from any
-	// call: a full bucket leaves that entry out of the call, and the next entry or tier serves it. It never waits.
+	// call: a bucket full at the try leaves that entry out of the call, and the next entry or tier serves it. It
+	// never waits.
 	RateLimitAtEntry RateLimitAt = "entry"
 )
 
@@ -303,6 +304,11 @@ type EntryBucket struct {
 	Limit   string // the rate limit's name
 	Bucket  string // "tenant=acme"; "" for a limit with no split_by
 	RPM     int    // above 0
+}
+
+// PerTenant reports whether b is one tenant's bucket: its limit is split by tenant.
+func (b EntryBucket) PerTenant() bool {
+	return strings.HasPrefix(b.Bucket, string(BudgetDimTenant)+"=")
 }
 
 // FormatRateLimitHeader is the X-Bobr-Rate-Limit value for m, an RFC 8941 dictionary, for example

@@ -475,7 +475,7 @@ func (c *callErr) add(att core.Attempt, sent bool) {
 	switch {
 	case att.Err.Declined == core.DeclinedSpeed:
 		c.speed = att.Err
-	case sent:
+	case sent && !att.Err.EntryRate: // a try a rate limit at entry refused sent nothing: never the answer over one that was sent
 		c.last, c.lastSent = att.Err, att.Err
 	default:
 		c.last = att.Err

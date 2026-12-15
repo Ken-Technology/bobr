@@ -501,6 +501,13 @@ type VendorError struct {
 	// answer tells the caller not to retry it (x-should-retry false), even for a kind bobr refused before sending,
 	// which says true.
 	Waited bool
+
+	// EntryRate is set, with kind limited and NotSent, on a try refused before it was sent because the bucket of the
+	// rate limit at entry its route entry names (RouteVendor.RateLimit) held no request for the call. It says the
+	// call's bucket was full, often one tenant's, not that the entry is busy: the call leaves the entry out as step
+	// 3a would and writes no row for the try, the engine never answers it over the error of a try that was sent, a
+	// session pin on the entry stays, and a gate gives back the rpm token the try took.
+	EntryRate bool
 }
 
 func (e *VendorError) Error() string {
@@ -579,6 +586,9 @@ type RouteHints struct {
 	CallID, Tenant, Entity, UnitKey string
 	InputTokens                     int // the bytes of the request's text parts / 4; 0 for a call that is not a chat
 	MaxTokens                       int // the max tokens sent; 0 when unset
+	// LeftOut is each route entry step 3a's route filters left out of this call alone, such as for max_input_tokens:
+	// the route the router gets no longer has it, but it may take the session's next call, so a pin on it stays.
+	LeftOut []RouteVendor
 	// Reserve is the part of the call's deadline the route keeps for its last tier: X-Bobr-Reserve-Ms, else the
 	// model's reserve_ms. 0 for none, and always 0 for a call with no deadline of its own.
 	Reserve time.Duration

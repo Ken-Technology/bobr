@@ -710,6 +710,27 @@ func TestRPM(t *testing.T) {
 	wantRefused(t, try(t, g, b, nil), core.ErrLimited, time.Minute)
 }
 
+// TestRPMNotSentGivesBack: a try that sent nothing (NotSent: a rate limit at entry refused it, or an adapter) gives
+// its rpm token back, so the next try still finds it; a try the vendor got, failed or not, keeps it spent.
+func TestRPMNotSentGivesBack(t *testing.T) {
+	c := newClock()
+	g := newGate(c)
+	a := limited(target("fake-a"), core.Limits{RPM: 1})
+	for i, err := range []*core.VendorError{
+		{Kind: core.ErrLimited, NotSent: true, EntryRate: true},
+		{Kind: core.ErrUnavailable, NotSent: true},
+		{Kind: core.ErrLimited, NotSent: true, EntryRate: true},
+	} {
+		if r := try(t, g, a, err); r != nil {
+			t.Fatalf("refusal %d: %v", i+1, r)
+		}
+	}
+	if r := try(t, g, a, fail(core.ErrServer)); r != nil {
+		t.Fatalf("after the refusals: %v", r)
+	}
+	wantRefused(t, try(t, g, a, nil), core.ErrLimited, time.Minute)
+}
+
 func TestTPM(t *testing.T) {
 	c := newClock()
 	g := newGate(c)

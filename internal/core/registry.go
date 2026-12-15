@@ -472,10 +472,11 @@ type RouteVendor struct {
 	MaxInputTokens *int `json:"max_input_tokens,omitempty"`
 	// RateLimit names a rate limit with at: entry (RateLimitSpec.At) that counts each try at this entry: a try takes
 	// one request from the bucket the limit puts the call in (RateLimitSpec.Bucket), just before it is sent, and a
-	// call that finds that bucket full leaves the entry out of its route, as for MaxInputTokens, and the next entry
-	// or tier serves it. Every entry that names the limit shares its buckets. "" means none. A write refuses a name
-	// with no such rate limit, a model whose types include neither chat nor evaluation, and a lane batch entry, whose
-	// vendor batch lines are never counted.
+	// try that finds that bucket full sends nothing: the call leaves the entry out, as for MaxInputTokens, and the
+	// next entry or tier serves it. Every entry that names the limit shares its buckets, and an entry on a tenant's
+	// own key (Credential) is never counted. "" means none. A write refuses a name with no such rate limit, a model
+	// whose types include neither chat nor evaluation, and a lane batch entry, whose vendor batch lines are never
+	// counted.
 	RateLimit string `json:"rate_limit,omitempty"`
 	// TimeoutMS bounds one attempt at this vendor; 0 means only the call's
 	// deadline. For a stream it runs up to the first chunk. A write sets at

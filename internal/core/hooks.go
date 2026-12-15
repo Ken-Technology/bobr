@@ -302,8 +302,8 @@ type CallEnd struct {
 	// LeftOut is each route entry the call left out before routing because its input estimate was over the entry's
 	// max_input_tokens (RouteVendor.OverInput); nil for none.
 	LeftOut []RouteVendor
-	// RateLeftOut is each route entry the call left out before routing because the bucket of the rate limit at entry
-	// it names (RouteVendor.RateLimit) held no request for the call; nil for none.
+	// RateLeftOut is each route entry the call left out because the bucket of the rate limit at entry it names
+	// (RouteVendor.RateLimit) held no request for the call, at its start or at the entry's try; nil for none.
 	RateLeftOut []RouteVendor
 }
 
