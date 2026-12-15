@@ -460,13 +460,15 @@ type RouteVendor struct {
 	// call's. The entry's capabilities map it as they map the call's.
 	Reasoning ThinkingLevel `json:"reasoning,omitempty"`
 	// MaxInputTokens is the most input the entry's vendor takes, in the tokens bobr estimates for a call: the text the
-	// entry would send, counted by the kind of each byte (a quarter token a letter or space, half a punctuation mark,
-	// a whole digit), which stays at or above common tokenizers' count for JSON. A live chat or evaluation call whose
-	// estimate is over it leaves the entry out of its route before routing, as a resolver leaves out an entry for a
-	// static reason: no attempt, no row. An evaluation is estimated by what the entry sends: the chat request through
-	// via chat, else the body its adapter builds. Absent (nil) means no limit; a write refuses 0 or less, a model
-	// whose types include neither chat nor evaluation, and a lane batch entry, whose vendor batch lines are never
-	// checked. The estimate is not the vendor's count, so keep about a tenth of headroom below the vendor's limit.
+	// entry would send, counted by the kind of each character and the word it is in (a quarter token an ASCII letter
+	// or space, more for punctuation, digits, capitals inside a word, accented and non-Latin letters and CJK
+	// characters), which measured at or above common tokenizers' count on JSON, code and most languages. A live chat
+	// or evaluation call whose estimate is over it leaves the entry out of its route before routing, as a resolver
+	// leaves out an entry for a static reason: no attempt, no row. An evaluation is estimated by what the entry sends:
+	// the chat request through via chat, else the body its adapter builds. Absent (nil) means no limit; a write
+	// refuses 0 or less, a model whose types include neither chat nor evaluation, and a lane batch entry, whose vendor
+	// batch lines are never checked. The estimate is not the vendor's count, so keep about a quarter of headroom below
+	// the vendor's limit, and leave the last tier's entries without one.
 	MaxInputTokens *int `json:"max_input_tokens,omitempty"`
 	// TimeoutMS bounds one attempt at this vendor; 0 means only the call's
 	// deadline. For a stream it runs up to the first chunk. A write sets at
