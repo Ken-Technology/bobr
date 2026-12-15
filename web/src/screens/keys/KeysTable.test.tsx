@@ -92,6 +92,27 @@ describe('keys and agents', () => {
     expect(screen.queryByText(/under Revoked/)).toBeNull();
   });
 
+  it('resorts by a column head', async () => {
+    const { user } = await renderSettled({ routes: [answer([['checkout-web', 40, 10], ['support-bot', 5, 300], ['ana@example.com', 20, 70]]), ...keyFixtures()], hash: '#/keys' });
+    expect(names().slice(0, 3)).toEqual(['checkout-web', 'ana@example.com', 'support-bot']);
+    const head = (name: string) => within(within(table()).getByRole('columnheader', { name: new RegExp(name) })).getByRole('button');
+    await user.click(head('Calls, 7 days'));
+    await user.click(head('Calls, 7 days'));
+    expect(names().slice(0, 3)).toEqual(['support-bot', 'ana@example.com', 'checkout-web']);
+    await user.click(head('Name'));
+    expect(names()).toEqual(['admin', 'ana@example.com', 'checkout-web', 'ci-deploy', 'dashboard-reader', 'support-bot']);
+  });
+
+  it('filters in place: the API keys filter is not the API keys sub-tab', async () => {
+    const { user } = await renderSettled({ routes: routes(), hash: '#/keys' });
+    await user.click(within(screen.getByRole('group', { name: 'Show' })).getByRole('button', { name: 'API keys' }));
+    expect(window.location.hash).toBe('#/keys');
+    const parts = screen.getByRole('navigation', { name: 'Keys and agents' });
+    expect(within(parts).getByRole('link', { name: 'API keys' }).getAttribute('aria-current')).toBe('page');
+    expect(within(parts).getByRole('link', { name: 'Connect an agent' }).getAttribute('href')).toBe('#/keys/connect');
+    expect(names()).toEqual(['checkout-web']);
+  });
+
   it('asks for this month and the last 7 days by caller', async () => {
     const { calls } = await renderSettled({ routes: routes(), hash: '#/keys' });
     const asked = calls.filter((c) => c.method === 'POST' && c.path === '/admin/v1/query').map((c) => JSON.parse(c.body ?? '{}') as {
