@@ -6,6 +6,7 @@
 // scored repeats in the cases table.
 import type { components, operations } from '../../api/schema';
 import type { Principal } from '../../api/types';
+import { count } from '../../lib/format';
 
 type S = components['schemas'];
 export type EvalRun = S['EvalRun'];
@@ -25,6 +26,15 @@ export type CaseExplain = operations['explainResult']['responses'][200]['content
 export type RunDiff = operations['diffRun']['responses'][200]['content']['application/json'];
 export type GateDecision = S['GateDecision'];
 export type CalibrationAnswer = operations['getCalibration']['responses'][200]['content']['application/json'];
+// A run as GET /admin/v1/eval/runs/{id} answers it: every field of the run, what it tested and a
+// result for each candidate (each left out by a server from before it).
+export type EvalRunDetail = S['EvalRunDetail'];
+export type RunVerdict = S['RunVerdict'];
+export type VerdictReason = S['VerdictReason'];
+export type RunTested = S['RunTested'];
+export type RunCheck = S['RunCheck'];
+export type RunSide = S['RunSide'];
+export type CandidateRan = S['CandidateRan'];
 
 // fmtScore is a score to 3 decimals, "-" when there is none.
 export function fmtScore(n: number | null | undefined): string {
@@ -42,6 +52,11 @@ export function fmtDiff(n: number | null | undefined): string {
   if (n === null || n === undefined) return '-';
   const body = Math.abs(n).toFixed(3);
   return (n < 0 && Number(body) !== 0 ? '-' : '+') + body;
+}
+
+// plural is a count and its noun: "1 repeat", "34 cases", "2 losses" with many.
+export function plural(n: number, one: string, many = `${one}s`): string {
+  return `${count(n)} ${n === 1 ? one : many}`;
 }
 
 // seesHoldout says whether principal may see held-out detail: a person signed in, or an admin
