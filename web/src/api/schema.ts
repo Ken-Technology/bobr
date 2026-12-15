@@ -1173,6 +1173,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/vendors/{name}/key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Store a new key for a vendor, checked with the vendor first
+         * @description Stores `value`, sealed, in the secret the vendor's `key_ref` names.
+         *     Unless `check` is false, bobr first lists the vendor's models with
+         *     the new key, on a dry run too. A vendor that answers 401 or 403
+         *     refused it: 400 `invalid` "<vendor> refused the key: <reason>", and
+         *     nothing is stored. Any other failure to list, such as a vendor that
+         *     does not answer, is 400 `invalid` "could not check the key with
+         *     <vendor>: <reason>"; send `"check": false` to store it unchecked. A
+         *     vendor bobr cannot list (its catalog `list` is `off`, no lister has
+         *     its lister name, its `auth` is not `header`, or it has a `platform`)
+         *     is stored with `checked` false. The value is checked as
+         *     `PUT /admin/v1/secrets/{name}` checks it. A vendor with no `key_ref`
+         *     is 400 `invalid`; a vendor that does not exist is 404. Writes a
+         *     change of kind `secret` whose `after` holds only the secret's name.
+         *     `also_used_by` names the other vendors whose `key_ref` is the same
+         *     secret: they send the new key too. With `dry_run=true`, nothing is
+         *     stored and `change` has `id` 0. The key is never in an answer, a log
+         *     line or a change. The CLI command is `bobr vendor key rotate`; no
+         *     MCP tool takes a key.
+         */
+        post: operations["rotateVendorKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/adapters": {
         parameters: {
             query?: never;
@@ -9337,6 +9374,29 @@ export interface components {
             warning?: string;
             /** @description On a dry run only, the change the write would make, with `id` 0. */
             change?: components["schemas"]["Change"];
+            warnings?: components["schemas"]["ReloadWarnings"];
+        };
+        /** @description A new vendor key. It is never shown again. */
+        VendorKeyRequest: {
+            /** @description The key. */
+            value: string;
+            /**
+             * @description List the vendor's models with the key before storing it. false stores it unchecked.
+             * @default true
+             */
+            check: boolean;
+        };
+        /** @description The answer to a vendor key write. It never holds the key. */
+        VendorKeyResult: {
+            /** @description The change of the vendor's key secret; on a dry run, the change the write would make, with `id` 0. */
+            change: components["schemas"]["Change"];
+            /**
+             * @description True when the vendor listed its models with the new key. False
+             *     when `check` was false or bobr cannot list this vendor.
+             */
+            checked: boolean;
+            /** @description The other vendors whose `key_ref` is the same secret, sorted; they send the new key too. Empty when none. */
+            also_used_by: string[];
             warnings?: components["schemas"]["ReloadWarnings"];
         };
         /** @description A secret as listed. Its value is never shown. */
@@ -17669,6 +17729,49 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["VendorTestAnswer"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    rotateVendorKey: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header: {
+                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Reason": components["parameters"]["Reason"];
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path: {
+                /** @description The vendor's name. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VendorKeyRequest"];
+            };
+        };
+        responses: {
+            /** @description Stored; on a dry run, nothing was stored. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VendorKeyResult"];
                 };
             };
             400: components["responses"]["Invalid"];
