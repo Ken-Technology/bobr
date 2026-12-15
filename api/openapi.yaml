@@ -12693,6 +12693,12 @@ components:
             - max_completion_tokens
         catalog:
           $ref: "#/components/schemas/VendorCatalog"
+        upstream:
+          $ref: "#/components/schemas/UpstreamRules"
+          description: |
+            Overrides the project's upstream rules (`settings.catalog.upstream`)
+            for changes found at this vendor. A kind it leaves unset takes the
+            project's rule.
         auth:
           type: string
           description: |
@@ -19907,6 +19913,48 @@ components:
           minimum: 0
           maximum: 1000000
           description: The most the project's move evals spend in one UTC calendar month. 0 or absent means 100.
+        upstream:
+          $ref: "#/components/schemas/UpstreamRules"
+          description: The project's upstream rules. A kind left unset is `ask`.
+    UpstreamRules:
+      type: object
+      description: |
+        What bobr does with each kind of change it finds upstream: `ask`
+        (the change waits in the inbox and nothing changes until a person
+        applies it), `auto` (bobr applies it as an audited change and lists
+        it with an undo) or `ignore`. A vendor's rule for a kind wins over the
+        project's; a kind neither sets is `ask`. Retirements and ids a vendor
+        no longer lists have no rule: they always show.
+      additionalProperties: false
+      properties:
+        price_change:
+          type: string
+          description: A vendor's price for a model in use changed. A price set by hand always asks.
+          enum:
+            - ask
+            - auto
+            - ignore
+        new_version:
+          type: string
+          description: A vendor lists a newer version of a model in use. `auto` adds the model and never moves an operation.
+          enum:
+            - ask
+            - auto
+            - ignore
+        new_model:
+          type: string
+          description: A vendor lists a model it did not list before.
+          enum:
+            - ask
+            - auto
+            - ignore
+        limits_change:
+          type: string
+          description: A model's context window or max output changed. A change of a feature, such as tool use, always asks.
+          enum:
+            - ask
+            - auto
+            - ignore
     CatalogModel:
       type: object
       description: One identity, a model as the public knows it, the same on every vendor.

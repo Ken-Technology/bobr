@@ -426,6 +426,7 @@ var coreSchemas = map[string]any{
 	"VendorCatalog":     core.VendorCatalog{},
 	"IDTemplate":        core.IDTemplate{},
 	"CatalogSettings":   core.CatalogSettings{},
+	"UpstreamRules":     core.UpstreamRules{},
 	"CatalogModel":      core.CatalogModel{},
 	"Offer":             core.Offer{},
 	"CatalogFamily":     core.CatalogFamily{},

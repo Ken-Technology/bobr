@@ -6006,6 +6006,12 @@ export interface components {
             max_tokens_field?: "max_completion_tokens";
             catalog?: components["schemas"]["VendorCatalog"];
             /**
+             * @description Overrides the project's upstream rules (`settings.catalog.upstream`)
+             *     for changes found at this vendor. A kind it leaves unset takes the
+             *     project's rule.
+             */
+            upstream?: components["schemas"]["UpstreamRules"];
+            /**
              * @description How a request is signed: absent or `header` (the key in a header,
              *     `key_header` or the adapter's default), `aws_sigv4` or
              *     `google_service_account`. The material is always the vendor's
@@ -10396,6 +10402,38 @@ export interface components {
             notify?: string[];
             /** @description The most the project's move evals spend in one UTC calendar month. 0 or absent means 100. */
             eval_monthly_cap_usd?: number;
+            /** @description The project's upstream rules. A kind left unset is `ask`. */
+            upstream?: components["schemas"]["UpstreamRules"];
+        };
+        /**
+         * @description What bobr does with each kind of change it finds upstream: `ask`
+         *     (the change waits in the inbox and nothing changes until a person
+         *     applies it), `auto` (bobr applies it as an audited change and lists
+         *     it with an undo) or `ignore`. A vendor's rule for a kind wins over the
+         *     project's; a kind neither sets is `ask`. Retirements and ids a vendor
+         *     no longer lists have no rule: they always show.
+         */
+        UpstreamRules: {
+            /**
+             * @description A vendor's price for a model in use changed. A price set by hand always asks.
+             * @enum {string}
+             */
+            price_change?: "ask" | "auto" | "ignore";
+            /**
+             * @description A vendor lists a newer version of a model in use. `auto` adds the model and never moves an operation.
+             * @enum {string}
+             */
+            new_version?: "ask" | "auto" | "ignore";
+            /**
+             * @description A vendor lists a model it did not list before.
+             * @enum {string}
+             */
+            new_model?: "ask" | "auto" | "ignore";
+            /**
+             * @description A model's context window or max output changed. A change of a feature, such as tool use, always asks.
+             * @enum {string}
+             */
+            limits_change?: "ask" | "auto" | "ignore";
         };
         /** @description One identity, a model as the public knows it, the same on every vendor. */
         CatalogModel: {
