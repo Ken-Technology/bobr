@@ -274,10 +274,11 @@ test("a write's note is optional", async () => {
   await r.client.tenantKeys.revoke("acme", "fake-a", blank);
   await r.client.picks.set({ operation: "support.pickable", tenant: "t2", model: "alt-1" });
   await r.client.picks.delete({ operation: "support.pickable", tenant: "t2", reason: "" });
-  assert.equal(r.seen.length, 5);
+  await r.client.tenantKeys.revoke("acme", "fake-a", { reason: "\n" });
+  assert.equal(r.seen.length, 6);
   for (const s of r.seen) assert.equal(s.headers.has("x-bobr-reason"), false, `${s.method} ${s.url} sent a note`);
 
-  await r.client.tenantKeys.setMode("acme", "fake-a", "fallback", { reason: " customer asked " });
+  await r.client.tenantKeys.setMode("acme", "fake-a", "fallback", { reason: " customer asked\n" });
   assert.equal(r.seen.at(-1)!.headers.get("x-bobr-reason"), "customer asked");
 
   await r.client.tenantKeys.revoke("acme", "fake-a", { reason: "offboarding", onBehalfOf: "TICKET-9", dryRun: true });
