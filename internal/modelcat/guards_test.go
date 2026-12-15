@@ -328,6 +328,35 @@ func TestGuardDisagree(t *testing.T) {
 	}
 }
 
+// OpenRouter's batch writes its own offers' prices, so the price guards check them as written prices; an offer a
+// catalog file linked keeps its price, and a disagreement there only warns.
+func TestGuardsListingPrice(t *testing.T) {
+	stored := map[string]core.Offer{
+		"openrouter/acme/small-1": {Provider: "openrouter", ProviderModel: "acme/small-1", ModelID: "acme/small-1", LinkedBy: "modelsdev",
+			Price: core.Price{Input: 1, Output: 4, SourceURL: "https://example.com/models.json"}},
+		"openrouter/acme/large-1": {Provider: "openrouter", ProviderModel: "acme/large-1", ModelID: "acme/large-1", LinkedBy: "file",
+			Price: core.Price{Input: 5, Output: 20}},
+	}
+	in := func(key string, p core.Price) guardInput {
+		return guardInput{Source: "openrouter", Kind: "openrouter", Public: true, Stored: stored, LastOK: lastGood(7, 0, 2),
+			Batch: core.SourceBatch{AttachOnly: true, PriceProvider: "openrouter", Offers: []core.Offer{guardOffer(key, p)}}}
+	}
+	wantProblems(t, "disagree, own offer", guardDisagree(in("openrouter/acme/small-1", core.Price{Input: 1.5, Output: 4})),
+		[]guardProblem{{Subject: "offer:openrouter/acme/small-1 disagree",
+			Text: "offer openrouter/acme/small-1: openrouter's price differs from the stored one by more than 25% on input (1.5 against 1)"}})
+	wantProblems(t, "disagree, file-linked offer", guardDisagree(in("openrouter/acme/large-1", core.Price{Input: 9, Output: 20})),
+		[]guardProblem{{Subject: "offer:openrouter/acme/large-1 disagree",
+			Text: "offer openrouter/acme/large-1: openrouter's price differs from the stored one by more than 25% on input (9 against 5); the stored price is kept",
+			Warn: true}})
+	wantProblems(t, "jump, own offer", guardPrice(in("openrouter/acme/small-1", core.Price{Input: 4.5, Output: 4})),
+		[]guardProblem{{Subject: "offer:openrouter/acme/small-1 price.input",
+			Text: "offer openrouter/acme/small-1 price.input would change from 1 to 4.5: more than 3x"}})
+	wantProblems(t, "jump, file-linked offer", guardPrice(in("openrouter/acme/large-1", core.Price{Input: 50, Output: 20})), nil)
+	plain := in("openrouter/acme/small-1", core.Price{Input: 4.5, Output: 4})
+	plain.Batch.PriceProvider = ""
+	wantProblems(t, "jump, a batch that prices nothing", guardPrice(plain), nil)
+}
+
 func TestGuardsRegistered(t *testing.T) {
 	// An input that trips all four, run through the registered list as the runner runs it.
 	in := guardInput{Source: "modelsdev", Kind: "modelsdev", Public: true,

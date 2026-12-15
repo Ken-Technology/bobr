@@ -46,13 +46,14 @@ func guardNum(x float64) string {
 }
 
 // guardPrice trips on a token price outside priceMin to priceMax, and on one that moves more than priceJump times
-// up or down from the source's own last good value. Only a price the run writes is checked: an attach-only batch
-// writes none, and an offer whose stored link outranks the batch's keeps its stored price. The jump is measured
-// once the source has had a good run: before that, a stored price the run replaces is not the source's own but
-// the seed's, or another source's that ranks no higher. A price equal to the stored one is no change: a person
-// who accepted a price outside the range is not asked again every run.
+// up or down from the source's own last good value. Only a price the run writes is checked (store.KeepsPrice): an
+// attach-only batch writes none, except OpenRouter's on its own offers, and an offer whose stored link outranks the
+// batch's, or whose stored price is OpenRouter's, keeps its stored price. The jump is measured once the source has
+// had a good run: before that, a stored price the run replaces is not the source's own but the seed's, or another
+// source's that ranks no higher. A price equal to the stored one is no change: a person who accepted a price
+// outside the range is not asked again every run.
 func guardPrice(in guardInput) []guardProblem {
-	if in.Batch.AttachOnly {
+	if in.Batch.AttachOnly && in.Batch.PriceProvider == "" {
 		return nil
 	}
 	rangeText := "outside " + guardNum(priceMin) + " to " + guardNum(priceMax) + " USD per million tokens"
@@ -61,8 +62,8 @@ func guardPrice(in guardInput) []guardProblem {
 	for _, o := range in.Batch.Offers {
 		key := o.Provider + "/" + o.ProviderModel
 		stored, has := in.Stored[key]
-		if has && store.Outranked(stored, o) {
-			continue // the write keeps the stored price
+		if has && store.KeepsPrice(in.Batch, stored, o) || !has && in.Batch.AttachOnly {
+			continue // the write keeps the stored price, or creates no offer
 		}
 		own := has && in.LastOK.ID > 0 // the stored price is the source's last good value
 		for _, c := range priceClasses {

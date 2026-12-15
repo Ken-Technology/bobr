@@ -5,7 +5,8 @@
 // default. The list's data is under OpenRouter's own terms, so bobr never ships any of it: not in the repo, a
 // test file or the embedded seed. bobr fetches it only on an instance where an admin read those terms and turned
 // the source on. OpenRouter is a gateway: its list says what it resells, not which model an id is, so this source
-// attaches retire dates and cross-check prices to offers that exist and never creates or links one.
+// never creates or links an offer. It attaches retire dates to offers that exist, and writes its price onto its own
+// offers (provider openrouter), so only calls sent through a vendor bound to provider openrouter follow it.
 //
 // This file also holds what the openrouter and vercel sources share: the list's shape and the price strings.
 
@@ -34,8 +35,8 @@ func init() {
 }
 
 // openRouterSource attaches OpenRouter's facts to the offers of provider openrouter that exist, matched by exact
-// id: a retire date, and prices the disagreement guard compares. The batch is attach-only, so those prices are
-// never written.
+// id: a retire date, and the price of its own offers, marked source listing; another provider's offer is never
+// priced from it.
 type openRouterSource struct {
 	s        *Service
 	name     string
@@ -68,9 +69,12 @@ func (openRouterSource) Parse(data []byte) (core.SourceBatch, error) {
 	return b, err
 }
 
-// parseOpenRouter is what Parse does, and the entries it skipped by reason: moving_alias, invalid and duplicate.
+// parseOpenRouter is what Parse does, and the entries it skipped by reason: moving_alias, invalid and duplicate. The
+// batch prices OpenRouter's own offers, the ones of provider openrouter.
 func parseOpenRouter(data []byte) (core.SourceBatch, map[string]int, error) {
-	return parseGateway("openrouter", data, false, openRouterEntry)
+	b, skips, err := parseGateway("openrouter", data, false, openRouterEntry)
+	b.PriceProvider = "openrouter"
+	return b, skips, err
 }
 
 // openRouterEntry decodes one entry of OpenRouter's list: the offer it gives, whether it has an alias_target

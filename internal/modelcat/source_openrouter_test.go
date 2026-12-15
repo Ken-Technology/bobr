@@ -67,6 +67,12 @@ func TestOpenRouterParse(t *testing.T) {
 	if len(b.Models) != 0 || !b.AttachOnly {
 		t.Errorf("%d identities, attach only %v: want none and true", len(b.Models), b.AttachOnly)
 	}
+	if b.PriceProvider != "openrouter" {
+		t.Errorf("price provider %q, want openrouter: the batch prices OpenRouter's own offers", b.PriceProvider)
+	}
+	if vb, err := (vercelSource{}).Parse(demoFile(t, "vercel-sample.json")); err != nil || vb.PriceProvider != "" {
+		t.Errorf("vercel price provider %q %v, want none: vercel stays a cross-check", vb.PriceProvider, err)
+	}
 	_, skips, err := parseOpenRouter(demoFile(t, "openrouter-sample.json"))
 	if want := map[string]int{"moving_alias": 3, "invalid": 1, "duplicate": 1}; err != nil || !reflect.DeepEqual(skips, want) {
 		t.Errorf("skips %v %v, want %v", skips, err, want)
