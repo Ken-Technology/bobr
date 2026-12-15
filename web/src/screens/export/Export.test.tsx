@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import type { FixtureReply, FixtureRoute } from '../../fixtures/transport';
 import { renderWithApp } from '../../test/render';
+import { promptFixtures } from '../prompts/fixtures';
 
 const DOCS = [
   { kind: 'settings', name: 'project', spec: {} },
@@ -90,6 +91,33 @@ describe('Settings > Export', () => {
     renderWithApp({ routes: [exportRoute([])], hash: '#/export' });
     expect(await screen.findByText('This project has no objects yet.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Download registry' })).toBeNull();
+  });
+
+  it('downloads every prompt variable as CSV from its own card', async () => {
+    const { names, blobs } = stubDownload();
+    const { user, calls } = renderWithApp({ routes: [exportRoute(), ...promptFixtures()], hash: '#/export' });
+    const card = (await screen.findByRole('heading', { name: 'Prompt variables' })).closest('.card') as HTMLElement;
+    expect(within(card).getByText('Every template variable across prompts, one line per variable and prompt, as CSV.')).toBeTruthy();
+    await user.click(within(card).getByRole('button', { name: 'Download prompt variables' }));
+    await waitFor(() => expect(names).toEqual(['prompt-variables.csv']));
+    expect(blobs[0].type).toBe('text/csv');
+    const lines = (await blobs[0].text()).split('\r\n');
+    expect(lines.pop()).toBe('');
+    expect(lines).toHaveLength(9); // the header, then 7 variables with product on 2 prompts
+    expect(lines[0]).toBe('variable,prompt,version,required,default,description');
+    expect(lines[1]).toBe('customer_name,support/reply-system,3,yes,,');
+    const read = calls.find((c) => c.path === '/admin/v1/prompt-variables')!;
+    expect([...read.query.keys()]).toEqual([]);
+  });
+
+  it('says when the prompt variables cannot be read', async () => {
+    const { names } = stubDownload();
+    const variablesDown: FixtureRoute = { method: 'GET', path: '/admin/v1/prompt-variables', reply: () => DOWN };
+    const { user } = renderWithApp({ routes: [exportRoute(), variablesDown], hash: '#/export' });
+    await user.click(await screen.findByRole('button', { name: 'Download prompt variables' }));
+    expect(await screen.findByText('Could not download the prompt variables: the store is down')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Download prompt variables' }).hasAttribute('disabled')).toBe(false);
+    expect(names).toEqual([]);
   });
 
   it('offers a retry when the counts cannot be read', async () => {

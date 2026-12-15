@@ -201,6 +201,8 @@ tone        no        plain    billing/note v1
 
 A prompt's variables are the ones a call to it checks, its includes' included. REQUIRED is `in 2 of 3` when only some of the prompts require the variable, and DEFAULT is `varies` when their defaults differ. `--label production` reads each prompt at its `production` version and leaves out prompts without that label; with no label, each prompt's newest version is read. `--tag` keeps the prompts whose newest version has the tag. A prompt whose variables do not merge, so that bobr refuses calls to it, is listed after the table. The same answer is `GET /admin/v1/prompt-variables` and the MCP tool `prompt_variables`.
 
+The app shows the same under Operations > Prompts > Variables, with a CSV download (one line per variable and prompt); Settings > Export downloads that CSV too.
+
 ## Refusals
 
 bobr never sends a prompt with a blank where a value should be. These calls are refused before any vendor attempt, in the route's own error format:
