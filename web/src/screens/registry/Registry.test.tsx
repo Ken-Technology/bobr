@@ -281,6 +281,45 @@ describe('registry: screens', () => {
     expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
   });
 
+  it('shows a failed settings read on Settings > Access as an error with a retry, and no Edit', async () => {
+    const failing: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/objects/settings', reply: () => ({ status: 500, body: { error: { code: 'internal', message: 'the store is down' } } }),
+    };
+    renderWithApp({ routes: [failing, ...routes([])], hash: '#/access' });
+    expect(await screen.findByText('the store is down')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+    expect(screen.queryByText('No one can sign in to this project yet.')).toBeNull(); // a failed read is not an empty list
+  });
+
+  it('lists the members an admin saves from Settings > Access', async () => {
+    const store: Objects = { ...OBJECTS, settings: [obj('settings', 'project', { members: { 'ana@example.com': 'admin' } })] };
+    const writes: ApiRequest[] = [];
+    const [list, put] = routes(writes, store);
+    const save: FixtureRoute = {
+      ...put,
+      reply: (req, m) => {
+        const out = put.reply(req, m);
+        if (req.query.get('dry_run') !== 'true') store.settings = [obj('settings', 'project', JSON.parse(req.body!).spec, 2)];
+        return out;
+      },
+    };
+    const { user } = renderWithApp({ routes: [list, save], hash: '#/access' });
+    await user.click(await screen.findByRole('button', { name: 'Edit' }));
+    const spec = screen.getByLabelText('Spec');
+    await user.clear(spec);
+    spec.focus();
+    await user.paste(JSON.stringify({ members: { 'ana@example.com': 'admin', 'bo@example.com': 'change' } }));
+    await user.type(screen.getByLabelText('Reason'), 'add bo');
+    await user.click(screen.getByRole('button', { name: 'Check' }));
+    expect(await screen.findByText('members.bo@example.com: set to change')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByLabelText('Spec')).toBeNull());
+    await waitFor(() => expect([...document.querySelectorAll('.rg-member')].map((m) => m.textContent)).toEqual(['ana@example.comadmin', 'bo@example.comchange']));
+    expect(writes.map((w) => w.path)).toEqual(['/admin/v1/objects/settings/project', '/admin/v1/objects/settings/project']);
+    expect(JSON.parse(writes[1].body!).expected_version).toBe(1);
+  });
+
   it('says the members wait for single sign-on on a server that signs in with keys only', async () => {
     const settings: Objects = { ...OBJECTS, settings: [obj('settings', 'project', { members: { '@example.com': 'read' } })] };
     const signIn = async (user: UserEvent) => {
