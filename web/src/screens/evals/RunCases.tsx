@@ -1,150 +1,232 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// A run's cases: every case with each candidate's score, the flipped ones first, shown all or by flips,
-// grader errors or errors; and at ?case=<id> that case's panel. The panel is positioned against
-// .ev-page, not this card, so it sits beside the page as it always has.
-import { type ReactElement, useEffect, useState } from 'react';
+// A run's cases as a table: each case's question and expected answer on one line, and for each candidate the
+// first line of its answer, its score and the checks it did not pass. A filter keeps the cases that changed,
+// failed or errored; the table reads 50 cases at a time. A row opens in place to the whole case (CaseDetail);
+// ?case=<id> is the open row, and a case the list does not hold opens pinned above the table.
+import { type CSSProperties, Fragment, type ReactElement, useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../api/client';
-import { count } from '../../lib/format';
-import { navigate } from '../../shell/route';
-import { useSession } from '../../session/session';
-import { Card, CardHeader, ErrorState, Pill, Segmented } from '../../ui/kit';
-import { CasePanel } from './CasePanel';
-import {
-  type CaseRow,
-  candidatesOf,
-  caseRows,
-  cellText,
-  type EvalResult,
-  type EvalRun,
-  type EvalRunDetail,
-  type GateDecision,
-  type PairedDiff,
-  type ResultList,
-  seesHoldout,
-} from './evals';
+import { count, NONE } from '../../lib/format';
+import { replaceHash } from '../../shell/route';
+import { Button, Card, ErrorState, Icon, Pill, Segmented, Status } from '../../ui/kit';
+import { CaseDetail } from './CaseDetail';
+import { type CaseAnswer, candidatesOf, type EvalRunDetail, fmtScore, type GateDecision, type PairedDiff, type RunCaseCounts, type RunCasePage, type RunCaseRow } from './evals';
 import { runHref } from './RunState';
+import './run-cases.css';
 
-const PAGE = 1000;
-const MAX = 2000;
+const PAGE = 50;
 
-interface Loaded { results: EvalResult[]; done: boolean; capped: boolean; error?: unknown }
+type Show = 'all' | 'changed' | 'failed' | 'errors';
 
-// useResults reads a run's results, a page of 1,000 at a time, until the last page or 2,000.
-function useResults(runId: string) {
-  const [state, setState] = useState<Loaded>({ results: [], done: false, capped: false });
-  const [tick, setTick] = useState(0);
-  useEffect(() => {
-    let live = true;
-    setState({ results: [], done: false, capped: false });
-    (async () => {
-      const out: EvalResult[] = [];
-      let cursor: string | undefined;
-      try {
-        do {
-          const page = await api.get<ResultList>(`/admin/v1/eval/runs/${encodeURIComponent(runId)}/results`, { limit: PAGE, cursor });
-          if (!live) return;
-          out.push(...(page.results ?? []));
-          cursor = page.next_cursor || undefined;
-        } while (cursor && out.length < MAX);
-        setState({ results: out.slice(0, MAX), done: true, capped: out.length > MAX || !!cursor });
-      } catch (error) {
-        if (live) setState({ results: [], done: true, capped: false, error });
-      }
-    })();
-    return () => {
-      live = false;
-    };
-  }, [runId, tick]);
-  return { ...state, retry: () => setTick((t) => t + 1) };
-}
-
-type Show = 'all' | 'flips' | 'grader' | 'errors';
-
-const SHOWS: { value: Show; label: string; keep(r: CaseRow): boolean }[] = [
-  { value: 'all', label: 'All', keep: () => true },
-  { value: 'flips', label: 'Flips', keep: (r) => !!r.flip },
-  { value: 'grader', label: 'Grader errors', keep: (r) => r.graderError },
-  { value: 'errors', label: 'Errors', keep: (r) => r.error },
+const SHOWS: { value: Show; label: string; none: string }[] = [
+  { value: 'all', label: 'All', none: 'No results yet.' },
+  { value: 'changed', label: 'Changed', none: 'No case changed against the baseline.' },
+  { value: 'failed', label: 'Failed', none: 'No case failed.' },
+  { value: 'errors', label: 'Errors', none: 'No case had an error.' },
 ];
 
-function Cases({ run, diffs, openCase }: { run: EvalRun; diffs: PairedDiff[]; openCase?: string }) {
-  const loaded = useResults(run.id);
-  const { principal } = useSession();
-  const [show, setShow] = useState<Show>('all');
-  const cands = candidatesOf(run);
-  const rows = caseRows(loaded.results, diffs);
-  const filter = SHOWS.find((s) => s.value === show)!;
-  const shown = rows.filter(filter.keep);
-  const hidesHoldout = !seesHoldout(principal) && (run.split === 'holdout' || run.split === 'all');
-  const cols = { gridTemplateColumns: `minmax(120px,1fr) repeat(${cands.length}, minmax(84px,140px))` };
+interface Pages { counts?: RunCaseCounts; cases: RunCaseRow[]; next?: string; loading: boolean; error?: unknown }
 
-  let body;
-  if (loaded.error) body = <ErrorState error={loaded.error} onRetry={loaded.retry} />;
-  else if (!loaded.done) body = null;
-  else if (!rows.length) body = <p className="ev-none muted">No results yet.</p>;
-  else {
-    body = (
-      <>
-        <div className="ev-case th" style={cols}>
-          <span>Case</span>
-          {cands.map((c) => <span key={c} className="mono ev-ell ev-r">{c}</span>)}
-        </div>
-        {shown.map((r) => (
-          <a
-            key={r.id}
-            className={r.id === openCase ? 'ev-case sel' : 'ev-case'}
-            style={cols}
-            href={runHref(run.id, r.id)}
-            aria-current={r.id === openCase ? 'true' : undefined}
-          >
-            <span className="ev-cid">
-              <span className="mono">{r.id}</span>
-              {r.holdout && <Pill tone="outline">holdout</Pill>}
-              {r.flip && <Pill tone="violet" className="ev-flip" title={`Flip: ${r.flip.passes} passes`}>flip</Pill>}
-            </span>
-            {cands.map((c) => {
-              const cell = r.cells[c];
+// useCasePages reads a run's cases for one filter, a page at a time; more() adds the next page. A new filter
+// reads the first page again; an answer to an older read is dropped; the counts stay while it reads.
+function useCasePages(runId: string, show: Show) {
+  const [state, setState] = useState<Pages>({ cases: [], loading: true });
+  const seq = useRef(0);
+  const load = useCallback(async (cursor: string | undefined, before: RunCaseRow[]) => {
+    const mine = ++seq.current;
+    setState((s) => ({ ...s, cases: before, next: cursor ? s.next : undefined, loading: true, error: undefined }));
+    try {
+      const page = await api.get<RunCasePage>(`/admin/v1/eval/runs/${encodeURIComponent(runId)}/cases`, { show, limit: PAGE, cursor });
+      if (mine !== seq.current) return;
+      setState({ counts: page.counts, cases: [...before, ...page.cases], next: page.next_cursor || undefined, loading: false });
+    } catch (error) {
+      if (mine === seq.current) setState((s) => ({ ...s, loading: false, error }));
+    }
+  }, [runId, show]);
+  useEffect(() => {
+    void load(undefined, []);
+    return () => {
+      seq.current++;
+    };
+  }, [load]);
+  return {
+    ...state,
+    more: () => {
+      if (state.next) void load(state.next, state.cases);
+    },
+    retry: () => void load(undefined, []),
+  };
+}
+
+// Mark is an answer's dot and words: its error, its score, or that nothing scored it.
+function Mark({ a }: { a: CaseAnswer }) {
+  if (a.status === 'error') return <Status tone="fail">{a.error ? `error: ${a.error}` : 'error'}</Status>;
+  if (a.score === null || a.score === undefined) return <Status tone="warn">no score</Status>;
+  return <Status tone={a.passed ? 'ok' : 'fail'}><b>{fmtScore(a.score)}</b></Status>;
+}
+
+function AnswerCell({ candidate, a }: { candidate: string; a?: CaseAnswer }) {
+  return (
+    <td>
+      <span className="dtbl-lbl mono">{candidate}</span>
+      {a ? (
+        <span className="dtbl-v">
+          <span className={a.first_line ? 'cs-1' : 'cs-1 muted'}>{a.first_line || (a.status === 'error' ? 'No answer' : 'Answer not stored')}</span>
+          <span className="cs-sc">
+            <Mark a={a} />
+            {a.failed?.length ? (
+              <span className="cs-fl">{a.passed === null ? 'could not grade ' : 'did not pass '}<span className="mono">{a.failed.join(', ')}</span></span>
+            ) : null}
+          </span>
+        </span>
+      ) : <span className="dtbl-v faint">{NONE}</span>}
+    </td>
+  );
+}
+
+export function RunCases({ run, gate, openCase }: { run: EvalRunDetail; diffs: PairedDiff[]; gate?: GateDecision; openCase?: string }): ReactElement {
+  const [show, setShow] = useState<Show>('all');
+  const pages = useCasePages(run.id, show);
+  const cands = candidatesOf(run);
+  const rowEls = useRef(new Map<string, HTMLElement>());
+  const pinEl = useRef<HTMLDivElement>(null);
+  // shown is the case last scrolled to, or opened or closed here: an address that names another case (on load,
+  // or from a flip's link) scrolls to it once, and a person's own open or close scrolls nowhere.
+  const shown = useRef<string | undefined>(undefined);
+  const { counts, cases } = pages;
+  const onPage = !!openCase && cases.some((c) => c.case === openCase);
+  // A case the loaded rows do not hold opens above the table once an answer is in and no new filter is being read.
+  const pinned = !!openCase && !onPage && (counts !== undefined || pages.error !== undefined) && !(pages.loading && cases.length === 0);
+
+  useEffect(() => {
+    if (!openCase || shown.current === openCase) return;
+    const el = onPage ? rowEls.current.get(openCase) : pinned ? pinEl.current : undefined;
+    if (!el) return;
+    shown.current = openCase;
+    el.scrollIntoView?.({ block: 'start' });
+  }, [openCase, onPage, pinned]);
+
+  const open = (id?: string) => {
+    shown.current = id;
+    replaceHash(runHref(run.id, id));
+  };
+  const toggle = (id: string) => open(id === openCase ? undefined : id);
+
+  const total = counts ? counts[show] : 0;
+  const left = total - cases.length;
+  const hidden = counts?.hidden ?? 0;
+  const cols = 4 + cands.length;
+
+  let list: ReactElement | null = null;
+  if (pages.error !== undefined && !cases.length) {
+    list = <ErrorState error={pages.error} onRetry={pages.retry} />;
+  } else if (counts && !pages.loading && !cases.length) {
+    list = <p className="cs-none muted">{SHOWS.find((s) => s.value === show)!.none}</p>;
+  } else if (cases.length) {
+    list = (
+      <div className="dtbl-wrap x">
+        <table className="dtbl click nohd cs-table" aria-label="Cases" style={{ '--cs-n': cands.length } as CSSProperties}>
+          <colgroup>
+            <col className="cs-c-tw" />
+            <col className="cs-c-id" />
+            <col />
+            <col className="cs-c-exp" />
+            {cands.map((c) => <col key={c} className="cs-c-ans" />)}
+          </colgroup>
+          <thead>
+            <tr>
+              <td />
+              <th scope="col">Case</th>
+              <th scope="col">Input</th>
+              <th scope="col">Expected</th>
+              {cands.map((c) => <th key={c} scope="col" className="mono">{c}</th>)}
+            </tr>
+          </thead>
+          <tbody>
+            {cases.map((r) => {
+              const isOpen = r.case === openCase;
               return (
-                <span key={c} className={`ev-cell ev-r ${cell?.kind ?? ''}`}>
-                  <span className="ev-clab mono">{c}</span>
-                  {cellText(cell)}
-                </span>
+                <Fragment key={r.case}>
+                  <tr
+                    ref={(el) => {
+                      if (el) rowEls.current.set(r.case, el);
+                      else rowEls.current.delete(r.case);
+                    }}
+                    className={isOpen ? 'dtbl-row on' : 'dtbl-row'}
+                    onClick={(e) => {
+                      // A link or a button does its own thing, and a click that ends a text selection selects.
+                      if ((e.target as Element).closest('a, button')) return;
+                      if (window.getSelection()?.toString()) return;
+                      toggle(r.case);
+                    }}
+                  >
+                    <td className="cs-twc">
+                      <button type="button" className="cs-tw" aria-label={`Show case ${r.case}`} aria-expanded={isOpen} onClick={() => toggle(r.case)}>
+                        <Icon name="chevr" size={14} />
+                      </button>
+                    </td>
+                    <th scope="row" className="dtbl-title">
+                      <span className="cs-id mono">{r.case}</span>
+                      {r.changed && <Pill tone="neutral">Changed</Pill>}
+                      {r.split === 'holdout' && <Pill>Held out</Pill>}
+                    </th>
+                    <td><span className="dtbl-lbl">Input</span><span className="dtbl-v cs-2">{r.input || NONE}</span></td>
+                    <td><span className="dtbl-lbl">Expected</span><span className="dtbl-v cs-2">{r.expected || NONE}</span></td>
+                    {cands.map((c) => <AnswerCell key={c} candidate={c} a={r.answers.find((x) => x.candidate === c)} />)}
+                  </tr>
+                  {isOpen && (
+                    <tr className="cs-x">
+                      <td colSpan={cols}><CaseDetail run={run} caseId={r.case} gate={gate} /></td>
+                    </tr>
+                  )}
+                </Fragment>
               );
             })}
-          </a>
-        ))}
-        {loaded.capped && <p className="ev-none muted">Showing the first 2,000 results</p>}
-      </>
+          </tbody>
+        </table>
+      </div>
     );
   }
 
   return (
-    <Card className="ev-card ev-cases">
-      <CardHeader title="Cases">
-        {loaded.done && rows.length > 0 && (
+    <>
+      <div className="cs-head">
+        <h2 className="ev-h2">Cases</h2>
+        {counts && counts.all > 0 && (
           <Segmented<Show>
             label="Show cases"
             value={show}
             onChange={setShow}
-            options={SHOWS.map((s) => ({ value: s.value, label: <>{s.label} <span className="ev-n">{count(rows.filter(s.keep).length)}</span></> }))}
+            options={SHOWS.map((s) => ({ value: s.value, label: <>{s.label} <span className="ev-n">{count(counts[s.value])}</span></> }))}
           />
         )}
-      </CardHeader>
-      {hidesHoldout && (
-        <p className="ev-hold muted">Held-out cases are left out: their ids and detail are for people signed in and admin keys.</p>
-      )}
-      {body}
-    </Card>
-  );
-}
-
-export function RunCases({ run, diffs, gate, openCase }: { run: EvalRunDetail; diffs: PairedDiff[]; gate?: GateDecision; openCase?: string }): ReactElement {
-  return (
-    <>
-      <Cases run={run} diffs={diffs} openCase={openCase} />
-      {openCase && <CasePanel key={openCase} run={run} gate={gate} caseId={openCase} onClose={() => navigate(runHref(run.id))} />}
+      </div>
+      <Card className="cs-card">
+        {hidden > 0 && (
+          <p className="ev-hold muted">
+            {`${count(hidden)} held-out ${hidden === 1 ? 'case is' : 'cases are'} left out: their ids and detail are for people signed in and admin keys.`}
+          </p>
+        )}
+        {pinned && openCase && (
+          <div ref={pinEl} className="cs-pin">
+            <div className="cs-pinh">
+              <b>Case <span className="mono">{openCase}</span></b>
+              <span className="muted">Not in the list below</span>
+              <Button variant="ghost" size="sm" onClick={() => open()}>Close</Button>
+            </div>
+            <CaseDetail key={openCase} run={run} caseId={openCase} gate={gate} />
+          </div>
+        )}
+        {list}
+        {cases.length > 0 && pages.next && left > 0 && (
+          <div className="cs-foot">
+            <span>{`Showing ${count(cases.length)} of ${count(total)}`}</span>
+            <Button size="sm" held={pages.loading} onClick={pages.more}>{`Show ${count(Math.min(PAGE, left))} more`}</Button>
+          </div>
+        )}
+        {pages.error !== undefined && cases.length > 0 && <ErrorState error={pages.error} onRetry={pages.more} />}
+      </Card>
     </>
   );
 }

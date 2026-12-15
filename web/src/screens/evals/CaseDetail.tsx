@@ -1,18 +1,20 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// One case of a run at ?case=<id>: its input, a trace case's steps and expected answer, each candidate's
-// output side by side, and every score with its reason, with a link to the trace while it is kept. Case
-// text, outputs and reasons are only ever React text, never markup; a 403 on a held-out case shows only
+// One case of a run, opened in place under its row (or above the table when the list leaves it out): its input
+// and expected answer, a trace case's steps, each candidate's answer side by side with its checks marked passed
+// or failed, then why the judge scored it so, labelled with the judge. A link opens the trace while it is kept.
+// Case text, answers and reasons are only ever React text, never markup; a 403 on a held-out case shows only
 // that it is held out.
+import type { ReactElement } from 'react';
 import { ApiError } from '../../api/client';
 import type { components } from '../../api/schema';
 import { duration, money } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { href } from '../../shell/route';
-import { EmptyState, ErrorState, Panel, Pill, Status } from '../../ui/kit';
+import { EmptyState, ErrorState, Pill, Status } from '../../ui/kit';
 import { Transcript } from '../../ui/Transcript';
-import { type CaseExplain, candidatesOf, decidedText, type EvalResult, type EvalRun, fmtScore, type GateDecision, recorded, type Score } from './evals';
+import { type CaseExplain, candidatesOf, decidedText, type EvalResult, type EvalRunDetail, fmtScore, type GateDecision, recorded, type Score } from './evals';
 
 type Part = components['schemas']['ContentPart'];
 type Message = components['schemas']['Message'];
@@ -55,31 +57,65 @@ function Expected({ value }: { value: unknown }) {
   );
 }
 
-function ScoreLine({ s }: { s: Score }) {
+type Mark = 'pass' | 'fail' | 'none';
+
+// scoreMark is whether a check passed: a score at least item_pass passes, a lower one fails. A grader error, an
+// unscored check and a pairwise judge's preference (which compares two answers) are neither.
+function scoreMark(s: Score, itemPass: number, pairwise: ReadonlySet<string>): Mark {
+  if (s.state !== 'scored' || s.value === null || s.value === undefined || pairwise.has(s.name)) return 'none';
+  return s.value >= itemPass ? 'pass' : 'fail';
+}
+
+// ScoreLine is one check of an answer: its mark, name, criterion, source, state, choice and value. A judge's
+// scored reason is left to Why; a grader error's reason and any other source's stay under the line.
+function ScoreLine({ s, mark }: { s: Score; mark: Mark }) {
   return (
-    <div className="ev-sc">
+    <li className="ev-sc">
       <div className="ev-sch">
+        {mark === 'pass' && <span className="cs-mk ok" role="img" aria-label="Passed">✓</span>}
+        {mark === 'fail' && <span className="cs-mk fail" role="img" aria-label="Failed">✗</span>}
+        {mark === 'none' && <span className="cs-mk" aria-hidden="true" />}
         <b>{s.name}</b>
         {s.criterion && <span className="muted">{s.criterion}</span>}
         <Pill tone={SOURCE_TONE[s.source] ?? 'outline'}>{s.source}</Pill>
-        {s.state === 'grader_error' ? <Status tone="warn">grader error</Status> : <span className="muted">{s.state}</span>}
+        {s.state === 'grader_error' ? <Status tone="warn">grader error</Status> : s.state !== 'scored' && <span className="muted">{s.state}</span>}
         {s.choice && <span className="mono">{s.choice}</span>}
         {s.value !== null && s.value !== undefined && <span className="mono">{fmtScore(s.value)}</span>}
       </div>
-      {s.reason && <div className="ev-text ev-reason">{s.reason}</div>}
-      {s.judge && (
-        <div className="ev-judge muted">
-          <span>{`${s.judge} v${s.judge_version ?? '-'}`}</span>
-          {s.judge_model_version ? <span>{`model v${s.judge_model_version}`}</span> : null}
-        </div>
-      )}
+      {s.reason && (s.source !== 'judge' || s.state !== 'scored') && <div className="ev-text ev-reason">{s.reason}</div>}
+    </li>
+  );
+}
+
+// Why is the judges' reasons for one answer, after its checks: each labelled with the judge and its version, the
+// criterion, the choice and the judge model's version.
+function Why({ scores }: { scores: Score[] }) {
+  const why = scores.filter((s) => s.source === 'judge' && s.state === 'scored' && s.reason);
+  if (!why.length) return null;
+  return (
+    <div className="cs-why">
+      <h4>Why the judge scored it this way</h4>
+      <ul>
+        {why.map((s) => (
+          <li key={s.id || `${s.name} ${s.criterion ?? ''}`}>
+            <div className="ev-judge muted">
+              <span>{`${s.judge ?? s.name}${s.judge_version ? ` v${s.judge_version}` : ''}`}</span>
+              {s.criterion && <span>{s.criterion}</span>}
+              {s.choice && <span className="mono">{s.choice}</span>}
+              {s.judge_model_version ? <span>{`model v${s.judge_model_version}`}</span> : null}
+            </div>
+            <div className="ev-text ev-reason">{s.reason}</div>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
 
-function Output({ r, run, gate }: { r: EvalResult; run: EvalRun; gate?: GateDecision }) {
+function Output({ r, run, gate, itemPass, pairwise }: { r: EvalResult; run: EvalRunDetail; gate?: GateDecision; itemPass: number; pairwise: ReadonlySet<string> }) {
   const imported = run.kind === 'import';
   const text = r.output ? [partsText(r.output.content), ...(r.output.tool_calls ?? []).map((t) => `[tool call ${t.name}]`)].filter(Boolean).join('\n') : undefined;
+  const scores = r.scores ?? [];
   return (
     <div className="ev-out">
       {r.repeat > 0 && <div className="ev-rep muted">{`Repeat ${r.repeat}`}</div>}
@@ -94,7 +130,12 @@ function Output({ r, run, gate }: { r: EvalResult; run: EvalRun; gate?: GateDeci
         {recorded(r.cost_usd, imported) && <span>{money(r.cost_usd)}</span>}
         {recorded(r.latency_ms, imported) && <span>{duration(r.latency_ms)}</span>}
       </div>
-      {(r.scores ?? []).map((s) => <ScoreLine key={s.id || `${s.name} ${s.criterion ?? ''}`} s={s} />)}
+      {scores.length > 0 && (
+        <ul className="cs-checks" aria-label="Checks">
+          {scores.map((s) => <ScoreLine key={s.id || `${s.name} ${s.criterion ?? ''}`} s={s} mark={scoreMark(s, itemPass, pairwise)} />)}
+        </ul>
+      )}
+      <Why scores={scores} />
     </div>
   );
 }
@@ -108,24 +149,28 @@ function TraceLink({ id }: { id: string }) {
     : <p className="muted">Trace no longer kept</p>;
 }
 
-function Explain({ run, gate, data }: { run: EvalRun; gate?: GateDecision; data: CaseExplain }) {
+function Explain({ run, gate, data }: { run: EvalRunDetail; gate?: GateDecision; data: CaseExplain }) {
   const known = candidatesOf(run);
   const cands = [...known.filter((c) => data.results.some((r) => r.candidate === c)), ...new Set(data.results.map((r) => r.candidate).filter((c) => !known.includes(c)))];
   const c = data.case;
   const traceId = c?.meta?.trace_id || data.results.find((r) => r.trace_id)?.trace_id;
+  const itemPass = run.tested?.item_pass ?? (run.specs.suite?.item_pass || 0.5);
+  const pairwise = new Set((run.specs.suite?.scorers ?? []).filter((s) => s.type === 'pairwise').map((s) => s.name));
+  const input = run.dataset && c ? <Input system={c.input?.system} messages={c.input?.messages ?? []} /> : null;
+  const expected = run.dataset && c && c.expected !== undefined && c.expected !== null ? <Expected value={c.expected} /> : null;
   return (
     <>
       {traceId && <TraceLink id={traceId} />}
-      {run.dataset && c && <Input system={c.input?.system} messages={c.input?.messages ?? []} />}
+      {(input || expected) && <div className="cs-msg">{input}{expected}</div>}
       {c?.trace && <section className="ev-sec"><h3>Steps</h3><Transcript transcript={c.trace} /></section>}
-      {run.dataset && c && c.expected !== undefined && c.expected !== null && <Expected value={c.expected} />}
       <section className="ev-sec">
-        <h3>Outputs</h3>
+        <h3>Answers</h3>
         <div className="ev-outs">
           {cands.map((cand) => (
             <div key={cand} className="ev-col">
               <div className="ev-colh mono">{cand}</div>
-              {data.results.filter((r) => r.candidate === cand).sort((a, b) => a.repeat - b.repeat).map((r) => <Output key={r.id} r={r} run={run} gate={gate} />)}
+              {data.results.filter((r) => r.candidate === cand).sort((a, b) => a.repeat - b.repeat)
+                .map((r) => <Output key={r.id} r={r} run={run} gate={gate} itemPass={itemPass} pairwise={pairwise} />)}
             </div>
           ))}
         </div>
@@ -134,9 +179,10 @@ function Explain({ run, gate, data }: { run: EvalRun; gate?: GateDecision; data:
   );
 }
 
-export function CasePanel({ run, gate, caseId, onClose }: { run: EvalRun; gate?: GateDecision; caseId: string; onClose(): void }) {
+// CaseDetail is one case opened in place: it reads the case's results with their answers and scores.
+export function CaseDetail({ run, caseId, gate }: { run: EvalRunDetail; caseId: string; gate?: GateDecision }): ReactElement {
   const { data, error, reload } = useApi<CaseExplain>(`/admin/v1/eval/runs/${encodeURIComponent(run.id)}/results/${encodeURIComponent(caseId)}`);
-  let body;
+  let body = null;
   if (error instanceof ApiError && error.status === 403) {
     body = <p className="ev-held">This is a held-out case. Its detail is for people signed in and admin keys.</p>;
   } else if (error instanceof ApiError && error.status === 404) {
@@ -146,9 +192,5 @@ export function CasePanel({ run, gate, caseId, onClose }: { run: EvalRun; gate?:
   } else if (data) {
     body = <Explain run={run} gate={gate} data={data} />;
   }
-  return (
-    <Panel className="ev-panel" title={`Case ${caseId}`} onClose={onClose}>
-      {body}
-    </Panel>
-  );
+  return <section className="cs-detail" aria-label={`Case ${caseId}`}>{body}</section>;
 }
