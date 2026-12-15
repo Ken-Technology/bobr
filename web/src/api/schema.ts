@@ -17131,9 +17131,12 @@ export interface operations {
                 /** @description Undo even when an object changed after the set, writing its state from before the set. */
                 force?: boolean;
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
