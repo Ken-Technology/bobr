@@ -265,3 +265,29 @@ func TestWireRefusesAClaimTheBodyContradicts(t *testing.T) {
 		t.Fatal("stream: a request was sent")
 	}
 }
+
+// TestEvalWireEncodeEval: EncodeEval builds the body Evaluate posts, byte for byte, the whole request with the vendor
+// model, and sends nothing. A met privacy claim's body fields, which only the attempt's target carries, stay out.
+func TestEvalWireEncodeEval(t *testing.T) {
+	fake := fakevendor.Start(t)
+	fake.Key = evalTestKey
+	ad := New(outbound.NewClient(false))
+	tg := evalTarget(fake.URL + "/wire/")
+	body, err := ad.EncodeEval(context.Background(), tg, evalRequest())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := len(fake.Requests()); n != 0 {
+		t.Fatalf("EncodeEval sent %d requests", n)
+	}
+	if _, err := ad.Evaluate(context.Background(), tg, evalRequest()); err != nil {
+		t.Fatal(err)
+	}
+	if sent := fake.Requests(); len(sent) != 1 || string(sent[0].Body) != string(body) {
+		t.Fatalf("sent %+v, want the encoded body %s", sent, body)
+	}
+	tg.ExtraBody = map[string]json.RawMessage{"zdr": json.RawMessage(`true`)}
+	if claimed, err := ad.EncodeEval(context.Background(), tg, evalRequest()); err != nil || string(claimed) != string(body) {
+		t.Fatalf("with a claim: %s %v, want %s", claimed, err, body)
+	}
+}

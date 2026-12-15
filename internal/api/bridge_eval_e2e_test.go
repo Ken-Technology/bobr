@@ -218,42 +218,46 @@ func requestLines(v *fakevendor.Vendor) string {
 	return fmt.Sprintf("%q", lines)
 }
 
-// TestBridgeEvalInputLimit: on a model whose types include chat and evaluation, an evaluation through via chat is
-// checked by the chat request the bridge sends: an entry whose max_input_tokens that request is over is left out, as
-// for a chat call, and the next entry answers. With no entry left, the call answers 400 context_length and sends
-// nothing.
+// TestBridgeEvalInputLimit: an evaluation through via chat is checked by the chat request the bridge sends, on a model
+// of type evaluation alone as on one whose types include chat too: an entry whose max_input_tokens that request is
+// over is left out, as for a chat call, and the next entry answers. With no entry left, the call answers 400
+// context_length and sends nothing.
 func TestBridgeEvalInputLimit(t *testing.T) {
-	srv := servertest.Start(t, func(p *api.Parts) { p.Verdicts = &evalSink{} })
-	fakeA, fakeB := fakevendor.Start(t), fakevendor.Start(t)
-	srv.RegisterSlice(t, fakeA, fakeB)
-	model := func(limitB string) string {
-		return `{"types":["chat","evaluation"],"capabilities":{"json_schema":true},"price":{"input":1,"output":2},"route":[` +
-			`{"vendors":[{"vendor":"fake-a","vendor_model":"small-x","via":"chat","max_input_tokens":10}]},` +
-			`{"vendors":[{"vendor":"fake-b","vendor_model":"small-x","via":"chat"` + limitB + `}]}]}`
-	}
-	put(t, srv, "model", "judge-chat", model(""))
-	srv.MustCLI(t, "group", "add", "leads")
-	srv.MustCLI(t, "op", "add", "lead.chat", "--group", "leads", "--type", "evaluation", "--model", "judge-chat")
-	fakeB.Script(fakevendor.Reply{Text: bridgeEvalAnswer})
-	resp, body := srv.Do(t, "POST", "/v1/evaluations", bridgeEvalBody, core.HeaderOperation, "lead.chat")
-	if resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderVendor) != "fake-b" || resp.Header.Get(core.HeaderFellBack) == "true" {
-		t.Fatalf("%d vendor %q fell back %q: %s", resp.StatusCode, resp.Header.Get(core.HeaderVendor), resp.Header.Get(core.HeaderFellBack), body)
-	}
-	if n := len(fakeA.Requests()); n != 0 {
-		t.Fatalf("fake-a got %d requests, want none: the bridge's chat request is over its entry", n)
-	}
-	rows := embedAttempts(t, srv, resp.Header.Get(core.HeaderCallID))
-	if len(rows) != 1 || rows[0].Vendor != "fake-b" || !strings.Contains(rows[0].LeftOut, "fake-a small-x (max_input_tokens 10)") {
-		t.Fatalf("rows %+v, want fake-b's, naming fake-a's entry as left out", rows)
-	}
+	for _, types := range []string{`["evaluation"]`, `["chat","evaluation"]`} {
+		t.Run(types, func(t *testing.T) {
+			srv := servertest.Start(t, func(p *api.Parts) { p.Verdicts = &evalSink{} })
+			fakeA, fakeB := fakevendor.Start(t), fakevendor.Start(t)
+			srv.RegisterSlice(t, fakeA, fakeB)
+			model := func(limitB string) string {
+				return `{"types":` + types + `,"capabilities":{"json_schema":true},"price":{"input":1,"output":2},"route":[` +
+					`{"vendors":[{"vendor":"fake-a","vendor_model":"small-x","via":"chat","max_input_tokens":10}]},` +
+					`{"vendors":[{"vendor":"fake-b","vendor_model":"small-x","via":"chat"` + limitB + `}]}]}`
+			}
+			put(t, srv, "model", "judge-chat", model(""))
+			srv.MustCLI(t, "group", "add", "leads")
+			srv.MustCLI(t, "op", "add", "lead.chat", "--group", "leads", "--type", "evaluation", "--model", "judge-chat")
+			fakeB.Script(fakevendor.Reply{Text: bridgeEvalAnswer})
+			resp, body := srv.Do(t, "POST", "/v1/evaluations", bridgeEvalBody, core.HeaderOperation, "lead.chat")
+			if resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderVendor) != "fake-b" || resp.Header.Get(core.HeaderFellBack) == "true" {
+				t.Fatalf("%d vendor %q fell back %q: %s", resp.StatusCode, resp.Header.Get(core.HeaderVendor), resp.Header.Get(core.HeaderFellBack), body)
+			}
+			if n := len(fakeA.Requests()); n != 0 {
+				t.Fatalf("fake-a got %d requests, want none: the bridge's chat request is over its entry", n)
+			}
+			rows := embedAttempts(t, srv, resp.Header.Get(core.HeaderCallID))
+			if len(rows) != 1 || rows[0].Vendor != "fake-b" || !strings.Contains(rows[0].LeftOut, "fake-a small-x (max_input_tokens 10)") {
+				t.Fatalf("rows %+v, want fake-b's, naming fake-a's entry as left out", rows)
+			}
 
-	put(t, srv, "model", "judge-chat", model(`,"max_input_tokens":10`))
-	seen := len(fakeB.Requests())
-	resp, body = srv.Do(t, "POST", "/v1/evaluations", bridgeEvalBody, core.HeaderOperation, "lead.chat")
-	if resp.StatusCode != http.StatusBadRequest || resp.Header.Get(core.HeaderShouldRetry) != "false" || !strings.Contains(string(body), `"context_length"`) {
-		t.Fatalf("every entry: %d x-should-retry %q: %s", resp.StatusCode, resp.Header.Get(core.HeaderShouldRetry), body)
-	}
-	if n := len(fakeA.Requests()) + len(fakeB.Requests()) - seen; n != 0 {
-		t.Fatalf("every entry: the vendors got %d requests, want none", n)
+			put(t, srv, "model", "judge-chat", model(`,"max_input_tokens":10`))
+			seen := len(fakeB.Requests())
+			resp, body = srv.Do(t, "POST", "/v1/evaluations", bridgeEvalBody, core.HeaderOperation, "lead.chat")
+			if resp.StatusCode != http.StatusBadRequest || resp.Header.Get(core.HeaderShouldRetry) != "false" || !strings.Contains(string(body), `"context_length"`) {
+				t.Fatalf("every entry: %d x-should-retry %q: %s", resp.StatusCode, resp.Header.Get(core.HeaderShouldRetry), body)
+			}
+			if n := len(fakeA.Requests()) + len(fakeB.Requests()) - seen; n != 0 {
+				t.Fatalf("every entry: the vendors got %d requests, want none", n)
+			}
+		})
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -494,5 +495,62 @@ func TestChatNoTemperature(t *testing.T) {
 	}
 	if req.Temperature == nil {
 		t.Error("the caller's request was changed")
+	}
+}
+
+// TestEncodeEvalIsTheSentBody: EncodeEval builds the body Evaluate sends, byte for byte, and sends nothing. The
+// mapping reads only part of the request (judge-x sends each item's text and each question's instructions), so the
+// context and extra it does not read are not in the body. A request the mapping cannot build is an error.
+func TestEncodeEvalIsTheSentBody(t *testing.T) {
+	url, got := testVendor(t, 200, golden(t, "judgex_answer.json"))
+	req := evalReq(t)
+	req.Context = strings.Repeat("context ", 500)
+	req.Extra = json.RawMessage(`{"notes":"` + strings.Repeat("x", 4000) + `"}`)
+	ad, tg := New(nil), target(url, judgeX(t))
+	body, err := ad.EncodeEval(context.Background(), tg, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := len(got()); n != 0 {
+		t.Fatalf("EncodeEval sent %d requests", n)
+	}
+	if want := golden(t, "judgex_request.json"); !bytes.Equal(body, want) {
+		t.Fatalf("body\n got  %s\n want %s", body, want)
+	}
+	if _, err := ad.Evaluate(context.Background(), tg, req); err != nil {
+		t.Fatal(err)
+	}
+	if sent := got(); len(sent) != 1 || !bytes.Equal(sent[0].Body, body) {
+		t.Fatalf("sent %+v, want the encoded body", sent)
+	}
+	var enc core.EvalEncoder = ad
+	spec := judgeX(t)
+	spec.Mapping = map[core.OperationType]core.Mapping{}
+	if _, err := enc.EncodeEval(context.Background(), target(url, spec), req); err == nil {
+		t.Fatal("encoded a request with no evaluation mapping")
+	}
+}
+
+// BenchmarkEncodeEvalLarge: judge-x's body for an evaluation near bobr's 32 MiB body limit (100 items of 280 KB each),
+// as a route entry's max_input_tokens builds it before routing, once per vendor and vendor model a call.
+func BenchmarkEncodeEvalLarge(b *testing.B) {
+	var req core.EvalRequest
+	if err := json.Unmarshal(judgeX(b).Samples[0].Request, &req); err != nil {
+		b.Fatal(err)
+	}
+	text := strings.Repeat("A company record with a name, a city and a description. ", 5000)
+	item := req.Items[0]
+	req.Items = nil
+	for i := range 100 {
+		it := item
+		it.ID, it.Text, it.JSON, it.Parts = fmt.Sprintf("item-%d", i), text, nil, nil
+		req.Items = append(req.Items, it)
+	}
+	ad, tg := New(nil), target("http://127.0.0.1:1", judgeX(b))
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := ad.EncodeEval(context.Background(), tg, &req); err != nil {
+			b.Fatal(err)
+		}
 	}
 }
