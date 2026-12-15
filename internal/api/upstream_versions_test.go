@@ -5,6 +5,8 @@ package api_test
 
 import (
 	"context"
+	"encoding/json"
+	"slices"
 	"testing"
 	"time"
 
@@ -49,5 +51,19 @@ func TestUpstreamNewVersionWithinOneCheck(t *testing.T) {
 	}
 	if resp, _ := srv.Do(t, "GET", "/admin/v1/objects/model/small-1-1214", ""); resp.StatusCode != 404 {
 		t.Errorf("ask added the model: %d", resp.StatusCode)
+	}
+
+	// The inbox a person reads shows it open, with what it touches and Review switch first.
+	resp, body := srv.Do(t, "GET", "/admin/v1/inbox?kind=new_version", "")
+	var page struct {
+		Items []core.InboxItem `json:"items"`
+	}
+	if err := json.Unmarshal(body, &page); err != nil || resp.StatusCode != 200 {
+		t.Fatalf("GET /admin/v1/inbox: %d %s %v", resp.StatusCode, body, err)
+	}
+	if len(page.Items) != 1 || page.Items[0].ID != it.ID || page.Items[0].State != core.InboxOpen ||
+		!slices.Equal(page.Items[0].Actions, []string{core.InboxActReviewSwitch, core.InboxActAddModel, core.InboxActDismiss}) ||
+		!slices.Equal(page.Items[0].Touches, []core.InboxRef{{Kind: "operation", Name: "support.reply"}}) {
+		t.Errorf("the inbox shows %s", body)
 	}
 }
