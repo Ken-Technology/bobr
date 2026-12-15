@@ -276,15 +276,16 @@ describe('experiment list', () => {
     }
   });
 
-  it('has the sidebar entry', async () => {
+  it('is a tab of Operations', async () => {
     renderWithApp({ routes: listFixtures, hash: '#/experiments' });
     const nav = await screen.findByRole('navigation', { name: 'Sections' });
-    expect(within(nav).getByRole('link', { name: 'Experiments' }).getAttribute('aria-current')).toBe('page');
+    expect(within(nav).getByRole('link', { name: 'Operations' }).getAttribute('aria-current')).toBe('page');
+    expect(within(screen.getByRole('navigation', { name: 'Operations' })).getByRole('link', { name: 'Experiments' }).getAttribute('aria-current')).toBe('page');
     cleanup();
 
     renderWithApp({ routes: listFixtures, hash: '#/experiments/draft-concise' });
     const again = await screen.findByRole('navigation', { name: 'Sections' });
-    expect(within(again).getByRole('link', { name: 'Experiments' }).getAttribute('aria-current')).toBe('page');
+    expect(within(again).getByRole('link', { name: 'Operations' }).getAttribute('aria-current')).toBe('page');
   });
 });
 

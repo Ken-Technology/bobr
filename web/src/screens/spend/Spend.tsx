@@ -11,9 +11,10 @@ import { count, dateShort, delta, money, moneyShort, percent } from '../../lib/f
 import { useApi } from '../../lib/useApi';
 import { usePhone } from '../../lib/usePhone';
 import { navigate } from '../../shell/route';
+import { SectionHeader } from '../../shell/SectionHeader';
 import { FilterBar } from '../../ui/FilterBar';
 import { type Facet, type Filters, filtersFrom } from '../../ui/filter';
-import { Button, Card, CardHeader, EmptyState, ErrorState, Icon, IconButton, PageHeader, Segmented } from '../../ui/kit';
+import { Button, Card, CardHeader, EmptyState, ErrorState, Icon, IconButton, Segmented } from '../../ui/kit';
 import { CALL_FACETS } from '../calls/calls';
 import { Chart } from './Chart';
 import {
@@ -123,9 +124,8 @@ export function Spend({ query }: { query: URLSearchParams }) {
 
   return (
     <div className="spend">
-      <PageHeader
-        icon="spend"
-        title="Spend"
+      <SectionHeader
+        tab="spend"
         actions={
           <>
             <IconButton icon="chevr" label="Previous month" className="spend-back" onClick={() => toMonth(prevMonth)} />

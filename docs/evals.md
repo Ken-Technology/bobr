@@ -222,6 +222,26 @@ bobr eval explain <run> c12
 
 Code scorers cannot tell whether a reply is helpful. A judge can: a model that answers a rubric's questions about each answer. A judge is only as good as its agreement with people, so bobr measures that agreement before a judge's score counts.
 
+### Read a judge
+
+```sh
+bobr judge show helpful
+```
+
+`bobr judge show` (`GET /admin/v1/eval/judges/{name}`, role `read`) leads with what you ask first: do this judge's scores count, and if not, why and how many held-out labels are still needed. Then what it judges (each question of its rubric with its choices, and the model, panel or runner that answers them) and the suites that use it.
+
+```text
+judge helpful v2: does not count yet (advisory: criterion helpful: 19 of 30 held-out labels)
+labels: 19 of 30 held-out labels, 19 agreed, 11 to go (34 labelled in all)
+agreement: kappa lower bound 1.00, needs 0.60
+judges: rubric helpful v3, model judge-1, thinking low
+  helpful: Does the reply answer what the customer asked? (yes, no)
+used by: judged
+numbers: bobr judge status helpful
+```
+
+`labels` is the held-out count of the criterion with the fewest, since every criterion needs `min_labels`; `agreed` counts where the judge chose what people chose on it. The numbers come from the judge version's newest calibration, even when a model change has made it `uncalibrated` since. `bobr judge status` has the full numbers.
+
 ### Rubrics and judges
 
 A rubric (kind `rubric`) holds criteria with closed choices and a score per choice, optional codes (tags a judge or a person may add, such as `invented_fact`), instructions, and the calibration bar. A judge (kind `judge`) answers a rubric with one model (`model`), a panel of 2 to 5 models whose majority counts (`panel`), or a subscription CLI (`runner`, from `bobr eval run` only). It is of kind `classify`, which grades one answer, or `pairwise`, which compares two. Every write of a judge is a new version, and scores record the judge version they came from.

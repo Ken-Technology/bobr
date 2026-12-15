@@ -25,14 +25,14 @@ func init() {
 		Build: func(v Values) (Request, error) {
 			return Request{Method: "GET", Path: "/admin/v1/calls/" + url.PathEscape(v.String("id")) + "/verdicts"}, nil
 		},
-		Print: printVerdicts,
+		Print: printCallVerdicts,
 	})
 }
 
-// printVerdicts prints the verdict rows as a text/tabwriter table: ITEM, QUESTION, KIND, VALUE, PROBABILITY,
+// printCallVerdicts prints the verdict rows as a text/tabwriter table: ITEM, QUESTION, KIND, VALUE, PROBABILITY,
 // CONFIDENCE, ABSTAINED and SOURCE, one line per row. VALUE is value_text, else value_num, else empty; an empty
 // probability or confidence prints "-". No rows prints "no verdicts".
-func printVerdicts(w io.Writer, body []byte) error {
+func printCallVerdicts(w io.Writer, body []byte) error {
 	var ans struct {
 		Verdicts []core.VerdictRow `json:"verdicts"`
 	}

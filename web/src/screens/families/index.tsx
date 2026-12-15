@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The families screens: the list at #/families and one family at #/families/<name>. They are not
-// a sidebar entry: while open, they highlight Catalog.
+// a tab: while open, they light Models > Catalog.
 import './families.css';
 import type { ScreenDef } from '../../shell/screens';
 import { FamilyList } from './Families';

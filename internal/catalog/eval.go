@@ -209,9 +209,10 @@ func printEvalRunNext(w io.Writer, body []byte, next string) error {
 	return err
 }
 
-// PrintEvalRun writes the human form of an EvalRun answer; bobr eval run prints with it too.
+// PrintEvalRun writes the human form of an EvalRunDetail answer (an EvalRun reads as one with neither part);
+// bobr eval run prints with it too.
 func PrintEvalRun(w io.Writer, body []byte) error {
-	var r core.EvalRun
+	var r core.EvalRunDetail
 	if err := json.Unmarshal(body, &r); err != nil {
 		return err
 	}
@@ -225,6 +226,12 @@ func PrintEvalRun(w io.Writer, body []byte) error {
 		status += " (resumes at " + r.ResumeAt.UTC().Format(time.RFC3339) + ")"
 	}
 	if _, err := fmt.Fprintf(w, "run %s  kind %s  suite %s  status %s\n", r.ID, r.Kind, dash(r.Suite), status); err != nil {
+		return err
+	}
+	if err := printVerdicts(w, r.Verdicts); err != nil {
+		return err
+	}
+	if err := printTested(w, r.Tested); err != nil {
 		return err
 	}
 	if r.Summary != nil {

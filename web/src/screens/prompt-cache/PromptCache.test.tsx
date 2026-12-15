@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import { renderWithApp } from '../../test/render';
 import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
-import { navEntries } from '../../shell/screens';
 import { fixtures as cacheFixtures } from '../cache/fixtures';
 import type { CacheStats } from '../cache/types';
 import { fixtures as callFixtures, SCORED } from '../calls/fixtures';
@@ -166,15 +165,14 @@ describe('prompt cache', () => {
     expect(calls.find((c) => c.path === '/admin/v1/cache/alerts')?.query.get('since')).toBe('2026-11-17T00:00:00Z');
   });
 
-  // The two halves of Cache read the same: title Cache, the tabs Responses and Prompt cache in the
-  // header, and on a phone in their own row under it.
-  it('heads the page Cache with the Responses and Prompt cache tabs', async () => {
+  // The two halves of Cache read the same: the Calls header with Cache on, and the row under it with
+  // Responses and Prompt cache.
+  it('heads the page Calls > Cache with the Responses and Prompt cache tabs', async () => {
     renderWithApp({ routes: ALL, hash: '#/prompt-cache' });
-    const header = (await screen.findByRole('heading', { name: 'Cache' })).closest('header')!;
+    const header = (await screen.findByRole('heading', { name: 'Calls' })).closest('header')!;
     const tabs = (row: Element) => [...row.querySelectorAll('a')].map((a) => [a.textContent, a.getAttribute('href'), a.getAttribute('aria-current')]);
-    const want = [['Responses', '#/cache', null], ['Prompt cache', '#/prompt-cache', 'page']];
-    expect(tabs(header.querySelector('.tabs.hide-phone')!)).toEqual(want);
-    expect(tabs(document.querySelector('.pc > .tabs.pc-subtabs')!)).toEqual(want);
+    expect(within(header).getByRole('link', { name: 'Cache' }).getAttribute('aria-current')).toBe('page');
+    expect(tabs(document.querySelector('.pc > .tabs.subnav')!)).toEqual([['Responses', '#/cache', null], ['Prompt cache', '#/prompt-cache', 'page']]);
     expect(header.querySelector('.crumb')).toBeNull();
   });
 
@@ -203,19 +201,18 @@ describe('prompt cache', () => {
 
   it('answers #/prompt-cache with no sidebar entry of its own', async () => {
     renderWithApp({ routes: ALL, hash: '#/prompt-cache' });
-    expect(await screen.findByRole('heading', { name: 'Cache' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Calls' })).toBeTruthy();
     expect(index.screens).toEqual([expect.objectContaining({ path: 'prompt-cache', nav: 'cache' })]);
     expect('nav' in index).toBe(false);
     const nav = screen.getByRole('navigation', { name: 'Sections' });
     expect(within(nav).queryByRole('link', { name: 'Prompt cache' })).toBeNull();
   });
 
-  // The Cache entry is task 14's: until it is on main there is nothing to highlight, and this test is skipped.
-  it.skipIf(!navEntries.some((e) => e.path === 'cache'))('highlights the Cache entry', async () => {
+  it('lights Calls in the sidebar', async () => {
     renderWithApp({ routes: ALL, hash: '#/prompt-cache' });
-    await screen.findByRole('heading', { name: 'Cache' });
+    await screen.findByRole('heading', { name: 'Calls' });
     const nav = screen.getByRole('navigation', { name: 'Sections' });
-    expect(within(nav).getByRole('link', { name: 'Cache' }).getAttribute('aria-current')).toBe('page');
+    expect(within(nav).getByRole('link', { name: 'Calls' }).getAttribute('aria-current')).toBe('page');
   });
 
   it('opens the drawer with the daily numbers, levers, history, fit and misses', async () => {

@@ -7,7 +7,8 @@ import type { components } from '../../api/schema';
 import { count } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { href } from '../../shell/route';
-import { Card, EmptyState, ErrorState, PageHeader } from '../../ui/kit';
+import { SectionHeader } from '../../shell/SectionHeader';
+import { Card, EmptyState, ErrorState } from '../../ui/kit';
 
 type Dataset = components['schemas']['Dataset'];
 type DatasetList = components['schemas']['DatasetList'];
@@ -50,7 +51,7 @@ export function Datasets() {
   }
   return (
     <>
-      <PageHeader icon="table" title="Datasets" />
+      <SectionHeader tab="datasets" />
       <div className="scroll">
         <div className="content">{body}</div>
       </div>

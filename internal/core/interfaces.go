@@ -315,6 +315,9 @@ type Store interface {
 	// catalog: the model catalog's store interface.
 	CatalogStore
 
+	// inbox: the inbox's store interface.
+	InboxStore
+
 	// adapters: the vendor adapters' store interface.
 	VerdictStore
 

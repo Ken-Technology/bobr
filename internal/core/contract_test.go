@@ -65,6 +65,7 @@ var (
 	pref        = PromptVersionRef{Name: "support/tone", Version: 2}
 	resolved    = ResolvedPrompt{Name: "support/a", Version: 3, Label: "production", Type: "chat", Text: "t",
 		Messages: []PromptMessage{pmsg}, Variables: []PromptVariable{pvar}, Includes: []PromptVersionRef{pref}, Hash: "0123456789abcdef"}
+	inboxCost, inboxNewCost, inboxUnconfirmed = 3.5, 1.75, false
 )
 
 type contractCase struct {
@@ -87,8 +88,8 @@ var contractCases = []contractCase{
 		value: VendorSpec{Adapter: "openai", BaseURL: "https://example.com/v1", KeyRef: "k", KeyHeader: "api-key", Headers: map[string]string{"h": "v"}, MaxTokensField: "max_completion_tokens", Catalog: &vcat,
 			Auth: AuthSigV4, Region: "us-east-1", Service: "bedrock", Platform: "vertex", Project: "p1", Query: map[string]string{"api-version": "1"},
 			Dialect: &dialect, Mapping: map[OperationType]Mapping{TypeChat: mapping}, Samples: []Sample{sample}, Privacy: &vpriv, OTelProvider: "aws.bedrock",
-			Batch: &vbatch},
-		keys:   "adapter base_url key_ref key_header headers max_tokens_field catalog auth region service platform project query dialect mapping samples privacy otel_provider batch",
+			Batch: &vbatch, Upstream: &upstreamRules},
+		keys:   "adapter base_url key_ref key_header headers max_tokens_field catalog upstream auth region service platform project query dialect mapping samples privacy otel_provider batch",
 		always: "adapter base_url"},
 	{name: "Price", value: price,
 		keys:   "input cache_read cache_write cache_write_long reasoning output audio_input image_input audio_output image_output per_unit unit_kind unit_name unit_rules source_url as_of source included",
@@ -445,7 +446,8 @@ var contractCases = []contractCase{
 		always: "kind"},
 	{name: "VendorCatalog", value: vcat, keys: "provider list prices templates map", always: ""},
 	{name: "IDTemplate", value: tmpl, keys: "labs template", always: "labs template"},
-	{name: "CatalogSettings", value: catSettings, keys: "probe notify eval_monthly_cap_usd", always: ""},
+	{name: "CatalogSettings", value: catSettings, keys: "probe notify eval_monthly_cap_usd upstream", always: ""},
+	{name: "UpstreamRules", value: upstreamRules, keys: "price_change new_version new_model limits_change", always: ""},
 	{name: "CatalogModel", value: catModel,
 		keys: "id lab name family release_date knowledge_cutoff status open_weights input_modalities output_modalities " +
 			"context_window max_input max_output facts source first_seen_run last_seen_run updated_run",
@@ -493,6 +495,22 @@ var contractCases = []contractCase{
 		keys:   "id project type subject text data created_at delivery deliveries next_attempt_at",
 		always: "id project type subject text created_at delivery"},
 	{name: "NoticeDelivery", value: delivery, keys: "state attempts last_error sent_at", always: "state attempts"},
+	{name: "InboxRef", value: InboxRef{Kind: "model", Name: "small-1"}, keys: "kind name", always: "kind name"},
+	{name: "InboxChange", value: InboxChange{Field: "context_window", Before: "128000", After: "200000"},
+		keys: "field before after", always: "field before after"},
+	{name: "InboxImpact", value: InboxImpact{Operations: 2, Calls7d: 1200, CostUSD7d: &inboxCost, NewCostUSD7d: &inboxNewCost},
+		keys: "operations calls_7d cost_usd_7d new_cost_usd_7d", always: "operations calls_7d cost_usd_7d new_cost_usd_7d"},
+	{name: "InboxItem",
+		value: InboxItem{ID: "price_change:small-1:fake-a:0123456789ab", Kind: InboxPriceChange, Group: InboxGroupModels, State: InboxOpen,
+			Title: "fake-a lowered the price of small-1.", Subject: InboxRef{Kind: "model", Name: "small-1"},
+			Touches: []InboxRef{{Kind: "operation", Name: "support.reply"}}, Actions: []string{InboxActApplyPrice, InboxActDismiss},
+			Guess: true, Vendor: "fake-a", Model: "small-1", NewModel: "small-1-1214", VendorModel: "small-1-1214",
+			PriceConfirmed: &inboxUnconfirmed, PriceBefore: &price, PriceAfter: &price, SetByHand: true, Due: "2027-01-15",
+			Changes: []InboxChange{{Field: "context_window", Before: "128000", After: "200000"}},
+			Impact:  &InboxImpact{Operations: 1}, ChangeIDs: []int64{9}, CreatedAt: t0, UpdatedAt: t1, ResolvedBy: "ana@example.com"},
+		keys: "id kind group state title subject touches actions guess vendor model new_model vendor_model price_confirmed " +
+			"price_before price_after set_by_hand due changes impact change_ids created_at updated_at resolved_by",
+		always: "id kind group state title subject touches actions created_at updated_at"},
 	{name: "MoveMessage",
 		value: MoveMessage{MoveID: 1, Family: "swift", From: "swift-2", To: "swift-3", Identity: "acme/swift-3", Released: "2026-11-20",
 			Trigger: "catalog", ServedBy: []VendorSince{since}, NotYet: []string{"v2"}, Prices: []PriceLine{priceLine}, Predicted: estimate,
@@ -875,9 +893,10 @@ var (
 	since     = VendorSince{Vendor: "v1", Since: t0}
 	priceLine = PriceLine{Vendor: "v1", Old: price, New: price, Unknown: true}
 
-	vcat        = VendorCatalog{Provider: "demo-a", List: "off", Prices: "manual", Templates: []IDTemplate{tmpl}, Map: map[string]string{"Swift-2": "acme/swift-2"}}
-	tmpl        = IDTemplate{Labs: []string{"acme"}, Template: "acme-{model}"}
-	catSettings = CatalogSettings{Probe: &yes, Notify: []string{"ops"}, EvalMonthlyCapUSD: 250}
+	vcat          = VendorCatalog{Provider: "demo-a", List: "off", Prices: "manual", Templates: []IDTemplate{tmpl}, Map: map[string]string{"Swift-2": "acme/swift-2"}}
+	tmpl          = IDTemplate{Labs: []string{"acme"}, Template: "acme-{model}"}
+	catSettings   = CatalogSettings{Probe: &yes, Notify: []string{"ops"}, EvalMonthlyCapUSD: 250, Upstream: upstreamRules}
+	upstreamRules = UpstreamRules{PriceChange: UpstreamAuto, NewVersion: UpstreamAsk, NewModel: UpstreamIgnore, LimitsChange: UpstreamAsk}
 )
 
 func TestJSONContract(t *testing.T) {

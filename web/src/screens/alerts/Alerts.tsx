@@ -6,10 +6,18 @@
 import { ago } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { href, navigate } from '../../shell/route';
-import { EmptyState, ErrorState, PageHeader } from '../../ui/kit';
+import { SectionHeader, SubTabs } from '../../shell/SectionHeader';
+import { EmptyState, ErrorState } from '../../ui/kit';
 import { AlertPanel, State } from './AlertPanel';
 import { type AlertList, type AlertStatus, lastChange, ruleText, sortAlerts, valueText, worstSeries } from './alerts';
 import './alerts.css';
+
+// NOTIFICATION_TABS are the parts of Settings > Notifications: the alert rules here, and the
+// channels they send to.
+export const NOTIFICATION_TABS: { value: 'alerts' | 'channels'; label: string; href: string }[] = [
+  { value: 'alerts', label: 'Alert rules', href: href('alerts') },
+  { value: 'channels', label: 'Channels', href: href('channels') },
+];
 
 // cells are what a line shows past the state: the worst series' value, "<n> series" when there
 // are more, and the last change. A null states is no series.
@@ -88,7 +96,8 @@ export function Alerts({ openName }: { openName?: string }) {
 
   return (
     <div className="al">
-      <PageHeader icon="bell" title="Alerts" />
+      <SectionHeader tab="alerts" />
+      <SubTabs label="Notifications" value="alerts" tabs={NOTIFICATION_TABS} />
       {body}
       {openName && (
         <AlertPanel

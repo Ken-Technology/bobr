@@ -5,7 +5,8 @@ import { describe, expect, it } from 'vitest';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
-import { findScreen, navEntries } from '../../shell/screens';
+import { findScreen } from '../../shell/screens';
+import { sectionOf } from '../../shell/sections';
 import { renderSettled, renderWithApp } from '../../test/render';
 import {
   familyData, familyRoutes, MANUAL_TEXT, MEASURED_TEXT, move, MOVED_TEXT, OTHER_TEXT, PRICE_TEXT, REVERTED_TEXT, WAITING_TEXT,
@@ -28,9 +29,9 @@ const gets = (calls: ApiRequest[], path: string) => calls.filter((c) => c.method
 const messages = (el: ParentNode) => [...el.querySelectorAll('pre.fm-msg')].map((p) => p.textContent);
 
 describe('families', () => {
-  it('highlights Catalog and adds no sidebar entry', () => {
+  it('lights Models > Catalog and is not a tab of its own', () => {
     expect(findScreen('families')?.nav).toBe('catalog');
-    expect(navEntries.some((e) => e.path === 'families')).toBe(false);
+    expect(sectionOf('families')).toBeUndefined();
   });
 
   it('lists each family with its current model, follow and next step', async () => {

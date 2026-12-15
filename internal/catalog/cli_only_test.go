@@ -13,6 +13,7 @@ func TestKeyCommandsAreCLIOnly(t *testing.T) {
 		cliOnly bool
 	}{
 		{[]string{"vendor", "key", "set"}, true},
+		{[]string{"vendor", "key", "rotate"}, true},
 		{[]string{"secret", "set"}, true},
 		{[]string{"secret", "list"}, false},
 		{[]string{"secret", "delete"}, false},

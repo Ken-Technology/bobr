@@ -108,7 +108,7 @@ const listRow = (tenant: string) => screen.getByRole('link', { name: tenant }).c
 const keyRow = (vendor: string) => screen.getByText(vendor).closest('.tn-tr') as HTMLElement;
 const pickRow = (text: string | RegExp) => screen.getByText(text).closest('.tn-tr') as HTMLElement;
 const cell = (row: HTMLElement, name: string) => row.querySelector(`.tn-${name}`)?.textContent;
-const sideLink = () => within(screen.getByRole('navigation', { name: 'Sections' })).getByRole('link', { name: 'Tenants' });
+const sideLink = () => within(screen.getByRole('navigation', { name: 'Sections' })).getByRole('link', { name: 'Spend' });
 const gets = (calls: ApiRequest[], path: string) => calls.filter((c) => c.method === 'GET' && c.path === path);
 
 describe('tenants', () => {
@@ -120,7 +120,7 @@ describe('tenants', () => {
 
   it('lists tenants with the payer split, keys and picks', async () => {
     const { calls } = renderWithApp({ routes: routes(), hash: '#/tenants' });
-    expect(await screen.findByRole('heading', { name: 'Tenants' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Spend' })).toBeTruthy();
     await waitFor(() => expect(cell(listRow('t2'), 'picks')).toBe('2 · 1 stale'));
 
     const acme = listRow('acme');

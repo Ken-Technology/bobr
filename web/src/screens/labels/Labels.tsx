@@ -9,6 +9,7 @@ import { api, ApiError } from '../../api/client';
 import type { ApiObject } from '../../api/types';
 import { useApi } from '../../lib/useApi';
 import { href } from '../../shell/route';
+import { SectionHeader } from '../../shell/SectionHeader';
 import { Button, Card, CardHeader, EmptyState, ErrorState, Kbd, PageHeader, Pill, Status } from '../../ui/kit';
 import { Transcript } from '../../ui/Transcript';
 import { parseRequest } from '../calls/capture';
@@ -66,7 +67,7 @@ export function LabelQueues() {
   }
   return (
     <>
-      <PageHeader icon="label" title="Labels" />
+      <SectionHeader tab="labels" />
       <div className="scroll">
         <div className="content lb-col">{body}</div>
       </div>

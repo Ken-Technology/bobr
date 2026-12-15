@@ -110,16 +110,17 @@ type CatalogRun struct {
 // SourceBatch is what one fetch of one source gives, translated. A source only fetches and translates; the runner
 // validates, matches, diffs, guards and writes.
 type SourceBatch struct {
-	Models       []CatalogModel           // identities; kept only from a source that creates them (seed, modelsdev, file)
-	Offers       []Offer                  // offers; ModelID is a link only from a source that creates identities
-	AttachOnly   bool                     // litellm, openrouter, vercel: fill empty fields of rows that exist, compare prices, write no price, create and link nothing
-	Listed       map[string][]ListedModel // vendors: what each vendor of the project lists, by vendor name
-	Failed       map[string]string        // vendors: vendors whose list call failed, with the error; their listings are left as they are
-	NotModified  bool                     // the source answered 304
-	ETag         string
-	LastModified string
-	SHA256       string // hex SHA-256 of the bytes fetched
-	URL          string // where it was read
+	Models        []CatalogModel           // identities; kept only from a source that creates them (seed, modelsdev, file)
+	Offers        []Offer                  // offers; ModelID is a link only from a source that creates identities
+	AttachOnly    bool                     // litellm, openrouter, vercel: fill empty fields of rows that exist, compare prices, create and link nothing, write no price except PriceProvider's
+	PriceProvider string                   // an attach-only batch that writes the price of the stored offers of this provider only (openrouter: its own), marked source listing
+	Listed        map[string][]ListedModel // vendors: what each vendor of the project lists, by vendor name
+	Failed        map[string]string        // vendors: vendors whose list call failed, with the error; their listings are left as they are
+	NotModified   bool                     // the source answered 304
+	ETag          string
+	LastModified  string
+	SHA256        string // hex SHA-256 of the bytes fetched
+	URL           string // where it was read
 }
 
 // CatalogChange is one field a run changed.

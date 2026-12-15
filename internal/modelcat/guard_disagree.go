@@ -18,10 +18,11 @@ func init() {
 const disagreeRatio = 0.25
 
 // guardDisagree finds an offer whose batch price differs by more than disagreeRatio from the stored price another
-// source wrote. When the run keeps the stored price (an attach-only batch never writes one, and an offer whose
-// stored link outranks the batch's keeps its own), the problem only opens its review item: the run still writes.
-// When the run would write the batch's price, the problem stops it, unless both prices were read at one source
-// URL. One problem per offer names every class that differs.
+// source wrote. When the run keeps the stored price (store.KeepsPrice: an attach-only batch writes none, except
+// OpenRouter's on its own offers, and an offer whose stored link outranks the batch's, or whose stored price is
+// OpenRouter's, keeps its own), the problem only opens its review item: the run still writes. When the run would
+// write the batch's price, the problem stops it, unless both prices were read at one source URL. One problem per
+// offer names every class that differs.
 func guardDisagree(in guardInput) []guardProblem {
 	var problems []guardProblem
 	for _, o := range in.Batch.Offers {
@@ -30,7 +31,7 @@ func guardDisagree(in guardInput) []guardProblem {
 		if !ok {
 			continue
 		}
-		kept := in.Batch.AttachOnly || store.Outranked(stored, o)
+		kept := store.KeepsPrice(in.Batch, stored, o)
 		if !kept && o.Price.SourceURL == stored.Price.SourceURL {
 			continue
 		}

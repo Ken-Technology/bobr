@@ -272,6 +272,9 @@ type VendorSpec struct {
 	MaxTokensField string            `json:"max_tokens_field,omitempty"` // "" means "max_tokens"; the only other value is "max_completion_tokens"
 	Batch          *VendorBatch      `json:"batch,omitempty"`            // the vendor's batch API; nil means it has none
 	Catalog        *VendorCatalog    `json:"catalog,omitempty"`          // how the catalog knows this vendor; nil: not bound
+	// Upstream overrides the project's upstream rules (settings.catalog.upstream) for changes found at this vendor;
+	// nil: the project's rules. It is not inside Catalog: a non-nil Catalog means the vendor is bound to the catalog.
+	Upstream *UpstreamRules `json:"upstream,omitempty"`
 
 	// adapters: how a request is signed and where it goes, and the mapped adapter's mappings. The auth material
 	// is always the secret key_ref names, never a field here.
@@ -795,7 +798,8 @@ type SettingsSpec struct {
 	// to this project.
 	Members map[string]Role4Key `json:"members,omitempty"`
 	AB      *ABSettings         `json:"ab,omitempty"`
-	// Catalog is the project's catalog settings: the probe before a move, where notices go, the move-eval cap.
+	// Catalog is the project's catalog settings: the probe before a move, where notices go, the move-eval cap and
+	// the upstream rules.
 	Catalog CatalogSettings `json:"catalog,omitzero"`
 	// Prompts are the prompt rules: the protected labels and the locked prompts. Only admin changes them.
 	Prompts *PromptSettings `json:"prompts,omitempty"`
@@ -1087,6 +1091,12 @@ func (s *VendorSpec) validate(p *problems) {
 	}
 	if s.Catalog != nil {
 		s.Catalog.validate(p, "catalog")
+	}
+	if s.Upstream != nil {
+		s.Upstream.validate(p, "upstream")
+		if *s.Upstream == (UpstreamRules{}) {
+			s.Upstream = nil // no empty block is stored
+		}
 	}
 	if s.Privacy != nil {
 		validateVendorPrivacy(p, "privacy", s.Privacy)
@@ -1996,9 +2006,10 @@ type IDTemplate struct {
 
 // CatalogSettings is a project's catalog settings.
 type CatalogSettings struct {
-	Probe             *bool    `json:"probe,omitempty"`                // nil or true: a move first sends one probe call; false: no probe
-	Notify            []string `json:"notify,omitempty"`               // the channels notices go to; none: notices are only kept
-	EvalMonthlyCapUSD float64  `json:"eval_monthly_cap_usd,omitempty"` // the most the project's move evals spend in one UTC calendar month; 0 means 100
+	Probe             *bool         `json:"probe,omitempty"`                // nil or true: a move first sends one probe call; false: no probe
+	Notify            []string      `json:"notify,omitempty"`               // the channels notices go to; none: notices are only kept
+	EvalMonthlyCapUSD float64       `json:"eval_monthly_cap_usd,omitempty"` // the most the project's move evals spend in one UTC calendar month; 0 means 100
+	Upstream          UpstreamRules `json:"upstream,omitzero"`              // what bobr does with each kind of upstream change; unset is ask
 }
 
 func (s *FamilySpec) validate(p *problems) {
@@ -2104,6 +2115,7 @@ func (c *CatalogSettings) validate(p *problems, field string) {
 	if c.EvalMonthlyCapUSD < 0 || c.EvalMonthlyCapUSD > 1_000_000 {
 		p.add(field+".eval_monthly_cap_usd", "must be between 0 and 1000000, got %g", c.EvalMonthlyCapUSD)
 	}
+	c.Upstream.validate(p, field+".upstream")
 }
 
 // familyLocked reports whether a family spec is locked: it is non-empty and either does not decode (as JSON,

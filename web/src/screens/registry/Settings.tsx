@@ -7,7 +7,8 @@ import { useState } from 'react';
 import type { Role4Key, Settings as SettingsT, SettingsSpec } from '../../api/types';
 import { count } from '../../lib/format';
 import { can, useSession } from '../../session/session';
-import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader, Pill } from '../../ui/kit';
+import { SectionHeader } from '../../shell/SectionHeader';
+import { Button, Card, CardHeader, EmptyState, ErrorState, Pill } from '../../ui/kit';
 import { editRole, type Effective, type Registry, type SettingKey, SETTING_KEYS, specOf } from './registry';
 import { SpecEditor } from './SpecEditor';
 
@@ -135,9 +136,8 @@ export function SettingsPage({ r }: { r: Registry }) {
   }
   return (
     <>
-      <PageHeader
-        icon="settings"
-        title="Settings"
+      <SectionHeader
+        tab="settings"
         actions={admin && !r.loading && !r.error && <Button size="sm" onClick={() => setEditing(true)}>Edit</Button>}
       />
       {body}

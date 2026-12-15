@@ -7,6 +7,7 @@ import { useState } from 'react';
 import type { ModelSpec } from '../../api/types';
 import { can, useSession } from '../../session/session';
 import { href } from '../../shell/route';
+import { SectionHeader } from '../../shell/SectionHeader';
 import { ago, count } from '../../lib/format';
 import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader } from '../../ui/kit';
 import { Changes } from './Changes';
@@ -54,7 +55,7 @@ export function ModelList({ r }: { r: Registry }) {
   }
   return (
     <>
-      <PageHeader icon="model" title="Models" />
+      <SectionHeader tab="models" />
       {body}
     </>
   );

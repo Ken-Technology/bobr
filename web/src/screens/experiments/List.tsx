@@ -9,9 +9,10 @@ import type { components } from '../../api/schema';
 import { delta, sig4 } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { href, navigate } from '../../shell/route';
+import { SectionHeader } from '../../shell/SectionHeader';
 import { FilterBar } from '../../ui/FilterBar';
 import { type Facet, filterHref, type Filters, filtersFrom } from '../../ui/filter';
-import { Card, EmptyState, ErrorState, PageHeader, Pill } from '../../ui/kit';
+import { Card, EmptyState, ErrorState, Pill } from '../../ui/kit';
 import './list.css';
 
 type S = components['schemas'];
@@ -218,7 +219,7 @@ export function List({ query }: { query: URLSearchParams }) {
   const empty = list.data && !rows.length && !filtered;
   return (
     <div className="exl">
-      <PageHeader icon="flask" title="Experiments" />
+      <SectionHeader tab="experiments" />
       <div className="scroll">
         <div className="content exl-stack">
           {!empty && <FilterBar facets={facets} value={filters} placeholder="Filter experiments" onChange={onFilter} />}

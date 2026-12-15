@@ -4,22 +4,27 @@
 // The frame every screen lives in: the sidebar on the canvas, one main card, and on a phone the
 // bottom bar with its More sheet.
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { can, type Session, useSession } from '../session/session';
-import { EmptyState, Icon, type IconName, Mark, PageHeader, Segmented } from '../ui/kit';
-import { href, useRoute } from './route';
-import { findScreen, type NavEntry, navEntries } from './screens';
+import { count } from '../lib/format';
+import { type Session, useSession } from '../session/session';
+import { EmptyState, Icon, Mark, PageHeader, Segmented } from '../ui/kit';
+import { redirectFor } from './redirects';
+import { href, replaceHash, useRoute } from './route';
+import { findScreen } from './screens';
+import { SectionHeader } from './SectionHeader';
+import { SECTIONS, SETTINGS, type Section, sectionOf, visibleTabs } from './sections';
 import { type Theme, useTheme } from './theme';
 
-interface Entry { path: string; label: string; icon: IconName }
+// The sidebar lists the sections of web/src/shell/sections.ts (docs/web.md); Settings stays the
+// footer link. The phone bar holds the sections with bar, and its More sheet the rest.
 
-// The sidebar lists navEntries, which each screen folder adds to (docs/web.md); Settings stays
-// the footer link. The phone bar holds the entries with bar, and its More sheet the rest.
-const SETTINGS: Entry = { path: 'settings', label: 'Settings', icon: 'settings' };
-const ENTRIES: Entry[] = [...navEntries, SETTINGS];
+// shown is the sections with a tab the signed-in role sees: a tab with a role needs it or higher.
+function shown(s: Session): Section[] {
+  return SECTIONS.filter((x) => visibleTabs(x, s).length > 0);
+}
 
-// shown is the entries the signed-in role sees: an entry with a role needs it or higher.
-function shown(s: Session): NavEntry[] {
-  return navEntries.filter((e) => !e.role || can(s, e.role));
+// first is where a section's link goes: its first tab the person sees.
+function first(x: Section, s: Session): string {
+  return href(visibleTabs(x, s)[0]?.path ?? x.tabs[0].path);
 }
 
 const ROLES = { call: 'Call', read: 'Read', change: 'Change', admin: 'Admin' } as const;
@@ -96,19 +101,22 @@ function Person() {
   );
 }
 
-function NavLink({ e, on }: { e: Entry; on: boolean }) {
+function NavLink({ x, on }: { x: Section; on: boolean }) {
+  const s = useSession();
+  const n = x.useCount?.();
   return (
-    <a className={on ? 'nv on' : 'nv'} href={href(e.path)} aria-current={on ? 'page' : undefined}>
-      <Icon name={e.icon} />
-      <span>{e.label}</span>
+    <a className={on ? 'nv on' : 'nv'} href={first(x, s)} aria-current={on ? 'page' : undefined}>
+      <Icon name={x.icon} />
+      <span>{x.label}</span>
+      {n ? <b className="count">{count(n)}</b> : null}
     </a>
   );
 }
 
-// MoreSheet is the phone's list of the entries off the bar. Only the list scrolls, fading at the
+// MoreSheet is the phone's list of the sections off the bar. Only the list scrolls, fading at the
 // bottom while more of it is below; the theme switch and Sign out stay pinned under it. Escape closes
 // it through onEscape, which puts the focus back on the button that opened it.
-function MoreSheet({ entries, onClose, onEscape }: { entries: Entry[]; onClose(): void; onEscape(): void }) {
+function MoreSheet({ sections, onClose, onEscape }: { sections: Section[]; onClose(): void; onEscape(): void }) {
   const s = useSession();
   const list = useRef<HTMLDivElement>(null);
   const [below, setBelow] = useState(false);
@@ -137,10 +145,10 @@ function MoreSheet({ entries, onClose, onEscape }: { entries: Entry[]; onClose()
       <div className="scrim on" onClick={onClose} />
       <div className="sheet on" role="dialog" aria-label="More">
         <div ref={list} className={below ? 'sheet-list fade' : 'sheet-list'} onScroll={measure}>
-          {entries.map((e) => (
-            <a key={e.path} href={href(e.path)} onClick={onClose}>
-              <Icon name={e.icon} />
-              {e.label}
+          {sections.map((x) => (
+            <a key={x.key} href={first(x, s)} onClick={onClose}>
+              <Icon name={x.icon} />
+              {x.label}
             </a>
           ))}
         </div>
@@ -157,13 +165,12 @@ function MoreSheet({ entries, onClose, onEscape }: { entries: Entry[]; onClose()
   );
 }
 
-// Placeholder is the page for a path no screen claims.
+// Placeholder is the page for a path no screen claims: a tab with no screen yet, or nothing.
 function Placeholder({ path }: { path: string }) {
-  const e = ENTRIES.find((x) => x.path === path);
-  if (e) {
+  if (sectionOf(path)) {
     return (
       <>
-        <PageHeader icon={e.icon} title={e.label} />
+        <SectionHeader tab={path} />
         <EmptyState title="Not in this build yet" />
       </>
     );
@@ -181,18 +188,24 @@ export function Shell() {
   const route = useRoute();
   const [more, setMore] = useState(false);
   const moreButton = useRef<HTMLButtonElement>(null);
-  const screen = findScreen(route.path);
-  const active = screen?.nav ?? route.path;
-  const entries = shown(s);
-  const phoneBar = entries.filter((e) => e.bar);
-  const phoneMore: Entry[] = [...entries.filter((e) => !e.bar), SETTINGS];
+  const moved = redirectFor(route);
+  // An old address goes to its new place before anything draws.
+  useLayoutEffect(() => {
+    if (moved) replaceHash(moved);
+  }, [moved]);
+  const screen = moved ? undefined : findScreen(route.path);
+  const active = sectionOf(screen?.nav ?? route.path)?.key;
+  const sections = shown(s);
+  const phoneBar = sections.filter((x) => x.bar);
+  const phoneMore: Section[] = [...sections.filter((x) => !x.bar), SETTINGS];
 
   // A new page closes the More sheet.
   useEffect(() => setMore(false), [route.path]);
 
-  let page: ReactNode;
+  // An address on its way to its new place draws nothing.
+  let page: ReactNode = null;
   if (screen) page = screen.render(route.rest, route.query);
-  else page = <Placeholder path={route.path} />;
+  else if (!moved) page = <Placeholder path={route.path} />;
 
   return (
     <div className="app">
@@ -203,10 +216,10 @@ export function Shell() {
           <span className="proj" title="Project"><span className="dot" />{s.principal!.project}</span>
         </div>
         <nav className="nav" aria-label="Sections">
-          {entries.map((e) => <NavLink key={e.path} e={e} on={active === e.path} />)}
+          {sections.map((x) => <NavLink key={x.key} x={x} on={active === x.key} />)}
         </nav>
         <div className="side-foot">
-          <NavLink e={SETTINGS} on={active === SETTINGS.path} />
+          <NavLink x={SETTINGS} on={active === SETTINGS.key} />
           <Person />
         </div>
       </aside>
@@ -216,16 +229,16 @@ export function Shell() {
       </main>
 
       <nav className="tabbar" aria-label="Sections on phone">
-        {phoneBar.map((e) => (
-          <a key={e.path} href={href(e.path)} className={active === e.path ? 'on' : undefined} aria-current={active === e.path ? 'page' : undefined}>
-            <Icon name={e.icon} size={20} />
-            {e.label}
+        {phoneBar.map((x) => (
+          <a key={x.key} href={first(x, s)} className={active === x.key ? 'on' : undefined} aria-current={active === x.key ? 'page' : undefined}>
+            <Icon name={x.icon} size={20} />
+            {x.label}
           </a>
         ))}
         <button
           ref={moreButton}
           type="button"
-          className={more || phoneMore.some((e) => e.path === active) ? 'on' : undefined}
+          className={more || phoneMore.some((x) => x.key === active) ? 'on' : undefined}
           aria-expanded={more}
           onClick={() => setMore(!more)}
         >
@@ -235,7 +248,7 @@ export function Shell() {
       </nav>
       {more && (
         <MoreSheet
-          entries={phoneMore}
+          sections={phoneMore}
           onClose={() => setMore(false)}
           onEscape={() => {
             setMore(false);

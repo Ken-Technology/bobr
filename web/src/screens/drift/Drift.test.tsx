@@ -106,13 +106,15 @@ describe('drift', () => {
     expect(Number(cells[2])).toBeLessThan(0.5);
   });
 
-  it('highlights Vendors', async () => {
+  it('lights Evals, with a crumb back to it', async () => {
     renderWithApp({ routes: [registry(), drift()], hash: '#/drift' });
     await cardOf('lead.fit / b2b');
     const nav = screen.getByRole('navigation', { name: 'Sections' });
-    expect(within(nav).getByRole('link', { name: 'Vendors' }).getAttribute('aria-current')).toBe('page');
+    expect(within(nav).getByRole('link', { name: 'Evals' }).getAttribute('aria-current')).toBe('page');
     expect(within(nav).queryByRole('link', { name: /drift/i })).toBeNull();
     expect(screen.getByRole('heading', { name: 'Verdict drift' })).toBeTruthy();
+    const header = screen.getByRole('heading', { name: 'Verdict drift' }).closest('header') as HTMLElement;
+    expect(within(header).getByRole('link', { name: 'Evals' }).getAttribute('href')).toBe('#/evals');
   });
 
   it('asks with the filters in the URL', async () => {

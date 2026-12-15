@@ -105,21 +105,38 @@ const readUser: FixtureRoute = {
 const row = (name: string) => screen.findByRole('article', { name });
 const panel = (name: string) => screen.getByRole('complementary', { name });
 const putBody = (s: Server, i = 0) => JSON.parse(s.puts[i].body!);
+// toChannels goes from any Settings tab to Notifications, then to its Channels part.
+const toChannels = async (user: { click(el: Element): Promise<void> }) => {
+  await user.click(within(screen.getByRole('navigation', { name: 'Settings' })).getByRole('link', { name: 'Notifications' }));
+  await user.click(within(await screen.findByRole('navigation', { name: 'Notifications' })).getByRole('link', { name: 'Channels' }));
+};
 
 describe('observability', () => {
-  it('opens from its own sidebar line with three tabs', async () => {
+  it('opens as Settings > Integrations, with Exporters and Ingest', async () => {
     renderWithApp({ routes: routes(server()), hash: '#/observability' });
-    expect(await screen.findByRole('heading', { name: 'Observability' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Settings' })).toBeTruthy();
     const side = screen.getByRole('navigation', { name: 'Sections' }).closest('aside')!;
-    const line = within(side).getByRole('link', { name: 'Observability' });
-    expect(line.getAttribute('href')).toBe('#/observability');
+    const line = within(side).getByRole('link', { name: 'Settings' });
+    expect(line.getAttribute('href')).toBe('#/settings');
     expect(line.getAttribute('aria-current')).toBe('page');
-    expect(within(side).getByRole('link', { name: 'Settings' }).getAttribute('aria-current')).toBeNull();
-    const tabs = screen.getAllByRole('link', { name: 'Exporters' })[0].parentElement!;
+    expect(within(screen.getByRole('navigation', { name: 'Settings' })).getByRole('link', { name: 'Integrations' }).getAttribute('aria-current')).toBe('page');
+    const tabs = screen.getByRole('navigation', { name: 'Integrations' });
     expect([...tabs.querySelectorAll('a')].map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
-      ['Exporters', '#/observability'], ['Channels', '#/observability/channels'], ['Ingest', '#/observability/ingest'],
+      ['Exporters', '#/observability'], ['Ingest', '#/observability/ingest'],
     ]);
     expect(tabs.querySelector('[aria-current="page"]')?.textContent).toBe('Exporters');
+  });
+
+  it('opens the channels as Settings > Notifications > Channels, and sends the old address there', async () => {
+    renderWithApp({ routes: routes(server()), hash: '#/observability/channels' });
+    await waitFor(() => expect(window.location.hash).toBe('#/channels'));
+    expect((await row('ops-hook')).textContent).toContain('https://hooks.example.com/bobr');
+    expect(screen.getByRole('heading', { name: 'Settings' })).toBeTruthy();
+    expect(within(screen.getByRole('navigation', { name: 'Settings' })).getByRole('link', { name: 'Notifications' }).getAttribute('aria-current')).toBe('page');
+    const parts = screen.getByRole('navigation', { name: 'Notifications' });
+    expect([...parts.querySelectorAll('a')].map((a) => [a.textContent, a.getAttribute('href'), a.getAttribute('aria-current')])).toEqual([
+      ['Alert rules', '#/alerts', null], ['Channels', '#/channels', 'page'],
+    ]);
   });
 
   it('shows each exporter with merged health', async () => {
@@ -281,7 +298,7 @@ describe('observability', () => {
     expect(within(form).getByText('There is an exporter named local already.')).toBeTruthy();
     await user.click(within(form).getByRole('button', { name: 'Cancel' }));
 
-    await user.click(screen.getAllByRole('link', { name: 'Channels' })[0]);
+    await toChannels(user);
     await user.click(await screen.findByRole('button', { name: 'Add channel' }));
     const ch = panel('New channel');
     await user.type(within(ch).getByLabelText('Name'), 'ops-hook');
@@ -308,7 +325,7 @@ describe('observability', () => {
     expect(c.textContent).toContain('No process reported this exporter today');
     expect(c.querySelector('.st')?.textContent).toBe('No data yet');
 
-    await user.click(screen.getAllByRole('link', { name: 'Channels' })[0]);
+    await toChannels(user);
     await user.click(await screen.findByRole('button', { name: 'Add channel' }));
     const ch = panel('New channel');
     await user.type(within(ch).getByLabelText('Name'), 'constructor');
@@ -369,14 +386,14 @@ describe('observability', () => {
     expect(screen.queryByRole('button', { name: 'Add exporter' })).toBeNull();
     expect(screen.queryByLabelText('Trace link')).toBeNull();
     expect(screen.getByText('http://localhost:16686/trace/{trace_id}')).toBeTruthy();
-    await user.click(screen.getAllByRole('link', { name: 'Channels' })[0]);
+    await toChannels(user);
     expect((await row('ops-hook')).textContent).toContain('https://hooks.example.com/bobr');
     expect(screen.queryByRole('button', { name: 'Send test' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Add channel' })).toBeNull();
   });
 
   it('channels list and send test', async () => {
-    const { user } = renderWithApp({ routes: routes(server()), hash: '#/observability/channels' });
+    const { user } = renderWithApp({ routes: routes(server()), hash: '#/channels' });
     const hook = await row('ops-hook');
     expect(hook.textContent).toContain('webhook');
     expect(hook.textContent).toContain('https://hooks.example.com/bobr');
@@ -392,7 +409,7 @@ describe('observability', () => {
 
   it('says how to set the health channel when none is set', async () => {
     const spec = { observability: { channels: SEED.observability.channels } };
-    renderWithApp({ routes: routes(server(2, spec)), hash: '#/observability/channels' });
+    renderWithApp({ routes: routes(server(2, spec)), hash: '#/channels' });
     expect((await screen.findByText(/Health notifications:/)).textContent).toBe(
       'Health notifications: not set (bobr set settings project --patch \'{"observability":{"health_channel":"NAME"}}\')',
     );
@@ -400,7 +417,7 @@ describe('observability', () => {
 
   it('a slack channel needs a URL secret', async () => {
     const s = server();
-    const { user } = renderWithApp({ routes: routes(s), hash: '#/observability/channels' });
+    const { user } = renderWithApp({ routes: routes(s), hash: '#/channels' });
     await user.click(await screen.findByRole('button', { name: 'Add channel' }));
     const form = panel('New channel');
     await user.type(within(form).getByLabelText('Name'), 'alerts-slack');
@@ -418,7 +435,7 @@ describe('observability', () => {
   it("deleting a channel an alert names shows the server's message", async () => {
     const s = server();
     s.answer = { status: 400, body: { error: { code: 'invalid', message: 'channel ops-hook is named by alert error-spike' } } };
-    const { user } = renderWithApp({ routes: routes(s), hash: '#/observability/channels' });
+    const { user } = renderWithApp({ routes: routes(s), hash: '#/channels' });
     await user.click(within(await row('ops-hook')).getByRole('button', { name: 'Delete' }));
     const form = panel('Delete channel ops-hook');
     await user.type(within(form).getByLabelText('Reason'), 'not used');

@@ -8,9 +8,10 @@ import { api, ApiError, type Query } from '../../api/client';
 import { tokens } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { href, navigate } from '../../shell/route';
+import { SectionHeader, SubTabs } from '../../shell/SectionHeader';
 import { FilterBar } from '../../ui/FilterBar';
 import { type Facet, type Filters, filtersFrom } from '../../ui/filter';
-import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader, Status, Tabs } from '../../ui/kit';
+import { Button, Card, CardHeader, EmptyState, ErrorState, Status } from '../../ui/kit';
 import { CATALOG_TABS, changeText, identityHref, notBuilt, retryable, statusTone, subjectText } from './catalog';
 import type { CatalogDiff, CatalogModel, CatalogModelList } from './types';
 
@@ -148,7 +149,8 @@ export function CatalogList({ query }: { query: URLSearchParams }) {
 
   return (
     <>
-      <PageHeader icon="book" title="Catalog" tabs={<Tabs value="catalog" tabs={CATALOG_TABS} />} />
+      <SectionHeader tab="catalog" />
+      <SubTabs label="Catalog" value="catalog" tabs={CATALOG_TABS} />
       <div className="scroll">
         <div className="content">
           <WeekChanges />

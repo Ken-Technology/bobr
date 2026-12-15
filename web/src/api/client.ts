@@ -9,20 +9,27 @@ export type Query = Record<string, string | number | boolean | undefined>;
 export interface ApiRequest { method: string; path: string; query: URLSearchParams; headers: Record<string, string>; body?: string }
 export interface ApiResponse { status: number; body: string }
 export type Transport = (req: ApiRequest) => Promise<ApiResponse>;
-export interface WriteOptions { reason?: string; onBehalfOf?: string; dryRun?: boolean }
+// query adds parameters to the address, such as a DELETE's expected_version.
+export interface WriteOptions { reason?: string; onBehalfOf?: string; dryRun?: boolean; query?: Query }
+
+// A check the server ran on a write: an eval gate's, for one operation and variant.
+export interface ApiCheck { name: string; ok: boolean; message?: string; advisory?: boolean }
 
 // ApiError is an answer outside 2xx: the status, and the code and message of the error envelope.
+// checks are the checks of a refused write (code check_failed).
 export class ApiError extends Error {
   status: number;
   code: string;
   kind?: string;
+  checks?: ApiCheck[];
 
-  constructor(status: number, code: string, message: string, kind?: string) {
+  constructor(status: number, code: string, message: string, kind?: string, checks?: ApiCheck[]) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.code = code;
     this.kind = kind;
+    this.checks = checks;
   }
 }
 
@@ -62,9 +69,10 @@ function toQuery(q?: Query): URLSearchParams {
 
 function toError(status: number, body: string): ApiError {
   try {
-    const e = (JSON.parse(body) as { error?: { code?: unknown; message?: unknown; kind?: unknown } }).error;
+    const e = (JSON.parse(body) as { error?: { code?: unknown; message?: unknown; kind?: unknown; checks?: unknown } }).error;
     if (e && typeof e.code === 'string' && typeof e.message === 'string') {
-      return new ApiError(status, e.code, e.message, typeof e.kind === 'string' ? e.kind : undefined);
+      const checks = Array.isArray(e.checks) ? (e.checks as ApiCheck[]) : undefined;
+      return new ApiError(status, e.code, e.message, typeof e.kind === 'string' ? e.kind : undefined, checks);
     }
   } catch {
     // Not JSON: fall through.
@@ -91,7 +99,6 @@ export const api = {
   },
   send<T>(method: 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown, opts: WriteOptions = {}): Promise<T> {
     const headers: Record<string, string> = {};
-    const query = new URLSearchParams();
     let text: string | undefined;
     if (body !== undefined) {
       headers['Content-Type'] = 'application/json';
@@ -99,6 +106,7 @@ export const api = {
     }
     if (opts.reason) headers['X-Bobr-Reason'] = utf8(opts.reason);
     if (opts.onBehalfOf) headers['X-Bobr-On-Behalf-Of'] = utf8(opts.onBehalfOf);
+    const query = toQuery(opts.query);
     if (opts.dryRun) query.set('dry_run', 'true');
     return request<T>(method, path, query, headers, text);
   },

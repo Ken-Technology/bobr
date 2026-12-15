@@ -5,7 +5,8 @@
 // default. The list's data is under OpenRouter's own terms, so bobr never ships any of it: not in the repo, a
 // test file or the embedded seed. bobr fetches it only on an instance where an admin read those terms and turned
 // the source on. OpenRouter is a gateway: its list says what it resells, not which model an id is, so this source
-// attaches retire dates and cross-check prices to offers that exist and never creates or links one.
+// never creates or links an offer. It attaches retire dates to offers that exist, and writes its price onto its own
+// offers (provider openrouter), so only calls sent through a vendor bound to provider openrouter follow it.
 //
 // This file also holds what the openrouter and vercel sources share: the list's shape and the price strings.
 
@@ -20,6 +21,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 )
@@ -34,8 +36,8 @@ func init() {
 }
 
 // openRouterSource attaches OpenRouter's facts to the offers of provider openrouter that exist, matched by exact
-// id: a retire date, and prices the disagreement guard compares. The batch is attach-only, so those prices are
-// never written.
+// id: a retire date, and the price of its own offers, marked source listing; another provider's offer is never
+// priced from it.
 type openRouterSource struct {
 	s        *Service
 	name     string
@@ -44,7 +46,9 @@ type openRouterSource struct {
 
 func (r openRouterSource) Name() string { return r.name }
 
-// Fetch fetches the list, conditional on the last fetch, and translates it.
+// Fetch fetches the list, conditional on the last fetch, and translates it. Each price it gives is stamped with
+// where it was read (the location without its query, where a mirror may keep a token: offers are shared by every
+// project) and the run's UTC day, so a price it writes names OpenRouter's list, not the source it replaced.
 func (r openRouterSource) Fetch(ctx context.Context, prev core.SourceState) (core.SourceBatch, error) {
 	body, res, err := r.s.fetchPublic(ctx, r.location, prev)
 	if err != nil {
@@ -57,6 +61,12 @@ func (r openRouterSource) Fetch(ctx context.Context, prev core.SourceState) (cor
 	if err != nil {
 		return core.SourceBatch{}, err
 	}
+	where, day := sharedLocation(r.location), r.s.clock.Now().UTC().Format(time.DateOnly)
+	for i := range b.Offers {
+		if p := &b.Offers[i].Price; !p.IsZero() {
+			p.SourceURL, p.AsOf = where, day
+		}
+	}
 	b.ETag, b.LastModified, b.SHA256, b.URL = res.ETag, res.LastModified, res.SHA256, r.location
 	return b, nil
 }
@@ -68,9 +78,12 @@ func (openRouterSource) Parse(data []byte) (core.SourceBatch, error) {
 	return b, err
 }
 
-// parseOpenRouter is what Parse does, and the entries it skipped by reason: moving_alias, invalid and duplicate.
+// parseOpenRouter is what Parse does, and the entries it skipped by reason: moving_alias, invalid and duplicate. The
+// batch prices OpenRouter's own offers, the ones of provider openrouter.
 func parseOpenRouter(data []byte) (core.SourceBatch, map[string]int, error) {
-	return parseGateway("openrouter", data, false, openRouterEntry)
+	b, skips, err := parseGateway("openrouter", data, false, openRouterEntry)
+	b.PriceProvider = "openrouter"
+	return b, skips, err
 }
 
 // openRouterEntry decodes one entry of OpenRouter's list: the offer it gives, whether it has an alias_target

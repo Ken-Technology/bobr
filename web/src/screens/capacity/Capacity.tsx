@@ -10,9 +10,10 @@ import { ApiError } from '../../api/client';
 import { ago, count, percent, timeOfDay } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { navigate } from '../../shell/route';
+import { SectionHeader } from '../../shell/SectionHeader';
 import { FilterBar } from '../../ui/FilterBar';
 import { type Facet, type Filters, filterHref, filtersFrom } from '../../ui/filter';
-import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader, Pill, Segmented, Status } from '../../ui/kit';
+import { Button, Card, CardHeader, EmptyState, ErrorState, Pill, Segmented, Status } from '../../ui/kit';
 import {
   barScale, byModel, byVendor, type CapacityList, type CapacityMember, holdLeft, holdOf, isNotBuilt, keyText, learned,
   limitText, newestSave, rateText, ratesLine, sourceLabel, type VendorHold,
@@ -77,7 +78,7 @@ export function Capacity({ query }: { query: URLSearchParams }) {
 
   return (
     <div className="cap">
-      <PageHeader icon="gauge" title="Capacity" />
+      <SectionHeader tab="capacity" />
       <div className="scroll">
         <div className="content">
           {data && (

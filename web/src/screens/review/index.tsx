@@ -1,8 +1,8 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// The catalog's review page: the review queue and the retirement map. It is not a sidebar entry: it
-// highlights Catalog.
+// The catalog's review page: the review queue and the retirement map. It is not a tab: it lights
+// Models > Catalog.
 import './review.css';
 import type { ScreenDef } from '../../shell/screens';
 import { Review } from './Review';

@@ -42,12 +42,14 @@ class FakeObserver {
 }
 
 describe('prompts list', () => {
-  it('has a Prompts entry right after Operations', async () => {
+  it('is the tab of Operations right after Operations', async () => {
     renderWithApp({ routes: [signedInAs('change'), ...promptFixtures()], hash: '#/prompts' });
     const nav = await screen.findByRole('navigation', { name: 'Sections' });
-    const links = within(nav).getAllByRole('link').map((l) => l.textContent);
-    expect(links.indexOf('Prompts')).toBe(links.indexOf('Operations') + 1);
-    expect(within(nav).getByRole('link', { name: 'Prompts' }).getAttribute('aria-current')).toBe('page');
+    expect(within(nav).getByRole('link', { name: 'Operations' }).getAttribute('aria-current')).toBe('page');
+    const tabs = within(screen.getByRole('navigation', { name: 'Operations' })).getAllByRole('link');
+    const labels = tabs.map((l) => l.textContent);
+    expect(labels.indexOf('Prompts')).toBe(labels.indexOf('Operations') + 1);
+    expect(tabs[labels.indexOf('Prompts')].getAttribute('aria-current')).toBe('page');
   });
 
   it('lists the prompts in folders by name, with labels, newest version, last change and bindings', async () => {

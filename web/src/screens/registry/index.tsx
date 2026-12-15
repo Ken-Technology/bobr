@@ -1,10 +1,10 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// The registry screens: operations, models, vendors and the project's settings. Settings is not a
-// nav entry: the shell keeps it as the sidebar's footer link.
+// The registry screens: operations, models, vendors and the project's settings, each a tab of its
+// section in web/src/shell/sections.ts.
 import './registry.css';
-import type { NavEntry, ScreenDef } from '../../shell/screens';
+import type { ScreenDef } from '../../shell/screens';
 import { ModelList, ModelPage } from './Models';
 import { OperationPage, type OpTab } from './Operation';
 import { OperationList } from './Operations';
@@ -40,10 +40,4 @@ export const screens: ScreenDef[] = [
   { path: 'models', render: (rest) => <div className="rg"><ModelsScreen rest={rest} /></div> },
   { path: 'vendors', render: () => <div className="rg"><VendorsScreen /></div> },
   { path: 'settings', render: () => <div className="rg"><SettingsScreen /></div> },
-];
-
-export const nav: NavEntry[] = [
-  { path: 'operations', label: 'Operations', icon: 'ops', order: 20, bar: true },
-  { path: 'models', label: 'Models', icon: 'model', order: 30, bar: true },
-  { path: 'vendors', label: 'Vendors', icon: 'vendor', order: 40 },
 ];
