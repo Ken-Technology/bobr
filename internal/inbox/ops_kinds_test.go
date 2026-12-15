@@ -240,3 +240,51 @@ func TestOpsTitleWords(t *testing.T) {
 		}
 	}
 }
+
+// What stays out: a budget still being recounted, even past its limit, and a vendor that refuses only a tenant's
+// key. A refusal with no answer from the vendor, once, the day before, reads so.
+func TestOpsKindsLeaveOut(t *testing.T) {
+	st := newOpsStore(t)
+	ctx := context.Background()
+	opsPut(t, st, core.KindBudget, "recounting", `{"limit":10}`)
+	var spec core.BudgetSpec
+	_ = json.Unmarshal([]byte(`{"limit":10}`), &spec)
+	spec = spec.Defaults()
+	start, _ := spec.WindowAt(opsNow)
+	if _, err := st.Pool().Exec(ctx, `INSERT INTO budget_defs (project, budget, def_hash, counted_at) VALUES ('demo', 'recounting', $1, NULL)`,
+		spec.CountHash()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Pool().Exec(ctx, `INSERT INTO budget_spend (project, budget, def_hash, window_start, bucket, spent)
+		VALUES ('demo', 'recounting', $1, $2, '', 25)`, spec.CountHash(), start); err != nil {
+		t.Fatal(err)
+	}
+	if got := opsCollect(t, st, budgetCollector, opsNow); len(got) != 0 {
+		t.Fatalf("a budget being recounted: %v", opsKeys(got))
+	}
+
+	for _, v := range []string{"fake-a", "fake-b"} {
+		opsPut(t, st, core.KindVendor, v, `{"adapter":"openai","base_url":"http://127.0.0.1:9/v1"}`)
+	}
+	call := func(vendor string, at time.Time, code int, payer string) core.CallRow {
+		id := core.NewID()
+		return core.CallRow{ID: id, CallID: id, Attempt: 1, Project: "demo", StartedAt: at, Operation: "support.reply", Group: "support",
+			Variant: "default", Type: core.TypeChat, Model: "small-1", Vendor: vendor, VendorModel: "small-1", Status: "error",
+			ErrorKind: core.ErrAuth, HTTPStatus: code, CostSource: core.CostNone, Trusted: true, Source: core.SourceGateway, Payer: payer}
+	}
+	yesterday := time.Date(2026, 11, 30, 23, 30, 0, 0, time.UTC)
+	if _, err := st.InsertCalls(ctx, []core.CallRow{
+		call("fake-a", opsNow.Add(-time.Hour), 401, core.PayerTenant), call("fake-a", opsNow.Add(-2*time.Hour), 401, core.PayerTenant),
+		call("fake-b", yesterday, 0, core.PayerOperator),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got := opsCollect(t, st, vendorKeyCollector, opsNow)
+	want := fmt.Sprintf("vendor_key:fake-b:%d", yesterday.Truncate(time.Hour).Unix())
+	if ids := opsKeys(got); !slices.Equal(ids, []string{want}) {
+		t.Fatalf("ids %v, want only %s", ids, want)
+	}
+	if it := got[want]; it.Title != "fake-b has refused bobr's key since 2026-11-30 23:30 UTC (1 call)." {
+		t.Fatalf("title %q", it.Title)
+	}
+}
