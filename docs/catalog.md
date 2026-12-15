@@ -72,12 +72,12 @@ This section lists where the catalog's facts come from, how often each source ru
 | `seed` | A snapshot of models.dev and LiteLLM embedded in the binary at release | yes (models.dev part) | on | only into an empty catalog (`bobr catalog source list` shows `1h`, which the seed does not use) | MIT, kept in [NOTICE](../NOTICE) |
 | `modelsdev` | `https://models.dev/api.json`: identities, families, offers per host, prices with cache, reasoning levels, status | yes | on | 6 h | MIT |
 | `litellm` | `https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json`: deprecation date, successor, limits, cross-checks | no | on | 6 h | MIT (never anything under `litellm/enterprise/`) |
-| `openrouter` | `https://openrouter.ai/api/v1/models`: expiry dates, prices, cross-checks | no | off | 6 h | Their terms: fetched, never shipped |
+| `openrouter` | `https://openrouter.ai/api/v1/models`: expiry dates, the prices of its own offers (provider `openrouter`), cross-checks | no | off | 6 h | Their terms: fetched, never shipped |
 | `vercel` | `https://ai-gateway.vercel.sh/v1/models`: release dates, prices, cross-checks | no | off | 6 h | Their terms: fetched, never shipped |
 | `file` | YAML under `BOBR_CATALOG_DIR`: your own identities and offers (a private vendor, a fine-tune, a negotiated price list) | yes | when added | 6 h | Yours |
 | `vendors` | Each project vendor's list endpoint, with its key, through its lister | no | on | 1 h, per project | - |
 
-OpenRouter and Vercel are off. An admin turns them on per instance after reading their terms, as cross-checks only. A `catalog_source` object in the catalog admin project changes a built-in source (`enabled`, `every_seconds`, at least 60, or a mirror URL in `location`) or adds a `file` source. `bobr catalog source enable <name>` and `bobr catalog source disable <name>` write that object through `PUT /admin/v1/catalog/sources/{name}`, so they work on a built-in source that has no object yet:
+OpenRouter and Vercel are off. An admin turns them on per instance after reading their terms. Vercel is a cross-check only; OpenRouter also prices its own offers (see [Prices and limits kept current](#prices-and-limits-kept-current)). A `catalog_source` object in the catalog admin project changes a built-in source (`enabled`, `every_seconds`, at least 60, or a mirror URL in `location`) or adds a `file` source. `bobr catalog source enable <name>` and `bobr catalog source disable <name>` write that object through `PUT /admin/v1/catalog/sources/{name}`, so they work on a built-in source that has no object yet:
 
 ```sh
 bobr catalog source enable openrouter --reason "cross-check prices, terms read"
@@ -210,7 +210,7 @@ Guards check a shared source's batch before anything is written. Vendor lists ha
 | Price unit | A token price outside 0.001 to 1,000 USD per million, or more than 3x up or down from the value the source last wrote. A price equal to the stored one is no change. Only a price the run writes is checked: a higher-ranked link (a catalog file's) keeps its price. A source's first good run checks the range only, so a price is never measured against the seed's |
 | Disagreement | Two sources differ by more than 25% on the same offer's price |
 
-A disagreement on a price the run does not write, such as LiteLLM's (an attach-only source writes no price) or models.dev's on an offer a catalog file linked, does not stop the run: the stored price stays, and the run opens a `guard` item that says so.
+A disagreement on a price the run does not write, such as LiteLLM's (an attach-only source writes no price), OpenRouter's on an offer a catalog file linked, or models.dev's on an offer a catalog file linked or OpenRouter priced, does not stop the run: the stored price stays, and the run opens a `guard` item that says so.
 
 The notice reads like this:
 
@@ -462,6 +462,8 @@ After a run that ends `ok` (not a dry run), the facts pass looks at each registr
 Models made before the catalog have no source and stay as they are, until they are imported or a person sets a price's `source` to `catalog`. `context_window` and `max_output_tokens` follow the same way, for the same models: the smallest the route's offers give, else the identity's.
 
 Each change is one audited model write (actor `catalog`, actor kind `system`, a reason such as `catalog facts from <source URL>: ...` that names what changed). Later call rows carry the new model version, `bobr price history` shows it and a revert undoes it. A change of an amount sends a `price.changed` notice; a change of limits alone sends none.
+
+**OpenRouter's prices.** With the `openrouter` source on, each run writes OpenRouter's price onto every offer of provider `openrouter` that exists, marked `source: listing` and stamped with where and when it was read (`source_url` is the list's location without its query, `as_of` the run's day), unless a catalog file or a person linked that offer. It never prices an offer of another provider. So only a route entry at a vendor whose `catalog.provider` is `openrouter` follows it: a model that `fake-a` also serves keeps `fake-a`'s price. Once OpenRouter has priced an offer, models.dev no longer changes that offer's price, so the two never flip it back and forth; a catalog file still does. Turning the source off keeps the last price it wrote. The guards check these prices like any price a run writes: the first time, a price more than 25% off the one models.dev stored stops the run with a `guard` item to accept; after that, a move of more than 3x up or down does. Where the source already ran before it wrote prices, its first run that writes them changes every offer it prices, so with many `openrouter` offers that run also trips the churn guard, once.
 
 Two commands bind a model on purpose:
 

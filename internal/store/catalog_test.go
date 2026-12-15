@@ -334,6 +334,152 @@ func TestApplyBatchPublicKeepsFilledFacts(t *testing.T) {
 	}
 }
 
+// OpenRouter's batch prices only its own offers, marked source listing, and never one a catalog file linked; a
+// later models.dev batch keeps that listing price, and a catalog file writes over it.
+func TestApplyBatchListingPrice(t *testing.T) {
+	st := catalogTestStore(t)
+	ctx := context.Background()
+	md := func(in float64) core.SourceBatch {
+		p := core.Price{Input: in, Output: 4 * in, SourceURL: "https://example.com/models.json"}
+		return core.SourceBatch{
+			Models: []core.CatalogModel{{ID: "acme/small-1", Lab: "acme", Name: "small-1", Status: "ga", Source: "modelsdev"},
+				{ID: "acme/large-1", Lab: "acme", Name: "large-1", Status: "ga", Source: "modelsdev"}},
+			Offers: []core.Offer{
+				{Provider: "acme", ProviderModel: "small-1", ModelID: "acme/small-1", LinkedBy: "modelsdev", Price: p},
+				{Provider: "openrouter", ProviderModel: "acme/small-1", ModelID: "acme/small-1", LinkedBy: "modelsdev", Price: p},
+			}}
+	}
+	offer := func(provider, id string) core.Offer {
+		t.Helper()
+		offers, err := st.OffersFor(ctx, provider, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, o := range offers {
+			if o.ProviderModel == id {
+				return o
+			}
+		}
+		t.Fatalf("no offer %s/%s", provider, id)
+		return core.Offer{}
+	}
+	apply(t, st, "modelsdev", md(1))
+	apply(t, st, "demo", core.SourceBatch{Offers: []core.Offer{{Provider: "openrouter", ProviderModel: "acme/large-1",
+		ModelID: "acme/large-1", LinkedBy: "file", Price: core.Price{Input: 5, Output: 20}}}})
+
+	or := core.SourceBatch{AttachOnly: true, PriceProvider: "openrouter", Offers: []core.Offer{
+		{Provider: "openrouter", ProviderModel: "acme/small-1", Price: core.Price{Input: 1.2, Output: 4.8}},
+		{Provider: "openrouter", ProviderModel: "acme/large-1", Price: core.Price{Input: 9, Output: 36}},
+		{Provider: "acme", ProviderModel: "small-1", Price: core.Price{Input: 7, Output: 28}},
+		{Provider: "openrouter", ProviderModel: "acme/free-1"},
+	}}
+	_, diff := apply(t, st, "openrouter", or)
+	if diff.Unattached != 1 {
+		t.Errorf("unattached %d, want 1: openrouter/acme/free-1 does not exist", diff.Unattached)
+	}
+	if o := offer("openrouter", "acme/small-1"); o.Price.Input != 1.2 || o.Price.Output != 4.8 || o.Price.Source != "listing" ||
+		o.ModelID != "acme/small-1" || o.LinkedBy != "modelsdev" {
+		t.Errorf("openrouter/acme/small-1 = %+v, want OpenRouter's 1.2 / 4.8 as a listing price, its link kept", o)
+	}
+	if p := offer("openrouter", "acme/large-1").Price; p.Input != 5 || p.Source != "" {
+		t.Errorf("openrouter/acme/large-1 price %+v, want the catalog file's 5 kept", p)
+	}
+	if p := offer("acme", "small-1").Price; p.Input != 1 || p.Output != 4 || p.Source != "" {
+		t.Errorf("acme/small-1 price %+v, want models.dev's 1 / 4 kept: another provider's offer is never priced by this batch", p)
+	}
+	var fields []string
+	for _, c := range diff.Changes {
+		fields = append(fields, c.Subject+" "+c.Field)
+	}
+	if want := []string{"offer:openrouter/acme/small-1 price.input", "offer:openrouter/acme/small-1 price.output",
+		"offer:openrouter/acme/small-1 price.source", "offer:openrouter/acme/small-1 price.source_url"}; !slices.Equal(fields, want) {
+		t.Errorf("changes %q, want %q", fields, want)
+	}
+	if KeepsPrice(or, offer("openrouter", "acme/small-1"), or.Offers[0]) || !KeepsPrice(or, offer("openrouter", "acme/large-1"), or.Offers[1]) ||
+		!KeepsPrice(or, offer("acme", "small-1"), or.Offers[2]) {
+		t.Error("KeepsPrice disagrees with what the openrouter batch wrote")
+	}
+
+	// models.dev runs again with a new price: the listing price stays, the other provider's offer takes the new one.
+	if !KeepsPrice(md(2), offer("openrouter", "acme/small-1"), md(2).Offers[1]) {
+		t.Error("KeepsPrice: a models.dev batch must keep a listing price")
+	}
+	apply(t, st, "modelsdev", md(2))
+	if p := offer("openrouter", "acme/small-1").Price; p.Input != 1.2 || p.Source != "listing" {
+		t.Errorf("after models.dev: openrouter/acme/small-1 price %+v, want the listing's 1.2 kept", p)
+	}
+	if p := offer("acme", "small-1").Price; p.Input != 2 || p.Output != 8 {
+		t.Errorf("after models.dev: acme/small-1 price %+v, want 2 / 8", p)
+	}
+
+	// A catalog file outranks the listing: it writes its own price.
+	apply(t, st, "demo", core.SourceBatch{Offers: []core.Offer{{Provider: "openrouter", ProviderModel: "acme/small-1",
+		ModelID: "acme/small-1", LinkedBy: "file", Price: core.Price{Input: 3, Output: 12}}}})
+	if p := offer("openrouter", "acme/small-1").Price; p.Input != 3 || p.Source != "" {
+		t.Errorf("after the file: openrouter/acme/small-1 price %+v, want the file's 3", p)
+	}
+}
+
+// What keeps its price against OpenRouter's batch and its listing price: an offer a person linked; any offer, for
+// an attach-only batch that prices no provider (LiteLLM, Vercel), as before; and a listing price, against a
+// source that ranks below a catalog file other than models.dev (a vendor's canonical id).
+func TestApplyBatchListingPriceKeeps(t *testing.T) {
+	st := catalogTestStore(t)
+	ctx := context.Background()
+	price := func(id string) core.Price {
+		t.Helper()
+		offers, err := st.OffersFor(ctx, "openrouter", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, o := range offers {
+			if o.ProviderModel == id {
+				return o.Price
+			}
+		}
+		t.Fatalf("no offer openrouter/%s", id)
+		return core.Price{}
+	}
+	apply(t, st, "modelsdev", core.SourceBatch{
+		Models: []core.CatalogModel{{ID: "acme/small-1", Lab: "acme", Name: "small-1", Status: "ga", Source: "modelsdev"},
+			{ID: "acme/large-1", Lab: "acme", Name: "large-1", Status: "ga", Source: "modelsdev"}},
+		Offers: []core.Offer{
+			{Provider: "openrouter", ProviderModel: "acme/small-1", ModelID: "acme/small-1", LinkedBy: "modelsdev", Price: core.Price{Input: 1, Output: 4}},
+			{Provider: "openrouter", ProviderModel: "acme/large-1", ModelID: "acme/large-1", LinkedBy: "person", Price: core.Price{Input: 5, Output: 20}},
+		}})
+
+	plain := core.SourceBatch{AttachOnly: true, Offers: []core.Offer{
+		{Provider: "openrouter", ProviderModel: "acme/small-1", Price: core.Price{Input: 9, Output: 36}}}}
+	if _, diff := apply(t, st, "litellm", plain); len(diff.Changes) != 0 {
+		t.Errorf("an attach-only batch that prices no provider changed %+v, want nothing", diff.Changes)
+	}
+	if p := price("acme/small-1"); p.Input != 1 || p.Output != 4 || p.Source != "" {
+		t.Errorf("after the plain attach-only batch: openrouter/acme/small-1 price %+v, want 1 / 4 kept", p)
+	}
+
+	apply(t, st, "openrouter", core.SourceBatch{AttachOnly: true, PriceProvider: "openrouter", Offers: []core.Offer{
+		{Provider: "openrouter", ProviderModel: "acme/small-1", Price: core.Price{Input: 1.2, Output: 4.8}},
+		{Provider: "openrouter", ProviderModel: "acme/large-1", Price: core.Price{Input: 6, Output: 24}}}})
+	if p := price("acme/large-1"); p.Input != 5 || p.Output != 20 || p.Source != "" {
+		t.Errorf("openrouter/acme/large-1 price %+v, want the person's 5 / 20 kept", p)
+	}
+	if p := price("acme/small-1"); p.Input != 1.2 || p.Source != "listing" {
+		t.Errorf("openrouter/acme/small-1 price %+v, want OpenRouter's 1.2 as a listing price", p)
+	}
+
+	vendor := core.SourceBatch{Offers: []core.Offer{{Provider: "openrouter", ProviderModel: "acme/small-1", ModelID: "acme/small-1",
+		LinkedBy: "vendor", Price: core.Price{Input: 2, Output: 8}}}}
+	stored := core.Offer{Provider: "openrouter", ProviderModel: "acme/small-1", ModelID: "acme/small-1", LinkedBy: "modelsdev",
+		Price: price("acme/small-1")}
+	if !KeepsPrice(vendor, stored, vendor.Offers[0]) {
+		t.Error("KeepsPrice: a vendor-linked batch must keep a listing price")
+	}
+	apply(t, st, "vendors", vendor)
+	if p := price("acme/small-1"); p.Input != 1.2 || p.Source != "listing" {
+		t.Errorf("after the vendor-linked batch: openrouter/acme/small-1 price %+v, want the listing's 1.2 kept", p)
+	}
+}
+
 func TestPutListingsGoneAfterTwoMisses(t *testing.T) {
 	st := catalogTestStore(t)
 	ctx := context.Background()
