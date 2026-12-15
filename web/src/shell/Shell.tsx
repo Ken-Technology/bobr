@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The frame every screen lives in: the sidebar on the canvas, one main card, and on a phone the
-// bottom bar with its More sheet. The sidebar lists the sections of web/src/shell/sections.ts.
+// bottom bar with its More sheet.
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { count } from '../lib/format';
 import { type Session, useSession } from '../session/session';

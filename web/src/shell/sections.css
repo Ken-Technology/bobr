@@ -10,6 +10,8 @@
 
 @media (max-width:767px){
   /* The section's tabs take their own line under the title and scroll sideways. */
-  .hdr .tabs.sec-tabs{order:3;flex-basis:100%;height:36px;margin:0;overflow-x:auto;scrollbar-width:none}
+  .hdr .tabs.sec-tabs{order:3;flex-basis:100%;height:36px;margin:0 0 -9px;overflow-x:auto;scrollbar-width:none}
   .hdr .tabs.sec-tabs::-webkit-scrollbar{display:none}
+  /* The row under the header starts where the header's tabs do. */
+  .tabs.subnav{padding-left:16px}
 }
