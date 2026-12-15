@@ -249,6 +249,8 @@ Accepting a `guard` item runs its source again with the guards skipped, then acc
 
 This section lists what bobr will not decide alone, and how a person decides it.
 
+Each open item also shows in [the inbox](inbox.md) as a `catalog_review` item. Dismissing it there hides it from the inbox only; the item stays open here.
+
 | Kind | Opens when | Scope |
 | -- | -- | -- |
 | `unmatched` | A vendor lists an id no rule matched, or a moving alias | Project |
@@ -425,6 +427,8 @@ This report does not move or revert swift. Undo the move: bobr family revert swi
 ## Notices
 
 This section lists the notices, how to read them, and how they reach a person.
+
+A family the catalog moved on its own also shows in [the inbox](inbox.md) as a `family_move` item, applied automatically, with undo.
 
 The types:
 
