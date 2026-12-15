@@ -104,6 +104,40 @@ func TestTouchKeysLeavesTheAuditAndTheKeyCheckAlone(t *testing.T) {
 	}
 }
 
+// A use noted just before a revoke can reach the database after it: TouchKeys then records the use and nothing
+// else, so the key stays revoked, the key check still refuses it, and no change row is written.
+func TestTouchKeysAfterARevokeLeavesTheKeyRevoked(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	newProject(t, st, "demo")
+	k := core.APIKey{ID: core.NewID(), Project: "demo", Name: "support-bot", Role: core.RoleCall, Prefix: "bobr_suppbot"}
+	if _, err := st.CreateKey(ctx, k, "hash-support-bot", audit); err != nil {
+		t.Fatal(err)
+	}
+	revoked, _, err := st.RevokeKey(ctx, "demo", k.ID, audit)
+	if err != nil || revoked.RevokedAt == nil {
+		t.Fatalf("revoke: %+v %v", revoked, err)
+	}
+	last, err := st.LastChangeID(ctx, "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := revoked.RevokedAt.Add(time.Second)
+	if err := st.TouchKeys(ctx, map[string]time.Time{k.ID: at}); err != nil {
+		t.Fatal(err)
+	}
+	if now, _ := st.LastChangeID(ctx, "demo"); now != last {
+		t.Errorf("TouchKeys wrote a change row: the last change id went from %d to %d", last, now)
+	}
+	found, err := st.FindKey(ctx, "hash-support-bot")
+	if err != nil || found.RevokedAt == nil || !found.RevokedAt.Equal(*revoked.RevokedAt) || found.Role != core.RoleCall {
+		t.Fatalf("FindKey after the touch: %+v %v, want it revoked at %v with role call", found, err, revoked.RevokedAt)
+	}
+	if got := lastUsed(t, st, "demo")["support-bot"]; got == nil || !got.Equal(at) {
+		t.Errorf("the revoked key's last use %v, want %v", got, at)
+	}
+}
+
 // lastUsed is each key of the project's LastUsedAt from ListKeys, by name.
 func lastUsed(t *testing.T, st *store.PG, project string) map[string]*time.Time {
 	t.Helper()
