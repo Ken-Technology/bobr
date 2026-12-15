@@ -4,16 +4,24 @@
 package api_test
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"reflect"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
+	"github.com/Ken-Technology/bobr/internal/api"
+	"github.com/Ken-Technology/bobr/internal/config"
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/fakevendor"
 	"github.com/Ken-Technology/bobr/internal/modelcat"
+	"github.com/Ken-Technology/bobr/internal/registry"
 )
 
 // upstreamAdded is the answer of POST /admin/v1/upstream/vendors/{name}/models.
@@ -200,4 +208,38 @@ func TestUpstreamVendorModelsCaller(t *testing.T) {
 	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(raw), core.HeaderReason+" is required") {
 		t.Errorf("import with no note: %d %s", resp.StatusCode, raw)
 	}
+}
+
+// TestUpstreamVendorModelsReloadWarning: when this process cannot reload the registry after the add, the add still
+// answers its success, with the registry_reload warning, as every write that reloads it does.
+func TestUpstreamVendorModelsReloadWarning(t *testing.T) {
+	var fail atomic.Bool
+	var builder *registry.Memory // the catalog's registry; the API's is the one whose reloads fail
+	srv := startCatalog(t, config.Config{}, func(p *api.Parts) {
+		builder = p.Registry
+		p.Registry = registry.New(failingReloads{Store: p.Store, fail: &fail}, 2*time.Second, slog.New(slog.DiscardHandler))
+	})
+	srv.demoSource(t)
+	v := fakevendor.Start(t)
+	srv.RegisterSlice(t, v, nil)
+	srv.MustCLI(t, "set", "vendor", "fake-a", "--patch", `{"catalog": {"provider": "demo-a"}}`, "--reason", "demo")
+	setList(v, "swift-1")
+	if res := srv.syncCLI(t, "vendors"); len(res.Runs) != 1 || res.Runs[0].Status != "ok" {
+		t.Fatalf("vendors run %+v", res.Runs)
+	}
+	if err := builder.Refresh(context.Background(), "demo"); err != nil {
+		t.Fatal(err)
+	}
+
+	fail.Store(true)
+	resp, raw := srv.Do(t, "POST", upstreamPath, `{"models":[{"id":"swift-1"}]}`)
+	var ans struct {
+		Created  []json.RawMessage  `json:"created"`
+		Warnings []core.CheckResult `json:"warnings"`
+	}
+	if resp.StatusCode != http.StatusOK || json.Unmarshal(raw, &ans) != nil || len(ans.Created) != 1 || len(ans.Warnings) != 1 ||
+		ans.Warnings[0].Name != "registry_reload" {
+		t.Errorf("add with the reload failing: %d %s; want a success with the registry_reload warning", resp.StatusCode, raw)
+	}
+	fail.Store(false)
 }

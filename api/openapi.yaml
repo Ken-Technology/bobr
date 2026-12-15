@@ -21039,6 +21039,8 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Change"
+        warnings:
+          $ref: "#/components/schemas/ReloadWarnings"
     ReviewList:
       type: object
       required: [items]

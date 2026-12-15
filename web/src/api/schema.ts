@@ -11029,6 +11029,7 @@ export interface components {
                 price_confirmed: boolean;
             }[];
             changes: components["schemas"]["Change"][];
+            warnings?: components["schemas"]["ReloadWarnings"];
         };
         ReviewList: {
             items: components["schemas"]["ReviewItem"][];

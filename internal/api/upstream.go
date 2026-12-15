@@ -108,13 +108,15 @@ func (a *API) addVendorModels(w http.ResponseWriter, r *http.Request) {
 		a.writeStoreError(w, FormatAdmin, err)
 		return
 	}
+	var warnings []core.CheckResult
 	if !dryRun {
-		a.refresh(r, p.Project) // a failed reload is logged; the poll retries it
+		warnings = a.refresh(r, p.Project) // registry_reload when this process could not reload; the poll retries it
 	}
 	writeJSON(w, http.StatusOK, struct {
-		Created []vendorModelAdded `json:"created"`
-		Changes []core.Change      `json:"changes"`
-	}{created, changes})
+		Created  []vendorModelAdded `json:"created"`
+		Changes  []core.Change      `json:"changes"`
+		Warnings []core.CheckResult `json:"warnings,omitempty"`
+	}{created, changes, warnings})
 }
 
 // upstreamNote is audited with the note optional: a sent note is checked as audited checks it; none answers "".
