@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Add a vendor from a preset: the preset fills the form, the person edits it, and SaveBar writes the spec with
-// a reason. The form has no key field: a key is set from the CLI only.
+// an optional note. The form has no key field: a key is set from the CLI only.
 import './vendor-forms.css';
 import { useState } from 'react';
 import type { paths } from '../../api/schema';

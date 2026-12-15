@@ -1,7 +1,7 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// The save of the vendor panels: a reason, an optional on-behalf-of, a dry-run check that shows the change,
+// The save of the vendor panels: an optional note and on-behalf-of, a dry-run check that shows the change,
 // then the write. It is SpecEditor's flow, so one save is one write and one audit row.
 import { type ReactElement, useMemo, useState } from 'react';
 import { api, ApiError } from '../../api/client';
@@ -17,7 +17,7 @@ interface Checked { text: string; name: string; reason: string }
 // when the problem is the form's own (a field that does not parse).
 interface Problem { message: string; name: string; text: string | null }
 
-// SaveBar is the reason, on-behalf-of, Check and Save of a vendor write, as SpecEditor does it.
+// SaveBar is the note, on-behalf-of, Check and Save of a vendor write, as SpecEditor does it.
 // built is the spec to write, or a problem to show instead (a field that does not parse). The caller keeps
 // the same object while the form does not change (useMemo), so a keystroke here does not rebuild it.
 export function SaveBar({ name, version, before, built, onSaved }: {
@@ -44,7 +44,7 @@ export function SaveBar({ name, version, before, built, onSaved }: {
 
   async function send(dryRun: boolean) {
     const e = {
-      reason: reason.trim() ? headerProblem(reason) : 'Say why you make this change.',
+      reason: reason.trim() ? headerProblem(reason) : undefined,
       onBehalfOf: headerProblem(onBehalfOf),
     };
     setErrors(e);
@@ -61,7 +61,7 @@ export function SaveBar({ name, version, before, built, onSaved }: {
         'PUT',
         `/admin/v1/objects/vendor/${encodeURIComponent(name)}`,
         { spec: built.spec, expected_version: version },
-        { reason: reason.trim(), onBehalfOf: onBehalfOf.trim() || undefined, dryRun },
+        { reason: reason.trim() || undefined, onBehalfOf: onBehalfOf.trim() || undefined, dryRun },
       );
       if (!dryRun) {
         onSaved();
@@ -90,8 +90,9 @@ export function SaveBar({ name, version, before, built, onSaved }: {
 
   return (
     <div className="rg-form vf-save">
-      <Field label="Reason" error={errors.reason}>
-        <input className="input" value={reason} autoComplete="off" onChange={(e) => setReason(e.target.value)} />
+      <Field label="Note (optional)" error={errors.reason}>
+        <input className="input" value={reason} autoComplete="off" placeholder="Why, for whoever reads the history"
+          onChange={(e) => setReason(e.target.value)} />
       </Field>
       <Field label="On behalf of" error={errors.onBehalfOf} hint="Optional: the person or ticket you act for">
         <input className="input" value={onBehalfOf} autoComplete="off" onChange={(e) => setOnBehalfOf(e.target.value)} />

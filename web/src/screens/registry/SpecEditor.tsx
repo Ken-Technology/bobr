@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The one editor every registry write goes through: the spec as JSON, checked with a dry run
-// that shows what it changes, then saved with a reason and the version it was opened at.
+// that shows what it changes, then saved with an optional note and the version it was opened at.
 import { useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import type { ApiObject, NoChange, ObjectKind, WriteResult } from '../../api/types';
@@ -53,8 +53,7 @@ export function SpecEditor({ kind, object, name: fixed, onClose, onSaved }: {
     } catch (err) {
       e.spec = `The spec is not valid JSON: ${(err as Error).message}`;
     }
-    if (!reason.trim()) e.reason = 'Say why you make this change.';
-    else e.reason = headerProblem(reason);
+    e.reason = reason.trim() ? headerProblem(reason) : undefined;
     e.onBehalfOf = headerProblem(onBehalfOf);
     if (!e.reason) delete e.reason;
     if (!e.onBehalfOf) delete e.onBehalfOf;
@@ -71,7 +70,7 @@ export function SpecEditor({ kind, object, name: fixed, onClose, onSaved }: {
         'PUT',
         `/admin/v1/objects/${kind}/${encodeURIComponent(name)}`,
         { spec, expected_version: object?.version ?? 0 },
-        { reason: reason.trim(), onBehalfOf: onBehalfOf.trim() || undefined, dryRun },
+        { reason: reason.trim() || undefined, onBehalfOf: onBehalfOf.trim() || undefined, dryRun },
       );
       if (!dryRun) {
         onSaved();
@@ -125,8 +124,9 @@ export function SpecEditor({ kind, object, name: fixed, onClose, onSaved }: {
         <Field label="Spec" error={errors.spec} hint={object ? `Version ${object.version}` : 'The smallest spec the server accepts, to fill in'}>
           <textarea className="input mono rg-spec" rows={16} spellCheck={false} value={text} onChange={(e) => setText(e.target.value)} />
         </Field>
-        <Field label="Reason" error={errors.reason}>
-          <input className="input" value={reason} autoComplete="off" onChange={(e) => setReason(e.target.value)} />
+        <Field label="Note (optional)" error={errors.reason}>
+          <input className="input" value={reason} autoComplete="off" placeholder="Why, for whoever reads the history"
+            onChange={(e) => setReason(e.target.value)} />
         </Field>
         <Field label="On behalf of" error={errors.onBehalfOf} hint="Optional: the person or ticket you act for">
           <input className="input" value={onBehalfOf} autoComplete="off" onChange={(e) => setOnBehalfOf(e.target.value)} />

@@ -239,10 +239,10 @@ const PRIVACY_CHECK: PrivacyCheck = {
 };
 
 // write answers a PUT or a revert as the server would: a dry run writes nothing and its change
-// has id 0; a real write stores the new version and adds the change to the object's history.
+// has id 0; a real write stores the new version and adds the change to the object's history. The
+// note is optional: a write with none stores an empty reason.
 function write(req: ApiRequest, kind: ObjectKind, name: string, spec: unknown, revertOf?: number) {
   const reason = req.headers['X-Bobr-Reason'] ?? '';
-  if (!reason.trim()) return invalid('X-Bobr-Reason is required');
   const k = keyOf(kind, name);
   const current = store.get(k);
   if (current && same(current.spec, spec)) {
