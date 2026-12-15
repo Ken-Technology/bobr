@@ -6,6 +6,7 @@ package prompts
 import (
 	"context"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -87,5 +88,79 @@ func TestVariablesEmptyProject(t *testing.T) {
 	vars, errs, err := Variables(context.Background(), demoStore(t), "demo", VariablesFilter{})
 	if err != nil || vars == nil || errs == nil || len(vars) != 0 || len(errs) != 0 {
 		t.Fatalf("got %#v %#v %v, want two empty lists", vars, errs, err)
+	}
+}
+
+// Each prompt's variables are the ones the call path resolves for it, and a prompt the call path cannot resolve is
+// an error with the same message: an inferred variable an include declares, a chat prompt, an include read at the
+// label's version, a clash of declared defaults and an include that was deleted.
+func TestVariablesMatchTheCallPath(t *testing.T) {
+	st := demoStore(t)
+	write(t, st,
+		putObj(core.KindPrompt, "support/tone", `{"type":"text","text":"Use a {{style}} tone.","variables":[{"name":"style","required":false,"default":"calm"}]}`),
+		text("support/reply", "Reply in a {{style}} way about {{product}}. {{> support/tone@latest}}"),
+		putObj(core.KindPrompt, "agents/plan", `{"type":"chat","messages":[{"role":"system","content":"Plan {{goal}}. {{> support/tone@latest}}"},{"role":"user","content":"{{question}}"}]}`),
+		text("support/sign", "Thanks."),
+		putObj(core.KindPrompt, "support/sign", `{"type":"text","text":"Thanks, {{agent}}.","variables":[{"name":"agent","description":"Who signs"}]}`),
+		labels("support/sign", `{"production":2}`),
+		text("support/close", "Bye. {{> support/sign}}"),
+		putObj(core.KindPrompt, "support/clash", `{"type":"text","text":"{{style}} {{> support/tone@latest}}","variables":[{"name":"style","required":false,"default":"warm"}]}`),
+		text("support/old", "Old {{x}}."),
+		text("support/gone", "Gone {{> support/old@latest}}"),
+		del(core.KindPrompt, "support/old"),
+	)
+	ctx := context.Background()
+
+	vars, errs, err := Variables(ctx, st, "demo", VariablesFilter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	byPrompt := map[string][]VariableIn{}
+	for _, v := range vars {
+		for _, in := range v.Prompts {
+			in.Description = v.Name + "|" + in.Description // keep the variable's name with its use
+			byPrompt[in.Prompt] = append(byPrompt[in.Prompt], in)
+		}
+	}
+	for _, name := range []string{"agents/plan", "support/close", "support/reply", "support/sign", "support/tone"} {
+		rp, err := Load(ctx, st, "demo", core.PromptRef{Name: name, Label: core.LatestLabel})
+		if err != nil {
+			t.Fatalf("load %s: %v", name, err)
+		}
+		var want []VariableIn
+		for _, pv := range rp.Variables {
+			want = append(want, VariableIn{Prompt: name, Version: rp.Version, Required: pv.IsRequired(), Default: pv.Default,
+				Description: pv.Name + "|" + pv.Description})
+		}
+		slices.SortFunc(want, func(a, b VariableIn) int { return strings.Compare(a.Description, b.Description) })
+		if got := byPrompt[name]; !reflect.DeepEqual(got, want) {
+			t.Errorf("%s:\n got %+v\nwant %+v", name, got, want)
+		}
+	}
+	// The inferred style of support/reply is the optional one support/tone declares.
+	if got := byPrompt["support/reply"]; len(got) != 2 || got[1].Description != "style|" || got[1].Required || got[1].Default != "calm" {
+		t.Errorf("support/reply: %+v", got)
+	}
+	// support/close includes support/sign at production, v2, which declares agent.
+	if got := byPrompt["support/close"]; len(got) != 1 || got[0].Description != "agent|Who signs" || !got[0].Required {
+		t.Errorf("support/close: %+v", got)
+	}
+
+	var gotErrs []string
+	for _, e := range errs {
+		if len(byPrompt[e.Prompt]) != 0 {
+			t.Errorf("%s is an error and lists variables %+v", e.Prompt, byPrompt[e.Prompt])
+		}
+		_, loadErr := Load(ctx, st, "demo", core.PromptRef{Name: e.Prompt, Label: core.LatestLabel})
+		if loadErr == nil || loadErr.Error() != e.Message {
+			t.Errorf("%s: message %q, the call path says %v", e.Prompt, e.Message, loadErr)
+		}
+		gotErrs = append(gotErrs, e.Prompt)
+	}
+	if strings.Join(gotErrs, ",") != "support/clash,support/gone" {
+		t.Fatalf("errors: %+v", errs)
+	}
+	if !strings.Contains(errs[0].Message, `variable style has default "warm" in support/clash v1 and "calm" in support/tone v1`) {
+		t.Errorf("clash message: %q", errs[0].Message)
 	}
 }

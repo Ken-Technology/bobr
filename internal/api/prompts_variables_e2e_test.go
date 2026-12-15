@@ -85,3 +85,35 @@ func TestPromptVariablesRoute(t *testing.T) {
 		t.Fatalf("bobr prompt variables --prefix nothing/: %q", out)
 	}
 }
+
+// The route sits outside /admin/v1/prompts/ so it shadows no prompt: one named variables still reads at its own
+// path, the prompt list still lists it, and the route lists its variables as the resolved prompt has them.
+func TestPromptVariablesRouteShadowsNoPrompt(t *testing.T) {
+	srv := servertest.Start(t)
+	srv.MustCLI(t, "prompt", "set", "variables", "--file", admFile(t, "variables.prompt.md", "---\nname: variables\n---\nWrite about {{topic}}.\n"),
+		"--reason", "first")
+
+	resp, body := srv.Do(t, "GET", "/admin/v1/prompts/variables?resolve=true", "")
+	if resp.StatusCode != http.StatusOK || at(decode(t, body), "name") != "variables" {
+		t.Fatalf("GET /admin/v1/prompts/variables: %d %s", resp.StatusCode, body)
+	}
+	resolved, _ := at(decode(t, body), "resolved", "variables").([]any)
+	if len(resolved) != 1 || at(resolved[0], "name") != "topic" {
+		t.Fatalf("resolved variables: %s", body)
+	}
+
+	resp, body = srv.Do(t, "GET", "/admin/v1/prompts", "")
+	list, _ := decode(t, body)["prompts"].([]any)
+	if resp.StatusCode != http.StatusOK || len(list) != 1 || at(list[0], "name") != "variables" {
+		t.Fatalf("GET /admin/v1/prompts: %d %s", resp.StatusCode, body)
+	}
+
+	resp, body = srv.Do(t, "GET", "/admin/v1/prompt-variables", "")
+	vars, _ := decode(t, body)["variables"].([]any)
+	if resp.StatusCode != http.StatusOK || len(vars) != 1 || at(vars[0], "name") != "topic" {
+		t.Fatalf("GET /admin/v1/prompt-variables: %d %s", resp.StatusCode, body)
+	}
+	if in := at(vars[0], "prompts").([]any)[0]; at(in, "prompt") != "variables" || at(in, "version") != 1.0 || at(in, "required") != true {
+		t.Fatalf("topic: %s", body)
+	}
+}
