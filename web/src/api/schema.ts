@@ -240,6 +240,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/models/replace": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Replace models with another everywhere they are named
+         * @description Lists every place the `from` models are named and changes the ticked
+         *     ones in one change set: written together or not at all. A model field
+         *     swaps to `to`; a budget, rate limit or pick list gains `to` and keeps
+         *     the old model. Each changed setting gets the thinking level `to` maps
+         *     its level to, and drops the vendors `to` is not routed to. A place
+         *     that cannot take `to` has a `problem`; a ticked one refuses the
+         *     replace (a dry run still answers 200 and lists it, with no change set
+         *     and no changes). A missing `to` is added as a copy of the first
+         *     `from`. Every write expects the version the plan read, so a write
+         *     made in between answers `conflict`. Below admin, a change only an
+         *     admin may make (a budget, a rate limit, the settings object) is
+         *     refused as apply refuses it. With `dry_run=true` nothing is written:
+         *     that is the preview.
+         */
+        post: operations["replaceModel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/objects/{kind}/{name}/references": {
         parameters: {
             query?: never;
@@ -3666,6 +3698,36 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/prompt-variables": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Every template variable across prompts
+         * @description Each template variable of the project's prompts, by name, with every
+         *     prompt that uses it: whether it requires the variable, the default
+         *     and the description. A prompt's variables are the ones a call to it
+         *     checks: its own and its includes', merged as the call path merges
+         *     them. A prompt that declares none requires every variable its
+         *     template uses. `prefix` and `tag` filter the prompts as on
+         *     `GET /admin/v1/prompts`. `label` reads each prompt that has the label
+         *     at the label's version and leaves out the others; without it, or
+         *     with `latest`, each prompt's newest version is read. A prompt whose
+         *     variables do not merge, so that a call to it is refused, is listed
+         *     in `errors`.
+         */
+        get: operations["listPromptVariables"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/prompts/{name}": {
         parameters: {
             query?: never;
@@ -6497,6 +6559,99 @@ export interface components {
             role: string;
             /** @description On a project or group default model, "operation/<name>" of each operation that takes it, sorted. */
             follows?: string[];
+        };
+        ModelReplaceRequest: {
+            /** @description The models to replace. A name given twice counts once. */
+            from: string[];
+            /** @description The model that takes their place. Added as a copy of the first `from` when it does not exist. */
+            to: string;
+            /**
+             * @description Place ids to change, from a dry run's `refs`. Left out, every
+             *     place but the operations that follow a default; an empty list
+             *     changes none, so only a missing `to` is added.
+             */
+            refs?: string[];
+            /** @description Place id to the thinking level written there instead of the proposed one. */
+            thinking?: {
+                [key: string]: components["schemas"]["ThinkingLevel"];
+            };
+            /** @description Only when `to` does not exist. How its copy of the first `from` differs. */
+            create?: {
+                /** @description The new model's catalog identity, like "acme/large-1". Left out, the first `from`'s. */
+                catalog?: string;
+                /** @description Vendor name to the new model's id at that vendor. Each vendor must be in the route of the first `from`. */
+                vendor_models?: {
+                    [key: string]: string;
+                };
+            };
+        };
+        /** @description What a person compares before a replace. */
+        ModelFacts: {
+            name: string;
+            /** @description False when the replace adds the model. */
+            exists: boolean;
+            /** @description USD per million input tokens. */
+            price_input: number;
+            /** @description USD per million output tokens. */
+            price_output: number;
+            /** @description 0 means unknown. */
+            context_window: number;
+            thinking_levels: components["schemas"]["ThinkingLevel"][];
+            /** @description The route's vendors, in route order. */
+            vendors: string[];
+        };
+        /** @description One place a `from` model is named, and what the replace does there. */
+        ReplaceRef: {
+            /** @description "<kind>/<name>#<json pointer>", as where-used lists it. */
+            id: string;
+            kind: components["schemas"]["ObjectKind"];
+            /** @description The object that holds the place. */
+            name: string;
+            /** @description The field in words, like "model" or "match models". */
+            field: string;
+            /** @description The where-used role (see `Reference`), or `follows` for an operation that takes its model from a default. */
+            role: string;
+            /** @description The `from` model named here. */
+            model: string;
+            /**
+             * @description `swap` the name; `add` the new model to the list and keep the
+             *     old one; `set` the new model as the operation's own (a `follows`
+             *     place, ticked only when `refs` names it).
+             * @enum {string}
+             */
+            action: "swap" | "add" | "set";
+            /** @description Whether this replace changes the place. */
+            ticked: boolean;
+            thinking?: components["schemas"]["ThinkingLevel"];
+            new_thinking?: components["schemas"]["ThinkingLevel"];
+            /** @description Why the level changes. Left out when it does not. */
+            thinking_note?: string;
+            /** @description Vendors of the setting's order the new model is not routed to; the replace leaves them out. */
+            dropped_vendors?: string[];
+            /** @description Why the place cannot take the new model. Ticked, it refuses the replace. */
+            problem?: string;
+            /** @description On a default model, "operation/<name>" of each operation that takes it. */
+            follows?: string[];
+        };
+        ModelReplaceResult: {
+            compare: {
+                from: components["schemas"]["ModelFacts"][];
+                to: components["schemas"]["ModelFacts"];
+            };
+            /** @description Every place a `from` model is named, by id. */
+            refs: components["schemas"]["ReplaceRef"][];
+            /** @description The model the replace added, or null. */
+            created: components["schemas"]["Object"] | null;
+            /** @description The set written (id 0 on a dry run), or null when fewer than two objects change. */
+            change_set: components["schemas"]["ChangeSet"] | null;
+            /** @description The changes made, each with `id` 0 on a dry run. Empty when a ticked place has a `problem`. */
+            changes: components["schemas"]["Change"][];
+            /**
+             * @description The plan's notes, each named `replace` and advisory, then the
+             *     store's warnings and `registry_reload` (see `ReloadWarnings`).
+             *     Left out when there are none.
+             */
+            warnings?: components["schemas"]["CheckResult"][];
         };
         /** @description An object that is already deleted, as a revert that has nothing to delete answers it. */
         DeletedObject: {
@@ -9450,6 +9605,35 @@ export interface components {
             default?: string;
             description?: string;
         };
+        PromptVariableList: {
+            /** @description By name. */
+            variables: components["schemas"]["PromptVariableUse"][];
+            /** @description Each prompt version whose variables do not merge, so that a call to it is refused. */
+            errors: components["schemas"]["PromptVariablesError"][];
+        };
+        PromptVariableUse: {
+            name: string;
+            /** @description Each prompt that uses the variable, by prompt name. */
+            prompts: components["schemas"]["PromptVariableIn"][];
+        };
+        PromptVariableIn: {
+            prompt: string;
+            /**
+             * Format: int64
+             * @description The version read, the newest or the label's.
+             */
+            version: number;
+            required: boolean;
+            /** @description Absent when the variable has none. */
+            default?: string;
+            description?: string;
+        };
+        PromptVariablesError: {
+            prompt: string;
+            /** Format: int64 */
+            version: number;
+            message: string;
+        };
         PromptExample: {
             name: string;
             variables: {
@@ -9972,6 +10156,36 @@ export interface components {
              *     is sensitive, so none is captured. Empty when there is none.
              */
             skipped_objects: string[];
+            breaker?: components["schemas"]["Breaker"];
+        };
+        /**
+         * @description When bobr stops sending a model's calls to a vendor, and for how
+         *     long. Fixed for the server; absent when the server's gate does not
+         *     tell.
+         */
+        Breaker: {
+            /** @description Failures in a row that open the circuit of a model at a vendor. */
+            failures: number;
+            /**
+             * Format: int64
+             * @description How long an open circuit refuses calls before it lets one through to try the vendor again.
+             */
+            cool_down_ms: number;
+            /**
+             * Format: int64
+             * @description How long a billing or key failure skips every model of that vendor.
+             */
+            vendor_cool_down_ms: number;
+            /**
+             * Format: int64
+             * @description The longest any circuit stays open, a vendor's Retry-After included.
+             */
+            max_open_ms: number;
+            /**
+             * Format: int64
+             * @description How long a try must run before its timeout counts as a failure, unless the route entry's own timeout is shorter.
+             */
+            slow_timeout_ms: number;
         };
         CreateProjectRequest: {
             name: string;
@@ -16678,6 +16892,46 @@ export interface operations {
             409: components["responses"]["Conflict"];
         };
     };
+    replaceModel: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header: {
+                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Reason": components["parameters"]["Reason"];
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ModelReplaceRequest"];
+            };
+        };
+        responses: {
+            /** @description The comparison, each place, and the changes made (or that a dry run would make). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelReplaceResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+        };
+    };
     listObjectReferences: {
         parameters: {
             query?: never;
@@ -23113,6 +23367,36 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    listPromptVariables: {
+        parameters: {
+            query?: {
+                /** @description Only prompts whose name starts with this. */
+                prefix?: string;
+                /** @description Read each prompt at this label's version; prompts without it are left out. `latest` is the newest version. */
+                label?: string;
+                /** @description Only prompts whose newest version has this tag. */
+                tag?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The variables, by name. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromptVariableList"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
         };
     };
     getPrompt: {

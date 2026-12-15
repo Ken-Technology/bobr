@@ -66,7 +66,7 @@ bobr whoami
 admin (key) in project demo, role admin
 ```
 
-`bobr status` says whether the server serves your project, and its last change:
+`bobr status` says whether the server serves your project, its last change, and when it stops sending to a vendor that keeps failing (`breaker`):
 
 ```sh test
 bobr status --json
@@ -78,7 +78,14 @@ bobr status --json
   "version": "<any>",
   "project": "demo",
   "last_change_id": <any>,
-  "skipped_objects": []
+  "skipped_objects": [],
+  "breaker": {
+    "failures": 5,
+    "cool_down_ms": 30000,
+    "vendor_cool_down_ms": 300000,
+    "max_open_ms": 3600000,
+    "slow_timeout_ms": 5000
+  }
 }
 ```
 
@@ -518,6 +525,8 @@ bobr model lane remove small-1 --vendor fake-a --lane batch --reason "no batch f
 
 `bobr model duplicate MODEL --to NEW` adds NEW as a copy of MODEL: its route, limits, prices and capabilities, without its aliases. `--catalog` sets NEW's catalog identity, and `--vendor-model vendor=id`, repeated for each vendor, its id at that vendor; an entry whose id was MODEL's own name gets NEW, and any other keeps its id with a warning. It needs role `change`, takes `--reason`, `--on-behalf-of` and `--dry-run`, and is the MCP tool `model_duplicate`. NEW must not exist: an existing name is refused 409 `conflict`, exit 5. [Duplicate a model](concepts/models-vendors-and-routes.md#duplicate-a-model) has the details.
 
+`bobr model replace MODEL[,MODEL] --with NEW` replaces the models with NEW everywhere they are named, in one change set: written together or not at all. `--dry-run` previews it: a line for each model compared (prices, context, thinking levels, vendors), then a table of places (`PLACE`, `FIELD`, `CHANGE`, `THINKING`), then each problem, thinking note and warning. `--only place`, repeated, limits it to places from that table; `--thinking place=level` sets the level written at a place. A missing NEW is added as a copy of the first MODEL, and `--catalog` and `--vendor-model vendor=id` set the copy's catalog identity and vendor ids. It needs role `change` (a change to a budget, a rate limit or the settings object needs `admin`), takes `--reason`, `--on-behalf-of` and `--dry-run`, and is the MCP tool `model_replace`. A ticked place that cannot take NEW refuses the replace 400 `invalid`, exit 5. [Replace a model everywhere](concepts/models-vendors-and-routes.md#replace-a-model-everywhere) has the details.
+
 A vendor's `batch` block, an operation's `flex` setting and the project's `batch` settings go through `get` and `set`, like any registry field: for example `bobr set vendor fake-a --patch '{"batch": {"max_active": 10, "expected_minutes": 60}}' --reason "fake-a takes batches"`.
 
 ## Realtime operations
@@ -574,6 +583,21 @@ The audited writes are `bobr set experiment`, `bobr ab start`, `bobr ab ramp`, `
 | 8 | the verdict is not decided yet: `undecided` or `untrustworthy` |
 
 These are the codes an eval gate also uses for a failed (7) or an undecided (8) check, so a CI step can wait on an experiment. Codes 1 to 6 keep their meaning: on such a failure it prints the error object, never a verdict.
+
+## The inbox
+
+The inbox lists what needs a decision in a project, and what bobr did on its own. [The inbox](inbox.md) explains the kinds, the states and each action.
+
+| Command | Flags | What it does |
+| -- | -- | -- |
+| `bobr inbox list` | `--state` (default `open`), `--kind` (repeat for more), `--limit` (default 50, at most 500), `--cursor` | the counts, then one line per item, newest first: kind, title, actions and id; `more: --cursor <c>` reads the next page |
+| `bobr inbox dismiss` | `--id`, required, repeat for more (at most 200); `--undo` | dismiss items, all or none; with `--undo`, restore dismissed ones |
+| `bobr inbox apply <id>` | | apply a `price_change` item's new price, keeping who set the price |
+| `bobr inbox follow-price <id>` | | apply a `price_change` item's new price and let the catalog keep it current; offered when a person set the price |
+| `bobr inbox add-model <id>` | | add the model a `new_version` or `new_model` item names |
+| `bobr inbox undo <id>` | | revert what an applied item changed |
+
+The last four are audited writes: each takes the note flag every write takes, `--on-behalf-of` and `--dry-run`. `bobr inbox dismiss` changes no config: it writes no change row and takes no note.
 
 ## Observability commands
 

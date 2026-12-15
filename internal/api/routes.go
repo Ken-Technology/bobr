@@ -43,6 +43,8 @@ func (a *API) Routes() []Route {
 
 		{"POST /admin/v1/models/{name}/duplicate", core.RoleChange, FormatAdmin, a.duplicateModel},
 
+		{"POST /admin/v1/models/replace", core.RoleChange, FormatAdmin, a.replaceModel},
+
 		{"GET /admin/v1/objects/{kind}/{name}/references", core.RoleRead, FormatAdmin, a.objectReferences},
 
 		{"GET /admin/v1/changes", core.RoleRead, FormatAdmin, a.listChanges},
@@ -92,6 +94,8 @@ func (a *API) Routes() []Route {
 		// prompts: the prompt routes, each on a stub until the task that builds it.
 
 		{"GET /admin/v1/prompts", core.RoleRead, FormatAdmin, a.listPrompts},
+
+		{"GET /admin/v1/prompt-variables", core.RoleRead, FormatAdmin, a.listPromptVariables},
 
 		{"GET /admin/v1/prompts/{name}", core.RoleRead, FormatAdmin, a.getPrompt},
 
