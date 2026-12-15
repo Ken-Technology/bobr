@@ -267,6 +267,29 @@ func TestUpstreamVersionsNamedSuccessor(t *testing.T) {
 	}
 }
 
+// A vendor bound to no catalog still has its own word: its listing of next-1-1017 names next-2 the successor, so
+// next-1-1214 is not offered, and rule auto adds next-2 with the price copied from next-1, not confirmed.
+func TestUpstreamVersionsUnboundVendor(t *testing.T) {
+	e := versionsEnv(t, `{"upstream":{"new_version":"auto"}}`)
+	retirePut(t, e, core.KindVendor, "fake-c", `{"adapter":"openai","base_url":"http://127.0.0.1:9/v1"}`)
+	retirePut(t, e, core.KindModel, "next-1", versionsSpec("fake-c=next-1-1017"))
+	retirePut(t, e, core.KindOverride, "pin-nimbus", `{"tenant":"nimbus","settings":{"model":"next-1"}}`)
+	if _, err := e.st.PutListings(context.Background(), "demo", "fake-c", []core.Listing{
+		{VendorModel: "next-1-1017", Facts: json.RawMessage(`{"successor":"next-2"}`)}, {VendorModel: "next-2"}, {VendorModel: "next-1-1214"},
+	}, now); err != nil {
+		t.Fatal(err)
+	}
+	items := versionsRun(t, e)
+	if it := items["new_version:fake-c/next-2:next-1"]; it.State != core.InboxAutoApplied || it.Guess || it.NewModel != "next-2" ||
+		it.Title != "fake-c lists next-2, a newer version of next-1." || it.PriceConfirmed == nil || *it.PriceConfirmed ||
+		!slices.Equal(it.Touches, []core.InboxRef{{Kind: "override", Name: "pin-nimbus"}}) {
+		t.Errorf("the vendor's successor: %+v", it)
+	}
+	if it, ok := items["new_version:fake-c/next-1-1214:next-1"]; ok {
+		t.Errorf("a guess beat the vendor's word: %+v", it)
+	}
+}
+
 // When rule auto cannot build the newer version, the item waits for a person, with the ask actions.
 func TestUpstreamVersionsAutoFallsBackToAsk(t *testing.T) {
 	e := versionsEnv(t, `{"upstream":{"new_version":"auto"}}`)
