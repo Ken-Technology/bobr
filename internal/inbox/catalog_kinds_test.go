@@ -304,6 +304,9 @@ func TestCatTitles(t *testing.T) {
 			"fake-b charged 13% less than its list price for small-1 over 7 days (1 call)."},
 		{catSourceTitle("vendor", "fake-b", core.SourceState{LastOKAt: catNow.Add(-30 * time.Hour), LastError: "fake-b: 401\n  key revoked."}),
 			"Listing fake-b's models has had no good list since 2026-11-30 06:00 UTC: fake-b: 401 key revoked."},
+		// A cut that falls right after a period ends in three dots, not four.
+		{catSourceTitle("source", "litellm", core.SourceState{Failures: 3, LastError: strings.Repeat("x", 119) + ". Then more."}),
+			"The litellm source has failed 3 times in a row and never worked: " + strings.Repeat("x", 119) + "..."},
 	} {
 		if c.got != c.want {
 			t.Errorf("title %q, want %q", c.got, c.want)

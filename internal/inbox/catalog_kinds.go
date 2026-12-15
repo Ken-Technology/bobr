@@ -277,7 +277,7 @@ func catErrorText(e string) string {
 		return ""
 	}
 	if r := []rune(e); len(r) > catErrorRunes {
-		e = strings.TrimSpace(string(r[:catErrorRunes])) + "..."
+		e = strings.TrimRight(string(r[:catErrorRunes]), " .") + "..." // a cut after a period ends in "...", not "...."
 	}
 	return ": " + e
 }
