@@ -90,7 +90,7 @@ On a phone, the sections with `bar: true` sit on the bottom bar, in order, follo
 | Operations | Prompts | `#/prompts...`; the editor at `#/prompt-edit...` and the playground at `#/playground` |
 | Operations | Experiments | `#/experiments...` |
 | Models | Models | `#/models`, `#/models/<name>` |
-| Models | Vendors | `#/vendors` |
+| Models | Vendors | `#/vendors`, `#/vendors/<name>` |
 | Models | Catalog | Identities at `#/catalog` and `#/catalog/<lab>/<model>`, Families at `#/families...`, Review at `#/review` |
 | Models | Capacity | `#/capacity`, until the model and vendor pages show load |
 | Evals | Runs | `#/evals`, `#/evals/runs/<id>`; verdict drift at `#/drift` |

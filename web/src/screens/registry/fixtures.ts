@@ -76,8 +76,10 @@ const SEEDS: [ObjectKind, string, unknown][] = [
       { vendors: [{ vendor: 'fake-c', vendor_model: 'c-mid-1', price: { input: 0.2, output: 0.8, cache_read: 0.05 } }] },
     ],
   }],
+  // fake-a takes its prices from the catalog's fake-a offers (src/screens/catalog/fixtures.ts).
   ['vendor', 'fake-a', {
     ...vendor('a', 'openai'), privacy: { zdr: 'account', no_training: 'account', regions: ['eu-west-1'], evidence: 'Demo DPA, section 4' },
+    catalog: { provider: 'fake-a', prices: 'catalog' },
   }],
   ['vendor', 'fake-b', {
     ...vendor('b', 'openai'), headers: { 'X-Region': 'one' },
