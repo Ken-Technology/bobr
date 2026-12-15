@@ -76,6 +76,7 @@ export const SETTINGS: Section = {
   key: 'settings', label: 'Settings', icon: 'settings',
   tabs: [
     { path: 'settings', label: 'Project' },
+    { path: 'access', label: 'Access' },
     { path: 'alerts', label: 'Notifications' },
     { path: 'observability', label: 'Integrations' },
   ],

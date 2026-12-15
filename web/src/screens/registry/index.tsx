@@ -5,6 +5,7 @@
 // section in web/src/shell/sections.ts.
 import './registry.css';
 import type { ScreenDef } from '../../shell/screens';
+import { AccessPage } from './Access';
 import { ModelList, ModelPage } from './Models';
 import { OperationPage, type OpTab } from './Operation';
 import { OperationList } from './Operations';
@@ -35,9 +36,14 @@ function SettingsScreen() {
   return <SettingsPage r={useRegistry()} />;
 }
 
+function AccessScreen() {
+  return <AccessPage r={useRegistry()} />;
+}
+
 export const screens: ScreenDef[] = [
   { path: 'operations', render: (rest, query) => <div className="rg"><OperationsScreen rest={rest} query={query} /></div> },
   { path: 'models', render: (rest) => <div className="rg"><ModelsScreen rest={rest} /></div> },
   { path: 'vendors', render: () => <div className="rg"><VendorsScreen /></div> },
   { path: 'settings', render: () => <div className="rg"><SettingsScreen /></div> },
+  { path: 'access', render: () => <div className="rg"><AccessScreen /></div> },
 ];
