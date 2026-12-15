@@ -127,6 +127,73 @@ describe('a run: results by check', () => {
   });
 });
 
+describe('a run: results by check, the rarer cases', () => {
+  it('has no score row while a run has no summary', async () => {
+    at('#/evals/runs/run-q3');
+    const t = await table();
+    expect(body(t).map((tr) => [nameOf(tr), ...counts(tr), diffOf(tr)])).toEqual([
+      ['format', '9 of 9', '9 of 9', 'Same'],
+      ['helpful', '8 of 8', '8 of 8', 'Same'],
+    ]);
+    expect(t.querySelector('tr.rc-tot')).toBeNull();
+  });
+
+  it('compares against the baseline when the server lists it second', async () => {
+    at('#/evals/runs/run-q2', [runAnswer({ ...runs['run-q2'], baseline: C })]);
+    const t = await table();
+    expect(heads(t)).toEqual(['Check', 'Kind', D, C, 'Difference']);
+    expect([...t.querySelectorAll('thead .rc-role')].map((e) => e.textContent)).toEqual(['Candidate', 'Baseline']);
+    expect(body(t).map(diffOf)).toEqual(['Same', '-1 case', NONE]);
+    // The stored diff is concise against default, the other way round: it is not shown with its sign flipped.
+    const tot = t.querySelector<HTMLTableRowElement>('tr.rc-tot')!;
+    expect([...tot.children].map((c) => c.textContent)).toEqual(['Score all checks', '', '0.939', '0.970', NONE]);
+  });
+
+  it('compares against the first side, with no role words, when the run has no baseline', async () => {
+    at('#/evals/runs/run-imp-1', [rowsAnswer('run-imp-1', [
+      { name: 'contains', kind: 'imported', sides: [side('bobr:small-1', 5, 4), side('bobr:small-2', 5, 3)] },
+    ])]);
+    const t = await table();
+    expect(heads(t)).toEqual(['Check', 'Kind', 'bobr:small-1', 'bobr:small-2', 'Difference']);
+    expect(t.querySelector('thead .rc-role')).toBeNull();
+    expect(body(t).map(diffOf)).toEqual(['-1 case']);
+    const tot = t.querySelector<HTMLTableRowElement>('tr.rc-tot')!;
+    expect([...tot.children].map((c) => c.textContent)).toEqual(['Score all checks', '', '0.800', '0.600', NONE]);
+  });
+
+  it('shows the grader errors of a side that scored no case, without a count or a dash', async () => {
+    at('#/evals/runs/run-q2', [rowsAnswer('run-q2', [
+      { name: 'helpful', criterion: 'helpful', kind: 'judge', sides: [side(D, 33, 31, 1), side(C, 0, 0, 2)] },
+    ])]);
+    const [judge] = body(await table());
+    const [, concise] = [...judge.querySelectorAll<HTMLElement>('.rc-side')];
+    expect(concise.querySelector('.rc-n')).toBeNull();
+    expect(concise.querySelector('.rc-mean')).toBeNull();
+    expect(concise.textContent).toBe('2 grader errors');
+    expect(diffOf(judge)).toBe(NONE);
+  });
+
+  it('has role words and no difference column for a run of three sides', async () => {
+    const third = 'variant:short';
+    at('#/evals/runs/run-q2', [rowsAnswer('run-q2', [
+      { name: 'format', kind: 'code', sides: [side(D, 34, 34), side(C, 34, 33), side(third, 34, 30)] },
+    ])]);
+    const t = await table();
+    expect(heads(t)).toEqual(['Check', 'Kind', D, C, third]);
+    expect([...t.querySelectorAll('thead .rc-role')].map((e) => e.textContent)).toEqual(['Baseline', 'Candidate', 'Candidate']);
+    expect(t.querySelector('.rc-d')).toBeNull();
+    expect(counts(body(t)[0])).toEqual(['34 of 34', '33 of 34', '30 of 34']);
+  });
+
+  it('leaves the rest of the run page as it was', async () => {
+    await renderSettled({ hash: '#/evals/runs/run-q2', routes: fixtures });
+    const headings = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
+    expect(headings.indexOf('Results by check')).toBeLessThan(headings.indexOf('The numbers'));
+    expect(screen.getByText('Cases')).toBeTruthy();
+    expect(screen.getAllByRole('table', { name: 'Results by check' })).toHaveLength(1);
+  });
+});
+
 describe('the words of a check', () => {
   it('names, counts and compares', () => {
     expect(KIND_WORDS).toEqual({ code: 'Code', judge: 'Judge', people: 'People', feedback: 'App feedback', imported: 'Imported' });
