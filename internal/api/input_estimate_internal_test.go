@@ -421,3 +421,61 @@ func TestChatInputSize(t *testing.T) {
 		}
 	}
 }
+
+// BenchmarkJSONEstimate: counting an evaluation body near bobr's 32 MiB body limit, 100 items of 285 KB.
+func BenchmarkJSONEstimate(b *testing.B) {
+	text := strings.Repeat("A company record with a name, a city and a description. ", 5000)
+	items := make([]map[string]string, 100)
+	for i := range items {
+		items[i] = map[string]string{"id": "item", "text": text}
+	}
+	body, _ := json.Marshal(map[string]any{"items": items})
+	b.SetBytes(int64(len(body)))
+	b.ReportAllocs()
+	for b.Loop() {
+		jsonEstimate(body)
+	}
+}
+
+// encodeCounter is an adapter that builds an evaluation's body, noting each build by vendor and vendor model.
+type encodeCounter struct {
+	stubAdapter
+	built []string
+}
+
+func (e *encodeCounter) EncodeEval(_ context.Context, t core.Target, _ *core.EvalRequest) ([]byte, error) {
+	e.built = append(e.built, t.Vendor+":"+t.VendorModel)
+	return []byte(`{"model":"` + t.VendorModel + `","items":["` + strings.Repeat("word ", 100) + `"]}`), nil
+}
+
+// TestEvalInputSizeOncePerTarget: an evaluation's body is built and counted once a call per vendor and vendor model,
+// however many entries share them (on another tier, with a tenant key's own key), since on a large request each build
+// costs time and memory (BenchmarkEncodeEvalLarge, BenchmarkJSONEstimate). Another vendor model or vendor is built
+// again, and a via chat entry is estimated from the chat request, building no body.
+func TestEvalInputSizeOncePerTarget(t *testing.T) {
+	ad := &encodeCounter{stubAdapter: stubAdapter{name: "wire"}}
+	req := &core.EvalRequest{Items: []core.EvalItem{{ID: "a", Text: "hello"}},
+		Questions: []core.EvalQuestion{{ID: "q", Kind: core.EvalBoolean, Instructions: "Is it a greeting?"}}}
+	size := evalInputSize(req)
+	var ns []int
+	for _, tg := range []core.Target{
+		{Vendor: "w", VendorModel: "m1"},
+		{Vendor: "w", VendorModel: "m1", Tier: 1, APIKey: "tenant-key"},
+		{Vendor: "w", VendorModel: "m2"},
+		{Vendor: "x", VendorModel: "m1"},
+		{Vendor: "w", VendorModel: "m1", Tier: 2},
+		{Vendor: "c", VendorModel: "m1", Via: core.TypeChat},
+	} {
+		n, ok := size(context.Background(), ad, tg)
+		if !ok || n == 0 {
+			t.Fatalf("%+v: %d %v", tg, n, ok)
+		}
+		ns = append(ns, n)
+	}
+	if got := strings.Join(ad.built, ","); got != "w:m1,w:m2,x:m1" {
+		t.Fatalf("built %s, want one body per vendor and vendor model", got)
+	}
+	if ns[1] != ns[0] || ns[4] != ns[0] {
+		t.Fatalf("estimates %v: the entries of w m1 differ", ns)
+	}
+}
