@@ -41,6 +41,15 @@ func safeURL(u *url.URL) string {
 	return u.Scheme + "://" + u.Host + u.Path
 }
 
+// statusError is an answer other than 200 or 304. Its text is "GET <safe URL>: HTTP <code>", as before it
+// was typed; CheckKey reads Code to tell a refused key (401, 403) from a vendor that failed.
+type statusError struct {
+	where string // "GET " + safeURL
+	Code  int
+}
+
+func (e *statusError) Error() string { return fmt.Sprintf("%s: HTTP %d", e.where, e.Code) }
+
 // get fetches rawURL with header through a copy of the outbound client: a 20-second limit, redirects only to
 // the same host and never from https to http, at most three of them, and a body of at most limit bytes. An
 // answer other than 200 or 304 is an error naming the status. No error text holds the body or the query.
@@ -87,7 +96,7 @@ func (s *Service) get(ctx context.Context, rawURL string, header http.Header, li
 	case http.StatusNotModified:
 		return resp, nil, nil
 	default:
-		return nil, nil, fmt.Errorf("%s: HTTP %d", where, resp.StatusCode)
+		return nil, nil, &statusError{where: where, Code: resp.StatusCode}
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil {
