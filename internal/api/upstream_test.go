@@ -149,3 +149,55 @@ func TestUpstreamVendorModels(t *testing.T) {
 		t.Errorf("after the add: %+v", m)
 	}
 }
+
+// TestUpstreamVendorModelsCaller pins the audited write around the optional note: a change key still names who the
+// change is for, the caller is the actor, a sent note is checked, dry_run is read, every entry needs an id, the
+// model copied from does not move, and the other audited routes still require a note.
+func TestUpstreamVendorModelsCaller(t *testing.T) {
+	srv, v := vendorSlice(t)
+	setList(v, "small-1", "small-1-1214", "swift-1")
+	if res := srv.syncCLI(t, "vendors"); len(res.Runs) != 1 || res.Runs[0].Status != "ok" {
+		t.Fatalf("vendors run %+v", res.Runs)
+	}
+	change := "Bearer " + rolesKeys(t, srv.Server)[core.RoleChange]
+	_, before := srv.Do(t, "GET", "/admin/v1/objects/model/small-1", "")
+	one := `{"models":[{"id":"small-1-1214","from":"small-1"}]}`
+
+	for _, c := range []struct {
+		name, path, body string
+		header           []string
+		want             string
+	}{
+		{"a change key that names no one", upstreamPath, one, []string{"Authorization", change}, core.HeaderOnBehalf},
+		{"a note too long", upstreamPath, one, []string{core.HeaderReason, strings.Repeat("a", 1001)}, "at most 1000 bytes"},
+		{"a bad dry_run", upstreamPath + "?dry_run=maybe", one, nil, "dry_run must be true or false"},
+		{"an entry with no id", upstreamPath, `{"models":[{"name":"x-1"}]}`, nil, "id"},
+	} {
+		resp, body := srv.Do(t, "POST", c.path, c.body, c.header...)
+		if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(body), c.want) {
+			t.Errorf("%s: %d %s, want 400 naming %q", c.name, resp.StatusCode, body, c.want)
+		}
+	}
+	if resp, _ := srv.Do(t, "GET", "/admin/v1/objects/model/small-1-1214", ""); resp.StatusCode != http.StatusNotFound {
+		t.Errorf("a refused add wrote small-1-1214: %d", resp.StatusCode)
+	}
+
+	resp, raw := srv.Do(t, "POST", upstreamPath, one, "Authorization", change, core.HeaderOnBehalf, "ops review")
+	var res upstreamAdded
+	if resp.StatusCode != http.StatusOK || json.Unmarshal(raw, &res) != nil || len(res.Changes) != 1 {
+		t.Fatalf("a change key: %d %s", resp.StatusCode, raw)
+	}
+	if c := res.Changes[0]; c.Actor != "k-change" || c.ActorKind != "key" || c.OnBehalfOf != "ops review" ||
+		c.Reason != "add small-1-1214 from fake-a" || c.ID == 0 || c.Kind != core.KindModel || c.Name != "small-1-1214" {
+		t.Errorf("the change: %+v", c)
+	}
+	if _, after := srv.Do(t, "GET", "/admin/v1/objects/model/small-1", ""); string(after) != string(before) {
+		t.Errorf("small-1 moved:\n%s\n%s", before, after)
+	}
+
+	// The note stays required on every other audited route: this route wraps audited, it does not change it.
+	resp, raw = srv.Do(t, "POST", "/admin/v1/catalog/models/acme/swift-1/import", `{"name":"swift-x","tiers":[["fake-a"]]}`)
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(raw), core.HeaderReason+" is required") {
+		t.Errorf("import with no note: %d %s", resp.StatusCode, raw)
+	}
+}

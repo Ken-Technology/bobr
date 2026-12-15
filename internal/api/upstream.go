@@ -68,7 +68,11 @@ func (a *API) addVendorModels(w http.ResponseWriter, r *http.Request) {
 	created := make([]vendorModelAdded, 0, len(body.Models))
 	puts := make([]core.PutObject, 0, len(body.Models))
 	zero := int64(0) // create only: a model that exists answers 409
-	for _, m := range body.Models {
+	for i, m := range body.Models {
+		if m.ID == "" {
+			writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", fmt.Sprintf("models[%d] has no id: send an id the vendor lists", i))
+			return
+		}
 		b, err := cat.ModelFromListing(r.Context(), p.Project, modelcat.ListingModel{Vendor: vendor, VendorModel: m.ID, Name: m.Name, From: m.From})
 		if err != nil {
 			a.writeStoreError(w, FormatAdmin, err)
