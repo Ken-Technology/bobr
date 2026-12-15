@@ -9,6 +9,7 @@ import (
 	"errors"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -282,5 +283,31 @@ func TestVendorListedModels(t *testing.T) {
 	}
 	if list, err := e.s.VendorListedModels(ctx, "demo", "fake-b"); err != nil || len(list.Models) != 2 || list.Models[1].Status != ListedRetiring {
 		t.Errorf("fake-b: %+v %v", list, err)
+	}
+}
+
+// TestModelFromListingEdges pins the made name (leading "-._" dropped, cut to 128, an id with none refused, a family's
+// name taken), and that another vendor whose listing of the id is gone is not kept.
+func TestModelFromListingEdges(t *testing.T) {
+	e := listingEnv(t)
+	ctx := context.Background()
+	long := strings.Repeat("a", 200)
+	retireListings(t, e, "fake-a", map[string]string{"small-1-1214": "acme/small-1-1214", "__Acme Model": "", "///": "",
+		long: "", "fam-1": ""})
+	retirePut(t, e, core.KindFamily, "fam-1", `{"catalog_family":"acme/small","current":"small-1"}`)
+	for id, want := range map[string]string{"__Acme Model": "acme-model", long: long[:128], "fam-1": "fam-1-fake-a"} {
+		if b, err := e.s.ModelFromListing(ctx, "demo", ListingModel{Vendor: "fake-a", VendorModel: id}); err != nil || b.Name != want {
+			t.Errorf("%.20s: %q %v, want %q", id, b.Name, err, want)
+		}
+	}
+	if _, err := e.s.ModelFromListing(ctx, "demo", ListingModel{Vendor: "fake-a", VendorModel: "///"}); !errors.Is(err, core.ErrInvalid) {
+		t.Errorf("an id that makes no name: %v", err)
+	}
+	if _, err := e.st.MarkGone(ctx, "demo", "fake-b", "small-1-1214", "listing", now); err != nil {
+		t.Fatal(err)
+	}
+	b, err := e.s.ModelFromListing(ctx, "demo", ListingModel{Vendor: "fake-a", VendorModel: "small-1-1214", From: "small-1"})
+	if err != nil || !slices.Equal(routeIDs(b.Spec), []string{"fake-a=small-1-1214"}) {
+		t.Errorf("fake-b's listing is gone: %v %v", routeIDs(b.Spec), err)
 	}
 }
