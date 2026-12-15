@@ -26,13 +26,18 @@ export function splitLead(title: string): [string, string] {
 function TrustStrip({ overview }: { overview: JudgeOverview }): ReactElement {
   const t = overview.trust;
   const share = t.min_labels > 0 ? Math.min(1, t.labels / t.min_labels) : 1;
+  const held = `${count(t.labels)} of ${count(t.min_labels)}`;
+  // A judge past the bar (34 of 30) shows a full bar: its value stays within the range, and the text says how many.
   return (
     <div className="jt-strip">
-      <div className="jt-track" role="progressbar" aria-label="Held-out labels" aria-valuemin={0} aria-valuenow={t.labels} aria-valuemax={t.min_labels}>
+      <div
+        className="jt-track" role="progressbar" aria-label="Held-out labels" aria-valuemin={0}
+        aria-valuenow={Math.min(t.labels, t.min_labels)} aria-valuemax={t.min_labels} aria-valuetext={held}
+      >
         <i style={{ width: `${share * 100}%` }} />
       </div>
       <div className="jt-facts">
-        <span><b>{`${count(t.labels)} of ${count(t.min_labels)}`}</b> held-out labels</span>
+        <span><b>{held}</b> held-out labels</span>
         <span>{t.to_go > 0 ? `${count(t.to_go)} to go` : 'Enough labels'}</span>
         <span>{t.kappa === null ? `No kappa yet, the bar is ${fmtKappa(t.min_kappa)}` : `kappa ${fmtKappa(t.kappa)}, the bar is ${fmtKappa(t.min_kappa)}`}</span>
         <span>
