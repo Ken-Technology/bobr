@@ -155,21 +155,23 @@ type Object struct {
 // one included. The store computes that Version after writing the key or
 // secret row, so the row's lock orders two concurrent writes.
 type Change struct {
-	ID         int64           `json:"id"`
-	Project    string          `json:"project"`
-	Kind       Kind            `json:"kind"`
-	Name       string          `json:"name"`
-	Version    int64           `json:"version"`
-	Before     json.RawMessage `json:"before,omitempty"` // null on create
-	After      json.RawMessage `json:"after,omitempty"`  // null on delete
-	Reason     string          `json:"reason"`
-	Actor      string          `json:"actor"`      // key name, user email, "bootstrap", or the part of bobr that wrote it, like "gateway"
-	ActorKind  string          `json:"actor_kind"` // "key" | "user" | "bootstrap" (a project's first admin key) | "system" (a write bobr makes itself)
-	OnBehalfOf string          `json:"on_behalf_of,omitempty"`
-	RevertOf   *int64          `json:"revert_of,omitempty"`
-	OriginAt   *time.Time      `json:"origin_at,omitempty"` // when the version was first made, elsewhere; nil when bobr made it
-	OriginBy   string          `json:"origin_by,omitempty"` // who first made it, like "git:alice"
-	CreatedAt  time.Time       `json:"created_at"`
+	ID          int64           `json:"id"`
+	Project     string          `json:"project"`
+	Kind        Kind            `json:"kind"`
+	Name        string          `json:"name"`
+	Version     int64           `json:"version"`
+	Before      json.RawMessage `json:"before,omitempty"` // null on create
+	After       json.RawMessage `json:"after,omitempty"`  // null on delete
+	Reason      string          `json:"reason"`
+	Actor       string          `json:"actor"`      // key name, user email, "bootstrap", or the part of bobr that wrote it, like "gateway"
+	ActorKind   string          `json:"actor_kind"` // "key" | "user" | "bootstrap" (a project's first admin key) | "system" (a write bobr makes itself)
+	OnBehalfOf  string          `json:"on_behalf_of,omitempty"`
+	RevertOf    *int64          `json:"revert_of,omitempty"`
+	OriginAt    *time.Time      `json:"origin_at,omitempty"`    // when the version was first made, elsewhere; nil when bobr made it
+	OriginBy    string          `json:"origin_by,omitempty"`    // who first made it, like "git:alice"
+	ChangeSet   *int64          `json:"change_set,omitempty"`   // the change set it belongs to, when one write changed two or more objects
+	RenamedFrom string          `json:"renamed_from,omitempty"` // the object's name before this change, when the change renamed it
+	CreatedAt   time.Time       `json:"created_at"`
 }
 
 // OperationType is the kind of work an operation does.

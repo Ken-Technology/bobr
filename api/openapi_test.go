@@ -312,7 +312,7 @@ var routes = []struct{ method, path, role string }{
 
 // coreSchemas maps each component schema named after a core struct to that struct.
 var coreSchemas = map[string]any{
-	"Object": core.Object{}, "Change": core.Change{},
+	"Object": core.Object{}, "Change": core.Change{}, "ChangeSet": core.ChangeSet{},
 	"VendorSpec": core.VendorSpec{}, "Price": core.Price{}, "Capabilities": core.Capabilities{},
 	"Limits": core.Limits{}, "RouteVendor": core.RouteVendor{}, "Tier": core.Tier{}, "ModelSpec": core.ModelSpec{},
 	"CachePolicy": core.CachePolicy{}, "PromptRef": core.PromptRef{}, "Settings": core.Settings{},

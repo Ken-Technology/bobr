@@ -65,12 +65,12 @@ func TestWebhookCursorMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	// The schema of 0001, as a server released before 0002 left it, plus the change columns of 0401, which
-	// today's Put writes when it seeds the changes below. Migrate skips both and applies the rest.
+	// The schema of 0001, as a server released before 0002 left it, plus the change columns of 0401 and 1120, which
+	// today's Put writes when it seeds the changes below. Migrate skips those three and applies the rest.
 	for _, m := range []struct {
 		file    string
 		version int
-	}{{"migrations/0001_init.sql", 1}, {"migrations/0401_registry_origin.sql", 401}} {
+	}{{"migrations/0001_init.sql", 1}, {"migrations/0401_registry_origin.sql", 401}, {"migrations/1120_change_sets.sql", 1120}} {
 		sql, err := store.Migrations.ReadFile(m.file)
 		if err != nil {
 			t.Fatal(err)
