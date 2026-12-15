@@ -14,6 +14,15 @@ const card = (title: string) => screen.getByRole('heading', { name: title }).clo
 // props is the page's props line; the Catalog facts card has a Released of its own.
 const props = () => within(document.querySelector('.props') as HTMLElement);
 const prop = (label: string) => props().getByText(label, { selector: 'dt' }).nextElementSibling?.textContent;
+const levels = () => within(card('Thinking')).getAllByRole('listitem').map((li) => li.textContent);
+// operations serves these operations in place of the fixtures' own.
+const operations = (list: [string, Record<string, unknown>][]) => ({
+  method: 'GET',
+  path: '/admin/v1/objects/operation',
+  reply: () => ({
+    body: list.map(([name, spec]) => ({ project: 'demo', kind: 'operation', name, version: 1, spec, updated_at: '2026-12-01T00:00:00Z', updated_by: 'ana@example.com' })),
+  }),
+});
 
 describe('model page', () => {
   it('shows the catalog facts and a week of use in its props', async () => {
@@ -33,15 +42,38 @@ describe('model page', () => {
 
   it('lists each thinking level with the operations that use it', async () => {
     await renderSettled({ routes: all, hash: '#/models/large-1' });
-    const rows = within(card('Thinking')).getAllByRole('listitem').map((li) => li.textContent);
-    // support.reply asks for medium and agents.plan for high; no operation that runs large-1 leaves it unset.
+    const rows = levels();
+    // support.reply asks for medium, and for low in its low-thinking A/B arm; agents.plan asks for high. No
+    // operation that runs large-1 leaves it unset.
     expect(rows).toHaveLength(3);
-    expect(rows[0]).toMatch(/^Low.*None$/);
+    expect(rows[0]).toMatch(/^Low.*1 operation$/);
     expect(rows[1]).toMatch(/^Medium.*1 operation$/);
     expect(rows[2]).toMatch(/^High.*1 operation$/);
     const thinking = within(card('Thinking'));
-    expect(thinking.getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual(['#/operations?model=large-1', '#/operations?model=large-1']);
-    expect(thinking.queryByRole('link', { name: 'None' })).toBeNull();
+    expect(thinking.getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual(Array(3).fill('#/operations?model=large-1'));
+  });
+
+  it('counts an A/B arm that runs the model at the level that arm asks for', async () => {
+    // agents.plan runs small-1 at low; one of its arms runs large-1 at high.
+    const plan = operations([['agents.plan', {
+      group: 'agents', type: 'chat', settings: { model: 'small-1', thinking: 'low' },
+      variants: [{ name: 'a', weight: 50 }, { name: 'b', weight: 50, settings: { model: 'large-1', thinking: 'high' } }],
+    }]]);
+    await renderSettled({ routes: [plan, ...all], hash: '#/models/large-1' });
+    expect(levels()).toEqual(['LowNone', 'MediumNone', 'High1 operation']);
+    expect(within(card('Thinking')).queryByRole('link', { name: 'None' })).toBeNull();
+  });
+
+  it('counts a level the model lacks under the level the server sends for it', async () => {
+    // large-1 declares low, medium and high. Minimal and none round up to low, as none is not declared; max,
+    // with nothing above it, rounds down to high.
+    const asks = operations([
+      ['support.reply', { group: 'agents', type: 'chat', settings: { model: 'large-1', thinking: 'minimal' } }],
+      ['support.classify', { group: 'agents', type: 'chat', settings: { model: 'large-1', thinking: 'none' } }],
+      ['agents.plan', { group: 'agents', type: 'chat', settings: { model: 'large-1', thinking: 'max' } }],
+    ]);
+    await renderSettled({ routes: [asks, ...all], hash: '#/models/large-1' });
+    expect(levels()).toEqual(['Low2 operations', 'MediumNone', 'High1 operation']);
   });
 
   it('says how many operations leave the level unset when no level above them sets one', async () => {

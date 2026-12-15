@@ -14,7 +14,7 @@ import { Button, Card, CardHeader } from '../../ui/kit';
 import { identityHref } from '../catalog/catalog';
 import { Facts } from '../catalog/Identity';
 import type { CatalogModelDetail } from '../catalog/types';
-import { modelsRun, type OpView, opView, type Registry, THINKING_LADDER } from './registry';
+import { effectiveSettings, modelsRun, type OpView, opView, type Registry, THINKING_LADDER } from './registry';
 import { FROM_LABEL } from './Settings';
 
 const LEVEL_WORD: Record<string, string> = { none: 'None', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', max: 'Max' };
@@ -35,14 +35,45 @@ function users(r: Registry, name: string): OpView[] {
   return r.operations.map((op) => opView(r, op)).filter((v) => modelsRun(v).has(name));
 }
 
+// arms are the settings each of an operation's calls runs with: its own, or with more than one A/B variant,
+// each variant's.
+function arms(v: OpView) {
+  const variants = v.spec.variants ?? [];
+  return variants.length > 1 ? variants.map((x) => effectiveSettings(v.spec, v.group, v.project, x)) : [v.settings];
+}
+
+// sentLevel is the level the server sends for the level asked, by the levels a model declares (its MapThinking
+// rule): a declared level as it is, any other rounded up to the nearest declared level, or down to the highest
+// when none is above. None is sent only when it was asked and is declared. Undefined when nothing is sent.
+function sentLevel(declared: ThinkingLevel[], asked: unknown): ThinkingLevel | undefined {
+  const want = THINKING_LADDER.indexOf(asked as ThinkingLevel);
+  if (want < 0) return undefined;
+  const ranks = declared.map((l) => THINKING_LADDER.indexOf(l)).filter((i) => i > 0 || (i === 0 && asked === 'none'));
+  const up = ranks.filter((i) => i >= want);
+  if (up.length) return THINKING_LADDER[Math.min(...up)];
+  return ranks.length ? THINKING_LADDER[Math.max(...ranks)] : undefined;
+}
+
+const UNSET = 'unset';
+
 // ThinkingCard lists the levels the model declares, lowest first, each with how many of the operations that
-// run it ask for that level. An operation with no level of its own runs its group's or the project's, so it
-// counts there; only one with none at any level is unset.
+// run it use that level: the level each call on the model is sent at, from the operation, its group or the
+// project, in every A/B arm that runs the model, mapped onto the declared levels as the server maps it. An
+// operation counts under each level one of its arms uses, and as unset when one sets no level at all.
 export function ThinkingCard({ r, name, levels }: { r: Registry; name: string; levels: ThinkingLevel[] | undefined }) {
-  const runs = users(r, name);
-  const at = (l: string) => runs.filter((v) => v.settings.thinking?.value === l).length;
-  const unset = runs.filter((v) => v.settings.thinking?.value === undefined).length;
-  const ordered = [...(levels ?? [])].sort((a, b) => THINKING_LADDER.indexOf(a) - THINKING_LADDER.indexOf(b));
+  const declared = levels ?? [];
+  const uses = users(r, name).map((v) => {
+    const out = new Set<string>();
+    for (const s of arms(v)) {
+      if (s.model?.value !== name) continue;
+      const sent = s.thinking === undefined ? UNSET : sentLevel(declared, s.thinking.value);
+      if (sent) out.add(sent);
+    }
+    return out;
+  });
+  const at = (l: string) => uses.filter((u) => u.has(l)).length;
+  const unset = at(UNSET);
+  const ordered = [...declared].sort((a, b) => THINKING_LADDER.indexOf(a) - THINKING_LADDER.indexOf(b));
   const them = filterHref('operations', { model: name });
   const counted = (n: number, text: string) => (n > 0 ? <a href={them}>{text}</a> : text);
   return (
