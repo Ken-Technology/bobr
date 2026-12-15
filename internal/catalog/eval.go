@@ -56,6 +56,36 @@ func checkEvalListTenant(v Values, body []byte) error {
 	return nil
 }
 
+// evalListOperationOld is the error of an eval list by operation whose answer holds a run of another operation.
+const evalListOperationOld = "the server ignored operation and answered runs of other operations: listing eval runs by operation needs a newer bobr server"
+
+// checkEvalList refuses an eval list whose answer ignored the tenant or the operation it asked for: a server older
+// than the filter answers every run, which must never pass for the filter's runs. A run with no operation in a list
+// by operation is one such answer. An answer it cannot read is the printer's to report.
+func checkEvalList(v Values, body []byte) error {
+	if err := checkEvalListTenant(v, body); err != nil {
+		return err
+	}
+	op := v.String("operation")
+	if op == "" {
+		return nil
+	}
+	var ans struct {
+		Runs []struct {
+			Operation string `json:"operation"`
+		} `json:"runs"`
+	}
+	if json.Unmarshal(body, &ans) != nil {
+		return nil
+	}
+	for _, r := range ans.Runs {
+		if r.Operation != op {
+			return errors.New(evalListOperationOld)
+		}
+	}
+	return nil
+}
+
 // EvalStartArgs are the arguments of bobr eval start, which bobr eval run takes too.
 var EvalStartArgs = []Arg{
 	{Name: "suite", Kind: ArgString, Required: true, Help: "the suite to run, from bobr get suite"},
@@ -117,35 +147,37 @@ func init() {
 		Summary: "List eval runs, newest first",
 		Args: []Arg{
 			{Name: "suite", Kind: ArgString, Help: "only runs of this suite"},
+			{Name: "operation", Kind: ArgString, Help: "only runs whose suite tests this operation"},
 			{Name: "kind", Kind: ArgString, Help: "only runs of this kind: run, calibration, backfill, online, rescore, import, trace_backfill or trace_online"},
 			{Name: "status", Kind: ArgString, Help: "only runs with this status: running, paused, done, stopped or failed"},
 			{Name: "tenant", Kind: ArgString, Help: "only runs of this tenant"},
 		},
 		Build: func(v Values) (Request, error) {
 			q := url.Values{}
-			for _, k := range []string{"suite", "kind", "status", "tenant"} {
+			for _, k := range []string{"suite", "operation", "kind", "status", "tenant"} {
 				if s := v.String(k); s != "" {
 					q.Set(k, s)
 				}
 			}
 			return Request{Method: "GET", Path: evalRunsPath(), Query: q}, nil
 		},
-		Check: checkEvalListTenant,
+		Check: checkEvalList,
 		Print: func(w io.Writer, body []byte) error {
 			var ans struct {
-				Runs []core.EvalRun `json:"runs"`
+				Runs []core.RunListItem `json:"runs"`
 			}
 			if err := json.Unmarshal(body, &ans); err != nil {
 				return err
 			}
 			tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-			fmt.Fprintln(tw, "ID\tKIND\tSUITE\tSTATUS\tSCORE\tCREATED")
+			fmt.Fprintln(tw, "ID\tKIND\tSUITE\tOPERATION\tSTATUS\tRESULT\tCOST\tCREATED")
 			for _, r := range ans.Runs {
-				score := "-"
-				if r.Summary != nil && len(r.Summary.Candidates) > 0 {
-					score = scoreText(r.Summary.Candidates[0].Score)
+				result := "-"
+				if r.Verdict != nil {
+					result = r.Verdict.Result
 				}
-				fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", r.ID, r.Kind, dash(r.Suite), r.Status, score, r.CreatedAt.UTC().Format(time.RFC3339))
+				fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", r.ID, r.Kind, dash(r.Suite), dash(r.Operation), r.Status, result,
+					usd(r.SpentUSD), r.CreatedAt.UTC().Format(time.RFC3339))
 			}
 			return tw.Flush()
 		},

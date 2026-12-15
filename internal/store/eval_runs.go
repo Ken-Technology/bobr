@@ -244,6 +244,9 @@ func (s *PG) ListEvalRuns(ctx context.Context, project string, f core.RunFilter)
 			where += ` AND ` + c.col + ` = ` + arg(c.v)
 		}
 	}
+	if f.Operation != "" {
+		where += ` AND specs->'suite'->>'operation' = ` + arg(f.Operation)
+	}
 	if f.Cursor != "" {
 		if !core.ValidID(f.Cursor) {
 			return nil, "", core.Errorf(core.ErrInvalid, "cursor %q is not a run id", f.Cursor)
