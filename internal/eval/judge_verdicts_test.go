@@ -182,3 +182,61 @@ func TestJudgeVerdicts(t *testing.T) {
 		t.Errorf("version %d after the judge changed: %d %s, want its %d verdicts", version, status, out, len(want))
 	}
 }
+
+// TestJudgeVerdictsReadKey: a read key gets held-out verdicts without their case, call, reason or answer, an admin key
+// gets them whole, and a version the judge never had is an empty page that names it. Beside it, the run's results
+// route keeps hiding held-out results from the read key as before.
+func TestJudgeVerdictsReadKey(t *testing.T) {
+	ce := newCalEnv(t, 10)
+	held := ce.Run(t, core.StartRun{Suite: "judged", Candidates: []string{"variant:default"}, Split: core.SplitHoldout})
+	if held.Status != core.RunDone {
+		t.Fatalf("held-out run %s: %s (%s), want done", held.ID, held.Status, held.StopReason)
+	}
+	var created struct {
+		Key string `json:"key"`
+	}
+	if err := json.Unmarshal([]byte(ce.Srv.MustCLI(t, "key", "create", "verdicts-read", "--role", "read", "--json")), &created); err != nil {
+		t.Fatal(err)
+	}
+	reader := []string{"Authorization", "Bearer " + created.Key}
+	read := func(path string, auth ...string) (int, []byte) {
+		t.Helper()
+		resp, out := ce.Srv.Do(t, "GET", path, "", auth...)
+		return resp.StatusCode, out
+	}
+
+	for _, who := range []struct {
+		name string
+		auth []string
+		sees bool
+	}{{"an admin key", nil, true}, {"a read key", reader, false}} {
+		status, out := read("/admin/v1/eval/judges/helpful/verdicts?limit=100", who.auth...)
+		var v core.JudgeVerdicts
+		if err := json.Unmarshal(out, &v); err != nil || status != http.StatusOK || len(v.Verdicts) != 6 {
+			t.Fatalf("%s: %d %s, want the 6 held-out verdicts", who.name, status, out)
+		}
+		for _, jv := range v.Verdicts {
+			detail := jv.Case != "" && jv.Reason != "" && jv.Answer != ""
+			if !jv.HeldOut || jv.Run != held.ID || jv.Candidate != "variant:default" || jv.State == "" || detail != who.sees ||
+				(!who.sees && (jv.Case != "" || jv.Call != "" || jv.Reason != "" || jv.Answer != "")) {
+				t.Errorf("%s: %+v, want held_out, run, candidate and state, with detail %v", who.name, jv, who.sees)
+			}
+		}
+	}
+
+	status, out := read("/admin/v1/eval/judges/helpful/verdicts?version=99", reader...)
+	if status != http.StatusOK || string(out) != `{"judge":"helpful","version":99,"verdicts":[]}`+"\n" {
+		t.Errorf("a version the judge never had: %d %q, want an empty page naming version 99", status, out)
+	}
+
+	status, out = read("/admin/v1/eval/runs/"+held.ID+"/results", reader...)
+	var results struct {
+		Results []core.EvalResult `json:"results"`
+	}
+	if err := json.Unmarshal(out, &results); err != nil || status != http.StatusOK || len(results.Results) != 0 {
+		t.Errorf("the held-out run's results for a read key: %d %s, want none", status, out)
+	}
+	if status, out = read("/admin/v1/eval/runs/"+held.ID+"/results?split=holdout", reader...); status != http.StatusForbidden {
+		t.Errorf("the held-out split for a read key: %d %s, want 403", status, out)
+	}
+}
