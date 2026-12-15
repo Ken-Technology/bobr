@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -293,5 +294,69 @@ func TestForgetDuringRead(t *testing.T) {
 	defer mu.Unlock()
 	if runs != 2 {
 		t.Fatalf("a read from before Forget was kept: %d runs", runs)
+	}
+}
+
+// A dismiss that names an item in the wrong state changes nothing, a derived one included, and its error names the id.
+func TestDismissConflictChangesNothing(t *testing.T) {
+	st := testdb.Store(t)
+	ctx := context.Background()
+	clk := &testClock{now: time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)}
+	s := New(Deps{Store: st, Clock: clk})
+	s.Register(core.InboxCatalogReview, func(context.Context, string, time.Time) ([]core.InboxItem, error) { return nil, nil })
+	s.Register(core.InboxAlert, func(_ context.Context, _ string, now time.Time) ([]core.InboxItem, error) {
+		return []core.InboxItem{{ID: "alert:slow:all:1", Title: "Alert slow is firing.", CreatedAt: now.Add(-time.Hour)}}, nil
+	})
+	auto := core.InboxItem{ID: "price_change:small-1:fake-a:aa", Kind: core.InboxPriceChange, State: core.InboxAutoApplied,
+		Title: "bobr applied the new price of small-1.", CreatedAt: clk.Now().Add(-time.Hour)}
+	if _, _, err := st.AddInboxItem(ctx, "demo", auto); err != nil {
+		t.Fatal(err)
+	}
+	_, err := s.Dismiss(ctx, "demo", []string{"alert:slow:all:1", auto.ID}, false, "ana@example.com")
+	if !errors.Is(err, core.ErrConflict) || !strings.Contains(err.Error(), auto.ID) {
+		t.Fatalf("conflict: %v", err)
+	}
+	if rows, _ := st.ListInboxItems(ctx, core.InboxQuery{Project: "demo", Keys: []string{"alert:slow:all:1"}}); len(rows) != 0 {
+		t.Fatalf("a frozen copy was written: %+v", rows)
+	}
+	if page, _ := s.List(ctx, "demo", ListQuery{}); !slices.Equal(itemIDs(page.Items), []string{"alert:slow:all:1"}) {
+		t.Fatalf("open list: %v", itemIDs(page.Items))
+	}
+	if _, err := s.Dismiss(ctx, "demo", []string{"eval_gate:nope"}, false, "x"); !errors.Is(err, core.ErrNotFound) || !strings.Contains(err.Error(), "eval_gate:nope") {
+		t.Fatalf("unknown id: %v", err)
+	}
+	for _, ids := range [][]string{nil, make([]string, maxDismiss+1)} {
+		if _, err := s.Dismiss(ctx, "demo", ids, false, "x"); !errors.Is(err, core.ErrInvalid) {
+			t.Fatalf("%d ids: %v", len(ids), err)
+		}
+	}
+}
+
+// auto_applied counts the items updated in the last 7 days only; open, by_kind and by_group count open items only.
+func TestCountsAutoAppliedWindow(t *testing.T) {
+	st := testdb.Store(t)
+	ctx := context.Background()
+	clk := &testClock{now: time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)}
+	s := New(Deps{Store: st, Clock: clk})
+	s.Register(core.InboxCatalogReview, func(context.Context, string, time.Time) ([]core.InboxItem, error) { return nil, nil })
+	for _, it := range []core.InboxItem{
+		{ID: "price_change:a", Kind: core.InboxPriceChange, State: core.InboxAutoApplied, CreatedAt: clk.Now().Add(-6 * 24 * time.Hour)},
+		{ID: "price_change:b", Kind: core.InboxPriceChange, State: core.InboxAutoApplied, CreatedAt: clk.Now().Add(-8 * 24 * time.Hour)},
+		{ID: "new_model:c", Kind: core.InboxNewModel, State: core.InboxDismissed, CreatedAt: clk.Now().Add(-time.Hour)},
+		{ID: "new_model:d", Kind: core.InboxNewModel, CreatedAt: clk.Now().Add(-time.Hour)},
+	} {
+		it.Title = "x."
+		if _, _, err := st.AddInboxItem(ctx, "demo", it); err != nil {
+			t.Fatal(err)
+		}
+	}
+	page, err := s.List(ctx, "demo", ListQuery{State: core.InboxAutoApplied})
+	if err != nil || len(page.Items) != 2 {
+		t.Fatalf("auto_applied list: %v %v", itemIDs(page.Items), err)
+	}
+	c := page.Counts
+	if c.AutoApplied != 1 || c.Open != 1 || c.Dismissed != 1 || c.ByKind[core.InboxNewModel] != 1 || c.ByKind[core.InboxPriceChange] != 0 ||
+		c.ByGroup[core.InboxGroupVendors] != 1 || len(c.ByGroup) != 1 {
+		t.Fatalf("counts: %+v", c)
 	}
 }
