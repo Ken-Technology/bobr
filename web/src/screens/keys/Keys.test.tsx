@@ -30,10 +30,8 @@ const row = (name: string) => within(table()).getAllByRole('rowheader').find((h)
 const filter = (user: { click(e: Element): Promise<void> }, name: string) =>
   user.click(within(screen.getByRole('group', { name: 'Show' })).getByRole('button', { name }));
 
-// noCalls answers the spend queries: nobody made calls.
-const noCalls: FixtureRoute = {
-  method: 'POST', path: '/admin/v1/query', reply: () => ({ body: { columns: [], rows: [], totals: { keys: [], values: [] }, filters: [], source: 'raw', approximate: false } }),
-};
+// noCalls answers the spend reads: nobody made calls.
+const noCalls: FixtureRoute = { method: 'GET', path: '/admin/v1/spend', reply: () => ({ body: { rows: [], total: { calls: 0, cost_usd: 0 } } }) };
 
 // A whole key: "bobr_" and 40 base62 characters. Prefixes are 12 characters, then an ellipsis.
 const WHOLE_KEY = /bobr_[A-Za-z0-9]{40}/;

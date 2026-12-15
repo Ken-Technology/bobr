@@ -3,13 +3,13 @@
 
 // Keys and agents: one table of everything that can spend in the project, its live API keys and agents
 // and the people the ledger names as callers, each with its spend this month and its calls in the last
-// 7 days, from the analytics query by caller. Listing and revoking keys need the admin role on the
-// server (GET and DELETE /admin/v1/keys), so only an admin reads them: anyone else sees the callers and
-// their spend, of no known kind. The API answers a key's first 12 characters, never the key: a key is
-// shown once, where it is made.
+// 7 days, from spend by caller (`GET /admin/v1/spend?by=caller`). Listing and revoking keys need the
+// admin role on the server (GET and DELETE /admin/v1/keys), so only an admin reads them: anyone else sees
+// the callers and their spend, of no known kind. The API answers a key's first 12 characters, never the
+// key: a key is shown once, where it is made.
 import { type ReactNode, useMemo, useState } from 'react';
 import { api } from '../../api/client';
-import type { APIKey, Change, Role4Key } from '../../api/types';
+import type { APIKey, Change, Role4Key, SpendReport } from '../../api/types';
 import { ago, count, dateShort, money, timeOfDay } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
@@ -17,7 +17,6 @@ import { href } from '../../shell/route';
 import type { Column } from '../../ui/DataTable';
 import { DataTable } from '../../ui/DataTable';
 import { Button, Card, ErrorState, Field, Panel, Pill, Segmented } from '../../ui/kit';
-import { type QueryResult, type QuerySpec, useQuery } from '../analytics/analytics';
 import { headerProblem } from '../registry/registry';
 import { refusal, useAll } from '../tenants/tenants';
 import { monthStart, revokedOf, type Spender, type SpenderKind, spendersOf, weekStart } from './spenders';
@@ -185,22 +184,22 @@ const EMPTY: Record<Show, string> = {
 };
 const SORT = { key: 'month', dir: 'desc' } as const;
 
-type Spend = ReturnType<typeof useQuery>;
+type Spend = { data?: SpendReport; error?: unknown; loading: boolean; reload(): void };
+
+const TOP = 1000; // the callers one spend answer names; the rest sum into its others row
 
 const plural = (n: number, one: string, many: string) => `${count(n)} ${n === 1 ? one : many}`;
 
 // spendLine says how many callers spent how much this month: the named callers with spend, and more
-// when callers past the top 50 are folded into the others row and spent too.
-function spendLine(r: QueryResult): string {
-  const at = r.columns.filter((c) => c.kind === 'measure').findIndex((c) => c.name === 'cost_usd');
+// when callers past the top 1,000 are summed into the others row and spent too.
+function spendLine(r: SpendReport): string {
   let named = 0;
   let total = 0;
   let rest = 0;
   for (const row of r.rows) {
-    const v = row.values[at] ?? 0;
-    total += v;
-    if (row.keys[0] === '_other') rest += v;
-    else if (row.keys[0] && v > 0) named++;
+    total += row.cost_usd;
+    if (row.others) rest += row.cost_usd;
+    else if (row.key && row.cost_usd > 0) named++;
   }
   const who = rest > 0 ? `More than ${plural(named, 'caller', 'callers')}` : plural(named, 'caller', 'callers');
   return `${who} spent ${money(total)} this month.`;
@@ -216,14 +215,14 @@ function Table({ admin, keys, who, month, week, onRevoke, mine }: {
   const columns = useMemo(() => SPENDER_COLUMNS({ admin, who, onRevoke, mine }), [admin, who, onRevoke, mine]);
   const shown = show === 'revoked' ? revoked : show === 'all' ? live : live.filter((r) => r.kind === show);
   const failed = month.error !== undefined || week.error !== undefined;
-  const folded = (month.data?.rows ?? []).some((r) => r.keys[0] === '_other') || (week.data?.rows ?? []).some((r) => r.keys[0] === '_other');
+  const folded = (month.data?.rows ?? []).some((r) => r.others) || (week.data?.rows ?? []).some((r) => r.others);
   // All and People list callers too: an empty one says nobody made calls only once both answers came.
   const callers = show === 'all' || show === 'person';
   const reading = callers && (month.loading || week.loading);
 
   const lines: ReactNode[] = [];
   if (month.data) lines.push(spendLine(month.data));
-  if (folded) lines.push('Spend of callers past the top 50 is summed into one row.');
+  if (folded) lines.push(`Spend of callers past the top ${count(TOP)} is summed into one row.`);
   if (revoked.length > 0 && show !== 'revoked') lines.push(`${plural(revoked.length, 'revoked key is', 'revoked keys are')} under Revoked.`);
   if (!admin) lines.push('Only an admin sees which callers are keys.');
 
@@ -288,15 +287,13 @@ const noRevoke = () => {};
 // KeysTable is the Keys and agents table: for an admin every key and person, else the callers and their spend.
 export function KeysTable() {
   const admin = can(useSession(), 'admin');
-  // The month and the week start where the page opened, so the two specs, and the queries, stay the same.
-  const specs = useMemo(() => {
+  // The month and the week start where the page opened, so the two reads stay the same.
+  const [since] = useState(() => {
     const now = new Date();
-    const month: QuerySpec = { grain: 'calls', measures: ['cost_usd', 'calls'], by: ['caller'], since: monthStart(now), limit: 50 };
-    const week: QuerySpec = { grain: 'calls', measures: ['calls'], by: ['caller'], since: weekStart(now), limit: 50 };
-    return { month, week };
-  }, []);
-  const month = useQuery(specs.month);
-  const week = useQuery(specs.week);
+    return { month: monthStart(now), week: weekStart(now) };
+  });
+  const month = useApi<SpendReport>('/admin/v1/spend', { by: 'caller', since: since.month, limit: TOP });
+  const week = useApi<SpendReport>('/admin/v1/spend', { by: 'caller', since: since.week, limit: TOP });
   return (
     <div className="scroll">
       <div className="content">

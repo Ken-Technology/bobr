@@ -25,6 +25,10 @@ const ROWS: Record<string, Record<string, ReturnType<typeof row>[]>> = {
     '2026-11': [row('', '2026-11-01', 50, 2), row('t-acme', '2026-11-01', 300, 7), row('t-globex', '2026-11-22', 150, 4)],
     '2026-10': [],
   },
+  caller: {
+    '2026-11': [row('', '2026-11-01', 20, 2), row('checkout-web', '2026-11-01', 300, 7), row('ana@example.com', '2026-11-22', 180, 4)],
+    '2026-10': [],
+  },
   variant: {
     '2026-11': [row('b', '2026-11-02', 100, 3), row('default', '2026-11-01', 400, 12)],
     '2026-10': [],
@@ -87,7 +91,7 @@ describe('spend', () => {
     await screen.findByText('$500.00');
     const picker = screen.getByRole('group', { name: 'Break down by' });
     expect([...picker.querySelectorAll('button')].map((b) => b.textContent))
-      .toEqual(['Group', 'Operation', 'Model', 'Vendor', 'Tenant', 'Variant']);
+      .toEqual(['Group', 'Operation', 'Model', 'Vendor', 'Tenant', 'Caller', 'Variant']);
 
     await user.click(screen.getByRole('button', { name: 'Variant' }));
     expect(window.location.hash).toBe('#/spend?by=variant');
@@ -112,7 +116,7 @@ describe('spend', () => {
       await screen.findByText('$500.00');
       expect(screen.queryByRole('group', { name: 'Break down by' })).toBeNull();
       const select = screen.getByRole('combobox', { name: 'Break down by' }) as HTMLSelectElement;
-      expect([...select.options].map((o) => o.textContent)).toEqual(['Group', 'Operation', 'Model', 'Vendor', 'Tenant', 'Variant']);
+      expect([...select.options].map((o) => o.textContent)).toEqual(['Group', 'Operation', 'Model', 'Vendor', 'Tenant', 'Caller', 'Variant']);
       expect(select.value).toBe('group');
 
       await user.selectOptions(select, 'Variant');
@@ -146,6 +150,21 @@ describe('spend', () => {
     plot.getBoundingClientRect = () => ({ left: 0, width: 29 * 29, top: 0, height: 236, right: 841, bottom: 236, x: 0, y: 0, toJSON: () => ({}) });
     await user.pointer({ keys: '[MouseLeft]', target: plot, coords: { clientX: 1 * 29 } });
     expect(window.location.hash).toBe('#/spend?by=variant&key=b');
+  });
+
+  it('breaks spend down by caller, with no link to calls', async () => {
+    const { calls, user } = renderWithApp({ routes: [spend], hash: '#/spend' });
+    await screen.findByText('$500.00');
+    await user.click(screen.getByRole('button', { name: 'Caller' }));
+    expect(window.location.hash).toBe('#/spend?by=caller');
+    const web = (await screen.findByRole('button', { name: 'checkout-web' })).closest('.tr')!;
+    expect(web.textContent).toContain('$300.00');
+    expect(screen.getByRole('button', { name: 'ana@example.com' }).closest('.tr')!.textContent).toContain('$180.00');
+    expect(calls.some((c) => c.path === '/admin/v1/spend' && c.query.get('by') === 'caller')).toBe(true);
+    expect(screen.getByText('Caller', { selector: '.th span' })).toBeTruthy();
+    expect(screen.getByText('No caller')).toBeTruthy();                     // calls with no caller
+    // The calls screen has no caller filter: a caller row keeps its key button and links nowhere.
+    expect(web.querySelector('a')).toBeNull();
   });
 
   it('shows a past month with no projection', async () => {
