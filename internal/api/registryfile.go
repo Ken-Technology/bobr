@@ -168,7 +168,15 @@ func (a *API) applyRegistry(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if !dryRun {
-		if _, changes, err = a.p.Store.PutMany(r.Context(), puts); err != nil {
+		// Two or more changed objects form one change set, so history shows the file as one entry. A set holds at
+		// most core.MaxChangeSetWrites writes; a bigger file still applies whole, in one transaction, with no set.
+		if len(puts) <= core.MaxChangeSetWrites {
+			_, _, changes, err = core.PutSet(r.Context(), a.p.Store,
+				core.ChangeSetInput{Note: reason, Actor: p.Name, ActorKind: p.Kind, OnBehalfOf: onBehalfOf}, puts)
+		} else {
+			_, changes, err = a.p.Store.PutMany(r.Context(), puts)
+		}
+		if err != nil {
 			a.writeStoreError(w, FormatAdmin, err)
 			return
 		}

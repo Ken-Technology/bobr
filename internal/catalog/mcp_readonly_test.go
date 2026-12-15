@@ -36,6 +36,8 @@ var walkValues = map[string]any{
 // walkExtra are the optional arguments a command needs to build: one of a set, or a flag another one needs.
 var walkExtra = map[string]catalog.Values{
 	"audit origin":    {"at": "2025-03-01T10:00:00Z"},
+	"audit set":       {"set-id": "1"},
+	"audit write-set": {"file": `{"writes": [{"kind": "group", "name": "x", "spec": {}}]}`},
 	"budget recount":  {"reason": "r"},
 	"cache purge":     {"all": true},
 	"channel set":     {"url": "https://h.example/x"},
@@ -49,6 +51,7 @@ var walkExtra = map[string]catalog.Values{
 	"prompt run":      {"op": "x"},
 	"prompt set":      {"text": "hi"},
 	"query":           {"measure": "calls"},
+	"quota set":       {"caller": []string{"ci-bot"}},
 	"score add":       {"call": "c1"},
 	"score list":      {"call": "c1"},
 	"set":             {"patch": "{}"},

@@ -5,11 +5,14 @@
 // Nothing in src/fixtures reaches the production bundle.
 import type { ApiRequest, Transport } from '../api/client';
 
+// FixtureReply is a route's answer: body is sent as JSON; text, when set, is the body as it is (a
+// YAML or CSV answer).
+export interface FixtureReply { status?: number; body?: unknown; text?: string }
+
 export interface FixtureRoute {
   method: string; // "GET"
   path: string | RegExp; // the exact path, or a pattern tested against it
-  reply: (req: ApiRequest, match: RegExpMatchArray | null) =>
-    { status?: number; body?: unknown } | Promise<{ status?: number; body?: unknown }>;
+  reply: (req: ApiRequest, match: RegExpMatchArray | null) => FixtureReply | Promise<FixtureReply>;
 }
 
 // fixtureTransport answers each request from the first route that matches it; no match is a 404.
@@ -25,7 +28,7 @@ export function fixtureTransport(routes: FixtureRoute[]): Transport {
         if (!match) continue;
       }
       const out = await r.reply(req, match);
-      return { status: out.status ?? 200, body: out.body === undefined ? '' : JSON.stringify(out.body) };
+      return { status: out.status ?? 200, body: out.text ?? (out.body === undefined ? '' : JSON.stringify(out.body)) };
     }
     return {
       status: 404,

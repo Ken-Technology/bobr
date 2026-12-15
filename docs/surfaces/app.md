@@ -40,7 +40,7 @@ The footer of the sidebar shows who you are and your role, the light or dark the
 
 ## The screens
 
-The sidebar lists five sections, Spend, Operations, Models, Evals and Calls, with Settings as the fixed link at its foot. Each section opens on a header with its tabs, and a tab with parts of its own shows them as a second row under the header. Every screen reads with the role `read`; on Keys and agents, only an admin sees which callers are API keys and agents.
+The sidebar lists five sections, Spend, Operations, Models, Evals and Calls, with Settings as the fixed link at its foot; Settings' tabs end with Export. Each section opens on a header with its tabs, and a tab with parts of its own shows them as a second row under the header. Every screen reads with the role `read`; on Keys and agents, only an admin sees which callers are API keys and agents.
 
 | Section > tab | What it shows | What you can do there |
 | -- | -- | -- |
@@ -51,7 +51,7 @@ The sidebar lists five sections, Spend, Operations, Models, Evals and Calls, wit
 | Operations > Operations | every operation, by group, with its model, thinking level and A/B tests | open one: its model, thinking level, variants, overrides, privacy and picks, its route, and its changes; add an operation, edit one or its group, revert a change |
 | Operations > Prompts | every prompt in folders by name, with its labels, newest version, bindings and last 7 days of calls | open one: its versions, a diff of any two, its labels and bindings; move, promote or remove a label; edit a prompt and try it in the playground |
 | Operations > Experiments | the A/B experiments | open one: its results by phase; ramp, stop or conclude it |
-| Models > Models | every model, with its price: its own, else what its route vendors bill (also when each has its own), as a range when they differ | open one: its price and where it comes from (its own, else the first route vendor with one), its thinking levels with how many operations use each, its route with the price each vendor bills and each route vendor's live load next to its limits, its capabilities, the catalog's facts for the identity it names, the operations that run it, its last 7 days of calls and spend, and its history; edit it |
+| Models > Models | every model, with its price: its own, else what its route vendors bill (also when each has its own), as a range when they differ; a price the plan pays reads Included | open one: its price and where it comes from (its own, else the first route vendor with one), its thinking levels with how many operations use each, its route with the price each vendor bills and each route vendor's live load next to its limits, its capabilities, the catalog's facts for the identity it names, the operations that run it, its last 7 days of calls and spend, and its history; edit it |
 | Models > Vendors | each vendor's base URL and the secret its key comes from; header values are never shown | open one: how bobr connects to it, the limits and live load of every model that routes to it with its holds, the models it lists (new and gone ones marked), how its prices are set, and its history; edit a vendor and its privacy, from the list or its page |
 | Models > Catalog | three parts: Identities, every model identity bobr knows and what each vendor offers it for; Families; and Review, the review queue ([The catalog](../catalog.md)) | follow, move and revert a family; accept or reject a review item |
 | Models > Capacity | the members of every pool tier with what bobr learned of their limits, by model or by vendor, and the billing holds in force ([Capacity](../capacity.md)) | nothing: it only reads |
@@ -66,6 +66,7 @@ The sidebar lists five sections, Spend, Operations, Models, Evals and Calls, wit
 | Settings > Access | the members, each an email or anyone at a domain, with their roles; on a server that signs in with keys only, a note that the members apply once single sign-on is set up. API keys and connected agents stay under Spend > Keys and agents | an admin edits the members, in the same editor as the settings |
 | Settings > Notifications | two parts: Alert rules, the project's alerts and their state; and Channels, where notifications go (moved here from Observability) | open an alert: its rule, a 24-hour chart against its threshold and its events; mute, disable or edit it. Send a test to a channel; an admin adds, edits and deletes channels |
 | Settings > Integrations | two parts: Exporters, where bobr sends each call as spans, with each exporter's health today; and Ingest, what apps that skip the gateway send it | send a test to an exporter; an admin adds, edits and deletes them and sets the trace link |
+| Settings > Export | what the project's registry holds, kind by kind | download it as the YAML file `bobr export` writes |
 
 Two old addresses redirect: `#/agents` opens Spend > Keys and agents > Connect an agent (`#/keys/connect`), and `#/observability/channels` opens Settings > Notifications > Channels (`#/channels`). Every other address stays where it was.
 

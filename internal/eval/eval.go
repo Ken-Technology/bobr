@@ -106,6 +106,22 @@ var errNotBound = errors.New("the eval service is not bound")
 // (describeCandidates), writes the run and hands a server run to the executor. Every refusal wraps
 // core.ErrInvalid and names what is wrong.
 func (s *Service) Start(ctx context.Context, p core.Principal, in core.StartRun) (*core.EvalRun, error) {
+	run, err := s.prepare(ctx, p, in, false)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.store.CreateRun(ctx, run); err != nil {
+		return nil, err
+	}
+	if run.Executor == core.ExecutorServer && run.Status == core.RunRunning {
+		s.exec.add(run.Project, run.ID)
+	}
+	return run, nil
+}
+
+// prepare builds the run Start writes for in: every check, the start checks and what each candidate runs. With
+// dryRun the start checks write nothing (Exec.DryRun). Every refusal is Start's.
+func (s *Service) prepare(ctx context.Context, p core.Principal, in core.StartRun, dryRun bool) (*core.EvalRun, error) {
 	a := s.API()
 	if a == nil {
 		return nil, errNotBound
@@ -269,7 +285,7 @@ func (s *Service) Start(ctx context.Context, p core.Principal, in core.StartRun)
 	if suite != nil {
 		run.Dataset = dataset
 	}
-	x := &Exec{Run: run, Svc: s, Caller: a, Files: in.Files}
+	x := &Exec{Run: run, Svc: s, Caller: a, Files: in.Files, DryRun: dryRun}
 	for _, check := range startChecks {
 		if err := check(ctx, x, p); err != nil {
 			return nil, err
@@ -277,12 +293,6 @@ func (s *Service) Start(ctx context.Context, p core.Principal, in core.StartRun)
 	}
 	x.Files = nil
 	s.describeCandidates(ctx, x)
-	if err := s.store.CreateRun(ctx, run); err != nil {
-		return nil, err
-	}
-	if run.Executor == core.ExecutorServer && run.Status == core.RunRunning {
-		s.exec.add(run.Project, run.ID)
-	}
 	return run, nil
 }
 
@@ -509,6 +519,7 @@ type Exec struct {
 	Svc    *Service
 	Caller Caller
 	Files  map[string]string // the text of the files the start request sent, by name; nil after Start
+	DryRun bool              // a preview (Service.Preview): the start checks write nothing
 
 	mu       sync.Mutex
 	finished []Outcome

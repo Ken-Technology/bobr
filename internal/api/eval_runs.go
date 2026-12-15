@@ -104,9 +104,16 @@ func (a *API) listRuns(w http.ResponseWriter, r *http.Request) {
 	}{runs, next})
 }
 
+// startRun serves POST /admin/v1/eval/runs: it starts a run, or with dry_run=true answers what the run would be
+// (previewRun) and starts nothing.
 func (a *API) startRun(w http.ResponseWriter, r *http.Request) {
 	if a.p.Evals == nil {
 		a.notBuilt(w, r)
+		return
+	}
+	dryRun, err := queryBool(r, "dry_run")
+	if err != nil {
+		adminBadRequest(w, err.Error())
 		return
 	}
 	var in core.StartRun
@@ -115,6 +122,10 @@ func (a *API) startRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := principal(r)
+	if dryRun {
+		a.previewRun(w, r, p, in)
+		return
+	}
 	run, err := a.p.Evals.Start(r.Context(), p, in)
 	if err != nil {
 		a.writeEvalError(w, err)

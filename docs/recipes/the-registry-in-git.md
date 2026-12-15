@@ -19,7 +19,7 @@ scripts/demo.sh up &&
 
 ## 1. Export the registry
 
-`bobr export` prints the whole registry as YAML, one document per object, each with its `kind`, `name` and `spec`. Vendor keys are not in it: a vendor names its key by `key_ref`, so the file is safe to commit. In your repo you would write it to `registry.yaml`; here it goes to a temp folder, so the checkout stays clean:
+`bobr export` prints the whole registry as YAML, one document per object, each with its `kind`, `name` and `spec`. The app's Settings > Export downloads the same file. Vendor keys are not in it: a vendor names its key by `key_ref`, so the file is safe to commit. In your repo you would write it to `registry.yaml`; here it goes to a temp folder, so the checkout stays clean:
 
 ```sh test
 export REGISTRY="$(mktemp -d)/registry.yaml"
@@ -41,7 +41,7 @@ kind: operation	name: support.triage
 
 ## 2. Apply it back: no change
 
-Applying a file writes each object whose spec differs, one change per object, all in one transaction. The file is what bobr has, so the dry run finds nothing to write:
+Applying a file writes each object whose spec differs, one change per object, all in one transaction. When two or more objects change, their changes form one change set, so history shows the file as one entry ([Change sets](../concepts/roles-and-the-audit-trail.md#change-sets)). The file is what bobr has, so the dry run finds nothing to write:
 
 ```sh test
 bobr apply "$REGISTRY" --dry-run --reason "check the export"
