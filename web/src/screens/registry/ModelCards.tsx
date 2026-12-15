@@ -2,20 +2,19 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The model page's cards that read beyond the model itself: the thinking levels and who uses each,
-// the catalog's facts, and the operations that run the model.
-import type { ReactNode } from 'react';
+// the catalog's facts, and every place that names the model.
+import type { ReactElement, ReactNode } from 'react';
 import { ApiError } from '../../api/client';
 import type { ThinkingLevel } from '../../api/types';
 import { count } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
-import { href } from '../../shell/route';
 import { filterHref } from '../../ui/filter';
 import { Button, Card, CardHeader } from '../../ui/kit';
+import { WhereUsed } from '../../ui/WhereUsed';
 import { identityHref } from '../catalog/catalog';
 import { Facts } from '../catalog/Identity';
 import type { CatalogModelDetail } from '../catalog/types';
 import { effectiveSettings, modelsRun, type OpView, opView, type Registry, THINKING_LADDER } from './registry';
-import { FROM_LABEL } from './Settings';
 
 const LEVEL_WORD: Record<string, string> = { none: 'None', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', max: 'Max' };
 const ops = (n: number) => (n === 0 ? 'None' : n === 1 ? '1 operation' : `${count(n)} operations`);
@@ -123,26 +122,12 @@ export function CatalogFactsCard({ id, detail }: { id: string | undefined; detai
   );
 }
 
-// ModelUsedBy lists the operations that run the model, and where each gets it from.
-export function ModelUsedBy({ r, name }: { r: Registry; name: string }) {
-  const runs = users(r, name);
+// ModelUsedBy is the model page's Used by card: every place that names the model, from the server. action goes
+// on the card's right.
+export function ModelUsedBy({ name, action }: { name: string; action?: ReactNode }): ReactElement {
   return (
-    <Card className="rg-gap">
-      <CardHeader title="Used by" />
-      {runs.length ? (
-        <div className="rg-rows">
-          {runs.map((v) => (
-            <div key={v.name} className="rg-tr rg-user">
-              <a className="mono rg-name" href={href('operations', v.name)}>{v.name}</a>
-              <span className="muted">
-                {v.settings.model?.value === name ? (FROM_LABEL[v.settings.model.source] ?? '') : 'in an A/B variant'}
-              </span>
-            </div>
-          ))}
-        </div>
-      ) : (
-        <p className="rg-note">No operation runs this model.</p>
-      )}
-    </Card>
+    <div className="rg-gap">
+      <WhereUsed kind="model" name={name} action={action} />
+    </div>
   );
 }

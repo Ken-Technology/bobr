@@ -1,9 +1,11 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// The judges list and one judge's page: the status of each version and, for its newest
-// calibration, kappa per criterion against the rubric's bar, the confusion matrix, the bias checks,
-// the people's own agreement and the drift. The screen only reads; the CLI and MCP calibrate.
+// The judges list and one judge's page. The page leads with whether the judge's scores count and why,
+// then what it judges, where it disagreed with people and its recent verdicts; under "The numbers" it
+// shows the status of each version and, for its newest calibration, kappa per criterion against the bar,
+// the confusion matrix, the bias checks, the people's own agreement and the drift. The screen only reads;
+// the CLI and MCP calibrate.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import { count, dateShort, percent } from '../../lib/format';
@@ -11,10 +13,14 @@ import { useApi } from '../../lib/useApi';
 import { href } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
 import { Card, CardHeader, EmptyState, ErrorState, PageHeader, Pill, Status } from '../../ui/kit';
+import { JudgeDisagreements } from './JudgeDisagreements';
+import { JudgeTrustCard } from './JudgeTrust';
+import { JudgeRecentVerdicts } from './JudgeVerdicts';
+import { JudgeWhatCard } from './JudgeWhat';
 import {
   type Bar, barOf, belowBar, type Calibration, type CalibrationAnswer, choiceOrder, type CriterionMetrics, type DriftPoint, driftPoints,
-  fewestLabels, fmtKappa, type JudgeObject, type JudgeSpec, type JudgeStatus, lowestBound, type RubricObject, type RubricSpec,
-  statusTone, versionStatuses,
+  fewestLabels, fmtKappa, type JudgeObject, type JudgeOverview, type JudgeSpec, type JudgeStatus, lowestBound, type RubricObject,
+  type RubricSpec, statusTone, versionStatuses,
 } from './judges';
 
 // The list reads at most this many calibrations at once; a row past it shows "-".
@@ -23,6 +29,7 @@ const MAX_READS = 50;
 const LENGTH_FLAG = 0.2;
 
 const calPath = (name: string) => `/admin/v1/eval/judges/${encodeURIComponent(name)}/calibration`;
+const overviewPath = (name: string) => `/admin/v1/eval/judges/${encodeURIComponent(name)}`;
 const rubricPath = (name: string) => `/admin/v1/objects/rubric/${encodeURIComponent(name)}`;
 const pct = (n: number | null | undefined) => (n === null || n === undefined ? '-' : percent(n));
 const plural = (n: number, one: string) => `${count(n)} ${n === 1 ? one : `${one}s`}`;
@@ -341,7 +348,7 @@ function Check({ label, hint, value, status }: { label: string; hint: string; va
 
 const NOT_COMPUTED = { tone: 'none', text: 'not computed' } as const;
 
-function Bias({ c, spec }: { c: Calibration; spec: JudgeSpec }) {
+function Bias({ c, kind }: { c: Calibration; kind: string }) {
   const b = c.metrics.bias;
   const diff = b?.length_corr_diff;
   const family = b?.same_family;
@@ -360,7 +367,7 @@ function Bias({ c, spec }: { c: Calibration; spec: JudgeSpec }) {
         hint="A judge may favor outputs of its own family"
         status={family === null || family === undefined ? NOT_COMPUTED : family ? { tone: 'warn', text: 'yes' } : { tone: 'ok', text: 'no' }}
       />
-      {spec.kind === 'pairwise' && (
+      {kind === 'pairwise' && (
         <Check
           label="Position flips"
           hint="The share of pairs whose answer changed when the two outputs swapped places"
@@ -473,67 +480,67 @@ function Drift({ points, bar }: { points: DriftPoint[]; bar: Bar }) {
   );
 }
 
-function NotCalibrated({ name, spec }: { name: string; spec: JudgeSpec }) {
+// NotCalibrated stands in for the numbers while the judge has no calibration: why, and what to do.
+function NotCalibrated({ overview }: { overview: JudgeOverview }) {
+  const { judge: name, what } = overview;
   return (
     <Card>
       <CardHeader title="Calibration" />
-      {spec.runner ? (
+      {what.runner ? (
         <EmptyState title="Not run">
           This version runs no runner judge: a run or calibration that uses it is refused. Name a <code className="mono">model</code> or
           a <code className="mono">panel</code> to calibrate it.
         </EmptyState>
+      ) : what.kind === 'pairwise' ? (
+        <EmptyState title="No numbers">A judge that compares two answers is not calibrated yet, so it has no numbers to show.</EmptyState>
       ) : (
         <EmptyState title="Not calibrated yet">
-          Label outputs in <a className="link" href={href('labels')}>Labels</a>, then run <code className="mono jg-nw">bobr judge calibrate {name}</code>.
+          Label outputs in <a className="link" href={href('labels', what.rubric)}>Labels</a>, then run <code className="mono jg-nw">bobr judge calibrate {name}</code>.
         </EmptyState>
       )}
     </Card>
   );
 }
 
+// JudgePage reads one route, the judge's overview, which carries its calibration answer, its kind and what
+// answers for it, and its rubric's questions and bar.
 export function JudgePage({ name }: { name: string }) {
-  const obj = useApi<JudgeObject>(`/admin/v1/objects/judge/${encodeURIComponent(name)}`);
-  const cal = useApi<CalibrationAnswer>(calPath(name));
-  const rubricName = obj.data?.spec.rubric;
-  const rubric = useApi<RubricObject>(rubricName ? rubricPath(rubricName) : null);
-  const retry = () => {
-    obj.reload();
-    cal.reload();
-    rubric.reload();
-  };
-
-  const a = cal.data;
-  const spec = obj.data?.spec;
+  const { data: o, error, reload } = useApi<JudgeOverview>(overviewPath(name));
   // Every state sits in the scroll content, as the other pages', so a missing judge or an error
   // shows at the top.
   let body;
-  if (obj.error instanceof ApiError && obj.error.status === 404) {
+  if (error instanceof ApiError && error.status === 404) {
     body = <EmptyState title={`No judge named ${name}`} action={<a className="link" href={href('judges')}>All judges</a>} />;
-  } else if (obj.error || cal.error) {
-    body = <ErrorState error={obj.error ?? cal.error} onRetry={retry} />;
-  } else if (!a || !spec || rubric.loading) {
+  } else if (error) {
+    body = <ErrorState error={error} onRetry={reload} />;
+  } else if (!o) {
     body = null;
   } else {
-    const rub = rubric.data?.spec;
-    const bar = barOf(rub);
+    const a = o.calibration;
     const c = a.calibration;
+    const bar: Bar = { min_labels: o.trust.min_labels, min_kappa: o.trust.min_kappa, double_label_share: 0 };
+    // Agreement and Confusion read only the rubric's criteria: their questions and choice order.
+    const rubric: RubricSpec = { criteria: o.what.criteria };
     body = (
       <>
-        {rubric.error !== undefined && (
-          <p className="jg-note">{`The rubric ${spec.rubric} could not be read, so the bar shows its defaults.`}</p>
-        )}
+        <JudgeTrustCard overview={o} onChanged={reload} />
+        <JudgeWhatCard overview={o} />
+        {/* Keyed by the newest calibration, so a new one reads its disagreements again. */}
+        <JudgeDisagreements key={o.trust.calibrated_at ?? 'none'} overview={o} />
+        <JudgeRecentVerdicts overview={o} />
+        <h2 className="jg-h2">The numbers</h2>
         <Versions answer={a} />
         {c ? (
           <>
-            <Agreement c={c} rubric={rub} bar={bar} />
-            {c.metrics.criteria.map((m) => <Confusion key={m.criterion} m={m} rubric={rub} />)}
-            <Bias c={c} spec={spec} />
+            <Agreement c={c} rubric={rubric} bar={bar} />
+            {c.metrics.criteria.map((m) => <Confusion key={m.criterion} m={m} rubric={rubric} />)}
+            <Bias c={c} kind={o.what.kind} />
             <People c={c} />
             <Dev c={c} />
             <Drift points={driftPoints(a)} bar={bar} />
           </>
         ) : (
-          <NotCalibrated name={name} spec={spec} />
+          <NotCalibrated overview={o} />
         )}
       </>
     );
@@ -544,11 +551,9 @@ export function JudgePage({ name }: { name: string }) {
         icon="scale"
         crumbs={[{ label: 'Judges', href: href('judges') }]}
         title={name}
-        actions={a && !obj.error && (
+        actions={o && !error && (
           <span className="jg-hs">
-            <span className="mono muted">v{a.version}</span>
-            <StatusPill status={a.status} />
-            {a.reason && <span className="muted jg-ell hide-phone">{a.reason}</span>}
+            <span className="mono muted">v{o.version}</span>
           </span>
         )}
       />

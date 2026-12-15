@@ -2,22 +2,21 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import type { APIKey } from '../../api/types';
-import type { QueryResult } from '../analytics/analytics';
+import type { APIKey, SpendReport } from '../../api/types';
 import { byCaller, kindOf, monthStart, revokedOf, spendersOf, weekStart } from './spenders';
 
 const key = (name: string, role: APIKey['role'], revoked = false): APIKey =>
   ({ id: `k-${name}`, project: 'p', name, role, prefix: 'bobr_x', created_at: '2026-11-01T00:00:00Z', ...(revoked ? { revoked_at: '2026-12-01T00:00:00Z' } : {}) });
-const result = (rows: [string, ...number[]][], measures: string[]): QueryResult => ({
-  columns: [{ name: 'caller', kind: 'key' }, ...measures.map((m) => ({ name: m, kind: 'measure' as const }))],
-  rows: rows.map(([k, ...v]) => ({ keys: [k], values: v })),
-  totals: { keys: [], values: [] }, filters: [],
-} as unknown as QueryResult);
+// report is a by-caller spend answer; '_other' stands for the row that sums the callers past the limit.
+const report = (rows: [string, number, number][]): SpendReport => ({
+  rows: rows.map(([k, cost_usd, calls]) => ({ key: k === '_other' ? '' : k, ...(k === '_other' ? { others: true } : {}), calls, cost_usd })),
+  total: { calls: 0, cost_usd: 0 },
+} as unknown as SpendReport);
 
 describe('spenders', () => {
   const keys = [key('checkout-web', 'call'), key('support-bot', 'change'), key('old-ingest', 'call', true)];
-  const month = result([['checkout-web', 12.5, 400], ['ana@example.com', 3, 20], ['old-ingest', 1, 5]], ['cost_usd', 'calls']);
-  const week = result([['checkout-web', 90], ['ana@example.com', 4]], ['calls']);
+  const month = report([['checkout-web', 12.5, 400], ['ana@example.com', 3, 20], ['old-ingest', 1, 5]]);
+  const week = report([['checkout-web', 2, 90], ['ana@example.com', 0.5, 4]]);
 
   it('makes a call key an API key and any other key an agent', () => {
     expect([kindOf(key('a', 'call')), kindOf(key('b', 'read')), kindOf(key('c', 'change')), kindOf(key('d', 'admin'))]).toEqual(['key', 'agent', 'agent', 'agent']);
@@ -46,23 +45,23 @@ describe('spenders', () => {
   });
 
   it('does not know the spend of a key folded into the others row', () => {
-    const folded = result([['checkout-web', 12.5, 400], ['_other', 9, 70]], ['cost_usd', 'calls']);
+    const folded = report([['checkout-web', 12.5, 400], ['_other', 9, 70]]);
     expect(byCaller(folded, 'cost_usd').folded).toBe(true);
     expect(spendersOf(keys, folded, undefined).find((r) => r.name === 'support-bot')?.month_usd).toBeUndefined();
-    // The others row is not a person.
-    expect(spendersOf(keys, folded, undefined).map((r) => r.name)).not.toContain('_other');
+    // The others row is not a person, and neither is its empty key.
+    expect(spendersOf(keys, folded, undefined).map((r) => r.name)).not.toContain('');
   });
 
-  it('knows nothing without an answer, and reads a measure the answer lacks as not known', () => {
+  it('knows nothing without an answer', () => {
     expect(byCaller(undefined, 'cost_usd').of('checkout-web')).toBeUndefined();
-    expect(byCaller(week, 'cost_usd').of('checkout-web')).toBeUndefined();
+    expect(byCaller(week, 'calls').of('checkout-web')).toBe(90);
     expect(spendersOf(keys, undefined, undefined).map((r) => [r.name, r.month_usd, r.calls_7d])).toEqual([
       ['checkout-web', undefined, undefined], ['support-bot', undefined, undefined],
     ]);
   });
 
-  it('reads a null value as 0 and skips calls with no caller', () => {
-    const odd = result([['', 2, 3], ['checkout-web', null as unknown as number, 1]], ['cost_usd', 'calls']);
+  it('skips calls with no caller', () => {
+    const odd = report([['', 2, 3], ['checkout-web', 0, 1]]);
     expect(byCaller(odd, 'cost_usd').of('checkout-web')).toBe(0);
     expect(spendersOf(undefined, odd, undefined).map((r) => r.name)).toEqual(['checkout-web']);
   });

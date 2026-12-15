@@ -17,6 +17,7 @@ import {
   judgesOf,
   lastDone,
   type PairedDiff,
+  plural,
   recorded,
   runStatus,
   seesHoldout,
@@ -232,5 +233,14 @@ describe('the gate and the numbers a run recorded', () => {
     expect(recorded(0, false)).toBe(true);
     expect(recorded(0.2, true)).toBe(true);
     expect(recorded(null, false)).toBe(false);
+  });
+});
+
+describe('plural', () => {
+  it('writes a count and its noun', () => {
+    expect(plural(1, 'repeat')).toBe('1 repeat');
+    expect(plural(34, 'case')).toBe('34 cases');
+    expect(plural(2, 'loss', 'losses')).toBe('2 losses');
+    expect(plural(1200, 'case')).toBe('1,200 cases');
   });
 });

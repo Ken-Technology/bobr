@@ -1,15 +1,15 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, within } from '@testing-library/react';
 import type { FixtureRoute } from '../../fixtures/transport';
+import { money } from '../../lib/format';
 import { renderSettled } from '../../test/render';
-import type { QueryResult } from '../analytics/analytics';
-import { analyticsFixtures } from '../analytics/fixtures';
+import { fixtures as spendFixtures } from '../spend/fixtures';
 import { keyFixtures } from './fixtures';
 
-const routes = () => [...keyFixtures(), ...analyticsFixtures()];
+const routes = () => [...keyFixtures(), ...spendFixtures];
 const table = () => screen.getByRole('table', { name: 'Keys and agents' });
 // names are the rows' names, top to bottom; the first cell of a row is its header.
 const names = () => within(table()).queryAllByRole('rowheader').map((h) => h.querySelector('.mono')?.textContent);
@@ -25,21 +25,26 @@ const me = (role: string): FixtureRoute => ({
   method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role } }),
 });
 
-// answer is a by-caller answer of the given rows, for whichever spec asks.
+// spendRow is a by-caller row; '_other' stands for the row that sums the callers past the limit.
+const spendRow = (key: string, cost_usd: number, calls: number) => ({
+  key: key === '_other' ? '' : key, ...(key === '_other' ? { others: true } : {}), calls, cost_usd,
+  wasted_cost_usd: 0, unpriced_calls: 0, input_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0,
+  cache_write_long_tokens: 0, reasoning_tokens: 0, output_tokens: 0, errors: 0,
+});
+// answer is a by-caller spend answer of the given rows, for both reads.
 const answer = (rows: [string, number, number][]): FixtureRoute => ({
-  method: 'POST', path: '/admin/v1/query',
-  reply: (req) => {
-    const spec = JSON.parse(req.body ?? '{}') as { measures: string[] };
-    const body: QueryResult = {
-      columns: [{ name: 'caller', kind: 'key' }, ...spec.measures.map((m) => ({ name: m, kind: 'measure' as const }))],
-      rows: rows.map(([k, cost, calls]) => ({ keys: [k], values: spec.measures.map((m) => (m === 'cost_usd' ? cost : calls)) })),
-      totals: { keys: [], values: [] }, filters: [], source: 'raw', approximate: false,
-    };
-    return { body };
-  },
+  method: 'GET', path: '/admin/v1/spend',
+  reply: () => ({ body: { rows: rows.map(([k, cost, calls]) => spendRow(k, cost, calls)), total: { calls: 0, cost_usd: 0 } } }),
 });
 
 describe('keys and agents', () => {
+  // The demo spend has rows only for hours gone this month: a fixed clock gives every run the same month.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-15T12:00:00Z'));
+  });
+  afterEach(() => vi.useRealTimers());
+
   it('lists every key and person that can spend, with spend and calls', async () => {
     await renderSettled({ routes: routes(), hash: '#/keys' });
     const rows = within(table()).getAllByRole('row').slice(1).map((r) => r.textContent ?? '');
@@ -68,7 +73,7 @@ describe('keys and agents', () => {
 
     // The line under the table: how many callers spent how much.
     expect(screen.getByText(/^3 callers spent \$[\d,.]+ this month\.$/)).toBeTruthy();
-    expect(screen.queryByText(/top 50/)).toBeNull();
+    expect(screen.queryByText(/top 1,000/)).toBeNull();
     // Never a whole key: "bobr_" and 40 base62 characters.
     expect(document.body.textContent).not.toMatch(/bobr_[A-Za-z0-9]{40}/);
   });
@@ -113,20 +118,13 @@ describe('keys and agents', () => {
     expect(names()).toEqual(['checkout-web']);
   });
 
-  it('asks for this month and the last 7 days by caller', async () => {
+  it('reads this month and the last 7 days of spend by caller', async () => {
     const { calls } = await renderSettled({ routes: routes(), hash: '#/keys' });
-    const asked = calls.filter((c) => c.method === 'POST' && c.path === '/admin/v1/query').map((c) => JSON.parse(c.body ?? '{}') as {
-      grain?: string; by?: string[]; measures?: string[]; since?: string; limit?: number;
-    });
-    expect(asked.some((b) => b.grain === 'calls' && b.by?.[0] === 'caller' && b.measures?.includes('cost_usd') && b.limit === 50
-      && /^\d{4}-\d{2}-01T00:00:00Z$/.test(b.since ?? ''))).toBe(true);
-    const week = asked.find((b) => b.measures?.length === 1 && b.measures[0] === 'calls');
-    expect(week?.by).toEqual(['caller']);
-    expect(week?.limit).toBe(50);
-    expect(Date.now() - Date.parse(week!.since!)).toBeGreaterThan(6 * 86_400_000);
-    expect(Date.now() - Date.parse(week!.since!)).toBeLessThanOrEqual(7 * 86_400_000);
+    expect(calls.filter((c) => c.path === '/admin/v1/query')).toHaveLength(0);
+    const asked = calls.filter((c) => c.method === 'GET' && c.path === '/admin/v1/spend');
     // Asked once each, however often the table draws.
-    expect(asked).toHaveLength(2);
+    expect(asked.map((c) => [c.query.get('by'), c.query.get('limit')])).toEqual([['caller', '1000'], ['caller', '1000']]);
+    expect(asked.map((c) => c.query.get('since')).sort()).toEqual(['2026-12-01T00:00:00Z', '2026-12-09T00:00:00Z']);
   });
 
   it('still revokes a key from its row', async () => {
@@ -171,10 +169,10 @@ describe('keys and agents', () => {
     expect(calls.filter((c) => c.path === '/admin/v1/keys' || c.path === '/admin/v1/changes')).toHaveLength(0);
   });
 
-  it('shows the rows without spend when the query fails, and tries again', async () => {
+  it('shows the rows without spend when spend cannot be read, and tries again', async () => {
     let fail = true;
     const flaky: FixtureRoute = {
-      method: 'POST', path: '/admin/v1/query',
+      method: 'GET', path: '/admin/v1/spend',
       reply: (req, m) => (fail ? { status: 500, body: { error: { code: 'internal', message: 'no spend' } } } : answer([['checkout-web', 4.5, 30]]).reply(req, m)),
     };
     const { user } = await renderSettled({ routes: [flaky, ...keyFixtures()], hash: '#/keys' });
@@ -189,7 +187,7 @@ describe('keys and agents', () => {
   });
 
   it('tells someone who is not an admin when the callers could not be read', async () => {
-    const broken: FixtureRoute = { method: 'POST', path: '/admin/v1/query', reply: () => ({ status: 500, body: { error: { code: 'internal', message: 'no spend' } } }) };
+    const broken: FixtureRoute = { method: 'GET', path: '/admin/v1/spend', reply: () => ({ status: 500, body: { error: { code: 'internal', message: 'no spend' } } }) };
     await renderSettled({ routes: [me('read'), broken, ...keyFixtures()], hash: '#/keys' });
     expect(names()).toEqual([]);
     expect(screen.getByText('Could not read the callers.')).toBeTruthy();
@@ -204,7 +202,7 @@ describe('keys and agents', () => {
     const held = new Promise<void>((r) => { release = r; });
     let fail = false;
     const query: FixtureRoute = {
-      method: 'POST', path: '/admin/v1/query',
+      method: 'GET', path: '/admin/v1/spend',
       reply: async (req, m) => {
         await held;
         return fail ? { status: 500, body: { error: { code: 'internal', message: 'no spend' } } } : answer([]).reply(req, m);
@@ -232,13 +230,46 @@ describe('keys and agents', () => {
     expect(await screen.findByText('No live keys, and nobody made calls this month.')).toBeTruthy();
   });
 
-  it('does not know the spend of a key folded past the top 50, and says so', async () => {
+  it('does not know the spend of a key folded past the top 1,000, and says so', async () => {
     await renderSettled({ routes: [answer([['checkout-web', 40, 300], ['_other', 2, 10]]), ...keyFixtures()], hash: '#/keys' });
     expect(value('checkout-web', 'Spend this month')).toBe('$40.00');
     expect(value('ci-deploy', 'Spend this month')).toBe('–');
-    expect(names()).not.toContain('_other');
-    expect(screen.getByText('Spend of callers past the top 50 is summed into one row.')).toBeTruthy();
+    expect(names()).not.toContain('');
+    expect(screen.getByText('Spend of callers past the top 1,000 is summed into one row.')).toBeTruthy();
     expect(screen.getByText('More than 1 caller spent $42.00 this month.')).toBeTruthy();
+  });
+
+  it('knows the month but not the calls of a key when only the week folded callers', async () => {
+    // The two reads differ by since: the month is whole, the week summed callers past the top 1,000.
+    const byWindow: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/spend',
+      reply: (req, m) => (req.query.get('since') === '2026-12-01T00:00:00Z'
+        ? answer([['checkout-web', 40, 300], ['ana@example.com', 3, 20]])
+        : answer([['checkout-web', 10, 90], ['_other', 1, 5]])).reply(req, m),
+    };
+    await renderSettled({ routes: [byWindow, ...keyFixtures()], hash: '#/keys' });
+    expect(value('checkout-web', 'Calls, 7 days')).toBe('90');
+    expect(value('ana@example.com', 'Spend this month')).toBe('$3.00');
+    expect(value('ana@example.com', 'Calls, 7 days')).toBe('–');
+    expect(value('ci-deploy', 'Spend this month')).toBe('$0.00');
+    expect(value('ci-deploy', 'Calls, 7 days')).toBe('–');
+    expect(screen.getByText('2 callers spent $43.00 this month.')).toBeTruthy();
+    expect(screen.getByText('Spend of callers past the top 1,000 is summed into one row.')).toBeTruthy();
+  });
+
+  it('counts the calls with no caller in the month, and lists no row for them', async () => {
+    await renderSettled({ routes: [answer([['', 5, 10], ['checkout-web', 40, 300]]), ...keyFixtures()], hash: '#/keys' });
+    expect(names()).not.toContain('');
+    expect(screen.getByText('1 caller spent $45.00 this month.')).toBeTruthy();
+    expect(screen.queryByText(/top 1,000/)).toBeNull();
+  });
+
+  it('shows the spend Spend shows for the same caller this month', async () => {
+    await renderSettled({ routes: routes(), hash: '#/keys' });
+    const shown = value('checkout-web', 'Spend this month');
+    const report = (await spendFixtures[0].reply({ method: 'GET', path: '/admin/v1/spend', headers: {},
+      query: new URLSearchParams({ by: 'caller', caller: 'checkout-web', since: '2026-12-01T00:00:00Z' }) }, null)) as { body: { total: { cost_usd: number } } };
+    expect(shown).toBe(money(report.body.total.cost_usd));
   });
 
   it('shows an error when the keys do not load, and tries again', async () => {
