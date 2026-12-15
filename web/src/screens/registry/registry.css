@@ -30,7 +30,9 @@
 .rg .props .rg-flags{justify-content:flex-start}
 .rg .rg-lock{display:inline-flex;color:var(--muted)}
 .rg .rg-op{grid-template-columns:minmax(0,1.3fr) 96px minmax(0,1fr) 72px 64px}
-.rg .rg-model{grid-template-columns:minmax(0,1fr) 110px minmax(0,1.3fr) minmax(0,1fr)}
+.rg .rg-model{grid-template-columns:minmax(0,1fr) 110px minmax(0,1.3fr) minmax(0,1fr) 132px}
+/* The model page's Upstream property: the state, and Open in inbox beside it. */
+.rg .rg-up{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 /* Each row is its own grid, so every width is fixed or a share, never the content's, and the header lines up.
    The Key column holds "secret <name>-key" whole; the actions column has room for Mapping when a vendor is mapped. */
 .rg .rg-priv-l{display:none}

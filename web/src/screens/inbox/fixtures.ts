@@ -4,8 +4,11 @@
 // Invented inbox items for `pnpm demo` and the tests: twelve that need a decision (at least one of most
 // kinds), three bobr applied by itself and one dismissed. Names are the demo registry's.
 import type { ApiRequest } from '../../api/client';
+import type { components } from '../../api/schema';
 import type { FixtureRoute } from '../../fixtures/transport';
 import type { InboxItem } from './types';
+
+type ModelUpstreamState = components['schemas']['ModelUpstreamState'];
 
 const H = 3600e3;
 const ago = (now: Date, hours: number) => new Date(now.getTime() - hours * H).toISOString();
@@ -182,4 +185,23 @@ export function inboxRoutes(seed?: InboxItem[]): FixtureRoute[] {
   ];
 }
 
-export const fixtures: FixtureRoute[] = inboxRoutes();
+// upstreamModels is GET /admin/v1/upstream/models for the demo's models, matching the open inbox items above.
+export function upstreamModels(now: Date): ModelUpstreamState[] {
+  const row = (model: string, over: Partial<ModelUpstreamState> = {}): ModelUpstreamState => ({
+    model, state: 'up_to_date', item_id: '', retires_at: '', newer: '', price: 'follows', price_vendor: 'fake-a', ...over,
+  });
+  return [
+    row('embed-1'),
+    row('included-1', { price: 'set_by_hand', price_vendor: '' }),
+    row('large-1', { state: 'price_changed', item_id: 'price_change:large-1:fake-a:3f9a0c1b2d4e' }),
+    row('mid-1', { state: 'retiring', retires_at: dateIn(now, 31), price: 'set_by_hand', price_vendor: '' }),
+    row('small-1', { state: 'newer_version', item_id: 'new_version:fake-b/small-1-1214:small-1', newer: 'small-1-1214', price_vendor: 'fake-b' }),
+    row('small-2', { price_vendor: 'fake-b' }),
+  ];
+}
+
+export function upstreamModelRoutes(): FixtureRoute[] {
+  return [{ method: 'GET', path: '/admin/v1/upstream/models', reply: () => ({ body: { models: upstreamModels(new Date()) } }) }];
+}
+
+export const fixtures: FixtureRoute[] = [...inboxRoutes(), ...upstreamModelRoutes()];
