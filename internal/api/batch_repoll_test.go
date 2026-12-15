@@ -136,7 +136,7 @@ func TestRepollRoute(t *testing.T) {
 	wantError(t, resp, body, http.StatusNotFound, "not_found", "")
 }
 
-// bobr batch repoll CHUNK --reason R: exit 0 with the chunk's new state; no reason is a usage error; --dry-run
+// bobr batch repoll CHUNK --reason R: exit 0 with the chunk's new state; the note is optional; --dry-run
 // changes nothing.
 func TestRepollCommand(t *testing.T) {
 	srv := servertest.Start(t)
