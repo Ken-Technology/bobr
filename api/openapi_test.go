@@ -880,7 +880,9 @@ func TestOpenAPIResolveQueryMatchesResolveInput(t *testing.T) {
 	typ := reflect.TypeOf(core.ResolveInput{})
 	for i := 0; i < typ.NumField(); i++ {
 		name := typ.Field(i).Name
-		if name == "Project" || name == "Lane" || name == "Override" { // a live call always resolves the sync lane; settings come only in a native call's body
+		// The project and the caller come from the key that asks, never the query; a live call always resolves
+		// the sync lane; settings come only in a native call's body.
+		if name == "Project" || name == "Caller" || name == "Lane" || name == "Override" {
 			continue
 		}
 		param, ok := byField[name]
