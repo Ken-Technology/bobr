@@ -428,7 +428,7 @@ var coreSchemas = map[string]any{
 	"EvalRun": core.EvalRun{}, "RunSpecs": core.RunSpecs{}, "RunJudge": core.RunJudge{}, "EvalResult": core.EvalResult{},
 	"Score": core.Score{}, "RunSummary": core.RunSummary{}, "CandidateSummary": core.CandidateSummary{},
 	"CandidateRan": core.CandidateRan{}, "RunVerdict": core.RunVerdict{}, "VerdictReason": core.VerdictReason{},
-	"RunTested": core.RunTested{}, "RunCheck": core.RunCheck{}, "RunSide": core.RunSide{},
+	"RunTested": core.RunTested{}, "RunCheck": core.RunCheck{}, "RunSide": core.RunSide{}, "EvalRunPreview": core.EvalRunPreview{},
 	"PairedDiff": core.PairedDiff{}, "Flip": core.Flip{}, "PairwiseSummary": core.PairwiseSummary{}, "Funnel": core.Funnel{},
 	"RunCheckResults": core.RunCheckResults{}, "RunCheckRow": core.RunCheckRow{}, "RunCheckSide": core.RunCheckSide{},
 	"RunCasePage": core.RunCasePage{}, "RunCaseCounts": core.RunCaseCounts{}, "RunCaseRow": core.RunCaseRow{},
@@ -866,8 +866,8 @@ func callRoute(op *openapi3.Operation) bool {
 
 // TestOpenAPIDryRun checks that every audited write (a route that takes
 // X-Bobr-Reason) has a dry run, that no other route but the A/B and prompt
-// archive imports has one, and that the writes that are not config changes take
-// neither.
+// archive imports and the eval run start has one, and that the writes that are
+// not config changes take neither.
 func TestOpenAPIDryRun(t *testing.T) {
 	doc := loadDoc(t)
 	// Writes that take a reason but change no config, so they have no dry run.
@@ -881,6 +881,8 @@ func TestOpenAPIDryRun(t *testing.T) {
 		"POST /admin/v1/ab/archive/import": true,
 		// the prompt archive: it appends to the archive, which is not the registry.
 		"POST /admin/v1/prompts/archive/import": true,
+		// an eval run: not config; a preview shows what the run would test and run before it spends anything.
+		"POST /admin/v1/eval/runs": true,
 	}
 	audited := 0
 	for path, item := range doc.Paths.Map() {

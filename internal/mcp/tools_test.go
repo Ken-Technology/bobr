@@ -229,3 +229,36 @@ func TestEvalListRefusesAnotherTenantsRuns(t *testing.T) {
 		}
 	}
 }
+
+// TestEvalStartDryRun checks that eval_start takes dry-run, a boolean, and sends it as the start route's dry_run, so an
+// agent can see what a run would test and run before it spends anything.
+func TestEvalStartDryRun(t *testing.T) {
+	s := mcp.New(catalog.All(), "test")
+	byName := map[string]mcp.Tool{}
+	for _, tool := range s.Tools() {
+		byName[tool.Name] = tool
+	}
+	tool, ok := byName["eval_start"]
+	if !ok {
+		t.Fatal("no tool eval_start")
+	}
+	raw, err := json.Marshal(tool.InputSchema)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var schema struct {
+		Properties map[string]struct {
+			Type string `json:"type"`
+		} `json:"properties"`
+	}
+	if err := json.Unmarshal(raw, &schema); err != nil || schema.Properties["dry-run"].Type != "boolean" {
+		t.Fatalf("eval_start's dry-run: %s (%v), want a boolean", raw, err)
+	}
+	d := &mcpFakeDoer{status: 200, body: `{"run":{"id":""},"tested":{},"items":0}`}
+	if isErr, text := toolCall(t, s, d, "eval_start", map[string]any{"suite": "smoke", "candidate": []any{"stable"}, "dry-run": true}); isErr {
+		t.Fatalf("eval_start with dry-run: %s", text)
+	}
+	if len(d.got) != 1 || d.got[0].Method != "POST" || d.got[0].Path != "/admin/v1/eval/runs" || d.got[0].Query.Get("dry_run") != "true" {
+		t.Fatalf("eval_start with dry-run sent %+v, want POST /admin/v1/eval/runs?dry_run=true", d.got)
+	}
+}

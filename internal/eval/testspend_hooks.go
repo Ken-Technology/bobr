@@ -32,7 +32,8 @@ func serverPrincipal(p core.Principal) bool { return p.Kind == "key" && p.Name =
 // testSpendStart sets the run's cap (the one Start chose: asked, else the suite's, else the project's
 // run cap), opens its counter with it, and creates the run paused until the next UTC midnight when
 // the day's test spend has reached the daily cap. The server's own runs take the smaller of their cap
-// and the run cap; anyone else needs role admin for a cap above the run cap.
+// and the run cap; anyone else needs role admin for a cap above the run cap. A preview (x.DryRun) opens
+// no counter; it still sets the cap and the pause.
 func testSpendStart(ctx context.Context, x *Exec, p core.Principal) error {
 	s, run := x.Svc, x.Run
 	tests, err := s.TestSettings(ctx, run.Project)
@@ -51,8 +52,10 @@ func testSpendStart(ctx context.Context, x *Exec, p core.Principal) error {
 		return core.Errorf(core.ErrForbidden, "a cap above tests.run_cap_usd (%s) needs the admin role", strconv.FormatFloat(runCap, 'f', -1, 64))
 	}
 	run.CapUSD = capUSD
-	if err := s.store.OpenTestRun(ctx, run.Project, run.ID, capUSD); err != nil {
-		return err
+	if !x.DryRun {
+		if err := s.store.OpenTestRun(ctx, run.Project, run.ID, capUSD); err != nil {
+			return err
+		}
 	}
 	now := s.clock.Now().UTC()
 	spent, reserved, err := s.store.DaySpent(ctx, run.Project, now)
