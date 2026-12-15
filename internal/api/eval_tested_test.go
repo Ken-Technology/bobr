@@ -4,7 +4,9 @@
 package api_test
 
 import (
+	"context"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -35,4 +37,28 @@ func TestGetRunTested(t *testing.T) {
 		got.Sides[1].Candidate != "variant:default" || got.Sides[1].Role != core.SideCandidate || got.Sides[1].Kind != core.CandidateVariant {
 		t.Errorf("sides %+v", got.Sides)
 	}
+}
+
+// TestGetRunTestedDeletedDataset: a run whose dataset was deleted since still answers what it tested, with no
+// dataset_cases; the rest of the answer, and the run itself, are as before.
+func TestGetRunTestedDeletedDataset(t *testing.T) {
+	e := rtEnv(t, 3)
+	run := e.Run(t, core.StartRun{Suite: "smoke", Candidates: []string{"stable", "variant:default"}})
+	if _, err := e.Srv.Store.DeleteDataset(context.Background(), e.Srv.Project, "gold",
+		core.Audit{Reason: "test", Actor: "admin", ActorKind: "key"}, false); err != nil {
+		t.Fatal(err)
+	}
+	resp, body := e.Srv.Do(t, "GET", "/admin/v1/eval/runs/"+run.ID, "")
+	dsWant(t, "get", resp, body, http.StatusOK, `"tested":{`, `"status":"done"`)
+	if strings.Contains(string(body), `"dataset_cases"`) {
+		t.Errorf("a deleted dataset still answers dataset_cases: %s", body)
+	}
+	got := dsDecode[core.EvalRunDetail](t, body)
+	if got.ID != run.ID || got.Tested == nil || got.Tested.Dataset != "gold" || got.Tested.Cases != 3 ||
+		got.Tested.DatasetCases != nil || len(got.Tested.Checks) != 1 || len(got.Tested.Sides) != 2 {
+		t.Errorf("a run of a deleted dataset: %+v", got.Tested)
+	}
+
+	resp, body = e.Srv.Do(t, "GET", "/admin/v1/eval/runs/not-a-uuid", "")
+	dsWant(t, "get an id that is not a UUID", resp, body, http.StatusNotFound)
 }

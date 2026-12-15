@@ -195,3 +195,29 @@ func TestCheckSays(t *testing.T) {
 		}
 	}
 }
+
+// TestTestedOfPairwise: a pairwise check is a judge check that never counts, even with every judge at gate, and a
+// panel judge names its panel's models.
+func TestTestedOfPairwise(t *testing.T) {
+	ctx := context.Background()
+	run := testedRun()
+	run.Specs.Suite.Scorers = append(run.Specs.Suite.Scorers, core.ScorerSpec{Name: "versus", Type: core.ScorerPairwise, Judge: "versus"})
+	run.Specs.Judges["versus"] = core.RunJudge{Version: 1, RubricVersion: 1,
+		Spec: core.JudgeSpec{Rubric: "tone", Kind: core.JudgePairwise, Panel: []string{"large-1", "small-1"}}}
+	st := &testedStore{runCases: 3, dsCases: 3, cals: map[string]*core.Calibration{
+		"helpful/2": {Judge: "helpful", JudgeVersion: 2, RubricVersion: 3, JudgeModelVersion: 4, Status: core.JudgeGate},
+		"versus/1":  {Judge: "versus", JudgeVersion: 1, RubricVersion: 1, Status: core.JudgeGate},
+	}}
+	got, err := testedOf(ctx, st, run)
+	if err != nil || len(got.Checks) != 3 {
+		t.Fatalf("tested %+v %v, want 3 checks", got, err)
+	}
+	if c := got.Checks[1]; !c.Counts || c.JudgeStatus != core.JudgeGate {
+		t.Errorf("the judge at gate: %+v, want it counted", c)
+	}
+	if c := got.Checks[2]; c.Kind != core.CheckKindJudge || c.Type != core.ScorerPairwise || c.Counts ||
+		c.JudgeStatus != core.JudgeGate || c.JudgeVersion != 1 || !slices.Equal(c.JudgeModels, []string{"large-1", "small-1"}) ||
+		c.Says != "judge versus compares the answer with the baseline's" {
+		t.Errorf("the pairwise check %+v, want a judge check that never counts, on the panel's models", c)
+	}
+}
