@@ -1,14 +1,14 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// The project's settings: defaults, capture, the change webhook and members. Also the rows that
-// show a Settings object, which the operation page uses too.
+// The project's settings: defaults, capture and the change webhook (the members are on Access). Also
+// the rows that show a Settings object, which the operation page uses too.
 import { useState } from 'react';
-import type { Role4Key, Settings as SettingsT, SettingsSpec } from '../../api/types';
+import type { Settings as SettingsT, SettingsSpec } from '../../api/types';
 import { count } from '../../lib/format';
 import { can, useSession } from '../../session/session';
 import { SectionHeader } from '../../shell/SectionHeader';
-import { Button, Card, CardHeader, EmptyState, ErrorState, Pill } from '../../ui/kit';
+import { Button, Card, CardHeader, ErrorState } from '../../ui/kit';
 import { editRole, type Effective, type Registry, type SettingKey, SETTING_KEYS, specOf } from './registry';
 import { SpecEditor } from './SpecEditor';
 
@@ -60,26 +60,11 @@ export function SettingsRows({ settings, effective }: { settings?: SettingsT; ef
   );
 }
 
-const ROLE_TONE: Record<Role4Key, 'violet' | 'neutral' | 'outline'> = { admin: 'violet', change: 'neutral', read: 'outline', call: 'outline' };
-
-// Member is a members key in words: an email as it is; "@example.com", which matches every email at that
-// domain, as "Anyone at example.com".
-function Member({ who }: { who: string }) {
-  if (!who.startsWith('@')) return <span className="mono">{who}</span>;
-  return <span>Anyone at <span className="mono">{who.slice(1)}</span></span>;
-}
-
-// SSO_LATER is the Members card's note on a server that signs in with API keys only (no OpenID
-// Connect): members sign in with their work account, which this server does not offer yet.
-const SSO_LATER = 'This server signs in with API keys only. The members list applies once single sign-on is set up.';
-
 export function SettingsPage({ r }: { r: Registry }) {
   const session = useSession();
   const admin = can(session, editRole('settings'));
-  const keyOnly = session.mode === 'key';
   const [editing, setEditing] = useState(false);
   const s = specOf<SettingsSpec>(r.settings);
-  const members = Object.entries(s.members ?? {}).sort(([a], [b]) => (a < b ? -1 : 1));
   let body;
   if (r.error) body = <ErrorState error={r.error} onRetry={r.reload} />;
   else if (r.loading) body = null;
@@ -112,24 +97,6 @@ export function SettingsPage({ r }: { r: Registry }) {
               </div>
             </Card>
           </div>
-          <Card>
-            <CardHeader title="Members" />
-            {keyOnly && members.length > 0 && <p className="rg-note">{SSO_LATER}</p>}
-            {members.length ? (
-              <div className="rg-rows">
-                {members.map(([who, role]) => (
-                  <div key={who} className="rg-tr rg-member">
-                    <Member who={who} />
-                    <Pill tone={ROLE_TONE[role]}>{role}</Pill>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              keyOnly
-                ? <EmptyState title="No members yet.">{SSO_LATER}</EmptyState>
-                : <EmptyState title="No one can sign in to this project yet." />
-            )}
-          </Card>
         </div>
       </div>
     );

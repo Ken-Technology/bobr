@@ -62,7 +62,8 @@ The sidebar lists five sections, Spend, Operations, Models, Evals and Calls, wit
 | Calls > Analytics | one measure broken down by one dimension over a time range: a chart of the top series and a table | pick the measure, the dimension and the range; the view lives in the address, so a link to it opens the same view |
 | Calls > Batch | two parts: Jobs, the batch jobs newest first; and Targets, what bobr measured about each route entry a job can go to ([Batch](../batch.md)) | filter them; open a job |
 | Calls > Cache | two parts: Responses, what the response cache saved; and Prompt cache, the operations by prompt cache tier | pick the window; open an operation |
-| Settings > Project | the project's defaults, how long captured text is kept, the change webhook and the members; on a server that signs in with keys only, a note that the members apply once single sign-on is set up | edit the settings |
+| Settings > Project | the project's defaults, how long captured text is kept and the change webhook | edit the settings |
+| Settings > Access | the members, each an email or anyone at a domain, with their roles; on a server that signs in with keys only, a note that the members apply once single sign-on is set up. API keys and connected agents stay under Spend > Keys and agents | an admin edits the members, in the same editor as the settings |
 | Settings > Notifications | two parts: Alert rules, the project's alerts and their state; and Channels, where notifications go (moved here from Observability) | open an alert: its rule, a 24-hour chart against its threshold and its events; mute, disable or edit it. Send a test to a channel; an admin adds, edits and deletes channels |
 | Settings > Integrations | two parts: Exporters, where bobr sends each call as spans, with each exporter's health today; and Ingest, what apps that skip the gateway send it | send a test to an exporter; an admin adds, edits and deletes them and sets the trace link |
 

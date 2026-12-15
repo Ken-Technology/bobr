@@ -236,7 +236,7 @@ describe('registry: screens', () => {
     }
   });
 
-  it('shows the project settings: the 30-day default, the webhook and the members', async () => {
+  it('shows the project settings: the 30-day default and the webhook, and no members', async () => {
     const settings: Objects = {
       ...OBJECTS,
       settings: [obj('settings', 'project', {
@@ -248,15 +248,37 @@ describe('registry: screens', () => {
     expect(await screen.findByText('Captured text is kept for 30 days')).toBeTruthy();
     expect(screen.getByText('https://hooks.example.com/bobr')).toBeTruthy();
     expect(screen.getByText('hook-secret').parentElement?.textContent).toBe('Signed with secret hook-secret');
-    const members = [...document.querySelectorAll('.rg-member')].map((m) => m.textContent);
-    expect(members).toEqual(['Anyone at example.comread', 'ana@example.comadmin', 'bo@example.comread']);
-    expect(screen.queryByText('No one can sign in to this project yet.')).toBeNull();
-    expect(screen.queryByText(SSO_LATER)).toBeNull(); // this server signs in with single sign-on
+    expect(screen.queryByText('Members')).toBeNull(); // they are on Settings > Access
     const defaults = screen.getByText('Defaults').closest('.card') as HTMLElement;
     expect(within(defaults).getByText('Eval gate', { selector: 'dt' }).parentElement?.textContent).toBe('Eval gateNot set (off)');
     expect(within(defaults).getByText('Thinking', { selector: 'dt' }).parentElement?.textContent).toBe('Thinkinglow');
     await user.click(screen.getByRole('button', { name: 'Edit' }));
     expect(screen.getByText('Edit project settings', { selector: '.ph-t' })).toBeTruthy();
+  });
+
+  it('lists the members on Settings > Access, with a way to the keys', async () => {
+    const settings: Objects = {
+      ...OBJECTS,
+      settings: [obj('settings', 'project', { members: { 'bo@example.com': 'read', 'ana@example.com': 'admin', '@example.com': 'read' } })],
+    };
+    const { user } = renderWithApp({ routes: routes([], settings), hash: '#/access' });
+    expect(await screen.findByText('Members')).toBeTruthy();
+    expect([...document.querySelectorAll('.rg-member')].map((m) => m.textContent)).toEqual(['Anyone at example.comread', 'ana@example.comadmin', 'bo@example.comread']);
+    expect(screen.queryByText('No one can sign in to this project yet.')).toBeNull();
+    expect(screen.queryByText(SSO_LATER)).toBeNull(); // this server signs in with single sign-on
+    expect(screen.getByRole('link', { name: 'Spend > Keys and agents' }).getAttribute('href')).toBe('#/keys');
+    const header = document.querySelector('header.hdr') as HTMLElement;
+    expect(within(header).getByRole('link', { name: 'Access' }).getAttribute('aria-current')).toBe('page');
+    expect(within(header).getAllByRole('link').map((a) => a.textContent)).toEqual(['Project', 'Access', 'Notifications', 'Integrations']);
+    await user.click(within(header).getByRole('button', { name: 'Edit' }));
+    expect(screen.getByText('Edit project settings', { selector: '.ph-t' })).toBeTruthy();
+  });
+
+  it('shows no Edit on Settings > Access below admin', async () => {
+    const settings: Objects = { ...OBJECTS, settings: [obj('settings', 'project', { members: { 'ana@example.com': 'admin' } })] };
+    renderWithApp({ routes: [signedInAs('change'), ...routes([], settings)], hash: '#/access' });
+    expect(await screen.findByText('ana@example.com')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
   });
 
   it('says the members wait for single sign-on on a server that signs in with keys only', async () => {
@@ -265,7 +287,7 @@ describe('registry: screens', () => {
       await user.type(await screen.findByLabelText('API key'), 'bobr_k');
       await user.click(screen.getByRole('button', { name: 'Sign in' }));
     };
-    let { user } = renderWithApp({ routes: routes([], settings), hash: '#/settings', search: '?fixture=key' });
+    let { user } = renderWithApp({ routes: routes([], settings), hash: '#/access', search: '?fixture=key' });
     await signIn(user);
     const members = (await screen.findByText('Members')).closest('.card') as HTMLElement;
     expect(within(members).getByText(SSO_LATER)).toBeTruthy();
@@ -273,18 +295,25 @@ describe('registry: screens', () => {
     cleanup();
 
     // With no members, the card does not say that no one can sign in: a key signs in.
-    ({ user } = renderWithApp({ routes: routes([]), hash: '#/settings', search: '?fixture=key' }));
+    ({ user } = renderWithApp({ routes: routes([]), hash: '#/access', search: '?fixture=key' }));
     await signIn(user);
     expect(await screen.findByText('No members yet.')).toBeTruthy();
     expect(screen.getByText(SSO_LATER)).toBeTruthy();
     expect(screen.queryByText('No one can sign in to this project yet.')).toBeNull();
   });
 
-  it('says no one can sign in without members, and Edit creates the settings object when there is none', async () => {
+  it('says no one can sign in to a project without members', async () => {
+    const { user } = renderWithApp({ routes: routes([]), hash: '#/access' });
+    expect(await screen.findByText('No one can sign in to this project yet.')).toBeTruthy();
+    expect(screen.queryByText('No members yet.')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(screen.getByText('New project settings', { selector: '.ph-t' })).toBeTruthy();
+  });
+
+  it('Edit creates the settings object when there is none', async () => {
     const writes: ApiRequest[] = [];
     const { user } = renderWithApp({ routes: routes(writes), hash: '#/settings' });
-    expect(await screen.findByText('No one can sign in to this project yet.')).toBeTruthy();
-    expect(screen.getByText('Captured text is kept for 30 days')).toBeTruthy();
+    expect(await screen.findByText('Captured text is kept for 30 days')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Edit' }));
     expect(screen.getByText('New project settings', { selector: '.ph-t' })).toBeTruthy();
     expect(screen.queryByLabelText('Name')).toBeNull();
