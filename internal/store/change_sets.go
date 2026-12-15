@@ -69,6 +69,17 @@ func insertChangeSet(ctx context.Context, tx pgx.Tx, project string, in core.Cha
 	if cs.Title == "" {
 		cs.Title = core.DefaultChangeSetTitle(changes)
 	}
+	// The foreign key alone would take a set of another project, and name a missing one as a missing project.
+	if in.RevertOf != nil {
+		var found bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM registry_change_sets WHERE project = $1 AND id = $2)`,
+			project, *in.RevertOf).Scan(&found); err != nil {
+			return nil, err
+		}
+		if !found {
+			return nil, core.Errorf(core.ErrNotFound, "change set %d does not exist", *in.RevertOf)
+		}
+	}
 	if dryRun {
 		return cs, nil
 	}

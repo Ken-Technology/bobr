@@ -305,3 +305,38 @@ func TestRecordRenameAnyKindOneProject(t *testing.T) {
 		t.Fatalf("rename in a missing project: want ErrNotFound, got %v", err)
 	}
 }
+
+// TestPutSetRevertOfIsASetOfTheProject: a set undoes only a set of its own project. A missing one, or one of another
+// project, is refused as a missing set, on a dry run too, and nothing is written.
+func TestPutSetRevertOfIsASetOfTheProject(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	newProject(t, st, "demo")
+	newProject(t, st, "other")
+	x, y := groupPut("x", `{}`), groupPut("y", `{}`)
+	x.Project, y.Project = "other", "other"
+	theirs, _, _, err := core.PutSet(ctx, st, core.ChangeSetInput{Actor: "admin", ActorKind: "key"}, []core.PutObject{x, y})
+	if err != nil {
+		t.Fatal(err)
+	}
+	missing := int64(999999)
+	for _, dryRun := range []bool{false, true} {
+		for _, id := range []int64{missing, theirs.ID} {
+			puts := []core.PutObject{groupPut("a", `{}`), groupPut("b", `{}`)}
+			for i := range puts {
+				puts[i].DryRun = dryRun
+			}
+			in := core.ChangeSetInput{Actor: "admin", ActorKind: "key", RevertOf: &id}
+			_, _, _, err := core.PutSet(ctx, st, in, puts)
+			if want := fmt.Sprintf("change set %d does not exist", id); !errors.Is(err, core.ErrNotFound) || !strings.Contains(err.Error(), want) {
+				t.Fatalf("revert_of %d (dry run %v): want ErrNotFound %q, got %v", id, dryRun, want, err)
+			}
+		}
+	}
+	if setCount(t, st) != 1 {
+		t.Fatalf("a refused set was written: %d sets", setCount(t, st))
+	}
+	if _, err := st.GetObject(ctx, "demo", core.KindGroup, "a"); !errors.Is(err, core.ErrNotFound) {
+		t.Fatalf("a refused set wrote group a: %v", err)
+	}
+}
