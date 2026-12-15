@@ -147,3 +147,80 @@ func TestVendorAuthFailuresReadsOneVendorAtATime(t *testing.T) {
 		t.Errorf("the plan reads no calls through an index:\n%s", out)
 	}
 }
+
+// vkOKCalls writes n ok gateway calls of demo at vendor paid by the operator, one a minute back from end.
+func vkOKCalls(t *testing.T, st *store.PG, vendor string, end time.Time, n int) {
+	t.Helper()
+	if _, err := st.Pool().Exec(context.Background(), `INSERT INTO calls (id, call_id, attempt, project, started_at, operation, grp,
+		variant, type, model, vendor, vendor_model, status, cost_source, trusted, source, payer)
+		SELECT gen_random_uuid(), gen_random_uuid(), 1, 'demo', $2::timestamptz - i * interval '1 minute', 'support.reply', 'support',
+			'default', $3, 'small-1', $1, 'small-1', 'ok', $4, true, $5, $6
+		FROM generate_series(1, $7::int) i`, vendor, end, string(core.TypeChat), string(core.CostNone), core.SourceGateway,
+		core.PayerOperator, n); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The read costs the refusals since each vendor's last ok call, not the vendor's calls: on a ledger where a healthy
+// vendor has thousands of ok calls in the window, the plan Postgres picks (sequential scans allowed) reads a few
+// rows of calls, all through calls_project_vendor_time.
+func TestVendorAuthFailuresSkipsAHealthyVendorsCalls(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	newProject(t, st, "demo")
+	vkVendor(t, st, "demo", "fake-a")
+	vkVendor(t, st, "demo", "fake-b")
+	now := time.Now().UTC().Truncate(time.Second)
+	vkOKCalls(t, st, "fake-a", now, 2000)                   // healthy
+	vkOKCalls(t, st, "fake-b", now.Add(-5*time.Hour), 2000) // worked until 5 hours ago, then refused
+	var fails []core.CallRow
+	for i := range 5 {
+		fails = append(fails, vkCall("demo", "fake-b", now, time.Duration(4-i)*time.Hour, "error", core.ErrAuth, 401, core.PayerOperator))
+	}
+	if _, err := st.InsertCalls(ctx, fails); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Pool().Exec(ctx, "ANALYZE calls"); err != nil {
+		t.Fatal(err)
+	}
+	since := now.Add(-7 * 24 * time.Hour)
+	if got, err := st.VendorAuthFailures(ctx, "demo", since); err != nil || len(got) != 1 || got[0].Vendor != "fake-b" || got[0].Calls != 5 {
+		t.Fatalf("failures: %+v %v", got, err)
+	}
+
+	var out string
+	if err := st.Pool().QueryRow(ctx, "EXPLAIN (ANALYZE, FORMAT JSON) "+store.VendorAuthFailuresSQL, "demo", since, string(core.ErrAuth),
+		core.PayerOperator, core.SourceGateway).Scan(&out); err != nil {
+		t.Fatal(err)
+	}
+	var plan []struct{ Plan map[string]any }
+	if err := json.Unmarshal([]byte(out), &plan); err != nil || len(plan) != 1 {
+		t.Fatalf("plan %s: %v", out, err)
+	}
+	read := 0.0
+	var walk func(n map[string]any)
+	walk = func(n map[string]any) {
+		if n["Relation Name"] == "calls" {
+			if n["Node Type"] == "Seq Scan" {
+				t.Errorf("a sequential scan of calls:\n%s", out)
+			}
+			num := func(k string) float64 { f, _ := n[k].(float64); return f }
+			read += (num("Actual Rows") + num("Rows Removed by Filter") + num("Rows Removed by Index Recheck")) * num("Actual Loops")
+		}
+		if idx, _ := n["Index Name"].(string); strings.HasPrefix(idx, "calls") && idx != "calls_project_vendor_time" {
+			t.Errorf("reads calls through %s, want calls_project_vendor_time:\n%s", idx, out)
+		}
+		children, _ := n["Plans"].([]any)
+		for _, c := range children {
+			if m, ok := c.(map[string]any); ok {
+				walk(m)
+			}
+		}
+	}
+	walk(plan[0].Plan)
+	// fake-a: its last ok call. fake-b: the 5 refusals, twice (on the way back to its last ok call, then counted),
+	// and that ok call.
+	if read > 20 {
+		t.Errorf("the read went through %.0f rows of calls, want at most 20 of the 4005:\n%s", read, out)
+	}
+}
