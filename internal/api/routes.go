@@ -61,6 +61,10 @@ func (a *API) Routes() []Route {
 
 		{"DELETE /admin/v1/keys/{id}", core.RoleAdmin, FormatAdmin, a.revokeKey},
 
+		{"POST /admin/v1/keys/revoke", core.RoleAdmin, FormatAdmin, a.revokeKeys},
+
+		{"POST /admin/v1/keys/update", core.RoleAdmin, FormatAdmin, a.updateKeys},
+
 		{"PUT /admin/v1/secrets/{name}", core.RoleAdmin, FormatAdmin, a.putSecret},
 
 		{"GET /admin/v1/secrets", core.RoleAdmin, FormatAdmin, a.listSecrets},
@@ -271,6 +275,7 @@ func (a *API) Routes() []Route {
 		{"POST /admin/v1/eval/runs/{id}/stop", core.RoleChange, FormatAdmin, a.stopRun},
 		{"GET /admin/v1/eval/runs/{id}/results", core.RoleRead, FormatAdmin, a.listResults},
 		{"GET /admin/v1/eval/runs/{id}/results/{case}", core.RoleRead, FormatAdmin, a.explainResult},
+		{"GET /admin/v1/eval/runs/{id}/cases", core.RoleRead, FormatAdmin, a.listRunCases},
 		{"GET /admin/v1/eval/runs/{id}/diff", core.RoleRead, FormatAdmin, a.diffRun},
 		{"GET /admin/v1/eval/runs/{id}/gate", core.RoleRead, FormatAdmin, a.gateRun},
 		{"GET /admin/v1/eval/runs/{id}/checks", core.RoleRead, FormatAdmin, a.runChecks},
@@ -446,10 +451,20 @@ func (a *API) Routes() []Route {
 
 		{"POST /admin/v1/catalog/models/{lab}/{model}/import", core.RoleChange, FormatAdmin, a.importCatalogModel},
 
-		// upstream: what a vendor lists, and models added from it; handlers in internal/api/upstream.go.
+		// upstream: what a vendor lists, models added from it, each model's upstream state and the stats; handlers in
+		// internal/api/upstream.go and upstream_state.go.
 		{"GET /admin/v1/upstream/vendors/{name}/models", core.RoleRead, FormatAdmin, a.upstreamVendorModels},
 
 		{"POST /admin/v1/upstream/vendors/{name}/models", core.RoleChange, FormatAdmin, a.addVendorModels},
+
+		{"GET /admin/v1/upstream/models", core.RoleRead, FormatAdmin, a.upstreamModels},
+
+		{"GET /admin/v1/upstream/stats", core.RoleRead, FormatAdmin, a.upstreamStats},
+
+		// inbox: what needs a person's decision; the handlers are in internal/api/inbox.go.
+		{"GET /admin/v1/inbox", core.RoleRead, FormatAdmin, a.listInbox},
+
+		{"POST /admin/v1/inbox/dismiss", core.RoleChange, FormatAdmin, a.dismissInbox},
 
 		// cache: the response cache and cache prediction.
 		{"GET /admin/v1/cache/stats", core.RoleRead, FormatAdmin, a.cacheStats},

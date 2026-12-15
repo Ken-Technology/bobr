@@ -205,6 +205,14 @@ describe('one identity', () => {
     expect(fact('Source')).toBe('file');
   });
 
+  it("keeps its own Facts card: titled Facts, with no link back to the catalog", async () => {
+    renderWithApp({ routes: fixtures, hash: '#/catalog/acme/swift-3' });
+    await screen.findByRole('link', { name: 'acme/swift' });
+    expect(screen.getByRole('heading', { name: 'Facts' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Catalog facts' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Open in the catalog' })).toBeNull();
+  });
+
   it('shows the family timeline with this model marked', async () => {
     renderWithApp({ routes: fixtures, hash: '#/catalog/acme/swift-3' });
     const timeline = await screen.findByRole('list', { name: 'Family timeline' });

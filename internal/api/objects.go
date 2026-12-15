@@ -63,26 +63,59 @@ func (a *API) listObjects(w http.ResponseWriter, r *http.Request) {
 		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", err.Error())
 		return
 	}
-	objs, err := a.p.Store.ListObjects(r.Context(), principal(r).Project, kind)
+	project := principal(r).Project
+	objs, err := a.p.Store.ListObjects(r.Context(), project, kind)
 	if err != nil {
 		a.writeStoreError(w, FormatAdmin, err)
 		return
 	}
+	snap, _ := a.p.Registry.Snapshot(project) // nil when it cannot be read: the objects answer without former names
+	for i := range objs {
+		objs[i].FormerNames = formerNamesOf(snap, kind, objs[i].Name)
+	}
 	writeJSON(w, http.StatusOK, objs)
 }
 
+// getObject answers one live object with its former names. A former name of a renamed object answers 404 that
+// says what it was renamed to.
 func (a *API) getObject(w http.ResponseWriter, r *http.Request) {
 	kind, err := objectKind(r)
 	if err != nil {
 		writeError(w, FormatAdmin, http.StatusNotFound, "not_found", err.Error())
 		return
 	}
-	obj, err := a.readObject(r.Context(), principal(r).Project, kind, r.PathValue("name"))
+	project, name := principal(r).Project, r.PathValue("name")
+	obj, err := a.readObject(r.Context(), project, kind, name)
+	snap, _ := a.p.Registry.Snapshot(project) // nil when it cannot be read: the object answers without former names
+	if errors.Is(err, core.ErrNotFound) {
+		if cur, renamed := snap.CurrentName(kind, name); renamed {
+			writeError(w, FormatAdmin, http.StatusNotFound, "not_found",
+				fmt.Sprintf("%s %s does not exist: it was renamed to %s", kind, name, cur))
+			return
+		}
+	}
 	if err != nil {
 		a.writeStoreError(w, FormatAdmin, err)
 		return
 	}
+	obj.FormerNames = formerNamesOf(snap, kind, obj.Name)
 	writeJSON(w, http.StatusOK, obj)
+}
+
+// formerNamesOf lists the former names that still stand for the object of kind called name, sorted: a former name
+// a live object holds again stands for that object, so it is left out, as CurrentName leaves it. nil when snap is
+// nil or none does.
+func formerNamesOf(snap *core.Snapshot, kind core.Kind, name string) []string {
+	if snap == nil {
+		return nil
+	}
+	var out []string
+	for _, former := range snap.FormerNames.Of(kind, name) {
+		if cur, renamed := snap.CurrentName(kind, former); renamed && cur == name {
+			out = append(out, former)
+		}
+	}
+	return out
 }
 
 // readObject reads one live object. The settings object always reads as existing: before its first write,

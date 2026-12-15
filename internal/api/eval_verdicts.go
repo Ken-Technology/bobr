@@ -7,10 +7,11 @@ import (
 	"context"
 
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/eval/evalgate"
 )
 
 // runVerdicts answers a verdict for each candidate of run, for GET /admin/v1/eval/runs/{id}; nil leaves verdicts
 // out of the answer.
 func (a *API) runVerdicts(ctx context.Context, run *core.EvalRun) ([]core.RunVerdict, error) {
-	return nil, nil
+	return evalgate.Verdicts(ctx, a.p.Store, run)
 }

@@ -2,11 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The vendors: where each one is reached and which secret holds its key. Header values are
-// never shown; the screen has no need for them.
+// never shown; the screen has no need for them. A vendor's name opens its page (VendorPage.tsx).
 import { useState } from 'react';
 import type { ApiObject, VendorSpec } from '../../api/types';
 import { count } from '../../lib/format';
 import { can, useSession } from '../../session/session';
+import { href } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
 import { Button, Card, EmptyState, ErrorState, Field, Panel, Pill } from '../../ui/kit';
 import { claimBadges, editRole, type Registry, specOf, type VendorPrivacy } from './registry';
@@ -15,9 +16,14 @@ import { VendorMappingPanel } from './VendorMapping';
 import { VendorPresetPanel } from './VendorPreset';
 
 // whereOf is a vendor's platform, auth and region, the ones set: "vertex · us-central1", "aws_sigv4 · us-east-1".
-const whereOf = (v: VendorSpec) => [v.platform, v.auth === 'header' ? '' : v.auth, v.region].filter(Boolean).join(' · ');
+export function whereOf(v: VendorSpec): string {
+  return [v.platform, v.auth === 'header' ? '' : v.auth, v.region].filter(Boolean).join(' · ');
+}
 
-const headersText = (n: number) => (n === 0 ? 'No extra headers' : n === 1 ? '1 extra header' : `${count(n)} extra headers`);
+// headersText is how many extra headers a vendor sends: "No extra headers", "1 extra header", "2 extra headers".
+export function headersText(n: number): string {
+  return n === 0 ? 'No extra headers' : n === 1 ? '1 extra header' : `${count(n)} extra headers`;
+}
 
 export function VendorList({ r }: { r: Registry }) {
   const admin = can(useSession(), editRole('vendor'));
@@ -49,7 +55,7 @@ export function VendorList({ r }: { r: Registry }) {
               const v = specOf<VendorSpec>(o);
               return (
                 <div key={o.name} className={rowClass}>
-                  <span className="mono rg-name">{o.name}</span>
+                  <a className="mono rg-name" href={href('vendors', o.name)}>{o.name}</a>
                   <span className="muted">{v.adapter}{whereOf(v) && <span className="vf-sub">{whereOf(v)}</span>}</span>
                   <span className="mono rg-ell" title={v.base_url}>{v.base_url}</span>
                   <span className="rg-ell" title={v.key_ref ? `Key from secret ${v.key_ref}` : undefined}>
@@ -133,8 +139,9 @@ function objectOf(text: string): Record<string, unknown> | undefined {
   }
 }
 
-// VendorPrivacyForm builds the vendor's next spec from its privacy fields and hands it to SpecEditor.
-function VendorPrivacyForm({ object, onClose, onNext }: { object: ApiObject; onClose(): void; onNext(t: EditTarget): void }) {
+// VendorPrivacyForm builds the vendor's next spec from its privacy fields and hands it to SpecEditor. The vendor
+// list and a vendor's page open it.
+export function VendorPrivacyForm({ object, onClose, onNext }: { object: ApiObject; onClose(): void; onNext(t: EditTarget): void }) {
   const now = specOf<VendorSpec>(object).privacy ?? {};
   const [zdr, setZdr] = useState<Level>(now.zdr ?? '');
   const [noTraining, setNoTraining] = useState<Level>(now.no_training ?? '');

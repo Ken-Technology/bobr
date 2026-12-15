@@ -160,6 +160,8 @@ fake-a  swift-1  acme/swift-1  offer       -
 fake-a  swift-2  acme/swift-2  offer       -
 ```
 
+In the app, a vendor's page (`#/vendors/<name>`) shows the same list: each id with the identity it matched, the project's models that route to it on that vendor, when bobr first saw it, and whether it is new (first seen in the last 7 days) or gone. Its Prices card says the `catalog` block in words.
+
 A vendor key goes only to that vendor's base URL, the way its calls send it, and no error text holds it. A vendor whose secret is not a header key (another auth mode, a service account), or that is on a platform, is not listed: its secret is never sent as a key. A vendor whose list fails is counted in the run's `failed_vendors`, and its listings stay as they were.
 
 **Vendors with no catalog block.** The `vendors` source also lists each vendor on the `openai` adapter that has no `catalog` block, when its key goes in a header, so its own list says which ids it serves. A vendor's list gives ids only. They are stored as listings matched to no identity: `bobr catalog listings --vendor fake-a` shows them, `--unmatched` includes them, and they open no review item. So a vendor on the `openai` adapter whose `catalog` block is taken away keeps its listings, matched to no identity from its next list on: the family planner no longer counts it as serving them. Like any listing, one whose calls keep failing `unavailable` is marked gone and sends `model.gone` (see [Retirement, gone and drift](#retirement-gone-and-drift)). A vendor on another adapter is listed only when it has a `catalog` block: `{"catalog": {"list": "openai"}}` lists it with the `openai` lister, and `{"catalog": {"list": "off"}}` stops the listing of any vendor. When a vendor with no catalog block fails, the run counts it in `failed_vendors` but does not fail: only a run in which a bound vendor failed and none listed does.
@@ -174,6 +176,12 @@ A vendor key goes only to that vendor's base URL, the way its calls send it, and
 ```
 
 To check every vendor now, run `bobr catalog sync --source vendors`: it lists all of the project's vendors at once.
+
+**New models at a vendor.** After each check of the vendors' lists, an id a vendor lists for the first time gets a `new_model` inbox item, unless a route already sends it at that vendor or a `new_version` item names it (a newer version of a model in use is one item, not two). A vendor's first list is its baseline: nothing on it counts as new, so adding a vendor or binding one to the catalog floods nothing. The rule `new_model` (on the settings' `catalog.upstream`, or on the vendor's `upstream`) decides what happens: `ask`, the default, opens the item with Add model; `auto` adds the id as a model built from the catalog (one route entry at that vendor, the catalog's price, else the price the vendor's list gives, else none) and lists it as applied with an undo; `ignore` does nothing. A gateway that lists hundreds of ids is best set to ignore new models on the vendor, so its new ids stay out of the inbox:
+
+```sh
+bobr set vendor fake-c --patch '{"upstream": {"new_model": "ignore"}}' --note "a gateway lists every model"
+```
 
 ## Upstream rules
 
@@ -205,10 +213,10 @@ Writing either needs `admin`, as every settings and vendor write does.
 
 Which rules the catalog reads today:
 
-- `price_change`: not yet. Prices follow as [Prices and limits kept current](#prices-and-limits-kept-current) says.
-- `limits_change`: not yet. Limits follow the same way.
+- `price_change`: yes, after every catalog run: see [Prices and limits kept current](#prices-and-limits-kept-current).
+- `limits_change`: not yet. Limits follow on their own, as [Prices and limits kept current](#prices-and-limits-kept-current) says.
 - `new_version`: not yet.
-- `new_model`: not yet.
+- `new_model`: yes, after every check of the vendors' lists: see [Vendor bindings and listings](#vendor-bindings-and-listings).
 
 ## Guards
 
@@ -336,7 +344,7 @@ Prices per vendor:
 
 - the offer's price when the vendor's prices may come from the catalog (`source: catalog`, with `source_url` and `as_of`);
 - else the vendor's listed price (`source: listing`);
-- else, and always for a vendor whose `catalog.prices` is `manual`, the current model's price marked `source: carried`. The message calls it unknown, and the facts pass never changes it.
+- else, and always for a vendor whose `catalog.prices` is `manual`, the current model's price marked `source: carried`. The message calls it unknown. Once a catalog lists a price for it, the vendor's `price_change` rule decides whether it is applied.
 
 The catalog's price is the standard one, so a flex, batch or service-tier entry with a price of its own carries that price (`source: carried`). A [fast](concepts/models-vendors-and-routes.md#fast-mode) entry is copied as a standard one, with no `speed` and no price of its own: the new model's fast mode and its rate are not known, so neither is carried.
 
@@ -464,19 +472,36 @@ Each channel's delivery is kept on the row: `pending`, `sent` or `failed`, with 
 
 ## Prices and limits kept current
 
-This section says which registry prices the catalog may change, and which it never touches.
+This section says which registry prices the catalog may change, when it asks first, and which it never touches.
 
-After a run that ends `ok` (not a dry run), the facts pass looks at each registry model with `catalog` set and at least one price whose `source` is `catalog` or `listing`. Its price, and each route vendor's own price, follows that vendor's offer when that price's `source` is `catalog` or `listing`. Never written:
+After a run that ends `ok` (not a dry run), the facts pass looks at each registry model with `catalog` set. For each route entry whose vendor's offer, or listing, has a price, it compares that price with what the entry bills at: the entry's own price, else the model's. When an amount or the unit kind differs, the project's [upstream rule](#upstream-rules) `price_change` for that vendor decides:
 
-- a price with no source or `source: manual`, which is a person's;
-- a `carried` price, until a person changes it;
-- any price of a vendor whose `catalog.prices` is `manual`.
+- `auto`: the price is written, in one audited model write per model, and the inbox lists it as applied automatically, with an undo.
+- `ask`: nothing is written. The inbox shows the change with Apply price and Dismiss, and the price changes only when a person applies it. A newer price at the same vendor replaces the older item, so only the newest can be applied.
+- `ignore`: nothing happens.
 
-Models made before the catalog have no source and stay as they are, until they are imported or a person sets a price's `source` to `catalog`. `context_window` and `max_output_tokens` follow the same way, for the same models: the smallest the route's offers give, else the identity's.
+When only the `source` differs, as for a `carried` price that a catalog now lists at the same amounts, the bill stays the same, so nothing asks: under `auto` and `ask` alike, one audited model write marks the price with its new source, with no inbox item and no notice. Under `ignore` the price stays as it is.
 
-Each change is one audited model write (actor `catalog`, actor kind `system`, a note such as `catalog facts from <source URL>: ...` that names what changed). Later call rows carry the new model version, `bobr price history` shows it and a revert undoes it. A change of an amount sends a `price.changed` notice; a change of limits alone sends none.
+An unset rule is `ask`, in every project. A project whose prices followed the catalog on their own before sees each change in the inbox until it sets the rule to `auto`:
 
-**OpenRouter's prices.** With the `openrouter` source on, each run writes OpenRouter's price onto every offer of provider `openrouter` that exists, marked `source: listing` and stamped with where and when it was read (`source_url` is the list's location without its query, `as_of` the run's day), unless a catalog file or a person linked that offer. It never prices an offer of another provider. So only a route entry at a vendor whose `catalog.provider` is `openrouter` follows it: a model that `fake-a` also serves keeps `fake-a`'s price. Once OpenRouter has priced an offer, models.dev no longer changes that offer's price, so the two never flip it back and forth; a catalog file still does. Turning the source off keeps the last price it wrote. The guards check these prices like any price a run writes: the first time, a price more than 25% off the one models.dev stored stops the run with a `guard` item to accept; after that, a move of more than 3x up or down does. Where the source already ran before it wrote prices, its first run that writes them changes every offer it prices, so with many `openrouter` offers that run also trips the churn guard, once.
+```sh
+bobr set settings project --patch '{"catalog": {"upstream": {"price_change": "auto"}}}' --note "prices follow the catalog"
+```
+
+What becomes of each kind of price:
+
+- A price whose `source` is `catalog` or `listing` follows the rule.
+- A `carried` price, copied from another model and not confirmed, follows the rule once a catalog lists a price for it. Its item says a catalog now lists the price.
+- A price with no source or `source: manual` is a person's and is never written. When a run changes its offer's price, the inbox asks, whatever the rule, with Apply price, Dismiss and Follow price.
+- A price of a vendor whose `catalog.prices` is `manual` is never written and asks nothing.
+
+A price change at one vendor changes only that vendor's bill: another vendor that was billed at the model's price keeps its old price as its own. Each entry's price is read from its own vendor's offer or listing. A change is stored once: the same price fetched again changes nothing, and a price a person dismissed or undid never comes back, while a different price is a new item. Setting a rule to `auto` does not apply the items already waiting: apply them in the inbox.
+
+`context_window` and `max_output_tokens` follow as before, for models with a price whose `source` is `catalog` or `listing`: the smallest the route's offers give, else the identity's. Models made before the catalog have no source and keep their prices, until they are imported or a person sets a price's `source` to `catalog`.
+
+Each write is one audited model write (actor `catalog`, actor kind `system`, a note such as `catalog facts from <source URL>: ...` that names what changed). Later call rows carry the new model version, `bobr price history` shows it and a revert undoes it. A change of an amount that is written sends a `price.changed` notice; a change of limits alone, and a change that waits in the inbox, send none.
+
+**OpenRouter's prices.** With the `openrouter` source on, each run writes OpenRouter's price onto every offer of provider `openrouter` that exists, marked `source: listing` and stamped with where and when it was read (`source_url` is the list's location without its query, `as_of` the run's day), unless a catalog file or a person linked that offer. It never prices an offer of another provider. So only a route entry at a vendor whose `catalog.provider` is `openrouter` follows it, as that vendor's `price_change` rule says: a model that `fake-a` also serves keeps `fake-a`'s price. Once OpenRouter has priced an offer, models.dev no longer changes that offer's price, so the two never flip it back and forth; a catalog file still does. Turning the source off keeps the last price it wrote. The guards check these prices like any price a run writes: the first time, a price more than 25% off the one models.dev stored stops the run with a `guard` item to accept; after that, a move of more than 3x up or down does. Where the source already ran before it wrote prices, its first run that writes them changes every offer it prices, so with many `openrouter` offers that run also trips the churn guard, once.
 
 Two commands bind a model on purpose:
 

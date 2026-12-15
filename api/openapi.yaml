@@ -857,6 +857,124 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
 
+  /admin/v1/keys/revoke:
+    post:
+      operationId: revokeKeys
+      tags: [admin]
+      summary: Revoke many API keys at once
+      description: |
+        Revokes every live key named, in one transaction: every key is
+        revoked, or none is. Each revoke writes a change of kind `key` whose
+        `before` holds the key's name and role, and its `tenant` and `grants`
+        when it has them, and whose `after` is null, as a single revoke does.
+        When two or more keys change, the changes share one change set, titled
+        like "Revoke 3 keys", whose note is the request's reason. A key
+        already revoked is answered as it is, with no change. A batch that
+        would leave the project with no live admin key is refused with 409;
+        the check runs inside the batch's transaction, so two batches at once
+        cannot both pass. With `dry_run=true`, nothing is written and the
+        answer is the same, with change and set ids 0.
+      x-bobr-role: admin
+      parameters:
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/KeyIDs"
+      responses:
+        "200":
+          description: Every key named, as it is after the write, and the changes it made.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KeyBatchResult"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: |
+            A key named does not exist in the project; a key of another
+            project counts as missing. Code `not_found`. Nothing was written.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: |
+            The batch would leave the project with no live admin key. Code
+            `conflict`. Nothing was written.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /admin/v1/keys/update:
+    post:
+      operationId: updateKeys
+      tags: [admin]
+      summary: Give many API keys one role at once
+      description: |
+        Sets the role of every key named, in one transaction: every key
+        changes, or none does. Each change writes a change of kind `key` whose
+        `before` and `after` hold the key's name and role, and its `tenant`
+        and `grants` when it has them. When two or more keys change, the
+        changes share one change set, titled like "Set the role of 3 keys to
+        read", whose note is the request's reason. A key already at the role
+        is unchanged. A revoked key keeps its role, and a key with a `tenant`
+        or `grants` takes only `call` or `change`: either refuses the batch
+        with 400. A batch that would leave the project with no live admin key
+        is refused with 409. Every key check reads the key from the database,
+        so the new role holds from each key's next request. With
+        `dry_run=true`, nothing is written and the answer is the same, with
+        change and set ids 0.
+      x-bobr-role: admin
+      parameters:
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/KeyRoleUpdate"
+      responses:
+        "200":
+          description: Every key named, as it is after the write, and the changes it made.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KeyBatchResult"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: |
+            A key named does not exist in the project; a key of another
+            project counts as missing. Code `not_found`. Nothing was written.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: |
+            The batch would leave the project with no live admin key. Code
+            `conflict`. Nothing was written.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
   /admin/v1/secrets:
     get:
       operationId: listSecrets
@@ -1283,6 +1401,9 @@ paths:
       parameters:
         - name: operation
           in: query
+          description: |
+            The operation the call names. A former name of a renamed operation stands for the operation it was
+            renamed to, as on a call.
           schema:
             type: string
             maxLength: 256
@@ -1291,8 +1412,8 @@ paths:
           description: |
             The model in the request body. It is used when the call names no operation, one the registry does
             not know, or one still in group `unsorted`: there it beats the project defaults and the group, and
-            a model set on the operation, a variant or an override beats it. A model's alias stands for that
-            model, and an `@<level>` suffix is checked as on a call.
+            a model set on the operation, a variant or an override beats it. A model's alias or former name
+            stands for that model, and an `@<level>` suffix is checked as on a call.
           schema:
             type: string
             maxLength: 256
@@ -1565,6 +1686,8 @@ paths:
               $ref: "#/components/headers/Vendor"
             X-Bobr-Model:
               $ref: "#/components/headers/Model"
+            X-Bobr-Renamed:
+              $ref: "#/components/headers/Renamed"
             X-Bobr-Variant:
               $ref: "#/components/headers/Variant"
             X-Bobr-Cache:
@@ -1668,6 +1791,8 @@ paths:
               $ref: "#/components/headers/Vendor"
             X-Bobr-Model:
               $ref: "#/components/headers/Model"
+            X-Bobr-Renamed:
+              $ref: "#/components/headers/Renamed"
             X-Bobr-Variant:
               $ref: "#/components/headers/Variant"
             X-Bobr-Cost:
@@ -1743,6 +1868,8 @@ paths:
               $ref: "#/components/headers/Vendor"
             X-Bobr-Model:
               $ref: "#/components/headers/Model"
+            X-Bobr-Renamed:
+              $ref: "#/components/headers/Renamed"
             X-Bobr-Variant:
               $ref: "#/components/headers/Variant"
             X-Bobr-Cost:
@@ -1844,6 +1971,8 @@ paths:
               $ref: "#/components/headers/Vendor"
             X-Bobr-Model:
               $ref: "#/components/headers/Model"
+            X-Bobr-Renamed:
+              $ref: "#/components/headers/Renamed"
             X-Bobr-Variant:
               $ref: "#/components/headers/Variant"
             X-Bobr-Cost:
@@ -1973,6 +2102,8 @@ paths:
               $ref: "#/components/headers/Vendor"
             X-Bobr-Model:
               $ref: "#/components/headers/Model"
+            X-Bobr-Renamed:
+              $ref: "#/components/headers/Renamed"
             X-Bobr-Variant:
               $ref: "#/components/headers/Variant"
             X-Bobr-Cache:
@@ -2060,6 +2191,8 @@ paths:
               $ref: "#/components/headers/Vendor"
             X-Bobr-Model:
               $ref: "#/components/headers/Model"
+            X-Bobr-Renamed:
+              $ref: "#/components/headers/Renamed"
             X-Bobr-Variant:
               $ref: "#/components/headers/Variant"
             X-Bobr-Cache:
@@ -2230,6 +2363,8 @@ paths:
               $ref: "#/components/headers/Vendor"
             X-Bobr-Model:
               $ref: "#/components/headers/Model"
+            X-Bobr-Renamed:
+              $ref: "#/components/headers/Renamed"
             X-Bobr-Variant:
               $ref: "#/components/headers/Variant"
             X-Bobr-Cost:
@@ -2366,6 +2501,8 @@ paths:
               $ref: "#/components/headers/Vendor"
             X-Bobr-Model:
               $ref: "#/components/headers/Model"
+            X-Bobr-Renamed:
+              $ref: "#/components/headers/Renamed"
             X-Bobr-Variant:
               $ref: "#/components/headers/Variant"
             X-Bobr-Cost:
@@ -2461,6 +2598,8 @@ paths:
               $ref: "#/components/headers/Vendor"
             X-Bobr-Model:
               $ref: "#/components/headers/Model"
+            X-Bobr-Renamed:
+              $ref: "#/components/headers/Renamed"
             X-Bobr-Variant:
               $ref: "#/components/headers/Variant"
             X-Bobr-Cost:
@@ -2579,6 +2718,8 @@ paths:
               $ref: "#/components/headers/Vendor"
             X-Bobr-Model:
               $ref: "#/components/headers/Model"
+            X-Bobr-Renamed:
+              $ref: "#/components/headers/Renamed"
             X-Bobr-Rate-Wait:
               $ref: "#/components/headers/RateWait"
             X-Bobr-Rate-Limit:
@@ -2652,6 +2793,8 @@ paths:
               $ref: "#/components/headers/Vendor"
             X-Bobr-Model:
               $ref: "#/components/headers/Model"
+            X-Bobr-Renamed:
+              $ref: "#/components/headers/Renamed"
             X-Bobr-Variant:
               $ref: "#/components/headers/Variant"
             X-Bobr-Cost:
@@ -2742,6 +2885,8 @@ paths:
               $ref: "#/components/headers/Vendor"
             X-Bobr-Model:
               $ref: "#/components/headers/Model"
+            X-Bobr-Renamed:
+              $ref: "#/components/headers/Renamed"
             X-Bobr-Variant:
               $ref: "#/components/headers/Variant"
             X-Bobr-Cost:
@@ -2830,6 +2975,8 @@ paths:
               $ref: "#/components/headers/Vendor"
             X-Bobr-Model:
               $ref: "#/components/headers/Model"
+            X-Bobr-Renamed:
+              $ref: "#/components/headers/Renamed"
             X-Bobr-Variant:
               $ref: "#/components/headers/Variant"
             X-Bobr-Cost:
@@ -3811,6 +3958,65 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CaseExplain"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/eval/runs/{id}/cases:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: The run's id.
+        schema:
+          type: string
+    get:
+      operationId: listRunCases
+      tags: [admin]
+      summary: List a run's cases with each answer's first line
+      description: |
+        One row per case, by case id: the first line of its question and of its expected answer, and for each
+        candidate whether it passed (the mean of its scored repeats against the suite's `item_pass`), the first
+        line of its answer, the checks it failed and the judges' reasons. `counts` counts every case the caller
+        sees, whatever `show` is. A caller that may not see held-out detail gets no held-out case, and
+        `counts.hidden` says how many. One case's full text is `GET /admin/v1/eval/runs/{id}/results/{case}`.
+      x-bobr-role: read
+      parameters:
+        - name: show
+          in: query
+          description: Which cases to list. Absent means all.
+          schema:
+            type: string
+            enum:
+              - all
+              - changed
+              - failed
+              - errors
+        - name: cursor
+          in: query
+          description: The `next_cursor` of the page before.
+          schema:
+            type: string
+        - name: limit
+          in: query
+          description: Page size, 1 to 200. Absent means 50.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+      responses:
+        "200":
+          description: One page of the run's cases and the counts.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunCasePage"
+        "400":
+          $ref: "#/components/responses/Invalid"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -6068,6 +6274,55 @@ paths:
         "409":
           $ref: "#/components/responses/Conflict"
 
+  /admin/v1/upstream/models:
+    get:
+      operationId: upstreamModels
+      tags: [admin]
+      summary: Each model of the project, and where it stands upstream
+      description: |
+        Needs the `read` role. One row per model of the project, by name. `state` is the first that holds:
+        `retiring` when its identity or an offer of a vendor in its route has a retire date, past dates included
+        (`retires_at`); `newer_version` when an open `new_version` inbox item names it (`item_id`, and `newer`, the
+        vendor's newer id); `price_changed` when an open `price_change` inbox item names it (`item_id`); else
+        `up_to_date`. `price` says how the price calls at its first route entry bill is kept: `follows` the
+        catalog or the vendor's list (`price_vendor` is that entry's vendor), `not_confirmed` (copied from
+        another model until a catalog lists one; `price_vendor` too), `set_by_hand`, or `none`.
+      x-bobr-role: read
+      responses:
+        "200":
+          description: The models.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelUpstreamStateList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /admin/v1/upstream/stats:
+    get:
+      operationId: upstreamStats
+      tags: [admin]
+      summary: The last 30 days of upstream changes, per kind
+      description: |
+        Needs the `read` role. For `price_change`, `new_version`, `new_model` and `limits_change`, in that
+        order: the inbox items of that kind updated in the last 30 days (`seen`, in any state), and those
+        applied by a person (`applied`), applied by bobr under an automatic rule (`auto_applied`) and
+        dismissed (`dismissed`).
+      x-bobr-role: read
+      responses:
+        "200":
+          description: The counts.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UpstreamStats"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
   /admin/v1/catalog/families/{lab}/{line}:
     parameters:
       - $ref: "#/components/parameters/CatalogLab"
@@ -6780,6 +7035,96 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  # ---- inbox ----
+
+  /admin/v1/inbox:
+    get:
+      operationId: listInbox
+      tags: [admin]
+      summary: The project's inbox, newest first
+      description: |
+        Needs the `read` role. One list of what needs a person's decision and of what bobr did on its own. Stored
+        items (what the catalog detected upstream) and derived items (computed on read from the review queue,
+        alerts, budgets, eval runs and the rest) share one shape. `counts` covers the whole inbox, whatever the
+        filters. A kind whose items could not be read is listed in `unavailable`; the other kinds still answer.
+      x-bobr-role: read
+      parameters:
+        - name: state
+          in: query
+          description: The state to list. Default `open`.
+          schema:
+            $ref: "#/components/schemas/InboxState"
+        - name: kind
+          in: query
+          description: Only these kinds. Repeat it for more than one.
+          style: form
+          explode: true
+          schema:
+            type: array
+            items:
+              $ref: "#/components/schemas/InboxKind"
+        - name: since
+          in: query
+          description: Only items updated at or after this time.
+          schema:
+            type: string
+            format: date-time
+        - $ref: "#/components/parameters/Limit"
+        - name: cursor
+          in: query
+          description: Opaque, the `next_cursor` of the previous page.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: One page of the inbox, newest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InboxList"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /admin/v1/inbox/dismiss:
+    post:
+      operationId: dismissInbox
+      tags: [admin]
+      summary: Dismiss inbox items, or restore them
+      description: |
+        Needs the `change` role. All or none: an unknown id answers `not_found` and an item in the wrong state
+        (dismissing an item that is not open, restoring one that is not dismissed) answers `conflict`, each naming
+        the id, and then nothing changes. A dismissed item does not come back while its key lasts; a new episode of
+        the same cause has a new key and shows. Restoring a derived item deletes its dismissal, so it shows again
+        while its cause lasts. A dismissal changes no config: it takes no `X-Bobr-Reason` and writes no change.
+      x-bobr-role: change
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InboxDismissRequest"
+      responses:
+        "200":
+          description: The items, in the order of `ids`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InboxDismissResult"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
   # ---- prompts ----
 
   /admin/v1/prompts:
@@ -7449,6 +7794,8 @@ paths:
           headers:
             ETag:
               $ref: "#/components/headers/ETag"
+            X-Bobr-Renamed:
+              $ref: "#/components/headers/Renamed"
           content:
             application/json:
               schema:
@@ -7458,6 +7805,8 @@ paths:
           headers:
             ETag:
               $ref: "#/components/headers/ETag"
+            X-Bobr-Renamed:
+              $ref: "#/components/headers/Renamed"
         "400":
           $ref: "#/components/responses/Invalid"
         "401":
@@ -7553,6 +7902,8 @@ paths:
           headers:
             ETag:
               $ref: "#/components/headers/ETag"
+            X-Bobr-Renamed:
+              $ref: "#/components/headers/Renamed"
           content:
             application/json:
               schema:
@@ -7562,6 +7913,8 @@ paths:
           headers:
             ETag:
               $ref: "#/components/headers/ETag"
+            X-Bobr-Renamed:
+              $ref: "#/components/headers/Renamed"
         "400":
           $ref: "#/components/responses/LangfuseFailed"
         "401":
@@ -12417,6 +12770,15 @@ components:
         On every answer of the call, an error and a stream's start included.
       schema:
         type: string
+    Renamed:
+      description: |
+        Present when the request named an operation, a model or a prompt by
+        a former name: one value each, like `operation support.reply is now
+        support.answer`. The request ran on the current name. On every
+        answer of the call, an error and a stream's start included, and on a
+        prompt read.
+      schema:
+        type: string
     Attempts:
       description: |
         Sent by the call routes when the call asked with
@@ -12609,6 +12971,8 @@ components:
           $ref: "#/components/headers/TraceId"
         X-Bobr-Thinking-Override:
           $ref: "#/components/headers/ThinkingOverride"
+        X-Bobr-Renamed:
+          $ref: "#/components/headers/Renamed"
         X-Bobr-Attempts:
           $ref: "#/components/headers/Attempts"
         X-Bobr-Attempts-Total:
@@ -12644,6 +13008,8 @@ components:
           $ref: "#/components/headers/TraceId"
         X-Bobr-Thinking-Override:
           $ref: "#/components/headers/ThinkingOverride"
+        X-Bobr-Renamed:
+          $ref: "#/components/headers/Renamed"
         X-Bobr-Attempts:
           $ref: "#/components/headers/Attempts"
         X-Bobr-Attempts-Total:
@@ -12683,6 +13049,8 @@ components:
           $ref: "#/components/headers/TraceId"
         X-Bobr-Thinking-Override:
           $ref: "#/components/headers/ThinkingOverride"
+        X-Bobr-Renamed:
+          $ref: "#/components/headers/Renamed"
         X-Bobr-Attempts:
           $ref: "#/components/headers/Attempts"
         X-Bobr-Attempts-Total:
@@ -12712,6 +13080,8 @@ components:
           $ref: "#/components/headers/TraceId"
         X-Bobr-Thinking-Override:
           $ref: "#/components/headers/ThinkingOverride"
+        X-Bobr-Renamed:
+          $ref: "#/components/headers/Renamed"
         X-Bobr-Attempts:
           $ref: "#/components/headers/Attempts"
         X-Bobr-Attempts-Total:
@@ -12953,6 +13323,11 @@ components:
           format: date-time
         updated_by:
           type: string
+        former_names:
+          type: array
+          items:
+            type: string
+          description: The names the object had before it was renamed, sorted; left out when it has none. Calls and prompt reads that use one of them still answer, for operations, models and prompts. A former name that a live object of the same kind holds again belongs to that object, and is not listed here.
     ReferenceList:
       type: object
       description: Where an object is used.
@@ -18575,6 +18950,56 @@ components:
           $ref: "#/components/schemas/APIKey"
         warnings:
           $ref: "#/components/schemas/ReloadWarnings"
+    KeyIDs:
+      type: object
+      description: The keys a batch revokes.
+      additionalProperties: false
+      required: [ids]
+      properties:
+        ids:
+          type: array
+          minItems: 1
+          maxItems: 1000
+          description: The ids of the keys, from `GET /admin/v1/keys`, each named once.
+          items:
+            type: string
+    KeyRoleUpdate:
+      type: object
+      description: The keys a batch gives one role, and the role.
+      additionalProperties: false
+      required: [ids, role]
+      properties:
+        ids:
+          type: array
+          minItems: 1
+          maxItems: 1000
+          description: The ids of the keys, from `GET /admin/v1/keys`, each named once.
+          items:
+            type: string
+        role:
+          $ref: "#/components/schemas/Role4Key"
+    KeyBatchResult:
+      type: object
+      description: The answer of a key batch.
+      required: [change_set, keys, changes]
+      properties:
+        change_set:
+          description: The set the changes share when two or more keys changed, with `id` 0 on a dry run; null otherwise.
+          anyOf:
+            - $ref: "#/components/schemas/ChangeSet"
+            - type: "null"
+        keys:
+          type: array
+          description: Every key named, in the order of `ids`, as it is after the write.
+          items:
+            $ref: "#/components/schemas/APIKey"
+        changes:
+          type: array
+          description: One change per key that changed, in the order of `ids`; `id` 0 on a dry run. Empty when none did.
+          items:
+            $ref: "#/components/schemas/Change"
+        warnings:
+          $ref: "#/components/schemas/ReloadWarnings"
     PutSecretRequest:
       type: object
       required: [value]
@@ -21429,6 +21854,81 @@ components:
             $ref: "#/components/schemas/Change"
         warnings:
           $ref: "#/components/schemas/ReloadWarnings"
+    ModelUpstreamState:
+      type: object
+      description: One model of the project, and where it stands upstream.
+      required: [model, state, item_id, retires_at, newer, price, price_vendor]
+      properties:
+        model:
+          type: string
+        state:
+          type: string
+          enum:
+            - up_to_date
+            - newer_version
+            - price_changed
+            - retiring
+        item_id:
+          type: string
+          description: The open inbox item behind `newer_version` or `price_changed`; empty otherwise.
+        retires_at:
+          type: string
+          description: YYYY-MM-DD, UTC, when `state` is `retiring`; empty otherwise.
+        newer:
+          type: string
+          description: The vendor's newer id when `state` is `newer_version`; empty otherwise.
+        price:
+          type: string
+          enum:
+            - follows
+            - not_confirmed
+            - set_by_hand
+            - none
+        price_vendor:
+          type: string
+          description: The vendor of the first route entry when `price` is `follows` or `not_confirmed`; empty otherwise.
+    ModelUpstreamStateList:
+      type: object
+      required: [models]
+      properties:
+        models:
+          type: array
+          items:
+            $ref: "#/components/schemas/ModelUpstreamState"
+    UpstreamKindStats:
+      type: object
+      description: One kind's inbox items updated in the window.
+      required: [kind, seen, applied, auto_applied, dismissed]
+      properties:
+        kind:
+          type: string
+          enum:
+            - price_change
+            - new_version
+            - new_model
+            - limits_change
+        seen:
+          type: integer
+          description: Items of this kind updated in the window, in any state.
+        applied:
+          type: integer
+          description: Applied by a person.
+        auto_applied:
+          type: integer
+          description: Applied by bobr under an automatic rule.
+        dismissed:
+          type: integer
+    UpstreamStats:
+      type: object
+      required: [days, kinds]
+      properties:
+        days:
+          type: integer
+          description: The window, in days back from now.
+        kinds:
+          type: array
+          items:
+            $ref: "#/components/schemas/UpstreamKindStats"
     ReviewList:
       type: object
       required: [items]
@@ -21650,6 +22150,240 @@ components:
         next_cursor:
           type: string
           description: Empty on the last page.
+
+    # ---- the inbox (internal/core/inbox.go and internal/inbox) ----
+
+    InboxKind:
+      type: string
+      description: An inbox item's kind. It decides the item's group, the form of its id and its actions.
+      enum:
+        - price_change
+        - new_version
+        - new_model
+        - limits_change
+        - retiring
+        - gone
+        - catalog_review
+        - family_move
+        - source_failing
+        - vendor_key
+        - price_drift
+        - budget
+        - alert
+        - eval_gate
+        - judge_labels
+        - thinking_level
+    InboxState:
+      type: string
+      description: |
+        `open` needs a person. `auto_applied` bobr applied on its own. `applied` a person applied from the inbox.
+        `dismissed` a person dismissed. `undone` an applied item a person undid.
+      enum:
+        - open
+        - auto_applied
+        - applied
+        - dismissed
+        - undone
+    InboxRef:
+      type: object
+      required: [kind, name]
+      properties:
+        kind:
+          type: string
+          description: operation, model, vendor, family, budget, alert, judge, eval_run, source, group, variant, override, settings or rate_limit.
+        name:
+          type: string
+    InboxChange:
+      type: object
+      required: [field, before, after]
+      description: One field an item changes, as a person reads it.
+      properties:
+        field:
+          type: string
+        before:
+          type: string
+        after:
+          type: string
+    InboxImpact:
+      type: object
+      required: [operations, calls_7d, cost_usd_7d, new_cost_usd_7d]
+      description: What acting on the item would touch.
+      properties:
+        operations:
+          type: integer
+          description: The operations whose model the item changes.
+        calls_7d:
+          type: integer
+          format: int64
+          description: Last week's calls at this model, at every vendor.
+        cost_usd_7d:
+          type: [number, "null"]
+          description: Those calls as billed; null when a call's price is unknown.
+        new_cost_usd_7d:
+          type: [number, "null"]
+          description: Those calls at the new price; null when it is unknown.
+    InboxItem:
+      type: object
+      required: [id, kind, group, state, title, subject, touches, actions, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          description: The item's key, stable for its life, like `price_change:small-1:fake-a:3f9a0c1b2d4e`.
+        kind:
+          $ref: "#/components/schemas/InboxKind"
+        group:
+          type: string
+          description: The inbox tab the kind belongs to.
+          enum:
+            - models
+            - vendors
+            - spend
+            - quality
+            - config
+        state:
+          $ref: "#/components/schemas/InboxState"
+        title:
+          type: string
+          description: One plain sentence.
+        subject:
+          $ref: "#/components/schemas/InboxRef"
+        touches:
+          type: array
+          description: What acting on the item would change.
+          items:
+            $ref: "#/components/schemas/InboxRef"
+        actions:
+          type: array
+          description: The first is the main one. An applied item offers `undo` when it has changes to undo; a dismissed or undone item offers none.
+          items:
+            type: string
+            enum:
+              - apply_price
+              - follow_price
+              - add_model
+              - apply_limits
+              - undo
+              - dismiss
+              - review_switch
+              - open
+              - fix_levels
+        guess:
+          type: boolean
+          description: bobr guessed, like a newer version found by its name.
+        vendor:
+          type: string
+        model:
+          type: string
+          description: The registry model the item is about.
+        new_model:
+          type: string
+          description: The registry model the item added, once added.
+        vendor_model:
+          type: string
+          description: The vendor's model id the item is about.
+        price_confirmed:
+          type: boolean
+          description: False when the price was copied and no catalog lists it yet.
+        price_before:
+          $ref: "#/components/schemas/Price"
+        price_after:
+          $ref: "#/components/schemas/Price"
+        set_by_hand:
+          type: boolean
+          description: The price the item changes was set by a person.
+        due:
+          type: string
+          format: date
+          description: When it takes effect, like a retirement date.
+        changes:
+          type: array
+          items:
+            $ref: "#/components/schemas/InboxChange"
+        impact:
+          $ref: "#/components/schemas/InboxImpact"
+        change_ids:
+          type: array
+          description: The audited changes that applied it; undo reverts them.
+          items:
+            type: integer
+            format: int64
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+          description: A derived item's is its `created_at`.
+        resolved_by:
+          type: string
+          description: Who applied, dismissed or undid it; absent for bobr.
+    InboxCounts:
+      type: object
+      required: [open, auto_applied, dismissed, by_kind, by_group]
+      description: The whole inbox's totals, whatever the filters.
+      properties:
+        open:
+          type: integer
+          description: Items that need a person.
+        auto_applied:
+          type: integer
+          description: Items bobr applied on its own, updated in the last 7 days.
+        dismissed:
+          type: integer
+        by_kind:
+          type: object
+          description: Open items per kind; a kind with none is left out.
+          additionalProperties:
+            type: integer
+        by_group:
+          type: object
+          description: Open items per group; a group with none is left out.
+          additionalProperties:
+            type: integer
+    InboxList:
+      type: object
+      required: [items, counts, next_cursor, unavailable]
+      properties:
+        items:
+          type: array
+          description: Newest first.
+          items:
+            $ref: "#/components/schemas/InboxItem"
+        counts:
+          $ref: "#/components/schemas/InboxCounts"
+        next_cursor:
+          type: string
+          description: Empty on the last page.
+        unavailable:
+          type: array
+          description: The kinds whose items could not be read now; the list holds every other kind.
+          items:
+            $ref: "#/components/schemas/InboxKind"
+    InboxDismissRequest:
+      type: object
+      required: [ids]
+      additionalProperties: false
+      properties:
+        ids:
+          type: array
+          minItems: 1
+          maxItems: 200
+          uniqueItems: true
+          items:
+            type: string
+            minLength: 1
+        undo:
+          type: boolean
+          default: false
+          description: Restore dismissed items instead.
+    InboxDismissResult:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/InboxItem"
 
     # ---- budgets: the budget kind, pools, learned capacity, billing holds and vendor bills ----
 
@@ -25210,6 +25944,109 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/EvalResult"
+    RunCasePage:
+      type: object
+      description: One page of a run's cases, by case id, and the counts of every case the caller sees.
+      required: [counts, cases]
+      properties:
+        counts:
+          $ref: "#/components/schemas/RunCaseCounts"
+        cases:
+          type: array
+          items:
+            $ref: "#/components/schemas/RunCaseRow"
+        next_cursor:
+          type: string
+          description: Pass it as `cursor` for the next page; absent on the last page.
+    RunCaseCounts:
+      type: object
+      description: |
+        The run's cases the caller sees, whatever `show` is: all of them, those whose pass or fail changed against
+        the baseline, those a candidate failed, and those with a generation error or a grader error. `hidden`
+        counts the held-out cases a caller that may not see held-out detail does not see; they are in no other count.
+      required: [all, changed, failed, errors, hidden]
+      properties:
+        all:
+          type: integer
+        changed:
+          type: integer
+        failed:
+          type: integer
+        errors:
+          type: integer
+        hidden:
+          type: integer
+    RunCaseRow:
+      type: object
+      description: One case of a run - its question and expected answer on one line each, and each candidate's answer.
+      required: [case, split, input, changed, answers]
+      properties:
+        case:
+          type: string
+        split:
+          $ref: "#/components/schemas/EvalSplit"
+        input:
+          type: string
+          description: The first line of the case's last user message; empty for a run with no dataset.
+        expected:
+          type: string
+          description: The case's expected value on one line.
+        changed:
+          type: boolean
+          description: A candidate's pass or fail differs from the baseline's.
+        answers:
+          type: array
+          description: One per candidate with a result of the case, in the run's candidate order.
+          items:
+            $ref: "#/components/schemas/CaseAnswer"
+    CaseAnswer:
+      type: object
+      description: |
+        One candidate's answer to one case. `score` and `passed` read every repeat; the rest is repeat 0's.
+      required: [candidate, status, first_line, score, passed]
+      properties:
+        candidate:
+          type: string
+        result:
+          type: string
+          description: Repeat 0's result id.
+        status:
+          $ref: "#/components/schemas/ResultStatus"
+        first_line:
+          type: string
+          description: The first line of the answer; empty when it has none or its output expired.
+        score:
+          type: [number, "null"]
+          description: The mean of its scored repeats.
+        passed:
+          type: [boolean, "null"]
+          description: The score is at least the suite's item_pass; null when no repeat scored.
+        failed:
+          type: array
+          description: The checks that did not pass, as name, or name/criterion for a judge's criterion.
+          items:
+            type: string
+        error:
+          type: string
+          description: The error kind of a generation that failed.
+        reasons:
+          type: array
+          description: Why each judge scored the answer as it did.
+          items:
+            $ref: "#/components/schemas/JudgeReason"
+    JudgeReason:
+      type: object
+      description: Why a judge scored an answer as it did, labelled with the judge and its choice.
+      required: [judge, reason]
+      properties:
+        judge:
+          type: string
+        criterion:
+          type: string
+        choice:
+          type: string
+        reason:
+          type: string
     RunDiff:
       type: object
       required: [diffs, code_diffs, pairwise]

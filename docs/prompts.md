@@ -208,6 +208,8 @@ X-Bobr-Prompt: support/reply-system@3
 
 When the operation binds no prompt, bobr holds that prompt, and 3 is at most its newest version, every row of the call carries that name and version. Otherwise the header is ignored. It never refuses a call.
 
+After a prompt is renamed, a fetch by its former name (`GET /v1/prompts/{name}`, or the Langfuse-compatible read) answers the prompt under its current name, by the same label and version rules, with `X-Bobr-Renamed: prompt support/reply-system is now support/answer-system`.
+
 ## Trial runs
 
 The playground and the eval runner can run a call with a prompt the operation does not bind: a saved version, or a draft that is not saved yet. The draft is checked and expanded exactly as a saved version is, and its rows carry version 0.

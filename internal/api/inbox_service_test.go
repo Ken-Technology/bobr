@@ -7,7 +7,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net/http"
 	"slices"
 	"testing"
 	"time"
@@ -62,8 +61,8 @@ func TestInboxServiceCatalogReview(t *testing.T) {
 	}
 }
 
-// The server's review items show in every project's inbox; a dismissal hides one in its own project only, and the
-// server answers no inbox route yet.
+// The server's review items show in every project's inbox; a dismissal hides one in its own project only, in the
+// service and in what GET /admin/v1/inbox answers.
 func TestInboxServiceServerReviewItems(t *testing.T) {
 	srv := servertest.Start(t)
 	ctx := context.Background()
@@ -93,7 +92,10 @@ func TestInboxServiceServerReviewItems(t *testing.T) {
 	if page, _ := svc.List(ctx, "other", only); len(page.Items) != 1 {
 		t.Fatalf("other project: %+v", page.Items)
 	}
-	if resp, body := srv.Do(t, "GET", "/admin/v1/inbox", ""); resp.StatusCode != http.StatusNotFound {
-		t.Fatalf("GET /admin/v1/inbox: %d %s", resp.StatusCode, body)
+	if p := inboxList(t, srv, "?kind=catalog_review"); len(p.Items) != 0 || p.Counts.Dismissed != 1 {
+		t.Fatalf("GET /admin/v1/inbox: %v %+v", inboxIDs(p.Items), p.Counts)
+	}
+	if p := inboxList(t, srv, "?state=dismissed&kind=catalog_review"); !slices.Equal(inboxIDs(p.Items), []string{id}) {
+		t.Fatalf("GET /admin/v1/inbox?state=dismissed: %v", inboxIDs(p.Items))
 	}
 }

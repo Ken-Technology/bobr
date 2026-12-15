@@ -109,6 +109,38 @@ BOBR_KEY="$agent_key" bobr whoami
 
 `bobr key create` also takes `--tenant`, which binds a `call` or `change` key to one tenant. Every key flag is in the [CLI reference](../reference/cli.md).
 
+### Many keys at once
+
+`bobr key set-role` gives several keys one role, and `bobr key revoke-many` revokes several keys. Each runs as one write: every key changes, or none does, and when two or more keys change, their changes share one change set in the audit trail, whose note is the reason. Give each key's id with its own `--id`:
+
+```sh test
+build_1=$(bobr key create build-1 --role change --note "docs: a build bot" --json | jq -r .api_key.id)
+build_2=$(bobr key create build-2 --role change --note "docs: a build bot" --json | jq -r .api_key.id)
+bobr key set-role --id "$build_1" --id "$build_2" --role read --note "docs: read only from now"
+```
+
+```text output
+key build-1: change -> read
+key build-2: change -> read
+change set <any>
+```
+
+With `--dry-run`, either command checks the batch and says what it would change, and writes nothing:
+
+```sh test
+bobr key revoke-many --id "$build_1" --id "$build_2" --dry-run
+bobr key revoke-many --id "$build_1" --id "$build_2" --note "docs: rotating the build bots"
+```
+
+```text output
+dry run: would revoke 2 keys; nothing was written
+revoked key build-1 (<any>)
+revoked key build-2 (<any>)
+change set <any>
+```
+
+A key already revoked, or already at the role, is left as it is. A revoked key keeps its role, and a key bound to a tenant or holding grants takes only the `call` or `change` role: either refuses the whole batch. Neither command leaves the project without a live admin key. The new role holds from each key's next request, on every process, as a revoke does. The API routes are `POST /admin/v1/keys/revoke` and `POST /admin/v1/keys/update`, and the MCP tools `key_revoke_many` and `key_set_role`.
+
 ## People
 
 People sign in to the web app with the admin key or, once OpenID Connect is set up, as members. A member is an email or a whole email domain with a role in the project, `read`, `change` or `admin`; an email's own entry wins over its domain's. Members live in the project settings, so only an admin sets them:

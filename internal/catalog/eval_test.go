@@ -57,3 +57,55 @@ func TestEvalShowReadsDetail(t *testing.T) {
 		t.Errorf("eval show printed %q, want %q", out.String(), want)
 	}
 }
+
+// TestEvalCasesPrint: bobr eval cases prints the counts, each case's question and expected answer, each side's
+// result with the checks it failed, the judges' reasons under it, and the next page's command.
+func TestEvalCasesPrint(t *testing.T) {
+	cmd, _, ok := catalog.Find([]string{"eval", "cases"})
+	if !ok || cmd.PrintArgs == nil {
+		t.Fatal("no command eval cases with PrintArgs")
+	}
+	body := `{"counts":{"all":10,"changed":3,"failed":3,"errors":1,"hidden":1},"cases":[{"case":"c03","split":"dev",` +
+		`"input":"[q03] question 03","expected":"intent: refund","changed":true,"answers":[` +
+		`{"candidate":"variant:default","status":"ok","first_line":"GOOD reply","score":1,"passed":true},` +
+		`{"candidate":"model:large-1","status":"ok","first_line":"BAD reply","score":0,"passed":false,"failed":["good"],` +
+		`"reasons":[{"judge":"helpful","criterion":"helpful","choice":"no","reason":"does not answer"}]},` +
+		`{"candidate":"variant:concise","status":"error","first_line":"","score":null,"passed":null,"error":"vendor_error"}]}],` +
+		`"next_cursor":"Y2FzZXxjMDM"}`
+	var out bytes.Buffer
+	if err := cmd.PrintArgs(&out, catalog.Values{"run": "r1", "show": "changed"}, []byte(body)); err != nil {
+		t.Fatal(err)
+	}
+	want := "all 10  changed 3  failed 3  errors 1  hidden 1\n" +
+		"c03  dev  [q03] question 03\n" +
+		"  expected: intent: refund\n" +
+		"  variant:default: pass 1.000  GOOD reply\n" +
+		"  model:large-1: fail 0.000  BAD reply  (failed: good)\n" +
+		"    judge helpful chose no: does not answer\n" +
+		"  variant:concise: error vendor_error\n" +
+		"next: bobr eval cases r1 --show changed --cursor Y2FzZXxjMDM\n"
+	if out.String() != want {
+		t.Errorf("eval cases printed:\n%s\nwant:\n%s", out.String(), want)
+	}
+}
+
+// TestEvalCasesBuild: bobr eval cases is one GET of the run's cases with its filter, page size and cursor, and the
+// read-only MCP tool eval_cases.
+func TestEvalCasesBuild(t *testing.T) {
+	c, rest, ok := catalog.Find([]string{"eval", "cases"})
+	if !ok || len(rest) != 0 {
+		t.Fatalf("Find(eval cases): %v %v", rest, ok)
+	}
+	req, err := c.Prepare(catalog.Values{"run": "r 1", "show": "failed", "limit": 2, "cursor": "Y2FzZXxjMDM"})
+	if err != nil || req.Method != "GET" || req.Path != "/admin/v1/eval/runs/r%201/cases" || req.Body != nil ||
+		req.Query.Encode() != "cursor=Y2FzZXxjMDM&limit=2&show=failed" {
+		t.Fatalf("eval cases: %s %s?%s %v, %v", req.Method, req.Path, req.Query.Encode(), req.Body, err)
+	}
+	if req, err := c.Prepare(catalog.Values{"run": "r1"}); err != nil || len(req.Query) != 0 {
+		t.Fatalf("eval cases with no flag: query %v, %v; want none", req.Query, err)
+	}
+	if catalog.ToolName(c) != "eval_cases" || c.Write || c.Mutates || c.Destructive || c.CLIOnly {
+		t.Fatalf("eval cases: tool %q write %v mutates %v destructive %v CLI only %v", catalog.ToolName(c), c.Write, c.Mutates,
+			c.Destructive, c.CLIOnly)
+	}
+}

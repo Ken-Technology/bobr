@@ -107,6 +107,14 @@ X-Bobr-Vendor: fake-a
 
 When the registry's thinking level replaces a different one the request asked for, the answer also carries `X-Bobr-Thinking-Override`, with both levels.
 
+## Former names
+
+When an operation, a model or a prompt is renamed, calls and prompt reads that still use the old name keep working: they run on the current name, and the answer carries `X-Bobr-Renamed: operation support.reply is now support.answer`, one value for each former name the request used. A former model name takes an `@level` suffix as the current one does. The ledger, the budgets and the cache see the current name, and a former operation name is never registered again as a new operation. A name a live object holds always means that object: a former name counts only while no live object of its kind has it. Other kinds, such as groups and vendors, never answer to a former name.
+
+`GET /admin/v1/objects/{kind}/{name}` and the list of a kind show each object's `former_names`. A read of a former name answers 404 and names what it was renamed to.
+
+Right after a rename the response cache starts cold for that operation or model, a session pinned to a vendor is pinned again once, and the call's config hash changes, so eval results are not reused across the rename: each of them is keyed by the name.
+
 ## Next
 
 - [Pin a tenant](../recipes/pin-a-tenant.md): an override for one customer, step by step.

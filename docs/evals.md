@@ -200,6 +200,15 @@ A run reuses what earlier runs already paid for: when a candidate's answer to a 
 
 `--sample 50` runs only 50 cases of the split, picked by `--seed`: the same seed picks the same cases, so two runs with the same seed compare like with like. `--precision 0.05` stops the run early, with stop reason `precision`, once every candidate's score interval has a half-width of at most that (the score plus or minus 0.05): a quick answer on a large dataset.
 
+### The result
+
+`GET /admin/v1/eval/runs/{id}` answers `verdicts`, one per candidate in the run's order; a calibration run has none. Each says whether the candidate **passed**, **failed** or is **undecided** (`result`) and against what (`against`):
+
+- A candidate that is not the baseline is held to the gate's bar against the baseline (`against: baseline`). The same checks decide [the gate](#the-gate-and-its-exits), so the two never disagree.
+- The baseline, and a run with one candidate, is held to the suite's `gate.min` when it sets one (`against: min`): passed when its interval's low is at least `min`, failed when its high is below, else undecided, and `min_n` applies to its cases. With no `min` it has no bar (`against: none`) and stays undecided.
+
+Each verdict carries the numbers it read: `score`, `low` and `high` on the score that counts (`measure`), the baseline's score, `diff` with `diff_low` and `diff_high`, `max_drop`, `min`, `min_n`, `need_more`, and the cost per item and p95 latency of both sides. `n` is the cases the reading is over: against the baseline, the cases both sides scored; otherwise the side's scored items over the run's `repeats`. Its `reasons` are the gate's lines, each with a stable `code`, its `effect` (`blocks`, `fails` or `info`) and the gate's own `text`. What holds the gate back holds the verdicts back too: a run that is still running or on another split is undecided for every candidate, and a side with errors above `max_errors` holds back every verdict that reads it.
+
 ### Reading the summary
 
 `bobr eval show <run>` prints, for each candidate:
@@ -236,9 +245,12 @@ bar: a case passes at 0.500; the gate reads split holdout, at least 20 cases, a 
 ### Explain
 
 ```sh
+bobr eval cases <run> --show changed
 bobr eval results <run>
 bobr eval explain <run> c12
 ```
+
+`bobr eval cases <run>` lists the run's cases, a block each: the first line of the case's question and of its expected answer, then each candidate's result - pass or fail, its score, the first line of its answer and the checks it failed - and under it each judge's reason, labelled as the judge's. A case's score on a candidate is the mean of its scored repeats, and it passes at the suite's `item_pass`. `--show changed` keeps the cases whose pass or fail differs from the baseline's, `--show failed` the cases a candidate failed, and `--show errors` those with a generation error or a grader error; the first line counts each kind over every case. A caller that may not see held-out detail sees no held-out case, only how many are hidden. A run over calls, traces or sessions has no dataset, so its cases show no question or expected answer. The route is `GET /admin/v1/eval/runs/{id}/cases`, a page of 50 cases at a time by default.
 
 `bobr eval explain` shows one case: its input, each candidate's answer, every scorer's score and reason, and which scorer decided it. Start here when a number surprises you.
 
@@ -914,7 +926,7 @@ People's labels from before can come too: `bobr label import --file labels.csv`,
 
 ## Privacy and held-out hygiene
 
-- **Who sees held-out cases.** Their ids and text are for signed-in people and `admin` keys only. A `read` or `change` key sees a held-out run's aggregate score, but `bobr eval explain` on a held-out case answers 403 "held-out case", and `bobr dataset export` leaves those cases out. `bobr eval gate` never prints a case id.
+- **Who sees held-out cases.** Their ids and text are for signed-in people and `admin` keys only. A `read` or `change` key sees a held-out run's aggregate score, but `bobr eval explain` on a held-out case answers 403 "held-out case", `bobr eval cases` leaves them out and prints how many are hidden, and `bobr dataset export` leaves those cases out. `bobr eval gate` never prints a case id.
 - **What a `change` key can still confirm.** `bobr dataset add`, dry run (`dry_run=true`) or not, answers how many cases it added, changed and left unchanged. A `change` key that guesses a held-out case byte for byte (its id, input, expected answer, recorded output and meta) gets `unchanged: 1` and so learns its guess is right. It never reads the case.
 - **Sealing.** Eval text (inputs, expected answers, outputs, reasons and comments) is sealed at rest with the server's master key, and never written to logs, spans, webhooks or error messages, which name run and case ids only.
 - **Retention.** An output bobr generates is deleted `tests.output_days` (default 90, at most 36500) after its run started, since a run can generate it again. An imported output is deleted `tests.imported_output_days` after the import (0 keeps it). With that absent, a `tests.output_days` the project set applies from the import, and with neither set the imported output is kept, since it is the only copy of that history. When an output is deleted, its scores' reasons go with it; the scores and summaries stay.
@@ -925,7 +937,7 @@ People's labels from before can come too: `bobr label import --file labels.csv`,
 
 | Role | May |
 | -- | -- |
-| `read` | `bobr eval list`, `bobr eval show`, `bobr eval checks`, `bobr eval results`, `bobr eval diff`, `bobr eval explain` (dev cases), `bobr eval export`, `bobr dataset list`, `bobr dataset show`, `bobr dataset export` (dev cases), `bobr judge status`, `bobr label queues`, `bobr score list` |
+| `read` | `bobr eval list`, `bobr eval show`, `bobr eval checks`, `bobr eval results`, `bobr eval cases` (dev cases), `bobr eval diff`, `bobr eval explain` (dev cases), `bobr eval export`, `bobr dataset list`, `bobr dataset show`, `bobr dataset export` (dev cases), `bobr judge status`, `bobr label queues`, `bobr score list` |
 | `change` | everything `read` may, and `bobr eval start`, `bobr eval run`, `bobr eval gate`, `bobr eval stop`, `bobr eval rescore`, `bobr eval backfill`, `bobr eval import`, `bobr dataset create`, `bobr dataset add`, `bobr dataset revert`, `bobr dataset rm`, `bobr label enqueue`, `bobr judge calibrate`, and writing rubrics, judges and suites |
 | `admin` | everything, and: held-out case text and ids, `--include-holdout`, a run cap above `tests.run_cap_usd`, the `tests` settings, lowering an `eval_gate`, `bobr label import` and `bobr eval import langfuse` |
 | `call` | calls, and `POST /v1/scores` from the SDKs |

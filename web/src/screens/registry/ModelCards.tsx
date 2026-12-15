@@ -1,0 +1,148 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// The model page's cards that read beyond the model itself: the thinking levels and who uses each,
+// the catalog's facts, and the operations that run the model.
+import type { ReactNode } from 'react';
+import { ApiError } from '../../api/client';
+import type { ThinkingLevel } from '../../api/types';
+import { count } from '../../lib/format';
+import { useApi } from '../../lib/useApi';
+import { href } from '../../shell/route';
+import { filterHref } from '../../ui/filter';
+import { Button, Card, CardHeader } from '../../ui/kit';
+import { identityHref } from '../catalog/catalog';
+import { Facts } from '../catalog/Identity';
+import type { CatalogModelDetail } from '../catalog/types';
+import { effectiveSettings, modelsRun, type OpView, opView, type Registry, THINKING_LADDER } from './registry';
+import { FROM_LABEL } from './Settings';
+
+const LEVEL_WORD: Record<string, string> = { none: 'None', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', max: 'Max' };
+const ops = (n: number) => (n === 0 ? 'None' : n === 1 ? '1 operation' : `${count(n)} operations`);
+
+// useCatalogIdentity reads the catalog identity a model's spec names, such as acme/swift-3; no identity, or one
+// that is not <lab>/<model>, asks nothing.
+export function useCatalogIdentity(id: string | undefined) {
+  const slash = id ? id.indexOf('/') : -1;
+  const path = id && slash > 0 && slash < id.length - 1
+    ? `/admin/v1/catalog/models/${encodeURIComponent(id.slice(0, slash))}/${encodeURIComponent(id.slice(slash + 1))}`
+    : null;
+  return useApi<CatalogModelDetail>(path);
+}
+
+// users are the operations that run the model, in its own setting or in an A/B variant.
+function users(r: Registry, name: string): OpView[] {
+  return r.operations.map((op) => opView(r, op)).filter((v) => modelsRun(v).has(name));
+}
+
+// arms are the settings each of an operation's calls runs with: its own, or with more than one A/B variant,
+// each variant's.
+function arms(v: OpView) {
+  const variants = v.spec.variants ?? [];
+  return variants.length > 1 ? variants.map((x) => effectiveSettings(v.spec, v.group, v.project, x)) : [v.settings];
+}
+
+// sentLevel is the level the server sends for the level asked, by the levels a model declares (its MapThinking
+// rule): a declared level as it is, any other rounded up to the nearest declared level, or down to the highest
+// when none is above. None is sent only when it was asked and is declared. Undefined when nothing is sent.
+function sentLevel(declared: ThinkingLevel[], asked: unknown): ThinkingLevel | undefined {
+  const want = THINKING_LADDER.indexOf(asked as ThinkingLevel);
+  if (want < 0) return undefined;
+  const ranks = declared.map((l) => THINKING_LADDER.indexOf(l)).filter((i) => i > 0 || (i === 0 && asked === 'none'));
+  const up = ranks.filter((i) => i >= want);
+  if (up.length) return THINKING_LADDER[Math.min(...up)];
+  return ranks.length ? THINKING_LADDER[Math.max(...ranks)] : undefined;
+}
+
+const UNSET = 'unset';
+
+// ThinkingCard lists the levels the model declares, lowest first, each with how many of the operations that
+// run it use that level: the level each call on the model is sent at, from the operation, its group or the
+// project, in every A/B arm that runs the model, mapped onto the declared levels as the server maps it. An
+// operation counts under each level one of its arms uses, and as unset when one sets no level at all.
+export function ThinkingCard({ r, name, levels }: { r: Registry; name: string; levels: ThinkingLevel[] | undefined }) {
+  const declared = levels ?? [];
+  const uses = users(r, name).map((v) => {
+    const out = new Set<string>();
+    for (const s of arms(v)) {
+      if (s.model?.value !== name) continue;
+      const sent = s.thinking === undefined ? UNSET : sentLevel(declared, s.thinking.value);
+      if (sent) out.add(sent);
+    }
+    return out;
+  });
+  const at = (l: string) => uses.filter((u) => u.has(l)).length;
+  const unset = at(UNSET);
+  const ordered = [...declared].sort((a, b) => THINKING_LADDER.indexOf(a) - THINKING_LADDER.indexOf(b));
+  const them = filterHref('operations', { model: name });
+  const counted = (n: number, text: string) => (n > 0 ? <a href={them}>{text}</a> : text);
+  return (
+    <Card>
+      <CardHeader title="Thinking" />
+      <div className="cb">
+        {ordered.length ? (
+          <ul className="rg-levels">
+            {ordered.map((l) => (
+              <li key={l}><span>{LEVEL_WORD[l] ?? l}</span><span className="muted">{counted(at(l), ops(at(l)))}</span></li>
+            ))}
+            {unset > 0 && (
+              <li className="muted">{counted(unset, unset === 1 ? '1 operation leaves it unset' : `${count(unset)} operations leave it unset`)}</li>
+            )}
+          </ul>
+        ) : (
+          <p className="rg-plain">No thinking control</p>
+        )}
+      </div>
+    </Card>
+  );
+}
+
+// CatalogFactsCard is the catalog's facts for the identity the model's spec names, with a link to its page.
+export function CatalogFactsCard({ id, detail }: { id: string | undefined; detail: ReturnType<typeof useCatalogIdentity> }) {
+  const frame = (body: ReactNode) => (
+    <Card>
+      <CardHeader title="Catalog facts" />
+      {body && <div className="cb">{body}</div>}
+    </Card>
+  );
+  if (!id) return frame(<p className="rg-plain">Not linked to the catalog.</p>);
+  if (detail.error instanceof ApiError && detail.error.status === 404) return frame(<p className="rg-plain">The catalog has no <span className="mono">{id}</span>.</p>);
+  if (detail.error) {
+    return frame(
+      <p className="rg-plain rg-retry" role="alert">
+        Could not read the catalog.
+        <Button size="xs" onClick={detail.reload}>Try again</Button>
+      </p>,
+    );
+  }
+  if (!detail.data) return frame(null);
+  return (
+    <Facts m={detail.data.model} title="Catalog facts">
+      <p className="rg-facts-foot"><a className="link" href={identityHref(id)}>Open in the catalog</a></p>
+    </Facts>
+  );
+}
+
+// ModelUsedBy lists the operations that run the model, and where each gets it from.
+export function ModelUsedBy({ r, name }: { r: Registry; name: string }) {
+  const runs = users(r, name);
+  return (
+    <Card className="rg-gap">
+      <CardHeader title="Used by" />
+      {runs.length ? (
+        <div className="rg-rows">
+          {runs.map((v) => (
+            <div key={v.name} className="rg-tr rg-user">
+              <a className="mono rg-name" href={href('operations', v.name)}>{v.name}</a>
+              <span className="muted">
+                {v.settings.model?.value === name ? (FROM_LABEL[v.settings.model.source] ?? '') : 'in an A/B variant'}
+              </span>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <p className="rg-note">No operation runs this model.</p>
+      )}
+    </Card>
+  );
+}

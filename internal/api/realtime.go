@@ -82,7 +82,8 @@ func (a *API) realtime(w http.ResponseWriter, r *http.Request) {
 	// tenancy: whether the call has a privacy requirement, as the row's privacy_met says. Every route entry left
 	// meets it, by any claim, and the plan keeps the socket within that claim.
 	private := false
-	in.resolved = func(rs *core.Resolved) { private = rs.Privacy != nil }
+	var renamed []string // the notes on the former names the call named, which the 101 carries
+	in.resolved = func(rs *core.Resolved, notes []string) { private, renamed = rs.Privacy != nil, notes }
 	in.Do = func(actx context.Context, ad core.Adapter, t core.Target) (core.Usage, error) {
 		rl, ok := core.AdapterAs[core.Relayer](ad)
 		if !ok {
@@ -134,6 +135,9 @@ func (a *API) realtime(w http.ResponseWriter, r *http.Request) {
 		h.Set(core.HeaderVendor, t.Vendor)
 		h.Set(core.HeaderModel, t.Model)
 		setRateHeaders(h, rateWait, rateMark)
+		for _, note := range renamed {
+			h.Add(core.HeaderRenamed, note)
+		}
 		for _, name := range plan.PassHeaders {
 			if v := resp.Header.Get(name); v != "" {
 				h.Set(name, v)

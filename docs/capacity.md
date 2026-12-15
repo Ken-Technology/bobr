@@ -211,7 +211,7 @@ chat-1  fake-b  m-1           8                 8        0          600  100000 
 }
 ```
 
-The app's Capacity screen (`#/capacity`) shows the same, by model or by vendor, with the holds in force, and reads it again every 30 seconds. A model's page (`#/models/<name>`) shows its route's part of it under the route: each vendor's load now next to the limits the route sets for it. Both are read-only.
+The app's Capacity screen (`#/capacity`) shows the same, by model or by vendor, with the holds in force, and reads it again every 30 seconds. A model's page (`#/models/<name>`) shows its route's part of it under the route: each vendor's load now next to the limits the route sets for it. A vendor's page (`#/vendors/<name>`) shows its part across models: one row for each route entry that names it, with the limits that entry sets and the load now, then the vendor's holds. All three are read-only: limits are set on each model's route.
 
 When a vendor raises your limits, forget what bobr learned so it learns again from the pool's `initial`. It needs the `admin` role, is audited as kind `capacity`, and applies in every process:
 

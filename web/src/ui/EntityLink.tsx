@@ -27,13 +27,13 @@ const NOUN: Record<EntityKind, string> = {
 };
 
 // entityHref is the page of a thing. A group has no page of its own: it opens the operations list
-// filtered to it. A vendor opens the vendor list.
+// filtered to it. A vendor opens its page.
 export function entityHref(kind: EntityKind, name: string): string {
   switch (kind) {
     case 'operation': return href('operations', name);
     case 'group': return `${href('operations')}?group=${encodeURIComponent(name)}`;
     case 'model': return href('models', name);
-    case 'vendor': return href('vendors');
+    case 'vendor': return href('vendors', name);
     case 'tenant': return href('tenants', name);
     case 'prompt': return href('prompts', name);
     case 'budget': return href('budget', name);
@@ -156,7 +156,7 @@ function PreviewBody({ kind, name }: { kind: EntityKind; name: string }) {
         </div>
       )}
       <div className="hc-f">
-        {kind !== 'vendor' && kind !== 'group' && <a href={entityHref(kind, name)}>Open {NOUN[kind].toLowerCase()}</a>}
+        {kind !== 'group' && <a href={entityHref(kind, name)}>Open {NOUN[kind].toLowerCase()}</a>}
         {kind === 'group' && <a href={entityHref(kind, name)}>Its operations</a>}
         {by && <a href={callsHref({ [by]: name, since: sinceDays(PREVIEW_DAYS).day })}>Calls, last 7 days</a>}
       </div>

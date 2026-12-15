@@ -474,6 +474,68 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/keys/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Revoke many API keys at once
+         * @description Revokes every live key named, in one transaction: every key is
+         *     revoked, or none is. Each revoke writes a change of kind `key` whose
+         *     `before` holds the key's name and role, and its `tenant` and `grants`
+         *     when it has them, and whose `after` is null, as a single revoke does.
+         *     When two or more keys change, the changes share one change set, titled
+         *     like "Revoke 3 keys", whose note is the request's reason. A key
+         *     already revoked is answered as it is, with no change. A batch that
+         *     would leave the project with no live admin key is refused with 409;
+         *     the check runs inside the batch's transaction, so two batches at once
+         *     cannot both pass. With `dry_run=true`, nothing is written and the
+         *     answer is the same, with change and set ids 0.
+         */
+        post: operations["revokeKeys"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/keys/update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Give many API keys one role at once
+         * @description Sets the role of every key named, in one transaction: every key
+         *     changes, or none does. Each change writes a change of kind `key` whose
+         *     `before` and `after` hold the key's name and role, and its `tenant`
+         *     and `grants` when it has them. When two or more keys change, the
+         *     changes share one change set, titled like "Set the role of 3 keys to
+         *     read", whose note is the request's reason. A key already at the role
+         *     is unchanged. A revoked key keeps its role, and a key with a `tenant`
+         *     or `grants` takes only `call` or `change`: either refuses the batch
+         *     with 400. A batch that would leave the project with no live admin key
+         *     is refused with 409. Every key check reads the key from the database,
+         *     so the new role holds from each key's next request. With
+         *     `dry_run=true`, nothing is written and the answer is the same, with
+         *     change and set ids 0.
+         */
+        post: operations["updateKeys"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/secrets": {
         parameters: {
             query?: never;
@@ -1658,6 +1720,33 @@ export interface paths {
         };
         /** Explain one case of a run */
         get: operations["explainResult"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/eval/runs/{id}/cases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The run's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * List a run's cases with each answer's first line
+         * @description One row per case, by case id: the first line of its question and of its expected answer, and for each
+         *     candidate whether it passed (the mean of its scored repeats against the suite's `item_pass`), the first
+         *     line of its answer, the checks it failed and the judges' reasons. `counts` counts every case the caller
+         *     sees, whatever `show` is. A caller that may not see held-out detail gets no held-out case, and
+         *     `counts.hidden` says how many. One case's full text is `GET /admin/v1/eval/runs/{id}/results/{case}`.
+         */
+        get: operations["listRunCases"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2900,6 +2989,55 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/upstream/models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Each model of the project, and where it stands upstream
+         * @description Needs the `read` role. One row per model of the project, by name. `state` is the first that holds:
+         *     `retiring` when its identity or an offer of a vendor in its route has a retire date, past dates included
+         *     (`retires_at`); `newer_version` when an open `new_version` inbox item names it (`item_id`, and `newer`, the
+         *     vendor's newer id); `price_changed` when an open `price_change` inbox item names it (`item_id`); else
+         *     `up_to_date`. `price` says how the price calls at its first route entry bill is kept: `follows` the
+         *     catalog or the vendor's list (`price_vendor` is that entry's vendor), `not_confirmed` (copied from
+         *     another model until a catalog lists one; `price_vendor` too), `set_by_hand`, or `none`.
+         */
+        get: operations["upstreamModels"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/upstream/stats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The last 30 days of upstream changes, per kind
+         * @description Needs the `read` role. For `price_change`, `new_version`, `new_model` and `limits_change`, in that
+         *     order: the inbox items of that kind updated in the last 30 days (`seen`, in any state), and those
+         *     applied by a person (`applied`), applied by bobr under an automatic rule (`auto_applied`) and
+         *     dismissed (`dismissed`).
+         */
+        get: operations["upstreamStats"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/catalog/families/{lab}/{line}": {
         parameters: {
             query?: never;
@@ -3351,6 +3489,53 @@ export interface paths {
         get: operations["getNotice"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/inbox": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The project's inbox, newest first
+         * @description Needs the `read` role. One list of what needs a person's decision and of what bobr did on its own. Stored
+         *     items (what the catalog detected upstream) and derived items (computed on read from the review queue,
+         *     alerts, budgets, eval runs and the rest) share one shape. `counts` covers the whole inbox, whatever the
+         *     filters. A kind whose items could not be read is listed in `unavailable`; the other kinds still answer.
+         */
+        get: operations["listInbox"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/inbox/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Dismiss inbox items, or restore them
+         * @description Needs the `change` role. All or none: an unknown id answers `not_found` and an item in the wrong state
+         *     (dismissing an item that is not open, restoring one that is not dismissed) answers `conflict`, each naming
+         *     the id, and then nothing changes. A dismissed item does not come back while its key lasts; a new episode of
+         *     the same cause has a new key and shows. Restoring a derived item deletes its dismissal, so it shows again
+         *     while its cause lasts. A dismissal changes no config: it takes no `X-Bobr-Reason` and writes no change.
+         */
+        post: operations["dismissInbox"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6136,6 +6321,8 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
             updated_by: string;
+            /** @description The names the object had before it was renamed, sorted; left out when it has none. Calls and prompt reads that use one of them still answer, for operations, models and prompts. A former name that a live object of the same kind holds again belongs to that object, and is not listed here. */
+            former_names?: string[];
         };
         /** @description Where an object is used. */
         ReferenceList: {
@@ -9693,6 +9880,27 @@ export interface components {
             api_key: components["schemas"]["APIKey"];
             warnings?: components["schemas"]["ReloadWarnings"];
         };
+        /** @description The keys a batch revokes. */
+        KeyIDs: {
+            /** @description The ids of the keys, from `GET /admin/v1/keys`, each named once. */
+            ids: string[];
+        };
+        /** @description The keys a batch gives one role, and the role. */
+        KeyRoleUpdate: {
+            /** @description The ids of the keys, from `GET /admin/v1/keys`, each named once. */
+            ids: string[];
+            role: components["schemas"]["Role4Key"];
+        };
+        /** @description The answer of a key batch. */
+        KeyBatchResult: {
+            /** @description The set the changes share when two or more keys changed, with `id` 0 on a dry run; null otherwise. */
+            change_set: components["schemas"]["ChangeSet"] | null;
+            /** @description Every key named, in the order of `ids`, as it is after the write. */
+            keys: components["schemas"]["APIKey"][];
+            /** @description One change per key that changed, in the order of `ids`; `id` 0 on a dry run. Empty when none did. */
+            changes: components["schemas"]["Change"][];
+            warnings?: components["schemas"]["ReloadWarnings"];
+        };
         PutSecretRequest: {
             value: string;
         };
@@ -11300,6 +11508,42 @@ export interface components {
             changes: components["schemas"]["Change"][];
             warnings?: components["schemas"]["ReloadWarnings"];
         };
+        /** @description One model of the project, and where it stands upstream. */
+        ModelUpstreamState: {
+            model: string;
+            /** @enum {string} */
+            state: "up_to_date" | "newer_version" | "price_changed" | "retiring";
+            /** @description The open inbox item behind `newer_version` or `price_changed`; empty otherwise. */
+            item_id: string;
+            /** @description YYYY-MM-DD, UTC, when `state` is `retiring`; empty otherwise. */
+            retires_at: string;
+            /** @description The vendor's newer id when `state` is `newer_version`; empty otherwise. */
+            newer: string;
+            /** @enum {string} */
+            price: "follows" | "not_confirmed" | "set_by_hand" | "none";
+            /** @description The vendor of the first route entry when `price` is `follows` or `not_confirmed`; empty otherwise. */
+            price_vendor: string;
+        };
+        ModelUpstreamStateList: {
+            models: components["schemas"]["ModelUpstreamState"][];
+        };
+        /** @description One kind's inbox items updated in the window. */
+        UpstreamKindStats: {
+            /** @enum {string} */
+            kind: "price_change" | "new_version" | "new_model" | "limits_change";
+            /** @description Items of this kind updated in the window, in any state. */
+            seen: number;
+            /** @description Applied by a person. */
+            applied: number;
+            /** @description Applied by bobr under an automatic rule. */
+            auto_applied: number;
+            dismissed: number;
+        };
+        UpstreamStats: {
+            /** @description The window, in days back from now. */
+            days: number;
+            kinds: components["schemas"]["UpstreamKindStats"][];
+        };
         ReviewList: {
             items: components["schemas"]["ReviewItem"][];
         };
@@ -11413,6 +11657,129 @@ export interface components {
             notices: components["schemas"]["Notice"][];
             /** @description Empty on the last page. */
             next_cursor: string;
+        };
+        /**
+         * @description An inbox item's kind. It decides the item's group, the form of its id and its actions.
+         * @enum {string}
+         */
+        InboxKind: "price_change" | "new_version" | "new_model" | "limits_change" | "retiring" | "gone" | "catalog_review" | "family_move" | "source_failing" | "vendor_key" | "price_drift" | "budget" | "alert" | "eval_gate" | "judge_labels" | "thinking_level";
+        /**
+         * @description `open` needs a person. `auto_applied` bobr applied on its own. `applied` a person applied from the inbox.
+         *     `dismissed` a person dismissed. `undone` an applied item a person undid.
+         * @enum {string}
+         */
+        InboxState: "open" | "auto_applied" | "applied" | "dismissed" | "undone";
+        InboxRef: {
+            /** @description operation, model, vendor, family, budget, alert, judge, eval_run, source, group, variant, override, settings or rate_limit. */
+            kind: string;
+            name: string;
+        };
+        /** @description One field an item changes, as a person reads it. */
+        InboxChange: {
+            field: string;
+            before: string;
+            after: string;
+        };
+        /** @description What acting on the item would touch. */
+        InboxImpact: {
+            /** @description The operations whose model the item changes. */
+            operations: number;
+            /**
+             * Format: int64
+             * @description Last week's calls at this model, at every vendor.
+             */
+            calls_7d: number;
+            /** @description Those calls as billed; null when a call's price is unknown. */
+            cost_usd_7d: number | null;
+            /** @description Those calls at the new price; null when it is unknown. */
+            new_cost_usd_7d: number | null;
+        };
+        InboxItem: {
+            /** @description The item's key, stable for its life, like `price_change:small-1:fake-a:3f9a0c1b2d4e`. */
+            id: string;
+            kind: components["schemas"]["InboxKind"];
+            /**
+             * @description The inbox tab the kind belongs to.
+             * @enum {string}
+             */
+            group: "models" | "vendors" | "spend" | "quality" | "config";
+            state: components["schemas"]["InboxState"];
+            /** @description One plain sentence. */
+            title: string;
+            subject: components["schemas"]["InboxRef"];
+            /** @description What acting on the item would change. */
+            touches: components["schemas"]["InboxRef"][];
+            /** @description The first is the main one. An applied item offers `undo` when it has changes to undo; a dismissed or undone item offers none. */
+            actions: ("apply_price" | "follow_price" | "add_model" | "apply_limits" | "undo" | "dismiss" | "review_switch" | "open" | "fix_levels")[];
+            /** @description bobr guessed, like a newer version found by its name. */
+            guess?: boolean;
+            vendor?: string;
+            /** @description The registry model the item is about. */
+            model?: string;
+            /** @description The registry model the item added, once added. */
+            new_model?: string;
+            /** @description The vendor's model id the item is about. */
+            vendor_model?: string;
+            /** @description False when the price was copied and no catalog lists it yet. */
+            price_confirmed?: boolean;
+            price_before?: components["schemas"]["Price"];
+            price_after?: components["schemas"]["Price"];
+            /** @description The price the item changes was set by a person. */
+            set_by_hand?: boolean;
+            /**
+             * Format: date
+             * @description When it takes effect, like a retirement date.
+             */
+            due?: string;
+            changes?: components["schemas"]["InboxChange"][];
+            impact?: components["schemas"]["InboxImpact"];
+            /** @description The audited changes that applied it; undo reverts them. */
+            change_ids?: number[];
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * Format: date-time
+             * @description A derived item's is its `created_at`.
+             */
+            updated_at: string;
+            /** @description Who applied, dismissed or undid it; absent for bobr. */
+            resolved_by?: string;
+        };
+        /** @description The whole inbox's totals, whatever the filters. */
+        InboxCounts: {
+            /** @description Items that need a person. */
+            open: number;
+            /** @description Items bobr applied on its own, updated in the last 7 days. */
+            auto_applied: number;
+            dismissed: number;
+            /** @description Open items per kind; a kind with none is left out. */
+            by_kind: {
+                [key: string]: number;
+            };
+            /** @description Open items per group; a group with none is left out. */
+            by_group: {
+                [key: string]: number;
+            };
+        };
+        InboxList: {
+            /** @description Newest first. */
+            items: components["schemas"]["InboxItem"][];
+            counts: components["schemas"]["InboxCounts"];
+            /** @description Empty on the last page. */
+            next_cursor: string;
+            /** @description The kinds whose items could not be read now; the list holds every other kind. */
+            unavailable: components["schemas"]["InboxKind"][];
+        };
+        InboxDismissRequest: {
+            ids: string[];
+            /**
+             * @description Restore dismissed items instead.
+             * @default false
+             */
+            undo: boolean;
+        };
+        InboxDismissResult: {
+            items: components["schemas"]["InboxItem"][];
         };
         /**
          * @description A dimension a budget splits its count by. A bucket name lists its dimensions in this order, such as `tenant=t1,vendor=fake-a`.
@@ -13401,6 +13768,64 @@ export interface components {
             case: components["schemas"]["Case"];
             results: components["schemas"]["EvalResult"][];
         };
+        /** @description One page of a run's cases, by case id, and the counts of every case the caller sees. */
+        RunCasePage: {
+            counts: components["schemas"]["RunCaseCounts"];
+            cases: components["schemas"]["RunCaseRow"][];
+            /** @description Pass it as `cursor` for the next page; absent on the last page. */
+            next_cursor?: string;
+        };
+        /**
+         * @description The run's cases the caller sees, whatever `show` is: all of them, those whose pass or fail changed against
+         *     the baseline, those a candidate failed, and those with a generation error or a grader error. `hidden`
+         *     counts the held-out cases a caller that may not see held-out detail does not see; they are in no other count.
+         */
+        RunCaseCounts: {
+            all: number;
+            changed: number;
+            failed: number;
+            errors: number;
+            hidden: number;
+        };
+        /** @description One case of a run - its question and expected answer on one line each, and each candidate's answer. */
+        RunCaseRow: {
+            case: string;
+            split: components["schemas"]["EvalSplit"];
+            /** @description The first line of the case's last user message; empty for a run with no dataset. */
+            input: string;
+            /** @description The case's expected value on one line. */
+            expected?: string;
+            /** @description A candidate's pass or fail differs from the baseline's. */
+            changed: boolean;
+            /** @description One per candidate with a result of the case, in the run's candidate order. */
+            answers: components["schemas"]["CaseAnswer"][];
+        };
+        /** @description One candidate's answer to one case. `score` and `passed` read every repeat; the rest is repeat 0's. */
+        CaseAnswer: {
+            candidate: string;
+            /** @description Repeat 0's result id. */
+            result?: string;
+            status: components["schemas"]["ResultStatus"];
+            /** @description The first line of the answer; empty when it has none or its output expired. */
+            first_line: string;
+            /** @description The mean of its scored repeats. */
+            score: number | null;
+            /** @description The score is at least the suite's item_pass; null when no repeat scored. */
+            passed: boolean | null;
+            /** @description The checks that did not pass, as name, or name/criterion for a judge's criterion. */
+            failed?: string[];
+            /** @description The error kind of a generation that failed. */
+            error?: string;
+            /** @description Why each judge scored the answer as it did. */
+            reasons?: components["schemas"]["JudgeReason"][];
+        };
+        /** @description Why a judge scored an answer as it did, labelled with the judge and its choice. */
+        JudgeReason: {
+            judge: string;
+            criterion?: string;
+            choice?: string;
+            reason: string;
+        };
         RunDiff: {
             /** @description The run's id, so a client can name the run in its next step. Always set. */
             run_id?: string;
@@ -15111,6 +15536,7 @@ export interface components {
                 "X-Bobr-Call-Id": components["headers"]["CallId"];
                 "X-Bobr-Trace-Id": components["headers"]["TraceId"];
                 "X-Bobr-Thinking-Override": components["headers"]["ThinkingOverride"];
+                "X-Bobr-Renamed": components["headers"]["Renamed"];
                 "X-Bobr-Attempts": components["headers"]["Attempts"];
                 "X-Bobr-Attempts-Total": components["headers"]["AttemptsTotal"];
                 "Retry-After": components["headers"]["RetryAfter"];
@@ -15142,6 +15568,7 @@ export interface components {
                 "X-Bobr-Call-Id": components["headers"]["CallId"];
                 "X-Bobr-Trace-Id": components["headers"]["TraceId"];
                 "X-Bobr-Thinking-Override": components["headers"]["ThinkingOverride"];
+                "X-Bobr-Renamed": components["headers"]["Renamed"];
                 "X-Bobr-Attempts": components["headers"]["Attempts"];
                 "X-Bobr-Attempts-Total": components["headers"]["AttemptsTotal"];
                 "Retry-After": components["headers"]["RetryAfter"];
@@ -15176,6 +15603,7 @@ export interface components {
                 "X-Bobr-Call-Id": components["headers"]["CallId"];
                 "X-Bobr-Trace-Id": components["headers"]["TraceId"];
                 "X-Bobr-Thinking-Override": components["headers"]["ThinkingOverride"];
+                "X-Bobr-Renamed": components["headers"]["Renamed"];
                 "X-Bobr-Attempts": components["headers"]["Attempts"];
                 "X-Bobr-Attempts-Total": components["headers"]["AttemptsTotal"];
                 "Retry-After": components["headers"]["RetryAfter"];
@@ -15200,6 +15628,7 @@ export interface components {
                 "X-Bobr-Call-Id": components["headers"]["CallId"];
                 "X-Bobr-Trace-Id": components["headers"]["TraceId"];
                 "X-Bobr-Thinking-Override": components["headers"]["ThinkingOverride"];
+                "X-Bobr-Renamed": components["headers"]["Renamed"];
                 "X-Bobr-Attempts": components["headers"]["Attempts"];
                 "X-Bobr-Attempts-Total": components["headers"]["AttemptsTotal"];
                 "Retry-After": components["headers"]["RetryAfter"];
@@ -15538,6 +15967,14 @@ export interface components {
          *     On every answer of the call, an error and a stream's start included.
          */
         ThinkingOverride: string;
+        /**
+         * @description Present when the request named an operation, a model or a prompt by
+         *     a former name: one value each, like `operation support.reply is now
+         *     support.answer`. The request ran on the current name. On every
+         *     answer of the call, an error and a stream's start included, and on a
+         *     prompt read.
+         */
+        Renamed: string;
         /**
          * @description Sent by the call routes when the call asked with
          *     `X-Bobr-Attempts: 1`: the call's attempts, in attempt order, as the
@@ -16333,6 +16770,138 @@ export interface operations {
             };
         };
     };
+    revokeKeys: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KeyIDs"];
+            };
+        };
+        responses: {
+            /** @description Every key named, as it is after the write, and the changes it made. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeyBatchResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /**
+             * @description A key named does not exist in the project; a key of another
+             *     project counts as missing. Code `not_found`. Nothing was written.
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /**
+             * @description The batch would leave the project with no live admin key. Code
+             *     `conflict`. Nothing was written.
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    updateKeys: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KeyRoleUpdate"];
+            };
+        };
+        responses: {
+            /** @description Every key named, as it is after the write, and the changes it made. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeyBatchResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /**
+             * @description A key named does not exist in the project; a key of another
+             *     project counts as missing. Code `not_found`. Nothing was written.
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /**
+             * @description The batch would leave the project with no live admin key. Code
+             *     `conflict`. Nothing was written.
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     listSecrets: {
         parameters: {
             query?: never;
@@ -16627,12 +17196,16 @@ export interface operations {
     resolve: {
         parameters: {
             query?: {
+                /**
+                 * @description The operation the call names. A former name of a renamed operation stands for the operation it was
+                 *     renamed to, as on a call.
+                 */
                 operation?: string;
                 /**
                  * @description The model in the request body. It is used when the call names no operation, one the registry does
                  *     not know, or one still in group `unsorted`: there it beats the project defaults and the group, and
-                 *     a model set on the operation, a variant or an override beats it. A model's alias stands for that
-                 *     model, and an `@<level>` suffix is checked as on a call.
+                 *     a model set on the operation, a variant or an override beats it. A model's alias or former name
+                 *     stands for that model, and an `@<level>` suffix is checked as on a call.
                  */
                 model?: string;
                 /** @description The kind of call, as the call's route would give it. */
@@ -16948,6 +17521,7 @@ export interface operations {
                     "X-Bobr-Call-Id": components["headers"]["CallId"];
                     "X-Bobr-Vendor": components["headers"]["Vendor"];
                     "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     "X-Bobr-Variant": components["headers"]["Variant"];
                     "X-Bobr-Cache": components["headers"]["Cache"];
                     "X-Bobr-Cost": components["headers"]["Cost"];
@@ -17098,6 +17672,7 @@ export interface operations {
                     "X-Bobr-Call-Id": components["headers"]["CallId"];
                     "X-Bobr-Vendor": components["headers"]["Vendor"];
                     "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     "X-Bobr-Variant": components["headers"]["Variant"];
                     "X-Bobr-Cost": components["headers"]["Cost"];
                     "X-Bobr-Fell-Back": components["headers"]["FellBack"];
@@ -17225,6 +17800,7 @@ export interface operations {
                     "X-Bobr-Call-Id": components["headers"]["CallId"];
                     "X-Bobr-Vendor": components["headers"]["Vendor"];
                     "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     "X-Bobr-Variant": components["headers"]["Variant"];
                     "X-Bobr-Cost": components["headers"]["Cost"];
                     "X-Bobr-Fell-Back": components["headers"]["FellBack"];
@@ -17362,6 +17938,7 @@ export interface operations {
                     "X-Bobr-Call-Id": components["headers"]["CallId"];
                     "X-Bobr-Vendor": components["headers"]["Vendor"];
                     "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     "X-Bobr-Variant": components["headers"]["Variant"];
                     "X-Bobr-Cost": components["headers"]["Cost"];
                     "X-Bobr-Fell-Back": components["headers"]["FellBack"];
@@ -17528,6 +18105,7 @@ export interface operations {
                     "X-Bobr-Call-Id": components["headers"]["CallId"];
                     "X-Bobr-Vendor": components["headers"]["Vendor"];
                     "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     "X-Bobr-Variant": components["headers"]["Variant"];
                     "X-Bobr-Cache": components["headers"]["Cache"];
                     "X-Bobr-Cost": components["headers"]["Cost"];
@@ -17664,6 +18242,7 @@ export interface operations {
                     "X-Bobr-Call-Id": components["headers"]["CallId"];
                     "X-Bobr-Vendor": components["headers"]["Vendor"];
                     "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     "X-Bobr-Variant": components["headers"]["Variant"];
                     "X-Bobr-Cache": components["headers"]["Cache"];
                     "X-Bobr-Cost": components["headers"]["Cost"];
@@ -17831,6 +18410,7 @@ export interface operations {
                     "X-Bobr-Call-Id": components["headers"]["CallId"];
                     "X-Bobr-Vendor": components["headers"]["Vendor"];
                     "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     "X-Bobr-Variant": components["headers"]["Variant"];
                     "X-Bobr-Cost": components["headers"]["Cost"];
                     "X-Bobr-Fell-Back": components["headers"]["FellBack"];
@@ -17969,6 +18549,7 @@ export interface operations {
                     "X-Bobr-Call-Id": components["headers"]["CallId"];
                     "X-Bobr-Vendor": components["headers"]["Vendor"];
                     "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     "X-Bobr-Variant": components["headers"]["Variant"];
                     "X-Bobr-Cost": components["headers"]["Cost"];
                     "X-Bobr-Fell-Back": components["headers"]["FellBack"];
@@ -18102,6 +18683,7 @@ export interface operations {
                     "X-Bobr-Call-Id": components["headers"]["CallId"];
                     "X-Bobr-Vendor": components["headers"]["Vendor"];
                     "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     "X-Bobr-Variant": components["headers"]["Variant"];
                     "X-Bobr-Cost": components["headers"]["Cost"];
                     "X-Bobr-Fell-Back": components["headers"]["FellBack"];
@@ -18193,6 +18775,7 @@ export interface operations {
                     "X-Bobr-Call-Id": components["headers"]["CallId"];
                     "X-Bobr-Vendor": components["headers"]["Vendor"];
                     "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     "X-Bobr-Rate-Wait": components["headers"]["RateWait"];
                     "X-Bobr-Rate-Limit": components["headers"]["RateLimit"];
                     [name: string]: unknown;
@@ -18323,6 +18906,7 @@ export interface operations {
                     "X-Bobr-Call-Id": components["headers"]["CallId"];
                     "X-Bobr-Vendor": components["headers"]["Vendor"];
                     "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     "X-Bobr-Variant": components["headers"]["Variant"];
                     "X-Bobr-Cost": components["headers"]["Cost"];
                     "X-Bobr-Fell-Back": components["headers"]["FellBack"];
@@ -18450,6 +19034,7 @@ export interface operations {
                     "X-Bobr-Call-Id": components["headers"]["CallId"];
                     "X-Bobr-Vendor": components["headers"]["Vendor"];
                     "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     "X-Bobr-Variant": components["headers"]["Variant"];
                     "X-Bobr-Cost": components["headers"]["Cost"];
                     "X-Bobr-Fell-Back": components["headers"]["FellBack"];
@@ -18577,6 +19162,7 @@ export interface operations {
                     "X-Bobr-Call-Id": components["headers"]["CallId"];
                     "X-Bobr-Vendor": components["headers"]["Vendor"];
                     "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     "X-Bobr-Variant": components["headers"]["Variant"];
                     "X-Bobr-Cost": components["headers"]["Cost"];
                     "X-Bobr-Fell-Back": components["headers"]["FellBack"];
@@ -19397,6 +19983,40 @@ export interface operations {
                     "application/json": components["schemas"]["CaseExplain"];
                 };
             };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listRunCases: {
+        parameters: {
+            query?: {
+                /** @description Which cases to list. Absent means all. */
+                show?: "all" | "changed" | "failed" | "errors";
+                /** @description The `next_cursor` of the page before. */
+                cursor?: string;
+                /** @description Page size, 1 to 200. Absent means 50. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The run's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of the run's cases and the counts. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunCasePage"];
+                };
+            };
+            400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
@@ -21416,6 +22036,50 @@ export interface operations {
             409: components["responses"]["Conflict"];
         };
     };
+    upstreamModels: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The models. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelUpstreamStateList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    upstreamStats: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The counts. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpstreamStats"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
     catalogFamily: {
         parameters: {
             query?: never;
@@ -22089,6 +22753,69 @@ export interface operations {
             404: components["responses"]["NotFound"];
         };
     };
+    listInbox: {
+        parameters: {
+            query?: {
+                /** @description The state to list. Default `open`. */
+                state?: components["schemas"]["InboxState"];
+                /** @description Only these kinds. Repeat it for more than one. */
+                kind?: components["schemas"]["InboxKind"][];
+                /** @description Only items updated at or after this time. */
+                since?: string;
+                /** @description Page size. Default 50, max 500. */
+                limit?: components["parameters"]["Limit"];
+                /** @description Opaque, the `next_cursor` of the previous page. */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of the inbox, newest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboxList"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    dismissInbox: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InboxDismissRequest"];
+            };
+        };
+        responses: {
+            /** @description The items, in the order of `ids`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboxDismissResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
     listPrompts: {
         parameters: {
             query?: {
@@ -22638,6 +23365,7 @@ export interface operations {
             200: {
                 headers: {
                     ETag: components["headers"]["ETag"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -22648,6 +23376,7 @@ export interface operations {
             304: {
                 headers: {
                     ETag: components["headers"]["ETag"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -22720,6 +23449,7 @@ export interface operations {
             200: {
                 headers: {
                     ETag: components["headers"]["ETag"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -22730,6 +23460,7 @@ export interface operations {
             304: {
                 headers: {
                     ETag: components["headers"]["ETag"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     [name: string]: unknown;
                 };
                 content?: never;

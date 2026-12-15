@@ -44,6 +44,8 @@ var routes = []struct{ method, path, role string }{
 	{"GET", "/admin/v1/keys", "admin"},
 	{"POST", "/admin/v1/keys", "admin"},
 	{"DELETE", "/admin/v1/keys/{id}", "admin"},
+	{"POST", "/admin/v1/keys/revoke", "admin"},
+	{"POST", "/admin/v1/keys/update", "admin"},
 	{"PUT", "/admin/v1/secrets/{name}", "admin"},
 	{"GET", "/admin/v1/secrets", "admin"},
 	{"DELETE", "/admin/v1/secrets/{name}", "admin"},
@@ -160,6 +162,7 @@ var routes = []struct{ method, path, role string }{
 	{"POST", "/admin/v1/eval/runs/{id}/stop", "change"},
 	{"GET", "/admin/v1/eval/runs/{id}/results", "read"},
 	{"GET", "/admin/v1/eval/runs/{id}/results/{case}", "read"},
+	{"GET", "/admin/v1/eval/runs/{id}/cases", "read"},
 	{"GET", "/admin/v1/eval/runs/{id}/diff", "read"},
 	{"GET", "/admin/v1/eval/runs/{id}/gate", "read"},
 	{"GET", "/admin/v1/eval/runs/{id}/checks", "read"},
@@ -234,6 +237,12 @@ var routes = []struct{ method, path, role string }{
 	// upstream:
 	{"GET", "/admin/v1/upstream/vendors/{name}/models", "read"},
 	{"POST", "/admin/v1/upstream/vendors/{name}/models", "change"},
+	{"GET", "/admin/v1/upstream/models", "read"},
+	{"GET", "/admin/v1/upstream/stats", "read"},
+
+	// inbox:
+	{"GET", "/admin/v1/inbox", "read"},
+	{"POST", "/admin/v1/inbox/dismiss", "change"},
 
 	// adapters:
 	{"POST", "/v1/evaluations", "call"},
@@ -416,6 +425,8 @@ var coreSchemas = map[string]any{
 	"RunTested": core.RunTested{}, "RunCheck": core.RunCheck{}, "RunSide": core.RunSide{},
 	"PairedDiff": core.PairedDiff{}, "Flip": core.Flip{}, "PairwiseSummary": core.PairwiseSummary{}, "Funnel": core.Funnel{},
 	"RunCheckResults": core.RunCheckResults{}, "RunCheckRow": core.RunCheckRow{}, "RunCheckSide": core.RunCheckSide{},
+	"RunCasePage": core.RunCasePage{}, "RunCaseCounts": core.RunCaseCounts{}, "RunCaseRow": core.RunCaseRow{},
+	"CaseAnswer": core.CaseAnswer{}, "JudgeReason": core.JudgeReason{},
 	"GateDecision": core.GateDecision{}, "LabelItem": core.LabelItem{}, "LabelQueue": core.LabelQueue{},
 	"LabelTask": core.LabelTask{}, "Calibration": core.Calibration{}, "CalibrationMetrics": core.CalibrationMetrics{},
 	"CriterionMetrics": core.CriterionMetrics{}, "CalibrationBias": core.CalibrationBias{},
@@ -463,6 +474,12 @@ var coreSchemas = map[string]any{
 	"FamilyWait":        core.FamilyWait{},
 	"CompareResult":     core.CompareResult{},
 	"CompareSide":       core.CompareSide{},
+
+	// inbox:
+	"InboxItem":   core.InboxItem{},
+	"InboxRef":    core.InboxRef{},
+	"InboxChange": core.InboxChange{},
+	"InboxImpact": core.InboxImpact{},
 
 	// adapters:
 	"Dialect": core.Dialect{}, "UnitRule": core.UnitRule{}, "Mapping": core.Mapping{}, "Sample": core.Sample{},
@@ -580,6 +597,10 @@ var coreEnums = map[string][]string{
 	"UnitKind":        strs([]core.UnitKind{core.UnitUnit, core.UnitTenant, core.UnitEntity, core.UnitCall}),
 
 	// catalog:
+
+	// inbox:
+	"InboxKind":  core.InboxKinds,
+	"InboxState": core.InboxStates,
 
 	// adapters:
 
@@ -772,6 +793,8 @@ func TestOpenAPIRouteHeaders(t *testing.T) {
 		"POST /admin/v1/apply":                        {core.HeaderReason, core.HeaderOnBehalf},
 		"POST /admin/v1/keys":                         {core.HeaderReason, core.HeaderOnBehalf},
 		"DELETE /admin/v1/keys/{id}":                  {core.HeaderReason, core.HeaderOnBehalf},
+		"POST /admin/v1/keys/revoke":                  {core.HeaderReason, core.HeaderOnBehalf},
+		"POST /admin/v1/keys/update":                  {core.HeaderReason, core.HeaderOnBehalf},
 		"PUT /admin/v1/secrets/{name}":                {core.HeaderReason, core.HeaderOnBehalf},
 		"POST /admin/v1/vendors/{name}/key":           {core.HeaderReason, core.HeaderOnBehalf},
 	}
@@ -868,8 +891,8 @@ func TestOpenAPIDryRun(t *testing.T) {
 			}
 		}
 	}
-	// Object put, patch, delete and revert, model duplicate, change revert, apply, key create and revoke, secret put
-	// and delete, and the vendor key rotate.
+	// Object put, patch, delete and revert, model duplicate, change revert, apply, key create and revoke, the key
+	// batches (revoke many, set the role of many), secret put and delete, and the vendor key rotate.
 	// The catalog's: sync, the source write, import, review accept and reject, family move and revert.
 	// The cache's: purge and calibrate.
 	// The budgets': recount, capacity reset, hold release, bills import.
@@ -880,8 +903,8 @@ func TestOpenAPIDryRun(t *testing.T) {
 	// The evals': dataset put and delete, cases put and delete, cases from calls, dataset revert.
 	// The observability workstream's: the trace delete, cases from traces.
 	// The upstream workstream's: models added from a vendor's list (its note is optional, but the header is listed).
-	if audited != 52 {
-		t.Errorf("%d routes take %s, want 52", audited, core.HeaderReason)
+	if audited != 54 {
+		t.Errorf("%d routes take %s, want 54", audited, core.HeaderReason)
 	}
 	for _, key := range []string{"POST /admin/v1/projects", "POST /v1/ledger/calls", "POST /admin/v1/ledger/import",
 		"POST /admin/v1/budgets/{name}/recount"} {
