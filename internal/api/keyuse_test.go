@@ -7,9 +7,11 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"maps"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -79,6 +81,48 @@ func TestKeyUseDropsAFailedWrite(t *testing.T) {
 	}
 	if want := map[string]time.Time{"k2": t1}; len(st.calls) != 2 || !maps.Equal(st.calls[1], want) {
 		t.Fatalf("TouchKeys calls %v, want the second with %v", st.calls, want)
+	}
+}
+
+// Notes taken while rounds run are never lost: each key's latest use reaches a write, whichever round takes it.
+func TestKeyUseLosesNoNoteToARound(t *testing.T) {
+	st := &touchStore{}
+	a := New(Parts{Log: slog.New(slog.DiscardHandler), Clock: fixedClock{}, Store: st})
+	base := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	const keys, uses = 8, 2000
+	var wg sync.WaitGroup
+	for g := range keys {
+		wg.Go(func() {
+			for i := range uses {
+				a.keyUse.note(fmt.Sprintf("k%d", g), base.Add(time.Duration(i)*time.Second))
+			}
+		})
+	}
+	done := make(chan struct{})
+	go func() { wg.Wait(); close(done) }()
+	for running := true; running; {
+		select {
+		case <-done:
+			running = false
+		default:
+		}
+		if err := KeyUseJob().Run(context.Background(), a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	latest := map[string]time.Time{}
+	for _, c := range st.calls {
+		for id, at := range c {
+			if at.After(latest[id]) {
+				latest[id] = at
+			}
+		}
+	}
+	for g := range keys {
+		id, want := fmt.Sprintf("k%d", g), base.Add((uses-1)*time.Second)
+		if !latest[id].Equal(want) {
+			t.Errorf("%s: latest written use %v, want %v (in %d rounds)", id, latest[id], want, len(st.calls))
+		}
 	}
 }
 
