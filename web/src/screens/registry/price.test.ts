@@ -253,6 +253,34 @@ describe('included', () => {
     expect(priceText(listPrices(plan).prices)).toBe('Included');
   });
 
+  it('gives a unit price then included at some vendors, and keeps the phone line short', () => {
+    const units = model({ route: [{ vendors: [
+      { vendor: 'fake-a', vendor_model: 'a-1', price: { per_unit: 0.002, unit_kind: 'image' } },
+      { vendor: 'fake-b', vendor_model: 'b-1', price: { included: true, unit_kind: 'image' } },
+    ] }] });
+    expect(priceText(listPrices(units).prices)).toBe('$0.002 per image; included at some vendors');
+    const tokens = model({ route: [{ vendors: [
+      { vendor: 'fake-a', vendor_model: 'a-1', price: inc },
+      { vendor: 'fake-b', vendor_model: 'b-1', price: { input: 1, output: 2 } },
+    ] }] });
+    expect(priceText(listPrices(tokens).prices, false)).toBe('$1.00 in, $2.00 out; included at some vendors');
+  });
+
+  // Not included, so nothing changes: a price that names its units only bills nothing and reads No price.
+  it('leaves a price that is not included as it was', () => {
+    const units: Price = { included: false, unit_kind: 'page', unit_name: 'pages' };
+    expect(included(units)).toBe(false);
+    expect(ratesText(units)).toBe('No price');
+    expect(priceText([])).toBe('No price');
+    const bare = model({ price: units, route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'a-1' }] }] });
+    expect(priceSource(bare)).toEqual({ from: 'none' });
+    expect(listPrices(bare)).toEqual({ prices: [], note: undefined });
+    expect(sourceText(priceSource(bare))).toBe('Neither the model nor any route vendor has a price, so its calls are recorded at no cost.');
+    const own = model({ price: { input: 3, output: 15 }, route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'a-1' }] }] });
+    expect(sourceText(priceSource(own))).toBe("The model's own price: every route vendor bills it.");
+    expect(priceText(listPrices(own).prices)).toBe('$3.00 in, $15.00 out per 1M tokens');
+  });
+
   it("lists a route vendor's included price when every vendor replaces the model's", () => {
     const over = model({ price: { input: 3, output: 15 }, route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'a-1', price: inc }] }] });
     expect(listPrices(over)).toEqual({ prices: [inc], note: "Every route vendor bills its own price, not the model's" });
