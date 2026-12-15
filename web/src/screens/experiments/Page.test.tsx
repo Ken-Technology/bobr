@@ -116,8 +116,10 @@ describe('experiment page', () => {
     expect(b.textContent).toContain('Do not read the metrics until the cause is found.');
   });
 
-  it('shows the guardrail banner', async () => {
-    open('#/experiments/draft-concise?phase=3');
+  it('shows the guardrail banner on a report without a result', async () => {
+    // A server older than the result sentence answers none: the banner says what broke.
+    const older = patched<ReportBody>('GET', '/admin/v1/experiments/draft-concise/report', ({ result: _result, ...r }) => r);
+    open('#/experiments/draft-concise?phase=3', [older]);
     const b = await banner(/^Guardrail broken:/);
     // In the metric's unit, as the metrics table writes error_rate's change: +25.0%, not +0.25.
     expect(b.textContent).toBe('Guardrail broken: error_rate on concise, change +25.0% [+13.0%, +37.0%], limit +2.0%.');
