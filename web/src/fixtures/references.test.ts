@@ -70,3 +70,58 @@ describe('findReferences', () => {
     expect(findReferences(OBJS, 'model', 'nobody-1')).toEqual([]);
   });
 });
+
+// One project where every field that can name a vendor, an operation, a prompt or a judge does.
+const MORE = objects({
+  settings: { project: { admin_only: ['support.reply'] } },
+  group: { support: { settings: { vendors: ['fake-a'] } } },
+  operation: {
+    'support.reply': {
+      group: 'support', settings: { vendors: ['fake-b', 'fake-a'], prompt: { name: 'support/reply-system', label: 'production' } },
+      variants: [{ name: 'a', weight: 1, settings: { prompt: { name: 'support/reply-system', label: 'latest' } } }],
+    },
+  },
+  model: { 'large-1': { route: [{ vendors: [{ vendor: 'fake-b' }] }, { vendors: [{ vendor: 'fake-c' }, { vendor: 'fake-a' }] }] } },
+  override: { t0: { tenant: 't0', operation: 'support.reply', settings: {} } },
+  budget: { cap: { match: { vendor: ['fake-a'], operation: ['support.reply'] }, exclude: { operation: ['support.reply'] } } },
+  suite: { smoke: { operation: 'support.reply', scorers: [{ name: 'format', type: 'regex' }, { name: 'helpful', type: 'judge', judge: 'helpful' }] } },
+  experiment: { trial: { operation: 'support.reply' } },
+});
+
+describe('findReferences for the other kinds', () => {
+  it('finds the vendor orders, routes and budgets that name a vendor', () => {
+    expect(findReferences(MORE, 'vendor', 'fake-a').map(line)).toEqual([
+      'budget/cap#/match/vendor/0 budget_match match vendors',
+      'group/support#/settings/vendors/0 vendor_order vendor order',
+      'model/large-1#/route/1/vendors/1/vendor route route tier 2',
+      'operation/support.reply#/settings/vendors/1 vendor_order vendor order',
+    ]);
+  });
+
+  it('finds what names an operation', () => {
+    expect(findReferences(MORE, 'operation', 'support.reply').map(line)).toEqual([
+      'budget/cap#/exclude/operation/0 budget_exclude exclude operations',
+      'budget/cap#/match/operation/0 budget_match match operations',
+      'experiment/trial#/operation experiment_operation operation',
+      'override/t0#/operation override_operation operation',
+      'settings/project#/admin_only/0 admin_only admin only',
+      'suite/smoke#/operation suite_operation operation',
+    ]);
+  });
+
+  it("finds a prompt's bindings, and a pinned label for the prompt's labels", () => {
+    expect(findReferences(MORE, 'prompt', 'support/reply-system').map(line)).toEqual([
+      'operation/support.reply#/settings/prompt/name prompt_binding prompt',
+      'operation/support.reply#/variants/0/settings/prompt/name prompt_binding variant a prompt',
+    ]);
+    // The variant asks for latest, which names no label.
+    expect(findReferences(MORE, 'prompt_labels', 'support/reply-system').map(line)).toEqual([
+      'operation/support.reply#/settings/prompt/label prompt_binding prompt label',
+    ]);
+  });
+
+  it('finds the suites that score with a judge', () => {
+    expect(findReferences(MORE, 'judge', 'helpful').map(line)).toEqual(['suite/smoke#/scorers/1/judge suite_judge scorer helpful judge']);
+    expect(findReferences(MORE, 'judge', 'tone')).toEqual([]);
+  });
+});
