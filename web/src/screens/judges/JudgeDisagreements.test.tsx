@@ -112,6 +112,31 @@ describe('where a judge disagreed with people', () => {
     expect(screen.queryByRole('heading', { name: 'Where it disagreed with people' })).toBeNull();
   });
 
+  it('draws nothing while it reads, then the section once the answer comes', async () => {
+    let answer: (r: { body: unknown }) => void = () => {};
+    const held = new Promise<{ body: unknown }>((resolve) => { answer = resolve; });
+    renderWithApp({
+      routes: [{ method: 'GET', path: '/admin/v1/eval/judges/tone/disagreements', reply: () => held }, ...fixtures],
+      hash: '#/judges/tone',
+    });
+    await screen.findByRole('heading', { name: 'The numbers' });
+    expect(screen.queryByRole('heading', { name: 'Where it disagreed with people' })).toBeNull();
+    answer({ body: disagreements.tone });
+    expect((await section()).textContent).toContain('Compared on 22 labelled answers, it agreed on 16.');
+  });
+
+  it('keeps the rest of the page when its read fails', async () => {
+    renderWithApp({
+      routes: [route('tone', { status: 500, body: { error: { code: 'internal', message: 'the store is down' } } }), ...fixtures],
+      hash: '#/judges/tone',
+    });
+    const card = await section();
+    expect(await within(card).findByText('the store is down')).toBeTruthy();
+    // Only this section shows the error: the trust card, what it judges and the numbers still draw.
+    for (const name of ['What it judges', 'The numbers', 'Versions']) screen.getByRole('heading', { name });
+    expect(screen.getAllByText('the store is down')).toHaveLength(1);
+  });
+
   it('shows a failed read with a retry', async () => {
     let fail = true;
     const { user } = renderWithApp({
