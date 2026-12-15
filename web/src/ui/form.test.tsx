@@ -503,6 +503,22 @@ describe('ConfirmDialog', () => {
     expect(confirm.disabled).toBe(false);
   });
 
+  it('keeps the note typed while busy, and Enter in it waits too', async () => {
+    const onConfirm = vi.fn();
+    const user = userEvent.setup();
+    const { rerender } = render(<ConfirmDialog title="Delete support.reply?" confirmLabel="Delete" note onConfirm={onConfirm} onClose={() => undefined} />);
+    const note = screen.getByLabelText('Note (optional)') as HTMLInputElement;
+    await user.type(note, 'Cheaper');
+    rerender(<ConfirmDialog title="Delete support.reply?" confirmLabel="Delete" note busy onConfirm={onConfirm} onClose={() => undefined} />);
+    await user.type(note, '{Enter}');
+    expect(onConfirm).not.toHaveBeenCalled();
+    rerender(<ConfirmDialog title="Delete support.reply?" confirmLabel="Delete" note error="version 4 is not the newest: reload" onConfirm={onConfirm} onClose={() => undefined} />);
+    // The answer comes back: the note is still there to send again.
+    expect(note.value).toBe('Cheaper');
+    await user.type(note, '{Enter}');
+    expect(onConfirm).toHaveBeenCalledWith('Cheaper');
+  });
+
   it('draws below under the note, after the text', () => {
     render(<ConfirmDialog title="Unbind support/reply?" confirmLabel="Unbind" note onConfirm={() => undefined} onClose={() => undefined}
       below={<Field label="On behalf of"><input className="input" /></Field>}>

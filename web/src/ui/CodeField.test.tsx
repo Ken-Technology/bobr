@@ -4,7 +4,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { useState } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
+import { expectFormFirst } from '../test/formFirst';
 import { CodeField, jsonProblem } from './CodeField';
+import { TextArea } from './form';
 import { ProblemScope } from './formContext';
 
 const describedBy = (el: HTMLElement) => document.getElementById(el.getAttribute('aria-describedby')!)?.textContent;
@@ -63,11 +65,29 @@ describe('CodeField', () => {
     expect(area.disabled).toBe(true);
   });
 
+  it('takes empty text: it holds nothing and marks nothing', () => {
+    const hold = vi.fn();
+    render(<ProblemScope hold={hold}><CodeField label="Request body" hint="Sent as it is." value="" onChange={() => undefined} /></ProblemScope>);
+    const area = screen.getByLabelText('Request body');
+    expect(area.getAttribute('aria-invalid')).toBeNull();
+    expect(describedBy(area)).toBe('Sent as it is.');
+    expect(hold).not.toHaveBeenCalled();
+  });
+
   it('says why its text is not JSON when the caller has no problem to show', () => {
     // An empty error is no problem: the JSON message stays, as the held review does.
     render(<CodeField label="JSON Schema" value='{"type": ' error="" onChange={() => undefined} />);
     const area = screen.getByLabelText('JSON Schema');
     expect(area.getAttribute('aria-invalid')).toBe('true');
     expect(describedBy(area)).toMatch(/^This is not valid JSON: /);
+  });
+
+  it('may hold JSON in a form-first view, where a plain text area of JSON still fails', () => {
+    const json = '{"model": "small-1"}';
+    const code = render(<form><CodeField label="Sample request" value={json} onChange={() => undefined} /></form>);
+    expect(() => expectFormFirst(code.container)).not.toThrow();
+    code.unmount();
+    const plain = render(<form><TextArea aria-label="Spec" mono value={json} onChange={() => undefined} /></form>);
+    expect(() => expectFormFirst(plain.container)).toThrow(/holds JSON \("Spec"\)/);
   });
 });

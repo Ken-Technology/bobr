@@ -46,4 +46,19 @@ describe('NoteField', () => {
     await user.keyboard('{Enter}');
     expect(onEnter).toHaveBeenCalledTimes(1);
   });
+
+  it('does not check its text itself: a tab with no error given marks nothing', () => {
+    render(<NoteField value={'a\tb'} onChange={() => undefined} />);
+    const note = screen.getByLabelText('Note (optional)');
+    expect(note.getAttribute('aria-invalid')).toBeNull();
+    expect(note.getAttribute('aria-describedby')).toBeNull();
+  });
+
+  it('types Enter as nothing without onEnter', async () => {
+    const user = userEvent.setup();
+    const seen: string[] = [];
+    render(<NoteField value="" onChange={(x) => seen.push(x)} />);
+    await user.type(screen.getByLabelText('Note (optional)'), '{Enter}');
+    expect(seen).toEqual([]);
+  });
 });
