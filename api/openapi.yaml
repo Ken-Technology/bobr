@@ -3818,6 +3818,65 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /admin/v1/eval/runs/{id}/cases:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: The run's id.
+        schema:
+          type: string
+    get:
+      operationId: listRunCases
+      tags: [admin]
+      summary: List a run's cases with each answer's first line
+      description: |
+        One row per case, by case id: the first line of its question and of its expected answer, and for each
+        candidate whether it passed (the mean of its scored repeats against the suite's `item_pass`), the first
+        line of its answer, the checks it failed and the judges' reasons. `counts` counts every case the caller
+        sees, whatever `show` is. A caller that may not see held-out detail gets no held-out case, and
+        `counts.hidden` says how many. One case's full text is `GET /admin/v1/eval/runs/{id}/results/{case}`.
+      x-bobr-role: read
+      parameters:
+        - name: show
+          in: query
+          description: Which cases to list. Absent means all.
+          schema:
+            type: string
+            enum:
+              - all
+              - changed
+              - failed
+              - errors
+        - name: cursor
+          in: query
+          description: The `next_cursor` of the page before.
+          schema:
+            type: string
+        - name: limit
+          in: query
+          description: Page size, 1 to 200. Absent means 50.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+      responses:
+        "200":
+          description: One page of the run's cases and the counts.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunCasePage"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
   /admin/v1/eval/runs/{id}/diff:
     parameters:
       - name: id
@@ -25208,6 +25267,109 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/EvalResult"
+    RunCasePage:
+      type: object
+      description: One page of a run's cases, by case id, and the counts of every case the caller sees.
+      required: [counts, cases]
+      properties:
+        counts:
+          $ref: "#/components/schemas/RunCaseCounts"
+        cases:
+          type: array
+          items:
+            $ref: "#/components/schemas/RunCaseRow"
+        next_cursor:
+          type: string
+          description: Pass it as `cursor` for the next page; absent on the last page.
+    RunCaseCounts:
+      type: object
+      description: |
+        The run's cases the caller sees, whatever `show` is: all of them, those whose pass or fail changed against
+        the baseline, those a candidate failed, and those with a generation error or a grader error. `hidden`
+        counts the held-out cases a caller that may not see held-out detail does not see; they are in no other count.
+      required: [all, changed, failed, errors, hidden]
+      properties:
+        all:
+          type: integer
+        changed:
+          type: integer
+        failed:
+          type: integer
+        errors:
+          type: integer
+        hidden:
+          type: integer
+    RunCaseRow:
+      type: object
+      description: One case of a run - its question and expected answer on one line each, and each candidate's answer.
+      required: [case, split, input, changed, answers]
+      properties:
+        case:
+          type: string
+        split:
+          $ref: "#/components/schemas/EvalSplit"
+        input:
+          type: string
+          description: The first line of the case's last user message; empty for a run with no dataset.
+        expected:
+          type: string
+          description: The case's expected value on one line.
+        changed:
+          type: boolean
+          description: A candidate's pass or fail differs from the baseline's.
+        answers:
+          type: array
+          description: One per candidate with a result of the case, in the run's candidate order.
+          items:
+            $ref: "#/components/schemas/CaseAnswer"
+    CaseAnswer:
+      type: object
+      description: |
+        One candidate's answer to one case. `score` and `passed` read every repeat; the rest is repeat 0's.
+      required: [candidate, status, first_line, score, passed]
+      properties:
+        candidate:
+          type: string
+        result:
+          type: string
+          description: Repeat 0's result id.
+        status:
+          $ref: "#/components/schemas/ResultStatus"
+        first_line:
+          type: string
+          description: The first line of the answer; empty when it has none or its output expired.
+        score:
+          type: [number, "null"]
+          description: The mean of its scored repeats.
+        passed:
+          type: [boolean, "null"]
+          description: The score is at least the suite's item_pass; null when no repeat scored.
+        failed:
+          type: array
+          description: The checks that did not pass, as name, or name/criterion for a judge's criterion.
+          items:
+            type: string
+        error:
+          type: string
+          description: The error kind of a generation that failed.
+        reasons:
+          type: array
+          description: Why each judge scored the answer as it did.
+          items:
+            $ref: "#/components/schemas/JudgeReason"
+    JudgeReason:
+      type: object
+      description: Why a judge scored an answer as it did, labelled with the judge and its choice.
+      required: [judge, reason]
+      properties:
+        judge:
+          type: string
+        criterion:
+          type: string
+        choice:
+          type: string
+        reason:
+          type: string
     RunDiff:
       type: object
       required: [diffs, code_diffs, pairwise]

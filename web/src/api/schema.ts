@@ -1666,6 +1666,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/eval/runs/{id}/cases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The run's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * List a run's cases with each answer's first line
+         * @description One row per case, by case id: the first line of its question and of its expected answer, and for each
+         *     candidate whether it passed (the mean of its scored repeats against the suite's `item_pass`), the first
+         *     line of its answer, the checks it failed and the judges' reasons. `counts` counts every case the caller
+         *     sees, whatever `show` is. A caller that may not see held-out detail gets no held-out case, and
+         *     `counts.hidden` says how many. One case's full text is `GET /admin/v1/eval/runs/{id}/results/{case}`.
+         */
+        get: operations["listRunCases"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/eval/runs/{id}/diff": {
         parameters: {
             query?: never;
@@ -13400,6 +13427,64 @@ export interface components {
             case: components["schemas"]["Case"];
             results: components["schemas"]["EvalResult"][];
         };
+        /** @description One page of a run's cases, by case id, and the counts of every case the caller sees. */
+        RunCasePage: {
+            counts: components["schemas"]["RunCaseCounts"];
+            cases: components["schemas"]["RunCaseRow"][];
+            /** @description Pass it as `cursor` for the next page; absent on the last page. */
+            next_cursor?: string;
+        };
+        /**
+         * @description The run's cases the caller sees, whatever `show` is: all of them, those whose pass or fail changed against
+         *     the baseline, those a candidate failed, and those with a generation error or a grader error. `hidden`
+         *     counts the held-out cases a caller that may not see held-out detail does not see; they are in no other count.
+         */
+        RunCaseCounts: {
+            all: number;
+            changed: number;
+            failed: number;
+            errors: number;
+            hidden: number;
+        };
+        /** @description One case of a run - its question and expected answer on one line each, and each candidate's answer. */
+        RunCaseRow: {
+            case: string;
+            split: components["schemas"]["EvalSplit"];
+            /** @description The first line of the case's last user message; empty for a run with no dataset. */
+            input: string;
+            /** @description The case's expected value on one line. */
+            expected?: string;
+            /** @description A candidate's pass or fail differs from the baseline's. */
+            changed: boolean;
+            /** @description One per candidate with a result of the case, in the run's candidate order. */
+            answers: components["schemas"]["CaseAnswer"][];
+        };
+        /** @description One candidate's answer to one case. `score` and `passed` read every repeat; the rest is repeat 0's. */
+        CaseAnswer: {
+            candidate: string;
+            /** @description Repeat 0's result id. */
+            result?: string;
+            status: components["schemas"]["ResultStatus"];
+            /** @description The first line of the answer; empty when it has none or its output expired. */
+            first_line: string;
+            /** @description The mean of its scored repeats. */
+            score: number | null;
+            /** @description The score is at least the suite's item_pass; null when no repeat scored. */
+            passed: boolean | null;
+            /** @description The checks that did not pass, as name, or name/criterion for a judge's criterion. */
+            failed?: string[];
+            /** @description The error kind of a generation that failed. */
+            error?: string;
+            /** @description Why each judge scored the answer as it did. */
+            reasons?: components["schemas"]["JudgeReason"][];
+        };
+        /** @description Why a judge scored an answer as it did, labelled with the judge and its choice. */
+        JudgeReason: {
+            judge: string;
+            criterion?: string;
+            choice?: string;
+            reason: string;
+        };
         RunDiff: {
             /** @description The run's id, so a client can name the run in its next step. Always set. */
             run_id?: string;
@@ -19339,6 +19424,40 @@ export interface operations {
                     "application/json": components["schemas"]["CaseExplain"];
                 };
             };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listRunCases: {
+        parameters: {
+            query?: {
+                /** @description Which cases to list. Absent means all. */
+                show?: "all" | "changed" | "failed" | "errors";
+                /** @description The `next_cursor` of the page before. */
+                cursor?: string;
+                /** @description Page size, 1 to 200. Absent means 50. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The run's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of the run's cases and the counts. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunCasePage"];
+                };
+            };
+            400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
