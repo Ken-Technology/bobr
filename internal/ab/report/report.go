@@ -42,8 +42,8 @@ type Env struct {
 }
 
 // Compute computes the report of one phase of experiment (0 means the current phase) from snap.
-// It reads the ledger once for the sums of every call metric, once for the models, once for the latency
-// sample, plus once per unit metric. It stores nothing.
+// It reads the ledger once for the sums of every call metric, once for what each arm sent (its models are the
+// sums of that), once for the latency sample, plus once per unit metric. It stores nothing.
 func Compute(ctx context.Context, env Env, snap *core.Snapshot, experiment string, phase int) (*core.Report, error) {
 	stored, ok := snap.Experiments[experiment]
 	if !ok {
@@ -99,13 +99,15 @@ func Compute(ctx context.Context, env Env, snap *core.Snapshot, experiment strin
 		Start: ph.Start, End: ph.End, ComputedAt: now, State: sp.State, Control: sp.Control, Unit: sp.Unit, Mode: sp.Mode,
 		Alpha: sp.Alpha, NotInForce: sp.State == core.ExperimentRunning && inForce != "" && inForce != experiment}
 	r.Arms = c.armSummaries(ph, sums)
-	// Each arm's calls per model: a scope override or a family move shows here.
-	models, err := env.Store.ArmModels(ctx, project, c.q)
+	// What each arm's calls sent, and so its calls per model: a scope override, a family move or a prompt label
+	// that moved shows here.
+	sent, err := env.Store.ArmSent(ctx, project, c.q)
 	if err != nil {
 		return nil, err
 	}
 	for i := range r.Arms {
-		r.Arms[i].Models = models[r.Arms[i].Variant]
+		r.Arms[i].Sent = sent[r.Arms[i].Variant]
+		r.Arms[i].Models = modelsOf(r.Arms[i].Sent)
 	}
 	r.NoControl = !slices.Contains(ph.Arms, sp.Control) || c.units[sp.Control] == 0
 	c.noControl = r.NoControl
@@ -475,3 +477,15 @@ func (c *computation) guardrails(results []core.MetricResult) []core.GuardrailRe
 }
 
 func ptr(v float64) *float64 { return &v }
+
+// modelsOf is the calls per model of an arm's sent groups; nil for none, as an arm with no calls had before.
+func modelsOf(sent []core.ArmSent) map[string]int64 {
+	if len(sent) == 0 {
+		return nil
+	}
+	out := make(map[string]int64, len(sent))
+	for _, s := range sent {
+		out[s.Model] += s.Calls
+	}
+	return out
+}

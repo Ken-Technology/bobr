@@ -24,7 +24,8 @@ import (
 // of the phase, marked stale when the report job has fallen behind. With fresh=true, or with no stored report that
 // holds the phase (one of an ended phase computed before its end), it computes the report now and stores it. So
 // the first read of an ended phase stores its final report, and later reads answer it from the store, with the
-// phase's newest replay read at each read.
+// phase's newest replay read at each read. Every answer carries the report's result (report.Result), worked out
+// at the read and never stored.
 func (a *API) getExperimentReport(w http.ResponseWriter, r *http.Request) {
 	ctx, project, name := r.Context(), principal(r).Project, r.PathValue("name")
 	q := r.URL.Query()
@@ -84,6 +85,7 @@ func (a *API) getExperimentReport(w http.ResponseWriter, r *http.Request) {
 						a.writeStoreError(w, FormatAdmin, err)
 						return
 					}
+					stored.Result = report.Result(stored)
 					writeJSON(w, http.StatusOK, stored)
 					return
 				}
@@ -103,6 +105,7 @@ func (a *API) getExperimentReport(w http.ResponseWriter, r *http.Request) {
 		a.writeStoreError(w, FormatAdmin, err)
 		return
 	}
+	rep.Result = report.Result(rep) // computeReport has stored rep already; SaveReport never stores a result
 	writeJSON(w, http.StatusOK, rep)
 }
 

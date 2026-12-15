@@ -453,6 +453,7 @@ type ArmSummary struct {
 	Crossovers         int64            `json:"crossovers"`
 	NoUnitCalls        int64            `json:"no_unit_calls"`
 	Models             map[string]int64 `json:"models,omitempty"`                 // calls per model
+	Sent               []ArmSent        `json:"sent,omitempty"`                   // the calls by what they sent, most first; nil on a report stored before it was recorded
 	ExtraCostPerDayUSD *float64         `json:"extra_cost_per_day_usd,omitempty"` // treatments only
 }
 
@@ -611,6 +612,7 @@ type Report struct {
 	Metrics    []MetricResult    `json:"metrics"`
 	Guardrails []GuardrailResult `json:"guardrails,omitempty"`
 	Verdict    Verdict           `json:"verdict"`
+	Result     *ExperimentResult `json:"result,omitempty"` // worked out at each read of the report route; never stored
 	Events     []PhaseEvent      `json:"events,omitempty"`
 	Replay     *ReplaySummary    `json:"replay,omitempty"`
 	Alerts     []ReportAlert     `json:"alerts,omitempty"`
@@ -770,8 +772,10 @@ var ErrReportTimeout = errors.New("report query timed out")
 type ABStore interface {
 	// ArmSums answers the sums of q's metrics per arm for one phase (task 03).
 	ArmSums(ctx context.Context, project string, q SumsQuery) ([]ArmSums, error)
-	// ArmModels answers calls per model per arm (task 05).
+	// ArmModels answers calls per model per arm: the sums of ArmSent by model (task 05).
 	ArmModels(ctx context.Context, project string, q SumsQuery) (map[string]map[string]int64, error)
+	// ArmSent answers per arm its calls grouped by the model, thinking level and prompt version they sent.
+	ArmSent(ctx context.Context, project string, q SumsQuery) (map[string][]ArmSent, error)
 	// LatencySample answers per-unit latencies per arm, at most maxUnits units per arm (task 05).
 	LatencySample(ctx context.Context, project string, q SumsQuery, maxUnits int) (map[string][]UnitSample, error)
 	// SaveReport upserts r for its hour (task 06).

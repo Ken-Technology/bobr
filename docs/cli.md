@@ -524,7 +524,7 @@ An experiment is created as a draft with the generic `bobr set experiment <name>
 | `bobr ab conclude <name>` | `--ship V`, required | ship V at 100 and every other variant at 0; the experiment cannot start again |
 | `bobr ab list` | `--op`, `--state` | the experiments with their current phase and the summary of their newest stored report; the phase reads `2 (report 1)` when that report is of an earlier phase |
 | `bobr ab show <name>` | | one experiment with every phase and its events |
-| `bobr ab report <name>` | `--phase N`, `--fresh` | the report of a phase: the newest stored one, or with `--fresh` one computed now |
+| `bobr ab report <name>` | `--phase N`, `--fresh` | the report of a phase, led by its result in one sentence and what each arm sent: the newest stored one, or with `--fresh` one computed now |
 | `bobr ab verdict <name>` | `--phase N` | CLI-only: the verdict as JSON, with the exit codes below |
 | `bobr ab history <name>` | `--metric M`, required; `--phase N` | one metric's hourly values over a phase |
 | `bobr ab plan` | `--op O --metric M --mde 0.05`, required; `--alpha` (default 0.05), `--power` (default 0.8), `--share` (default 1), `--since` (default 14d), `--variant` (default every variant), `--unit` (default unit) | the units per arm and the days a 50/50 test needs, from the operation's ledger |
