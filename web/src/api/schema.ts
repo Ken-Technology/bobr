@@ -1895,6 +1895,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/eval/judges/{name}/verdicts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The judge's name. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * List a judge's recent verdicts
+         * @description One judge version's scores across every run, newest first, each with its run, case, choice, reason and the
+         *     first line of the answer it judged. The version is the judge's current one unless `version` names another.
+         *     A verdict on a held-out case has `held_out: true`; for a `read` or `change` key it also has no `case`,
+         *     `call`, `reason` or `answer`.
+         */
+        get: operations["listJudgeVerdicts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/eval/judges/{name}/calibrate": {
         parameters: {
             query?: never;
@@ -13194,6 +13220,43 @@ export interface components {
             /** @description Pass as `cursor` for the next page; absent on the last. */
             next_cursor?: string;
         };
+        /** @description A page of one judge version's verdicts, newest first. */
+        JudgeVerdicts: {
+            judge: string;
+            /**
+             * Format: int64
+             * @description The judge version read.
+             */
+            version: number;
+            verdicts: components["schemas"]["JudgeVerdict"][];
+            /** @description Pass as `cursor` for the next page; absent on the last. */
+            next_cursor?: string;
+        };
+        /** @description One score a judge gave. */
+        JudgeVerdict: {
+            /** Format: date-time */
+            at: string;
+            /**
+             * Format: int64
+             * @description The judge version that gave it.
+             */
+            version: number;
+            run?: string;
+            /** @description Absent on a score on no result, and on a held-out case for a caller that may not see it. */
+            case?: string;
+            candidate?: string;
+            call?: string;
+            criterion?: string;
+            choice?: string;
+            value?: number;
+            state: components["schemas"]["ScoreState"];
+            /** @description The judge's reason. */
+            reason?: string;
+            /** @description The first line of the answer it judged; absent once the output expired. */
+            answer?: string;
+            /** @description The case is held out. */
+            held_out?: boolean;
+        };
         ResultList: {
             results: components["schemas"]["EvalResult"][];
             /** @description Pass as `cursor` for the next page; absent on the last. */
@@ -19441,6 +19504,40 @@ export interface operations {
                     "application/json": components["schemas"]["CalibrationAnswer"];
                 };
             };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listJudgeVerdicts: {
+        parameters: {
+            query?: {
+                /** @description The judge version to read. Default the judge's current version. */
+                version?: number;
+                /** @description Answer the verdicts older than this one; the `next_cursor` of the page before. */
+                cursor?: string;
+                /** @description Page size. Default 20, max 100. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The judge's name. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of the judge version's verdicts. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JudgeVerdicts"];
+                };
+            };
+            400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];

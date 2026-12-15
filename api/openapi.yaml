@@ -4181,6 +4181,61 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /admin/v1/eval/judges/{name}/verdicts:
+    parameters:
+      - name: name
+        in: path
+        required: true
+        description: The judge's name.
+        schema:
+          type: string
+    get:
+      operationId: listJudgeVerdicts
+      tags: [admin]
+      summary: List a judge's recent verdicts
+      description: |
+        One judge version's scores across every run, newest first, each with its run, case, choice, reason and the
+        first line of the answer it judged. The version is the judge's current one unless `version` names another.
+        A verdict on a held-out case has `held_out: true`; for a `read` or `change` key it also has no `case`,
+        `call`, `reason` or `answer`.
+      x-bobr-role: read
+      parameters:
+        - name: version
+          in: query
+          description: The judge version to read. Default the judge's current version.
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+        - name: cursor
+          in: query
+          description: Answer the verdicts older than this one; the `next_cursor` of the page before.
+          schema:
+            type: string
+        - name: limit
+          in: query
+          description: Page size. Default 20, max 100.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        "200":
+          description: A page of the judge version's verdicts.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JudgeVerdicts"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
   /admin/v1/eval/judges/{name}/calibrate:
     parameters:
       - name: name
@@ -24872,6 +24927,62 @@ components:
         next_cursor:
           type: string
           description: Pass as `cursor` for the next page; absent on the last.
+    JudgeVerdicts:
+      type: object
+      description: A page of one judge version's verdicts, newest first.
+      required: [judge, version, verdicts]
+      properties:
+        judge:
+          type: string
+        version:
+          type: integer
+          format: int64
+          description: The judge version read.
+        verdicts:
+          type: array
+          items:
+            $ref: "#/components/schemas/JudgeVerdict"
+        next_cursor:
+          type: string
+          description: Pass as `cursor` for the next page; absent on the last.
+    JudgeVerdict:
+      type: object
+      description: One score a judge gave.
+      required: [at, version, state]
+      properties:
+        at:
+          type: string
+          format: date-time
+        version:
+          type: integer
+          format: int64
+          description: The judge version that gave it.
+        run:
+          type: string
+        case:
+          type: string
+          description: Absent on a score on no result, and on a held-out case for a caller that may not see it.
+        candidate:
+          type: string
+        call:
+          type: string
+        criterion:
+          type: string
+        choice:
+          type: string
+        value:
+          type: number
+        state:
+          $ref: "#/components/schemas/ScoreState"
+        reason:
+          type: string
+          description: The judge's reason.
+        answer:
+          type: string
+          description: The first line of the answer it judged; absent once the output expired.
+        held_out:
+          type: boolean
+          description: The case is held out.
     ResultList:
       type: object
       required: [results]

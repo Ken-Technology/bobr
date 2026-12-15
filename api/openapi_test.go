@@ -171,6 +171,7 @@ var routes = []struct{ method, path, role string }{
 	{"POST", "/admin/v1/eval/import/langfuse", "admin"},
 	{"GET", "/admin/v1/eval/judges/{name}", "read"},
 	{"GET", "/admin/v1/eval/judges/{name}/calibration", "read"},
+	{"GET", "/admin/v1/eval/judges/{name}/verdicts", "read"},
 	{"POST", "/admin/v1/eval/judges/{name}/calibrate", "change"},
 	{"GET", "/admin/v1/eval/labels", "read"},
 	{"POST", "/admin/v1/eval/labels/enqueue", "change"},
@@ -416,6 +417,7 @@ var coreSchemas = map[string]any{
 	"LabelTask": core.LabelTask{}, "Calibration": core.Calibration{}, "CalibrationMetrics": core.CalibrationMetrics{},
 	"CriterionMetrics": core.CriterionMetrics{}, "CalibrationBias": core.CalibrationBias{},
 	"CalibrationDev": core.CalibrationDev{},
+	"JudgeVerdicts":  core.JudgeVerdicts{}, "JudgeVerdict": core.JudgeVerdict{},
 
 	// ab:
 	"ExperimentSpec": core.ExperimentSpec{}, "MetricRef": core.MetricRef{}, "Guardrail": core.Guardrail{},

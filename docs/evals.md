@@ -347,6 +347,15 @@ Run `bobr judge calibrate` to win `gate` back. Every status change is a change r
 
 A calibration also reports three bias checks: `length_corr_diff`, how much more the judge's scores follow the answer's length than the people's do; `same_family`, whether the judge's model is of the same family as a model whose answers it graded, which can favour its own kind; and `flip_rate`, for a pairwise judge, how often its choice changes when the two answers swap places. Read them before you trust a judge with a close decision.
 
+### Recent verdicts
+
+```sh
+bobr judge verdicts helpful --limit 20
+bobr judge verdicts helpful --version 2
+```
+
+`bobr judge verdicts` (`GET /admin/v1/eval/judges/{name}/verdicts`, role `read`) lists one judge version's newest scores across every run, newest first: when, the run, the case, its choice (or its value, or `grader_error`), its reason and the first line of the answer it judged. It reads the judge's current version; a change to the judge makes a new version, so pass `--version` to read an older one. It prints `more: --cursor <c>` when there are older scores; pass that cursor for the next page. A `read` or `change` key sees a held-out case as `held out`, without its case, reason or answer.
+
 ### Grader errors
 
 A judge that fails, times out or answers outside the rubric's choices gives a **grader error** for that answer, never a fail and never a pass. Grader errors are counted on their own, and the gate refuses to decide when there are too many of them.
