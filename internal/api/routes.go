@@ -452,6 +452,11 @@ func (a *API) Routes() []Route {
 
 		{"POST /admin/v1/upstream/vendors/{name}/models", core.RoleChange, FormatAdmin, a.addVendorModels},
 
+		// inbox: what needs a person's decision; the handlers are in internal/api/inbox.go.
+		{"GET /admin/v1/inbox", core.RoleRead, FormatAdmin, a.listInbox},
+
+		{"POST /admin/v1/inbox/dismiss", core.RoleChange, FormatAdmin, a.dismissInbox},
+
 		// cache: the response cache and cache prediction.
 		{"GET /admin/v1/cache/stats", core.RoleRead, FormatAdmin, a.cacheStats},
 
