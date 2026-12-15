@@ -23,6 +23,7 @@ bobr get rate_limit per-tenant
 | `wait_ms` | how long a call may wait for room, 0 (default) to 120000 |
 | `no_tenant` | with `split_by: [tenant]`: `skip` (default) leaves calls with no tenant out; `count` counts them in bucket `tenant=` |
 | `mode` | `enforce` (default), or `observe`: count and report, never wait or refuse |
+| `at` | `call` (default): count each call once, before a vendor is picked, as this page describes; or `entry`: count the tries at the route entries that name the limit, and leave a full entry out of the call's route ([below](#at-a-route-entry)) |
 | `note` | free text |
 
 A project holds up to 100 rate limits. The groups, operations and models a limit names must exist. `bobr audit list --kind rate_limit` lists the changes.
@@ -71,9 +72,13 @@ BOBR_KEY=$PLAN_KEY bobr set rate_limit per-tenant --patch '{"bucket_limits": {"a
 
 The patch is a JSON merge patch: a key with a number sets that tenant's rate, a key with `null` clears it back to `rpm`, and keys left out stay as they are. So one write pushes every change at once. Over HTTP it is `PATCH /admin/v1/objects/rate_limit/per-tenant` with the body `{"patch": {"bucket_limits": {...}}}` and an `X-Bobr-Reason` header. To exempt a tenant, set its rate to `0`.
 
+## At a route entry
+
+A rate limit with `at: entry` counts no calls at the call-level step. It counts tries at each route entry whose `rate_limit` names it, and a call whose bucket at an entry is full leaves that entry out of its route and goes on to the next entry at once, without waiting. Use it to keep each tenant under a vendor's rate per customer while the model's other entries take the rest. Only when every entry left is full is the call refused, with the same 429 as above. `wait_ms` must be `0` and `mode` `enforce`; `split_by`, `rpm`, `bucket_limits`, `match`, `exclude` and `no_tenant` work as above, and so does the grant below. A try counts when it is sent, whatever the vendor answers. [Cap a tenant's requests a minute at one entry](concepts/models-vendors-and-routes.md#cap-a-tenants-requests-a-minute-at-one-entry) has the details.
+
 ## Why not a budget, the gate or a pool
 
-A [budget](budgets.md) counts spend over a day or more, refreshes from the database every few seconds, and when spent moves a call to another vendor or model, or refuses it; it never waits. The gate's `limits.rpm` on a route entry protects one vendor account and refuses an attempt at once so the next vendor is tried. A [pool](capacity.md) waits for a free concurrent slot at a vendor. A rate limit is about who is calling and how often: it counts calls before any vendor is picked, per tenant or other slice, and it waits.
+A [budget](budgets.md) counts spend over a day or more, refreshes from the database every few seconds, and when spent moves a call to another vendor or model, or refuses it; it never waits. The gate's `limits.rpm` on a route entry protects one vendor account and refuses an attempt at once so the next vendor is tried. A [pool](capacity.md) waits for a free concurrent slot at a vendor. A rate limit is about who is calling and how often: it counts calls before any vendor is picked, per tenant or other slice, and it waits. A rate limit at entry is the gate's `limits.rpm` per tenant or other slice: it leaves a full entry out instead of refusing an attempt there.
 
 ## Errors
 
@@ -81,5 +86,6 @@ A [budget](budgets.md) counts spend over a day or more, refreshes from the datab
 | -- | -- |
 | 429 `rate_limited` | a bucket is full and the call could not wait within `wait_ms` or its deadline |
 | 499 `canceled` | the caller went away while the call waited |
-| 400 `invalid` | a write with a bad spec, a missing group, operation or model, or a 101st rate limit |
+| 400 `invalid` | a write with a bad spec, a missing group, operation or model, or a 101st rate limit; a model whose entry names a missing rate limit or one at `call` |
+| 409 | a delete of a rate limit a route entry names |
 | 403 `forbidden` | a grant key changed more than `bucket_limits`, or another limit |
