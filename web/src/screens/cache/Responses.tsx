@@ -14,7 +14,8 @@ import { type CrRow, type CrWindowName, crBytes, crHours, crRow, crRows, crTotal
 import { Drawer } from './Drawer';
 import type { CacheStats } from './types';
 
-// The two parts of Calls > Cache: this screen and the prompt cache's, which shows the same row under its header.
+// The two parts of Calls > Cache: this screen and the prompt cache's, which shows the same row
+// under its header.
 export const CACHE_TABS = [
   { value: 'responses', label: 'Responses', href: '#/cache' },
   { value: 'prompt', label: 'Prompt cache', href: '#/prompt-cache' },
