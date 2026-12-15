@@ -687,5 +687,174 @@
    "o200k": 568,
    "qwen2.5": 568
   }
+ },
+ {
+  "name": "dutch_company_prose",
+  "kind": "lang",
+  "text": "Wij zijn een middelgrote installatietechnische onderneming die gespecialiseerd is in klimaatbeheersingssystemen, warmtepompinstallaties en gebouwbeheersystemen voor kantoorgebouwen, zorginstellingen en onderwijsinstellingen. Sinds onze oprichting in 1998 hebben wij ruim vierhonderd verduurzamingsprojecten uitgevoerd voor woningbouwcorporaties, gemeentebesturen en vastgoedbeleggers. Onze projectleiders begeleiden het volledige traject: van haalbaarheidsonderzoek en subsidieaanvraag tot onderhoudscontracten en energieprestatiemonitoring. Het bedrijf heeft vestigingen in Amersfoort, Zwolle en 's-Hertogenbosch en telt honderdtwintig medewerkers, onder wie veertig servicemonteurs. Wij investeren voortdurend in opleidingsprogramma's, veiligheidscertificeringen en kwaliteitsmanagementsystemen. Vorig jaar groeide de jaaromzet met achttien procent, voornamelijk dankzij verduurzamingsopdrachten in de utiliteitsbouw. Wij zoeken samenwerkingspartners voor de levering van zonnepaneelinstallaties en laadinfrastructuur voor elektrische bedrijfswagens. Onze klantenservicemedewerkers zijn dagelijks bereikbaar, en storingsmeldingen worden binnen vierentwintig uur afgehandeld door gecertificeerde monteurs. Daarnaast verzorgen wij beveiligingsinstallaties, brandmeldsystemen en toegangscontrolesystemen voor bedrijventerreinen en distributiecentra in de Randstad.",
+  "tokens": {
+   "cl100k": 425,
+   "deepseek-v3": 386,
+   "llama-3": 417,
+   "mistral-7b-v0.1": 458,
+   "o200k": 293,
+   "qwen2.5": 427
+  }
+ },
+ {
+  "name": "dutch_email",
+  "kind": "lang",
+  "text": "Beste mevrouw Verhoeven,\n\nHartelijk dank voor uw reactie op onze offerteaanvraag van vorige week. Naar aanleiding van ons telefoongesprek stuur ik u hierbij de aangepaste prijsopgave voor het onderhoudscontract, inclusief de jaarlijkse inspectiekosten en de vervangingsonderdelen voor de luchtbehandelingskasten. De leveringstermijn bedraagt ongeveer zes weken na ontvangst van de getekende opdrachtbevestiging.\n\nMocht u nog vragen hebben over de garantievoorwaarden of de betalingsregeling, dan hoor ik dat graag. Zullen we volgende week donderdagmiddag een kennismakingsgesprek inplannen met onze projectcoördinator? Zij kan dan ook de planningsmogelijkheden voor de werkzaamheden in het voorjaar met u doornemen.\n\nMet vriendelijke groet,\n\nJoost van Dijk\nAccountmanager Zakelijke Dienstverlening\nBrinkhof Installatietechniek B.V.\nIndustrieweg 42, 3821 AX Amersfoort\nT: +31 33 456 7890 | M: +31 6 1234 5678\nj.vandijk@brinkhof-installatietechniek.example\nwww.brinkhof-installatietechniek.example\n\nDit bericht is uitsluitend bestemd voor de geadresseerde. Indien u dit bericht onterecht heeft ontvangen, verzoeken wij u de afzender hiervan op de hoogte te stellen en het bericht te verwijderen.\n",
+  "tokens": {
+   "cl100k": 384,
+   "deepseek-v3": 364,
+   "llama-3": 383,
+   "mistral-7b-v0.1": 447,
+   "o200k": 288,
+   "qwen2.5": 397
+  }
+ },
+ {
+  "name": "dutch_crm_lines",
+  "kind": "lang",
+  "text": "Bedrijf: Brinkhof Installatietechniek B.V. | Plaats: Amersfoort | Branche: Installatietechniek | Medewerkers: 120 | Contactpersoon: Joost van Dijk, Accountmanager | Status: Offerte verstuurd\nBedrijf: Van der Linden Bouwmaterialengroothandel | Plaats: Zwolle | Branche: Groothandel in bouwmaterialen | Medewerkers: 85 | Contactpersoon: Sanne de Graaf, Inkoopmanager | Status: Kennismakingsgesprek gepland\nBedrijf: Hoekstra Verpakkingsindustrie | Plaats: Apeldoorn | Branche: Verpakkingsindustrie | Medewerkers: 240 | Contactpersoon: Pieter Hoekstra, Directeur | Status: Contract in onderhandeling\nBedrijf: Noordelijke Transportonderneming | Plaats: Groningen | Branche: Wegtransport en logistiek | Medewerkers: 310 | Contactpersoon: Marloes Bakker, Operationeel manager | Status: Geen interesse\nBedrijf: Accountantskantoor Smit & Partners | Plaats: Utrecht | Branche: Accountancy en belastingadvies | Medewerkers: 45 | Contactpersoon: Ruud Smit, Vennoot | Status: Terugbellen in maart\nBedrijf: Beveiligingsbedrijf Waakzaam | Plaats: Rotterdam | Branche: Beveiligingsdiensten | Medewerkers: 520 | Contactpersoon: Ilse Mulder, Commercieel directeur | Status: Offerte aangevraagd\nBedrijf: Woningbouwvereniging Ons Belang | Plaats: Leeuwarden | Branche: Woningcorporatie | Medewerkers: 160 | Contactpersoon: Henk Visser, Vastgoedmanager | Status: Proefperiode lopend\nBedrijf: Afvalverwerkingsbedrijf Rijnmond | Plaats: Schiedam | Branche: Afvalverwerking en recycling | Medewerkers: 410 | Contactpersoon: Femke Jansen, Duurzaamheidscoördinator | Status: Klant\nBedrijf: Metaalbewerkingsbedrijf De Vries | Plaats: Eindhoven | Branche: Metaalbewerking | Medewerkers: 95 | Contactpersoon: Bas de Vries, Productieleider | Status: Kennismakingsgesprek gepland\nBedrijf: Zorgverzekeraar Gezondheidsfonds | Plaats: Tilburg | Branche: Zorgverzekeringen | Medewerkers: 1800 | Contactpersoon: Lotte Meijer, Hoofd klantenservice | Status: Offerte verstuurd\nBedrijf: Kinderopvangorganisatie Zonnestraal | Plaats: Haarlem | Branche: Kinderopvang | Medewerkers: 230 | Contactpersoon: Eva Bos, Bedrijfsleider | Status: Terugbellen volgende week\nBedrijf: Landbouwmechanisatiebedrijf Kuipers | Plaats: Emmen | Branche: Landbouwmachines | Medewerkers: 60 | Contactpersoon: Gert Kuipers, Eigenaar | Status: Geen interesse\n",
+  "tokens": {
+   "cl100k": 779,
+   "deepseek-v3": 731,
+   "llama-3": 764,
+   "mistral-7b-v0.1": 832,
+   "o200k": 605,
+   "qwen2.5": 799
+  }
+ },
+ {
+  "name": "dutch_records_json",
+  "kind": "json",
+  "text": "[{\"company\":\"Brinkhof Installatietechniek B.V.\",\"city\":\"Amersfoort\",\"industry\":\"Installatietechniek\",\"employees\":120,\"contact\":\"Joost van Dijk\",\"role\":\"Accountmanager\",\"status\":\"Offerte verstuurd\",\"description\":\"Wij ontwerpen en installeren klimaatbeheersingssystemen en warmtepompinstallaties voor kantoorgebouwen en zorginstellingen in Midden-Nederland.\"},{\"company\":\"Van der Linden Bouwmaterialengroothandel\",\"city\":\"Zwolle\",\"industry\":\"Groothandel in bouwmaterialen\",\"employees\":85,\"contact\":\"Sanne de Graaf\",\"role\":\"Inkoopmanager\",\"status\":\"Kennismakingsgesprek gepland\",\"description\":\"Groothandel in bouwmaterialen, isolatiematerialen en sanitairproducten met afhaalvestigingen in Zwolle, Deventer en Hardenberg.\"},{\"company\":\"Hoekstra Verpakkingsindustrie\",\"city\":\"Apeldoorn\",\"industry\":\"Verpakkingsindustrie\",\"employees\":240,\"contact\":\"Pieter Hoekstra\",\"role\":\"Directeur\",\"status\":\"Contract in onderhandeling\",\"description\":\"Familiebedrijf in verpakkingsoplossingen voor de voedingsmiddelenindustrie, met een eigen ontwikkelafdeling voor duurzame kartonverpakkingen.\"},{\"company\":\"Noordelijke Transportonderneming\",\"city\":\"Groningen\",\"industry\":\"Wegtransport en logistiek\",\"employees\":310,\"contact\":\"Marloes Bakker\",\"role\":\"Operationeel manager\",\"status\":\"Geen interesse\",\"description\":\"Transportonderneming met tweehonderd vrachtwagens, gespecialiseerd in temperatuurgecontroleerd vervoer en grensoverschrijdende distributielogistiek.\"},{\"company\":\"Accountantskantoor Smit & Partners\",\"city\":\"Utrecht\",\"industry\":\"Accountancy en belastingadvies\",\"employees\":45,\"contact\":\"Ruud Smit\",\"role\":\"Vennoot\",\"status\":\"Terugbellen in maart\",\"description\":\"Accountantskantoor voor middelgrote ondernemingen: jaarrekeningcontrole, belastingadvies, salarisadministratie en bedrijfsovernamebegeleiding.\"},{\"company\":\"Beveiligingsbedrijf Waakzaam\",\"city\":\"Rotterdam\",\"industry\":\"Beveiligingsdiensten\",\"employees\":520,\"contact\":\"Ilse Mulder\",\"role\":\"Commercieel directeur\",\"status\":\"Offerte aangevraagd\",\"description\":\"Beveiligingsbedrijf dat objectbeveiliging, mobiele surveillance, alarmopvolging en evenementenbeveiliging levert aan bedrijventerreinen.\"},{\"company\":\"Woningbouwvereniging Ons Belang\",\"city\":\"Leeuwarden\",\"industry\":\"Woningcorporatie\",\"employees\":160,\"contact\":\"Henk Visser\",\"role\":\"Vastgoedmanager\",\"status\":\"Proefperiode lopend\",\"description\":\"Woningcorporatie met achtduizend huurwoningen, die investeert in energiebesparende renovaties en nieuwbouwprojecten in Friesland.\"},{\"company\":\"Afvalverwerkingsbedrijf Rijnmond\",\"city\":\"Schiedam\",\"industry\":\"Afvalverwerking en recycling\",\"employees\":410,\"contact\":\"Femke Jansen\",\"role\":\"Duurzaamheidscoördinator\",\"status\":\"Klant\",\"description\":\"Afvalverwerkingsbedrijf voor bedrijfsafval, bouw- en sloopafval en gevaarlijke stoffen, met sorteerinstallaties in het havengebied.\"},{\"company\":\"Metaalbewerkingsbedrijf De Vries\",\"city\":\"Eindhoven\",\"industry\":\"Metaalbewerking\",\"employees\":95,\"contact\":\"Bas de Vries\",\"role\":\"Productieleider\",\"status\":\"Kennismakingsgesprek gepland\",\"description\":\"Metaalbewerkingsbedrijf voor precisieonderdelen, plaatbewerking en lasconstructies voor de machinebouw en de halfgeleiderindustrie.\"},{\"company\":\"Zorgverzekeraar Gezondheidsfonds\",\"city\":\"Tilburg\",\"industry\":\"Zorgverzekeringen\",\"employees\":1800,\"contact\":\"Lotte Meijer\",\"role\":\"Hoofd klantenservice\",\"status\":\"Offerte verstuurd\",\"description\":\"Zorgverzekeraar met ruim een miljoen verzekerden, die samenwerkt met huisartsenpraktijken, ziekenhuizen en thuiszorgorganisaties.\"},{\"company\":\"Kinderopvangorganisatie Zonnestraal\",\"city\":\"Haarlem\",\"industry\":\"Kinderopvang\",\"employees\":230,\"contact\":\"Eva Bos\",\"role\":\"Bedrijfsleider\",\"status\":\"Terugbellen volgende week\",\"description\":\"Kinderopvangorganisatie met vijfentwintig locaties voor dagopvang, buitenschoolse opvang en peuterspeelzaalwerk in Kennemerland.\"},{\"company\":\"Landbouwmechanisatiebedrijf Kuipers\",\"city\":\"Emmen\",\"industry\":\"Landbouwmachines\",\"employees\":60,\"contact\":\"Gert Kuipers\",\"role\":\"Eigenaar\",\"status\":\"Geen interesse\",\"description\":\"Landbouwmechanisatiebedrijf voor de verkoop, verhuur en het onderhoud van trekkers, oogstmachines en melkrobotinstallaties.\"}]",
+  "tokens": {
+   "cl100k": 1222,
+   "deepseek-v3": 1149,
+   "llama-3": 1213,
+   "mistral-7b-v0.1": 1362,
+   "o200k": 984,
+   "qwen2.5": 1242
+  }
+ },
+ {
+  "name": "dutch_eval_text_json",
+  "kind": "json",
+  "text": "{\"model\":\"judge-1\",\"items\":[{\"id\":\"item-001\",\"text\":\"Wij ontwerpen en installeren klimaatbeheersingssystemen en warmtepompinstallaties voor kantoorgebouwen en zorginstellingen in Midden-Nederland.\"},{\"id\":\"item-002\",\"text\":\"Groothandel in bouwmaterialen, isolatiematerialen en sanitairproducten met afhaalvestigingen in Zwolle, Deventer en Hardenberg.\"},{\"id\":\"item-003\",\"text\":\"Familiebedrijf in verpakkingsoplossingen voor de voedingsmiddelenindustrie, met een eigen ontwikkelafdeling voor duurzame kartonverpakkingen.\"},{\"id\":\"item-004\",\"text\":\"Transportonderneming met tweehonderd vrachtwagens, gespecialiseerd in temperatuurgecontroleerd vervoer en grensoverschrijdende distributielogistiek.\"},{\"id\":\"item-005\",\"text\":\"Accountantskantoor voor middelgrote ondernemingen: jaarrekeningcontrole, belastingadvies, salarisadministratie en bedrijfsovernamebegeleiding.\"},{\"id\":\"item-006\",\"text\":\"Beveiligingsbedrijf dat objectbeveiliging, mobiele surveillance, alarmopvolging en evenementenbeveiliging levert aan bedrijventerreinen.\"},{\"id\":\"item-007\",\"text\":\"Woningcorporatie met achtduizend huurwoningen, die investeert in energiebesparende renovaties en nieuwbouwprojecten in Friesland.\"},{\"id\":\"item-008\",\"text\":\"Afvalverwerkingsbedrijf voor bedrijfsafval, bouw- en sloopafval en gevaarlijke stoffen, met sorteerinstallaties in het havengebied.\"},{\"id\":\"item-009\",\"text\":\"Metaalbewerkingsbedrijf voor precisieonderdelen, plaatbewerking en lasconstructies voor de machinebouw en de halfgeleiderindustrie.\"},{\"id\":\"item-010\",\"text\":\"Zorgverzekeraar met ruim een miljoen verzekerden, die samenwerkt met huisartsenpraktijken, ziekenhuizen en thuiszorgorganisaties.\"},{\"id\":\"item-011\",\"text\":\"Kinderopvangorganisatie met vijfentwintig locaties voor dagopvang, buitenschoolse opvang en peuterspeelzaalwerk in Kennemerland.\"},{\"id\":\"item-012\",\"text\":\"Landbouwmechanisatiebedrijf voor de verkoop, verhuur en het onderhoud van trekkers, oogstmachines en melkrobotinstallaties.\"}],\"questions\":[{\"id\":\"fit\",\"kind\":\"boolean\",\"instructions\":\"Does the company sell to other businesses in its region?\"}]}",
+  "tokens": {
+   "cl100k": 647,
+   "deepseek-v3": 606,
+   "llama-3": 642,
+   "mistral-7b-v0.1": 718,
+   "o200k": 505,
+   "qwen2.5": 671
+  }
+ },
+ {
+  "name": "dutch_eval_text_json_pretty",
+  "kind": "json",
+  "text": "{\n  \"model\": \"judge-1\",\n  \"items\": [\n    {\n      \"id\": \"item-001\",\n      \"text\": \"Wij ontwerpen en installeren klimaatbeheersingssystemen en warmtepompinstallaties voor kantoorgebouwen en zorginstellingen in Midden-Nederland.\"\n    },\n    {\n      \"id\": \"item-002\",\n      \"text\": \"Groothandel in bouwmaterialen, isolatiematerialen en sanitairproducten met afhaalvestigingen in Zwolle, Deventer en Hardenberg.\"\n    },\n    {\n      \"id\": \"item-003\",\n      \"text\": \"Familiebedrijf in verpakkingsoplossingen voor de voedingsmiddelenindustrie, met een eigen ontwikkelafdeling voor duurzame kartonverpakkingen.\"\n    },\n    {\n      \"id\": \"item-004\",\n      \"text\": \"Transportonderneming met tweehonderd vrachtwagens, gespecialiseerd in temperatuurgecontroleerd vervoer en grensoverschrijdende distributielogistiek.\"\n    },\n    {\n      \"id\": \"item-005\",\n      \"text\": \"Accountantskantoor voor middelgrote ondernemingen: jaarrekeningcontrole, belastingadvies, salarisadministratie en bedrijfsovernamebegeleiding.\"\n    },\n    {\n      \"id\": \"item-006\",\n      \"text\": \"Beveiligingsbedrijf dat objectbeveiliging, mobiele surveillance, alarmopvolging en evenementenbeveiliging levert aan bedrijventerreinen.\"\n    },\n    {\n      \"id\": \"item-007\",\n      \"text\": \"Woningcorporatie met achtduizend huurwoningen, die investeert in energiebesparende renovaties en nieuwbouwprojecten in Friesland.\"\n    },\n    {\n      \"id\": \"item-008\",\n      \"text\": \"Afvalverwerkingsbedrijf voor bedrijfsafval, bouw- en sloopafval en gevaarlijke stoffen, met sorteerinstallaties in het havengebied.\"\n    },\n    {\n      \"id\": \"item-009\",\n      \"text\": \"Metaalbewerkingsbedrijf voor precisieonderdelen, plaatbewerking en lasconstructies voor de machinebouw en de halfgeleiderindustrie.\"\n    },\n    {\n      \"id\": \"item-010\",\n      \"text\": \"Zorgverzekeraar met ruim een miljoen verzekerden, die samenwerkt met huisartsenpraktijken, ziekenhuizen en thuiszorgorganisaties.\"\n    },\n    {\n      \"id\": \"item-011\",\n      \"text\": \"Kinderopvangorganisatie met vijfentwintig locaties voor dagopvang, buitenschoolse opvang en peuterspeelzaalwerk in Kennemerland.\"\n    },\n    {\n      \"id\": \"item-012\",\n      \"text\": \"Landbouwmechanisatiebedrijf voor de verkoop, verhuur en het onderhoud van trekkers, oogstmachines en melkrobotinstallaties.\"\n    }\n  ],\n  \"questions\": [\n    {\n      \"id\": \"fit\",\n      \"kind\": \"boolean\",\n      \"instructions\": \"Does the company sell to other businesses in its region?\"\n    }\n  ]\n}",
+  "tokens": {
+   "cl100k": 779,
+   "deepseek-v3": 736,
+   "llama-3": 774,
+   "mistral-7b-v0.1": 894,
+   "o200k": 635,
+   "qwen2.5": 803
+  }
+ },
+ {
+  "name": "finnish_company_prose",
+  "kind": "lang",
+  "text": "Olemme keskisuuri teollisuusautomaatioon erikoistunut insinööritoimisto, joka suunnittelee ja toimittaa ohjausjärjestelmiä elintarviketeollisuuden, metsäteollisuuden ja kemianteollisuuden asiakkaille. Perustamisvuodestamme 1996 lähtien olemme toteuttaneet yli neljäsataa kunnossapitoprojektia ja tuotantolinjojen modernisointihanketta Suomessa, Ruotsissa ja Virossa. Projektipäällikkömme vastaavat koko toimitusketjusta: esiselvityksestä ja kustannusarvioista käyttöönottoon, henkilöstökoulutukseen ja huoltosopimuksiin. Yrityksellä on toimipisteet Tampereella, Oulussa ja Lappeenrannassa, ja palveluksessamme työskentelee satakaksikymmentä asiantuntijaa, joista neljäkymmentä on kenttähuoltoteknikkoja. Investoimme jatkuvasti koulutusohjelmiin, turvallisuussertifiointeihin ja laadunhallintajärjestelmiin. Viime vuonna liikevaihtomme kasvoi kahdeksantoista prosenttia, pääasiassa energiatehokkuusinvestointien ansiosta. Etsimme yhteistyökumppaneita aurinkovoimalaitosten ja sähköautojen latausinfrastruktuurin toimituksiin. Asiakaspalvelumme on tavoitettavissa arkipäivisin, ja vikailmoitukset käsitellään vuorokauden kuluessa sertifioitujen asentajien toimesta. Lisäksi toimitamme kulunvalvontajärjestelmiä, paloilmoitinlaitteistoja ja rakennusautomaatiota logistiikkakeskuksille ja teollisuusalueille Pirkanmaalla ja Pohjois-Pohjanmaalla.",
+  "tokens": {
+   "cl100k": 519,
+   "deepseek-v3": 484,
+   "llama-3": 514,
+   "mistral-7b-v0.1": 568,
+   "o200k": 413,
+   "qwen2.5": 520
+  }
+ },
+ {
+  "name": "finnish_email",
+  "kind": "lang",
+  "text": "Hyvä Anna Virtanen,\n\nKiitos nopeasta vastauksestanne viime viikon tarjouspyyntöön. Puhelinkeskustelumme perusteella lähetän ohessa päivitetyn hintatarjouksen huoltosopimuksesta, joka sisältää vuosittaiset tarkastuskustannukset sekä ilmanvaihtokoneiden varaosat. Toimitusaika on noin kuusi viikkoa allekirjoitetun tilausvahvistuksen vastaanottamisesta.\n\nJos teillä on kysyttävää takuuehdoista tai maksuaikataulusta, vastaan mielelläni. Sopisiko teille tutustumispalaveri projektikoordinaattorimme kanssa ensi viikon torstaina iltapäivällä? Hän voi samalla käydä kanssanne läpi kevään asennustöiden aikataulutusvaihtoehdot.\n\nYstävällisin terveisin\n\nMikko Korhonen\nMyyntipäällikkö, Yritysasiakkaat\nPohjolan Automaatiopalvelut Oy\nTeollisuuskatu 12, 33100 Tampere\nPuh. +358 40 123 4567\nmikko.korhonen@pohjolan-automaatio.example\nwww.pohjolan-automaatio.example\n\nTämä viesti on tarkoitettu ainoastaan vastaanottajalle. Jos olet saanut viestin erehdyksessä, ilmoita siitä lähettäjälle ja poista viesti.\n",
+  "tokens": {
+   "cl100k": 391,
+   "deepseek-v3": 364,
+   "llama-3": 388,
+   "mistral-7b-v0.1": 455,
+   "o200k": 315,
+   "qwen2.5": 400
+  }
+ },
+ {
+  "name": "finnish_crm_lines",
+  "kind": "lang",
+  "text": "Yritys: Pohjolan Automaatiopalvelut Oy | Kotipaikka: Tampere | Toimiala: Teollisuusautomaatio | Henkilöstö: 120 | Yhteyshenkilö: Mikko Korhonen, Myyntipäällikkö | Tila: Tarjous lähetetty\nYritys: Rakennustarviketukku Laaksonen Oy | Kotipaikka: Jyväskylä | Toimiala: Rakennustarvikkeiden tukkukauppa | Henkilöstö: 85 | Yhteyshenkilö: Sanna Laaksonen, Hankintapäällikkö | Tila: Tutustumispalaveri sovittu\nYritys: Pakkausteollisuus Heinonen Oy | Kotipaikka: Lahti | Toimiala: Pakkausteollisuus | Henkilöstö: 240 | Yhteyshenkilö: Pekka Heinonen, Toimitusjohtaja | Tila: Sopimusneuvottelut käynnissä\nYritys: Pohjois-Suomen Kuljetusliike Oy | Kotipaikka: Oulu | Toimiala: Tiekuljetukset ja logistiikka | Henkilöstö: 310 | Yhteyshenkilö: Maria Mäkinen, Operatiivinen johtaja | Tila: Ei kiinnostusta\nYritys: Tilitoimisto Nieminen & Kumppanit | Kotipaikka: Turku | Toimiala: Tilintarkastus ja veroneuvonta | Henkilöstö: 45 | Yhteyshenkilö: Juha Nieminen, Osakas | Tila: Soitetaan takaisin maaliskuussa\nYritys: Vartiointiliike Valpas Oy | Kotipaikka: Espoo | Toimiala: Turvallisuuspalvelut | Henkilöstö: 520 | Yhteyshenkilö: Laura Hämäläinen, Kaupallinen johtaja | Tila: Tarjouspyyntö vastaanotettu\nYritys: Asuntosäätiö Kotikulma | Kotipaikka: Kuopio | Toimiala: Vuokra-asuntojen omistus | Henkilöstö: 160 | Yhteyshenkilö: Timo Lehtonen, Kiinteistöpäällikkö | Tila: Koekäyttö käynnissä\nYritys: Jätehuoltoyhtiö Kiertokulku Oy | Kotipaikka: Vantaa | Toimiala: Jätehuolto ja kierrätys | Henkilöstö: 410 | Yhteyshenkilö: Johanna Salminen, Vastuullisuuskoordinaattori | Tila: Asiakas\nYritys: Metallirakenne Virtanen Oy | Kotipaikka: Seinäjoki | Toimiala: Metallituotteiden valmistus | Henkilöstö: 95 | Yhteyshenkilö: Antti Virtanen, Tuotantopäällikkö | Tila: Tutustumispalaveri sovittu\nYritys: Vakuutusyhtiö Turvallinen Huominen | Kotipaikka: Helsinki | Toimiala: Vakuutuspalvelut | Henkilöstö: 1800 | Yhteyshenkilö: Elina Koskinen, Asiakaspalvelupäällikkö | Tila: Tarjous lähetetty\nYritys: Päiväkotiketju Auringonsäde Oy | Kotipaikka: Vaasa | Toimiala: Varhaiskasvatus | Henkilöstö: 230 | Yhteyshenkilö: Kaisa Järvinen, Aluepäällikkö | Tila: Soitetaan ensi viikolla\nYritys: Maatalouskonekauppa Rantanen Oy | Kotipaikka: Joensuu | Toimiala: Maatalouskoneet | Henkilöstö: 60 | Yhteyshenkilö: Jari Rantanen, Omistaja | Tila: Ei kiinnostusta\n",
+  "tokens": {
+   "cl100k": 1018,
+   "deepseek-v3": 929,
+   "llama-3": 1005,
+   "mistral-7b-v0.1": 1085,
+   "o200k": 871,
+   "qwen2.5": 1038
+  }
+ },
+ {
+  "name": "finnish_records_json",
+  "kind": "json",
+  "text": "[{\"company\":\"Pohjolan Automaatiopalvelut Oy\",\"city\":\"Tampere\",\"industry\":\"Teollisuusautomaatio\",\"employees\":120,\"contact\":\"Mikko Korhonen\",\"role\":\"Myyntipäällikkö\",\"status\":\"Tarjous lähetetty\",\"description\":\"Suunnittelemme ja toimitamme teollisuusautomaation ohjausjärjestelmiä elintarviketeollisuuden ja metsäteollisuuden tuotantolaitoksille.\"},{\"company\":\"Rakennustarviketukku Laaksonen Oy\",\"city\":\"Jyväskylä\",\"industry\":\"Rakennustarvikkeiden tukkukauppa\",\"employees\":85,\"contact\":\"Sanna Laaksonen\",\"role\":\"Hankintapäällikkö\",\"status\":\"Tutustumispalaveri sovittu\",\"description\":\"Rakennustarvikkeiden tukkukauppa, jonka valikoimaan kuuluvat eristemateriaalit, kattotuotteet ja LVI-tarvikkeet, toimipisteet Jyväskylässä ja Kuopiossa.\"},{\"company\":\"Pakkausteollisuus Heinonen Oy\",\"city\":\"Lahti\",\"industry\":\"Pakkausteollisuus\",\"employees\":240,\"contact\":\"Pekka Heinonen\",\"role\":\"Toimitusjohtaja\",\"status\":\"Sopimusneuvottelut käynnissä\",\"description\":\"Perheyritys, joka valmistaa kuitupohjaisia pakkausratkaisuja elintarviketeollisuudelle ja kehittää omassa tuotekehitysyksikössään kierrätettäviä kartonkipakkauksia.\"},{\"company\":\"Pohjois-Suomen Kuljetusliike Oy\",\"city\":\"Oulu\",\"industry\":\"Tiekuljetukset ja logistiikka\",\"employees\":310,\"contact\":\"Maria Mäkinen\",\"role\":\"Operatiivinen johtaja\",\"status\":\"Ei kiinnostusta\",\"description\":\"Kuljetusliike, jolla on kaksisataa kuorma-autoa ja joka on erikoistunut lämpötilasäädeltyihin kuljetuksiin ja rajat ylittävään jakelulogistiikkaan.\"},{\"company\":\"Tilitoimisto Nieminen & Kumppanit\",\"city\":\"Turku\",\"industry\":\"Tilintarkastus ja veroneuvonta\",\"employees\":45,\"contact\":\"Juha Nieminen\",\"role\":\"Osakas\",\"status\":\"Soitetaan takaisin maaliskuussa\",\"description\":\"Tilitoimisto keskisuurille yrityksille: tilinpäätöspalvelut, veroneuvonta, palkanlaskenta ja yrityskauppojen asiantuntijapalvelut.\"},{\"company\":\"Vartiointiliike Valpas Oy\",\"city\":\"Espoo\",\"industry\":\"Turvallisuuspalvelut\",\"employees\":520,\"contact\":\"Laura Hämäläinen\",\"role\":\"Kaupallinen johtaja\",\"status\":\"Tarjouspyyntö vastaanotettu\",\"description\":\"Vartiointiliike, joka tarjoaa kohdevartiointia, piirivartiointia, hälytysvalvontaa ja tapahtumaturvallisuuspalveluja teollisuusalueille.\"},{\"company\":\"Asuntosäätiö Kotikulma\",\"city\":\"Kuopio\",\"industry\":\"Vuokra-asuntojen omistus\",\"employees\":160,\"contact\":\"Timo Lehtonen\",\"role\":\"Kiinteistöpäällikkö\",\"status\":\"Koekäyttö käynnissä\",\"description\":\"Asuntosäätiö, joka omistaa kahdeksantuhatta vuokra-asuntoa ja investoi energiatehokkuutta parantaviin peruskorjauksiin Pohjois-Savossa.\"},{\"company\":\"Jätehuoltoyhtiö Kiertokulku Oy\",\"city\":\"Vantaa\",\"industry\":\"Jätehuolto ja kierrätys\",\"employees\":410,\"contact\":\"Johanna Salminen\",\"role\":\"Vastuullisuuskoordinaattori\",\"status\":\"Asiakas\",\"description\":\"Jätehuoltoyhtiö yritysjätteille, rakennus- ja purkujätteille sekä vaarallisille jätteille, lajittelulaitokset Vantaalla ja Kotkassa.\"},{\"company\":\"Metallirakenne Virtanen Oy\",\"city\":\"Seinäjoki\",\"industry\":\"Metallituotteiden valmistus\",\"employees\":95,\"contact\":\"Antti Virtanen\",\"role\":\"Tuotantopäällikkö\",\"status\":\"Tutustumispalaveri sovittu\",\"description\":\"Metallirakenneyritys, joka valmistaa tarkkuusosia, ohutlevytuotteita ja hitsattuja rakenteita konepajateollisuudelle.\"},{\"company\":\"Vakuutusyhtiö Turvallinen Huominen\",\"city\":\"Helsinki\",\"industry\":\"Vakuutuspalvelut\",\"employees\":1800,\"contact\":\"Elina Koskinen\",\"role\":\"Asiakaspalvelupäällikkö\",\"status\":\"Tarjous lähetetty\",\"description\":\"Vakuutusyhtiö, jolla on yli miljoona asiakasta ja joka tekee yhteistyötä terveyskeskusten, sairaaloiden ja kotihoitopalveluiden kanssa.\"},{\"company\":\"Päiväkotiketju Auringonsäde Oy\",\"city\":\"Vaasa\",\"industry\":\"Varhaiskasvatus\",\"employees\":230,\"contact\":\"Kaisa Järvinen\",\"role\":\"Aluepäällikkö\",\"status\":\"Soitetaan ensi viikolla\",\"description\":\"Päiväkotiketju, jolla on kaksikymmentäviisi toimipistettä ja joka tarjoaa varhaiskasvatusta, esiopetusta ja koululaisten iltapäivätoimintaa.\"},{\"company\":\"Maatalouskonekauppa Rantanen Oy\",\"city\":\"Joensuu\",\"industry\":\"Maatalouskoneet\",\"employees\":60,\"contact\":\"Jari Rantanen\",\"role\":\"Omistaja\",\"status\":\"Ei kiinnostusta\",\"description\":\"Maatalouskonekauppa, joka myy, vuokraa ja huoltaa traktoreita, puimureita ja lypsyrobottijärjestelmiä Itä-Suomessa.\"}]",
+  "tokens": {
+   "cl100k": 1513,
+   "deepseek-v3": 1439,
+   "llama-3": 1499,
+   "mistral-7b-v0.1": 1705,
+   "o200k": 1303,
+   "qwen2.5": 1533
+  }
+ },
+ {
+  "name": "finnish_eval_text_json",
+  "kind": "json",
+  "text": "{\"model\":\"judge-1\",\"items\":[{\"id\":\"item-001\",\"text\":\"Suunnittelemme ja toimitamme teollisuusautomaation ohjausjärjestelmiä elintarviketeollisuuden ja metsäteollisuuden tuotantolaitoksille.\"},{\"id\":\"item-002\",\"text\":\"Rakennustarvikkeiden tukkukauppa, jonka valikoimaan kuuluvat eristemateriaalit, kattotuotteet ja LVI-tarvikkeet, toimipisteet Jyväskylässä ja Kuopiossa.\"},{\"id\":\"item-003\",\"text\":\"Perheyritys, joka valmistaa kuitupohjaisia pakkausratkaisuja elintarviketeollisuudelle ja kehittää omassa tuotekehitysyksikössään kierrätettäviä kartonkipakkauksia.\"},{\"id\":\"item-004\",\"text\":\"Kuljetusliike, jolla on kaksisataa kuorma-autoa ja joka on erikoistunut lämpötilasäädeltyihin kuljetuksiin ja rajat ylittävään jakelulogistiikkaan.\"},{\"id\":\"item-005\",\"text\":\"Tilitoimisto keskisuurille yrityksille: tilinpäätöspalvelut, veroneuvonta, palkanlaskenta ja yrityskauppojen asiantuntijapalvelut.\"},{\"id\":\"item-006\",\"text\":\"Vartiointiliike, joka tarjoaa kohdevartiointia, piirivartiointia, hälytysvalvontaa ja tapahtumaturvallisuuspalveluja teollisuusalueille.\"},{\"id\":\"item-007\",\"text\":\"Asuntosäätiö, joka omistaa kahdeksantuhatta vuokra-asuntoa ja investoi energiatehokkuutta parantaviin peruskorjauksiin Pohjois-Savossa.\"},{\"id\":\"item-008\",\"text\":\"Jätehuoltoyhtiö yritysjätteille, rakennus- ja purkujätteille sekä vaarallisille jätteille, lajittelulaitokset Vantaalla ja Kotkassa.\"},{\"id\":\"item-009\",\"text\":\"Metallirakenneyritys, joka valmistaa tarkkuusosia, ohutlevytuotteita ja hitsattuja rakenteita konepajateollisuudelle.\"},{\"id\":\"item-010\",\"text\":\"Vakuutusyhtiö, jolla on yli miljoona asiakasta ja joka tekee yhteistyötä terveyskeskusten, sairaaloiden ja kotihoitopalveluiden kanssa.\"},{\"id\":\"item-011\",\"text\":\"Päiväkotiketju, jolla on kaksikymmentäviisi toimipistettä ja joka tarjoaa varhaiskasvatusta, esiopetusta ja koululaisten iltapäivätoimintaa.\"},{\"id\":\"item-012\",\"text\":\"Maatalouskonekauppa, joka myy, vuokraa ja huoltaa traktoreita, puimureita ja lypsyrobottijärjestelmiä Itä-Suomessa.\"}],\"questions\":[{\"id\":\"fit\",\"kind\":\"boolean\",\"instructions\":\"Does the company sell to other businesses in its region?\"}]}",
+  "tokens": {
+   "cl100k": 801,
+   "deepseek-v3": 772,
+   "llama-3": 797,
+   "mistral-7b-v0.1": 919,
+   "o200k": 684,
+   "qwen2.5": 825
+  }
+ },
+ {
+  "name": "finnish_eval_text_json_pretty",
+  "kind": "json",
+  "text": "{\n  \"model\": \"judge-1\",\n  \"items\": [\n    {\n      \"id\": \"item-001\",\n      \"text\": \"Suunnittelemme ja toimitamme teollisuusautomaation ohjausjärjestelmiä elintarviketeollisuuden ja metsäteollisuuden tuotantolaitoksille.\"\n    },\n    {\n      \"id\": \"item-002\",\n      \"text\": \"Rakennustarvikkeiden tukkukauppa, jonka valikoimaan kuuluvat eristemateriaalit, kattotuotteet ja LVI-tarvikkeet, toimipisteet Jyväskylässä ja Kuopiossa.\"\n    },\n    {\n      \"id\": \"item-003\",\n      \"text\": \"Perheyritys, joka valmistaa kuitupohjaisia pakkausratkaisuja elintarviketeollisuudelle ja kehittää omassa tuotekehitysyksikössään kierrätettäviä kartonkipakkauksia.\"\n    },\n    {\n      \"id\": \"item-004\",\n      \"text\": \"Kuljetusliike, jolla on kaksisataa kuorma-autoa ja joka on erikoistunut lämpötilasäädeltyihin kuljetuksiin ja rajat ylittävään jakelulogistiikkaan.\"\n    },\n    {\n      \"id\": \"item-005\",\n      \"text\": \"Tilitoimisto keskisuurille yrityksille: tilinpäätöspalvelut, veroneuvonta, palkanlaskenta ja yrityskauppojen asiantuntijapalvelut.\"\n    },\n    {\n      \"id\": \"item-006\",\n      \"text\": \"Vartiointiliike, joka tarjoaa kohdevartiointia, piirivartiointia, hälytysvalvontaa ja tapahtumaturvallisuuspalveluja teollisuusalueille.\"\n    },\n    {\n      \"id\": \"item-007\",\n      \"text\": \"Asuntosäätiö, joka omistaa kahdeksantuhatta vuokra-asuntoa ja investoi energiatehokkuutta parantaviin peruskorjauksiin Pohjois-Savossa.\"\n    },\n    {\n      \"id\": \"item-008\",\n      \"text\": \"Jätehuoltoyhtiö yritysjätteille, rakennus- ja purkujätteille sekä vaarallisille jätteille, lajittelulaitokset Vantaalla ja Kotkassa.\"\n    },\n    {\n      \"id\": \"item-009\",\n      \"text\": \"Metallirakenneyritys, joka valmistaa tarkkuusosia, ohutlevytuotteita ja hitsattuja rakenteita konepajateollisuudelle.\"\n    },\n    {\n      \"id\": \"item-010\",\n      \"text\": \"Vakuutusyhtiö, jolla on yli miljoona asiakasta ja joka tekee yhteistyötä terveyskeskusten, sairaaloiden ja kotihoitopalveluiden kanssa.\"\n    },\n    {\n      \"id\": \"item-011\",\n      \"text\": \"Päiväkotiketju, jolla on kaksikymmentäviisi toimipistettä ja joka tarjoaa varhaiskasvatusta, esiopetusta ja koululaisten iltapäivätoimintaa.\"\n    },\n    {\n      \"id\": \"item-012\",\n      \"text\": \"Maatalouskonekauppa, joka myy, vuokraa ja huoltaa traktoreita, puimureita ja lypsyrobottijärjestelmiä Itä-Suomessa.\"\n    }\n  ],\n  \"questions\": [\n    {\n      \"id\": \"fit\",\n      \"kind\": \"boolean\",\n      \"instructions\": \"Does the company sell to other businesses in its region?\"\n    }\n  ]\n}",
+  "tokens": {
+   "cl100k": 933,
+   "deepseek-v3": 902,
+   "llama-3": 929,
+   "mistral-7b-v0.1": 1095,
+   "o200k": 814,
+   "qwen2.5": 957
+  }
+ },
+ {
+  "name": "finnish_short_email",
+  "kind": "lang",
+  "text": "Hei Liisa,\n\nkiitos viestistä ja hyvästä palaverista eilen. Soitan sinulle huomenna kello kymmenen, jos se sopii. Seuraava tapaaminen on Tampereella tiistaina, ja mukana ovat myös Korhonen, Nieminen ja Laaksonen meiltä. Lähetän hinnaston ja sopimuksen luonnoksen etukäteen, niin ehdit katsoa ne rauhassa. Jos aika ei käy, kerro pari vaihtoehtoa, niin sovitaan uusi.\n\nTerveisin\nMikko\n\nMikko Korhonen\nPohjolan Automaatio Oy\np. 040 123 4567\n",
+  "tokens": {
+   "cl100k": 174,
+   "deepseek-v3": 163,
+   "llama-3": 172,
+   "mistral-7b-v0.1": 200,
+   "o200k": 142,
+   "qwen2.5": 179
+  }
  }
 ]

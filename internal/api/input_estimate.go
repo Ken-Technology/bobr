@@ -18,15 +18,16 @@ import (
 // The input estimate a route entry's max_input_tokens is checked against (step 3a's inputLimit). bobr runs no
 // vendor's tokenizer: it counts the text a vendor reads by the kind of each character and the word it is in
 // (tokenTally). Measured against five tokenizers (OpenAI's cl100k and o200k, Llama 3, Qwen 2.5 and DeepSeek V3) on the
-// 53 samples in testdata (JSON, ids, code, tables, lists, and prose and evaluation bodies in English and 15 other
-// languages), it stayed at or above every count but cl100k's on Dutch prose (0.97 of it), at 1.24 to 1.30 times their
-// count on English prose. TestInputEstimateSamples holds the figures.
+// 66 samples in testdata (JSON, ids, code, tables, lists, and prose, emails, CRM records and evaluation bodies in
+// English and 16 other languages), it stayed at or above every count but on Finnish text outside JSON (0.85 to 0.98
+// of the largest), at 1.24 to 1.30 times their count on English prose. TestInputEstimateSamples holds the figures.
 
 // tokenTally counts tokens in quarter tokens, by the kind of each character and the word it is in. A word is a run of
 // letters, their combining marks and digits. Tokenizers split a word into more tokens the further it is from common
 // English, so the rules weigh what they split finely:
 //   - A word that holds a digit, such as an id, a hash or a date, is a whole token a character.
-//   - A word of ASCII letters is a quarter token a letter, half for a capital after the word's first letter, and two
+//   - A word of ASCII letters is a quarter token a letter, half for a letter after the word's 10th (longWord), as in
+//     the long compound words of Dutch, German or Finnish, half for a capital after the word's first letter, and two
 //     tokens for a capital right after a lower-case letter, as in a random id.
 //   - A word with an accented Latin letter is a whole token each accented letter and half each other letter, a
 //     Cyrillic word half a token a letter, and a word in another alphabet (Greek, Arabic, Hebrew, an Indic script,
@@ -55,6 +56,10 @@ type tokenTally struct {
 	br    bool // in a run of white space whose line break is counted
 }
 
+// longWord is the number of letters a word of ASCII letters counts a quarter token each; each letter after it counts
+// qLongPlain. A tokenizer splits a long word into pieces of a few letters, but English rarely has one.
+const longWord = 10
+
 // Quarter tokens by kind.
 const (
 	qDigitChar    = 4 // each character of a word that holds a digit
@@ -64,6 +69,7 @@ const (
 	qAccented     = 4 // an accented Latin letter
 	qCyrillic     = 2 // a Cyrillic letter
 	qScript       = 5 // a letter of any other alphabet
+	qLongPlain    = 2 // an ASCII letter after the longWord-th of a word of ASCII letters
 	qWord         = 4 // the least a word counts, with the space before it
 	qCJK          = 5 // a Han, kana or Hangul character
 	qPunct        = 2 // an ASCII punctuation mark, in a run of at least qPunctRun
@@ -125,23 +131,24 @@ func (t *tokenTally) ascii(c byte) {
 func (t *tokenTally) rune(r rune, n int) {
 	t.endPunct()
 	defer func() { t.space = false }()
-	switch {
-	case unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Hangul) && unicode.IsLetter(r):
+	switch kindOf(r) {
+	case kindCJK:
 		t.endWord()
 		t.br = false
 		t.q += qCJK
-	case unicode.IsLetter(r) || unicode.IsMark(r):
+	case kindAccented:
 		t.open()
 		t.br = false
-		switch {
-		case unicode.Is(unicode.Latin, r) || r < 0x370 && unicode.IsMark(r):
-			t.accented++
-		case unicode.Is(unicode.Cyrillic, r):
-			t.cyrillic++
-		default:
-			t.script++
-		}
-	case unicode.Is(unicode.Z, r):
+		t.accented++
+	case kindCyrillic:
+		t.open()
+		t.br = false
+		t.cyrillic++
+	case kindScript:
+		t.open()
+		t.br = false
+		t.script++
+	case kindSpace:
 		t.endWord()
 		t.q += qSpace
 	default:
@@ -149,6 +156,63 @@ func (t *tokenTally) rune(r rune, n int) {
 		t.br = false
 		t.q += qOtherPerByte * n
 	}
+}
+
+// The kinds of a character beyond ASCII, as tokenTally.rune counts them.
+const (
+	kindOther    = iota // a symbol, a punctuation mark, an emoji, or a byte that is not UTF-8
+	kindSpace           // white space
+	kindCJK             // a Han, kana or Hangul letter
+	kindAccented        // a Latin letter, or a combining diacritic
+	kindCyrillic        // a Cyrillic letter or mark
+	kindScript          // a letter or mark of any other alphabet
+)
+
+// kindOf is r's kind. The ranges most text is made of (Latin-1 and Latin Extended, Vietnamese's letters, combining
+// diacritics, Greek, Cyrillic, punctuation such as dashes and quotes, kana, CJK ideographs, Hangul syllables) are
+// read by their bounds; any other character costs a few searches of Unicode's tables (kindByTable), which give the
+// same kind.
+func kindOf(r rune) int {
+	switch {
+	case r == 0xA0, r == 0x3000:
+		return kindSpace
+	case 0xC0 <= r && r <= 0x24F:
+		if r == 0xD7 || r == 0xF7 { // × and ÷
+			return kindOther
+		}
+		return kindAccented
+	case 0x300 <= r && r <= 0x36F, 0x1E00 <= r && r <= 0x1EFF:
+		return kindAccented
+	case 0x391 <= r && r <= 0x3CE && r != 0x3A2:
+		return kindScript
+	case 0x400 <= r && r <= 0x481, 0x48A <= r && r <= 0x4FF:
+		return kindCyrillic
+	case 0x2010 <= r && r <= 0x2027, 0x3001 <= r && r <= 0x3002, r == utf8.RuneError:
+		return kindOther
+	case 0x3041 <= r && r <= 0x3096, 0x30A1 <= r && r <= 0x30FA, 0x4E00 <= r && r <= 0x9FFF, 0xAC00 <= r && r <= 0xD7A3:
+		return kindCJK
+	}
+	return kindByTable(r)
+}
+
+// kindByTable is r's kind by Unicode's tables.
+func kindByTable(r rune) int {
+	letter := unicode.IsLetter(r)
+	switch {
+	case letter && unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Hangul):
+		return kindCJK
+	case letter || unicode.IsMark(r):
+		switch {
+		case unicode.Is(unicode.Latin, r) || r < 0x370 && unicode.IsMark(r):
+			return kindAccented
+		case unicode.Is(unicode.Cyrillic, r):
+			return kindCyrillic
+		}
+		return kindScript
+	case unicode.Is(unicode.Z, r):
+		return kindSpace
+	}
+	return kindOther
 }
 
 // open starts a word unless one is open, noting whether a space comes before it.
@@ -175,7 +239,7 @@ func (t *tokenTally) endWord() {
 	case t.cyrillic > 0:
 		w = qCyrillic * letters
 	default:
-		w = t.plain + (qCapital-1)*t.caps + (qHump-qCapital)*t.humps
+		w = t.plain + (qCapital-1)*t.caps + (qHump-qCapital)*t.humps + (qLongPlain-1)*max(0, t.plain-longWord)
 	}
 	least := qWord
 	if t.spaced {
@@ -210,6 +274,21 @@ func (t *tokenTally) text(s string) {
 			continue
 		}
 		r, n := utf8.DecodeRuneInString(s[i:])
+		t.rune(r, n)
+		i += n
+	}
+	t.flush()
+}
+
+// textBytes counts b as text, as text does, with no copy to a string.
+func (t *tokenTally) textBytes(b []byte) {
+	for i := 0; i < len(b); {
+		if c := b[i]; c < utf8.RuneSelf {
+			t.ascii(c)
+			i++
+			continue
+		}
+		r, n := utf8.DecodeRune(b[i:])
 		t.rune(r, n)
 		i += n
 	}
@@ -365,7 +444,7 @@ func inputEstimate(req *core.Request) int {
 		count(m.Content)
 		for _, tc := range m.ToolCalls {
 			t.text(tc.Name)
-			t.text(string(tc.Arguments)) // as written: a vendor reads the arguments as the text they are
+			t.textBytes(tc.Arguments) // as written: a vendor reads the arguments as the text they are
 		}
 	}
 	for _, tl := range req.Tools {

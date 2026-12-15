@@ -6,9 +6,12 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"math/rand/v2"
 	"os"
 	"strings"
 	"testing"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 )
@@ -21,28 +24,40 @@ func TestTokenTally(t *testing.T) {
 		want int
 	}{
 		{"", 0},
-		{"a", 1},           // a word: 4 quarters
-		{"hello world", 3}, // 5 letters, a space, then 5 letters after the space: 11 quarters
-		{"Hi, Jo.", 4},     // a word, a mark, a space, a word after it, a mark: 4+4+1+3+4 = 16 quarters
-		{"id 7f3a", 6},     // a word, a space, then a word with digits, a token a character: 4+1+16 = 21 quarters
-		{"2026-12-15", 10}, // 8 digits and 2 dashes, a token each: 40 quarters
-		{`{"a":1}`, 5},     // the runs {" ": and }, a word, a digit: 4+4+4+4+4 = 20 quarters
-		{"VAT", 2},         // a letter, then 2 capitals at half a token: 5 quarters
-		{"aXbY", 5},        // 4 letters, 2 capitals after a lower-case letter at 2 tokens each: 4+2+12 = 18 quarters
-		{"a\n\nb", 4},      // a word, a line break, a second one as white space, a word: 4+4+1+4 = 13 quarters
-		{"x||y", 3},        // a word, a run of 2 marks, a word: 12 quarters
-		{"café", 3},        // 3 letters at half a token and an accented one at a whole: 10 quarters
-		{"zespół", 4},      // 4 letters at half and 2 accented at a whole: 16 quarters
-		{"Москва", 3},      // 6 Cyrillic letters at half a token: 12 quarters
-		{"Αθήνα", 7},       // 5 Greek letters at 1.25 tokens: 25 quarters
-		{"東京", 3},          // 2 Han characters at 1.25 tokens: 10 quarters
-		{"a — b", 4},       // a word, a space, a 3-byte dash at half a token a byte, a space, a word: 4+1+6+1+3 = 15 quarters
+		{"a", 1},                   // a word: 4 quarters
+		{"hello world", 3},         // 5 letters, a space, then 5 letters after the space: 11 quarters
+		{"Hi, Jo.", 4},             // a word, a mark, a space, a word after it, a mark: 4+4+1+3+4 = 16 quarters
+		{"id 7f3a", 6},             // a word, a space, then a word with digits, a token a character: 4+1+16 = 21 quarters
+		{"2026-12-15", 10},         // 8 digits and 2 dashes, a token each: 40 quarters
+		{`{"a":1}`, 5},             // the runs {" ": and }, a word, a digit: 4+4+4+4+4 = 20 quarters
+		{"VAT", 2},                 // a letter, then 2 capitals at half a token: 5 quarters
+		{"luchtvaartindustrie", 7}, // 10 letters at a quarter token, then 9 at half: 28 quarters
+		{"automotive", 3},          // 10 letters, none past longWord: 10 quarters
+		{"aXbY", 5},                // 4 letters, 2 capitals after a lower-case letter at 2 tokens each: 4+2+12 = 18 quarters
+		{"a\n\nb", 4},              // a word, a line break, a second one as white space, a word: 4+4+1+4 = 13 quarters
+		{"x||y", 3},                // a word, a run of 2 marks, a word: 12 quarters
+		{"café", 3},                // 3 letters at half a token and an accented one at a whole: 10 quarters
+		{"zespół", 4},              // 4 letters at half and 2 accented at a whole: 16 quarters
+		{"Москва", 3},              // 6 Cyrillic letters at half a token: 12 quarters
+		{"Αθήνα", 7},               // 5 Greek letters at 1.25 tokens: 25 quarters
+		{"東京", 3},                  // 2 Han characters at 1.25 tokens: 10 quarters
+		{"a — b", 4},               // a word, a space, a 3-byte dash at half a token a byte, a space, a word: 4+1+6+1+3 = 15 quarters
 		{strings.Repeat("word ", 400), 500},
 	} {
 		var tt tokenTally
 		tt.text(c.text)
 		if got := tt.tokens(); got != c.want {
 			t.Errorf("text %.40q = %d tokens, want %d", c.text, got, c.want)
+		}
+	}
+}
+
+// TestKindOf: the kind kindOf reads from a range's bounds is the kind Unicode's tables give, for every character
+// beyond ASCII.
+func TestKindOf(t *testing.T) {
+	for r := rune(utf8.RuneSelf); r <= unicode.MaxRune; r++ {
+		if got, want := kindOf(r), kindByTable(r); got != want {
+			t.Errorf("kindOf(%U) = %d, want %d", r, got, want)
 		}
 	}
 }
@@ -88,14 +103,14 @@ func TestTokenTallyJSON(t *testing.T) {
 
 // TestInputEstimateSamples: on the samples in testdata, each with its count by six tokenizers, the estimate stays at
 // or above what each of five common tokenizers counts (OpenAI's cl100k and o200k, Llama 3, Qwen 2.5, DeepSeek V3):
-// JSON, ids, code, a table, CSV, lists, and prose and evaluation bodies in English and 15 other languages, from Polish
-// and Dutch to Greek, Chinese, Hindi and Arabic. Dutch prose is the one exception (underCount): its long compound
-// words of plain ASCII letters split like no English word, and weighing them would over-count English prose by more
-// than about 1.3 times. On a JSON sample the evaluation body's estimate (jsonEstimate) holds too, and both are above
-// bytes/4; a pretty-printed one is the case of a vendor that lays a compact body out again in its own prompt, whose
-// white space jsonEstimate does not count (reindented). The estimate is at most 1.6 times the largest common count,
-// and 1.35 times on the three English prose samples. Mistral 7B v0.1's small vocabulary counts at most 1.15 times the
-// estimate on JSON and English.
+// JSON, ids, code, a table, CSV, lists, and prose, emails, CRM records and evaluation bodies in English and 16 other
+// languages, from Polish, Dutch and Finnish to Greek, Chinese, Hindi and Arabic. Finnish text outside JSON is the
+// exception (underCount): its words of plain letters, short ones and names included, split into pieces of about three
+// letters, and weighing every such word that finely would over-count English prose by more than about 1.3 times. On a
+// JSON sample the evaluation body's estimate (jsonEstimate) holds too, and both are above bytes/4; a pretty-printed one
+// is the case of a vendor that lays a compact body out again in its own prompt, whose white space jsonEstimate does not
+// count (reindented). The estimate is at most 1.6 times the largest common count, and 1.35 times on the three English
+// prose samples. Mistral 7B v0.1's small vocabulary counts at most 1.15 times the estimate on JSON and English.
 func TestInputEstimateSamples(t *testing.T) {
 	raw, err := os.ReadFile("testdata/input_estimate_samples.json")
 	if err != nil {
@@ -111,10 +126,10 @@ func TestInputEstimateSamples(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The least share of the largest common count each exception keeps.
-	underCount := map[string]float64{"dutch_prose": 0.96}
+	underCount := map[string]float64{"finnish_email": 0.97, "finnish_crm_lines": 0.92, "finnish_short_email": 0.84}
 	reindented := map[string]float64{
 		"json_profile_pretty": 0.95, "english_eval_json_pretty": 1, "polish_eval_json_pretty": 0.95,
-		"json_schema_pretty": 0.7,
+		"dutch_eval_text_json_pretty": 0.93, "finnish_eval_text_json_pretty": 0.87, "json_schema_pretty": 0.7,
 	}
 	common := []string{"cl100k", "o200k", "llama-3", "qwen2.5", "deepseek-v3"}
 	for _, s := range samples {
@@ -163,7 +178,7 @@ func TestInputEstimateSamples(t *testing.T) {
 		}
 		t.Logf("sample %s %s %d %d", s.Name, s.Kind, n, j)
 	}
-	if len(samples) < 50 {
+	if len(samples) < 66 {
 		t.Fatalf("%d samples, want the whole file", len(samples))
 	}
 }
@@ -185,12 +200,12 @@ func TestInputEstimate(t *testing.T) {
 		Tools:          []core.Tool{{Name: "lookup", Description: strings.Repeat("d", 34), Schema: json.RawMessage(`{"type":"object"}`)}},
 		ResponseFormat: &core.ResponseFormat{Type: "json_schema", Name: "out", Schema: json.RawMessage(`{"type":"string"}`)},
 	}
-	// In quarter tokens: 40 + 40 text and 20 thinking; the tool call's name 6 and its arguments as written 52 (the
-	// runs {", ":" and "}, 14, the word q, 4, and 34 letters); the tool result 400; the tool's name 6, description 34
-	// and schema 24 (the runs {", ":" and "}, 14, and 10 letters); the response format's schema 24. 646 quarters,
-	// 161.5 tokens, rounded up.
-	if got := inputEstimate(req); got != 162 {
-		t.Fatalf("inputEstimate = %d, want 162", got)
+	// In quarter tokens, where a word's letters after its 10th count 2: 70 + 70 text and 30 thinking; the tool call's
+	// name 6 and its arguments as written 76 (the runs {", ":" and "}, 14, the word q, 4, and a word of 34 letters,
+	// 58); the tool result 790; the tool's name 6, description 58 and schema 24 (the runs {", ":" and "}, 14, and 10
+	// letters); the response format's schema 24. 1,154 quarters, 288.5 tokens, rounded up.
+	if got := inputEstimate(req); got != 289 {
+		t.Fatalf("inputEstimate = %d, want 289", got)
 	}
 	if got := inputTokens(req); got != 20 {
 		t.Fatalf("inputTokens = %d, want 20: the budgets' estimate is unchanged", got)
@@ -248,15 +263,16 @@ func TestInputEstimateRaw(t *testing.T) {
 		}}},
 		Extra: map[string]json.RawMessage{"documents": extra},
 	}
-	// The text document, the search result, the redacted thinking, 40 text letters, and the extra.
+	// The text document, the search result, the redacted thinking, 40 text letters, and the extra: their long runs of
+	// one letter count half a token a letter after the 10th.
 	var want tokenTally
 	want.json(textDoc)
 	want.json(search)
 	want.json(redacted)
 	want.text(strings.Repeat("u", 40))
 	want.json(extra)
-	if got, w := inputEstimate(req), want.tokens(); got != w || w < 1250 || w > 1500 {
-		t.Fatalf("inputEstimate = %d, want %d (1,250 to 1,500): base64 media count nothing", got, w)
+	if got, w := inputEstimate(req), want.tokens(); got != w || w < 2500 || w > 2700 {
+		t.Fatalf("inputEstimate = %d, want %d (2,500 to 2,700): base64 media count nothing", got, w)
 	}
 }
 
@@ -477,5 +493,53 @@ func TestEvalInputSizeOncePerTarget(t *testing.T) {
 	}
 	if ns[1] != ns[0] || ns[4] != ns[0] {
 		t.Fatalf("estimates %v: the entries of w m1 differ", ns)
+	}
+}
+
+// BenchmarkTokenTally: counting 30 MB of text, as text and as JSON, by the kind of what it holds: English and Chinese,
+// the alphabets the rule reads by range (Greek, Polish, Russian), Unicode's combining marks, bytes that are not UTF-8,
+// random bytes, and characters drawn from all of Unicode, which miss every range and are the slowest.
+func BenchmarkTokenTally(b *testing.B) {
+	const size = 30 << 20
+	fill := func(unit string) []byte { return []byte(strings.Repeat(unit, size/len(unit)+1)[:size]) }
+	rnd := rand.New(rand.NewPCG(1, 2))
+	random := make([]byte, size)
+	for i := range random {
+		random[i] = byte(rnd.Uint32())
+	}
+	var all []byte
+	for len(all) < size {
+		if r := rune(0x80 + rnd.IntN(0x10FFFF-0x80)); utf8.ValidRune(r) {
+			all = utf8.AppendRune(all, r)
+		}
+	}
+	for _, in := range []struct {
+		name string
+		text []byte
+	}{
+		{"english", fill("The board plans further investment in automating the production lines. ")},
+		{"chinese", fill("董事会计划进一步投资生产线自动化，并扩大在欧洲的销售。")},
+		{"greek", fill("Το διοικητικό συμβούλιο σχεδιάζει περαιτέρω επενδύσεις στην αυτοματοποίηση. ")},
+		{"polish", fill("Zarząd planuje dalszą ekspansję i inwestycje w automatyzację linii produkcyjnych. ")},
+		{"russian", fill("Совет директоров планирует дальнейшие инвестиции в автоматизацию. ")},
+		{"marks", fill("á̶̧̂̃̈͒ͯ")},
+		{"invalid", fill("\xe2\x82\x28\xff\x80\xbf\xc3")},
+		{"random", random},
+		{"all_unicode", all[:size]},
+	} {
+		b.Run(in.name+"/text", func(b *testing.B) {
+			s := string(in.text)
+			b.SetBytes(size)
+			for b.Loop() {
+				var t tokenTally
+				t.text(s)
+			}
+		})
+		b.Run(in.name+"/json", func(b *testing.B) {
+			b.SetBytes(size)
+			for b.Loop() {
+				jsonEstimate(in.text)
+			}
+		})
 	}
 }

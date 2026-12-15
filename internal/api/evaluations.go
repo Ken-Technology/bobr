@@ -126,8 +126,9 @@ func (a *API) evaluations(w http.ResponseWriter, r *http.Request) {
 //
 // A body costs time and memory in proportion to the request, to build and then to count, before the rate limits: for
 // a request near bobr's 32 MiB body limit, about half a second and 460 MB of allocations to build a mapped body
-// (BenchmarkEncodeEvalLarge) and a quarter of a second to count it (BenchmarkJSONEstimate); a request of a few KB
-// costs about a millisecond or less. A body depends only on its vendor (the adapter, and a mapped vendor's mapping) and
+// (BenchmarkEncodeEvalLarge), and a quarter of a second to count it when its text is in the alphabets most text uses,
+// up to about a second for random bytes (BenchmarkJSONEstimate, BenchmarkTokenTally); a request of a few KB costs
+// about a millisecond or less. A body depends only on its vendor (the adapter, and a mapped vendor's mapping) and
 // the vendor model, so each pair is built at most once a call, however many entries share it, on any tier or tenant
 // key. The attempt that sends builds its body again.
 func evalInputSize(req *core.EvalRequest) func(context.Context, core.Adapter, core.Target) (int, bool) {
