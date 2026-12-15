@@ -247,6 +247,7 @@ var routes = []struct{ method, path, role string }{
 	// inbox:
 	{"GET", "/admin/v1/inbox", "read"},
 	{"POST", "/admin/v1/inbox/dismiss", "change"},
+	{"POST", "/admin/v1/inbox/act", "change"},
 
 	// adapters:
 	{"POST", "/v1/evaluations", "call"},
@@ -913,8 +914,9 @@ func TestOpenAPIDryRun(t *testing.T) {
 	// The evals': dataset put and delete, cases put and delete, cases from calls, dataset revert.
 	// The observability workstream's: the trace delete, cases from traces.
 	// The upstream workstream's: models added from a vendor's list (its note is optional, but the header is listed).
-	if audited != 55 {
-		t.Errorf("%d routes take %s, want 55", audited, core.HeaderReason)
+	// The inbox's: act (its note is optional, but the header is listed).
+	if audited != 57 {
+		t.Errorf("%d routes take %s, want 57", audited, core.HeaderReason)
 	}
 	for _, key := range []string{"POST /admin/v1/projects", "POST /v1/ledger/calls", "POST /admin/v1/ledger/import",
 		"POST /admin/v1/budgets/{name}/recount"} {
