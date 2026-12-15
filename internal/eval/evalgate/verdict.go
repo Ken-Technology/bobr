@@ -16,6 +16,7 @@ import (
 // against the baseline, as the gate decides it; the baseline (a lone candidate is one) on its own score against the
 // suite's gate.min, or with no bar when the suite sets none. A calibration run has none. err is only a store failure
 // other than not found.
+// Each verdict carries its Sentence.
 func Verdicts(ctx context.Context, st core.Store, run *core.EvalRun) ([]core.RunVerdict, error) {
 	if run.Kind == core.RunKindCalibration || len(run.Candidates) == 0 {
 		return nil, nil
@@ -36,6 +37,9 @@ func Verdicts(ctx context.Context, st core.Store, run *core.EvalRun) ([]core.Run
 			return nil, err
 		}
 		out = append(out, candidateVerdict(run, d, base, c.Raw))
+	}
+	for i := range out {
+		out[i].Sentence = Sentence(out[i])
 	}
 	return out, nil
 }
