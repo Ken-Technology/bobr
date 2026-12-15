@@ -1,0 +1,235 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package inbox
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/testdb"
+)
+
+type testClock struct {
+	mu  sync.Mutex
+	now time.Time
+}
+
+func (c *testClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.now
+}
+
+func (c *testClock) add(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.now = c.now.Add(d)
+}
+
+func itemIDs(items []core.InboxItem) []string {
+	out := []string{}
+	for _, it := range items {
+		out = append(out, it.ID)
+	}
+	return out
+}
+
+func TestService(t *testing.T) {
+	st := testdb.Store(t)
+	ctx := context.Background()
+	clk := &testClock{now: time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)}
+	s := New(Deps{Store: st, Clock: clk})
+
+	runs := 0
+	episode := "alert:slow:all:100"
+	s.Register(core.InboxAlert, func(ctx context.Context, project string, now time.Time) ([]core.InboxItem, error) {
+		runs++
+		return []core.InboxItem{{ID: episode, Title: "Alert slow is firing.", Subject: core.InboxRef{Kind: "alert", Name: "slow"},
+			Actions: []string{core.InboxActOpen, core.InboxActDismiss}, CreatedAt: now.Add(-time.Hour)}}, nil
+	})
+	s.Register(core.InboxBudget, func(context.Context, string, time.Time) ([]core.InboxItem, error) {
+		return nil, errors.New("the ledger is away")
+	})
+	price := core.InboxItem{ID: "price_change:small-1:fake-a:0123456789ab", Kind: core.InboxPriceChange,
+		Title: "fake-a lowered the price of small-1.", Subject: core.InboxRef{Kind: "model", Name: "small-1"},
+		Actions: []string{core.InboxActApplyPrice, core.InboxActDismiss}, CreatedAt: clk.Now().Add(-2 * time.Hour)}
+	if _, _, err := st.AddInboxItem(ctx, "demo", price); err != nil {
+		t.Fatal(err)
+	}
+
+	// Stored and derived items in one list, newest first; the derived item gets its kind, group and open state.
+	page, err := s.List(ctx, "demo", ListQuery{})
+	if err != nil || !slices.Equal(itemIDs(page.Items), []string{episode, price.ID}) {
+		t.Fatalf("list: %v %v", itemIDs(page.Items), err)
+	}
+	if it := page.Items[0]; it.Kind != core.InboxAlert || it.Group != core.InboxGroupQuality || it.State != core.InboxOpen || !it.UpdatedAt.Equal(it.CreatedAt) {
+		t.Fatalf("derived item: %+v", it)
+	}
+	if c := page.Counts; c.Open != 2 || c.ByKind[core.InboxAlert] != 1 || c.ByGroup[core.InboxGroupModels] != 1 || c.Dismissed != 0 {
+		t.Fatalf("counts: %+v", c)
+	}
+	if !slices.Contains(page.Unavailable, core.InboxBudget) || slices.Contains(page.Unavailable, core.InboxAlert) {
+		t.Fatalf("unavailable: %v", page.Unavailable)
+	}
+
+	// The collectors' answer is kept 20 seconds per project; Forget drops it.
+	_, _ = s.List(ctx, "demo", ListQuery{})
+	if runs != 1 {
+		t.Fatalf("cached: %d runs", runs)
+	}
+	clk.add(21 * time.Second)
+	_, _ = s.List(ctx, "demo", ListQuery{})
+	s.Forget("demo")
+	_, _ = s.List(ctx, "demo", ListQuery{})
+	if runs != 3 {
+		t.Fatalf("expired and forgotten: %d runs", runs)
+	}
+
+	// Pages: one item, then the next with the cursor; a bad cursor is invalid.
+	first, _ := s.List(ctx, "demo", ListQuery{Limit: 1})
+	if len(first.Items) != 1 || first.NextCursor == "" {
+		t.Fatalf("page 1: %+v", first)
+	}
+	second, _ := s.List(ctx, "demo", ListQuery{Limit: 1, Cursor: first.NextCursor})
+	if !slices.Equal(itemIDs(second.Items), []string{price.ID}) || second.NextCursor != "" {
+		t.Fatalf("page 2: %+v", second)
+	}
+	if _, err := s.List(ctx, "demo", ListQuery{Cursor: "%%%"}); !errors.Is(err, core.ErrInvalid) {
+		t.Fatalf("bad cursor: %v", err)
+	}
+	if _, err := s.List(ctx, "demo", ListQuery{State: "gone"}); !errors.Is(err, core.ErrInvalid) {
+		t.Fatalf("bad state: %v", err)
+	}
+
+	// All or none: one unknown id dismisses nothing.
+	if _, err := s.Dismiss(ctx, "demo", []string{price.ID, "eval_gate:nope"}, false, "ana@example.com"); !errors.Is(err, core.ErrNotFound) {
+		t.Fatalf("unknown id: %v", err)
+	}
+	if got, _ := s.Get(ctx, "demo", price.ID); got.State != core.InboxOpen {
+		t.Fatalf("all or none: %+v", got)
+	}
+
+	// Dismiss a stored and a derived item: both leave the open list and count as dismissed.
+	got, err := s.Dismiss(ctx, "demo", []string{price.ID, episode}, false, "ana@example.com")
+	if err != nil || len(got) != 2 || got[0].State != core.InboxDismissed || got[1].State != core.InboxDismissed || got[1].ResolvedBy != "ana@example.com" {
+		t.Fatalf("dismiss: %+v %v", got, err)
+	}
+	// Both are dated at the dismissal; the frozen copy keeps the episode's own created_at.
+	if !got[0].UpdatedAt.Equal(clk.Now()) || !got[1].UpdatedAt.Equal(clk.Now()) || !got[1].CreatedAt.Equal(clk.Now().Add(-time.Hour)) {
+		t.Fatalf("dismissal dates: %+v", got)
+	}
+	page, _ = s.List(ctx, "demo", ListQuery{})
+	if len(page.Items) != 0 || page.Counts.Open != 0 || page.Counts.Dismissed != 2 {
+		t.Fatalf("after dismiss: %v %+v", itemIDs(page.Items), page.Counts)
+	}
+	if dismissed, _ := s.List(ctx, "demo", ListQuery{State: core.InboxDismissed}); len(dismissed.Items) != 2 || len(dismissed.Items[0].Actions) != 0 {
+		t.Fatalf("dismissed list: %+v", dismissed.Items)
+	}
+	if recent, _ := s.List(ctx, "demo", ListQuery{State: core.InboxDismissed, Since: clk.Now().Add(-time.Minute)}); len(recent.Items) != 2 {
+		t.Fatalf("dismissed in the last minute: %v", itemIDs(recent.Items)) // the episode started an hour ago
+	}
+	// Dismissing again is a conflict.
+	if _, err := s.Dismiss(ctx, "demo", []string{price.ID}, false, "ana@example.com"); !errors.Is(err, core.ErrConflict) {
+		t.Fatalf("dismiss twice: %v", err)
+	}
+
+	// The same episode stays hidden; a new episode has a new key and shows.
+	s.Forget("demo")
+	if page, _ = s.List(ctx, "demo", ListQuery{}); len(page.Items) != 0 {
+		t.Fatalf("same episode: %v", itemIDs(page.Items))
+	}
+	episode = "alert:slow:all:200"
+	s.Forget("demo")
+	if page, _ = s.List(ctx, "demo", ListQuery{}); !slices.Equal(itemIDs(page.Items), []string{episode}) {
+		t.Fatalf("new episode: %v", itemIDs(page.Items))
+	}
+
+	// Undo: the stored kind opens again; the derived copy is deleted.
+	got, err = s.Dismiss(ctx, "demo", []string{price.ID, "alert:slow:all:100"}, true, "ana@example.com")
+	if err != nil || got[0].State != core.InboxOpen || got[1].State != core.InboxOpen || got[0].ResolvedBy != "" ||
+		got[1].ResolvedBy != "" || !got[1].UpdatedAt.Equal(got[1].CreatedAt) || len(got[1].Actions) != 2 {
+		t.Fatalf("undo: %+v %v", got, err)
+	}
+	if rows, _ := st.ListInboxItems(ctx, core.InboxQuery{Project: "demo", Keys: []string{"alert:slow:all:100"}}); len(rows) != 0 {
+		t.Fatalf("the derived copy stays: %+v", rows)
+	}
+	if page, _ = s.List(ctx, "demo", ListQuery{}); !slices.Equal(itemIDs(page.Items), []string{price.ID, episode}) {
+		t.Fatalf("after undo: %v", itemIDs(page.Items)) // the undo updated the price item now: it is the newest
+	}
+	// Undo of an open item is a conflict.
+	if _, err := s.Dismiss(ctx, "demo", []string{price.ID}, true, "ana@example.com"); !errors.Is(err, core.ErrConflict) {
+		t.Fatalf("undo open: %v", err)
+	}
+
+	// Filters: kind and since.
+	if page, _ = s.List(ctx, "demo", ListQuery{Kinds: []string{core.InboxPriceChange}}); !slices.Equal(itemIDs(page.Items), []string{price.ID}) {
+		t.Fatalf("kind: %v", itemIDs(page.Items))
+	}
+	if page, _ = s.List(ctx, "demo", ListQuery{Since: clk.Now().Add(-30 * time.Minute)}); !slices.Equal(itemIDs(page.Items), []string{price.ID}) {
+		t.Fatalf("since: %v", itemIDs(page.Items)) // the episode was created an hour ago; the price item was updated now
+	}
+}
+
+// present leaves an applied item only the undo it can do, and a dismissed item no action.
+func TestPresent(t *testing.T) {
+	applied := present(core.InboxItem{Kind: core.InboxNewVersion, State: core.InboxApplied, ChangeIDs: []int64{4},
+		Actions: []string{core.InboxActReviewSwitch, core.InboxActAddModel, core.InboxActDismiss}})
+	if !slices.Equal(applied.Actions, []string{core.InboxActReviewSwitch, core.InboxActUndo}) || applied.Group != core.InboxGroupModels || applied.Touches == nil {
+		t.Fatalf("applied: %+v", applied)
+	}
+	if noIDs := present(core.InboxItem{Kind: core.InboxPriceChange, State: core.InboxAutoApplied, Actions: []string{core.InboxActUndo}}); len(noIDs.Actions) != 0 {
+		t.Fatalf("no change ids: %+v", noIDs.Actions)
+	}
+	if d := present(core.InboxItem{Kind: core.InboxAlert, State: core.InboxDismissed, Actions: []string{core.InboxActOpen}}); d.Actions == nil || len(d.Actions) != 0 {
+		t.Fatalf("dismissed: %+v", d.Actions)
+	}
+	if o := present(core.InboxItem{Kind: core.InboxAlert}); o.State != core.InboxOpen || o.Actions == nil {
+		t.Fatalf("open: %+v", o)
+	}
+}
+
+// The cache keeps a project's derived items only while they are fresh: a read drops the projects nobody read in
+// cacheTTL, and a cancelled read keeps nothing. Reads, Forget and Register may run at once.
+func TestDerivedCache(t *testing.T) {
+	clk := &testClock{now: time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)}
+	s := New(Deps{Clock: clk})
+	none := func(context.Context, string, time.Time) ([]core.InboxItem, error) { return nil, nil }
+	s.Register(core.InboxCatalogReview, none) // no store here
+	ctx := context.Background()
+
+	s.derived(ctx, "a")
+	clk.add(cacheTTL)
+	s.derived(ctx, "b")
+	if _, ok := s.cache["a"]; ok || len(s.cache) != 1 {
+		t.Fatalf("stale project kept: %v", s.cache)
+	}
+
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	s.derived(cancelled, "c")
+	if _, ok := s.cache["c"]; ok {
+		t.Fatal("a cancelled read was kept")
+	}
+
+	var wg sync.WaitGroup
+	for i := range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for range 50 {
+				s.derived(ctx, "d")
+				s.Forget("d")
+				if i == 0 {
+					s.Register(core.InboxAlert, none)
+				}
+			}
+		}()
+	}
+	wg.Wait()
+}
