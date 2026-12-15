@@ -441,6 +441,11 @@ func (a *API) Routes() []Route {
 
 		{"POST /admin/v1/catalog/models/{lab}/{model}/import", core.RoleChange, FormatAdmin, a.importCatalogModel},
 
+		// upstream: what a vendor lists, and models added from it; handlers in internal/api/upstream.go.
+		{"GET /admin/v1/upstream/vendors/{name}/models", core.RoleRead, FormatAdmin, a.upstreamVendorModels},
+
+		{"POST /admin/v1/upstream/vendors/{name}/models", core.RoleChange, FormatAdmin, a.addVendorModels},
+
 		// cache: the response cache and cache prediction.
 		{"GET /admin/v1/cache/stats", core.RoleRead, FormatAdmin, a.cacheStats},
 
