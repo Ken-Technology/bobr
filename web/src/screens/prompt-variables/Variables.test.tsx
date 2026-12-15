@@ -195,6 +195,30 @@ describe('Prompts > Variables', () => {
     expect(lines.slice(1, -1).map((l) => l.split(',')[0])).toEqual(['tone', 'product', 'message', 'invoice_id', 'customer_name']);
   });
 
+  it('offers the download only once the answer to the search shown has come', async () => {
+    const { names, blobs } = stubDownload();
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    const fixtures = promptFixtures();
+    const vars = fixtures.find((r) => r.path === '/admin/v1/prompt-variables')!;
+    // The answer for a label waits until released; the page meanwhile shows the last answer, the newest versions.
+    const slow: FixtureRoute = { ...vars, reply: async (req, m) => (req.query.has('label') && (await held), vars.reply(req, m)) };
+    const { user } = renderWithApp({ routes: [slow, ...fixtures], hash: '#/prompt-variables' });
+    await screen.findByText('invoice_id');
+    await user.type(screen.getByRole('textbox', { name: 'Search variables' }), 'label:production{Enter}');
+    await waitFor(() => expect(location.hash).toBe('#/prompt-variables?label=production'));
+    expect(namesShown()).toContain('name'); // still the last answer
+    const button = screen.getByRole('button', { name: 'Download CSV' });
+    expect(button.hasAttribute('disabled')).toBe(true);
+    await user.click(button);
+    expect(names).toEqual([]);
+    release();
+    await waitFor(() => expect(namesShown()).toEqual(['customer_name', 'invoice_id', 'message', 'product', 'tone']));
+    await user.click(screen.getByRole('button', { name: 'Download CSV' }));
+    await waitFor(() => expect(names).toEqual(['prompt-variables-production.csv']));
+    expect(await blobs[0].text()).toContain('\r\nproduct,support/reply-system,1,yes,,');
+  });
+
   it('has the Prompts tabs on the prompt list too', async () => {
     renderWithApp({ routes: promptFixtures(), hash: '#/prompts' });
     const sub = await screen.findByRole('navigation', { name: 'Prompts' });

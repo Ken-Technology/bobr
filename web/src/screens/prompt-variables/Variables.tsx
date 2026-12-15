@@ -161,9 +161,13 @@ export function PromptVariables({ query }: { query: URLSearchParams }) {
     );
   }
 
+  // The rows of the last answer, shown while a new label or tag loads, are not the ones the file would be named
+  // for, so the download waits for the answer to the search shown.
+  const action = !list.error && shown.length > 0 && <Button size="sm" disabled={!list.data} onClick={download}>Download CSV</Button>;
+
   return (
     <>
-      <SectionHeader tab="prompts" actions={!list.error && shown.length > 0 && <Button size="sm" onClick={download}>Download CSV</Button>} />
+      <SectionHeader tab="prompts" actions={action} />
       <SubTabs label="Prompts" value="variables" tabs={PROMPT_TABS} />
       {body}
     </>
