@@ -277,4 +277,24 @@ describe('Escape and open panels', () => {
     await user.keyboard('{Escape}');
     expect(closed).toEqual(['Inner', 'Outer']);
   });
+
+  it('keeps a modal panel drawn beside an open one usable, and the one under it inert until it closes', async () => {
+    const user = userEvent.setup();
+    render(<Two modal closed={[]} />);
+    const add = screen.getByRole('button', { name: 'Add to dataset' });
+    await user.click(add);
+    const field = await screen.findByLabelText('Dataset');
+    // The first panel hears of the new one after the update, as the page's own additions.
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(field.closest('[inert]')).toBeNull();
+    expect(document.activeElement).toBe(field);
+    expect(add.closest('[inert]')).toBeTruthy();
+
+    await user.keyboard('{Escape}');
+    expect(screen.queryByLabelText('Dataset')).toBeNull();
+    expect(add.closest('[inert]')).toBeNull();
+    expect(document.activeElement).toBe(add);
+  });
 });

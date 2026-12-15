@@ -160,7 +160,9 @@ export function PageHeader({ icon, title, crumbs, tabs, actions, className, ...r
 // inertOutside makes everything outside el inert (no focus, no clicks, hidden from screen readers):
 // each sibling of el and of every element above it, and what the page adds next to them while el is
 // open (a list that loads behind the drawer). It returns the undo, which touches only what it set. A
-// dialog opened later is drawn after it in the body, which is not watched, so it stays usable.
+// dialog opened later is drawn after it in the body, which is not watched, so it stays usable. A modal
+// panel the page draws next to them later (a drawer opened from this one, drawn beside it) is not
+// marked either: it makes its own outside inert, this panel included, and gives it back when it closes.
 function inertOutside(el: HTMLElement): () => void {
   const set: Element[] = [];
   const path = new Set<Element>();
@@ -170,7 +172,11 @@ function inertOutside(el: HTMLElement): () => void {
     set.push(x);
   };
   const added = new MutationObserver((records) => {
-    for (const r of records) for (const n of r.addedNodes) if (n instanceof Element) mark(n);
+    for (const r of records) {
+      for (const n of r.addedNodes) {
+        if (n instanceof Element && !n.matches('.panel-modal') && !n.querySelector('.panel-modal')) mark(n);
+      }
+    }
   });
   for (let node: HTMLElement | null = el; node && node !== document.body; node = node.parentElement) {
     path.add(node);
