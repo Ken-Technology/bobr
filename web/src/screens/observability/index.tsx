@@ -1,11 +1,14 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// The observability screen: #/observability, its own sidebar line after Alerts.
+// Settings > Integrations, #/observability: the exporters and the ingest. Its channels page,
+// #/channels, is a part of Settings > Notifications and lights that tab.
 import './observability.css';
-import type { NavEntry, ScreenDef } from '../../shell/screens';
+import type { ScreenDef } from '../../shell/screens';
+import { ChannelsPage } from './ChannelsPage';
 import { Observability } from './Observability';
 
-export const screens: ScreenDef[] = [{ path: 'observability', render: (rest) => <Observability tab={rest[0]} /> }];
-
-export const nav: NavEntry[] = [{ path: 'observability', label: 'Observability', icon: 'pulse', order: 56 }];
+export const screens: ScreenDef[] = [
+  { path: 'observability', render: (rest) => <Observability tab={rest[0]} /> },
+  { path: 'channels', nav: 'alerts', render: () => <ChannelsPage /> },
+];

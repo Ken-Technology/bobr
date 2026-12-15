@@ -822,6 +822,6 @@ That sync also marks the three ids from step 3 gone (`gone 3`): fake-a has left 
 
 This section says what the catalog's screens show. [web.md](web.md) lists every screen.
 
-- **`#/catalog`** (Catalog, in the sidebar): what changed in the last week, then every identity, searched and filtered by lab, family, provider and status. One identity's page shows its facts, every vendor's offer side by side (USD per 1M tokens), its family's timeline in release order, and the project's models that are it.
+- **`#/catalog`** (Models > Catalog, Identities): what changed in the last week, then every identity, searched and filtered by lab, family, provider and status. One identity's page shows its facts, every vendor's offer side by side (USD per 1M tokens), its family's timeline in release order, and the project's models that are it.
 - **`#/families`**: each family with its catalog family, the model it runs, the follow switch, and what comes next (its newest served member, or why a newer one waits). One family's page (`#/families/<name>`) shows where it stands, the timeline of its moves with the message each sent, and panels to follow, move and revert, each asking for a reason.
 - **`#/review`**: the review queue, open items first, where an admin accepts and an editor rejects, and the retirement map. Every value of an item came from outside bobr, so it is shown as plain text.

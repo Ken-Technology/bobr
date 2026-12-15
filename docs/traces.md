@@ -285,7 +285,7 @@ bobr traces delete --where 'user:user-7' --since 90d --reason "user asked for de
 
 ## The app
 
-The web app's **Traces** page lists traces with a filter box that takes the trace filter. A text search shows each trace's matches as chips that open the trace at that step. It has tabs for Traces (`#/traces`), Sessions (`#/traces/sessions`) and Users (`#/traces/users`).
+The web app's **Traces** page, a tab of Calls, lists traces with a filter box that takes the trace filter. A text search shows each trace's matches as chips that open the trace at that step. It has three parts: All (`#/traces`), Sessions (`#/traces/sessions`) and Users (`#/traces/users`).
 - A session (`#/traces/sessions/<id>`) shows its traces in order, with their input and output, then its calls outside traces.
 - A user (`#/traces/users/<id>`) shows their totals and sessions.
 - A trace (`#/traces/t/<trace_id>`) has its failed steps marked, and four tabs:

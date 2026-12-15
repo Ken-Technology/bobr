@@ -4,7 +4,7 @@
 // The catalog screen: #/catalog lists the identities, #/catalog/<lab>/<model> opens one. The shell
 // decodes each path segment, so the identity is the segments joined again with a slash.
 import './catalog.css';
-import type { NavEntry, ScreenDef } from '../../shell/screens';
+import type { ScreenDef } from '../../shell/screens';
 import { CatalogList } from './Catalog';
 import { IdentityPage } from './Identity';
 
@@ -18,5 +18,3 @@ function CatalogScreen({ rest, query }: { rest: string[]; query: URLSearchParams
 export const screens: ScreenDef[] = [
   { path: 'catalog', render: (rest, query) => <div className="ct"><CatalogScreen rest={rest} query={query} /></div> },
 ];
-
-export const nav: NavEntry[] = [{ path: 'catalog', label: 'Catalog', icon: 'book', order: 32 }];

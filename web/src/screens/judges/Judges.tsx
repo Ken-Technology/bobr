@@ -9,6 +9,7 @@ import { api, ApiError } from '../../api/client';
 import { count, dateShort, percent } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { href } from '../../shell/route';
+import { SectionHeader } from '../../shell/SectionHeader';
 import { Card, CardHeader, EmptyState, ErrorState, PageHeader, Pill, Status } from '../../ui/kit';
 import {
   type Bar, barOf, belowBar, type Calibration, type CalibrationAnswer, choiceOrder, type CriterionMetrics, type DriftPoint, driftPoints,
@@ -162,7 +163,7 @@ export function JudgeList() {
   }
   return (
     <>
-      <PageHeader icon="scale" title="Judges" />
+      <SectionHeader tab="judges" />
       {body}
     </>
   );

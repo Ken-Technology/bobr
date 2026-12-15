@@ -1,12 +1,11 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import type { NavEntry, ScreenDef } from '../../shell/screens';
+// Spend > Keys and agents: #/keys lists the API keys, #/keys/connect connects an agent.
+import type { ScreenDef } from '../../shell/screens';
+import { Agents } from '../agents/Agents';
+import '../agents/agents.css';
 import { Keys } from './Keys';
 import './keys.css';
 
-export const screens: ScreenDef[] = [{ path: 'keys', render: () => <Keys /> }];
-
-// Next to Agents, which makes keys. Only an admin lists or revokes keys, so only an admin sees the entry;
-// no bar: on a phone, Keys sits in the More sheet.
-export const nav: NavEntry[] = [{ path: 'keys', label: 'Keys', icon: 'key', order: 72, role: 'admin' }];
+export const screens: ScreenDef[] = [{ path: 'keys', render: (rest) => (rest[0] === 'connect' ? <Agents /> : <Keys />) }];

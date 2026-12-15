@@ -1,0 +1,17 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* A tab's own parts, the row under the section's header, on every screen size. */
+.tabs.subnav{height:40px;margin:0;padding:0 16px 0 20px;border-bottom:1px solid var(--line);flex:none;overflow-x:auto;scrollbar-width:none}
+.tabs.subnav::-webkit-scrollbar{display:none}
+
+/* A number on a sidebar link, such as unread items. */
+.nv .count{margin-left:auto;min-width:18px;padding:0 5px;border-radius:9px;background:var(--fill);color:var(--on-fill);font-size:11.5px;line-height:18px;text-align:center}
+
+@media (max-width:767px){
+  /* The section's tabs take their own line under the title and scroll sideways. */
+  .hdr .tabs.sec-tabs{order:3;flex-basis:100%;height:36px;margin:0 0 -9px;overflow-x:auto;scrollbar-width:none}
+  .hdr .tabs.sec-tabs::-webkit-scrollbar{display:none}
+  /* The row under the header starts where the header's tabs do. */
+  .tabs.subnav{padding-left:16px}
+}

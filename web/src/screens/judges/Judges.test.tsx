@@ -407,13 +407,14 @@ describe('judge page', () => {
     expect(within(warmth).queryByText('How warm is the reply?')).toBeNull();
   });
 
-  it('keeps the sidebar entry', async () => {
+  it('is a tab of Evals', async () => {
     renderWithApp({ routes: fixtures, hash: '#/judges' });
     const nav = await screen.findByRole('navigation', { name: 'Sections' });
-    expect(within(nav).getByRole('link', { name: 'Judges' }).getAttribute('aria-current')).toBe('page');
+    expect(within(nav).getByRole('link', { name: 'Evals' }).getAttribute('aria-current')).toBe('page');
+    expect(within(screen.getByRole('navigation', { name: 'Evals' })).getByRole('link', { name: 'Judges' }).getAttribute('aria-current')).toBe('page');
     window.location.hash = '#/judges/tone';
     await screen.findByText('How warm is the reply?');
-    await waitFor(() => expect(within(nav).getByRole('link', { name: 'Judges' }).getAttribute('aria-current')).toBe('page'));
+    await waitFor(() => expect(within(nav).getByRole('link', { name: 'Evals' }).getAttribute('aria-current')).toBe('page'));
   });
 });
 

@@ -9,7 +9,8 @@ import { type ReactNode, useState } from 'react';
 import { ago, count, percent } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { href, navigate } from '../../shell/route';
-import { EmptyState, ErrorState, PageHeader, Pill, Segmented, Tabs } from '../../ui/kit';
+import { SectionHeader, SubTabs } from '../../shell/SectionHeader';
+import { EmptyState, ErrorState, Pill, Segmented } from '../../ui/kit';
 import { CACHE_TABS } from '../cache/Responses';
 import { type PcOperation, pcChips, pcDayLabel, pcGroups, pcNotBuilt, pcPts, pcWindow } from './data';
 import { Drawer } from './Drawer';
@@ -92,13 +93,11 @@ export function PromptCache({ open, query }: { open?: string; query: URLSearchPa
 
   return (
     <div className="pc">
-      <PageHeader
-        icon="layers"
-        title="Cache"
-        tabs={<Tabs className="hide-phone" value="prompt" tabs={CACHE_TABS} />}
+      <SectionHeader
+        tab="cache"
         actions={<Segmented<PcWindow> className="pc-win" label="Window" value={win} options={WINDOWS} onChange={(w) => navigate(pcLink(w, open))} />}
       />
-      <Tabs className="pc-subtabs" value="prompt" tabs={CACHE_TABS} />
+      <SubTabs label="Cache" value="prompt" tabs={CACHE_TABS} />
       <div className="scroll">
         <div className="content">
           {side.map((r, i) => <ErrorState key={i} className="pc-side" error={r.error} onRetry={r.reload} />)}

@@ -85,7 +85,7 @@ describe('budget detail screen', () => {
     expect(screen.getByRole('link', { name: 'Budgets', current: false }).getAttribute('href')).toBe('#/budgets');
     const current = [...document.querySelectorAll('a[aria-current="page"]')];
     expect(current.length).toBeGreaterThan(0);
-    expect(current.every((a) => a.getAttribute('href') === '#/budgets' && a.textContent === 'Budgets')).toBe(true);
+    expect(current.every((a) => a.getAttribute('href') === '#/spend' && a.textContent === 'Spend')).toBe(true);
     expect(screen.queryByText(/^When spent/)).toBeNull();
 
     cleanup();

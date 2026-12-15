@@ -3,7 +3,6 @@
 
 /* The observability screen. Every rule sits under .obs, the screen's root, so nothing reaches the other screens. */
 .obs{display:flex;flex:1;min-height:0;flex-direction:column}
-.obs .obs-subtabs{display:none}
 .obs .obs-stack{display:flex;flex-direction:column;gap:16px}
 .obs .obs-two{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start}
 .obs .obs-cb{padding:4px 16px 16px;font-size:13.5px}
@@ -60,8 +59,6 @@
 .obs .obs-kv dd{margin:0;word-break:break-word}
 
 @media (max-width:767px){
-  .obs .obs-subtabs{display:flex;gap:20px;height:40px;padding:0 16px;margin:0;border-bottom:1px solid var(--line);flex:none;overflow-x:auto;scrollbar-width:none}
-  .obs .obs-subtabs::-webkit-scrollbar{display:none}
   .obs .obs-two{grid-template-columns:1fr}
   .obs .obs-cb{padding:4px 14px 14px}
   .obs .obs-cb.obs-top{padding-top:14px}

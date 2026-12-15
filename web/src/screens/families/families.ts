@@ -7,7 +7,7 @@ import { money } from '../../lib/format';
 import { href } from '../../shell/route';
 import type { ApiObject, FamilySpec, Follow, Move, Notice } from './types';
 
-// CATALOG_TABS are the header tabs every catalog screen shows, kept with the catalog screen.
+// CATALOG_TABS are the parts of Models > Catalog, kept with the catalog screen.
 export { CATALOG_TABS } from '../catalog/catalog';
 
 // newestFirst orders by created_at, newest first, and by id between rows of the same time.

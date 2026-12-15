@@ -8,7 +8,8 @@ import type { ApiObject, SpendReport } from '../../api/types';
 import { count, money } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { href, navigate } from '../../shell/route';
-import { Card, EmptyState, ErrorState, PageHeader, Pill, Status } from '../../ui/kit';
+import { SectionHeader } from '../../shell/SectionHeader';
+import { Card, EmptyState, ErrorState, Pill, Status } from '../../ui/kit';
 import { isNotBuilt, type Pick, refusal, since30, summarize, type TenantKeyItem, type TenantRow, useAll, useStale } from './tenants';
 
 const usd = (n?: number) => (n === undefined ? '-' : money(n));
@@ -106,7 +107,7 @@ export function Tenants() {
 
   return (
     <>
-      <PageHeader icon="users" title="Tenants" />
+      <SectionHeader tab="tenants" />
       <div className="scroll">
         <div className="content">
           {notes.map((n) => <p key={n} className="tn-note">{n}</p>)}
