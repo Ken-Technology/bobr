@@ -187,6 +187,35 @@ func TestQuotaBlocksTenant(t *testing.T) {
 	}
 }
 
+// TestQuotaSpendAsTheBudgetCounts: a quota written again keeps the timezone, fail and exempt set by hand on its
+// budget, and the spend its answer shows is what the budget counts, exempt models left out, as the list shows it.
+func TestQuotaSpendAsTheBudgetCounts(t *testing.T) {
+	srv, _, _ := budgetSlice(t)
+	bot := newCallKey(t, srv, "ci-bot")
+	req := `{"callers":["ci-bot"],"limit_usd":4,"window":"month","at_limit":"alert"}`
+	putQuotas(t, srv, "", req, http.StatusOK)
+	if resp, body := callAs(t, srv, bot); resp.StatusCode != http.StatusOK {
+		t.Fatalf("call: %d %s", resp.StatusCode, body)
+	}
+	putBudget(t, srv, "quota.caller.ci-bot", `{"match":{"caller":["ci-bot"]},"limit":4,"mode":"observe","timezone":"UTC","fail":"closed",`+
+		`"exempt":[{"models":["metered-1"],"until":"2999-01-01T00:00:00Z"}]}`)
+	srv.WaitBudgetState(t)
+	q := getQuotas(t, srv)
+	if len(q) != 1 || q[0].SpentUSD != 0 {
+		t.Fatalf("listed %+v, want ci-bot's exempt call not counted", q)
+	}
+	for _, query := range []string{"?dry_run=true", ""} {
+		ans, _ := putQuotas(t, srv, query, `{"callers":["ci-bot"],"limit_usd":8,"window":"month","at_limit":"alert"}`, http.StatusOK)
+		if len(ans.Quotas) != 1 || ans.Quotas[0].SpentUSD != q[0].SpentUSD || ans.Quotas[0].LimitUSD != 8 {
+			t.Fatalf("%s: answered %+v, want the spend the list shows, %v", query, ans.Quotas, q[0].SpentUSD)
+		}
+		if len(ans.Changes) != 1 || !strings.Contains(string(ans.Changes[0].After), `"exempt":[{"models":["metered-1"]`) ||
+			!strings.Contains(string(ans.Changes[0].After), `"fail":"closed"`) || !strings.Contains(string(ans.Changes[0].After), `"timezone":"UTC"`) {
+			t.Fatalf("%s: hand fields lost: %+v", query, ans.Changes)
+		}
+	}
+}
+
 // TestQuotaLeavesPlainBudgets: a budget that is not a quota, even one on the same caller or one named like a
 // quota but edited out of its shape, is not listed, and a quota write leaves it as it was, still enforcing.
 func TestQuotaLeavesPlainBudgets(t *testing.T) {

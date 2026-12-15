@@ -80,6 +80,7 @@ func (a *API) putQuotas(w http.ResponseWriter, r *http.Request) {
 	type quota struct {
 		value string
 		at    window
+		spec  core.BudgetSpec
 		q     core.Quota
 	}
 	var all []quota
@@ -100,20 +101,35 @@ func (a *API) putQuotas(w http.ResponseWriter, r *http.Request) {
 			q, _ := core.QuotaOf(name, spec) // a spec QuotaSpec built always reads as its quota
 			start, _ := spec.Defaults().WindowAt(now)
 			at := window{f.field, start}
-			all = append(all, quota{v, at, q})
-			values[at] = append(values[at], v)
+			all = append(all, quota{v, at, spec, q})
+			if len(spec.Exempt) == 0 {
+				values[at] = append(values[at], v)
+			}
 			puts = append(puts, core.PutObject{Project: p.Project, Kind: core.KindBudget, Name: name, Spec: raw,
 				Reason: reason, Actor: p.Name, ActorKind: p.Kind, ActorRole: p.Role, OnBehalfOf: onBehalfOf, DryRun: dryRun})
 		}
 	}
 
-	// The spend so far does not depend on the write, so it is read first: a failed read writes nothing.
+	// The spend so far does not depend on the write, so it is read first: a failed read writes nothing. A budget
+	// that keeps exempt models set by hand leaves their calls out, so its quota is summed as that budget counts.
 	spent := make(map[window]map[string]float64, len(values))
 	for at, vs := range values {
 		if spent[at], err = a.p.Store.QuotaSpend(ctx, p.Project, at.field, vs, at.since); err != nil {
 			a.writeStoreError(w, FormatAdmin, err)
 			return
 		}
+	}
+	for i, o := range all {
+		if len(o.spec.Exempt) == 0 {
+			all[i].q.SpentUSD = spent[o.at][o.value]
+			continue
+		}
+		buckets, _, err := a.p.Store.LedgerSum(ctx, p.Project, o.spec, o.at.since)
+		if err != nil {
+			a.writeStoreError(w, FormatAdmin, err)
+			return
+		}
+		all[i].q.SpentUSD = buckets[""] // a quota has no split_by: its one bucket
 	}
 
 	set, _, changes, err := core.PutSet(ctx, a.p.Store, core.ChangeSetInput{Title: core.QuotaTitle(len(req.Callers), len(req.Tenants)),
@@ -125,7 +141,6 @@ func (a *API) putQuotas(w http.ResponseWriter, r *http.Request) {
 	quotas := make([]core.Quota, len(all))
 	for i, o := range all {
 		quotas[i] = o.q
-		quotas[i].SpentUSD = spent[o.at][o.value]
 		quotas[i].Share = quotas[i].SpentUSD / quotas[i].LimitUSD
 	}
 	if changes == nil {
