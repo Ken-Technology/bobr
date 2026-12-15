@@ -490,6 +490,127 @@ func TestEntryRateLimitFlexGoesOnSync(t *testing.T) {
 	}
 }
 
+// TestEntryRateLimitAfterInputLimit: fake-a names no rate limit and takes no input over 300 tokens, and fake-b names
+// per-entry. A long input leaves fake-a out, so once acme's minute at fake-b is spent, every entry left names a full
+// limit at entry: the call is refused at its start, before the call-level limit per-call, two a minute, takes from
+// acme's bucket. Acme's next short call still has its second request there, and fake-a serves it.
+func TestEntryRateLimitAfterInputLimit(t *testing.T) {
+	srv, fakeA, fakeB := entryLimitRoute(t, nil, entryLimit, `,"max_input_tokens":300`, `,"rate_limit":"per-entry"`)
+	routePut(t, srv, "rate_limit", "per-call", `{"split_by":["tenant"],"rpm":2}`)
+	resp, body := chat(t, srv, chatBody(longInput, false), core.HeaderTenant, "acme")
+	wantServed(t, srv, "first long call", resp, body, "fake-b", 1, noteA)
+	resp, body = chat(t, srv, chatBody(longInput, false), core.HeaderTenant, "acme")
+	wantRateRefused(t, resp, "60", `name="per-entry", bucket="tenant=acme", rpm=1, action=refused`)
+	if row := oneRow(t, srv, resp); row.Status != "refused" || row.ErrorKind != core.ErrLimited ||
+		row.LeftOut != noteA+"; left out for rate limit per-entry, full for tenant=acme (rpm 1): fake-b small-1" {
+		t.Fatalf("second long call: row %+v: %s", row, body)
+	}
+	resp, body = chat(t, srv, sayHi, core.HeaderTenant, "acme")
+	wantServed(t, srv, "short call", resp, body, "fake-a", 0, "")
+	if a, b := len(fakeA.Requests()), len(fakeB.Requests()); a != 1 || b != 1 {
+		t.Fatalf("fake-a got %d requests, fake-b %d; want 1 each", a, b)
+	}
+}
+
+// TestEntryRateLimitFlexMarkAtTheTry: the flex entry names per-entry, and every call finds room at step 3a
+// (roomyLimiter), so a flex run that finds the entry full is refused at its try, after step 3b counted the call. When
+// sync serves the call, its 200 carries no refused mark. When every sync entry names sync-entry, full too, the sync
+// run's 429 is the answer, and its X-Bobr-Rate-Limit names the sync bucket, as its Retry-After and message do.
+func TestEntryRateLimitFlexMarkAtTheTry(t *testing.T) {
+	s := newFlexSetup(t, func(p *api.Parts) { p.RateLimiter = roomyLimiter{rlLimiter()} })
+	routePut(t, s.srv, "rate_limit", "per-entry", entryLimit)
+	routePut(t, s.srv, "rate_limit", "sync-entry", entryLimit)
+	s.putModel(t, "small-1", flexModelWith(`,"rate_limit":"per-entry"`))
+	resp, out := s.callFor(t, "support.reply", "acme", 600000)
+	wantLane(t, resp, out, http.StatusOK, core.LaneFlex)
+	resp, out = s.callFor(t, "support.reply", "acme", 600000)
+	wantLane(t, resp, out, http.StatusOK, core.LaneSync)
+	if m := resp.Header.Get(core.HeaderRateLimit); m != "" {
+		t.Fatalf("X-Bobr-Rate-Limit %q on a 200 sync served", m)
+	}
+	if rows := s.rows(t, out.CallID); len(rows) != 2 || rows[0].Lane != core.LaneFlex || rows[0].Status != "refused" ||
+		rows[1].Lane != core.LaneSync || rows[1].Status != "ok" {
+		t.Fatalf("rows = %+v", rows)
+	}
+
+	s.putModel(t, "small-1", strings.ReplaceAll(flexModelWith(`,"rate_limit":"per-entry"`), `"vendor_model":"small-1"}`,
+		`"vendor_model":"small-1","rate_limit":"sync-entry"}`))
+	resp, out = s.callFor(t, "support.reply", "globex", 600000, core.HeaderLane, core.LaneSync)
+	wantLane(t, resp, out, http.StatusOK, core.LaneSync)
+	resp, out = s.callFor(t, "support.reply", "globex", 600000)
+	wantLane(t, resp, out, http.StatusOK, core.LaneFlex)
+	resp, out = s.callFor(t, "support.reply", "globex", 600000)
+	wantLane(t, resp, out, http.StatusTooManyRequests, core.LaneSync)
+	wantRateRefused(t, resp, "60", `name="sync-entry", bucket="tenant=globex", rpm=1, action=refused`)
+	if !strings.Contains(out.Error.Message, "rate limit sync-entry is full for tenant=globex") {
+		t.Fatalf("both lanes full: %+v", out)
+	}
+}
+
+// TestEntryRateLimitFlexFullSyncOverInput: the flex entry names per-entry, and the input is over every sync entry's
+// max_input_tokens. Once acme's minute at flex is spent, the flex entry is full at step 3a: the flex run's 429 is the
+// answer, as when flex is busy, with its Retry-After and its X-Bobr-Rate-Limit.
+func TestEntryRateLimitFlexFullSyncOverInput(t *testing.T) {
+	s := newFlexSetup(t, func(p *api.Parts) { p.RateLimiter = rlLimiter() })
+	routePut(t, s.srv, "rate_limit", "per-entry", entryLimit)
+	s.putModel(t, "small-1", strings.ReplaceAll(flexModelWith(`,"rate_limit":"per-entry"`), `"vendor_model":"small-1"}`,
+		`"vendor_model":"small-1","max_input_tokens":1}`))
+	resp, out := s.callFor(t, "support.reply", "acme", 600000)
+	wantLane(t, resp, out, http.StatusOK, core.LaneFlex)
+	resp, out = s.callFor(t, "support.reply", "acme", 600000)
+	wantLane(t, resp, out, http.StatusTooManyRequests, core.LaneFlex)
+	wantRateRefused(t, resp, "60", `name="per-entry", bucket="tenant=acme", rpm=1, action=refused`)
+	if out.Error.Code != core.CodeRateLimited {
+		t.Fatalf("flex full, sync over input: %+v", out)
+	}
+}
+
+// TestEntryRateLimitFlexConcurrentMark: 40 native calls of acme's at once, the flex entry naming a rate limit at entry
+// of 3 a minute. Step 3a reserves nothing, so calls that saw room there lose at the flex try and go on to sync. Every
+// call is answered 200, 3 on flex, and no answer carries a refused mark.
+func TestEntryRateLimitFlexConcurrentMark(t *testing.T) {
+	s := newFlexSetup(t, func(p *api.Parts) { p.RateLimiter = rlLimiter() })
+	routePut(t, s.srv, "rate_limit", "per-entry", `{"split_by":["tenant"],"rpm":3,"at":"entry"}`)
+	s.putModel(t, "small-1", flexModelWith(`,"rate_limit":"per-entry"`))
+	s.srv.Settle(t)
+	const n = 40
+	type answer struct {
+		status     int
+		lane, mark string
+	}
+	answers := make(chan answer, n)
+	var wg sync.WaitGroup
+	for range n {
+		wg.Go(func() {
+			req, _ := http.NewRequest("POST", s.srv.URL+"/v1/calls", strings.NewReader(`{"operation":"support.reply","tenant":"acme",`+
+				`"request":{"messages":[{"role":"user","content":[{"type":"text","text":"Summarize the ticket"}]}]},"deadline_ms":600000}`))
+			req.Header.Set("Authorization", "Bearer "+s.srv.AdminKey)
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				answers <- answer{}
+				return
+			}
+			_, _ = io.Copy(io.Discard, resp.Body)
+			resp.Body.Close()
+			answers <- answer{resp.StatusCode, resp.Header.Get(core.HeaderLane), resp.Header.Get(core.HeaderRateLimit)}
+		})
+	}
+	wg.Wait()
+	close(answers)
+	onFlex := 0
+	for a := range answers {
+		if a.status != http.StatusOK || a.mark != "" {
+			t.Fatalf("a call answered %d on %q with X-Bobr-Rate-Limit %q", a.status, a.lane, a.mark)
+		}
+		if a.lane == core.LaneFlex {
+			onFlex++
+		}
+	}
+	if onFlex != 3 {
+		t.Fatalf("%d calls served on flex, want 3", onFlex)
+	}
+}
+
 // TestEntryRateLimitLostRaceAnswers429: both entries name per-entry, and every call finds room at step 3a
 // (roomyLimiter), so each finds out at its tries. One call takes the minute; every other is refused at both tries,
 // nothing sent, and answers what step 3a answers when every entry is full: 429 rate_limited with Retry-After and

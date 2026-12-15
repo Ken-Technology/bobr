@@ -142,11 +142,13 @@ func (a *API) inputLimit(snap *core.Snapshot, rs *core.Resolved, req *core.Reque
 // entry out, and the call is refused as a full rate limit refuses one: 429 rate_limited, with the wait until the
 // first of their buckets has room (rateRefusal). Else it leaves out none: a bucket full now may have room by the time
 // the route reaches its entry, after a slow try elsewhere, so the try decides (takeTry), and an entry it refuses is
-// left out then (CallResult.rateLeft). It takes nothing. false when some entry names no rate limit, so that the call
-// always has an entry left, or the call is of a type the field does not apply to (entryBucket).
+// left out then (CallResult.rateLeft). It takes nothing. An entry the call does not count at (entryBucket), one that
+// names no rate limit included, stays, and with it every entry: the check runs on the route the filter is handed,
+// after max_input_tokens left out its entries. false when no entry names a rate limit, or the call is of a type the
+// field does not apply to.
 func (a *API) entryRateLimit(snap *core.Snapshot, rs *core.Resolved, in *CallInput) (routeFilter, bool) {
-	if !entryRateLimited(in.Type) || slices.ContainsFunc(rs.Model.Route, func(t core.Tier) bool {
-		return slices.ContainsFunc(t.Vendors, func(rv core.RouteVendor) bool { return rv.RateLimit == "" })
+	if !entryRateLimited(in.Type) || !slices.ContainsFunc(rs.Model.Route, func(t core.Tier) bool {
+		return slices.ContainsFunc(t.Vendors, func(rv core.RouteVendor) bool { return rv.RateLimit != "" })
 	}) {
 		return routeFilter{}, false
 	}

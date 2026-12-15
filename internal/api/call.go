@@ -145,6 +145,7 @@ type CallResult struct {
 	RateWait  time.Duration       // how long the call waited for room; 0 for none
 	RateLimit *core.RateLimitMark // the limit that waited, refused or would have acted; nil for none
 	counted   bool                // the rate limits counted the call and let it go ahead
+	callMark  *core.RateLimitMark // RateLimit as step 3b left it, before a rate limit at entry refused the call
 
 	maxTokens map[string]int // core.CallEnd.MaxTokens: the max tokens each attempt sent, by row id
 	lastSent  *core.Request  // the chat request the last attempt sent, as its route entry shaped it; nil for none
@@ -396,7 +397,7 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 	if in.Source == core.SourceGateway && in.JobID == "" && !in.uncounted {
 		take := a.p.RateLimiter.Take(ctx, core.RateLimitInput{Project: project, Snap: snap,
 			Call: core.RateLimitCall{Group: rs.Group, Operation: rs.Operation, Model: rs.ModelName, Tenant: in.Tenant}})
-		res.RateWait, res.RateLimit = take.Waited, take.Mark
+		res.RateWait, res.RateLimit, res.callMark = take.Waited, take.Mark, take.Mark
 		if take.Err != nil {
 			return stopped(take.Err)
 		}

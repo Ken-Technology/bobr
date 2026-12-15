@@ -88,16 +88,21 @@ func (a *API) callFlexFirst(ctx context.Context, in CallInput, lane string) *Cal
 	second.Rows = append(first.Rows[:len(first.Rows):len(first.Rows)], second.Rows...)
 	second.CostUSD = round9(first.CostUSD + second.CostUSD) // the answer's cost includes every billed attempt
 	second.FellBack = true
+	if first.counted {
+		// Step 3b's mark, not the refusal of the flex entry's rate limit at entry: the sync run answers. A sync run
+		// every sync entry's rate limit at entry refused keeps its own mark, with its 429.
+		second.RateWait, second.counted = first.RateWait, true
+		if !second.rateFull {
+			second.RateLimit = first.callMark
+		}
+	}
 	if second.overInput && !first.overInput && first.Resolved != nil {
 		// The sync lane has no entry for the input's size, and flex resolved the call: a busy flex vendor or its share
 		// of a rate limit might take it later, so the flex run's failure stands, as when no sync run is left. A flex
 		// refusal before resolution (a privacy requirement, a tenant key, a pick with no flex entry) comes back on
 		// every call: the sync lane's context_length is the answer.
 		second.Err, second.Vendor, second.Budget, second.accountRefused = first.Err, first.Vendor, first.Budget, first.accountRefused
-		second.lane = core.LaneFlex
-	}
-	if first.counted {
-		second.RateWait, second.RateLimit, second.counted = first.RateWait, first.RateLimit, true
+		second.RateLimit, second.lane = first.RateLimit, core.LaneFlex
 	}
 	return second
 }
