@@ -6,7 +6,10 @@ package modelcat
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/Ken-Technology/bobr/internal/config"
@@ -61,5 +64,44 @@ func TestCheckKey(t *testing.T) {
 		if checked || err != nil || len(v.Requests()) != before {
 			t.Errorf("%s: checked %v, %v, %d requests", name, checked, err, len(v.Requests())-before)
 		}
+	}
+}
+
+// A 403 is a refused key as a 401 is. Any other status, or a 200 that is not a model list, is a vendor that
+// failed, not a refusal. The status error reads as get wrote it before it was typed.
+func TestCheckKeyStatuses(t *testing.T) {
+	s := fetchService(t, config.Config{})
+	var status atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if code := int(status.Load()); code != http.StatusOK {
+			w.WriteHeader(code)
+			return
+		}
+		w.Write([]byte(`{"object":"list"}`))
+	}))
+	t.Cleanup(srv.Close)
+	spec := core.VendorSpec{Adapter: "openai", BaseURL: srv.URL + "/v1", KeyRef: "fake-a"}
+	ctx := context.Background()
+	unchecked := `; send "check": false to store it unchecked`
+	for _, tc := range []struct {
+		code int
+		want string
+	}{
+		{http.StatusForbidden, "fake-a refused the key: GET " + srv.URL + "/v1/models: HTTP 403"},
+		{http.StatusUnauthorized, "fake-a refused the key: GET " + srv.URL + "/v1/models: HTTP 401"},
+		{http.StatusNotFound, "could not check the key with fake-a: GET " + srv.URL + "/v1/models: HTTP 404" + unchecked},
+		{http.StatusInternalServerError, "could not check the key with fake-a: GET " + srv.URL + "/v1/models: HTTP 500" + unchecked},
+		{http.StatusOK, "could not check the key with fake-a: vendor fake-a: the model list has no data" + unchecked},
+	} {
+		status.Store(int32(tc.code))
+		checked, err := s.CheckKey(ctx, "demo", "fake-a", spec, "sk-any-1")
+		if checked || !errors.Is(err, core.ErrInvalid) || err.Error() != tc.want {
+			t.Errorf("HTTP %d: checked %v, %v, want %q", tc.code, checked, err, tc.want)
+		}
+	}
+
+	status.Store(http.StatusServiceUnavailable)
+	if _, _, err := s.get(ctx, srv.URL+"/x?token=q", nil, 10); err == nil || err.Error() != "GET "+srv.URL+"/x: HTTP 503" {
+		t.Errorf("get on a 503: %v", err)
 	}
 }

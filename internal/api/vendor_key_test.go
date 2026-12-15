@@ -6,11 +6,13 @@ package api_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/fakevendor"
 	"github.com/Ken-Technology/bobr/internal/secretbox"
@@ -152,5 +154,103 @@ func TestVendorKeyRotate(t *testing.T) {
 		if _, msg := errorOf(t, body, status, raw, http.StatusBadRequest); msg != want {
 			t.Errorf("%s: %q, want %q", body, msg, want)
 		}
+	}
+}
+
+// With no catalog service, or for a vendor bobr cannot list (its catalog list is off), the key is stored with
+// checked false and the vendor gets no request.
+func TestVendorKeyRotateNotListed(t *testing.T) {
+	a := fakevendor.Start(t)
+	srv := servertest.Start(t, func(p *api.Parts) { p.Catalog = nil })
+	srv.RegisterSlice(t, a, nil)
+	before := len(a.Requests())
+	status, raw := rotateKey(t, srv, "fake-a", "", `{"value":"sk-new-1"}`)
+	if ans := keyAnswer(t, "no catalog service", status, raw, "sk-new-1"); ans.Checked || len(a.Requests()) != before ||
+		storedKey(t, srv, "fake-a") != "sk-new-1" {
+		t.Fatalf("no catalog service: %s, %d requests", raw, len(a.Requests())-before)
+	}
+
+	srv, a = vendorKeySlice(t)
+	put(t, srv, "vendor", "fake-f", `{"adapter":"openai","base_url":"`+a.URL+`/v1","key_ref":"fake-f","catalog":{"list":"off"}}`)
+	before = len(a.Requests())
+	status, raw = rotateKey(t, srv, "fake-f", "", `{"value":"sk-new-2"}`)
+	if ans := keyAnswer(t, "list off", status, raw, "sk-new-2"); ans.Checked || len(a.Requests()) != before ||
+		storedKey(t, srv, "fake-f") != "sk-new-2" || ans.Change.Version != 1 {
+		t.Fatalf("list off: %s, %d requests", raw, len(a.Requests())-before)
+	}
+}
+
+// vendor key rotate --dry-run checks the key and prints what it would write; --no-check says the vendor was not
+// asked and sends it nothing. The change row holds the secret's name and the reason, and neither it, the log nor
+// an answer holds a key, refused or stored.
+func TestVendorKeyRotateCLIAndTrail(t *testing.T) {
+	log := servertest.CaptureLog(t)
+	srv, a := vendorKeySlice(t)
+	ctx := context.Background()
+	latest := func() core.Change {
+		t.Helper()
+		chs, err := srv.Store.ListChanges(ctx, "demo", core.KindSecret, "fake-a", 0, 1)
+		if err != nil || len(chs) != 1 {
+			t.Fatalf("changes of secret fake-a: %v %v", chs, err)
+		}
+		return chs[0]
+	}
+	v := latest().Version
+
+	out := srv.MustCLI(t, "vendor", "key", "rotate", "fake-a", "--value", "sk-fake-a-2", "--dry-run")
+	if want := fmt.Sprintf("dry run: secret fake-a would be version %d (the vendor took it); nothing was written\nalso used by: fake-d\n", v+1); out != want ||
+		latest().Version != v || storedKey(t, srv, "fake-a") != "sk-fake-a" {
+		t.Fatalf("--dry-run: %q, want %q", out, want)
+	}
+
+	before := len(a.Requests())
+	out = srv.MustCLI(t, "vendor", "key", "rotate", "fake-a", "--value", "sk-unchecked-5", "--no-check", "--reason", "rotate it")
+	if want := fmt.Sprintf("key stored in secret fake-a, version %d (not checked with the vendor)\nalso used by: fake-d\n", v+1); out != want ||
+		len(a.Requests()) != before || storedKey(t, srv, "fake-a") != "sk-unchecked-5" {
+		t.Fatalf("--no-check: %q, want %q, %d requests", out, want, len(a.Requests())-before)
+	}
+	ch := latest()
+	var after map[string]any
+	if json.Unmarshal(ch.After, &after) != nil || len(after) != 1 || after["name"] != "fake-a" || ch.Version != v+1 ||
+		ch.Reason != "rotate it" || ch.Kind != core.KindSecret {
+		t.Fatalf("the change row: %+v", ch)
+	}
+
+	status, raw := rotateKey(t, srv, "fake-a", "", `{"value":"sk-wrong-9"}`)
+	errorOf(t, "a refused key", status, raw, http.StatusBadRequest)
+	status, raw = rotateKey(t, srv, "fake-a", "", `{"value":"sk-fake-a-2"}`)
+	keyAnswer(t, "a key the vendor takes", status, raw, "sk-fake-a-2")
+
+	chs, err := srv.Store.ListChanges(ctx, "demo", core.KindSecret, "fake-a", 0, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, _ := json.Marshal(chs)
+	for _, key := range []string{"sk-fake-a-2", "sk-unchecked-5", "sk-wrong-9"} {
+		if strings.Contains(string(rows), key) || strings.Contains(log.String(), key) {
+			t.Errorf("key %s is in a change row or the log", key)
+		}
+	}
+	if !strings.Contains(log.String(), `"msg":"vendor key stored"`) {
+		t.Errorf("the log has no line for the stored key:\n%s", log.String())
+	}
+}
+
+// The plain secret write stays unchecked: vendor key set and PUT /admin/v1/secrets/{name} store a key the vendor
+// would refuse, without asking it, and answer every vendor that sends the secret.
+func TestSecretPutStaysUnchecked(t *testing.T) {
+	srv, a := vendorKeySlice(t)
+	before := len(a.Requests())
+	srv.MustCLI(t, "vendor", "key", "set", "fake-a", "--value", "sk-refused-6")
+	if len(a.Requests()) != before || storedKey(t, srv, "fake-a") != "sk-refused-6" {
+		t.Fatalf("vendor key set: %d requests, stored %q", len(a.Requests())-before, storedKey(t, srv, "fake-a"))
+	}
+	resp, raw := srv.Do(t, "PUT", "/admin/v1/secrets/fake-a", `{"value":"sk-refused-7"}`, core.HeaderReason, "test")
+	var ans struct {
+		Vendors []string `json:"vendors"`
+	}
+	if resp.StatusCode != http.StatusOK || json.Unmarshal(raw, &ans) != nil || !slices.Equal(ans.Vendors, []string{"fake-a", "fake-d"}) ||
+		len(a.Requests()) != before || storedKey(t, srv, "fake-a") != "sk-refused-7" {
+		t.Fatalf("PUT /admin/v1/secrets/fake-a: %d %s, %d requests", resp.StatusCode, raw, len(a.Requests())-before)
 	}
 }
