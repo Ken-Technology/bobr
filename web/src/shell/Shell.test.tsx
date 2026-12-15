@@ -22,7 +22,7 @@ describe('shell', () => {
     renderWithApp();
     const nav = await screen.findByRole('navigation', { name: 'Sections' });
     const links = names(nav, 'link');
-    expect(links).toEqual(['Spend', 'Operations', 'Models', 'Evals', 'Calls']);
+    expect(links).toEqual(['Inbox', 'Spend', 'Operations', 'Models', 'Evals', 'Calls']);
     expect(within(nav).getByRole('link', { name: 'Spend' }).getAttribute('aria-current')).toBe('page');
     const side = screen.getByRole('complementary');
     expect(within(side).getByRole('link', { name: 'Settings' }).getAttribute('href')).toBe('#/settings');
@@ -143,10 +143,10 @@ describe('shell', () => {
     expect(screen.getByRole('link', { name: 'Go to Spend' }).getAttribute('href')).toBe('#/spend');
   });
 
-  it('shows Spend for an empty hash', async () => {
+  it('shows Inbox for an empty hash', async () => {
     renderWithApp({ hash: '#' });
     const nav = await screen.findByRole('navigation', { name: 'Sections' });
-    expect(within(nav).getByRole('link', { name: 'Spend' }).getAttribute('aria-current')).toBe('page');
+    expect(within(nav).getByRole('link', { name: 'Inbox' }).getAttribute('aria-current')).toBe('page');
   });
 
   it('switches the theme and remembers it', async () => {

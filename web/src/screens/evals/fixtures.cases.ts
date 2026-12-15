@@ -1,0 +1,113 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// A run's cases as GET /admin/v1/eval/runs/{id}/cases answers them, built from the results explains holds, by
+// the route's rules: each side's first line, failed checks and judge reasons from repeat 0, its score the mean
+// of its scored repeats, passed at item_pass; cases by case id, a page after the cursor (here the page's last
+// case id; the server's is opaque). The demo signs in as a person, who sees every held-out case, so hidden is
+// 0 unless a test asks for more.
+import type { FixtureRoute } from '../../fixtures/transport';
+import type { CaseAnswer, EvalResult, RunCasePage, RunCaseRow } from './evals';
+import { explains, notFound, runs } from './fixtures.data';
+
+type Show = 'all' | 'changed' | 'failed' | 'errors';
+const SHOWS: readonly string[] = ['all', 'changed', 'failed', 'errors'];
+
+const firstLine = (s: string) => s.split('\n').map((l) => l.trim()).find(Boolean) ?? '';
+const textOf = (parts?: { type: string; text?: string }[] | null) =>
+  (parts ?? []).filter((p) => p.type === 'text').map((p) => p.text ?? '').join('\n');
+
+// answerLine is an answer's first line as the server cuts it: its text, else its first tool call; none for a
+// failed generation.
+function answerLine(r: EvalResult): string {
+  if (r.status === 'error' || !r.output) return '';
+  const call = r.output.tool_calls?.[0];
+  return firstLine(textOf(r.output.content)) || (call ? `calls ${call.name}` : '');
+}
+
+function answerOf(candidate: string, rs: EvalResult[], itemPass: number): CaseAnswer {
+  const r0 = rs.find((r) => r.repeat === 0) ?? rs[0];
+  const scored = rs.filter((r) => r.status !== 'error' && r.status !== 'skipped' && r.state === 'scored' && typeof r.score === 'number');
+  const score = scored.length ? scored.reduce((n, r) => n + (r.score as number), 0) / scored.length : null;
+  const checks = (r0.scores ?? []).filter((s) => s.source === 'code' || s.source === 'judge');
+  const failed = [...new Set(checks
+    .filter((s) => s.state === 'grader_error' || (s.state === 'scored' && typeof s.value === 'number' && s.value < itemPass))
+    .map((s) => (s.criterion ? `${s.name}/${s.criterion}` : s.name)))];
+  const reasons = (r0.scores ?? [])
+    .filter((s) => s.source === 'judge' && s.reason)
+    .map((s) => ({ judge: s.judge ?? s.name, criterion: s.criterion, choice: s.choice, reason: s.reason as string }));
+  return {
+    candidate,
+    result: r0.id,
+    status: rs.some((r) => r.status === 'error') ? 'error' : r0.status,
+    first_line: answerLine(r0),
+    score,
+    passed: score === null ? null : score >= itemPass,
+    ...(failed.length ? { failed } : {}),
+    ...(r0.error_kind ? { error: r0.error_kind } : {}),
+    ...(reasons.length ? { reasons } : {}),
+  };
+}
+
+interface Kept { row: RunCaseRow; changed: boolean; failed: boolean; errors: boolean }
+
+// casesOf is every case of a run, by case id, with what each filter keeps: changed when a side's pass differs
+// from the baseline's (both scored), failed when a side did not pass, errors when a generation or a check
+// failed to run.
+function casesOf(runId: string): Kept[] {
+  const run = runs[runId];
+  const itemPass = run.specs.suite?.item_pass || 0.5;
+  const order = run.candidates.map((c) => c.raw);
+  const baseline = run.baseline || order[0];
+  return Object.values(explains[runId] ?? {})
+    .map((e): Kept => {
+      const rs = e.results;
+      const answers = order.filter((c) => rs.some((r) => r.candidate === c))
+        .map((c) => answerOf(c, rs.filter((r) => r.candidate === c), itemPass));
+      const base = answers.find((a) => a.candidate === baseline);
+      const changed = !!base && base.passed !== null && answers.some((a) => a !== base && a.passed !== null && a.passed !== base.passed);
+      const user = run.dataset ? [...(e.case?.input?.messages ?? [])].reverse().find((m) => m.role === 'user') : undefined;
+      const expected = run.dataset && typeof e.case?.expected === 'string' ? firstLine(e.case.expected) : '';
+      const row: RunCaseRow = {
+        case: rs[0].case_id, split: rs[0].split, input: firstLine(textOf(user?.content)),
+        ...(expected ? { expected } : {}), changed, answers,
+      };
+      return {
+        row, changed,
+        failed: answers.some((a) => a.passed === false),
+        errors: rs.some((r) => r.status === 'error' || r.state === 'grader_error' || (r.scores ?? []).some((s) => s.state === 'grader_error')),
+      };
+    })
+    .sort((a, b) => (a.row.case < b.row.case ? -1 : a.row.case > b.row.case ? 1 : 0));
+}
+
+// casePage is one page of a run's cases for a filter: up to limit cases after the cursor, the counts over every
+// case whatever the filter, and hidden as the count of held-out cases left out.
+export function casePage(runId: string, q: { show?: string; cursor?: string; limit?: number } = {}, hidden = 0): RunCasePage {
+  const all = casesOf(runId);
+  const show = (q.show ?? 'all') as Show;
+  const keep = show === 'all' ? all : all.filter((k) => k[show]);
+  const after = q.cursor ? keep.filter((k) => k.row.case > q.cursor!) : keep;
+  const limit = q.limit ?? 50;
+  const page = after.slice(0, limit);
+  const n = (f: (k: Kept) => boolean) => all.filter(f).length;
+  return {
+    counts: { all: all.length, changed: n((k) => k.changed), failed: n((k) => k.failed), errors: n((k) => k.errors), hidden },
+    cases: page.map((k) => k.row),
+    ...(after.length > limit ? { next_cursor: page[page.length - 1].row.case } : {}),
+  };
+}
+
+export const caseFixtures: FixtureRoute[] = [
+  {
+    method: 'GET',
+    path: /^\/admin\/v1\/eval\/runs\/([^/]+)\/cases$/,
+    reply: (req, m) => {
+      const id = decodeURIComponent(m![1]);
+      if (!runs[id]) return notFound(`run ${id}`);
+      const show = req.query.get('show') ?? 'all';
+      if (!SHOWS.includes(show)) return { status: 400, body: { error: { code: 'invalid', message: 'show must be one of all, changed, failed or errors' } } };
+      return { body: casePage(id, { show, cursor: req.query.get('cursor') ?? undefined, limit: Number(req.query.get('limit') || 50) }) };
+    },
+  },
+];

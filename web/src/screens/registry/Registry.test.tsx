@@ -269,7 +269,7 @@ describe('registry: screens', () => {
     expect(screen.getByRole('link', { name: 'Spend > Keys and agents' }).getAttribute('href')).toBe('#/keys');
     const header = document.querySelector('header.hdr') as HTMLElement;
     expect(within(header).getByRole('link', { name: 'Access' }).getAttribute('aria-current')).toBe('page');
-    expect(within(header).getAllByRole('link').map((a) => a.textContent)).toEqual(['Project', 'Access', 'Notifications', 'Integrations']);
+    expect(within(header).getAllByRole('link').map((a) => a.textContent)).toEqual(['Project', 'Access', 'Notifications', 'Integrations', 'Export']);
     await user.click(within(header).getByRole('button', { name: 'Edit' }));
     expect(screen.getByText('Edit project settings', { selector: '.ph-t' })).toBeTruthy();
   });
@@ -527,6 +527,107 @@ describe('registry: screens', () => {
     expect(within(card).getByText('Neither the model nor any route vendor has a price, so its calls are recorded at no cost.')).toBeTruthy();
     expect(vendorRows()).toEqual([['fake-a', 'No price']]);
     expect(screen.queryByText('Own price')).toBeNull();
+  });
+
+  // plan-1's price is included: the operator's plan pays for its calls, which it counts in pages.
+  const withIncluded: Objects = {
+    ...OBJECTS,
+    model: [...OBJECTS.model, obj('model', 'plan-1', {
+      types: ['chat'], price: { included: true, unit_kind: 'page', unit_name: 'pages' },
+      route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'a-plan' }] }],
+    })],
+  };
+
+  it('says Included for a price the plan pays, on the list', async () => {
+    renderWithApp({ routes: routes([], withIncluded), hash: '#/models' });
+    await screen.findByRole('link', { name: 'plan-1' });
+    const cells = [...rowOf('plan-1').children].map((c) => c.textContent);
+    expect(cells[2]).toBe('Included');
+    expect(cells[4]).toBe('chat · fake-a · Included');
+  });
+
+  it('draws an included price as Included with the plan note, on the Price card and the route', async () => {
+    renderWithApp({ routes: routes([], withIncluded), hash: '#/models/plan-1' });
+    const card = (await screen.findByText('Price', { selector: 'h2' })).closest('.card') as HTMLElement;
+    expect(within(card).queryByText('No price')).toBeNull();
+    expect(within(card).queryByText('USD per 1M tokens')).toBeNull();
+    expect(within(card).queryByText(/^USD per/)).toBeNull();
+    expect(priceOf('Price')).toBe('Included');
+    expect(priceOf('Counted in')).toBe('pages');
+    expect(within(card).getByText('The plan or allowance pays for these calls: each costs $0, unless the vendor reports a cost.')).toBeTruthy();
+    expect(card.querySelector('.rg-source')?.textContent).toBe(
+      "The model's own price: the plan pays for these calls, so each costs $0 unless the vendor reports a cost.",
+    );
+    expect(vendorRows()).toEqual([['fake-a', 'Included']]);
+  });
+
+  it('leaves out Counted in when an included price names no units', async () => {
+    const bare: Objects = {
+      ...OBJECTS,
+      model: [...OBJECTS.model, obj('model', 'plan-2', { types: ['chat'], route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'a-plan', price: { included: true } }] }] })],
+    };
+    renderWithApp({ routes: routes([], bare), hash: '#/models/plan-2' });
+    const card = (await screen.findByText('Price', { selector: 'h2' })).closest('.card') as HTMLElement;
+    expect(priceOf('Price')).toBe('Included');
+    expect(within(card).queryByText('Counted in')).toBeNull();
+    expect(vendorRows()).toEqual([['fake-a', 'Included']]);
+  });
+
+  it("counts an included route price in its unit kind when it has no unit name, and keeps the plan note", async () => {
+    const kind: Objects = {
+      ...OBJECTS,
+      model: [...OBJECTS.model, obj('model', 'plan-3', {
+        types: ['chat'], route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'a-plan', price: { included: true, unit_kind: 'page' } }] }],
+      })],
+    };
+    renderWithApp({ routes: routes([], kind), hash: '#/models/plan-3' });
+    const card = (await screen.findByText('Price', { selector: 'h2' })).closest('.card') as HTMLElement;
+    expect(priceOf('Price')).toBe('Included');
+    expect(priceOf('Counted in')).toBe('page');
+    expect(within(card).queryByText(/^USD per/)).toBeNull();
+    expect(within(card).getByText('The plan or allowance pays for these calls: each costs $0, unless the vendor reports a cost.')).toBeTruthy();
+    expect(card.querySelector('.rg-source')?.textContent).toBe(
+      'From fake-a in tier 0. The model has no price of its own, so each call bills at the price of the route vendor that serves it.',
+    );
+  });
+
+  it('lists the billed prices, then included at some vendors, for a route that mixes them', async () => {
+    const mixed: Objects = {
+      ...OBJECTS,
+      model: [...OBJECTS.model, obj('model', 'mix-1', {
+        types: ['chat'], route: [
+          { vendors: [{ vendor: 'fake-a', vendor_model: 'a-mix', price: { input: 1, output: 2 } }] },
+          { vendors: [{ vendor: 'fake-b', vendor_model: 'b-mix', price: { included: true } }] },
+        ],
+      })],
+    };
+    renderWithApp({ routes: routes([], mixed), hash: '#/models' });
+    await screen.findByRole('link', { name: 'mix-1' });
+    const cells = [...rowOf('mix-1').children].map((c) => c.textContent);
+    expect(cells[2]).toBe('$1.00 in, $2.00 out per 1M tokens; included at some vendors');
+    expect(cells[4]).toBe('chat · fake-a → fake-b · $1.00 in, $2.00 out; included at some vendors');
+  });
+
+  // A price that names its units but is not included bills nothing: it still reads No price, with no plan note.
+  it('still says No price for a price that only names its units and is not included', async () => {
+    const units: Objects = {
+      ...OBJECTS,
+      model: [...OBJECTS.model, obj('model', 'units-1', {
+        types: ['chat'], route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'a-units', price: { included: false, unit_kind: 'page', unit_name: 'pages' } }] }],
+      })],
+    };
+    renderWithApp({ routes: routes([], units), hash: '#/models' });
+    await screen.findByRole('link', { name: 'units-1' });
+    expect([...rowOf('units-1').children].map((c) => c.textContent)[2]).toBe('No price');
+    cleanup();
+    renderWithApp({ routes: routes([], units), hash: '#/models/units-1' });
+    const card = (await screen.findByText('Price', { selector: 'h2' })).closest('.card') as HTMLElement;
+    expect(within(card).getByText('No price')).toBeTruthy();
+    expect(within(card).queryByText('Included')).toBeNull();
+    expect(within(card).queryByText('Counted in')).toBeNull();
+    expect(within(card).queryByText(/plan or allowance/)).toBeNull();
+    expect(within(card).getByText('Neither the model nor any route vendor has a price, so its calls are recorded at no cost.')).toBeTruthy();
+    expect(vendorRows()).toEqual([['fake-a', 'No price']]);
   });
 
   it("gives every route vendor the model's own price, and names a vendor that bills its own instead", async () => {

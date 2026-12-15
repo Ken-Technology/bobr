@@ -43,6 +43,8 @@ var contractArgs = map[string][]string{
 	"refs":   {"model", "small-1"},
 	// catalog show needs an identity, <lab>/<model>.
 	"catalog show": {"acme/swift-2"},
+	// upstream set needs a known kind and rule.
+	"upstream set": {"price_change", "auto"},
 	// model import needs a <lab>/<model> identity and plain vendor names.
 	"model import": {"swift-1", "acme/swift-1", "--tier", "fake-a", "--reason", "test"},
 	// The trace link must hold {trace_id}.
@@ -141,6 +143,11 @@ func init() {
 	contractArgs["budget recount"] = []string{"b1", "--reason", "test"}
 	contractNotAudited["budget recount"] = "recounts a budget's counter from the ledger; it changes no config and writes no change row"
 	contractNotAudited["budget preview"] = "posts a spec to replay over the ledger; it reads only"
+}
+
+// quota set needs a caller or a tenant.
+func init() {
+	contractArgs["quota set"] = []string{"--caller", "ci-bot", "--limit-usd", "50", "--at-limit", "block"}
 }
 
 // observability 13: analytics rebuild posts without being a Write command, and its --since must be a time or a duration.

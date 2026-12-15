@@ -1,0 +1,166 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package prompts
+
+import (
+	"context"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/Ken-Technology/bobr/internal/core"
+)
+
+func TestVariablesAcrossPrompts(t *testing.T) {
+	st := demoStore(t)
+	write(t, st,
+		putObj(core.KindPrompt, "support/tone", `{"type":"text","text":"Use a {{style}} tone.","variables":[{"name":"style","required":false,"default":"calm"}]}`),
+		text("support/triage", "Sort {{message}}. {{> support/tone@latest}}"),
+		putObj(core.KindPrompt, "support/reply", `{"type":"text","text":"Reply for {{product}}.","tags":["support"],"variables":[{"name":"product","description":"The product"}]}`),
+		text("billing/note", "Note for {{invoice_id}}."),
+		labels("billing/note", `{"production":1}`),
+		text("support/broken", "Hi {{> support/none}}"),
+	)
+	ctx := context.Background()
+
+	vars, errs, err := Variables(ctx, st, "demo", VariablesFilter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []VariableUse{
+		{Name: "invoice_id", Prompts: []VariableIn{{Prompt: "billing/note", Version: 1, Required: true}}},
+		{Name: "message", Prompts: []VariableIn{{Prompt: "support/triage", Version: 1, Required: true}}},
+		{Name: "product", Prompts: []VariableIn{{Prompt: "support/reply", Version: 1, Required: true, Description: "The product"}}},
+		{Name: "style", Prompts: []VariableIn{
+			{Prompt: "support/tone", Version: 1, Default: "calm"},
+			{Prompt: "support/triage", Version: 1, Default: "calm"}, // from its include
+		}},
+	}
+	if !reflect.DeepEqual(vars, want) {
+		t.Fatalf("variables:\n got %+v\nwant %+v", vars, want)
+	}
+	if len(errs) != 1 || errs[0].Prompt != "support/broken" || errs[0].Version != 1 || !strings.Contains(errs[0].Message, "support/none") {
+		t.Fatalf("errors: %+v", errs)
+	}
+
+	// A label reads each prompt that has it, at its version, and leaves out the rest.
+	vars, errs, err = Variables(ctx, st, "demo", VariablesFilter{Label: "production"})
+	if err != nil || len(errs) != 0 || len(vars) != 1 || vars[0].Name != "invoice_id" {
+		t.Fatalf("label production: %+v %+v %v", vars, errs, err)
+	}
+	// latest is every prompt's newest version, as no label is.
+	if got, _, _ := Variables(ctx, st, "demo", VariablesFilter{Label: core.LatestLabel}); !reflect.DeepEqual(got, want) {
+		t.Fatalf("label latest: %+v", got)
+	}
+	// prefix and tag filter as the prompt list does.
+	if got, _, _ := Variables(ctx, st, "demo", VariablesFilter{Prefix: "billing/"}); len(got) != 1 || got[0].Name != "invoice_id" {
+		t.Fatalf("prefix: %+v", got)
+	}
+	if got, _, _ := Variables(ctx, st, "demo", VariablesFilter{Tag: "support"}); len(got) != 1 || got[0].Name != "product" {
+		t.Fatalf("tag: %+v", got)
+	}
+}
+
+// A label reads the label's version, not the newest: a variable the newest version added is not listed under it.
+func TestVariablesAtLabelVersion(t *testing.T) {
+	st := demoStore(t)
+	write(t, st,
+		text("billing/note", "Note for {{invoice_id}}."),
+		text("billing/note", "Note for {{invoice_id}} to {{customer_name}}."),
+		labels("billing/note", `{"production":1}`),
+	)
+	ctx := context.Background()
+
+	vars, _, err := Variables(ctx, st, "demo", VariablesFilter{Label: "production"})
+	want := []VariableUse{{Name: "invoice_id", Prompts: []VariableIn{{Prompt: "billing/note", Version: 1, Required: true}}}}
+	if err != nil || !reflect.DeepEqual(vars, want) {
+		t.Fatalf("label production: %+v %v", vars, err)
+	}
+	vars, _, err = Variables(ctx, st, "demo", VariablesFilter{})
+	if err != nil || len(vars) != 2 || vars[0].Name != "customer_name" || vars[0].Prompts[0].Version != 2 {
+		t.Fatalf("newest: %+v %v", vars, err)
+	}
+}
+
+func TestVariablesEmptyProject(t *testing.T) {
+	vars, errs, err := Variables(context.Background(), demoStore(t), "demo", VariablesFilter{})
+	if err != nil || vars == nil || errs == nil || len(vars) != 0 || len(errs) != 0 {
+		t.Fatalf("got %#v %#v %v, want two empty lists", vars, errs, err)
+	}
+}
+
+// Each prompt's variables are the ones the call path resolves for it, and a prompt the call path cannot resolve is
+// an error with the same message: an inferred variable an include declares, a chat prompt, an include read at the
+// label's version, a clash of declared defaults and an include that was deleted.
+func TestVariablesMatchTheCallPath(t *testing.T) {
+	st := demoStore(t)
+	write(t, st,
+		putObj(core.KindPrompt, "support/tone", `{"type":"text","text":"Use a {{style}} tone.","variables":[{"name":"style","required":false,"default":"calm"}]}`),
+		text("support/reply", "Reply in a {{style}} way about {{product}}. {{> support/tone@latest}}"),
+		putObj(core.KindPrompt, "agents/plan", `{"type":"chat","messages":[{"role":"system","content":"Plan {{goal}}. {{> support/tone@latest}}"},{"role":"user","content":"{{question}}"}]}`),
+		text("support/sign", "Thanks."),
+		putObj(core.KindPrompt, "support/sign", `{"type":"text","text":"Thanks, {{agent}}.","variables":[{"name":"agent","description":"Who signs"}]}`),
+		labels("support/sign", `{"production":2}`),
+		text("support/close", "Bye. {{> support/sign}}"),
+		putObj(core.KindPrompt, "support/clash", `{"type":"text","text":"{{style}} {{> support/tone@latest}}","variables":[{"name":"style","required":false,"default":"warm"}]}`),
+		text("support/old", "Old {{x}}."),
+		text("support/gone", "Gone {{> support/old@latest}}"),
+		del(core.KindPrompt, "support/old"),
+	)
+	ctx := context.Background()
+
+	vars, errs, err := Variables(ctx, st, "demo", VariablesFilter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	byPrompt := map[string][]VariableIn{}
+	for _, v := range vars {
+		for _, in := range v.Prompts {
+			in.Description = v.Name + "|" + in.Description // keep the variable's name with its use
+			byPrompt[in.Prompt] = append(byPrompt[in.Prompt], in)
+		}
+	}
+	for _, name := range []string{"agents/plan", "support/close", "support/reply", "support/sign", "support/tone"} {
+		rp, err := Load(ctx, st, "demo", core.PromptRef{Name: name, Label: core.LatestLabel})
+		if err != nil {
+			t.Fatalf("load %s: %v", name, err)
+		}
+		var want []VariableIn
+		for _, pv := range rp.Variables {
+			want = append(want, VariableIn{Prompt: name, Version: rp.Version, Required: pv.IsRequired(), Default: pv.Default,
+				Description: pv.Name + "|" + pv.Description})
+		}
+		slices.SortFunc(want, func(a, b VariableIn) int { return strings.Compare(a.Description, b.Description) })
+		if got := byPrompt[name]; !reflect.DeepEqual(got, want) {
+			t.Errorf("%s:\n got %+v\nwant %+v", name, got, want)
+		}
+	}
+	// The inferred style of support/reply is the optional one support/tone declares.
+	if got := byPrompt["support/reply"]; len(got) != 2 || got[1].Description != "style|" || got[1].Required || got[1].Default != "calm" {
+		t.Errorf("support/reply: %+v", got)
+	}
+	// support/close includes support/sign at production, v2, which declares agent.
+	if got := byPrompt["support/close"]; len(got) != 1 || got[0].Description != "agent|Who signs" || !got[0].Required {
+		t.Errorf("support/close: %+v", got)
+	}
+
+	var gotErrs []string
+	for _, e := range errs {
+		if len(byPrompt[e.Prompt]) != 0 {
+			t.Errorf("%s is an error and lists variables %+v", e.Prompt, byPrompt[e.Prompt])
+		}
+		_, loadErr := Load(ctx, st, "demo", core.PromptRef{Name: e.Prompt, Label: core.LatestLabel})
+		if loadErr == nil || loadErr.Error() != e.Message {
+			t.Errorf("%s: message %q, the call path says %v", e.Prompt, e.Message, loadErr)
+		}
+		gotErrs = append(gotErrs, e.Prompt)
+	}
+	if strings.Join(gotErrs, ",") != "support/clash,support/gone" {
+		t.Fatalf("errors: %+v", errs)
+	}
+	if !strings.Contains(errs[0].Message, `variable style has default "warm" in support/clash v1 and "calm" in support/tone v1`) {
+		t.Errorf("clash message: %q", errs[0].Message)
+	}
+}

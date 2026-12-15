@@ -3861,8 +3861,21 @@ paths:
       description: |
         Every call the run makes goes through the gateway with the run's id as
         its run tag, under the project's test spend caps. A run is not a
-        config change: this takes no `X-Bobr-Reason` and has no dry run.
+        config change: this takes no `X-Bobr-Reason`. With `dry_run=true` it
+        answers what the run would be, with 200, and starts nothing.
       x-bobr-role: change
+      parameters:
+        - name: dry_run
+          in: query
+          description: |
+            true answers a preview of the run - its candidates with what each
+            would run, what it would test, how many cases and items, its cap,
+            and whether the day's test cap would pause it - and writes nothing:
+            no run, no spend. It refuses what a start refuses, with the same
+            errors.
+          schema:
+            type: boolean
+            default: false
       requestBody:
         required: true
         content:
@@ -3870,6 +3883,12 @@ paths:
             schema:
               $ref: "#/components/schemas/StartRun"
       responses:
+        "200":
+          description: A preview (`dry_run=true`) - nothing was started.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EvalRunPreview"
         "201":
           description: The run, as started.
           content:
@@ -7220,6 +7239,57 @@ paths:
         "409":
           $ref: "#/components/responses/Conflict"
 
+  /admin/v1/inbox/act:
+    post:
+      operationId: actInbox
+      tags: [admin]
+      summary: Carry out one action on an inbox item
+      description: |
+        Needs the `change` role, and the admin role for a write the object routes keep for admins, like a locked
+        family. `apply_price` writes an open `price_change` item's new price as what calls at its vendor bill on its
+        model, keeping the source the price has, so a price a person set stays theirs; other vendors' bills never
+        change. `follow_price` does the same and marks the price `catalog`, so the catalog keeps it current.
+        `add_model` creates the model an open `new_version` or `new_model` item names, create only. `undo` reverts
+        what an `applied` or `auto_applied` item changed, newest change first, and every other item that holds a
+        change it reverts reads `undone` too; an undone item never opens again. A `family_move` item undoes through
+        the family's revert. An action the item does not offer, an item in a state the action does not take, a
+        change already reverted, or a listing or model to copy that is gone answers `conflict`. `X-Bobr-Reason` is
+        optional: with none, the change says what the action did, like
+        `apply the new fake-a price to small-1 (from the inbox)`. A dry run writes nothing and moves no item.
+      x-bobr-role: change
+      parameters:
+        - name: X-Bobr-Reason
+          in: header
+          description: Why. Optional; at most 1,000 bytes of valid UTF-8, with no control characters.
+          schema:
+            type: string
+            maxLength: 1000
+        - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InboxActRequest"
+      responses:
+        "200":
+          description: The item after the action, the changes it wrote and the registry's warnings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InboxActResult"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
   # ---- prompts ----
 
   /admin/v1/prompts:
@@ -7276,6 +7346,54 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+
+  /admin/v1/prompt-variables:
+    get:
+      operationId: listPromptVariables
+      tags: [prompts]
+      summary: Every template variable across prompts
+      description: |
+        Each template variable of the project's prompts, by name, with every
+        prompt that uses it: whether it requires the variable, the default
+        and the description. A prompt's variables are the ones a call to it
+        checks: its own and its includes', merged as the call path merges
+        them. A prompt that declares none requires every variable its
+        template uses. `prefix` and `tag` filter the prompts as on
+        `GET /admin/v1/prompts`. `label` reads each prompt that has the label
+        at the label's version and leaves out the others; without it, or
+        with `latest`, each prompt's newest version is read. A prompt whose
+        variables do not merge, so that a call to it is refused, is listed
+        in `errors`.
+      x-bobr-role: read
+      parameters:
+        - name: prefix
+          in: query
+          description: Only prompts whose name starts with this.
+          schema:
+            type: string
+        - name: label
+          in: query
+          description: Read each prompt at this label's version; prompts without it are left out. `latest` is the newest version.
+          schema:
+            type: string
+        - name: tag
+          in: query
+          description: Only prompts whose newest version has this tag.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The variables, by name.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PromptVariableList"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
 
   /admin/v1/prompts/{name}:
     parameters:
@@ -10426,6 +10544,74 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+
+  /admin/v1/quotas:
+    get:
+      operationId: listQuotas
+      tags: [admin]
+      summary: List quotas
+      description: |
+        Needs the `read` role. Every budget that is a quota: a budget limited
+        to one caller (the key or person that made a call) or one tenant,
+        named `quota.caller.<slug>` or `quota.tenant.<slug>`, that matches
+        that caller or tenant alone, with no exclude or split, in dollars per
+        day or month. Each has what its budget has spent in its current
+        window, and that over its limit. A budget edited out of that shape
+        is a plain budget again and is not listed.
+      x-bobr-role: read
+      responses:
+        "200":
+          description: The quotas, sorted by budget name.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/QuotaList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    put:
+      operationId: putQuotas
+      tags: [admin]
+      summary: Set a quota on callers and tenants
+      description: |
+        Needs the `admin` role, as every budget write does. Writes one budget
+        per caller and tenant named, each limited to it, all in one change
+        set: all of them or none. `at_limit` is what a quota does once spent:
+        `block` (a hard budget), `switch` (calls run on `switch_to`, a model
+        that must exist) or `alert` (observe mode). A quota written again
+        keeps its budget's notify, note, timezone, fail and exempt; every
+        other field is what the request says. Each quota in the answer has
+        what its caller or tenant spent so far in the quota's window: the
+        trusted calls the operator paid for. With `dry_run=true` nothing is
+        written, `change_set.id` and each change's `id` are 0, and the spend
+        is answered the same. `change_set` is null when fewer than two
+        budgets changed. There is no quota delete: to remove a quota, delete
+        its budget (`DELETE /admin/v1/objects/budget/{name}`).
+      x-bobr-role: admin
+      parameters:
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/QuotaRequest"
+      responses:
+        "200":
+          description: Written; on a dry run, nothing was written.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/QuotaSetResult"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
 
   /admin/v1/budget-alerts:
     get:
@@ -18097,6 +18283,59 @@ components:
           type: string
         description:
           type: string
+    PromptVariableList:
+      type: object
+      required: [variables, errors]
+      properties:
+        variables:
+          type: array
+          description: By name.
+          items:
+            $ref: "#/components/schemas/PromptVariableUse"
+        errors:
+          type: array
+          description: Each prompt version whose variables do not merge, so that a call to it is refused.
+          items:
+            $ref: "#/components/schemas/PromptVariablesError"
+    PromptVariableUse:
+      type: object
+      required: [name, prompts]
+      properties:
+        name:
+          type: string
+        prompts:
+          type: array
+          description: Each prompt that uses the variable, by prompt name.
+          items:
+            $ref: "#/components/schemas/PromptVariableIn"
+    PromptVariableIn:
+      type: object
+      required: [prompt, version, required]
+      properties:
+        prompt:
+          type: string
+        version:
+          type: integer
+          format: int64
+          description: The version read, the newest or the label's.
+        required:
+          type: boolean
+        default:
+          type: string
+          description: Absent when the variable has none.
+        description:
+          type: string
+    PromptVariablesError:
+      type: object
+      required: [prompt, version, message]
+      properties:
+        prompt:
+          type: string
+        version:
+          type: integer
+          format: int64
+        message:
+          type: string
     PromptExample:
       type: object
       additionalProperties: false
@@ -18986,6 +19225,35 @@ components:
             is sensitive, so none is captured. Empty when there is none.
           items:
             type: string
+        breaker:
+          $ref: "#/components/schemas/Breaker"
+    Breaker:
+      type: object
+      description: |
+        When bobr stops sending a model's calls to a vendor, and for how
+        long. Fixed for the server; absent when the server's gate does not
+        tell.
+      required: [failures, cool_down_ms, vendor_cool_down_ms, max_open_ms, slow_timeout_ms]
+      properties:
+        failures:
+          type: integer
+          description: Failures in a row that open the circuit of a model at a vendor.
+        cool_down_ms:
+          type: integer
+          format: int64
+          description: How long an open circuit refuses calls before it lets one through to try the vendor again.
+        vendor_cool_down_ms:
+          type: integer
+          format: int64
+          description: How long a billing or key failure skips every model of that vendor.
+        max_open_ms:
+          type: integer
+          format: int64
+          description: The longest any circuit stays open, a vendor's Retry-After included.
+        slow_timeout_ms:
+          type: integer
+          format: int64
+          description: How long a try must run before its timeout counts as a failure, unless the route entry's own timeout is shorter.
     CreateProjectRequest:
       type: object
       required: [name]
@@ -22560,6 +22828,40 @@ components:
           items:
             $ref: "#/components/schemas/InboxItem"
 
+    InboxActRequest:
+      type: object
+      required: [id, action]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          minLength: 1
+        action:
+          type: string
+          description: |
+            `apply_price` and `follow_price` take an open `price_change` item; `add_model` an open `new_version` or
+            `new_model` item; `undo` an `applied` or `auto_applied` item that lists it.
+          enum:
+            - apply_price
+            - follow_price
+            - add_model
+            - undo
+    InboxActResult:
+      type: object
+      required: [item, changes, warnings]
+      properties:
+        item:
+          $ref: "#/components/schemas/InboxItem"
+        changes:
+          type: array
+          description: The audited changes the action wrote, in the order it wrote them; a dry run's are unsaved. Empty when it changed nothing.
+          items:
+            $ref: "#/components/schemas/Change"
+        warnings:
+          type: array
+          items:
+            $ref: "#/components/schemas/CheckResult"
+
     # ---- budgets: the budget kind, pools, learned capacity, billing holds and vendor bills ----
 
     BudgetDim:
@@ -22678,6 +22980,119 @@ components:
           items:
             type: string
             maxLength: 128
+    QuotaAction:
+      type: string
+      description: |
+        What a quota does at its limit: `block` refuses the call (a hard
+        budget), `switch` runs it on the quota's `switch_to` model, and
+        `alert` lets it go and only alerts (observe mode).
+      enum:
+        - block
+        - switch
+        - alert
+    Quota:
+      type: object
+      description: |
+        One quota: a budget limited to one caller or one tenant. Exactly one
+        of `caller` and `tenant` is set.
+      required: [budget, limit_usd, window, alert_at, at_limit, spent_usd, share]
+      properties:
+        budget:
+          type: string
+          description: The budget that holds the quota, like `quota.caller.ci-bot`.
+        caller:
+          type: string
+          description: The key or person the quota limits. Absent on a tenant's quota.
+        tenant:
+          type: string
+          description: The tenant the quota limits. Absent on a caller's quota.
+        limit_usd:
+          type: number
+        window:
+          type: string
+          enum:
+            - day
+            - month
+        alert_at:
+          type: number
+          description: The share of the limit that alerts; 0.8 when the budget names none.
+        at_limit:
+          $ref: "#/components/schemas/QuotaAction"
+        switch_to:
+          type: string
+          description: The model calls run on once the quota is spent. Only with at_limit switch.
+        spent_usd:
+          type: number
+          description: Spent in the current window.
+        share:
+          type: number
+          description: spent_usd over limit_usd; above 1 past the limit.
+    QuotaList:
+      type: object
+      required: [quotas]
+      properties:
+        quotas:
+          type: array
+          items:
+            $ref: "#/components/schemas/Quota"
+    QuotaRequest:
+      type: object
+      description: One quota for each caller and tenant named, at most 1,000 names in all.
+      additionalProperties: false
+      required: [limit_usd, window, at_limit]
+      properties:
+        callers:
+          type: array
+          description: Keys or people, by the name calls record as their caller.
+          items:
+            type: string
+            minLength: 1
+            maxLength: 128
+        tenants:
+          type: array
+          items:
+            type: string
+            minLength: 1
+            maxLength: 128
+        limit_usd:
+          type: number
+          exclusiveMinimum: 0
+        window:
+          type: string
+          enum:
+            - day
+            - month
+        alert_at:
+          type: number
+          description: The share of the limit that alerts. Default 0.8.
+          exclusiveMinimum: 0
+          exclusiveMaximum: 1
+        at_limit:
+          $ref: "#/components/schemas/QuotaAction"
+        switch_to:
+          type: string
+          description: The cheaper model. Required with at_limit switch, refused otherwise.
+    QuotaSetResult:
+      type: object
+      required: [change_set, quotas, changes]
+      properties:
+        change_set:
+          description: The change set the write made; null when fewer than two budgets changed.
+          anyOf:
+            - $ref: "#/components/schemas/ChangeSet"
+            - type: "null"
+        quotas:
+          type: array
+          description: One per caller and tenant named, callers first, in the order of the request.
+          items:
+            $ref: "#/components/schemas/Quota"
+        changes:
+          type: array
+          description: The budgets that changed; [] when none did.
+          items:
+            $ref: "#/components/schemas/Change"
+        warnings:
+          $ref: "#/components/schemas/ReloadWarnings"
     BudgetSpec:
       type: object
       description: |
@@ -24780,6 +25195,21 @@ components:
             - type: "null"
         parent:
           type: string
+    EvalRunPreview:
+      type: object
+      description: |
+        What starting a run would do, answered by `POST /admin/v1/eval/runs?dry_run=true`: the run as it
+        would start (not stored, `id` empty), what it would test with `cases` the cases it would score (on
+        the run's split, at most its sample, 0 for a run that reads calls), and `items`, the cases times the
+        candidates times the repeats.
+      required: [run, tested, items]
+      properties:
+        run:
+          $ref: "#/components/schemas/EvalRun"
+        tested:
+          $ref: "#/components/schemas/RunTested"
+        items:
+          type: integer
     RunCalls:
       type: object
       description: The calls a backfill or online run scores.

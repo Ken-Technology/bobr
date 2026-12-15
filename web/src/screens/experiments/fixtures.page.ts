@@ -4,7 +4,9 @@
 // Invented answers for `pnpm demo` and the page's tests: three experiments on invented operations.
 // draft-concise ran three phases, was stopped by bobr when concise broke its guardrail, and was concluded a day
 // later; reply-thinking runs its first phase; classify-small is a draft. The list and the history fixtures are
-// built from these, so every screen tells the same story.
+// built from these, so every screen tells the same story. reply-thinking and draft-concise's last phase carry the
+// result sentence and what each arm sent; draft-concise's first two phases stand for an older server's reports,
+// with neither.
 import type { components } from '../../api/schema';
 import type { FixtureRoute } from '../../fixtures/transport';
 import type { Replay } from './Page';
@@ -71,6 +73,9 @@ const draftDetail = {
 const arm = (variant: string, weight: number, units: number, calls: number, spend: number, control = false): S['ArmSummary'] => ({
   variant, weight, units, calls, spend_usd: spend, crossovers: 0, no_unit_calls: 0, ...(control ? { control: true } : {}),
 });
+
+// withSent is an arm with its calls grouped by what they sent, as the server groups them by each call's last attempt.
+const withSent = (a: S['ArmSummary'], sent: S['ArmSent'][]): S['ArmSummary'] => ({ ...a, sent });
 
 const base = {
   project: 'demo', experiment: 'draft-concise', operation: 'support.draft', phases: 3, state: 'concluded', control: 'default',
@@ -181,7 +186,16 @@ const draftPhase3 = {
     status: 'ok', evidence: 0.31, units: { default: 610, concise: 598 }, expected: { default: 0.5, concise: 0.5 },
     crossovers: 0, leak_units: 0, no_unit_calls: 1,
   },
-  arms: [arm('default', 50, 610, 1402, 5.93, true), arm('concise', 50, 598, 1371, 0.56)],
+  // concise's calls that fell back from ab-flaky ended on small-1.
+  arms: [
+    withSent(arm('default', 50, 610, 1402, 5.93, true), [
+      { model: 'small-1', thinking: 'low', prompt: 'support/draft-system', prompt_version: 3, calls: 1402 },
+    ]),
+    withSent(arm('concise', 50, 598, 1371, 0.56), [
+      { model: 'ab-flaky', thinking: 'low', prompt: 'support/draft-system', prompt_version: 3, calls: 1027 },
+      { model: 'small-1', thinking: 'low', prompt: 'support/draft-system', prompt_version: 3, calls: 344 },
+    ]),
+  ],
   metrics: [
     {
       metric: 'cost_per_call', better: 'lower', role: 'decides',
@@ -215,6 +229,10 @@ const draftPhase3 = {
   ],
   guardrails: [{ metric: 'error_rate', max_worse: 0.02, variant: 'concise', change: 0.25, low: 0.13, high: 0.37, bound: 0.13, broken: true }],
   verdict: { status: 'guardrail', decided: true, arms: { concise: 'better' } },
+  result: {
+    status: 'guardrail', control: 'default', arm: 'concise', metric: 'error_rate', change: 0.25, low: 0.13, high: 0.37,
+    sentence: 'Guardrail broken: concise made error_rate worse than control default by more than its guardrail allows: +0.25, limit +0.02.',
+  },
   events: draftDetail.events,
   alerts: [{ type: 'ab.guardrail', at: STOPPED, channels: [{ channel: 'ops-hook', sent: true }] }],
 } satisfies ReportBody;
@@ -249,7 +267,16 @@ const replyPhase1 = {
     status: 'ok', evidence: 0.27, units: { default: 1612, 'low-thinking': 398 }, expected: { default: 0.8, 'low-thinking': 0.2 },
     crossovers: 2, leak_units: 0, no_unit_calls: 0,
   },
-  arms: [arm('default', 80, 1612, 3390, 21.04, true), arm('low-thinking', 20, 398, 842, 3.9)],
+  // The control's prompt was promoted from v2 to v3 during the phase.
+  arms: [
+    withSent(arm('default', 80, 1612, 3390, 21.04, true), [
+      { model: 'small-1', thinking: 'medium', prompt: 'support/reply-system', prompt_version: 3, calls: 2780 },
+      { model: 'small-1', thinking: 'medium', prompt: 'support/reply-system', prompt_version: 2, calls: 610 },
+    ]),
+    withSent(arm('low-thinking', 20, 398, 842, 3.9), [
+      { model: 'small-1', thinking: 'low', prompt: 'support/reply-system', prompt_version: 3, calls: 842 },
+    ]),
+  ],
   metrics: [
     {
       metric: 'latency_ms', better: 'lower', role: 'decides',
@@ -279,6 +306,11 @@ const replyPhase1 = {
   ],
   guardrails: [{ metric: 'error_rate', max_worse: 0.25, relative: true, variant: 'low-thinking', change: 0.04, low: -0.3, high: 0.38, bound: 0.38, broken: false }],
   verdict: { status: 'undecided', decided: false, arms: { 'low-thinking': 'undecided' } },
+  result: {
+    status: 'undecided', control: 'default', arm: 'low-thinking', metric: 'latency_ms',
+    change: -60, low: -180, high: 60, relative: -0.0271, relative_low: -0.0814, relative_high: 0.0271, units_needed: 3100,
+    sentence: 'Undecided: low-thinking against control default on latency_ms is -2.7% (95% interval -8.1% to +2.7%); it needs about 3,100 units per arm to settle.',
+  },
 } satisfies ReportBody;
 
 // A draft: the server keeps its spec as written, with no state, and it has no phases and no reports.

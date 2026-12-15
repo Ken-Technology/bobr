@@ -1699,7 +1699,8 @@ export interface paths {
          * Start an eval run
          * @description Every call the run makes goes through the gateway with the run's id as
          *     its run tag, under the project's test spend caps. A run is not a
-         *     config change: this takes no `X-Bobr-Reason` and has no dry run.
+         *     config change: this takes no `X-Bobr-Reason`. With `dry_run=true` it
+         *     answers what the run would be, with 200, and starts nothing.
          */
         post: operations["startRun"];
         delete?: never;
@@ -3611,6 +3612,36 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/inbox/act": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Carry out one action on an inbox item
+         * @description Needs the `change` role, and the admin role for a write the object routes keep for admins, like a locked
+         *     family. `apply_price` writes an open `price_change` item's new price as what calls at its vendor bill on its
+         *     model, keeping the source the price has, so a price a person set stays theirs; other vendors' bills never
+         *     change. `follow_price` does the same and marks the price `catalog`, so the catalog keeps it current.
+         *     `add_model` creates the model an open `new_version` or `new_model` item names, create only. `undo` reverts
+         *     what an `applied` or `auto_applied` item changed, newest change first, and every other item that holds a
+         *     change it reverts reads `undone` too; an undone item never opens again. A `family_move` item undoes through
+         *     the family's revert. An action the item does not offer, an item in a state the action does not take, a
+         *     change already reverted, or a listing or model to copy that is gone answers `conflict`. `X-Bobr-Reason` is
+         *     optional: with none, the change says what the action did, like
+         *     `apply the new fake-a price to small-1 (from the inbox)`. A dry run writes nothing and moves no item.
+         */
+        post: operations["actInbox"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/prompts": {
         parameters: {
             query?: never;
@@ -3627,6 +3658,36 @@ export interface paths {
          *     is set.
          */
         get: operations["listPrompts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/prompt-variables": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Every template variable across prompts
+         * @description Each template variable of the project's prompts, by name, with every
+         *     prompt that uses it: whether it requires the variable, the default
+         *     and the description. A prompt's variables are the ones a call to it
+         *     checks: its own and its includes', merged as the call path merges
+         *     them. A prompt that declares none requires every variable its
+         *     template uses. `prefix` and `tag` filter the prompts as on
+         *     `GET /admin/v1/prompts`. `label` reads each prompt that has the label
+         *     at the label's version and leaves out the others; without it, or
+         *     with `latest`, each prompt's newest version is read. A prompt whose
+         *     variables do not merge, so that a call to it is refused, is listed
+         *     in `errors`.
+         */
+        get: operations["listPromptVariables"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5367,6 +5428,48 @@ export interface paths {
          */
         get: operations["checkBudgets"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/quotas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List quotas
+         * @description Needs the `read` role. Every budget that is a quota: a budget limited
+         *     to one caller (the key or person that made a call) or one tenant,
+         *     named `quota.caller.<slug>` or `quota.tenant.<slug>`, that matches
+         *     that caller or tenant alone, with no exclude or split, in dollars per
+         *     day or month. Each has what its budget has spent in its current
+         *     window, and that over its limit. A budget edited out of that shape
+         *     is a plain budget again and is not listed.
+         */
+        get: operations["listQuotas"];
+        /**
+         * Set a quota on callers and tenants
+         * @description Needs the `admin` role, as every budget write does. Writes one budget
+         *     per caller and tenant named, each limited to it, all in one change
+         *     set: all of them or none. `at_limit` is what a quota does once spent:
+         *     `block` (a hard budget), `switch` (calls run on `switch_to`, a model
+         *     that must exist) or `alert` (observe mode). A quota written again
+         *     keeps its budget's notify, note, timezone, fail and exempt; every
+         *     other field is what the request says. Each quota in the answer has
+         *     what its caller or tenant spent so far in the quota's window: the
+         *     trusted calls the operator paid for. With `dry_run=true` nothing is
+         *     written, `change_set.id` and each change's `id` are 0, and the spend
+         *     is answered the same. `change_set` is null when fewer than two
+         *     budgets changed. There is no quota delete: to remove a quota, delete
+         *     its budget (`DELETE /admin/v1/objects/budget/{name}`).
+         */
+        put: operations["putQuotas"];
         post?: never;
         delete?: never;
         options?: never;
@@ -9386,6 +9489,35 @@ export interface components {
             default?: string;
             description?: string;
         };
+        PromptVariableList: {
+            /** @description By name. */
+            variables: components["schemas"]["PromptVariableUse"][];
+            /** @description Each prompt version whose variables do not merge, so that a call to it is refused. */
+            errors: components["schemas"]["PromptVariablesError"][];
+        };
+        PromptVariableUse: {
+            name: string;
+            /** @description Each prompt that uses the variable, by prompt name. */
+            prompts: components["schemas"]["PromptVariableIn"][];
+        };
+        PromptVariableIn: {
+            prompt: string;
+            /**
+             * Format: int64
+             * @description The version read, the newest or the label's.
+             */
+            version: number;
+            required: boolean;
+            /** @description Absent when the variable has none. */
+            default?: string;
+            description?: string;
+        };
+        PromptVariablesError: {
+            prompt: string;
+            /** Format: int64 */
+            version: number;
+            message: string;
+        };
         PromptExample: {
             name: string;
             variables: {
@@ -9908,6 +10040,36 @@ export interface components {
              *     is sensitive, so none is captured. Empty when there is none.
              */
             skipped_objects: string[];
+            breaker?: components["schemas"]["Breaker"];
+        };
+        /**
+         * @description When bobr stops sending a model's calls to a vendor, and for how
+         *     long. Fixed for the server; absent when the server's gate does not
+         *     tell.
+         */
+        Breaker: {
+            /** @description Failures in a row that open the circuit of a model at a vendor. */
+            failures: number;
+            /**
+             * Format: int64
+             * @description How long an open circuit refuses calls before it lets one through to try the vendor again.
+             */
+            cool_down_ms: number;
+            /**
+             * Format: int64
+             * @description How long a billing or key failure skips every model of that vendor.
+             */
+            vendor_cool_down_ms: number;
+            /**
+             * Format: int64
+             * @description The longest any circuit stays open, a vendor's Retry-After included.
+             */
+            max_open_ms: number;
+            /**
+             * Format: int64
+             * @description How long a try must run before its timeout counts as a failure, unless the route entry's own timeout is shorter.
+             */
+            slow_timeout_ms: number;
         };
         CreateProjectRequest: {
             name: string;
@@ -11895,6 +12057,21 @@ export interface components {
         InboxDismissResult: {
             items: components["schemas"]["InboxItem"][];
         };
+        InboxActRequest: {
+            id: string;
+            /**
+             * @description `apply_price` and `follow_price` take an open `price_change` item; `add_model` an open `new_version` or
+             *     `new_model` item; `undo` an `applied` or `auto_applied` item that lists it.
+             * @enum {string}
+             */
+            action: "apply_price" | "follow_price" | "add_model" | "undo";
+        };
+        InboxActResult: {
+            item: components["schemas"]["InboxItem"];
+            /** @description The audited changes the action wrote, in the order it wrote them; a dry run's are unsaved. Empty when it changed nothing. */
+            changes: components["schemas"]["Change"][];
+            warnings: components["schemas"]["CheckResult"][];
+        };
         /**
          * @description A dimension a budget splits its count by. A bucket name lists its dimensions in this order, such as `tenant=t1,vendor=fake-a`.
          * @enum {string}
@@ -11954,6 +12131,63 @@ export interface components {
              *     object, so it is not checked to exist.
              */
             caller?: string[];
+        };
+        /**
+         * @description What a quota does at its limit: `block` refuses the call (a hard
+         *     budget), `switch` runs it on the quota's `switch_to` model, and
+         *     `alert` lets it go and only alerts (observe mode).
+         * @enum {string}
+         */
+        QuotaAction: "block" | "switch" | "alert";
+        /**
+         * @description One quota: a budget limited to one caller or one tenant. Exactly one
+         *     of `caller` and `tenant` is set.
+         */
+        Quota: {
+            /** @description The budget that holds the quota, like `quota.caller.ci-bot`. */
+            budget: string;
+            /** @description The key or person the quota limits. Absent on a tenant's quota. */
+            caller?: string;
+            /** @description The tenant the quota limits. Absent on a caller's quota. */
+            tenant?: string;
+            limit_usd: number;
+            /** @enum {string} */
+            window: "day" | "month";
+            /** @description The share of the limit that alerts; 0.8 when the budget names none. */
+            alert_at: number;
+            at_limit: components["schemas"]["QuotaAction"];
+            /** @description The model calls run on once the quota is spent. Only with at_limit switch. */
+            switch_to?: string;
+            /** @description Spent in the current window. */
+            spent_usd: number;
+            /** @description spent_usd over limit_usd; above 1 past the limit. */
+            share: number;
+        };
+        QuotaList: {
+            quotas: components["schemas"]["Quota"][];
+        };
+        /** @description One quota for each caller and tenant named, at most 1,000 names in all. */
+        QuotaRequest: {
+            /** @description Keys or people, by the name calls record as their caller. */
+            callers?: string[];
+            tenants?: string[];
+            limit_usd: number;
+            /** @enum {string} */
+            window: "day" | "month";
+            /** @description The share of the limit that alerts. Default 0.8. */
+            alert_at?: number;
+            at_limit: components["schemas"]["QuotaAction"];
+            /** @description The cheaper model. Required with at_limit switch, refused otherwise. */
+            switch_to?: string;
+        };
+        QuotaSetResult: {
+            /** @description The change set the write made; null when fewer than two budgets changed. */
+            change_set: components["schemas"]["ChangeSet"] | null;
+            /** @description One per caller and tenant named, callers first, in the order of the request. */
+            quotas: components["schemas"]["Quota"][];
+            /** @description The budgets that changed; [] when none did. */
+            changes: components["schemas"]["Change"][];
+            warnings?: components["schemas"]["ReloadWarnings"];
         };
         /**
          * @description A budget object: a cap on what one slice of traffic spends, per
@@ -13134,6 +13368,17 @@ export interface components {
             };
             calls?: components["schemas"]["RunCalls"] | null;
             parent?: string;
+        };
+        /**
+         * @description What starting a run would do, answered by `POST /admin/v1/eval/runs?dry_run=true`: the run as it
+         *     would start (not stored, `id` empty), what it would test with `cases` the cases it would score (on
+         *     the run's split, at most its sample, 0 for a run that reads calls), and `items`, the cases times the
+         *     candidates times the repeats.
+         */
+        EvalRunPreview: {
+            run: components["schemas"]["EvalRun"];
+            tested: components["schemas"]["RunTested"];
+            items: number;
         };
         /** @description The calls a backfill or online run scores. */
         RunCalls: {
@@ -19933,7 +20178,16 @@ export interface operations {
     };
     startRun: {
         parameters: {
-            query?: never;
+            query?: {
+                /**
+                 * @description true answers a preview of the run - its candidates with what each
+                 *     would run, what it would test, how many cases and items, its cap,
+                 *     and whether the day's test cap would pause it - and writes nothing:
+                 *     no run, no spend. It refuses what a start refuses, with the same
+                 *     errors.
+                 */
+                dry_run?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -19944,6 +20198,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description A preview (`dry_run=true`) - nothing was started. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvalRunPreview"];
+                };
+            };
             /** @description The run, as started. */
             201: {
                 headers: {
@@ -22874,6 +23137,47 @@ export interface operations {
             409: components["responses"]["Conflict"];
         };
     };
+    actInbox: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header?: {
+                /** @description Why. Optional; at most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Reason"?: string;
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InboxActRequest"];
+            };
+        };
+        responses: {
+            /** @description The item after the action, the changes it wrote and the registry's warnings. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboxActResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
     listPrompts: {
         parameters: {
             query?: {
@@ -22907,6 +23211,36 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    listPromptVariables: {
+        parameters: {
+            query?: {
+                /** @description Only prompts whose name starts with this. */
+                prefix?: string;
+                /** @description Read each prompt at this label's version; prompts without it are left out. `latest` is the newest version. */
+                label?: string;
+                /** @description Only prompts whose newest version has this tag. */
+                tag?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The variables, by name. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromptVariableList"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
         };
     };
     getPrompt: {
@@ -25499,6 +25833,67 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    listQuotas: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The quotas, sorted by budget name. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuotaList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    putQuotas: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header: {
+                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Reason": components["parameters"]["Reason"];
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QuotaRequest"];
+            };
+        };
+        responses: {
+            /** @description Written; on a dry run, nothing was written. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuotaSetResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
         };
     };
     listBudgetAlerts: {

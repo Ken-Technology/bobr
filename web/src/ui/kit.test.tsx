@@ -1,13 +1,13 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ApiError } from '../api/client';
-import { ErrorState, Field, Mark, PageHeader, Panel, Segmented } from './kit';
+import { ErrorState, Field, Mark, PageHeader, Panel, Segmented, Tabs } from './kit';
 
 // Ask stands in for a Dialog: drawn in the body, outside the panel and its page, with the focus on its field.
 function Ask({ title, children }: { title: string; children: ReactNode }) {
@@ -229,6 +229,52 @@ describe('kit', () => {
     expect(screen.getByRole('button', { name: 'Group' }).getAttribute('aria-pressed')).toBe('true');
     await user.click(screen.getByRole('button', { name: 'Model' }));
     expect(onChange).toHaveBeenCalledWith('model');
+  });
+
+  describe('a row of tabs', () => {
+    // jsdom lays nothing out: place the row 390px wide, as on a phone, and each tab 80px wide, 20px after the one before it.
+    const TABS = ['Project', 'Access', 'Notifications', 'Integrations', 'Export'].map((label) => ({ value: label.toLowerCase(), label, href: `#/${label.toLowerCase()}` }));
+    let step = 100; // a tab's width and the gap after it
+    const place = () => vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const row = this.closest('.tabs') as HTMLElement;
+      if (this === row) return new DOMRect(0, 0, 390, 36);
+      const i = [...row.children].indexOf(this);
+      return new DOMRect(step * i - row.scrollLeft, 0, step - 20, 36);
+    });
+    afterEach(() => {
+      vi.restoreAllMocks();
+      step = 100;
+      delete (document as { fonts?: unknown }).fonts;
+    });
+
+    it('scrolls a row too narrow for its tabs to the one that is on', () => {
+      place();
+      const { container, rerender } = render(<Tabs value="export" tabs={TABS} />);
+      const row = container.querySelector('.tabs') as HTMLElement;
+      // Export spans 400 to 480: the row scrolls 90px, so it ends at the row's right edge.
+      expect(row.scrollLeft).toBe(90);
+      expect(screen.getByRole('link', { name: 'Export' }).getAttribute('aria-current')).toBe('page');
+      rerender(<Tabs value="project" tabs={TABS} />);
+      expect(row.scrollLeft).toBe(0);
+    });
+
+    it('shows the tab again once a late web font has widened the tabs', async () => {
+      let loaded = () => {};
+      Object.defineProperty(document, 'fonts', { configurable: true, value: { ready: new Promise<void>((resolve) => (loaded = resolve)) } });
+      place();
+      const { container } = render(<Tabs value="export" tabs={TABS} />);
+      const row = container.querySelector('.tabs') as HTMLElement;
+      expect(row.scrollLeft).toBe(90);
+      step = 102; // the font is in: Export now spans 408 to 490
+      await act(async () => loaded());
+      expect(row.scrollLeft).toBe(100);
+    });
+
+    it('leaves a row alone when the tab that is on already shows', () => {
+      place();
+      const { container } = render(<Tabs value="access" tabs={TABS} />);
+      expect((container.querySelector('.tabs') as HTMLElement).scrollLeft).toBe(0);
+    });
   });
 
   it('keeps the last crumb on a phone, as a back link in the mark\'s place', () => {

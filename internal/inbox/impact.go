@@ -14,10 +14,13 @@ import (
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/modelcat"
 	"github.com/Ken-Technology/bobr/internal/pricing"
+	"github.com/Ken-Technology/bobr/internal/refs"
 )
 
 // The impact of an item about a model: the operations that run the model now, its calls and spend over the last 7
 // days, and for a price change what those calls would have cost at the new price. Read once per model per page.
+// The same enricher sets the touches of an item about a model or a vendor from where-used (internal/refs), so the
+// inbox names what the replace and rename flows would rewrite.
 
 func init() {
 	addEnricher("impact", impactEnricher)
@@ -29,8 +32,7 @@ const impactWindow = 7 * 24 * time.Hour
 type impactModel struct {
 	ops    []string        // the operations whose stable variant runs it, by name
 	sums   []core.UsageSum // its production calls over the window, by operation, vendor and payer
-	named  []core.InboxRef // the registry objects that name it directly (NamedBy); nil without the catalog
-	failed bool            // a read failed: its items get no impact
+	failed bool            // the usage read failed: its items get no impact
 }
 
 func impactEnricher(d Deps) Enricher {
@@ -44,30 +46,47 @@ func impactEnricher(d Deps) Enricher {
 			now = d.Clock.Now()
 		}
 		var snap *core.Snapshot
+		var snapErr error
 		var running map[string][]string
 		models := map[string]*impactModel{}
+		var objs refs.Objects
+		loaded := false
+		uses := func() refs.Objects { // where-used, read once per page and only when an item needs it
+			if !loaded {
+				loaded = true
+				o, err := refs.Load(ctx, d.Store, project)
+				if err != nil {
+					log.Warn("inbox impact: where-used", "project", project, "err", err)
+				}
+				objs = o
+			}
+			return objs
+		}
 		for i := range items {
 			it := &items[i]
-			if it.Model == "" {
-				continue
-			}
-			if snap == nil {
-				s, err := d.Registry.Snapshot(project)
-				if err != nil {
-					log.Warn("inbox impact: no snapshot", "project", project, "err", err)
-					return
+			switch {
+			case it.Model != "":
+				if snap == nil && snapErr == nil {
+					if snap, snapErr = d.Registry.Snapshot(project); snapErr != nil {
+						log.Warn("inbox impact: no snapshot", "project", project, "err", snapErr)
+					} else {
+						running = impactOperations(snap, project)
+					}
 				}
-				snap, running = s, impactOperations(s, project)
+				if snap != nil {
+					m, ok := models[it.Model]
+					if !ok {
+						m = impactRead(ctx, d, log, project, it.Model, running[it.Model], now)
+						models[it.Model] = m
+					}
+					if !m.failed {
+						impactFill(it, m, snap)
+					}
+				}
+				it.Touches = impactTouches(it.Touches, running[it.Model], uses(), core.KindModel, it.Model)
+			case it.Subject.Kind == "vendor":
+				it.Touches = impactTouches(it.Touches, nil, uses(), core.KindVendor, it.Subject.Name)
 			}
-			m, ok := models[it.Model]
-			if !ok {
-				m = impactRead(ctx, d, log, project, it.Model, running[it.Model], now)
-				models[it.Model] = m
-			}
-			if m.failed {
-				continue
-			}
-			impactFill(it, m, snap)
 		}
 	}
 }
@@ -87,29 +106,17 @@ func impactOperations(snap *core.Snapshot, project string) map[string][]string {
 	return out
 }
 
-// impactRead reads one model's calls and, with the catalog on, what names it. Either read failing marks the model
-// failed: its numbers alone would come with a list of touches that leaves out what names it.
+// impactRead reads one model's calls.
 func impactRead(ctx context.Context, d Deps, log *slog.Logger, project, model string, ops []string, now time.Time) *impactModel {
 	sums, err := d.Store.UsageSums(ctx, core.UsageQuery{Project: project, Model: model, Since: now.Add(-impactWindow), Until: now})
 	if err != nil {
 		log.Warn("inbox impact: usage", "project", project, "model", model, "err", err)
 		return &impactModel{failed: true}
 	}
-	m := &impactModel{ops: ops, sums: sums}
-	if d.Catalog != nil {
-		refs, err := d.Catalog.NamedBy(ctx, project, model)
-		if err != nil {
-			log.Warn("inbox impact: named by", "project", project, "model", model, "err", err)
-			return &impactModel{failed: true}
-		}
-		for _, r := range refs {
-			m.named = append(m.named, core.InboxRef{Kind: r.Kind, Name: r.Name})
-		}
-	}
-	return m
+	return &impactModel{ops: ops, sums: sums}
 }
 
-// impactFill sets the item's impact and, when its collector named nothing, its touches.
+// impactFill sets the item's impact.
 func impactFill(it *core.InboxItem, m *impactModel, snap *core.Snapshot) {
 	var calls int64
 	cost := 0.0
@@ -122,9 +129,6 @@ func impactFill(it *core.InboxItem, m *impactModel, snap *core.Snapshot) {
 		imp.NewCostUSD7d = impactNewCost(snap.Models[it.Model], it.Vendor, *it.PriceAfter, m.sums)
 	}
 	it.Impact = imp
-	if len(it.Touches) == 0 {
-		it.Touches = impactTouches(m)
-	}
 }
 
 // impactNewCost is the window's cost with vendor's rows priced at after and every other vendor's rows at their
@@ -150,17 +154,19 @@ func impactNewCost(spec core.ModelSpec, vendor string, after core.Price, sums []
 	return &total
 }
 
-// impactTouches is what acting on an item about the model touches: the operations that run it, by name, then the
-// other registry objects that name it, in NamedBy's order.
-func impactTouches(m *impactModel) []core.InboxRef {
-	out := []core.InboxRef{}
-	for _, op := range m.ops {
+// impactTouches is own, the operations that run the item's model, and the holder of every reference to kind/name
+// in objs (nil objs: none), each {kind, name} once, sorted by kind then name. Never nil. A new slice: own may be
+// shared with the service's cached items.
+func impactTouches(own []core.InboxRef, ops []string, objs refs.Objects, kind core.Kind, name string) []core.InboxRef {
+	out := append([]core.InboxRef{}, own...)
+	for _, op := range ops {
 		out = append(out, core.InboxRef{Kind: "operation", Name: op})
 	}
-	for _, ref := range m.named {
-		if !slices.Contains(out, ref) {
-			out = append(out, ref)
+	if objs != nil {
+		for _, ref := range refs.Find(objs, kind, name) {
+			out = append(out, core.InboxRef{Kind: string(ref.Kind), Name: ref.Name})
 		}
 	}
-	return out
+	slices.SortFunc(out, func(a, b core.InboxRef) int { return cmp.Or(cmp.Compare(a.Kind, b.Kind), cmp.Compare(a.Name, b.Name)) })
+	return slices.Compact(out)
 }

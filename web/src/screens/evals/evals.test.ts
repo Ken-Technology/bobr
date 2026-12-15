@@ -3,10 +3,8 @@
 
 import { describe, expect, it } from 'vitest';
 import {
-  caseRows,
   codeDiffOf,
   diffTone,
-  type EvalResult,
   type EvalRun,
   fmtDiff,
   fmtInterval,
@@ -17,20 +15,13 @@ import {
   judgesOf,
   lastDone,
   type PairedDiff,
+  plural,
   recorded,
   runStatus,
   seesHoldout,
   trendPoints,
 } from './evals';
 import { runs as fixtureRuns } from './fixtures';
-
-function res(case_id: string, candidate: string, over: Partial<EvalResult> = {}): EvalResult {
-  return {
-    id: `${case_id}-${candidate}-${over.repeat ?? 0}`, run_id: 'r', case_id, candidate, repeat: 0, split: 'dev', status: 'ok',
-    score: 1, code_score: 1, state: 'scored', cost_usd: 0, gen_cost_usd: 0, latency_ms: 0, created_at: '2026-11-20T00:00:00Z',
-    ...over,
-  };
-}
 
 function run(id: string, over: Partial<EvalRun> = {}): EvalRun {
   return {
@@ -45,40 +36,6 @@ const summaryWith = (score: number | null) => ({
 });
 
 const diff = (over: Partial<PairedDiff>): PairedDiff => ({ candidate: 'a', baseline: 'b', n: 10, diff: 0, low: -0.1, high: 0.1, ...over });
-
-describe('caseRows', () => {
-  const flips: PairedDiff[] = [diff({ flips: [{ case_id: 'c30', split: 'dev', passes: 'a' }, { case_id: 'c02', split: 'dev', passes: 'b' }] })];
-
-  it('puts flips first in flip order, then grader errors and errors, then the rest by case id', () => {
-    const rs = [
-      res('c01', 'a'), res('c04', 'a', { status: 'error', state: '', score: null }), res('c02', 'a', { score: 0 }),
-      res('c03', 'a', { state: 'grader_error', score: null }), res('c30', 'a'), res('c00', 'a'),
-    ];
-    expect(caseRows(rs, flips).map((r) => r.id)).toEqual(['c30', 'c02', 'c03', 'c04', 'c00', 'c01']);
-    expect(caseRows(rs).map((r) => r.id)).toEqual(['c03', 'c04', 'c00', 'c01', 'c02', 'c30']);
-  });
-
-  it('takes the mean of scored repeats, and names a case without a score', () => {
-    const rs = [
-      res('c01', 'a', { repeat: 0, score: 1 }), res('c01', 'a', { repeat: 1, score: 0 }),
-      res('c01', 'a', { repeat: 2, state: 'grader_error', score: null }),
-      res('c01', 'b', { state: 'grader_error', score: null }),
-      res('c02', 'a', { status: 'error', state: '', score: null }),
-      res('c02', 'b', { status: 'skipped', state: '', score: null }),
-    ];
-    const [one, two] = caseRows(rs);
-    expect(one.cells.a).toEqual({ kind: 'score', value: 0.5 });
-    expect(one.cells.b).toEqual({ kind: 'grader_error' });
-    expect(one.graderError).toBe(true);
-    expect(two.cells.a).toEqual({ kind: 'error' });
-    expect(two.cells.b).toEqual({ kind: 'unscored' });
-    expect(two.error).toBe(true);
-  });
-
-  it('marks held-out cases', () => {
-    expect(caseRows([res('c09', 'a', { split: 'holdout' })])[0].holdout).toBe(true);
-  });
-});
 
 describe('trendPoints', () => {
   it('keeps done runs of kind run and rescore with a score, oldest first', () => {
@@ -232,5 +189,14 @@ describe('the gate and the numbers a run recorded', () => {
     expect(recorded(0, false)).toBe(true);
     expect(recorded(0.2, true)).toBe(true);
     expect(recorded(null, false)).toBe(false);
+  });
+});
+
+describe('plural', () => {
+  it('writes a count and its noun', () => {
+    expect(plural(1, 'repeat')).toBe('1 repeat');
+    expect(plural(34, 'case')).toBe('34 cases');
+    expect(plural(2, 'loss', 'losses')).toBe('2 losses');
+    expect(plural(1200, 'case')).toBe('1,200 cases');
   });
 });

@@ -1,0 +1,41 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* The inbox. Every rule sits under .ib, the screen's root, so nothing reaches another screen. The table is
+   the shared DataTable (styles/datatable.css). */
+.ib{display:flex;flex-direction:column;flex:1;min-height:0}
+
+/* a count beside a label: on a sub-tab and on a chip */
+.ib .ib-n{margin-left:6px;color:var(--faint);font-variant-numeric:tabular-nums}
+.ib .seg button.on .ib-n{color:var(--muted)}
+
+/* the chips, the lede and the lines above the table */
+.ib .ib-top{display:flex;align-items:center;gap:12px;margin-bottom:12px;min-width:0}
+.ib .ib-lede{margin:0 0 12px;font-size:13px;color:var(--muted)}
+.ib .ib-warn{margin:0 0 12px;font-size:13px;color:var(--amber)}
+.ib .ib-notice{display:flex;align-items:center;gap:8px;margin:0 0 12px;font-size:13px;color:var(--muted)}
+.ib .ib-notice:empty{display:none}
+
+/* the bar over the table while rows are ticked. It sticks to the top of the page's scroll box, so it shows
+   wherever the ticked rows are; its tint is laid on the surface, so rows scrolling under it do not show through. */
+.ib .ib-card{overflow:hidden}
+.ib .ib-bulk{position:sticky;top:0;z-index:3;display:flex;align-items:center;gap:8px;margin:0 0 8px;padding:6px 8px 6px 12px;
+  border-radius:8px;background:linear-gradient(var(--sel),var(--sel)),var(--surface)}
+.ib .ib-bulk b{margin-right:4px;font-size:13.5px;font-weight:600;white-space:nowrap}
+.ib .ib-bulk .sp{flex:1}
+
+/* a row: the sentence and what it touches, when, and the actions */
+.ib .ib-what{min-width:0;font-weight:400}
+.ib .ib-title{color:var(--text);line-height:1.5;overflow-wrap:anywhere}
+.ib .ib-marks{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+.ib .ib-meta{margin-top:3px;font-size:12.5px;line-height:1.5;color:var(--muted)}
+.ib .ib-meta .mono{color:var(--text-2);font-size:11.8px}
+.ib .ib-k{margin-right:6px;color:var(--faint)}
+.ib .ib-when{font-size:12.5px;color:var(--muted);white-space:nowrap}
+.ib .ib-acts{display:flex;gap:6px;justify-content:flex-end;white-space:nowrap}
+.ib .ib-more{display:flex;justify-content:center;margin-top:12px}
+
+@media (max-width:767px){
+  .ib .ib-top .seg{overflow-x:auto;max-width:100%}
+  .ib .ib-acts{flex-wrap:wrap;justify-content:flex-start}
+}

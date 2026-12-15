@@ -93,6 +93,8 @@ func (a *API) Routes() []Route {
 
 		{"GET /admin/v1/prompts", core.RoleRead, FormatAdmin, a.listPrompts},
 
+		{"GET /admin/v1/prompt-variables", core.RoleRead, FormatAdmin, a.listPromptVariables},
+
 		{"GET /admin/v1/prompts/{name}", core.RoleRead, FormatAdmin, a.getPrompt},
 
 		{"GET /admin/v1/prompts/{name}/versions", core.RoleRead, FormatAdmin, a.listPromptVersions},
@@ -396,6 +398,10 @@ func (a *API) Routes() []Route {
 
 		{"GET /admin/v1/budget-alerts", core.RoleRead, FormatAdmin, a.listBudgetAlerts},
 
+		{"GET /admin/v1/quotas", core.RoleRead, FormatAdmin, a.listQuotas},
+
+		{"PUT /admin/v1/quotas", core.RoleAdmin, FormatAdmin, a.putQuotas},
+
 		{"GET /admin/v1/capacity", core.RoleRead, FormatAdmin, a.listCapacity},
 
 		{"POST /admin/v1/capacity/reset", core.RoleAdmin, FormatAdmin, a.resetCapacity},
@@ -465,10 +471,12 @@ func (a *API) Routes() []Route {
 
 		{"GET /admin/v1/upstream/stats", core.RoleRead, FormatAdmin, a.upstreamStats},
 
-		// inbox: what needs a person's decision; the handlers are in internal/api/inbox.go.
+		// inbox: what needs a person's decision; the handlers are in internal/api/inbox.go and inbox_act.go.
 		{"GET /admin/v1/inbox", core.RoleRead, FormatAdmin, a.listInbox},
 
 		{"POST /admin/v1/inbox/dismiss", core.RoleChange, FormatAdmin, a.dismissInbox},
+
+		{"POST /admin/v1/inbox/act", core.RoleChange, FormatAdmin, a.actInbox},
 
 		// cache: the response cache and cache prediction.
 		{"GET /admin/v1/cache/stats", core.RoleRead, FormatAdmin, a.cacheStats},

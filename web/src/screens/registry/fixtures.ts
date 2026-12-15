@@ -5,8 +5,14 @@
 // loaded. Only fixtures mode imports this file; the production bundle leaves it out.
 import type { ApiRequest } from '../../api/client';
 import type { components } from '../../api/schema';
-import type { ApiObject, Change, ChangeList, NoChange, ObjectKind, WriteResult } from '../../api/types';
+import type { ApiObject, Change, ChangeList, NoChange, ObjectKind, ReferenceList, WriteResult } from '../../api/types';
+import { type FixtureObjects, findReferences } from '../../fixtures/references';
 import type { FixtureRoute } from '../../fixtures/transport';
+import { storedBudgets } from '../budgets/fixtures';
+import { suiteObjects } from '../evals/fixtures.data';
+import { experiments } from '../experiments/fixtures.page';
+import { familyData } from '../families/fixtures';
+import { judgeObjects } from '../judges/fixtures';
 import type { PrivacyCheck } from './registry';
 
 const HOUR = 3600e3;
@@ -75,6 +81,10 @@ const SEEDS: [ObjectKind, string, unknown][] = [
       ] },
       { vendors: [{ vendor: 'fake-c', vendor_model: 'c-mid-1', price: { input: 0.2, output: 0.8, cache_read: 0.05 } }] },
     ],
+  }],
+  // An included price: the operator's plan pays for its calls on fake-c, so each costs $0 unless fake-c reports a cost.
+  ['model', 'included-1', {
+    types: ['chat'], route: [{ vendors: [{ vendor: 'fake-c', vendor_model: 'c-included', price: { included: true } }] }],
   }],
   // fake-a takes its prices from the catalog's fake-a offers (src/screens/catalog/fixtures.ts).
   ['vendor', 'fake-a', {
@@ -439,3 +449,34 @@ fixtures.push(
     },
   },
 );
+
+// ---- Where used. referenceObjects are the objects the demo's where-used reads: the registry store as it is now,
+// and the budgets, families, judges, suites and experiments of their own screens' fixtures as seeded.
+function referenceObjects(): FixtureObjects {
+  const objs: FixtureObjects = new Map();
+  const add = (kind: string, name: string, spec: unknown) => {
+    if (!objs.has(kind)) objs.set(kind, new Map());
+    objs.get(kind)!.set(name, spec);
+  };
+  for (const s of store.values()) add(s.kind, s.name, s.spec);
+  for (const [name, b] of Object.entries(storedBudgets())) add('budget', name, b.spec);
+  for (const f of familyData().objects) add('family', f.name, f.spec);
+  for (const j of judgeObjects) add('judge', j.name, j.spec);
+  for (const s of suiteObjects) add('suite', s.name, s.spec);
+  for (const [name, e] of Object.entries(experiments)) add('experiment', name, e.detail.spec);
+  return objs;
+}
+
+fixtures.push({
+  method: 'GET',
+  path: /^\/admin\/v1\/objects\/([a-z_]+)\/([^/]+)\/references$/,
+  reply: (_req, m) => {
+    const kind = m![1];
+    const name = decodeURIComponent(m![2]);
+    const objs = referenceObjects();
+    // As the server: an object that does not exist is not_found, and the settings object always exists. A kind
+    // the demo holds no objects of answers what names it.
+    if (kind !== 'settings' && objs.has(kind) && !objs.get(kind)!.has(name)) return notFound(`${kind} ${name}`);
+    return { body: { references: findReferences(objs, kind, name) } satisfies ReferenceList };
+  },
+});

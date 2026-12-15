@@ -1,0 +1,138 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+import { describe, expect, it } from 'vitest';
+import { render, screen, within } from '@testing-library/react';
+import type { FixtureRoute } from '../../fixtures/transport';
+import { money } from '../../lib/format';
+import { renderWithApp } from '../../test/render';
+import { fixtures } from './fixtures';
+import { runs } from './fixtures.data';
+import { runTested } from './fixtures.tested';
+import { TestedCard } from './RunTested';
+import { casesWords, NOT_RECORDED, passWords } from './tested';
+
+const at = (hash: string, routes: FixtureRoute[] = []) => renderWithApp({ hash, routes: [...routes, ...fixtures] });
+const card = () => screen.findByRole('region', { name: 'What was tested' });
+
+describe('a run: what was tested', () => {
+  it('names the operation, the data, who started the run and what it cost', async () => {
+    at('#/evals/runs/run-q3');
+    const c = await card();
+    expect(screen.getByRole('heading', { name: 'What was tested', level: 2 }).nextElementSibling).toBe(c);
+    expect(within(c).getByRole('link', { name: 'support.reply' }).getAttribute('href')).toBe('#/operations/support.reply');
+    expect(within(c).getByRole('link', { name: 'support-gold' }).getAttribute('href')).toBe('#/datasets/support-gold');
+    expect(within(c).getByText(casesWords(runTested['run-q3']))).toBeTruthy();
+    expect(within(c).getByText(/^by ana@example\.com, /)).toBeTruthy();
+    const r = runs['run-q3'];
+    expect(within(c).getByText(`${money(r.spent_usd)} of ${money(r.cap_usd)}`)).toBeTruthy();
+  });
+
+  it('shows what each side ran, marks the rows that differ and says the level sent', async () => {
+    at('#/evals/runs/run-q3');
+    const table = await screen.findByRole('table', { name: 'What each side ran' });
+    expect([...table.querySelectorAll('thead th')].map((th) => th.textContent)).toEqual(['Baselinevariant:default', 'Candidatevariant:concise']);
+    // On a phone a side's name wraps after its colon, never inside a word.
+    expect(table.querySelector('thead th b')!.innerHTML).toBe('variant:<wbr>default');
+    const rowOf = (label: string) => within(table).getByRole('rowheader', { name: new RegExp(`^${label}`) }).closest('tr') as HTMLElement;
+    expect(rowOf('Model').className).toBe('dif');
+    expect(within(rowOf('Model')).getByText('differs')).toBeTruthy();
+    expect(within(rowOf('Model')).getByRole('link', { name: 'large-1' }).getAttribute('href')).toBe('#/models/large-1');
+    expect(within(rowOf('Thinking')).getByText('sent as High')).toBeTruthy();
+    expect(within(rowOf('Prompt')).getByText('the production label')).toBeTruthy();
+    expect(within(rowOf('Max output tokens')).queryByText('differs')).toBeNull();
+    expect(within(table).queryByRole('rowheader', { name: /^Temperature/ })).toBeNull();
+  });
+
+  it('says a side the run did not record is not recorded', async () => {
+    at('#/evals/runs/run-q2');
+    const table = await screen.findByRole('table', { name: 'What each side ran' });
+    expect(within(table).getAllByText(NOT_RECORDED)).toHaveLength(2);
+    expect(within(table).queryByRole('rowheader', { name: /^Model/ })).toBeNull();
+  });
+
+  it('says what a side could not resolve, in its own column', async () => {
+    const t = runTested['run-q3'];
+    const broken = { ...t, sides: [t.sides[0], { ...t.sides[1], ran: { source: 'gateway' as const, error: 'operation support.reply has no variant concise' } }] };
+    at('#/evals/runs/run-q3', [{ method: 'GET', path: '/admin/v1/eval/runs/run-q3', reply: () => ({ body: { ...runs['run-q3'], tested: broken } }) }]);
+    const table = await screen.findByRole('table', { name: 'What each side ran' });
+    const cell = within(table).getByText('Could not be resolved when the run started: operation support.reply has no variant concise').closest('td')!;
+    expect(cell.getAttribute('rowspan')).toBe(String(table.querySelectorAll('tbody tr').length));
+    expect(within(table).queryByText('differs')).toBeNull();
+  });
+
+  it('lists each check in words with its kind, and whether a judge counts', async () => {
+    at('#/evals/runs/run-q3');
+    const list = await screen.findByRole('list', { name: 'Checks on every case' });
+    const [format, helpful] = [...list.children] as HTMLElement[];
+    expect(within(format).getByText('The answer matches "^GOOD"')).toBeTruthy();
+    expect(within(format).getByText('Code', { selector: '.pill' })).toBeTruthy();
+    expect(within(helpful).getByText('Judge', { selector: '.pill' })).toBeTruthy();
+    const line = helpful.querySelector('.rt-judge') as HTMLElement;
+    expect(line.textContent).toBe('Judge helpful v2 on judge-1, not trusted yet: its scores do not count');
+    expect(within(line).getByRole('link', { name: 'helpful' }).getAttribute('href')).toBe('#/judges/helpful');
+  });
+
+  it('says the bar to pass', async () => {
+    at('#/evals/runs/run-q3');
+    const bar = (await card()).querySelector('.rt-bar') as HTMLElement;
+    expect(bar.textContent).toBe(`To pass: ${passWords(runTested['run-q3']).join(' ')}`);
+  });
+
+  it('keeps the facts line on a run with nothing on what it tested', async () => {
+    at('#/evals/runs/run-q1');
+    expect(await screen.findByText('split dev')).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'What was tested' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'What was tested' })).toBeNull();
+  });
+
+  it('keeps the imported-run line and says where its answers came from', async () => {
+    at('#/evals/runs/run-imp-1');
+    await card();
+    expect(screen.getByText(/^Imported from promptfoo \(eval-demo-0001\)/)).toBeTruthy();
+    expect(screen.getAllByText('From the answers recorded on each case')).toHaveLength(2);
+    expect(screen.getByText('No checks: the run has no suite.')).toBeTruthy();
+  });
+
+  it('links a prompt whose name has a slash to its own page', async () => {
+    at('#/evals/runs/run-q3');
+    const table = await screen.findByRole('table', { name: 'What each side ran' });
+    const row = within(table).getByRole('rowheader', { name: /^Prompt/ }).closest('tr') as HTMLElement;
+    const links = within(row).getAllByRole('link', { name: 'support/reply-system' });
+    expect(links.map((a) => a.getAttribute('href'))).toEqual(['#/prompts/support%2Freply-system', '#/prompts/support%2Freply-system']);
+    expect(within(row).getByText('v1')).toBeTruthy();
+  });
+
+  it('links the run a side recorded its answers in, and names the runner of a side', async () => {
+    const t = runTested['run-q3'];
+    const sides = [
+      { ...t.sides[0], kind: 'recorded' as const, ran: { source: 'recorded' as const, recorded_run: 'run-q1' } },
+      { ...t.sides[1], kind: 'runner' as const, ran: { source: 'runner' as const, runner: 'local', model: 'small-1' } },
+    ];
+    at('#/evals/runs/run-q3', [{ method: 'GET', path: '/admin/v1/eval/runs/run-q3', reply: () => ({ body: { ...runs['run-q3'], tested: { ...t, sides } } }) }]);
+    const table = await screen.findByRole('table', { name: 'What each side ran' });
+    expect(within(table).getByRole('link', { name: 'run-q1' }).getAttribute('href')).toBe('#/evals/runs/run-q1');
+    const runner = within(table).getByText('local').closest('td')!;
+    expect(runner.textContent).toBe('Runs local with small-1');
+    expect(within(runner).getByRole('link', { name: 'small-1' }).getAttribute('href')).toBe('#/models/small-1');
+    expect(within(table).queryByRole('rowheader')).toBeNull();
+  });
+
+  it('draws the card alone with no run facts, as the start preview does, and no role over a lone side', () => {
+    const t = runTested['run-q3'];
+    render(<TestedCard tested={{ ...t, subject: 'trace', sides: [t.sides[0]] }} />);
+    const c = screen.getByRole('region', { name: 'What was tested' });
+    expect([...c.querySelectorAll('.rt-props dt')].map((d) => d.textContent)).toEqual(['Operation', 'Each case', 'Dataset']);
+    expect(within(c).getByText('A whole trace')).toBeTruthy();
+    expect(c.querySelector('thead th')!.textContent).toBe('variant:default');
+    expect(within(c).queryByText('differs')).toBeNull();
+  });
+
+  it('keeps the facts line and the imported-run line when the server answers nothing on what an import tested', async () => {
+    at('#/evals/runs/run-imp-1', [{ method: 'GET', path: '/admin/v1/eval/runs/run-imp-1', reply: () => ({ body: runs['run-imp-1'] }) }]);
+    expect(await screen.findByText(/^Imported from promptfoo \(eval-demo-0001\)/)).toBeTruthy();
+    expect(screen.getByText('split dev')).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'What was tested' })).toBeNull();
+    expect(screen.queryByText('From the answers recorded on each case')).toBeNull();
+  });
+});

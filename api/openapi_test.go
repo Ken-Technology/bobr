@@ -97,6 +97,8 @@ var routes = []struct{ method, path, role string }{
 	{"POST", "/admin/v1/budget-preview", "read"},
 	{"GET", "/admin/v1/budget-check", "call"},
 	{"GET", "/admin/v1/budget-alerts", "read"},
+	{"GET", "/admin/v1/quotas", "read"},
+	{"PUT", "/admin/v1/quotas", "admin"},
 	{"GET", "/admin/v1/capacity", "read"},
 	{"POST", "/admin/v1/capacity/reset", "admin"},
 	{"POST", "/admin/v1/capacity/release", "admin"},
@@ -129,6 +131,7 @@ var routes = []struct{ method, path, role string }{
 
 	// prompts:
 	{"GET", "/admin/v1/prompts", "read"},
+	{"GET", "/admin/v1/prompt-variables", "read"},
 	{"GET", "/admin/v1/prompts/{name}", "read"},
 	{"GET", "/admin/v1/prompts/{name}/versions", "read"},
 	{"GET", "/admin/v1/prompts/{name}/diff", "read"},
@@ -245,6 +248,7 @@ var routes = []struct{ method, path, role string }{
 	// inbox:
 	{"GET", "/admin/v1/inbox", "read"},
 	{"POST", "/admin/v1/inbox/dismiss", "change"},
+	{"POST", "/admin/v1/inbox/act", "change"},
 
 	// adapters:
 	{"POST", "/v1/evaluations", "call"},
@@ -367,6 +371,8 @@ var coreSchemas = map[string]any{
 	"BudgetSpec":          core.BudgetSpec{},
 	"BudgetExemption":     core.BudgetExemption{},
 	"BudgetSwitch":        core.BudgetSwitch{},
+	"Quota":               core.Quota{},
+	"QuotaRequest":        core.QuotaRequest{},
 	"BudgetBucket":        core.BudgetBucket{},
 	"BudgetStatus":        core.BudgetStatus{},
 	"BudgetBounds":        core.BudgetBounds{},
@@ -424,7 +430,7 @@ var coreSchemas = map[string]any{
 	"EvalRun": core.EvalRun{}, "RunSpecs": core.RunSpecs{}, "RunJudge": core.RunJudge{}, "EvalResult": core.EvalResult{},
 	"Score": core.Score{}, "RunSummary": core.RunSummary{}, "CandidateSummary": core.CandidateSummary{},
 	"CandidateRan": core.CandidateRan{}, "RunVerdict": core.RunVerdict{}, "VerdictReason": core.VerdictReason{},
-	"RunTested": core.RunTested{}, "RunCheck": core.RunCheck{}, "RunSide": core.RunSide{},
+	"RunTested": core.RunTested{}, "RunCheck": core.RunCheck{}, "RunSide": core.RunSide{}, "EvalRunPreview": core.EvalRunPreview{},
 	"PairedDiff": core.PairedDiff{}, "Flip": core.Flip{}, "PairwiseSummary": core.PairwiseSummary{}, "Funnel": core.Funnel{},
 	"RunCheckResults": core.RunCheckResults{}, "RunCheckRow": core.RunCheckRow{}, "RunCheckSide": core.RunCheckSide{},
 	"RunCasePage": core.RunCasePage{}, "RunCaseCounts": core.RunCaseCounts{}, "RunCaseRow": core.RunCaseRow{},
@@ -862,8 +868,8 @@ func callRoute(op *openapi3.Operation) bool {
 
 // TestOpenAPIDryRun checks that every audited write (a route that takes
 // X-Bobr-Reason) has a dry run, that no other route but the A/B and prompt
-// archive imports has one, and that the writes that are not config changes take
-// neither.
+// archive imports and the eval run start has one, and that the writes that are
+// not config changes take neither.
 func TestOpenAPIDryRun(t *testing.T) {
 	doc := loadDoc(t)
 	// Writes that take a reason but change no config, so they have no dry run.
@@ -877,6 +883,8 @@ func TestOpenAPIDryRun(t *testing.T) {
 		"POST /admin/v1/ab/archive/import": true,
 		// the prompt archive: it appends to the archive, which is not the registry.
 		"POST /admin/v1/prompts/archive/import": true,
+		// an eval run: not config; a preview shows what the run would test and run before it spends anything.
+		"POST /admin/v1/eval/runs": true,
 	}
 	audited := 0
 	for path, item := range doc.Paths.Map() {
@@ -899,7 +907,7 @@ func TestOpenAPIDryRun(t *testing.T) {
 	// rotate.
 	// The catalog's: sync, the source write, import, review accept and reject, family move and revert.
 	// The cache's: purge and calibrate.
-	// The budgets': recount, capacity reset, hold release, bills import.
+	// The budgets': recount, capacity reset, hold release, bills import, the quotas put.
 	// The A/B workstream's: experiment start, ramp, stop, conclude and replay, variant add, set and remove.
 	// The prompts': label put and delete, push, and the operation prompt bind.
 	// The tenancy's: the tenant key put, patch and delete, the pick put and delete.
@@ -907,8 +915,9 @@ func TestOpenAPIDryRun(t *testing.T) {
 	// The evals': dataset put and delete, cases put and delete, cases from calls, dataset revert.
 	// The observability workstream's: the trace delete, cases from traces.
 	// The upstream workstream's: models added from a vendor's list (its note is optional, but the header is listed).
-	if audited != 55 {
-		t.Errorf("%d routes take %s, want 55", audited, core.HeaderReason)
+	// The inbox's: act (its note is optional, but the header is listed).
+	if audited != 57 {
+		t.Errorf("%d routes take %s, want 57", audited, core.HeaderReason)
 	}
 	for _, key := range []string{"POST /admin/v1/projects", "POST /v1/ledger/calls", "POST /admin/v1/ledger/import",
 		"POST /admin/v1/budgets/{name}/recount"} {
