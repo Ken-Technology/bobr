@@ -25,8 +25,8 @@ const maxDismiss = 200
 // in the wrong state core.ErrConflict, each naming the id, and then nothing changes. A restored item has no
 // resolver.
 //
-// The writes are up to three store calls (the moves, the frozen copies, the deletes); the moves are one
-// transaction, the others are not. A database error part way through leaves the ids written before it changed.
+// The writes are several store calls: the moves of stored rows (one transaction), one per frozen copy, the copies'
+// timestamp, and the deletes. A database error part way through leaves the ids written before it changed.
 func (s *Service) Dismiss(ctx context.Context, project string, ids []string, undo bool, by string) ([]core.InboxItem, error) {
 	if len(ids) == 0 || len(ids) > maxDismiss {
 		return nil, core.Errorf(core.ErrInvalid, "ids must list 1 to 200 item ids")

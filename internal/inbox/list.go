@@ -44,7 +44,7 @@ type Page struct {
 const (
 	defaultLimit = 50
 	maxLimit     = 500
-	storedCap    = 1000 // the newest stored items of one state a list reads
+	storedCap    = 1000 // the most rows one store read answers: the newest stored items of one state a list reads
 	autoWindow   = 7 * 24 * time.Hour
 )
 
@@ -56,6 +56,8 @@ const (
 //     derived items exist; every other state lists stored rows only);
 //  4. sort newest first (UpdatedAt; a derived item's is its CreatedAt), then by id;
 //  5. cut the page at the cursor's offset, and run the enrichers on the page's items.
+//
+// The counts cover the whole project, whatever the filters.
 func (s *Service) List(ctx context.Context, project string, q ListQuery) (Page, error) {
 	state := cmp.Or(q.State, core.InboxOpen)
 	if !slices.Contains(core.InboxStates, state) {
@@ -120,7 +122,8 @@ func (s *Service) List(ctx context.Context, project string, q ListQuery) (Page, 
 	return page, nil
 }
 
-// undismissed answers the derived items whose key has no stored row, presented.
+// undismissed answers the derived items whose key has no stored row, presented. It reads the rows of their keys
+// storedCap keys at a time: each key has at most one row, so no read is cut short.
 func (s *Service) undismissed(ctx context.Context, project string, derived []core.InboxItem) ([]core.InboxItem, error) {
 	if len(derived) == 0 {
 		return nil, nil
@@ -129,13 +132,15 @@ func (s *Service) undismissed(ctx context.Context, project string, derived []cor
 	for _, it := range derived {
 		keys = append(keys, it.ID)
 	}
-	rows, err := s.d.Store.ListInboxItems(ctx, core.InboxQuery{Project: project, Keys: keys})
-	if err != nil {
-		return nil, err
-	}
-	hidden := make(map[string]bool, len(rows))
-	for _, r := range rows {
-		hidden[r.ID] = true
+	hidden := map[string]bool{}
+	for chunk := range slices.Chunk(keys, storedCap) {
+		rows, err := s.d.Store.ListInboxItems(ctx, core.InboxQuery{Project: project, Keys: chunk})
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range rows {
+			hidden[r.ID] = true
+		}
 	}
 	live := make([]core.InboxItem, 0, len(derived))
 	for _, it := range derived {

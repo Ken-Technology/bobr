@@ -6,6 +6,7 @@ package inbox
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"sync"
 	"testing"
@@ -173,6 +174,31 @@ func TestService(t *testing.T) {
 	}
 	if page, _ = s.List(ctx, "demo", ListQuery{Since: clk.Now().Add(-30 * time.Minute)}); !slices.Equal(itemIDs(page.Items), []string{price.ID}) {
 		t.Fatalf("since: %v", itemIDs(page.Items)) // the episode was created an hour ago; the price item was updated now
+	}
+}
+
+// A list hides every derived item whose key has a stored row, even when more of them have one than one store read
+// answers.
+func TestListHidesManyDismissed(t *testing.T) {
+	st := testdb.Store(t)
+	ctx := context.Background()
+	clk := &testClock{now: time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)}
+	s := New(Deps{Store: st, Clock: clk})
+	items := make([]core.InboxItem, 0, storedCap+1)
+	for i := range storedCap + 1 {
+		it := core.InboxItem{ID: fmt.Sprintf("alert:slow:all:%d", i), Kind: core.InboxAlert, Title: "Alert slow is firing.",
+			CreatedAt: clk.Now().Add(-time.Duration(i) * time.Minute)}
+		items = append(items, it)
+		it.State = core.InboxDismissed
+		if _, _, err := st.AddInboxItem(ctx, "demo", it); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.Register(core.InboxAlert, func(context.Context, string, time.Time) ([]core.InboxItem, error) { return items, nil })
+
+	page, err := s.List(ctx, "demo", ListQuery{})
+	if err != nil || len(page.Items) != 0 || page.Counts.Open != 0 || page.Counts.Dismissed != storedCap+1 {
+		t.Fatalf("list: %v %+v %v", itemIDs(page.Items), page.Counts, err)
 	}
 }
 
