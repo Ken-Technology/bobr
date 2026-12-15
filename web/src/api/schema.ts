@@ -1630,7 +1630,8 @@ export interface paths {
          * Start an eval run
          * @description Every call the run makes goes through the gateway with the run's id as
          *     its run tag, under the project's test spend caps. A run is not a
-         *     config change: this takes no `X-Bobr-Reason` and has no dry run.
+         *     config change: this takes no `X-Bobr-Reason`. With `dry_run=true` it
+         *     answers what the run would be, with 200, and starts nothing.
          */
         post: operations["startRun"];
         delete?: never;
@@ -13018,6 +13019,17 @@ export interface components {
             calls?: components["schemas"]["RunCalls"] | null;
             parent?: string;
         };
+        /**
+         * @description What starting a run would do, answered by `POST /admin/v1/eval/runs?dry_run=true`: the run as it
+         *     would start (not stored, `id` empty), what it would test with `cases` the cases it would score (on
+         *     the run's split, at most its sample, 0 for a run that reads calls), and `items`, the cases times the
+         *     candidates times the repeats.
+         */
+        EvalRunPreview: {
+            run: components["schemas"]["EvalRun"];
+            tested: components["schemas"]["RunTested"];
+            items: number;
+        };
         /** @description The calls a backfill or online run scores. */
         RunCalls: {
             /** Format: date-time */
@@ -19720,7 +19732,16 @@ export interface operations {
     };
     startRun: {
         parameters: {
-            query?: never;
+            query?: {
+                /**
+                 * @description true answers a preview of the run - its candidates with what each
+                 *     would run, what it would test, how many cases and items, its cap,
+                 *     and whether the day's test cap would pause it - and writes nothing:
+                 *     no run, no spend. It refuses what a start refuses, with the same
+                 *     errors.
+                 */
+                dry_run?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -19731,6 +19752,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description A preview (`dry_run=true`) - nothing was started. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvalRunPreview"];
+                };
+            };
             /** @description The run, as started. */
             201: {
                 headers: {

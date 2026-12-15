@@ -3737,8 +3737,21 @@ paths:
       description: |
         Every call the run makes goes through the gateway with the run's id as
         its run tag, under the project's test spend caps. A run is not a
-        config change: this takes no `X-Bobr-Reason` and has no dry run.
+        config change: this takes no `X-Bobr-Reason`. With `dry_run=true` it
+        answers what the run would be, with 200, and starts nothing.
       x-bobr-role: change
+      parameters:
+        - name: dry_run
+          in: query
+          description: |
+            true answers a preview of the run - its candidates with what each
+            would run, what it would test, how many cases and items, its cap,
+            and whether the day's test cap would pause it - and writes nothing:
+            no run, no spend. It refuses what a start refuses, with the same
+            errors.
+          schema:
+            type: boolean
+            default: false
       requestBody:
         required: true
         content:
@@ -3746,6 +3759,12 @@ paths:
             schema:
               $ref: "#/components/schemas/StartRun"
       responses:
+        "200":
+          description: A preview (`dry_run=true`) - nothing was started.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EvalRunPreview"
         "201":
           description: The run, as started.
           content:
@@ -24544,6 +24563,21 @@ components:
             - type: "null"
         parent:
           type: string
+    EvalRunPreview:
+      type: object
+      description: |
+        What starting a run would do, answered by `POST /admin/v1/eval/runs?dry_run=true`: the run as it
+        would start (not stored, `id` empty), what it would test with `cases` the cases it would score (on
+        the run's split, at most its sample, 0 for a run that reads calls), and `items`, the cases times the
+        candidates times the repeats.
+      required: [run, tested, items]
+      properties:
+        run:
+          $ref: "#/components/schemas/EvalRun"
+        tested:
+          $ref: "#/components/schemas/RunTested"
+        items:
+          type: integer
     RunCalls:
       type: object
       description: The calls a backfill or online run scores.

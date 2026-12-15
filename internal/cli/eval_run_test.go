@@ -28,7 +28,7 @@ import (
 
 // evals runs: eval start and eval stop post without being Write commands.
 func init() {
-	contractNotAudited["eval start"] = "an eval run is not registry config: the run routes have no dry run and write no change row"
+	contractNotAudited["eval start"] = "an eval run is not registry config: it writes no change row, takes no reason, and its own --dry-run previews the run"
 	contractNotAudited["eval stop"] = "stops an eval run; a run is not registry config and has no dry run"
 	contractNotAudited["eval rescore"] = "starts a rescore run; a run is not registry config and has no dry run"
 }
@@ -100,6 +100,22 @@ func TestEvalRunCommand(t *testing.T) {
 	}
 	if list := srv.MustCLI(t, "eval", "list"); !strings.Contains(list, run.ID) || !strings.Contains(list, "1.000") {
 		t.Errorf("eval list printed %q", list)
+	}
+}
+
+// TestEvalStartDryRunCommand: bobr eval start --dry-run against a server prints how much the run would run and what it
+// would test, and starts nothing.
+func TestEvalStartDryRunCommand(t *testing.T) {
+	e := evaltest.Start(t)
+	e.Dataset(t, "gold", "support.reply", evaltest.Cases(3)...)
+	e.Suite(t, "smoke", "gold", core.ScorerSpec{Name: "good", Type: core.ScorerRegex, Pattern: "^GOOD"})
+	out := e.Srv.MustCLI(t, "eval", "start", "--suite", "smoke", "--candidate", "stable", "--dry-run")
+	if !strings.HasPrefix(out, "would run 3 cases x 1 candidate x 1 repeat = 3 items, cap $") ||
+		!strings.Contains(out, "small-1") || !strings.HasSuffix(out, "nothing was started\n") {
+		t.Errorf("eval start --dry-run printed %q", out)
+	}
+	if list := e.Srv.MustCLI(t, "eval", "list", "--json"); strings.Contains(list, `"id"`) {
+		t.Errorf("after a dry run, eval list printed %s, want no run", list)
 	}
 }
 
