@@ -859,3 +859,102 @@ func TestFactsPriceOldKeys(t *testing.T) {
 		})
 	}
 }
+
+// A price a person dismissed comes back only after another price of that model at that vendor is applied: prices
+// applied after the dismissal at another vendor of the model, or for another model at the vendor, leave it dismissed.
+func TestFactsPriceDismissedOtherApplied(t *testing.T) {
+	e := factsEnv(t)
+	ctx := context.Background()
+	factsRule(t, e, "ask")
+	factsPut(t, e, core.KindVendor, "fake-b", `{"adapter":"openai","base_url":"http://127.0.0.1:9/v1",`+
+		`"catalog":{"provider":"demo-b","list":"off"},"upstream":{"price_change":"auto"}}`)
+	factsPut(t, e, core.KindModel, "swift-3", factsTwoVendors)
+	factsFile(t, e, "demo-v4.yaml") // fake-a 2.4, asks; fake-b 3, its bill
+	factsRunOK(t, e)
+	first := factsItems(t, e)
+	if len(first) != 1 || first[0].Vendor != "fake-a" || first[0].State != core.InboxOpen {
+		t.Fatalf("items %+v, want one open for fake-a", first)
+	}
+	factsMove(t, e, first[0].ID, core.InboxOpen, core.InboxDismissed)
+
+	factsWriteFile(t, e, factsCutB(t)) // fake-b 2.7, applied
+	factsRunOK(t, e)
+	factsFile(t, e, "demo-v3.yaml") // fake-a 3, its bill; fake-b 3, applied
+	factsRunOK(t, e)
+	e.clock.Add(time.Second)
+	if _, _, err := e.st.AddInboxItem(ctx, "demo", core.InboxItem{ID: "price_change:swift-2:fake-a:0123456789ab",
+		Kind: core.InboxPriceChange, State: core.InboxAutoApplied, Title: "fake-a lowered the price of swift-2.",
+		Subject: core.InboxRef{Kind: "model", Name: "swift-2"}, Vendor: "fake-a", Model: "swift-2", CreatedAt: e.clock.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	factsFile(t, e, "demo-v4.yaml") // fake-a 2.4 again
+	factsRunOK(t, e)
+
+	byPair := map[string][]core.InboxItem{}
+	for _, it := range factsItems(t, e) {
+		byPair[it.Model+"/"+it.Vendor] = append(byPair[it.Model+"/"+it.Vendor], it)
+	}
+	if a := byPair["swift-3/fake-a"]; len(a) != 1 || a[0].ID != first[0].ID || a[0].State != core.InboxDismissed ||
+		a[0].ResolvedBy != "ana@example.com" {
+		t.Errorf("fake-a's items %+v, want the one, still dismissed by ana", a)
+	}
+	if b := byPair["swift-3/fake-b"]; len(b) != 2 || b[0].State != core.InboxAutoApplied || b[1].State != core.InboxAutoApplied {
+		t.Errorf("fake-b's items %+v, want 2.7 and 3, both applied automatically", b)
+	}
+	m, _ := factsModel(t, e, "swift-3")
+	bill := m.Price
+	if p := m.Route[0].Vendors[0].Price; p != nil {
+		bill = *p
+	}
+	if bill.Input != 3 {
+		t.Errorf("fake-a bills %v, want 3: the dismissed price is not applied", bill.Input)
+	}
+}
+
+// Under ask, a price a person applied is not asked about again while it is the price applied last. Once a person
+// applies another price, the first price coming back asks again, in an item of its own; both applied items stay.
+func TestFactsPriceAppliedReturnsAsk(t *testing.T) {
+	e := factsEnv(t)
+	factsRule(t, e, "ask")
+	factsPut(t, e, core.KindModel, "swift-3", factsSwift3(factsCatalogPrice))
+	factsFile(t, e, "demo-v4.yaml")
+	factsRunOK(t, e)
+	first := factsItems(t, e)
+	if len(first) != 1 || first[0].State != core.InboxOpen {
+		t.Fatalf("items %+v, want one open", first)
+	}
+	factsPut(t, e, core.KindModel, "swift-3", factsSwift3(factsAt("2.4"))) // Apply price, as the inbox writes it
+	factsMove(t, e, first[0].ID, core.InboxOpen, core.InboxApplied)
+	factsAgain(t, e, "demo-v4.yaml", 1)
+
+	factsFile(t, e, "demo-v3.yaml") // back to 3: asks, and a person applies it
+	factsRunOK(t, e)
+	items := factsItems(t, e)
+	if len(items) != 2 || items[0].State != core.InboxOpen || items[0].PriceAfter == nil || items[0].PriceAfter.Input != 3 {
+		t.Fatalf("items %+v, want an open item for 3 first", items)
+	}
+	second := items[0]
+	factsPut(t, e, core.KindModel, "swift-3", factsSwift3(factsCatalogPrice))
+	factsMove(t, e, second.ID, core.InboxOpen, core.InboxApplied)
+
+	factsFile(t, e, "demo-v4.yaml") // 2.4 comes back after 3 was applied
+	factsRunOK(t, e)
+	factsAgain(t, e, "demo-v4.yaml", 2) // read again: nothing more
+	items = factsItems(t, e)
+	if len(items) != 3 {
+		t.Fatalf("items %+v, want 3: 2.4 again, then the two applied", items)
+	}
+	again := items[0]
+	if again.State != core.InboxOpen || again.ID == first[0].ID || again.PriceBefore == nil || again.PriceBefore.Input != 3 ||
+		again.PriceAfter == nil || again.PriceAfter.Input != 2.4 {
+		t.Errorf("the returning price's item %+v, want open, 3 -> 2.4, under a key of its own", again)
+	}
+	for _, it := range items[1:] {
+		if it.State != core.InboxApplied || it.ResolvedBy != "ana@example.com" || (it.ID != first[0].ID && it.ID != second.ID) {
+			t.Errorf("item %+v, want the earlier items as they were, applied by ana", it)
+		}
+	}
+	if m, _ := factsModel(t, e, "swift-3"); m.Price.Input != 3 {
+		t.Errorf("swift-3 bills %v, want 3 until a person applies 2.4", m.Price.Input)
+	}
+}
