@@ -407,6 +407,64 @@ paths:
         "409":
           $ref: "#/components/responses/Conflict"
 
+  /admin/v1/models/{name}/duplicate:
+    parameters:
+      - $ref: "#/components/parameters/ObjectName"
+    post:
+      operationId: duplicateModel
+      tags: [admin]
+      summary: Add a model copied from another
+      description: |
+        Adds model `to` with this model's route, limits, prices,
+        capabilities, types, family and reserve. Its aliases are not copied.
+        `catalog` sets the new model's catalog identity. `vendor_models` sets
+        the new model's id at each vendor; an entry whose id was this model's
+        own name gets the new name, and any other keeps its id with a warning.
+        A duplicate never overwrites: an existing `to` answers `conflict`.
+        With `dry_run=true`, nothing is written.
+      x-bobr-role: change
+      parameters:
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [to]
+              properties:
+                to:
+                  type: string
+                  description: The new model's name.
+                catalog:
+                  type: string
+                  description: The new model's catalog identity, like "acme/large-1". Left out, the source's.
+                vendor_models:
+                  type: object
+                  description: Vendor name to the new model's id at that vendor. Each vendor must be in the route, and each id not empty.
+                  additionalProperties:
+                    type: string
+      responses:
+        "200":
+          description: The new model and its change; `warnings` holds each id kept and a catalog change to check.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WriteResult"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
   /admin/v1/changes:
     get:
       operationId: listChanges

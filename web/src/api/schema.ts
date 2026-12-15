@@ -211,6 +211,35 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/models/{name}/duplicate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add a model copied from another
+         * @description Adds model `to` with this model's route, limits, prices,
+         *     capabilities, types, family and reserve. Its aliases are not copied.
+         *     `catalog` sets the new model's catalog identity. `vendor_models` sets
+         *     the new model's id at each vendor; an entry whose id was this model's
+         *     own name gets the new name, and any other keeps its id with a warning.
+         *     A duplicate never overwrites: an existing `to` answers `conflict`.
+         *     With `dry_run=true`, nothing is written.
+         */
+        post: operations["duplicateModel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/changes": {
         parameters: {
             query?: never;
@@ -15436,6 +15465,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WriteResult"] | components["schemas"]["NoChange"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    duplicateModel: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header: {
+                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Reason": components["parameters"]["Reason"];
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path: {
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The new model's name. */
+                    to: string;
+                    /** @description The new model's catalog identity, like "acme/large-1". Left out, the source's. */
+                    catalog?: string;
+                    /** @description Vendor name to the new model's id at that vendor. Each vendor must be in the route, and each id not empty. */
+                    vendor_models?: {
+                        [key: string]: string;
+                    };
+                };
+            };
+        };
+        responses: {
+            /** @description The new model and its change; `warnings` holds each id kept and a catalog change to check. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WriteResult"];
                 };
             };
             400: components["responses"]["Invalid"];

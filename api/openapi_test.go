@@ -34,6 +34,7 @@ var routes = []struct{ method, path, role string }{
 	{"DELETE", "/admin/v1/objects/{kind}/{name}", "change"},
 	{"PATCH", "/admin/v1/objects/{kind}/{name}", "change"},
 	{"POST", "/admin/v1/objects/{kind}/{name}/revert", "change"},
+	{"POST", "/admin/v1/models/{name}/duplicate", "change"},
 	{"GET", "/admin/v1/changes", "read"},
 	{"POST", "/admin/v1/changes/{id}/revert", "change"},
 	{"PATCH", "/admin/v1/changes/{id}/origin", "admin"},
@@ -752,6 +753,7 @@ func TestOpenAPIRouteHeaders(t *testing.T) {
 		"DELETE /admin/v1/objects/{kind}/{name}":      {core.HeaderReason, core.HeaderOnBehalf},
 		"PATCH /admin/v1/objects/{kind}/{name}":       {core.HeaderReason, core.HeaderOnBehalf},
 		"POST /admin/v1/objects/{kind}/{name}/revert": {core.HeaderReason, core.HeaderOnBehalf},
+		"POST /admin/v1/models/{name}/duplicate":      {core.HeaderReason, core.HeaderOnBehalf},
 		"POST /admin/v1/changes/{id}/revert":          {core.HeaderReason, core.HeaderOnBehalf},
 		"POST /admin/v1/apply":                        {core.HeaderReason, core.HeaderOnBehalf},
 		"POST /admin/v1/keys":                         {core.HeaderReason, core.HeaderOnBehalf},
@@ -852,8 +854,8 @@ func TestOpenAPIDryRun(t *testing.T) {
 			}
 		}
 	}
-	// Object put, patch, delete and revert, change revert, apply, key create and revoke, secret put and delete,
-	// and the vendor key rotate.
+	// Object put, patch, delete and revert, model duplicate, change revert, apply, key create and revoke, secret put
+	// and delete, and the vendor key rotate.
 	// The catalog's: sync, the source write, import, review accept and reject, family move and revert.
 	// The cache's: purge and calibrate.
 	// The budgets': recount, capacity reset, hold release, bills import.
@@ -863,8 +865,8 @@ func TestOpenAPIDryRun(t *testing.T) {
 	// The batch workstream's: chunk repoll.
 	// The evals': dataset put and delete, cases put and delete, cases from calls, dataset revert.
 	// The observability workstream's: the trace delete, cases from traces.
-	if audited != 50 {
-		t.Errorf("%d routes take %s, want 50", audited, core.HeaderReason)
+	if audited != 51 {
+		t.Errorf("%d routes take %s, want 51", audited, core.HeaderReason)
 	}
 	for _, key := range []string{"POST /admin/v1/projects", "POST /v1/ledger/calls", "POST /admin/v1/ledger/import",
 		"POST /admin/v1/budgets/{name}/recount"} {
