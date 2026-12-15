@@ -78,6 +78,8 @@ describe('suites tab', () => {
     const link = await screen.findByRole('link', { name: 'support-quality' });
     expect(link.getAttribute('href')).toBe('#/evals?suite=support-quality');
     expect(link.className).toContain('mono');
+    // A long name ends in an ellipsis on a phone card: the title keeps it whole.
+    expect(link.getAttribute('title')).toBe('support-quality');
   });
 
   it("shows a suite's last score and interval, linking its run", async () => {
