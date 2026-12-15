@@ -203,7 +203,7 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
             </Card>
             <CatalogFactsCard id={m.catalog} detail={facts} />
           </div>
-          <ModelUsedBy r={r} name={name} />
+          <ModelUsedBy name={name} />
           <div className="rg-gap">
             <Changes kind="model" name={name} title="History" version={o.version} onReverted={r.reload} />
           </div>
