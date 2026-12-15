@@ -43,6 +43,8 @@ var contractArgs = map[string][]string{
 	"refs":   {"model", "small-1"},
 	// catalog show needs an identity, <lab>/<model>.
 	"catalog show": {"acme/swift-2"},
+	// upstream set needs a known kind and rule.
+	"upstream set": {"price_change", "auto"},
 	// model import needs a <lab>/<model> identity and plain vendor names.
 	"model import": {"swift-1", "acme/swift-1", "--tier", "fake-a", "--reason", "test"},
 	// The trace link must hold {trace_id}.
