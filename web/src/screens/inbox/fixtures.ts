@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Invented inbox items for `pnpm demo` and the tests: twelve that need a decision (at least one of most
-// kinds), three bobr applied by itself and one dismissed. Names are the demo registry's.
+// kinds), three bobr applied by itself and one dismissed. Names are the demo registry's. Next to them, what
+// each demo vendor lists, which the vendor page reads and adds models from.
 import type { ApiRequest } from '../../api/client';
+import type { components } from '../../api/schema';
 import type { FixtureRoute } from '../../fixtures/transport';
 import type { InboxItem } from './types';
 
@@ -208,4 +210,100 @@ export function inboxRoutes(seed?: InboxItem[]): FixtureRoute[] {
   ];
 }
 
-export const fixtures: FixtureRoute[] = inboxRoutes();
+type Listed = components['schemas']['VendorListedModel'];
+type AddRequest = components['schemas']['AddVendorModelsRequest'];
+type AddResult = components['schemas']['AddVendorModelsResult'];
+
+// TAKEN is the demo registry's models and families: a new model cannot take one of their names.
+const TAKEN = ['embed-1', 'included-1', 'large-1', 'locked-swift', 'mid-1', 'small-1', 'small-2', 'swift'];
+
+// listedBy is what each demo vendor lists, as the server would answer it: consistent with the demo's routes
+// (fake-a/large-1, large-1-b, ...), their prices, and the open inbox items (fake-a/nimbus-2 new, small-1-1214
+// new at fake-b, large-1's lower price at fake-a, mid-1 retiring).
+function listedBy(now: Date): Record<string, Listed[]> {
+  const l = (id: string, model: string, status: Listed['status'], hours: number, price: Listed['price'] = null, context_window = 0): Listed =>
+    ({ id, model, status, first_seen: ago(now, hours), price, context_window });
+  return {
+    'fake-a': [
+      l('fake-a/embed-1', 'embed-1', 'in_use', 24 * 90, { input: 0.02 }, 8192),
+      l('fake-a/large-0', '', 'gone', 24 * 400),
+      l('fake-a/large-1', 'large-1', 'price_changed', 24 * 90, { input: 2.4, output: 12 }, 200000),
+      l('fake-a/mid-1', 'mid-1', 'retiring', 24 * 200, { input: 0.1113, output: 0.4451 }, 32000),
+      l('fake-a/nimbus-2', '', 'new', 2, { input: 1, output: 4 }, 128000),
+      l('fake-a/small-1', 'small-1', 'in_use', 24 * 60, { input: 0.2, output: 0.8 }, 128000),
+      l('fake-a/small-2', 'small-2', 'in_use', 24 * 60, { input: 0.4, output: 1.6 }, 64000),
+      l('fake-a/small-3', '', 'available', 24 * 40),
+    ],
+    'fake-b': [
+      l('large-1-b', 'large-1', 'in_use', 24 * 90),
+      l('mid-1-b', 'mid-1', 'in_use', 24 * 90),
+      l('small-1-1214', '', 'new', 0.7, { input: 0.2, output: 0.8 }, 128000),
+      l('small-1-b', 'small-1', 'in_use', 24 * 90),
+      l('small-2-b', 'small-2', 'in_use', 24 * 90),
+    ],
+    'fake-c': [
+      l('c-included', 'included-1', 'in_use', 24 * 30),
+      l('c-large-1', 'large-1', 'in_use', 24 * 30),
+      l('c-mid-1', 'mid-1', 'in_use', 24 * 30),
+    ],
+  };
+}
+
+// nameOf is the name the server gives a new model of id at vendor: the name asked for, else the id lower-cased
+// with each byte a name refuses made "-", else "<that>-<vendor>" when it is taken.
+function nameOf(id: string, asked: string | undefined, vendor: string, taken: Set<string>): string | ReturnType<typeof err> {
+  if (asked) return taken.has(asked) ? err(409, 'exists', `a model or a family is named ${asked}: pick another name`) : asked;
+  const name = id.toLowerCase().replace(/[^a-z0-9._-]/g, '-').replace(/^[-._]+/, '');
+  if (!taken.has(name)) return name;
+  if (!taken.has(`${name}-${vendor}`)) return `${name}-${vendor}`;
+  return err(409, 'exists', `models ${name} and ${name}-${vendor} exist: give the new model a name`);
+}
+
+// vendorModelRoutes answers GET and POST /admin/v1/upstream/vendors/<name>/models from one store of its own: a
+// real add turns each id "in_use" by its new model, as the server's next list would, and takes its name.
+export function vendorModelRoutes(now = new Date()): FixtureRoute[] {
+  const store = listedBy(now);
+  const taken = new Set(TAKEN);
+  const path = /^\/admin\/v1\/upstream\/vendors\/([^/]+)\/models$/;
+  return [
+    {
+      method: 'GET', path,
+      reply: (_req, m) => {
+        const vendor = decodeURIComponent(m![1]);
+        const models = store[vendor] ?? [];
+        return { body: { vendor, listed_at: models.length ? ago(now, 0.2) : null, models } };
+      },
+    },
+    {
+      method: 'POST', path,
+      reply: (req, m) => {
+        const vendor = decodeURIComponent(m![1]);
+        const list = store[vendor] ?? [];
+        const wanted = (JSON.parse(req.body ?? '{}') as AddRequest).models ?? [];
+        if (!wanted.length || wanted.length > 50) return err(400, 'invalid', `models holds ${wanted.length} ids; send 1 to 50`);
+        const created: AddResult['created'] = [];
+        for (const e of wanted) {
+          const l = list.find((x) => x.id === e.id && x.status !== 'gone');
+          if (!l) return err(404, 'not_found', `${vendor} does not list ${e.id} now: bobr catalog listings --vendor ${vendor} shows what it lists`);
+          const name = nameOf(e.id, e.name, vendor, taken);
+          if (typeof name !== 'string') return name;
+          if (e.from && !list.some((x) => x.model === e.from)) {
+            return err(400, 'invalid', `model ${e.from} has no route entry at ${vendor}: leave from empty to build the model from the catalog`);
+          }
+          if (created.some((c) => c.name === name)) return err(400, 'invalid', `two of the models would be named ${name}: give one a name`);
+          // A price copied from another model is not confirmed; one from the catalog is, and no price is not.
+          created.push({ name, vendor_model: e.id, price_confirmed: !e.from && l.price !== null });
+        }
+        if (req.query.get('dry_run') !== 'true') {
+          for (const c of created) {
+            Object.assign(list.find((x) => x.id === c.vendor_model)!, { model: c.name, status: 'in_use' });
+            taken.add(c.name);
+          }
+        }
+        return { body: { created, changes: [] } satisfies AddResult };
+      },
+    },
+  ];
+}
+
+export const fixtures: FixtureRoute[] = [...inboxRoutes(), ...vendorModelRoutes()];
