@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/fakevendor"
 	"github.com/Ken-Technology/bobr/internal/server/servertest"
 )
 
@@ -68,3 +69,63 @@ func TestWriteWithoutNote(t *testing.T) {
 var longNote = strings.Repeat("a", 1001)
 
 const tooLongNote = core.HeaderReason + " must be at most 1000 bytes of valid UTF-8, with no control characters"
+
+// TestNoteOptionalEndToEnd: with no note, bobr op set writes and audit list shows "-" in its NOTE column; --reason
+// still works as the older name of --note; and the MCP tool op_set, called with neither note nor reason, writes.
+func TestNoteOptionalEndToEnd(t *testing.T) {
+	srv := servertest.Start(t)
+	srv.RegisterSlice(t, fakevendor.Start(t), nil)
+	srv.MustCLI(t, "model", "add", "small-2", "--tier", "fake-a", "--price-input", "1", "--price-output", "2")
+
+	srv.MustCLI(t, "op", "set", "support.reply", "--model", "small-2")
+	if c := mcpNewestChange(t, srv, core.KindOperation, "support.reply"); c.Reason != "" || c.Version != 2 {
+		t.Fatalf("op set with no note: change %+v, want version 2 with no note", c)
+	}
+	out := srv.MustCLI(t, "audit", "list", "--kind", "operation", "--name", "support.reply")
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	if len(lines) != 3 || !strings.HasSuffix(lines[0], "NOTE") || !strings.HasSuffix(lines[1], "admin  -") {
+		t.Fatalf("audit list after op set with no note:\n%s", out)
+	}
+
+	srv.MustCLI(t, "op", "set", "support.reply", "--model", "small-1", "--reason", "old flag")
+	if c := mcpNewestChange(t, srv, core.KindOperation, "support.reply"); c.Reason != "old flag" || c.Version != 3 {
+		t.Fatalf("op set --reason: change %+v, want version 3 with the note old flag", c)
+	}
+
+	res := mcpTool(t, srv, "op_set", map[string]any{"name": "support.reply", "model": "small-2"})
+	if res["isError"] == true {
+		t.Fatalf("op_set with no note: %s", mcpText(res))
+	}
+	if c := mcpNewestChange(t, srv, core.KindOperation, "support.reply"); c.Reason != "" || c.Version != 4 {
+		t.Fatalf("op_set with no note: change %+v, want version 4 with no note", c)
+	}
+}
+
+// TestNoteOptionalKeepsOnBehalfOf: the note is the only thing that became optional. A change key's write with no
+// note still needs X-Bobr-On-Behalf-Of, dry run or not, and is refused before anything is written; with it, the
+// write is made, with an empty note and the person or issue it is for.
+func TestNoteOptionalKeepsOnBehalfOf(t *testing.T) {
+	srv := servertest.Start(t)
+	key, _ := rolesNewKey(t, srv, "changer", core.RoleChange)
+	before := lastChange(t, srv)
+	for _, path := range []string{"/admin/v1/objects/group/support?dry_run=true", "/admin/v1/objects/group/support"} {
+		resp, body := srv.Do(t, "PUT", path, `{"spec":{}}`, "Authorization", "Bearer "+key)
+		wantError(t, resp, body, http.StatusBadRequest, "invalid",
+			core.HeaderOnBehalf+" is required for a change key: name the person or issue the change is for")
+	}
+	if after := lastChange(t, srv); after != before {
+		t.Fatalf("the refusals wrote changes %d to %d", before, after)
+	}
+
+	resp, body := srv.Do(t, "PUT", "/admin/v1/objects/group/support", `{"spec":{}}`, rolesAs(key)...)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("a change key's write with on-behalf-of and no note: %d %s", resp.StatusCode, body)
+	}
+	var res struct{ Change core.Change }
+	if err := json.Unmarshal(body, &res); err != nil {
+		t.Fatal(err)
+	}
+	if c := res.Change; c.ID == 0 || c.Reason != "" || c.OnBehalfOf != "OPS-1" || c.Actor != "changer" {
+		t.Fatalf("change %+v, want one by changer for OPS-1 with no note", c)
+	}
+}

@@ -86,3 +86,47 @@ func TestAuditListNote(t *testing.T) {
 		t.Fatalf("audit list:\n%s\nwant:\n%s", b.String(), want)
 	}
 }
+
+// TestNoteOfCommands: the two commands that read the note in Build take it as Prepare does. alert mute stores it
+// as the alert's mute_reason and mutes with none; budget recount, not a Write, sends it as X-Bobr-Reason only
+// when one is given.
+func TestNoteOfCommands(t *testing.T) {
+	mute, _, ok := Find([]string{"alert", "mute"})
+	recount, _, ok2 := Find([]string{"budget", "recount"})
+	if !ok || !ok2 {
+		t.Fatal("alert mute or budget recount not found")
+	}
+	for _, tc := range []struct {
+		name string
+		v    Values
+		want string // "" means no note and no header
+	}{
+		{"none", Values{}, ""},
+		{"blank", Values{"note": "  ", "reason": " "}, ""},
+		{"note", Values{"note": " deploy "}, "deploy"},
+		{"older name", Values{"reason": "deploy"}, "deploy"},
+		{"note wins", Values{"note": "n", "reason": "r"}, "n"},
+	} {
+		mv := Values{"name": "support-errors", "for": "1h"}
+		rv := Values{"name": "b1"}
+		for k, x := range tc.v {
+			mv[k], rv[k] = x, x
+		}
+		req, err := mute.Prepare(mv)
+		if err != nil {
+			t.Fatalf("alert mute, %s: %v", tc.name, err)
+		}
+		patch, _ := req.Body.(map[string]any)["patch"].(map[string]any)
+		if got, has := req.Header[core.HeaderReason]; patch["mute_reason"] != tc.want || patch["muted_until"] == nil ||
+			got != tc.want || (tc.want == "" && has) {
+			t.Errorf("alert mute, %s: patch %v, header %q (set %v); want mute_reason and header %q", tc.name, patch, got, has, tc.want)
+		}
+		req, err = recount.Prepare(rv)
+		if err != nil {
+			t.Fatalf("budget recount, %s: %v", tc.name, err)
+		}
+		if got, has := req.Header[core.HeaderReason]; got != tc.want || (tc.want == "" && has) {
+			t.Errorf("budget recount, %s: header %q (set %v), want %q", tc.name, got, has, tc.want)
+		}
+	}
+}
