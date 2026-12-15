@@ -155,6 +155,12 @@ type CallResult struct {
 	LeftOut   []core.RouteVendor
 	leftOut   string
 	overInput bool
+	// RateLeftOut is each route entry the call left out before routing because the bucket of the rate limit at entry
+	// it names held no request for the call (step 3a's entryRateLimit); nil for none. Unlike LeftOut, the entry may
+	// take the call a moment later. Its note joins leftOut, and rateFull is set when the entries left out for either
+	// reason were the whole route, the last of them for this one: the call was refused 429 and sent nothing.
+	RateLeftOut []core.RouteVendor
+	rateFull    bool
 
 	// lane is the lane whose answer this is when it is not the lane of the last row: callFlexFirst sets it to flex
 	// when the flex run's error stands over a sync run that left out every entry. "" for the last row's (servedLane).
@@ -225,7 +231,7 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 		res.Overhead = max(0, res.Overhead-res.RateWait) // rate limits: waiting for room is not bobr's own time
 		a.p.Observer.CallEnded(core.CallEnd{CallID: res.CallID, Project: project, Trace: res.Trace,
 			Resolved: res.Resolved, StartedAt: startedAt, EndedAt: a.p.Clock.Now(), FirstChunkAt: firstChunkAt, Rows: res.Rows,
-			MaxTokens: res.maxTokens, LeftOut: res.LeftOut})
+			MaxTokens: res.maxTokens, LeftOut: res.LeftOut, RateLeftOut: res.RateLeftOut})
 	}()
 	record := func(row core.CallRow) {
 		a.p.Ledger.Record(row)
@@ -360,8 +366,9 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 	// filter leaves out the entries that cannot take this call, as a resolver leaves out an entry for a static reason:
 	// the engine, a pool, a budget and the session pin see a shorter route. Every call type runs them; a route with no
 	// rule a filter reads builds none. When a filter leaves out the route's last entries, the call is refused with its
-	// error and nothing is sent. Today: max_input_tokens, which refuses 400 context_length.
-	for _, f := range a.routeFilters(snap, rs, req, in.InputSize) {
+	// error and nothing is sent. Today: max_input_tokens, which refuses 400 context_length, then the rate limits at
+	// entry, which refuse 429 rate_limited as a full rate limit does.
+	for _, f := range a.routeFilters(snap, rs, req, &in) {
 		route, out := filterRoute(ctx, rs.Model.Route, f.leaves)
 		if out == nil {
 			continue
@@ -451,6 +458,9 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 					return out.Usage, nil // never a nil *core.VendorError inside an error
 				}
 			}
+		}
+		if b, ok := entryBucket(snap, rs, t.Model, &in, t.Route); ok {
+			do = a.limitTry(b, do) // a rate limit at entry: the try takes its request just before it is sent
 		}
 		adm := a.p.Admitter.Admit(ctx, core.AdmitInput{CallID: res.CallID, Project: project, Tenant: in.Tenant,
 			Entity: in.Entity, UnitKey: in.Unit, Run: in.Run, Resolved: rs, Target: t, Request: sent,

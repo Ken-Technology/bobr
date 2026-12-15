@@ -6261,6 +6261,22 @@ export interface components {
              */
             max_input_tokens?: number;
             /**
+             * @description A rate limit with `at: entry` that counts each try at this entry.
+             *     A try takes one request from the bucket the limit puts the call
+             *     in (by its `split_by`, `bucket_limits` and `no_tenant`) just
+             *     before it is sent, so a call another entry serves spends none. A
+             *     chat or evaluation call that finds its bucket full leaves the
+             *     entry out of its route before routing, like `max_input_tokens`:
+             *     no attempt and no row, the rows name the entry in `left_out`, and
+             *     the next entry or tier serves the call. With no entry left, the
+             *     call answers 429 `rate_limited` with `Retry-After`, as a full rate
+             *     limit does. Every entry that names the limit shares its buckets.
+             *     A write is refused when no rate limit with `at: entry` has the
+             *     name, on a model whose `types` include neither `chat` nor
+             *     `evaluation`, and on a `lane: batch` entry.
+             */
+            rate_limit?: string;
+            /**
              * @description The most one attempt at this vendor may take, up to the first chunk
              *     of a stream. 0 or absent means only the call's own deadline.
              */
@@ -8540,7 +8556,10 @@ export interface components {
              * @description The route entries the call left out before routing because its
              *     input estimate was over their `max_input_tokens`, with the
              *     estimate and each limit, such as `left out for an input of about
-             *     3000 tokens: fake-a small-1 (max_input_tokens 2000)`. bobr's own
+             *     3000 tokens: fake-a small-1 (max_input_tokens 2000)`, or because
+             *     the bucket of the rate limit at entry an entry names was full for
+             *     the call, such as `left out for rate limit per-tenant, full for
+             *     tenant=acme (rpm 600): fake-b small-1`; both joined by `; `. bobr's own
              *     text, never the request's, so a sensitive row keeps it. Every row
              *     of the call's run carries it; absent when no entry was left out.
              *     A row posted to the ledger never carries it.
@@ -11028,6 +11047,16 @@ export interface components {
          */
         RateLimitMode: "enforce" | "observe";
         /**
+         * @description Where a rate limit counts. `call` (default): each gateway call once,
+         *     before any vendor is picked; a full bucket waits up to `wait_ms` or
+         *     refuses the call. `entry`: each try, from any call, at the route
+         *     entries that name it in their `rate_limit`; a full bucket leaves that
+         *     entry out of the call and the next entry serves it. It never waits,
+         *     so `wait_ms` must be 0 and `mode` `enforce`.
+         * @enum {string}
+         */
+        RateLimitAt: "call" | "entry";
+        /**
          * @description Only with `split_by: [tenant]`: whether a call that names no tenant
          *     is counted, in bucket `tenant=` (`count`), or not (`skip`). Default
          *     skip.
@@ -11051,7 +11080,10 @@ export interface components {
          *     `match` and `exclude` is refused. A project holds at most 100 rate
          *     limits. Writing a rate limit needs `admin`, except a PATCH that
          *     changes only `bucket_limits` by a key holding the grant
-         *     `rate-limits:<name>`.
+         *     `rate-limits:<name>`. With `at: entry` it counts the tries at the
+         *     route entries that name it instead of calls (see `at`); a route entry
+         *     names it, so it cannot be deleted or set back to `at: call` while
+         *     one does (`conflict`, `invalid`).
          */
         RateLimitSpec: {
             match?: components["schemas"]["RateLimitScope"];
@@ -11077,6 +11109,7 @@ export interface components {
             wait_ms?: number;
             no_tenant?: components["schemas"]["RateLimitNoTenant"];
             mode?: components["schemas"]["RateLimitMode"];
+            at?: components["schemas"]["RateLimitAt"];
             note?: string;
         };
         /** @description The resolver moved the call to a cheaper model because the budgets named were spent with no vendor left. */

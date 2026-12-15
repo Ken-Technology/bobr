@@ -397,7 +397,7 @@ func TestInputLimit(t *testing.T) {
 		res.leftOut != "left out for an input of about 200 tokens: w w1 (max_input_tokens 100); about 300 tokens: c c1 (max_input_tokens 100)" {
 		t.Fatalf("left: err %v, over %v, LeftOut %+v, note %q", err, res.overInput, res.LeftOut, res.leftOut)
 	}
-	if err := f.left(&CallResult{}, out, true); err == nil || err.Kind != core.ErrContextLength ||
+	if err, _ := f.left(&CallResult{}, out, true).(*core.VendorError); err == nil || err.Kind != core.ErrContextLength ||
 		err.Message != "bobr: the input is about 200 to 300 tokens, over every route entry's max_input_tokens" {
 		t.Fatalf("last: %v", err)
 	}
@@ -408,7 +408,8 @@ func TestInputLimit(t *testing.T) {
 	f, _ = a.inputLimit(snap, rs, req, size)
 	_, out = filterRoute(context.Background(), route, f.leaves)
 	res = &CallResult{}
-	if err := f.left(res, out, true); len(asked) != 0 || len(out) != 4 || err.Message != "bobr: the input is about 500 tokens, over every route entry's max_input_tokens" ||
+	if err, _ := f.left(res, out, true).(*core.VendorError); len(asked) != 0 || len(out) != 4 || err == nil ||
+		err.Message != "bobr: the input is about 500 tokens, over every route entry's max_input_tokens" ||
 		!strings.HasPrefix(res.leftOut, "left out for an input of about 500 tokens: w w1 (max_input_tokens 100), m m1 (max_input_tokens 100), ") ||
 		strings.Contains(res.leftOut, ";") || !res.overInput {
 		t.Fatalf("chat: asked %v, left out %d, err %v, note %q", asked, len(out), err, res.leftOut)
@@ -422,7 +423,7 @@ func TestInputLimit(t *testing.T) {
 	if _, ok := a.inputLimit(snap, rs, nil, nil); ok {
 		t.Fatal("a filter for a call it cannot estimate")
 	}
-	if fs := a.routeFilters(snap, plain, req, size); len(fs) != 0 {
+	if fs := a.routeFilters(snap, plain, req, &CallInput{Type: core.TypeChat, Tenant: "acme", InputSize: size}); len(fs) != 0 {
 		t.Fatalf("%d filters for a route with no rule they read", len(fs))
 	}
 }

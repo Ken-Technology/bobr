@@ -131,7 +131,8 @@ type Parts struct {
 	// surfaces: the CLI's, MCP's and web app's parts.
 
 	// rate limits: the call path's step 3b, after the cache lookup and before the cache plan, once per gateway
-	// call. nil is simple.RateLimiter, which limits nothing.
+	// call; and the rate limits at entry, read at step 3a (Room) and taken at each try of an entry that names one
+	// (TakeTry). nil is simple.RateLimiter, which limits nothing.
 	RateLimiter core.RateLimiter
 }
 

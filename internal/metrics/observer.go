@@ -18,9 +18,9 @@ const MaxOperations = 200
 // OtherOperation is the operation label of a project's operations past its first MaxOperations.
 const OtherOperation = "_other"
 
-// MaxModels is how many distinct model label values a project keeps on bobr_attempts_total and
-// bobr_input_left_out_total; any later one is OtherModel. A call refused before it resolves carries the model its
-// request named, so without the cap a caller could grow the series without end.
+// MaxModels is how many distinct model label values a project keeps on bobr_attempts_total,
+// bobr_input_left_out_total and bobr_rate_limit_left_out_total; any later one is OtherModel. A call refused before it
+// resolves carries the model its request named, so without the cap a caller could grow the series without end.
 const MaxModels = 200
 
 // OtherModel is the model label of a project's models past its first MaxModels.
@@ -41,6 +41,8 @@ type costKey struct{ project, operation, vendor string }
 type tokenKey struct{ project, vendor, kind string }
 
 type leftOutKey struct{ project, vendor, model string }
+
+type rateLeftOutKey struct{ project, vendor, model, rateLimit string }
 
 // hist is one histogram series: counts[i] holds the observations above bounds[i-1] and at or below bounds[i].
 type hist struct {
@@ -83,10 +85,12 @@ type Observer struct {
 	cost     map[costKey]float64
 	tokens   map[tokenKey]float64
 	leftOut  map[leftOutKey]float64
-	callDur  *histFamily
-	attDur   *histFamily
-	ttft     *histFamily
-	overhead *histFamily
+	// rateLeftOut: by the rate limit's name too, which a project holds at most core.MaxRateLimitsPerProject of
+	rateLeftOut map[rateLeftOutKey]float64
+	callDur     *histFamily
+	attDur      *histFamily
+	ttft        *histFamily
+	overhead    *histFamily
 }
 
 var (
@@ -97,13 +101,14 @@ var (
 // NewObserver answers an Observer with nothing counted.
 func NewObserver() *Observer {
 	return &Observer{
-		ops:      map[string]map[string]struct{}{},
-		models:   map[string]map[string]struct{}{},
-		calls:    map[callKey]float64{},
-		attempts: map[attemptKey]float64{},
-		cost:     map[costKey]float64{},
-		tokens:   map[tokenKey]float64{},
-		leftOut:  map[leftOutKey]float64{},
+		ops:         map[string]map[string]struct{}{},
+		models:      map[string]map[string]struct{}{},
+		calls:       map[callKey]float64{},
+		attempts:    map[attemptKey]float64{},
+		cost:        map[costKey]float64{},
+		tokens:      map[tokenKey]float64{},
+		leftOut:     map[leftOutKey]float64{},
+		rateLeftOut: map[rateLeftOutKey]float64{},
 		callDur: newHistFamily("bobr_call_duration_seconds",
 			"Call duration in seconds, from the start of the pipeline to its end", durationBounds),
 		attDur: newHistFamily("bobr_attempt_duration_seconds",
@@ -192,6 +197,9 @@ func (o *Observer) CallEnded(e core.CallEnd) {
 	for _, rv := range e.LeftOut {
 		o.leftOut[leftOutKey{p, rv.Vendor, o.model(p, last.Model)}]++
 	}
+	for _, rv := range e.RateLeftOut {
+		o.rateLeftOut[rateLeftOutKey{p, rv.Vendor, o.model(p, last.Model), rv.RateLimit}]++
+	}
 	if first != nil {
 		before := first.StartedAt.Sub(e.StartedAt)
 		after := e.EndedAt.Sub(final.StartedAt.Add(time.Duration(final.LatencyMS) * time.Millisecond))
@@ -226,6 +234,10 @@ func (o *Observer) Metrics() []core.Metric {
 	for k, v := range o.leftOut {
 		counter("bobr_input_left_out_total", "Route entries a call left out because its input estimate was over their max_input_tokens", v,
 			map[string]string{"project": k.project, "vendor": k.vendor, "model": k.model})
+	}
+	for k, v := range o.rateLeftOut {
+		counter("bobr_rate_limit_left_out_total", "Route entries a call left out because the bucket of the rate limit at entry they name was full", v,
+			map[string]string{"project": k.project, "vendor": k.vendor, "model": k.model, "rate_limit": k.rateLimit})
 	}
 	for _, f := range []*histFamily{o.callDur, o.attDur, o.ttft, o.overhead} {
 		for project, h := range f.byProject {

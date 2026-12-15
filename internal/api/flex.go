@@ -21,9 +21,11 @@ import (
 //     its model's route has a flex entry, and the deadline is longer than the sync lane's p95 latency plus 1 s.
 //  3. The flex run gets the deadline minus the sync p95 and that 1 s. When it fails busy (rate_limit, limited,
 //     unavailable, circuit_open, timeout or privacy), or the flex lane cannot resolve it, or its input is over every
-//     flex entry's max_input_tokens, and at least the sync p95 is left, the same call continues on sync with the time
-//     left. When the input is over every sync entry's max_input_tokens instead, the flex run's error is the answer,
-//     unless the flex lane refused the call before resolving it: then the sync lane's context_length is.
+//     flex entry's max_input_tokens, or the rate limit at entry of every flex entry is full for it, and at least the
+//     sync p95 is left, the same call continues on sync with the time left. When the input is over every sync
+//     entry's max_input_tokens instead, the flex run's error is the answer, unless the flex lane refused the call
+//     before resolving it: then the sync lane's context_length is. When every sync entry's rate limit at entry is
+//     full, the sync run's 429 is the answer: the caller may retry either lane after its Retry-After.
 //  4. A forced flex never continues on sync. The answer's X-Bobr-Lane is the lane whose answer it is: the lane of the
 //     call's last row, or flex when the flex run's error stands over a sync run that sent nothing.
 //  5. The rate limits count the call once, whatever lane serves it: the first run that reaches them. A rate
@@ -72,7 +74,7 @@ func (a *API) callFlexFirst(ctx context.Context, in CallInput, lane string) *Cal
 	first := a.Call(ctx, fin)
 	left := ms(in.DeadlineMS) - time.Since(start)
 	onSync := first.Err != nil && (flexFallback(first.Err) || first.Resolved == nil && errors.Is(first.Err, core.ErrInvalid) ||
-		shareRateRefused(first, share, left) || first.overInput)
+		shareRateRefused(first, share, left) || first.overInput || first.rateFull)
 	if !onSync || left < p95 {
 		return first
 	}

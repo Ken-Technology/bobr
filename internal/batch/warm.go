@@ -259,11 +259,15 @@ func warmVariant(ctx context.Context, t *Tick, job *core.BatchJob, snap *core.Sn
 	return res.Variant, nil
 }
 
-// vendorErrorKind is the kind of err when it is a *core.VendorError, else "".
+// vendorErrorKind is the kind of err when it is a *core.VendorError or a *core.Refusal, else "".
 func vendorErrorKind(err error) string {
 	var ve *core.VendorError
-	if errors.As(err, &ve) {
+	var rf *core.Refusal
+	switch {
+	case errors.As(err, &ve):
 		return string(ve.Kind)
+	case errors.As(err, &rf): // a refusal before any vendor: the rate limit at entry of every entry left is full
+		return string(rf.Kind)
 	}
 	return ""
 }

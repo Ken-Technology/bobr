@@ -4,10 +4,14 @@
 package api
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"fmt"
+	"net/http"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/simple"
@@ -17,7 +21,7 @@ import (
 // limits, the cache plan and the routers see the route, as a resolver leaves out an entry for a static reason: the
 // engine, a pool, a budget and the session pin see a shorter route. Every call type runs them. A filter is built only
 // when an entry of the route has a rule it reads, so a route with none costs one look per entry and changes nothing.
-// Today there is one: max_input_tokens (inputLimit).
+// Today there are two: max_input_tokens (inputLimit), then rate limits at entry (entryRateLimit).
 
 // A routeFilter is one rule of step 3a, built for one call.
 type routeFilter struct {
@@ -26,16 +30,18 @@ type routeFilter struct {
 	// left records on res the entries out it left out, in route order: the rows' note on them, for one. With last
 	// they were the route's last entries, and it returns the call's error, never nil: the call is refused and sends
 	// nothing. Else it returns nil.
-	left func(res *CallResult, out []core.RouteVendor, last bool) *core.VendorError
+	left func(res *CallResult, out []core.RouteVendor, last bool) error
 }
 
 // routeFilters are the filters step 3a runs for a call, in order: the call's input against each entry's
-// max_input_tokens. snap is the snapshot the call resolved on, req the chat request (nil for a call Do makes), and
-// size the call's CallInput.InputSize.
-func (a *API) routeFilters(snap *core.Snapshot, rs *core.Resolved, req *core.Request,
-	size func(context.Context, core.Adapter, core.Target) (int, bool)) []routeFilter {
+// max_input_tokens, then each entry's rate limit at entry. snap is the snapshot the call resolved on, req the chat
+// request (nil for a call Do makes), and in the call.
+func (a *API) routeFilters(snap *core.Snapshot, rs *core.Resolved, req *core.Request, in *CallInput) []routeFilter {
 	var fs []routeFilter
-	if f, ok := a.inputLimit(snap, rs, req, size); ok {
+	if f, ok := a.inputLimit(snap, rs, req, in.InputSize); ok {
+		fs = append(fs, f)
+	}
+	if f, ok := a.entryRateLimit(snap, rs, in); ok {
 		fs = append(fs, f)
 	}
 	return fs
@@ -108,7 +114,7 @@ func (a *API) inputLimit(snap *core.Snapshot, rs *core.Resolved, req *core.Reque
 			ns = append(ns, n)
 			return true
 		},
-		left: func(res *CallResult, out []core.RouteVendor, last bool) *core.VendorError {
+		left: func(res *CallResult, out []core.RouteVendor, last bool) error {
 			res.LeftOut = append(res.LeftOut, out...)
 			res.leftOut = joinNotes(res.leftOut, leftOutNote(out, ns))
 			if !last {
@@ -124,6 +130,147 @@ func (a *API) inputLimit(snap *core.Snapshot, rs *core.Resolved, req *core.Reque
 				Message: "bobr: the input is about " + about + " tokens, over every route entry's max_input_tokens"}
 		},
 	}, true
+}
+
+// entryRateLimit is the filter of the rate limits at entry: it leaves out each entry that names one
+// (core.RouteVendor.RateLimit) whose bucket for the call holds no request now (core.RateLimiter.Room). It takes
+// nothing: a try takes its request only when it is sent (limitTry), so an entry the call never tries keeps its
+// minute. When it leaves out the route's last entries, the call is refused as a full rate limit refuses one: 429
+// rate_limited, with the wait until the first of their buckets has room. false when no entry of the route names a
+// rate limit, or the call is of a type the field does not apply to (entryBucket).
+func (a *API) entryRateLimit(snap *core.Snapshot, rs *core.Resolved, in *CallInput) (routeFilter, bool) {
+	if !entryRateLimited(in.Type) || !slices.ContainsFunc(rs.Model.Route, func(t core.Tier) bool {
+		return slices.ContainsFunc(t.Vendors, func(rv core.RouteVendor) bool { return rv.RateLimit != "" })
+	}) {
+		return routeFilter{}, false
+	}
+	var fulls []entryFull // at each entry left out, in route order
+	return routeFilter{
+		leaves: func(_ context.Context, _ int, rv core.RouteVendor) bool {
+			b, ok := entryBucket(snap, rs, rs.ModelName, in, rv)
+			if !ok {
+				return false
+			}
+			wait := a.p.RateLimiter.Room(b)
+			if wait <= 0 {
+				return false
+			}
+			fulls = append(fulls, entryFull{b, wait})
+			return true
+		},
+		left: func(res *CallResult, out []core.RouteVendor, last bool) error {
+			res.RateLeftOut = append(res.RateLeftOut, out...)
+			res.leftOut = joinNotes(res.leftOut, rateLeftOutNote(out, fulls))
+			if !last {
+				return nil
+			}
+			first := slices.MinFunc(fulls, func(x, y entryFull) int { return cmp.Compare(x.wait, y.wait) })
+			res.rateFull = true
+			res.RateLimit = &core.RateLimitMark{Action: core.RateLimitRefused, Name: first.Limit, Bucket: first.Bucket, RPM: first.RPM}
+			return &core.Refusal{Status: http.StatusTooManyRequests, Code: core.CodeRateLimited, Kind: core.ErrLimited,
+				RetryAfter: first.wait, Message: fmt.Sprintf("rate limit %s is full for %s (rpm %d) at its route entries, and no other route entry is left",
+					first.Limit, bucketLabel(first.Bucket), first.RPM)}
+		},
+	}, true
+}
+
+// entryFull is a bucket of a rate limit at entry that held no request for the call, and how long until it holds one.
+type entryFull struct {
+	core.EntryBucket
+	wait time.Duration
+}
+
+// entryRateLimited reports whether a call of type typ counts at an entry's rate limit at entry: a chat or an
+// evaluation call, the types a model must include to take the field. Another type's call at the same entry, such as
+// an embedding on a model that serves both, is not counted.
+func entryRateLimited(typ core.OperationType) bool {
+	return typ == core.TypeChat || typ == core.TypeEvaluation
+}
+
+// entryBucket is the bucket of the rate limit at entry rv names that a call in of model counts in, the model the
+// entry is in, and true; false when rv names none, or the limit does not count the call (core.RateLimitSpec.Bucket:
+// not matched, excluded, no tenant on a limit split by tenant that skips such calls, or a bucket_limits value of 0).
+// A name the snapshot holds no limit at entry for is not counted: a write refuses one, so the entry was written so
+// before the rule, and the call runs as it did then.
+func entryBucket(snap *core.Snapshot, rs *core.Resolved, model string, in *CallInput, rv core.RouteVendor) (core.EntryBucket, bool) {
+	if rv.RateLimit == "" || !entryRateLimited(in.Type) {
+		return core.EntryBucket{}, false
+	}
+	spec, ok := snap.RateLimits[rv.RateLimit]
+	if !ok || !spec.AtEntry() {
+		return core.EntryBucket{}, false
+	}
+	bucket, rpm, counted := spec.Bucket(core.RateLimitCall{Group: rs.Group, Operation: rs.Operation, Model: model, Tenant: in.Tenant})
+	if !counted {
+		return core.EntryBucket{}, false
+	}
+	return core.EntryBucket{Project: snap.Project, Limit: rv.RateLimit, Bucket: bucket, RPM: rpm}, true
+}
+
+// limitTry is do with the try's request taken from b, the bucket of the rate limit at entry the try's route entry
+// names, just before do sends: only a try that goes out spends one, so an entry the call never reaches keeps its
+// minute, and a retry at the entry spends one more. A bucket another call emptied since step 3a looked refuses the
+// try with kind limited, nothing sent, and the route moves on as after any refusal of bobr's own. A try that sent
+// nothing after all (core.VendorError.NotSent) puts its request back; one the vendor answered with an error keeps
+// it spent: it was sent.
+func (a *API) limitTry(b core.EntryBucket, do func(context.Context, core.Adapter, core.Target) (core.Usage, error)) func(context.Context, core.Adapter, core.Target) (core.Usage, error) {
+	return func(ctx context.Context, ad core.Adapter, t core.Target) (core.Usage, error) {
+		give, wait := a.p.RateLimiter.TakeTry(b)
+		if give == nil {
+			return core.Usage{}, &core.VendorError{Kind: core.ErrLimited, NotSent: true, RetryAfter: wait,
+				Message: fmt.Sprintf("bobr: rate limit %s is full for %s (rpm %d)", b.Limit, bucketLabel(b.Bucket), b.RPM)}
+		}
+		u, err := do(ctx, ad, t)
+		if ve := (*core.VendorError)(nil); errors.As(err, &ve) && ve.NotSent {
+			give()
+		}
+		return u, err
+	}
+}
+
+// bucketLabel is a rate limit bucket as messages name it: "all calls" for a limit with no split_by.
+func bucketLabel(bucket string) string {
+	if bucket == "" {
+		return "all calls"
+	}
+	return bucket
+}
+
+// rateLeftOutNote is the rows' note (core.CallRow.LeftOut) on the entries out a call left out for a full bucket of
+// the rate limit at entry each names, fulls[i] that of out[i]: each entry's vendor, vendor model and tenant key when
+// it runs on one, after its limit and bucket. Entries of one limit and bucket share them: "left out for rate limit
+// per-tenant, full for tenant=acme (rpm 600): a m, b m"; another starts a group of its own after a semicolon,
+// "; rate limit other, full for all calls (rpm 30): c m". Cut to 500 characters.
+func rateLeftOutNote(out []core.RouteVendor, fulls []entryFull) string {
+	var b strings.Builder
+	b.WriteString("left out for")
+	done := make([]bool, len(out))
+	for i := range out {
+		if done[i] {
+			continue
+		}
+		if i > 0 {
+			b.WriteByte(';')
+		}
+		fi := fulls[i].EntryBucket
+		fmt.Fprintf(&b, " rate limit %s, full for %s (rpm %d):", fi.Limit, bucketLabel(fi.Bucket), fi.RPM)
+		first := true
+		for j := i; j < len(out); j++ {
+			if done[j] || fulls[j].EntryBucket != fi {
+				continue
+			}
+			done[j] = true
+			if !first {
+				b.WriteByte(',')
+			}
+			first = false
+			fmt.Fprintf(&b, " %s %s", out[j].Vendor, out[j].VendorModel)
+			if out[j].Credential != "" {
+				fmt.Fprintf(&b, " on tenant key %s", out[j].Credential)
+			}
+		}
+	}
+	return cutRunes(b.String(), 500)
 }
 
 // inputLimited reports whether an entry of route sets max_input_tokens.
