@@ -6,6 +6,7 @@ package api_test
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/fakevendor"
 	"github.com/Ken-Technology/bobr/internal/modelcat"
 	"github.com/Ken-Technology/bobr/internal/server/servertest"
 )
@@ -138,5 +140,96 @@ func TestUpstreamStats(t *testing.T) {
 	}}
 	if !reflect.DeepEqual(ans, want) {
 		t.Errorf("stats %+v, want %+v", ans, want)
+	}
+}
+
+// With several open items of a kind for a model, the most recently updated one names its state; items that are not
+// open, and items of another project, name none. With no catalog service the route still answers, and no model is
+// retiring. Reading either route moves and writes no inbox item.
+func TestUpstreamModelsNewestItemNoCatalog(t *testing.T) {
+	ctx := context.Background()
+	srv := servertest.Start(t, func(p *api.Parts) { p.Catalog = nil })
+	srv.RegisterSlice(t, fakevendor.Start(t), nil)
+	for name, spec := range map[string]string{
+		"large-1": `{"types": ["chat"], "price": {"input": 3, "output": 12, "source": "listing"},
+			"route": [{"vendors": [{"vendor": "fake-b", "vendor_model": "large-1"}]}]}`,
+		"embed-1": `{"types": ["chat"], "route": [{"vendors": [{"vendor": "fake-a", "vendor_model": "embed-1"}]}]}`,
+	} {
+		srv.MustCLI(t, "set", "model", name, "--spec", spec, "--reason", "t")
+	}
+	now := time.Now().UTC()
+	add := func(project string, it core.InboxItem) {
+		t.Helper()
+		it.Title = "an upstream change"
+		if _, _, err := srv.Store.AddInboxItem(ctx, project, it); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add("demo", core.InboxItem{ID: "new_version:fake-a/small-2:small-1", Kind: core.InboxNewVersion, Model: "small-1",
+		VendorModel: "small-2", CreatedAt: now.Add(-2 * time.Hour)})
+	add("demo", core.InboxItem{ID: "new_version:fake-a/small-3:small-1", Kind: core.InboxNewVersion, Model: "small-1",
+		VendorModel: "small-3", CreatedAt: now.Add(-time.Hour)})
+	add("demo", core.InboxItem{ID: "new_version:fake-a/small-4:small-1", Kind: core.InboxNewVersion, State: core.InboxDismissed,
+		Model: "small-1", VendorModel: "small-4", CreatedAt: now})
+	add("demo", core.InboxItem{ID: "price_change:large-1:fake-b:a1", Kind: core.InboxPriceChange, Model: "large-1",
+		CreatedAt: now.Add(-3 * time.Hour)})
+	add("demo", core.InboxItem{ID: "price_change:large-1:fake-b:a2", Kind: core.InboxPriceChange, Model: "large-1",
+		CreatedAt: now.Add(-30 * time.Minute)})
+	add("demo", core.InboxItem{ID: "price_change:large-1:fake-b:a3", Kind: core.InboxPriceChange, State: core.InboxApplied,
+		Model: "large-1", CreatedAt: now})
+	add("other", core.InboxItem{ID: "new_version:fake-a/embed-2:embed-1", Kind: core.InboxNewVersion, Model: "embed-1",
+		VendorModel: "embed-2", CreatedAt: now})
+	add("other", core.InboxItem{ID: "price_change:embed-1:fake-a:b1", Kind: core.InboxPriceChange, State: core.InboxApplied,
+		Model: "embed-1", CreatedAt: now})
+	before, err := srv.Store.ListInboxItems(ctx, core.InboxQuery{Project: "demo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	reader, _ := rolesNewKey(t, srv, "reader", core.RoleRead)
+	resp, body := srv.Do(t, "GET", "/admin/v1/upstream/models", "", rolesAs(reader)...)
+	var rows struct{ Models []map[string]any }
+	if err := json.Unmarshal(body, &rows); err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("upstream models with no catalog service: %d %s", resp.StatusCode, body)
+	}
+	fields := []string{"item_id", "model", "newer", "price", "price_vendor", "retires_at", "state"}
+	for _, row := range rows.Models {
+		if keys := slices.Sorted(maps.Keys(row)); !slices.Equal(keys, fields) {
+			t.Errorf("row %v has the keys %v, want every field %v", row, keys, fields)
+		}
+	}
+	var ans api.ModelUpstreamStateList
+	if err := json.Unmarshal(body, &ans); err != nil {
+		t.Fatal(err)
+	}
+	want := api.ModelUpstreamStateList{Models: []api.ModelUpstreamState{
+		{Model: "embed-1", State: "up_to_date", Price: "none"},
+		{Model: "large-1", State: "price_changed", ItemID: "price_change:large-1:fake-b:a2", Price: "follows", PriceVendor: "fake-b"},
+		{Model: "small-1", State: "newer_version", ItemID: "new_version:fake-a/small-3:small-1", Newer: "small-3", Price: "set_by_hand"},
+	}}
+	if !reflect.DeepEqual(ans, want) {
+		t.Errorf("models %+v, want %+v", ans, want)
+	}
+
+	resp, body = srv.Do(t, "GET", "/admin/v1/upstream/stats", "", rolesAs(reader)...)
+	var stats api.UpstreamStats
+	if err := json.Unmarshal(body, &stats); err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("upstream stats: %d %s", resp.StatusCode, body)
+	}
+	if wantStats := (api.UpstreamStats{Days: 30, Kinds: []api.UpstreamKindStats{
+		{Kind: "price_change", Seen: 3, Applied: 1},
+		{Kind: "new_version", Seen: 3, Dismissed: 1},
+		{Kind: "new_model"},
+		{Kind: "limits_change"},
+	}}); !reflect.DeepEqual(stats, wantStats) {
+		t.Errorf("stats %+v, want %+v: only project demo's rows", stats, wantStats)
+	}
+
+	after, err := srv.Store.ListInboxItems(ctx, core.InboxQuery{Project: "demo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(after, before) {
+		t.Errorf("reading the upstream routes changed the inbox:\n%+v\nwas\n%+v", after, before)
 	}
 }
