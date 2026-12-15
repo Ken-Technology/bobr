@@ -165,3 +165,150 @@ func TestUpdateKeyRoles(t *testing.T) {
 		t.Fatalf("bound key to change: %+v %+v %v", keys, changes, err)
 	}
 }
+
+// TestKeyBatchesRaceForTheLastAdmin: two batches at once that each take away one of the project's two admin keys
+// cannot both pass, whether they revoke or demote; the one that loses writes nothing.
+func TestKeyBatchesRaceForTheLastAdmin(t *testing.T) {
+	ctx := context.Background()
+	revoke := func(st *store.PG, id string) error {
+		_, _, _, err := st.RevokeKeys(ctx, "demo", []string{id}, keyAudit, false)
+		return err
+	}
+	demote := func(st *store.PG, id string) error {
+		_, _, _, err := st.UpdateKeyRoles(ctx, "demo", []string{id}, core.RoleRead, keyAudit, false)
+		return err
+	}
+	for _, tc := range []struct {
+		name          string
+		first, second func(*store.PG, string) error
+	}{
+		{"revoke and revoke", revoke, revoke},
+		{"demote and demote", demote, demote},
+		{"revoke and demote", revoke, demote},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			st, ids := bulkKeys(t)
+			start := make(chan struct{})
+			errs := make(chan error, 2)
+			for i, id := range []string{ids["admin"], ids["ops"]} {
+				write := tc.first
+				if i == 1 {
+					write = tc.second
+				}
+				go func() {
+					<-start
+					errs <- write(st, id)
+				}()
+			}
+			close(start)
+			var passed, refused int
+			for range 2 {
+				switch err := <-errs; {
+				case err == nil:
+					passed++
+				case errors.Is(err, core.ErrConflict):
+					refused++
+				default:
+					t.Fatalf("unexpected error: %v", err)
+				}
+			}
+			if passed != 1 || refused != 1 {
+				t.Fatalf("%d passed and %d refused, want one each", passed, refused)
+			}
+			keys, err := st.ListKeys(ctx, "demo")
+			if err != nil {
+				t.Fatal(err)
+			}
+			live := 0
+			for _, k := range keys {
+				if k.Role == core.RoleAdmin && k.RevokedAt == nil {
+					live++
+				}
+			}
+			if live != 1 {
+				t.Fatalf("%d live admin keys, want 1: %+v", live, keys)
+			}
+		})
+	}
+}
+
+// TestKeyBatchRefusals: a key holding grants takes only call or change, a dry run refuses what the write would, and
+// a refused batch writes no change row, set or role.
+func TestKeyBatchRefusals(t *testing.T) {
+	ctx := context.Background()
+	st, ids := bulkKeys(t)
+	granted := core.APIKey{ID: core.NewID(), Project: "demo", Name: "tenant-admin", Role: core.RoleChange, Prefix: "bobr_ta",
+		Grants: []string{core.GrantTenantKeys}}
+	if _, err := st.CreateKey(ctx, granted, fmt.Sprintf("%064x", 300), keyAudit); err != nil {
+		t.Fatal(err)
+	}
+	before, err := st.ListChanges(ctx, "demo", "", "", 0, 500)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, dryRun := range []bool{true, false} {
+		_, _, _, err := st.UpdateKeyRoles(ctx, "demo", []string{ids["bot-1"], granted.ID}, core.RoleRead, keyAudit, dryRun)
+		if !errors.Is(err, core.ErrInvalid) || err.Error() != "key tenant-admin: tenant and grants are allowed only on call and change keys" {
+			t.Errorf("dry run %v, grants to read: %v", dryRun, err)
+		}
+		if _, _, _, err := st.RevokeKeys(ctx, "demo", []string{ids["admin"], ids["ops"]}, keyAudit, dryRun); !errors.Is(err, core.ErrConflict) {
+			t.Errorf("dry run %v, both admin keys: %v", dryRun, err)
+		}
+		if _, _, _, err := st.UpdateKeyRoles(ctx, "demo", []string{ids["ops"], ids["admin"]}, core.RoleCall, keyAudit, dryRun); !errors.Is(err, core.ErrConflict) {
+			t.Errorf("dry run %v, demote both admin keys: %v", dryRun, err)
+		}
+	}
+	// The granted key still moves between call and change, and its change rows hold its grants.
+	_, keys, changes, err := st.UpdateKeyRoles(ctx, "demo", []string{granted.ID}, core.RoleCall, keyAudit, false)
+	if err != nil || keys[0].Role != core.RoleCall || len(changes) != 1 ||
+		string(changes[0].After) != `{"name":"tenant-admin","role":"call","grants":["tenant_keys"]}` {
+		t.Fatalf("granted key to call: %+v %+v %v", keys, changes, err)
+	}
+	after, err := st.ListChanges(ctx, "demo", "", "", 0, 500)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(after) != len(before)+1 {
+		t.Fatalf("the refused batches wrote %d change rows", len(after)-len(before)-1)
+	}
+	live, _ := st.ListKeys(ctx, "demo")
+	for _, k := range live {
+		if k.RevokedAt != nil || (k.Name != "tenant-admin" && k.Role != map[string]core.Role4Key{
+			"admin": core.RoleAdmin, "bot-1": core.RoleChange, "bot-2": core.RoleChange, "ops": core.RoleAdmin}[k.Name]) {
+			t.Fatalf("a refused batch changed key %+v", k)
+		}
+	}
+}
+
+// TestRevokeKeyBesideBatches: the single revoke is what it was: no change set on its row, and its own words for
+// the last admin key. A batch's key and another project's key of the same name are left alone.
+func TestRevokeKeyBesideBatches(t *testing.T) {
+	ctx := context.Background()
+	st, ids := bulkKeys(t)
+	newProject(t, st, "other")
+	twin := core.APIKey{ID: core.NewID(), Project: "other", Name: "bot-1", Role: core.RoleChange, Prefix: "bobr_twin"}
+	if _, err := st.CreateKey(ctx, twin, fmt.Sprintf("%064x", 400), keyAudit); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := st.UpdateKeyRoles(ctx, "demo", []string{ids["bot-1"], ids["bot-2"]}, core.RoleRead, keyAudit, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := st.RevokeKeys(ctx, "demo", []string{ids["bot-1"], ids["bot-2"]}, keyAudit, false); err != nil {
+		t.Fatal(err)
+	}
+	others, _ := st.ListKeys(ctx, "other")
+	if len(others) != 2 || others[1].Name != "bot-1" || others[1].Role != core.RoleChange || others[1].RevokedAt != nil {
+		t.Fatalf("another project's bot-1 changed: %+v", others)
+	}
+	if chs, _ := st.ListChanges(ctx, "other", core.KindKey, "bot-1", 0, 0); len(chs) != 1 {
+		t.Fatalf("another project's bot-1 has %d change rows, want its create only", len(chs))
+	}
+	key, ch, err := st.RevokeKey(ctx, "demo", ids["ops"], keyAudit)
+	if err != nil || key.RevokedAt == nil || ch == nil || ch.ChangeSet != nil || ch.After != nil {
+		t.Fatalf("single revoke: %+v %+v %v", key, ch, err)
+	}
+	if _, _, err := st.RevokeKey(ctx, "demo", ids["admin"], keyAudit); !errors.Is(err, core.ErrConflict) ||
+		err.Error() != "this is the project's last admin key" {
+		t.Fatalf("single revoke of the last admin key: %v", err)
+	}
+}
