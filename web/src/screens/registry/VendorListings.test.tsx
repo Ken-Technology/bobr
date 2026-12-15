@@ -105,6 +105,37 @@ describe('models a vendor lists', () => {
     expect(within(dialog).getByRole('button', { name: 'Review' })).toBeTruthy();
   });
 
+  it('offers to copy only the models that route to this vendor, and reads the registry again after Add', async () => {
+    const { user, calls } = renderWithApp({ hash: '#/vendors/fake-a', routes: routes() });
+    await screen.findByRole('table', { name: 'Models fake-a lists' });
+    await user.click(pick('fake-a/nimbus-2'));
+    await user.click(screen.getByRole('button', { name: 'Add 1 to project' }));
+    const dialog = screen.getByRole('dialog', { name: 'Add fake-a/nimbus-2 from fake-a' });
+    const options = within(within(dialog).getByLabelText('Copy fake-a/nimbus-2 from')).getAllByRole('option').map((o) => o.textContent);
+    // included-1 routes only to fake-c: a copy of it would have no entry at fake-a.
+    expect(options).toEqual(['Nothing: build it from the catalog', 'embed-1', 'large-1', 'mid-1', 'small-1', 'small-2']);
+    const modelReads = () => calls.filter((c) => c.method === 'GET' && c.path === '/admin/v1/objects/model').length;
+    const before = modelReads();
+    await user.click(within(dialog).getByRole('button', { name: 'Review' }));
+    await user.click(await within(dialog).findByRole('button', { name: 'Add model' }));
+    await screen.findByText('Added fake-a-nimbus-2. Nothing uses it yet.');
+    await waitFor(() => expect(modelReads()).toBeGreaterThan(before));
+  });
+
+  it("starts another vendor's page with its own ids, nothing picked and nothing said", async () => {
+    const { user } = renderWithApp({ hash: '#/vendors/fake-a', routes: routes() });
+    await screen.findByRole('table', { name: 'Models fake-a lists' });
+    await user.click(pick('fake-a/nimbus-2'));
+    expect(screen.getByRole('button', { name: 'Add 1 to project' })).toBeTruthy();
+    window.location.hash = '#/vendors/fake-b';
+    const b = await screen.findByRole('table', { name: 'Models fake-b lists' });
+    expect(within(b).getAllByRole('row').slice(1).map((r) => r.textContent?.split('In this project')[0]))
+      .toEqual(['large-1-b', 'mid-1-b', 'small-1-1214', 'small-1-b', 'small-2-b']);
+    expect(within(b).queryAllByRole('checkbox', { checked: true })).toHaveLength(0);
+    expect(screen.queryByRole('button', { name: /to project$/ })).toBeNull();
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+
   it('has no checkboxes and no Add for a reader', async () => {
     renderWithApp({ hash: '#/vendors/fake-a', routes: [signedInAs('read'), ...routes()] });
     await screen.findByRole('table', { name: 'Models fake-a lists' });
