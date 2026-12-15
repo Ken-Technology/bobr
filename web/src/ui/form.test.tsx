@@ -1,0 +1,785 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+import { describe, expect, it, vi } from 'vitest';
+import { useState } from 'react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { Field, Panel } from './kit';
+import {
+  ButtonTabs,
+  ConfirmDialog,
+  Dialog,
+  KeyValueRows,
+  NumberField,
+  RowList,
+  Section,
+  Select,
+  Switch,
+  Term,
+  TextArea,
+} from './form';
+
+describe('Switch', () => {
+  it('toggles by click, by its label and by Space', async () => {
+    const user = userEvent.setup();
+    function Harness() {
+      const [on, setOn] = useState(false);
+      return <Switch checked={on} onChange={setOn} label="Cache answers" hint="Reuse an answer for the same request." />;
+    }
+    render(<Harness />);
+    const sw = screen.getByRole('switch', { name: 'Cache answers' });
+    expect(sw.getAttribute('aria-checked')).toBe('false');
+    expect(document.getElementById(sw.getAttribute('aria-describedby')!)?.textContent).toBe('Reuse an answer for the same request.');
+    await user.click(sw);
+    expect(sw.getAttribute('aria-checked')).toBe('true');
+    await user.click(screen.getByText('Cache answers'));
+    expect(sw.getAttribute('aria-checked')).toBe('false');
+    sw.focus();
+    await user.keyboard(' ');
+    expect(sw.getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('does nothing when disabled', async () => {
+    const onChange = vi.fn();
+    const user = userEvent.setup();
+    render(<Switch checked={false} onChange={onChange} label="Capture" disabled />);
+    await user.click(screen.getByRole('switch', { name: 'Capture' }));
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('takes the id and the note from Field', () => {
+    render(<Field label="Sensitive" hint="Never stored."><Switch checked onChange={() => undefined} label="On" hint="Text is dropped." /></Field>);
+    const sw = screen.getByRole('switch');
+    expect(screen.getByLabelText('Sensitive')).toBe(sw);
+    const notes = sw.getAttribute('aria-describedby')!.split(' ').map((id) => document.getElementById(id)?.textContent);
+    expect(notes).toEqual(['Never stored.', 'Text is dropped.']);
+  });
+});
+
+describe('Select', () => {
+  it('shows the placeholder for an empty value and reports a pick', async () => {
+    const onChange = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <Field label="Lane">
+        <Select value="" placeholder="Pick a lane" onChange={onChange}
+          options={[{ value: 'sync', label: 'Sync' }, { value: 'flex', label: 'Flex' }, { value: 'batch', label: 'Batch', disabled: true }]} />
+      </Field>,
+    );
+    const select = screen.getByLabelText('Lane') as HTMLSelectElement;
+    expect(select.tagName).toBe('SELECT');
+    expect(select.classList.contains('input')).toBe(true);
+    expect(select.selectedOptions[0].textContent).toBe('Pick a lane');
+    await user.selectOptions(select, 'flex');
+    expect(onChange).toHaveBeenCalledWith('flex');
+    expect((screen.getByRole('option', { name: 'Batch' }) as HTMLOptionElement).disabled).toBe(true);
+  });
+
+  it('drops the placeholder once a value is set', () => {
+    render(<Select aria-label="Lane" value="sync" placeholder="Pick a lane" onChange={() => undefined}
+      options={[{ value: 'sync', label: 'Sync' }]} />);
+    expect([...(screen.getByLabelText('Lane') as HTMLSelectElement).options].map((o) => o.textContent)).toEqual(['Sync']);
+  });
+
+  it('draws a value that is not among its options as an extra option, and reports a pick of the first option', async () => {
+    const onChange = vi.fn();
+    const user = userEvent.setup();
+    render(<Select aria-label="Type" value="embedding" onChange={onChange}
+      options={[{ value: 'chat', label: 'Chat' }, { value: 'rerank', label: 'Rerank' }]} />);
+    const select = screen.getByLabelText('Type') as HTMLSelectElement;
+    expect(select.value).toBe('embedding');
+    expect(select.selectedOptions[0].textContent).toBe('embedding (not in this list)');
+    await user.selectOptions(select, 'chat');
+    expect(onChange).toHaveBeenCalledWith('chat');
+  });
+
+  it("shows an option whose value is '' as itself, with no placeholder", async () => {
+    const onChange = vi.fn();
+    const user = userEvent.setup();
+    render(<Select aria-label="Vendor model" value="" placeholder="Pick one" onChange={onChange}
+      options={[{ value: '', label: 'All of them (2)' }, { value: 'm-1', label: 'm-1' }, { value: 'm-2', label: 'm-2' }]} />);
+    const select = screen.getByLabelText('Vendor model') as HTMLSelectElement;
+    expect([...select.options].map((o) => o.textContent)).toEqual(['All of them (2)', 'm-1', 'm-2']);
+    expect(select.selectedOptions[0].textContent).toBe('All of them (2)');
+    expect(select.classList.contains('sel-ph')).toBe(false);
+    await user.selectOptions(select, 'm-2');
+    expect(onChange).toHaveBeenCalledWith('m-2');
+  });
+});
+
+describe('NumberField', () => {
+  function Harness(props: Partial<Parameters<typeof NumberField>[0]> & { seen: (number | null)[]; start?: number | null }) {
+    const { seen, start = null, ...rest } = props;
+    const [v, setV] = useState<number | null>(start);
+    return (
+      <Field label="Limit">
+        <NumberField {...rest} value={v} onChange={(n) => { seen.push(n); setV(n); }} />
+      </Field>
+    );
+  }
+
+  it('gives null when empty and never NaN', async () => {
+    const seen: (number | null)[] = [];
+    const user = userEvent.setup();
+    render(<Harness seen={seen} unit="tokens" />);
+    const input = screen.getByLabelText('Limit') as HTMLInputElement;
+    await user.type(input, '12');
+    expect(seen.at(-1)).toBe(12);
+    await user.clear(input);
+    expect(seen.at(-1)).toBeNull();
+    await user.type(input, 'abc-.5e');
+    await user.type(input, '{Backspace}{Backspace}{Backspace}');
+    expect(seen.some((n) => Number.isNaN(n))).toBe(false);
+    expect(seen.every((n) => n === null || Number.isFinite(n))).toBe(true);
+    expect(screen.getByText('tokens')).toBeTruthy();
+  });
+
+  it('reads a decimal and leaves out what is not a number', async () => {
+    const seen: (number | null)[] = [];
+    const user = userEvent.setup();
+    render(<Harness seen={seen} />);
+    const input = screen.getByLabelText('Limit') as HTMLInputElement;
+    await user.type(input, '1x.5');
+    expect(input.value).toBe('1.5');
+    expect(seen.at(-1)).toBe(1.5);
+    await user.clear(input);
+    await user.type(input, '-');
+    expect(seen.at(-1)).toBeNull();
+    expect(input.value).toBe('-');
+  });
+
+  it('takes only whole numbers when integer', async () => {
+    const seen: (number | null)[] = [];
+    const user = userEvent.setup();
+    render(<Harness seen={seen} integer />);
+    const input = screen.getByLabelText('Limit') as HTMLInputElement;
+    await user.type(input, '2.5');
+    expect(input.value).toBe('25');
+    expect(seen.at(-1)).toBe(25);
+  });
+
+  it('marks a value outside min..max invalid and keeps it', async () => {
+    const seen: (number | null)[] = [];
+    const user = userEvent.setup();
+    render(<Harness seen={seen} min={1} max={100} />);
+    const input = screen.getByLabelText('Limit') as HTMLInputElement;
+    await user.type(input, '500');
+    expect(seen.at(-1)).toBe(500);
+    expect(input.value).toBe('500');
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    await user.clear(input);
+    await user.type(input, '50');
+    expect(input.getAttribute('aria-invalid')).toBeNull();
+  });
+
+  it('marks a value at or below an exclusive lower bound invalid, and asks for a number pad', async () => {
+    const seen: (number | null)[] = [];
+    const user = userEvent.setup();
+    render(<Harness seen={seen} above={0} unit="USD" />);
+    const input = screen.getByLabelText('Limit') as HTMLInputElement;
+    expect(input.getAttribute('inputmode')).toBe('decimal');
+    await user.type(input, '0');
+    expect(seen.at(-1)).toBe(0);
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    await user.type(input, '.5');
+    expect(seen.at(-1)).toBe(0.5);
+    expect(input.getAttribute('aria-invalid')).toBeNull();
+    // Down stops above the bound, never on it.
+    await user.clear(input);
+    await user.type(input, '1');
+    await user.keyboard('{ArrowDown}');
+    expect(seen.at(-1)).toBe(1);
+  });
+
+  it('follows a value set from outside', () => {
+    const { rerender } = render(<NumberField aria-label="Limit" value={3} onChange={() => undefined} />);
+    rerender(<NumberField aria-label="Limit" value={42} onChange={() => undefined} />);
+    expect((screen.getByLabelText('Limit') as HTMLInputElement).value).toBe('42');
+    rerender(<NumberField aria-label="Limit" value={null} onChange={() => undefined} />);
+    expect((screen.getByLabelText('Limit') as HTMLInputElement).value).toBe('');
+  });
+
+  it('focuses the input on a press on its unit, and asks for a number pad only when it cannot be negative', async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<NumberField aria-label="Limit" value={null} unit="tokens" min={0} integer onChange={() => undefined} />);
+    await user.click(screen.getByText('tokens'));
+    expect(document.activeElement).toBe(screen.getByLabelText('Limit'));
+    expect(screen.getByLabelText('Limit').getAttribute('inputmode')).toBe('numeric');
+    rerender(<NumberField aria-label="Limit" value={null} unit="tokens" onChange={() => undefined} />);
+    expect(screen.getByLabelText('Limit').getAttribute('inputmode')).toBeNull();
+  });
+
+  it('steps a value with more decimals than its step', async () => {
+    const seen: (number | null)[] = [];
+    const user = userEvent.setup();
+    render(<Harness seen={seen} start={0.15} step={0.1} />);
+    screen.getByLabelText('Limit').focus();
+    await user.keyboard('{ArrowUp}');
+    expect(seen.at(-1)).toBe(0.25);
+  });
+
+  // String(0.0000001) is "1e-7": a price per token opened as that, and the field took no key in it.
+  it('writes a tiny or a huge value without an exponent, steps it and takes typing in it', async () => {
+    const seen: (number | null)[] = [];
+    const user = userEvent.setup();
+    render(<Harness seen={seen} start={0.0000001} step={0.0000001} />);
+    const input = screen.getByLabelText('Limit') as HTMLInputElement;
+    expect(input.value).toBe('0.0000001');
+    expect(input.getAttribute('aria-valuenow')).toBe('1e-7');
+    input.focus();
+    await user.keyboard('{ArrowUp}');
+    expect(seen.at(-1)).toBe(0.0000002);
+    expect(input.value).toBe('0.0000002');
+    await user.type(input, '5');
+    expect(seen.at(-1)).toBe(0.00000025);
+    await user.tab();
+    expect(input.value).toBe('0.00000025');
+    render(<NumberField aria-label="Tokens" value={1e21} onChange={() => undefined} />);
+    expect((screen.getByLabelText('Tokens') as HTMLInputElement).value).toBe('1000000000000000000000');
+  });
+
+  it('steps with the arrow keys and stops at the bounds', async () => {
+    const seen: (number | null)[] = [];
+    const user = userEvent.setup();
+    render(<Harness seen={seen} start={0.4} step={0.1} max={0.5} />);
+    const input = screen.getByLabelText('Limit') as HTMLInputElement;
+    input.focus();
+    await user.keyboard('{ArrowUp}');
+    expect(input.value).toBe('0.5');
+    await user.keyboard('{ArrowUp}');
+    expect(input.value).toBe('0.5');
+    await user.keyboard('{ArrowDown}{ArrowDown}');
+    expect(seen.at(-1)).toBe(0.3);
+  });
+});
+
+describe('TextArea', () => {
+  it('reports its text and sets the code font', async () => {
+    const onChange = vi.fn();
+    const user = userEvent.setup();
+    render(<Field label="Notes"><TextArea value="" onChange={onChange} mono rows={2} /></Field>);
+    const area = screen.getByLabelText('Notes');
+    expect(area.tagName).toBe('TEXTAREA');
+    expect(area.classList.contains('mono')).toBe(true);
+    expect(area.getAttribute('rows')).toBe('2');
+    await user.type(area, 'a');
+    expect(onChange).toHaveBeenCalledWith('a');
+  });
+});
+
+describe('Section', () => {
+  it('is a region named by its title', () => {
+    render(<Section title="Limits" hint="What one call may spend." aside={<button type="button">Reset</button>}><p>fields</p></Section>);
+    const region = screen.getByRole('region', { name: 'Limits' });
+    expect(within(region).getByRole('heading', { name: 'Limits' })).toBeTruthy();
+    expect(within(region).getByText('What one call may spend.')).toBeTruthy();
+    expect(within(region).getByRole('button', { name: 'Reset' })).toBeTruthy();
+    expect(within(region).getByText('fields')).toBeTruthy();
+  });
+});
+
+describe('ButtonTabs', () => {
+  it('picks a tab by click and by the arrow keys', async () => {
+    const user = userEvent.setup();
+    function Harness() {
+      const [v, setV] = useState<'form' | 'json' | 'history'>('form');
+      return <ButtonTabs label="View" value={v} onChange={setV}
+        tabs={[{ value: 'form', label: 'Form' }, { value: 'json', label: 'JSON' }, { value: 'history', label: 'History' }]} />;
+    }
+    render(<Harness />);
+    expect(screen.getByRole('tablist', { name: 'View' })).toBeTruthy();
+    const form = screen.getByRole('tab', { name: 'Form' });
+    expect(form.getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('tab', { name: 'JSON' }).tabIndex).toBe(-1);
+    await user.click(screen.getByRole('tab', { name: 'History' }));
+    expect(screen.getByRole('tab', { name: 'History' }).getAttribute('aria-selected')).toBe('true');
+    await user.keyboard('{ArrowRight}');
+    expect(form.getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(form);
+    await user.keyboard('{End}');
+    expect(screen.getByRole('tab', { name: 'History' }).getAttribute('aria-selected')).toBe('true');
+    await user.keyboard('{ArrowLeft}');
+    expect(screen.getByRole('tab', { name: 'JSON' }).getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('scrolls inside itself to keep the picked tab in view', () => {
+    const tabs = [{ value: 'overview', label: 'Overview' }, { value: 'send', label: 'Send traces out' }, { value: 'notify', label: 'Notify people' }];
+    const { rerender } = render(<ButtonTabs label="Settings" value="overview" onChange={() => undefined} tabs={tabs} />);
+    const strip = screen.getByRole('tablist', { name: 'Settings' });
+    // A phone: the strip shows 300px of its 520, from its scrollLeft, and each tab sits 20px after the last.
+    const left = { overview: 0, send: 100, notify: 280 } as Record<string, number>;
+    const width = { overview: 80, send: 160, notify: 120 } as Record<string, number>;
+    Object.defineProperty(strip, 'clientWidth', { configurable: true, value: 300 });
+    Object.defineProperty(strip, 'scrollWidth', { configurable: true, value: 520 });
+    strip.getBoundingClientRect = () => DOMRect.fromRect({ x: 0, y: 0, width: 300, height: 36 });
+    for (const t of tabs) {
+      const el = screen.getByRole('tab', { name: t.label });
+      el.getBoundingClientRect = () => DOMRect.fromRect({ x: left[t.value] - strip.scrollLeft, y: 0, width: width[t.value], height: 36 });
+    }
+    rerender(<ButtonTabs label="Settings" value="notify" onChange={() => undefined} tabs={tabs} />);
+    // Notify people ends at 400: the strip scrolls so it ends inside it, with room after it.
+    expect(strip.scrollLeft).toBeGreaterThanOrEqual(100);
+    expect(strip.scrollLeft).toBeLessThanOrEqual(220);
+    rerender(<ButtonTabs label="Settings" value="overview" onChange={() => undefined} tabs={tabs} />);
+    expect(strip.scrollLeft).toBe(0);
+  });
+
+  it('names the panel each tab controls when given controls', async () => {
+    render(
+      <>
+        <ButtonTabs label="View" value="form" onChange={() => undefined} controls="ed"
+          tabs={[{ value: 'form', label: 'Form' }, { value: 'json', label: 'JSON' }]} />
+        <div role="tabpanel" id="ed-form" aria-labelledby="ed-form-tab">The form</div>
+      </>,
+    );
+    const form = screen.getByRole('tab', { name: 'Form' });
+    expect(form.id).toBe('ed-form-tab');
+    expect(form.getAttribute('aria-controls')).toBe('ed-form');
+    expect(screen.getByRole('tab', { name: 'JSON' }).getAttribute('aria-controls')).toBe('ed-json');
+    expect(screen.getByRole('tabpanel', { name: 'Form' }).textContent).toBe('The form');
+  });
+
+  it('keeps the first tab reachable by Tab when the value is no tab', async () => {
+    const user = userEvent.setup();
+    render(<ButtonTabs label="View" value={'gone' as 'form' | 'json'} onChange={() => undefined}
+      tabs={[{ value: 'form', label: 'Form' }, { value: 'json', label: 'JSON' }]} />);
+    await user.tab();
+    expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'Form' }));
+  });
+});
+
+describe('Dialog', () => {
+  function Harness({ onClose }: { onClose?: () => void }) {
+    const [open, setOpen] = useState(false);
+    return (
+      <>
+        <button type="button" onClick={() => setOpen(true)}>Open</button>
+        {open && (
+          <Dialog title="Rename" onClose={() => { onClose?.(); setOpen(false); }}
+            actions={<button type="button">Save</button>}>
+            <input aria-label="Name" />
+          </Dialog>
+        )}
+      </>
+    );
+  }
+
+  it('moves focus in, traps it, closes on Escape and returns focus', async () => {
+    const onClose = vi.fn();
+    const user = userEvent.setup();
+    render(<Harness onClose={onClose} />);
+    const opener = screen.getByRole('button', { name: 'Open' });
+    await user.click(opener);
+    const dialog = screen.getByRole('dialog', { name: 'Rename' });
+    expect(dialog.getAttribute('aria-modal')).toBe('true');
+    expect(document.activeElement).toBe(screen.getByLabelText('Name'));
+    await user.tab();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Save' }));
+    await user.tab();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Close' }));
+    await user.tab({ shift: true });
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Save' }));
+    await user.keyboard('{Escape}');
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it('closes by its close button', async () => {
+    const onClose = vi.fn();
+    const user = userEvent.setup();
+    render(<Harness onClose={onClose} />);
+    await user.click(screen.getByRole('button', { name: 'Open' }));
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes on Escape without closing the panel under it', async () => {
+    const onPanel = vi.fn();
+    const onDialog = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <Panel title="Edit" onClose={onPanel}>
+        <Dialog title="Discard changes?" onClose={onDialog}><p>The form has changes.</p></Dialog>
+      </Panel>,
+    );
+    await user.keyboard('{Escape}');
+    expect(onDialog).toHaveBeenCalledTimes(1);
+    expect(onPanel).not.toHaveBeenCalled();
+  });
+
+  it('is not made inert by a modal panel under it, and takes the focus', async () => {
+    const user = userEvent.setup();
+    function Page() {
+      const [asking, setAsking] = useState(false);
+      return (
+        <div className="app">
+          <main>
+            <Panel title="New budget" modal onClose={() => undefined}>
+              <input aria-label="Name" />
+              <button type="button" onClick={() => setAsking(true)}>Ask</button>
+              {asking && <Dialog title="Discard your changes?" onClose={() => setAsking(false)}><input aria-label="Why" /></Dialog>}
+            </Panel>
+          </main>
+        </div>
+      );
+    }
+    const { unmount } = render(<Page />);
+    await user.click(screen.getByRole('button', { name: 'Ask' }));
+    const ask = screen.getByRole('dialog', { name: 'Discard your changes?' });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(ask.closest('[inert]')).toBeNull();
+    expect(document.activeElement).toBe(screen.getByLabelText('Why'));
+    unmount();
+    expect(document.querySelector('[inert]')).toBeNull();
+  });
+});
+
+describe('ConfirmDialog', () => {
+  it('takes an optional note, never waits on it, and passes it trimmed', async () => {
+    const onConfirm = vi.fn();
+    const user = userEvent.setup();
+    render(<ConfirmDialog title="Delete support.reply?" confirmLabel="Delete" danger note onConfirm={onConfirm} onClose={() => undefined}>
+      Calls to it will fail.
+    </ConfirmDialog>);
+    const confirm = screen.getByRole('button', { name: 'Delete' }) as HTMLButtonElement;
+    expect(confirm.disabled).toBe(false);
+    expect(confirm.classList.contains('danger')).toBe(true);
+    const note = screen.getByLabelText('Note (optional)') as HTMLInputElement;
+    expect(note.placeholder).toBe('Why, for whoever reads the history');
+    expect(note.getAttribute('aria-required')).toBeNull();
+    expect(document.activeElement).toBe(note);
+    await user.click(confirm);
+    expect(onConfirm).toHaveBeenLastCalledWith('');
+    await user.type(note, '  retired ');
+    await user.click(confirm);
+    expect(onConfirm).toHaveBeenLastCalledWith('retired');
+    await user.type(note, '{Enter}');
+    expect(onConfirm).toHaveBeenCalledTimes(3);
+    expect(screen.queryByText(/reason/i)).toBeNull();
+  });
+
+  it('confirms with no note field, shows the server answer and waits while busy', async () => {
+    const onConfirm = vi.fn();
+    const onClose = vi.fn();
+    const user = userEvent.setup();
+    const { rerender } = render(<ConfirmDialog title="Pause?" confirmLabel="Pause" onConfirm={onConfirm} onClose={onClose}>
+      Calls to the <Term help="A queue that runs calls when capacity is free.">flex lane</Term> wait.
+    </ConfirmDialog>);
+    expect(screen.queryByLabelText('Note (optional)')).toBeNull();
+    // Not the term in the text: its tip would open with the dialog.
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Cancel' }));
+    const pause = screen.getByRole('button', { name: 'Pause' }) as HTMLButtonElement;
+    await user.click(pause);
+    expect(onConfirm).toHaveBeenCalledWith('');
+    rerender(<ConfirmDialog title="Pause?" confirmLabel="Pause" busy error="version 4 is not the newest: reload" onConfirm={onConfirm} onClose={onClose} />);
+    expect(screen.getByRole('alert').textContent).toBe('version 4 is not the newest: reload');
+    // While busy the button waits, and keeps the focus: a disabled one would drop it on the body.
+    expect(pause.disabled).toBe(false);
+    expect(pause.getAttribute('aria-disabled')).toBe('true');
+    expect(document.activeElement).toBe(pause);
+    await user.click(pause);
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the action off while disabled, with a note typed', async () => {
+    const onConfirm = vi.fn();
+    const user = userEvent.setup();
+    const { rerender } = render(<ConfirmDialog title="Delete support/reply?" confirmLabel="Delete" danger note disabled
+      error="prompt support/reply still has labels production; remove them first" onConfirm={onConfirm} onClose={() => undefined} />);
+    await user.type(screen.getByLabelText('Note (optional)'), 'Not used');
+    const confirm = screen.getByRole('button', { name: 'Delete' }) as HTMLButtonElement;
+    expect(confirm.disabled).toBe(true);
+    // Not busy: the dialog is not waiting on anything.
+    expect(screen.getByRole('dialog').getAttribute('aria-busy')).toBeNull();
+    await user.keyboard('{Enter}');
+    expect(onConfirm).not.toHaveBeenCalled();
+    rerender(<ConfirmDialog title="Delete support/reply?" confirmLabel="Delete" danger note onConfirm={onConfirm} onClose={() => undefined} />);
+    expect(confirm.disabled).toBe(false);
+  });
+
+  it('draws below under the note, after the text', () => {
+    render(<ConfirmDialog title="Unbind support/reply?" confirmLabel="Unbind" note onConfirm={() => undefined} onClose={() => undefined}
+      below={<Field label="On behalf of"><input className="input" /></Field>}>
+      support.reply sends no prompt after this.
+    </ConfirmDialog>);
+    const text = screen.getByText('support.reply sends no prompt after this.');
+    const note = screen.getByLabelText('Note (optional)');
+    const behalf = screen.getByLabelText('On behalf of');
+    expect(text.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(note.compareDocumentPosition(behalf) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Not inside the text block: a field is not part of the dialog's words.
+    expect(text.contains(behalf)).toBe(false);
+    // The note still takes the focus first.
+    expect(document.activeElement).toBe(note);
+  });
+});
+
+describe('KeyValueRows', () => {
+  function Harness({ seen, start = {} }: { seen: Record<string, string>[]; start?: Record<string, string> }) {
+    const [v, setV] = useState(start);
+    return <KeyValueRows value={v} onChange={(x) => { seen.push(x); setV(x); }} keyLabel="Header" valueLabel="Value" addLabel="Add header" />;
+  }
+
+  it('adds, edits and removes rows', async () => {
+    const seen: Record<string, string>[] = [];
+    const user = userEvent.setup();
+    render(<Harness seen={seen} />);
+    await user.click(screen.getByRole('button', { name: 'Add header' }));
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Header 1' }));
+    await user.type(screen.getByRole('textbox', { name: 'Header 1' }), 'x-team');
+    await user.type(screen.getByRole('textbox', { name: 'Value 1' }), 'demo');
+    expect(seen.at(-1)).toEqual({ 'x-team': 'demo' });
+    await user.click(screen.getByRole('button', { name: 'Remove row 1' }));
+    expect(seen.at(-1)).toEqual({});
+    expect(screen.queryByRole('textbox', { name: 'Header 1' })).toBeNull();
+  });
+
+  it('keeps the row order while typing and flags a repeated key', async () => {
+    const seen: Record<string, string>[] = [];
+    const user = userEvent.setup();
+    render(<Harness seen={seen} start={{ zeta: '1', alpha: '2' }} />);
+    expect((screen.getByRole('textbox', { name: 'Header 1' }) as HTMLInputElement).value).toBe('zeta');
+    await user.clear(screen.getByRole('textbox', { name: 'Header 1' }));
+    await user.type(screen.getByRole('textbox', { name: 'Header 1' }), 'alpha');
+    const first = screen.getByRole('textbox', { name: 'Header 1' }) as HTMLInputElement;
+    const second = screen.getByRole('textbox', { name: 'Header 2' }) as HTMLInputElement;
+    expect(first.value).toBe('alpha');
+    expect(second.value).toBe('alpha');
+    expect(second.getAttribute('aria-invalid')).toBe('true');
+    const said = '"alpha" is in row 1 already. Remove row 2, or change it.';
+    expect(document.getElementById(second.getAttribute('aria-describedby')!)?.textContent).toBe(said);
+    // The key carries the line for the editor, which holds its review on it, as on text typed but not added.
+    expect(second.dataset.pending).toBe(said);
+    expect(first.dataset.pending).toBeUndefined();
+    expect(first.getAttribute('aria-invalid')).toBeNull();
+    expect(seen.at(-1)).toEqual({ alpha: '1' });
+    await user.type(second, '-2');
+    expect(second.getAttribute('aria-invalid')).toBeNull();
+    expect(second.dataset.pending).toBeUndefined();
+    expect(seen.at(-1)).toEqual({ alpha: '1', 'alpha-2': '2' });
+  });
+
+  it('flags a value with no key', async () => {
+    const seen: Record<string, string>[] = [];
+    const user = userEvent.setup();
+    render(<Harness seen={seen} />);
+    await user.click(screen.getByRole('button', { name: 'Add header' }));
+    await user.type(screen.getByRole('textbox', { name: 'Value 1' }), 'demo');
+    const key = screen.getByRole('textbox', { name: 'Header 1' });
+    expect(key.getAttribute('aria-invalid')).toBe('true');
+    expect(document.getElementById(key.getAttribute('aria-describedby')!)?.textContent).toBe('Row 1 has a value but no header. Add a header, or remove the row.');
+    expect(key.dataset.pending).toBe('Row 1 has a value but no header. Add a header, or remove the row.');
+    expect(seen).toEqual([]);
+    await user.type(key, 'x-team');
+    expect(key.getAttribute('aria-invalid')).toBeNull();
+    expect(key.dataset.pending).toBeUndefined();
+    expect(seen.at(-1)).toEqual({ 'x-team': 'demo' });
+  });
+
+  it('keeps the focus in a key the parent rewrites', async () => {
+    const user = userEvent.setup();
+    function Lower() {
+      const [v, setV] = useState<Record<string, string>>({});
+      return <KeyValueRows value={v} keyLabel="Label" valueLabel="Value" addLabel="Add label"
+        onChange={(x) => setV(Object.fromEntries(Object.entries(x).map(([k, val]) => [k.toLowerCase(), val])))} />;
+    }
+    render(<Lower />);
+    await user.click(screen.getByRole('button', { name: 'Add label' }));
+    await user.keyboard('TeAm');
+    const key = screen.getByRole('textbox', { name: 'Label 1' }) as HTMLInputElement;
+    expect(key.value).toBe('team');
+    expect(document.activeElement).toBe(key);
+  });
+
+  it('follows a new value from outside', () => {
+    const { rerender } = render(<KeyValueRows value={{ a: '1' }} onChange={() => undefined} keyLabel="Label" valueLabel="Value" addLabel="Add label" />);
+    rerender(<KeyValueRows value={{ b: '2' }} onChange={() => undefined} keyLabel="Label" valueLabel="Value" addLabel="Add label" />);
+    expect((screen.getByRole('textbox', { name: 'Label 1' }) as HTMLInputElement).value).toBe('b');
+  });
+});
+
+describe('RowList', () => {
+  function Harness({ seen, start, min, max }: { seen: string[][]; start: string[]; min?: number; max?: number }) {
+    const [rows, setRows] = useState(start);
+    return (
+      <RowList label="Steps" addLabel="Add step" reorder min={min} max={max} blank={() => ''} rows={rows}
+        onChange={(r) => { seen.push(r); setRows(r); }}
+        render={(row, set, i) => <input aria-label={`Step ${i + 1}`} value={row} onChange={(e) => set(e.target.value)} />} />
+    );
+  }
+
+  it('adds, edits and removes rows', async () => {
+    const seen: string[][] = [];
+    const user = userEvent.setup();
+    render(<Harness seen={seen} start={['large-2']} />);
+    expect(screen.getByRole('group', { name: 'Steps' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Add step' }));
+    expect(seen.at(-1)).toEqual(['large-2', '']);
+    await user.type(screen.getByLabelText('Step 2'), 'small-1');
+    expect(seen.at(-1)).toEqual(['large-2', 'small-1']);
+    await user.click(screen.getByRole('button', { name: 'Remove row 1' }));
+    expect(seen.at(-1)).toEqual(['small-1']);
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Remove row 1' }));
+  });
+
+  it('moves rows up and down and keeps focus on the moved row', async () => {
+    const seen: string[][] = [];
+    const user = userEvent.setup();
+    render(<Harness seen={seen} start={['a', 'b', 'c']} />);
+    expect((screen.getByRole('button', { name: 'Move row 1 up' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Move row 3 down' }) as HTMLButtonElement).disabled).toBe(true);
+    await user.click(screen.getByRole('button', { name: 'Move row 3 up' }));
+    expect(seen.at(-1)).toEqual(['a', 'c', 'b']);
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Move row 2 up' }));
+    await user.click(screen.getByRole('button', { name: 'Move row 1 down' }));
+    expect(seen.at(-1)).toEqual(['c', 'a', 'b']);
+    expect((screen.getByLabelText('Step 2') as HTMLInputElement).value).toBe('a');
+  });
+
+  it('honours min and max', async () => {
+    const seen: string[][] = [];
+    const user = userEvent.setup();
+    render(<Harness seen={seen} start={['a', 'b']} min={1} max={2} />);
+    expect((screen.getByRole('button', { name: 'Add step' }) as HTMLButtonElement).disabled).toBe(true);
+    await user.click(screen.getByRole('button', { name: 'Remove row 2' }));
+    expect(seen.at(-1)).toEqual(['a']);
+    expect((screen.getByRole('button', { name: 'Remove row 1' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Add step' }) as HTMLButtonElement).disabled).toBe(false);
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Add step' }));
+  });
+
+  it('keeps each row\'s own state with the row when a row above it is removed', async () => {
+    const user = userEvent.setup();
+    function Counter() {
+      const [n, setN] = useState(0);
+      return <button type="button" onClick={() => setN(n + 1)}>{`clicked ${n}`}</button>;
+    }
+    function Rows() {
+      const [rows, setRows] = useState(['a', 'b']);
+      return <RowList rows={rows} label="Rows" addLabel="Add" blank={() => ''} onChange={setRows} render={(row) => <span>{row}<Counter /></span>} />;
+    }
+    render(<Rows />);
+    await user.click(screen.getAllByRole('button', { name: 'clicked 0' })[1]);
+    await user.click(screen.getByRole('button', { name: 'Remove row 1' }));
+    expect(screen.getByRole('button', { name: 'clicked 1' })).toBeTruthy();
+  });
+
+  it('keeps the focus in its own rows when a RowList sits inside a row of another', async () => {
+    const user = userEvent.setup();
+    function Nested() {
+      const [groups, setGroups] = useState([['a1', 'a2'], ['b1', 'b2']]);
+      return (
+        <RowList label="Groups" addLabel="Add group" reorder min={1} blank={() => ['']} rows={groups} onChange={setGroups}
+          render={(items, setItems, i) => (
+            <RowList label={`Items of group ${i + 1}`} addLabel="Add item" reorder min={1} blank={() => ''} rows={items} onChange={setItems}
+              render={(item) => <span>{item}</span>} />
+          )} />
+      );
+    }
+    render(<Nested />);
+    const outer = screen.getByRole('group', { name: 'Groups' });
+    const own = (name: string) => within(outer).getAllByRole('button', { name }).find((b) => b.closest('.rowlist') === outer)!;
+    await user.click(own('Move row 2 up'));
+    expect(screen.getByRole('group', { name: 'Items of group 1' }).textContent).toContain('b1');
+    // Row 1 cannot go further up, so the focus is on its Down, not on an Up inside the row.
+    expect(document.activeElement).toBe(own('Move row 1 down'));
+    await user.click(own('Remove row 1'));
+    expect((own('Remove row 1') as HTMLButtonElement).disabled).toBe(true);
+    // At min, the focus goes to this list's Add, not to the Add of the list inside.
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Add group' }));
+  });
+});
+
+describe('Term', () => {
+  it('explains a word on hover, and keeps the tip while the word has the focus', async () => {
+    const user = userEvent.setup();
+    render(<p>One <Term help="A bucket is one count inside a budget.">bucket</Term> each.</p>);
+    const word = screen.getByText('bucket');
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    await user.hover(word);
+    expect(screen.getByRole('tooltip').textContent).toBe('A bucket is one count inside a budget.');
+    expect(word.textContent).toBe('bucket');
+    await user.unhover(word);
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    await user.tab();
+    await user.hover(word);
+    await user.unhover(word);
+    expect(screen.getByRole('tooltip')).toBeTruthy();
+  });
+
+  it('waits for the pointer to move over the word: a word drawn under a still pointer stays quiet', () => {
+    // A drawer that opens under the pointer (Edit, then a section's mark lands where Edit was) makes the
+    // browser send mouseenter with no move. Only a move over the word itself opens the tip.
+    render(<p>Saving <Term help="Saving a change here makes bobr count the window again.">recounts</Term> it.</p>);
+    const word = screen.getByText('recounts');
+    fireEvent.mouseOver(word);
+    fireEvent.mouseEnter(word);
+    fireEvent.mouseEnter(word.parentElement!);
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    fireEvent.mouseMove(word);
+    expect(screen.getByRole('tooltip').textContent).toBe('Saving a change here makes bobr count the window again.');
+    fireEvent.mouseLeave(word);
+    expect(screen.queryByRole('tooltip')).toBeNull();
+  });
+
+  it('explains a word on focus, and Escape hides it', async () => {
+    const user = userEvent.setup();
+    render(<p>Set a <Term help="The most a call may cost before bobr refuses it.">cap</Term> here.</p>);
+    await user.tab();
+    const term = screen.getByText('cap');
+    expect(document.activeElement).toBe(term);
+    const tip = screen.getByRole('tooltip', { hidden: true });
+    expect(term.getAttribute('aria-describedby')).toBe(tip.id);
+    expect(tip.textContent).toBe('The most a call may cost before bobr refuses it.');
+    expect(tip.hidden).toBe(false);
+    await user.keyboard('{Escape}');
+    expect(tip.hidden).toBe(true);
+  });
+
+  it('is a link with href, explained on focus as a word is', async () => {
+    const user = userEvent.setup();
+    render(<Term href="#/drift" help="How each vendor's verdicts move against its own last 14 days.">Verdict drift</Term>);
+    const link = screen.getByRole('link', { name: 'Verdict drift' });
+    expect(link.getAttribute('href')).toBe('#/drift');
+    expect(link.hasAttribute('tabindex')).toBe(false);
+    await user.tab();
+    expect(document.activeElement).toBe(link);
+    expect(screen.getByRole('tooltip').textContent).toBe("How each vendor's verdicts move against its own last 14 days.");
+    expect(link.getAttribute('aria-describedby')).toBe(screen.getByRole('tooltip').id);
+  });
+});
+
+describe('form.css', () => {
+  it('clips the drawer box, so only its body scrolls, whatever asks to scroll it', async () => {
+    // overflow:hidden still lets a script or the browser scroll a box (scrollIntoView, a focus); clip does not.
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
+    const css = fs.readFileSync(`${dir}/../styles/form.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const valueOf = (selector: string, prop: string) => [...css.matchAll(/([^{}]*)\{([^}]*)\}/g)]
+      .filter((m) => m[1].split(',').map((x) => x.trim()).includes(selector))
+      .map((m) => new RegExp(`(?:^|;)${prop}:([^;]+)`).exec(m[2])?.[1]).filter(Boolean).at(-1);
+    expect(valueOf('.panel.modal', 'overflow')).toBe('clip');
+    // The combobox, the pickers and the object editor style themselves, each in its own file.
+    expect(css).not.toMatch(/\.combo-|\.secf|\.oe-|\.panel\.oe/);
+  });
+
+  it('underlines a link in a hint, so it looks like a link (tokens.css takes the underline off every link)', async () => {
+    // Vitest hands a test every stylesheet as an empty string, so this one is read from disk. The app's
+    // types leave Node's out, hence the module name in a variable and the one function named.
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
+    const css = fs.readFileSync(`${dir}/../styles/form.css`, 'utf8');
+    const rule = /([^{}]*)\{([^}]*text-decoration:underline[^}]*)\}/.exec(css.replace(/\/\*[\s\S]*?\*\//g, ''));
+    expect(rule).not.toBeNull();
+    const selectors = rule![1].split(',').map((s) => s.trim());
+    expect(selectors).toEqual(expect.arrayContaining(['.field-hint a', '.fsec-d a']));
+  });
+});
