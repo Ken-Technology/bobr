@@ -570,3 +570,23 @@ func TestPlanReplaceRefusalOrder(t *testing.T) {
 		t.Fatalf("err %v, want %q", err, want)
 	}
 }
+
+// The added model takes create's vendor ids, and its put is a model spec the store decodes.
+func TestPlanReplaceCreatesWithVendorModels(t *testing.T) {
+	p := plan(t, fixture(), modelops.ReplaceRequest{From: []string{"small-1"}, To: "large-2",
+		Create: &modelops.CreateOptions{VendorModels: map[string]string{"fake-b": "large-2-b"}}})
+	puts := p.Puts(core.PutObject{Project: "demo"})
+	spec, err := core.DecodeSpec(core.KindModel, puts[0].Spec)
+	if err != nil {
+		t.Fatalf("%v in %s", err, puts[0].Spec)
+	}
+	m := spec.(*core.ModelSpec)
+	if puts[0].Name != "large-2" || puts[0].Project != "demo" || m.Route[0].Vendors[0].VendorModel != "large-2" ||
+		m.Route[1].Vendors[0].VendorModel != "large-2-b" || !slices.Equal(p.Compare.To.Vendors, []string{"fake-a", "fake-b"}) {
+		t.Fatalf("put %s %s, compare %+v", puts[0].Name, puts[0].Spec, p.Compare.To)
+	}
+	// No catalog given: Duplicate has nothing to warn of, so the only warning is the family's.
+	if want := []string{"family swift follows acme/swift: the catalog may move its current model again"}; !slices.Equal(p.Warnings, want) {
+		t.Fatalf("warnings %q", p.Warnings)
+	}
+}
