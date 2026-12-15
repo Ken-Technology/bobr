@@ -32,6 +32,7 @@ export const ICONS = {
   copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/>',
   logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/>',
   key: '<circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 9.8-9.8M17 6l3 3M14.5 8.5l2 2"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
   // The icons the screens after the foundation name; docs/web.md says which screen uses which.
   budget: '<path d="M5 7.5 15.5 4l1.2 3.5"/><rect x="3" y="7.5" width="18" height="13" rx="2"/><path d="M21 11h-3.5a3 3 0 0 0 0 6H21"/><path d="M17.5 14h.01"/>',
   gauge: '<path d="M5.6 18.4a9 9 0 1 1 12.8 0"/><path d="m13.1 12.9 3.4-3.4"/><circle cx="12" cy="14" r="1.6"/>',

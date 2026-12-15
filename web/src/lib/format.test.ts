@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import {
-  ago, count, dateShort, delta, duration, money, moneyShort, percent, sig4, timeOfDay, tokens, units, utcStamp, utcTime, utcWhen,
+  ago, count, dateShort, decimal, delta, duration, money, moneyShort, NONE, percent, sig4, timeOfDay, tokens, units, utcStamp, utcTime, utcWhen,
 } from './format';
 
 // The tests run in Node, which reads TZ; the app's types leave Node's out.
@@ -100,5 +100,20 @@ describe('format', () => {
       if (tz === undefined) delete process.env.TZ;
       else process.env.TZ = tz;
     }
+  });
+});
+
+describe('decimal', () => {
+  it('writes a number as a plain decimal, never with an exponent', () => {
+    expect(decimal(1e-7)).toBe('0.0000001');
+    expect(decimal(1.5e-7)).toBe('0.00000015');
+    expect(decimal(-2.5e-8)).toBe('-0.000000025');
+    expect(decimal(1e21)).toBe('1000000000000000000000');
+    expect(decimal(0.25)).toBe('0.25');
+    expect(decimal(1200)).toBe('1200');
+  });
+
+  it('has an en dash for an empty cell', () => {
+    expect(NONE).toBe('–');
   });
 });

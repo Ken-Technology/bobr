@@ -44,6 +44,20 @@ export function units(n: number): string {
   return upTo2.format(n);
 }
 
+// decimal writes n as a plain decimal, never with an exponent: 1e-7 is "0.0000001" and 1e21
+// "1000000000000000000000", where String gives "1e-7" and "1e+21". It is what a number field shows.
+export function decimal(n: number): string {
+  const s = String(n);
+  const m = /^(-?)(\d+)(?:\.(\d+))?e([+-]\d+)$/.exec(s);
+  if (!m) return s;
+  const [, sign, whole, frac = '', exp] = m;
+  const digits = whole + frac;
+  const point = whole.length + Number(exp); // where the decimal point goes in digits
+  if (point <= 0) return `${sign}0.${'0'.repeat(-point)}${digits}`;
+  if (point >= digits.length) return sign + digits + '0'.repeat(point - digits.length);
+  return `${sign}${digits.slice(0, point)}.${digits.slice(point)}`;
+}
+
 // sig4 is a number with at most 4 significant digits: "0.0038", "144", "1,235". With withSign it is a change and
 // always has its sign: "-0.0038", "+144", and 0 is "0".
 export function sig4(n: number, withSign = false): string {
@@ -128,3 +142,6 @@ export function ago(iso: string, now: Date = new Date()): string {
   if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
   return dateShort(iso);
 }
+
+// NONE is what an empty cell shows: an en dash, drawn faint, so it does not read as a minus sign.
+export const NONE = '–';
