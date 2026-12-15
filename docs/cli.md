@@ -444,7 +444,7 @@ operation support.reply  budget model  operation/support.reply#/budget_model
 follow group support's model: operation support.classify
 ```
 
-When nothing names the object, it prints `nothing names model small-1`.
+When nothing names the object, it prints one line, `nothing names <kind> <name>`, such as `nothing names budget team-cap`.
 
 ## Batch jobs
 
