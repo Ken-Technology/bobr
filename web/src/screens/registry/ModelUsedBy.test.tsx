@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { screen, within } from '@testing-library/react';
 import { api, setTransport } from '../../api/client';
-import type { ReferenceList } from '../../api/types';
+import type { ApiObject, ReferenceList } from '../../api/types';
 import { fixtureTransport } from '../../fixtures/transport';
 import { renderSettled } from '../../test/render';
 import { fixtures as capacity } from '../capacity/fixtures';
@@ -44,6 +44,12 @@ describe('where used in the demo', () => {
 
   it('answers not_found for a model that does not exist', async () => {
     await expect(refs('model', 'nope-9')).rejects.toMatchObject({ status: 404, message: 'model nope-9 does not exist' });
+  });
+
+  it('leaves the object route answering the object itself', async () => {
+    setTransport(fixtureTransport(registry));
+    expect(await api.get<ApiObject>('/admin/v1/objects/model/small-1')).toMatchObject({ kind: 'model', name: 'small-1' });
+    await expect(api.get('/admin/v1/objects/model/nope-9')).rejects.toMatchObject({ status: 404 });
   });
 });
 

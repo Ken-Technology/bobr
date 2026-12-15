@@ -124,6 +124,24 @@ describe('WhereUsed', () => {
     expect(within(ops).getAllByRole('listitem')).toHaveLength(14);
   });
 
+  it('gives each group its own first 14 rows and its own button, and starts closed for another object', async () => {
+    const rows = (kind: string, n: number, path: string, field: string, role: string) =>
+      Array.from({ length: n }, (_, i) => ref(kind, `${kind}.${String(i).padStart(2, '0')}`, path, field, role));
+    serve(() => ({ body: { references: [...rows('budget', 15, '/switch_to', 'switch to', 'budget_switch_to'),
+      ...rows('operation', 16, '/settings/model', 'model', 'model')] } }));
+    const { rerender } = render(<WhereUsed kind="model" name="small-1" />);
+    const ops = await screen.findByRole('list', { name: 'Operations' });
+    const budgets = screen.getByRole('list', { name: 'Budgets' });
+    expect(within(budgets).getAllByRole('listitem')).toHaveLength(14);
+    await userEvent.click(screen.getByRole('button', { name: 'Show 2 more' }));
+    expect(within(ops).getAllByRole('listitem')).toHaveLength(16);
+    expect(within(budgets).getAllByRole('listitem')).toHaveLength(14);
+    expect(screen.getByRole('button', { name: 'Show 1 more' })).toBeTruthy();
+    rerender(<WhereUsed kind="model" name="large-1" />);
+    expect(within(await screen.findByRole('list', { name: 'Operations' })).getAllByRole('listitem')).toHaveLength(14);
+    expect(seen.map((r) => r.path)).toEqual(['/admin/v1/objects/model/small-1/references', '/admin/v1/objects/model/large-1/references']);
+  });
+
   it('counts one place in the singular, and says when nothing uses the object', async () => {
     serve(() => ({ body: { references: [SMALL[0]] } }));
     render(<WhereUsed kind="vendor" name="fake-a" />);
