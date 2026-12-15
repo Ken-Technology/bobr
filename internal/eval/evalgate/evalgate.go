@@ -37,7 +37,7 @@ func DecideCandidate(ctx context.Context, st core.Store, run *core.EvalRun, cand
 	if run.Specs.Suite != nil {
 		suite = *run.Specs.Suite
 	}
-	g := gateOf(suite.Gate)
+	g := GateOf(suite.Gate)
 	base, cand, err := pair(run, candidate)
 	if err != nil {
 		return core.GateDecision{}, err
@@ -198,14 +198,9 @@ func JudgesCount(ctx context.Context, st core.Store, run *core.EvalRun) (count b
 		}
 		seen[sc.Judge] = true
 		rj := run.Specs.Judges[sc.Judge]
-		status, why := core.JudgeUncalibrated, ""
-		c, err := st.LatestCalibration(ctx, run.Project, sc.Judge, rj.Version)
-		switch {
-		case errors.Is(err, core.ErrNotFound):
-		case err != nil:
+		status, why, err := JudgeStatus(ctx, st, run, sc.Judge)
+		if err != nil {
 			return false, nil, err
-		case c != nil && c.JudgeModelVersion == judgeModelVersion(rj) && c.RubricVersion == rj.RubricVersion:
-			status, why = c.Status, c.Reason
 		}
 		switch status {
 		case core.JudgeGate:
@@ -223,6 +218,23 @@ func JudgesCount(ctx context.Context, st core.Store, run *core.EvalRun) (count b
 	return count, reasons, nil
 }
 
+// JudgeStatus answers the status of judge's version copied on run (core.JudgeGate, core.JudgeAdvisory or
+// core.JudgeUncalibrated) and its calibration's reason. A version with no calibration, or one taken on another
+// judge model version or rubric version than the run's copy, is uncalibrated with reason "". err is only a store
+// failure other than not found.
+func JudgeStatus(ctx context.Context, st core.Store, run *core.EvalRun, judge string) (status, why string, err error) {
+	rj := run.Specs.Judges[judge]
+	c, err := st.LatestCalibration(ctx, run.Project, judge, rj.Version)
+	switch {
+	case errors.Is(err, core.ErrNotFound):
+	case err != nil:
+		return "", "", err
+	case c != nil && c.JudgeModelVersion == judgeModelVersion(rj) && c.RubricVersion == rj.RubricVersion:
+		return c.Status, c.Reason, nil
+	}
+	return core.JudgeUncalibrated, "", nil
+}
+
 // judgeModelVersion is the model version a judge's scores carry, as the judge scorer writes it: its
 // model's version, or the sum of its panel models' versions.
 func judgeModelVersion(rj core.RunJudge) int64 {
@@ -236,9 +248,9 @@ func judgeModelVersion(rj core.RunJudge) int64 {
 	return v
 }
 
-// gateOf fills the gate's defaults: split holdout, min_n 20, max_grader_errors and max_errors 0.1. A
+// GateOf fills the gate's defaults: split holdout, min_n 20, max_grader_errors and max_errors 0.1. A
 // max_drop of 0 allows no drop, a nil min sets no minimum, and the limits and the sample at 0 are off.
-func gateOf(spec core.GateSpec) core.GateSpec {
+func GateOf(spec core.GateSpec) core.GateSpec {
 	spec.Split = cmp.Or(spec.Split, core.SplitHoldout)
 	if spec.MinN <= 0 {
 		spec.MinN = 20

@@ -310,6 +310,39 @@ func TestJudgesCount(t *testing.T) {
 	}
 }
 
+func TestGateOf(t *testing.T) {
+	g := evalgate.GateOf(core.GateSpec{})
+	if g.Split != core.SplitHoldout || g.MinN != 20 || *g.MaxGraderErrors != 0.1 || *g.MaxErrors != 0.1 {
+		t.Errorf("GateOf filled %+v", g)
+	}
+	g = evalgate.GateOf(core.GateSpec{Split: core.SplitDev, MinN: 6})
+	if g.Split != core.SplitDev || g.MinN != 6 {
+		t.Errorf("GateOf kept %+v, want split dev and min_n 6", g)
+	}
+}
+
+func TestJudgeStatus(t *testing.T) {
+	ctx := context.Background()
+	status, why, err := evalgate.JudgeStatus(ctx, &fakeStore{}, judgeRun(), "helpful")
+	if err != nil || status != core.JudgeUncalibrated || why != "" {
+		t.Errorf("no calibration: %s %q %v", status, why, err)
+	}
+	status, why, err = evalgate.JudgeStatus(ctx, &fakeStore{cals: gateCal(core.JudgeAdvisory, "kappa 0.41 below 0.6")}, judgeRun(), "helpful")
+	if err != nil || status != core.JudgeAdvisory || why != "kappa 0.41 below 0.6" {
+		t.Errorf("advisory: %s %q %v", status, why, err)
+	}
+	stale := gateCal(core.JudgeGate, "")
+	stale["helpful/2"].RubricVersion = 2
+	status, _, err = evalgate.JudgeStatus(ctx, &fakeStore{cals: stale}, judgeRun(), "helpful")
+	if err != nil || status != core.JudgeUncalibrated {
+		t.Errorf("a calibration on another rubric version: %s %v, want uncalibrated", status, err)
+	}
+	boom := errors.New("connection reset")
+	if _, _, err := evalgate.JudgeStatus(ctx, &fakeStore{calErr: boom}, judgeRun(), "helpful"); !errors.Is(err, boom) {
+		t.Errorf("store error: %v", err)
+	}
+}
+
 func TestDecideStoreError(t *testing.T) {
 	boom := errors.New("connection reset")
 	if _, err := evalgate.Decide(context.Background(), &fakeStore{calErr: boom}, judgeRun()); !errors.Is(err, boom) {

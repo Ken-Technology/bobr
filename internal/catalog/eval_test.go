@@ -41,3 +41,19 @@ func TestEvalCostsPrintSubCent(t *testing.T) {
 		t.Errorf("eval show printed %q, want the candidate's cost and the spend with 6 places", s)
 	}
 }
+
+// TestEvalShowReadsDetail: bobr eval show reads an EvalRunDetail; with no tested and no verdicts it prints as before.
+func TestEvalShowReadsDetail(t *testing.T) {
+	show, _, ok := catalog.Find([]string{"eval", "show"})
+	if !ok {
+		t.Fatal("no command eval show")
+	}
+	var out bytes.Buffer
+	if err := show.Print(&out, []byte(`{"id":"r1","kind":"run","suite":"s","status":"done","spent_usd":0,"cap_usd":1,`+
+		`"candidates":[{"kind":"variant","raw":"variant:default","ran":{"source":"gateway","model":"small-1"}}]}`)); err != nil {
+		t.Fatal(err)
+	}
+	if want := "run r1  kind run  suite s  status done\nspent $0.000000 of $1.000000\nnext: bobr eval results r1\n"; out.String() != want {
+		t.Errorf("eval show printed %q, want %q", out.String(), want)
+	}
+}

@@ -134,7 +134,17 @@ func (a *API) getRun(w http.ResponseWriter, r *http.Request) {
 		a.writeEvalError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, redactRun(run, p))
+	tested, err := a.runTested(r.Context(), run)
+	if err != nil {
+		a.writeEvalError(w, err)
+		return
+	}
+	verdicts, err := a.runVerdicts(r.Context(), run)
+	if err != nil {
+		a.writeEvalError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, core.EvalRunDetail{EvalRun: *redactRun(run, p), Tested: tested, Verdicts: verdicts})
 }
 
 func (a *API) stopRun(w http.ResponseWriter, r *http.Request) {
