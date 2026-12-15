@@ -337,6 +337,32 @@ func TestFactsPriceSetByHandIgnore(t *testing.T) {
 	}
 }
 
+// A price a person set asks only about the offer's own price. When the run changed the offer's price but the entry
+// would take its vendor's listing price (the offer has none left), nothing asks: the catalog has no price to apply.
+func TestFactsPriceSetByHandListing(t *testing.T) {
+	e := factsEnv(t)
+	snap, err := e.s.registry.Snapshot("demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := &factsRun{s: e.s, project: "demo", snap: snap, rr: &RunResult{}, moved: map[string]bool{"offer:demo-a/swift-3": true}}
+	offer := core.Offer{Provider: "demo-a", ProviderModel: "swift-3", ModelID: "acme/swift-3"}
+	old := core.ModelSpec{Catalog: "acme/swift-3", Price: core.Price{Input: 3.5, Output: 12, Source: "manual"}}
+	rv := core.RouteVendor{Vendor: "fake-a", VendorModel: "swift-3"}
+	for _, c := range []struct {
+		source string
+		items  int
+	}{{"listing", 0}, {"catalog", 1}} {
+		d, err := f.decide(context.Background(), "manual-3", old, rv, offer, true, factsPrice{price: core.Price{Input: 2, Output: 9, Source: c.source}})
+		if err != nil || d.write || d.applied != nil {
+			t.Fatalf("a new %s price: decision %+v %v, want nothing written", c.source, d, err)
+		}
+		if items := factsItems(t, e); len(items) != c.items {
+			t.Errorf("after a new %s price: items %+v, want %d", c.source, items, c.items)
+		}
+	}
+}
+
 // The title says raised when every amount bills higher, lowered when every one bills lower, else changed (an unset
 // rate bills at the one it falls back to); a price per unit
 // reads as one, a carried price says a catalog now lists it, and a person's price says so.

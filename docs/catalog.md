@@ -206,7 +206,7 @@ Writing either needs `admin`, as every settings and vendor write does.
 Which rules the catalog reads today:
 
 - `price_change`: yes, after every catalog run: see [Prices and limits kept current](#prices-and-limits-kept-current).
-- `limits_change`: not yet. Limits follow the same way.
+- `limits_change`: not yet. Limits follow on their own, as [Prices and limits kept current](#prices-and-limits-kept-current) says.
 - `new_version`: not yet.
 - `new_model`: not yet.
 
@@ -491,7 +491,7 @@ A price change at one vendor changes only that vendor's bill: another vendor tha
 
 Each write is one audited model write (actor `catalog`, actor kind `system`, a reason such as `catalog facts from <source URL>: ...` that names what changed). Later call rows carry the new model version, `bobr price history` shows it and a revert undoes it. A change of an amount that is written sends a `price.changed` notice; a change of limits alone, and a change that waits in the inbox, send none.
 
-**OpenRouter's prices.** With the `openrouter` source on, each run writes OpenRouter's price onto every offer of provider `openrouter` that exists, marked `source: listing` and stamped with where and when it was read (`source_url` is the list's location without its query, `as_of` the run's day), unless a catalog file or a person linked that offer. It never prices an offer of another provider. So only a route entry at a vendor whose `catalog.provider` is `openrouter` follows it: a model that `fake-a` also serves keeps `fake-a`'s price. Once OpenRouter has priced an offer, models.dev no longer changes that offer's price, so the two never flip it back and forth; a catalog file still does. Turning the source off keeps the last price it wrote. The guards check these prices like any price a run writes: the first time, a price more than 25% off the one models.dev stored stops the run with a `guard` item to accept; after that, a move of more than 3x up or down does. Where the source already ran before it wrote prices, its first run that writes them changes every offer it prices, so with many `openrouter` offers that run also trips the churn guard, once.
+**OpenRouter's prices.** With the `openrouter` source on, each run writes OpenRouter's price onto every offer of provider `openrouter` that exists, marked `source: listing` and stamped with where and when it was read (`source_url` is the list's location without its query, `as_of` the run's day), unless a catalog file or a person linked that offer. It never prices an offer of another provider. So only a route entry at a vendor whose `catalog.provider` is `openrouter` follows it, as that vendor's `price_change` rule says: a model that `fake-a` also serves keeps `fake-a`'s price. Once OpenRouter has priced an offer, models.dev no longer changes that offer's price, so the two never flip it back and forth; a catalog file still does. Turning the source off keeps the last price it wrote. The guards check these prices like any price a run writes: the first time, a price more than 25% off the one models.dev stored stops the run with a `guard` item to accept; after that, a move of more than 3x up or down does. Where the source already ran before it wrote prices, its first run that writes them changes every offer it prices, so with many `openrouter` offers that run also trips the churn guard, once.
 
 Two commands bind a model on purpose:
 

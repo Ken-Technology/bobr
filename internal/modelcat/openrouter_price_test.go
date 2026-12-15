@@ -51,6 +51,8 @@ func newGatewayPricing(t *testing.T, kind string) *gatewayPricing {
 		`{"adapter":"openai","base_url":"https://`+kind+`.example.com/v1","catalog":{"provider":"`+kind+`","list":"off"}}`)
 	factsPut(t, e, core.KindModel, "small-1", `{"catalog":"acme/small-1","types":["chat"],"price":{"input":1,"output":4,"source":"catalog"},`+
 		`"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"small-1"}]},{"vendors":[{"vendor":"`+kind+`","vendor_model":"acme/small-1"}]}]}`)
+	// Prices follow on their own: the project's price_change rule is auto.
+	factsPut(t, e, core.KindSettings, "project", `{"catalog":{"upstream":{"price_change":"auto"}}}`)
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte(*g.list.Load()))
