@@ -298,7 +298,7 @@ func TestSpendBySeamColumns(t *testing.T) {
 	}
 	_, err := st.Spend(ctx, "spend-seams", core.SpendFilter{By: "job"})
 	if !errors.Is(err, core.ErrInvalid) ||
-		!strings.HasPrefix(err.Error(), "by must be group, operation, model, vendor, tier, status, day, run, lane, experiment, source, payer, tenant or variant") {
+		!strings.HasPrefix(err.Error(), "by must be group, operation, model, vendor, tier, status, day, run, lane, experiment, source, payer, tenant, variant or caller") {
 		t.Fatalf("by job: %v", err)
 	}
 }
@@ -352,7 +352,7 @@ func TestSpendByVariant(t *testing.T) {
 	}
 
 	_, err := st.Spend(ctx, "spend-variant", core.SpendFilter{By: "variants"})
-	if !errors.Is(err, core.ErrInvalid) || !strings.Contains(err.Error(), "tenant or variant, not \"variants\"") {
+	if !errors.Is(err, core.ErrInvalid) || !strings.Contains(err.Error(), "variant or caller, not \"variants\"") {
 		t.Fatalf("by variants: %v", err)
 	}
 }

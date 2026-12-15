@@ -17,9 +17,10 @@ import (
 func (a *API) resolve(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	project := principal(r).Project
+	// The caller is the key that asks, as on its own calls, so a budget on that caller switches the model here too.
 	in := core.ResolveInput{
 		Project: project, Operation: q.Get("operation"), RequestedModel: q.Get("model"), Type: core.OperationType(q.Get("type")),
-		Tenant: q.Get("tenant"), Entity: q.Get("entity"), UnitKey: q.Get("unit"), Variant: q.Get("variant"),
+		Tenant: q.Get("tenant"), Caller: principal(r).Name, Entity: q.Get("entity"), UnitKey: q.Get("unit"), Variant: q.Get("variant"),
 	}
 	if msg := textFilters(q, "operation", "model", "tenant", "entity", "unit", "variant"); msg != "" {
 		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", msg)

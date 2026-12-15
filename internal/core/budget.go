@@ -112,7 +112,8 @@ type BudgetScope struct {
 	Group     []string `json:"group,omitempty"`
 	Operation []string `json:"operation,omitempty"`
 	Tenant    []string `json:"tenant,omitempty"`
-	Payer     []string `json:"payer,omitempty"` // "operator" or "tenant", the values of CallRow.Payer
+	Payer     []string `json:"payer,omitempty"`  // "operator" or "tenant", the values of CallRow.Payer
+	Caller    []string `json:"caller,omitempty"` // the key or person that made the call, the values of CallRow.Caller
 }
 
 // BudgetSpec is the spec of a budget object: a cap on what one slice of traffic spends.
@@ -172,7 +173,7 @@ func (s BudgetSpec) Defaults() BudgetSpec {
 }
 
 // CallScope is what the call path knows about a call when it asks which budgets apply.
-type CallScope struct{ Project, Group, Operation, Variant, Model, Tenant string }
+type CallScope struct{ Project, Group, Operation, Variant, Model, Tenant, Caller string }
 
 // BudgetSwitch says the resolver moved a call to a cheaper model: the budgets named were spent
 // and no vendor was left. Those budgets count the call and never act on it.
@@ -356,7 +357,7 @@ type scopeField struct {
 func (s *BudgetScope) fields() []scopeField {
 	return []scopeField{
 		{"vendor", s.Vendor}, {"model", s.Model}, {"group", s.Group},
-		{"operation", s.Operation}, {"tenant", s.Tenant}, {"payer", s.Payer},
+		{"operation", s.Operation}, {"tenant", s.Tenant}, {"payer", s.Payer}, {"caller", s.Caller},
 	}
 }
 
@@ -375,7 +376,7 @@ func (s *BudgetScope) validate(p *problems, field string) {
 		name := field + "." + f.name
 		for _, v := range f.values {
 			switch f.name {
-			case "tenant":
+			case "tenant", "caller":
 				if !ValidBucketValue(v) {
 					p.add(name, "%q must be at most %d printable characters with no comma", v, MaxBucketValue)
 				}

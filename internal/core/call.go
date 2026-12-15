@@ -183,7 +183,7 @@ type CallFilter struct {
 // SpendFilter selects and groups ledger rows for a spend report. It mirrors
 // the query of GET /admin/v1/spend. A zero field does not filter.
 type SpendFilter struct {
-	By        string // "group" | "operation" | "model" | "vendor" | "tier" | "status" | "day" | "run" | "lane" | "experiment" | "source" | "payer" | "tenant" | "variant"; "" means "group"
+	By        string // "group" | "operation" | "model" | "vendor" | "tier" | "status" | "day" | "run" | "lane" | "experiment" | "source" | "payer" | "tenant" | "variant" | "caller"; "" means "group"
 	Interval  string // "" | "day": "day" splits every row by UTC day and sets SpendRow.Day; not allowed with By "day"
 	Since     time.Time
 	Until     time.Time
@@ -199,6 +199,7 @@ type SpendFilter struct {
 	// tenancy: only rows of this payer and of this tenant.
 	Payer  string
 	Tenant string
+	Caller string // only rows of this caller: the key or person that made the call
 }
 
 // SpendRow is one line of a spend report: the sums of the ledger rows with one

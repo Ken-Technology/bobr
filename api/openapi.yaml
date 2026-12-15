@@ -1125,7 +1125,7 @@ paths:
       parameters:
         - name: by
           in: query
-          description: The dimension each row sums. For `day`, the key is the UTC date as YYYY-MM-DD. For `tier`, the key is the tier number, 0 for the first tier. For `run`, `experiment` and `tenant`, rows without one sum under an empty key.
+          description: The dimension each row sums. For `day`, the key is the UTC date as YYYY-MM-DD. For `tier`, the key is the tier number, 0 for the first tier. For `run`, `experiment`, `tenant` and `caller`, rows without one sum under an empty key.
           schema:
             type: string
             enum:
@@ -1143,6 +1143,7 @@ paths:
               - variant
               - payer
               - tenant
+              - caller
             default: group
         - name: interval
           in: query
@@ -1205,6 +1206,12 @@ paths:
           schema:
             type: string
             maxLength: 256
+        - name: caller
+          in: query
+          description: Only calls of this caller, the key or person that made them.
+          schema:
+            type: string
+            maxLength: 256
         - name: limit
           in: query
           description: The keys kept, the costliest first; the rest is the others row. Not used with `by=day`.
@@ -1234,7 +1241,8 @@ paths:
       summary: The config a call with these inputs would run with, for SDKs
       description: |
         The query holds what a call would say about itself (`ResolveInput`).
-        `vendors` holds the adapter, base URL, key header and max tokens field
+        The key that asks is the call's caller, so a budget on that caller
+        applies as it would to the key's own call. `vendors` holds the adapter, base URL, key header and max tokens field
         of every vendor on the model's route, never a key reference or headers,
         so an SDK can call the first vendor directly when the gateway is down.
       x-bobr-role: call
@@ -21328,6 +21336,16 @@ components:
             enum:
               - operator
               - tenant
+        caller:
+          type: array
+          description: |
+            The key or person that made the call: an API key's name, or a
+            person's email when they call from the app. Each at most 128
+            printable characters, with no comma. A caller is not a bobr
+            object, so it is not checked to exist.
+          items:
+            type: string
+            maxLength: 128
     BudgetSpec:
       type: object
       description: |

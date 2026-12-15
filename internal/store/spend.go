@@ -39,7 +39,7 @@ const spendSums = `count(DISTINCT r.call_id),
        count(*) FILTER (WHERE r.status <> 'ok')`
 
 // Spend sums the ledger rows of project by f.By, and by UTC day with f.Interval "day". Every row counts,
-// whatever its source, unless f.Source, f.Run, f.Tagged, f.Trusted, f.Payer or f.Tenant narrows it. The
+// whatever its source, unless f.Source, f.Run, f.Tagged, f.Trusted, f.Payer, f.Tenant or f.Caller narrows it. The
 // f.Limit keys that cost the most over the whole range keep their rows; the rest is summed into one Others
 // row per day, in the database, so a call whose attempts fall on two folded keys counts once. Rows come
 // ordered by Day, then by Key (by number for By "tier"), the Others row last of its day.
@@ -54,14 +54,14 @@ func (s *PG) Spend(ctx context.Context, project string, f core.SpendFilter) ([]c
 	switch f.By {
 	case "", "group":
 		key = "grp"
-	case "operation", "model", "vendor", "status", "run", "lane", "experiment", "source", "payer", "tenant", "variant":
+	case "operation", "model", "vendor", "status", "run", "lane", "experiment", "source", "payer", "tenant", "variant", "caller":
 		key = f.By
 	case "tier":
 		key = "tier::text"
 	case "day":
 		key = spendDate
 	default:
-		return nil, core.Errorf(core.ErrInvalid, "by must be group, operation, model, vendor, tier, status, day, run, lane, experiment, source, payer, tenant or variant, not %q", f.By)
+		return nil, core.Errorf(core.ErrInvalid, "by must be group, operation, model, vendor, tier, status, day, run, lane, experiment, source, payer, tenant, variant or caller, not %q", f.By)
 	}
 	day := "''"
 	switch f.Interval {
@@ -107,6 +107,9 @@ func (s *PG) Spend(ctx context.Context, project string, f core.SpendFilter) ([]c
 	}
 	if f.Tenant != "" {
 		cond(eqSQL("tenant"), f.Tenant)
+	}
+	if f.Caller != "" {
+		cond("caller = $%d", f.Caller)
 	}
 	if f.Run != "" {
 		cond(eqSQL("run"), f.Run)

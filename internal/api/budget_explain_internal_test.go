@@ -34,6 +34,10 @@ func TestExplainSentence(t *testing.T) {
 			"calls sent to a vendor of trusted attempts paid by the operator's key or a tenant's own key except vendor x, week from Monday 23 November 2026, UTC"},
 		{`{"exclude":{"vendor":["x"],"tenant":["t"]},"window":"total","starts_at":"2026-11-01T00:00:00Z","limit":5}`, at("2026-11-01T00:00:00Z"),
 			"dollars of trusted attempts except attempts with vendor x and tenant t, since 1 November 2026, UTC"},
+		{`{"match":{"caller":["ci-bot","nightly-job"]},"exclude":{"caller":["ops@acme.example"]},"limit":5}`, at("2026-11-01T00:00:00Z"),
+			"dollars of trusted attempts made by ci-bot or nightly-job except caller ops@acme.example, month of November 2026, UTC"},
+		{`{"exclude":{"caller":["ci-bot"]},"limit":5}`, at("2026-11-01T00:00:00Z"),
+			"dollars of trusted attempts except caller ci-bot, month of November 2026, UTC"},
 		{`{"window":"total","starts_at":"2026-11-01T14:30:00Z","limit":5}`, at("2026-11-01T14:30:00Z"),
 			"dollars of trusted attempts, since 1 November 2026 14:30:00, UTC"},
 	} {

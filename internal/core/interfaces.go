@@ -342,6 +342,7 @@ type ResolveInput struct {
 	RequestedModel string
 	Type           OperationType
 	Tenant         string
+	Caller         string // the key or person making the call: the ledger row's caller
 	Entity         string
 	UnitKey        string
 	Lane           string // "" or LaneSync for a live call; only the batch workstream resolves another lane
@@ -587,9 +588,9 @@ type RouteHints struct {
 	// cache hint; "" when nothing is marked. The pipeline computes it after the cache plan.
 	CacheKey string
 	// The call, for router wrappers (budgets, pools, session pinning).
-	CallID, Tenant, Entity, UnitKey string
-	InputTokens                     int // the bytes of the request's text parts / 4; 0 for a call that is not a chat
-	MaxTokens                       int // the max tokens sent; 0 when unset
+	CallID, Tenant, Caller, Entity, UnitKey string
+	InputTokens                             int // the bytes of the request's text parts / 4; 0 for a call that is not a chat
+	MaxTokens                               int // the max tokens sent; 0 when unset
 	// Reserve is the part of the call's deadline the route keeps for its last tier: X-Bobr-Reserve-Ms, else the
 	// model's reserve_ms. 0 for none, and always 0 for a call with no deadline of its own.
 	Reserve time.Duration

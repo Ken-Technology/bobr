@@ -16,18 +16,18 @@ import (
 func (a *API) getSpend(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	f := core.SpendFilter{By: q.Get("by"), Interval: q.Get("interval"), Group: q.Get("group"), Operation: q.Get("operation")}
-	f.Tenant = q.Get("tenant")
+	f.Tenant, f.Caller = q.Get("tenant"), q.Get("caller")
 	bad := func(msg string) { writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", msg) }
-	if msg := textFilters(q, "group", "operation", "tenant"); msg != "" {
+	if msg := textFilters(q, "group", "operation", "tenant", "caller"); msg != "" {
 		bad(msg)
 		return
 	}
 	switch f.By {
 	case "":
 		f.By = "group"
-	case "group", "operation", "model", "vendor", "tier", "status", "day", "run", "lane", "experiment", "source", "payer", "tenant", "variant":
+	case "group", "operation", "model", "vendor", "tier", "status", "day", "run", "lane", "experiment", "source", "payer", "tenant", "variant", "caller":
 	default:
-		bad("by must be group, operation, model, vendor, tier, status, day, run, lane, experiment, source, payer, tenant or variant")
+		bad("by must be group, operation, model, vendor, tier, status, day, run, lane, experiment, source, payer, tenant, variant or caller")
 		return
 	}
 	seam, msg := seamFilters(q, "run", "source", "tagged")
