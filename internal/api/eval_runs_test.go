@@ -133,7 +133,8 @@ func TestGetRunVerdicts(t *testing.T) {
 	if b.Candidate != "stable" || b.Role != core.SideBaseline || b.Against != core.AgainstNone {
 		t.Errorf("baseline verdict %+v", b)
 	}
-	// smoke has no gate block: min_n 20 and no min, so 3 cases leave the candidate undecided.
+	// smoke has no gate block: the gate reads holdout with min_n 20 and no min, so a run of 3 cases on split all
+	// leaves the candidate undecided.
 	if c.Candidate != "variant:default" || c.Role != core.SideCandidate || c.Against != core.AgainstBaseline || c.Baseline != "stable" ||
 		c.Result != core.RunResultUndecided || c.MinN != 20 {
 		t.Errorf("candidate verdict %+v", c)
