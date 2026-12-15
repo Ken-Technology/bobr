@@ -369,3 +369,30 @@ func TestModelFromListingEdges(t *testing.T) {
 		t.Errorf("fake-b's listing is gone: %v %v", routeIDs(b.Spec), err)
 	}
 }
+
+// TestWithPriceTwoEntries pins WithPrice on a route with two entries at the vendor, one billed at the model's price
+// and one at its own: both bill p after, and another vendor's bill stays, whether or not it shares the model's price.
+func TestWithPriceTwoEntries(t *testing.T) {
+	p := core.Price{Input: 0.5, Output: 2, Source: "catalog"}
+	model := core.Price{Input: 1, Output: 4}
+	for _, other := range []*core.Price{{Input: 2, Output: 5}, nil} {
+		spec := core.ModelSpec{Types: []core.OperationType{core.TypeChat}, Price: model, Route: []core.Tier{
+			{Vendors: []core.RouteVendor{{Vendor: "fake-a", VendorModel: "small-1"}, {Vendor: "fake-a", VendorModel: "small-1-fast", Price: &core.Price{Input: 9, Output: 9}}}},
+			{Vendors: []core.RouteVendor{{Vendor: "fake-b", VendorModel: "small-1", Price: other}}},
+		}}
+		before, _ := json.Marshal(spec)
+		otherBill := spec.Route[1].Vendors[0].PriceOf(spec.Price)
+		got, changed := WithPrice(spec, "fake-a", p)
+		for _, rv := range got.Route[0].Vendors {
+			if bill := rv.PriceOf(got.Price); !reflect.DeepEqual(bill, p) {
+				t.Errorf("fake-b own %v: %s bills %+v, want p", other != nil, rv.VendorModel, bill)
+			}
+		}
+		if !changed || !reflect.DeepEqual(got.Route[1].Vendors[0].PriceOf(got.Price), otherBill) {
+			t.Errorf("fake-b own %v: changed %v, fake-b bills %+v, want %+v", other != nil, changed, got.Route[1].Vendors[0].PriceOf(got.Price), otherBill)
+		}
+		if after, _ := json.Marshal(spec); string(after) != string(before) {
+			t.Errorf("fake-b own %v: the input changed: %s", other != nil, after)
+		}
+	}
+}
