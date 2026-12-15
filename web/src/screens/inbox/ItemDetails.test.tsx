@@ -1,0 +1,84 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+import { describe, expect, it } from 'vitest';
+import { render, screen, within } from '@testing-library/react';
+import { renderWithApp } from '../../test/render';
+import { inboxItems, inboxRoutes } from './fixtures';
+import { dueText, impactText, ItemDetails, touchGroups } from './ItemDetails';
+
+const byId = (id: string) => inboxItems(new Date()).find((i) => i.id === id)!;
+
+describe('item details', () => {
+  it('says what last week cost and would have cost', () => {
+    expect(impactText({ operations: 2, calls_7d: 2904, cost_usd_7d: 61.2, new_cost_usd_7d: 48.96 }))
+      .toBe("2 operations use it: last week's 2,904 calls would have cost $48.96 in place of $61.20, $12.24 less.");
+    expect(impactText({ operations: 2, calls_7d: 1840, cost_usd_7d: 3.12, new_cost_usd_7d: 3.12 }))
+      .toBe("2 operations use it: last week's 1,840 calls would have cost the same, $3.12.");
+    expect(impactText({ operations: 0, calls_7d: 0, cost_usd_7d: 0, new_cost_usd_7d: 0 })).toBe('No calls in the last 7 days.');
+    expect(impactText({ operations: 1, calls_7d: 10, cost_usd_7d: null, new_cost_usd_7d: 1 }))
+      .toBe("1 operation uses it: last week's 10 calls; what they would cost at the new price is unknown.");
+    expect(impactText({ operations: 0, calls_7d: 5, cost_usd_7d: 1, new_cost_usd_7d: 1.5 }))
+      .toBe("Last week's 5 calls would have cost $1.50 in place of $1.00, $0.5000 more.");
+  });
+
+  it('counts days to a date', () => {
+    const now = new Date('2026-12-15T18:00:00Z');
+    expect(dueText('2027-01-15', now)).toEqual({ text: 'In 31 days', soon: true });
+    expect(dueText('2026-12-16', now)).toEqual({ text: 'Tomorrow', soon: true });
+    expect(dueText('2026-12-15', now)).toEqual({ text: 'Today', soon: true });
+    expect(dueText('2026-12-14', now)).toEqual({ text: 'Yesterday', soon: false });
+    expect(dueText('2026-12-12', now)).toEqual({ text: '3 days ago', soon: false });
+  });
+
+  it('groups what an item touches by kind', () => {
+    expect(touchGroups([
+      { kind: 'operation', name: 'a' }, { kind: 'group', name: 'g' }, { kind: 'operation', name: 'b' },
+      { kind: 'operation', name: 'c' }, { kind: 'operation', name: 'd' }, { kind: 'operation', name: 'e' },
+    ])).toEqual([
+      { kind: 'operation', noun: 'operations', names: ['a', 'b', 'c'], more: 2 },
+      { kind: 'group', noun: 'group', names: ['g'], more: 0 },
+    ]);
+    expect(touchGroups([{ kind: 'rate_limit', name: 'r' }, { kind: 'eval_run', name: 'x' }, { kind: 'eval_run', name: 'y' }, { kind: 'new_thing', name: 'n' }]))
+      .toEqual([
+        { kind: 'rate_limit', noun: 'rate limit', names: ['r'], more: 0 },
+        { kind: 'eval_run', noun: 'runs', names: ['x', 'y'], more: 0 },
+        { kind: 'new_thing', noun: 'new thing', names: ['n'], more: 0 },
+      ]);
+  });
+
+  it('marks a guess, a copied price and a price set by hand', () => {
+    render(<ItemDetails item={byId('new_version:fake-b/small-1-1214:small-1')} />);
+    expect(screen.getByText('A guess from its name').getAttribute('title'))
+      .toBe('bobr matched the id by its name and a later stamp; no catalog names it the successor');
+    expect(screen.getByText('Price not confirmed').getAttribute('title')).toBe('Copied from the model it replaces until a catalog lists a price');
+    expect(screen.getByText("2 operations use it: last week's 1,840 calls would have cost the same, $3.12.")).toBeTruthy();
+    expect(screen.queryByText('Price set by hand')).toBeNull();
+  });
+
+  it('names project settings without a name, and kinds with no page as text', () => {
+    const it0 = byId('budget:fake-a-monthly:5c2e:1764547200');
+    const { container } = render(<ItemDetails item={{ ...it0, touches: [{ kind: 'settings', name: 'project' }, { kind: 'family', name: 'swift' }] }} />);
+    expect(container.querySelector('.ib-meta')?.textContent).toBe('Touchesproject settings; family swift');
+    expect(screen.queryAllByRole('link')).toHaveLength(0);
+  });
+
+  it('draws nothing for an item with no marks, touches or impact', () => {
+    const { container } = render(<ItemDetails item={byId('catalog_review:11')} />);
+    expect(container.innerHTML).toBe('');
+  });
+
+  it('draws the details in the list, names as links', async () => {
+    renderWithApp({ hash: '#/inbox', routes: inboxRoutes() });
+    const title = 'fake-a lowered the price of large-1: input $3 -> $2.4 per million tokens. You set this price by hand.';
+    const row = (await screen.findByText(title)).closest('tr') as HTMLElement;
+    expect(within(row).getByText('Price set by hand')).toBeTruthy();
+    expect(row.querySelector('.ib-meta')?.textContent).toBe('Touchesoperations support.reply and agents.plan');
+    expect(within(row).getByRole('link', { name: 'support.reply' }).getAttribute('href')).toBe('#/operations/support.reply');
+    expect(within(row).getByText("2 operations use it: last week's 2,904 calls would have cost $48.96 in place of $61.20, $12.24 less.")).toBeTruthy();
+    const guess = (await screen.findByText(/^fake-b lists small-1-1214/)).closest('tr') as HTMLElement;
+    expect(within(guess).getByRole('link', { name: 'support' }).getAttribute('href')).toBe('#/operations?group=support');
+    const retiring = (await screen.findByText(/^mid-1 retires on/)).closest('tr') as HTMLElement;
+    expect(within(retiring).getByText('In 31 days').className).toContain('am');
+  });
+});
