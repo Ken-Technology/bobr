@@ -1,0 +1,26 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* The trust card a judge's page leads with (JudgeTrust.tsx). Every rule sits under .jg, the screen's root. */
+.jg .jt{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:18px 28px;padding:22px 22px 20px}
+.jg .jt-hl{display:flex;gap:14px;align-items:flex-start;min-width:0}
+.jg .jt-ic{display:inline-flex;align-items:center;justify-content:center;flex:none;width:32px;height:32px;margin-top:1px;border-radius:99px;background:var(--well);color:var(--muted)}
+.jg .jt-ic.ok{background:var(--green-bg);color:var(--green)}
+.jg .jt-ic.warn{background:var(--amber-bg);color:var(--amber)}
+.jg .jt-title{margin:0;font-size:20px;font-weight:600;letter-spacing:-.012em;line-height:1.35;text-wrap:balance}
+.jg .jt-lead.ok{color:var(--green)}
+.jg .jt-lead.warn{color:var(--amber)}
+.jg .jt-lead.none{color:var(--muted)}
+.jg .jt-detail{margin:6px 0 0;font-size:13.5px;line-height:1.5;color:var(--muted);max-width:70ch}
+.jg .jt-go{display:flex;flex-direction:column;align-items:flex-end;gap:8px;max-width:240px}
+.jg .jt-strip{grid-column:1 / -1;display:flex;flex-direction:column;gap:6px;margin-left:46px}
+.jg .jt-track{position:relative;height:10px;border-radius:9px;background:var(--track);overflow:hidden}
+.jg .jt-track > i{position:absolute;top:0;bottom:0;left:0;border-radius:9px;background:var(--text)}
+.jg .jt-facts{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:12.5px;color:var(--muted)}
+.jg .jt-facts b{font-weight:600;color:var(--text)}
+
+@media (max-width:767px){
+  .jg .jt{grid-template-columns:minmax(0,1fr);padding:16px 14px}
+  .jg .jt-go{flex-direction:row;flex-wrap:wrap;align-items:center;max-width:none}
+  .jg .jt-strip{margin-left:0}
+}

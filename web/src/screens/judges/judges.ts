@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The judges screen's types and pure helpers. Every number comes from the API as it is: these
-// helpers only pick the lowest of numbers the API gave, and compare counts and bounds with the
-// rubric's bar to explain a status the API already gave.
+// helpers only pick the lowest of numbers the API gave, compare counts and bounds with the
+// rubric's bar to explain a status the API already gave, and word whether a judge's scores count.
+import { count } from '../../lib/format';
 import type { components, operations } from '../../api/schema';
 
 type S = components['schemas'];
@@ -14,6 +15,10 @@ export type CriterionMetrics = S['CriterionMetrics'];
 export type JudgeSpec = S['JudgeSpec'];
 export type RubricSpec = S['RubricSpec'];
 export type JudgeStatus = S['JudgeStatus'];
+export type JudgeOverview = S['JudgeOverview'];
+export type JudgeTrust = S['JudgeTrust'];
+export type JudgeWhat = S['JudgeWhat'];
+export type Criterion = S['Criterion'];
 
 // A registry object with its spec typed: the generated Object leaves spec open.
 export type ObjectOf<T> = Omit<S['Object'], 'spec'> & { spec: T };
@@ -43,6 +48,85 @@ export function statusTone(status: JudgeStatus): 'green' | 'amber' | 'outline' {
 // fmtKappa writes a kappa, an alpha or a difference with 2 decimals; null is "-".
 export function fmtKappa(n: number | null | undefined): string {
   return n === null || n === undefined ? '-' : n.toFixed(2);
+}
+
+// TrustWords is what a judge's page leads with: a title whose part up to its first colon carries the tone,
+// one sentence under it, and the tone (ok green, warn amber, none grey).
+export interface TrustWords { title: string; detail: string; tone: 'ok' | 'warn' | 'none' }
+
+// labelled is "19 labelled answers", "1 labelled answer".
+const labelled = (n: number) => `${count(n)} labelled ${n === 1 ? 'answer' : 'answers'}`;
+
+// firstUpper starts a server reason as a sentence: "model judge-1 changed" is "Model judge-1 changed".
+const firstUpper = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+// trustWords says whether a judge's scores count and why, from the overview's trust and what. The first
+// check that holds answers, in this order:
+//  1. a runner judge: the server never runs it, so it is never calibrated here;
+//  2. a pairwise judge: the server does not calibrate one yet;
+//  3. status gate: its scores count;
+//  4. no calibration of this version yet;
+//  5. status uncalibrated with a calibration: its model or its rubric's choices changed since;
+//  6. too few held-out labels (to_go > 0), the status rule's first check;
+//  7. a kappa lower bound missing or under the bar, the rule's second check;
+//  8. advisory with numbers that meet the bar: demoted after a change, which the reason names.
+export function trustWords(t: JudgeTrust, what: JudgeWhat): TrustWords {
+  const agrees = `it agrees with people on ${count(t.agreed)} of ${labelled(t.labels)}`;
+  const bar = fmtKappa(t.min_kappa);
+  if (what.runner) {
+    return {
+      title: `Not run here: it runs ${what.runner}`,
+      detail: 'A runner judge answers only from the CLI, so this server cannot calibrate it. Give it a model or a panel to calibrate it here.',
+      tone: 'none',
+    };
+  }
+  if (what.kind === 'pairwise') {
+    return {
+      title: 'Not trusted: a judge that compares two answers is not calibrated yet',
+      detail: 'Runs show its verdicts and never count them.',
+      tone: 'none',
+    };
+  }
+  if (t.counts) {
+    return {
+      title: 'Trusted: its scores count',
+      detail: `It agrees with people on ${count(t.agreed)} of ${labelled(t.labels)} (kappa ${fmtKappa(t.kappa)}, the bar is ${bar}).`,
+      tone: 'ok',
+    };
+  }
+  if (!t.calibrated_at) {
+    return { title: 'Not trusted yet: it has not been calibrated', detail: 'Label answers, then calibrate it against them.', tone: 'warn' };
+  }
+  if (t.status === 'uncalibrated') {
+    return {
+      title: 'Not trusted: it changed since its last calibration',
+      detail: t.reason
+        ? `${firstUpper(t.reason)}. Calibrate it again.`
+        : "Its model or its rubric's choices changed after it was calibrated. Calibrate it again.",
+      tone: 'warn',
+    };
+  }
+  if (t.to_go > 0) {
+    return {
+      title: `Not trusted yet: ${agrees}, but ${count(t.min_labels)} are needed before its scores count`,
+      detail: 'Only held-out answers count, about half of what people label. Label more, then calibrate it again.',
+      tone: 'warn',
+    };
+  }
+  if (t.kappa === null || t.kappa < t.min_kappa) {
+    return {
+      title: 'Not trusted: it agrees with people too seldom',
+      detail: t.kappa === null
+        ? `Its agreement could not be measured on these answers; the bar is a kappa of ${bar}.`
+        : `${firstUpper(agrees)}: a kappa of ${fmtKappa(t.kappa)} at the low end, and the bar is ${bar}.`,
+      tone: 'warn',
+    };
+  }
+  return {
+    title: 'Not trusted: it changed since its last calibration',
+    detail: t.reason ? `${firstUpper(t.reason)}. Calibrate it again.` : 'Calibrate it again.',
+    tone: 'warn',
+  };
 }
 
 // allCalibrations is the answer's newest calibration and its history, each once.

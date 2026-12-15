@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { calibrations } from './fixtures';
 import {
   barOf, belowBar, type Calibration, type CalibrationAnswer, choiceOrder, type CriterionMetrics, driftPoints, fewestLabels, fmtKappa,
-  lowestBound, statusTone, versionStatuses,
+  type JudgeTrust, type JudgeWhat, lowestBound, statusTone, trustWords, versionStatuses,
 } from './judges';
 
 const BAR = barOf(undefined);
@@ -156,5 +156,88 @@ describe('formatting', () => {
     const c = criterion({ choices: ['no', 'maybe', 'yes'] });
     expect(choiceOrder(c, ['yes', 'no'])).toEqual([{ key: 'yes', at: 2 }, { key: 'no', at: 0 }, { key: 'maybe', at: 1 }]);
     expect(choiceOrder(c)).toEqual([{ key: 'no', at: 0 }, { key: 'maybe', at: 1 }, { key: 'yes', at: 2 }]);
+  });
+});
+
+describe('trustWords', () => {
+  const trust = (over: Partial<JudgeTrust> = {}): JudgeTrust => ({
+    counts: false, status: 'advisory', reason: '', labels: 19, agreed: 19, min_labels: 30, kappa: 1, min_kappa: 0.6,
+    labels_now: 34, to_go: 11, calibrated_at: '2026-11-24T09:00:00Z', run: 'run-cal-1', ...over,
+  });
+  const what = (over: Partial<JudgeWhat> = {}): JudgeWhat => ({
+    rubric: 'helpful', rubric_version: 1, criteria: [], kind: 'classify', model: 'judge-1', reasoning: false, ...over,
+  });
+
+  it('says a judge at gate counts, with its numbers', () => {
+    expect(trustWords(trust({ counts: true, status: 'gate', labels: 34, agreed: 32, kappa: 0.81, to_go: 0 }), what())).toEqual({
+      title: 'Trusted: its scores count',
+      detail: 'It agrees with people on 32 of 34 labelled answers (kappa 0.81, the bar is 0.60).',
+      tone: 'ok',
+    });
+  });
+
+  it('says how many labels are still needed', () => {
+    expect(trustWords(trust(), what())).toEqual({
+      title: 'Not trusted yet: it agrees with people on 19 of 19 labelled answers, but 30 are needed before its scores count',
+      detail: 'Only held-out answers count, about half of what people label. Label more, then calibrate it again.',
+      tone: 'warn',
+    });
+    expect(trustWords(trust({ labels: 1, agreed: 1, to_go: 29 }), what()).title)
+      .toBe('Not trusted yet: it agrees with people on 1 of 1 labelled answer, but 30 are needed before its scores count');
+  });
+
+  it('checks the labels before the kappa, as the server does', () => {
+    expect(trustWords(trust({ labels: 12, agreed: 9, kappa: 0.42, to_go: 18 }), what()).title)
+      .toBe('Not trusted yet: it agrees with people on 9 of 12 labelled answers, but 30 are needed before its scores count');
+  });
+
+  it('says a judge that agrees too seldom, or whose kappa could not be measured', () => {
+    expect(trustWords(trust({ labels: 34, agreed: 25, kappa: 0.42, to_go: 0 }), what())).toEqual({
+      title: 'Not trusted: it agrees with people too seldom',
+      detail: 'It agrees with people on 25 of 34 labelled answers: a kappa of 0.42 at the low end, and the bar is 0.60.',
+      tone: 'warn',
+    });
+    expect(trustWords(trust({ labels: 34, agreed: 30, kappa: null, to_go: 0 }), what()).detail)
+      .toBe('Its agreement could not be measured on these answers; the bar is a kappa of 0.60.');
+  });
+
+  it('says a judge never calibrated', () => {
+    const never = trust({ status: 'uncalibrated', labels: 0, agreed: 0, kappa: null, to_go: 30, calibrated_at: undefined, run: undefined });
+    expect(trustWords(never, what())).toEqual({
+      title: 'Not trusted yet: it has not been calibrated',
+      detail: 'Label answers, then calibrate it against them.',
+      tone: 'warn',
+    });
+  });
+
+  it('says a judge changed since its last calibration', () => {
+    // The model or the rubric's choices changed: the status reads uncalibrated, with no reason.
+    expect(trustWords(trust({ status: 'uncalibrated', labels: 34, to_go: 0 }), what())).toEqual({
+      title: 'Not trusted: it changed since its last calibration',
+      detail: "Its model or its rubric's choices changed after it was calibrated. Calibrate it again.",
+      tone: 'warn',
+    });
+    // A gate judge demoted after its model changed keeps numbers that meet the bar.
+    expect(trustWords(trust({ labels: 34, agreed: 33, kappa: 0.8, to_go: 0, reason: 'model judge-1 changed' }), what())).toEqual({
+      title: 'Not trusted: it changed since its last calibration',
+      detail: 'Model judge-1 changed. Calibrate it again.',
+      tone: 'warn',
+    });
+  });
+
+  it('says a runner judge is not run here, before anything else', () => {
+    expect(trustWords(trust({ status: 'uncalibrated', calibrated_at: undefined }), what({ model: undefined, runner: 'cli/small-1' }))).toEqual({
+      title: 'Not run here: it runs cli/small-1',
+      detail: 'A runner judge answers only from the CLI, so this server cannot calibrate it. Give it a model or a panel to calibrate it here.',
+      tone: 'none',
+    });
+  });
+
+  it('says a pairwise judge is not calibrated yet', () => {
+    expect(trustWords(trust({ status: 'uncalibrated', calibrated_at: undefined }), what({ kind: 'pairwise' }))).toEqual({
+      title: 'Not trusted: a judge that compares two answers is not calibrated yet',
+      detail: 'Runs show its verdicts and never count them.',
+      tone: 'none',
+    });
   });
 });
