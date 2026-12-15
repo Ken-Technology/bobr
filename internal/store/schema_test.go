@@ -498,6 +498,13 @@ var wantSchema = map[string][]string{
 		"project text NO", "operation text NO", "group_name text NO", "tenant text NO", "entity text NO",
 		"model text NO", "set_at timestamp with time zone NO", "set_by text NO",
 	},
+
+	// inbox: 1140
+	"inbox_items": {
+		"id bigint NO", "project text NO", "key text NO", "kind text NO", "state text NO", "item jsonb NO",
+		"change_ids ARRAY NO", "created_at timestamp with time zone NO", "updated_at timestamp with time zone NO",
+		"resolved_by text NO",
+	},
 }
 
 var wantIndexes = []string{
@@ -568,6 +575,9 @@ var wantIndexes = []string{
 
 	// observability: 1105
 	"capture_off_traces_pkey", "capture_off_traces_pending",
+
+	// inbox: 1140
+	"inbox_items_key", "inbox_items_state",
 }
 
 func TestInitSchema(t *testing.T) {
