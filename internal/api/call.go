@@ -111,7 +111,7 @@ func (in *CallInput) SetBatchDeadline(ms int64) { in.DeadlineMS, in.batchDeadlin
 type CallResult struct {
 	CallID   string
 	Resolved *core.Resolved // nil when resolution failed
-	Vendor   string         // the vendor of the last attempt that was not a skip for the input's size, else the last skip's; "" when none was tried
+	Vendor   string         // the vendor of the last attempt; "" when none was tried
 	Response *core.Response // the chat answer; nil unless a chat attempt succeeded or the cache answered
 	CostUSD  float64        // the cost of every attempt of the call, summed, rounded to 9 decimal places
 	FellBack bool           // an attempt before the last one failed
@@ -120,19 +120,15 @@ type CallResult struct {
 	Prompt   core.PromptUse    // the prompt version the call ran with; zero for none
 	Cache    core.CacheLookup  // the response cache's answer; Status off when no lookup ran
 	PlanID   int64             // the cache plan in force; 0 for none
-	Budget   *core.BudgetMark  // the budget mark of the attempt Vendor names; nil for none
+	Budget   *core.BudgetMark  // the last attempt's budget mark; nil for none
 	Trace    core.TraceContext // the call's trace context; TraceID always set
 	Overhead time.Duration     // bobr's own time: before the first vendor attempt and after the last, less RateWait
 	Rows     []core.CallRow    // every row the call recorded, in order
 	Attempts bool              // the call sent X-Bobr-Attempts: 1, so setCallHeaders lists Rows in the answer's header
 
-	// accountRefused: the attempt Vendor names was refused by its vendor's account circuit (core.VendorError.Account),
+	// accountRefused: the last attempt was refused by its vendor's account circuit (core.VendorError.Account),
 	// which an auth or billing answer opened, not by a route circuit that server errors or timeouts opened.
 	accountRefused bool
-
-	// reached: the call reported an attempt that was not a skip for the input's size (core.VendorError.OverInput);
-	// skipped: it reported such a skip. A call that skipped and reached nothing was refused for its input alone.
-	reached, skipped bool
 
 	// The thinking levels behind X-Bobr-Thinking-Override; both "" until the call is resolved.
 	ThinkingCaller   core.ThinkingLevel // the level the request asked, after the prompt fill; "" for none
@@ -145,6 +141,13 @@ type CallResult struct {
 
 	maxTokens map[string]int // core.CallEnd.MaxTokens: the max tokens each attempt sent, by row id
 	lastSent  *core.Request  // the chat request the last attempt sent, as its route entry shaped it; nil for none
+
+	// LeftOut is each route entry the call left out before routing because its input estimate was over the entry's
+	// max_input_tokens (leaveOut); nil for none. leftOut is the rows' note on them (core.CallRow.LeftOut), and
+	// overInput is set when they were the whole route: the call was refused and sent nothing.
+	LeftOut   []core.RouteVendor
+	leftOut   string
+	overInput bool
 }
 
 // maxHops is the most bobr gateways a call may have passed through before this one.
@@ -211,7 +214,7 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 		res.Overhead = max(0, res.Overhead-res.RateWait) // rate limits: waiting for room is not bobr's own time
 		a.p.Observer.CallEnded(core.CallEnd{CallID: res.CallID, Project: project, Trace: res.Trace,
 			Resolved: res.Resolved, StartedAt: startedAt, EndedAt: a.p.Clock.Now(), FirstChunkAt: firstChunkAt, Rows: res.Rows,
-			MaxTokens: res.maxTokens})
+			MaxTokens: res.maxTokens, LeftOut: res.LeftOut})
 	}()
 	record := func(row core.CallRow) {
 		a.p.Ledger.Record(row)
@@ -308,7 +311,7 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 		if rs.Settings.Thinking == core.ThinkingUnset {
 			asked = req.Thinking
 		}
-		h.InputTokens, h.MaxTokens, h.InputEstimate = inputTokens(req), req.MaxTokens, inputEstimate(req)
+		h.InputTokens, h.MaxTokens = inputTokens(req), req.MaxTokens
 	}
 
 	// 3. Response cache lookup. A stored answer is replayed to a stream as a stream.
@@ -340,6 +343,24 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 		record(row)
 		res.Response = &hit
 		return res
+	}
+
+	// 3a. max_input_tokens: a chat call leaves out of its route each entry whose limit its input estimate is over,
+	// before the rate limits, the cache plan and the routers see the route, as a resolver leaves out an entry for a
+	// static reason: the engine, a pool, a budget and the session pin see a shorter route. With no entry left, the
+	// call is refused 400 context_length and nothing is sent.
+	if req != nil {
+		if route, out, n := leaveOut(rs.Model.Route, req); out != nil {
+			cp := *rs
+			cp.Model.Route = route
+			rs, res.Resolved = &cp, &cp
+			res.LeftOut, res.leftOut = out, leftOutNote(out, n)
+			if !slices.ContainsFunc(route, func(t core.Tier) bool { return len(t.Vendors) > 0 }) {
+				res.overInput = true
+				return stopped(&core.VendorError{Kind: core.ErrContextLength,
+					Message: fmt.Sprintf("bobr: the input is about %d tokens, over every route entry's max_input_tokens", n)})
+			}
+		}
 	}
 
 	// 3b. Rate limits: a gateway call the cache did not answer takes one request from each rate limit that counts
@@ -515,15 +536,8 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 			answered = row
 		}
 		record(row)
-		res.FellBack = attempts > 1
-		// A skip for the input's size sent nothing: it names the call's vendor, budget mark and account refusal only
-		// while no other attempt has, as the call answers another attempt's error over a skip.
-		skip := att.Err != nil && att.Err.OverInput
-		if !skip || !res.reached {
-			res.Vendor, res.Budget = att.Target.Vendor, att.Budget
-			res.accountRefused = att.Err != nil && att.Err.Account
-		}
-		res.reached, res.skipped = res.reached || !skip, res.skipped || skip
+		res.Vendor, res.FellBack, res.Budget = att.Target.Vendor, attempts > 1, att.Budget
+		res.accountRefused = att.Err != nil && att.Err.Account
 		last = att
 	}
 
@@ -577,20 +591,20 @@ func inputTokens(req *core.Request) int {
 	return n / 4
 }
 
-// inputEstimate is RouteHints.InputEstimate, which a route entry's max_input_tokens is checked against: the bytes
-// of all the text the vendor reads, divided by 4 and rounded up. It counts more than inputTokens, which budgets
-// price with, so that a large tool result or tool list is not missed: every part's text (an image or a document
-// URL has none), each tool call's name and arguments, each tool's name, description and schema, and the response
-// format's schema. A part bobr carries only as it came (Raw, with no text, image or document URL: a block it does
-// not model, such as a document with a text source) counts all its JSON bytes, and so does each request field it
-// passes through (Extra): an over-count, which skips an entry sooner, never sends it more than its limit. It only
-// adds lengths, so it costs one pass over the parts.
+// inputEstimate is the input a route entry's max_input_tokens is checked against: the bytes of the text the vendor
+// reads, divided by 4 and rounded up. It counts more than inputTokens, which budgets price with, so that a large
+// tool result or tool list is not missed: every part's text, each tool call's name and arguments, each tool's name,
+// description and schema, the response format's schema, and each request field bobr passes through (Extra). A part
+// bobr carries only as it came (Raw, with no text, image or document URL) counts all its JSON bytes, such as a
+// document with a text source, a search result or redacted thinking on /v1/messages, unless it is media sent as
+// base64 (rawMedia). Media count nothing, as an image or a document URL does. It only adds lengths, so it costs one
+// pass over the parts, and one small decode of a raw document part.
 func inputEstimate(req *core.Request) int {
 	n := 0
 	count := func(parts []core.ContentPart) {
 		for _, p := range parts {
 			n += len(p.Text)
-			if p.Text == "" && p.ImageURL == "" && p.DocumentURL == "" {
+			if p.Text == "" && p.ImageURL == "" && p.DocumentURL == "" && !rawMedia(p) {
 				n += len(p.Raw)
 			}
 		}
@@ -612,6 +626,79 @@ func inputEstimate(req *core.Request) int {
 		n += len(v)
 	}
 	return (n + 3) / 4
+}
+
+// rawMedia reports whether inputEstimate leaves out a part's Raw: an image, an input_audio or file part, or a
+// document whose source is base64. A vendor reads such media as far fewer tokens than its base64 bytes: 10 s of
+// 16 kHz WAV is about 107,000 tokens by its bytes, against a few hundred at a vendor, and a 1 MiB PDF about 350,000,
+// against a few thousand a page. Counting them would leave out every entry with a limit for an ordinary file.
+func rawMedia(p core.ContentPart) bool {
+	switch p.Type {
+	case core.PartImage, "input_audio", "file":
+		return true
+	case core.PartDocument:
+		var d struct {
+			Source struct {
+				Type string `json:"type"`
+			} `json:"source"`
+		}
+		return json.Unmarshal(p.Raw, &d) == nil && d.Source.Type == "base64"
+	}
+	return false
+}
+
+// leaveOut is route without each entry whose max_input_tokens the input estimate of req is over
+// (core.RouteVendor.OverInput), those entries, and the estimate. A tier left with no entry stays, empty and with no
+// pool, so tier numbers hold; the slices are new, and route's are never written. With no entry over the estimate
+// it is route itself and nil; with no entry that sets max_input_tokens it costs one nil check per entry, and the
+// estimate is not made.
+func leaveOut(route []core.Tier, req *core.Request) (kept []core.Tier, out []core.RouteVendor, n int) {
+	limited := false
+	for _, t := range route {
+		for _, rv := range t.Vendors {
+			limited = limited || rv.MaxInputTokens != nil
+		}
+	}
+	if !limited {
+		return route, nil, 0
+	}
+	n = inputEstimate(req)
+	kept = make([]core.Tier, len(route))
+	for i, t := range route {
+		var vs []core.RouteVendor
+		for _, rv := range t.Vendors {
+			if rv.OverInput(n) {
+				out = append(out, rv)
+			} else {
+				vs = append(vs, rv)
+			}
+		}
+		if len(vs) > 0 {
+			kept[i] = core.Tier{Vendors: vs, Pool: t.Pool}
+		}
+	}
+	if out == nil {
+		return route, nil, n
+	}
+	return kept, out, n
+}
+
+// leftOutNote is the rows' note (core.CallRow.LeftOut) on the entries out a call left out for an input estimate of
+// n: each entry's vendor, vendor model, tenant key when it runs on one, and limit, cut to 500 characters.
+func leftOutNote(out []core.RouteVendor, n int) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "left out for an input of about %d tokens:", n)
+	for i, rv := range out {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		fmt.Fprintf(&b, " %s %s", rv.Vendor, rv.VendorModel)
+		if rv.Credential != "" {
+			fmt.Fprintf(&b, " on tenant key %s", rv.Credential)
+		}
+		fmt.Fprintf(&b, " (max_input_tokens %d)", *rv.MaxInputTokens)
+	}
+	return cutRunes(b.String(), 500)
 }
 
 // attempt makes one attempt at t through do: it finds the adapter, opens the
@@ -902,6 +989,7 @@ func (a *API) baseRow(res *CallResult, in CallInput) core.CallRow {
 		Run: in.Run, Lane: cmp.Or(in.Lane, core.LaneSync), JobID: in.JobID, Payer: core.PayerOperator,
 		TraceID: res.Trace.TraceID, ParentSpanID: res.Trace.ParentID, SessionID: in.Session, Caller: in.Principal.Name,
 		Dimensions: in.Dimensions, Variant: in.Variant, VariantForced: in.Variant != "", Stream: in.Sink != nil,
+		LeftOut: res.leftOut,
 	}
 	if in.AttemptBase > 0 {
 		row.ID = core.NewID() // an earlier run wrote the row whose id is the call id
@@ -1032,9 +1120,8 @@ func (a *API) attemptRow(res *CallResult, in CallInput, n int, att core.Attempt,
 		// call's text may be. bobr's own errors (a gate or budget refusal, a timeout, a network error) have none.
 		// A skip or cut by the route's reserve_ms, or a cut by its first_answer_ms, carries bobr's fixed text alone,
 		// so even a sensitive row keeps it: it is the only thing that tells the cut from the vendor's own timeout.
-		// So does a skip for the input's size, whose text holds only the estimate and the entry's limit.
 		vendorText := e.HTTPStatus != 0
-		if e.Reserve || e.FirstAnswer || e.OverInput || !row.Sensitive && (!vendorText || res.Resolved == nil || res.Resolved.CaptureOn()) {
+		if e.Reserve || e.FirstAnswer || !row.Sensitive && (!vendorText || res.Resolved == nil || res.Resolved.CaptureOn()) {
 			row.ErrorMessage = cutRunes(e.Message, 500)
 		}
 	}
@@ -1191,23 +1278,12 @@ func setCallHeaders(w http.ResponseWriter, res *CallResult) {
 		}
 		h.Set(core.HeaderAttemptsTotal, strconv.Itoa(len(res.Rows)))
 	}
-	// tenancy: who paid for the last attempt, not counting a skip for the input's size after it (endRow). A streamed
-	// answer leaves it out: sseSink.Begin in chat_stream.go builds its CallResult from stream state, with no rows, and
-	// its headers go out before any attempt ends. A stream that never began answers as a call that is not streamed,
-	// after its attempts, and carries it.
-	if row := endRow(res.Rows); row.Vendor != "" {
-		h.Set(core.HeaderPayer, row.Payer)
+	// tenancy: who paid for the last attempt. A streamed answer leaves it out: sseSink.Begin in chat_stream.go
+	// builds its CallResult from stream state, with no rows, and its headers go out before any attempt ends. A
+	// stream that never began answers as a call that is not streamed, after its attempts, and carries it.
+	if n := len(res.Rows); n > 0 && res.Rows[n-1].Vendor != "" {
+		h.Set(core.HeaderPayer, res.Rows[n-1].Payer)
 	}
-}
-
-// endRow is the row a call ended on: its last row that is not a skip for the input's size (core.LastTried), as a
-// skip sent nothing and never replaces the attempt before it, else its last row; the zero row when it has none.
-func endRow(rows []core.CallRow) core.CallRow {
-	row, ok := core.LastTried(rows)
-	if n := len(rows); !ok && n > 0 {
-		row = rows[n-1]
-	}
-	return row
 }
 
 // setRateHeaders sets X-Bobr-Rate-Wait when the call waited for a rate limit and X-Bobr-Rate-Limit when one acted

@@ -18,9 +18,9 @@ const MaxOperations = 200
 // OtherOperation is the operation label of a project's operations past its first MaxOperations.
 const OtherOperation = "_other"
 
-// MaxModels is how many distinct model label values a project keeps on bobr_attempts_total; any later one is
-// OtherModel. A call refused before it resolves carries the model its request named, so without the cap a
-// caller could grow the series without end.
+// MaxModels is how many distinct model label values a project keeps on bobr_attempts_total and
+// bobr_input_left_out_total; any later one is OtherModel. A call refused before it resolves carries the model its
+// request named, so without the cap a caller could grow the series without end.
 const MaxModels = 200
 
 // OtherModel is the model label of a project's models past its first MaxModels.
@@ -39,6 +39,8 @@ type attemptKey struct{ project, vendor, model, status, errorKind string }
 type costKey struct{ project, operation, vendor string }
 
 type tokenKey struct{ project, vendor, kind string }
+
+type leftOutKey struct{ project, vendor, model string }
 
 // hist is one histogram series: counts[i] holds the observations above bounds[i-1] and at or below bounds[i].
 type hist struct {
@@ -80,6 +82,7 @@ type Observer struct {
 	attempts map[attemptKey]float64
 	cost     map[costKey]float64
 	tokens   map[tokenKey]float64
+	leftOut  map[leftOutKey]float64
 	callDur  *histFamily
 	attDur   *histFamily
 	ttft     *histFamily
@@ -100,6 +103,7 @@ func NewObserver() *Observer {
 		attempts: map[attemptKey]float64{},
 		cost:     map[costKey]float64{},
 		tokens:   map[tokenKey]float64{},
+		leftOut:  map[leftOutKey]float64{},
 		callDur: newHistFamily("bobr_call_duration_seconds",
 			"Call duration in seconds, from the start of the pipeline to its end", durationBounds),
 		attDur: newHistFamily("bobr_attempt_duration_seconds",
@@ -185,6 +189,9 @@ func (o *Observer) CallEnded(e core.CallEnd) {
 			final = row
 		}
 	}
+	for _, rv := range e.LeftOut {
+		o.leftOut[leftOutKey{p, rv.Vendor, o.model(p, last.Model)}]++
+	}
 	if first != nil {
 		before := first.StartedAt.Sub(e.StartedAt)
 		after := e.EndedAt.Sub(final.StartedAt.Add(time.Duration(final.LatencyMS) * time.Millisecond))
@@ -215,6 +222,10 @@ func (o *Observer) Metrics() []core.Metric {
 	for k, v := range o.tokens {
 		counter("bobr_tokens_total", "Tokens, by kind", v,
 			map[string]string{"project": k.project, "vendor": k.vendor, "kind": k.kind})
+	}
+	for k, v := range o.leftOut {
+		counter("bobr_input_left_out_total", "Route entries a call left out because its input estimate was over their max_input_tokens", v,
+			map[string]string{"project": k.project, "vendor": k.vendor, "model": k.model})
 	}
 	for _, f := range []*histFamily{o.callDur, o.attDur, o.ttft, o.overhead} {
 		for project, h := range f.byProject {

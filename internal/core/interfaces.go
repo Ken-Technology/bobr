@@ -478,13 +478,6 @@ type VendorError struct {
 	// gate's circuit. A skipped attempt also carries NotSent; a cut one was sent, and its row is an error.
 	Reserve bool
 
-	// OverInput is set by the route engine on an attempt it skipped because the call's input estimate is over the
-	// entry's max_input_tokens (RouteVendor.OverInput). Its kind is context_length and it carries NotSent: nothing
-	// went to the vendor, the gate never saw it, and its row is refused and keeps bobr's fixed text even when
-	// sensitive. The route goes on to its next entry whatever the entry's on rule says, and the call answers this
-	// error only when every entry it reached was skipped this way.
-	OverInput bool
-
 	// FirstToken is set on a streamed attempt that its route vendor's first_token_ms cut before the vendor sent any
 	// output: no content and no reasoning. A gate counts that timeout toward the circuit once the try ran for
 	// first_token_ms, as it counts any timeout that ran for the entry's timeout_ms, so a vendor that takes requests
@@ -586,12 +579,6 @@ type RouteHints struct {
 	CallID, Tenant, Entity, UnitKey string
 	InputTokens                     int // the bytes of the request's text parts / 4; 0 for a call that is not a chat
 	MaxTokens                       int // the max tokens sent; 0 when unset
-	// InputEstimate is the call's input as a route entry's max_input_tokens counts it: the bytes of all the text the
-	// vendor reads, divided by 4 and rounded up. That is the text of the system prompt and of every message part
-	// (text, tool results and thinking passed back), each tool call's name and arguments, each tool's name,
-	// description and schema, and the response format's schema. Images, documents and the vendor's own chat
-	// template count nothing. 0 for a call that is not a chat, which no entry skips.
-	InputEstimate int
 	// Reserve is the part of the call's deadline the route keeps for its last tier: X-Bobr-Reserve-Ms, else the
 	// model's reserve_ms. 0 for none, and always 0 for a call with no deadline of its own.
 	Reserve time.Duration

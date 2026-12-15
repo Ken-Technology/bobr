@@ -129,6 +129,10 @@ type CallRow struct {
 	// replaced it; ThinkingAsked is the level the attempt ran with: its route entry's reasoning when set, else the
 	// call's. "" when the request asked none.
 	ThinkingCaller ThinkingLevel `json:"thinking_caller,omitempty"`
+	// LeftOut names each route entry the call left out before routing because its input estimate was over the
+	// entry's max_input_tokens, with the estimate and the limit: bobr's own text, which holds no request text, so a
+	// sensitive row keeps it. Every row of the call's run carries it; "" when no entry was left out.
+	LeftOut string `json:"left_out,omitempty"`
 }
 
 // Sent reports whether the row made a vendor request: every row except a refused one, and one bobr stopped
@@ -142,24 +146,6 @@ func (r CallRow) Sent() bool {
 		return r.HTTPStatus != 0
 	}
 	return true
-}
-
-// SkippedForInput reports whether the row is a route entry the route engine skipped because the call's input estimate
-// is over its max_input_tokens (VendorError.OverInput): refused, of kind context_length. No other row is both: a
-// vendor's own context_length was sent, and no adapter refuses a call for its size before sending it.
-func (r CallRow) SkippedForInput() bool {
-	return r.Status == "refused" && r.ErrorKind == ErrContextLength
-}
-
-// LastTried is the last of rows that is not a skip for the input's size (SkippedForInput), and false when every row
-// is one or there is none. A skip never changes which attempt a failed call ended on: its vendor, its key, its rule.
-func LastTried(rows []CallRow) (CallRow, bool) {
-	for i := len(rows) - 1; i >= 0; i-- {
-		if !rows[i].SkippedForInput() {
-			return rows[i], true
-		}
-	}
-	return CallRow{}, false
 }
 
 // CallFilter selects ledger rows. A zero field does not filter.

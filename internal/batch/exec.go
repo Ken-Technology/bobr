@@ -340,11 +340,8 @@ func (r *chunkRun) decide(ctx context.Context, row core.BatchRow, res *api.CallR
 		}
 		return outcome{to: core.RowSucceeded, result: sealed}
 	}
-	// The call ended on its last row that is not a skip for the input's size: a skip sent nothing, and the call
-	// answers another attempt's error over it. A call that only skipped ended on its last skip.
-	kind := callKind(res.Err)
-	last, tried := core.LastTried(res.Rows)
-	if n := len(res.Rows); !tried && n > 0 {
+	kind, last := callKind(res.Err), core.CallRow{}
+	if n := len(res.Rows); n > 0 {
 		last = res.Rows[n-1]
 	}
 	msg := cut(cmp.Or(last.ErrorMessage, msgCallFailed+string(kind)), maxMessage)
@@ -378,13 +375,9 @@ func (r *chunkRun) decide(ctx context.Context, row core.BatchRow, res *api.CallR
 		}
 		return outcome{to: core.RowRunning, kind: kind, msg: msg, wait: wait}
 	}
-	// The failure table: the rule of the entry the last attempt used. A skip moves on whatever its entry's rule, as in
-	// the route engine, so a call that only skipped goes to another target, with every skipped one excluded.
+	// The failure table: the rule of the entry the last attempt used.
 	rv, _ := r.entryOf(last)
 	action := route.ActionFor(rv, kind)
-	if !tried {
-		action = core.ActionNextVendor
-	}
 	if action == core.ActionStop || placed >= core.BatchMaxAttempts {
 		return outcome{to: core.RowFailed, kind: kind, msg: msg}
 	}
@@ -399,7 +392,28 @@ func (r *chunkRun) decide(ctx context.Context, row core.BatchRow, res *api.CallR
 			exclude = append(exclude, k)
 		}
 	}
+	// A target the call left out for the input's size (api.CallResult.LeftOut) cannot take the row either, unless
+	// another entry of it stayed in the call's route. A call that left out every entry sent nothing: its kind,
+	// context_length, moves on, so the row goes back to queued for another lane, or fails with no target left.
+	for _, rv := range res.LeftOut {
+		k := core.TargetKey{Vendor: rv.Vendor, VendorModel: rv.VendorModel, Lane: rv.LaneOf()}.String()
+		if !slices.Contains(exclude, k) && !inRoute(res.Resolved, k) {
+			exclude = append(exclude, k)
+		}
+	}
 	return r.requeue(ctx, row, placed, kind, msg, exclude)
+}
+
+// inRoute reports whether an entry of res's route is the target k (core.TargetKey.String()).
+func inRoute(res *core.Resolved, k string) bool {
+	for _, tier := range res.Model.Route {
+		for _, rv := range tier.Vendors {
+			if (core.TargetKey{Vendor: rv.Vendor, VendorModel: rv.VendorModel, Lane: rv.LaneOf()}).String() == k {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // requeue sends a row with placed attempts (placements) back to queued with exclude added to its excluded

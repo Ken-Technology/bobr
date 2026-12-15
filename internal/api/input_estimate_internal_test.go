@@ -44,24 +44,69 @@ func TestInputEstimate(t *testing.T) {
 	}
 }
 
-// TestInputEstimateRaw: a block bobr carries only as it came (Raw, with no text, image or document URL), such as a
-// document with a text source or a search result on /v1/messages, counts all its JSON bytes, and so does each request
-// field bobr passes through (Extra). A part with text counts its text alone, whatever Raw it keeps, and an image or a
-// document URL counts nothing.
+// TestInputEstimateRaw: a block bobr carries only as it came (Raw, with no text, image or document URL) counts all its
+// JSON bytes: a document with a text source, a search result, redacted thinking. So does each request field bobr
+// passes through (Extra). Media sent as base64 count nothing, as an image does: an input_audio or file part, a
+// document with a base64 source, an image block bobr does not read. A part with text counts its text alone.
 func TestInputEstimateRaw(t *testing.T) {
-	doc := json.RawMessage(`{"type":"document","source":{"type":"text","media_type":"text/plain","data":"` + strings.Repeat("d", 4000) + `"}}`)
+	b64 := strings.Repeat("QUJD", 25000) // 100,000 bytes of base64
+	textDoc := json.RawMessage(`{"type":"document","source":{"type":"text","media_type":"text/plain","data":"` + strings.Repeat("d", 4000) + `"}}`)
+	search := json.RawMessage(`{"type":"search_result","source":"https://example.com","title":"t","content":[{"type":"text","text":"` + strings.Repeat("s", 400) + `"}]}`)
+	redacted := json.RawMessage(`{"type":"redacted_thinking","data":"` + strings.Repeat("r", 200) + `"}`)
+	part := func(typ core.PartType, raw string) core.ContentPart {
+		return core.ContentPart{Type: typ, Raw: json.RawMessage(raw)}
+	}
 	req := &core.Request{
 		Messages: []core.Message{{Role: core.RoleUser, Content: []core.ContentPart{
-			{Type: core.PartDocument, Raw: doc},
+			{Type: core.PartDocument, Raw: textDoc},
+			{Type: "search_result", Raw: search},
+			{Type: core.PartThinking, Raw: redacted},
 			{Type: core.PartText, Text: strings.Repeat("u", 40), Raw: json.RawMessage(`{"type":"text","text":"` + strings.Repeat("u", 40) + `","x":1}`)},
-			{Type: core.PartImage, ImageURL: "https://example.com/a.png", Raw: json.RawMessage(`{"type":"image_url","image_url":{"url":"https://example.com/a.png"}}`)},
+			part("input_audio", `{"type":"input_audio","input_audio":{"data":"`+b64+`","format":"wav"}}`),
+			part("file", `{"type":"file","file":{"file_data":"data:application/pdf;base64,`+b64+`","filename":"a.pdf"}}`),
+			part(core.PartDocument, `{"type":"document","source":{"type":"base64","media_type":"application/pdf","data":"`+b64+`"}}`),
+			part(core.PartImage, `{"type":"image","source":{"type":"file","file_id":"f_1","data":"`+b64+`"}}`),
+			{Type: core.PartImage, ImageURL: "data:image/png;base64," + b64},
 			{Type: core.PartDocument, DocumentURL: "https://example.com/a.pdf", Raw: json.RawMessage(`{"type":"file"}`)},
 		}}},
 		Extra: map[string]json.RawMessage{"documents": json.RawMessage(`["` + strings.Repeat("e", 398) + `"]`)},
 	}
-	// The raw document, 40 text bytes, and the 402-byte extra.
-	want := (len(doc) + 40 + 402 + 3) / 4
+	// The text document, the search result, the redacted thinking, 40 text bytes, and the 402-byte extra.
+	want := (len(textDoc) + len(search) + len(redacted) + 40 + 402 + 3) / 4
 	if got := inputEstimate(req); got != want {
-		t.Fatalf("inputEstimate = %d, want %d", got, want)
+		t.Fatalf("inputEstimate = %d, want %d: base64 media count nothing", got, want)
+	}
+}
+
+// TestLeaveOut: a route goes without each entry the input estimate is over, keeping its tiers (an emptied one with no
+// pool), a pool on a tier that keeps an entry, and the route's own slices unwritten. A route where no entry sets
+// max_input_tokens, or none is over, is the route itself, and the former never makes the estimate.
+func TestLeaveOut(t *testing.T) {
+	limit := func(n int) *int { return &n }
+	pool := &core.PoolSpec{Initial: 2}
+	req := &core.Request{Messages: []core.Message{{Role: core.RoleUser, Content: []core.ContentPart{{Type: core.PartText, Text: strings.Repeat("w", 2000)}}}}}
+	route := []core.Tier{
+		{Pool: pool, Vendors: []core.RouteVendor{{Vendor: "a", MaxInputTokens: limit(100)}, {Vendor: "b", MaxInputTokens: limit(500)}}},
+		{Pool: pool, Vendors: []core.RouteVendor{{Vendor: "c", MaxInputTokens: limit(499)}}},
+		{Vendors: []core.RouteVendor{{Vendor: "d"}}},
+	}
+	kept, out, n := leaveOut(route, req)
+	if n != 500 || len(out) != 2 || out[0].Vendor != "a" || out[1].Vendor != "c" {
+		t.Fatalf("estimate %d, left out %+v", n, out)
+	}
+	if len(kept) != 3 || len(kept[0].Vendors) != 1 || kept[0].Vendors[0].Vendor != "b" || kept[0].Pool != pool ||
+		len(kept[1].Vendors) != 0 || kept[1].Pool != nil || len(kept[2].Vendors) != 1 || kept[2].Vendors[0].Vendor != "d" {
+		t.Fatalf("kept = %+v", kept)
+	}
+	if len(route[0].Vendors) != 2 || route[0].Vendors[0].Vendor != "a" || len(route[1].Vendors) != 1 {
+		t.Fatalf("the route was written: %+v", route)
+	}
+
+	if kept, out, _ := leaveOut(route[:1], &core.Request{}); out != nil || &kept[0] != &route[0] {
+		t.Fatalf("nothing over: kept %+v, left out %+v", kept, out)
+	}
+	plain := []core.Tier{{Vendors: []core.RouteVendor{{Vendor: "a"}}}, {Vendors: []core.RouteVendor{{Vendor: "b"}}}}
+	if kept, out, n := leaveOut(plain, req); out != nil || n != 0 || &kept[0] != &plain[0] {
+		t.Fatalf("no limit: kept %+v, left out %+v, estimate %d; want the route itself and no estimate made", kept, out, n)
 	}
 }

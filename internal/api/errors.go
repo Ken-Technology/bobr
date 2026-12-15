@@ -247,13 +247,12 @@ func (a *API) writeCallError(w http.ResponseWriter, f ErrorFormat, res *CallResu
 // tenantKeyRejected answers the code of a call whose last attempt failed on a tenant's key: the vendor refused
 // the key (auth, billing), or the key's account circuit, which such an answer opened, is open. A breaker that
 // server errors or timeouts opened is not the key's fault: its circuit_open answers as on the operator's key.
-// A skip for the input's size after it (core.LastTried) sent nothing, so the key's failure is still the call's.
 // ok is false for every other call.
 func tenantKeyRejected(res *CallResult) (msg string, kind core.ErrorKind, ok bool) {
-	row, tried := core.LastTried(res.Rows)
-	if !tried {
+	if len(res.Rows) == 0 {
 		return "", "", false
 	}
+	row := res.Rows[len(res.Rows)-1]
 	switch {
 	case row.TenantKeyID == "":
 		return "", "", false

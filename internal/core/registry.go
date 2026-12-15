@@ -459,12 +459,11 @@ type RouteVendor struct {
 	// Reasoning is the thinking level a call runs with at this entry, in place of the call's own; "" keeps the
 	// call's. The entry's capabilities map it as they map the call's.
 	Reasoning ThinkingLevel `json:"reasoning,omitempty"`
-	// MaxInputTokens is the most input the entry's vendor takes, in the tokens the route engine estimates: the bytes
-	// of all the text the vendor reads divided by 4, rounded up (RouteHints.InputEstimate). A live chat call whose
-	// estimate is over it skips the entry before anything goes to the vendor, with a refused attempt of kind
-	// context_length (VendorError.OverInput), and the route goes on to its next entry. Absent (nil) means no limit; a
-	// write refuses 0 or less, and refuses it on a lane batch entry, whose vendor batch lines are never checked. The
-	// estimate is rough, so set it about a quarter below the vendor's own limit.
+	// MaxInputTokens is the most input the entry's vendor takes, in the tokens bobr estimates for a call: the bytes of
+	// the text the vendor reads divided by 4, rounded up. A live chat call whose estimate is over it leaves the entry
+	// out of its route before routing, as a resolver leaves out an entry for a static reason: no attempt, no row.
+	// Absent (nil) means no limit; a write refuses 0 or less, and refuses it on a lane batch entry, whose vendor batch
+	// lines are never checked. The estimate is rough, so set it about a quarter below the vendor's own limit.
 	MaxInputTokens *int `json:"max_input_tokens,omitempty"`
 	// TimeoutMS bounds one attempt at this vendor; 0 means only the call's
 	// deadline. For a stream it runs up to the first chunk. A write sets at
@@ -609,8 +608,8 @@ func (rv RouteVendor) MaxTokensFor(caps Capabilities, n int) int {
 	return n
 }
 
-// OverInput reports whether a call whose input estimate is n (RouteHints.InputEstimate) is over the entry's
-// MaxInputTokens, so the route engine skips the entry. An entry with no MaxInputTokens takes any input.
+// OverInput reports whether a call whose input estimate is n is over the entry's MaxInputTokens, so the call leaves
+// the entry out of its route. An entry with no MaxInputTokens takes any input.
 func (rv RouteVendor) OverInput(n int) bool {
 	return rv.MaxInputTokens != nil && n > *rv.MaxInputTokens
 }

@@ -6236,22 +6236,19 @@ export interface components {
             reasoning?: components["schemas"]["ThinkingLevel"];
             /**
              * @description The most input the entry's vendor takes, in tokens as bobr
-             *     estimates them: the bytes of all the text the vendor reads (the
+             *     estimates them: the bytes of the text the vendor reads (the
              *     system prompt, every message part's text, tool calls, the tools
              *     and the response format's schema, and every block and request
-             *     field bobr passes on as it came) divided by 4, rounded up. A live
-             *     call whose estimate is over it skips the entry before anything is
-             *     sent: the attempt's row has status `refused`, error kind
-             *     `context_length` and a message with the estimate and the limit,
-             *     and the route goes on to its next entry whatever the entry's `on`
-             *     rule says. A call answers 400 `context_length` when every entry it
-             *     reached was skipped this way, or refused before any vendor
-             *     answered for a reason no retry changes; any other failure of
-             *     another entry is the answer. The estimate is rough, so set this
-             *     below the vendor's own limit. Absent means no limit; 0 or less is
-             *     refused. Live chat calls only: a write is refused on a model whose
-             *     `types` include no `chat`, and on a `lane: batch` entry, whose
-             *     vendor batch lines are never checked.
+             *     field bobr passes on as it came, but media sent as base64) divided
+             *     by 4, rounded up. A live chat call whose estimate is over it
+             *     leaves the entry out of its route before routing: no attempt and
+             *     no row, and the call's rows name the entry in `left_out`. With no
+             *     entry left, the call answers 400 `context_length` and nothing is
+             *     sent. The estimate is rough, so set this below the vendor's own
+             *     limit. Absent means no limit; 0 or less is refused. Live chat
+             *     calls only: a write is refused on a model whose `types` include
+             *     no `chat`, and on a `lane: batch` entry, whose vendor batch lines
+             *     are never checked.
              */
             max_input_tokens?: number;
             /**
@@ -8530,6 +8527,16 @@ export interface components {
              *     route entry's `reasoning` when set, else the call's.
              */
             thinking_caller?: components["schemas"]["ThinkingLevel"];
+            /**
+             * @description The route entries the call left out before routing because its
+             *     input estimate was over their `max_input_tokens`, with the
+             *     estimate and each limit, such as `left out for an input of about
+             *     3000 tokens: fake-a small-1 (max_input_tokens 2000)`. bobr's own
+             *     text, never the request's, so a sensitive row keeps it. Every row
+             *     of the call's run carries it; absent when no entry was left out.
+             *     A row posted to the ledger never carries it.
+             */
+            left_out?: string;
         };
         /** @description The stored texts of one call, as the server holds them. The API returns them as CaptureText. */
         Capture: {
