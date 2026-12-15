@@ -186,17 +186,19 @@ export function inboxRoutes(seed?: InboxItem[]): FixtureRoute[] {
 }
 
 // upstreamModels is GET /admin/v1/upstream/models for the demo's models, matching the open inbox items above.
+// Every demo model's price was typed in (none names a catalog or listing source), so each reads set_by_hand,
+// as large-1's price change says.
 export function upstreamModels(now: Date): ModelUpstreamState[] {
   const row = (model: string, over: Partial<ModelUpstreamState> = {}): ModelUpstreamState => ({
-    model, state: 'up_to_date', item_id: '', retires_at: '', newer: '', price: 'follows', price_vendor: 'fake-a', ...over,
+    model, state: 'up_to_date', item_id: '', retires_at: '', newer: '', price: 'set_by_hand', price_vendor: '', ...over,
   });
   return [
     row('embed-1'),
-    row('included-1', { price: 'set_by_hand', price_vendor: '' }),
+    row('included-1'),
     row('large-1', { state: 'price_changed', item_id: 'price_change:large-1:fake-a:3f9a0c1b2d4e' }),
-    row('mid-1', { state: 'retiring', retires_at: dateIn(now, 31), price: 'set_by_hand', price_vendor: '' }),
-    row('small-1', { state: 'newer_version', item_id: 'new_version:fake-b/small-1-1214:small-1', newer: 'small-1-1214', price_vendor: 'fake-b' }),
-    row('small-2', { price_vendor: 'fake-b' }),
+    row('mid-1', { state: 'retiring', retires_at: dateIn(now, 31) }),
+    row('small-1', { state: 'newer_version', item_id: 'new_version:fake-b/small-1-1214:small-1', newer: 'small-1-1214' }),
+    row('small-2'),
   ];
 }
 

@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { act, screen, waitFor, within } from '@testing-library/react';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { renderWithApp } from '../../test/render';
-import { upstreamModelRoutes } from '../inbox/fixtures';
+import { inboxItems, upstreamModelRoutes, upstreamModels } from '../inbox/fixtures';
 import { fixtures as registry } from './fixtures';
 import { type ModelState, stateText, stateTitle } from './upstream';
 
@@ -107,5 +107,23 @@ describe('model upstream states', () => {
     expect(screen.getByText('Version')).toBeTruthy();
     // the registry's test routes answer no live load, which says so on its own; nothing says the upstream read failed
     expect(screen.queryAllByRole('alert').filter((a) => a.textContent?.includes('no such route'))).toEqual([]);
+  });
+
+  // The demo's answer names the open inbox items it stands for, so the list and the inbox tell one story.
+  it('answers the demo from the open inbox items', () => {
+    const now = new Date();
+    const items = new Map(inboxItems(now).map((it) => [it.id, it]));
+    const rows = upstreamModels(now);
+    for (const r of rows.filter((r) => r.item_id)) {
+      const it = items.get(r.item_id);
+      expect(it?.state, r.item_id).toBe('open');
+      expect(it?.model).toBe(r.model);
+    }
+    const mid = rows.find((r) => r.model === 'mid-1')!;
+    expect(items.get(`retiring:mid-1:${mid.retires_at}`)?.state).toBe('open');
+    // large-1's price change says its price was set by hand; the row says the same.
+    const large = rows.find((r) => r.model === 'large-1')!;
+    expect(items.get(large.item_id)?.set_by_hand).toBe(true);
+    expect([large.price, large.price_vendor]).toEqual(['set_by_hand', '']);
   });
 });
