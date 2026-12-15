@@ -18,8 +18,9 @@ import (
 // calibration's metrics count it (answerPair), so the counts agree with the judge's status. Examples come in case
 // id order, criteria in rubric order, at most limit; Compared, Agreed and Hidden count every pair. A caller that may
 // not see held-out detail gets no held-out example: Hidden counts them. With no calibration, or one whose run or
-// labelled examples are gone, the answer holds the judge's current version and zeros. A missing judge wraps
-// core.ErrNotFound.
+// labelled examples are gone, the answer holds the judge's current version and zeros. A result past its output
+// expiry gives no reason, as the run's result page gives none before the expire loop deletes it. A missing judge
+// wraps core.ErrNotFound.
 func (s *Service) JudgeDisagreements(ctx context.Context, p core.Principal, judge string, limit int) (*api.JudgeDisagreements, error) {
 	version, _, _, err := judgeNow(ctx, s, p.Project, judge)
 	if err != nil {
@@ -90,7 +91,7 @@ func (s *Service) JudgeDisagreements(ctx context.Context, p core.Principal, judg
 
 	at := cal.CreatedAt
 	out.Version, out.Run, out.CalibratedAt = cal.JudgeVersion, run.ID, &at
-	seesHeld := core.SeesHoldout(p)
+	seesHeld, now := core.SeesHoldout(p), s.clock.Now()
 	for _, r := range results {
 		c, ok := cases[r.CaseID]
 		if !ok {
@@ -113,10 +114,13 @@ func (s *Service) JudgeDisagreements(ctx context.Context, p core.Principal, judg
 			case r.Split == core.SplitHoldout && !seesHeld:
 				out.Hidden++
 			case len(out.Examples) < limit:
-				out.Examples = append(out.Examples, api.Disagreement{Case: r.CaseID, Split: r.Split, Criterion: cr.Name,
+				e := api.Disagreement{Case: r.CaseID, Split: r.Split, Criterion: cr.Name,
 					Input: core.RequestLine(c.Input), Answer: core.ResponseLine(c.Recorded),
-					PeopleChoice: cr.Choices[pair[0]].Key, JudgeChoice: cr.Choices[pair[1]].Key,
-					Reason: judgeReason(it.scores, cr.Name), Result: r.ID})
+					PeopleChoice: cr.Choices[pair[0]].Key, JudgeChoice: cr.Choices[pair[1]].Key, Result: r.ID}
+				if r.OutputExpiresAt == nil || r.OutputExpiresAt.After(now) {
+					e.Reason = judgeReason(it.scores, cr.Name)
+				}
+				out.Examples = append(out.Examples, e)
 			}
 		}
 	}

@@ -206,3 +206,34 @@ func TestJudgeDisagreementsAfterANewJudgeVersion(t *testing.T) {
 		t.Errorf("disagreements after calibrating v%d: %d %s, want its own calibration", status.Version, code, out)
 	}
 }
+
+// TestJudgeDisagreementsLeaveOutAnExpiredReason: a result past its output expiry shows no judge's reason, as the
+// run's result page shows none, even before the hourly expire loop deletes it; a result not yet expired keeps it.
+func TestJudgeDisagreementsLeaveOutAnExpiredReason(t *testing.T) {
+	ce := newCalEnv(t, 10)
+	putLabelsBy(t, ce, func(source string) string {
+		if source == "c04" {
+			return "no"
+		}
+		return calPeople(source)
+	})
+	cal := ce.calibrated(t).Calibration
+	if _, err := ce.Srv.Store.Pool().Exec(context.Background(), `UPDATE eval_results SET output_expires_at = now() - interval '1 hour'
+		WHERE run_id = $1 AND case_id = 'x-c14'`, cal.RunID); err != nil {
+		t.Fatal(err)
+	}
+	code, out := ce.do(t, "GET", "/admin/v1/eval/judges/helpful/disagreements", "")
+	var d api.JudgeDisagreements
+	if code != http.StatusOK || json.Unmarshal(out, &d) != nil || len(d.Examples) != 2 {
+		t.Fatalf("disagreements: %d %s, want two examples", code, out)
+	}
+	if got := d.Examples[0]; got.Case != "x-c04" || got.Reason != "answers it" {
+		t.Errorf("x-c04, not expired: %+v, want the judge's reason", got)
+	}
+	if got := d.Examples[1]; got.Case != "x-c14" || got.Reason != "" || got.JudgeChoice != "yes" || got.Answer != "GOOD reply" {
+		t.Errorf("x-c14, past its expiry: %+v, want its choices and answer with no reason", got)
+	}
+	if printedOut := ce.Srv.MustCLI(t, "judge", "disagreements", "helpful"); strings.Count(printedOut, "judge's reason:") != 1 {
+		t.Errorf("bobr judge disagreements printed\n%s\nwant one reason line, for x-c04", printedOut)
+	}
+}

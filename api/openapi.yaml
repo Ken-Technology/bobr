@@ -24272,7 +24272,7 @@ components:
           type: string
         reason:
           type: string
-          description: The judge's reason for its choice.
+          description: The judge's reason for its choice. Absent when it gave none, or once the result's output has expired.
         result:
           type: string
           description: The calibration run's result id. `GET /admin/v1/eval/runs/{id}/results/{case}` with `run` and `case` shows the example in full.

@@ -12838,7 +12838,7 @@ export interface components {
             /** @description People's choice - the one most of their labels picked. */
             people_choice: string;
             judge_choice: string;
-            /** @description The judge's reason for its choice. */
+            /** @description The judge's reason for its choice. Absent when it gave none, or once the result's output has expired. */
             reason?: string;
             /** @description The calibration run's result id. `GET /admin/v1/eval/runs/{id}/results/{case}` with `run` and `case` shows the example in full. */
             result: string;
