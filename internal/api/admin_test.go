@@ -11,12 +11,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/gate"
 	"github.com/Ken-Technology/bobr/internal/registry"
 	"github.com/Ken-Technology/bobr/internal/secretbox"
 	"github.com/Ken-Technology/bobr/internal/server/servertest"
@@ -150,6 +152,27 @@ func TestStatusBreaker(t *testing.T) {
 	}
 	if v["ready"] != true || v["project"] != "demo" || v["version"] != "test" || v["last_change_id"] == nil || v["skipped_objects"] == nil {
 		t.Fatalf("status lost a field: %s", body)
+	}
+}
+
+// The status reads breaker from the server's gate, not from the defaults, and adds no field but breaker.
+func TestStatusBreakerFollowsTheGate(t *testing.T) {
+	srv := servertest.Start(t, func(p *api.Parts) {
+		p.Gate = gate.New(p.Clock, nil, gate.Options{Threshold: 3, CoolDown: 1500 * time.Millisecond, VendorCoolDown: 90 * time.Minute})
+	})
+	resp, body := srv.Do(t, "GET", "/admin/v1/status", "")
+	v := decode(t, body)
+	if resp.StatusCode != 200 || !sameJSON(t, v["breaker"],
+		`{"failures":3,"cool_down_ms":1500,"vendor_cool_down_ms":5400000,"max_open_ms":3600000,"slow_timeout_ms":5000}`) {
+		t.Fatalf("status: %d %s", resp.StatusCode, body)
+	}
+	keys := []string{}
+	for k := range v {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	if want := []string{"breaker", "last_change_id", "project", "ready", "skipped_objects", "version"}; !slices.Equal(keys, want) {
+		t.Fatalf("status fields = %v, want %v", keys, want)
 	}
 }
 

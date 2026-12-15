@@ -115,6 +115,56 @@ func TestCircuitOpensAfterFiveAndTriesOnce(t *testing.T) {
 	}
 }
 
+// TestRulesSayWhatTheGateDoes: what Rules tells is what the gate does, with its defaults and with set options.
+// A circuit opens at the Failures-th failure in a row and not before, for CoolDown; a billing failure skips every
+// model of the vendor for VendorCoolDown; a longer Retry-After opens a circuit for MaxOpen; and a timeout counts
+// only once the try ran for SlowTimeout.
+func TestRulesSayWhatTheGateDoes(t *testing.T) {
+	for _, o := range []gate.Options{{}, {Threshold: 3, CoolDown: 2 * time.Second, VendorCoolDown: time.Minute}} {
+		c := newClock()
+		g := gate.New(c, nil, o)
+		r := g.Rules()
+
+		a := target("fake-a")
+		for i := 0; i < r.Failures; i++ {
+			if refused := try(t, g, a, fail(core.ErrServer)); refused != nil {
+				t.Fatalf("%+v: failure %d of %d was refused: %v", o, i+1, r.Failures, refused)
+			}
+		}
+		wantRefused(t, try(t, g, a, nil), core.ErrCircuitOpen, r.CoolDown)
+
+		b1, b2 := target("fake-b"), target("fake-b")
+		b2.Model = "large-1"
+		if refused := try(t, g, b1, fail(core.ErrBilling)); refused != nil {
+			t.Fatal(refused)
+		}
+		wantRefused(t, try(t, g, b2, nil), core.ErrCircuitOpen, r.VendorCoolDown)
+
+		long := target("fake-c")
+		if refused := try(t, g, long, &core.VendorError{Kind: core.ErrRateLimit, RetryAfter: r.MaxOpen + time.Hour}); refused != nil {
+			t.Fatal(refused)
+		}
+		wantRefused(t, try(t, g, long, nil), core.ErrCircuitOpen, r.MaxOpen)
+
+		slow := target("fake-c")
+		slow.Model = "embed-1"
+		for _, ran := range []time.Duration{r.SlowTimeout - time.Millisecond, r.SlowTimeout} {
+			for i := 0; i < r.Failures; i++ {
+				done := allow(t, g, slow)
+				c.Add(ran)
+				done(core.Usage{}, fail(core.ErrTimeout))
+			}
+			refused := try(t, g, slow, nil)
+			if ran < r.SlowTimeout && refused != nil {
+				t.Fatalf("%+v: timeouts after %v opened the circuit: %v", o, ran, refused)
+			}
+			if ran == r.SlowTimeout {
+				wantRefused(t, refused, core.ErrCircuitOpen, r.CoolDown)
+			}
+		}
+	}
+}
+
 // TestStaleSuccessKeepsTheCircuitOpen: a try that started before the circuit opened and succeeds after it
 // opened does not close it.
 func TestStaleSuccessKeepsTheCircuitOpen(t *testing.T) {
