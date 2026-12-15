@@ -342,7 +342,7 @@ bobr resolve --op support.reply --json | jq .no_direct_fallback
 true
 ```
 
-**Check before you queue work.** `bobr budget check --op <op> --tenant <tenant>` (the tenant is optional) tells an app how much is left and whether a call would be admitted now. Apps call it with their `call` key at `GET /admin/v1/budget-check?operation=<op>&tenant=<tenant>`. It reads the counted spend, holds nothing and writes nothing:
+**Check before you queue work.** `bobr budget check --op <op> --tenant <tenant>` (the tenant is optional) tells an app how much is left and whether a call would be admitted now. Apps call it with their `call` key at `GET /admin/v1/budget-check?operation=<op>&tenant=<tenant>`. The key that asks is the caller, so a budget on a caller answers for that key's own calls; `GET /admin/v1/resolve` reads the caller the same way. It reads the counted spend, holds nothing and writes nothing:
 
 ```sh
 BOBR_KEY=$CALL_KEY bobr budget check --op support.reply --tenant trial-1

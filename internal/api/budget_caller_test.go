@@ -5,6 +5,7 @@ package api_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"slices"
 	"testing"
@@ -94,3 +95,33 @@ func TestSpendByCallerRoute(t *testing.T) {
 		t.Fatalf("by=callers: %d, want 400", resp.StatusCode)
 	}
 }
+
+// TestBudgetCallerSwitch: a hard budget on one caller with switch_to moves that caller's third call to the
+// cheaper model and leaves another caller's call on its own model, and GET /admin/v1/resolve, asked with each
+// key, answers the model that key's call runs on.
+func TestBudgetCallerSwitch(t *testing.T) {
+	srv := switchSlice(t)
+	bot, job := newCallKey(t, srv, "ci-bot"), newCallKey(t, srv, "nightly-job")
+	putBudget(t, srv, "chat-credits", `{"match":{"caller":["ci-bot"]},"limit":2,"hard":true,"switch_to":"small-1"}`)
+	srv.WaitBudgetState(t)
+	chat := func(key string) (*http.Response, []byte) {
+		return srv.Do(t, "POST", "/v1/chat/completions", `{"model":"metered-1","messages":[{"role":"user","content":"Say hi"}]}`,
+			core.HeaderOperation, "support.chat", "Authorization", "Bearer "+key)
+	}
+	for call := 1; call <= 2; call++ {
+		resp, body := chat(bot)
+		wantModel(t, fmt.Sprintf("ci-bot call %d", call), resp, body, "metered-1")
+	}
+	resp, body := chat(bot)
+	wantSwitched(t, srv, "ci-bot call 3", resp, body)
+	resp, body = chat(job)
+	wantModel(t, "nightly-job", resp, body, "metered-1")
+
+	if m := resolveJSON(t, srv, bot, "support.chat")["model_name"]; m != "small-1" {
+		t.Errorf("resolve as ci-bot: model %v, want small-1, the model its call runs on", m)
+	}
+	if m := resolveJSON(t, srv, job, "support.chat")["model_name"]; m != "metered-1" {
+		t.Errorf("resolve as nightly-job: model %v, want metered-1", m)
+	}
+}
+

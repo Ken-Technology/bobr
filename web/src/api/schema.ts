@@ -576,7 +576,8 @@ export interface paths {
         /**
          * The config a call with these inputs would run with, for SDKs
          * @description The query holds what a call would say about itself (`ResolveInput`).
-         *     `vendors` holds the adapter, base URL, key header and max tokens field
+         *     The key that asks is the call's caller, so a budget on that caller
+         *     applies as it would to the key's own call. `vendors` holds the adapter, base URL, key header and max tokens field
          *     of every vendor on the model's route, never a key reference or headers,
          *     so an SDK can call the first vendor directly when the gateway is down.
          */
