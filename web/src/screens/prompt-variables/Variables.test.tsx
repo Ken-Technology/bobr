@@ -103,6 +103,39 @@ describe('Prompts > Variables', () => {
     expect(broken.closest('li')!.textContent).toBe('support/broken v2: prompt support/none does not exist');
   });
 
+  it('lists the prompts it cannot read even when no variable is left, in the plural', async () => {
+    const routes = answering({
+      variables: [],
+      errors: [
+        { prompt: 'support/broken', version: 2, message: 'prompt support/none does not exist' },
+        { prompt: 'billing/letter', version: 5, message: 'prompt billing/head does not exist' },
+      ],
+    });
+    renderWithApp({ routes, hash: '#/prompt-variables' });
+    expect(await screen.findByText('bobr cannot read the variables of 2 prompts, so calls to them are refused:')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'billing/letter v5' }).getAttribute('href')).toBe('#/prompts/billing%2Fletter?version=5');
+    expect(screen.queryByText('No prompt uses a variable yet.')).toBeNull();
+    expect(screen.queryByRole('table')).toBeNull();
+  });
+
+  it('says no variables match when a label leaves nothing, not that no prompt uses one', async () => {
+    renderWithApp({ routes: promptFixtures(), hash: '#/prompt-variables?label=nope' });
+    expect(await screen.findByText('No variables match this search.')).toBeTruthy();
+    expect(screen.queryByText('No prompt uses a variable yet.')).toBeNull();
+    expect(screen.getByRole('link', { name: 'Clear the search' }).getAttribute('href')).toBe('#/prompt-variables');
+  });
+
+  it("leaves the prompt list's own columns and search as they were", async () => {
+    const { user } = renderWithApp({ routes: promptFixtures(), hash: '#/prompts' });
+    await screen.findByRole('link', { name: 'reply-system' });
+    expect([...document.querySelectorAll('.pr-row.th > span')].map((s) => s.textContent)).toEqual(
+      ['Name', 'Labels', 'Newest', 'Last change', 'Bound by', 'Calls, 7 days'],
+    );
+    const box = screen.getByRole('textbox', { name: 'Search prompts' });
+    await user.type(box, 'label:production{Enter}');
+    await waitFor(() => expect(location.hash).toBe('#/prompts?label=production'));
+  });
+
   it('says when no prompt uses a variable', async () => {
     renderWithApp({ routes: answering({ variables: [], errors: [] }), hash: '#/prompt-variables' });
     expect(await screen.findByText('No prompt uses a variable yet.')).toBeTruthy();

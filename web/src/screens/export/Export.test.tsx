@@ -110,6 +110,14 @@ describe('Settings > Export', () => {
     expect([...read.query.keys()]).toEqual([]);
   });
 
+  it('reads the prompt variables only when asked, and still downloads the registry', async () => {
+    const { names } = stubDownload();
+    const { user, calls } = renderWithApp({ routes: [exportRoute(), ...promptFixtures()], hash: '#/export' });
+    await user.click(await screen.findByRole('button', { name: 'Download registry' }));
+    await waitFor(() => expect(names).toEqual(['demo-registry.yaml']));
+    expect(calls.some((c) => c.path === '/admin/v1/prompt-variables')).toBe(false);
+  });
+
   it('says when the prompt variables cannot be read', async () => {
     const { names } = stubDownload();
     const variablesDown: FixtureRoute = { method: 'GET', path: '/admin/v1/prompt-variables', reply: () => DOWN };
