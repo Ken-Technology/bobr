@@ -29,7 +29,10 @@ type routeFilter struct {
 	// leaves reports whether the call leaves rv, an entry of route tier tier, out of its route.
 	leaves func(ctx context.Context, tier int, rv core.RouteVendor) bool
 	// whole leaves out every entry or none: the entries leaves reports only when it reports the route's last ones.
+	// When it reports some and not all, they stay in the route, the routers get them (core.RouteHints.RateFull), and
+	// stay records them on res.
 	whole bool
+	stay  func(res *CallResult, out []core.RouteVendor)
 	// left records on res the entries out it left out, in route order: the rows' note on them, for one. With last
 	// they were the route's last entries, and it returns the call's error, never nil: the call is refused and sends
 	// nothing. Else it returns nil.
@@ -141,8 +144,9 @@ func (a *API) inputLimit(snap *core.Snapshot, rs *core.Resolved, req *core.Reque
 // entry out, and the call is refused as a full rate limit refuses one: 429 rate_limited, with the wait until the
 // first of their buckets has room (rateRefusal). Else it leaves out none: a bucket full now may have room by the time
 // the route reaches its entry, after a wait or a slow try elsewhere, so the try decides (limitTry), and an entry it
-// refuses is left out then (CallResult.rateLeft). It takes nothing. false when no entry of the route names a rate
-// limit, or the call is of a type the field does not apply to (entryBucket).
+// refuses is left out then (CallResult.rateLeft). The entries full now go to the routers (core.RouteHints.RateFull),
+// so that a pool does not queue for a member the try would refuse. It takes nothing. false when no entry of the
+// route names a rate limit, or the call is of a type the field does not apply to (entryBucket).
 func (a *API) entryRateLimit(snap *core.Snapshot, rs *core.Resolved, in *CallInput) (routeFilter, bool) {
 	if !entryRateLimited(in.Type) || !slices.ContainsFunc(rs.Model.Route, func(t core.Tier) bool {
 		return slices.ContainsFunc(t.Vendors, func(rv core.RouteVendor) bool { return rv.RateLimit != "" })
@@ -164,6 +168,7 @@ func (a *API) entryRateLimit(snap *core.Snapshot, rs *core.Resolved, in *CallInp
 			fulls = append(fulls, entryFull{b, wait})
 			return true
 		},
+		stay: func(res *CallResult, _ []core.RouteVendor) { res.rateStart = fulls },
 		left: func(res *CallResult, out []core.RouteVendor, last bool) error {
 			for i, rv := range out {
 				res.rateLeft(rv, fulls[i])
@@ -171,6 +176,15 @@ func (a *API) entryRateLimit(snap *core.Snapshot, rs *core.Resolved, in *CallInp
 			return res.rateRefusal()
 		},
 	}, true
+}
+
+// startWait is the wait step 3a found for bucket b (CallResult.rateStart), for an entry left out with no wait of its
+// own: one a pool passed over. 0 when step 3a found b with room.
+func (res *CallResult) startWait(b core.EntryBucket) time.Duration {
+	if i := slices.IndexFunc(res.rateStart, func(f entryFull) bool { return f.EntryBucket == b }); i >= 0 {
+		return res.rateStart[i].wait
+	}
+	return 0
 }
 
 // entryFull is a bucket of a rate limit at entry that held no request for the call, and how long until it holds one.

@@ -71,6 +71,12 @@ var _ core.Router = (*router)(nil)
 // is the last run's, or, when that run sent nothing, the error of the last run that did, as the engine's is.
 // A member a copy left out, full or cooling down, that no run sent a try counts as open (route.Opened): it might
 // serve the call on a retry, so a field another vendor declined does not make the call answer 400.
+//
+// A member whose rate limit at entry was full for the call at its start (RouteHints.RateFull) is passed over: each
+// copy leaves it out, so the call neither waits in the pool's queue for its slot nor goes to it, and goes on to the
+// next member or tier at once. It counts as open, and never makes the call run again: its try would refuse the call.
+// It is reported as a try its bucket refused (VendorError.EntryRate, nothing sent) just before the run's first
+// attempt at its tier or a later one, so the call's rows name it as they name an entry refused at its try.
 func (r *router) Do(ctx context.Context, snap *core.Snapshot, res *core.Resolved, h core.RouteHints,
 	send core.Send, onAttempt func(core.Attempt)) error {
 	if !hasPool(res.Model.Route) {
@@ -97,7 +103,7 @@ func (r *router) Do(ctx context.Context, snap *core.Snapshot, res *core.Resolved
 		if fresh && pass < maxPasses {
 			var err error
 			start := time.Now()
-			run, members, err = r.p.plan(ctx, snap, res, start.Add(queue), tr)
+			run, members, err = r.p.plan(ctx, snap, res, h.RateFull, start.Add(queue), tr)
 			queue -= time.Since(start)
 			if err != nil {
 				r.p.locked(func() { r.p.unreserveLocked(tr) })
@@ -166,10 +172,12 @@ func targetModel(model string, rv core.RouteVendor) string {
 
 // plan builds the route copy one run of a call goes with, and the members its targets map to. Each pool
 // tier keeps its members with room (spill); a tier whose members are all full is put back as configured.
+// A member of an entry in rateFull (RouteHints.RateFull) is left out first (passOver), as if the tier never had it.
 // When the first tier is a pool, the call first waits its turn for a free slot (take). It answers res
-// itself when every pool tier went back as configured. It writes nothing into res: the route's slices are
-// shared with the registry snapshot.
-func (p *Pool) plan(ctx context.Context, snap *core.Snapshot, res *core.Resolved, until time.Time, tr *tracker) (run *core.Resolved, byEntry map[entry]*member, err error) {
+// itself when every pool tier went back as configured and none passed over a member. It writes nothing into res:
+// the route's slices are shared with the registry snapshot.
+func (p *Pool) plan(ctx context.Context, snap *core.Snapshot, res *core.Resolved, rateFull []core.RouteVendor, until time.Time,
+	tr *tracker) (run *core.Resolved, byEntry map[entry]*member, err error) {
 	defer func() {
 		if v := recover(); v != nil {
 			run, byEntry, err = nil, nil, fmt.Errorf("pool: panic while building the route: %v", v)
@@ -210,9 +218,23 @@ func (p *Pool) plan(ctx context.Context, snap *core.Snapshot, res *core.Resolved
 		}
 	})
 	tr.early = beforeLast(rt, tiers)
+	var passed []passedEntry
+	rt, tiers, passed = passOver(rt, tiers, rateFull)
+	for _, pe := range passed {
+		if !slices.Contains(tr.passed, pe.m) {
+			tr.passed = append(tr.passed, pe.m)
+		}
+		tr.unreported = append(tr.unreported, core.Attempt{
+			Target: core.Target{Project: snap.Project, Model: res.ModelName, Vendor: pe.rv.Vendor,
+				VendorModel: targetModel(res.ModelName, pe.rv), Route: pe.rv, Tier: pe.tier},
+			Err: &core.VendorError{Kind: core.ErrLimited, NotSent: true, EntryRate: true,
+				Message: "bobr: passed over by the pool: its rate limit at entry was full for the call at its start"},
+		})
+	}
+	tr.left = append(tr.left, tr.passed...)
 	first := core.FirstTier(rt)
 	out, full := p.take(ctx, queueKey(tiers[first]), until, rt, first, tiers, tr)
-	narrowed := false
+	narrowed := len(tr.passed) > 0
 	for i := range out {
 		switch {
 		case full[i]:
@@ -236,6 +258,45 @@ func (p *Pool) plan(ctx context.Context, snap *core.Snapshot, res *core.Resolved
 	cp := *res
 	cp.Model.Route = out
 	return &cp, byEntry, nil
+}
+
+// passedEntry is a pool entry passOver left out, its tier and its member.
+type passedEntry struct {
+	rv   core.RouteVendor
+	tier int
+	m    *member
+}
+
+// passOver is route and tiers, each pool tier's members, without the entries of rateFull (RouteHints.RateFull), and
+// the entries it left out: a pool tier left with none is kept, empty, as core.FirstTier and the route engine pass it
+// over. route and tiers come back as they are when no pool tier has such an entry; else as copies.
+func passOver(route []core.Tier, tiers [][]*member, rateFull []core.RouteVendor) ([]core.Tier, [][]*member, []passedEntry) {
+	isFull := func(rv core.RouteVendor) bool {
+		return slices.ContainsFunc(rateFull, func(f core.RouteVendor) bool {
+			return f.Vendor == rv.Vendor && f.VendorModel == rv.VendorModel && f.Credential == rv.Credential && f.LaneOf() == rv.LaneOf()
+		})
+	}
+	if !slices.ContainsFunc(route, func(t core.Tier) bool { return t.Pool != nil && slices.ContainsFunc(t.Vendors, isFull) }) {
+		return route, tiers, nil
+	}
+	outRoute, outTiers := slices.Clone(route), slices.Clone(tiers)
+	var passed []passedEntry
+	for i, tier := range route {
+		if tier.Pool == nil || !slices.ContainsFunc(tier.Vendors, isFull) {
+			continue
+		}
+		vendors, ms := make([]core.RouteVendor, 0, len(tier.Vendors)), make([]*member, 0, len(tier.Vendors))
+		for j, rv := range tier.Vendors {
+			if isFull(rv) {
+				passed = append(passed, passedEntry{rv: rv, tier: i, m: tiers[i][j]})
+				continue
+			}
+			vendors, ms = append(vendors, rv), append(ms, tiers[i][j])
+		}
+		outRoute[i] = core.Tier{Vendors: vendors, Pool: tier.Pool}
+		outTiers[i] = ms
+	}
+	return outRoute, outTiers, passed
 }
 
 // beforeLast is the members of route's pool tiers before its last tier with a vendor (core.LastTier), the tiers
@@ -534,6 +595,12 @@ type tracker struct {
 	front bool      // the run waits at the front of its queue: the call's last run lost its slot to a vendor 429
 	early []*member // the members of pool tiers before the route's last (beforeLast); plan sets it before the run
 	left  []*member // the members the run's copy left out, full or cooling down; plan sets it before the run
+	// passed is the members the run's copy passed over because the call's rate limit at entry was full for them at its
+	// start (RouteHints.RateFull), also in left; plan sets it before the run. A run again would see their tries refused.
+	passed []*member
+	// unreported is a refused try (VendorError.EntryRate) for each entry of passed that observe has not reported yet:
+	// it reports one just before the run's first attempt at the entry's tier or a later one.
+	unreported []core.Attempt
 
 	mu         sync.Mutex
 	sent       map[*member]bool
@@ -582,9 +649,23 @@ func (p *Pool) wakeMemberLocked(m *member) {
 // cools down for the refusal's Retry-After, so the next copy waits for a member the gate takes instead of
 // failing on this one. It moves no learned limit: bobr's own refusals never do. An attempt the route's
 // reserve_ms skipped or cut counts every member before the last tier as tried, so rescue never runs the call
-// again only to skip them and send the last tier twice.
+// again only to skip them and send the last tier twice. Before an attempt, it reports each entry the run's copy
+// passed over (tracker.unreported) whose tier the attempt's is or comes after.
 func (p *Pool) observe(byEntry map[entry]*member, tr *tracker, onAttempt func(core.Attempt)) func(core.Attempt) {
 	return func(att core.Attempt) {
+		tr.mu.Lock()
+		var due []core.Attempt
+		tr.unreported = slices.DeleteFunc(tr.unreported, func(pa core.Attempt) bool {
+			if pa.Target.Tier <= att.Target.Tier {
+				due = append(due, pa)
+				return true
+			}
+			return false
+		})
+		tr.mu.Unlock()
+		for _, pa := range due {
+			onAttempt(pa)
+		}
 		// A vendor 429 (learn cools its member) or an open circuit (cooled here), with a Retry-After.
 		var m *member
 		if e := att.Err; e != nil && e.RetryAfter > 0 && (e.Kind == core.ErrCircuitOpen || e.Kind == core.ErrRateLimit) {
@@ -617,7 +698,8 @@ func (p *Pool) observe(byEntry map[entry]*member, tr *tracker, onAttempt func(co
 
 // rescue reports whether a failed run of a call runs again, and whether on a fresh copy. It runs again
 // when nothing was committed, the last failure is one the engine moves past (not a stop, and not bobr's
-// own budget, privacy or expiry), and either a pool member got no try in the run, or the last failure is a
+// own budget, privacy or expiry), and either a pool member got no try in the run (one it passed over for a full rate
+// limit at entry aside: its try would refuse the call), or the last failure is a
 // vendor 429 whose cool-down of its member ends within left, what the call may still wait. A declined
 // field is never a stop: it came from the caller's request, so it moves past whatever the vendor's rule,
 // as in the engine. It runs on a fresh copy only when that failure cooled its pool member down; after any
@@ -633,7 +715,7 @@ func (p *Pool) rescue(tr *tracker, members map[entry]*member, left time.Duration
 	committed, failed, kind, rv, cooled, declined := tr.committed, tr.failed, tr.lastKind, tr.lastRoute, tr.lastCooled, tr.declined
 	untried := false
 	for _, m := range members {
-		untried = untried || !tr.sent[m]
+		untried = untried || !tr.sent[m] && !slices.Contains(tr.passed, m)
 	}
 	tr.mu.Unlock()
 	if committed || !failed || !declined && route.ActionFor(rv, kind) == core.ActionStop {

@@ -63,10 +63,11 @@ func New(inner core.Router, clock core.Clock) *Router {
 // its last use (LongTTL when the call asked for a cache entry of more than 5 minutes). A sensitive call (the
 // operation's flag, or a zdr requirement) is pinned as any other, but gets no session prompt-cache key.
 //
-// A pin outlives its entry being left out of one call for that call alone: a route filter left it out
-// (RouteHints.LeftOut, such as max_input_tokens), or the bucket of its rate limit at entry refused the try
-// (VendorError.EntryRate). The call is served elsewhere with the pin kept and no entry pinned for it, and the
-// next call tries the pinned entry first again.
+// A pin outlives a full minute at its entry: when the bucket of the entry's rate limit at entry refuses the try
+// (VendorError.EntryRate), or a pool left the entry out of the call because that bucket was full at the call's
+// start (RouteHints.RateFull), the call is served elsewhere with the pin kept and no entry pinned for it, and the
+// next call tries the pinned entry first again. An entry max_input_tokens left out has left the route like any
+// other: a session's input only grows, so the pin moves to the entry that serves the call.
 //
 // tenancy: on a route with a tenant-key entry, an operator entry is never pinned and a pin on one is
 // dropped. The operator's key serves such a call only when the tenant's key failed in that call (fallback
@@ -95,11 +96,11 @@ func (r *Router) Do(ctx context.Context, snap *core.Snapshot, res *core.Resolved
 	if pinned {
 		i, j := findVendor(res.Model.Route, had)
 		switch {
-		case keyed && had.cred == "", i < 0 && !leftOut(h.LeftOut, had):
+		case keyed && had.cred == "", i < 0 && !rateFull(h.RateFull, had):
 			r.drop(pinKey, had) // the entry left the route, or is the operator's on a route with the tenant's key
 			pinned = false
 		case i < 0:
-			kept.Store(true) // a route filter left the entry out of this call alone
+			kept.Store(true) // a pool left the entry out: its bucket was full for this call alone
 			pinned = false
 		default:
 			cp := *res
@@ -263,9 +264,9 @@ func findVendor(route []core.Tier, p pin) (i, j int) {
 	return -1, -1
 }
 
-// leftOut reports whether p's entry, its vendor on its credential, is one of out.
-func leftOut(out []core.RouteVendor, p pin) bool {
-	return slices.ContainsFunc(out, func(rv core.RouteVendor) bool { return rv.Vendor == p.vendor && rv.Credential == p.cred })
+// rateFull reports whether p's entry, its vendor on its credential, is one of full (RouteHints.RateFull).
+func rateFull(full []core.RouteVendor, p pin) bool {
+	return slices.ContainsFunc(full, func(rv core.RouteVendor) bool { return rv.Vendor == p.vendor && rv.Credential == p.cred })
 }
 
 // onTenantKey reports whether route has an entry on a tenant key.

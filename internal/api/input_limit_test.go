@@ -296,24 +296,42 @@ func TestInputLimitSyncLeftOutAfterFlexRefused(t *testing.T) {
 	}
 }
 
-// TestInputLimitKeepsTheSessionPin: a session pinned on fake-a stays pinned through one call whose input is over
-// fake-a's max_input_tokens. fake-b serves that call without taking the pin, and the session's next short call goes
-// back to fake-a, which holds its prompt cache.
-func TestInputLimitKeepsTheSessionPin(t *testing.T) {
-	srv, fakeA, fakeB := inputLimitRoute(t, `,"max_input_tokens":300`, "")
-	call := func(what, content, want string) {
+// TestInputLimitMovesTheSessionPin: a session pinned to fake-a, whose entry takes 300 tokens of input, sends long
+// calls: each runs on the route without fake-a, and the first one's server, of fake-b and fake-c sharing tier 1, takes
+// the pin. A session's input only grows, so the pin does not stay on an entry it outgrew: every long call after goes to
+// that one vendor, and so does a short call.
+func TestInputLimitMovesTheSessionPin(t *testing.T) {
+	srv, fakeA, fakeB := routeTwoVendors(t)
+	fakeC := fakevendor.Start(t)
+	fakeC.Key = "sk-fake-c"
+	srv.MustCLI(t, "vendor", "add", "fake-c", "--adapter", "openai", "--base-url", fakeC.URL+"/v1")
+	srv.MustCLI(t, "vendor", "key", "set", "fake-c", "--value", "sk-fake-c")
+	routePut(t, srv, "model", "small-1", `{"types":["chat"],"price":{"input":1,"output":2},"route":[`+
+		`{"vendors":[{"vendor":"fake-a","vendor_model":"small-1","max_input_tokens":300}]},`+
+		`{"vendors":[{"vendor":"fake-b","vendor_model":"small-1"},{"vendor":"fake-c","vendor_model":"small-1"}]}]}`)
+	call := func(content string) string {
 		t.Helper()
 		resp, body := srv.Do(t, "POST", "/v1/chat/completions", chatBody(content, false), core.HeaderOperation, "support.reply",
 			core.HeaderTenant, "acme", core.HeaderSession, "s-1")
-		if resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderVendor) != want {
-			t.Fatalf("%s: status %d vendor %q, want %s: %s", what, resp.StatusCode, resp.Header.Get(core.HeaderVendor), want, body)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("status %d: %s", resp.StatusCode, body)
+		}
+		return resp.Header.Get(core.HeaderVendor)
+	}
+	if v := call("Say hi"); v != "fake-a" {
+		t.Fatalf("first call served by %q, want fake-a, which the session pins", v)
+	}
+	first := call(longInput)
+	var got []string
+	for range 11 {
+		got = append(got, call(longInput))
+	}
+	for i, v := range got {
+		if v != first {
+			t.Fatalf("long calls served by %s then %v: call %d left the pin", first, got, i+2)
 		}
 	}
-	call("short", "Say hi", "fake-a")
-	call("long", longInput, "fake-b")
-	call("short again", "Say hi", "fake-a")
-	call("short once more", "Say hi", "fake-a")
-	if len(fakeA.Requests()) != 3 || len(fakeB.Requests()) != 1 {
-		t.Fatalf("fake-a got %d requests, fake-b %d", len(fakeA.Requests()), len(fakeB.Requests()))
+	if v := call("Say hi"); v != first || len(fakeA.Requests()) != 1 || len(fakeB.Requests())+len(fakeC.Requests()) != 13 {
+		t.Fatalf("short call after them served by %q, want %s; fake-a got %d requests", v, first, len(fakeA.Requests()))
 	}
 }

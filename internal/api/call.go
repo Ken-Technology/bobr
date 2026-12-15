@@ -165,6 +165,9 @@ type CallResult struct {
 	rateFulls   []entryFull
 	inputNote   string
 	rateFull    bool
+	// rateStart is the bucket of each entry step 3a found full when another entry had room, so left in the route
+	// (core.RouteHints.RateFull), and its wait then.
+	rateStart []entryFull
 
 	// lane is the lane whose answer this is when it is not the lane of the last row: callFlexFirst sets it to flex
 	// when the flex run's error stands over a sync run that left out every entry. "" for the last row's (servedLane).
@@ -371,8 +374,9 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 	// the engine, a pool, a budget and the session pin see a shorter route. Every call type runs them; a route with no
 	// rule a filter reads builds none. When a filter leaves out the route's last entries, the call is refused with its
 	// error and nothing is sent. Today: max_input_tokens, which refuses 400 context_length, then the rate limits at
-	// entry, which leave out every entry or none and refuse 429 rate_limited as a full rate limit does. The session
-	// pin gets the entries left out (RouteHints.LeftOut): it keeps a pin on one for the session's next call.
+	// entry, which leave out every entry or none and refuse 429 rate_limited as a full rate limit does. The entries
+	// whose bucket is full now, when some other entry has room, stay in the route for their try to decide, and the
+	// routers get them (RouteHints.RateFull): a pool passes over them instead of queueing for their slots.
 	for _, f := range a.routeFilters(snap, rs, req, &in) {
 		route, out := filterRoute(ctx, rs.Model.Route, f.leaves)
 		if out == nil {
@@ -380,6 +384,8 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 		}
 		last := !slices.ContainsFunc(route, func(t core.Tier) bool { return len(t.Vendors) > 0 })
 		if f.whole && !last {
+			h.RateFull = out
+			f.stay(res, out)
 			continue
 		}
 		cp := *rs
@@ -389,7 +395,6 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 			return stopped(err)
 		}
 	}
-	h.LeftOut = res.LeftOut
 
 	// 3b. Rate limits: a gateway call the cache did not answer takes one request from each rate limit that counts
 	// it, waiting its turn when one is full. Batch rows, the playground, evals and bobr's own catalog probe are not
@@ -505,9 +510,19 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 		return att
 	}
 
-	// Price, settle, capture, then record one row per attempt.
+	// Price, settle, capture, then record one row per attempt. A failed attempt's row waits for the call's next
+	// attempt or its end (flush), so its left_out also names each entry a rate limit at entry left out at a try after
+	// it: the rows of a call that failed name every entry it left out.
 	var last core.Attempt
 	var answered core.CallRow // the row of the attempt that answered
+	var failed *core.CallRow  // the last failed attempt's row, not recorded yet
+	flush := func() {
+		if failed != nil {
+			failed.LeftOut = res.leftOut
+			record(*failed)
+			failed = nil
+		}
+	}
 	onAttempt := func(att core.Attempt) {
 		if att.Err != nil && att.Err.EntryRate {
 			// The entry's rate limit at entry had no request for the call at its try: the call leaves the entry out,
@@ -517,10 +532,15 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 				settle = nil
 			}
 			if b, ok := entryBucket(snap, rs, att.Target.Model, &in, att.Target.Route); ok {
-				res.rateLeft(att.Target.Route, entryFull{b, att.Err.RetryAfter})
+				wait := att.Err.RetryAfter
+				if wait <= 0 { // a pool passed over the entry for the bucket step 3a found full
+					wait = res.startWait(b)
+				}
+				res.rateLeft(att.Target.Route, entryFull{b, wait})
 			}
 			return
 		}
+		flush()
 		attempts++
 		ranWith := asked // the level the attempt ran with: its route entry's reasoning when set and not overridden
 		if req != nil {
@@ -578,13 +598,18 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 			}
 			answered = row
 		}
-		record(row)
+		if att.Err != nil {
+			failed = &row
+		} else {
+			record(row)
+		}
 		res.Vendor, res.FellBack, res.Budget = att.Target.Vendor, attempts > 1, att.Budget
 		res.accountRefused = att.Err != nil && att.Err.Account
 		last = att
 	}
 
 	err = a.p.Router.Do(ctx, snap, rs, h, send, onAttempt)
+	flush()
 	if settle != nil { // an admitted attempt the router never reported
 		settle(0)
 	}

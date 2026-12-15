@@ -124,9 +124,11 @@ func (e *Engine) Do(ctx context.Context, snap *core.Snapshot, r *core.Resolved, 
 				c.add(att, sent)
 				left, _ = budgets.left(rv, e.now())
 				action := ActionFor(rv, att.Err.Kind)
-				if missing || att.Err.Reserve || att.Err.Declined != "" {
+				if missing || att.Err.Reserve || att.Err.Declined != "" || att.Err.EntryRate {
 					// A reserve cut skips every other try before the last tier, down to it. A declined field came
-					// from the caller's request, not the vendor's health, and another vendor may take it.
+					// from the caller's request, not the vendor's health, and another vendor may take it. A try the
+					// entry's rate limit at entry refused says the call's bucket was full, not the vendor: the entry's
+					// own rule for limited never runs, and the call goes on to the next entry at once.
 					action = core.ActionNextVendor
 				}
 				if rv.RetryMS > 0 && left <= MinRetryLeft && (budgeted || action == core.ActionRetry) {
@@ -475,7 +477,13 @@ func (c *callErr) add(att core.Attempt, sent bool) {
 	switch {
 	case att.Err.Declined == core.DeclinedSpeed:
 		c.speed = att.Err
-	case sent && !att.Err.EntryRate: // a try a rate limit at entry refused sent nothing: never the answer over one that was sent
+	case att.Err.EntryRate:
+		// A try a rate limit at entry refused sent nothing, and says only that the call's bucket was full: it is the
+		// answer only when no other try failed, never over another refusal or one that was sent.
+		if c.last == nil {
+			c.last = att.Err
+		}
+	case sent:
 		c.last, c.lastSent = att.Err, att.Err
 	default:
 		c.last = att.Err
