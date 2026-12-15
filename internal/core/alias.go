@@ -70,7 +70,8 @@ func modelAliasIndex(models map[string]ModelSpec) map[string]string {
 }
 
 // ModelByName answers the model name stands for: a model or a family of that name, else the model that lists it
-// as an alias, in any case. ok is false when nothing does.
+// as an alias, in any case, else the live model a model once called name was renamed to. ok is false when nothing
+// does.
 func (s *Snapshot) ModelByName(name string) (string, bool) {
 	if _, ok := s.Models[name]; ok {
 		return name, true
@@ -82,8 +83,16 @@ func (s *Snapshot) ModelByName(name string) (string, bool) {
 	if idx == nil {
 		idx = modelAliasIndex(s.Models)
 	}
-	m, ok := idx[strings.ToLower(name)]
-	return m, ok
+	if m, ok := idx[strings.ToLower(name)]; ok {
+		return m, true
+	}
+	// A former name of a model that was renamed answers as the model, while that model lives.
+	if cur, ok := s.FormerNames.Current(KindModel, name); ok {
+		if _, live := s.Models[cur]; live {
+			return cur, true
+		}
+	}
+	return "", false
 }
 
 // CanonicalModel is SplitModelRef, then ModelByName on the name: the model a caller's name stands for and the

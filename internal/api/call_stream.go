@@ -37,6 +37,7 @@ type StreamStart struct {
 
 	RateWait  time.Duration       // as CallResult.RateWait
 	RateLimit *core.RateLimitMark // as CallResult.RateLimit
+	Renamed   []string            // as CallResult.Renamed
 }
 
 // StreamSink receives a streamed answer. It is format-neutral: the OpenAI route's sink writes OpenAI chunks,

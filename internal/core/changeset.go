@@ -147,3 +147,42 @@ func (f FormerNames) Of(kind Kind, name string) []string {
 	slices.Sort(out)
 	return out
 }
+
+// CurrentName is the live name of kind that name stands for: name itself when a live object of kind holds it or it is
+// no former name, else the name it was renamed to. renamed is true only in the last case. Only the kinds a caller
+// names (operation, model, prompt) are checked against the snapshot's live objects, both name and the name it was
+// renamed to; for every other kind a former name is current whenever the snapshot's FormerNames says so.
+func (s *Snapshot) CurrentName(kind Kind, name string) (current string, renamed bool) {
+	if s == nil {
+		return name, false
+	}
+	checked := kind == KindOperation || kind == KindModel || kind == KindPrompt
+	if checked && s.liveName(kind, name) {
+		return name, false
+	}
+	cur, ok := s.FormerNames.Current(kind, name)
+	if !ok || checked && !s.liveName(kind, cur) {
+		return name, false
+	}
+	return cur, true
+}
+
+// liveName reports whether a live object of kind, one of operation, model and prompt, is called name. A snapshot
+// loaded without its prompts holds no live prompt.
+func (s *Snapshot) liveName(kind Kind, name string) bool {
+	var ok bool
+	switch kind {
+	case KindOperation:
+		_, ok = s.Operations[name]
+	case KindModel:
+		_, ok = s.Models[name]
+	case KindPrompt:
+		_, ok = s.PromptLatest[name]
+	}
+	return ok
+}
+
+// RenamedNote is the X-Bobr-Renamed value for a name that was renamed: "operation support.reply is now support.answer".
+func RenamedNote(kind Kind, old, now string) string {
+	return fmt.Sprintf("%s %s is now %s", kind, old, now)
+}

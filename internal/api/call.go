@@ -87,9 +87,10 @@ type CallInput struct {
 	// rated, when set, gets the rate limits' wait and mark once they let the call go ahead, before its first
 	// attempt: the realtime relay puts them on its 101, which goes out inside an attempt, before Call returns.
 	rated func(wait time.Duration, mark *core.RateLimitMark)
-	// resolved, when set, gets the call's resolved config once the call resolved, before its first attempt: the
-	// realtime relay reads the call's privacy requirement from it.
-	resolved func(*core.Resolved)
+	// resolved, when set, gets the call's resolved config once the call resolved, before its first attempt, and the
+	// notes on the former names it named (CallResult.Renamed): the realtime relay reads the call's privacy
+	// requirement from it, and puts the notes on its 101.
+	resolved func(rs *core.Resolved, renamed []string)
 	// HoldFor is how long the budgets hold each attempt's money in flight while its row is not written
 	// (core.AdmitInput.HoldFor); 0 means 10 minutes. A realtime socket sets its life and the close wait.
 	HoldFor time.Duration
@@ -108,6 +109,9 @@ type CallInput struct {
 	// tenancy: the call's own privacy requirement in header form: X-Bobr-Privacy, or the native body's privacy.
 	Privacy string
 	Pick    string // tenancy: X-Bobr-Pick, or the native body's pick; "" for none
+
+	// renamed notes each former name the call named that canonicalNames turned into the current one (core.RenamedNote).
+	renamed []string
 }
 
 // SetBatchDeadline sets the call's deadline to ms as batch execution's own bound on a row, such as a flex row's.
@@ -132,6 +136,7 @@ type CallResult struct {
 	Overhead time.Duration     // bobr's own time: before the first vendor attempt and after the last, less RateWait
 	Rows     []core.CallRow    // every row the call recorded, in order
 	Attempts bool              // the call sent X-Bobr-Attempts: 1, so setCallHeaders lists Rows in the answer's header
+	Renamed  []string          // each former name the call named, as "<kind> <old> is now <new>" (core.RenamedNote); X-Bobr-Renamed
 
 	// accountRefused: the last attempt was refused by its vendor's account circuit (core.VendorError.Account),
 	// which an auth or billing answer opened, not by a route circuit that server errors or timeouts opened.
@@ -253,7 +258,9 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 		return res
 	}
 	if inputErr != nil {
-		snap, _ = a.p.Registry.Snapshot(project) // only for the row's group
+		snap, _ = a.p.Registry.Snapshot(project) // only for the row's group, and the operation's current name
+		currentOperation(snap, &in)
+		res.Renamed = in.renamed
 		return refused(inputErr)
 	}
 	if in.Session == "" && in.Request != nil && plainText(in.Request.SessionID, maxCallField) {
@@ -263,7 +270,9 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 	// 1. Resolve, which also picks the variant and builds the effective route.
 	snap, err := a.p.Registry.Snapshot(project)
 	if err == nil {
-		err = canonicalNames(snap, &in) // an alias becomes its model, and an @level suffix the caller's level
+		// A former name becomes the current one, an alias its model, and an @level suffix the caller's level.
+		err = canonicalNames(snap, &in)
+		res.Renamed = in.renamed
 	}
 	if err == nil {
 		rctx := ctx
@@ -285,7 +294,7 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 	}
 	rs := res.Resolved
 	if in.resolved != nil {
-		in.resolved(rs)
+		in.resolved(rs, res.Renamed)
 	}
 
 	// The registry wins over the request.
@@ -354,7 +363,8 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 		if in.Sink != nil {
 			var err error
 			firstChunkAt, err = replayStream(in.Sink, StreamStart{CallID: res.CallID, Resolved: rs, ResponseID: hit.ID,
-				Trace: res.Trace, Cache: res.Cache, ThinkingCaller: res.ThinkingCaller, ThinkingRegistry: res.ThinkingRegistry},
+				Trace: res.Trace, Cache: res.Cache, ThinkingCaller: res.ThinkingCaller, ThinkingRegistry: res.ThinkingRegistry,
+				Renamed: res.Renamed},
 				&hit, a.p.Clock.Now)
 			if err != nil {
 				row.Status, row.ErrorKind = "error", core.ErrCanceled
@@ -455,7 +465,7 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 						CallID: res.CallID, Resolved: rs, Vendor: t.Vendor, FellBack: attempts > 0,
 						Trace: res.Trace, Cache: res.Cache, Budget: att.Budget,
 						ThinkingCaller: res.ThinkingCaller, ThinkingRegistry: res.ThinkingRegistry,
-						RateWait: res.RateWait, RateLimit: res.RateLimit,
+						RateWait: res.RateWait, RateLimit: res.RateLimit, Renamed: res.Renamed,
 					}, streamLimits{FirstToken: ms(in.FirstTokenMS), Idle: ms(in.IdleMS)})
 					att.Committed, att.TTFT, resp = out.Committed, out.TTFT, out.Response
 					if out.Committed {
@@ -1210,6 +1220,9 @@ func setCallHeaders(w http.ResponseWriter, res *CallResult) {
 	setRateHeaders(h, res.RateWait, res.RateLimit)
 	if v := thinkingOverride(res.ThinkingCaller, res.ThinkingRegistry); v != "" {
 		h.Set(core.HeaderThinkingOverride, v)
+	}
+	for _, note := range res.Renamed {
+		h.Add(core.HeaderRenamed, note)
 	}
 	// The attempts, on success and on error alike; a call refused before any vendor has its one refused row. The
 	// newest that fit in maxAttemptsHeader, and the count of them all. A streamed answer leaves both out, as it does

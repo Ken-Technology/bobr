@@ -474,6 +474,68 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/keys/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Revoke many API keys at once
+         * @description Revokes every live key named, in one transaction: every key is
+         *     revoked, or none is. Each revoke writes a change of kind `key` whose
+         *     `before` holds the key's name and role, and its `tenant` and `grants`
+         *     when it has them, and whose `after` is null, as a single revoke does.
+         *     When two or more keys change, the changes share one change set, titled
+         *     like "Revoke 3 keys", whose note is the request's reason. A key
+         *     already revoked is answered as it is, with no change. A batch that
+         *     would leave the project with no live admin key is refused with 409;
+         *     the check runs inside the batch's transaction, so two batches at once
+         *     cannot both pass. With `dry_run=true`, nothing is written and the
+         *     answer is the same, with change and set ids 0.
+         */
+        post: operations["revokeKeys"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/keys/update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Give many API keys one role at once
+         * @description Sets the role of every key named, in one transaction: every key
+         *     changes, or none does. Each change writes a change of kind `key` whose
+         *     `before` and `after` hold the key's name and role, and its `tenant`
+         *     and `grants` when it has them. When two or more keys change, the
+         *     changes share one change set, titled like "Set the role of 3 keys to
+         *     read", whose note is the request's reason. A key already at the role
+         *     is unchanged. A revoked key keeps its role, and a key with a `tenant`
+         *     or `grants` takes only `call` or `change`: either refuses the batch
+         *     with 400. A batch that would leave the project with no live admin key
+         *     is refused with 409. Every key check reads the key from the database,
+         *     so the new role holds from each key's next request. With
+         *     `dry_run=true`, nothing is written and the answer is the same, with
+         *     change and set ids 0.
+         */
+        post: operations["updateKeys"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/secrets": {
         parameters: {
             query?: never;
@@ -6268,6 +6330,8 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
             updated_by: string;
+            /** @description The names the object had before it was renamed, sorted; left out when it has none. Calls and prompt reads that use one of them still answer, for operations, models and prompts. A former name that a live object of the same kind holds again belongs to that object, and is not listed here. */
+            former_names?: string[];
         };
         /** @description Where an object is used. */
         ReferenceList: {
@@ -9824,6 +9888,27 @@ export interface components {
             api_key: components["schemas"]["APIKey"];
             warnings?: components["schemas"]["ReloadWarnings"];
         };
+        /** @description The keys a batch revokes. */
+        KeyIDs: {
+            /** @description The ids of the keys, from `GET /admin/v1/keys`, each named once. */
+            ids: string[];
+        };
+        /** @description The keys a batch gives one role, and the role. */
+        KeyRoleUpdate: {
+            /** @description The ids of the keys, from `GET /admin/v1/keys`, each named once. */
+            ids: string[];
+            role: components["schemas"]["Role4Key"];
+        };
+        /** @description The answer of a key batch. */
+        KeyBatchResult: {
+            /** @description The set the changes share when two or more keys changed, with `id` 0 on a dry run; null otherwise. */
+            change_set: components["schemas"]["ChangeSet"] | null;
+            /** @description Every key named, in the order of `ids`, as it is after the write. */
+            keys: components["schemas"]["APIKey"][];
+            /** @description One change per key that changed, in the order of `ids`; `id` 0 on a dry run. Empty when none did. */
+            changes: components["schemas"]["Change"][];
+            warnings?: components["schemas"]["ReloadWarnings"];
+        };
         PutSecretRequest: {
             value: string;
         };
@@ -11609,7 +11694,7 @@ export interface components {
             operations: number;
             /**
              * Format: int64
-             * @description Last week's calls at this model and vendor.
+             * @description Last week's calls at this model, at every vendor.
              */
             calls_7d: number;
             /** @description Those calls as billed; null when a call's price is unknown. */
@@ -15474,6 +15559,7 @@ export interface components {
                 "X-Bobr-Call-Id": components["headers"]["CallId"];
                 "X-Bobr-Trace-Id": components["headers"]["TraceId"];
                 "X-Bobr-Thinking-Override": components["headers"]["ThinkingOverride"];
+                "X-Bobr-Renamed": components["headers"]["Renamed"];
                 "X-Bobr-Attempts": components["headers"]["Attempts"];
                 "X-Bobr-Attempts-Total": components["headers"]["AttemptsTotal"];
                 "Retry-After": components["headers"]["RetryAfter"];
@@ -15505,6 +15591,7 @@ export interface components {
                 "X-Bobr-Call-Id": components["headers"]["CallId"];
                 "X-Bobr-Trace-Id": components["headers"]["TraceId"];
                 "X-Bobr-Thinking-Override": components["headers"]["ThinkingOverride"];
+                "X-Bobr-Renamed": components["headers"]["Renamed"];
                 "X-Bobr-Attempts": components["headers"]["Attempts"];
                 "X-Bobr-Attempts-Total": components["headers"]["AttemptsTotal"];
                 "Retry-After": components["headers"]["RetryAfter"];
@@ -15539,6 +15626,7 @@ export interface components {
                 "X-Bobr-Call-Id": components["headers"]["CallId"];
                 "X-Bobr-Trace-Id": components["headers"]["TraceId"];
                 "X-Bobr-Thinking-Override": components["headers"]["ThinkingOverride"];
+                "X-Bobr-Renamed": components["headers"]["Renamed"];
                 "X-Bobr-Attempts": components["headers"]["Attempts"];
                 "X-Bobr-Attempts-Total": components["headers"]["AttemptsTotal"];
                 "Retry-After": components["headers"]["RetryAfter"];
@@ -15563,6 +15651,7 @@ export interface components {
                 "X-Bobr-Call-Id": components["headers"]["CallId"];
                 "X-Bobr-Trace-Id": components["headers"]["TraceId"];
                 "X-Bobr-Thinking-Override": components["headers"]["ThinkingOverride"];
+                "X-Bobr-Renamed": components["headers"]["Renamed"];
                 "X-Bobr-Attempts": components["headers"]["Attempts"];
                 "X-Bobr-Attempts-Total": components["headers"]["AttemptsTotal"];
                 "Retry-After": components["headers"]["RetryAfter"];
@@ -15898,6 +15987,14 @@ export interface components {
          *     On every answer of the call, an error and a stream's start included.
          */
         ThinkingOverride: string;
+        /**
+         * @description Present when the request named an operation, a model or a prompt by
+         *     a former name: one value each, like `operation support.reply is now
+         *     support.answer`. The request ran on the current name. On every
+         *     answer of the call, an error and a stream's start included, and on a
+         *     prompt read.
+         */
+        Renamed: string;
         /**
          * @description Sent by the call routes when the call asked with
          *     `X-Bobr-Attempts: 1`: the call's attempts, in attempt order, as the
@@ -16666,6 +16763,132 @@ export interface operations {
             };
         };
     };
+    revokeKeys: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header: {
+                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Reason": components["parameters"]["Reason"];
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KeyIDs"];
+            };
+        };
+        responses: {
+            /** @description Every key named, as it is after the write, and the changes it made. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeyBatchResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /**
+             * @description A key named does not exist in the project; a key of another
+             *     project counts as missing. Code `not_found`. Nothing was written.
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /**
+             * @description The batch would leave the project with no live admin key. Code
+             *     `conflict`. Nothing was written.
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    updateKeys: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header: {
+                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Reason": components["parameters"]["Reason"];
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KeyRoleUpdate"];
+            };
+        };
+        responses: {
+            /** @description Every key named, as it is after the write, and the changes it made. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeyBatchResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /**
+             * @description A key named does not exist in the project; a key of another
+             *     project counts as missing. Code `not_found`. Nothing was written.
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /**
+             * @description The batch would leave the project with no live admin key. Code
+             *     `conflict`. Nothing was written.
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     listSecrets: {
         parameters: {
             query?: never;
@@ -16954,12 +17177,16 @@ export interface operations {
     resolve: {
         parameters: {
             query?: {
+                /**
+                 * @description The operation the call names. A former name of a renamed operation stands for the operation it was
+                 *     renamed to, as on a call.
+                 */
                 operation?: string;
                 /**
                  * @description The model in the request body. It is used when the call names no operation, one the registry does
                  *     not know, or one still in group `unsorted`: there it beats the project defaults and the group, and
-                 *     a model set on the operation, a variant or an override beats it. A model's alias stands for that
-                 *     model, and an `@<level>` suffix is checked as on a call.
+                 *     a model set on the operation, a variant or an override beats it. A model's alias or former name
+                 *     stands for that model, and an `@<level>` suffix is checked as on a call.
                  */
                 model?: string;
                 /** @description The kind of call, as the call's route would give it. */
@@ -17275,6 +17502,7 @@ export interface operations {
                     "X-Bobr-Call-Id": components["headers"]["CallId"];
                     "X-Bobr-Vendor": components["headers"]["Vendor"];
                     "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     "X-Bobr-Variant": components["headers"]["Variant"];
                     "X-Bobr-Cache": components["headers"]["Cache"];
                     "X-Bobr-Cost": components["headers"]["Cost"];
@@ -17425,6 +17653,7 @@ export interface operations {
                     "X-Bobr-Call-Id": components["headers"]["CallId"];
                     "X-Bobr-Vendor": components["headers"]["Vendor"];
                     "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     "X-Bobr-Variant": components["headers"]["Variant"];
                     "X-Bobr-Cost": components["headers"]["Cost"];
                     "X-Bobr-Fell-Back": components["headers"]["FellBack"];
@@ -17552,6 +17781,7 @@ export interface operations {
                     "X-Bobr-Call-Id": components["headers"]["CallId"];
                     "X-Bobr-Vendor": components["headers"]["Vendor"];
                     "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     "X-Bobr-Variant": components["headers"]["Variant"];
                     "X-Bobr-Cost": components["headers"]["Cost"];
                     "X-Bobr-Fell-Back": components["headers"]["FellBack"];
@@ -17689,6 +17919,7 @@ export interface operations {
                     "X-Bobr-Call-Id": components["headers"]["CallId"];
                     "X-Bobr-Vendor": components["headers"]["Vendor"];
                     "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     "X-Bobr-Variant": components["headers"]["Variant"];
                     "X-Bobr-Cost": components["headers"]["Cost"];
                     "X-Bobr-Fell-Back": components["headers"]["FellBack"];
@@ -17855,6 +18086,7 @@ export interface operations {
                     "X-Bobr-Call-Id": components["headers"]["CallId"];
                     "X-Bobr-Vendor": components["headers"]["Vendor"];
                     "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     "X-Bobr-Variant": components["headers"]["Variant"];
                     "X-Bobr-Cache": components["headers"]["Cache"];
                     "X-Bobr-Cost": components["headers"]["Cost"];
@@ -17991,6 +18223,7 @@ export interface operations {
                     "X-Bobr-Call-Id": components["headers"]["CallId"];
                     "X-Bobr-Vendor": components["headers"]["Vendor"];
                     "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     "X-Bobr-Variant": components["headers"]["Variant"];
                     "X-Bobr-Cache": components["headers"]["Cache"];
                     "X-Bobr-Cost": components["headers"]["Cost"];
@@ -18158,6 +18391,7 @@ export interface operations {
                     "X-Bobr-Call-Id": components["headers"]["CallId"];
                     "X-Bobr-Vendor": components["headers"]["Vendor"];
                     "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     "X-Bobr-Variant": components["headers"]["Variant"];
                     "X-Bobr-Cost": components["headers"]["Cost"];
                     "X-Bobr-Fell-Back": components["headers"]["FellBack"];
@@ -18296,6 +18530,7 @@ export interface operations {
                     "X-Bobr-Call-Id": components["headers"]["CallId"];
                     "X-Bobr-Vendor": components["headers"]["Vendor"];
                     "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     "X-Bobr-Variant": components["headers"]["Variant"];
                     "X-Bobr-Cost": components["headers"]["Cost"];
                     "X-Bobr-Fell-Back": components["headers"]["FellBack"];
@@ -18429,6 +18664,7 @@ export interface operations {
                     "X-Bobr-Call-Id": components["headers"]["CallId"];
                     "X-Bobr-Vendor": components["headers"]["Vendor"];
                     "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     "X-Bobr-Variant": components["headers"]["Variant"];
                     "X-Bobr-Cost": components["headers"]["Cost"];
                     "X-Bobr-Fell-Back": components["headers"]["FellBack"];
@@ -18520,6 +18756,7 @@ export interface operations {
                     "X-Bobr-Call-Id": components["headers"]["CallId"];
                     "X-Bobr-Vendor": components["headers"]["Vendor"];
                     "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     "X-Bobr-Rate-Wait": components["headers"]["RateWait"];
                     "X-Bobr-Rate-Limit": components["headers"]["RateLimit"];
                     [name: string]: unknown;
@@ -18650,6 +18887,7 @@ export interface operations {
                     "X-Bobr-Call-Id": components["headers"]["CallId"];
                     "X-Bobr-Vendor": components["headers"]["Vendor"];
                     "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     "X-Bobr-Variant": components["headers"]["Variant"];
                     "X-Bobr-Cost": components["headers"]["Cost"];
                     "X-Bobr-Fell-Back": components["headers"]["FellBack"];
@@ -18777,6 +19015,7 @@ export interface operations {
                     "X-Bobr-Call-Id": components["headers"]["CallId"];
                     "X-Bobr-Vendor": components["headers"]["Vendor"];
                     "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     "X-Bobr-Variant": components["headers"]["Variant"];
                     "X-Bobr-Cost": components["headers"]["Cost"];
                     "X-Bobr-Fell-Back": components["headers"]["FellBack"];
@@ -18904,6 +19143,7 @@ export interface operations {
                     "X-Bobr-Call-Id": components["headers"]["CallId"];
                     "X-Bobr-Vendor": components["headers"]["Vendor"];
                     "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     "X-Bobr-Variant": components["headers"]["Variant"];
                     "X-Bobr-Cost": components["headers"]["Cost"];
                     "X-Bobr-Fell-Back": components["headers"]["FellBack"];
@@ -23013,6 +23253,7 @@ export interface operations {
             200: {
                 headers: {
                     ETag: components["headers"]["ETag"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -23023,6 +23264,7 @@ export interface operations {
             304: {
                 headers: {
                     ETag: components["headers"]["ETag"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -23095,6 +23337,7 @@ export interface operations {
             200: {
                 headers: {
                     ETag: components["headers"]["ETag"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -23105,6 +23348,7 @@ export interface operations {
             304: {
                 headers: {
                     ETag: components["headers"]["ETag"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     [name: string]: unknown;
                 };
                 content?: never;
