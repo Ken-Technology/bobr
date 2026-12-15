@@ -6,12 +6,15 @@ package api_test
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Ken-Technology/bobr/internal/api"
+	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/registry"
 	"github.com/Ken-Technology/bobr/internal/server/servertest"
 	"github.com/Ken-Technology/bobr/internal/signin"
 )
@@ -100,6 +103,70 @@ func TestKeyLastUsedNotBySession(t *testing.T) {
 	if after := keysLastUsed(t, srv); after != before {
 		t.Errorf("a session's request changed the keys' last use:\n before %s\n after  %s", before, after)
 	}
+}
+
+// A use on the call API of a second process counts as a use, and the key list shows it. A request the key check
+// refuses does not: once the key is revoked, the second process, which still holds it in memory and reads the
+// revoke from the database, leaves its last use as it was, and so does a key no one has.
+func TestKeyLastUsedOnlyWhenAccepted(t *testing.T) {
+	srv := servertest.Start(t)
+	other := srv.Second(t, func(p *api.Parts) {
+		p.Registry = registry.New(p.Store, time.Hour, slog.New(slog.DiscardHandler))
+	})
+	ctx := context.Background()
+	resp, body := srv.Do(t, "POST", "/admin/v1/keys", `{"name":"support-bot","role":"call"}`, core.HeaderReason, "test")
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create key: %d %s", resp.StatusCode, body)
+	}
+	key, id := at(decode(t, body), "key").(string), at(decode(t, body), "api_key", "id").(string)
+	if err := other.Parts.Registry.Refresh(ctx, srv.Project); err != nil {
+		t.Fatal(err)
+	}
+	if resp, body := other.Do(t, "GET", "/v1/models", "", rolesAs(key)...); resp.StatusCode != http.StatusOK {
+		t.Fatalf("models with the key on the other process: %d %s", resp.StatusCode, body)
+	}
+	job := keyUseJob(t, other)
+	if err := job.Run(ctx, other.API); err != nil {
+		t.Fatal(err)
+	}
+	used := supportBotLastUsed(t, srv)
+	if used == nil {
+		t.Fatal("support-bot's call on the other process left no last use")
+	}
+
+	if resp, body := srv.Do(t, "DELETE", "/admin/v1/keys/"+id, "", core.HeaderReason, "test"); resp.StatusCode != http.StatusOK {
+		t.Fatalf("revoke: %d %s", resp.StatusCode, body)
+	}
+	if _, found, _ := other.Parts.Registry.Key(keySum(key)); !found {
+		t.Fatal("the other process does not hold the key after the revoke, so the database never refuses it there")
+	}
+	for _, k := range []string{key, core.KeyPrefix + strings.Repeat("x", 40)} {
+		if resp, body := other.Do(t, "GET", "/v1/models", "", rolesAs(k)...); resp.StatusCode != http.StatusUnauthorized {
+			t.Fatalf("models with a refused key on the other process: %d %s", resp.StatusCode, body)
+		}
+	}
+	if err := job.Run(ctx, other.API); err != nil {
+		t.Fatal(err)
+	}
+	if after := supportBotLastUsed(t, srv); after == nil || !after.Equal(*used) {
+		t.Errorf("refused requests moved support-bot's last use from %v to %v", used, after)
+	}
+}
+
+// supportBotLastUsed is the last use of srv's key support-bot, as the store has it.
+func supportBotLastUsed(t *testing.T, srv *servertest.Server) *time.Time {
+	t.Helper()
+	keys, err := srv.Store.ListKeys(context.Background(), srv.Project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range keys {
+		if k.Name == "support-bot" {
+			return k.LastUsedAt
+		}
+	}
+	t.Fatal("no key support-bot")
+	return nil
 }
 
 // keysLastUsed is each key of srv's project with its last use, as the store has them.

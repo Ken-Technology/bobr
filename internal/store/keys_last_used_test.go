@@ -68,6 +68,42 @@ func TestTouchKeysKeepsTheLaterTime(t *testing.T) {
 	}
 }
 
+// A key's last use is not config: TouchKeys writes no change row, the key check's batch lookup (FindKeys) does not
+// read it, and the change row of a used key's revoke holds its name and role only, as it always has. A revoked key
+// keeps the last use it had.
+func TestTouchKeysLeavesTheAuditAndTheKeyCheckAlone(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	newProject(t, st, "demo")
+	k := core.APIKey{ID: core.NewID(), Project: "demo", Name: "support-bot", Role: core.RoleCall, Prefix: "bobr_suppbot"}
+	if _, err := st.CreateKey(ctx, k, "hash-support-bot", audit); err != nil {
+		t.Fatal(err)
+	}
+	last, err := st.LastChangeID(ctx, "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	if err := st.TouchKeys(ctx, map[string]time.Time{k.ID: at}); err != nil {
+		t.Fatal(err)
+	}
+	if now, _ := st.LastChangeID(ctx, "demo"); now != last {
+		t.Fatalf("TouchKeys wrote a change row: the last change id went from %d to %d", last, now)
+	}
+	found, err := st.FindKeys(ctx, []string{"hash-support-bot"})
+	if got, ok := found["hash-support-bot"]; err != nil || !ok || got.LastUsedAt != nil {
+		t.Fatalf("FindKeys: %+v %v, want the key with no last use", found, err)
+	}
+
+	_, ch, err := st.RevokeKey(ctx, "demo", k.ID, audit)
+	if err != nil || ch == nil || !sameJSON(t, ch.Before, `{"name":"support-bot","role":"call"}`) {
+		t.Fatalf("revoke: %+v %v", ch, err)
+	}
+	if got := lastUsed(t, st, "demo")["support-bot"]; got == nil || !got.Equal(at) {
+		t.Errorf("the revoked key's last use %v, want %v", got, at)
+	}
+}
+
 // lastUsed is each key of the project's LastUsedAt from ListKeys, by name.
 func lastUsed(t *testing.T, st *store.PG, project string) map[string]*time.Time {
 	t.Helper()
