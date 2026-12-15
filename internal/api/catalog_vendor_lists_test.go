@@ -74,3 +74,33 @@ func TestCatalogSourcesVendorLists(t *testing.T) {
 		t.Errorf("after a second sync: %+v, want fake-c failing twice in a row", got)
 	}
 }
+
+// A vendor the source lists but never tried is on the sources route with no last_run and no last_ok_at, as the
+// OpenAPI says ("absent when never"), and a project with no vendor to list has no vendors field at all.
+func TestCatalogSourcesVendorNeverListed(t *testing.T) {
+	srv := startCatalog(t, config.Config{})
+	raw := func() json.RawMessage {
+		t.Helper()
+		resp, body := srv.Do(t, "GET", "/admin/v1/catalog/sources", "")
+		var list struct {
+			Sources []map[string]json.RawMessage `json:"sources"`
+		}
+		if err := json.Unmarshal(body, &list); err != nil || resp.StatusCode != http.StatusOK {
+			t.Fatalf("sources: %d %s", resp.StatusCode, body)
+		}
+		for _, s := range list.Sources {
+			if string(s["name"]) == `"vendors"` {
+				return s["vendors"]
+			}
+		}
+		t.Fatalf("no vendors source in %s", body)
+		return nil
+	}
+	if got := raw(); got != nil {
+		t.Errorf("vendors with no vendor to list: %s, want the field left out", got)
+	}
+	srv.MustCLI(t, "set", "vendor", "fake-c", "--spec", `{"adapter": "openai", "base_url": "https://fake-c.example.com/v1"}`, "--reason", "t")
+	if got, want := string(raw()), `[{"vendor":"fake-c","failures":0,"last_error":"","listed":0}]`; got != want {
+		t.Errorf("vendors before any run: %s, want %s", got, want)
+	}
+}

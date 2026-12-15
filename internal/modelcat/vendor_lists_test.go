@@ -5,6 +5,7 @@ package modelcat
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -126,4 +127,84 @@ func TestVendorListsUnbound(t *testing.T) {
 	if st := state("fake-a"); st.LastOKRun != rr2.Run.ID || !st.LastOKAt.Equal(now.Add(2*time.Hour)) {
 		t.Errorf("fake-a state %+v, want its list good in run %d", st, rr2.Run.ID)
 	}
+}
+
+// A project whose only listed vendor has no catalog block never fails a vendors run, however often that list
+// fails: the source's own state stays good, so it never goes stale and sends no catalog.stale, while the vendor's
+// own state counts its failures in a row.
+func TestVendorListsUnboundFailuresNeverFailTheRun(t *testing.T) {
+	withSteps(t)
+	e := newDBEnv(t, config.Config{})
+	ctx := context.Background()
+	b := fakevendor.Start(t)
+	b.Key = "sk-fake-b" // fake-b's spec has no key, so its list is refused with 401
+	factsPut(t, e, core.KindVendor, "fake-b", `{"adapter":"openai","base_url":"`+b.URL+`/v1"}`)
+	for i := 1; i <= staleFailures; i++ {
+		e.clock.Add(time.Hour)
+		rr, err := e.s.Run(ctx, "vendors", "demo", RunOptions{})
+		if err != nil || rr.Run.Status != "ok" || rr.Run.Counts["listings"] != 0 || rr.Run.Counts["failed_vendors"] != 1 ||
+			!strings.HasPrefix(rr.Run.Error, "fake-b: ") {
+			t.Fatalf("run %d: %+v %v, want ok with fake-b failed", i, rr.Run, err)
+		}
+	}
+	st, err := e.st.GetSourceState(ctx, "vendors:demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Failures != 0 || st.LastError != "" || isStale(st, e.clock.Now(), time.Hour) {
+		t.Errorf("vendors:demo state %+v, want good and not stale", st)
+	}
+	vs, err := e.st.GetSourceState(ctx, VendorStateName("demo", "fake-b"))
+	if err != nil || vs.Failures != staleFailures || vs.LastOKRun != 0 || !strings.Contains(vs.LastError, "HTTP 401") {
+		t.Errorf("fake-b state %+v %v, want %d failures in a row", vs, err, staleFailures)
+	}
+}
+
+// A bound vendor is matched as before in a run that also lists an unbound one: only the bound vendor's id no rule
+// matched counts as unmatched and opens a review item; the unbound vendor's id is matched to nothing even where a
+// bound vendor's offer would match it; an anthropic vendor with no catalog block is never asked for its list.
+func TestVendorListsBoundUnchanged(t *testing.T) {
+	withSteps(t)
+	e := newDBEnv(t, config.Config{})
+	ctx := context.Background()
+	if rr, err := e.s.Run(ctx, "demo", "", RunOptions{}); err != nil || rr.Run.Status != "ok" {
+		t.Fatalf("demo run %+v %v", rr.Run, err)
+	}
+	a, b, c := fakevendor.Start(t), fakevendor.Start(t), fakevendor.Start(t)
+	a.SetModels(fakevendor.Model{ID: "swift-1"}, fakevendor.Model{ID: "small-1"})
+	b.SetModels(fakevendor.Model{ID: "swift-2"})
+	c.SetModels(fakevendor.Model{ID: "large-1"})
+	factsPut(t, e, core.KindVendor, "fake-a", `{"adapter":"openai","base_url":"`+a.URL+`/v1","catalog":{"provider":"demo-a"}}`)
+	factsPut(t, e, core.KindVendor, "fake-b", `{"adapter":"openai","base_url":"`+b.URL+`/v1"}`)
+	factsPut(t, e, core.KindVendor, "fake-c", `{"adapter":"anthropic","base_url":"`+c.URL+`"}`)
+
+	rr, err := e.s.Run(ctx, "vendors", "demo", RunOptions{})
+	if err != nil || rr.Run.Status != "ok" || rr.Run.Counts["listings"] != 3 || rr.Run.Counts["matched"] != 1 ||
+		rr.Run.Counts["unmatched"] != 1 || rr.Run.Counts["failed_vendors"] != 0 {
+		t.Fatalf("vendors run %+v %v, want 3 listings, 1 matched, 1 unmatched", rr.Run, err)
+	}
+	ls, err := e.st.ListListings(ctx, "demo", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, l := range ls {
+		got = append(got, l.Vendor+"/"+l.VendorModel+"="+l.ModelID+":"+l.MatchedBy)
+	}
+	if want := []string{"fake-a/small-1=:", "fake-a/swift-1=acme/swift-1:offer", "fake-b/swift-2=:"}; !slices.Equal(got, want) {
+		t.Errorf("listings %v, want %v", got, want)
+	}
+	if n := e.count(t, "review_items", "kind = 'unmatched' AND subject = 'fake-a/small-1'"); n != 1 {
+		t.Errorf("%d unmatched items for fake-a/small-1, want 1", n)
+	}
+	if n := e.count(t, "review_items", "kind = 'unmatched'"); n != 1 {
+		t.Errorf("%d unmatched items, want only fake-a's", n)
+	}
+	if reqs := c.Requests(); len(reqs) != 0 {
+		t.Errorf("fake-c got %d requests, want none: it is on anthropic with no catalog block", len(reqs))
+	}
+	if st, err := e.st.GetSourceState(ctx, VendorStateName("demo", "fake-c")); err != nil || st.LastRun != 0 {
+		t.Errorf("fake-c state %+v %v, want none", st, err)
+	}
+
 }
