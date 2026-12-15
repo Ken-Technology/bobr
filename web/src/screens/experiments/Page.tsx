@@ -1,9 +1,10 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// One experiment: its header, a phase picker, and two tabs. Results reads the report of one phase
-// (the split check, the metrics with their intervals, the guardrails and the newest replay); History
-// is task 15's. A person with the change role can ramp, stop or conclude it, each time with a reason.
+// One experiment: its header, its result in one sentence and what each variant ran (Result.tsx), a phase picker,
+// and two tabs. Results reads the report of one phase (the split check, the metrics with their intervals, the
+// guardrails and the newest replay); History is task 15's. A person with the change role can ramp, stop or
+// conclude it, each time with a reason.
 import './page.css';
 import { type HTMLAttributes, useState } from 'react';
 import { api, ApiError } from '../../api/client';
@@ -16,6 +17,7 @@ import { Button, Card, CardHeader, EmptyState, ErrorState, Field, PageHeader, Pa
 import { headerProblem } from '../registry/registry';
 import { History } from './History';
 import { fixed, places } from './places';
+import { ArmsSentCard, ExperimentResultCard } from './Result';
 
 type S = components['schemas'];
 type Detail = S['ExperimentDetail'];
@@ -153,7 +155,9 @@ function ExperimentPage({ name, query }: { name: string; query: URLSearchParams 
             </EmptyState>
           ) : (
             <>
-              {r && <Banner r={r} />}
+              {r && <ExperimentResultCard r={r} />}
+              {r && !r.result && <Banner r={r} />}
+              {r && <ArmsSentCard r={r} />}
               {r && <StateLines r={r} />}
               <div className="exp-nav">
                 <Tabs
@@ -217,7 +221,8 @@ function Info({ d }: { d: Detail }) {
   );
 }
 
-// Banner warns, from the experiment's verdict, when the split cannot be trusted or a guardrail broke.
+// Banner warns, from the experiment's verdict, when the split cannot be trusted or a guardrail broke. A report with
+// a result says so in its sentence instead; only an older server's report, with none, shows this.
 function Banner({ r }: { r: Report }) {
   if (r.verdict.status === 'untrustworthy') {
     return (
@@ -238,11 +243,13 @@ function Banner({ r }: { r: Report }) {
   return null;
 }
 
-// StateLines say which phase the report reads, when it was computed, and what may make it wrong.
+// StateLines say which phase the report reads, when it was computed, and what may make it wrong. An older
+// server's report, with no result sentence, keeps its verdict here.
 function StateLines({ r }: { r: Report }) {
+  const verdict = r.result ? '' : ` Verdict: ${r.verdict.status}${r.verdict.winner ? `, winner ${r.verdict.winner}` : ''}.`;
   return (
     <div className="exp-lines">
-      <p>{`Phase ${r.phase}, ${dateShort(r.start)} to ${r.end ? dateShort(r.end) : 'now'}. Verdict: ${r.verdict.status}${r.verdict.winner ? `, winner ${r.verdict.winner}` : ''}.`}</p>
+      <p>{`Phase ${r.phase}, ${dateShort(r.start)} to ${r.end ? dateShort(r.end) : 'now'}.${verdict}`}</p>
       <p>{`Computed ${ago(r.computed_at)}`}</p>
       {r.stale && <p className="exp-warn-t">This report is stale: the last two runs did not finish.</p>}
       {r.no_control && <p className="exp-warn-t">No control: the control has weight 0 or no units in this phase.</p>}

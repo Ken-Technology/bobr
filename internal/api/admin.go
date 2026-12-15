@@ -22,8 +22,8 @@ func (a *API) healthz(w http.ResponseWriter, r *http.Request) {
 	}{true, a.p.SignIn})
 }
 
-// status reports whether the caller's project is served, its registry position, and the stored objects its
-// snapshot leaves out because they do not decode.
+// status reports whether the caller's project is served, its registry position, the stored objects its
+// snapshot leaves out because they do not decode, and the circuit breaker's thresholds when the gate tells them.
 func (a *API) status(w http.ResponseWriter, r *http.Request) {
 	p := principal(r)
 	skipped := []string{}
@@ -37,13 +37,27 @@ func (a *API) status(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		a.p.Log.Warn("status: not ready", "project", p.Project, "err", err)
 	}
+	type breaker struct {
+		Failures         int   `json:"failures"`
+		CoolDownMS       int64 `json:"cool_down_ms"`
+		VendorCoolDownMS int64 `json:"vendor_cool_down_ms"`
+		MaxOpenMS        int64 `json:"max_open_ms"`
+		SlowTimeoutMS    int64 `json:"slow_timeout_ms"`
+	}
+	var b *breaker
+	if g, ok := a.p.Gate.(interface{ Rules() core.BreakerRules }); ok {
+		rules := g.Rules()
+		b = &breaker{rules.Failures, rules.CoolDown.Milliseconds(), rules.VendorCoolDown.Milliseconds(),
+			rules.MaxOpen.Milliseconds(), rules.SlowTimeout.Milliseconds()}
+	}
 	writeJSON(w, http.StatusOK, struct {
 		Ready          bool     `json:"ready"`
 		Version        string   `json:"version"`
 		Project        string   `json:"project"`
 		LastChangeID   int64    `json:"last_change_id"`
 		SkippedObjects []string `json:"skipped_objects"`
-	}{err == nil, a.p.Version, p.Project, last, skipped})
+		Breaker        *breaker `json:"breaker,omitempty"`
+	}{err == nil, a.p.Version, p.Project, last, skipped, b})
 }
 
 // createProject creates a project and its first admin key, under the bootstrap rule.
