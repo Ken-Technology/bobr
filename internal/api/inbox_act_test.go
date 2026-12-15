@@ -387,3 +387,145 @@ func TestInboxActRefusals(t *testing.T) {
 		t.Fatalf("a refusal moved the item: %v", inboxIDs(p.Items))
 	}
 }
+
+// A dry run of an undo writes nothing and moves no item, the items that share its change included; a dry run of
+// add_model creates no model and leaves its item open.
+func TestInboxActDryRunWritesNothing(t *testing.T) {
+	srv := servertest.Start(t)
+	srv.RegisterSlice(t, fakevendor.Start(t), nil)
+	ctx := context.Background()
+	obj, spec := modelObject(t, srv, "small-1")
+	next, _ := modelcat.WithPrice(spec, "fake-a", core.Price{Input: 0.5, Output: 1.5, Source: "catalog"})
+	raw, _ := json.Marshal(next)
+	v := obj.Version
+	_, ch, err := srv.Store.Put(ctx, core.PutObject{Project: srv.Project, Kind: core.KindModel, Name: "small-1", Spec: raw,
+		Reason: "follow the catalog prices of small-1", Actor: "catalog", ActorKind: "system", ExpectedVersion: &v})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const idA, idB = "price_change:small-1:fake-a:0000000000d1", "price_change:small-1:fake-b:0000000000d2"
+	for _, id := range []string{idA, idB} {
+		it := priceItem(id, core.Price{Input: 0.5, Output: 1.5}, core.InboxActUndo)
+		it.State, it.ChangeIDs = core.InboxAutoApplied, []int64{ch.ID}
+		storeItem(t, srv, it)
+	}
+	written, _ := modelObject(t, srv, "small-1")
+
+	a := actOK(t, srv, "?dry_run=true", idA, "undo")
+	if a.Item.State != core.InboxUndone || len(a.Changes) != 1 || a.Changes[0].ID != 0 || a.Changes[0].RevertOf == nil ||
+		*a.Changes[0].RevertOf != ch.ID || !slices.Equal(a.Item.ChangeIDs, []int64{ch.ID}) {
+		t.Fatalf("dry run undo: %+v", a)
+	}
+	if got, _ := modelObject(t, srv, "small-1"); got.Version != written.Version {
+		t.Fatalf("the dry run wrote: version %d, then %d", written.Version, got.Version)
+	}
+	got := inboxIDs(inboxList(t, srv, "?state=auto_applied&kind=price_change").Items)
+	slices.Sort(got)
+	if !slices.Equal(got, []string{idA, idB}) {
+		t.Fatalf("the dry run moved an item: auto_applied %v", got)
+	}
+
+	if _, err := srv.Store.PutListings(ctx, srv.Project, "fake-a", []core.Listing{
+		{Project: srv.Project, Vendor: "fake-a", VendorModel: "small-1"},
+		{Project: srv.Project, Vendor: "fake-a", VendorModel: "small-1-1214"},
+	}, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	const nv = "new_version:fake-a/small-1-1214:small-1"
+	storeItem(t, srv, core.InboxItem{ID: nv, Kind: core.InboxNewVersion, Title: "fake-a lists small-1-1214, a newer version of small-1.",
+		Subject: core.InboxRef{Kind: "model", Name: "small-1"}, Actions: []string{core.InboxActAddModel, core.InboxActDismiss},
+		Vendor: "fake-a", Model: "small-1", VendorModel: "small-1-1214"})
+	a = actOK(t, srv, "?dry_run=true", nv, "add_model")
+	if a.Item.State != core.InboxApplied || a.Item.NewModel != "small-1-1214" || len(a.Changes) != 1 || a.Changes[0].ID != 0 {
+		t.Fatalf("dry run add_model: %+v", a)
+	}
+	if resp, _ := srv.Do(t, "GET", "/admin/v1/objects/model/small-1-1214", ""); resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("the dry run created small-1-1214: %d", resp.StatusCode)
+	}
+	if p := inboxList(t, srv, "?kind=new_version"); !slices.Equal(inboxIDs(p.Items), []string{nv}) {
+		t.Fatalf("the dry run moved the item: open %v", inboxIDs(p.Items))
+	}
+}
+
+// add_model names the model as ModelFromListing does: when a model already has the id's name, <id>-<vendor>.
+func TestInboxActAddModelNameTaken(t *testing.T) {
+	srv := servertest.Start(t)
+	srv.RegisterSlice(t, fakevendor.Start(t), nil)
+	ctx := context.Background()
+	obj, _ := modelObject(t, srv, "small-1")
+	if resp, body := srv.Do(t, "PUT", "/admin/v1/objects/model/small-1-1214", `{"spec":`+string(obj.Spec)+`}`,
+		core.HeaderReason, "take the name"); resp.StatusCode != http.StatusOK {
+		t.Fatalf("put small-1-1214: %d %s", resp.StatusCode, body)
+	}
+	if _, err := srv.Store.PutListings(ctx, srv.Project, "fake-a", []core.Listing{
+		{Project: srv.Project, Vendor: "fake-a", VendorModel: "small-1"},
+		{Project: srv.Project, Vendor: "fake-a", VendorModel: "small-1-1214"},
+	}, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	const id = "new_version:fake-a/small-1-1214:small-1"
+	storeItem(t, srv, core.InboxItem{ID: id, Kind: core.InboxNewVersion, Title: "fake-a lists small-1-1214, a newer version of small-1.",
+		Subject: core.InboxRef{Kind: "model", Name: "small-1"}, Actions: []string{core.InboxActAddModel, core.InboxActDismiss},
+		Vendor: "fake-a", Model: "small-1", VendorModel: "small-1-1214"})
+	a := actOK(t, srv, "", id, "add_model")
+	if a.Item.NewModel != "small-1-1214-fake-a" || len(a.Changes) != 1 || a.Changes[0].Name != "small-1-1214-fake-a" {
+		t.Fatalf("add_model: %+v", a)
+	}
+	modelObject(t, srv, "small-1-1214-fake-a")
+}
+
+// A change key undoes the move of a family that is not locked; a dry run of that undo leaves the family and the
+// item as they were.
+func TestInboxActFamilyMoveByChangeKey(t *testing.T) {
+	m := startMove(t, "latest", nil)
+	setList(m.a, "swift-1", "swift-2")
+	m.vendorsRun(t)
+	setList(m.a, "swift-1", "swift-2", "swift-3")
+	m.vendorsRun(t)
+	moves := m.moves(t, "swift")
+	if len(moves) == 0 || moves[0].Status != "moved" || moves[0].Trigger != "catalog" {
+		t.Fatalf("moves: %+v", moves)
+	}
+	id := fmt.Sprintf("family_move:%d", moves[0].ID)
+	changer, _ := rolesNewKey(t, m.Server, "inbox-changer", core.RoleChange)
+
+	a := actOK(t, m.Server, "?dry_run=true", id, "undo", rolesAs(changer)...)
+	if a.Item.State != core.InboxUndone || len(a.Changes) != 1 || a.Changes[0].ID != 0 {
+		t.Fatalf("dry run undo: %+v", a)
+	}
+	if got := m.snapshot(t).Families["swift"].Current; got != "swift-3" {
+		t.Fatalf("the dry run moved family swift to %s", got)
+	}
+	if mv := m.moves(t, "swift"); mv[0].Status != "moved" {
+		t.Fatalf("the dry run marked the move: %+v", mv[0])
+	}
+	if p := inboxList(t, m.Server, "?state=auto_applied&kind=family_move"); !slices.Equal(inboxIDs(p.Items), []string{id}) {
+		t.Fatalf("the dry run moved the item: auto_applied %v", inboxIDs(p.Items))
+	}
+
+	a = actOK(t, m.Server, "", id, "undo", rolesAs(changer)...)
+	if a.Item.State != core.InboxUndone || len(a.Changes) != 1 || a.Changes[0].OnBehalfOf != "OPS-1" || a.Item.ResolvedBy != "inbox-changer" {
+		t.Fatalf("undo: %+v", a)
+	}
+	if got := m.snapshot(t).Families["swift"].Current; got != "swift-2" {
+		t.Fatalf("family swift is on %s, want swift-2", got)
+	}
+}
+
+// The act route's note is optional; every other audited write still requires one.
+func TestInboxActNoteStaysRequiredElsewhere(t *testing.T) {
+	srv := servertest.Start(t)
+	srv.RegisterSlice(t, fakevendor.Start(t), nil)
+	obj, _ := modelObject(t, srv, "small-1")
+	resp, body := srv.Do(t, "PUT", "/admin/v1/objects/model/small-2", `{"spec":`+string(obj.Spec)+`}`)
+	wantError(t, resp, body, http.StatusBadRequest, "invalid", "X-Bobr-Reason is required")
+	changes, err := srv.Store.ListChanges(context.Background(), srv.Project, core.KindModel, "small-1", 0, 1)
+	if err != nil || len(changes) != 1 {
+		t.Fatalf("changes of small-1: %v %v", changes, err)
+	}
+	resp, body = srv.Do(t, "POST", fmt.Sprintf("/admin/v1/changes/%d/revert", changes[0].ID), "")
+	wantError(t, resp, body, http.StatusBadRequest, "invalid", "X-Bobr-Reason is required")
+	if resp, _ := srv.Do(t, "GET", "/admin/v1/objects/model/small-2", ""); resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("small-2 was written with no note: %d", resp.StatusCode)
+	}
+}
