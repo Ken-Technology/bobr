@@ -185,7 +185,7 @@ func TestInputEstimate(t *testing.T) {
 		Tools:          []core.Tool{{Name: "lookup", Description: strings.Repeat("d", 34), Schema: json.RawMessage(`{"type":"object"}`)}},
 		ResponseFormat: &core.ResponseFormat{Type: "json_schema", Name: "out", Schema: json.RawMessage(`{"type":"string"}`)},
 	}
-	// In quarter tokens: 40 + 40 text and 20 thinking; the tool call's name 6 and its arguments 52 (the
+	// In quarter tokens: 40 + 40 text and 20 thinking; the tool call's name 6 and its arguments as written 52 (the
 	// runs {", ":" and "}, 14, the word q, 4, and 34 letters); the tool result 400; the tool's name 6, description 34
 	// and schema 24 (the runs {", ":" and "}, 14, and 10 letters); the response format's schema 24. 646 quarters,
 	// 161.5 tokens, rounded up.
@@ -200,6 +200,23 @@ func TestInputEstimate(t *testing.T) {
 	}
 	if got := inputEstimate(&core.Request{}); got != 0 {
 		t.Fatalf("empty request = %d tokens, want 0", got)
+	}
+}
+
+// TestInputEstimateToolArguments: a tool call's arguments count as written, as the vendor reads them, not as the JSON
+// they decode to: an escaped line break is a backslash and an n, and an escaped Chinese character six characters. On
+// these arguments the five common tokenizers count 1,204 to 1,404 tokens; decoded, the estimate would be under 700.
+func TestInputEstimateToolArguments(t *testing.T) {
+	args := `{"note":"` + strings.Repeat(`line\n`, 200) + strings.Repeat(`\u4e2d\u6587`, 100) + `"}`
+	req := &core.Request{Messages: []core.Message{{Role: core.RoleAssistant,
+		ToolCalls: []core.ToolCall{{ID: "call_1", Name: "save", Arguments: json.RawMessage(args)}}}}}
+	var written, decoded tokenTally
+	written.text("save")
+	written.text(args)
+	decoded.json([]byte(args))
+	got := inputEstimate(req)
+	if got != written.tokens() || got < 1404 || decoded.tokens() >= 700 {
+		t.Fatalf("inputEstimate = %d, want %d as written and at least 1,404 (decoded: %d)", got, written.tokens(), decoded.tokens())
 	}
 }
 

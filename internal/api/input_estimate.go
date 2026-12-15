@@ -343,7 +343,7 @@ func (t *tokenTally) tokens() int {
 
 // inputEstimate is the input estimate of a chat request: the text the vendor reads, counted by tokenTally. It counts
 // more than inputTokens, which budgets price with, so that a large tool result or tool list is not missed: every
-// part's text, each tool call's name and arguments, each tool's name, description and schema, the response
+// part's text, each tool call's name and arguments as written, each tool's name, description and schema, the response
 // format's schema, and each request field bobr passes through (Extra). A part bobr carries only as it came (Raw, with
 // no text, image or document URL) counts as the JSON it is, such as a document with a text source, a search result
 // or redacted thinking on /v1/messages, unless it is media sent as base64 (rawMedia). Media count nothing, as an image
@@ -365,7 +365,7 @@ func inputEstimate(req *core.Request) int {
 		count(m.Content)
 		for _, tc := range m.ToolCalls {
 			t.text(tc.Name)
-			t.json(tc.Arguments)
+			t.text(string(tc.Arguments)) // as written: a vendor reads the arguments as the text they are
 		}
 	}
 	for _, tl := range req.Tools {
