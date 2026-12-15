@@ -42,6 +42,13 @@ func TestRateLimitSpecRefused(t *testing.T) {
 		{`{"rpm":10,"no_tenant":"count"}`, "no_tenant: needs split_by [tenant]"},
 		{`{"rpm":10,"split_by":["tenant"],"no_tenant":"drop"}`, `no_tenant: must be skip or count, got "drop"`},
 		{`{"rpm":10,"mode":"shadow"}`, `mode: must be enforce or observe, got "shadow"`},
+		{`{"rpm":10,"at":"vendor"}`, `at: must be call or entry, got "vendor"`},
+		{`{"rpm":10,"at":"entry","wait_ms":1000}`, "wait_ms: must be 0 with at entry: a full bucket leaves the entry out, and the call moves on at once"},
+		{`{"rpm":10,"at":"entry","mode":"observe"}`, "mode: must be enforce with at entry"},
+		{`{"rpm":1.5,"at":"entry"}`, "rpm"},
+		{`{"rpm":-600,"at":"entry"}`, "rpm: must be above 0"},
+		{`{"rpm":10,"at":"entry","split_by":["tenant"],"bucket_limits":{"acme":-1}}`, `bucket_limits: the limit of "acme" must be 0 (not limited) or more`},
+		{`{"rpm":10,"at":"entry","split_by":["tenant"],"bucket_limits":{"acme":2.5}}`, "bucket_limits"},
 		{`{"rpm":10,"match":{"group":["g1"]},"exclude":{"group":["g1"]}}`, "match.group: match.group and exclude.group both name g1"},
 		{`{"rpm":10,"match":{"vendor":["v1"]}}`, `unknown field "vendor"`},
 		{`{"rpm":10,"note":"` + strings.Repeat("x", 501) + `"}`, "note: at most 500 characters"},
@@ -113,6 +120,27 @@ func TestRateLimitBucketExcludeFieldsAreAND(t *testing.T) {
 	empty := RateLimitSpec{Match: RateLimitScope{Group: []string{"support"}}, RPM: 60}.Defaults()
 	if b, rpm, ok := empty.Bucket(RateLimitCall{Group: "support", Operation: "support.free", Tenant: "staff"}); b != "" || rpm != 60 || !ok {
 		t.Errorf("empty exclude: got %q %d %v, want it counted", b, rpm, ok)
+	}
+}
+
+// A rate limit at entry decodes with its split, overrides and no_tenant; at call is the same as no at.
+func TestRateLimitSpecAt(t *testing.T) {
+	got, err := DecodeSpec(KindRateLimit, json.RawMessage(
+		`{"split_by":["tenant"],"rpm":600,"bucket_limits":{"acme":1200,"staff":0},"no_tenant":"count","at":"entry"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := got.(*RateLimitSpec); !s.AtEntry() || s.RPM != 600 || s.BucketLimits["acme"] != 1200 {
+		t.Fatalf("spec %+v", s)
+	}
+	for _, spec := range []string{`{"rpm":10}`, `{"rpm":10,"at":"call","wait_ms":1000,"mode":"observe"}`} {
+		got, err := DecodeSpec(KindRateLimit, json.RawMessage(spec))
+		if err != nil {
+			t.Fatalf("%s: %v", spec, err)
+		}
+		if got.(*RateLimitSpec).AtEntry() {
+			t.Fatalf("%s: at entry", spec)
+		}
 	}
 }
 

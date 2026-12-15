@@ -35,6 +35,18 @@ const (
 	RateLimitObserve RateLimitMode = "observe" // the call goes ahead; the limit only counts and reports
 )
 
+// RateLimitAt is where a rate limit counts.
+type RateLimitAt string
+
+const (
+	// RateLimitAtCall (default) counts each gateway call once, at step 3b, before any vendor is picked; a full
+	// bucket holds the call back (wait_ms) or refuses it.
+	RateLimitAtCall RateLimitAt = "call"
+	// RateLimitAtEntry counts the tries at each route entry that names the limit (RouteVendor.RateLimit), from any
+	// call: a full bucket leaves that entry out of the call, and the next entry or tier serves it. It never waits.
+	RateLimitAtEntry RateLimitAt = "entry"
+)
+
 // RateLimitNoTenant is what a limit split by tenant does with a call that names no tenant.
 type RateLimitNoTenant string
 
@@ -64,8 +76,12 @@ type RateLimitSpec struct {
 	WaitMS       int               `json:"wait_ms,omitempty"`       // how long a call may wait for room; 0 to 120000
 	NoTenant     RateLimitNoTenant `json:"no_tenant,omitempty"`     // skip (default) or count; only with split_by [tenant]
 	Mode         RateLimitMode     `json:"mode,omitempty"`          // enforce (default) or observe
+	At           RateLimitAt       `json:"at,omitempty"`            // call (default) or entry
 	Note         string            `json:"note,omitempty"`          // free text
 }
+
+// AtEntry reports whether the limit counts tries at the route entries that name it, not calls (RateLimitAtEntry).
+func (s RateLimitSpec) AtEntry() bool { return s.At == RateLimitAtEntry }
 
 // RateLimitCall is what a rate limit matches and buckets a call by.
 type RateLimitCall struct{ Group, Operation, Model, Tenant string }
@@ -126,6 +142,20 @@ func (s *RateLimitSpec) validate(p *problems) {
 	case "", RateLimitEnforce, RateLimitObserve:
 	default:
 		p.add("mode", "must be enforce or observe, got %q", s.Mode)
+	}
+	switch s.At {
+	case "", RateLimitAtCall:
+	case RateLimitAtEntry:
+		// A full bucket at an entry moves the call on to the next entry at once: nothing waits, and nothing only
+		// observes, since leaving the entry in would send the try the limit is there to stop.
+		if s.WaitMS != 0 {
+			p.add("wait_ms", "must be 0 with at entry: a full bucket leaves the entry out, and the call moves on at once")
+		}
+		if s.Mode == RateLimitObserve {
+			p.add("mode", "must be enforce with at entry")
+		}
+	default:
+		p.add("at", "must be call or entry, got %q", s.At)
 	}
 	if utf8.RuneCountInString(s.Note) > maxRateLimitNote {
 		p.add("note", "at most %d characters", maxRateLimitNote)
@@ -254,9 +284,25 @@ type RateLimitTake struct {
 }
 
 // RateLimiter takes one request from each rate limit that counts a call, after the response cache and before the
-// cache plan. It never reads the database and waits at most until ctx ends.
+// cache plan. It never reads the database and waits at most until ctx ends. It also keeps the buckets of the rate
+// limits at entry (RateLimitAtEntry), which Take never counts: Room and TakeTry, which never wait.
 type RateLimiter interface {
 	Take(ctx context.Context, in RateLimitInput) RateLimitTake
+	// Room is how long until b holds a request for one more try: 0 when it holds one now. It takes nothing.
+	Room(b EntryBucket) time.Duration
+	// TakeTry takes one request from b for a try about to be sent, when b holds one, and returns give, which puts it
+	// back for a try that then sent nothing. When b holds none, it takes nothing and returns a nil give and how long
+	// until b holds one.
+	TakeTry(b EntryBucket) (give func(), wait time.Duration)
+}
+
+// EntryBucket is one bucket of a rate limit at entry (RateLimitAtEntry), shared by every route entry that names the
+// limit: the bucket RateLimitSpec.Bucket puts a call in, and its requests a minute.
+type EntryBucket struct {
+	Project string
+	Limit   string // the rate limit's name
+	Bucket  string // "tenant=acme"; "" for a limit with no split_by
+	RPM     int    // above 0
 }
 
 // FormatRateLimitHeader is the X-Bobr-Rate-Limit value for m, an RFC 8941 dictionary, for example

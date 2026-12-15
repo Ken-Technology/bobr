@@ -238,6 +238,8 @@ func TestRefRules(t *testing.T) {
 
 		// rate limits: a rate limit names what exists
 		"rateLimitRefsRule",
+		// rate limits: a route entry names a rate limit at entry that exists
+		"entryRateLimitRule",
 
 		// observability: an alert names channels that exist
 		"channelRule",
