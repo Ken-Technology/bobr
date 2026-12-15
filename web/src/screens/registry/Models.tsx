@@ -17,9 +17,11 @@ import { billsTokens, included, listPrices, type Price, priceSource, priceText, 
 import { byName, editRole, priceUsd, type Registry, routeText, specOf } from './registry';
 import { RouteTiers } from './RouteTiers';
 import { SpecEditor } from './SpecEditor';
+import { needsLook, stateText, UpstreamRow, UpstreamState, useUpstreamStates } from './upstream';
 import { UnreadUseProp, useUsage } from './usage';
 
 export function ModelList({ r }: { r: Registry }) {
+  const states = useUpstreamStates();
   let body;
   if (r.error) body = <ErrorState error={r.error} onRetry={r.reload} />;
   else if (r.loading) body = null;
@@ -34,19 +36,24 @@ export function ModelList({ r }: { r: Registry }) {
               <span>Types</span>
               <span>Price</span>
               <span>Route</span>
+              <span>Upstream</span>
             </div>
             {r.models.map((o) => {
               const m = specOf<ModelSpec>(o);
               const types = (m.types ?? []).join(', ');
               const route = routeText(m.route);
               const { prices, note } = listPrices(m);
+              const st = states?.get(o.name);
               return (
                 <div key={o.name} className="rg-tr rg-model">
                   <a className="mono rg-name" href={href('models', o.name)}>{o.name}</a>
                   <span className="muted">{types}</span>
                   <span title={note}>{priceText(prices)}</span>
                   <span className="rg-ell" title={route || undefined}>{route || <span className="faint">No route</span>}</span>
-                  <span className="muted rg-sub">{[types, route, priceText(prices, false)].filter(Boolean).join(' · ')}</span>
+                  <span><UpstreamState s={st} /></span>
+                  <span className="muted rg-sub">
+                    {[types, route, priceText(prices, false), needsLook(st) ? stateText(st) : ''].filter(Boolean).join(' · ')}
+                  </span>
                 </div>
               );
             })}
@@ -151,6 +158,7 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
           <dl className="props">
             {m.family && <div><dt>Family</dt><dd className="mono">{m.family}</dd></div>}
             <div><dt>Types</dt><dd>{(m.types ?? []).join(', ')}</dd></div>
+            <UpstreamRow name={name} />
             {known?.context_window ? <div><dt>Context</dt><dd>{count(known.context_window)}</dd></div> : null}
             {known?.release_date ? <div><dt>Released</dt><dd>{known.release_date}</dd></div> : null}
             {use.error ? <UnreadUseProp /> : (

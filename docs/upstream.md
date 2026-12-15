@@ -109,6 +109,8 @@ small-1-1214  small-1-1214  not confirmed
 
 Adding models needs `change`, and takes `--reason`, `--on-behalf-of` and `--dry-run`.
 
+In the app, a vendor's page (`#/vendors/<name>`) shows the same list under Models `<vendor>` lists: each id with the model that sends it, the price and context at the vendor, when bobr first saw it and its status, filtered by All, New, Not in this project, In this project or Gone. Someone with the `change` role ticks ids and adds them: each gets a name (blank makes one from the id) and a model to copy, or none to build it from the catalog. Review runs the write as a dry run and lists what it would create, marking each price that is not confirmed; Add then writes them all or none.
+
 ## For coding agents
 
 This section lists the MCP tools, one per command.

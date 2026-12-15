@@ -4,12 +4,13 @@
 // The judges list and one judge's page. The page leads with whether the judge's scores count and why,
 // then what it judges, where it disagreed with people and its recent verdicts; under "The numbers" it
 // shows the status of each version and, for its newest calibration, kappa per criterion against the bar,
-// the confusion matrix, the bias checks, the people's own agreement and the drift. The screen only reads;
-// the CLI and MCP calibrate.
+// the confusion matrix, the bias checks, the people's own agreement and the drift. Calibrating a judge is
+// the one write here: Calibrate on its page (Calibrate.tsx).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import { count, dateShort, percent } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
+import { can, useSession } from '../../session/session';
 import { href } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
 import { Card, CardHeader, EmptyState, ErrorState, PageHeader, Pill, Status } from '../../ui/kit';
@@ -481,9 +482,12 @@ function Drift({ points, bar }: { points: DriftPoint[]; bar: Bar }) {
   );
 }
 
-// NotCalibrated stands in for the numbers while the judge has no calibration: why, and what to do.
+// NotCalibrated stands in for the numbers while the judge has no calibration: why, and what to do. A session
+// that may change judges calibrates with Calibrate in the card at the top, so this card points there; one that
+// may only read is shown the command.
 function NotCalibrated({ overview }: { overview: JudgeOverview }) {
   const { judge: name, what } = overview;
+  const mayCalibrate = can(useSession(), 'change');
   return (
     <Card>
       <CardHeader title="Calibration" />
@@ -496,7 +500,12 @@ function NotCalibrated({ overview }: { overview: JudgeOverview }) {
         <EmptyState title="No numbers">A judge that compares two answers is not calibrated yet, so it has no numbers to show.</EmptyState>
       ) : (
         <EmptyState title="Not calibrated yet">
-          Label outputs in <a className="link" href={href('labels', what.rubric)}>Labels</a>, then run <code className="mono jg-nw">bobr judge calibrate {name}</code>.
+          Label outputs in <a className="link" href={href('labels', what.rubric)}>Labels</a>, then{' '}
+          {mayCalibrate ? (
+            'calibrate it with Calibrate at the top of the page.'
+          ) : (
+            <span className="muted">run <code className="mono jg-nw">bobr judge calibrate {name}</code> with a key that may change judges.</span>
+          )}
         </EmptyState>
       )}
     </Card>
