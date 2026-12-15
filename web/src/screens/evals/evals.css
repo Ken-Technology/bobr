@@ -75,10 +75,6 @@
 .ev-page .ev-bfill{position:absolute;top:0;bottom:0;border-radius:4px;background:var(--violet);opacity:.45}
 .ev-page .ev-bdot{position:absolute;top:50%;width:8px;height:8px;margin:-4px 0 0 -4px;border-radius:9px;background:var(--violet)}
 
-/* the gate */
-.ev-page .ev-reasons{margin:0;padding:0 16px 14px 34px;font-size:13.5px;line-height:1.5;color:var(--text-2)}
-.ev-page .ev-reasons li + li{margin-top:2px}
-
 /* the diff */
 .ev-page .ev-db{padding:10px 16px 14px;border-top:1px solid var(--line)}
 .ev-page .ev-dl{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;font-size:13.5px}
