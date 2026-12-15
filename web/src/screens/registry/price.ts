@@ -21,21 +21,32 @@ export function priced(p: Price | undefined | null): p is Price {
   return rates.some((v) => (v ?? 0) > 0);
 }
 
+// included reports whether p is a price the operator's plan or allowance pays: each call costs 0, cost source
+// subscription, unless the vendor reports a cost. It takes no rate, so priced is false for it. It narrows to
+// an included Price, so a Price that is not included stays a Price.
+export function included(p: Price | undefined | null): p is Price & { included: true } {
+  return !!p?.included;
+}
+
+// billed reports whether p is a price a call bills at: one with a rate, or an included one.
+const billed = (p: Price | undefined | null): p is Price => priced(p) || included(p);
+
 // billedPrice is the price a call served by rv bills at, and whether it is rv's own: rv's price
 // when it has one, even one that bills nothing (it still replaces the model's), else the model's.
 export function billedPrice(model: ModelSpec, rv: RouteVendor): { price?: Price; own: boolean } {
   return rv.price != null ? { price: rv.price, own: true } : { price: model.price, own: false };
 }
 
-// An entry of the sync route that bills something, with its tier counted from 0, as the server counts it.
+// An entry of the sync route that bills something (a rate, or an included price), with its tier counted from 0,
+// as the server counts it.
 export interface RoutePrice { tier: number; vendor: string; price: Price }
 
-// routePrices are the sync route's entries that bill something, in route order.
+// routePrices are the sync route's entries that bill something or are included, in route order.
 export function routePrices(model: ModelSpec): RoutePrice[] {
   return effectiveRoute(model).tiers.flatMap((t, i) =>
     (t.vendors ?? []).flatMap((rv) => {
       const { price } = billedPrice(model, rv);
-      return priced(price) ? [{ tier: i, vendor: rv.vendor, price }] : [];
+      return billed(price) ? [{ tier: i, vendor: rv.vendor, price }] : [];
     }),
   );
 }
@@ -54,7 +65,7 @@ export type PriceSource =
 
 // priceSource reads where a model's price comes from.
 export function priceSource(model: ModelSpec): PriceSource {
-  if (priced(model.price)) {
+  if (billed(model.price)) {
     const overrides = [...new Set(syncVendors(model).filter((rv) => rv.price != null).map((rv) => rv.vendor))];
     return { from: 'model', price: model.price, overrides };
   }
@@ -71,7 +82,10 @@ const and = (names: string[]) => (names.length < 2 ? names.join('') : `${names.s
 export function sourceText(s: PriceSource): string {
   if (s.from === 'none') return 'Neither the model nor any route vendor has a price, so its calls are recorded at no cost.';
   if (s.from === 'model') {
-    if (!s.overrides.length) return "The model's own price: every route vendor bills it.";
+    if (!s.overrides.length) {
+      if (included(s.price)) return "The model's own price: the plan pays for these calls, so each costs $0 unless the vendor reports a cost.";
+      return "The model's own price: every route vendor bills it.";
+    }
     const one = s.overrides.length === 1;
     return `The model's own price. ${and(s.overrides)} ${one ? 'bills its own price' : 'bill their own prices'} instead, shown on the Route card.`;
   }
@@ -86,9 +100,9 @@ export function sourceText(s: PriceSource): string {
 export function listPrices(model: ModelSpec): { prices: Price[]; note?: string } {
   const live = syncVendors(model);
   const overridden = live.length > 0 && live.every((rv) => rv.price != null);
-  if (priced(model.price) && !overridden) return { prices: [model.price] };
+  if (billed(model.price) && !overridden) return { prices: [model.price] };
   const prices = routePrices(model).map((e) => e.price);
-  if (priced(model.price)) return { prices, note: "Every route vendor bills its own price, not the model's" };
+  if (billed(model.price)) return { prices, note: "Every route vendor bills its own price, not the model's" };
   return { prices, note: prices.length ? "The model has no price of its own: its route vendors' prices" : undefined };
 }
 
@@ -119,8 +133,17 @@ export const billsTokens = (p: Price) => tokenRates(p).some(([, v]) => (v ?? 0) 
 // unit price: "$3.00 in, $15.00 out per 1M tokens", "$0.11 to $0.20 in, $0.45 to $0.80 out per 1M
 // tokens", "$0.006 per second", "$1.00 in per 1M tokens; $0.002 per image". Without perTokens a token
 // price leaves out "per 1M tokens", for the phone's line under the name. A price that bills neither
-// input nor output gives every rate it sets; "No price" when none of them bills anything.
+// input nor output gives every rate it sets; "No price" when none of them bills anything. Included prices
+// take no rate: "Included" when every price is, else the others' text then "; included at some vendors".
 export function priceText(prices: Price[], perTokens = true): string {
+  const rated = prices.filter((p) => !included(p));
+  if (prices.length > 0 && rated.length === 0) return 'Included';
+  const text = ratedText(rated, perTokens);
+  return rated.length < prices.length ? `${text}; included at some vendors` : text;
+}
+
+// ratedText is priceText over prices none of which is included.
+function ratedText(prices: Price[], perTokens: boolean): string {
   const perUnit = span(prices, unitRates);
   const unit = perUnit && `${perUnit} per ${prices.find((p) => unitRates(p).some((v) => (v ?? 0) > 0))?.unit_kind ?? 'unit'}`;
   const parts: string[] = [];
@@ -137,8 +160,10 @@ export function priceText(prices: Price[], perTokens = true): string {
 }
 
 // ratesText is every token rate a price sets, then its unit price: "$0.1113 in, $0.4451 out, $0.0223
-// cache read per 1M tokens", "$0.006 per second"; "No price" when it bills nothing.
+// cache read per 1M tokens", "$0.006 per second"; "Included" for an included price; "No price" when it
+// bills nothing.
 export function ratesText(p: Price | undefined): string {
+  if (included(p)) return 'Included';
   if (!priced(p)) return 'No price';
   const tokens = tokenRates(p).filter(([, v]) => (v ?? 0) > 0).map(([label, v]) => `${priceUsd(v!)} ${label}`);
   const unit = span([p], unitRates);

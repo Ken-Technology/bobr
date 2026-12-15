@@ -4,8 +4,9 @@
 // Invented spend for `pnpm demo`. Every row comes from five operations, so the dimensions add up to the
 // same totals. An operation's calls are split among the tenants the tenants and calls screens show, and
 // the calls that name no tenant; a tenant's calls on its key's vendor are paid by that key from the UTC day
-// after it was stored. support.reply runs a variant b on a third of its spend. The numbers are
-// deterministic: the same day gives the same rows.
+// after it was stored. Each operation's calls come from one caller, the key or person the keys and
+// analytics fixtures name for its group. support.reply runs a variant b on a third of its spend. The
+// numbers are deterministic: the same day gives the same rows.
 import type { SpendRow } from '../../api/types';
 import type { FixtureRoute } from '../../fixtures/transport';
 
@@ -18,16 +19,18 @@ export const TENANT_KEYS = [
 
 // tenants is each tenant's share of the operation's calls; the rest name no tenant.
 const OPS = [
-  { operation: 'support.reply', group: 'support', model: 'large-1', vendor: 'fake-a', b: 1 / 3, base: 310,
+  { operation: 'support.reply', group: 'support', model: 'large-1', vendor: 'fake-a', caller: 'checkout-web', b: 1 / 3, base: 310,
     tenants: { 'tenant-a': 0.45, 'tenant-b': 0.1, 'tenant-7': 0.15 } },
-  { operation: 'support.classify', group: 'support', model: 'small-1', vendor: 'fake-b', b: 0, base: 64, tenants: { 'tenant-7': 0.25 } },
-  { operation: 'search.embed', group: 'search', model: 'embed-1', vendor: 'fake-c', b: 0, base: 41, tenants: {} },
-  { operation: 'search.rerank', group: 'search', model: 'small-2', vendor: 'fake-b', b: 0, base: 92, tenants: { 'tenant-a': 0.4 } },
-  { operation: 'agents.plan', group: 'agents', model: 'large-1', vendor: 'fake-c', b: 0, base: 175, tenants: {} },
+  { operation: 'support.classify', group: 'support', model: 'small-1', vendor: 'fake-b', caller: 'checkout-web', b: 0, base: 64,
+    tenants: { 'tenant-7': 0.25 } },
+  { operation: 'search.embed', group: 'search', model: 'embed-1', vendor: 'fake-c', caller: 'ana@example.com', b: 0, base: 41, tenants: {} },
+  { operation: 'search.rerank', group: 'search', model: 'small-2', vendor: 'fake-b', caller: 'ana@example.com', b: 0, base: 92,
+    tenants: { 'tenant-a': 0.4 } },
+  { operation: 'agents.plan', group: 'agents', model: 'large-1', vendor: 'fake-c', caller: 'support-bot', b: 0, base: 175, tenants: {} },
 ];
-type OpDim = 'group' | 'operation' | 'model' | 'vendor';
+type OpDim = 'group' | 'operation' | 'model' | 'vendor' | 'caller';
 type Dim = OpDim | 'tenant' | 'payer' | 'variant';
-const DIMS: Dim[] = ['group', 'operation', 'model', 'vendor', 'tenant', 'payer', 'variant'];
+const DIMS: Dim[] = ['group', 'operation', 'model', 'vendor', 'tenant', 'caller', 'payer', 'variant'];
 const DAY = 86_400_000;
 const HOUR = 3_600_000;
 
@@ -105,13 +108,14 @@ function parts(index: number, t: number, now: number): Part[] {
 // so it never sends an others row.
 function spend(q: URLSearchParams, now: number) {
   const by = (q.get('by') || 'group') as Dim;
-  if (!DIMS.includes(by)) return invalid('the demo answers by group, operation, model, vendor, tenant, payer or variant');
+  if (!DIMS.includes(by)) return invalid('the demo answers by group, operation, model, vendor, tenant, caller, payer or variant');
   const since = Date.parse(q.get('since') ?? '');
   if (Number.isNaN(since)) return invalid('the demo needs since');
   const until = q.get('until') ? Date.parse(q.get('until')!) : now;
   if (Number.isNaN(until)) return invalid('until must be an RFC 3339 time');
   const daily = q.get('interval') === 'day';
-  const keep = (op: (typeof OPS)[number], p: Part) => ['group', 'operation'].every((f) => !q.get(f) || q.get(f) === op[f as OpDim])
+  const keep = (op: (typeof OPS)[number], p: Part) =>
+    ['group', 'operation', 'caller'].every((f) => !q.get(f) || q.get(f) === op[f as OpDim])
     && ['tenant', 'payer'].every((f) => !q.get(f) || q.get(f) === p[f as 'tenant' | 'payer']);
 
   const rows = new Map<string, SpendRow>();

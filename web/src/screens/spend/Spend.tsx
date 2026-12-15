@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The spend screen: this month against the same days of last month, day by day, and split by group,
-// operation, model, vendor, tenant or variant. It reads GET /admin/v1/spend twice, once per month, and
-// sums the rows, except for calls: a call that fell back is on two vendors' rows, so the count comes from
-// the total.
+// operation, model, vendor, tenant, caller (the key or person that made the call) or variant. It reads
+// GET /admin/v1/spend twice, once per month, and sums the rows, except for calls: a call that fell back
+// is on two vendors' rows, so the count comes from the total.
 import { type ReactNode, useRef, useState } from 'react';
 import type { SpendReport } from '../../api/types';
 import { count, dateShort, delta, money, moneyShort, percent } from '../../lib/format';
@@ -21,16 +21,18 @@ import {
   callsLink, dailyCost, isoMidnight, type KeyTotal, type Month, monthOf, nextMonth, previousMonth, type Row, sameDays, totalsByKey,
 } from './data';
 
-type By = 'group' | 'operation' | 'model' | 'vendor' | 'tenant' | 'variant';
+type By = 'group' | 'operation' | 'model' | 'vendor' | 'tenant' | 'caller' | 'variant';
 const BY: { value: By; label: string }[] = [
   { value: 'group', label: 'Group' },
   { value: 'operation', label: 'Operation' },
   { value: 'model', label: 'Model' },
   { value: 'vendor', label: 'Vendor' },
   { value: 'tenant', label: 'Tenant' },
+  { value: 'caller', label: 'Caller' },
   { value: 'variant', label: 'Variant' },
 ];
-// A key opens its calls only when the calls screen filters by its dimension: variant is not one of them.
+// A key opens its calls only when the calls screen filters by its dimension: variant and caller are not
+// among them.
 const opens = (b: By) => CALL_FACETS.some((f) => f.key === b);
 const FACETS: Facet[] = [
   { key: 'group', label: 'group' },
@@ -258,7 +260,7 @@ function View({ month, prevMonth, isCurrent, now, by, segBy, selected, filters, 
       <Card>
         <CardHeader title="Breakdown">
           {phone ? (
-            // Six options do not fit a phone's width as a pill: there the picker is a select.
+            // Seven options do not fit a phone's width as a pill: there the picker is a select.
             <select className="input" aria-label="Break down by" value={segBy} onChange={(e) => onBy(e.target.value as By)}>
               {BY.map((b) => <option key={b.value} value={b.value}>{b.label}</option>)}
             </select>

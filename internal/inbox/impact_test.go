@@ -139,25 +139,223 @@ func TestImpactWithoutCatalog(t *testing.T) {
 	items := []core.InboxItem{{ID: "price_drift:fake-a/small-1:1", Kind: core.InboxPriceDrift, Model: "small-1", Vendor: "fake-a", Touches: []core.InboxRef{}}}
 	impactEnricher(d)(context.Background(), "demo", items)
 	if it := items[0]; it.Impact == nil || it.Impact.Operations != 2 || it.Impact.NewCostUSD7d != nil ||
-		!slices.Equal(it.Touches, []core.InboxRef{{Kind: "operation", Name: "support.classify"}, {Kind: "operation", Name: "support.reply"}}) {
+		!slices.Equal(it.Touches, []core.InboxRef{{Kind: "operation", Name: "support.classify"}, {Kind: "operation", Name: "support.reply"},
+			{Kind: "override", Name: "pin-t1"}}) {
 		t.Fatalf("item %+v, impact %+v", it, it.Impact)
 	}
 }
 
-// impactFailingStore fails every usage read.
-type impactFailingStore struct{ core.Store }
+func TestImpactTouchesWhereUsed(t *testing.T) {
+	d := newImpactDeps(t, true)
+	ctx := context.Background()
+	for _, o := range []struct {
+		kind       core.Kind
+		name, spec string
+	}{
+		{core.KindRubric, "tone", `{"criteria":[{"name":"tone","question":"Is the reply polite?",
+			"choices":[{"key":"yes","score":1},{"key":"no","score":0}],"weight":1}]}`},
+		{core.KindJudge, "tone-check", `{"rubric":"tone","kind":"classify","model":"small-1"}`},
+		{core.KindBudget, "small-cap", `{"match":{"model":["small-1"]},"limit":10}`},
+	} {
+		if _, _, err := d.Store.Put(ctx, core.PutObject{Project: "demo", Kind: o.kind, Name: o.name, Spec: json.RawMessage(o.spec),
+			Reason: "test", Actor: "admin", ActorKind: "key"}); err != nil {
+			t.Fatalf("put %s %s: %v", o.kind, o.name, err)
+		}
+	}
+	items := []core.InboxItem{
+		{ID: "price_change:t-1", Kind: core.InboxPriceChange, Model: "small-1", Vendor: "fake-a",
+			PriceAfter: &core.Price{Input: 1, Output: 4}, Touches: []core.InboxRef{}},
+		// A vendor item keeps its own touch and gains the models that route to the vendor.
+		{ID: "vendor_key:fake-b:1", Kind: core.InboxVendorKey, Subject: core.InboxRef{Kind: "vendor", Name: "fake-b"}, Vendor: "fake-b",
+			Touches: []core.InboxRef{{Kind: "vendor", Name: "fake-b"}}},
+	}
+	impactEnricher(d)(ctx, "demo", items)
+
+	want := []core.InboxRef{
+		{Kind: "budget", Name: "small-cap"},
+		{Kind: "judge", Name: "tone-check"},
+		{Kind: "operation", Name: "support.classify"},
+		{Kind: "operation", Name: "support.reply"},
+		{Kind: "override", Name: "pin-t1"},
+	}
+	if !slices.Equal(items[0].Touches, want) {
+		t.Fatalf("price touches %+v, want %+v", items[0].Touches, want)
+	}
+	// The operation count is still the operations that run small-1, not every reference.
+	if imp := items[0].Impact; imp == nil || imp.Operations != 2 {
+		t.Fatalf("impact %+v, want 2 operations", imp)
+	}
+	if !slices.Equal(items[1].Touches, []core.InboxRef{{Kind: "model", Name: "small-1"}, {Kind: "vendor", Name: "fake-b"}}) || items[1].Impact != nil {
+		t.Fatalf("vendor item %+v", items[1])
+	}
+}
+
+// TestImpactTouchesOncePerObject pins that a rate limit naming the model is a touch, and that an object shows once
+// however many of its fields name the model and whether or not the collector already named it.
+func TestImpactTouchesOncePerObject(t *testing.T) {
+	d := newImpactDeps(t, true)
+	ctx := context.Background()
+	for _, o := range []struct {
+		kind       core.Kind
+		name, spec string
+	}{
+		{core.KindRateLimit, "small-rpm", `{"match":{"model":["small-1"]},"rpm":60}`},
+		{core.KindGroup, "support", `{"settings":{"model":"small-1"}}`},
+		// support.reply names small-1 twice: its model and its budget model.
+		{core.KindOperation, "support.reply", `{"group":"support","type":"chat","settings":{"model":"small-1"},"budget_model":"small-1"}`},
+	} {
+		if _, _, err := d.Store.Put(ctx, core.PutObject{Project: "demo", Kind: o.kind, Name: o.name, Spec: json.RawMessage(o.spec),
+			Reason: "test", Actor: "admin", ActorKind: "key"}); err != nil {
+			t.Fatalf("put %s %s: %v", o.kind, o.name, err)
+		}
+	}
+	items := []core.InboxItem{{ID: "retiring:small-1:2027-01-10", Kind: core.InboxRetiring, Model: "small-1",
+		Touches: []core.InboxRef{{Kind: "vendor", Name: "fake-a"}, {Kind: "operation", Name: "support.reply"}}}}
+	impactEnricher(d)(ctx, "demo", items)
+
+	want := []core.InboxRef{
+		{Kind: "group", Name: "support"},
+		{Kind: "operation", Name: "support.classify"},
+		{Kind: "operation", Name: "support.reply"},
+		{Kind: "override", Name: "pin-t1"},
+		{Kind: "rate_limit", Name: "small-rpm"},
+		{Kind: "vendor", Name: "fake-a"},
+	}
+	if !slices.Equal(items[0].Touches, want) {
+		t.Fatalf("touches %+v, want %+v", items[0].Touches, want)
+	}
+	if imp := items[0].Impact; imp == nil || imp.Operations != 2 {
+		t.Fatalf("impact %+v, want 2 operations", imp)
+	}
+}
+
+// impactCountingStore counts the object lists, which only where-used reads.
+type impactCountingStore struct {
+	core.Store
+	lists *int
+}
+
+func (s impactCountingStore) ListObjects(ctx context.Context, project string, kind core.Kind) ([]core.Object, error) {
+	*s.lists++
+	return s.Store.ListObjects(ctx, project, kind)
+}
+
+// TestImpactTouchesReadOnce pins that where-used is read once per page and only for a page that has an item about a
+// model or a vendor; that an item about neither keeps its touches as they are, order included; and that the
+// collector's slice, which the service's cache shares, is not reordered in place.
+func TestImpactTouchesReadOnce(t *testing.T) {
+	d := newImpactDeps(t, true)
+	ctx := context.Background()
+	lists := 0
+	d.Store = impactCountingStore{Store: d.Store, lists: &lists}
+
+	alertTouches := []core.InboxRef{{Kind: "operation", Name: "support.reply"}, {Kind: "alert", Name: "slow"}}
+	items := []core.InboxItem{
+		{ID: "alert:slow:1", Kind: core.InboxAlert, Subject: core.InboxRef{Kind: "alert", Name: "slow"}, Touches: alertTouches},
+		{ID: "budget:team-a:h:1", Kind: core.InboxBudget, Subject: core.InboxRef{Kind: "budget", Name: "team-a"},
+			Touches: []core.InboxRef{{Kind: "budget", Name: "team-a"}}},
+	}
+	impactEnricher(d)(ctx, "demo", items)
+	if lists != 0 {
+		t.Fatalf("a page with no model or vendor item listed objects %d times, want 0", lists)
+	}
+	if !slices.Equal(items[0].Touches, []core.InboxRef{{Kind: "operation", Name: "support.reply"}, {Kind: "alert", Name: "slow"}}) ||
+		!slices.Equal(items[1].Touches, []core.InboxRef{{Kind: "budget", Name: "team-a"}}) || items[0].Impact != nil || items[1].Impact != nil {
+		t.Fatalf("items about neither a model nor a vendor changed: %+v", items)
+	}
+
+	// Room to grow, so an append or a sort in place would show in it.
+	cached := append(make([]core.InboxRef, 0, 16), core.InboxRef{Kind: "vendor", Name: "fake-a"}, core.InboxRef{Kind: "operation", Name: "support.reply"})
+	items = []core.InboxItem{
+		{ID: "price_drift:fake-a/small-1:1", Kind: core.InboxPriceDrift, Model: "small-1", Vendor: "fake-a", Touches: cached},
+		{ID: "price_drift:fake-b/small-1:1", Kind: core.InboxPriceDrift, Model: "small-1", Vendor: "fake-b", Touches: []core.InboxRef{}},
+		{ID: "retiring:large-1:2027-01-10", Kind: core.InboxRetiring, Model: "large-1", Touches: []core.InboxRef{}},
+		{ID: "vendor_key:fake-b:1", Kind: core.InboxVendorKey, Subject: core.InboxRef{Kind: "vendor", Name: "fake-b"}, Vendor: "fake-b",
+			Touches: []core.InboxRef{{Kind: "vendor", Name: "fake-b"}}},
+	}
+	impactEnricher(d)(ctx, "demo", items)
+	if lists != len(core.AllKinds) {
+		t.Fatalf("a page of four items listed objects %d times, want %d (one read of every kind)", lists, len(core.AllKinds))
+	}
+	if !slices.Equal(cached, []core.InboxRef{{Kind: "vendor", Name: "fake-a"}, {Kind: "operation", Name: "support.reply"}}) {
+		t.Fatalf("the collector's touches were changed in place: %+v", cached)
+	}
+	if !slices.Equal(items[2].Touches, []core.InboxRef{{Kind: "operation", Name: "agents.plan"}}) {
+		t.Fatalf("large-1 touches %+v", items[2].Touches)
+	}
+}
+
+// impactFailingStore fails every usage read and, with objects set, every object list.
+type impactFailingStore struct {
+	core.Store
+	objects bool
+}
 
 func (impactFailingStore) UsageSums(context.Context, core.UsageQuery) ([]core.UsageSum, error) {
 	return nil, errors.New("the ledger is away")
 }
 
+func (s impactFailingStore) ListObjects(ctx context.Context, project string, kind core.Kind) ([]core.Object, error) {
+	if s.objects {
+		return nil, errors.New("the registry is away")
+	}
+	return s.Store.ListObjects(ctx, project, kind)
+}
+
+// impactNoSnapshotStore fails every snapshot load.
+type impactNoSnapshotStore struct{ core.Store }
+
+func (impactNoSnapshotStore) LoadSnapshot(context.Context, string) (*core.Snapshot, error) {
+	return nil, errors.New("the registry is away")
+}
+
 func TestImpactReadFails(t *testing.T) {
 	d := newImpactDeps(t, true)
-	d.Store = impactFailingStore{d.Store}
+	st := d.Store
+	// The usage read fails: no impact, and the touches still name what uses the model.
+	d.Store = impactFailingStore{Store: st}
 	items := []core.InboxItem{{ID: "price_drift:fake-a/small-1:1", Kind: core.InboxPriceDrift, Model: "small-1", Vendor: "fake-a", Touches: []core.InboxRef{}}}
 	impactEnricher(d)(context.Background(), "demo", items)
-	if it := items[0]; it.Impact != nil || len(it.Touches) != 0 {
-		t.Fatalf("a failed read left impact %+v, touches %+v", it.Impact, it.Touches)
+	want := []core.InboxRef{{Kind: "operation", Name: "support.classify"}, {Kind: "operation", Name: "support.reply"}, {Kind: "override", Name: "pin-t1"}}
+	if it := items[0]; it.Impact != nil || !slices.Equal(it.Touches, want) {
+		t.Fatalf("a failed usage read left impact %+v, touches %+v, want touches %+v", it.Impact, it.Touches, want)
+	}
+
+	// Where-used fails too: the touches are the item's own and the operations that run the model.
+	d.Store = impactFailingStore{Store: st, objects: true}
+	items = []core.InboxItem{
+		{ID: "price_drift:fake-a/small-1:1", Kind: core.InboxPriceDrift, Model: "small-1", Vendor: "fake-a",
+			Touches: []core.InboxRef{{Kind: "vendor", Name: "fake-a"}}},
+		{ID: "vendor_key:fake-b:1", Kind: core.InboxVendorKey, Subject: core.InboxRef{Kind: "vendor", Name: "fake-b"}, Vendor: "fake-b",
+			Touches: []core.InboxRef{{Kind: "vendor", Name: "fake-b"}}},
+	}
+	impactEnricher(d)(context.Background(), "demo", items)
+	want = []core.InboxRef{{Kind: "operation", Name: "support.classify"}, {Kind: "operation", Name: "support.reply"}, {Kind: "vendor", Name: "fake-a"}}
+	if !slices.Equal(items[0].Touches, want) {
+		t.Fatalf("model item touches %+v, want %+v", items[0].Touches, want)
+	}
+	if !slices.Equal(items[1].Touches, []core.InboxRef{{Kind: "vendor", Name: "fake-b"}}) {
+		t.Fatalf("vendor item touches %+v, want its own", items[1].Touches)
+	}
+
+	// The registry snapshot fails: no item gets an impact, and every item still gets where-used's touches.
+	d.Store = st
+	d.Registry = registry.New(impactNoSnapshotStore{st}, time.Minute, slog.New(slog.DiscardHandler))
+	if _, err := d.Registry.Snapshot("demo"); err == nil {
+		t.Fatal("the snapshot of a registry that cannot load did not fail")
+	}
+	items = []core.InboxItem{
+		{ID: "price_drift:fake-a/small-1:1", Kind: core.InboxPriceDrift, Model: "small-1", Vendor: "fake-a", Touches: []core.InboxRef{}},
+		{ID: "vendor_key:fake-b:1", Kind: core.InboxVendorKey, Subject: core.InboxRef{Kind: "vendor", Name: "fake-b"}, Vendor: "fake-b",
+			Touches: []core.InboxRef{{Kind: "vendor", Name: "fake-b"}}},
+	}
+	impactEnricher(d)(context.Background(), "demo", items)
+	want = []core.InboxRef{{Kind: "operation", Name: "support.classify"}, {Kind: "operation", Name: "support.reply"}, {Kind: "override", Name: "pin-t1"}}
+	if it := items[0]; it.Impact != nil || !slices.Equal(it.Touches, want) {
+		t.Fatalf("no snapshot: impact %+v, touches %+v, want touches %+v", it.Impact, it.Touches, want)
+	}
+	if !slices.Equal(items[1].Touches, []core.InboxRef{{Kind: "model", Name: "small-1"}, {Kind: "vendor", Name: "fake-b"}}) {
+		t.Fatalf("no snapshot: vendor item touches %+v", items[1].Touches)
 	}
 }
 
@@ -194,15 +392,16 @@ func TestImpactResolvesLikeACall(t *testing.T) {
 	if small.Impact == nil || small.Impact.Operations != 2 {
 		t.Fatalf("small-1 impact %+v, want 2 operations (agents.plan through family small, support.reply)", small.Impact)
 	}
-	wantSmall := []core.InboxRef{{Kind: "operation", Name: "agents.plan"}, {Kind: "operation", Name: "support.reply"},
-		{Kind: "operation", Name: "support.classify"}, {Kind: "override", Name: "pin-t1"}, {Kind: "family", Name: "small"}}
+	wantSmall := []core.InboxRef{{Kind: "family", Name: "small"}, {Kind: "operation", Name: "agents.plan"},
+		{Kind: "operation", Name: "support.classify"}, {Kind: "operation", Name: "support.reply"}, {Kind: "override", Name: "pin-t1"}}
 	if !slices.Equal(small.Touches, wantSmall) {
 		t.Fatalf("small-1 touches %+v, want %+v", small.Touches, wantSmall)
 	}
 	if large.Impact == nil || large.Impact.Operations != 1 {
 		t.Fatalf("large-1 impact %+v, want 1 operation (support.classify's stable variant)", large.Impact)
 	}
-	wantLarge := []core.InboxRef{{Kind: "operation", Name: "support.classify"}, {Kind: "variant", Name: "support.classify/b"}}
+	// Variant b names large-1: where-used names the operation that holds it.
+	wantLarge := []core.InboxRef{{Kind: "operation", Name: "support.classify"}}
 	if !slices.Equal(large.Touches, wantLarge) {
 		t.Fatalf("large-1 touches %+v, want %+v", large.Touches, wantLarge)
 	}
