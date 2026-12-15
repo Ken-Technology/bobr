@@ -420,6 +420,7 @@ var coreSchemas = map[string]any{
 	"ScoreDetail": core.ScoreDetail{}, "ScoreGroup": core.ScoreGroup{},
 	"Verdict": core.Verdict{}, "AlertDelivery": core.AlertDelivery{}, "ReportAlert": core.ReportAlert{},
 	"ReplaySummary": core.ReplaySummary{}, "Report": core.Report{}, "ReportPoint": core.ReportPoint{},
+	"ExperimentResult": core.ExperimentResult{}, "ArmSent": core.ArmSent{},
 	"ExperimentSummary": core.ExperimentSummary{}, "ExperimentDetail": core.ExperimentDetail{},
 	"PlanCounts": core.PlanCounts{}, "Plan": core.Plan{},
 	"ABArchiveImportResult": core.ABArchiveResult{}, "ABArchiveRowCounts": core.ABArchiveRowCounts{},

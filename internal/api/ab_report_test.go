@@ -124,7 +124,8 @@ func TestGetExperimentReport(t *testing.T) {
 	}
 	out := srv.MustCLI(t, "ab", "report", "draft-concise", "--phase", "1")
 	t.Logf("bobr ab report draft-concise --phase 1:\n%s", out)
-	if !strings.HasPrefix(out, "draft-concise phase 1 of 1, running: split too_few, verdict ") || !strings.Contains(out, "\ncost_per_call: default ") {
+	if !strings.HasPrefix(out, "result: ") || !strings.Contains(out, "\ndraft-concise phase 1 of 1, running: split too_few, verdict ") ||
+		!strings.Contains(out, "\ndefault sent: ") || !strings.Contains(out, "\ncost_per_call: default ") {
 		t.Fatalf("bobr ab report:\n%s", out)
 	}
 }
@@ -145,10 +146,10 @@ func (timeoutStore) ArmSums(context.Context, string, core.SumsQuery) ([]core.Arm
 	return nil, fmt.Errorf("%w: experiment draft-concise", core.ErrReportTimeout)
 }
 
-// modelsTimeoutStore answers the models query with the report timeout.
-type modelsTimeoutStore struct{ core.Store }
+// sentTimeoutStore answers what the arms sent with the report timeout.
+type sentTimeoutStore struct{ core.Store }
 
-func (modelsTimeoutStore) ArmModels(context.Context, string, core.SumsQuery) (map[string]map[string]int64, error) {
+func (sentTimeoutStore) ArmSent(context.Context, string, core.SumsQuery) (map[string][]core.ArmSent, error) {
 	return nil, fmt.Errorf("%w: experiment draft-concise", core.ErrReportTimeout)
 }
 
@@ -166,7 +167,7 @@ func TestGetExperimentReportTimeout(t *testing.T) {
 		wrap func(core.Store) core.Store
 	}{
 		{"sums", func(s core.Store) core.Store { return timeoutStore{s} }},
-		{"models", func(s core.Store) core.Store { return modelsTimeoutStore{s} }},
+		{"sent", func(s core.Store) core.Store { return sentTimeoutStore{s} }},
 		{"sample", func(s core.Store) core.Store { return sampleTimeoutStore{s} }},
 	} {
 		t.Run(tc.read, func(t *testing.T) {
@@ -296,5 +297,76 @@ func TestReportStoredAndFresh(t *testing.T) {
 	if later := getReport(t, srv, "?phase=1"); !later.ComputedAt.Equal(final.ComputedAt) || later.Phases != 3 || later.State != core.ExperimentStopped {
 		t.Fatalf("phase 1 after a third phase and a stop: computed at %s, phases %d, state %s; want the stored report, 3, stopped",
 			later.ComputedAt, later.Phases, later.State)
+	}
+}
+
+// TestReportResultAndSent: every read answers the report's result, stored or computed, and the store never keeps
+// it; each arm says what its calls sent; a report stored before arms said so still answers a result, and no sent.
+func TestReportResultAndSent(t *testing.T) {
+	ctx := context.Background()
+	srv := reportSlice(t, noReportJob(nil))
+	reportCalls(t, srv, 8)
+
+	first := getReport(t, srv, "")
+	if first.Result == nil || first.Result.Status != first.Verdict.Status || first.Result.Control != "default" || first.Result.Sentence == "" {
+		t.Fatalf("result = %+v, want the verdict's status, control default and a sentence", first.Result)
+	}
+	for _, a := range first.Arms {
+		var calls int64
+		for _, s := range a.Sent {
+			if s.Model != "small-1" || s.Prompt != "" {
+				t.Errorf("%s sent %+v, want small-1 and no prompt", a.Variant, s)
+			}
+			calls += s.Calls
+		}
+		if calls != a.Calls || a.Models["small-1"] != a.Calls {
+			t.Errorf("%s: sent %+v, models %v, calls %d; want every call under small-1", a.Variant, a.Sent, a.Models, a.Calls)
+		}
+	}
+
+	// The stored report keeps what each arm sent, never the result, even when one is handed to the store.
+	stored, err := srv.Store.LatestReport(ctx, "demo", "draft-concise", 1)
+	if err != nil || stored.Result != nil || len(stored.Arms) == 0 || len(stored.Arms[0].Sent) == 0 {
+		t.Fatalf("stored: %v, result %+v, arms %+v; want no result and each arm's sent", err, stored.Result, stored.Arms)
+	}
+	for i := range stored.Arms {
+		stored.Arms[i].Sent = nil // as a report stored before arms said what they sent
+	}
+	stored.Result = &core.ExperimentResult{Status: core.StatusBetter, Control: "default", Sentence: "old words"}
+	stored.ComputedAt = stored.ComputedAt.Add(time.Second)
+	if err := srv.Store.SaveReport(ctx, "demo", stored); err != nil {
+		t.Fatal(err)
+	}
+	if again, err := srv.Store.LatestReport(ctx, "demo", "draft-concise", 1); err != nil || again.Result != nil {
+		t.Fatalf("after saving a report with a result: %v, result %+v; want none stored", err, again.Result)
+	}
+	old := getReport(t, srv, "")
+	if !old.ComputedAt.Equal(stored.ComputedAt) || old.Result == nil || old.Result.Sentence != first.Result.Sentence || len(old.Arms[0].Sent) != 0 {
+		t.Fatalf("the older stored report: computed at %s, result %+v, arms %+v; want it with its result worked out now and no sent",
+			old.ComputedAt, old.Result, old.Arms)
+	}
+	if fresh := getReport(t, srv, "?fresh=true"); fresh.Result == nil || len(fresh.Arms[0].Sent) == 0 {
+		t.Fatalf("fresh: result %+v, arms %+v; want both", fresh.Result, fresh.Arms)
+	}
+}
+
+// TestResultOnlyOnTheReportRoute: only the report route answers the result. The experiment list keeps its row
+// (the stored report's verdict and primary) and the experiment its phases and events, with no result in either.
+func TestResultOnlyOnTheReportRoute(t *testing.T) {
+	srv := reportSlice(t, noReportJob(nil))
+	reportCalls(t, srv, 8)
+	rep := getReport(t, srv, "") // stores the report
+	if rep.Result == nil {
+		t.Fatal("the report route answered no result")
+	}
+	for _, path := range []string{"/admin/v1/experiments", "/admin/v1/experiments/draft-concise"} {
+		resp, body := srv.Do(t, "GET", path, "")
+		if resp.StatusCode != http.StatusOK || strings.Contains(string(body), `"result"`) || strings.Contains(string(body), `"sent"`) {
+			t.Errorf("%s: %d %s; want no result and no sent", path, resp.StatusCode, body)
+		}
+	}
+	list := listBody(t, srv, "")
+	if len(list) != 1 || list[0].Verdict == nil || list[0].Verdict.Status != rep.Verdict.Status || list[0].Primary == nil {
+		t.Errorf("list %+v, want draft-concise with the stored report's verdict %s and primary", list, rep.Verdict.Status)
 	}
 }

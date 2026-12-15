@@ -15604,6 +15604,11 @@ components:
           additionalProperties:
             type: integer
             format: int64
+        sent:
+          type: array
+          description: The arm's calls grouped by what they sent, most calls first. Absent on a report stored before it was recorded.
+          items:
+            $ref: "#/components/schemas/ArmSent"
         extra_cost_per_day_usd:
           type: number
           description: Treatments only.
@@ -15911,6 +15916,8 @@ components:
             $ref: "#/components/schemas/GuardrailResult"
         verdict:
           $ref: "#/components/schemas/Verdict"
+        result:
+          $ref: "#/components/schemas/ExperimentResult"
         events:
           type: array
           items:
@@ -15921,6 +15928,74 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ReportAlert"
+    ExperimentResult:
+      type: object
+      description: |
+        A report's result in one sentence, with the numbers the sentence reads - the verdict's status, the arm it
+        is about and that arm's change against the control. Worked out at every read of the report, so a stored
+        report has one too; it is never stored.
+      required: [status, control, sentence]
+      properties:
+        status:
+          type: string
+          description: The verdict's status.
+          enum:
+            - untrustworthy
+            - guardrail
+            - better
+            - worse
+            - equivalent
+            - undecided
+            - no_control
+        winner:
+          type: string
+        control:
+          type: string
+        arm:
+          type: string
+          description: The treatment the sentence is about - the winner, else the first treatment on the primary metric, or the arm of a broken guardrail.
+        metric:
+          type: string
+          description: The primary metric, or the broken guardrail's metric.
+        change:
+          type: number
+          description: The arm's value minus the control's.
+        low:
+          type: number
+        high:
+          type: number
+        relative:
+          type: number
+          description: The arm's value over the control's, minus 1.
+        relative_low:
+          type: number
+        relative_high:
+          type: number
+        units_needed:
+          type: integer
+          format: int64
+          description: The units per arm that would settle an undecided arm.
+        sentence:
+          type: string
+          description: The result in words, as the CLI prints it first.
+    ArmSent:
+      type: object
+      description: One group of an arm's calls by what they sent - the model, thinking level and prompt version of each call's last attempt.
+      required: [model, calls]
+      properties:
+        model:
+          type: string
+        thinking:
+          $ref: "#/components/schemas/ThinkingLevel"
+        prompt:
+          type: string
+        prompt_version:
+          type: integer
+          format: int64
+          description: 0 for a draft.
+        calls:
+          type: integer
+          format: int64
     ReportPoint:
       type: object
       description: One hour's stored value of one metric.

@@ -7909,6 +7909,8 @@ export interface components {
             models?: {
                 [key: string]: number;
             };
+            /** @description The arm's calls grouped by what they sent, most calls first. Absent on a report stored before it was recorded. */
+            sent?: components["schemas"]["ArmSent"][];
             /** @description Treatments only. */
             extra_cost_per_day_usd?: number;
         };
@@ -8070,9 +8072,56 @@ export interface components {
             metrics: components["schemas"]["MetricResult"][];
             guardrails?: components["schemas"]["GuardrailResult"][];
             verdict: components["schemas"]["Verdict"];
+            result?: components["schemas"]["ExperimentResult"];
             events?: components["schemas"]["PhaseEvent"][];
             replay?: components["schemas"]["ReplaySummary"];
             alerts?: components["schemas"]["ReportAlert"][];
+        };
+        /**
+         * @description A report's result in one sentence, with the numbers the sentence reads - the verdict's status, the arm it
+         *     is about and that arm's change against the control. Worked out at every read of the report, so a stored
+         *     report has one too; it is never stored.
+         */
+        ExperimentResult: {
+            /**
+             * @description The verdict's status.
+             * @enum {string}
+             */
+            status: "untrustworthy" | "guardrail" | "better" | "worse" | "equivalent" | "undecided" | "no_control";
+            winner?: string;
+            control: string;
+            /** @description The treatment the sentence is about - the winner, else the first treatment on the primary metric, or the arm of a broken guardrail. */
+            arm?: string;
+            /** @description The primary metric, or the broken guardrail's metric. */
+            metric?: string;
+            /** @description The arm's value minus the control's. */
+            change?: number;
+            low?: number;
+            high?: number;
+            /** @description The arm's value over the control's, minus 1. */
+            relative?: number;
+            relative_low?: number;
+            relative_high?: number;
+            /**
+             * Format: int64
+             * @description The units per arm that would settle an undecided arm.
+             */
+            units_needed?: number;
+            /** @description The result in words, as the CLI prints it first. */
+            sentence: string;
+        };
+        /** @description One group of an arm's calls by what they sent - the model, thinking level and prompt version of each call's last attempt. */
+        ArmSent: {
+            model: string;
+            thinking?: components["schemas"]["ThinkingLevel"];
+            prompt?: string;
+            /**
+             * Format: int64
+             * @description 0 for a draft.
+             */
+            prompt_version?: number;
+            /** Format: int64 */
+            calls: number;
         };
         /** @description One hour's stored value of one metric. */
         ReportPoint: {
