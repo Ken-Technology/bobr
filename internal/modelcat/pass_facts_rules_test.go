@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 )
@@ -560,6 +561,285 @@ func TestFactsPriceSourceOnly(t *testing.T) {
 			}
 			if n := factsNotices(t, e, "price.changed"); len(n) != 0 {
 				t.Errorf("notices %+v, want none", n)
+			}
+		})
+	}
+}
+
+// A price that returns is a new change. The catalog's input for swift-3 at fake-a moves 3 -> 2.4 -> 3 -> 2.4 over
+// four runs. Under auto each move is applied: the model ends billing 2.4, with one auto_applied item per write, each
+// holding its own change id. Under ask nothing is written: the item for the first 2.4 is dismissed by bobr when the
+// catalog goes back to the model's price, and the second 2.4 waits in an item of its own.
+func TestFactsPriceReturns(t *testing.T) {
+	steps := func(t *testing.T, e *dbEnv) {
+		t.Helper()
+		factsPut(t, e, core.KindModel, "swift-3", factsSwift3(factsCatalogPrice))
+		factsRunOK(t, e) // demo-v3: 3, the model's price
+		for _, file := range []string{"demo-v4.yaml", "demo-v3.yaml", "demo-v4.yaml"} {
+			factsFile(t, e, file)
+			factsRunOK(t, e)
+		}
+	}
+	t.Run("auto", func(t *testing.T) {
+		e := factsEnv(t) // auto
+		steps(t, e)
+		m, v := factsModel(t, e, "swift-3")
+		if v != 4 || m.Price.Input != 2.4 || m.Route[0].Vendors[0].Price != nil {
+			t.Fatalf("swift-3 is version %d at input %v, want version 4 at 2.4: each move written", v, m.Price.Input)
+		}
+		changes, err := e.st.ListChanges(context.Background(), "demo", core.KindModel, "swift-3", 0, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		writes := map[int64]bool{}
+		for _, c := range changes {
+			writes[c.ID] = true
+		}
+		items := factsItems(t, e) // newest first
+		slices.Reverse(items)
+		ids, keys := map[int64]bool{}, map[string]bool{}
+		for i, want := range []float64{2.4, 3, 2.4} {
+			if i >= len(items) {
+				t.Fatalf("items %+v, want 3, one per write", items)
+			}
+			it := items[i]
+			if it.State != core.InboxAutoApplied || it.PriceAfter == nil || it.PriceAfter.Input != want || len(it.ChangeIDs) != 1 ||
+				!writes[it.ChangeIDs[0]] || !slices.Equal(it.Actions, []string{core.InboxActUndo}) {
+				t.Errorf("item %d %+v, want auto_applied at %v with one change id of the model's writes and an undo", i, it, want)
+				continue
+			}
+			ids[it.ChangeIDs[0]], keys[it.ID] = true, true
+		}
+		if len(items) != 3 || len(ids) != 3 || len(keys) != 3 {
+			t.Errorf("items %+v, want 3 with 3 keys and 3 change ids", items)
+		}
+		if n := factsNotices(t, e, "price.changed"); len(n) != 3 {
+			t.Errorf("%d price.changed notices, want 3, one per write", len(n))
+		}
+	})
+	t.Run("ask", func(t *testing.T) {
+		e := factsEnv(t)
+		factsRule(t, e, "ask")
+		steps(t, e)
+		if m, v := factsModel(t, e, "swift-3"); v != 1 || m.Price.Input != 3 {
+			t.Fatalf("swift-3 is version %d at input %v, want version 1 at 3: ask writes nothing", v, m.Price.Input)
+		}
+		items := factsItems(t, e) // newest first
+		if len(items) != 2 {
+			t.Fatalf("items %+v, want 2: the first 2.4, dismissed, and the second, open", items)
+		}
+		open, old := items[0], items[1]
+		if open.State != core.InboxOpen || open.PriceAfter == nil || open.PriceAfter.Input != 2.4 || open.PriceBefore == nil ||
+			open.PriceBefore.Input != 3 || !slices.Equal(open.Actions, []string{core.InboxActApplyPrice, core.InboxActDismiss}) ||
+			open.Title != "fake-a lowered the price of swift-3: input $3 -> $2.4 per million tokens." {
+			t.Errorf("the newer item %+v, want open at 2.4", open)
+		}
+		if old.State != core.InboxDismissed || old.ResolvedBy != "" || old.PriceAfter == nil || old.PriceAfter.Input != 2.4 || old.ID == open.ID {
+			t.Errorf("the older item %+v, want the first 2.4, dismissed by bobr, under a key of its own", old)
+		}
+	})
+}
+
+// factsMove moves a stored item as a person would in the inbox, a second after the clock's time.
+func factsMove(t *testing.T, e *dbEnv, key, from, to string) {
+	t.Helper()
+	e.clock.Add(time.Second)
+	if _, err := e.st.MoveInboxItems(context.Background(), core.InboxMove{Project: "demo", Keys: []string{key},
+		From: []string{from}, To: to, By: "ana@example.com", At: e.clock.Now()}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// factsInput2 is demo-v4 with demo-a's swift-3 input at 2.
+func factsInput2(t *testing.T) []byte {
+	t.Helper()
+	return []byte(strings.Replace(string(demoFile(t, "demo-v4.yaml")), "price: {input: 2.4, output: 12}", "price: {input: 2, output: 12}", 1))
+}
+
+// factsAt is swift-3's price at demo-a's input in, as a write from the catalog sets it.
+func factsAt(in string) string {
+	return `{"input":` + in + `,"output":12,"source":"catalog","source_url":"` + factsSourceURL + `","as_of":"` + factsAsOf + `"}`
+}
+
+// A price a person dismissed stays dismissed while nothing is applied, even when the catalog moves off it and back.
+// Once a person applies another price of the model at that vendor, the dismissed price coming back asks again, in an
+// item of its own; the dismissed one stays as it was.
+func TestFactsPriceDismissedReturns(t *testing.T) {
+	e := factsEnv(t)
+	factsRule(t, e, "ask")
+	factsPut(t, e, core.KindModel, "swift-3", factsSwift3(factsCatalogPrice))
+	factsFile(t, e, "demo-v4.yaml")
+	factsRunOK(t, e)
+	first := factsItems(t, e)
+	if len(first) != 1 || first[0].State != core.InboxOpen {
+		t.Fatalf("items %+v, want one open", first)
+	}
+	factsMove(t, e, first[0].ID, core.InboxOpen, core.InboxDismissed)
+	factsFile(t, e, "demo-v3.yaml") // back to 3, the model's price
+	factsRunOK(t, e)
+	factsFile(t, e, "demo-v4.yaml")
+	factsRunOK(t, e)
+	if items := factsItems(t, e); len(items) != 1 || items[0].State != core.InboxDismissed || items[0].ResolvedBy != "ana@example.com" {
+		t.Fatalf("items %+v, want the one, still dismissed by ana: nothing was applied", items)
+	}
+
+	// A person applies 2: the model bills it and its item is applied.
+	factsWriteFile(t, e, factsInput2(t))
+	factsRunOK(t, e)
+	items := factsItems(t, e)
+	if len(items) != 2 || items[0].State != core.InboxOpen || items[0].PriceAfter == nil || items[0].PriceAfter.Input != 2 {
+		t.Fatalf("items %+v, want an open item for 2 first", items)
+	}
+	factsPut(t, e, core.KindModel, "swift-3", factsSwift3(factsAt("2")))
+	factsMove(t, e, items[0].ID, core.InboxOpen, core.InboxApplied)
+
+	factsFile(t, e, "demo-v4.yaml")
+	factsRunOK(t, e)
+	items = factsItems(t, e)
+	if len(items) != 3 {
+		t.Fatalf("items %+v, want 3: 2.4 dismissed, 2 applied and 2.4 again", items)
+	}
+	again := items[0]
+	if again.State != core.InboxOpen || again.ID == first[0].ID || again.PriceBefore == nil || again.PriceBefore.Input != 2 ||
+		again.PriceAfter == nil || again.PriceAfter.Input != 2.4 || again.Title != "fake-a raised the price of swift-3: input $2 -> $2.4 per million tokens." {
+		t.Errorf("the returning price's item %+v, want open, 2 -> 2.4, under a key of its own", again)
+	}
+	if old := items[2]; old.ID != first[0].ID || old.State != core.InboxDismissed || old.ResolvedBy != "ana@example.com" {
+		t.Errorf("the first item %+v, want it as it was, dismissed by ana", old)
+	}
+	if m, _ := factsModel(t, e, "swift-3"); m.Price.Input != 2 {
+		t.Errorf("swift-3 bills %v, want 2 until a person applies 2.4", m.Price.Input)
+	}
+}
+
+// Under auto, a price whose write was undone stays undone while nothing else is applied. Once another price of the
+// model at that vendor is applied, the undone price coming back is applied again, in an item of its own.
+func TestFactsPriceUndoneReturns(t *testing.T) {
+	e := factsEnv(t) // auto
+	factsPut(t, e, core.KindModel, "swift-3", factsSwift3(factsCatalogPrice))
+	factsFile(t, e, "demo-v4.yaml")
+	factsRunOK(t, e)
+	first := factsItems(t, e)
+	if len(first) != 1 || first[0].State != core.InboxAutoApplied {
+		t.Fatalf("items %+v, want one applied automatically", first)
+	}
+	factsPut(t, e, core.KindModel, "swift-3", factsSwift3(factsCatalogPrice)) // the undo: back at 3
+	factsMove(t, e, first[0].ID, core.InboxAutoApplied, core.InboxUndone)
+	factsAgain(t, e, "demo-v4.yaml", 1)
+	if m, _ := factsModel(t, e, "swift-3"); m.Price.Input != 3 || len(factsItems(t, e)) != 1 {
+		t.Fatalf("swift-3 at %v with items %+v, want 3 and the one undone item", m.Price.Input, factsItems(t, e))
+	}
+
+	factsWriteFile(t, e, factsInput2(t))
+	factsRunOK(t, e) // 2 is applied
+	factsFile(t, e, "demo-v4.yaml")
+	factsRunOK(t, e) // 2.4 comes back
+	if m, _ := factsModel(t, e, "swift-3"); m.Price.Input != 2.4 {
+		t.Errorf("swift-3 bills %v, want 2.4 applied again after 2", m.Price.Input)
+	}
+	items := factsItems(t, e)
+	if len(items) != 3 || items[0].State != core.InboxAutoApplied || items[0].PriceAfter == nil || items[0].PriceAfter.Input != 2.4 ||
+		items[0].ID == first[0].ID || len(items[0].ChangeIDs) != 1 || items[1].State != core.InboxAutoApplied ||
+		items[2].ID != first[0].ID || items[2].State != core.InboxUndone {
+		t.Errorf("items %+v, want 2.4 applied under a new key, 2 applied, and the first 2.4 still undone", items)
+	}
+}
+
+// Under auto, the price applied last is not applied again on its own: when the bill moved off it outside the inbox
+// (a revert of the write), the same price read again changes nothing until another price is applied.
+func TestFactsPriceAppliedLastStays(t *testing.T) {
+	e := factsEnv(t) // auto
+	factsPut(t, e, core.KindModel, "swift-3", factsSwift3(factsCatalogPrice))
+	factsFile(t, e, "demo-v4.yaml")
+	factsRunOK(t, e)
+	factsPut(t, e, core.KindModel, "swift-3", factsSwift3(factsCatalogPrice)) // a revert: back at 3, the item untouched
+	_, reverted := factsModel(t, e, "swift-3")
+	factsAgain(t, e, "demo-v4.yaml", 1)
+	if m, v := factsModel(t, e, "swift-3"); v != reverted || m.Price.Input != 3 {
+		t.Errorf("swift-3 version %d at %v, want version %d at 3: the price applied last is not applied again", v, m.Price.Input, reverted)
+	}
+	if items := factsItems(t, e); len(items) != 1 || items[0].State != core.InboxAutoApplied {
+		t.Errorf("items %+v, want the one, still applied automatically", items)
+	}
+}
+
+// Keys stored before a price could come back keep working. factsOldKey is the key such a build stored for demo-a's
+// swift-3 at 2.4: the same amounts read again, with nothing applied since the item was stored or last moved, store
+// and apply nothing more, whatever the item's state, so a deploy neither applies nor opens a stored price again. A
+// price applied after the item makes the price coming back a new change, as for any key.
+func TestFactsPriceOldKeys(t *testing.T) {
+	const factsOldKey = "price_change:swift-3:fake-a:472ae117f3d5"
+	if k := factsPriceKey("swift-3", "fake-a", core.Price{Input: 2.4, Output: 12, Source: "catalog"}); k != factsOldKey {
+		t.Fatalf("the first key of 2.4 is %q, want the stored %q", k, factsOldKey)
+	}
+	for _, c := range []struct {
+		name, rule, state string
+		later             bool // 2.7 was applied after the item last moved, not before
+		want              bool // 2.4 is a new change
+	}{
+		{"waiting", "auto", core.InboxOpen, false, false},
+		{"dismissed", "auto", core.InboxDismissed, false, false},
+		{"dismissed ask", "ask", core.InboxDismissed, false, false},
+		{"undone", "auto", core.InboxUndone, false, false},
+		{"applied last", "auto", core.InboxAutoApplied, false, false},
+		{"dismissed then 2.7 applied", "auto", core.InboxDismissed, true, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e := factsEnv(t) // auto
+			ctx := context.Background()
+			if c.rule != core.UpstreamAuto {
+				factsRule(t, e, c.rule)
+			}
+			factsPut(t, e, core.KindModel, "swift-3", factsSwift3(factsCatalogPrice))
+			start := e.clock.Now()
+			item := func(key string, in float64, state string, at time.Time) {
+				t.Helper()
+				it := core.InboxItem{ID: key, Kind: core.InboxPriceChange, State: state, Title: "fake-a changed the price of swift-3.",
+					Subject: core.InboxRef{Kind: "model", Name: "swift-3"}, Vendor: "fake-a", Model: "swift-3", VendorModel: "swift-3",
+					PriceBefore: &core.Price{Input: 3, Output: 12}, PriceAfter: &core.Price{Input: in, Output: 12}, CreatedAt: at}
+				if _, _, err := e.st.AddInboxItem(ctx, "demo", it); err != nil {
+					t.Fatal(err)
+				}
+			}
+			applied := func(at time.Time) { item("price_change:swift-3:fake-a:0123456789ab", 2.7, core.InboxAutoApplied, at) }
+			if !c.later {
+				applied(start.Add(-3 * time.Hour))
+			}
+			switch c.state {
+			case core.InboxOpen, core.InboxAutoApplied:
+				item(factsOldKey, 2.4, c.state, start.Add(-2*time.Hour))
+			default:
+				from := core.InboxOpen
+				if c.state == core.InboxUndone {
+					from = core.InboxAutoApplied
+				}
+				item(factsOldKey, 2.4, from, start.Add(-2*time.Hour))
+				if _, err := e.st.MoveInboxItems(ctx, core.InboxMove{Project: "demo", Keys: []string{factsOldKey}, From: []string{from},
+					To: c.state, By: "ana@example.com", At: start.Add(-time.Hour)}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if c.later {
+				applied(start.Add(-30 * time.Minute))
+			}
+			factsFile(t, e, "demo-v4.yaml")
+			factsRunOK(t, e)
+
+			m, v := factsModel(t, e, "swift-3")
+			items := factsItems(t, e)
+			old := slices.IndexFunc(items, func(it core.InboxItem) bool { return it.ID == factsOldKey })
+			if old < 0 || items[old].State != c.state {
+				t.Fatalf("items %+v, want the stored item still %s", items, c.state)
+			}
+			if !c.want {
+				if v != 1 || m.Price.Input != 3 || len(items) != 2 {
+					t.Errorf("swift-3 version %d at %v, items %+v: want version 1 at 3 and nothing stored", v, m.Price.Input, items)
+				}
+				return
+			}
+			if v != 2 || m.Price.Input != 2.4 || len(items) != 3 || items[0].ID == factsOldKey || items[0].State != core.InboxAutoApplied ||
+				!strings.HasPrefix(items[0].ID, "price_change:swift-3:fake-a:") || len(items[0].ID) != len(factsOldKey) {
+				t.Errorf("swift-3 version %d at %v, items %+v: want 2.4 applied under a new key of the same shape", v, m.Price.Input, items)
 			}
 		})
 	}

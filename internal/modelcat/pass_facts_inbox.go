@@ -20,11 +20,15 @@ import (
 // The facts pass's price changes, by the upstream rule of each route entry's vendor (core.UpstreamRule, kind
 // price_change): auto writes the new price and stores an auto_applied inbox item with the write's change id, ask
 // stores an open item and writes nothing, ignore does nothing. A price a person set (no source, or manual) is never
-// written: when its offer's price changed in the run, it asks, whatever the rule. An item's key holds the new price's
-// fingerprint, so a key already stored (applied, undone, dismissed or waiting) is never applied or opened again.
+// written: when its offer's price changed in the run, it asks, whatever the rule. Each time a price comes, it is one
+// stored item under a key of its own (priceKey): read again while that item holds it, the price stores and applies
+// nothing more; once the item no longer holds it, the price coming back is a new change.
 
 // factsHistoryMax is the most catalog changes the pass reads of one run, the most History answers.
 const factsHistoryMax = 5000
+
+// factsPairMax is the most price items of one model at one vendor priceKey reads, the most ListInboxItems answers.
+const factsPairMax = 1000
 
 // factsTracked reports whether a price follows an upstream rule: one the catalog or a listing set, or a carried one
 // (copied from another model, not confirmed), which a catalog's price confirms. No source or manual is a person's.
@@ -64,14 +68,76 @@ func factsBillsAt(p core.Price, field string, v float64) float64 {
 	return 0
 }
 
-// factsPriceKey is the inbox key of a new price for a model at a vendor:
+// factsPriceKey is the inbox key of a new price for a model at a vendor, the first time it comes:
 // price_change:<model>:<vendor>:<first 12 hex of the sha256 of the price's JSON>. Who set the price and where and when
-// it was read (source, source_url, as_of) are left out, so the same amounts read again are the same key.
+// it was read (source, source_url, as_of) are left out, so the same amounts read again are the same key. Every key
+// stored before a price could come back has this shape.
 func factsPriceKey(model, vendor string, p core.Price) string {
+	return factsPriceKeyAt(model, vendor, p, 0)
+}
+
+// factsPriceKeyAt is the key of the price the n-th time it comes back, in factsPriceKey's shape: for n > 0 the sha256
+// is of the price's JSON followed by "#<n>". n 0 is factsPriceKey.
+func factsPriceKeyAt(model, vendor string, p core.Price, n int) string {
 	p.Source, p.SourceURL, p.AsOf = "", "", ""
 	raw, _ := json.Marshal(p) // a Price always marshals
+	if n > 0 {
+		raw = fmt.Appendf(raw, "#%d", n)
+	}
 	sum := sha256.Sum256(raw)
 	return core.InboxPriceChange + ":" + model + ":" + vendor + ":" + hex.EncodeToString(sum[:])[:12]
+}
+
+// priceKey is the key of p, a new price for model at vendor, and whether a stored item holds it already (held): then
+// nothing more is stored or applied for it, and an open one stays open. It reads the price items of model at vendor,
+// once per new price, and finds the latest stored time p came (factsPriceKeyAt 0, 1, ...): none, and the key is
+// factsPriceKey; one whose item holds it (factsHolds), and the key is that item's; else the next, a new change.
+func (f *factsRun) priceKey(ctx context.Context, model, vendor string, p core.Price) (string, bool, error) {
+	items, err := f.s.store.ListInboxItems(ctx, core.InboxQuery{Project: f.project, Kinds: []string{core.InboxPriceChange},
+		Model: model, Vendor: vendor, Limit: factsPairMax})
+	if err != nil {
+		return "", false, err
+	}
+	if len(items) == factsPairMax {
+		f.s.log.Warn("catalog facts read only the latest price items of a model at a vendor: an older price may come back as new",
+			"project", f.project, "model", model, "vendor", vendor, "items", factsPairMax)
+	}
+	byKey := make(map[string]core.InboxItem, len(items))
+	for _, it := range items {
+		byKey[it.ID] = it
+	}
+	n := 0
+	for {
+		if _, ok := byKey[factsPriceKeyAt(model, vendor, p, n)]; !ok {
+			break
+		}
+		n++
+	}
+	if n > 0 {
+		if last := byKey[factsPriceKeyAt(model, vendor, p, n-1)]; factsHolds(last, items) {
+			return last.ID, true, nil
+		}
+	}
+	return factsPriceKeyAt(model, vendor, p, n), false, nil
+}
+
+// factsHolds reports whether a stored price item still holds its price, of items, the price items of its model and
+// vendor. An open item waits for a person. One bobr dismissed ended when the catalog moved off its price. Any other
+// (applied, auto_applied, dismissed by a person, undone) holds until a price of the same model and vendor is applied
+// (applied or auto_applied) after the item last moved.
+func factsHolds(it core.InboxItem, items []core.InboxItem) bool {
+	switch {
+	case it.State == core.InboxOpen:
+		return true
+	case it.State == core.InboxDismissed && it.ResolvedBy == "":
+		return false
+	}
+	for _, o := range items {
+		if o.ID != it.ID && (o.State == core.InboxApplied || o.State == core.InboxAutoApplied) && o.UpdatedAt.After(it.UpdatedAt) {
+			return false
+		}
+	}
+	return true
 }
 
 // factsPriceTitle is an item's sentence: "fake-a lowered the price of small-1: input $2 -> $1, output $8 -> $4 per
@@ -126,10 +192,10 @@ func factsPriceTitle(model, vendor string, before, after core.Price, hand bool) 
 	return title
 }
 
-// priceItem is the inbox item of after, the new price for model at rv's vendor, whose entry bills at before: open
-// with Apply price and Dismiss (and Follow price for a person's price), or auto_applied with Undo.
-func (f *factsRun) priceItem(model string, rv core.RouteVendor, before, after core.Price, hand bool, state string) core.InboxItem {
-	it := core.InboxItem{ID: factsPriceKey(model, rv.Vendor, after), Kind: core.InboxPriceChange, State: state,
+// priceItem is the inbox item of after, the new price for model at rv's vendor under key, whose entry bills at
+// before: open with Apply price and Dismiss (and Follow price for a person's price), or auto_applied with Undo.
+func (f *factsRun) priceItem(key, model string, rv core.RouteVendor, before, after core.Price, hand bool, state string) core.InboxItem {
+	it := core.InboxItem{ID: key, Kind: core.InboxPriceChange, State: state,
 		Title: factsPriceTitle(model, rv.Vendor, before, after, hand), Subject: core.InboxRef{Kind: "model", Name: model},
 		Vendor: rv.Vendor, Model: model, VendorModel: rv.VendorModel, PriceBefore: &before, PriceAfter: &after,
 		SetByHand: hand, CreatedAt: f.s.clock.Now()}
@@ -154,7 +220,10 @@ type factsDecision struct {
 
 // decide applies the rule of rv's vendor to n, rv's new price; offer is rv's offer when hasOffer. The entry's bill
 // is its own price, else the model's. A new price the entry bills at already (a change of its source alone) is
-// written whatever the rule but ignore, and a person's price never; its open items are then stale.
+// written whatever the rule but ignore, and a person's price never; its open items are then stale. A new price a
+// stored item holds (priceKey) stores and writes nothing more: one waiting stays open, and one a person dismissed or
+// undid, or the one applied last, is not applied or opened again until another price of the model at that vendor is
+// applied. A price that comes back after that, or after bobr dismissed its item, is a new change.
 func (f *factsRun) decide(ctx context.Context, model string, old core.ModelSpec, rv core.RouteVendor, offer core.Offer,
 	hasOffer bool, n factsPrice) (factsDecision, error) {
 	bill := old.Price
@@ -169,9 +238,14 @@ func (f *factsRun) decide(ctx context.Context, model string, old core.ModelSpec,
 	if !factsPriceMoved(bill, n.price) {
 		return factsDecision{write: !hand, settle: true}, nil
 	}
-	key := factsPriceKey(model, rv.Vendor, n.price)
+	key, held, err := f.priceKey(ctx, model, rv.Vendor, n.price)
+	if err != nil {
+		return factsDecision{}, err
+	}
 	kept := factsDecision{settle: true, keys: []string{key}}
 	switch {
+	case held:
+		return kept, nil
 	case hand:
 		// Only the offer's own price asks, and only when this run changed it: a person's price that differs from a
 		// catalog price nobody changed is the person's choice, asked about once when the catalog moved.
@@ -182,18 +256,14 @@ func (f *factsRun) decide(ctx context.Context, model string, old core.ModelSpec,
 		if err != nil || !moved {
 			return kept, err
 		}
-		_, _, err = f.s.store.AddInboxItem(ctx, f.project, f.priceItem(model, rv, bill, n.price, true, ""))
+		_, _, err = f.s.store.AddInboxItem(ctx, f.project, f.priceItem(key, model, rv, bill, n.price, true, ""))
 		return kept, err
 	case rule == core.UpstreamAuto:
-		stored, err := f.s.store.ListInboxItems(ctx, core.InboxQuery{Project: f.project, Keys: []string{key}, Limit: 1})
-		if err != nil || len(stored) > 0 { // applied, undone, dismissed or waiting for a person: never applied again
-			return kept, err
-		}
-		it := f.priceItem(model, rv, bill, n.price, false, core.InboxAutoApplied)
+		it := f.priceItem(key, model, rv, bill, n.price, false, core.InboxAutoApplied)
 		kept.write, kept.applied = true, &it
 		return kept, nil
 	default: // ask
-		_, _, err := f.s.store.AddInboxItem(ctx, f.project, f.priceItem(model, rv, bill, n.price, false, ""))
+		_, _, err := f.s.store.AddInboxItem(ctx, f.project, f.priceItem(key, model, rv, bill, n.price, false, ""))
 		return kept, err
 	}
 }
