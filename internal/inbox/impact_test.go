@@ -302,6 +302,13 @@ func (s impactFailingStore) ListObjects(ctx context.Context, project string, kin
 	return s.Store.ListObjects(ctx, project, kind)
 }
 
+// impactNoSnapshotStore fails every snapshot load.
+type impactNoSnapshotStore struct{ core.Store }
+
+func (impactNoSnapshotStore) LoadSnapshot(context.Context, string) (*core.Snapshot, error) {
+	return nil, errors.New("the registry is away")
+}
+
 func TestImpactReadFails(t *testing.T) {
 	d := newImpactDeps(t, true)
 	st := d.Store
@@ -329,6 +336,26 @@ func TestImpactReadFails(t *testing.T) {
 	}
 	if !slices.Equal(items[1].Touches, []core.InboxRef{{Kind: "vendor", Name: "fake-b"}}) {
 		t.Fatalf("vendor item touches %+v, want its own", items[1].Touches)
+	}
+
+	// The registry snapshot fails: no item gets an impact, and every item still gets where-used's touches.
+	d.Store = st
+	d.Registry = registry.New(impactNoSnapshotStore{st}, time.Minute, slog.New(slog.DiscardHandler))
+	if _, err := d.Registry.Snapshot("demo"); err == nil {
+		t.Fatal("the snapshot of a registry that cannot load did not fail")
+	}
+	items = []core.InboxItem{
+		{ID: "price_drift:fake-a/small-1:1", Kind: core.InboxPriceDrift, Model: "small-1", Vendor: "fake-a", Touches: []core.InboxRef{}},
+		{ID: "vendor_key:fake-b:1", Kind: core.InboxVendorKey, Subject: core.InboxRef{Kind: "vendor", Name: "fake-b"}, Vendor: "fake-b",
+			Touches: []core.InboxRef{{Kind: "vendor", Name: "fake-b"}}},
+	}
+	impactEnricher(d)(context.Background(), "demo", items)
+	want = []core.InboxRef{{Kind: "operation", Name: "support.classify"}, {Kind: "operation", Name: "support.reply"}, {Kind: "override", Name: "pin-t1"}}
+	if it := items[0]; it.Impact != nil || !slices.Equal(it.Touches, want) {
+		t.Fatalf("no snapshot: impact %+v, touches %+v, want touches %+v", it.Impact, it.Touches, want)
+	}
+	if !slices.Equal(items[1].Touches, []core.InboxRef{{Kind: "model", Name: "small-1"}, {Kind: "vendor", Name: "fake-b"}}) {
+		t.Fatalf("no snapshot: vendor item touches %+v", items[1].Touches)
 	}
 }
 
