@@ -9972,6 +9972,36 @@ export interface components {
              *     is sensitive, so none is captured. Empty when there is none.
              */
             skipped_objects: string[];
+            breaker?: components["schemas"]["Breaker"];
+        };
+        /**
+         * @description When bobr stops sending a model's calls to a vendor, and for how
+         *     long. Fixed for the server; absent when the server's gate does not
+         *     tell.
+         */
+        Breaker: {
+            /** @description Failures in a row that open the circuit of a model at a vendor. */
+            failures: number;
+            /**
+             * Format: int64
+             * @description How long an open circuit refuses calls before it lets one through to try the vendor again.
+             */
+            cool_down_ms: number;
+            /**
+             * Format: int64
+             * @description How long a billing or key failure skips every model of that vendor.
+             */
+            vendor_cool_down_ms: number;
+            /**
+             * Format: int64
+             * @description The longest any circuit stays open, a vendor's Retry-After included.
+             */
+            max_open_ms: number;
+            /**
+             * Format: int64
+             * @description How long a try must run before its timeout counts as a failure, unless the route entry's own timeout is shorter.
+             */
+            slow_timeout_ms: number;
         };
         CreateProjectRequest: {
             name: string;

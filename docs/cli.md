@@ -78,7 +78,14 @@ bobr status --json
   "version": "<any>",
   "project": "demo",
   "last_change_id": <any>,
-  "skipped_objects": []
+  "skipped_objects": [],
+  "breaker": {
+    "failures": 5,
+    "cool_down_ms": 30000,
+    "vendor_cool_down_ms": 300000,
+    "max_open_ms": 3600000,
+    "slow_timeout_ms": 5000
+  }
 }
 ```
 

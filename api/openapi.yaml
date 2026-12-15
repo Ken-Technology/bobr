@@ -19115,6 +19115,35 @@ components:
             is sensitive, so none is captured. Empty when there is none.
           items:
             type: string
+        breaker:
+          $ref: "#/components/schemas/Breaker"
+    Breaker:
+      type: object
+      description: |
+        When bobr stops sending a model's calls to a vendor, and for how
+        long. Fixed for the server; absent when the server's gate does not
+        tell.
+      required: [failures, cool_down_ms, vendor_cool_down_ms, max_open_ms, slow_timeout_ms]
+      properties:
+        failures:
+          type: integer
+          description: Failures in a row that open the circuit of a model at a vendor.
+        cool_down_ms:
+          type: integer
+          format: int64
+          description: How long an open circuit refuses calls before it lets one through to try the vendor again.
+        vendor_cool_down_ms:
+          type: integer
+          format: int64
+          description: How long a billing or key failure skips every model of that vendor.
+        max_open_ms:
+          type: integer
+          format: int64
+          description: The longest any circuit stays open, a vendor's Retry-After included.
+        slow_timeout_ms:
+          type: integer
+          format: int64
+          description: How long a try must run before its timeout counts as a failure, unless the route entry's own timeout is shorter.
     CreateProjectRequest:
       type: object
       required: [name]

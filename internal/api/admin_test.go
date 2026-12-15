@@ -139,6 +139,36 @@ func TestKeyCheck(t *testing.T) {
 	wantError(t, resp, body, 401, "unauthorized", "invalid API key")
 }
 
+// The status answers the circuit breaker's thresholds the server's gate runs with.
+func TestStatusBreaker(t *testing.T) {
+	srv := servertest.Start(t)
+	resp, body := srv.Do(t, "GET", "/admin/v1/status", "")
+	v := decode(t, body)
+	if resp.StatusCode != 200 || !sameJSON(t, v["breaker"],
+		`{"failures":5,"cool_down_ms":30000,"vendor_cool_down_ms":300000,"max_open_ms":3600000,"slow_timeout_ms":5000}`) {
+		t.Fatalf("status: %d %s", resp.StatusCode, body)
+	}
+	if v["ready"] != true || v["project"] != "demo" || v["version"] != "test" || v["last_change_id"] == nil || v["skipped_objects"] == nil {
+		t.Fatalf("status lost a field: %s", body)
+	}
+}
+
+// silentGate is a gate that does not tell its thresholds.
+type silentGate struct{ core.Gate }
+
+// A gate with no Rules leaves breaker out, and every other field stays.
+func TestStatusWithoutBreaker(t *testing.T) {
+	srv := servertest.Start(t, func(p *api.Parts) { p.Gate = silentGate{p.Gate} })
+	resp, body := srv.Do(t, "GET", "/admin/v1/status", "")
+	v := decode(t, body)
+	if _, ok := v["breaker"]; resp.StatusCode != 200 || ok {
+		t.Fatalf("status: %d %s", resp.StatusCode, body)
+	}
+	if v["ready"] != true || v["project"] != "demo" || v["version"] != "test" || v["last_change_id"] == nil || v["skipped_objects"] == nil {
+		t.Fatalf("status lost a field: %s", body)
+	}
+}
+
 // downStore is a store that cannot reach its database.
 type downStore struct{ core.Store }
 
