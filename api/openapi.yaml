@@ -22154,7 +22154,7 @@ components:
         calls_7d:
           type: integer
           format: int64
-          description: Last week's calls at this model and vendor.
+          description: Last week's calls at this model, at every vendor.
         cost_usd_7d:
           type: [number, "null"]
           description: Those calls as billed; null when a call's price is unknown.

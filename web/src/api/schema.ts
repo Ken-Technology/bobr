@@ -11683,7 +11683,7 @@ export interface components {
             operations: number;
             /**
              * Format: int64
-             * @description Last week's calls at this model and vendor.
+             * @description Last week's calls at this model, at every vendor.
              */
             calls_7d: number;
             /** @description Those calls as billed; null when a call's price is unknown. */
