@@ -5305,6 +5305,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/quotas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List quotas
+         * @description Needs the `read` role. Every budget that is a quota: a budget limited
+         *     to one caller (the key or person that made a call) or one tenant,
+         *     named `quota.caller.<slug>` or `quota.tenant.<slug>`, that matches
+         *     that caller or tenant alone, with no exclude or split, in dollars per
+         *     day or month. Each has what its budget has spent in its current
+         *     window, and that over its limit. A budget edited out of that shape
+         *     is a plain budget again and is not listed.
+         */
+        get: operations["listQuotas"];
+        /**
+         * Set a quota on callers and tenants
+         * @description Needs the `admin` role, as every budget write does. Writes one budget
+         *     per caller and tenant named, each limited to it, all in one change
+         *     set: all of them or none. `at_limit` is what a quota does once spent:
+         *     `block` (a hard budget), `switch` (calls run on `switch_to`, a model
+         *     that must exist) or `alert` (observe mode). A quota written again
+         *     keeps its budget's notify, note, timezone, fail and exempt; every
+         *     other field is what the request says. Each quota in the answer has
+         *     what its caller or tenant spent so far in the quota's window: the
+         *     trusted calls the operator paid for. With `dry_run=true` nothing is
+         *     written, `change_set.id` and each change's `id` are 0, and the spend
+         *     is answered the same. `change_set` is null when fewer than two
+         *     budgets changed. There is no quota delete: to remove a quota, delete
+         *     its budget (`DELETE /admin/v1/objects/budget/{name}`).
+         */
+        put: operations["putQuotas"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/budget-alerts": {
         parameters: {
             query?: never;
@@ -11837,6 +11879,63 @@ export interface components {
              *     object, so it is not checked to exist.
              */
             caller?: string[];
+        };
+        /**
+         * @description What a quota does at its limit: `block` refuses the call (a hard
+         *     budget), `switch` runs it on the quota's `switch_to` model, and
+         *     `alert` lets it go and only alerts (observe mode).
+         * @enum {string}
+         */
+        QuotaAction: "block" | "switch" | "alert";
+        /**
+         * @description One quota: a budget limited to one caller or one tenant. Exactly one
+         *     of `caller` and `tenant` is set.
+         */
+        Quota: {
+            /** @description The budget that holds the quota, like `quota.caller.ci-bot`. */
+            budget: string;
+            /** @description The key or person the quota limits. Absent on a tenant's quota. */
+            caller?: string;
+            /** @description The tenant the quota limits. Absent on a caller's quota. */
+            tenant?: string;
+            limit_usd: number;
+            /** @enum {string} */
+            window: "day" | "month";
+            /** @description The share of the limit that alerts; 0.8 when the budget names none. */
+            alert_at: number;
+            at_limit: components["schemas"]["QuotaAction"];
+            /** @description The model calls run on once the quota is spent. Only with at_limit switch. */
+            switch_to?: string;
+            /** @description Spent in the current window. */
+            spent_usd: number;
+            /** @description spent_usd over limit_usd; above 1 past the limit. */
+            share: number;
+        };
+        QuotaList: {
+            quotas: components["schemas"]["Quota"][];
+        };
+        /** @description One quota for each caller and tenant named, at most 1,000 names in all. */
+        QuotaRequest: {
+            /** @description Keys or people, by the name calls record as their caller. */
+            callers?: string[];
+            tenants?: string[];
+            limit_usd: number;
+            /** @enum {string} */
+            window: "day" | "month";
+            /** @description The share of the limit that alerts. Default 0.8. */
+            alert_at?: number;
+            at_limit: components["schemas"]["QuotaAction"];
+            /** @description The cheaper model. Required with at_limit switch, refused otherwise. */
+            switch_to?: string;
+        };
+        QuotaSetResult: {
+            /** @description The change set the write made; null when fewer than two budgets changed. */
+            change_set: components["schemas"]["ChangeSet"] | null;
+            /** @description One per caller and tenant named, callers first, in the order of the request. */
+            quotas: components["schemas"]["Quota"][];
+            /** @description The budgets that changed; [] when none did. */
+            changes: components["schemas"]["Change"][];
+            warnings?: components["schemas"]["ReloadWarnings"];
         };
         /**
          * @description A budget object: a cap on what one slice of traffic spends, per
@@ -25282,6 +25381,67 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    listQuotas: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The quotas, sorted by budget name. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuotaList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    putQuotas: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header: {
+                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Reason": components["parameters"]["Reason"];
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QuotaRequest"];
+            };
+        };
+        responses: {
+            /** @description Written; on a dry run, nothing was written. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuotaSetResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
         };
     };
     listBudgetAlerts: {
