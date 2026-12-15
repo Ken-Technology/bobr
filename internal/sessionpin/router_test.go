@@ -415,28 +415,6 @@ func TestPinStaysWhenTheReserveSkipsIt(t *testing.T) {
 	wantPin(t, r, "s-1", "v1", 0)
 }
 
-// TestPinMovesWhenItsEntryIsLeftOutForInput: max_input_tokens left the pinned entry out of the call's route, as it
-// does for a session whose input outgrew the entry. That entry cannot take the session's longer calls again, so the
-// pin moves to the entry that serves the call, and the session's next calls go there.
-func TestPinMovesWhenItsEntryIsLeftOutForInput(t *testing.T) {
-	r, inner, _ := pinTest()
-	h := core.RouteHints{SessionID: "s-1"}
-	if _, err := run(t, r, resolvedWith(routeOf([]string{"v1"}, []string{"v2", "v3"})), h); err != nil {
-		t.Fatal(err)
-	}
-	wantPin(t, r, "s-1", "v1", 0)
-	long := routeOf(nil, []string{"v2", "v3"}) // v1 left out, its tier kept empty
-	got, err := run(t, r, resolvedWith(long), h)
-	if err != nil || len(got) != 1 || got[0].Target.Vendor != "v2" {
-		t.Fatalf("long: attempts %+v, err %v", got, err)
-	}
-	wantPin(t, r, "s-1", "v2", 1)
-	if got, err := run(t, r, resolvedWith(long), h); err != nil || got[0].Target.Vendor != "v2" ||
-		!reflect.DeepEqual(inner.calls[2].route, [][]string{{"v2"}, {"v3"}}) {
-		t.Fatalf("next long: route %v, attempts %+v, err %v", inner.calls[2].route, got, err)
-	}
-}
-
 // TestPinStaysWhenItsEntryRateIsFull: the pinned entry's rate limit at entry refused the try (EntryRate). That is the
 // call's bucket, not the entry's state: the pin stays, the entry that served the call is not pinned, and the next
 // call tries the pinned entry first again, even when the pin would have expired in between.

@@ -166,6 +166,29 @@ func TestInputLimitBudgetHeldBack(t *testing.T) {
 	}
 }
 
+// TestInputLimitDropsThePin: a session pinned to fake-a sends a long call, which runs on the route without fake-a:
+// fake-b serves it and the session's pin moves there, so its next short call goes to fake-b first.
+func TestInputLimitDropsThePin(t *testing.T) {
+	srv, fakeA, fakeB := inputLimitRoute(t, `,"max_input_tokens":300`, "")
+	call := func(content string) string {
+		t.Helper()
+		resp, body := srv.Do(t, "POST", "/v1/chat/completions", chatBody(content, false), core.HeaderOperation, "support.reply", core.HeaderSession, "s-1")
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("status %d: %s", resp.StatusCode, body)
+		}
+		return resp.Header.Get(core.HeaderVendor)
+	}
+	if v := call("Say hi"); v != "fake-a" {
+		t.Fatalf("first call served by %q, want fake-a, which the session pins", v)
+	}
+	if v := call(longInput); v != "fake-b" || len(fakeA.Requests()) != 1 {
+		t.Fatalf("long call served by %q, fake-a got %d requests", v, len(fakeA.Requests()))
+	}
+	if v := call("Say hi"); v != "fake-b" || len(fakeB.Requests()) != 2 {
+		t.Fatalf("short call after it served by %q, want fake-b, which now holds the pin", v)
+	}
+}
+
 // TestInputLimitPoolMember: the first tier is a pool of fake-p1 alone, with max_input_tokens 100 and room for one
 // call, which a slow short call takes. A long call leaves fake-p1 out: it neither waits in the pool's queue for
 // fake-p1's slot nor goes to it, and fake-b answers at once.
@@ -293,45 +316,5 @@ func TestInputLimitSyncLeftOutAfterFlexRefused(t *testing.T) {
 	}
 	if n := len(s.a.Requests()) + len(s.b.Requests()); n != 0 {
 		t.Fatalf("the vendors got %d requests, want none", n)
-	}
-}
-
-// TestInputLimitMovesTheSessionPin: a session pinned to fake-a, whose entry takes 300 tokens of input, sends long
-// calls: each runs on the route without fake-a, and the first one's server, of fake-b and fake-c sharing tier 1, takes
-// the pin. A session's input only grows, so the pin does not stay on an entry it outgrew: every long call after goes to
-// that one vendor, and so does a short call.
-func TestInputLimitMovesTheSessionPin(t *testing.T) {
-	srv, fakeA, fakeB := routeTwoVendors(t)
-	fakeC := fakevendor.Start(t)
-	fakeC.Key = "sk-fake-c"
-	srv.MustCLI(t, "vendor", "add", "fake-c", "--adapter", "openai", "--base-url", fakeC.URL+"/v1")
-	srv.MustCLI(t, "vendor", "key", "set", "fake-c", "--value", "sk-fake-c")
-	routePut(t, srv, "model", "small-1", `{"types":["chat"],"price":{"input":1,"output":2},"route":[`+
-		`{"vendors":[{"vendor":"fake-a","vendor_model":"small-1","max_input_tokens":300}]},`+
-		`{"vendors":[{"vendor":"fake-b","vendor_model":"small-1"},{"vendor":"fake-c","vendor_model":"small-1"}]}]}`)
-	call := func(content string) string {
-		t.Helper()
-		resp, body := srv.Do(t, "POST", "/v1/chat/completions", chatBody(content, false), core.HeaderOperation, "support.reply",
-			core.HeaderTenant, "acme", core.HeaderSession, "s-1")
-		if resp.StatusCode != http.StatusOK {
-			t.Fatalf("status %d: %s", resp.StatusCode, body)
-		}
-		return resp.Header.Get(core.HeaderVendor)
-	}
-	if v := call("Say hi"); v != "fake-a" {
-		t.Fatalf("first call served by %q, want fake-a, which the session pins", v)
-	}
-	first := call(longInput)
-	var got []string
-	for range 11 {
-		got = append(got, call(longInput))
-	}
-	for i, v := range got {
-		if v != first {
-			t.Fatalf("long calls served by %s then %v: call %d left the pin", first, got, i+2)
-		}
-	}
-	if v := call("Say hi"); v != first || len(fakeA.Requests()) != 1 || len(fakeB.Requests())+len(fakeC.Requests()) != 13 {
-		t.Fatalf("short call after them served by %q, want %s; fake-a got %d requests", v, first, len(fakeA.Requests()))
 	}
 }

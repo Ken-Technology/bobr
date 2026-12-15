@@ -257,7 +257,8 @@ func TestExecutorEntryRateLimitNoTenantBucket(t *testing.T) {
 		}
 		return s
 	}
-	for deadline := time.Now().Add(10 * time.Second); state("g1") != string(core.RowSucceeded); time.Sleep(20 * time.Millisecond) {
+	// The chunk may run g1 before or after n2: wait for both outcomes, n2's refusal sending it back to queued.
+	for deadline := time.Now().Add(10 * time.Second); state("g1") != string(core.RowSucceeded) || state("n2") != string(core.RowQueued); time.Sleep(20 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatalf("globex's row was held by the rows with no tenant: n1 %s, n2 %s, n3 %s, g1 %s", state("n1"), state("n2"), state("n3"), state("g1"))
 		}
