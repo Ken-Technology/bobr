@@ -82,6 +82,13 @@ func evalDiff(candidate string, n int, lo, hi float64) core.PairedDiff {
 // stable as baseline and the given candidates, kind and finish time.
 func evalRun(t *testing.T, st *store.PG, kind string, finished time.Time, sum *core.RunSummary, candidates ...string) *core.EvalRun {
 	t.Helper()
+	return evalRunEdit(t, st, kind, finished, sum, nil, candidates...)
+}
+
+// evalRunEdit is evalRun with edit, when not nil, applied to the run before it is written.
+func evalRunEdit(t *testing.T, st core.Store, kind string, finished time.Time, sum *core.RunSummary, edit func(*core.EvalRun),
+	candidates ...string) *core.EvalRun {
+	t.Helper()
 	suite := core.SuiteSpec{Operation: "support.reply", Dataset: "support-gold",
 		Scorers: []core.ScorerSpec{{Name: "good", Type: core.ScorerRegex, Required: true, Pattern: "^GOOD"}}, Gate: core.GateSpec{MinN: 20}}
 	cands := []core.Candidate{{Kind: core.CandidateStable, Raw: core.CandidateStable}}
@@ -96,6 +103,9 @@ func evalRun(t *testing.T, st *store.PG, kind string, finished time.Time, sum *c
 		Dataset: "support-gold", Split: core.SplitHoldout, Repeats: 1, Candidates: cands, Baseline: core.CandidateStable,
 		Executor: core.ExecutorServer, Status: core.RunDone, CapUSD: 1, Summary: sum, CreatedBy: "admin", CreatedByKind: "key",
 		CreatedAt: finished.Add(-time.Minute), FinishedAt: &finished}
+	if edit != nil {
+		edit(run)
+	}
 	if err := st.CreateRun(context.Background(), run); err != nil {
 		t.Fatal(err)
 	}
@@ -171,5 +181,32 @@ func TestJudgeLabelsKind(t *testing.T) {
 	if tc := got[toneID]; tc.Title != "The judge tone-check has no calibration yet: it needs 20 held-out labels for each criterion before it can gate." ||
 		tc.CreatedAt.Sub(tone.UpdatedAt).Abs() > time.Second {
 		t.Fatalf("tone-check %+v", tc)
+	}
+}
+
+// A suite whose judge is not calibrated is decided on its code checks. The judge's line says why the gate read those,
+// not why it could not decide: the title gives the reason that held the gate back. With no code scorer, the judge's
+// line is the reason and stays the title.
+func TestEvalGateKindJudgeLineIsNotTheReason(t *testing.T) {
+	st := newEvalStore(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	judgeScorer := core.ScorerSpec{Name: "polite", Type: core.ScorerJudge, Judge: "tone-check"}
+	judges := map[string]core.RunJudge{"tone-check": {Version: 1, Spec: core.JudgeSpec{Rubric: "tone", Kind: core.JudgeClassify, Model: "large-1"}}}
+	code := evalRunEdit(t, st, core.RunKindRun, now.Add(-time.Hour), nil, func(r *core.EvalRun) {
+		r.Specs.Suite.Scorers, r.Specs.Judges = append(r.Specs.Suite.Scorers, judgeScorer), judges
+	}, "model:large-1")
+	judgeOnly := evalRunEdit(t, st, core.RunKindRun, now.Add(-time.Hour), nil, func(r *core.EvalRun) {
+		r.Specs.Suite.Scorers, r.Specs.Judges = []core.ScorerSpec{judgeScorer}, judges
+	}, "model:large-1")
+
+	got := evalCollect(t, st, evalGateCollector, now)
+	for id, want := range map[string]string{
+		code.ID:      "the run has no summary yet",
+		judgeOnly.ID: "judge tone-check v1 is uncalibrated: its scores are shown, not counted",
+	} {
+		want = fmt.Sprintf("The eval run %s could not decide on large-1: %s.", id, want)
+		if it := got["eval_gate:"+id+":model:large-1"]; it.Title != want {
+			t.Errorf("title %q, want %q", it.Title, want)
+		}
 	}
 }

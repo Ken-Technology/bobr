@@ -66,8 +66,16 @@ func evalGateCollector(d Deps) Collector {
 				case dec.Answer != core.GateUndecided:
 					continue
 				}
+				var judges []string
+				if dec.NeedMore == 0 && slices.Contains(dec.Reasons, evalgate.CodeChecks) {
+					// The gate read the code checks: the judges' lines say why, not why it could not decide.
+					if _, judges, err = evalgate.JudgesCount(ctx, d.Store, run); err != nil {
+						return nil, err
+					}
+				}
 				out = append(out, core.InboxItem{ID: "eval_gate:" + run.ID + ":" + c.Raw, Kind: core.InboxEvalGate,
-					Title:   fmt.Sprintf("The eval run %s could not decide on %s: %s.", run.ID, strings.TrimPrefix(c.Raw, "model:"), evalWhy(dec)),
+					Title: fmt.Sprintf("The eval run %s could not decide on %s: %s.", run.ID, strings.TrimPrefix(c.Raw, "model:"),
+						evalWhy(dec, judges)),
 					Subject: core.InboxRef{Kind: "eval_run", Name: run.ID}, Touches: slices.Clone(touches),
 					Actions: []string{core.InboxActOpen, core.InboxActDismiss}, CreatedAt: finished})
 			}
@@ -76,8 +84,9 @@ func evalGateCollector(d Deps) Collector {
 	}
 }
 
-// evalWhy is what would settle an undecided gate: "about 12 more cases would settle it", else the gate's first reason.
-func evalWhy(dec core.GateDecision) string {
+// evalWhy is what would settle an undecided gate: "about 12 more cases would settle it", else the gate's first reason
+// that is neither the code checks line nor one of the judges' lines skip: those say which score the gate read.
+func evalWhy(dec core.GateDecision, skip []string) string {
 	switch {
 	case dec.NeedMore == 1:
 		return "about 1 more case would settle it"
@@ -85,7 +94,7 @@ func evalWhy(dec core.GateDecision) string {
 		return fmt.Sprintf("about %d more cases would settle it", dec.NeedMore)
 	}
 	for _, r := range dec.Reasons {
-		if r != evalgate.CodeChecks {
+		if r != evalgate.CodeChecks && !slices.Contains(skip, r) {
 			return strings.TrimSuffix(r, ".")
 		}
 	}
