@@ -77,7 +77,7 @@ small-1       up_to_date     set by hand              -
 small-1-1017  newer_version  not confirmed at fake-b  small-1-1214
 ```
 
-`bobr upstream stats` counts the last 30 days of each kind: how many showed up (SEEN), how many a person applied, how many bobr applied by itself (AUTO), and how many were dismissed.
+`bobr upstream stats` counts, per kind, the inbox items opened or acted on in the last 30 days, whatever their state (SEEN), and of those how many a person applied, how many bobr applied by itself (AUTO), and how many were dismissed. An item opened earlier and dismissed in the window counts too.
 
 ```text
 Last 30 days:
