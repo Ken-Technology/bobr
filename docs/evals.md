@@ -300,6 +300,14 @@ bobr judge status helpful
 
 `bobr judge calibrate` has the judge answer every labelled example, then measures, for each criterion on the held-out labels: Cohen's kappa with a bootstrap interval, accuracy, the confusion matrix, precision and recall per choice, and the codes. It also reports the people's own agreement (Krippendorff's alpha over the examples two people labelled), and on the dev labels, the disagreements and grader errors.
 
+### Where it disagreed with people
+
+```sh
+bobr judge disagreements helpful
+```
+
+`bobr judge disagreements` (`GET /admin/v1/eval/judges/{name}/disagreements`, role `read`) lists the labelled examples where the judge chose differently from people on its newest calibration: what was asked, the answer, people's choice, the judge's choice and its reason. Read them before you tune a judge's prompt or relabel: a pattern in them is usually the rubric's question being read two ways. The counts match `bobr judge status`, dev and held-out labels together; a `read` or `change` key sees no held-out example, only how many there are.
+
 ### The three statuses
 
 | Status | Meaning |

@@ -1852,6 +1852,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/eval/judges/{name}/disagreements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The judge's name. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * List where a judge disagreed with people
+         * @description The labelled examples where the judge chose differently from people on its newest calibration - that of
+         *     its current version, else its newest of any version - in case id order. `compared` and `agreed` count every
+         *     pair of the calibration; `examples` lists at most `limit` disagreements. A `read` or `change` key gets no
+         *     held-out example: `hidden` counts them.
+         */
+        get: operations["listJudgeDisagreements"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/eval/labels": {
         parameters: {
             query?: never;
@@ -12777,6 +12803,46 @@ export interface components {
             /** Format: date-time */
             created_at: string;
         };
+        /** @description Where a judge chose differently from people on its newest calibration. */
+        JudgeDisagreements: {
+            judge: string;
+            /**
+             * Format: int64
+             * @description The judge version the calibration measured; the current version when there is no calibration.
+             */
+            version: number;
+            /** @description The calibration run read. Absent when the judge has no calibration. */
+            run?: string;
+            /** Format: date-time */
+            calibrated_at?: string;
+            /** @description The (example, criterion) pairs with both people's consensus and the judge's choice. */
+            compared: number;
+            agreed: number;
+            /** @description Held-out disagreements left out because this caller may not see held-out cases. */
+            hidden: number;
+            examples: components["schemas"]["Disagreement"][];
+        };
+        /** @description One labelled example and criterion where the judge chose differently from people. */
+        Disagreement: {
+            case: string;
+            /**
+             * @description The example's label split.
+             * @enum {string}
+             */
+            split: "dev" | "holdout";
+            criterion: string;
+            /** @description The first line of what was asked. */
+            input: string;
+            /** @description The first line of the answer the judge and people judged. */
+            answer: string;
+            /** @description People's choice - the one most of their labels picked. */
+            people_choice: string;
+            judge_choice: string;
+            /** @description The judge's reason for its choice. */
+            reason?: string;
+            /** @description The calibration run's result id. `GET /admin/v1/eval/runs/{id}/results/{case}` with `run` and `case` shows the example in full. */
+            result: string;
+        };
         /** @description A calibration's numbers. `choice_keys` holds each criterion's choice keys as calibrated. */
         CalibrationMetrics: {
             criteria: components["schemas"]["CriterionMetrics"][];
@@ -19110,6 +19176,36 @@ export interface operations {
                     "application/json": components["schemas"]["EvalRun"];
                 };
             };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listJudgeDisagreements: {
+        parameters: {
+            query?: {
+                /** @description The most examples to list. Default 20, max 200. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The judge's name. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The disagreements. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JudgeDisagreements"];
+                };
+            };
+            400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
