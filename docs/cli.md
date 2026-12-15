@@ -66,7 +66,7 @@ bobr whoami
 admin (key) in project demo, role admin
 ```
 
-`bobr status` says whether the server serves your project, and its last change:
+`bobr status` says whether the server serves your project, its last change, and when it stops sending to a vendor that keeps failing (`breaker`):
 
 ```sh test
 bobr status --json
