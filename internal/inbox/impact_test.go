@@ -160,3 +160,50 @@ func TestImpactReadFails(t *testing.T) {
 		t.Fatalf("a failed read left impact %+v, touches %+v", it.Impact, it.Touches)
 	}
 }
+
+// TestImpactResolvesLikeACall pins that an operation counts for the model its calls run: through a family the
+// operation names, and by its stable variant, not by the model its own settings name.
+func TestImpactResolvesLikeACall(t *testing.T) {
+	d := newImpactDeps(t, true)
+	ctx := context.Background()
+	for _, o := range []struct {
+		kind       core.Kind
+		name, spec string
+	}{
+		{core.KindFamily, "small", `{"catalog_family":"acme/small","current":"small-1"}`},
+		{core.KindOperation, "agents.plan", `{"group":"agents","type":"chat","settings":{"model":"small"}}`},
+		{core.KindOperation, "support.classify", `{"group":"support","type":"chat","settings":{"model":"small-1"},
+			"variants":[{"name":"a","weight":10},{"name":"b","weight":90,"settings":{"model":"large-1"}}]}`},
+	} {
+		if _, _, err := d.Store.Put(ctx, core.PutObject{Project: "demo", Kind: o.kind, Name: o.name, Spec: json.RawMessage(o.spec),
+			Reason: "test", Actor: "admin", ActorKind: "key"}); err != nil {
+			t.Fatalf("put %s %s: %v", o.kind, o.name, err)
+		}
+	}
+	if err := d.Registry.Refresh(ctx, "demo"); err != nil {
+		t.Fatal(err)
+	}
+	items := []core.InboxItem{
+		{ID: "price_change:t-1", Kind: core.InboxPriceChange, Model: "small-1", Vendor: "fake-a",
+			PriceAfter: &core.Price{Input: 1, Output: 4}, Touches: []core.InboxRef{}},
+		{ID: "retiring:large-1:2027-01-10", Kind: core.InboxRetiring, Model: "large-1", Touches: []core.InboxRef{}},
+	}
+	impactEnricher(d)(ctx, "demo", items)
+
+	small, large := items[0], items[1]
+	if small.Impact == nil || small.Impact.Operations != 2 {
+		t.Fatalf("small-1 impact %+v, want 2 operations (agents.plan through family small, support.reply)", small.Impact)
+	}
+	wantSmall := []core.InboxRef{{Kind: "operation", Name: "agents.plan"}, {Kind: "operation", Name: "support.reply"},
+		{Kind: "operation", Name: "support.classify"}, {Kind: "override", Name: "pin-t1"}, {Kind: "family", Name: "small"}}
+	if !slices.Equal(small.Touches, wantSmall) {
+		t.Fatalf("small-1 touches %+v, want %+v", small.Touches, wantSmall)
+	}
+	if large.Impact == nil || large.Impact.Operations != 1 {
+		t.Fatalf("large-1 impact %+v, want 1 operation (support.classify's stable variant)", large.Impact)
+	}
+	wantLarge := []core.InboxRef{{Kind: "operation", Name: "support.classify"}, {Kind: "variant", Name: "support.classify/b"}}
+	if !slices.Equal(large.Touches, wantLarge) {
+		t.Fatalf("large-1 touches %+v, want %+v", large.Touches, wantLarge)
+	}
+}

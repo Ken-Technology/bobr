@@ -12,8 +12,8 @@ import (
 	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/modelcat"
 	"github.com/Ken-Technology/bobr/internal/pricing"
-	"github.com/Ken-Technology/bobr/internal/registry"
 )
 
 // The impact of an item about a model: the operations that run the model now, its calls and spend over the last 7
@@ -73,11 +73,12 @@ func impactEnricher(d Deps) Enricher {
 }
 
 // impactOperations resolves every operation once, as an SDK's fallback does (the stable variant, no draw), and
-// answers the operations by the model they run. An operation that does not resolve runs nothing.
+// answers the operations by the model they run. It resolves as a call does, so an operation that names a family
+// runs the family's current model. An operation that does not resolve runs nothing.
 func impactOperations(snap *core.Snapshot, project string) map[string][]string {
 	out := map[string][]string{}
 	for _, name := range slices.Sorted(maps.Keys(snap.Operations)) {
-		res, err := registry.ResolveFrom(snap, core.ResolveInput{Project: project, Operation: name, Type: snap.Operations[name].Type, Fallback: true})
+		res, err := modelcat.ResolveFrom(snap, core.ResolveInput{Project: project, Operation: name, Type: snap.Operations[name].Type, Fallback: true})
 		if err != nil || res.ModelName == "" {
 			continue
 		}
