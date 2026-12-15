@@ -145,8 +145,9 @@ export const fixtures: FixtureRoute[] = [
     reply: (req) => {
       const vendor = req.query.get('vendor');
       const matched = req.query.get('matched');
+      // An empty matched is no filter, as the server reads it.
       const listings = listingsAt(Date.now()).filter((x) => (!vendor || x.vendor === vendor)
-        && (matched === null || (matched === 'true') === (x.model_id !== '')));
+        && (!matched || (matched === 'true') === (x.model_id !== '')));
       return { body: { listings } satisfies ListingList };
     },
   },

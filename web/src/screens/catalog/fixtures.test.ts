@@ -24,5 +24,6 @@ describe('listings fixture', () => {
     expect(await ids({ vendor: 'fake-a', matched: 'false' })).toEqual(['fake-a/small-1', 'fake-a/small-2']);
     expect(await ids({ matched: 'true' })).not.toContain('fake-a/small-1');
     expect(await ids({})).toHaveLength(8);
+    expect(await ids({ matched: '' })).toHaveLength(8);
   });
 });
