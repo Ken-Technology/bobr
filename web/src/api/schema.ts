@@ -9266,8 +9266,9 @@ export interface components {
              * Format: date-time
              * @description The last request the key authenticated, to about a minute: each
              *     process writes the keys it saw once a minute. Absent when the key
-             *     has not been used since the server recorded it. The key list
-             *     answers it; other answers that hold a key may leave it out.
+             *     has not been used since the server started recording last uses.
+             *     The key list answers it; other answers that hold a key may leave
+             *     it out.
              */
             last_used_at?: string;
             /** @description The tenant the key is bound to; absent when it is not bound. */
