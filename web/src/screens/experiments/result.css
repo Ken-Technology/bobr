@@ -1,0 +1,32 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* The result and what-each-variant-ran cards that open an experiment's page (Result.tsx). */
+.exp-page .xr-ban{margin:0 0 16px;padding:20px 22px 18px}
+.exp-page .xr-hl{display:flex;align-items:flex-start;gap:14px}
+.exp-page .xr-ic{flex:none;display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:50%;background:var(--well);color:var(--muted)}
+.exp-page .xr-ic.ok{background:var(--green-bg);color:var(--green)}
+.exp-page .xr-ic.fail{background:var(--red-bg);color:var(--red)}
+.exp-page .xr-ic.warn{background:var(--amber-bg);color:var(--amber)}
+.exp-page .xr-h{margin:4px 0 0;font-size:18px;line-height:1.4;font-weight:600;color:var(--text)}
+.exp-page .xr-h .mono{font-size:.92em}
+.exp-page .xr-nums{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px 24px;margin:16px 0 0 46px;padding:14px 0 0;border-top:1px solid var(--line)}
+.exp-page .xr-num{min-width:0}
+.exp-page .xr-num dt{font-size:12px;color:var(--muted)}
+.exp-page .xr-num dd{margin:0}
+.exp-page .xr-v{font-size:16px;font-weight:600;font-variant-numeric:tabular-nums}
+.exp-page .xr-s{font-size:12px}
+.exp-page .xr-sent{margin:0 0 16px}
+.exp-page .xr-arms{display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));column-gap:16px}
+.exp-page .xr-arm{padding:12px 0 4px;border-top:1px solid var(--line);min-width:0}
+.exp-page .xr-ah{display:flex;align-items:center;gap:8px;margin:0 0 8px;padding:0 16px;font-size:13.5px}
+.exp-page .xr-ah .sp{flex:1}
+.exp-page .xr-an{font-weight:600}
+.exp-page .xr-none{margin:0;padding:0 16px 10px;font-size:13px}
+.exp-page .xr-sent .exp-table th,.exp-page .xr-sent .exp-table td{padding-left:10px;padding-right:10px}
+.exp-page .xr-sent .exp-table :is(th,td):first-child{padding-left:16px}
+.exp-page .xr-sent .exp-table :is(th,td):last-child{padding-right:16px}
+.exp-page .xr-sent .r{text-align:right}
+.exp-page .xr-sent .ent,.exp-page .xr-share,.exp-page .xr-calls{white-space:nowrap}
+.exp-page .xr-share{font-variant-numeric:tabular-nums}
+@media (max-width:640px){.exp-page .xr-nums{margin-left:0}.exp-page .xr-arms{grid-template-columns:1fr}}

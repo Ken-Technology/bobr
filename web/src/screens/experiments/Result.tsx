@@ -1,0 +1,222 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// The two cards that open an experiment's page, above its numbers. The result is the report's own sentence (the
+// one bobr ab report prints first), its names in mono, with the numbers it reads under it. What each variant ran
+// groups each arm's calls by the model, thinking level and prompt version they sent, with each group's share of
+// the arm's calls. A report from a server older than the result has no sentence, and one stored before the
+// groups were recorded has none of them: the page then shows what it showed before.
+import { Fragment, type ReactElement, type ReactNode } from 'react';
+import type { components } from '../../api/schema';
+import { count, delta, sig4 } from '../../lib/format';
+import { EntityLink } from '../../ui/EntityLink';
+import { Card, CardHeader, Icon, type IconName, Pill } from '../../ui/kit';
+import { LEVEL_WORDS } from '../../ui/ThinkingSelect';
+import './result.css';
+
+type S = components['schemas'];
+type ExperimentResult = S['ExperimentResult'];
+type Arm = S['ArmSummary'];
+type Sent = S['ArmSent'];
+
+// Report is what the two cards read of a report. Page.tsx's own Report, with its typed replay, fits it.
+export type Report = Pick<S['Report'], 'control' | 'arms' | 'metrics' | 'result'>;
+
+export type ResultTone = 'ok' | 'fail' | 'warn' | 'none';
+
+// resultTone is how a result reads at a glance: better, or as good and cheaper, is good; worse, a broken guardrail
+// or a split that cannot be trusted is bad; undecided or no control waits; as good and not cheaper is neither.
+export function resultTone(res: Pick<ExperimentResult, 'status' | 'winner'>): ResultTone {
+  switch (res.status) {
+    case 'better':
+      return 'ok';
+    case 'equivalent':
+      return res.winner ? 'ok' : 'none';
+    case 'worse':
+    case 'guardrail':
+    case 'untrustworthy':
+      return 'fail';
+    default:
+      return 'warn';
+  }
+}
+
+const ICON: Record<ResultTone, IconName> = { ok: 'check', fail: 'x', warn: 'info', none: 'scale' };
+
+export type Part = string | { name: string };
+
+// withNames splits a sentence into its words and the names in it, so the names can be drawn in mono. A name
+// matches only as a whole word: "default" is not found in "defaults", nor "low" in "low-thinking". The longest
+// name is tried first. A name may end a sentence: the full stop after it is not part of it.
+export function withNames(sentence: string, names: string[]): Part[] {
+  const uniq = [...new Set(names.filter(Boolean))].sort((a, b) => b.length - a.length);
+  if (!uniq.length) return [sentence];
+  const alt = uniq.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+  const re = new RegExp(`(?<![\\w.:-])(${alt})(?![\\w-]|\\.\\w)`, 'g');
+  const out: Part[] = [];
+  let at = 0;
+  for (const m of sentence.matchAll(re)) {
+    const i = m.index ?? 0;
+    if (i > at) out.push(sentence.slice(at, i));
+    out.push({ name: m[1] });
+    at = i + m[1].length;
+  }
+  if (at < sentence.length) out.push(sentence.slice(at));
+  return out;
+}
+
+interface Num { k: ReactNode; v: string; s?: string; mono?: boolean }
+
+// resultNums are the numbers under the sentence, those the result has, in reading order.
+function resultNums(res: ExperimentResult): Num[] {
+  const out: Num[] = [];
+  if (res.change !== undefined) {
+    out.push({
+      k: res.metric ? <>Change on <span className="mono">{res.metric}</span></> : 'Change',
+      v: sig4(res.change, true),
+      s: res.low !== undefined && res.high !== undefined ? `interval ${sig4(res.low, true)} to ${sig4(res.high, true)}` : undefined,
+    });
+  }
+  if (res.relative !== undefined) {
+    out.push({
+      k: 'Against the control',
+      v: delta(res.relative),
+      s: res.relative_low !== undefined && res.relative_high !== undefined
+        ? `interval ${delta(res.relative_low)} to ${delta(res.relative_high)}`
+        : undefined,
+    });
+  }
+  if (res.winner) out.push({ k: 'Winner', v: res.winner, mono: true });
+  // units_needed is the units per arm that would settle the arm, a total, not how many more.
+  if (res.units_needed !== undefined) out.push({ k: 'To decide', v: `About ${count(res.units_needed)}`, s: 'units per arm' });
+  return out;
+}
+
+// ExperimentResultCard is the report's result: its sentence with a tone, then the numbers it reads.
+export function ExperimentResultCard({ r }: { r: Report }): ReactElement | null {
+  const res = r.result;
+  if (!res) return null;
+  const tone = resultTone(res);
+  const names = [r.control, ...r.arms.map((a) => a.variant), ...r.metrics.map((m) => m.metric), res.metric, res.arm, res.winner]
+    .filter((n): n is string => !!n);
+  const nums = resultNums(res);
+  return (
+    <section className="card xr-ban" aria-label="Result">
+      <div className="xr-hl">
+        <span className={`xr-ic ${tone}`}><Icon name={ICON[tone]} size={16} /></span>
+        <h2 className="xr-h">
+          {withNames(res.sentence, names).map((p, i) =>
+            typeof p === 'string' ? <Fragment key={i}>{p}</Fragment> : <span key={i} className="mono">{p.name}</span>,
+          )}
+        </h2>
+      </div>
+      {nums.length > 0 && (
+        <dl className="xr-nums">
+          {nums.map((n, i) => (
+            <div key={i} className="xr-num">
+              <dt>{n.k}</dt>
+              <dd className={n.mono ? 'xr-v mono' : 'xr-v'}>{n.v}</dd>
+              {n.s && <dd className="xr-s muted">{n.s}</dd>}
+            </div>
+          ))}
+        </dl>
+      )}
+    </section>
+  );
+}
+
+// sentShares are each group's share of the calls in whole percents that add up to 100: each share rounded down,
+// then the points left over go to the largest remainders, the first group first on a tie.
+export function sentShares(calls: number[]): number[] {
+  const total = calls.reduce((s, n) => s + n, 0);
+  if (!total) return calls.map(() => 0);
+  const exact = calls.map((n) => (n * 100) / total);
+  const out = exact.map((e) => Math.floor(e));
+  let left = 100 - out.reduce((s, n) => s + n, 0);
+  const order = exact.map((e, i) => ({ rest: e - Math.floor(e), i })).sort((a, b) => b.rest - a.rest || a.i - b.i);
+  for (const { i } of order) {
+    if (left <= 0) break;
+    out[i] += 1;
+    left -= 1;
+  }
+  return out;
+}
+
+// shareWords is a group's share as the card says it: "82% of calls"; a group with calls that rounds to 0 is
+// "Under 1% of calls".
+export function shareWords(pct: number, calls: number): string {
+  return pct === 0 && calls > 0 ? 'Under 1% of calls' : `${count(pct)}% of calls`;
+}
+
+const callsWords = (n: number) => (n === 1 ? '1 call' : `${count(n)} calls`);
+
+// PromptSent is the prompt a group sent and its version: "v3", or "draft" for version 0.
+function PromptSent({ s }: { s: Sent }) {
+  if (!s.prompt) return <span className="muted">No prompt</span>;
+  const v = s.prompt_version === 0 ? 'draft' : s.prompt_version ? `v${s.prompt_version}` : '';
+  return (
+    <>
+      <EntityLink kind="prompt" name={s.prompt} />
+      {v && <span className="muted">{` ${v}`}</span>}
+    </>
+  );
+}
+
+// ArmBlock is one arm of the card: its name and calls, then its calls by what they sent.
+function ArmBlock({ arm, control }: { arm: Arm; control: boolean }) {
+  const sent = arm.sent ?? [];
+  const shares = sentShares(sent.map((s) => s.calls));
+  let body: ReactNode;
+  if (arm.calls === 0) {
+    body = <p className="muted xr-none">No calls yet</p>;
+  } else if (!sent.length) {
+    body = <p className="muted xr-none" title="This report was stored before what each call sent was recorded.">Not recorded</p>;
+  } else {
+    body = (
+      <div className="exp-wrap">
+        <table className="exp-table">
+          <thead>
+            <tr><th>Model</th><th>Thinking</th><th>Prompt</th><th className="r">Share</th></tr>
+          </thead>
+          <tbody>
+            {sent.map((s, i) => (
+              <tr key={i}>
+                <td><EntityLink kind="model" name={s.model} /></td>
+                <td>{s.thinking ? (LEVEL_WORDS[s.thinking] ?? s.thinking) : <span className="muted">Not sent</span>}</td>
+                <td><PromptSent s={s} /></td>
+                <td className="r">
+                  <span className="xr-share">{shareWords(shares[i], s.calls)}</span>{' '}
+                  <span className="muted xr-calls">{callsWords(s.calls)}</span>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    );
+  }
+  return (
+    <section className="xr-arm" aria-label={`Variant ${arm.variant}`}>
+      <div className="xr-ah">
+        <span className="mono xr-an">{arm.variant}</span>
+        {control && <Pill tone="outline">control</Pill>}
+        <span className="sp" />
+        <span className="muted">{callsWords(arm.calls)}</span>
+      </div>
+      {body}
+    </section>
+  );
+}
+
+// ArmsSentCard is what each variant ran: per arm, its calls grouped by what they sent, with each group's share.
+export function ArmsSentCard({ r }: { r: Report }): ReactElement | null {
+  if (!r.arms.length) return null;
+  return (
+    <Card className="exp-card xr-sent">
+      <CardHeader title="What each variant ran" />
+      <div className="xr-arms">
+        {r.arms.map((a) => <ArmBlock key={a.variant} arm={a} control={!!a.control || a.variant === r.control} />)}
+      </div>
+    </Card>
+  );
+}
