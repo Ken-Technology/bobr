@@ -26,6 +26,9 @@ type (
 
 var RefProblems = refProblems
 
+// StillListed is stillListed, the pick lists' own "still used" check.
+var StillListed = stillListed
+
 // RefRuleNames names the rules of refRules in order, by their function names without the package.
 func RefRuleNames() []string {
 	names := make([]string, len(refRules))

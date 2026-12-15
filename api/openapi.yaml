@@ -465,6 +465,40 @@ paths:
         "409":
           $ref: "#/components/responses/Conflict"
 
+  /admin/v1/objects/{kind}/{name}/references:
+    parameters:
+      - $ref: "#/components/parameters/Kind"
+      - $ref: "#/components/parameters/ObjectName"
+    get:
+      operationId: listObjectReferences
+      tags: [admin]
+      summary: List where an object is used
+      description: |
+        Every field of the project's live objects that names this object,
+        sorted by `id`: the operations, variants, overrides, group and project
+        defaults, pick lists, budgets, rate limits, families, judges, suites,
+        experiments and model routes that name it, and for the settings object
+        each alert channel. A model-name field may hold a model or a family,
+        so it is listed for both. A project or group default model lists, in
+        `follows`, the operations that take it. An object that does not exist
+        answers `not_found`; the settings object always exists. Fields held
+        outside registry objects (stored picks, tenant keys, key grants,
+        secrets) are not listed.
+      x-bobr-role: read
+      responses:
+        "200":
+          description: The references, empty when nothing names the object.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReferenceList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
   /admin/v1/changes:
     get:
       operationId: listChanges
@@ -12710,6 +12744,53 @@ components:
           format: date-time
         updated_by:
           type: string
+    ReferenceList:
+      type: object
+      description: Where an object is used.
+      required: [references]
+      properties:
+        references:
+          type: array
+          items:
+            $ref: "#/components/schemas/Reference"
+    Reference:
+      type: object
+      description: One field of a live object that names another object.
+      required: [id, kind, name, path, field, role]
+      properties:
+        id:
+          type: string
+          description: '"<kind>/<name>#<json pointer>", like "operation/support.reply#/settings/model".'
+        kind:
+          $ref: "#/components/schemas/ObjectKind"
+        name:
+          type: string
+          description: The object that holds the reference.
+        path:
+          type: string
+          description: An RFC 6901 pointer into that object's spec.
+        field:
+          type: string
+          description: The field in words, like "variant b model" or "match models".
+        role:
+          type: string
+          description: |
+            What the field is, as a stable code: `model`, `pick`,
+            `vendor_order`, `prompt_binding` (a settings block's fields);
+            `budget_model`, `group` (an operation's); `budget_match`,
+            `budget_exclude`, `budget_switch_to`, `budget_exempt` (a
+            budget's); `rate_limit_match`, `rate_limit_exclude`;
+            `family_current`; `judge_model`, `judge_rubric`; `route`,
+            `route_rate_limit` (a model's route); `override_operation`,
+            `override_group`; `experiment_operation`; `suite_operation`,
+            `suite_dataset`, `suite_judge`; `admin_only` (the settings
+            object's admin_only list); `alert_channel` (an alert's notify
+            channel, a use of the settings object).
+        follows:
+          type: array
+          description: On a project or group default model, "operation/<name>" of each operation that takes it, sorted.
+          items:
+            type: string
     DeletedObject:
       type: object
       description: An object that is already deleted, as a revert that has nothing to delete answers it.
