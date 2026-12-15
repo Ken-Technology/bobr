@@ -30,7 +30,14 @@ bobr status --json
   "version": "<any>",
   "project": "demo",
   "last_change_id": <any>,
-  "skipped_objects": []
+  "skipped_objects": [],
+  "breaker": {
+    "failures": 5,
+    "cool_down_ms": 30000,
+    "vendor_cool_down_ms": 300000,
+    "max_open_ms": 3600000,
+    "slow_timeout_ms": 5000
+  }
 }
 ```
 
@@ -44,6 +51,8 @@ Read the two together:
 | answers | `"ready": true` | bobr is fine; look at the call itself |
 
 `skipped_objects` lists the registry objects bobr stored but cannot read, because they do not decode. bobr serves the rest of the registry without them, and its log names each one.
+
+`breaker` gives the circuit breaker's thresholds: how many failures in a row open a vendor's circuit and for how long, in milliseconds ([Models, vendors and routes](../concepts/models-vendors-and-routes.md#retry-a-vendor-through-a-short-outage)).
 
 ## Exit codes
 

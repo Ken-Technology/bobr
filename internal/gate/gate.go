@@ -97,6 +97,12 @@ func New(clock core.Clock, log *slog.Logger, o Options) *Gate {
 	return &Gate{clock: clock, log: log, o: o, states: map[key]*state{}, vendors: map[vendorKey]*circuit{}}
 }
 
+// Rules are the thresholds g runs with: its options after New filled their defaults, and the package's limits.
+func (g *Gate) Rules() core.BreakerRules {
+	return core.BreakerRules{Failures: g.o.Threshold, CoolDown: g.o.CoolDown, VendorCoolDown: g.o.VendorCoolDown,
+		MaxOpen: maxOpen, SlowTimeout: slowTimeout}
+}
+
 // Counts reports whether a failure of kind k counts toward opening a circuit:
 // rate_limit, server_error, timeout, empty_output, bad_output, auth, billing and unavailable do.
 // A timeout counts only after 5 s, or after the route's timeout_ms when that is shorter, and an adapter's refusal

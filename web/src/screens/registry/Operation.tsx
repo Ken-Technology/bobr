@@ -11,6 +11,7 @@ import { href } from '../../shell/route';
 import { ago, percent } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { Button, Card, CardHeader, EmptyState, ErrorState, Field, PageHeader, Panel, Tabs } from '../../ui/kit';
+import { WhereUsed } from '../../ui/WhereUsed';
 import { Changes } from './Changes';
 import { Sensitive } from './Operations';
 import {
@@ -410,6 +411,9 @@ function Overview({ r, v, onEdit, onTenancy }: { r: Registry; v: OpView; onEdit?
       </Card>
       <TenancyCard v={v} onEdit={onTenancy} />
       <Overrides r={r} v={v} onEdit={onEdit} />
+      <div className="rg-gap">
+        <WhereUsed kind="operation" name={v.name} />
+      </div>
     </>
   );
 }

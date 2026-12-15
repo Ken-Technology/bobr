@@ -99,7 +99,7 @@ Give each bobr process about 1 GiB of memory on top of `BOBR_BODY_BUDGET`.
 
 ## Check what the server runs
 
-`bobr status` asks the server whether it serves your project, and which version it runs:
+`bobr status` asks the server whether it serves your project, which version it runs, and when it stops sending to a vendor that keeps failing ([Models, vendors and routes](../concepts/models-vendors-and-routes.md#retry-a-vendor-through-a-short-outage)):
 
 ```sh test
 bobr status
@@ -110,6 +110,7 @@ ready: true
 project: demo
 version: <any>
 last change: <any>
+circuit: opens after 5 failures in a row for 30s; a billing or key failure skips the vendor for 5m; never open over 1h
 ```
 
 `bobr version` prints the version of the CLI itself, which can differ from the server's:

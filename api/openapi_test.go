@@ -131,6 +131,7 @@ var routes = []struct{ method, path, role string }{
 
 	// prompts:
 	{"GET", "/admin/v1/prompts", "read"},
+	{"GET", "/admin/v1/prompt-variables", "read"},
 	{"GET", "/admin/v1/prompts/{name}", "read"},
 	{"GET", "/admin/v1/prompts/{name}/versions", "read"},
 	{"GET", "/admin/v1/prompts/{name}/diff", "read"},

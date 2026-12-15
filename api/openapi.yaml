@@ -7347,6 +7347,54 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /admin/v1/prompt-variables:
+    get:
+      operationId: listPromptVariables
+      tags: [prompts]
+      summary: Every template variable across prompts
+      description: |
+        Each template variable of the project's prompts, by name, with every
+        prompt that uses it: whether it requires the variable, the default
+        and the description. A prompt's variables are the ones a call to it
+        checks: its own and its includes', merged as the call path merges
+        them. A prompt that declares none requires every variable its
+        template uses. `prefix` and `tag` filter the prompts as on
+        `GET /admin/v1/prompts`. `label` reads each prompt that has the label
+        at the label's version and leaves out the others; without it, or
+        with `latest`, each prompt's newest version is read. A prompt whose
+        variables do not merge, so that a call to it is refused, is listed
+        in `errors`.
+      x-bobr-role: read
+      parameters:
+        - name: prefix
+          in: query
+          description: Only prompts whose name starts with this.
+          schema:
+            type: string
+        - name: label
+          in: query
+          description: Read each prompt at this label's version; prompts without it are left out. `latest` is the newest version.
+          schema:
+            type: string
+        - name: tag
+          in: query
+          description: Only prompts whose newest version has this tag.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The variables, by name.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PromptVariableList"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
   /admin/v1/prompts/{name}:
     parameters:
       - $ref: "#/components/parameters/PromptName"
@@ -18228,6 +18276,59 @@ components:
           type: string
         description:
           type: string
+    PromptVariableList:
+      type: object
+      required: [variables, errors]
+      properties:
+        variables:
+          type: array
+          description: By name.
+          items:
+            $ref: "#/components/schemas/PromptVariableUse"
+        errors:
+          type: array
+          description: Each prompt version whose variables do not merge, so that a call to it is refused.
+          items:
+            $ref: "#/components/schemas/PromptVariablesError"
+    PromptVariableUse:
+      type: object
+      required: [name, prompts]
+      properties:
+        name:
+          type: string
+        prompts:
+          type: array
+          description: Each prompt that uses the variable, by prompt name.
+          items:
+            $ref: "#/components/schemas/PromptVariableIn"
+    PromptVariableIn:
+      type: object
+      required: [prompt, version, required]
+      properties:
+        prompt:
+          type: string
+        version:
+          type: integer
+          format: int64
+          description: The version read, the newest or the label's.
+        required:
+          type: boolean
+        default:
+          type: string
+          description: Absent when the variable has none.
+        description:
+          type: string
+    PromptVariablesError:
+      type: object
+      required: [prompt, version, message]
+      properties:
+        prompt:
+          type: string
+        version:
+          type: integer
+          format: int64
+        message:
+          type: string
     PromptExample:
       type: object
       additionalProperties: false
@@ -19117,6 +19218,35 @@ components:
             is sensitive, so none is captured. Empty when there is none.
           items:
             type: string
+        breaker:
+          $ref: "#/components/schemas/Breaker"
+    Breaker:
+      type: object
+      description: |
+        When bobr stops sending a model's calls to a vendor, and for how
+        long. Fixed for the server; absent when the server's gate does not
+        tell.
+      required: [failures, cool_down_ms, vendor_cool_down_ms, max_open_ms, slow_timeout_ms]
+      properties:
+        failures:
+          type: integer
+          description: Failures in a row that open the circuit of a model at a vendor.
+        cool_down_ms:
+          type: integer
+          format: int64
+          description: How long an open circuit refuses calls before it lets one through to try the vendor again.
+        vendor_cool_down_ms:
+          type: integer
+          format: int64
+          description: How long a billing or key failure skips every model of that vendor.
+        max_open_ms:
+          type: integer
+          format: int64
+          description: The longest any circuit stays open, a vendor's Retry-After included.
+        slow_timeout_ms:
+          type: integer
+          format: int64
+          description: How long a try must run before its timeout counts as a failure, unless the route entry's own timeout is shorter.
     CreateProjectRequest:
       type: object
       required: [name]

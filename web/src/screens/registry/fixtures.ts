@@ -9,6 +9,8 @@ import type { ApiObject, Change, ChangeList, NoChange, ObjectKind, ReferenceList
 import { type FixtureObjects, findReferences } from '../../fixtures/references';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { storedBudgets } from '../budgets/fixtures';
+import { suiteObjects } from '../evals/fixtures.data';
+import { experiments } from '../experiments/fixtures.page';
 import { familyData } from '../families/fixtures';
 import { judgeObjects } from '../judges/fixtures';
 import type { PrivacyCheck } from './registry';
@@ -449,7 +451,7 @@ fixtures.push(
 );
 
 // ---- Where used. referenceObjects are the objects the demo's where-used reads: the registry store as it is now,
-// and the budgets, families and judges of their own screens' fixtures as seeded.
+// and the budgets, families, judges, suites and experiments of their own screens' fixtures as seeded.
 function referenceObjects(): FixtureObjects {
   const objs: FixtureObjects = new Map();
   const add = (kind: string, name: string, spec: unknown) => {
@@ -460,6 +462,8 @@ function referenceObjects(): FixtureObjects {
   for (const [name, b] of Object.entries(storedBudgets())) add('budget', name, b.spec);
   for (const f of familyData().objects) add('family', f.name, f.spec);
   for (const j of judgeObjects) add('judge', j.name, j.spec);
+  for (const s of suiteObjects) add('suite', s.name, s.spec);
+  for (const [name, e] of Object.entries(experiments)) add('experiment', name, e.detail.spec);
   return objs;
 }
 
