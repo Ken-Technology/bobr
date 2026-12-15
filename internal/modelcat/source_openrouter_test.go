@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/Ken-Technology/bobr/internal/config"
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -260,10 +261,22 @@ func TestGatewaySourcesFetch(t *testing.T) {
 		}))
 		t.Cleanup(srv.Close)
 		loc := srv.URL + "/v1/models?mirror=1"
-		src := g.reader(fetchService(t, config.Config{}), loc)
+		s := fetchService(t, config.Config{})
+		// 01:30 on the 21st three hours east of UTC is 22:30 on the 20th in UTC.
+		s.clock = fakeClock{time.Date(2026, 11, 21, 1, 30, 0, 0, time.FixedZone("east", 3*3600))}
+		src := g.reader(s, loc)
 		want, _, err := g.parse(demoFile(t, g.sample))
 		if err != nil {
 			t.Fatal(err)
+		}
+		if g.kind == "openrouter" {
+			// OpenRouter writes its own offers' prices, so each one says where it was read, without the
+			// mirror's query, and the run's UTC day; Vercel's are cross-checks, never written.
+			for i := range want.Offers {
+				if p := &want.Offers[i].Price; !p.IsZero() {
+					p.SourceURL, p.AsOf = srv.URL+"/v1/models", "2026-11-20"
+				}
+			}
 		}
 		b, err := src.Fetch(context.Background(), core.SourceState{})
 		if err != nil || !reflect.DeepEqual(b.Offers, want.Offers) || !b.AttachOnly || len(b.Models) != 0 || b.ETag != `"v1"` ||

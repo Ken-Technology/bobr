@@ -21,6 +21,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 )
@@ -45,7 +46,9 @@ type openRouterSource struct {
 
 func (r openRouterSource) Name() string { return r.name }
 
-// Fetch fetches the list, conditional on the last fetch, and translates it.
+// Fetch fetches the list, conditional on the last fetch, and translates it. Each price it gives is stamped with
+// where it was read (the location without its query, where a mirror may keep a token: offers are shared by every
+// project) and the run's UTC day, so a price it writes names OpenRouter's list, not the source it replaced.
 func (r openRouterSource) Fetch(ctx context.Context, prev core.SourceState) (core.SourceBatch, error) {
 	body, res, err := r.s.fetchPublic(ctx, r.location, prev)
 	if err != nil {
@@ -57,6 +60,12 @@ func (r openRouterSource) Fetch(ctx context.Context, prev core.SourceState) (cor
 	b, err := r.Parse(body)
 	if err != nil {
 		return core.SourceBatch{}, err
+	}
+	where, day := sharedLocation(r.location), r.s.clock.Now().UTC().Format(time.DateOnly)
+	for i := range b.Offers {
+		if p := &b.Offers[i].Price; !p.IsZero() {
+			p.SourceURL, p.AsOf = where, day
+		}
 	}
 	b.ETag, b.LastModified, b.SHA256, b.URL = res.ETag, res.LastModified, res.SHA256, r.location
 	return b, nil
