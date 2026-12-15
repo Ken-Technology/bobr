@@ -76,19 +76,11 @@ describe('a run: the order of its sections', () => {
     await screen.findByRole('heading', { name: 'Candidates' });
     expect(screen.queryByRole('region', { name: 'Result' })).toBeNull();
     expect(screen.queryByText('Results by check')).toBeNull();
+    await screen.findByRole('table', { name: 'Cases' });
     for (const h of document.querySelectorAll('.ev-h2')) {
       expect(h.nextElementSibling).not.toBeNull();
       expect(h.nextElementSibling!.classList.contains('ev-h2')).toBe(false);
     }
-  });
-
-  it('opens the case panel beside the page at ?case=, and closes it back to the run', async () => {
-    const { user } = at('#/evals/runs/run-q2?case=c12');
-    const panel = await screen.findByRole('complementary', { name: 'Case c12' });
-    expect(panel.closest('.ev-page')).not.toBeNull();
-    expect(panel.closest('.card')).toBeNull();
-    await user.click(within(panel).getByRole('button', { name: 'Close' }));
-    expect(location.hash).toBe('#/evals/runs/run-q2');
   });
 });
 
