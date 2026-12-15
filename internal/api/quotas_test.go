@@ -156,3 +156,81 @@ func TestQuotaPreviewAndSet(t *testing.T) {
 		t.Fatalf("a call key's quota write: %d %s, want 403", resp.StatusCode, raw)
 	}
 }
+
+// TestQuotaBlocksTenant: a block quota on a tenant refuses that tenant's call past the limit and no other tenant's,
+// and the list shows it as the tenant's quota.
+func TestQuotaBlocksTenant(t *testing.T) {
+	srv, _, _ := budgetSlice(t)
+	callFor := func(tenant string) (*http.Response, []byte) {
+		return srv.Do(t, "POST", "/v1/chat/completions", `{"model":"metered-1","messages":[{"role":"user","content":"Say hi"}]}`,
+			core.HeaderOperation, "support.metered", core.HeaderTenant, tenant)
+	}
+	ans, _ := putQuotas(t, srv, "", `{"tenants":["t-acme"],"limit_usd":2,"window":"day","at_limit":"block"}`, http.StatusOK)
+	if len(ans.Quotas) != 1 || ans.Quotas[0].Budget != "quota.tenant.t-acme" || ans.Quotas[0].Tenant != "t-acme" || ans.Quotas[0].Caller != "" {
+		t.Fatalf("tenant quota: %+v", ans)
+	}
+	srv.WaitBudgetState(t)
+	for call := 1; call <= 2; call++ {
+		if resp, body := callFor("t-acme"); resp.StatusCode != http.StatusOK {
+			t.Fatalf("t-acme call %d: %d %s", call, resp.StatusCode, body)
+		}
+	}
+	if resp, body := callFor("t-acme"); resp.StatusCode != http.StatusTooManyRequests || !strings.Contains(string(body), "budget_exceeded") {
+		t.Fatalf("t-acme call 3: %d %s", resp.StatusCode, body)
+	}
+	if resp, body := callFor("t-nimbus"); resp.StatusCode != http.StatusOK {
+		t.Fatalf("t-nimbus: %d %s", resp.StatusCode, body)
+	}
+	srv.WaitBudgetState(t)
+	if q := getQuotas(t, srv); len(q) != 1 || q[0].Tenant != "t-acme" || q[0].Window != core.BudgetDay || q[0].SpentUSD != 2 || q[0].Share != 1 {
+		t.Fatalf("quotas %+v, want t-acme spent 2 of 2", q)
+	}
+}
+
+// TestQuotaLeavesPlainBudgets: a budget that is not a quota, even one on the same caller or one named like a
+// quota but edited out of its shape, is not listed, and a quota write leaves it as it was, still enforcing.
+func TestQuotaLeavesPlainBudgets(t *testing.T) {
+	srv, _, _ := budgetSlice(t)
+	bot := newCallKey(t, srv, "ci-bot")
+	putBudget(t, srv, "ci-bot-cap", `{"match":{"caller":["ci-bot"]},"limit":1,"hard":true}`)
+	putBudget(t, srv, "quota.caller.nightly-job", `{"match":{"caller":["nightly-job"]},"split_by":["model"],"limit":5,"hard":true}`)
+	budgetSpec := func(name string) string {
+		t.Helper()
+		resp, raw := srv.Do(t, "GET", "/admin/v1/objects/budget/"+name, "")
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("get budget %s: %d %s", name, resp.StatusCode, raw)
+		}
+		var obj struct {
+			Spec json.RawMessage `json:"spec"`
+		}
+		if err := json.Unmarshal(raw, &obj); err != nil {
+			t.Fatal(err)
+		}
+		return string(obj.Spec)
+	}
+	capBefore, splitBefore := budgetSpec("ci-bot-cap"), budgetSpec("quota.caller.nightly-job")
+	if q := getQuotas(t, srv); len(q) != 0 {
+		t.Fatalf("plain budgets listed as quotas: %+v", q)
+	}
+	ans, _ := putQuotas(t, srv, "", `{"callers":["ci-bot"],"limit_usd":50,"window":"month","at_limit":"alert"}`, http.StatusOK)
+	if len(ans.Changes) != 1 || ans.Changes[0].Name != "quota.caller.ci-bot" {
+		t.Fatalf("changes %+v, want only quota.caller.ci-bot", ans.Changes)
+	}
+	if got := budgetSpec("ci-bot-cap"); got != capBefore {
+		t.Fatalf("ci-bot-cap changed: %s, was %s", got, capBefore)
+	}
+	if got := budgetSpec("quota.caller.nightly-job"); got != splitBefore {
+		t.Fatalf("quota.caller.nightly-job changed: %s, was %s", got, splitBefore)
+	}
+	if q := getQuotas(t, srv); len(q) != 1 || q[0].Budget != "quota.caller.ci-bot" {
+		t.Fatalf("quotas %+v, want quota.caller.ci-bot alone", q)
+	}
+	srv.WaitBudgetState(t)
+	if resp, body := callAs(t, srv, bot); resp.StatusCode != http.StatusOK {
+		t.Fatalf("ci-bot call 1: %d %s", resp.StatusCode, body)
+	}
+	resp, body := callAs(t, srv, bot)
+	if resp.StatusCode != http.StatusTooManyRequests || !strings.Contains(string(body), "ci-bot-cap") {
+		t.Fatalf("ci-bot call 2: %d %s, want the plain budget ci-bot-cap still to block it", resp.StatusCode, body)
+	}
+}
