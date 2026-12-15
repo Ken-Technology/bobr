@@ -32,7 +32,7 @@ describe('sections', () => {
       ['Spend', ['Overview', 'Budgets', 'Keys and agents', 'Tenants']],
       ['Operations', ['Operations', 'Prompts', 'Experiments']],
       ['Models', ['Models', 'Vendors', 'Catalog', 'Capacity']],
-      ['Evals', ['Runs', 'Judges', 'Labels', 'Datasets']],
+      ['Evals', ['Runs', 'Suites', 'Judges', 'Labels', 'Datasets']],
       ['Calls', ['Calls', 'Traces', 'Analytics', 'Batch', 'Cache']],
       ['Settings', ['Project', 'Access', 'Notifications', 'Integrations', 'Export']],
     ]);
