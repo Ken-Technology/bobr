@@ -227,8 +227,10 @@ bobr eval checks <run>
 ```text
 CHECK            KIND    stable              variant:concise
 non-empty        code    33/33 (mean 1.000)  33/33 (mean 1.000)
-helpful/answers  judge   30/33 (mean 0.909)  31/32 (mean 0.938, 1 grader error)
-helpful/answers  people  4/5 (mean 0.800)    -
+mentions-order   code    21/33 (mean 0.636)  24/33 (mean 0.727)
+short            code    33/33 (mean 1.000)  30/33 (mean 0.909)
+helpful/helpful  judge   30/33 (mean 0.909)  31/32 (mean 0.969, 1 grader error)
+helpful/helpful  people  4/5 (mean 0.800)    -
 ```
 
 `bobr eval checks` says, for each check and each candidate, how many cases it scored, how many passed, how many had a grader error, and the mean. A case's value on a check is the mean over its scored repeats, and it passes at the suite's `item_pass`. The suite's checks come first in suite order, a judge's criteria in its rubric's order, then every other score the run's results carry: people's labels (`people`), an app's scores (`feedback`) and imported ones (`imported`). A check the cascade did not reach on a case (an earlier required or sufficient check settled it) has no score there, so it can count fewer cases than the run has. Held-out cases count like the others; no case is named. `GET /admin/v1/eval/runs/{id}/checks` answers the same as JSON.
