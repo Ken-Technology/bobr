@@ -34,6 +34,16 @@ const vendorsAre = (vendors: [string, object][]): FixtureRoute => ({
   }),
 });
 
+// modelsAre answers the model list with these models, ahead of the registry fixtures.
+const modelsAre = (models: [string, object][]): FixtureRoute => ({
+  method: 'GET', path: '/admin/v1/objects/model',
+  reply: () => ({
+    body: models.map(([name, spec]): ApiObject => ({
+      project: 'demo', kind: 'model', name, version: 1, spec: spec as ApiObject['spec'], updated_at: '2026-12-01T00:00:00Z', updated_by: 'ana@example.com',
+    })),
+  }),
+});
+
 const notBuilt = (path: string): FixtureRoute => ({
   method: 'GET', path, reply: () => ({ status: 404, body: { error: { code: 'not_found', message: `${path} is not built yet` } } }),
 });
@@ -189,6 +199,19 @@ describe('vendor page', () => {
     await renderSettled({ routes: all, hash: '#/vendors/fake-x' });
     expect(screen.getByText('No vendor named fake-x.')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'All vendors' }).getAttribute('href')).toBe('#/vendors');
+  });
+
+  it('shows the limits a route entry sets, and counts live entries only', async () => {
+    // lim-1 sets limits on fake-a; bat-1 sends fake-a/small-1 only through the vendor's batch lane.
+    const models = modelsAre([
+      ['lim-1', { types: ['chat'], route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'fake-a/large-1', limits: { concurrency: 4, rpm: 600 } }] }] }],
+      ['bat-1', { types: ['chat'], route: [{ vendors: [{ vendor: 'fake-b', vendor_model: 'b-1' }, { vendor: 'fake-a', vendor_model: 'fake-a/small-1', lane: 'batch' }] }] }],
+    ]);
+    await renderSettled({ routes: [models, ...all], hash: '#/vendors/fake-a' });
+    const rows = rowsOf('Limits and load');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatch(/^lim-1.*4 at once, 600 per minute/);
+    expect(propOf('Models')).toBe('1 in this project');
   });
 
   it('marks a listing new for 7 days and gone once dropped', () => {
