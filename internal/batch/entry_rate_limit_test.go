@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -273,4 +274,78 @@ func TestExecutorEntryRateLimitNoTenantBucket(t *testing.T) {
 	if s := state("n3"); s != string(core.RowSucceeded) {
 		t.Fatalf("n3 %s after the shared bucket refilled, want answered", s)
 	}
+}
+
+// TestExecutorTenantSpellTouchesHeldRows: acme's rows wait at fake-a for its spell's turn, an hour away. While they
+// wait in their chunk, the executor stamps them every few minutes, so a row last stamped 20 minutes ago is fresh again
+// and the recoverer would not take it for a row a dead process left. A held row that left the chunk meanwhile, put
+// back in the queue as the recoverer does, is dropped at the next stamp and never sent; the other row runs at its turn.
+func TestExecutorTenantSpellTouchesHeldRows(t *testing.T) {
+	const entry = "fake-a/small-1@sync"
+	h := newExec(t, onlyARoute(""))
+	batch.ExecHoldTenant(h.srv.Parts.Batch, entry, "acme", h.clock.Now().Add(time.Hour), time.Minute)
+	job := h.start(t, `{"operation":"support.reply","lanes":["sync"],"max_concurrency":1}`, row("t1", "acme", ""), row("t2", "acme", ""))
+	h.round(t)
+	waitFor := func(what, query string, want int) {
+		t.Helper()
+		for deadline := time.Now().Add(10 * time.Second); sqlInt(t, h.srv, query, job.ID) != want; time.Sleep(20 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("%s: %d, want %d", what, sqlInt(t, h.srv, query, job.ID), want)
+			}
+		}
+	}
+	waitFor("rows running", `SELECT count(*) FROM batch_rows WHERE job_id = $1 AND state = 'running'`, 2)
+	sqlExec(t, h.srv, `UPDATE batch_rows SET updated_at = now() - interval '20 minutes' WHERE job_id = $1`, job.ID)
+	h.clock.add(batch.ExecHeldTouch + time.Second)
+	waitFor("rows stamped", `SELECT count(*) FROM batch_rows WHERE job_id = $1 AND state = 'running' AND updated_at > now() - interval '1 minute'`, 2)
+
+	sqlExec(t, h.srv, `UPDATE batch_rows SET state = 'queued', chunk_id = NULL WHERE job_id = $1 AND custom_id = 't1'`, job.ID)
+	h.clock.add(batch.ExecHeldTouch + time.Second)
+	time.Sleep(200 * time.Millisecond) // a few of the run's polls: t1 is dropped at this stamp
+	h.clock.add(time.Hour)
+	h.settle(t, job.ID)
+	rows := h.rowsByID(t, job.ID)
+	if rows["t1"].State != core.RowQueued || len(rows["t1"].Attempts) != 0 || rows["t2"].State != core.RowSucceeded {
+		t.Fatalf("t1 %+v, t2 %+v; want t1 queued with no attempt and t2 answered", rows["t1"], rows["t2"])
+	}
+	if n := len(chats(h.a)); n != 1 {
+		t.Fatalf("%d chat requests, want t2's one", n)
+	}
+}
+
+// leftStore answers ExecRowRunning false, once, for the row whose seq is left-1, as for a row that left its chunk
+// just before its call.
+type leftStore struct {
+	core.Store
+	left atomic.Int64
+}
+
+func (s *leftStore) ExecRowRunning(ctx context.Context, jobID string, seq int64, chunkID string) (bool, error) {
+	if s.left.CompareAndSwap(seq+1, 0) {
+		return false, nil
+	}
+	return s.Store.ExecRowRunning(ctx, jobID, seq, chunkID)
+}
+
+// TestExecutorTenantSpellGivesBackAnUnusedTurn: acme's spell at fake-a gives one row a minute, and its turn has come.
+// a1 takes it, but has left its chunk when it reads its state, so it makes no call: it gives the turn back, and a2
+// runs at once, with the clock not moved, instead of a minute later.
+func TestExecutorTenantSpellGivesBackAnUnusedTurn(t *testing.T) {
+	const entry = "fake-a/small-1@sync"
+	st := &leftStore{}
+	h := newExec(t, onlyARoute(""), func(p *api.Parts) { st.Store, p.Store = p.Store, st })
+	batch.ExecHoldTenant(h.srv.Parts.Batch, entry, "acme", h.clock.Now(), time.Minute)
+	job := h.start(t, `{"operation":"support.reply","lanes":["sync"],"max_concurrency":1}`, row("a1", "acme", ""), row("a2", "acme", ""))
+	st.left.Store(int64(sqlInt(t, h.srv, `SELECT seq FROM batch_rows WHERE job_id = $1 AND custom_id = 'a1'`, job.ID)) + 1)
+	h.round(t)
+	for deadline := time.Now().Add(10 * time.Second); h.rowsByID(t, job.ID)["a2"].State != core.RowSucceeded; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("a2 %s: a1's unused turn was not given back", h.rowsByID(t, job.ID)["a2"].State)
+		}
+	}
+	if n := len(chats(h.a)); n != 1 {
+		t.Fatalf("%d chat requests, want a2's one", n)
+	}
+	h.clock.add(time.Minute)
+	h.settle(t, job.ID)
 }

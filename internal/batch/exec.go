@@ -39,6 +39,7 @@ const (
 	backOffFor       = time.Minute            // how long a limited refusal halves an entry's cap
 	limitedHold      = time.Second            // the least time a limited refusal holds an entry
 	tenantSpellIdle  = time.Minute            // how long a tenant's spell at an entry lasts after its turn came with no row
+	heldTouch        = 5 * time.Minute        // how often the rows a tenant's spell holds in a chunk are stamped, well within staleRow
 	maxTargetRetries = 2                      // the retries of one target a rule "retry" allows a row
 	maxCallMS        = 600_000                // the largest deadline Call takes
 	maxRowCalls      = 100                    // the most ledger rows a row bobr keeps refusing may hold: Call's attempt base
@@ -199,8 +200,9 @@ func (x *executor) goroutine(r *chunkRun, fn func()) {
 
 // run starts each row still running in the chunk as a slot frees, waits for them all, then ends the chunk. A row
 // whose tenant is held at the chunk's entry (tenantSpell) waits for its turn without a slot, while the rows behind it
-// go on; the rows held come up again when the first of their turns comes. Rows not started when ctx ends go back to
-// queued.
+// go on; the rows held come up again when the first of their turns comes. Meanwhile they are stamped every heldTouch
+// (touchHeld), so the recoverer does not take them for rows a dead process left. A row that took its tenant's turn
+// and made no call gives it back. Rows not started when ctx ends go back to queued.
 func (r *chunkRun) run(ctx context.Context, rows []core.BatchRow) {
 	var wg sync.WaitGroup
 	pending := slices.DeleteFunc(slices.Clone(rows), func(row core.BatchRow) bool {
@@ -211,6 +213,8 @@ func (r *chunkRun) run(ctx context.Context, rows []core.BatchRow) {
 			r.store(ctx, row, nil, outcome{to: core.RowQueued})
 		}
 	}
+	touched := r.clock.Now()
+	given := make(chan struct{}, 1) // a row gave its tenant's turn back: a held row may start now
 rows:
 	for len(pending) > 0 {
 		var held []core.BatchRow
@@ -225,23 +229,37 @@ rows:
 				requeue(append(held, pending[i:]...))
 				break rows
 			}
-			if until, ok := r.x.tenantTurn(r, row.Tenant, r.clock.Now(), true); !ok { // another chunk's row took the turn
+			taken, ok := r.x.tenantTurn(r, row.Tenant, r.clock.Now(), true)
+			if !ok { // another chunk's row took the turn
 				r.x.release(r, probe)
-				held, turn = append(held, row), earliest(turn, until)
+				held, turn = append(held, row), earliest(turn, taken)
 				continue
 			}
 			wg.Add(1)
 			r.x.goroutine(r, func() {
 				defer wg.Done()
-				r.runRow(ctx, row, probe)
+				if !r.runRow(ctx, row, probe) && r.x.giveTurn(r, row.Tenant, taken) {
+					select {
+					case given <- struct{}{}:
+					default:
+					}
+				}
 			})
 		}
 		pending = held
-		for len(pending) > 0 && r.clock.Now().Before(turn) {
+		for len(pending) > 0 {
+			if now := r.clock.Now(); now.Sub(touched) >= heldTouch {
+				pending, touched = r.touchHeld(ctx, pending), now
+			}
+			if len(pending) == 0 || !r.clock.Now().Before(turn) {
+				break
+			}
 			select {
 			case <-ctx.Done():
 				requeue(pending)
 				break rows
+			case <-given:
+				turn = time.Time{}
 			case <-time.After(min(turn.Sub(r.clock.Now()), slotPoll)):
 			}
 		}
@@ -265,8 +283,19 @@ type outcome struct {
 	wait    time.Duration
 }
 
-// runRow runs one row, holding a slot, until it leaves the chunk: answered, failed, or back to queued.
-func (r *chunkRun) runRow(ctx context.Context, row core.BatchRow, probe bool) {
+// touchHeld stamps each row of held, rows a tenant's spell holds in the chunk, that is still running there
+// (ExecRowRunning), and answers those: a row that left the chunk meanwhile, answered, stopped or put back in the queue by
+// the recoverer, is not sent. A row whose state could not be read stays: its call reads it again.
+func (r *chunkRun) touchHeld(ctx context.Context, held []core.BatchRow) []core.BatchRow {
+	return slices.DeleteFunc(held, func(row core.BatchRow) bool {
+		ok, err := r.st.ExecRowRunning(ctx, r.job.ID, row.Seq, r.c.ID)
+		return err == nil && !ok
+	})
+}
+
+// runRow runs one row, holding a slot, until it leaves the chunk: answered, failed, or back to queued. called is
+// false when it made no call: the row had left the chunk, or could not be read or opened.
+func (r *chunkRun) runRow(ctx context.Context, row core.BatchRow, probe bool) (called bool) {
 	held := true
 	defer func() {
 		if held {
@@ -294,6 +323,7 @@ func (r *chunkRun) runRow(ctx context.Context, row core.BatchRow, probe bool) {
 			r.store(ctx, row, nil, outcome{to: core.RowFailed, kind: core.ErrBadRequest, msg: msgRowNotOpened})
 			return
 		}
+		called = true
 		res, embed := r.call(ctx, row, txt)
 		o := r.decide(ctx, row, res, embed)
 		r.x.hold(r, row.Tenant, o, res, probe)
@@ -792,7 +822,8 @@ func (x *executor) holdTenant(r *chunkRun, tenant string, after time.Duration, m
 
 // tenantTurn reports whether a row of tenant may start on the chunk's entry now: its tenant has no spell there, or
 // the spell's turn has come; when not, until is when it comes. take takes the turn: the next row of the tenant
-// waits the spell's pace. A spell idle for tenantSpellIdle past its turn ends here.
+// waits the spell's pace, and until is when that wait ends (giveTurn). A spell idle for tenantSpellIdle past its turn
+// ends here.
 func (x *executor) tenantTurn(r *chunkRun, tenant string, now time.Time, take bool) (until time.Time, ok bool) {
 	x.mu.Lock()
 	defer x.mu.Unlock()
@@ -809,8 +840,25 @@ func (x *executor) tenantTurn(r *chunkRun, tenant string, now time.Time, take bo
 	}
 	if take {
 		s.until = now.Add(s.every)
+		return s.until, true
 	}
 	return time.Time{}, true
+}
+
+// giveTurn gives back tenant's turn at the chunk's entry that a row took (tenantTurn, until taken) and made no call
+// with, and reports whether it did: the tenant's next row may start at once. A spell a refusal moved on since keeps
+// its own wait.
+func (x *executor) giveTurn(r *chunkRun, tenant string, taken time.Time) bool {
+	if taken.IsZero() {
+		return false
+	}
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	if s := x.tenants[tenantKey(r.entry, tenant)]; s != nil && s.until.Equal(taken) {
+		s.until = r.clock.Now()
+		return true
+	}
+	return false
 }
 
 // tenantKey names a tenant at a route entry in the executor's tenant spells.
