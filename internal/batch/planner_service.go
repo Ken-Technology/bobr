@@ -51,6 +51,7 @@ func (s plannerService) Plan(ctx context.Context, p core.Principal, in core.Batc
 	if err != nil {
 		return nil, err
 	}
+	in.Spec.Operation = currentOp(snap, in.Spec.Operation)
 	op, err := checkSpec(snap, in.Spec, t.Now)
 	if err != nil {
 		return nil, err

@@ -55,6 +55,43 @@ func TestFormerNames(t *testing.T) {
 	}
 }
 
+func TestModelByNameFormerNames(t *testing.T) {
+	s := &Snapshot{
+		Models: map[string]ModelSpec{"small-2": {}, "small-1": {}},
+		FormerNames: FormerNames{KindModel: {"small-1": "small-2", "tiny-0": "small-2", "gone-0": "deleted-1"},
+			KindOperation: {"support.reply": "support.answer"}},
+		Operations: map[string]OperationSpec{"support.answer": {}},
+	}
+	s.IndexModelAliases()
+	if m, ok := s.ModelByName("tiny-0"); !ok || m != "small-2" {
+		t.Fatalf("former name: %q %v", m, ok)
+	}
+	if m, ok := s.ModelByName("small-1"); !ok || m != "small-1" {
+		t.Fatalf("a live name wins over a former name: %q %v", m, ok)
+	}
+	if _, ok := s.ModelByName("gone-0"); ok {
+		t.Fatal("a former name whose current model is gone answers nothing")
+	}
+	if m, level, err := s.CanonicalModel("tiny-0@high"); err != nil || m != "small-2" || level != ThinkingHigh {
+		t.Fatalf("former name with a level: %q %q %v", m, level, err)
+	}
+	if cur, ok := s.CurrentName(KindOperation, "support.reply"); !ok || cur != "support.answer" {
+		t.Fatalf("CurrentName: %q %v", cur, ok)
+	}
+	if cur, ok := s.CurrentName(KindModel, "small-1"); ok || cur != "small-1" {
+		t.Fatalf("CurrentName of a live name: %q %v", cur, ok)
+	}
+	if cur, ok := s.CurrentName(KindModel, "gone-0"); ok || cur != "gone-0" {
+		t.Fatalf("CurrentName of a former name whose object is gone: %q %v", cur, ok)
+	}
+	if cur, ok := (*Snapshot)(nil).CurrentName(KindModel, "tiny-0"); ok || cur != "tiny-0" {
+		t.Fatalf("CurrentName on a nil snapshot: %q %v", cur, ok)
+	}
+	if got := RenamedNote(KindModel, "tiny-0", "small-2"); got != "model tiny-0 is now small-2" {
+		t.Fatalf("RenamedNote = %q", got)
+	}
+}
+
 // putManyStub is a Store whose PutMany answers changes without writing a set, as a guard that answers a dry run
 // itself does.
 type putManyStub struct {

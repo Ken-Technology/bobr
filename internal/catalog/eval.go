@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/url"
+	"slices"
 	"strconv"
 	"text/tabwriter"
 	"time"
@@ -82,12 +83,21 @@ func init() {
 	register(Command{
 		Path:    []string{"eval", "start"},
 		Summary: "Start an eval run of a suite's dataset on one or more candidates; it runs in the server",
-		Args:    EvalStartArgs,
+		// Only eval start previews: bobr eval run shares EvalStartArgs and always runs.
+		Args: append(slices.Clone(EvalStartArgs),
+			Arg{Name: "dry-run", Kind: ArgBool, Help: "show what the run would test and run, and start nothing"}),
 		Mutates: true,
 		Build: func(v Values) (Request, error) {
-			return Request{Method: "POST", Path: evalRunsPath(), Body: EvalStartRequest(v)}, nil
+			req := Request{Method: "POST", Path: evalRunsPath(), Body: EvalStartRequest(v)}
+			if v.Bool("dry-run") {
+				req.Query = url.Values{"dry_run": {"true"}}
+			}
+			return req, nil
 		},
-		Print: func(w io.Writer, body []byte) error {
+		PrintArgs: func(w io.Writer, v Values, body []byte) error {
+			if v.Bool("dry-run") {
+				return printEvalPreview(w, body)
+			}
 			return printEvalRunNext(w, body, "next: bobr eval show %s\n")
 		},
 	})
@@ -206,6 +216,31 @@ func printEvalRunNext(w io.Writer, body []byte, next string) error {
 		return err
 	}
 	_, err := fmt.Fprintf(w, next, r.ID)
+	return err
+}
+
+// printEvalPreview writes what bobr eval start --dry-run answered: how much the run would run and its cap, whether it
+// would start paused, then what it would test.
+func printEvalPreview(w io.Writer, body []byte) error {
+	var pv core.EvalRunPreview
+	if err := json.Unmarshal(body, &pv); err != nil {
+		return err
+	}
+	r := pv.Run
+	if _, err := fmt.Fprintf(w, "would run %s x %s x %s = %s, cap %s\n", plural(pv.Tested.Cases, "case"),
+		plural(len(r.Candidates), "candidate"), plural(r.Repeats, "repeat"), plural(pv.Items, "item"), usd(r.CapUSD)); err != nil {
+		return err
+	}
+	if r.Status == core.RunPaused && r.ResumeAt != nil {
+		if _, err := fmt.Fprintf(w, "it would start paused until %s: the day's test spend has reached the daily cap\n",
+			r.ResumeAt.UTC().Format(time.RFC3339)); err != nil {
+			return err
+		}
+	}
+	if err := printTested(w, &pv.Tested); err != nil {
+		return err
+	}
+	_, err := fmt.Fprintln(w, "nothing was started")
 	return err
 }
 

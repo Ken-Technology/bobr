@@ -329,6 +329,7 @@ type Store interface {
 
 	// inbox: the inbox's store interface.
 	InboxStore
+	VendorKeyStore
 
 	// adapters: the vendor adapters' store interface.
 	VerdictStore

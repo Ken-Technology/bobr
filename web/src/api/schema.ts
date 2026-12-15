@@ -409,12 +409,81 @@ export interface paths {
          *     an object that changed while apply ran answers `conflict`. With
          *     `dry_run=true`, nothing is written and the answer lists the changes it
          *     would make, with `id` 0.
+         *     When it changes two or more objects, its changes form one change set
+         *     (`change_set` on each), titled from the changes and noted with
+         *     `X-Bobr-Reason`. A file of more than 1,000 documents makes no set.
          *     A write whose result names an object that does not exist answers 400
          *     `invalid`; deleting an object that something still uses answers 409
          *     `conflict` and names the users. Problems already in the registry do
          *     not block a write.
          */
         post: operations["applyRegistry"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/change-sets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Write many objects as one change set
+         * @description Writes up to 1,000 registry objects in one transaction: all of them
+         *     or none, one entry in history. Each write names a `kind` and `name`
+         *     and gives exactly one of `spec` (the whole new spec), `patch` (a JSON
+         *     merge patch, RFC 7396, over the live spec) or `delete: true`. A patch
+         *     without `expected_version` expects the version it read, as
+         *     `PATCH /admin/v1/objects/{kind}/{name}` does. `X-Bobr-Reason` is the
+         *     set's `note` and each change's `reason`.
+         *     When two or more objects change, the changes form one change set
+         *     (`change_set` on each); with fewer, `change_set` is null and a change
+         *     is a plain change. `unchanged` lists each write whose result equals
+         *     the live object. With `dry_run=true`, nothing is written and the
+         *     answer has the same shape, with the set's `id` and each change's `id`
+         *     0.
+         *     Each write is held to the rule of a single write: below `admin`, the
+         *     whole set is refused with `forbidden` when one write needs `admin`
+         *     (a vendor or settings write, or one that changes `sensitive` or a
+         *     capture setting), and each write is pinned to the version the role
+         *     check read, so a write that lands in between answers `conflict`.
+         *     A patch or delete of an object that does not exist answers 404
+         *     `not_found`; an `expected_version` that does not match answers 409
+         *     `conflict`; a write whose result names an object that does not exist
+         *     answers 400 `invalid`; deleting an object that something still uses
+         *     answers 409 `conflict` and names the users. Nothing is written on any
+         *     of them.
+         */
+        post: operations["writeChangeSet"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/change-sets/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        /**
+         * Show one change set and its changes
+         * @description The set and its changes, in id order. A set of another project, or
+         *     none, answers 404 `not_found`.
+         */
+        get: operations["getChangeSet"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1630,7 +1699,8 @@ export interface paths {
          * Start an eval run
          * @description Every call the run makes goes through the gateway with the run's id as
          *     its run tag, under the project's test spend caps. A run is not a
-         *     config change: this takes no `X-Bobr-Reason` and has no dry run.
+         *     config change: this takes no `X-Bobr-Reason`. With `dry_run=true` it
+         *     answers what the run would be, with 200, and starts nothing.
          */
         post: operations["startRun"];
         delete?: never;
@@ -3542,6 +3612,36 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/inbox/act": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Carry out one action on an inbox item
+         * @description Needs the `change` role, and the admin role for a write the object routes keep for admins, like a locked
+         *     family. `apply_price` writes an open `price_change` item's new price as what calls at its vendor bill on its
+         *     model, keeping the source the price has, so a price a person set stays theirs; other vendors' bills never
+         *     change. `follow_price` does the same and marks the price `catalog`, so the catalog keeps it current.
+         *     `add_model` creates the model an open `new_version` or `new_model` item names, create only. `undo` reverts
+         *     what an `applied` or `auto_applied` item changed, newest change first, and every other item that holds a
+         *     change it reverts reads `undone` too; an undone item never opens again. A `family_move` item undoes through
+         *     the family's revert. An action the item does not offer, an item in a state the action does not take, a
+         *     change already reverted, or a listing or model to copy that is gone answers `conflict`. `X-Bobr-Reason` is
+         *     optional: with none, the change says what the action did, like
+         *     `apply the new fake-a price to small-1 (from the inbox)`. A dry run writes nothing and moves no item.
+         */
+        post: operations["actInbox"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/prompts": {
         parameters: {
             query?: never;
@@ -5305,6 +5405,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/quotas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List quotas
+         * @description Needs the `read` role. Every budget that is a quota: a budget limited
+         *     to one caller (the key or person that made a call) or one tenant,
+         *     named `quota.caller.<slug>` or `quota.tenant.<slug>`, that matches
+         *     that caller or tenant alone, with no exclude or split, in dollars per
+         *     day or month. Each has what its budget has spent in its current
+         *     window, and that over its limit. A budget edited out of that shape
+         *     is a plain budget again and is not listed.
+         */
+        get: operations["listQuotas"];
+        /**
+         * Set a quota on callers and tenants
+         * @description Needs the `admin` role, as every budget write does. Writes one budget
+         *     per caller and tenant named, each limited to it, all in one change
+         *     set: all of them or none. `at_limit` is what a quota does once spent:
+         *     `block` (a hard budget), `switch` (calls run on `switch_to`, a model
+         *     that must exist) or `alert` (observe mode). A quota written again
+         *     keeps its budget's notify, note, timezone, fail and exempt; every
+         *     other field is what the request says. Each quota in the answer has
+         *     what its caller or tenant spent so far in the quota's window: the
+         *     trusted calls the operator paid for. With `dry_run=true` nothing is
+         *     written, `change_set.id` and each change's `id` are 0, and the spend
+         *     is answered the same. `change_set` is null when fewer than two
+         *     budgets changed. There is no quota delete: to remove a quota, delete
+         *     its budget (`DELETE /admin/v1/objects/budget/{name}`).
+         */
+        put: operations["putQuotas"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/budget-alerts": {
         parameters: {
             query?: never;
@@ -6321,6 +6463,8 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
             updated_by: string;
+            /** @description The names the object had before it was renamed, sorted; left out when it has none. Calls and prompt reads that use one of them still answer, for operations, models and prompts. A former name that a live object of the same kind holds again belongs to that object, and is not listed here. */
+            former_names?: string[];
         };
         /** @description Where an object is used. */
         ReferenceList: {
@@ -6454,6 +6598,43 @@ export interface components {
             size: number;
             /** Format: date-time */
             created_at: string;
+        };
+        ChangeSetWrite: {
+            /** @description What the set does, shown in history. Without it the title is made from the changes, like "Edit 5 operations". */
+            title?: string;
+            writes: components["schemas"]["ChangeSetWriteItem"][];
+        };
+        /** @description One write of the set. Give exactly one of spec, patch or delete. */
+        ChangeSetWriteItem: {
+            kind: components["schemas"]["ObjectKind"];
+            name: string;
+            /** @description The whole new spec. */
+            spec?: Record<string, never>;
+            /** @description A JSON merge patch (RFC 7396) over the live spec. Without expected_version it expects the version it read. */
+            patch?: Record<string, never>;
+            delete?: boolean;
+            /**
+             * Format: int64
+             * @description The version the write expects; 0 means the object must not exist.
+             */
+            expected_version?: number;
+        };
+        ChangeSetResult: {
+            /** @description The set written, or on a dry run the set it would write (id 0). Null when fewer than two objects changed. */
+            change_set: components["schemas"]["ChangeSet"] | null;
+            changes: components["schemas"]["Change"][];
+            /** @description Each write whose result equals the live object, as "<kind> <name>". */
+            unchanged: string[];
+            /**
+             * @description The failed checks of an advisory eval gate, and `registry_reload` when this process could not
+             *     reload the registry after the write. The writes were applied.
+             */
+            warnings: components["schemas"]["CheckResult"][];
+        };
+        ChangeSetDetail: {
+            change_set: components["schemas"]["ChangeSet"];
+            /** @description The set's changes, in id order. */
+            changes: components["schemas"]["Change"][];
         };
         /** @description Where and how to reach a vendor's API. */
         VendorSpec: {
@@ -11683,7 +11864,7 @@ export interface components {
             operations: number;
             /**
              * Format: int64
-             * @description Last week's calls at this model and vendor.
+             * @description Last week's calls at this model, at every vendor.
              */
             calls_7d: number;
             /** @description Those calls as billed; null when a call's price is unknown. */
@@ -11778,6 +11959,21 @@ export interface components {
         InboxDismissResult: {
             items: components["schemas"]["InboxItem"][];
         };
+        InboxActRequest: {
+            id: string;
+            /**
+             * @description `apply_price` and `follow_price` take an open `price_change` item; `add_model` an open `new_version` or
+             *     `new_model` item; `undo` an `applied` or `auto_applied` item that lists it.
+             * @enum {string}
+             */
+            action: "apply_price" | "follow_price" | "add_model" | "undo";
+        };
+        InboxActResult: {
+            item: components["schemas"]["InboxItem"];
+            /** @description The audited changes the action wrote, in the order it wrote them; a dry run's are unsaved. Empty when it changed nothing. */
+            changes: components["schemas"]["Change"][];
+            warnings: components["schemas"]["CheckResult"][];
+        };
         /**
          * @description A dimension a budget splits its count by. A bucket name lists its dimensions in this order, such as `tenant=t1,vendor=fake-a`.
          * @enum {string}
@@ -11837,6 +12033,63 @@ export interface components {
              *     object, so it is not checked to exist.
              */
             caller?: string[];
+        };
+        /**
+         * @description What a quota does at its limit: `block` refuses the call (a hard
+         *     budget), `switch` runs it on the quota's `switch_to` model, and
+         *     `alert` lets it go and only alerts (observe mode).
+         * @enum {string}
+         */
+        QuotaAction: "block" | "switch" | "alert";
+        /**
+         * @description One quota: a budget limited to one caller or one tenant. Exactly one
+         *     of `caller` and `tenant` is set.
+         */
+        Quota: {
+            /** @description The budget that holds the quota, like `quota.caller.ci-bot`. */
+            budget: string;
+            /** @description The key or person the quota limits. Absent on a tenant's quota. */
+            caller?: string;
+            /** @description The tenant the quota limits. Absent on a caller's quota. */
+            tenant?: string;
+            limit_usd: number;
+            /** @enum {string} */
+            window: "day" | "month";
+            /** @description The share of the limit that alerts; 0.8 when the budget names none. */
+            alert_at: number;
+            at_limit: components["schemas"]["QuotaAction"];
+            /** @description The model calls run on once the quota is spent. Only with at_limit switch. */
+            switch_to?: string;
+            /** @description Spent in the current window. */
+            spent_usd: number;
+            /** @description spent_usd over limit_usd; above 1 past the limit. */
+            share: number;
+        };
+        QuotaList: {
+            quotas: components["schemas"]["Quota"][];
+        };
+        /** @description One quota for each caller and tenant named, at most 1,000 names in all. */
+        QuotaRequest: {
+            /** @description Keys or people, by the name calls record as their caller. */
+            callers?: string[];
+            tenants?: string[];
+            limit_usd: number;
+            /** @enum {string} */
+            window: "day" | "month";
+            /** @description The share of the limit that alerts. Default 0.8. */
+            alert_at?: number;
+            at_limit: components["schemas"]["QuotaAction"];
+            /** @description The cheaper model. Required with at_limit switch, refused otherwise. */
+            switch_to?: string;
+        };
+        QuotaSetResult: {
+            /** @description The change set the write made; null when fewer than two budgets changed. */
+            change_set: components["schemas"]["ChangeSet"] | null;
+            /** @description One per caller and tenant named, callers first, in the order of the request. */
+            quotas: components["schemas"]["Quota"][];
+            /** @description The budgets that changed; [] when none did. */
+            changes: components["schemas"]["Change"][];
+            warnings?: components["schemas"]["ReloadWarnings"];
         };
         /**
          * @description A budget object: a cap on what one slice of traffic spends, per
@@ -13017,6 +13270,17 @@ export interface components {
             };
             calls?: components["schemas"]["RunCalls"] | null;
             parent?: string;
+        };
+        /**
+         * @description What starting a run would do, answered by `POST /admin/v1/eval/runs?dry_run=true`: the run as it
+         *     would start (not stored, `id` empty), what it would test with `cases` the cases it would score (on
+         *     the run's split, at most its sample, 0 for a run that reads calls), and `items`, the cases times the
+         *     candidates times the repeats.
+         */
+        EvalRunPreview: {
+            run: components["schemas"]["EvalRun"];
+            tested: components["schemas"]["RunTested"];
+            items: number;
         };
         /** @description The calls a backfill or online run scores. */
         RunCalls: {
@@ -15533,6 +15797,7 @@ export interface components {
                 "X-Bobr-Call-Id": components["headers"]["CallId"];
                 "X-Bobr-Trace-Id": components["headers"]["TraceId"];
                 "X-Bobr-Thinking-Override": components["headers"]["ThinkingOverride"];
+                "X-Bobr-Renamed": components["headers"]["Renamed"];
                 "X-Bobr-Attempts": components["headers"]["Attempts"];
                 "X-Bobr-Attempts-Total": components["headers"]["AttemptsTotal"];
                 "Retry-After": components["headers"]["RetryAfter"];
@@ -15564,6 +15829,7 @@ export interface components {
                 "X-Bobr-Call-Id": components["headers"]["CallId"];
                 "X-Bobr-Trace-Id": components["headers"]["TraceId"];
                 "X-Bobr-Thinking-Override": components["headers"]["ThinkingOverride"];
+                "X-Bobr-Renamed": components["headers"]["Renamed"];
                 "X-Bobr-Attempts": components["headers"]["Attempts"];
                 "X-Bobr-Attempts-Total": components["headers"]["AttemptsTotal"];
                 "Retry-After": components["headers"]["RetryAfter"];
@@ -15598,6 +15864,7 @@ export interface components {
                 "X-Bobr-Call-Id": components["headers"]["CallId"];
                 "X-Bobr-Trace-Id": components["headers"]["TraceId"];
                 "X-Bobr-Thinking-Override": components["headers"]["ThinkingOverride"];
+                "X-Bobr-Renamed": components["headers"]["Renamed"];
                 "X-Bobr-Attempts": components["headers"]["Attempts"];
                 "X-Bobr-Attempts-Total": components["headers"]["AttemptsTotal"];
                 "Retry-After": components["headers"]["RetryAfter"];
@@ -15622,6 +15889,7 @@ export interface components {
                 "X-Bobr-Call-Id": components["headers"]["CallId"];
                 "X-Bobr-Trace-Id": components["headers"]["TraceId"];
                 "X-Bobr-Thinking-Override": components["headers"]["ThinkingOverride"];
+                "X-Bobr-Renamed": components["headers"]["Renamed"];
                 "X-Bobr-Attempts": components["headers"]["Attempts"];
                 "X-Bobr-Attempts-Total": components["headers"]["AttemptsTotal"];
                 "Retry-After": components["headers"]["RetryAfter"];
@@ -15957,6 +16225,14 @@ export interface components {
          *     On every answer of the call, an error and a stream's start included.
          */
         ThinkingOverride: string;
+        /**
+         * @description Present when the request named an operation, a model or a prompt by
+         *     a former name: one value each, like `operation support.reply is now
+         *     support.answer`. The request ran on the current name. On every
+         *     answer of the call, an error and a stream's start included, and on a
+         *     prompt read.
+         */
+        Renamed: string;
         /**
          * @description Sent by the call routes when the call asked with
          *     `X-Bobr-Attempts: 1`: the call's attempts, in attempt order, as the
@@ -16602,6 +16878,73 @@ export interface operations {
             409: components["responses"]["Conflict"];
         };
     };
+    writeChangeSet: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header: {
+                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Reason": components["parameters"]["Reason"];
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangeSetWrite"];
+            };
+        };
+        responses: {
+            /** @description The set and its changes, or on a dry run the ones it would write. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSetResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    getChangeSet: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The set and its changes. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSetDetail"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
     listKeys: {
         parameters: {
             query?: never;
@@ -17139,12 +17482,16 @@ export interface operations {
     resolve: {
         parameters: {
             query?: {
+                /**
+                 * @description The operation the call names. A former name of a renamed operation stands for the operation it was
+                 *     renamed to, as on a call.
+                 */
                 operation?: string;
                 /**
                  * @description The model in the request body. It is used when the call names no operation, one the registry does
                  *     not know, or one still in group `unsorted`: there it beats the project defaults and the group, and
-                 *     a model set on the operation, a variant or an override beats it. A model's alias stands for that
-                 *     model, and an `@<level>` suffix is checked as on a call.
+                 *     a model set on the operation, a variant or an override beats it. A model's alias or former name
+                 *     stands for that model, and an `@<level>` suffix is checked as on a call.
                  */
                 model?: string;
                 /** @description The kind of call, as the call's route would give it. */
@@ -17460,6 +17807,7 @@ export interface operations {
                     "X-Bobr-Call-Id": components["headers"]["CallId"];
                     "X-Bobr-Vendor": components["headers"]["Vendor"];
                     "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     "X-Bobr-Variant": components["headers"]["Variant"];
                     "X-Bobr-Cache": components["headers"]["Cache"];
                     "X-Bobr-Cost": components["headers"]["Cost"];
@@ -17610,6 +17958,7 @@ export interface operations {
                     "X-Bobr-Call-Id": components["headers"]["CallId"];
                     "X-Bobr-Vendor": components["headers"]["Vendor"];
                     "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     "X-Bobr-Variant": components["headers"]["Variant"];
                     "X-Bobr-Cost": components["headers"]["Cost"];
                     "X-Bobr-Fell-Back": components["headers"]["FellBack"];
@@ -17737,6 +18086,7 @@ export interface operations {
                     "X-Bobr-Call-Id": components["headers"]["CallId"];
                     "X-Bobr-Vendor": components["headers"]["Vendor"];
                     "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     "X-Bobr-Variant": components["headers"]["Variant"];
                     "X-Bobr-Cost": components["headers"]["Cost"];
                     "X-Bobr-Fell-Back": components["headers"]["FellBack"];
@@ -17874,6 +18224,7 @@ export interface operations {
                     "X-Bobr-Call-Id": components["headers"]["CallId"];
                     "X-Bobr-Vendor": components["headers"]["Vendor"];
                     "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     "X-Bobr-Variant": components["headers"]["Variant"];
                     "X-Bobr-Cost": components["headers"]["Cost"];
                     "X-Bobr-Fell-Back": components["headers"]["FellBack"];
@@ -18040,6 +18391,7 @@ export interface operations {
                     "X-Bobr-Call-Id": components["headers"]["CallId"];
                     "X-Bobr-Vendor": components["headers"]["Vendor"];
                     "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     "X-Bobr-Variant": components["headers"]["Variant"];
                     "X-Bobr-Cache": components["headers"]["Cache"];
                     "X-Bobr-Cost": components["headers"]["Cost"];
@@ -18176,6 +18528,7 @@ export interface operations {
                     "X-Bobr-Call-Id": components["headers"]["CallId"];
                     "X-Bobr-Vendor": components["headers"]["Vendor"];
                     "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     "X-Bobr-Variant": components["headers"]["Variant"];
                     "X-Bobr-Cache": components["headers"]["Cache"];
                     "X-Bobr-Cost": components["headers"]["Cost"];
@@ -18343,6 +18696,7 @@ export interface operations {
                     "X-Bobr-Call-Id": components["headers"]["CallId"];
                     "X-Bobr-Vendor": components["headers"]["Vendor"];
                     "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     "X-Bobr-Variant": components["headers"]["Variant"];
                     "X-Bobr-Cost": components["headers"]["Cost"];
                     "X-Bobr-Fell-Back": components["headers"]["FellBack"];
@@ -18481,6 +18835,7 @@ export interface operations {
                     "X-Bobr-Call-Id": components["headers"]["CallId"];
                     "X-Bobr-Vendor": components["headers"]["Vendor"];
                     "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     "X-Bobr-Variant": components["headers"]["Variant"];
                     "X-Bobr-Cost": components["headers"]["Cost"];
                     "X-Bobr-Fell-Back": components["headers"]["FellBack"];
@@ -18614,6 +18969,7 @@ export interface operations {
                     "X-Bobr-Call-Id": components["headers"]["CallId"];
                     "X-Bobr-Vendor": components["headers"]["Vendor"];
                     "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     "X-Bobr-Variant": components["headers"]["Variant"];
                     "X-Bobr-Cost": components["headers"]["Cost"];
                     "X-Bobr-Fell-Back": components["headers"]["FellBack"];
@@ -18705,6 +19061,7 @@ export interface operations {
                     "X-Bobr-Call-Id": components["headers"]["CallId"];
                     "X-Bobr-Vendor": components["headers"]["Vendor"];
                     "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     "X-Bobr-Rate-Wait": components["headers"]["RateWait"];
                     "X-Bobr-Rate-Limit": components["headers"]["RateLimit"];
                     [name: string]: unknown;
@@ -18835,6 +19192,7 @@ export interface operations {
                     "X-Bobr-Call-Id": components["headers"]["CallId"];
                     "X-Bobr-Vendor": components["headers"]["Vendor"];
                     "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     "X-Bobr-Variant": components["headers"]["Variant"];
                     "X-Bobr-Cost": components["headers"]["Cost"];
                     "X-Bobr-Fell-Back": components["headers"]["FellBack"];
@@ -18962,6 +19320,7 @@ export interface operations {
                     "X-Bobr-Call-Id": components["headers"]["CallId"];
                     "X-Bobr-Vendor": components["headers"]["Vendor"];
                     "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     "X-Bobr-Variant": components["headers"]["Variant"];
                     "X-Bobr-Cost": components["headers"]["Cost"];
                     "X-Bobr-Fell-Back": components["headers"]["FellBack"];
@@ -19089,6 +19448,7 @@ export interface operations {
                     "X-Bobr-Call-Id": components["headers"]["CallId"];
                     "X-Bobr-Vendor": components["headers"]["Vendor"];
                     "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     "X-Bobr-Variant": components["headers"]["Variant"];
                     "X-Bobr-Cost": components["headers"]["Cost"];
                     "X-Bobr-Fell-Back": components["headers"]["FellBack"];
@@ -19720,7 +20080,16 @@ export interface operations {
     };
     startRun: {
         parameters: {
-            query?: never;
+            query?: {
+                /**
+                 * @description true answers a preview of the run - its candidates with what each
+                 *     would run, what it would test, how many cases and items, its cap,
+                 *     and whether the day's test cap would pause it - and writes nothing:
+                 *     no run, no spend. It refuses what a start refuses, with the same
+                 *     errors.
+                 */
+                dry_run?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -19731,6 +20100,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description A preview (`dry_run=true`) - nothing was started. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvalRunPreview"];
+                };
+            };
             /** @description The run, as started. */
             201: {
                 headers: {
@@ -22661,6 +23039,47 @@ export interface operations {
             409: components["responses"]["Conflict"];
         };
     };
+    actInbox: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header?: {
+                /** @description Why. Optional; at most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Reason"?: string;
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InboxActRequest"];
+            };
+        };
+        responses: {
+            /** @description The item after the action, the changes it wrote and the registry's warnings. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboxActResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
     listPrompts: {
         parameters: {
             query?: {
@@ -23198,6 +23617,7 @@ export interface operations {
             200: {
                 headers: {
                     ETag: components["headers"]["ETag"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -23208,6 +23628,7 @@ export interface operations {
             304: {
                 headers: {
                     ETag: components["headers"]["ETag"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -23280,6 +23701,7 @@ export interface operations {
             200: {
                 headers: {
                     ETag: components["headers"]["ETag"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -23290,6 +23712,7 @@ export interface operations {
             304: {
                 headers: {
                     ETag: components["headers"]["ETag"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -25282,6 +25705,67 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    listQuotas: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The quotas, sorted by budget name. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuotaList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    putQuotas: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header: {
+                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Reason": components["parameters"]["Reason"];
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QuotaRequest"];
+            };
+        };
+        responses: {
+            /** @description Written; on a dry run, nothing was written. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuotaSetResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
         };
     };
     listBudgetAlerts: {

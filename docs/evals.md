@@ -190,6 +190,12 @@ bobr eval run --suite support-quality --candidate variant:concise --candidate mo
 
 **What each side ran.** When a run starts, bobr resolves each candidate once, as the first call of a case would, and keeps what it found on the run, in `candidates[].ran` of `GET /admin/v1/eval/runs/{id}`: the model and its version, the vendor order, the thinking level asked (`thinking`) and the level the route's first entry sends (`thinking_sent`, before an attempt steps it down to fit its max tokens), max tokens, temperature, the prompt with its version and label, and the config hash its results carry. A `recorded` candidate keeps `source: recorded` (and `recorded_run` for `recorded:<run>/<candidate>`), and a `runner:` candidate its runner and model. It is resolved for a case with no tenant, so a case whose tenant has its own settings may run differently; that result's `config_hash` then differs from `ran.config_hash`. A candidate that does not resolve, such as an unknown variant, still starts, and `ran.error` says why. A run started before bobr kept this has no `ran`.
 
+**Preview a run.** `bobr eval start --dry-run` (`POST /admin/v1/eval/runs?dry_run=true`, the MCP tool `eval_start` with `dry-run`) answers what the run would be and starts nothing: how many cases, candidates, repeats and items, the cap, whether the day's test cap would pause it, what each side would run and every check with its bar. It refuses what a start refuses, with the same errors, and writes no run and no spend. A backfill or online run reads calls, so its preview counts no cases.
+
+```sh
+bobr eval start --suite support-quality --candidate variant:concise --baseline stable --split dev --dry-run
+```
+
 ### Reuse and --fresh
 
 A run reuses what earlier runs already paid for: when a candidate's answer to a case was generated with the same settings, it is taken again at cost 0, and when a judge already gave its verdict on the same answer with the same judge version, the verdict is taken again too. The summary counts these as `reused`. `--fresh` turns reuse off and generates everything again, which is what you want to measure cost and latency, or a model that changed behind the same name.
@@ -199,6 +205,15 @@ A run reuses what earlier runs already paid for: when a candidate's answer to a 
 ### Sample, seed and precision
 
 `--sample 50` runs only 50 cases of the split, picked by `--seed`: the same seed picks the same cases, so two runs with the same seed compare like with like. `--precision 0.05` stops the run early, with stop reason `precision`, once every candidate's score interval has a half-width of at most that (the score plus or minus 0.05): a quick answer on a large dataset.
+
+### The result
+
+`GET /admin/v1/eval/runs/{id}` answers `verdicts`, one per candidate in the run's order; a calibration run has none. Each says whether the candidate **passed**, **failed** or is **undecided** (`result`) and against what (`against`):
+
+- A candidate that is not the baseline is held to the gate's bar against the baseline (`against: baseline`). The same checks decide [the gate](#the-gate-and-its-exits), so the two never disagree.
+- The baseline, and a run with one candidate, is held to the suite's `gate.min` when it sets one (`against: min`): passed when its interval's low is at least `min`, failed when its high is below, else undecided, and `min_n` applies to its cases. With no `min` it has no bar (`against: none`) and stays undecided.
+
+Each verdict carries the numbers it read: `score`, `low` and `high` on the score that counts (`measure`), the baseline's score, `diff` with `diff_low` and `diff_high`, `max_drop`, `min`, `min_n`, `need_more`, and the cost per item and p95 latency of both sides. `n` is the cases the reading is over: against the baseline, the cases both sides scored; otherwise the side's scored items over the run's `repeats`. Its `reasons` are the gate's lines, each with a stable `code`, its `effect` (`blocks`, `fails` or `info`) and the gate's own `text`. What holds the gate back holds the verdicts back too: a run that is still running or on another split is undecided for every candidate, and a side with errors above `max_errors` holds back every verdict that reads it.
 
 ### Reading the summary
 

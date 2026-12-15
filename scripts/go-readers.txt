@@ -46,7 +46,7 @@ skills/ internal/docgen internal/doclint
 
 # Files in one package's folder that another package's tests read by name, and the commands tests build or
 # run from bin/ (TestBinReadersListed checks the readers of each binary make build writes).
-api/openapi.yaml internal/api:TestBatchOpenAPIHeaders,TestBatchOpenAPIStatuses,TestGetRunDetailKeepsRunFields,TestGrantSchemaMaxLength,TestListRunsEveryContractKind,TestRealtimeDeadlineInTheSpec,TestRolesMatchOpenAPI internal/docgen internal/docgen/cmd/docgen internal/eval:TestJudgeDisagreements internal/respcache
+api/openapi.yaml internal/api:TestBatchOpenAPIHeaders,TestBatchOpenAPIStatuses,TestGetRunDetailKeepsRunFields,TestGetRunVerdictsDecide,TestGrantSchemaMaxLength,TestListRunsEveryContractKind,TestRealtimeDeadlineInTheSpec,TestRolesMatchOpenAPI internal/docgen internal/docgen/cmd/docgen internal/eval:TestJudgeDisagreements internal/respcache
 cmd/bobr/ internal/cli:TestBinaryHasNoFakeVendor internal/skilltrial
 internal/adapter/gemini/testdata/error_resource_exhausted.json internal/adapter/openai:TestGeminiRateLimitGoldenIsARateLimit
 internal/adapter/wire/types.go internal/docgen internal/doclint

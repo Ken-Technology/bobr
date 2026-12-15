@@ -145,6 +145,8 @@ type Object struct {
 	Deleted   bool            `json:"deleted,omitempty"`
 	UpdatedAt time.Time       `json:"updated_at"`
 	UpdatedBy string          `json:"updated_by"`
+	// FormerNames are the names the object had before a rename, sorted, filled by the admin reads; empty from the store.
+	FormerNames []string `json:"former_names,omitempty"`
 }
 
 // Change is one audited write to a registry object, an API key or a secret.

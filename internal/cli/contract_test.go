@@ -30,6 +30,8 @@ import (
 var contractArgs = map[string][]string{
 	// The change id must be a positive number.
 	"audit revert": {"7"},
+	// The change set id must be a positive number too.
+	"audit set": {"7"},
 	// op set needs at least one setting to change.
 	"op set": {"support.reply", "--model", "small-2", "--reason", "test"},
 	// The generic object commands need a kind, and set needs a JSON object.
@@ -41,6 +43,8 @@ var contractArgs = map[string][]string{
 	"refs":   {"model", "small-1"},
 	// catalog show needs an identity, <lab>/<model>.
 	"catalog show": {"acme/swift-2"},
+	// upstream set needs a known kind and rule.
+	"upstream set": {"price_change", "auto"},
 	// model import needs a <lab>/<model> identity and plain vendor names.
 	"model import": {"swift-1", "acme/swift-1", "--tier", "fake-a", "--reason", "test"},
 	// The trace link must hold {trace_id}.
@@ -139,6 +143,11 @@ func init() {
 	contractArgs["budget recount"] = []string{"b1", "--reason", "test"}
 	contractNotAudited["budget recount"] = "recounts a budget's counter from the ledger; it changes no config and writes no change row"
 	contractNotAudited["budget preview"] = "posts a spec to replay over the ledger; it reads only"
+}
+
+// quota set needs a caller or a tenant.
+func init() {
+	contractArgs["quota set"] = []string{"--caller", "ci-bot", "--limit-usd", "50", "--at-limit", "block"}
 }
 
 // observability 13: analytics rebuild posts without being a Write command, and its --since must be a time or a duration.
@@ -364,6 +373,12 @@ func TestCLIContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	contractArgs["bills import"] = []string{billsFile, "--reason", "test"}
+	// audit write-set reads a JSON body, which contractFile, a YAML registry file, is not.
+	setFile := filepath.Join(filepath.Dir(contractFile), "writes.json")
+	if err := os.WriteFile(setFile, []byte(`{"writes": [{"kind": "group", "name": "billing", "spec": {}}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	contractArgs["audit write-set"] = []string{setFile}
 	srv := contractStartServer(t)
 	dead := contractDeadURL(t)
 	for _, c := range catalog.All() {

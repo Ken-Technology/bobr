@@ -90,6 +90,7 @@ func (f *files) UploadFile(ctx context.Context, p core.Principal, in core.FileUp
 	if err != nil {
 		return nil, err
 	}
+	opName = currentOp(snap, opName)
 	// The create checks the operation (registered, not no_batch, chat or embedding) before anything is stored;
 	// its type here is only read to check each line's url.
 	typ := opType(snap.Operations[opName])
