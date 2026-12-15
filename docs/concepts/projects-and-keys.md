@@ -45,7 +45,7 @@ The server checks the role on every request, so the CLI, the MCP server and the 
 Create a key for an agent that may change operations but not vendors or keys. The answer holds the key this once: bobr stores only its SHA-256.
 
 ```sh test
-out=$(bobr key create agent-1 --role change --reason "docs: a key for an agent" --json)
+out=$(bobr key create agent-1 --role change --note "docs: a key for an agent" --json)
 agent_key=$(echo "$out" | jq -r .key)
 agent_id=$(echo "$out" | jq -r .api_key.id)
 echo "$out" | jq -r '.api_key.name, .api_key.role, (.key | startswith("bobr_"))'
@@ -82,7 +82,7 @@ ID<any>NAME<any>ROLE<any>PREFIX<any>
 A key name is never reused in the project, not even after its key is revoked, so a name in the audit trail always means one key:
 
 ```sh test exit=5
-bobr key create agent-1 --role read --reason "docs: the same name again" --json
+bobr key create agent-1 --role read --note "docs: the same name again" --json
 ```
 
 ```text output
@@ -94,7 +94,7 @@ bobr key create agent-1 --role read --reason "docs: the same name again" --json
 `bobr key revoke <id>` stops a key at once, as does Revoke on the app's [Keys screen](../surfaces/app.md), which lists the same keys for an admin. Revoke the agent's key, with the id the create printed:
 
 ```sh test
-bobr key revoke "$agent_id" --reason "docs: the agent is done"
+bobr key revoke "$agent_id" --note "docs: the agent is done"
 ```
 
 ```text output
@@ -114,8 +114,8 @@ BOBR_KEY="$agent_key" bobr whoami
 People sign in to the web app with the admin key or, once OpenID Connect is set up, as members. A member is an email or a whole email domain with a role in the project, `read`, `change` or `admin`; an email's own entry wins over its domain's. Members live in the project settings, so only an admin sets them:
 
 ```sh
-bobr member set ana@example.com --role change --reason "joins the support team"
-bobr member set @example.com --role read --reason "everyone at example.com may look"
+bobr member set ana@example.com --role change --note "joins the support team"
+bobr member set @example.com --role read --note "everyone at example.com may look"
 ```
 
 Someone no entry matches cannot sign in to the project. [Security](../run/security.md) shows how to set up the sign-in.

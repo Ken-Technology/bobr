@@ -261,7 +261,7 @@ An answer that fails is `bad_output`. The attempt's row keeps the usage the vend
 **Verdict rows.** Each answered pair of a call that is not sensitive becomes a verdict row: the ids, the kind, the value, the probability or confidence, whether it abstained, and the source of its probabilities (`vendor`, or `stated` through the bridge). A row holds no item text and no reason. Rows are on by default and kept for the project setting `verdict_days` days (30 when it is 0). A daily rollup of them is kept 400 days. Writing them never blocks or fails a call: they go through a queue of 10,000 pairs, and a full queue drops the batch.
 
 ```sh
-bobr set settings project --patch '{"verdict_days": 90}' --reason "keep verdict rows 90 days"
+bobr set settings project --patch '{"verdict_days": 90}' --note "keep verdict rows 90 days"
 bobr calls verdicts 01a21713-5ed8-7dfc-8555-02e8f52be251
 ```
 
@@ -365,11 +365,11 @@ With this price, two images at `1024x1792` cost 0.16 and one at the default size
 
 ```sh
 bobr price set img-1 --per-unit 0.04 --unit-kind image \
-  --rule 'size=1024x1792:0.08' --rule 'size=1024x1024,quality=hd:0.08' --reason "image prices by size"
-bobr price set judge-1 --per-unit 0.01 --unit-kind vendor_unit --unit-name credits --reason "judge-x bills credits"
-bobr price set judge-1 --clear --included --unit-kind vendor_unit --unit-name credits --reason "judge-x calls are in our plan"
+  --rule 'size=1024x1792:0.08' --rule 'size=1024x1024,quality=hd:0.08' --note "image prices by size"
+bobr price set judge-1 --per-unit 0.01 --unit-kind vendor_unit --unit-name credits --note "judge-x bills credits"
+bobr price set judge-1 --clear --included --unit-kind vendor_unit --unit-name credits --note "judge-x calls are in our plan"
 bobr price set omni-1 --input 2.5 --output 10 --audio-input 40 --audio-output 80 --image-input 5 --image-output 40 \
-  --reason "omni-1 prices by modality"
+  --note "omni-1 prices by modality"
 ```
 
 `bobr price set` is CLI-only. Run `bobr price set --help` for every flag, and see [docs/cli.md](../cli.md) for the exit codes.
@@ -412,7 +412,7 @@ price:
 ```sh
 bobr price set agent-1 --unit-kind second --per-unit 0.0027 \
   --rule 'agent_think=open_ai/gpt-4o-mini:0.00125' --rule 'agent_think=google/gemini-2.5-flash:0.00125' \
-  --reason "voice agent tiers"
+  --note "voice agent tiers"
 ```
 
 With this price, a socket that ran `open_ai/gpt-4o-mini` throughout costs 0.00125 a second. One that started on it and switched to `open_ai/gpt-5` (`agent_think: open_ai/gpt-4o-mini,open_ai/gpt-5`) costs 0.0027 a second for its whole life. A rule may also name `agent_speak` or `agent_listen`, alone or with `agent_think`. bobr counted the seconds itself, so the cost is an `estimate`. Deepgram's pricing page has the tiers and rates of your plan.

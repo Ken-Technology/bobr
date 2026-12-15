@@ -42,7 +42,7 @@ vendors fake-a
 An override applies settings to one tenant or one entity, or to both, as the call names them in `X-Bobr-Tenant` and `X-Bobr-Entity`. It targets one operation, one group, or, with neither, every operation of the project. Pin tenant `t1` to `small-2` on `support.triage`:
 
 ```sh test
-bobr override add pin-t1 --tenant t1 --op support.triage --model small-2 --reason "docs: pin one tenant"
+bobr override add pin-t1 --tenant t1 --op support.triage --model small-2 --note "docs: pin one tenant"
 ```
 
 ```text output

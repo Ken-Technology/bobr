@@ -80,7 +80,7 @@ This section lists where the catalog's facts come from, how often each source ru
 OpenRouter and Vercel are off. An admin turns them on per instance after reading their terms, as cross-checks only. A `catalog_source` object in the catalog admin project changes a built-in source (`enabled`, `every_seconds`, at least 60, or a mirror URL in `location`) or adds a `file` source. `bobr catalog source enable <name>` and `bobr catalog source disable <name>` write that object through `PUT /admin/v1/catalog/sources/{name}`, so they work on a built-in source that has no object yet:
 
 ```sh
-bobr catalog source enable openrouter --reason "cross-check prices, terms read"
+bobr catalog source enable openrouter --note "cross-check prices, terms read"
 bobr catalog source list
 ```
 
@@ -119,7 +119,7 @@ Mount a folder at `BOBR_CATALOG_DIR` (an absolute path; `compose.yaml` mounts `.
 
 ```sh
 cp testdata/catalog/demo-v1.yaml catalog/demo.yaml
-bobr set catalog_source demo --spec '{"kind": "file", "location": "demo.yaml"}' --reason "our negotiated price list"
+bobr set catalog_source demo --spec '{"kind": "file", "location": "demo.yaml"}' --note "our negotiated price list"
 bobr catalog sync --source demo
 ```
 
@@ -148,8 +148,8 @@ A vendor's `catalog` block:
 Writing it needs `admin`, as every vendor write does: it sets prices and what a vendor serves. Use the generic commands:
 
 ```sh
-bobr set vendor fake-a --patch '{"catalog": {"provider": "demo-a", "prices": "catalog"}}' --reason "bind fake-a to the catalog"
-bobr set vendor fake-a --patch '{"catalog": {"map": {"Swift-2": "acme/swift-2"}}}' --reason "Swift-2 is acme/swift-2"
+bobr set vendor fake-a --patch '{"catalog": {"provider": "demo-a", "prices": "catalog"}}' --note "bind fake-a to the catalog"
+bobr set vendor fake-a --patch '{"catalog": {"map": {"Swift-2": "acme/swift-2"}}}' --note "Swift-2 is acme/swift-2"
 ```
 
 The second is a JSON merge patch: it adds one map entry and keeps the others. `bobr catalog listings` shows what matched, `--vendor` narrows it to one vendor and `--unmatched` to the ids no rule matched:
@@ -249,13 +249,13 @@ error: invalid: operation emb.search: embedding operations name a model, not a f
 Write a family with the generic commands:
 
 ```sh
-bobr set family swift --spec '{"catalog_family": "acme/swift", "current": "swift-2", "follow": "latest"}' --reason "follow the swift line"
-bobr set family swift --patch '{"follow": "off"}' --reason "hold swift on swift-2 for the launch"
+bobr set family swift --spec '{"catalog_family": "acme/swift", "current": "swift-2", "follow": "latest"}' --note "follow the swift line"
+bobr set family swift --patch '{"follow": "off"}' --note "hold swift on swift-2 for the launch"
 bobr list family
 bobr get family swift
 ```
 
-Why a family object and not a moving alias: a move is one write with a reason and one revert, and one operation can pin while another follows.
+Why a family object and not a moving alias: a move is one write with a note and one revert, and one operation can pin while another follows.
 
 ## Moves
 
@@ -292,7 +292,7 @@ Prices per vendor:
 
 The catalog's price is the standard one, so a flex, batch or service-tier entry with a price of its own carries that price (`source: carried`). A [fast](concepts/models-vendors-and-routes.md#fast-mode) entry is copied as a standard one, with no `speed` and no price of its own: the new model's fast mode and its rate are not known, so neither is carried.
 
-**The move.** One write of the family's `current` with actor `catalog`, actor kind `system`, and a reason such as `follow latest: acme/swift-3 served by fake-a since 2026-11-26 10:13 UTC`. The built model is its own audited write before it, with a reason such as `build acme/swift-3 for family swift: served by fake-a`. Calls switch within seconds. A move record keeps the predicted change, and a `family.moved` notice goes out.
+**The move.** One write of the family's `current` with actor `catalog`, actor kind `system`, and a note such as `follow latest: acme/swift-3 served by fake-a since 2026-11-26 10:13 UTC`. The built model is its own audited write before it, with a note such as `build acme/swift-3 for family swift: served by fake-a`. Calls switch within seconds. A move record keeps the predicted change, and a `family.moved` notice goes out.
 
 **Catch-up.** When a vendor of the old route starts serving the new model, bobr puts it back where the old route had it, in one model write by actor `catalog`, with no new move and no notice. A build leaves out the old model's `reserve_ms` when the new route has only one sync tier, since a reserve needs two; when catch-up gives the route a second sync tier back, the same write puts that `reserve_ms` back too. It does this only for a model the planner built, and only while no person has edited it since.
 
@@ -300,12 +300,12 @@ The catalog's price is the standard one, so a flex, batch or service-tier entry 
 
 - `bobr family revert <name>` sets `current` back to the model before the last move, marks the move `reverted` and sends `family.reverted`. The model it leaves is kept. With `--expected-move <id>` (an id `bobr family moves` lists), a family whose last move is another one, because a newer move landed or that one is reverted already, answers `conflict` and nothing changes. The app's Revert panel sends the move it shows.
 - `bobr family move <name> --to <model>` moves now, to a model of the project or a catalog identity. It skips gates 2 to 5 and prints what they would have held. Gate 1 still refuses a member that is not `ga`, and a move whose new model's route lacks a vendor that a vendor order on the family names is refused, because the store refuses that write. It builds the model when needed, keeps the probe, and sends the same message, with trigger `person`.
-- Both need `change`, or `admin` on a locked family, and `--reason`.
+- Both need `change`, or `admin` on a locked family, and take an optional `--note`.
 - `bobr revert family <name>` (the generic revert of the last change row) also works, and gate 4 keeps the planner from moving back.
 - A direct write of the family object records no move and sends no notice.
 
 ```text
-$ bobr family move swift --to swift-3 --reason "try it" --dry-run
+$ bobr family move swift --to swift-3 --note "try it" --dry-run
 Dry run: swift would move to swift-3.
 The catalog would have held it:
   swift moved to acme/swift-3 before
@@ -398,7 +398,7 @@ ID  WHEN                  TYPE            SUBJECT                    DELIVERY
 The project setting `catalog.notify` names the channels a notice goes to, at most 20. With none, the notice is only kept (delivery `off`). Notices about shared data go to the catalog admin project.
 
 ```sh
-bobr set settings --patch '{"catalog": {"notify": ["ops"]}}' --reason "catalog notices to the ops channel"
+bobr set settings --patch '{"catalog": {"notify": ["ops"]}}' --note "catalog notices to the ops channel"
 ```
 
 The job `catalog.notices` runs every 10 seconds and sends each channel one notification:
@@ -426,11 +426,11 @@ After a run that ends `ok` (not a dry run), the facts pass looks at each registr
 
 Models made before the catalog have no source and stay as they are, until they are imported or a person sets a price's `source` to `catalog`. `context_window` and `max_output_tokens` follow the same way, for the same models: the smallest the route's offers give, else the identity's.
 
-Each change is one audited model write (actor `catalog`, actor kind `system`, a reason such as `catalog facts from <source URL>: ...` that names what changed). Later call rows carry the new model version, `bobr price history` shows it and a revert undoes it. A change of an amount sends a `price.changed` notice; a change of limits alone sends none.
+Each change is one audited model write (actor `catalog`, actor kind `system`, a note such as `catalog facts from <source URL>: ...` that names what changed). Later call rows carry the new model version, `bobr price history` shows it and a revert undoes it. A change of an amount sends a `price.changed` notice; a change of limits alone sends none.
 
 Two commands bind a model on purpose:
 
-- `bobr model import <name> <lab/model> --tier V[,V]... --reason "..."` creates a model from an identity. Each vendor must list it. Each vendor's id, price and capabilities come from the catalog and its listing.
+- `bobr model import <name> <lab/model> --tier V[,V]... --note "..."` creates a model from an identity. Each vendor must list it. Each vendor's id, price and capabilities come from the catalog and its listing.
 - `bobr model add <name> --tier <tier> --catalog <lab/model>` binds one by hand. Its prices stay the person's.
 
 Tiered prices a source gives (such as long context, or audio) are kept in the catalog's facts. A registry price stays one flat price per vendor.
@@ -492,16 +492,16 @@ The generic commands work on families, catalog source objects and vendor binding
 ```sh
 bobr get family swift
 bobr list catalog_source
-bobr set family swift --patch '{"follow": "off"}' --reason "hold swift on swift-2"
-bobr delete family swift --reason "no longer used"
-bobr revert family swift --reason "undo the last write"
+bobr set family swift --patch '{"follow": "off"}' --note "hold swift on swift-2"
+bobr delete family swift --note "no longer used"
+bobr revert family swift --note "undo the last write"
 ```
 
 `bobr revert family swift` reverts the last change row of the family, whatever wrote it. `bobr family revert swift` reverts the last move.
 
 A built-in source has no `catalog_source` object until a write makes one, so `bobr set catalog_source openrouter --patch ...` answers `not_found` for it. Turn it on or off with `bobr catalog source enable` or `disable`, which write the object (see [Sources](#sources)).
 
-Every write takes `--reason`, `--on-behalf-of` and `--dry-run`. Every command takes `--json` and `--curl`. Each is also an MCP tool, named by its words joined with `_`: `catalog_sync`, `family_move`, `notice_list`. See [cli.md](cli.md) and [mcp.md](mcp.md).
+Every write takes `--note`, `--on-behalf-of` and `--dry-run`. Every command takes `--json` and `--curl`. Each is also an MCP tool, named by its words joined with `_`: `catalog_sync`, `family_move`, `notice_list`. See [cli.md](cli.md) and [mcp.md](mcp.md).
 
 Roles, in short:
 
@@ -517,7 +517,7 @@ This section is addressed to you, an agent about to act on a family.
 - Read `bobr family status <name>` and `bobr catalog estimate --from <model> --to <model>` before you act.
 - Ask a person before you move or revert a family that serves production traffic, unless this instance's own instructions say otherwise. The server's role and lock checks decide either way.
 - Never accept a guard or a review item without a person.
-- To stop an operation from moving, pin it to a model: `bobr op set <operation> --model <model> --reason "<why>"`.
+- To stop an operation from moving, pin it to a model: `bobr op set <operation> --model <model> --note "<why>"`.
 
 The tool summaries, as `bobr schema` gives them:
 
@@ -583,12 +583,12 @@ Then a project, the two vendors, a group, an operation and a key for the app. Ea
 
 ```sh
 bobr init --project demo
-bobr vendor add fake-a --adapter openai --base-url "$FAKE_A/v1" --reason demo
+bobr vendor add fake-a --adapter openai --base-url "$FAKE_A/v1" --note demo
 printf sk-fake-a | bobr vendor key set fake-a --value -
-bobr vendor add fake-b --adapter anthropic --base-url "$FAKE_B" --reason demo
+bobr vendor add fake-b --adapter anthropic --base-url "$FAKE_B" --note demo
 printf sk-fake-b | bobr vendor key set fake-b --value -
-bobr group add support --reason demo
-bobr op add support.reply --group support --reason demo
+bobr group add support --note demo
+bobr op add support.reply --group support --note demo
 bobr key create app --role call
 ```
 
@@ -611,7 +611,7 @@ That is `bobr catalog status` before step 1. The file in step 1 fills the catalo
 
 ```sh
 cp testdata/catalog/demo-v1.yaml catalog/demo.yaml
-bobr set catalog_source demo --spec '{"kind": "file", "location": "demo.yaml"}' --reason demo
+bobr set catalog_source demo --spec '{"kind": "file", "location": "demo.yaml"}' --note demo
 bobr catalog sync --source demo --json
 bobr catalog show acme/swift-2 --json
 ```
@@ -652,8 +652,8 @@ bobr catalog show acme/swift-2 --json
 **2. Bind the vendors.** fake-a lists two ids; fake-b lists none yet.
 
 ```sh
-bobr set vendor fake-a --patch '{"catalog": {"provider": "demo-a"}}' --reason demo
-bobr set vendor fake-b --patch '{"catalog": {"provider": "demo-b"}}' --reason demo
+bobr set vendor fake-a --patch '{"catalog": {"provider": "demo-a"}}' --note demo
+bobr set vendor fake-b --patch '{"catalog": {"provider": "demo-b"}}' --note demo
 curl -X PUT "$FAKE_A/_fake/models" -d '[{"id":"swift-1"},{"id":"swift-2"}]'
 bobr catalog sync --source vendors --json
 bobr catalog listings --vendor fake-a --json
@@ -690,10 +690,10 @@ ID  KIND       SUBJECT              STATUS  NOTE
 
 ```sh
 bobr model add swift-2 --tier fake-a=swift-2 --tier fake-b=swift-2 --catalog acme/swift-2 \
-  --price-input 2 --price-output 8 --thinking-levels low,medium,high --reason demo
-bobr set family swift --spec '{"catalog_family": "acme/swift", "current": "swift-2", "follow": "latest"}' --reason demo
-bobr op set support.reply --model swift --reason "follow swift"
-bobr op add support.pinned --group support --model swift-2 --reason demo
+  --price-input 2 --price-output 8 --thinking-levels low,medium,high --note demo
+bobr set family swift --spec '{"catalog_family": "acme/swift", "current": "swift-2", "follow": "latest"}' --note demo
+bobr op set support.reply --model swift --note "follow swift"
+bobr op add support.pinned --group support --model swift-2 --note demo
 ```
 
 Then 20 calls to `support.reply` and 5 to `support.pinned` with the app key, each like this:
@@ -747,7 +747,7 @@ The sync answers one move, with `"predicted": {"delta_monthly_usd": 0.0192, "del
 STARTED               OPERATION   MODEL    VENDOR  STATUS  IN  OUT  COST
 2026-11-26T10:13:42Z  bobr.probe  swift-3  fake-a  ok      12  5    0.000096
 
-ID  WHEN                  KIND       NAME            VERSION  ACTOR    REASON
+ID  WHEN                  KIND       NAME            VERSION  ACTOR    NOTE
 17  2026-11-26T10:13:42Z  family     swift           2        catalog  follow latest: acme/swift-3 served by fake-a since 2026-11-26 10:13 UTC
 16  2026-11-26T10:13:42Z  model      swift-3         1        catalog  build acme/swift-3 for family swift: served by fake-a
 ```
@@ -757,7 +757,7 @@ The built `swift-3` routes to fake-a only (fake-b does not list it yet), at the 
 **7. Revert.**
 
 ```sh
-bobr family revert swift --reason "test revert"
+bobr family revert swift --note "test revert"
 bobr notice show 4
 ```
 

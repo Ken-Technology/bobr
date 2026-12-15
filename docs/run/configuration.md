@@ -154,10 +154,10 @@ Its main fields:
 | `webhook_secret_ref` | the name of the secret that signs those posts, in the `X-Bobr-Signature` header |
 | `members` | who may sign in to the app, and with which role ([Security](security.md)) |
 
-Only an `admin` key changes the settings. `bobr set settings project --patch` merges a JSON patch into them, with a reason:
+Only an `admin` key changes the settings. `bobr set settings project --patch` merges a JSON patch into them, with a note:
 
 ```sh test
-bobr set settings project --patch '{"capture_days": 14}' --reason "docs: keep captures 14 days"
+bobr set settings project --patch '{"capture_days": 14}' --note "docs: keep captures 14 days"
 bobr get settings project --json | jq .spec
 ```
 

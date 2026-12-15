@@ -22,7 +22,7 @@ scripts/demo.sh up &&
 Capture keeps each call's request and answer text, 30 days by default, so a person can read a call later. It is on unless a level of the config turns it off; setting it on the operation makes it explicit, so a group or project default does not change it. Keep the change's id, to undo the page in one step at the end:
 
 ```sh test
-first=$(bobr set operation support.triage --patch '{"settings": {"capture": true}}' --reason "keep triage texts for review" --json | jq -r .change.id)
+first=$(bobr set operation support.triage --patch '{"settings": {"capture": true}}' --note "keep triage texts for review" --json | jq -r .change.id)
 bobr op show support.triage --json | jq -c .spec.settings
 ```
 
@@ -57,7 +57,7 @@ A field that is false is left out of the JSON, so `// false` fills it in. The te
 Say the tickets now hold card numbers, so their text must never be stored. One flag says so:
 
 ```sh test
-bobr op set support.triage --sensitive --reason "triage tickets hold card numbers" --on-behalf-of OPS-4
+bobr op set support.triage --sensitive --note "triage tickets hold card numbers" --on-behalf-of OPS-4
 ```
 
 ```text output
@@ -115,7 +115,7 @@ There is one written exception to "never stored": a vendor batch job of a sensit
 `bobr audit revert` writes an object back as it was before one change. Reverting the first change of this page puts the operation back as the demo had it, without capture and without `sensitive`:
 
 ```sh test
-bobr audit revert "$first" --reason "done with the sensitive recipe"
+bobr audit revert "$first" --note "done with the sensitive recipe"
 bobr op show support.triage --json | jq -c .spec
 ```
 

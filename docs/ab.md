@@ -28,13 +28,13 @@ An experiment is a registry object of kind `experiment`. It points at one operat
 Add the treatment as a variant at weight 0 first, so it takes no traffic yet:
 
 ```sh
-bobr variant add support.draft concise --model ab-small --max-tokens 256 --reason "shorter drafts on a smaller model"
+bobr variant add support.draft concise --model ab-small --max-tokens 256 --note "shorter drafts on a smaller model"
 ```
 
 Then write the experiment as a draft with the generic `bobr set`:
 
 ```sh
-bobr set experiment draft-concise --reason "test shorter drafts" --spec '{
+bobr set experiment draft-concise --note "test shorter drafts" --spec '{
   "operation": "support.draft",
   "control": "default",
   "unit": "unit",
@@ -91,13 +91,13 @@ Unit keys are opaque ids. Never use an email address, a name or any other person
 Start with a small canary:
 
 ```sh
-bobr ab start draft-concise --weights default=90,concise=10 --reason "canary"
+bobr ab start draft-concise --weights default=90,concise=10 --note "canary"
 ```
 
 `bobr ab start` sets the weights it names and the state `running` in one audited change. Then watch the first report. When nothing looks wrong, ramp up:
 
 ```sh
-bobr ab ramp draft-concise --weights default=50,concise=50 --reason "ramp"
+bobr ab ramp draft-concise --weights default=50,concise=50 --note "ramp"
 ```
 
 Every change to the arms' weights or settings starts a new **phase**: a ramp, `bobr variant set` on a live arm's model, or a change to the operation's own settings that a live arm inherits (one it does not set itself). A change outside the operation that touches what an arm runs, such as a new version of its model or a prompt label it follows, does not: it shows as an event on the timeline. A report reads one phase and never pools phases, because units before and after the change saw different things. So ramp for safety, and measure in the last phase. `bobr ab show draft-concise` lists every phase with its weights and start, and the events between them.
@@ -115,7 +115,7 @@ An operation or a group can ask for a passing eval before a variant gets more tr
 - `off`: bobr checks nothing. Unset means `off`, and bobr sets no gate by itself.
 
 ```sh
-bobr set operation support.draft --patch '{"settings": {"eval_gate": "required"}}' --reason "gate raises"
+bobr set operation support.draft --patch '{"settings": {"eval_gate": "required"}}' --note "gate raises"
 ```
 
 The operation's own value wins, then its group's, then the project defaults'. The stored values decide: a write cannot lift its own gate in the same batch. Lowering a gate needs the `admin` role.
@@ -135,9 +135,9 @@ The operation's own value wins, then its group's, then the project defaults'. Th
 **The order that works.** Add the variant at weight 0, run the eval, then raise it:
 
 ```sh
-bobr variant add support.draft concise --model small-2 --weight 0 --reason "new arm"
+bobr variant add support.draft concise --model small-2 --weight 0 --note "new arm"
 bobr eval gate --suite draft-quality --candidate variant:concise
-bobr ab start draft-concise --weights default=90,concise=10 --reason "canary"
+bobr ab start draft-concise --weights default=90,concise=10 --note "canary"
 ```
 
 `bobr variant set support.draft concise --weight 10` works in place of `bobr ab start` outside a test.
@@ -240,7 +240,7 @@ When a treatment breaks a guardrail and `auto_stop` is on, bobr:
 
 1. lowers that arm's weight to 0 (the drain),
 2. stops the experiment, with the end reason `guardrail <metric>`,
-3. writes both as audited changes with the actor `ab` of kind `system`, and a reason that names the metric, its change and its interval,
+3. writes both as audited changes with the actor `ab` of kind `system`, and a note that names the metric, its change and its interval,
 4. sends the `ab.guardrail` alert.
 
 It never raises a weight, never touches the control, and never acts on a split mismatch or a leak.
@@ -249,7 +249,7 @@ To undo a drain, find its change and revert it:
 
 ```sh
 bobr audit list --kind operation --limit 5
-bobr audit revert 24 --reason "the vendor fixed its errors"
+bobr audit revert 24 --note "the vendor fixed its errors"
 ```
 
 A drained test is stopped. To measure again, fix the arm and create a new experiment.
@@ -265,8 +265,8 @@ bobr sends three alerts:
 Each goes to every channel the project setting `ab.notify` names, at most once per experiment, phase and type. The stored report lists each alert it sent, with each channel's delivery state. Channels are an admin's settings write:
 
 ```sh
-bobr channel set ops --type webhook --url https://hooks.example.com/bobr --reason "A/B alerts"
-bobr set settings project --patch '{"ab": {"notify": ["ops"]}}' --reason "A/B alerts to ops"
+bobr channel set ops --type webhook --url https://hooks.example.com/bobr --note "A/B alerts"
+bobr set settings project --patch '{"ab": {"notify": ["ops"]}}' --note "A/B alerts to ops"
 ```
 
 ## Plan a test
@@ -285,7 +285,7 @@ A replay runs both arms of a phase on the same captured inputs, as an eval run o
 
 ```sh
 bobr apply examples/ab/suite.yaml
-bobr ab replay draft-concise --phase 2 --suite draft-quality --sample 20 --reason "quality check of phase 2"
+bobr ab replay draft-concise --phase 2 --suite draft-quality --sample 20 --note "quality check of phase 2"
 ```
 
 The suite runs on the experiment's operation; `examples/ab/suite.yaml` holds one. The replay takes up to `--sample` captured calls of the phase (50 when left out), split evenly across its arms, into a new dataset named `ab.<experiment>.p<phase>-<unix seconds>`. Then it starts an eval run of the suite on that dataset, with the control as the baseline. `--phase` picks the phase, the newest when left out, and `--dry-run` answers what the replay would do without writing anything.
@@ -295,7 +295,7 @@ Each arm runs as the registry holds it now, not as it was during the phase. When
 A replay calls vendors, so it has a spend cap: the project setting `ab.replay_cap_usd`, 2 USD in a new project, and never above the project's `tests.run_cap_usd`. The evals features' test caps enforce it, together with the project's daily test cap. Each project sets its own; changing it is an admin's settings write:
 
 ```sh
-bobr set settings project --patch '{"ab": {"replay_cap_usd": 5}}' --reason "a larger replay sample"
+bobr set settings project --patch '{"ab": {"replay_cap_usd": 5}}' --note "a larger replay sample"
 ```
 
 A sensitive operation cannot be replayed: bobr never stores its inputs.
@@ -305,7 +305,7 @@ A sensitive operation cannot be replayed: bobr never stores its inputs.
 When the test has decided, ship one arm:
 
 ```sh
-bobr ab conclude draft-concise --ship default --reason "concise model unreliable"
+bobr ab conclude draft-concise --ship default --note "concise model unreliable"
 ```
 
 `bobr ab conclude` sets the shipped variant to 100 and every other to 0, and the state `concluded`, in one audited change. A concluded experiment cannot start again: to test again, create a new one, which gets a fresh split.
@@ -321,4 +321,4 @@ Raising production traffic to a new arm is a decision for a person. An agent wit
 | `bobr outcome add`, `POST /v1/outcomes` | `call` |
 | `ab.notify`, `ab.replay_cap_usd` and the other project settings, channels | `admin` |
 
-Every write that changes traffic or config is audited: it takes `--reason`, `--on-behalf-of` and `--dry-run`, and `bobr audit revert` undoes it. [The CLI](cli.md#ab-tests) lists every A/B command.
+Every write that changes traffic or config is audited: it takes `--note`, `--on-behalf-of` and `--dry-run`, and `bobr audit revert` undoes it. [The CLI](cli.md#ab-tests) lists every A/B command.

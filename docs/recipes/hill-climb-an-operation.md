@@ -25,7 +25,7 @@ A climb keeps its files in `.bobr-climb/<run>/`, which git ignores: the contract
 
 ```sh test
 export C=.bobr-climb/demo1 && mkdir -p "$C/round-0" "$C/round-1" "$C/round-2" "$C/confirm"
-export BOBR_KEY=$(bobr key create climb-agent --role change --reason "climb recipe" --json | jq -r .key)
+export BOBR_KEY=$(bobr key create climb-agent --role change --note "climb recipe" --json | jq -r .key)
 bobr whoami --json > "$C/whoami.json"
 jq -r .role "$C/whoami.json"
 ```
@@ -37,9 +37,9 @@ change
 The eval is the suite `triage` and its dataset of 60 invented tickets, loaded as [Run an eval](run-an-eval.md) loads them. The suite's score is label accuracy: a required check that the answer is exactly one label, then an exact match with the case's label.
 
 ```sh test
-bobr apply examples/demo/triage-suite.yaml --reason "triage eval" --on-behalf-of "recipe reader" --json > "$C/apply.json"
-bobr dataset create triage --op support.triage --reason "triage eval" --on-behalf-of "recipe reader" --json > "$C/dataset-create.json"
-bobr dataset add triage --file examples/demo/triage.jsonl --reason "triage eval" --on-behalf-of "recipe reader" --json | jq -c .
+bobr apply examples/demo/triage-suite.yaml --note "triage eval" --on-behalf-of "recipe reader" --json > "$C/apply.json"
+bobr dataset create triage --op support.triage --note "triage eval" --on-behalf-of "recipe reader" --json > "$C/dataset-create.json"
+bobr dataset add triage --file examples/demo/triage.jsonl --note "triage eval" --on-behalf-of "recipe reader" --json | jq -c .
 ```
 
 ```text output
@@ -255,9 +255,9 @@ EOF
 The change is a variant at weight 0: it takes no production traffic, and only an eval run that names it runs it. A dry run first, then the write, with its change id and the command that reverts it:
 
 ```sh test
-bobr variant add support.triage climb-demo1-r1 --weight 0 --model small-2 --reason "climb demo1 round 1: small-2" --on-behalf-of "recipe reader" --dry-run --json > "$C/round-1/variant-dry-run.json"
+bobr variant add support.triage climb-demo1-r1 --weight 0 --model small-2 --note "climb demo1 round 1: small-2" --on-behalf-of "recipe reader" --dry-run --json > "$C/round-1/variant-dry-run.json"
 jq -c '.changes[0].after.variants' "$C/round-1/variant-dry-run.json"
-bobr variant add support.triage climb-demo1-r1 --weight 0 --model small-2 --reason "climb demo1 round 1: small-2" --on-behalf-of "recipe reader" --json > "$C/round-1/variant.json"
+bobr variant add support.triage climb-demo1-r1 --weight 0 --model small-2 --note "climb demo1 round 1: small-2" --on-behalf-of "recipe reader" --json > "$C/round-1/variant.json"
 jq -r '.changes[0].id | "change \(.): bobr audit revert \(.)"' "$C/round-1/variant.json"
 ```
 
@@ -343,8 +343,8 @@ cat >> "$C/ledger.md" <<'EOF'
 - Prediction, written before the run: thinking high on small-1 labels more tickets right, about 0.85 from about 0.70, and its reasoning tokens raise the cost per call about 1.5 times, inside the 2x guardrail.
 - Change: thinking high, from the best kept variant, default.
 EOF
-bobr variant add support.triage climb-demo1-r2 --weight 0 --thinking high --reason "climb demo1 round 2: thinking high" --on-behalf-of "recipe reader" --dry-run --json > "$C/round-2/variant-dry-run.json"
-bobr variant add support.triage climb-demo1-r2 --weight 0 --thinking high --reason "climb demo1 round 2: thinking high" --on-behalf-of "recipe reader" --json > "$C/round-2/variant.json"
+bobr variant add support.triage climb-demo1-r2 --weight 0 --thinking high --note "climb demo1 round 2: thinking high" --on-behalf-of "recipe reader" --dry-run --json > "$C/round-2/variant-dry-run.json"
+bobr variant add support.triage climb-demo1-r2 --weight 0 --thinking high --note "climb demo1 round 2: thinking high" --on-behalf-of "recipe reader" --json > "$C/round-2/variant.json"
 export LEFT=$(jq -s '1 - (map(.total.cost_usd) | add)' "$C"/*/spend*.json)
 bobr eval run --suite triage --candidate variant:climb-demo1-r2 --baseline variant:default --split dev --cap "$LEFT" --json > "$C/round-2/eval.json"
 export R2=$(jq -r .id "$C/round-2/eval.json")
@@ -449,7 +449,7 @@ jq -s '{runs: length, total_usd: (map(.total.cost_usd) | add | . * 1e6 | round /
   echo "## Promote"
   echo
   echo "Promote: none. Gate: $GATE. Nothing in production changed. To promote by hand:"
-  echo "bobr apply $C/promote.yaml --dry-run --reason \"climb demo1: promote thinking high\" --on-behalf-of \"recipe reader\""
+  echo "bobr apply $C/promote.yaml --dry-run --note \"climb demo1: promote thinking high\" --on-behalf-of \"recipe reader\""
   echo
   echo "Variants removed: climb-demo1-r1, climb-demo1-r2."
 } > "$C/scorecard.md"
@@ -473,7 +473,7 @@ bobr get operation support.triage --json > "$C/operation.json"
 jq '{kind, name, spec: (.spec
   | .settings += ([.variants[] | select(.name == "climb-demo1-r2")][0].settings)
   | .variants = [.variants[] | select(.name | startswith("climb-") | not)])}' "$C/operation.json" > "$C/promote.yaml"
-bobr apply "$C/promote.yaml" --dry-run --reason "climb demo1: promote thinking high" --on-behalf-of "recipe reader"
+bobr apply "$C/promote.yaml" --dry-run --note "climb demo1: promote thinking high" --on-behalf-of "recipe reader"
 ```
 
 ```text output
@@ -483,7 +483,7 @@ would update operation support.triage to version <any>
 dry run: nothing was written
 ```
 
-The one setting it changes is the thinking level; the other lines take out the climb's weight-0 variants, which the next step removes anyway. Applying the file is the person's call, with their reason, and `bobr audit revert` takes it back.
+The one setting it changes is the thinking level; the other lines take out the climb's weight-0 variants, which the next step removes anyway. Applying the file is the person's call, with their note, and `bobr audit revert` takes it back.
 
 ## 9. Clean up
 
@@ -491,8 +491,8 @@ The climb removes the variants it created, and only those, each with a dry run f
 
 ```sh test
 for n in r1 r2; do
-  bobr variant rm support.triage "climb-demo1-$n" --reason "climb demo1 done" --on-behalf-of "recipe reader" --dry-run --json > "$C/variant-rm-$n-dry-run.json"
-  bobr variant rm support.triage "climb-demo1-$n" --reason "climb demo1 done" --on-behalf-of "recipe reader" --json > "$C/variant-rm-$n.json"
+  bobr variant rm support.triage "climb-demo1-$n" --note "climb demo1 done" --on-behalf-of "recipe reader" --dry-run --json > "$C/variant-rm-$n-dry-run.json"
+  bobr variant rm support.triage "climb-demo1-$n" --note "climb demo1 done" --on-behalf-of "recipe reader" --json > "$C/variant-rm-$n.json"
   jq -r --arg n "$n" '.changes[0].id | "removed climb-demo1-\($n): change \(.)"' "$C/variant-rm-$n.json"
 done
 ```
@@ -504,7 +504,7 @@ removed climb-demo1-r2: change <any>
 
 ## 10. Check what the climb touched
 
-Every change to `support.triage` after the demo set it up: the variants it added or removed with their weights, whether its settings stayed the same, and whether it carried a reason and who it was for:
+Every change to `support.triage` after the demo set it up: the variants it added or removed with their weights, whether its settings stayed the same, and whether it carried a note (its `reason` field) and who it was for:
 
 ```sh test
 bobr audit list --kind operation --name support.triage --json | jq -c '
@@ -524,7 +524,7 @@ bobr audit list --kind operation --name support.triage --json | jq -c '
 {"action":"rm","variants":["climb-demo1-r2 at 0"],"settings_same":true,"reason":true,"on_behalf_of":true}
 ```
 
-Four changes, all the climb's own weight-0 variants, all with a reason and who they were for. The operation runs as before, on `small-1` at thinking `low` with only its live variant:
+Four changes, all the climb's own weight-0 variants, all with a note and who they were for. The operation runs as before, on `small-1` at thinking `low` with only its live variant:
 
 ```sh test
 bobr op show support.triage --json | jq -c '{model: .spec.settings.model, thinking: .spec.settings.thinking, variants: [.spec.variants[]? | "\(.name) at \(.weight)"]}'
@@ -551,8 +551,8 @@ A contract can say `promote: ab` or `promote: live` in place of `none`. Both mov
 With `promote: ab`, the winning variant becomes the treatment of an A/B test on real traffic, with the contract's share. The experiment is created with the generic `bobr set` (its fields are in [A/B tests](../ab.md)); the guardrail of 2 times the cost per call is a relative `max_worse` of 1:
 
 ```sh
-bobr set experiment climb-demo1 --spec '{"operation": "support.triage", "control": "default", "primary": {"metric": "outcome:rerouted", "better": "lower"}, "guardrails": [{"metric": "cost_per_call", "max_worse": 1, "relative": true}]}' --reason "climb demo1: thinking high on 10% of calls" --on-behalf-of "recipe reader" --dry-run --json
-bobr ab start climb-demo1 --weights default=90,climb-demo1-r2=10 --reason "climb demo1: thinking high on 10% of calls" --on-behalf-of "recipe reader" --dry-run --json
+bobr set experiment climb-demo1 --spec '{"operation": "support.triage", "control": "default", "primary": {"metric": "outcome:rerouted", "better": "lower"}, "guardrails": [{"metric": "cost_per_call", "max_worse": 1, "relative": true}]}' --note "climb demo1: thinking high on 10% of calls" --on-behalf-of "recipe reader" --dry-run --json
+bobr ab start climb-demo1 --weights default=90,climb-demo1-r2=10 --note "climb demo1: thinking high on 10% of calls" --on-behalf-of "recipe reader" --dry-run --json
 bobr ab verdict climb-demo1 --json
 ```
 
@@ -561,9 +561,9 @@ bobr ab verdict climb-demo1 --json
 With `promote: live`, the operation takes the winning settings, and the change id goes into the scorecard with its revert:
 
 ```sh
-bobr op set support.triage --thinking high --reason "climb demo1: promote thinking high" --on-behalf-of "recipe reader" --dry-run --json
-bobr op set support.triage --thinking high --reason "climb demo1: promote thinking high" --on-behalf-of "recipe reader" --json
-bobr audit revert <change-id> --reason "undo the climb's promote" --on-behalf-of "recipe reader" --dry-run --json
+bobr op set support.triage --thinking high --note "climb demo1: promote thinking high" --on-behalf-of "recipe reader" --dry-run --json
+bobr op set support.triage --thinking high --note "climb demo1: promote thinking high" --on-behalf-of "recipe reader" --json
+bobr audit revert <change-id> --note "undo the climb's promote" --on-behalf-of "recipe reader" --dry-run --json
 ```
 
 ## See also

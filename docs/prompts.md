@@ -145,7 +145,7 @@ Sort the ticket for {{product}}.
 Category:
 ```
 
-One blank line between sections is a separator, not content, and the file's last line end is not content either. A file with no blank line between sections reads the same. So a file bobr writes reads back as the prompt it was written from, and pushing it unchanged makes no new version. More blank lines are content: a second blank line before the next section, or a blank line after the last section's text, leaves a line end at the end of that message. Anthropic-format vendors refuse a last assistant message that ends in a line end. `bobr prompt set support/triage --file triage.prompt.md --reason "first version"` sets a prompt from the file.
+One blank line between sections is a separator, not content, and the file's last line end is not content either. A file with no blank line between sections reads the same. So a file bobr writes reads back as the prompt it was written from, and pushing it unchanged makes no new version. More blank lines are content: a second blank line before the next section, or a blank line after the last section's text, leaves a line end at the end of that message. Anthropic-format vendors refuse a last assistant message that ends in a line end. `bobr prompt set support/triage --file triage.prompt.md --note "first version"` sets a prompt from the file.
 
 A chat prompt file cannot hold three things, and bobr refuses to write a prompt that has one, naming the message by its position:
 

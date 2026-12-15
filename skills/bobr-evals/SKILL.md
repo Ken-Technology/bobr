@@ -12,7 +12,7 @@ You work through the `bobr` CLI, or the same commands as MCP tools. Every comman
 ## Rules
 
 1. **Check the key first.** Run `bobr whoami --json` and read `role`. With `change`, go on. A `read` key only reads: it can read runs, but stop before the first write and say so. An `admin` key is refused: stop, and ask the person for a `change` key.
-2. **Every write is traceable.** It carries a reason (`--reason`) and who it is for (`--on-behalf-of`, an issue or a person), and runs with `--dry-run` first. After it runs, write down its change id with the command that reverts it: `bobr audit revert <change-id>` for a rubric, judge or suite, `bobr dataset revert <ds>` for a dataset's cases.
+2. **Every write is traceable.** It carries a note that says why (`--note`; bobr does not require one, but always give it) and who it is for (`--on-behalf-of`, an issue or a person), and runs with `--dry-run` first. After it runs, write down its change id with the command that reverts it: `bobr audit revert <change-id>` for a rubric, judge or suite, `bobr dataset revert <ds>` for a dataset's cases.
 3. **Read failures from the JSON.** On a non-zero exit, read `error.code` in the `--json` output.
    - Exits 4 and 6 may be retried later. Exits 1, 2, 3 and 5 may not: fix the cause first. `bobr schema` lists every exit code.
    - A 403 (`forbidden`) means the server keeps that change for an admin, the object is locked, or, from `bobr eval explain`, the case is held out. Stop and report it. Never look for another way to the same change or the same case.
@@ -108,10 +108,10 @@ Create it for the operation, then add cases. Each line of a case file is one JSO
 ```
 
 ```sh
-bobr dataset create <ds> --op <op> --reason "<why>" --on-behalf-of "<issue or person>" --dry-run --json
-bobr dataset create <ds> --op <op> --reason "<why>" --on-behalf-of "<issue or person>" --json > bobr-receipts/dataset-create.json
-bobr dataset add <ds> --file <cases.jsonl> --reason "<why>" --on-behalf-of "<issue or person>" --dry-run --json
-bobr dataset add <ds> --file <cases.jsonl> --reason "<why>" --on-behalf-of "<issue or person>" --json > bobr-receipts/dataset-add.json
+bobr dataset create <ds> --op <op> --note "<why>" --on-behalf-of "<issue or person>" --dry-run --json
+bobr dataset create <ds> --op <op> --note "<why>" --on-behalf-of "<issue or person>" --json > bobr-receipts/dataset-create.json
+bobr dataset add <ds> --file <cases.jsonl> --note "<why>" --on-behalf-of "<issue or person>" --dry-run --json
+bobr dataset add <ds> --file <cases.jsonl> --note "<why>" --on-behalf-of "<issue or person>" --json > bobr-receipts/dataset-add.json
 ```
 
 `dataset add` adds by id, replacing a case whose id exists, and answers `{"added", "changed", "unchanged"}`. `bobr dataset revert <ds>` undoes its newest write.
@@ -119,7 +119,7 @@ bobr dataset add <ds> --file <cases.jsonl> --reason "<why>" --on-behalf-of "<iss
 From production calls, when the operation is neither sensitive nor zero-retention (Rule 6):
 
 ```sh
-bobr dataset add <ds> --from-calls --op <op> --since 7d --sample 200 --status ok --reason "<why>" --on-behalf-of "<issue or person>" --dry-run --json
+bobr dataset add <ds> --from-calls --op <op> --since 7d --sample 200 --status ok --note "<why>" --on-behalf-of "<issue or person>" --dry-run --json
 ```
 
 It takes captured calls of the gateway that carry no run tag, the same sample on every run. `--until`, `--variant`, `--tenant` and `--experiment` narrow it. `--expected recorded` makes each call's own answer the expected one: right for "the answer must not change", wrong for "the answer must be right". Calls have no gold label, so score such a dataset with a judge, or label it.
@@ -166,8 +166,8 @@ spec: {rubric: <rubric>, kind: classify, model: <a judge model>, max_tokens: 400
 Specs decode strictly: a field bobr does not know is refused. A judge whose rubric or model is missing, and a suite whose judge scorer names a missing judge, are refused too.
 
 ```sh
-bobr apply <file> --reason "<why>" --on-behalf-of "<issue or person>" --dry-run --json
-bobr apply <file> --reason "<why>" --on-behalf-of "<issue or person>" --json > bobr-receipts/apply.json
+bobr apply <file> --note "<why>" --on-behalf-of "<issue or person>" --dry-run --json
+bobr apply <file> --note "<why>" --on-behalf-of "<issue or person>" --json > bobr-receipts/apply.json
 ```
 
 Each entry of `apply.json` is one change: write down its `kind`, `name` and `id`, and its revert, `bobr audit revert <id>`. Read an object back with `bobr get suite <suite> --json`.

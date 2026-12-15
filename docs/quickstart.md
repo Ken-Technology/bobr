@@ -4,7 +4,7 @@ test: demo
 
 # Quickstart
 
-This page brings bobr up on your machine with a fake vendor behind it, so you need no vendor account and no key. You make one call through bobr with the OpenAI client, read the row it left in the ledger, switch the operation to another model with a reason, and undo the switch. You need Docker with Compose 2.24 or later, make, curl and jq.
+This page brings bobr up on your machine with a fake vendor behind it, so you need no vendor account and no key. You make one call through bobr with the OpenAI client, read the row it left in the ledger, switch the operation to another model with a note that says why, and undo the switch. You need Docker with Compose 2.24 or later, make, curl and jq.
 
 ## Start the demo
 
@@ -93,7 +93,7 @@ The `source` is `gateway` because the call went through bobr. The cost comes fro
 Every change to the config is stored with who made it and why, and you can revert it. Switch the operation to `small-2`, and keep the change's id:
 
 ```sh test
-out=$(bobr op set support.triage --model small-2 --reason "quickstart: try small-2" --json)
+out=$(bobr op set support.triage --model small-2 --note "quickstart: try small-2" --json)
 change=$(echo "$out" | jq -r .change.id)
 echo "$out" | jq -r .object.spec.settings.model
 ```
@@ -106,10 +106,10 @@ The next call of `support.triage` runs on `small-2`. Your app did not change.
 
 ## Undo it
 
-Revert the change, with a reason too, and the operation is back on `small-1`:
+Revert the change, with a note too, and the operation is back on `small-1`:
 
 ```sh test
-bobr audit revert "$change" --reason "quickstart: back to small-1"
+bobr audit revert "$change" --note "quickstart: back to small-1"
 bobr op show support.triage --json | jq -r .spec.settings.model
 ```
 

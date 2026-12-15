@@ -76,7 +76,7 @@ bobr dataset add from-prod --from-calls --op support.reply --since 7d --sample 2
 ```sh
 bobr dataset export support-gold > cases.jsonl
 bobr dataset export support-gold --include-holdout > all-cases.jsonl
-bobr dataset revert support-gold --to 24h --reason "undo the bad import"
+bobr dataset revert support-gold --to 24h --note "undo the bad import"
 ```
 
 `bobr dataset export` prints the dev cases as JSON lines, in the format `bobr dataset add` reads; `--include-holdout` adds the held-out ones and needs an `admin` key or a signed-in person. `bobr dataset revert` puts the cases back as they were at a time; with no `--to`, it undoes the newest write.
@@ -112,7 +112,7 @@ spec:
 ```
 
 ```sh
-bobr apply suite.yaml --reason "a quality suite for support replies"
+bobr apply suite.yaml --note "a quality suite for support replies"
 ```
 
 ### Scorers
@@ -521,9 +521,9 @@ The operation setting `eval_gate` says how much the gate counts before bobr move
 Set it on an operation, on its group, or in the project defaults; the operation's own value wins over its group's, which wins over the defaults:
 
 ```sh
-bobr set operation support.reply --patch '{"settings": {"eval_gate": "required"}}' --reason "replies need an eval first"
-bobr set group support --patch '{"settings": {"eval_gate": "advisory"}}' --reason "show the eval on support moves"
-bobr set settings project --patch '{"defaults": {"eval_gate": "advisory"}}' --reason "show the eval everywhere"
+bobr set operation support.reply --patch '{"settings": {"eval_gate": "required"}}' --note "replies need an eval first"
+bobr set group support --patch '{"settings": {"eval_gate": "advisory"}}' --note "show the eval on support moves"
+bobr set settings project --patch '{"defaults": {"eval_gate": "advisory"}}' --note "show the eval everywhere"
 ```
 
 Lowering a gate, such as `required` to `off`, needs an `admin` key.
@@ -565,7 +565,7 @@ Since `off` is the default, nothing is checked until someone sets it. Under `req
 The setting that counts is the strictest (`required` over `advisory` over `off`) of the operations that use the prompt at that label, each read as [The eval_gate setting](#the-eval_gate-setting) says. A prompt that no operation binds, such as one apps fetch, reads the project defaults'. To ask for evidence on every prompt the support operations use:
 
 ```sh
-bobr set group support --patch '{"settings": {"eval_gate": "required"}}' --reason "support prompts need an eval first"
+bobr set group support --patch '{"settings": {"eval_gate": "required"}}' --note "support prompts need an eval first"
 ```
 
 The check reads the setting as it was before the write, so a write that changes the setting and moves the label at once is checked under the old setting.
@@ -601,13 +601,13 @@ bobr eval gate --suite support-quality --candidate settings:reply-v3.json --base
 `bobr eval start --suite support-quality --candidate settings:reply-v3.json --baseline stable --split holdout` starts the same run and answers at once; the gate reads only a run on its split. When the gate passes, move the label:
 
 ```sh
-bobr prompt label set support/reply-system production --version 3 --reason "v3 passed support-quality"
+bobr prompt label set support/reply-system production --version 3 --note "v3 passed support-quality"
 ```
 
 ### A refusal
 
 ```sh
-bobr set prompt_labels support/reply-system --patch '{"labels": {"production": 3}}' --reason "ship v3"
+bobr set prompt_labels support/reply-system --patch '{"labels": {"production": 3}}' --note "ship v3"
 # error: check_failed: checks failed: eval_gate: suite support-quality has no finished server run on support/reply-system v3
 ```
 
@@ -623,7 +623,7 @@ The write answers 409 `check_failed` with every check in `error.checks`, and the
 
 The messages name suites, prompts, versions and runs, never a case.
 
-An admin can still move the label by hand, with `bobr prompt label set ... --force --reason "..."` or `bobr set prompt_labels`, which runs no check for an admin. Both are audited like every write.
+An admin can still move the label by hand, with `bobr prompt label set ... --force --note "..."` or `bobr set prompt_labels`, which runs no check for an admin. Both are audited like every write.
 
 ## Quality floor
 
@@ -714,7 +714,7 @@ Every call with a run tag is a test call: eval runs, and also the playground, re
 The defaults are only starting values: each project sets its own, in its settings.
 
 ```sh
-bobr set settings project --patch '{"tests": {"run_cap_usd": 10, "daily_cap_usd": 100}}' --reason "a bigger eval budget"
+bobr set settings project --patch '{"tests": {"run_cap_usd": 10, "daily_cap_usd": 100}}' --note "a bigger eval budget"
 ```
 
 Writing the settings needs an `admin` key, and so does starting a run with a cap above `tests.run_cap_usd`.
@@ -802,7 +802,7 @@ How long an import keeps its outputs is counted from the import, not from the ru
 Each applies to imports made after you set it.
 
 ```sh
-bobr set settings project --patch '{"tests": {"imported_output_days": 365}}' --reason "keep imported outputs a year"
+bobr set settings project --patch '{"tests": {"imported_output_days": 365}}' --note "keep imported outputs a year"
 ```
 
 A json mapping can read the same from the file: `run_at`, `run_by` and `run_id` are paths from the file's root, and each score may name `comment` and `at`, paths in each item. The file's values win over the flags. A file that dates its run or names who made it needs an `admin` key too; a score's own comment and time do not.
