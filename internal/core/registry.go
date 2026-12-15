@@ -459,11 +459,14 @@ type RouteVendor struct {
 	// Reasoning is the thinking level a call runs with at this entry, in place of the call's own; "" keeps the
 	// call's. The entry's capabilities map it as they map the call's.
 	Reasoning ThinkingLevel `json:"reasoning,omitempty"`
-	// MaxInputTokens is the most input the entry's vendor takes, in the tokens bobr estimates for a call: the bytes of
-	// the text the vendor reads divided by 4, rounded up. A live chat call whose estimate is over it leaves the entry
-	// out of its route before routing, as a resolver leaves out an entry for a static reason: no attempt, no row.
-	// Absent (nil) means no limit; a write refuses 0 or less, and refuses it on a lane batch entry, whose vendor batch
-	// lines are never checked. The estimate is rough, so set it about a quarter below the vendor's own limit.
+	// MaxInputTokens is the most input the entry's vendor takes, in the tokens bobr estimates for a call: the text the
+	// entry would send, counted by the kind of each byte (a quarter token a letter or space, half a punctuation mark,
+	// a whole digit), which stays at or above common tokenizers' count for JSON. A live chat or evaluation call whose
+	// estimate is over it leaves the entry out of its route before routing, as a resolver leaves out an entry for a
+	// static reason: no attempt, no row. An evaluation is estimated by what the entry sends: the chat request through
+	// via chat, else the body its adapter builds. Absent (nil) means no limit; a write refuses 0 or less, a model
+	// whose types include neither chat nor evaluation, and a lane batch entry, whose vendor batch lines are never
+	// checked. The estimate is not the vendor's count, so keep about a tenth of headroom below the vendor's limit.
 	MaxInputTokens *int `json:"max_input_tokens,omitempty"`
 	// TimeoutMS bounds one attempt at this vendor; 0 means only the call's
 	// deadline. For a stream it runs up to the first chunk. A write sets at
@@ -1193,6 +1196,8 @@ func (s *ModelSpec) validate(p *problems) {
 	// A route entry's request caps shape a chat request only: a realtime session, an embedding or an evaluation
 	// through a chat vendor builds its own and never reads them.
 	chat := slices.Contains(s.Types, TypeChat)
+	// max_input_tokens checks the input of a chat or an evaluation call; no other type reads it.
+	sized := chat || slices.Contains(s.Types, TypeEvaluation)
 	for i, tier := range s.Route {
 		field := fmt.Sprintf("route[%d]", i)
 		if len(tier.Vendors) == 0 {
@@ -1211,8 +1216,8 @@ func (s *ModelSpec) validate(p *problems) {
 			if !chat && rv.Reasoning != ThinkingUnset {
 				p.add(vfield+".reasoning", "applies to chat calls only, and the model's types include no chat")
 			}
-			if !chat && rv.MaxInputTokens != nil {
-				p.add(vfield+".max_input_tokens", "applies to chat calls only, and the model's types include no chat")
+			if !sized && rv.MaxInputTokens != nil {
+				p.add(vfield+".max_input_tokens", "applies to chat and evaluation calls only, and the model's types include neither")
 			}
 			if !chat && rv.Speed != "" {
 				p.add(vfield+".speed", "applies to chat calls only, and the model's types include no chat")

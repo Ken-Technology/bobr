@@ -1,0 +1,132 @@
+[
+ {
+  "name": "json_profile_compact",
+  "kind": "json",
+  "text": "{\"person\":{\"name\":\"Taylor Moreau\",\"title\":\"Customer Success Manager\",\"headline\":\"A value is inserted as it is and never read\",\"location\":\"Lisbon, Portugal\",\"profile_url\":\"https://profiles.example/anneliese-novak-77730\",\"score\":41,\"experiences\":[{\"company_name\":\"Lumenfold Labs\",\"title\":\"VP Engineering\",\"date_from_year\":2009,\"date_to_year\":null,\"is_current\":true,\"location\":\"Berlin, Germany\",\"description\":\"**A key that sets one budget's bucket limits.** This is the one exception to \\\"every write needs admin\\\".\"},{\"company_name\":\"Brackenridge Ltd\",\"title\":\"Customer Success Manager\",\"date_from_year\":2005,\"date_to_year\":2010,\"is_current\":false,\"location\":\"Austin, Texas, United States\",\"description\":\"\"},{\"company_name\":\"Quillmark Group\",\"title\":\"Customer Success Manager\",\"date_from_year\":2022,\"date_to_year\":2013,\"is_current\":false,\"location\":\"Austin, Texas, United States\",\"description\":\"\"},{\"company_name\":\"Marrowind Inc.\",\"title\":\"Founder & CEO\",\"date_from_year\":2018,\"date_to_year\":2011,\"is_current\":false,\"location\":\"Kraków, Poland\",\"description\":\"\"},{\"company_name\":\"Halvorsen Labs\",\"title\":\"Talent Acquisition Partner\",\"date_from_year\":2017,\"date_to_year\":2018,\"is_current\":false,\"location\":\"Austin, Texas, United States\",\"description\":\"\"},{\"company_name\":\"Orbitwise GmbH\",\"title\":\"Customer Success Manager\",\"date_from_year\":2007,\"date_to_year\":2014,\"is_current\":false,\"location\":\"São Paulo, Brazil\",\"description\":\"A project runs at most 50 experiments at once, or the project setting it.\"}],\"education\":[{\"institution\":\"University of Porto\",\"program\":\"MSc Route** (It): The\",\"date_from_year\":2008,\"date_to_year\":2012}],\"skills\":[\"a local\",\"runs only\",\"the same\",\"batch's metadata\",\"every action\",\"project key\",\"file linked\",\"and it\",\"are marked\",\"other placeholder\"]},\"company\":{\"name\":\"Halvorsen Inc.\",\"domain\":\"corvane.example\",\"industry\":\"Is A\",\"employees\":2294,\"founded\":1998,\"description\":\"A stop with a socket open takes as long as that socket, up to the timeout. A run checks the proof again on every call and stops, naming the failed proof, when it does not hold.\",\"funding\":{\"stage\":\"Series B\",\"total_usd\":75000000,\"last_round_date\":\"2024-03-01\"}},\"record\":{\"id\":\"11102344-fb7c-cb1c-903f-ef28cfa39efb\",\"renewal_date\":\"2027-01-15\"}}",
+  "tokens": {
+   "cl100k": 580,
+   "deepseek-v3": 596,
+   "llama-3": 580,
+   "mistral-7b-v0.1": 740,
+   "o200k": 579,
+   "qwen2.5": 637
+  }
+ },
+ {
+  "name": "json_profile_spaced",
+  "kind": "json",
+  "text": "{\"person\": {\"name\": \"Taylor Moreau\", \"title\": \"Procurement Lead, EMEA\", \"headline\": \"it rule tries the same vendor again at most twice\", \"location\": \"Lisbon, Portugal\", \"profile_url\": \"https://profiles.example/riley-abernathy-51709\", \"score\": 99, \"experiences\": [{\"company_name\": \"Lumenfold GmbH\", \"title\": \"Customer Success Manager\", \"date_from_year\": 2005, \"date_to_year\": null, \"is_current\": true, \"location\": \"Remote\", \"description\": \"\"}, {\"company_name\": \"Ashgrove GmbH\", \"title\": \"Staff Software Engineer\", \"date_from_year\": 2013, \"date_to_year\": 2015, \"is_current\": false, \"location\": \"Berlin, Germany\", \"description\": \"\"}, {\"company_name\": \"Ashgrove Inc.\", \"title\": \"Talent Acquisition Partner\", \"date_from_year\": 2022, \"date_to_year\": 2024, \"is_current\": false, \"location\": \"Austin, Texas, United States\", \"description\": \"\"}, {\"company_name\": \"Corvane Group\", \"title\": \"VP Engineering\", \"date_from_year\": 2012, \"date_to_year\": 2015, \"is_current\": false, \"location\": \"Remote\", \"description\": \"\"}, {\"company_name\": \"Pellucid S.A.\", \"title\": \"Senior Data Analyst\", \"date_from_year\": 2012, \"date_to_year\": 2019, \"is_current\": false, \"location\": \"São Paulo, Brazil\", \"description\": \"\"}, {\"company_name\": \"Tessaline Inc.\", \"title\": \"Talent Acquisition Partner\", \"date_from_year\": 2021, \"date_to_year\": 2016, \"is_current\": false, \"location\": \"Remote\", \"description\": \"\"}], \"education\": [{\"institution\": \"University of Porto\", \"program\": \"MSc **Graph** Tab Draws\", \"date_from_year\": 2008, \"date_to_year\": 2012}], \"skills\": [\"which settings\", \"again from\", \"server with\", \"socket with\", \"covers to\", \"The gate\", \"no it\", \"what it\", \"they are\", \"refused row\"]}, \"company\": {\"name\": \"Lumenfold Inc.\", \"domain\": \"corvane.example\", \"industry\": \"How Calls\", \"employees\": 2957, \"founded\": 2000, \"description\": \"**The eval report.** After a move, each moved operation whose default suite (it, see Suites and scorers) exists gets a compare: a run of that suite with baseline it and candidate it, both on the stable variant's settings.\", \"funding\": {\"stage\": \"Series B\", \"total_usd\": 75000000, \"last_round_date\": \"2024-03-01\"}}, \"record\": {\"id\": \"e88505fa-c1b6-0b1f-c818-fd354b906042\", \"renewal_date\": \"2027-01-15\"}}",
+  "tokens": {
+   "cl100k": 665,
+   "deepseek-v3": 675,
+   "llama-3": 665,
+   "mistral-7b-v0.1": 822,
+   "o200k": 662,
+   "qwen2.5": 723
+  }
+ },
+ {
+  "name": "json_profile_pretty",
+  "kind": "json",
+  "text": "{\n  \"person\": {\n    \"name\": \"Bartholomew Novak\",\n    \"title\": \"Staff Software Engineer\",\n    \"headline\": \"after twice as long for each failure in a row\",\n    \"location\": \"Lisbon, Portugal\",\n    \"profile_url\": \"https://profiles.example/anneliese-haddad-58636\",\n    \"score\": 95,\n    \"experiences\": [\n      {\n        \"company_name\": \"Orbitwise S.A.\",\n        \"title\": \"Procurement Lead, EMEA\",\n        \"date_from_year\": 2009,\n        \"date_to_year\": null,\n        \"is_current\": true,\n        \"location\": \"Berlin, Germany\",\n        \"description\": \"The refused call is recorded for it, the key's tenant, never for the tenant it named.\"\n      },\n      {\n        \"company_name\": \"Halvorsen Group\",\n        \"title\": \"Procurement Lead, EMEA\",\n        \"date_from_year\": 2022,\n        \"date_to_year\": 2019,\n        \"is_current\": false,\n        \"location\": \"Berlin, Germany\",\n        \"description\": \"it and it take it: the write answers it unless the object is at version N (0: it must not exist yet).\"\n      },\n      {\n        \"company_name\": \"Tessaline S.A.\",\n        \"title\": \"Senior Data Analyst\",\n        \"date_from_year\": 2012,\n        \"date_to_year\": 2020,\n        \"is_current\": false,\n        \"location\": \"São Paulo, Brazil\",\n        \"description\": \"A key has one role (it, it, it or it), so an app can only make calls and an agent can change models but not keys.\"\n      },\n      {\n        \"company_name\": \"Lumenfold Inc.\",\n        \"title\": \"Founder & CEO\",\n        \"date_from_year\": 2015,\n        \"date_to_year\": 2020,\n        \"is_current\": false,\n        \"location\": \"Remote\",\n        \"description\": \"\"\n      },\n      {\n        \"company_name\": \"Lumenfold Inc.\",\n        \"title\": \"Chief Technology Officer\",\n        \"date_from_year\": 2022,\n        \"date_to_year\": 2023,\n        \"is_current\": false,\n        \"location\": \"Kraków, Poland\",\n        \"description\": \"With it every call goes to that one.\"\n      },\n      {\n        \"company_name\": \"Lumenfold Ltd\",\n        \"title\": \"Talent Acquisition Partner\",\n        \"date_from_year\": 2017,\n        \"date_to_year\": 2019,\n        \"is_current\": false,\n        \"location\": \"Austin, Texas, United States\",\n        \"description\": \"Neither fake vendor gets a request: it still has none, and it still has the two from above:\\nit exits 5 there.\"\n      }\n    ],\n    \"education\": [\n      {\n        \"institution\": \"University of Lisbon\",\n        \"program\": \"MSc Pin By Label\",\n        \"date_from_year\": 2008,\n        \"date_to_year\": 2012\n      }\n    ],\n    \"skills\": [\n      \"settings, and\",\n      \"left out\",\n      \"section says\",\n      \"report on\",\n      \"for the\",\n      \"the last\",\n      \"model's route\",\n      \"Every bobr\",\n      \"the top-level\",\n      \"move the\"\n    ]\n  },\n  \"company\": {\n    \"name\": \"Lumenfold Inc.\",\n    \"domain\": \"orbitwise.example\",\n    \"industry\": \"\\\"Fill One\",\n    \"employees\": 2173,\n    \"founded\": 2016,\n    \"description\": \"it prints, for each candidate:\\nWith a baseline, it prints the **paired diff**: the candidate's score minus the baseline's over the cases both scored, with its interval, and the **flips**, the cases that pass on one side and fail on the other. A it with positions plus its GIN index is often as large as the text itself.\",\n    \"funding\": {\n      \"stage\": \"Series B\",\n      \"total_usd\": 54000000,\n      \"last_round_date\": \"2024-03-01\"\n    }\n  },\n  \"record\": {\n    \"id\": \"9679d6f1-b09b-f927-d837-b73a02cfbe1a\",\n    \"renewal_date\": \"2027-01-15\"\n  }\n}",
+  "tokens": {
+   "cl100k": 943,
+   "deepseek-v3": 943,
+   "llama-3": 943,
+   "mistral-7b-v0.1": 1195,
+   "o200k": 935,
+   "qwen2.5": 999
+  }
+ },
+ {
+  "name": "json_profile_escaped",
+  "kind": "json",
+  "text": "{\"person\":{\"name\":\"Rowan Ferreira\",\"title\":\"Head of Operations\",\"headline\":\"Nothing on the call path reads the database\",\"location\":\"Lisbon, Portugal\",\"profile_url\":\"https://profiles.example/rowan-szczepanski-79124\",\"score\":82,\"experiences\":[{\"company_name\":\"Halvorsen Inc.\",\"title\":\"Senior Data Analyst\",\"date_from_year\":2020,\"date_to_year\":null,\"is_current\":true,\"location\":\"S\\u00e3o Paulo, Brazil\",\"description\":\"\"},{\"company_name\":\"Halvorsen Ltd\",\"title\":\"Staff Software Engineer\",\"date_from_year\":2008,\"date_to_year\":2020,\"is_current\":false,\"location\":\"S\\u00e3o Paulo, Brazil\",\"description\":\"\"},{\"company_name\":\"Lumenfold Ltd\",\"title\":\"Head of Operations\",\"date_from_year\":2014,\"date_to_year\":2014,\"is_current\":false,\"location\":\"Remote\",\"description\":\"\"},{\"company_name\":\"Brackenridge Group\",\"title\":\"Director of Revenue Operations\",\"date_from_year\":2009,\"date_to_year\":2012,\"is_current\":false,\"location\":\"Remote\",\"description\":\"\"},{\"company_name\":\"Orbitwise Inc.\",\"title\":\"Talent Acquisition Partner\",\"date_from_year\":2007,\"date_to_year\":2019,\"is_current\":false,\"location\":\"Berlin, Germany\",\"description\":\"\"},{\"company_name\":\"Tessaline Ltd\",\"title\":\"Chief Technology Officer\",\"date_from_year\":2021,\"date_to_year\":2016,\"is_current\":false,\"location\":\"Austin, Texas, United States\",\"description\":\"\"}],\"education\":[{\"institution\":\"University of Porto\",\"program\":\"MSc The Code Score\",\"date_from_year\":2008,\"date_to_year\":2012}],\"skills\":[\"every attempt\",\"or canceled\",\"it, it\",\"infers a\",\"it: it\",\"a test\",\"have four\",\"a project\",\"see what\",\"see When\"]},\"company\":{\"name\":\"Quillmark Inc.\",\"domain\":\"orbitwise.example\",\"industry\":\"It Is\",\"employees\":706,\"founded\":2011,\"description\":\"A call bobr makes on that vendor and vendor model that ends it after the mark clears it at the next run.\",\"funding\":{\"stage\":\"Series B\",\"total_usd\":84000000,\"last_round_date\":\"2024-03-01\"}},\"record\":{\"id\":\"5d4ddf2a-42f2-58c7-eda1-c248726b23f9\",\"renewal_date\":\"2027-01-15\"}}",
+  "tokens": {
+   "cl100k": 523,
+   "deepseek-v3": 539,
+   "llama-3": 523,
+   "mistral-7b-v0.1": 685,
+   "o200k": 521,
+   "qwen2.5": 579
+  }
+ },
+ {
+  "name": "json_eval_body",
+  "kind": "json",
+  "text": "{\"model\":\"judge-1\",\"items\":[{\"id\":\"subject\",\"json\":{\"person\":{\"name\":\"Casey Okafor\",\"title\":\"Procurement Lead, EMEA\",\"headline\":\"it (or it for an operation) undoes the object's newest\",\"location\":\"Lisbon, Portugal\",\"profile_url\":\"https://profiles.example/quinn-kowalski-69421\",\"score\":58,\"experiences\":[{\"company_name\":\"Halvorsen Labs\",\"title\":\"Talent Acquisition Partner\",\"date_from_year\":2018,\"date_to_year\":null,\"is_current\":true,\"location\":\"Berlin, Germany\",\"description\":\"The SDKs take the same targets:\\nA stored span's it events become scores with source it, counted it, at most 1,000 per request. When an agent is done, or its key leaks, an admin revokes the key, with it or with Revoke on the app's Keys screen.\"},{\"company_name\":\"Pellucid Group\",\"title\":\"Head of Operations\",\"date_from_year\":2012,\"date_to_year\":2018,\"is_current\":false,\"location\":\"São Paulo, Brazil\",\"description\":\"The blocks below keep the key out of that file: the client reads it from the environment variable it, and the server's URL from it, so a config file you commit to a repo holds no key. Every other project hears only when its own rows spilled or were lost, with its own counts, and nothing when another project's did.\"},{\"company_name\":\"Lumenfold GmbH\",\"title\":\"Customer Success Manager\",\"date_from_year\":2018,\"date_to_year\":2018,\"is_current\":false,\"location\":\"Remote\",\"description\":\"It is of kind it, which grades one answer, or it, which compares two. An archived experiment never assigns a unit or routes a call, even one marked it or named like a live experiment.\"},{\"company_name\":\"Tessaline Ltd\",\"title\":\"Staff Software Engineer\",\"date_from_year\":2006,\"date_to_year\":2016,\"is_current\":false,\"location\":\"Berlin, Germany\",\"description\":\"A probe runs at most once per vendor and model per UTC day, and 20 per project per UTC day. A route entry's own it (Cap max tokens and reasoning per entry) caps that estimate at its target, since a row there never asks for more.\"},{\"company_name\":\"Marrowind Inc.\",\"title\":\"Chief Technology Officer\",\"date_from_year\":2015,\"date_to_year\":2020,\"is_current\":false,\"location\":\"Austin, Texas, United States\",\"description\":\"A block's bytes are its JSON with sorted keys and without its it, so adding or moving a marker never changes them. A write with it outside 0 to 1,000,000 or an unknown it level is refused 400 it, and so is an entry whose own it, mapped by the capabilities that apply there, has a thinking budget at or above its own it: a call there could never send it.\"},{\"company_name\":\"Quillmark Labs\",\"title\":\"Head of Operations\",\"date_from_year\":2007,\"date_to_year\":2019,\"is_current\":false,\"location\":\"Kraków, Poland\",\"description\":\"\"}],\"education\":[{\"institution\":\"University of Lisbon\",\"program\":\"MSc Is Its First\",\"date_from_year\":2008,\"date_to_year\":2012}],\"skills\":[\"the CLI\",\"and its\",\"prompts whose\",\"named by\",\"the grant\",\"token counts\",\"carries its\",\"is a\",\"words of\",\"change of\"]},\"company\":{\"name\":\"Orbitwise Inc.\",\"domain\":\"lumenfold.example\",\"industry\":\"Not When\",\"employees\":2537,\"founded\":2008,\"description\":\"Each attempt is priced at its lane entry's price, and also at the sync price of the same vendor. it counts these labels as it counts any. It also covers what arrived earlier: SDKs send a span when it ends, so the agent span that names the tenant often comes after the spans inside it. Reading the bucket back takes a key with the role it or more: it, which it sends.\",\"funding\":{\"stage\":\"Series B\",\"total_usd\":75000000,\"last_round_date\":\"2024-03-01\"}},\"record\":{\"id\":\"2e8a3eec-cd5c-9200-5028-2106751e043f\",\"renewal_date\":\"2027-01-15\"}}}],\"questions\":[{\"id\":\"fit\",\"kind\":\"boolean\",\"instructions\":\"A key decides where a tenant's prompts go, so a plain it key cannot set one. **Fail one request in four, for as long as a run lasts.** Script it repeated as many rounds as the run makes requests. The call row's it and it columns, and it (it), carry the family.\"},{\"id\":\"tier\",\"kind\":\"score\",\"instructions\":\"A it candidate can pin any saved version of a prompt, labelled or not, such as it. The it setting decides:\\nSince it is the default, nothing is checked until someone sets it. The CLI opens no sockets: apps open them on it, and each one leaves one ledger row, which it and it read like any other.\",\"levels\":[\"low\",\"medium\",\"high\"],\"criteria\":\"Turn capture on for it itself, so a project default of false cannot turn it off. It is an admin write of the setting it.\"},{\"id\":\"segment\",\"kind\":\"choice\",\"instructions\":\"it is not checked against the registry: a name with no prompt behind it guards nothing.\",\"options\":[\"may_pick\",\"nothing_changes\",\"with_the\",\"client_sends\",\"ran_on\"]}]}",
+  "tokens": {
+   "cl100k": 1153,
+   "deepseek-v3": 1175,
+   "llama-3": 1153,
+   "mistral-7b-v0.1": 1371,
+   "o200k": 1153,
+   "qwen2.5": 1219
+  }
+ },
+ {
+  "name": "json_ids",
+  "kind": "json",
+  "text": "{\"data\":[{\"id\":\"fba48aea-0f1d-174a-074a-098513ebd96b\",\"created_at\":\"2026-11-02T05:30:35Z\",\"amount\":147.65,\"currency\":\"USD\",\"status\":\"void\",\"count\":41},{\"id\":\"84a90e2e-e681-23b2-c776-71e71ed98284\",\"created_at\":\"2026-11-28T03:55:54Z\",\"amount\":907.9,\"currency\":\"USD\",\"status\":\"paid\",\"count\":14},{\"id\":\"e2fcfafd-467e-0aec-4e27-a081eaf54962\",\"created_at\":\"2026-11-23T16:21:31Z\",\"amount\":525.17,\"currency\":\"USD\",\"status\":\"void\",\"count\":60},{\"id\":\"d3a92ffb-52d0-9404-5f47-e708da03f400\",\"created_at\":\"2026-11-03T14:17:57Z\",\"amount\":740.89,\"currency\":\"USD\",\"status\":\"paid\",\"count\":11},{\"id\":\"76d5982a-a76b-c73a-bcc3-9c78748322bd\",\"created_at\":\"2026-11-14T06:56:09Z\",\"amount\":404.18,\"currency\":\"USD\",\"status\":\"paid\",\"count\":70},{\"id\":\"a63ee83d-0dd5-7299-673c-16acdf8a079d\",\"created_at\":\"2026-11-13T21:29:42Z\",\"amount\":296.48,\"currency\":\"USD\",\"status\":\"paid\",\"count\":56},{\"id\":\"e60dce66-f30a-e5f3-e886-c6be2e7a67bd\",\"created_at\":\"2026-11-07T08:38:28Z\",\"amount\":722.17,\"currency\":\"USD\",\"status\":\"void\",\"count\":13},{\"id\":\"5e2954ea-013b-aafa-5943-9f2316425ff3\",\"created_at\":\"2026-11-24T22:24:08Z\",\"amount\":104.14,\"currency\":\"USD\",\"status\":\"open\",\"count\":26},{\"id\":\"7abd5eee-3771-b572-901a-bed01edddaab\",\"created_at\":\"2026-11-12T07:37:19Z\",\"amount\":941.46,\"currency\":\"USD\",\"status\":\"open\",\"count\":96},{\"id\":\"5f92b017-9a6b-2b5d-b81d-e34a7473a841\",\"created_at\":\"2026-11-27T07:10:00Z\",\"amount\":334.19,\"currency\":\"USD\",\"status\":\"open\",\"count\":59},{\"id\":\"482ac840-65d4-c3a3-1923-f1df0895c127\",\"created_at\":\"2026-11-14T18:39:20Z\",\"amount\":942.9,\"currency\":\"USD\",\"status\":\"open\",\"count\":20},{\"id\":\"4da8648a-b534-3194-b49e-35e2f74ff288\",\"created_at\":\"2026-11-05T20:43:24Z\",\"amount\":121.36,\"currency\":\"USD\",\"status\":\"open\",\"count\":63},{\"id\":\"c958b859-23d3-913e-1918-e721a881cfb8\",\"created_at\":\"2026-11-22T19:27:09Z\",\"amount\":665.66,\"currency\":\"USD\",\"status\":\"paid\",\"count\":78},{\"id\":\"dc8c5fe5-0bd4-d7d5-18a0-b9dc34382cf1\",\"created_at\":\"2026-11-25T11:06:41Z\",\"amount\":406.93,\"currency\":\"USD\",\"status\":\"void\",\"count\":66},{\"id\":\"402ad7d3-f610-0973-5cc2-71483d1215c3\",\"created_at\":\"2026-11-04T21:01:57Z\",\"amount\":28.69,\"currency\":\"USD\",\"status\":\"void\",\"count\":79},{\"id\":\"70dcef47-0e0f-2913-1681-d881a56e4779\",\"created_at\":\"2026-11-24T19:04:03Z\",\"amount\":796.18,\"currency\":\"USD\",\"status\":\"void\",\"count\":41},{\"id\":\"07dd826c-856b-d2a5-9838-b4211fe0c03d\",\"created_at\":\"2026-11-14T04:51:39Z\",\"amount\":564.78,\"currency\":\"USD\",\"status\":\"open\",\"count\":63},{\"id\":\"fdaeef73-f6ff-1cef-32e1-c93f6ee10e94\",\"created_at\":\"2026-11-17T10:47:40Z\",\"amount\":146.66,\"currency\":\"USD\",\"status\":\"void\",\"count\":23},{\"id\":\"c9df5552-0129-2512-0ce9-daf03a5fa9b9\",\"created_at\":\"2026-11-07T23:35:10Z\",\"amount\":200.44,\"currency\":\"USD\",\"status\":\"open\",\"count\":79},{\"id\":\"d9c03f24-726a-8dc3-90c2-350d6a574276\",\"created_at\":\"2026-11-16T03:12:50Z\",\"amount\":764.64,\"currency\":\"USD\",\"status\":\"paid\",\"count\":34}],\"next_cursor\":\"40247efe-4ad1-a094-2422-ffbacea36d33\"}",
+  "tokens": {
+   "cl100k": 1226,
+   "deepseek-v3": 1234,
+   "llama-3": 1226,
+   "mistral-7b-v0.1": 1743,
+   "o200k": 1229,
+   "qwen2.5": 1637
+  }
+ },
+ {
+  "name": "json_schema",
+  "kind": "json",
+  "text": "{\"type\":\"object\",\"properties\":{\"fit\":{\"type\":\"object\",\"properties\":{\"answer\":{\"type\":\"boolean\"},\"probability\":{\"type\":\"number\",\"minimum\":0,\"maximum\":1},\"reason\":{\"type\":\"string\"}},\"required\":[\"answer\",\"probability\"]},\"budget\":{\"type\":\"object\",\"properties\":{\"answer\":{\"type\":\"boolean\"},\"probability\":{\"type\":\"number\",\"minimum\":0,\"maximum\":1},\"reason\":{\"type\":\"string\"}},\"required\":[\"answer\",\"probability\"]},\"timing\":{\"type\":\"object\",\"properties\":{\"answer\":{\"type\":\"boolean\"},\"probability\":{\"type\":\"number\",\"minimum\":0,\"maximum\":1},\"reason\":{\"type\":\"string\"}},\"required\":[\"answer\",\"probability\"]},\"authority\":{\"type\":\"object\",\"properties\":{\"answer\":{\"type\":\"boolean\"},\"probability\":{\"type\":\"number\",\"minimum\":0,\"maximum\":1},\"reason\":{\"type\":\"string\"}},\"required\":[\"answer\",\"probability\"]},\"need\":{\"type\":\"object\",\"properties\":{\"answer\":{\"type\":\"boolean\"},\"probability\":{\"type\":\"number\",\"minimum\":0,\"maximum\":1},\"reason\":{\"type\":\"string\"}},\"required\":[\"answer\",\"probability\"]}},\"required\":[\"fit\"],\"additionalProperties\":false}",
+  "tokens": {
+   "cl100k": 227,
+   "deepseek-v3": 256,
+   "llama-3": 227,
+   "mistral-7b-v0.1": 303,
+   "o200k": 244,
+   "qwen2.5": 227
+  }
+ },
+ {
+  "name": "prose_docs",
+  "kind": "prose",
+  "text": "An undelivered notice stays readable. Get it one of two ways:\nDownload the archive and it, check the archive's SHA-256, then unpack it (on macOS, it in place of it):\nPut it on your it and check it:\nInstall covers running the server itself. A call with no unit key gets a new draw each time. **The estimate.** It reads the last 30 days of the family's production rows on the old model: status it, trusted, from the gateway, no run tag, paid by the operator. A prompt's name is one or more segments joined by it, such as it, at most 256 bytes. From the repo, it brings both, and reads the code on standard input. The it CLI finds the server and your key in it and it. Set it to bobr, it to anything and it to a it key, as Prompts from a Langfuse SDK does. **Privacy routing** sends a call only to a vendor that meets what the call requires: zero data retention, no training on the prompt, or a region. it sums the ledger by any of its dimensions. Because nothing on the call path reads the archive, its size costs calls nothing. This section lists what the catalog never spends, stores or does. Setting both is refused with 400. When more are stored it says so and ends with it; it prints the next page, so every readout can be read. it (or it) makes a dataset that needs no it. It uses the vendor object's base URL, adapter and headers; only the credential differs, and a tenant never sets a base URL. The move never waits for a compare, and a compare that cannot start never stops it: its line says why. The first call reaches it and is refused; the second finds the key's circuit open and does not reach the vendor.",
+  "tokens": {
+   "cl100k": 383,
+   "deepseek-v3": 383,
+   "llama-3": 383,
+   "mistral-7b-v0.1": 414,
+   "o200k": 383,
+   "qwen2.5": 390
+  }
+ },
+ {
+  "name": "prose_list",
+  "kind": "prose",
+  "text": "- Other Failure: An agent's answer is the end of a run of steps: model calls, tool calls, retrieval and sub-agents.\n- Such As: A call that needed two vendors leaves two rows with one it.\n- Cannot Read: Each call through the gateway becomes one trace in your backend: a call span, and under it one attempt span per ledger row.\n- Hours After: **How a run works.** The job it looks every minute, in one process at a time, for sources that are due.\n- Node Per: Otherwise the header is ignored.\n- Builds A: Each trace in the answer of it lists its it, at most 20: the step that matched (it, or it for a gateway call), its it, and the it.\n- Key With: An advisory result is shown as a warning and never refuses a move.\n- It, It: The names are kept in it for the next blocks:\nNo tool takes a key or a secret, so neither it nor it is among them:\nThen make one read-only call, it.\n- Key Sees: Turn it on or off with it or it, which write the object (see Sources).\n- **Datasets.** It: Set it on a hard budget whose outage would cost more than an overspend.",
+  "tokens": {
+   "cl100k": 266,
+   "deepseek-v3": 265,
+   "llama-3": 266,
+   "mistral-7b-v0.1": 291,
+   "o200k": 266,
+   "qwen2.5": 267
+  }
+ },
+ {
+  "name": "prose_email",
+  "kind": "prose",
+  "text": "Hi Jordan,\n\nThanks for the quick reply yesterday. I wanted to follow up on the pricing question you raised: for a team of forty people the annual plan works out cheaper than monthly, and we can include onboarding at no extra cost. Would Thursday at 3pm work for a short call? If not, send me two times that suit you and I'll make one of them work.\n\nBest,\nRiley\n",
+  "tokens": {
+   "cl100k": 84,
+   "deepseek-v3": 83,
+   "llama-3": 84,
+   "mistral-7b-v0.1": 91,
+   "o200k": 82,
+   "qwen2.5": 84
+  }
+ }
+]

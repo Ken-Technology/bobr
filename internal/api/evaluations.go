@@ -10,6 +10,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"sync"
 
 	"github.com/Ken-Technology/bobr/internal/adapter/bridge"
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -90,10 +91,7 @@ func (a *API) evaluations(w http.ResponseWriter, r *http.Request) {
 		out, won = resp, t
 		return resp.Usage, nil
 	}
-	in.ChatInput = func() *core.Request { // the chat request a via chat entry sends, for its max_input_tokens
-		chat, _ := bridge.EvalChat(req) // nil when the schema cannot be built: the attempt refuses it
-		return chat
-	}
+	in.InputSize = evalInputSize(req)
 	in.Capture = func() (request, response []byte) {
 		answer, _ := json.Marshal(struct {
 			Verdicts []core.EvalVerdict `json:"verdicts"`
@@ -118,6 +116,35 @@ func (a *API) evaluations(w http.ResponseWriter, r *http.Request) {
 			Rows: core.EvalVerdictRows(req, out)})
 	}
 	writeJSON(w, http.StatusOK, evaluationResponse{ID: res.CallID, Verdicts: out.Verdicts, Usage: evaluationUsage(out)})
+}
+
+// evalInputSize is an evaluation's CallInput.InputSize, for a route entry's max_input_tokens: at a via chat entry, the
+// estimate of the chat request the bridge sends (bridge.EvalChat), made once; at any other, the estimate of the body
+// the entry's adapter would send (core.EvalEncoder): a wire vendor's whole request, a mapped vendor's what its
+// evaluation mapping builds from it, which may leave fields out. An adapter that cannot build its body, or a request
+// it cannot encode, says nothing, and the entry stays: its attempt answers as before.
+func evalInputSize(req *core.EvalRequest) func(context.Context, core.Adapter, core.Target) (int, bool) {
+	chat := sync.OnceValues(func() (int, bool) {
+		c, err := bridge.EvalChat(req)
+		if err != nil {
+			return 0, false // the schema cannot be built: the attempt refuses it
+		}
+		return inputEstimate(c), true
+	})
+	return func(ctx context.Context, ad core.Adapter, t core.Target) (int, bool) {
+		if t.Via == core.TypeChat {
+			return chat()
+		}
+		enc, ok := core.AdapterAs[core.EvalEncoder](ad)
+		if !ok {
+			return 0, false
+		}
+		body, err := enc.EncodeEval(ctx, t, req)
+		if err != nil {
+			return 0, false
+		}
+		return jsonEstimate(body), true
+	}
 }
 
 // evaluationVerdicts is resp's verdicts rebuilt in request order: one verdict per item, its answers in question
