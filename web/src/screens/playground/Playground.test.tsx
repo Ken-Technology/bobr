@@ -9,7 +9,7 @@ import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { sectionOf } from '../../shell/sections';
 import { renderWithApp } from '../../test/render';
-import { CAPTURED, type ColumnError, GREETING, NAME, playgroundFixtures, SENSITIVE, SENSITIVE_CAPTURED, TRIAGE, V2 } from './fixtures';
+import { CAPTURED, type ColumnError, GREETING, NAME, playgroundFixtures, SENSITIVE, SENSITIVE_CAPTURED, TRIAGE, V1, V2 } from './fixtures';
 import type { RunRequest } from './run';
 
 // jsdom has no layout: CodeMirror measures text through ranges, so they answer empty rects.
@@ -37,18 +37,27 @@ const runs = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'POST' &&
 const short = (id: string) => id.replace(/-/g, '').slice(-8);
 const formNames = () => [...document.querySelectorAll<HTMLInputElement>('.pr-varform input')].map((i) => i.getAttribute('aria-label'));
 
-// editorOf is the view of the editor labelled label, once CodeMirror has loaded; editors live in
-// their host's shadow root.
-async function editorOf(label: string): Promise<EditorView> {
+// editorOf is the view of the editor labelled label inside inside, once CodeMirror has loaded;
+// editors live in their host's shadow root.
+async function editorOf(label: string, inside: HTMLElement = document.body): Promise<EditorView> {
   let view: EditorView | null = null;
   await waitFor(() => {
-    for (const host of document.querySelectorAll<HTMLElement>('.pr-code')) {
+    for (const host of inside.querySelectorAll<HTMLElement>('.pr-code')) {
       const content = host.shadowRoot?.querySelector<HTMLElement>(`.cm-content[aria-label="${label}"]`);
       if (content) view = EditorView.findFromDOM(content.closest<HTMLElement>('.cm-editor')!);
     }
     expect(view).not.toBeNull();
   });
   return view!;
+}
+
+// editorText is the text of the editor labelled label inside inside, or undefined while none shows.
+function editorText(label: string, inside: HTMLElement): string | undefined {
+  for (const host of inside.querySelectorAll<HTMLElement>('.pr-code')) {
+    const content = host.shadowRoot?.querySelector<HTMLElement>(`.cm-content[aria-label="${label}"]`);
+    if (content) return EditorView.findFromDOM(content.closest<HTMLElement>('.cm-editor')!)?.state.doc.toString();
+  }
+  return undefined;
 }
 
 // opened renders the playground at hash and waits for column 1 to show its prompt's variables.
@@ -419,6 +428,65 @@ describe('playground', () => {
     // A copied column starts from the same messages.
     await user.click(button('Add column'));
     expect((within(column(2)).getByLabelText('Message 2 role') as HTMLSelectElement).value).toBe('user');
+  });
+
+  it('copies a chat draft with its edits, and each copy changes on its own', async () => {
+    const { user, calls } = renderWithApp({ routes: playgroundFixtures(), hash: `#/playground?${new URLSearchParams({ prompt: TRIAGE, version: '1', op: 'support.triage' })}` });
+    await screen.findByLabelText('message');
+    await user.click(button('Draft', column(1)));
+    const first = await editorOf('Message 2', column(1));
+    act(() => first.dispatch({ changes: { from: first.state.doc.length, insert: ' Thanks.' } }));
+
+    // The copy starts from the edited messages, not from the stored version.
+    await user.click(button('Add column'));
+    const copy = await editorOf('Message 2', column(2));
+    expect(copy.state.doc.toString()).toBe('{{message}} Thanks.');
+    await user.selectOptions(field<HTMLSelectElement>('Message 1 role', column(2)), 'assistant');
+    act(() => copy.dispatch({ changes: { from: copy.state.doc.length, insert: ' Bye.' } }));
+
+    await user.click(button('Run'));
+    await waitFor(() => expect(runs(calls)).toHaveLength(1));
+    const body = JSON.parse(runs(calls)[0].body!) as RunRequest;
+    expect(body.columns[0].draft?.messages).toEqual([
+      { role: 'system', content: 'Sort the message into billing, bug or question.' },
+      { role: 'user', content: '{{message}} Thanks.' },
+    ]);
+    expect(body.columns[1].draft?.messages).toEqual([
+      { role: 'assistant', content: 'Sort the message into billing, bug or question.' },
+      { role: 'user', content: '{{message}} Thanks. Bye.' },
+    ]);
+  });
+
+  it("starts a chat draft's rows over when Start from changes", async () => {
+    const { user, calls } = renderWithApp({ routes: playgroundFixtures(), hash: `#/playground?${new URLSearchParams({ prompt: TRIAGE, version: '1', op: 'support.triage' })}` });
+    await screen.findByLabelText('message');
+    await user.click(button('Draft', column(1)));
+    const view = await editorOf('Message 2', column(1));
+    act(() => view.dispatch({ changes: { from: view.state.doc.length, insert: ' Thanks.' } }));
+
+    // Saved, the edited messages are v2.
+    await user.click(button('Save as version', column(1)));
+    const dialog = await screen.findByRole('complementary', { name: `Save ${TRIAGE} as v2` });
+    await user.type(within(dialog).getByLabelText('Message'), 'Say thanks');
+    await user.click(button('Save', dialog));
+    await waitFor(() => expect(calls.some((c) => c.method === 'PUT')).toBe(true));
+    const saved = JSON.parse(calls.find((c) => c.method === 'PUT')!.body!) as { spec: { messages: unknown[] } };
+    expect(saved.spec.messages[1]).toEqual({ role: 'user', content: '{{message}} Thanks.' });
+    await waitFor(() => expect(field('Version', column(1)).value).toBe('2'));
+
+    // A draft from v2 shows v2's messages; Start from v1 starts the rows over from v1's.
+    await user.click(button('Draft', column(1)));
+    await waitFor(() => expect(editorText('Message 2', column(1))).toBe('{{message}} Thanks.'));
+    await user.selectOptions(field<HTMLSelectElement>('Start from', column(1)), '1');
+    await waitFor(() => expect(editorText('Message 2', column(1))).toBe('{{message}}'));
+  });
+
+  it('keeps one template editor for a text draft', async () => {
+    const { user } = await opened(playgroundFixtures());
+    await user.click(button('Draft', column(1)));
+    expect((await editorOf('Column 1 draft', column(1))).state.doc.toString()).toBe(V1);
+    expect(within(column(1)).queryByLabelText('Message 1 role')).toBeNull();
+    expect(within(column(1)).queryByRole('button', { name: 'Add placeholder' })).toBeNull();
   });
 
   it('blocks a read key', async () => {
