@@ -561,3 +561,12 @@ func TestPlanReplaceWarnsInheritedLevel(t *testing.T) {
 		t.Fatalf("warnings %q", p.Warnings)
 	}
 }
+
+// Every from model is looked up before to is compared with them, as the refusals are listed.
+func TestPlanReplaceRefusalOrder(t *testing.T) {
+	objs := fixture()
+	_, err := modelops.PlanReplace(objs, snapOf(t, objs), modelops.ReplaceRequest{From: []string{"small-1", "nope-9"}, To: "small-1"})
+	if want := "model nope-9 does not exist"; !errors.Is(err, core.ErrInvalid) || err.Error() != want {
+		t.Fatalf("err %v, want %q", err, want)
+	}
+}

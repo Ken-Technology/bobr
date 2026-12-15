@@ -214,12 +214,12 @@ func check(snap *core.Snapshot, req ReplaceRequest) error {
 		}
 	}
 	for _, f := range req.From {
-		switch _, ok := snap.Models[f]; {
-		case !ok:
+		if _, ok := snap.Models[f]; !ok {
 			return invalid("model %s does not exist", f)
-		case f == req.To:
-			return invalid("to must differ from %s", f)
 		}
+	}
+	if slices.Contains(req.From, req.To) {
+		return invalid("to must differ from %s", req.To)
 	}
 	_, exists := snap.Models[req.To]
 	switch {
