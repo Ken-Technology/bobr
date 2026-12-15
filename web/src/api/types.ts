@@ -10,6 +10,7 @@ export type Principal = S['Principal'];
 export type Health = S['Health'];
 export type Status = S['Status'];
 export type Role4Key = S['Role4Key'];
+export type APIKey = S['APIKey'];
 export type ApiObject = S['Object'];
 export type Change = S['Change'];
 export type ChangeList = S['ChangeList'];

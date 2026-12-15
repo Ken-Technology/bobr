@@ -285,6 +285,7 @@ func (a *API) Routes() []Route {
 		{"GET /admin/v1/eval/judges/{name}/calibration", core.RoleRead, FormatAdmin, a.getCalibration},
 		{"GET /admin/v1/eval/judges/{name}/verdicts", core.RoleRead, FormatAdmin, a.listJudgeVerdicts},
 		{"POST /admin/v1/eval/judges/{name}/calibrate", core.RoleChange, FormatAdmin, a.calibrateJudge},
+		{"GET /admin/v1/eval/judges/{name}/disagreements", core.RoleRead, FormatAdmin, a.listJudgeDisagreements},
 		{"GET /admin/v1/eval/labels", core.RoleRead, FormatAdmin, a.listLabelQueues},
 		{"POST /admin/v1/eval/labels/enqueue", core.RoleChange, FormatAdmin, a.enqueueLabels},
 		{"POST /admin/v1/eval/labels/next", core.RoleChange, FormatAdmin, a.nextLabel},

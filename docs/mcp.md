@@ -356,7 +356,7 @@ A change to a capture setting or a sensitive flag through `set` or `op_set` come
 
 ## Revoke an agent's key
 
-When an agent is done, or its key leaks, an admin revokes the key, with `bobr key revoke` or with Revoke on the app's [API keys](surfaces/app.md), under Spend > Keys and agents. `bobr key revoke` takes the key's id, which `bobr key list` shows, not its name: `bobr key revoke triage-agent` answers `not_found`, and the key keeps working.
+When an agent is done, or its key leaks, an admin revokes the key, with `bobr key revoke` or with Revoke on its row of the app's [Keys and agents](surfaces/app.md) table, under Spend. `bobr key revoke` takes the key's id, which `bobr key list` shows, not its name: `bobr key revoke triage-agent` answers `not_found`, and the key keeps working.
 
 ```sh test
 id=$(bobr key list --json | jq -r '.[] | select(.name == "triage-agent") | .id')

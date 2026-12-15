@@ -171,7 +171,8 @@ function slicesOf(op: Op, index: number, t: number): Slice[] {
       stream: op.stream ? 'true' : 'false',
       tenant: TENANTS[(n + index) % 3],
       entity: op.group === 'support' ? `account-${((n + index) % 5) + 1}` : '',
-      caller: op.group === 'agents' || op.group === 'tools' ? 'worker' : 'api',
+      // The key or person that made the call: the demo's checkout app key, its support agent, and a person.
+      caller: op.group === 'support' ? 'checkout-web' : op.group === 'agents' || op.group === 'tools' ? 'support-bot' : 'ana@example.com',
       source,
       trusted: source === 'gateway' ? 'true' : 'false',
       session_id: op.group === 'support' ? `s-${n % 6}` : '',

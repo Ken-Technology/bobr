@@ -14,9 +14,10 @@ import { SectionHeader } from '../../shell/SectionHeader';
 import { FilterBar } from '../../ui/FilterBar';
 import { type Facet, type Filters, filterHref, filtersFrom } from '../../ui/filter';
 import { Button, Card, CardHeader, EmptyState, ErrorState, Pill, Segmented, Status } from '../../ui/kit';
+import { LoadMeter } from '../registry/Load';
 import {
-  barScale, byModel, byVendor, type CapacityList, type CapacityMember, holdLeft, holdOf, isNotBuilt, keyText, learned,
-  limitText, newestSave, rateText, ratesLine, sourceLabel, type VendorHold,
+  byModel, byVendor, type CapacityList, type CapacityMember, holdLeft, holdOf, isNotBuilt, keyText, limitText,
+  newestSave, rateText, ratesLine, sourceLabel, type VendorHold,
 } from './capacity';
 
 type View = 'model' | 'vendor';
@@ -193,7 +194,7 @@ function Member({ m, view, hold, now }: { m: CapacityMember; view: View; hold?: 
           </Status>
         )}
       </span>
-      <Meter m={m} />
+      <LoadMeter m={m} text={limitText(m)} />
       <span className="r cap-fl">{count(m.in_flight)}<span className="cap-u"> in flight</span></span>
       <span className="cap-rates">
         {m.rpm > 0 || m.tpm > 0 ? (
@@ -213,34 +214,5 @@ function Member({ m, view, hold, now }: { m: CapacityMember; view: View; hold?: 
       <span className="r cap-share">{percent(m.share_last_hour)}</span>
       <span className="cap-ph">{ratesLine(m)}</span>
     </div>
-  );
-}
-
-// Meter is the learned limit as a bar scaled to barScale, with a line at the tries in flight, and a
-// tick at the ceiling when the bar reaches it.
-function Meter({ m }: { m: CapacityMember }) {
-  const scale = barScale(m);
-  const at = (n: number) => `${Math.min(100, Math.max(0, (n / scale) * 100))}%`;
-  const text = `${learned(m.concurrency)} of ceiling ${count(m.ceiling)}, ${count(m.in_flight)} in flight`;
-  return (
-    <span className="cap-lim">
-      <span
-        className="cap-meter"
-        role="meter"
-        aria-label={`${m.vendor} learned limit`}
-        aria-valuemin={0}
-        aria-valuenow={m.concurrency}
-        aria-valuemax={m.ceiling}
-        aria-valuetext={text}
-        title={`Learned limit ${text}`}
-      >
-        <span className="cap-track">
-          <i style={{ width: at(m.concurrency) }} />
-          {m.in_flight > 0 && <b style={{ left: at(m.in_flight) }} />}
-          {m.ceiling <= scale && <span className="cap-ceil" />}
-        </span>
-      </span>
-      <span className="cap-lt">{limitText(m)}</span>
-    </span>
   );
 }

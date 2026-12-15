@@ -65,6 +65,7 @@ func TestEvalRoutesBehindTheirRoles(t *testing.T) {
 		{"GET", "/admin/v1/eval/judges/j1/calibration", core.RoleRead},
 		{"GET", "/admin/v1/eval/judges/j1/verdicts", core.RoleRead},
 		{"POST", "/admin/v1/eval/judges/j1/calibrate", core.RoleChange},
+		{"GET", "/admin/v1/eval/judges/j1/disagreements", core.RoleRead},
 		{"GET", "/admin/v1/eval/labels", core.RoleRead},
 		{"POST", "/admin/v1/eval/labels/enqueue", core.RoleChange},
 		{"POST", "/admin/v1/eval/labels/next", core.RoleChange},

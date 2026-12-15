@@ -4302,6 +4302,49 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /admin/v1/eval/judges/{name}/disagreements:
+    parameters:
+      - name: name
+        in: path
+        required: true
+        description: The judge's name.
+        schema:
+          type: string
+    get:
+      operationId: listJudgeDisagreements
+      tags: [admin]
+      summary: List where a judge disagreed with people
+      description: |
+        The labelled examples where the judge chose differently from people on its newest calibration - that of
+        its current version, else its newest of any version - in case id order. `compared` and `agreed` count every
+        pair of the calibration; `examples` lists at most `limit` disagreements. A `read` or `change` key gets no
+        held-out example: `hidden` counts them.
+      x-bobr-role: read
+      parameters:
+        - name: limit
+          in: query
+          description: The most examples to list. Default 20, max 200.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 20
+      responses:
+        "200":
+          description: The disagreements.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JudgeDisagreements"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
   /admin/v1/eval/labels:
     get:
       operationId: listLabelQueues
@@ -14063,6 +14106,15 @@ components:
             images endpoint) or `chat` (Chat Completions with image output,
             for image models a host serves only through chat). Usually set on
             a route vendor.
+        image_inputs:
+          type: string
+          description: |
+            How an image edit's reference images and mask go in its JSON body:
+            `image_url` (the default, each as `{"image_url": ...}`, the
+            references in `images`, as OpenAI takes them) or `url` (each
+            reference as `{"url": ...}`, one as `image` and several as
+            `images`, as xAI takes them; an edit with a mask is unavailable,
+            not sent, since xAI documents none).
         speed:
           type: string
           description: |
@@ -24785,6 +24837,67 @@ components:
         created_at:
           type: string
           format: date-time
+    JudgeDisagreements:
+      type: object
+      description: Where a judge chose differently from people on its newest calibration.
+      required: [judge, version, compared, agreed, hidden, examples]
+      properties:
+        judge:
+          type: string
+        version:
+          type: integer
+          format: int64
+          description: The judge version the calibration measured; the current version when there is no calibration.
+        run:
+          type: string
+          description: The calibration run read. Absent when the judge has no calibration.
+        calibrated_at:
+          type: string
+          format: date-time
+        compared:
+          type: integer
+          description: The (example, criterion) pairs with both people's consensus and the judge's choice.
+        agreed:
+          type: integer
+        hidden:
+          type: integer
+          description: Held-out disagreements left out because this caller may not see held-out cases.
+        examples:
+          type: array
+          items:
+            $ref: "#/components/schemas/Disagreement"
+    Disagreement:
+      type: object
+      description: One labelled example and criterion where the judge chose differently from people.
+      required: [case, split, criterion, input, answer, people_choice, judge_choice, result]
+      properties:
+        case:
+          type: string
+        split:
+          type: string
+          description: The example's label split.
+          enum:
+            - dev
+            - holdout
+        criterion:
+          type: string
+        input:
+          type: string
+          description: The first line of what was asked.
+        answer:
+          type: string
+          description: The first line of the answer the judge and people judged.
+        people_choice:
+          type: string
+          description: People's choice - the one most of their labels picked.
+        judge_choice:
+          type: string
+        reason:
+          type: string
+          description: The judge's reason for its choice. Absent when it gave none, or once the result's output has expired.
+        result:
+          type: string
+          description: The calibration run's result id. `GET /admin/v1/eval/runs/{id}/results/{case}` with `run` and `case` shows the example in full.
     CalibrationMetrics:
       type: object
       description: A calibration's numbers. `choice_keys` holds each criterion's choice keys as calibrated.
