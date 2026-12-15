@@ -72,6 +72,14 @@ describe('evals list', () => {
     expect(screen.getByText('bobr eval run --suite <name> --candidate variant:default')).toBeTruthy();
   });
 
+  it('says when the runs cannot be read, in the recent runs card', async () => {
+    at('#/evals', [answer('GET', '/admin/v1/eval/runs', { error: { code: 'internal', message: 'boom' } }, 500)]);
+    const card = (await screen.findByText('Recent runs')).closest('.card') as HTMLElement;
+    expect(await within(card).findByText('boom')).toBeTruthy();
+    expect(within(card).getByRole('button', { name: 'Try again' })).toBeTruthy();
+    expect(screen.queryByText('No runs yet')).toBeNull();
+  });
+
   it('lists no suites: they have a tab of their own', async () => {
     const { calls } = at('#/evals');
     await screen.findByRole('link', { name: 'run-q2' });

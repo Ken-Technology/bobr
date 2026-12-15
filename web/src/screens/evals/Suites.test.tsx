@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { NONE } from '../../lib/format';
 import { renderWithApp } from '../../test/render';
@@ -204,6 +204,30 @@ describe('suites tab', () => {
     await findSuite('suite-52');
     expect(names()).toHaveLength(53);
     expect(screen.queryByText(/use bobr eval list/)).toBeNull();
+  });
+
+  it('draws 200 suites at a time, and only a drawn row reads its runs', async () => {
+    const many = Array.from({ length: 205 }, (_, i) => suite(`suite-${String(i).padStart(3, '0')}`, []));
+    const { calls } = at('#/suites', [answer('GET', '/admin/v1/objects/suite', many), answer('GET', '/admin/v1/eval/runs', { runs: [] })]);
+    await findSuite('suite-199');
+    const runReads = () => calls.filter((c) => c.path === '/admin/v1/eval/runs').map((c) => c.query.get('suite'));
+    expect(names()).toHaveLength(200);
+    expect(screen.queryByRole('link', { name: 'suite-200' })).toBeNull();
+    await waitFor(() => expect(runReads()).toHaveLength(200));
+    expect(runReads()).not.toContain('suite-200');
+    fireEvent.click(screen.getByRole('button', { name: 'Show 5 more' }));
+    await findSuite('suite-204');
+    expect(names()).toHaveLength(205);
+    await waitFor(() => expect(runReads()).toHaveLength(205));
+  });
+
+  it('draws no buttons in a row or the header until their forms are built', async () => {
+    at('#/suites');
+    const quality = await findSuite('support-quality');
+    expect(value(quality, '').textContent).toBe('');
+    expect(within(quality).queryAllByRole('button')).toHaveLength(0);
+    const header = screen.getByRole('navigation', { name: 'Evals' }).closest('header') ?? document.body;
+    expect(within(header as HTMLElement).queryByRole('button', { name: /suite|run/i })).toBeNull();
   });
 
   it('shows the empty state', async () => {
