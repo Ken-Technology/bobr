@@ -13052,8 +13052,8 @@ components:
             buckets, a token bucket split over the live processes; an entry on
             a tenant's own key is never counted. A write is refused when no
             rate limit with `at: entry` has the name, on a model whose `types`
-            include neither `chat` nor `evaluation`, and on a `lane: batch`
-            entry.
+            include neither `chat` nor `evaluation`, on a `lane: batch`
+            entry, and on an entry of a pool tier.
         timeout_ms:
           type: integer
           minimum: 0
