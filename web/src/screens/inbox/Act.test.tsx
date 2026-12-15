@@ -1,0 +1,199 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+import { describe, expect, it } from 'vitest';
+import { act, screen, within } from '@testing-library/react';
+import type { ApiRequest } from '../../api/client';
+import type { FixtureRoute } from '../../fixtures/transport';
+import { renderWithApp } from '../../test/render';
+import { actSentence } from './ActAction';
+import { inboxItems, inboxRoutes } from './fixtures';
+import type { InboxItem } from './types';
+
+const PRICE = 'fake-a lowered the price of large-1: input $3 -> $2.4 per million tokens. You set this price by hand.';
+const VERSION = 'fake-b lists small-1-1214, which looks like a newer version of small-1 (a guess from its name).';
+const rowOf = (title: string) => screen.getByText(title).closest('tr') as HTMLElement;
+const acts = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'POST' && c.path === '/admin/v1/inbox/act');
+const byId = (id: string) => inboxItems(new Date()).find((i) => i.id === id)!;
+const one = (over: Partial<InboxItem>) => ({ ...byId('price_change:large-1:fake-a:3f9a0c1b2d4e'), ...over }) as InboxItem;
+const signedInAs = (role: 'read' | 'change'): FixtureRoute => ({
+  method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role } }),
+});
+
+describe('inbox actions', () => {
+  it('words each action as one sentence', () => {
+    const price = byId('price_change:large-1:fake-a:3f9a0c1b2d4e');
+    expect(actSentence(price, 'apply_price')).toBe(
+      'Calls to large-1 at fake-a bill $2.40 in, $12.00 out per 1M tokens from now on, in place of $3.00 in, $15.00 out per 1M tokens. The price stays yours: the catalog does not change it later.');
+    expect(actSentence({ ...price, set_by_hand: false }, 'apply_price')).toMatch(/per 1M tokens\. Later changes follow your rule for price changes\.$/);
+    expect(actSentence(price, 'follow_price')).toBe(
+      "Calls to large-1 at fake-a bill $2.40 in, $12.00 out per 1M tokens from now on, in place of $3.00 in, $15.00 out per 1M tokens, and the price follows fake-a's list from then on, as your rule for price changes says.");
+    const version = byId('new_version:fake-b/small-1-1214:small-1');
+    expect(actSentence(version, 'add_model')).toBe(
+      'bobr adds small-1-1214 as a model, a copy of small-1 that sends small-1-1214 to fake-b. Nothing switches to it. Its price is copied until a catalog lists one: price not confirmed.');
+    expect(actSentence(byId('new_model:fake-a/nimbus-2'), 'add_model')).toBe('bobr adds nimbus-2 as a model, routed to fake-a. Nothing uses it yet.');
+    const limits = byId('limits_change:large-1:9b1c2d3e4f5a');
+    expect(actSentence(limits, 'apply_limits')).toBe('large-1 gets max output 32,000 -> 64,000 tokens.');
+    expect(actSentence(one({ changes: [
+      { field: 'context_window', before: '128000', after: '200000' }, { field: 'tools', before: 'false', after: 'true' },
+      { field: 'json_schema', before: 'true', after: 'false' }, { field: 'vision', before: 'no', after: 'yes' },
+    ] }), 'apply_limits')).toBe('large-1 gets context window 128,000 -> 200,000 tokens, tools off -> on, JSON schema on -> off and vision no -> yes.');
+    expect(actSentence(one({ model: undefined, price_before: undefined }), 'apply_price')).toMatch(/^Calls to large-1 at fake-a bill .* in place of no price\./);
+    expect(actSentence(price, 'undo')).toBe('bobr puts back what this change replaced, as one change in history. This item will not open again.');
+  });
+
+  it('applies a price after asking, then undoes it from the status line', async () => {
+    const { user, calls } = renderWithApp({ hash: '#/inbox', routes: inboxRoutes() });
+    await screen.findByText(PRICE);
+    const apply = within(rowOf(PRICE)).getByRole('button', { name: 'Apply price' });
+    expect(apply.classList.contains('pri')).toBe(true);
+    expect(within(rowOf(PRICE)).getByRole('button', { name: 'Follow price' }).classList.contains('out')).toBe(true);
+    await user.click(apply);
+    const dialog = screen.getByRole('dialog', { name: 'Apply price to large-1' });
+    expect(dialog.querySelector('.dlg-text .mono')?.textContent).toBe('large-1');
+    await user.type(within(dialog).getByRole('textbox', { name: 'Note (optional)' }), 'cheaper now');
+    await user.click(within(dialog).getByRole('button', { name: 'Apply price' }));
+    expect(await screen.findByText('Applied the new price to large-1.')).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(JSON.parse(acts(calls)[0].body!)).toEqual({ id: 'price_change:large-1:fake-a:3f9a0c1b2d4e', action: 'apply_price' });
+    expect(acts(calls)[0].headers['X-Bobr-Reason']).toBe('cheaper now');
+    expect(screen.queryByText(PRICE)).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(await screen.findByText('Undone. bobr put back what the change replaced.')).toBeTruthy();
+    expect(JSON.parse(acts(calls)[1].body!)).toEqual({ id: 'price_change:large-1:fake-a:3f9a0c1b2d4e', action: 'undo' });
+    expect(acts(calls)[1].headers['X-Bobr-Reason']).toBeUndefined();
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+  });
+
+  it('sends no note header when none is typed, and says Add model only beside Review switch', async () => {
+    const { user, calls } = renderWithApp({ hash: '#/inbox', routes: inboxRoutes() });
+    await screen.findByText(VERSION);
+    expect(within(rowOf(VERSION)).queryByRole('button', { name: 'Add model' })).toBeNull();
+    await user.click(within(rowOf(VERSION)).getByRole('button', { name: 'Add model only' }));
+    await user.click(within(screen.getByRole('dialog', { name: 'Add small-1-1214' })).getByRole('button', { name: 'Add model only' }));
+    expect(await screen.findByText('Added small-1-1214. Nothing uses it yet.')).toBeTruthy();
+    expect(acts(calls)[0].headers['X-Bobr-Reason']).toBeUndefined();
+  });
+
+  it('follows a price and applies limits, each with its own words', async () => {
+    const { user, calls } = renderWithApp({ hash: '#/inbox', routes: inboxRoutes() });
+    await screen.findByText(PRICE);
+    await user.click(within(rowOf(PRICE)).getByRole('button', { name: 'Follow price' }));
+    await user.click(within(screen.getByRole('dialog', { name: 'Follow price for large-1' })).getByRole('button', { name: 'Follow price' }));
+    expect(await screen.findByText('large-1 now follows the price at fake-a.')).toBeTruthy();
+    const limits = "The catalog raised large-1's max output from 32,000 to 64,000 tokens.";
+    await user.click(within(rowOf(limits)).getByRole('button', { name: 'Apply limits' }));
+    await user.click(within(screen.getByRole('dialog', { name: 'Apply limits to large-1' })).getByRole('button', { name: 'Apply limits' }));
+    expect(await screen.findByText('Applied the new limits to large-1.')).toBeTruthy();
+    expect(acts(calls).map((c) => JSON.parse(c.body!).action)).toEqual(['follow_price', 'apply_limits']);
+  });
+
+  it('undoes what bobr applied by itself', async () => {
+    const { user, calls } = renderWithApp({ hash: '#/inbox?state=auto_applied', routes: inboxRoutes() });
+    const title = 'swift moved from swift-2 to large-1 on its own.';
+    await screen.findByText(title);
+    const undo = within(rowOf(title)).getByRole('button', { name: 'Undo' });
+    expect(undo.classList.contains('gh')).toBe(true);
+    await user.click(undo);
+    const dialog = screen.getByRole('dialog', { name: 'Undo: swift moved from swift-2 to large-1 on its own' });
+    expect(within(dialog).getByText('bobr puts back what this change replaced, as one change in history. This item will not open again.')).toBeTruthy();
+    await user.click(within(dialog).getByRole('button', { name: 'Undo' }));
+    expect(await screen.findByText('Undone. bobr put back what the change replaced.')).toBeTruthy();
+    expect(JSON.parse(acts(calls)[0].body!)).toEqual({ id: 'family_move:4', action: 'undo' });
+    expect(screen.queryByText(title)).toBeNull();
+    // An undo has nothing to undo in turn.
+    expect(within(screen.getByRole('status')).queryByRole('button', { name: 'Undo' })).toBeNull();
+  });
+
+  it('keeps the dialog open with the server message on a refusal', async () => {
+    const refuse: FixtureRoute = { method: 'POST', path: '/admin/v1/inbox/act',
+      reply: () => ({ status: 409, body: { error: { code: 'conflict', message: 'inbox item "x" is applied, not open' } } }) };
+    const { user } = renderWithApp({ hash: '#/inbox', routes: [refuse, ...inboxRoutes()] });
+    await screen.findByText(PRICE);
+    await user.click(within(rowOf(PRICE)).getByRole('button', { name: 'Apply price' }));
+    const dialog = screen.getByRole('dialog', { name: 'Apply price to large-1' });
+    await user.click(within(dialog).getByRole('button', { name: 'Apply price' }));
+    expect(await within(dialog).findByText('inbox item "x" is applied, not open')).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: 'Apply price to large-1' })).toBe(dialog);
+    expect(screen.getByText(PRICE)).toBeTruthy();
+  });
+
+  it('opens again with no error from a request it was closed during', async () => {
+    let release = () => {};
+    const refuse: FixtureRoute = { method: 'POST', path: '/admin/v1/inbox/act', reply: () => new Promise((ok) => {
+      release = () => ok({ status: 409, body: { error: { code: 'conflict', message: 'inbox item "x" is applied, not open' } } });
+    }) };
+    const { user } = renderWithApp({ hash: '#/inbox', routes: [refuse, ...inboxRoutes()] });
+    await screen.findByText(PRICE);
+    await user.click(within(rowOf(PRICE)).getByRole('button', { name: 'Apply price' }));
+    const dialog = screen.getByRole('dialog', { name: 'Apply price to large-1' });
+    await user.click(within(dialog).getByRole('button', { name: 'Apply price' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await act(async () => release());
+    await user.click(within(rowOf(PRICE)).getByRole('button', { name: 'Apply price' }));
+    const again = screen.getByRole('dialog', { name: 'Apply price to large-1' });
+    expect(within(again).queryByRole('alert')).toBeNull();
+  });
+
+  it('refuses a note a header cannot carry, in the dialog, and sends nothing', async () => {
+    const { user, calls } = renderWithApp({ hash: '#/inbox', routes: inboxRoutes() });
+    await screen.findByText(PRICE);
+    await user.click(within(rowOf(PRICE)).getByRole('button', { name: 'Apply price' }));
+    const dialog = screen.getByRole('dialog', { name: 'Apply price to large-1' });
+    await user.click(within(dialog).getByRole('textbox', { name: 'Note (optional)' }));
+    await user.paste('x'.repeat(1001));
+    await user.click(within(dialog).getByRole('button', { name: 'Apply price' }));
+    expect(within(dialog).getByRole('alert').textContent).toMatch(/^Too long: a request header holds at most 1,000 bytes/);
+    expect(acts(calls)).toHaveLength(0);
+  });
+
+  it('offers no Undo when the answer lists none', async () => {
+    const applied: FixtureRoute = { method: 'POST', path: '/admin/v1/inbox/act', reply: (req: ApiRequest) => {
+      const it = inboxItems(new Date()).find((i) => i.id === JSON.parse(req.body!).id)!;
+      return { body: { item: { ...it, state: 'applied', actions: [] }, changes: [], warnings: [] } };
+    } };
+    const { user } = renderWithApp({ hash: '#/inbox', routes: [applied, ...inboxRoutes()] });
+    await screen.findByText(PRICE);
+    await user.click(within(rowOf(PRICE)).getByRole('button', { name: 'Apply price' }));
+    await user.click(within(screen.getByRole('dialog', { name: 'Apply price to large-1' })).getByRole('button', { name: 'Apply price' }));
+    expect(await screen.findByText('Applied the new price to large-1.')).toBeTruthy();
+    expect(within(screen.getByRole('status')).queryByRole('button', { name: 'Undo' })).toBeNull();
+  });
+
+  it('still dismisses a row that has the new buttons, with its own undo', async () => {
+    const { user, calls } = renderWithApp({ hash: '#/inbox', routes: inboxRoutes() });
+    await screen.findByText(PRICE);
+    await user.click(within(rowOf(PRICE)).getByRole('button', { name: 'Dismiss' }));
+    expect(await screen.findByText('1 dismissed. It is under Dismissed.')).toBeTruthy();
+    expect(acts(calls)).toHaveLength(0);
+    await user.click(within(screen.getByRole('status')).getByRole('button', { name: 'Undo' }));
+    expect(await screen.findByText(PRICE)).toBeTruthy();
+    expect(acts(calls)).toHaveLength(0);
+  });
+
+  it('shows a read person no action buttons', async () => {
+    renderWithApp({ hash: '#/inbox', routes: [signedInAs('read'), ...inboxRoutes()] });
+    await screen.findByText(PRICE);
+    expect(within(rowOf(PRICE)).queryByRole('button', { name: 'Apply price' })).toBeNull();
+    expect(within(rowOf(PRICE)).queryByRole('button', { name: 'Follow price' })).toBeNull();
+    expect(within(rowOf(VERSION)).queryByRole('button', { name: 'Add model only' })).toBeNull();
+  });
+
+  it('still leads a read person to what an item is about', async () => {
+    renderWithApp({ hash: '#/inbox', routes: [signedInAs('read'), ...inboxRoutes()] });
+    await screen.findByText(PRICE);
+    expect(within(rowOf(PRICE)).getByRole('link', { name: 'Open model' }).getAttribute('href')).toBe('#/models/large-1');
+    expect(within(rowOf('fake-a lists nimbus-2, a model this project does not use yet.')).getByRole('link', { name: 'Open vendor' })
+      .getAttribute('href')).toBe('#/vendors/fake-a');
+    expect(within(rowOf(VERSION)).getByRole('link', { name: 'Review switch' })).toBeTruthy();
+  });
+
+  it('still leads a read person from what bobr applied by itself', async () => {
+    renderWithApp({ hash: '#/inbox?state=auto_applied', routes: [signedInAs('read'), ...inboxRoutes()] });
+    const title = 'fake-b lowered the price of small-2: output $1.6 -> $1.2 per million tokens.';
+    await screen.findByText(title);
+    expect(within(rowOf(title)).queryByRole('button', { name: 'Undo' })).toBeNull();
+    expect(within(rowOf(title)).getByRole('link', { name: 'Open model' }).getAttribute('href')).toBe('#/models/small-2');
+  });
+});

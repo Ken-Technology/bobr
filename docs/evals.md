@@ -215,6 +215,22 @@ A run reuses what earlier runs already paid for: when a candidate's answer to a 
 
 Each verdict carries the numbers it read: `score`, `low` and `high` on the score that counts (`measure`), the baseline's score, `diff` with `diff_low` and `diff_high`, `max_drop`, `min`, `min_n`, `need_more`, and the cost per item and p95 latency of both sides. `n` is the cases the reading is over: against the baseline, the cases both sides scored; otherwise the side's scored items over the run's `repeats`. Its `reasons` are the gate's lines, each with a stable `code`, its `effect` (`blocks`, `fails` or `info`) and the gate's own `text`. What holds the gate back holds the verdicts back too: a run that is still running or on another split is undecided for every candidate, and a side with errors above `max_errors` holds back every verdict that reads it.
 
+Each verdict also says itself in one `sentence`. `bobr eval show <run>` prints the sentences first, one `result:` line per candidate, each followed by the `why:` lines that kept it from passing:
+
+```text
+result: stable is the baseline the other candidates are compared with.
+result: variant:concise passed: as good as stable (0.970 vs 0.939, +0.031; a drop of at most 0.020 is allowed). It costs 8% less per item.
+```
+
+A run that is still running, on another split than the gate's, or with too few scored cases says which:
+
+```text
+result: variant:concise is undecided: only 12 cases were scored by both sides; the gate needs 20.
+  why: 12 cases scored by both sides, fewer than min_n 20
+```
+
+When both sides generated answers in the run, a sentence against the baseline ends with how their cost per item compares; a difference under 1% is left out.
+
 ### Reading the summary
 
 `bobr eval show <run>` prints, for each candidate:
@@ -228,7 +244,7 @@ With a baseline, `bobr eval diff <run>` prints the **paired diff**: the candidat
 
 ### What was tested
 
-`bobr eval show <run>` says what the run tested, right after its first line:
+`bobr eval show <run>` says what the run tested, right after its `result:` lines:
 
 ```text
 tested: operation support.reply, dataset support-gold, 33 of 120 cases, split dev, as of 2026-12-10, 1 repeat

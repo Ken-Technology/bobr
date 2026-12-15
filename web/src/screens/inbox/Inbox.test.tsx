@@ -102,7 +102,7 @@ describe('inbox', () => {
     expect(within(table()).getAllByRole('row')).toHaveLength(4);
   });
 
-  it('draws each row its open, switch and dismiss actions, and nothing it cannot do yet', async () => {
+  it('draws each row its actions in its order, with Open where nothing else leads', async () => {
     renderWithApp({ hash: '#/inbox', routes: inboxRoutes() });
     await screen.findByRole('table', { name: 'Inbox' });
     const budget = rowOf('The budget fake-a-monthly is at 82% of its limit with 16 days left.');
@@ -110,11 +110,11 @@ describe('inbox', () => {
     const version = rowOf('fake-b lists small-1-1214, which looks like a newer version of small-1 (a guess from its name).');
     expect(within(version).getByRole('link', { name: 'Review switch' }).getAttribute('href'))
       .toBe('#/models/small-1?replace_vendor=fake-b&replace_id=small-1-1214');
-    expect(within(version).queryByRole('button', { name: 'Add model' })).toBeNull();
+    expect(within(version).getByRole('button', { name: 'Add model only' })).toBeTruthy();
+    // An item whose own actions lead somewhere gets no Open: Apply price leads, then Dismiss and Follow price.
     const price = rowOf('fake-a lowered the price of large-1: input $3 -> $2.4 per million tokens. You set this price by hand.');
-    expect(within(price).queryByRole('button', { name: 'Apply price' })).toBeNull();
-    expect(within(price).getByRole('link', { name: 'Open model' }).getAttribute('href')).toBe('#/models/large-1');
-    expect(within(price).getByRole('button', { name: 'Dismiss' })).toBeTruthy();
+    expect(within(price).getAllByRole('button').map((b) => b.textContent)).toEqual(['Apply price', 'Dismiss', 'Follow price']);
+    expect(within(price).queryByRole('link', { name: 'Open model' })).toBeNull();
     expect(within(rowOf('fake-a lists swift-latest, and no catalog model matches it.')).getByRole('link', { name: 'Open the review queue' })
       .getAttribute('href')).toBe('#/review');
     expect(within(price).getByText('support.reply')).toBeTruthy();

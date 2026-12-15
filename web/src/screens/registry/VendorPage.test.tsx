@@ -8,11 +8,12 @@ import type { FixtureRoute } from '../../fixtures/transport';
 import { renderSettled } from '../../test/render';
 import { fixtures as capacity } from '../capacity/fixtures';
 import { fixtures as catalog } from '../catalog/fixtures';
+import { vendorModelRoutes } from '../inbox/fixtures';
 import { fixtures as spend } from '../spend/fixtures';
 import { fixtures as registry } from './fixtures';
-import { listingState } from './VendorPage';
+import { addable, type Listed, statusText } from './VendorListings';
 
-const all = [...registry, ...capacity, ...catalog, ...spend];
+const all = [...vendorModelRoutes(), ...registry, ...capacity, ...catalog, ...spend];
 const card = (title: string) => screen.getByRole('heading', { name: title }).closest('.card') as HTMLElement;
 const rowsOf = (label: string) => within(screen.getByRole('table', { name: label })).getAllByRole('row').slice(1).map((r) => r.textContent ?? '');
 // header is the page's header bar.
@@ -126,31 +127,30 @@ describe('vendor page', () => {
   it('lists the models the vendor lists, with what is new', async () => {
     const { user } = await renderSettled({ routes: all, hash: '#/vendors/fake-a' });
     const rows = rowsOf('Models fake-a lists');
-    expect(rows.find((r) => r.startsWith('fake-a/swift-4'))).toContain('New');
-    expect(rows.find((r) => r.startsWith('fake-a/swift-2'))).toMatch(/Gone since/);
-    expect(rows.find((r) => r.startsWith('fake-a/small-1'))).toContain('Not matched');
-    expect(rows.find((r) => r.startsWith('fake-a/large-1'))).toMatch(/large-1.*Listed/);
-    const table = screen.getByRole('table', { name: 'Models fake-a lists' });
-    expect(within(table).getByRole('link', { name: 'acme/swift-3' }).getAttribute('href')).toBe('#/catalog/acme/swift-3');
-    expect(within(table).getByRole('link', { name: 'small-2' }).getAttribute('href')).toBe('#/models/small-2');
+    expect(rows).toHaveLength(8);
+    expect(rows.find((r) => r.includes('fake-a/nimbus-2'))).toContain('New');
+    expect(rows.find((r) => r.includes('fake-a/large-0'))).toContain('Gone');
+    expect(rows.find((r) => r.includes('fake-a/large-1'))).toContain('Price changed');
+    expect(rows.find((r) => r.includes('fake-a/large-1'))).toContain('$2.40 in, $12.00 out per 1M tokens');
+    expect(rows.find((r) => r.includes('fake-a/mid-1'))).toContain('Retiring');
+    expect(rows.find((r) => r.includes('fake-a/small-3'))).toMatch(/Not known.*Available/);
+    expect(within(card('Models fake-a lists')).getByText(/^Listed .*, 1 new this week\.$/)).toBeTruthy();
     await user.click(within(card('Models fake-a lists')).getByRole('button', { name: 'New' }));
     expect(rowsOf('Models fake-a lists')).toHaveLength(1);
-    await user.click(within(card('Models fake-a lists')).getByRole('button', { name: 'In this project' }));
-    expect(rowsOf('Models fake-a lists').map((r) => r.split('Catalog model')[0])).toEqual(['fake-a/large-1', 'fake-a/small-1', 'fake-a/small-2']);
-    await user.click(within(card('Models fake-a lists')).getByRole('button', { name: 'Gone' }));
-    expect(rowsOf('Models fake-a lists')).toEqual([expect.stringMatching(/^fake-a\/swift-2/)]);
   });
 
   it('asks for this vendor\'s model list only', async () => {
     const { calls } = await renderSettled({ routes: all, hash: '#/vendors/fake-a' });
-    const asked = calls.filter((c) => c.path === '/admin/v1/catalog/listings');
+    const asked = calls.filter((c) => c.path.startsWith('/admin/v1/upstream/vendors/'));
     expect(asked.length).toBeGreaterThan(0);
-    expect(asked.every((c) => c.query.get('vendor') === 'fake-a')).toBe(true);
+    expect(asked.every((c) => c.path === '/admin/v1/upstream/vendors/fake-a/models')).toBe(true);
+    expect(calls.some((c) => c.path === '/admin/v1/catalog/listings')).toBe(false);
   });
 
   it('says so when bobr has read no model list from the vendor', async () => {
     await renderSettled({ routes: all, hash: '#/vendors/fake-j' });
-    expect(within(card('Models fake-j lists')).getByText('bobr has not read a model list from this vendor.')).toBeTruthy();
+    expect(within(card('Models fake-j lists')).getByText('bobr has not read a model list from this vendor yet.')).toBeTruthy();
+    expect(screen.queryByRole('table', { name: 'Models fake-j lists' })).toBeNull();
   });
 
   it('says how prices are set, and keeps the history', async () => {
@@ -223,22 +223,27 @@ describe('vendor page', () => {
     expect(propOf('Models')).toBe('1 in this project');
   });
 
-  it('names a model that uses a listed id on any lane as in this project', async () => {
-    const models = modelsAre([
-      ['bat-1', { types: ['chat'], route: [{ vendors: [{ vendor: 'fake-b', vendor_model: 'b-1' }, { vendor: 'fake-a', vendor_model: 'fake-a/small-1', lane: 'batch' }] }] }],
-    ]);
-    const { user } = await renderSettled({ routes: [models, ...all], hash: '#/vendors/fake-a' });
+  it('links each id a model sends to that model, and filters by where the project stands', async () => {
+    const { user } = await renderSettled({ routes: all, hash: '#/vendors/fake-a' });
     const table = screen.getByRole('table', { name: 'Models fake-a lists' });
-    expect(within(table).getByRole('link', { name: 'bat-1' }).getAttribute('href')).toBe('#/models/bat-1');
+    expect(within(table).getByRole('link', { name: 'small-2' }).getAttribute('href')).toBe('#/models/small-2');
+    const ids = () => rowsOf('Models fake-a lists').map((r) => r.split('In this project')[0]);
     await user.click(within(card('Models fake-a lists')).getByRole('button', { name: 'In this project' }));
-    expect(rowsOf('Models fake-a lists')).toEqual([expect.stringMatching(/^fake-a\/small-1.*bat-1/)]);
+    expect(ids()).toEqual(['fake-a/embed-1', 'fake-a/large-1', 'fake-a/mid-1', 'fake-a/small-1', 'fake-a/small-2']);
+    await user.click(within(card('Models fake-a lists')).getByRole('button', { name: 'Not in this project' }));
+    expect(ids()).toEqual(['fake-a/nimbus-2', 'fake-a/small-3']);
+    await user.click(within(card('Models fake-a lists')).getByRole('button', { name: 'Gone' }));
+    expect(ids()).toEqual(['fake-a/large-0']);
   });
 
-  it('marks a listing new for 7 days and gone once dropped', () => {
-    const now = new Date('2026-12-15T12:00:00Z');
-    const l = (first_seen: string, gone_since?: string) => ({ project: 'p', vendor: 'v', vendor_model: 'm', model_id: '', first_seen, last_seen: first_seen, missed: 0, gone_since });
-    expect(listingState(l('2026-12-10T00:00:00Z'), now)).toBe('new');
-    expect(listingState(l('2026-12-01T00:00:00Z'), now)).toBe('listed');
-    expect(listingState(l('2026-12-10T00:00:00Z', '2026-12-14T00:00:00Z'), now)).toBe('gone');
+  it('words each state, and adds only ids listed now that no model sends', () => {
+    const l = (over: Partial<Listed>): Listed => ({ id: 'x', model: '', status: 'new', first_seen: '2026-12-15T10:00:00Z', price: null, context_window: 0, ...over });
+    expect(statusText('price_changed')).toBe('Price changed');
+    expect(statusText('in_use')).toBe('In use');
+    expect(addable(l({}))).toBe(true);
+    expect(addable(l({ status: 'available' }))).toBe(true);
+    expect(addable(l({ status: 'retiring' }))).toBe(true);
+    expect(addable(l({ model: 'small-1', status: 'in_use' }))).toBe(false);
+    expect(addable(l({ status: 'gone' }))).toBe(false);
   });
 });
