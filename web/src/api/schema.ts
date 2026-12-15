@@ -1749,6 +1749,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/eval/judges/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The judge's name. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Get a judge - whether its scores count, what it judges and who uses it
+         * @description What a judge's page leads with. `trust` says whether its scores count toward a run's result and, if not,
+         *     why and how many held-out labels are still needed; `what` is its rubric's questions and choices and the
+         *     model, panel or runner that answers them; `used_by` names the suites whose scorers name it. `calibration`
+         *     is the same answer as `GET /admin/v1/eval/judges/{name}/calibration`, for the numbers.
+         */
+        get: operations["getJudge"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/eval/judges/{name}/calibration": {
         parameters: {
             query?: never;
@@ -12786,6 +12812,71 @@ export interface components {
             calibration: components["schemas"]["Calibration"] | null;
             history: components["schemas"]["Calibration"][];
         };
+        /**
+         * @description What a judge's page leads with - whether its scores count and why (`trust`), what it judges (`what`), the
+         *     suites whose scorers name it (`used_by`), and its calibration answer for the numbers.
+         */
+        JudgeOverview: {
+            judge: string;
+            /**
+             * Format: int64
+             * @description The judge's current version.
+             */
+            version: number;
+            trust: components["schemas"]["JudgeTrust"];
+            what: components["schemas"]["JudgeWhat"];
+            /** @description The live suites with a scorer that names this judge, sorted. */
+            used_by: string[];
+            calibration: components["schemas"]["CalibrationAnswer"];
+        };
+        /**
+         * @description Whether a judge's scores count, why, and what is left to do. The numbers are the current version's
+         *     newest calibration's, even when a model change has made the status uncalibrated since.
+         */
+        JudgeTrust: {
+            /** @description The status is `gate`, so the judge's scores count toward a run's result. */
+            counts: boolean;
+            status: components["schemas"]["JudgeStatus"];
+            /** @description Why the status is what it is, as the calibration says it. */
+            reason?: string;
+            /** @description The held-out labels the status rule compares with `min_labels` - the fewest of any criterion. 0 with no calibration. */
+            labels: number;
+            /** @description Of `labels`, the ones where the judge chose what people chose, on that same criterion. */
+            agreed: number;
+            /** @description The held-out labels each criterion needs, from the rubric's calibration bar (default 30). */
+            min_labels: number;
+            /** @description The lowest kappa lower bound of any criterion - the number held to `min_kappa`. Null with no calibration, or when a criterion has none. */
+            kappa: number | null;
+            /** @description The kappa lower bound each criterion needs, from the rubric's calibration bar (default 0.6). */
+            min_kappa: number;
+            /** @description The labelled examples in `labels.<rubric>` now, both label splits. */
+            labels_now: number;
+            /** @description The held-out labels still needed - `min_labels` minus `labels`, at least 0. */
+            to_go: number;
+            /**
+             * Format: date-time
+             * @description When the newest calibration was taken.
+             */
+            calibrated_at?: string;
+            /** @description The newest calibration's run. */
+            run?: string;
+        };
+        /** @description What a judge judges, and the model, panel or runner that answers for it. */
+        JudgeWhat: {
+            rubric: string;
+            /** Format: int64 */
+            rubric_version: number;
+            /** @description The rubric's questions, each with its choices. */
+            criteria: components["schemas"]["Criterion"][];
+            /** @description "classify" grades one answer; "pairwise" compares two. */
+            kind: string;
+            model?: string;
+            panel?: string[];
+            runner?: string;
+            thinking?: components["schemas"]["ThinkingLevel"];
+            /** @description The judge gives a short reason before each choice. */
+            reasoning: boolean;
+        };
         LabelQueueList: {
             queues: components["schemas"]["LabelQueue"][];
         };
@@ -18633,6 +18724,32 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+        };
+    };
+    getJudge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The judge's name. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The judge's overview. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JudgeOverview"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     getCalibration: {
