@@ -359,3 +359,65 @@ func TestUpstreamVersionsUndoneNeverRedone(t *testing.T) {
 		}
 	}
 }
+
+// Rule auto adds a newer version of a model named only by a variant and an override, by a family, or by the project's
+// defaults, lists what names it as touched, and moves none of them. The step runs between plan and review.opened.
+func TestUpstreamVersionsMovesNothing(t *testing.T) {
+	var order []string
+	for _, st := range afterRuns {
+		order = append(order, fmt.Sprintf("%d %s", st.order, st.name))
+	}
+	if i := slices.Index(order, "20 upstream.versions"); i < 0 || !slices.Contains(order[:i], "10 plan") ||
+		!slices.Contains(order[i+1:], "90 review.opened") {
+		t.Errorf("after-run steps %v: want upstream.versions at 20, after plan and before review.opened", order)
+	}
+
+	e := versionsEnv(t, `{"upstream":{"new_version":"auto"}}`)
+	for _, o := range []struct {
+		kind       core.Kind
+		name, spec string
+	}{
+		{core.KindModel, "mid-1", versionsSpec("fake-a=mid-1-1017")},
+		{core.KindModel, "fam-1", versionsSpec("fake-a=fam-1-v2")},
+		{core.KindOperation, "support.draft", `{"group":"support","type":"chat",
+			"variants":[{"name":"a","weight":50},{"name":"b","weight":50,"settings":{"model":"mid-1"}}]}`},
+		{core.KindOverride, "pin-nimbus", `{"tenant":"nimbus","settings":{"model":"mid-1"}}`},
+		{core.KindFamily, "fam", `{"catalog_family":"acme/fam","current":"fam-1"}`},
+	} {
+		retirePut(t, e, o.kind, o.name, o.spec)
+	}
+	retireListings(t, e, "fake-a", map[string]string{"small-1-1017": "", "small-1-1214": "", "large-1": "acme/large-1",
+		"large-2": "acme/large-2", "old-1-1214": "", "old-1-1017": "", "form-1-1017": "", "form-1-1101": "",
+		"taken-1-1017": "", "taken-1-1214": "", "idle-1-1017": "", "idle-1-1214": "",
+		"mid-1-1017": "", "mid-1-1214": "", "fam-1-v2": "", "fam-1-v10": ""})
+
+	items := versionsRun(t, e)
+	for key, touches := range map[string][]core.InboxRef{
+		"new_version:fake-a/mid-1-1214:mid-1":   {{Kind: "variant", Name: "support.draft/b"}, {Kind: "override", Name: "pin-nimbus"}},
+		"new_version:fake-a/fam-1-v10:fam-1":    {{Kind: "family", Name: "fam"}},
+		"new_version:fake-a/form-1-1101:form-1": {{Kind: "settings", Name: "project"}},
+	} {
+		if it := items[key]; it.State != core.InboxAutoApplied || it.NewModel != it.VendorModel || !slices.Equal(it.Touches, touches) {
+			t.Errorf("%s: %+v, want auto_applied touching %v", key, it, touches)
+		}
+	}
+	snap, err := e.s.registry.Snapshot("demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"mid-1-1214", "fam-1-v10", "form-1-1101"} {
+		if m, ok := snap.Models[name]; !ok || m.Family != "" {
+			t.Errorf("model %s: %+v %v, want added with no family", name, m, ok)
+		}
+	}
+	overrides, err := retiringOverrides(context.Background(), e.st, "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := snap.Operations["support.draft"].Variants; len(v) != 2 || v[1].Settings.Model != "mid-1" ||
+		overrides["pin-nimbus"].Settings.Model != "mid-1" || snap.Families["fam"].Current != "fam-1" ||
+		snap.Settings.Defaults.Model != "form-1" {
+		t.Errorf("a variant, override, family or the defaults moved: %+v %+v %+v %q", snap.Operations["support.draft"].Variants,
+			overrides["pin-nimbus"], snap.Families["fam"], snap.Settings.Defaults.Model)
+	}
+}
