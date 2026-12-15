@@ -91,8 +91,8 @@ static partial class Tenancy
 // vendor. It answers bobr's JSON object, or throws a BobrException (R4).
 internal delegate Task<JsonElement> AdminSend(HttpMethod method, string pathAndQuery, JsonNode? body, Audit? audit, CancellationToken cancellationToken);
 
-/// <summary>Why an admin write is made (X-Bobr-Reason, required), who it acts for, and whether it is a dry run.</summary>
-public sealed record Audit(string Reason, string? OnBehalfOf = null, bool DryRun = false);
+/// <summary>An admin write's optional note (X-Bobr-Reason), who it acts for, and whether it is a dry run.</summary>
+public sealed record Audit(string? Reason = null, string? OnBehalfOf = null, bool DryRun = false);
 
 /// <summary>A tenant's key for one vendor, as bobr lists it. It never holds the key: Hint is its last 4 characters.</summary>
 public sealed record TenantKey
@@ -212,7 +212,7 @@ public sealed class TenantKeys
         }
         try
         {
-            return Tenancy.Read<TenantKeyWrite>(await _send(HttpMethod.Put, path, body, audit ?? new Audit(""), cancellationToken));
+            return Tenancy.Read<TenantKeyWrite>(await _send(HttpMethod.Put, path, body, audit ?? new Audit(), cancellationToken));
         }
         catch (BobrException e) when (!string.IsNullOrEmpty(key) && e.Message.Contains(key, StringComparison.Ordinal))
         {
@@ -229,7 +229,7 @@ public sealed class TenantKeys
             throw new BobrException("invalid", "mode must be fallback or exclusive", 0);
         }
         var body = new JsonObject { ["mode"] = mode };
-        return Tenancy.Read<TenantKeyWrite>(await _send(HttpMethod.Patch, KeyPath(tenant, vendor), body, audit ?? new Audit(""), cancellationToken));
+        return Tenancy.Read<TenantKeyWrite>(await _send(HttpMethod.Patch, KeyPath(tenant, vendor), body, audit ?? new Audit(), cancellationToken));
     }
 
     /// <summary>One page of live keys: one tenant's, or with no tenant every tenant's of the project.</summary>
@@ -243,7 +243,7 @@ public sealed class TenantKeys
 
     /// <summary>Revokes the tenant's live key for a vendor (DELETE).</summary>
     public async Task<TenantKeyWrite> RevokeAsync(string tenant, string vendor, Audit audit, CancellationToken cancellationToken = default) =>
-        Tenancy.Read<TenantKeyWrite>(await _send(HttpMethod.Delete, KeyPath(tenant, vendor), null, audit ?? new Audit(""), cancellationToken));
+        Tenancy.Read<TenantKeyWrite>(await _send(HttpMethod.Delete, KeyPath(tenant, vendor), null, audit ?? new Audit(), cancellationToken));
 }
 
 /// <summary>
@@ -276,7 +276,7 @@ public sealed class Picks
                 body[key] = value;
             }
         }
-        return await _send(HttpMethod.Put, "/admin/v1/picks", body, audit ?? new Audit(""), cancellationToken);
+        return await _send(HttpMethod.Put, "/admin/v1/picks", body, audit ?? new Audit(), cancellationToken);
     }
 
     /// <summary>One page of stored picks (GET /admin/v1/picks), narrowed by the filter's fields that are set.</summary>
@@ -292,6 +292,6 @@ public sealed class Picks
     {
         var (field, name) = Target(scope);
         var query = Tenancy.Query((field, name), ("tenant", scope.Tenant), ("entity", scope.Entity));
-        return await _send(HttpMethod.Delete, "/admin/v1/picks" + query, null, audit ?? new Audit(""), cancellationToken);
+        return await _send(HttpMethod.Delete, "/admin/v1/picks" + query, null, audit ?? new Audit(), cancellationToken);
     }
 }

@@ -468,11 +468,10 @@ export class Bobr {
   }
 
   // admin sends one request to bobr's admin API for the tenancy helpers: once (R13), never to a vendor, never
-  // queued, cached or logged. A write (audit set) without a reason, or with a reason or on-behalf-of that is not
-  // printable ASCII, is refused before anything is sent: fetch would send Latin-1 bytes bobr refuses, or throw a
-  // TypeError. It answers bobr's JSON as bobr sent it, or throws R4's error; no answer is gateway_unreachable.
+  // queued, cached or logged. A note or on-behalf-of that is not printable ASCII is refused before anything is
+  // sent: fetch would send Latin-1 bytes bobr refuses, or throw a TypeError. A write with no note sends no
+  // X-Bobr-Reason. It answers bobr's JSON as bobr sent it, or throws R4's error; no answer is gateway_unreachable.
   private async admin(method: string, path: string, query: Record<string, string | undefined>, body?: unknown, audit?: AuditOptions): Promise<unknown> {
-    if (audit && !audit.reason?.trim()) throw new BobrError("invalid", "a reason is required", 0);
     for (const [name, value] of [["X-Bobr-Reason", audit?.reason], ["X-Bobr-On-Behalf-Of", audit?.onBehalfOf]] as const) {
       if (value && !/^[\x20-\x7e]*$/.test(value)) throw new BobrError("invalid", `${name} must be printable ASCII: it travels as a header`, 0);
     }
@@ -480,7 +479,7 @@ export class Bobr {
     for (const [k, v] of Object.entries(query)) if (v !== undefined) q.set(k, v);
     if (audit?.dryRun) q.set("dry_run", "true");
     const headers = this.headers(body !== undefined);
-    if (audit) headers["X-Bobr-Reason"] = audit.reason;
+    if (audit?.reason?.trim()) headers["X-Bobr-Reason"] = audit.reason.trim();
     if (audit?.onBehalfOf) headers["X-Bobr-On-Behalf-Of"] = audit.onBehalfOf;
     const search = String(q) ? `?${q}` : "";
     const init: RequestInit = { method, headers, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) };

@@ -437,15 +437,12 @@ public sealed partial class BobrClient : IDisposable
     BobrException Unreachable(string failure) => new("gateway_unreachable", $"no answer from bobr at {_url}: {failure}", 0);
 
     // AdminAsync sends one request to bobr's admin API for the tenancy helpers: once (R13), never to a vendor, never
-    // queued, cached or logged. A write (audit set) without a reason is refused before anything is sent. It answers
-    // bobr's JSON object, or throws R4's error; no answer is gateway_unreachable.
+    // queued, cached or logged. A write with no note, or a blank one, sends no X-Bobr-Reason; a note or on-behalf-of
+    // that is not printable ASCII is refused before anything is sent. It answers bobr's JSON object, or throws R4's
+    // error; no answer is gateway_unreachable.
     internal async Task<JsonElement> AdminAsync(HttpMethod method, string pathAndQuery, JsonNode? body, Audit? audit, CancellationToken cancellationToken)
     {
-        if (audit is not null && string.IsNullOrWhiteSpace(audit.Reason))
-        {
-            throw new BobrException("invalid", "a reason is required", 0);
-        }
-        var headers = new[] { ("X-Bobr-Reason", audit?.Reason), ("X-Bobr-On-Behalf-Of", audit?.OnBehalfOf) };
+        var headers = new[] { ("X-Bobr-Reason", audit?.Reason?.Trim()), ("X-Bobr-On-Behalf-Of", audit?.OnBehalfOf) };
         foreach (var (name, value) in headers)
         {
             if (!string.IsNullOrEmpty(value) && !Printable(value))
