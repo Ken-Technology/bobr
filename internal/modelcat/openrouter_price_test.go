@@ -135,3 +135,48 @@ func TestOpenRouterPriceNamesItsList(t *testing.T) {
 		t.Errorf("price.changed notices %+v, want one read at %s", ns, g.where)
 	}
 }
+
+// The guards on OpenRouter's prices: the first time, a price more than 25% off models.dev's stops the run; once
+// OpenRouter has priced its offer, a move of a third goes through and one of more than 3x stops the run, and the
+// entry keeps the price it had.
+func TestOpenRouterPriceGuards(t *testing.T) {
+	g := newGatewayPricing(t, "openrouter")
+	if r := g.run(t, "0.0000013", "0.0000052"); r.Status != "guarded" {
+		t.Fatalf("a first price 30%% off models.dev's: run %+v, want guarded", r)
+	}
+	if p := g.offer(t).Price; p.Input != 1 || p.Source != "" {
+		t.Errorf("after the guarded run: offer price %+v, want models.dev's 1 kept", p)
+	}
+	if r := g.run(t, "0.0000012", "0.0000048"); r.Status != "ok" {
+		t.Fatalf("a first price 20%% off models.dev's: run %+v, want ok", r)
+	}
+	if r := g.run(t, "0.0000016", "0.0000064"); r.Status != "ok" {
+		t.Fatalf("a move of a third: run %+v, want ok", r)
+	}
+	if _, _, or := g.entries(t); or == nil || or.Input != 1.6 || or.Output != 6.4 {
+		t.Errorf("after a move of a third: openrouter entry price %+v, want 1.6 / 6.4", or)
+	}
+	if r := g.run(t, "0.000005", "0.00002"); r.Status != "guarded" {
+		t.Fatalf("a move of more than 3x: run %+v, want guarded", r)
+	}
+	if _, _, or := g.entries(t); or == nil || or.Input != 1.6 || or.Output != 6.4 {
+		t.Errorf("after the guarded run: openrouter entry price %+v, want 1.6 / 6.4 kept", or)
+	}
+}
+
+// Vercel stays a cross-check: its run writes no price, so a vendor bound to provider vercel keeps its bill.
+func TestVercelWritesNoPrice(t *testing.T) {
+	g := newGatewayPricing(t, "vercel")
+	if r := g.run(t, "0.0000012", "0.0000048"); r.Status != "ok" {
+		t.Fatalf("vercel run: %+v", r)
+	}
+	if p := g.offer(t).Price; p.Input != 1 || p.Output != 4 || p.Source != "" || p.SourceURL != "https://example.com/models.json" {
+		t.Errorf("vercel offer price %+v, want models.dev's 1 / 4 kept", p)
+	}
+	if _, fakeA, v := g.entries(t); fakeA != nil || v != nil {
+		t.Errorf("entry prices fake-a %+v, vercel %+v: want none, both bill at the model's price", fakeA, v)
+	}
+	if n := len(factsNotices(t, g.e, "price.changed")); n != 0 {
+		t.Errorf("%d price.changed notices, want none", n)
+	}
+}
