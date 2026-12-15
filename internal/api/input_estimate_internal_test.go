@@ -13,21 +13,30 @@ import (
 	"github.com/Ken-Technology/bobr/internal/core"
 )
 
-// TestTokenTally: a letter, a white space byte or a byte beyond ASCII is a quarter token, other ASCII half a token, a
-// digit a whole token, and so is each letter of a word that holds a digit. The count rounds up.
+// TestTokenTally: each kind of character and word counts by its rule, and every word is at least a whole token, with
+// the space before it. The count rounds up.
 func TestTokenTally(t *testing.T) {
 	for _, c := range []struct {
 		text string
 		want int
 	}{
 		{"", 0},
-		{"a", 1},           // 1 quarter
-		{"hello world", 3}, // 10 letters and a space: 11 quarters
-		{"Hi, Jo.", 3},     // 4 letters, a space, 2 marks: 9 quarters
-		{"id 7f3a", 5},     // 2 letters, a space, then a word with digits: 4 tokens; 19 quarters
-		{"2026-12-15", 9},  // 8 digits and 2 dashes: 36 quarters
-		{"café", 2},        // 3 letters and the 2 bytes of é: 5 quarters
-		{`{"a":1}`, 4},     // 5 marks, a letter, a digit: 15 quarters
+		{"a", 1},           // a word: 4 quarters
+		{"hello world", 3}, // 5 letters, a space, then 5 letters after the space: 11 quarters
+		{"Hi, Jo.", 4},     // a word, a mark, a space, a word after it, a mark: 4+4+1+3+4 = 16 quarters
+		{"id 7f3a", 6},     // a word, a space, then a word with digits, a token a character: 4+1+16 = 21 quarters
+		{"2026-12-15", 10}, // 8 digits and 2 dashes, a token each: 40 quarters
+		{`{"a":1}`, 5},     // the runs {" ": and }, a word, a digit: 4+4+4+4+4 = 20 quarters
+		{"VAT", 2},         // a letter, then 2 capitals at half a token: 5 quarters
+		{"aXbY", 5},        // 4 letters, 2 capitals after a lower-case letter at 2 tokens each: 4+2+12 = 18 quarters
+		{"a\n\nb", 4},      // a word, a line break, a second one as white space, a word: 4+4+1+4 = 13 quarters
+		{"x||y", 3},        // a word, a run of 2 marks, a word: 12 quarters
+		{"café", 3},        // 3 letters at half a token and an accented one at a whole: 10 quarters
+		{"zespół", 4},      // 4 letters at half and 2 accented at a whole: 16 quarters
+		{"Москва", 3},      // 6 Cyrillic letters at half a token: 12 quarters
+		{"Αθήνα", 7},       // 5 Greek letters at 1.25 tokens: 25 quarters
+		{"東京", 3},          // 2 Han characters at 1.25 tokens: 10 quarters
+		{"a — b", 4},       // a word, a space, a 3-byte dash at half a token a byte, a space, a word: 4+1+6+1+3 = 15 quarters
 		{strings.Repeat("word ", 400), 500},
 	} {
 		var tt tokenTally
@@ -38,22 +47,25 @@ func TestTokenTally(t *testing.T) {
 	}
 }
 
-// TestTokenTallyJSON: a JSON text counts as the text it holds. A string's escapes count as the characters they stand
-// for, white space between values counts nothing, and a string that is a base64 data URL counts its quotes alone. A
-// data URL inside a longer string is text, and a text that is not valid JSON still counts.
+// TestTokenTallyJSON: a JSON text counts as the text it holds, whatever its layout. A string's escapes count as the
+// characters they stand for, white space between values counts nothing and does not end a run of punctuation, and a
+// string that is a base64 data URL counts its quotes alone. A data URL inside a longer string is text, and a text that
+// is not valid JSON still counts.
 func TestTokenTallyJSON(t *testing.T) {
 	for _, c := range []struct {
 		raw  string
 		want int
 	}{
-		{`{"t":"a\u0026b"}`, 5},                       // & is one mark: 19 quarters, where the text as written is 42
-		{`{ "a" : "x\ny" }`, 5},                       // the spaces between values count nothing; \n is one space: 18 quarters
-		{`{"u":"data:image/png;base64,QUJDRA=="}`, 4}, // the data URL counts its quotes: 15 quarters
-		{`"\u00e9"`, 2},                               // é, 2 bytes, between quotes: 6 quarters
-		{`"\ud83d\ude00"`, 3},                         // a pair of surrogates, 3 quarters each: 10 quarters
-		{`"a\"b"`, 2},                                 // the escaped quote is one mark: 8 quarters
-		{`"abc`, 2},                                   // does not close: a quote and 3 letters
-		{`{"t":"see \"data:image/png;base64,QUJD\""}`, 18}, // a data URL inside a text counts as text: 71 quarters
+		// & is one mark: 4+4+6+4+4+4+4 = 30 quarters, where the text as written is 50
+		{`{"t":"a\u0026b"}`, 8},
+		// as {"a":"x\ny"}: the runs {" ":" and "} and 3 words, and \n a line break: 30 quarters
+		{`{ "a" : "x\ny" }`, 8},
+		{`{"u":"data:image/png;base64,QUJDRA=="}`, 5}, // the data URL counts its quotes, in the runs ":"" and }: 18 quarters
+		{`"\u00e9"`, 3},                               // é, an accented word, between quotes: 12 quarters
+		{`"\ud83d\ude00"`, 4},                         // a pair of surrogates, one 4-byte character: 16 quarters
+		{`"a\"b"`, 5},                                 // the escaped quote is one mark: 20 quarters
+		{`"abc`, 2},                                   // does not close: a quote and a word
+		{`{"t":"see \"data:image/png;base64,QUJD\""}`, 23}, // a data URL inside a text counts as text: 89 quarters
 	} {
 		var tt tokenTally
 		tt.json([]byte(c.raw))
@@ -64,16 +76,26 @@ func TestTokenTallyJSON(t *testing.T) {
 	var asText, asJSON tokenTally
 	asText.text(`{"t":"a\u0026b"}`)
 	asJSON.json([]byte(`{"t":"a\u0026b"}`))
-	if asText.tokens() != 11 || asJSON.tokens() != 5 {
-		t.Fatalf("as written %d, as JSON %d: want 11 and 5", asText.tokens(), asJSON.tokens())
+	if asText.tokens() != 13 || asJSON.tokens() != 8 {
+		t.Fatalf("as written %d, as JSON %d: want 13 and 8", asText.tokens(), asJSON.tokens())
+	}
+	compact := jsonEstimate([]byte(`{"a":[1,2],"b":{"c":"d"}}`))
+	pretty := jsonEstimate([]byte("{\n  \"a\": [\n    1,\n    2\n  ],\n  \"b\": {\n    \"c\": \"d\"\n  }\n}"))
+	if compact != pretty {
+		t.Fatalf("compact %d, pretty %d: the layout counts nothing", compact, pretty)
 	}
 }
 
-// TestInputEstimateSamples: on the samples in testdata, counted by six tokenizers, the estimate stays at or above
-// what each of five common tokenizers counts (OpenAI's cl100k and o200k, Llama 3, Qwen 2.5, DeepSeek V3), for JSON
-// and prose alike, and above bytes/4 on every JSON sample. It is at most 1.6 times their count on JSON and 1.2 times
-// on English prose. Mistral 7B v0.1's small vocabulary counts more than the estimate on some JSON, at most 1.15 times
-// it, which is why limits keep headroom.
+// TestInputEstimateSamples: on the samples in testdata, each with its count by six tokenizers, the estimate stays at
+// or above what each of five common tokenizers counts (OpenAI's cl100k and o200k, Llama 3, Qwen 2.5, DeepSeek V3):
+// JSON,
+// ids, code, a table, CSV, lists, and prose in English, eleven other European languages, Chinese, Japanese, Korean,
+// Hindi and Arabic. Dutch prose is the one exception (underCount): its long compound words of plain ASCII letters
+// split like no English word, and weighing them would over-count English prose by more than about 1.3 times. On a
+// JSON sample the evaluation body's estimate (jsonEstimate) holds too, and both are above bytes/4; a pretty-printed one
+// is the case of a vendor that lays a compact body out again in its own prompt, whose white space jsonEstimate does
+// not count (reindented). The estimate is at most 1.6 times the largest common count, and 1.35 times on the three
+// English prose samples. Mistral 7B v0.1's small vocabulary counts at most 1.15 times the estimate on JSON and English.
 func TestInputEstimateSamples(t *testing.T) {
 	raw, err := os.ReadFile("testdata/input_estimate_samples.json")
 	if err != nil {
@@ -88,6 +110,12 @@ func TestInputEstimateSamples(t *testing.T) {
 	if err := json.Unmarshal(raw, &samples); err != nil {
 		t.Fatal(err)
 	}
+	// The least share of the largest common count each exception keeps.
+	underCount := map[string]float64{"dutch_prose": 0.96}
+	reindented := map[string]float64{
+		"json_profile_pretty": 0.95, "english_eval_json_pretty": 1, "polish_eval_json_pretty": 0.95,
+		"json_schema_pretty": 0.7,
+	}
 	common := []string{"cl100k", "o200k", "llama-3", "qwen2.5", "deepseek-v3"}
 	for _, s := range samples {
 		var tt tokenTally
@@ -99,26 +127,43 @@ func TestInputEstimateSamples(t *testing.T) {
 			if !ok {
 				t.Fatalf("%s: no %s count", s.Name, k)
 			}
-			if n < c {
-				t.Errorf("%s: estimate %d, under %s's %d", s.Name, n, k, c)
-			}
 			most = max(most, c)
 		}
-		limit := 1.2
+		if floor, ok := underCount[s.Name]; ok {
+			if float64(n) < floor*float64(most) || n >= most {
+				t.Errorf("%s: estimate %d, want from %.2f times the largest count %d and under it", s.Name, n, floor, most)
+			}
+		} else if n < most {
+			t.Errorf("%s: estimate %d, under the largest common count %d", s.Name, n, most)
+		}
+		ceiling := 1.6
+		if strings.HasPrefix(s.Name, "prose_") {
+			ceiling = 1.35
+		}
+		if float64(n) > ceiling*float64(most) {
+			t.Errorf("%s (%s): estimate %d, over %.2f times the largest common count %d", s.Name, s.Kind, n, ceiling, most)
+		}
+		j := -1
 		if s.Kind == "json" {
-			limit = 1.6
-			if bytes4 := (len(s.Text) + 3) / 4; n <= bytes4 {
-				t.Errorf("%s: estimate %d, not above bytes/4 (%d)", s.Name, n, bytes4)
+			j = jsonEstimate([]byte(s.Text))
+			bytes4 := (len(s.Text) + 3) / 4
+			if n <= bytes4 || j <= bytes4 && !strings.HasSuffix(s.Name, "_pretty") {
+				t.Errorf("%s: estimates %d as text and %d as JSON, not above bytes/4 (%d)", s.Name, n, j, bytes4)
+			}
+			if floor, ok := reindented[s.Name]; ok {
+				if float64(j) < floor*float64(most) {
+					t.Errorf("%s: JSON estimate %d, under %.2f times the largest count %d", s.Name, j, floor, most)
+				}
+			} else if j < most || float64(j) > ceiling*float64(most) {
+				t.Errorf("%s: JSON estimate %d, outside 1 to %.1f times the largest common count %d", s.Name, j, ceiling, most)
 			}
 		}
-		if float64(n) > limit*float64(most) {
-			t.Errorf("%s (%s): estimate %d, over %.1f times the largest common count %d", s.Name, s.Kind, n, limit, most)
-		}
-		if m := s.Tokens["mistral-7b-v0.1"]; float64(m) > 1.15*float64(n) {
+		if m := s.Tokens["mistral-7b-v0.1"]; (s.Kind == "json" || s.Kind == "prose") && float64(m) > 1.15*float64(n) {
 			t.Errorf("%s: Mistral 7B counts %d, over 1.15 times the estimate %d", s.Name, m, n)
 		}
+		t.Logf("sample %s %s %d %d", s.Name, s.Kind, n, j)
 	}
-	if len(samples) < 8 {
+	if len(samples) < 50 {
 		t.Fatalf("%d samples, want the whole file", len(samples))
 	}
 }
@@ -140,11 +185,12 @@ func TestInputEstimate(t *testing.T) {
 		Tools:          []core.Tool{{Name: "lookup", Description: strings.Repeat("d", 34), Schema: json.RawMessage(`{"type":"object"}`)}},
 		ResponseFormat: &core.ResponseFormat{Type: "json_schema", Name: "out", Schema: json.RawMessage(`{"type":"string"}`)},
 	}
-	// In quarter tokens: 40 + 40 text and 20 thinking; the tool call's name 6 and its arguments 49 (7 marks, 35
-	// letters); the tool result 400; the tool's name 6, description 34 and schema 24 (8 marks, 10 letters); the
-	// response format's schema 24. 643 quarters, 160.75 tokens, rounded up.
-	if got := inputEstimate(req); got != 161 {
-		t.Fatalf("inputEstimate = %d, want 161", got)
+	// In quarter tokens: 40 + 40 text and 20 thinking; the tool call's name 6 and its arguments 52 (the
+	// runs {", ":" and "}, 14, the word q, 4, and 34 letters); the tool result 400; the tool's name 6, description 34
+	// and schema 24 (the runs {", ":" and "}, 14, and 10 letters); the response format's schema 24. 646 quarters,
+	// 161.5 tokens, rounded up.
+	if got := inputEstimate(req); got != 162 {
+		t.Fatalf("inputEstimate = %d, want 162", got)
 	}
 	if got := inputTokens(req); got != 20 {
 		t.Fatalf("inputTokens = %d, want 20: the budgets' estimate is unchanged", got)

@@ -128,5 +128,564 @@
    "o200k": 82,
    "qwen2.5": 84
   }
+ },
+ {
+  "name": "english_company_prose",
+  "kind": "prose",
+  "text": "Our company manufactures structural components for the automotive and aerospace industries. For more than twenty years we have delivered solutions tailored to the needs of mid-sized and large enterprises. Our team counts sixty engineers working from offices in Manchester, Bristol and Leeds. We work with suppliers from across Europe and deliver most orders within fourteen working days. Last year the company opened a new research and development centre and grew its revenue by a quarter. We are looking for trade partners who want to grow their sales in Germany, Czechia and Slovakia. Customers value our fast service, clear contract terms and technical support in English. The board plans further investment in automating the production lines.\n\nThe board plans further investment in automating the production lines. Customers value our fast service, clear contract terms and technical support in English. We are looking for trade partners who want to grow their sales in Germany, Czechia and Slovakia. Last year the company opened a new research and development centre and grew its revenue by a quarter. We work with suppliers from across Europe and deliver most orders within fourteen working days. Our team counts sixty engineers working from offices in Manchester, Bristol and Leeds. For more than twenty years we have delivered solutions tailored to the needs of mid-sized and large enterprises. Our company manufactures structural components for the automotive and aerospace industries.",
+  "tokens": {
+   "cl100k": 258,
+   "deepseek-v3": 256,
+   "llama-3": 258,
+   "mistral-7b-v0.1": 284,
+   "o200k": 258,
+   "qwen2.5": 258
+  }
+ },
+ {
+  "name": "english_eval_json",
+  "kind": "json",
+  "text": "{\"model\":\"judge-1\",\"questions\":[{\"id\":\"fit\",\"kind\":\"boolean\",\"text\":\"Does the company fit the profile?\"}],\"items\":[{\"id\":\"item-001\",\"input\":{\"company\":\"Nordal Industries\",\"city\":\"Leeds\",\"employees\":40,\"description\":\"Last year the company opened a new research and development centre and grew its revenue by a quarter. Our team counts sixty engineers working from offices in Manchester, Bristol and Leeds.\"}},{\"id\":\"item-002\",\"input\":{\"company\":\"Vexmor Group\",\"city\":\"Bristol\",\"employees\":57,\"description\":\"The board plans further investment in automating the production lines. Our team counts sixty engineers working from offices in Manchester, Bristol and Leeds.\"}},{\"id\":\"item-003\",\"input\":{\"company\":\"Kalida Industries\",\"city\":\"Leeds\",\"employees\":74,\"description\":\"Last year the company opened a new research and development centre and grew its revenue by a quarter. The board plans further investment in automating the production lines.\"}},{\"id\":\"item-004\",\"input\":{\"company\":\"Orveto Group\",\"city\":\"Bristol\",\"employees\":91,\"description\":\"We work with suppliers from across Europe and deliver most orders within fourteen working days. The board plans further investment in automating the production lines.\"}},{\"id\":\"item-005\",\"input\":{\"company\":\"Brindel Industries\",\"city\":\"Leeds\",\"employees\":108,\"description\":\"For more than twenty years we have delivered solutions tailored to the needs of mid-sized and large enterprises. Last year the company opened a new research and development centre and grew its revenue by a quarter.\"}},{\"id\":\"item-006\",\"input\":{\"company\":\"Talmar Group\",\"city\":\"Bristol\",\"employees\":125,\"description\":\"Our company manufactures structural components for the automotive and aerospace industries. The board plans further investment in automating the production lines.\"}},{\"id\":\"item-007\",\"input\":{\"company\":\"Quorin Industries\",\"city\":\"Leeds\",\"employees\":142,\"description\":\"Last year the company opened a new research and development centre and grew its revenue by a quarter. We work with suppliers from across Europe and deliver most orders within fourteen working days.\"}},{\"id\":\"item-008\",\"input\":{\"company\":\"Lusena Group\",\"city\":\"Bristol\",\"employees\":159,\"description\":\"Our team counts sixty engineers working from offices in Manchester, Bristol and Leeds. Last year the company opened a new research and development centre and grew its revenue by a quarter.\"}},{\"id\":\"item-009\",\"input\":{\"company\":\"Garvik Industries\",\"city\":\"Leeds\",\"employees\":176,\"description\":\"Last year the company opened a new research and development centre and grew its revenue by a quarter. Our team counts sixty engineers working from offices in Manchester, Bristol and Leeds.\"}},{\"id\":\"item-010\",\"input\":{\"company\":\"Melisto Group\",\"city\":\"Bristol\",\"employees\":193,\"description\":\"Customers value our fast service, clear contract terms and technical support in English. We are looking for trade partners who want to grow their sales in Germany, Czechia and Slovakia.\"}}]}",
+  "tokens": {
+   "cl100k": 629,
+   "deepseek-v3": 625,
+   "llama-3": 629,
+   "mistral-7b-v0.1": 731,
+   "o200k": 632,
+   "qwen2.5": 665
+  }
+ },
+ {
+  "name": "polish_prose",
+  "kind": "lang",
+  "text": "Firma zajmuje się produkcją elementów konstrukcyjnych dla przemysłu motoryzacyjnego i lotniczego. Od ponad dwudziestu lat dostarczamy rozwiązania dopasowane do potrzeb średnich i dużych przedsiębiorstw. Nasz zespół liczy sześćdziesięciu inżynierów, którzy pracują w biurach w Krakowie, Gdańsku i Wrocławiu. Współpracujemy z dostawcami z całej Europy, a większość zamówień realizujemy w ciągu czternastu dni roboczych. W zeszłym roku spółka otworzyła nowe centrum badawczo-rozwojowe i zwiększyła przychody o jedną czwartą. Szukamy partnerów handlowych, którzy chcą rozwijać sprzedaż w Niemczech, Czechach i na Słowacji. Klienci cenią nas za szybką obsługę, przejrzyste warunki umowy oraz wsparcie techniczne w języku polskim. Zarząd planuje dalszą ekspansję i inwestycje w automatyzację linii produkcyjnych.\n\nZarząd planuje dalszą ekspansję i inwestycje w automatyzację linii produkcyjnych. Klienci cenią nas za szybką obsługę, przejrzyste warunki umowy oraz wsparcie techniczne w języku polskim. Szukamy partnerów handlowych, którzy chcą rozwijać sprzedaż w Niemczech, Czechach i na Słowacji. W zeszłym roku spółka otworzyła nowe centrum badawczo-rozwojowe i zwiększyła przychody o jedną czwartą. Współpracujemy z dostawcami z całej Europy, a większość zamówień realizujemy w ciągu czternastu dni roboczych. Nasz zespół liczy sześćdziesięciu inżynierów, którzy pracują w biurach w Krakowie, Gdańsku i Wrocławiu. Od ponad dwudziestu lat dostarczamy rozwiązania dopasowane do potrzeb średnich i dużych przedsiębiorstw. Firma zajmuje się produkcją elementów konstrukcyjnych dla przemysłu motoryzacyjnego i lotniczego.",
+  "tokens": {
+   "cl100k": 601,
+   "deepseek-v3": 535,
+   "llama-3": 601,
+   "mistral-7b-v0.1": 648,
+   "o200k": 507,
+   "qwen2.5": 545
+  }
+ },
+ {
+  "name": "polish_eval_json",
+  "kind": "json",
+  "text": "{\"model\":\"judge-1\",\"questions\":[{\"id\":\"fit\",\"kind\":\"boolean\",\"text\":\"Does the company fit the profile?\"}],\"items\":[{\"id\":\"item-001\",\"input\":{\"company\":\"Nordal Industries\",\"city\":\"Kraków\",\"employees\":40,\"description\":\"Zarząd planuje dalszą ekspansję i inwestycje w automatyzację linii produkcyjnych. Szukamy partnerów handlowych, którzy chcą rozwijać sprzedaż w Niemczech, Czechach i na Słowacji.\"}},{\"id\":\"item-002\",\"input\":{\"company\":\"Vexmor Group\",\"city\":\"Łódź\",\"employees\":57,\"description\":\"Firma zajmuje się produkcją elementów konstrukcyjnych dla przemysłu motoryzacyjnego i lotniczego. Współpracujemy z dostawcami z całej Europy, a większość zamówień realizujemy w ciągu czternastu dni roboczych.\"}},{\"id\":\"item-003\",\"input\":{\"company\":\"Kalida Industries\",\"city\":\"Kraków\",\"employees\":74,\"description\":\"Od ponad dwudziestu lat dostarczamy rozwiązania dopasowane do potrzeb średnich i dużych przedsiębiorstw. W zeszłym roku spółka otworzyła nowe centrum badawczo-rozwojowe i zwiększyła przychody o jedną czwartą.\"}},{\"id\":\"item-004\",\"input\":{\"company\":\"Orveto Group\",\"city\":\"Łódź\",\"employees\":91,\"description\":\"W zeszłym roku spółka otworzyła nowe centrum badawczo-rozwojowe i zwiększyła przychody o jedną czwartą. Zarząd planuje dalszą ekspansję i inwestycje w automatyzację linii produkcyjnych.\"}},{\"id\":\"item-005\",\"input\":{\"company\":\"Brindel Industries\",\"city\":\"Kraków\",\"employees\":108,\"description\":\"Od ponad dwudziestu lat dostarczamy rozwiązania dopasowane do potrzeb średnich i dużych przedsiębiorstw. Współpracujemy z dostawcami z całej Europy, a większość zamówień realizujemy w ciągu czternastu dni roboczych.\"}},{\"id\":\"item-006\",\"input\":{\"company\":\"Talmar Group\",\"city\":\"Łódź\",\"employees\":125,\"description\":\"Klienci cenią nas za szybką obsługę, przejrzyste warunki umowy oraz wsparcie techniczne w języku polskim. Od ponad dwudziestu lat dostarczamy rozwiązania dopasowane do potrzeb średnich i dużych przedsiębiorstw.\"}},{\"id\":\"item-007\",\"input\":{\"company\":\"Quorin Industries\",\"city\":\"Kraków\",\"employees\":142,\"description\":\"Klienci cenią nas za szybką obsługę, przejrzyste warunki umowy oraz wsparcie techniczne w języku polskim. Współpracujemy z dostawcami z całej Europy, a większość zamówień realizujemy w ciągu czternastu dni roboczych.\"}},{\"id\":\"item-008\",\"input\":{\"company\":\"Lusena Group\",\"city\":\"Łódź\",\"employees\":159,\"description\":\"Nasz zespół liczy sześćdziesięciu inżynierów, którzy pracują w biurach w Krakowie, Gdańsku i Wrocławiu. Od ponad dwudziestu lat dostarczamy rozwiązania dopasowane do potrzeb średnich i dużych przedsiębiorstw.\"}},{\"id\":\"item-009\",\"input\":{\"company\":\"Garvik Industries\",\"city\":\"Kraków\",\"employees\":176,\"description\":\"Zarząd planuje dalszą ekspansję i inwestycje w automatyzację linii produkcyjnych. Klienci cenią nas za szybką obsługę, przejrzyste warunki umowy oraz wsparcie techniczne w języku polskim.\"}},{\"id\":\"item-010\",\"input\":{\"company\":\"Melisto Group\",\"city\":\"Łódź\",\"employees\":193,\"description\":\"Nasz zespół liczy sześćdziesięciu inżynierów, którzy pracują w biurach w Krakowie, Gdańsku i Wrocławiu. Zarząd planuje dalszą ekspansję i inwestycje w automatyzację linii produkcyjnych.\"}}]}",
+  "tokens": {
+   "cl100k": 1069,
+   "deepseek-v3": 977,
+   "llama-3": 1069,
+   "mistral-7b-v0.1": 1216,
+   "o200k": 935,
+   "qwen2.5": 1034
+  }
+ },
+ {
+  "name": "turkish_prose",
+  "kind": "lang",
+  "text": "Şirketimiz, otomotiv ve havacılık sektörleri için yapısal parçalar üretmektedir. Yirmi yılı aşkın süredir orta ve büyük ölçekli işletmelerin ihtiyaçlarına uygun çözümler sunuyoruz. Ekibimiz İstanbul, İzmir ve Ankara'daki ofislerde çalışan altmış mühendisten oluşmaktadır. Avrupa'nın dört bir yanındaki tedarikçilerle çalışıyor ve siparişlerin çoğunu on dört iş günü içinde teslim ediyoruz. Geçen yıl şirket yeni bir araştırma ve geliştirme merkezi açtı ve gelirlerini dörtte bir oranında artırdı. Almanya, Çekya ve Slovakya'da satışlarını büyütmek isteyen ticari ortaklar arıyoruz. Müşterilerimiz hızlı hizmetimizi, şeffaf sözleşme koşullarımızı ve Türkçe teknik desteğimizi takdir ediyor. Yönetim kurulu, üretim hatlarının otomasyonuna yönelik yatırımları sürdürmeyi planlıyor.\n\nYönetim kurulu, üretim hatlarının otomasyonuna yönelik yatırımları sürdürmeyi planlıyor. Müşterilerimiz hızlı hizmetimizi, şeffaf sözleşme koşullarımızı ve Türkçe teknik desteğimizi takdir ediyor. Almanya, Çekya ve Slovakya'da satışlarını büyütmek isteyen ticari ortaklar arıyoruz. Geçen yıl şirket yeni bir araştırma ve geliştirme merkezi açtı ve gelirlerini dörtte bir oranında artırdı. Avrupa'nın dört bir yanındaki tedarikçilerle çalışıyor ve siparişlerin çoğunu on dört iş günü içinde teslim ediyoruz. Ekibimiz İstanbul, İzmir ve Ankara'daki ofislerde çalışan altmış mühendisten oluşmaktadır. Yirmi yılı aşkın süredir orta ve büyük ölçekli işletmelerin ihtiyaçlarına uygun çözümler sunuyoruz. Şirketimiz, otomotiv ve havacılık sektörleri için yapısal parçalar üretmektedir.",
+  "tokens": {
+   "cl100k": 633,
+   "deepseek-v3": 670,
+   "llama-3": 410,
+   "mistral-7b-v0.1": 818,
+   "o200k": 407,
+   "qwen2.5": 489
+  }
+ },
+ {
+  "name": "turkish_eval_json",
+  "kind": "json",
+  "text": "{\"model\":\"judge-1\",\"questions\":[{\"id\":\"fit\",\"kind\":\"boolean\",\"text\":\"Does the company fit the profile?\"}],\"items\":[{\"id\":\"item-001\",\"input\":{\"company\":\"Nordal Industries\",\"city\":\"İzmir\",\"employees\":40,\"description\":\"Geçen yıl şirket yeni bir araştırma ve geliştirme merkezi açtı ve gelirlerini dörtte bir oranında artırdı. Yönetim kurulu, üretim hatlarının otomasyonuna yönelik yatırımları sürdürmeyi planlıyor.\"}},{\"id\":\"item-002\",\"input\":{\"company\":\"Vexmor Group\",\"city\":\"Eskişehir\",\"employees\":57,\"description\":\"Almanya, Çekya ve Slovakya'da satışlarını büyütmek isteyen ticari ortaklar arıyoruz. Yönetim kurulu, üretim hatlarının otomasyonuna yönelik yatırımları sürdürmeyi planlıyor.\"}},{\"id\":\"item-003\",\"input\":{\"company\":\"Kalida Industries\",\"city\":\"İzmir\",\"employees\":74,\"description\":\"Müşterilerimiz hızlı hizmetimizi, şeffaf sözleşme koşullarımızı ve Türkçe teknik desteğimizi takdir ediyor. Geçen yıl şirket yeni bir araştırma ve geliştirme merkezi açtı ve gelirlerini dörtte bir oranında artırdı.\"}},{\"id\":\"item-004\",\"input\":{\"company\":\"Orveto Group\",\"city\":\"Eskişehir\",\"employees\":91,\"description\":\"Şirketimiz, otomotiv ve havacılık sektörleri için yapısal parçalar üretmektedir. Avrupa'nın dört bir yanındaki tedarikçilerle çalışıyor ve siparişlerin çoğunu on dört iş günü içinde teslim ediyoruz.\"}},{\"id\":\"item-005\",\"input\":{\"company\":\"Brindel Industries\",\"city\":\"İzmir\",\"employees\":108,\"description\":\"Şirketimiz, otomotiv ve havacılık sektörleri için yapısal parçalar üretmektedir. Ekibimiz İstanbul, İzmir ve Ankara'daki ofislerde çalışan altmış mühendisten oluşmaktadır.\"}},{\"id\":\"item-006\",\"input\":{\"company\":\"Talmar Group\",\"city\":\"Eskişehir\",\"employees\":125,\"description\":\"Müşterilerimiz hızlı hizmetimizi, şeffaf sözleşme koşullarımızı ve Türkçe teknik desteğimizi takdir ediyor. Geçen yıl şirket yeni bir araştırma ve geliştirme merkezi açtı ve gelirlerini dörtte bir oranında artırdı.\"}},{\"id\":\"item-007\",\"input\":{\"company\":\"Quorin Industries\",\"city\":\"İzmir\",\"employees\":142,\"description\":\"Geçen yıl şirket yeni bir araştırma ve geliştirme merkezi açtı ve gelirlerini dörtte bir oranında artırdı. Şirketimiz, otomotiv ve havacılık sektörleri için yapısal parçalar üretmektedir.\"}},{\"id\":\"item-008\",\"input\":{\"company\":\"Lusena Group\",\"city\":\"Eskişehir\",\"employees\":159,\"description\":\"Şirketimiz, otomotiv ve havacılık sektörleri için yapısal parçalar üretmektedir. Almanya, Çekya ve Slovakya'da satışlarını büyütmek isteyen ticari ortaklar arıyoruz.\"}},{\"id\":\"item-009\",\"input\":{\"company\":\"Garvik Industries\",\"city\":\"İzmir\",\"employees\":176,\"description\":\"Geçen yıl şirket yeni bir araştırma ve geliştirme merkezi açtı ve gelirlerini dörtte bir oranında artırdı. Almanya, Çekya ve Slovakya'da satışlarını büyütmek isteyen ticari ortaklar arıyoruz.\"}},{\"id\":\"item-010\",\"input\":{\"company\":\"Melisto Group\",\"city\":\"Eskişehir\",\"employees\":193,\"description\":\"Ekibimiz İstanbul, İzmir ve Ankara'daki ofislerde çalışan altmış mühendisten oluşmaktadır. Geçen yıl şirket yeni bir araştırma ve geliştirme merkezi açtı ve gelirlerini dörtte bir oranında artırdı.\"}}]}",
+  "tokens": {
+   "cl100k": 1097,
+   "deepseek-v3": 1123,
+   "llama-3": 832,
+   "mistral-7b-v0.1": 1386,
+   "o200k": 812,
+   "qwen2.5": 949
+  }
+ },
+ {
+  "name": "vietnamese_prose",
+  "kind": "lang",
+  "text": "Công ty chúng tôi chuyên sản xuất các bộ phận kết cấu cho ngành công nghiệp ô tô và hàng không. Hơn hai mươi năm qua, chúng tôi cung cấp các giải pháp phù hợp với nhu cầu của doanh nghiệp vừa và lớn. Đội ngũ của chúng tôi gồm sáu mươi kỹ sư làm việc tại các văn phòng ở Hà Nội, Đà Nẵng và Thành phố Hồ Chí Minh. Chúng tôi hợp tác với các nhà cung cấp trên khắp châu Âu và giao phần lớn đơn hàng trong vòng mười bốn ngày làm việc. Năm ngoái, công ty đã mở một trung tâm nghiên cứu và phát triển mới, đồng thời tăng doanh thu thêm một phần tư. Chúng tôi đang tìm kiếm đối tác thương mại muốn mở rộng doanh số tại Đức, Séc và Slovakia. Khách hàng đánh giá cao dịch vụ nhanh chóng, điều khoản hợp đồng minh bạch và hỗ trợ kỹ thuật bằng tiếng Việt. Ban lãnh đạo dự định tiếp tục đầu tư vào tự động hóa dây chuyền sản xuất.\n\nBan lãnh đạo dự định tiếp tục đầu tư vào tự động hóa dây chuyền sản xuất. Khách hàng đánh giá cao dịch vụ nhanh chóng, điều khoản hợp đồng minh bạch và hỗ trợ kỹ thuật bằng tiếng Việt. Chúng tôi đang tìm kiếm đối tác thương mại muốn mở rộng doanh số tại Đức, Séc và Slovakia. Năm ngoái, công ty đã mở một trung tâm nghiên cứu và phát triển mới, đồng thời tăng doanh thu thêm một phần tư. Chúng tôi hợp tác với các nhà cung cấp trên khắp châu Âu và giao phần lớn đơn hàng trong vòng mười bốn ngày làm việc. Đội ngũ của chúng tôi gồm sáu mươi kỹ sư làm việc tại các văn phòng ở Hà Nội, Đà Nẵng và Thành phố Hồ Chí Minh. Hơn hai mươi năm qua, chúng tôi cung cấp các giải pháp phù hợp với nhu cầu của doanh nghiệp vừa và lớn. Công ty chúng tôi chuyên sản xuất các bộ phận kết cấu cho ngành công nghiệp ô tô và hàng không.",
+  "tokens": {
+   "cl100k": 820,
+   "deepseek-v3": 688,
+   "llama-3": 414,
+   "mistral-7b-v0.1": 1055,
+   "o200k": 441,
+   "qwen2.5": 431
+  }
+ },
+ {
+  "name": "vietnamese_eval_json",
+  "kind": "json",
+  "text": "{\"model\":\"judge-1\",\"questions\":[{\"id\":\"fit\",\"kind\":\"boolean\",\"text\":\"Does the company fit the profile?\"}],\"items\":[{\"id\":\"item-001\",\"input\":{\"company\":\"Nordal Industries\",\"city\":\"Hà Nội\",\"employees\":40,\"description\":\"Công ty chúng tôi chuyên sản xuất các bộ phận kết cấu cho ngành công nghiệp ô tô và hàng không. Chúng tôi hợp tác với các nhà cung cấp trên khắp châu Âu và giao phần lớn đơn hàng trong vòng mười bốn ngày làm việc.\"}},{\"id\":\"item-002\",\"input\":{\"company\":\"Vexmor Group\",\"city\":\"Đà Nẵng\",\"employees\":57,\"description\":\"Hơn hai mươi năm qua, chúng tôi cung cấp các giải pháp phù hợp với nhu cầu của doanh nghiệp vừa và lớn. Đội ngũ của chúng tôi gồm sáu mươi kỹ sư làm việc tại các văn phòng ở Hà Nội, Đà Nẵng và Thành phố Hồ Chí Minh.\"}},{\"id\":\"item-003\",\"input\":{\"company\":\"Kalida Industries\",\"city\":\"Hà Nội\",\"employees\":74,\"description\":\"Chúng tôi hợp tác với các nhà cung cấp trên khắp châu Âu và giao phần lớn đơn hàng trong vòng mười bốn ngày làm việc. Chúng tôi đang tìm kiếm đối tác thương mại muốn mở rộng doanh số tại Đức, Séc và Slovakia.\"}},{\"id\":\"item-004\",\"input\":{\"company\":\"Orveto Group\",\"city\":\"Đà Nẵng\",\"employees\":91,\"description\":\"Ban lãnh đạo dự định tiếp tục đầu tư vào tự động hóa dây chuyền sản xuất. Công ty chúng tôi chuyên sản xuất các bộ phận kết cấu cho ngành công nghiệp ô tô và hàng không.\"}},{\"id\":\"item-005\",\"input\":{\"company\":\"Brindel Industries\",\"city\":\"Hà Nội\",\"employees\":108,\"description\":\"Chúng tôi đang tìm kiếm đối tác thương mại muốn mở rộng doanh số tại Đức, Séc và Slovakia. Năm ngoái, công ty đã mở một trung tâm nghiên cứu và phát triển mới, đồng thời tăng doanh thu thêm một phần tư.\"}},{\"id\":\"item-006\",\"input\":{\"company\":\"Talmar Group\",\"city\":\"Đà Nẵng\",\"employees\":125,\"description\":\"Đội ngũ của chúng tôi gồm sáu mươi kỹ sư làm việc tại các văn phòng ở Hà Nội, Đà Nẵng và Thành phố Hồ Chí Minh. Công ty chúng tôi chuyên sản xuất các bộ phận kết cấu cho ngành công nghiệp ô tô và hàng không.\"}},{\"id\":\"item-007\",\"input\":{\"company\":\"Quorin Industries\",\"city\":\"Hà Nội\",\"employees\":142,\"description\":\"Hơn hai mươi năm qua, chúng tôi cung cấp các giải pháp phù hợp với nhu cầu của doanh nghiệp vừa và lớn. Khách hàng đánh giá cao dịch vụ nhanh chóng, điều khoản hợp đồng minh bạch và hỗ trợ kỹ thuật bằng tiếng Việt.\"}},{\"id\":\"item-008\",\"input\":{\"company\":\"Lusena Group\",\"city\":\"Đà Nẵng\",\"employees\":159,\"description\":\"Chúng tôi đang tìm kiếm đối tác thương mại muốn mở rộng doanh số tại Đức, Séc và Slovakia. Hơn hai mươi năm qua, chúng tôi cung cấp các giải pháp phù hợp với nhu cầu của doanh nghiệp vừa và lớn.\"}},{\"id\":\"item-009\",\"input\":{\"company\":\"Garvik Industries\",\"city\":\"Hà Nội\",\"employees\":176,\"description\":\"Khách hàng đánh giá cao dịch vụ nhanh chóng, điều khoản hợp đồng minh bạch và hỗ trợ kỹ thuật bằng tiếng Việt. Công ty chúng tôi chuyên sản xuất các bộ phận kết cấu cho ngành công nghiệp ô tô và hàng không.\"}},{\"id\":\"item-010\",\"input\":{\"company\":\"Melisto Group\",\"city\":\"Đà Nẵng\",\"employees\":193,\"description\":\"Năm ngoái, công ty đã mở một trung tâm nghiên cứu và phát triển mới, đồng thời tăng doanh thu thêm một phần tư. Ban lãnh đạo dự định tiếp tục đầu tư vào tự động hóa dây chuyền sản xuất.\"}}]}",
+  "tokens": {
+   "cl100k": 1342,
+   "deepseek-v3": 1181,
+   "llama-3": 828,
+   "mistral-7b-v0.1": 1724,
+   "o200k": 863,
+   "qwen2.5": 887
+  }
+ },
+ {
+  "name": "dutch_prose",
+  "kind": "lang",
+  "text": "Ons bedrijf produceert constructieonderdelen voor de automobiel- en luchtvaartindustrie. Al meer dan twintig jaar leveren wij oplossingen die zijn afgestemd op de behoeften van middelgrote en grote ondernemingen. Ons team bestaat uit zestig ingenieurs die werken vanuit kantoren in Rotterdam, Eindhoven en Utrecht. Wij werken samen met leveranciers uit heel Europa en leveren de meeste bestellingen binnen veertien werkdagen. Vorig jaar opende de onderneming een nieuw onderzoeks- en ontwikkelingscentrum en steeg de omzet met een kwart. Wij zoeken handelspartners die hun verkoop in Duitsland, Tsjechië en Slowakije willen uitbreiden. Klanten waarderen onze snelle service, duidelijke contractvoorwaarden en technische ondersteuning in het Nederlands. De directie is van plan verder te investeren in de automatisering van de productielijnen.\n\nDe directie is van plan verder te investeren in de automatisering van de productielijnen. Klanten waarderen onze snelle service, duidelijke contractvoorwaarden en technische ondersteuning in het Nederlands. Wij zoeken handelspartners die hun verkoop in Duitsland, Tsjechië en Slowakije willen uitbreiden. Vorig jaar opende de onderneming een nieuw onderzoeks- en ontwikkelingscentrum en steeg de omzet met een kwart. Wij werken samen met leveranciers uit heel Europa en leveren de meeste bestellingen binnen veertien werkdagen. Ons team bestaat uit zestig ingenieurs die werken vanuit kantoren in Rotterdam, Eindhoven en Utrecht. Al meer dan twintig jaar leveren wij oplossingen die zijn afgestemd op de behoeften van middelgrote en grote ondernemingen. Ons bedrijf produceert constructieonderdelen voor de automobiel- en luchtvaartindustrie.",
+  "tokens": {
+   "cl100k": 474,
+   "deepseek-v3": 430,
+   "llama-3": 474,
+   "mistral-7b-v0.1": 508,
+   "o200k": 332,
+   "qwen2.5": 474
+  }
+ },
+ {
+  "name": "dutch_eval_json",
+  "kind": "json",
+  "text": "{\"model\":\"judge-1\",\"questions\":[{\"id\":\"fit\",\"kind\":\"boolean\",\"text\":\"Does the company fit the profile?\"}],\"items\":[{\"id\":\"item-001\",\"input\":{\"company\":\"Nordal Industries\",\"city\":\"Utrecht\",\"employees\":40,\"description\":\"Klanten waarderen onze snelle service, duidelijke contractvoorwaarden en technische ondersteuning in het Nederlands. Ons team bestaat uit zestig ingenieurs die werken vanuit kantoren in Rotterdam, Eindhoven en Utrecht.\"}},{\"id\":\"item-002\",\"input\":{\"company\":\"Vexmor Group\",\"city\":\"Den Haag\",\"employees\":57,\"description\":\"Klanten waarderen onze snelle service, duidelijke contractvoorwaarden en technische ondersteuning in het Nederlands. Ons bedrijf produceert constructieonderdelen voor de automobiel- en luchtvaartindustrie.\"}},{\"id\":\"item-003\",\"input\":{\"company\":\"Kalida Industries\",\"city\":\"Utrecht\",\"employees\":74,\"description\":\"Ons bedrijf produceert constructieonderdelen voor de automobiel- en luchtvaartindustrie. Klanten waarderen onze snelle service, duidelijke contractvoorwaarden en technische ondersteuning in het Nederlands.\"}},{\"id\":\"item-004\",\"input\":{\"company\":\"Orveto Group\",\"city\":\"Den Haag\",\"employees\":91,\"description\":\"Al meer dan twintig jaar leveren wij oplossingen die zijn afgestemd op de behoeften van middelgrote en grote ondernemingen. Wij werken samen met leveranciers uit heel Europa en leveren de meeste bestellingen binnen veertien werkdagen.\"}},{\"id\":\"item-005\",\"input\":{\"company\":\"Brindel Industries\",\"city\":\"Utrecht\",\"employees\":108,\"description\":\"Klanten waarderen onze snelle service, duidelijke contractvoorwaarden en technische ondersteuning in het Nederlands. Al meer dan twintig jaar leveren wij oplossingen die zijn afgestemd op de behoeften van middelgrote en grote ondernemingen.\"}},{\"id\":\"item-006\",\"input\":{\"company\":\"Talmar Group\",\"city\":\"Den Haag\",\"employees\":125,\"description\":\"Klanten waarderen onze snelle service, duidelijke contractvoorwaarden en technische ondersteuning in het Nederlands. Vorig jaar opende de onderneming een nieuw onderzoeks- en ontwikkelingscentrum en steeg de omzet met een kwart.\"}},{\"id\":\"item-007\",\"input\":{\"company\":\"Quorin Industries\",\"city\":\"Utrecht\",\"employees\":142,\"description\":\"Ons team bestaat uit zestig ingenieurs die werken vanuit kantoren in Rotterdam, Eindhoven en Utrecht. Ons bedrijf produceert constructieonderdelen voor de automobiel- en luchtvaartindustrie.\"}},{\"id\":\"item-008\",\"input\":{\"company\":\"Lusena Group\",\"city\":\"Den Haag\",\"employees\":159,\"description\":\"Ons bedrijf produceert constructieonderdelen voor de automobiel- en luchtvaartindustrie. Wij werken samen met leveranciers uit heel Europa en leveren de meeste bestellingen binnen veertien werkdagen.\"}},{\"id\":\"item-009\",\"input\":{\"company\":\"Garvik Industries\",\"city\":\"Utrecht\",\"employees\":176,\"description\":\"Ons team bestaat uit zestig ingenieurs die werken vanuit kantoren in Rotterdam, Eindhoven en Utrecht. Vorig jaar opende de onderneming een nieuw onderzoeks- en ontwikkelingscentrum en steeg de omzet met een kwart.\"}},{\"id\":\"item-010\",\"input\":{\"company\":\"Melisto Group\",\"city\":\"Den Haag\",\"employees\":193,\"description\":\"Wij zoeken handelspartners die hun verkoop in Duitsland, Tsjechië en Slowakije willen uitbreiden. Ons bedrijf produceert constructieonderdelen voor de automobiel- en luchtvaartindustrie.\"}}]}",
+  "tokens": {
+   "cl100k": 910,
+   "deepseek-v3": 833,
+   "llama-3": 910,
+   "mistral-7b-v0.1": 1027,
+   "o200k": 708,
+   "qwen2.5": 946
+  }
+ },
+ {
+  "name": "romanian_prose",
+  "kind": "lang",
+  "text": "Compania noastră produce componente structurale pentru industria auto și aeronautică. De peste douăzeci de ani oferim soluții adaptate nevoilor întreprinderilor mijlocii și mari. Echipa noastră numără șaizeci de ingineri care lucrează în birourile din Cluj-Napoca, Timișoara și Iași. Colaborăm cu furnizori din întreaga Europă și livrăm majoritatea comenzilor în paisprezece zile lucrătoare. Anul trecut, societatea a deschis un nou centru de cercetare și dezvoltare și și-a crescut veniturile cu un sfert. Căutăm parteneri comerciali care doresc să își extindă vânzările în Germania, Cehia și Slovacia. Clienții apreciază serviciile rapide, condițiile contractuale transparente și asistența tehnică în limba română. Conducerea intenționează să investească în continuare în automatizarea liniilor de producție.\n\nConducerea intenționează să investească în continuare în automatizarea liniilor de producție. Clienții apreciază serviciile rapide, condițiile contractuale transparente și asistența tehnică în limba română. Căutăm parteneri comerciali care doresc să își extindă vânzările în Germania, Cehia și Slovacia. Anul trecut, societatea a deschis un nou centru de cercetare și dezvoltare și și-a crescut veniturile cu un sfert. Colaborăm cu furnizori din întreaga Europă și livrăm majoritatea comenzilor în paisprezece zile lucrătoare. Echipa noastră numără șaizeci de ingineri care lucrează în birourile din Cluj-Napoca, Timișoara și Iași. De peste douăzeci de ani oferim soluții adaptate nevoilor întreprinderilor mijlocii și mari. Compania noastră produce componente structurale pentru industria auto și aeronautică.",
+  "tokens": {
+   "cl100k": 538,
+   "deepseek-v3": 523,
+   "llama-3": 536,
+   "mistral-7b-v0.1": 582,
+   "o200k": 446,
+   "qwen2.5": 538
+  }
+ },
+ {
+  "name": "romanian_eval_json",
+  "kind": "json",
+  "text": "{\"model\":\"judge-1\",\"questions\":[{\"id\":\"fit\",\"kind\":\"boolean\",\"text\":\"Does the company fit the profile?\"}],\"items\":[{\"id\":\"item-001\",\"input\":{\"company\":\"Nordal Industries\",\"city\":\"Iași\",\"employees\":40,\"description\":\"Colaborăm cu furnizori din întreaga Europă și livrăm majoritatea comenzilor în paisprezece zile lucrătoare. Clienții apreciază serviciile rapide, condițiile contractuale transparente și asistența tehnică în limba română.\"}},{\"id\":\"item-002\",\"input\":{\"company\":\"Vexmor Group\",\"city\":\"Brașov\",\"employees\":57,\"description\":\"Clienții apreciază serviciile rapide, condițiile contractuale transparente și asistența tehnică în limba română. Echipa noastră numără șaizeci de ingineri care lucrează în birourile din Cluj-Napoca, Timișoara și Iași.\"}},{\"id\":\"item-003\",\"input\":{\"company\":\"Kalida Industries\",\"city\":\"Iași\",\"employees\":74,\"description\":\"Colaborăm cu furnizori din întreaga Europă și livrăm majoritatea comenzilor în paisprezece zile lucrătoare. Conducerea intenționează să investească în continuare în automatizarea liniilor de producție.\"}},{\"id\":\"item-004\",\"input\":{\"company\":\"Orveto Group\",\"city\":\"Brașov\",\"employees\":91,\"description\":\"Echipa noastră numără șaizeci de ingineri care lucrează în birourile din Cluj-Napoca, Timișoara și Iași. Colaborăm cu furnizori din întreaga Europă și livrăm majoritatea comenzilor în paisprezece zile lucrătoare.\"}},{\"id\":\"item-005\",\"input\":{\"company\":\"Brindel Industries\",\"city\":\"Iași\",\"employees\":108,\"description\":\"Clienții apreciază serviciile rapide, condițiile contractuale transparente și asistența tehnică în limba română. Anul trecut, societatea a deschis un nou centru de cercetare și dezvoltare și și-a crescut veniturile cu un sfert.\"}},{\"id\":\"item-006\",\"input\":{\"company\":\"Talmar Group\",\"city\":\"Brașov\",\"employees\":125,\"description\":\"De peste douăzeci de ani oferim soluții adaptate nevoilor întreprinderilor mijlocii și mari. Colaborăm cu furnizori din întreaga Europă și livrăm majoritatea comenzilor în paisprezece zile lucrătoare.\"}},{\"id\":\"item-007\",\"input\":{\"company\":\"Quorin Industries\",\"city\":\"Iași\",\"employees\":142,\"description\":\"Conducerea intenționează să investească în continuare în automatizarea liniilor de producție. De peste douăzeci de ani oferim soluții adaptate nevoilor întreprinderilor mijlocii și mari.\"}},{\"id\":\"item-008\",\"input\":{\"company\":\"Lusena Group\",\"city\":\"Brașov\",\"employees\":159,\"description\":\"Anul trecut, societatea a deschis un nou centru de cercetare și dezvoltare și și-a crescut veniturile cu un sfert. De peste douăzeci de ani oferim soluții adaptate nevoilor întreprinderilor mijlocii și mari.\"}},{\"id\":\"item-009\",\"input\":{\"company\":\"Garvik Industries\",\"city\":\"Iași\",\"employees\":176,\"description\":\"Căutăm parteneri comerciali care doresc să își extindă vânzările în Germania, Cehia și Slovacia. Clienții apreciază serviciile rapide, condițiile contractuale transparente și asistența tehnică în limba română.\"}},{\"id\":\"item-010\",\"input\":{\"company\":\"Melisto Group\",\"city\":\"Brașov\",\"employees\":193,\"description\":\"Conducerea intenționează să investească în continuare în automatizarea liniilor de producție. Echipa noastră numără șaizeci de ingineri care lucrează în birourile din Cluj-Napoca, Timișoara și Iași.\"}}]}",
+  "tokens": {
+   "cl100k": 1022,
+   "deepseek-v3": 1003,
+   "llama-3": 1021,
+   "mistral-7b-v0.1": 1169,
+   "o200k": 893,
+   "qwen2.5": 1058
+  }
+ },
+ {
+  "name": "german_prose",
+  "kind": "lang",
+  "text": "Unser Unternehmen fertigt Strukturbauteile für die Automobil- und Luftfahrtindustrie. Seit über zwanzig Jahren liefern wir Lösungen, die auf die Bedürfnisse mittelständischer und großer Unternehmen zugeschnitten sind. Unser Team besteht aus sechzig Ingenieurinnen und Ingenieuren an den Standorten München, Hamburg und Leipzig. Wir arbeiten mit Lieferanten aus ganz Europa zusammen und liefern die meisten Bestellungen innerhalb von vierzehn Werktagen. Im vergangenen Jahr eröffnete die Gesellschaft ein neues Forschungs- und Entwicklungszentrum und steigerte den Umsatz um ein Viertel. Wir suchen Vertriebspartner, die ihren Absatz in Österreich, Tschechien und der Slowakei ausbauen möchten. Kunden schätzen unseren schnellen Service, transparente Vertragsbedingungen und technische Unterstützung auf Deutsch. Die Geschäftsführung plant weitere Investitionen in die Automatisierung der Fertigungslinien.\n\nDie Geschäftsführung plant weitere Investitionen in die Automatisierung der Fertigungslinien. Kunden schätzen unseren schnellen Service, transparente Vertragsbedingungen und technische Unterstützung auf Deutsch. Wir suchen Vertriebspartner, die ihren Absatz in Österreich, Tschechien und der Slowakei ausbauen möchten. Im vergangenen Jahr eröffnete die Gesellschaft ein neues Forschungs- und Entwicklungszentrum und steigerte den Umsatz um ein Viertel. Wir arbeiten mit Lieferanten aus ganz Europa zusammen und liefern die meisten Bestellungen innerhalb von vierzehn Werktagen. Unser Team besteht aus sechzig Ingenieurinnen und Ingenieuren an den Standorten München, Hamburg und Leipzig. Seit über zwanzig Jahren liefern wir Lösungen, die auf die Bedürfnisse mittelständischer und großer Unternehmen zugeschnitten sind. Unser Unternehmen fertigt Strukturbauteile für die Automobil- und Luftfahrtindustrie.",
+  "tokens": {
+   "cl100k": 456,
+   "deepseek-v3": 432,
+   "llama-3": 454,
+   "mistral-7b-v0.1": 510,
+   "o200k": 344,
+   "qwen2.5": 450
+  }
+ },
+ {
+  "name": "german_eval_json",
+  "kind": "json",
+  "text": "{\"model\":\"judge-1\",\"questions\":[{\"id\":\"fit\",\"kind\":\"boolean\",\"text\":\"Does the company fit the profile?\"}],\"items\":[{\"id\":\"item-001\",\"input\":{\"company\":\"Nordal Industries\",\"city\":\"München\",\"employees\":40,\"description\":\"Kunden schätzen unseren schnellen Service, transparente Vertragsbedingungen und technische Unterstützung auf Deutsch. Wir arbeiten mit Lieferanten aus ganz Europa zusammen und liefern die meisten Bestellungen innerhalb von vierzehn Werktagen.\"}},{\"id\":\"item-002\",\"input\":{\"company\":\"Vexmor Group\",\"city\":\"Köln\",\"employees\":57,\"description\":\"Unser Unternehmen fertigt Strukturbauteile für die Automobil- und Luftfahrtindustrie. Wir suchen Vertriebspartner, die ihren Absatz in Österreich, Tschechien und der Slowakei ausbauen möchten.\"}},{\"id\":\"item-003\",\"input\":{\"company\":\"Kalida Industries\",\"city\":\"München\",\"employees\":74,\"description\":\"Wir arbeiten mit Lieferanten aus ganz Europa zusammen und liefern die meisten Bestellungen innerhalb von vierzehn Werktagen. Kunden schätzen unseren schnellen Service, transparente Vertragsbedingungen und technische Unterstützung auf Deutsch.\"}},{\"id\":\"item-004\",\"input\":{\"company\":\"Orveto Group\",\"city\":\"Köln\",\"employees\":91,\"description\":\"Unser Team besteht aus sechzig Ingenieurinnen und Ingenieuren an den Standorten München, Hamburg und Leipzig. Wir suchen Vertriebspartner, die ihren Absatz in Österreich, Tschechien und der Slowakei ausbauen möchten.\"}},{\"id\":\"item-005\",\"input\":{\"company\":\"Brindel Industries\",\"city\":\"München\",\"employees\":108,\"description\":\"Im vergangenen Jahr eröffnete die Gesellschaft ein neues Forschungs- und Entwicklungszentrum und steigerte den Umsatz um ein Viertel. Seit über zwanzig Jahren liefern wir Lösungen, die auf die Bedürfnisse mittelständischer und großer Unternehmen zugeschnitten sind.\"}},{\"id\":\"item-006\",\"input\":{\"company\":\"Talmar Group\",\"city\":\"Köln\",\"employees\":125,\"description\":\"Unser Team besteht aus sechzig Ingenieurinnen und Ingenieuren an den Standorten München, Hamburg und Leipzig. Seit über zwanzig Jahren liefern wir Lösungen, die auf die Bedürfnisse mittelständischer und großer Unternehmen zugeschnitten sind.\"}},{\"id\":\"item-007\",\"input\":{\"company\":\"Quorin Industries\",\"city\":\"München\",\"employees\":142,\"description\":\"Unser Team besteht aus sechzig Ingenieurinnen und Ingenieuren an den Standorten München, Hamburg und Leipzig. Wir suchen Vertriebspartner, die ihren Absatz in Österreich, Tschechien und der Slowakei ausbauen möchten.\"}},{\"id\":\"item-008\",\"input\":{\"company\":\"Lusena Group\",\"city\":\"Köln\",\"employees\":159,\"description\":\"Im vergangenen Jahr eröffnete die Gesellschaft ein neues Forschungs- und Entwicklungszentrum und steigerte den Umsatz um ein Viertel. Unser Unternehmen fertigt Strukturbauteile für die Automobil- und Luftfahrtindustrie.\"}},{\"id\":\"item-009\",\"input\":{\"company\":\"Garvik Industries\",\"city\":\"München\",\"employees\":176,\"description\":\"Seit über zwanzig Jahren liefern wir Lösungen, die auf die Bedürfnisse mittelständischer und großer Unternehmen zugeschnitten sind. Im vergangenen Jahr eröffnete die Gesellschaft ein neues Forschungs- und Entwicklungszentrum und steigerte den Umsatz um ein Viertel.\"}},{\"id\":\"item-010\",\"input\":{\"company\":\"Melisto Group\",\"city\":\"Köln\",\"employees\":193,\"description\":\"Unser Team besteht aus sechzig Ingenieurinnen und Ingenieuren an den Standorten München, Hamburg und Leipzig. Unser Unternehmen fertigt Strukturbauteile für die Automobil- und Luftfahrtindustrie.\"}}]}",
+  "tokens": {
+   "cl100k": 901,
+   "deepseek-v3": 871,
+   "llama-3": 898,
+   "mistral-7b-v0.1": 1052,
+   "o200k": 759,
+   "qwen2.5": 930
+  }
+ },
+ {
+  "name": "french_prose",
+  "kind": "lang",
+  "text": "Notre entreprise fabrique des composants structurels pour l'industrie automobile et aéronautique. Depuis plus de vingt ans, nous proposons des solutions adaptées aux besoins des moyennes et grandes entreprises. Notre équipe compte soixante ingénieurs répartis dans nos bureaux de Lyon, Toulouse et Lille. Nous travaillons avec des fournisseurs de toute l'Europe et livrons la plupart des commandes en quatorze jours ouvrés. L'année dernière, la société a ouvert un nouveau centre de recherche et développement et a augmenté son chiffre d'affaires d'un quart. Nous recherchons des partenaires commerciaux qui souhaitent développer leurs ventes en Allemagne, en Tchéquie et en Slovaquie. Nos clients apprécient la rapidité du service, la transparence des conditions contractuelles et l'assistance technique en français. La direction prévoit de poursuivre ses investissements dans l'automatisation des lignes de production.\n\nLa direction prévoit de poursuivre ses investissements dans l'automatisation des lignes de production. Nos clients apprécient la rapidité du service, la transparence des conditions contractuelles et l'assistance technique en français. Nous recherchons des partenaires commerciaux qui souhaitent développer leurs ventes en Allemagne, en Tchéquie et en Slovaquie. L'année dernière, la société a ouvert un nouveau centre de recherche et développement et a augmenté son chiffre d'affaires d'un quart. Nous travaillons avec des fournisseurs de toute l'Europe et livrons la plupart des commandes en quatorze jours ouvrés. Notre équipe compte soixante ingénieurs répartis dans nos bureaux de Lyon, Toulouse et Lille. Depuis plus de vingt ans, nous proposons des solutions adaptées aux besoins des moyennes et grandes entreprises. Notre entreprise fabrique des composants structurels pour l'industrie automobile et aéronautique.",
+  "tokens": {
+   "cl100k": 451,
+   "deepseek-v3": 431,
+   "llama-3": 451,
+   "mistral-7b-v0.1": 512,
+   "o200k": 352,
+   "qwen2.5": 449
+  }
+ },
+ {
+  "name": "french_eval_json",
+  "kind": "json",
+  "text": "{\"model\":\"judge-1\",\"questions\":[{\"id\":\"fit\",\"kind\":\"boolean\",\"text\":\"Does the company fit the profile?\"}],\"items\":[{\"id\":\"item-001\",\"input\":{\"company\":\"Nordal Industries\",\"city\":\"Lyon\",\"employees\":40,\"description\":\"La direction prévoit de poursuivre ses investissements dans l'automatisation des lignes de production. L'année dernière, la société a ouvert un nouveau centre de recherche et développement et a augmenté son chiffre d'affaires d'un quart.\"}},{\"id\":\"item-002\",\"input\":{\"company\":\"Vexmor Group\",\"city\":\"Besançon\",\"employees\":57,\"description\":\"Nous travaillons avec des fournisseurs de toute l'Europe et livrons la plupart des commandes en quatorze jours ouvrés. Notre équipe compte soixante ingénieurs répartis dans nos bureaux de Lyon, Toulouse et Lille.\"}},{\"id\":\"item-003\",\"input\":{\"company\":\"Kalida Industries\",\"city\":\"Lyon\",\"employees\":74,\"description\":\"Nous travaillons avec des fournisseurs de toute l'Europe et livrons la plupart des commandes en quatorze jours ouvrés. Nos clients apprécient la rapidité du service, la transparence des conditions contractuelles et l'assistance technique en français.\"}},{\"id\":\"item-004\",\"input\":{\"company\":\"Orveto Group\",\"city\":\"Besançon\",\"employees\":91,\"description\":\"Nous recherchons des partenaires commerciaux qui souhaitent développer leurs ventes en Allemagne, en Tchéquie et en Slovaquie. L'année dernière, la société a ouvert un nouveau centre de recherche et développement et a augmenté son chiffre d'affaires d'un quart.\"}},{\"id\":\"item-005\",\"input\":{\"company\":\"Brindel Industries\",\"city\":\"Lyon\",\"employees\":108,\"description\":\"Notre entreprise fabrique des composants structurels pour l'industrie automobile et aéronautique. Notre équipe compte soixante ingénieurs répartis dans nos bureaux de Lyon, Toulouse et Lille.\"}},{\"id\":\"item-006\",\"input\":{\"company\":\"Talmar Group\",\"city\":\"Besançon\",\"employees\":125,\"description\":\"La direction prévoit de poursuivre ses investissements dans l'automatisation des lignes de production. Nous recherchons des partenaires commerciaux qui souhaitent développer leurs ventes en Allemagne, en Tchéquie et en Slovaquie.\"}},{\"id\":\"item-007\",\"input\":{\"company\":\"Quorin Industries\",\"city\":\"Lyon\",\"employees\":142,\"description\":\"Nos clients apprécient la rapidité du service, la transparence des conditions contractuelles et l'assistance technique en français. Depuis plus de vingt ans, nous proposons des solutions adaptées aux besoins des moyennes et grandes entreprises.\"}},{\"id\":\"item-008\",\"input\":{\"company\":\"Lusena Group\",\"city\":\"Besançon\",\"employees\":159,\"description\":\"Nos clients apprécient la rapidité du service, la transparence des conditions contractuelles et l'assistance technique en français. La direction prévoit de poursuivre ses investissements dans l'automatisation des lignes de production.\"}},{\"id\":\"item-009\",\"input\":{\"company\":\"Garvik Industries\",\"city\":\"Lyon\",\"employees\":176,\"description\":\"La direction prévoit de poursuivre ses investissements dans l'automatisation des lignes de production. Notre équipe compte soixante ingénieurs répartis dans nos bureaux de Lyon, Toulouse et Lille.\"}},{\"id\":\"item-010\",\"input\":{\"company\":\"Melisto Group\",\"city\":\"Besançon\",\"employees\":193,\"description\":\"Nous travaillons avec des fournisseurs de toute l'Europe et livrons la plupart des commandes en quatorze jours ouvrés. Notre entreprise fabrique des composants structurels pour l'industrie automobile et aéronautique.\"}}]}",
+  "tokens": {
+   "cl100k": 874,
+   "deepseek-v3": 849,
+   "llama-3": 874,
+   "mistral-7b-v0.1": 1037,
+   "o200k": 747,
+   "qwen2.5": 907
+  }
+ },
+ {
+  "name": "spanish_prose",
+  "kind": "lang",
+  "text": "Nuestra empresa fabrica componentes estructurales para la industria automotriz y aeronáutica. Desde hace más de veinte años ofrecemos soluciones adaptadas a las necesidades de medianas y grandes empresas. Nuestro equipo está formado por sesenta ingenieros que trabajan en las oficinas de Madrid, Valencia y Bilbao. Colaboramos con proveedores de toda Europa y entregamos la mayoría de los pedidos en un plazo de catorce días hábiles. El año pasado, la compañía abrió un nuevo centro de investigación y desarrollo y aumentó sus ingresos en una cuarta parte. Buscamos socios comerciales que deseen ampliar sus ventas en Alemania, Chequia y Eslovaquia. Los clientes valoran nuestro servicio rápido, las condiciones contractuales transparentes y el soporte técnico en español. La dirección prevé seguir invirtiendo en la automatización de las líneas de producción.\n\nLa dirección prevé seguir invirtiendo en la automatización de las líneas de producción. Los clientes valoran nuestro servicio rápido, las condiciones contractuales transparentes y el soporte técnico en español. Buscamos socios comerciales que deseen ampliar sus ventas en Alemania, Chequia y Eslovaquia. El año pasado, la compañía abrió un nuevo centro de investigación y desarrollo y aumentó sus ingresos en una cuarta parte. Colaboramos con proveedores de toda Europa y entregamos la mayoría de los pedidos en un plazo de catorce días hábiles. Nuestro equipo está formado por sesenta ingenieros que trabajan en las oficinas de Madrid, Valencia y Bilbao. Desde hace más de veinte años ofrecemos soluciones adaptadas a las necesidades de medianas y grandes empresas. Nuestra empresa fabrica componentes estructurales para la industria automotriz y aeronáutica.",
+  "tokens": {
+   "cl100k": 408,
+   "deepseek-v3": 412,
+   "llama-3": 408,
+   "mistral-7b-v0.1": 490,
+   "o200k": 344,
+   "qwen2.5": 404
+  }
+ },
+ {
+  "name": "spanish_eval_json",
+  "kind": "json",
+  "text": "{\"model\":\"judge-1\",\"questions\":[{\"id\":\"fit\",\"kind\":\"boolean\",\"text\":\"Does the company fit the profile?\"}],\"items\":[{\"id\":\"item-001\",\"input\":{\"company\":\"Nordal Industries\",\"city\":\"Málaga\",\"employees\":40,\"description\":\"Desde hace más de veinte años ofrecemos soluciones adaptadas a las necesidades de medianas y grandes empresas. Nuestro equipo está formado por sesenta ingenieros que trabajan en las oficinas de Madrid, Valencia y Bilbao.\"}},{\"id\":\"item-002\",\"input\":{\"company\":\"Vexmor Group\",\"city\":\"Bilbao\",\"employees\":57,\"description\":\"Nuestra empresa fabrica componentes estructurales para la industria automotriz y aeronáutica. Los clientes valoran nuestro servicio rápido, las condiciones contractuales transparentes y el soporte técnico en español.\"}},{\"id\":\"item-003\",\"input\":{\"company\":\"Kalida Industries\",\"city\":\"Málaga\",\"employees\":74,\"description\":\"Nuestra empresa fabrica componentes estructurales para la industria automotriz y aeronáutica. La dirección prevé seguir invirtiendo en la automatización de las líneas de producción.\"}},{\"id\":\"item-004\",\"input\":{\"company\":\"Orveto Group\",\"city\":\"Bilbao\",\"employees\":91,\"description\":\"La dirección prevé seguir invirtiendo en la automatización de las líneas de producción. Nuestro equipo está formado por sesenta ingenieros que trabajan en las oficinas de Madrid, Valencia y Bilbao.\"}},{\"id\":\"item-005\",\"input\":{\"company\":\"Brindel Industries\",\"city\":\"Málaga\",\"employees\":108,\"description\":\"La dirección prevé seguir invirtiendo en la automatización de las líneas de producción. Colaboramos con proveedores de toda Europa y entregamos la mayoría de los pedidos en un plazo de catorce días hábiles.\"}},{\"id\":\"item-006\",\"input\":{\"company\":\"Talmar Group\",\"city\":\"Bilbao\",\"employees\":125,\"description\":\"Buscamos socios comerciales que deseen ampliar sus ventas en Alemania, Chequia y Eslovaquia. El año pasado, la compañía abrió un nuevo centro de investigación y desarrollo y aumentó sus ingresos en una cuarta parte.\"}},{\"id\":\"item-007\",\"input\":{\"company\":\"Quorin Industries\",\"city\":\"Málaga\",\"employees\":142,\"description\":\"Nuestra empresa fabrica componentes estructurales para la industria automotriz y aeronáutica. La dirección prevé seguir invirtiendo en la automatización de las líneas de producción.\"}},{\"id\":\"item-008\",\"input\":{\"company\":\"Lusena Group\",\"city\":\"Bilbao\",\"employees\":159,\"description\":\"Colaboramos con proveedores de toda Europa y entregamos la mayoría de los pedidos en un plazo de catorce días hábiles. La dirección prevé seguir invirtiendo en la automatización de las líneas de producción.\"}},{\"id\":\"item-009\",\"input\":{\"company\":\"Garvik Industries\",\"city\":\"Málaga\",\"employees\":176,\"description\":\"Buscamos socios comerciales que deseen ampliar sus ventas en Alemania, Chequia y Eslovaquia. Desde hace más de veinte años ofrecemos soluciones adaptadas a las necesidades de medianas y grandes empresas.\"}},{\"id\":\"item-010\",\"input\":{\"company\":\"Melisto Group\",\"city\":\"Bilbao\",\"employees\":193,\"description\":\"Buscamos socios comerciales que deseen ampliar sus ventas en Alemania, Chequia y Eslovaquia. Los clientes valoran nuestro servicio rápido, las condiciones contractuales transparentes y el soporte técnico en español.\"}}]}",
+  "tokens": {
+   "cl100k": 805,
+   "deepseek-v3": 809,
+   "llama-3": 805,
+   "mistral-7b-v0.1": 988,
+   "o200k": 720,
+   "qwen2.5": 838
+  }
+ },
+ {
+  "name": "chinese_prose",
+  "kind": "lang",
+  "text": "我们公司专门为汽车和航空工业生产结构部件。 二十多年来，我们一直为中型和大型企业提供量身定制的解决方案。 我们的团队由六十名工程师组成，分别在上海、深圳和成都的办公室工作。 我们与欧洲各地的供应商合作，大部分订单在十四个工作日内交付。 去年，公司开设了新的研发中心，收入增长了四分之一。 我们正在寻找希望在德国、捷克和斯洛伐克扩大销售的商业合作伙伴。 客户赞赏我们快速的服务、透明的合同条款以及中文技术支持。 管理层计划继续投资于生产线的自动化。\n\n管理层计划继续投资于生产线的自动化。 客户赞赏我们快速的服务、透明的合同条款以及中文技术支持。 我们正在寻找希望在德国、捷克和斯洛伐克扩大销售的商业合作伙伴。 去年，公司开设了新的研发中心，收入增长了四分之一。 我们与欧洲各地的供应商合作，大部分订单在十四个工作日内交付。 我们的团队由六十名工程师组成，分别在上海、深圳和成都的办公室工作。 二十多年来，我们一直为中型和大型企业提供量身定制的解决方案。 我们公司专门为汽车和航空工业生产结构部件。",
+  "tokens": {
+   "cl100k": 507,
+   "deepseek-v3": 242,
+   "llama-3": 336,
+   "mistral-7b-v0.1": 477,
+   "o200k": 304,
+   "qwen2.5": 272
+  }
+ },
+ {
+  "name": "chinese_eval_json",
+  "kind": "json",
+  "text": "{\"model\":\"judge-1\",\"questions\":[{\"id\":\"fit\",\"kind\":\"boolean\",\"text\":\"Does the company fit the profile?\"}],\"items\":[{\"id\":\"item-001\",\"input\":{\"company\":\"Nordal Industries\",\"city\":\"上海\",\"employees\":40,\"description\":\"管理层计划继续投资于生产线的自动化。 我们正在寻找希望在德国、捷克和斯洛伐克扩大销售的商业合作伙伴。\"}},{\"id\":\"item-002\",\"input\":{\"company\":\"Vexmor Group\",\"city\":\"成都\",\"employees\":57,\"description\":\"管理层计划继续投资于生产线的自动化。 我们正在寻找希望在德国、捷克和斯洛伐克扩大销售的商业合作伙伴。\"}},{\"id\":\"item-003\",\"input\":{\"company\":\"Kalida Industries\",\"city\":\"上海\",\"employees\":74,\"description\":\"我们的团队由六十名工程师组成，分别在上海、深圳和成都的办公室工作。 客户赞赏我们快速的服务、透明的合同条款以及中文技术支持。\"}},{\"id\":\"item-004\",\"input\":{\"company\":\"Orveto Group\",\"city\":\"成都\",\"employees\":91,\"description\":\"我们公司专门为汽车和航空工业生产结构部件。 我们与欧洲各地的供应商合作，大部分订单在十四个工作日内交付。\"}},{\"id\":\"item-005\",\"input\":{\"company\":\"Brindel Industries\",\"city\":\"上海\",\"employees\":108,\"description\":\"管理层计划继续投资于生产线的自动化。 我们正在寻找希望在德国、捷克和斯洛伐克扩大销售的商业合作伙伴。\"}},{\"id\":\"item-006\",\"input\":{\"company\":\"Talmar Group\",\"city\":\"成都\",\"employees\":125,\"description\":\"去年，公司开设了新的研发中心，收入增长了四分之一。 我们公司专门为汽车和航空工业生产结构部件。\"}},{\"id\":\"item-007\",\"input\":{\"company\":\"Quorin Industries\",\"city\":\"上海\",\"employees\":142,\"description\":\"去年，公司开设了新的研发中心，收入增长了四分之一。 我们与欧洲各地的供应商合作，大部分订单在十四个工作日内交付。\"}},{\"id\":\"item-008\",\"input\":{\"company\":\"Lusena Group\",\"city\":\"成都\",\"employees\":159,\"description\":\"我们与欧洲各地的供应商合作，大部分订单在十四个工作日内交付。 客户赞赏我们快速的服务、透明的合同条款以及中文技术支持。\"}},{\"id\":\"item-009\",\"input\":{\"company\":\"Garvik Industries\",\"city\":\"上海\",\"employees\":176,\"description\":\"我们公司专门为汽车和航空工业生产结构部件。 我们的团队由六十名工程师组成，分别在上海、深圳和成都的办公室工作。\"}},{\"id\":\"item-010\",\"input\":{\"company\":\"Melisto Group\",\"city\":\"成都\",\"employees\":193,\"description\":\"管理层计划继续投资于生产线的自动化。 我们正在寻找希望在德国、捷克和斯洛伐克扩大销售的商业合作伙伴。\"}}]}",
+  "tokens": {
+   "cl100k": 927,
+   "deepseek-v3": 583,
+   "llama-3": 704,
+   "mistral-7b-v0.1": 972,
+   "o200k": 658,
+   "qwen2.5": 648
+  }
+ },
+ {
+  "name": "japanese_prose",
+  "kind": "lang",
+  "text": "当社は自動車および航空機産業向けの構造部品を製造しています。 二十年以上にわたり、中堅企業および大企業のニーズに合わせたソリューションを提供してきました。 私たちのチームは、東京、大阪、福岡のオフィスで働く六十名のエンジニアで構成されています。 ヨーロッパ各地のサプライヤーと協力し、ほとんどの注文を十四営業日以内にお届けしています。 昨年、新しい研究開発センターを開設し、売上高を四分の一増加させました。 ドイツ、チェコ、スロバキアで販売を拡大したいと考えている商業パートナーを探しています。 お客様からは、迅速な対応、明確な契約条件、そして日本語での技術サポートを高く評価いただいています。 経営陣は、生産ラインの自動化への投資を今後も続ける予定です。\n\n経営陣は、生産ラインの自動化への投資を今後も続ける予定です。 お客様からは、迅速な対応、明確な契約条件、そして日本語での技術サポートを高く評価いただいています。 ドイツ、チェコ、スロバキアで販売を拡大したいと考えている商業パートナーを探しています。 昨年、新しい研究開発センターを開設し、売上高を四分の一増加させました。 ヨーロッパ各地のサプライヤーと協力し、ほとんどの注文を十四営業日以内にお届けしています。 私たちのチームは、東京、大阪、福岡のオフィスで働く六十名のエンジニアで構成されています。 二十年以上にわたり、中堅企業および大企業のニーズに合わせたソリューションを提供してきました。 当社は自動車および航空機産業向けの構造部品を製造しています。",
+  "tokens": {
+   "cl100k": 721,
+   "deepseek-v3": 438,
+   "llama-3": 471,
+   "mistral-7b-v0.1": 747,
+   "o200k": 497,
+   "qwen2.5": 453
+  }
+ },
+ {
+  "name": "japanese_eval_json",
+  "kind": "json",
+  "text": "{\"model\":\"judge-1\",\"questions\":[{\"id\":\"fit\",\"kind\":\"boolean\",\"text\":\"Does the company fit the profile?\"}],\"items\":[{\"id\":\"item-001\",\"input\":{\"company\":\"Nordal Industries\",\"city\":\"東京\",\"employees\":40,\"description\":\"ヨーロッパ各地のサプライヤーと協力し、ほとんどの注文を十四営業日以内にお届けしています。 経営陣は、生産ラインの自動化への投資を今後も続ける予定です。\"}},{\"id\":\"item-002\",\"input\":{\"company\":\"Vexmor Group\",\"city\":\"福岡\",\"employees\":57,\"description\":\"私たちのチームは、東京、大阪、福岡のオフィスで働く六十名のエンジニアで構成されています。 当社は自動車および航空機産業向けの構造部品を製造しています。\"}},{\"id\":\"item-003\",\"input\":{\"company\":\"Kalida Industries\",\"city\":\"東京\",\"employees\":74,\"description\":\"昨年、新しい研究開発センターを開設し、売上高を四分の一増加させました。 当社は自動車および航空機産業向けの構造部品を製造しています。\"}},{\"id\":\"item-004\",\"input\":{\"company\":\"Orveto Group\",\"city\":\"福岡\",\"employees\":91,\"description\":\"ドイツ、チェコ、スロバキアで販売を拡大したいと考えている商業パートナーを探しています。 ヨーロッパ各地のサプライヤーと協力し、ほとんどの注文を十四営業日以内にお届けしています。\"}},{\"id\":\"item-005\",\"input\":{\"company\":\"Brindel Industries\",\"city\":\"東京\",\"employees\":108,\"description\":\"二十年以上にわたり、中堅企業および大企業のニーズに合わせたソリューションを提供してきました。 ドイツ、チェコ、スロバキアで販売を拡大したいと考えている商業パートナーを探しています。\"}},{\"id\":\"item-006\",\"input\":{\"company\":\"Talmar Group\",\"city\":\"福岡\",\"employees\":125,\"description\":\"お客様からは、迅速な対応、明確な契約条件、そして日本語での技術サポートを高く評価いただいています。 当社は自動車および航空機産業向けの構造部品を製造しています。\"}},{\"id\":\"item-007\",\"input\":{\"company\":\"Quorin Industries\",\"city\":\"東京\",\"employees\":142,\"description\":\"二十年以上にわたり、中堅企業および大企業のニーズに合わせたソリューションを提供してきました。 私たちのチームは、東京、大阪、福岡のオフィスで働く六十名のエンジニアで構成されています。\"}},{\"id\":\"item-008\",\"input\":{\"company\":\"Lusena Group\",\"city\":\"福岡\",\"employees\":159,\"description\":\"お客様からは、迅速な対応、明確な契約条件、そして日本語での技術サポートを高く評価いただいています。 昨年、新しい研究開発センターを開設し、売上高を四分の一増加させました。\"}},{\"id\":\"item-009\",\"input\":{\"company\":\"Garvik Industries\",\"city\":\"東京\",\"employees\":176,\"description\":\"ヨーロッパ各地のサプライヤーと協力し、ほとんどの注文を十四営業日以内にお届けしています。 二十年以上にわたり、中堅企業および大企業のニーズに合わせたソリューションを提供してきました。\"}},{\"id\":\"item-010\",\"input\":{\"company\":\"Melisto Group\",\"city\":\"福岡\",\"employees\":193,\"description\":\"昨年、新しい研究開発センターを開設し、売上高を四分の一増加させました。 お客様からは、迅速な対応、明確な契約条件、そして日本語での技術サポートを高く評価いただいています。\"}}]}",
+  "tokens": {
+   "cl100k": 1231,
+   "deepseek-v3": 849,
+   "llama-3": 893,
+   "mistral-7b-v0.1": 1329,
+   "o200k": 924,
+   "qwen2.5": 905
+  }
+ },
+ {
+  "name": "greek_prose",
+  "kind": "lang",
+  "text": "Η εταιρεία μας κατασκευάζει δομικά εξαρτήματα για την αυτοκινητοβιομηχανία και την αεροναυπηγική. Εδώ και πάνω από είκοσι χρόνια προσφέρουμε λύσεις προσαρμοσμένες στις ανάγκες μεσαίων και μεγάλων επιχειρήσεων. Η ομάδα μας αποτελείται από εξήντα μηχανικούς που εργάζονται στα γραφεία μας στην Αθήνα, τη Θεσσαλονίκη και την Πάτρα. Συνεργαζόμαστε με προμηθευτές από όλη την Ευρώπη και παραδίδουμε τις περισσότερες παραγγελίες μέσα σε δεκατέσσερις εργάσιμες ημέρες. Πέρυσι η εταιρεία άνοιξε ένα νέο κέντρο έρευνας και ανάπτυξης και αύξησε τα έσοδά της κατά ένα τέταρτο. Αναζητούμε εμπορικούς συνεργάτες που θέλουν να επεκτείνουν τις πωλήσεις τους στη Γερμανία, την Τσεχία και τη Σλοβακία. Οι πελάτες εκτιμούν τη γρήγορη εξυπηρέτηση, τους σαφείς όρους σύμβασης και την τεχνική υποστήριξη στα ελληνικά. Η διοίκηση σχεδιάζει να συνεχίσει τις επενδύσεις στον αυτοματισμό των γραμμών παραγωγής.\n\nΗ διοίκηση σχεδιάζει να συνεχίσει τις επενδύσεις στον αυτοματισμό των γραμμών παραγωγής. Οι πελάτες εκτιμούν τη γρήγορη εξυπηρέτηση, τους σαφείς όρους σύμβασης και την τεχνική υποστήριξη στα ελληνικά. Αναζητούμε εμπορικούς συνεργάτες που θέλουν να επεκτείνουν τις πωλήσεις τους στη Γερμανία, την Τσεχία και τη Σλοβακία. Πέρυσι η εταιρεία άνοιξε ένα νέο κέντρο έρευνας και ανάπτυξης και αύξησε τα έσοδά της κατά ένα τέταρτο. Συνεργαζόμαστε με προμηθευτές από όλη την Ευρώπη και παραδίδουμε τις περισσότερες παραγγελίες μέσα σε δεκατέσσερις εργάσιμες ημέρες. Η ομάδα μας αποτελείται από εξήντα μηχανικούς που εργάζονται στα γραφεία μας στην Αθήνα, τη Θεσσαλονίκη και την Πάτρα. Εδώ και πάνω από είκοσι χρόνια προσφέρουμε λύσεις προσαρμοσμένες στις ανάγκες μεσαίων και μεγάλων επιχειρήσεων. Η εταιρεία μας κατασκευάζει δομικά εξαρτήματα για την αυτοκινητοβιομηχανία και την αεροναυπηγική.",
+  "tokens": {
+   "cl100k": 1576,
+   "deepseek-v3": 796,
+   "llama-3": 646,
+   "mistral-7b-v0.1": 1773,
+   "o200k": 616,
+   "qwen2.5": 1528
+  }
+ },
+ {
+  "name": "greek_eval_json",
+  "kind": "json",
+  "text": "{\"model\":\"judge-1\",\"questions\":[{\"id\":\"fit\",\"kind\":\"boolean\",\"text\":\"Does the company fit the profile?\"}],\"items\":[{\"id\":\"item-001\",\"input\":{\"company\":\"Nordal Industries\",\"city\":\"Αθήνα\",\"employees\":40,\"description\":\"Η ομάδα μας αποτελείται από εξήντα μηχανικούς που εργάζονται στα γραφεία μας στην Αθήνα, τη Θεσσαλονίκη και την Πάτρα. Η εταιρεία μας κατασκευάζει δομικά εξαρτήματα για την αυτοκινητοβιομηχανία και την αεροναυπηγική.\"}},{\"id\":\"item-002\",\"input\":{\"company\":\"Vexmor Group\",\"city\":\"Πάτρα\",\"employees\":57,\"description\":\"Η ομάδα μας αποτελείται από εξήντα μηχανικούς που εργάζονται στα γραφεία μας στην Αθήνα, τη Θεσσαλονίκη και την Πάτρα. Οι πελάτες εκτιμούν τη γρήγορη εξυπηρέτηση, τους σαφείς όρους σύμβασης και την τεχνική υποστήριξη στα ελληνικά.\"}},{\"id\":\"item-003\",\"input\":{\"company\":\"Kalida Industries\",\"city\":\"Αθήνα\",\"employees\":74,\"description\":\"Η εταιρεία μας κατασκευάζει δομικά εξαρτήματα για την αυτοκινητοβιομηχανία και την αεροναυπηγική. Εδώ και πάνω από είκοσι χρόνια προσφέρουμε λύσεις προσαρμοσμένες στις ανάγκες μεσαίων και μεγάλων επιχειρήσεων.\"}},{\"id\":\"item-004\",\"input\":{\"company\":\"Orveto Group\",\"city\":\"Πάτρα\",\"employees\":91,\"description\":\"Πέρυσι η εταιρεία άνοιξε ένα νέο κέντρο έρευνας και ανάπτυξης και αύξησε τα έσοδά της κατά ένα τέταρτο. Εδώ και πάνω από είκοσι χρόνια προσφέρουμε λύσεις προσαρμοσμένες στις ανάγκες μεσαίων και μεγάλων επιχειρήσεων.\"}},{\"id\":\"item-005\",\"input\":{\"company\":\"Brindel Industries\",\"city\":\"Αθήνα\",\"employees\":108,\"description\":\"Συνεργαζόμαστε με προμηθευτές από όλη την Ευρώπη και παραδίδουμε τις περισσότερες παραγγελίες μέσα σε δεκατέσσερις εργάσιμες ημέρες. Εδώ και πάνω από είκοσι χρόνια προσφέρουμε λύσεις προσαρμοσμένες στις ανάγκες μεσαίων και μεγάλων επιχειρήσεων.\"}},{\"id\":\"item-006\",\"input\":{\"company\":\"Talmar Group\",\"city\":\"Πάτρα\",\"employees\":125,\"description\":\"Η ομάδα μας αποτελείται από εξήντα μηχανικούς που εργάζονται στα γραφεία μας στην Αθήνα, τη Θεσσαλονίκη και την Πάτρα. Πέρυσι η εταιρεία άνοιξε ένα νέο κέντρο έρευνας και ανάπτυξης και αύξησε τα έσοδά της κατά ένα τέταρτο.\"}},{\"id\":\"item-007\",\"input\":{\"company\":\"Quorin Industries\",\"city\":\"Αθήνα\",\"employees\":142,\"description\":\"Εδώ και πάνω από είκοσι χρόνια προσφέρουμε λύσεις προσαρμοσμένες στις ανάγκες μεσαίων και μεγάλων επιχειρήσεων. Η διοίκηση σχεδιάζει να συνεχίσει τις επενδύσεις στον αυτοματισμό των γραμμών παραγωγής.\"}},{\"id\":\"item-008\",\"input\":{\"company\":\"Lusena Group\",\"city\":\"Πάτρα\",\"employees\":159,\"description\":\"Εδώ και πάνω από είκοσι χρόνια προσφέρουμε λύσεις προσαρμοσμένες στις ανάγκες μεσαίων και μεγάλων επιχειρήσεων. Συνεργαζόμαστε με προμηθευτές από όλη την Ευρώπη και παραδίδουμε τις περισσότερες παραγγελίες μέσα σε δεκατέσσερις εργάσιμες ημέρες.\"}},{\"id\":\"item-009\",\"input\":{\"company\":\"Garvik Industries\",\"city\":\"Αθήνα\",\"employees\":176,\"description\":\"Πέρυσι η εταιρεία άνοιξε ένα νέο κέντρο έρευνας και ανάπτυξης και αύξησε τα έσοδά της κατά ένα τέταρτο. Η διοίκηση σχεδιάζει να συνεχίσει τις επενδύσεις στον αυτοματισμό των γραμμών παραγωγής.\"}},{\"id\":\"item-010\",\"input\":{\"company\":\"Melisto Group\",\"city\":\"Πάτρα\",\"employees\":193,\"description\":\"Η ομάδα μας αποτελείται από εξήντα μηχανικούς που εργάζονται στα γραφεία μας στην Αθήνα, τη Θεσσαλονίκη και την Πάτρα. Συνεργαζόμαστε με προμηθευτές από όλη την Ευρώπη και παραδίδουμε τις περισσότερες παραγγελίες μέσα σε δεκατέσσερις εργάσιμες ημέρες.\"}}]}",
+  "tokens": {
+   "cl100k": 2332,
+   "deepseek-v3": 1341,
+   "llama-3": 1100,
+   "mistral-7b-v0.1": 2640,
+   "o200k": 1063,
+   "qwen2.5": 2294
+  }
+ },
+ {
+  "name": "russian_prose",
+  "kind": "lang",
+  "text": "Наша компания производит конструкционные детали для автомобильной и авиационной промышленности. Более двадцати лет мы предлагаем решения, адаптированные к потребностям средних и крупных предприятий. Наша команда насчитывает шестьдесят инженеров, которые работают в офисах в Казани, Самаре и Перми. Мы сотрудничаем с поставщиками со всей Европы и выполняем большинство заказов в течение четырнадцати рабочих дней. В прошлом году компания открыла новый научно-исследовательский центр и увеличила выручку на четверть. Мы ищем торговых партнёров, которые хотят расширить продажи в Германии, Чехии и Словакии. Клиенты ценят быстрое обслуживание, прозрачные условия договора и техническую поддержку на русском языке. Руководство планирует продолжать инвестиции в автоматизацию производственных линий.\n\nРуководство планирует продолжать инвестиции в автоматизацию производственных линий. Клиенты ценят быстрое обслуживание, прозрачные условия договора и техническую поддержку на русском языке. Мы ищем торговых партнёров, которые хотят расширить продажи в Германии, Чехии и Словакии. В прошлом году компания открыла новый научно-исследовательский центр и увеличила выручку на четверть. Мы сотрудничаем с поставщиками со всей Европы и выполняем большинство заказов в течение четырнадцати рабочих дней. Наша команда насчитывает шестьдесят инженеров, которые работают в офисах в Казани, Самаре и Перми. Более двадцати лет мы предлагаем решения, адаптированные к потребностям средних и крупных предприятий. Наша компания производит конструкционные детали для автомобильной и авиационной промышленности.",
+  "tokens": {
+   "cl100k": 734,
+   "deepseek-v3": 433,
+   "llama-3": 458,
+   "mistral-7b-v0.1": 599,
+   "o200k": 363,
+   "qwen2.5": 514
+  }
+ },
+ {
+  "name": "russian_eval_json",
+  "kind": "json",
+  "text": "{\"model\":\"judge-1\",\"questions\":[{\"id\":\"fit\",\"kind\":\"boolean\",\"text\":\"Does the company fit the profile?\"}],\"items\":[{\"id\":\"item-001\",\"input\":{\"company\":\"Nordal Industries\",\"city\":\"Казань\",\"employees\":40,\"description\":\"Мы ищем торговых партнёров, которые хотят расширить продажи в Германии, Чехии и Словакии. В прошлом году компания открыла новый научно-исследовательский центр и увеличила выручку на четверть.\"}},{\"id\":\"item-002\",\"input\":{\"company\":\"Vexmor Group\",\"city\":\"Пермь\",\"employees\":57,\"description\":\"Наша компания производит конструкционные детали для автомобильной и авиационной промышленности. Мы сотрудничаем с поставщиками со всей Европы и выполняем большинство заказов в течение четырнадцати рабочих дней.\"}},{\"id\":\"item-003\",\"input\":{\"company\":\"Kalida Industries\",\"city\":\"Казань\",\"employees\":74,\"description\":\"Руководство планирует продолжать инвестиции в автоматизацию производственных линий. Более двадцати лет мы предлагаем решения, адаптированные к потребностям средних и крупных предприятий.\"}},{\"id\":\"item-004\",\"input\":{\"company\":\"Orveto Group\",\"city\":\"Пермь\",\"employees\":91,\"description\":\"Мы сотрудничаем с поставщиками со всей Европы и выполняем большинство заказов в течение четырнадцати рабочих дней. Более двадцати лет мы предлагаем решения, адаптированные к потребностям средних и крупных предприятий.\"}},{\"id\":\"item-005\",\"input\":{\"company\":\"Brindel Industries\",\"city\":\"Казань\",\"employees\":108,\"description\":\"Наша компания производит конструкционные детали для автомобильной и авиационной промышленности. В прошлом году компания открыла новый научно-исследовательский центр и увеличила выручку на четверть.\"}},{\"id\":\"item-006\",\"input\":{\"company\":\"Talmar Group\",\"city\":\"Пермь\",\"employees\":125,\"description\":\"Наша команда насчитывает шестьдесят инженеров, которые работают в офисах в Казани, Самаре и Перми. Наша компания производит конструкционные детали для автомобильной и авиационной промышленности.\"}},{\"id\":\"item-007\",\"input\":{\"company\":\"Quorin Industries\",\"city\":\"Казань\",\"employees\":142,\"description\":\"Клиенты ценят быстрое обслуживание, прозрачные условия договора и техническую поддержку на русском языке. Мы сотрудничаем с поставщиками со всей Европы и выполняем большинство заказов в течение четырнадцати рабочих дней.\"}},{\"id\":\"item-008\",\"input\":{\"company\":\"Lusena Group\",\"city\":\"Пермь\",\"employees\":159,\"description\":\"Мы ищем торговых партнёров, которые хотят расширить продажи в Германии, Чехии и Словакии. Клиенты ценят быстрое обслуживание, прозрачные условия договора и техническую поддержку на русском языке.\"}},{\"id\":\"item-009\",\"input\":{\"company\":\"Garvik Industries\",\"city\":\"Казань\",\"employees\":176,\"description\":\"Мы сотрудничаем с поставщиками со всей Европы и выполняем большинство заказов в течение четырнадцати рабочих дней. Мы ищем торговых партнёров, которые хотят расширить продажи в Германии, Чехии и Словакии.\"}},{\"id\":\"item-010\",\"input\":{\"company\":\"Melisto Group\",\"city\":\"Пермь\",\"employees\":193,\"description\":\"В прошлом году компания открыла новый научно-исследовательский центр и увеличила выручку на четверть. Мы сотрудничаем с поставщиками со всей Европы и выполняем большинство заказов в течение четырнадцати рабочих дней.\"}}]}",
+  "tokens": {
+   "cl100k": 1270,
+   "deepseek-v3": 871,
+   "llama-3": 900,
+   "mistral-7b-v0.1": 1172,
+   "o200k": 783,
+   "qwen2.5": 1025
+  }
+ },
+ {
+  "name": "hindi_prose",
+  "kind": "lang",
+  "text": "हमारी कंपनी ऑटोमोबाइल और विमानन उद्योग के लिए संरचनात्मक पुर्जे बनाती है। बीस वर्षों से अधिक समय से हम मध्यम और बड़े उद्यमों की ज़रूरतों के अनुसार समाधान प्रदान करते हैं। हमारी टीम में साठ इंजीनियर हैं जो पुणे, बेंगलुरु और जयपुर के कार्यालयों में काम करते हैं। ग्राहक हमारी तेज़ सेवा, स्पष्ट अनुबंध शर्तों और हिंदी में तकनीकी सहायता की सराहना करते हैं।\n\nग्राहक हमारी तेज़ सेवा, स्पष्ट अनुबंध शर्तों और हिंदी में तकनीकी सहायता की सराहना करते हैं। हमारी टीम में साठ इंजीनियर हैं जो पुणे, बेंगलुरु और जयपुर के कार्यालयों में काम करते हैं। बीस वर्षों से अधिक समय से हम मध्यम और बड़े उद्यमों की ज़रूरतों के अनुसार समाधान प्रदान करते हैं। हमारी कंपनी ऑटोमोबाइल और विमानन उद्योग के लिए संरचनात्मक पुर्जे बनाती है।",
+  "tokens": {
+   "cl100k": 693,
+   "deepseek-v3": 398,
+   "llama-3": 332,
+   "mistral-7b-v0.1": 731,
+   "o200k": 211,
+   "qwen2.5": 644
+  }
+ },
+ {
+  "name": "arabic_prose",
+  "kind": "lang",
+  "text": "تصنع شركتنا مكونات هيكلية لصناعة السيارات والطيران. منذ أكثر من عشرين عاماً نقدم حلولاً مصممة وفق احتياجات الشركات المتوسطة والكبيرة. يتكون فريقنا من ستين مهندساً يعملون في مكاتبنا في دبي والرياض والقاهرة. يقدّر العملاء خدمتنا السريعة وشروط العقود الواضحة والدعم الفني باللغة العربية.\n\nيقدّر العملاء خدمتنا السريعة وشروط العقود الواضحة والدعم الفني باللغة العربية. يتكون فريقنا من ستين مهندساً يعملون في مكاتبنا في دبي والرياض والقاهرة. منذ أكثر من عشرين عاماً نقدم حلولاً مصممة وفق احتياجات الشركات المتوسطة والكبيرة. تصنع شركتنا مكونات هيكلية لصناعة السيارات والطيران.",
+  "tokens": {
+   "cl100k": 416,
+   "deepseek-v3": 208,
+   "llama-3": 204,
+   "mistral-7b-v0.1": 509,
+   "o200k": 162,
+   "qwen2.5": 202
+  }
+ },
+ {
+  "name": "korean_prose",
+  "kind": "lang",
+  "text": "당사는 자동차 및 항공 산업을 위한 구조 부품을 제조합니다. 20년 이상 중견 기업과 대기업의 요구에 맞춘 솔루션을 제공해 왔습니다. 우리 팀은 서울, 부산, 대전 사무소에서 일하는 60명의 엔지니어로 구성되어 있습니다. 고객들은 빠른 서비스, 명확한 계약 조건, 한국어 기술 지원을 높이 평가합니다.\n\n고객들은 빠른 서비스, 명확한 계약 조건, 한국어 기술 지원을 높이 평가합니다. 우리 팀은 서울, 부산, 대전 사무소에서 일하는 60명의 엔지니어로 구성되어 있습니다. 20년 이상 중견 기업과 대기업의 요구에 맞춘 솔루션을 제공해 왔습니다. 당사는 자동차 및 항공 산업을 위한 구조 부품을 제조합니다.",
+  "tokens": {
+   "cl100k": 308,
+   "deepseek-v3": 216,
+   "llama-3": 179,
+   "mistral-7b-v0.1": 375,
+   "o200k": 181,
+   "qwen2.5": 227
+  }
+ },
+ {
+  "name": "mixed_eval_json",
+  "kind": "json",
+  "text": "{\"model\":\"judge-1\",\"questions\":[{\"id\":\"fit\",\"kind\":\"boolean\",\"text\":\"Does the company fit the profile?\"}],\"items\":[{\"id\":\"item-001\",\"input\":{\"company\":\"Nordal Industries\",\"city\":\"Leeds\",\"employees\":40,\"description\":\"Last year the company opened a new research and development centre and grew its revenue by a quarter. Our team counts sixty engineers working from offices in Manchester, Bristol and Leeds.\"}},{\"id\":\"item-002\",\"input\":{\"company\":\"Vexmor Group\",\"city\":\"Bristol\",\"employees\":57,\"description\":\"The board plans further investment in automating the production lines. Our team counts sixty engineers working from offices in Manchester, Bristol and Leeds.\"}},{\"id\":\"item-003\",\"input\":{\"company\":\"Kalida Industries\",\"city\":\"Leeds\",\"employees\":74,\"description\":\"Last year the company opened a new research and development centre and grew its revenue by a quarter. The board plans further investment in automating the production lines.\"}},{\"id\":\"item-004\",\"input\":{\"company\":\"Orveto Group\",\"city\":\"Bristol\",\"employees\":91,\"description\":\"We work with suppliers from across Europe and deliver most orders within fourteen working days. The board plans further investment in automating the production lines.\"}},{\"id\":\"item-005\",\"input\":{\"company\":\"Brindel Industries\",\"city\":\"Leeds\",\"employees\":108,\"description\":\"For more than twenty years we have delivered solutions tailored to the needs of mid-sized and large enterprises. Last year the company opened a new research and development centre and grew its revenue by a quarter.\"}},{\"id\":\"item-006\",\"input\":{\"company\":\"Talmar Group\",\"city\":\"Bristol\",\"employees\":125,\"description\":\"Our company manufactures structural components for the automotive and aerospace industries. The board plans further investment in automating the production lines.\"}},{\"id\":\"item-007\",\"input\":{\"company\":\"Quorin Industries\",\"city\":\"Leeds\",\"employees\":142,\"description\":\"Im vergangenen Jahr eröffnete die Gesellschaft ein neues Forschungs- und Entwicklungszentrum und steigerte den Umsatz um ein Viertel. Wir arbeiten mit Lieferanten aus ganz Europa zusammen und liefern die meisten Bestellungen innerhalb von vierzehn Werktagen.\"}},{\"id\":\"item-008\",\"input\":{\"company\":\"Lusena Group\",\"city\":\"Bristol\",\"employees\":159,\"description\":\"Nasz zespół liczy sześćdziesięciu inżynierów, którzy pracują w biurach w Krakowie, Gdańsku i Wrocławiu. W zeszłym roku spółka otworzyła nowe centrum badawczo-rozwojowe i zwiększyła przychody o jedną czwartą.\"}},{\"id\":\"item-009\",\"input\":{\"company\":\"Garvik Industries\",\"city\":\"Leeds\",\"employees\":176,\"description\":\"L'année dernière, la société a ouvert un nouveau centre de recherche et développement et a augmenté son chiffre d'affaires d'un quart. Notre équipe compte soixante ingénieurs répartis dans nos bureaux de Lyon, Toulouse et Lille.\"}},{\"id\":\"item-010\",\"input\":{\"company\":\"Melisto Group\",\"city\":\"Bristol\",\"employees\":193,\"description\":\"Klanten waarderen onze snelle service, duidelijke contractvoorwaarden en technische ondersteuning in het Nederlands. Wij zoeken handelspartners die hun verkoop in Duitsland, Tsjechië en Slowakije willen uitbreiden.\"}}]}",
+  "tokens": {
+   "cl100k": 760,
+   "deepseek-v3": 737,
+   "llama-3": 759,
+   "mistral-7b-v0.1": 879,
+   "o200k": 707,
+   "qwen2.5": 790
+  }
+ },
+ {
+  "name": "polish_eval_json_pretty",
+  "kind": "json",
+  "text": "{\n  \"model\": \"judge-1\",\n  \"questions\": [\n    {\n      \"id\": \"fit\",\n      \"kind\": \"boolean\",\n      \"text\": \"Does the company fit the profile?\"\n    }\n  ],\n  \"items\": [\n    {\n      \"id\": \"item-001\",\n      \"input\": {\n        \"company\": \"Nordal Industries\",\n        \"city\": \"Kraków\",\n        \"employees\": 40,\n        \"description\": \"Zarząd planuje dalszą ekspansję i inwestycje w automatyzację linii produkcyjnych. Szukamy partnerów handlowych, którzy chcą rozwijać sprzedaż w Niemczech, Czechach i na Słowacji.\"\n      }\n    },\n    {\n      \"id\": \"item-002\",\n      \"input\": {\n        \"company\": \"Vexmor Group\",\n        \"city\": \"Łódź\",\n        \"employees\": 57,\n        \"description\": \"Firma zajmuje się produkcją elementów konstrukcyjnych dla przemysłu motoryzacyjnego i lotniczego. Współpracujemy z dostawcami z całej Europy, a większość zamówień realizujemy w ciągu czternastu dni roboczych.\"\n      }\n    },\n    {\n      \"id\": \"item-003\",\n      \"input\": {\n        \"company\": \"Kalida Industries\",\n        \"city\": \"Kraków\",\n        \"employees\": 74,\n        \"description\": \"Od ponad dwudziestu lat dostarczamy rozwiązania dopasowane do potrzeb średnich i dużych przedsiębiorstw. W zeszłym roku spółka otworzyła nowe centrum badawczo-rozwojowe i zwiększyła przychody o jedną czwartą.\"\n      }\n    },\n    {\n      \"id\": \"item-004\",\n      \"input\": {\n        \"company\": \"Orveto Group\",\n        \"city\": \"Łódź\",\n        \"employees\": 91,\n        \"description\": \"W zeszłym roku spółka otworzyła nowe centrum badawczo-rozwojowe i zwiększyła przychody o jedną czwartą. Zarząd planuje dalszą ekspansję i inwestycje w automatyzację linii produkcyjnych.\"\n      }\n    },\n    {\n      \"id\": \"item-005\",\n      \"input\": {\n        \"company\": \"Brindel Industries\",\n        \"city\": \"Kraków\",\n        \"employees\": 108,\n        \"description\": \"Od ponad dwudziestu lat dostarczamy rozwiązania dopasowane do potrzeb średnich i dużych przedsiębiorstw. Współpracujemy z dostawcami z całej Europy, a większość zamówień realizujemy w ciągu czternastu dni roboczych.\"\n      }\n    },\n    {\n      \"id\": \"item-006\",\n      \"input\": {\n        \"company\": \"Talmar Group\",\n        \"city\": \"Łódź\",\n        \"employees\": 125,\n        \"description\": \"Klienci cenią nas za szybką obsługę, przejrzyste warunki umowy oraz wsparcie techniczne w języku polskim. Od ponad dwudziestu lat dostarczamy rozwiązania dopasowane do potrzeb średnich i dużych przedsiębiorstw.\"\n      }\n    },\n    {\n      \"id\": \"item-007\",\n      \"input\": {\n        \"company\": \"Quorin Industries\",\n        \"city\": \"Kraków\",\n        \"employees\": 142,\n        \"description\": \"Klienci cenią nas za szybką obsługę, przejrzyste warunki umowy oraz wsparcie techniczne w języku polskim. Współpracujemy z dostawcami z całej Europy, a większość zamówień realizujemy w ciągu czternastu dni roboczych.\"\n      }\n    },\n    {\n      \"id\": \"item-008\",\n      \"input\": {\n        \"company\": \"Lusena Group\",\n        \"city\": \"Łódź\",\n        \"employees\": 159,\n        \"description\": \"Nasz zespół liczy sześćdziesięciu inżynierów, którzy pracują w biurach w Krakowie, Gdańsku i Wrocławiu. Od ponad dwudziestu lat dostarczamy rozwiązania dopasowane do potrzeb średnich i dużych przedsiębiorstw.\"\n      }\n    },\n    {\n      \"id\": \"item-009\",\n      \"input\": {\n        \"company\": \"Garvik Industries\",\n        \"city\": \"Kraków\",\n        \"employees\": 176,\n        \"description\": \"Zarząd planuje dalszą ekspansję i inwestycje w automatyzację linii produkcyjnych. Klienci cenią nas za szybką obsługę, przejrzyste warunki umowy oraz wsparcie techniczne w języku polskim.\"\n      }\n    },\n    {\n      \"id\": \"item-010\",\n      \"input\": {\n        \"company\": \"Melisto Group\",\n        \"city\": \"Łódź\",\n        \"employees\": 193,\n        \"description\": \"Nasz zespół liczy sześćdziesięciu inżynierów, którzy pracują w biurach w Krakowie, Gdańsku i Wrocławiu. Zarząd planuje dalszą ekspansję i inwestycje w automatyzację linii produkcyjnych.\"\n      }\n    }\n  ]\n}",
+  "tokens": {
+   "cl100k": 1314,
+   "deepseek-v3": 1220,
+   "llama-3": 1314,
+   "mistral-7b-v0.1": 1548,
+   "o200k": 1178,
+   "qwen2.5": 1279
+  }
+ },
+ {
+  "name": "english_eval_json_pretty",
+  "kind": "json",
+  "text": "{\n  \"model\": \"judge-1\",\n  \"questions\": [\n    {\n      \"id\": \"fit\",\n      \"kind\": \"boolean\",\n      \"text\": \"Does the company fit the profile?\"\n    }\n  ],\n  \"items\": [\n    {\n      \"id\": \"item-001\",\n      \"input\": {\n        \"company\": \"Nordal Industries\",\n        \"city\": \"Leeds\",\n        \"employees\": 40,\n        \"description\": \"Last year the company opened a new research and development centre and grew its revenue by a quarter. Our team counts sixty engineers working from offices in Manchester, Bristol and Leeds.\"\n      }\n    },\n    {\n      \"id\": \"item-002\",\n      \"input\": {\n        \"company\": \"Vexmor Group\",\n        \"city\": \"Bristol\",\n        \"employees\": 57,\n        \"description\": \"The board plans further investment in automating the production lines. Our team counts sixty engineers working from offices in Manchester, Bristol and Leeds.\"\n      }\n    },\n    {\n      \"id\": \"item-003\",\n      \"input\": {\n        \"company\": \"Kalida Industries\",\n        \"city\": \"Leeds\",\n        \"employees\": 74,\n        \"description\": \"Last year the company opened a new research and development centre and grew its revenue by a quarter. The board plans further investment in automating the production lines.\"\n      }\n    },\n    {\n      \"id\": \"item-004\",\n      \"input\": {\n        \"company\": \"Orveto Group\",\n        \"city\": \"Bristol\",\n        \"employees\": 91,\n        \"description\": \"We work with suppliers from across Europe and deliver most orders within fourteen working days. The board plans further investment in automating the production lines.\"\n      }\n    },\n    {\n      \"id\": \"item-005\",\n      \"input\": {\n        \"company\": \"Brindel Industries\",\n        \"city\": \"Leeds\",\n        \"employees\": 108,\n        \"description\": \"For more than twenty years we have delivered solutions tailored to the needs of mid-sized and large enterprises. Last year the company opened a new research and development centre and grew its revenue by a quarter.\"\n      }\n    },\n    {\n      \"id\": \"item-006\",\n      \"input\": {\n        \"company\": \"Talmar Group\",\n        \"city\": \"Bristol\",\n        \"employees\": 125,\n        \"description\": \"Our company manufactures structural components for the automotive and aerospace industries. The board plans further investment in automating the production lines.\"\n      }\n    },\n    {\n      \"id\": \"item-007\",\n      \"input\": {\n        \"company\": \"Quorin Industries\",\n        \"city\": \"Leeds\",\n        \"employees\": 142,\n        \"description\": \"Last year the company opened a new research and development centre and grew its revenue by a quarter. We work with suppliers from across Europe and deliver most orders within fourteen working days.\"\n      }\n    },\n    {\n      \"id\": \"item-008\",\n      \"input\": {\n        \"company\": \"Lusena Group\",\n        \"city\": \"Bristol\",\n        \"employees\": 159,\n        \"description\": \"Our team counts sixty engineers working from offices in Manchester, Bristol and Leeds. Last year the company opened a new research and development centre and grew its revenue by a quarter.\"\n      }\n    },\n    {\n      \"id\": \"item-009\",\n      \"input\": {\n        \"company\": \"Garvik Industries\",\n        \"city\": \"Leeds\",\n        \"employees\": 176,\n        \"description\": \"Last year the company opened a new research and development centre and grew its revenue by a quarter. Our team counts sixty engineers working from offices in Manchester, Bristol and Leeds.\"\n      }\n    },\n    {\n      \"id\": \"item-010\",\n      \"input\": {\n        \"company\": \"Melisto Group\",\n        \"city\": \"Bristol\",\n        \"employees\": 193,\n        \"description\": \"Customers value our fast service, clear contract terms and technical support in English. We are looking for trade partners who want to grow their sales in Germany, Czechia and Slovakia.\"\n      }\n    }\n  ]\n}",
+  "tokens": {
+   "cl100k": 874,
+   "deepseek-v3": 868,
+   "llama-3": 874,
+   "mistral-7b-v0.1": 1063,
+   "o200k": 875,
+   "qwen2.5": 910
+  }
+ },
+ {
+  "name": "json_schema_pretty",
+  "kind": "json",
+  "text": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"fit\": {\n      \"type\": \"object\",\n      \"properties\": {\n        \"answer\": {\n          \"type\": \"boolean\"\n        },\n        \"probability\": {\n          \"type\": \"number\",\n          \"minimum\": 0,\n          \"maximum\": 1\n        },\n        \"reason\": {\n          \"type\": \"string\"\n        }\n      },\n      \"required\": [\n        \"answer\",\n        \"probability\"\n      ]\n    },\n    \"budget\": {\n      \"type\": \"object\",\n      \"properties\": {\n        \"answer\": {\n          \"type\": \"boolean\"\n        },\n        \"probability\": {\n          \"type\": \"number\",\n          \"minimum\": 0,\n          \"maximum\": 1\n        },\n        \"reason\": {\n          \"type\": \"string\"\n        }\n      },\n      \"required\": [\n        \"answer\",\n        \"probability\"\n      ]\n    },\n    \"timing\": {\n      \"type\": \"object\",\n      \"properties\": {\n        \"answer\": {\n          \"type\": \"boolean\"\n        },\n        \"probability\": {\n          \"type\": \"number\",\n          \"minimum\": 0,\n          \"maximum\": 1\n        },\n        \"reason\": {\n          \"type\": \"string\"\n        }\n      },\n      \"required\": [\n        \"answer\",\n        \"probability\"\n      ]\n    },\n    \"authority\": {\n      \"type\": \"object\",\n      \"properties\": {\n        \"answer\": {\n          \"type\": \"boolean\"\n        },\n        \"probability\": {\n          \"type\": \"number\",\n          \"minimum\": 0,\n          \"maximum\": 1\n        },\n        \"reason\": {\n          \"type\": \"string\"\n        }\n      },\n      \"required\": [\n        \"answer\",\n        \"probability\"\n      ]\n    },\n    \"need\": {\n      \"type\": \"object\",\n      \"properties\": {\n        \"answer\": {\n          \"type\": \"boolean\"\n        },\n        \"probability\": {\n          \"type\": \"number\",\n          \"minimum\": 0,\n          \"maximum\": 1\n        },\n        \"reason\": {\n          \"type\": \"string\"\n        }\n      },\n      \"required\": [\n        \"answer\",\n        \"probability\"\n      ]\n    }\n  },\n  \"required\": [\n    \"fit\"\n  ],\n  \"additionalProperties\": false\n}",
+  "tokens": {
+   "cl100k": 494,
+   "deepseek-v3": 497,
+   "llama-3": 494,
+   "mistral-7b-v0.1": 620,
+   "o200k": 505,
+   "qwen2.5": 494
+  }
+ },
+ {
+  "name": "json_uuids",
+  "kind": "json",
+  "text": "[{\"id\":\"52e6b438-f2a7-269e-6513-0c5ca6a3a450\",\"parent_id\":\"128b2f33-d23f-892f-1818-95315d9dc9f8\",\"owner\":\"0ed90475-e8e2-81e7-36f6-1600099950d8\",\"status\":\"active\"},{\"id\":\"6f03675a-6b0d-11e2-3d9c-8d111738f7d9\",\"parent_id\":\"6cad4a26-0f21-d3ac-90c1-f28c1fb17c23\",\"owner\":\"39263059-a170-a09f-953f-0fd6f29d0da9\",\"status\":\"active\"},{\"id\":\"93bd04cf-95e6-658c-0cb1-3898f9ebdacc\",\"parent_id\":\"0becd7b0-8e81-dbc4-2217-6b4c4a23d596\",\"owner\":\"24ede6a4-8a6a-1e27-9227-8f6d4ef8aa38\",\"status\":\"active\"},{\"id\":\"d0eda82f-ae97-2e44-1a61-923a94e3bf91\",\"parent_id\":\"a38fd547-3018-5f55-18f1-b64c8c38fb29\",\"owner\":\"1012f037-907a-0f42-9e77-7f1534b9b5df\",\"status\":\"active\"},{\"id\":\"ae2eb154-881e-6d76-c6f8-7731506bf2ef\",\"parent_id\":\"95e761d1-ec66-7403-5c90-3f984cbd87ad\",\"owner\":\"cb5c7427-2e05-b2f1-c7a2-14f43e7d1bfb\",\"status\":\"active\"},{\"id\":\"930d6eaf-4cdd-8673-7ebf-57eee00902c7\",\"parent_id\":\"babced20-72e6-49b6-9be4-12bdfaecbd38\",\"owner\":\"1e398f10-830e-6b0a-2a3a-5790c1d3fcff\",\"status\":\"active\"},{\"id\":\"26e87555-eeea-7d2c-6bf4-f6460a097c97\",\"parent_id\":\"ab1031d0-13de-c3ba-8ede-ca0292b1d3f2\",\"owner\":\"e01f5057-d17f-5051-5712-59a5b1fee08f\",\"status\":\"active\"},{\"id\":\"98289fcd-7f26-9474-cc01-119a74c9df6a\",\"parent_id\":\"d70820fe-17f5-f1d6-451a-b271795e8229\",\"owner\":\"aa05e11a-10a3-0f88-bb2d-4f42b394fb36\",\"status\":\"active\"},{\"id\":\"a5aa3c81-93f4-fe3b-ae65-7215d269a9a5\",\"parent_id\":\"48db40af-b774-62c3-e315-58d5ab2cd31e\",\"owner\":\"05c6af07-f0ce-7631-5aff-9c652b0537e6\",\"status\":\"active\"},{\"id\":\"1df9fd78-7e62-0f17-37dc-4995c4aaeac1\",\"parent_id\":\"211c70cf-bd05-3f63-65dc-eab46415479c\",\"owner\":\"df1582b0-7f1b-14a0-2a96-66d272fdf202\",\"status\":\"active\"},{\"id\":\"8ca81811-4720-e225-230d-6e36d1bc52d9\",\"parent_id\":\"dd2e1609-8cdb-4746-b4d6-fc896a50df4d\",\"owner\":\"5bd86d40-aec6-e25a-6164-3b12f52ddf5d\",\"status\":\"active\"},{\"id\":\"26a2c0bd-153e-2d1c-26bb-a8943b618676\",\"parent_id\":\"3bbbe9ea-0316-7c26-d4c2-2eae96d0cc5f\",\"owner\":\"43435cc5-482c-010c-254b-88da6b4013ef\",\"status\":\"active\"},{\"id\":\"5e8766ed-9c1c-90fb-5190-2020f3fe39c0\",\"parent_id\":\"b0c4312d-dbf4-83f7-f341-a7ab9e1a8ef4\",\"owner\":\"ad1b72db-bd62-0dd2-74e6-def8e647cb8f\",\"status\":\"active\"},{\"id\":\"c7ac1491-f3ae-dfe0-ae3a-8f2ccc4169a3\",\"parent_id\":\"6472f1a3-65e7-6623-64e5-7b451a81682c\",\"owner\":\"a260cd0b-6683-0fef-30cb-fc13113db17d\",\"status\":\"active\"},{\"id\":\"3571810a-70cc-298c-1c24-99c9570dc195\",\"parent_id\":\"0d75985d-1a35-000f-9118-895f26b94c7f\",\"owner\":\"19f9919c-f2ee-5d15-9d1d-1200068739fa\",\"status\":\"active\"},{\"id\":\"dfd43f37-353c-9d33-6050-a2682607679d\",\"parent_id\":\"4093f6de-f499-58ee-9a2e-79615d39d0a8\",\"owner\":\"1f7296ab-1d87-d953-7cf2-fa52fe3bfada\",\"status\":\"active\"},{\"id\":\"774b15d7-7afb-7bdc-4fd5-24e415fc899e\",\"parent_id\":\"1a28f7b3-bfea-57b6-bd87-7a8643c71b9a\",\"owner\":\"d42fddbb-b12a-2954-842e-348805e999f3\",\"status\":\"active\"},{\"id\":\"f373ca53-f3b7-873b-5c9b-b0a82587be6b\",\"parent_id\":\"8b0d590b-ea05-06ec-c215-4c4f87322e25\",\"owner\":\"fa7f0eab-a496-dd02-174c-d86fb239f3c7\",\"status\":\"active\"},{\"id\":\"42d87208-84b5-5de0-e883-5b0e2ac34446\",\"parent_id\":\"c59db916-3908-8857-8aa4-80b0c7702420\",\"owner\":\"5464ecc2-a2ed-3919-9cfc-c9d4cfbf3360\",\"status\":\"active\"},{\"id\":\"fc241d0b-c221-da45-31f5-3d48ce5b2a92\",\"parent_id\":\"d17e4497-6693-bd68-cda6-332d3a0b9965\",\"owner\":\"8483f8b8-7e26-5b06-bb23-fd56076b3e36\",\"status\":\"active\"},{\"id\":\"0726e25c-ca44-4787-78e4-319242594052\",\"parent_id\":\"b1491e24-9aea-f4de-5822-cefe727d8349\",\"owner\":\"efe09f07-b91e-fcf0-597a-f979f47aebdd\",\"status\":\"active\"},{\"id\":\"5d58c705-149e-3870-1a26-78573a12917c\",\"parent_id\":\"325b55dd-5675-3451-7b8f-fc399fc2d0a1\",\"owner\":\"e67a9b75-9c3a-d726-007d-e8c17abec539\",\"status\":\"active\"},{\"id\":\"a72991b9-5810-ccb5-a4a4-d5ab15b40aeb\",\"parent_id\":\"a91c2439-1eb2-e8e7-6377-b624c8450070\",\"owner\":\"c0093492-3306-7a60-e396-6f152db3997f\",\"status\":\"active\"},{\"id\":\"ca04c79f-a2c6-551f-1635-f237cd02c5e1\",\"parent_id\":\"f8be8831-b8c9-6555-7691-be4c66c1494e\",\"owner\":\"f26149ed-15bd-b98c-28aa-fe3c2b855c1f\",\"status\":\"active\"},{\"id\":\"20859634-070d-26b1-973f-7721e7a46309\",\"parent_id\":\"ce76e9f4-a7e6-256b-9c90-988ad39630d6\",\"owner\":\"faf55496-796f-a842-effd-27e959b44e92\",\"status\":\"active\"}]",
+  "tokens": {
+   "cl100k": 2080,
+   "deepseek-v3": 2118,
+   "llama-3": 2080,
+   "mistral-7b-v0.1": 2890,
+   "o200k": 2083,
+   "qwen2.5": 2750
+  }
+ },
+ {
+  "name": "go_source",
+  "kind": "code",
+  "text": "package queue\n\nimport (\n\t\"context\"\n\t\"errors\"\n\t\"sync\"\n\t\"time\"\n)\n\n// ErrClosed is returned by Push once the queue is closed.\nvar ErrClosed = errors.New(\"queue: closed\")\n\n// Queue is a bounded FIFO of jobs that workers drain in order.\ntype Queue struct {\n\tmu     sync.Mutex\n\titems  []Job\n\tcap    int\n\tclosed bool\n\tnotify chan struct{}\n}\n\n// Job is one unit of work with its deadline.\ntype Job struct {\n\tID       string\n\tPayload  []byte\n\tDeadline time.Time\n}\n\n// New returns an empty queue that holds at most n jobs.\nfunc New(n int) *Queue {\n\treturn &Queue{cap: n, notify: make(chan struct{}, 1)}\n}\n\n// Push adds j, or reports false when the queue is full.\nfunc (q *Queue) Push(j Job) (bool, error) {\n\tq.mu.Lock()\n\tdefer q.mu.Unlock()\n\tif q.closed {\n\t\treturn false, ErrClosed\n\t}\n\tif len(q.items) >= q.cap {\n\t\treturn false, nil\n\t}\n\tq.items = append(q.items, j)\n\tselect {\n\tcase q.notify <- struct{}{}:\n\tdefault:\n\t}\n\treturn true, nil\n}\n\n// Pop waits for a job until ctx ends.\nfunc (q *Queue) Pop(ctx context.Context) (Job, error) {\n\tfor {\n\t\tq.mu.Lock()\n\t\tif len(q.items) > 0 {\n\t\t\tj := q.items[0]\n\t\t\tq.items = q.items[1:]\n\t\t\tq.mu.Unlock()\n\t\t\treturn j, nil\n\t\t}\n\t\tq.mu.Unlock()\n\t\tselect {\n\t\tcase <-ctx.Done():\n\t\t\treturn Job{}, ctx.Err()\n\t\tcase <-q.notify:\n\t\t}\n\t}\n}\n",
+  "tokens": {
+   "cl100k": 362,
+   "deepseek-v3": 392,
+   "llama-3": 362,
+   "mistral-7b-v0.1": 504,
+   "o200k": 358,
+   "qwen2.5": 362
+  }
+ },
+ {
+  "name": "markdown_table",
+  "kind": "table",
+  "text": "| Company | City | Industry | Employees | Status |\n|---|---|---|---:|---|\n| Nordal Industries | Leeds | Manufacturing | 120 | Active |\n| Vexmor Group | Bristol | Logistics | 85 | Trial |\n| Kalida Labs | Utrecht | Software | 42 | Active |\n| Orveto Systems | Lyon | Energy | 310 | Paused |\n| Brindel AG | Köln | Chemicals | 1240 | Active |\n| Talmar Ltd | Dublin | Retail | 64 | Churned |\n| Quorin SA | Madrid | Finance | 230 | Active |\n| Lusena Oy | Tampere | Software | 18 | Trial |\n| Nordal Industries | Leeds | Manufacturing | 120 | Active |\n| Vexmor Group | Bristol | Logistics | 85 | Trial |\n| Kalida Labs | Utrecht | Software | 42 | Active |\n| Orveto Systems | Lyon | Energy | 310 | Paused |\n| Brindel AG | Köln | Chemicals | 1240 | Active |\n| Talmar Ltd | Dublin | Retail | 64 | Churned |\n| Quorin SA | Madrid | Finance | 230 | Active |\n| Lusena Oy | Tampere | Software | 18 | Trial |\n| Nordal Industries | Leeds | Manufacturing | 120 | Active |\n| Vexmor Group | Bristol | Logistics | 85 | Trial |\n| Kalida Labs | Utrecht | Software | 42 | Active |\n| Orveto Systems | Lyon | Energy | 310 | Paused |\n| Brindel AG | Köln | Chemicals | 1240 | Active |\n| Talmar Ltd | Dublin | Retail | 64 | Churned |\n| Quorin SA | Madrid | Finance | 230 | Active |\n| Lusena Oy | Tampere | Software | 18 | Trial |\n",
+  "tokens": {
+   "cl100k": 404,
+   "deepseek-v3": 376,
+   "llama-3": 400,
+   "mistral-7b-v0.1": 499,
+   "o200k": 383,
+   "qwen2.5": 437
+  }
+ },
+ {
+  "name": "csv",
+  "kind": "table",
+  "text": "company,city,industry,employees,status,owner_email\nNordal Industries,Leeds,Manufacturing,120,Active,nordal@example.com\nVexmor Group,Bristol,Logistics,85,Trial,vexmor@example.com\nKalida Labs,Utrecht,Software,42,Active,kalida@example.com\nOrveto Systems,Lyon,Energy,310,Paused,orveto@example.com\nBrindel AG,Köln,Chemicals,1240,Active,brindel@example.com\nTalmar Ltd,Dublin,Retail,64,Churned,talmar@example.com\nQuorin SA,Madrid,Finance,230,Active,quorin@example.com\nLusena Oy,Tampere,Software,18,Trial,lusena@example.com\nNordal Industries,Leeds,Manufacturing,120,Active,nordal@example.com\nVexmor Group,Bristol,Logistics,85,Trial,vexmor@example.com\nKalida Labs,Utrecht,Software,42,Active,kalida@example.com\nOrveto Systems,Lyon,Energy,310,Paused,orveto@example.com\nBrindel AG,Köln,Chemicals,1240,Active,brindel@example.com\nTalmar Ltd,Dublin,Retail,64,Churned,talmar@example.com\nQuorin SA,Madrid,Finance,230,Active,quorin@example.com\nLusena Oy,Tampere,Software,18,Trial,lusena@example.com\nNordal Industries,Leeds,Manufacturing,120,Active,nordal@example.com\nVexmor Group,Bristol,Logistics,85,Trial,vexmor@example.com\nKalida Labs,Utrecht,Software,42,Active,kalida@example.com\nOrveto Systems,Lyon,Energy,310,Paused,orveto@example.com\nBrindel AG,Köln,Chemicals,1240,Active,brindel@example.com\nTalmar Ltd,Dublin,Retail,64,Churned,talmar@example.com\nQuorin SA,Madrid,Finance,230,Active,quorin@example.com\nLusena Oy,Tampere,Software,18,Trial,lusena@example.com\nNordal Industries,Leeds,Manufacturing,120,Active,nordal@example.com\nVexmor Group,Bristol,Logistics,85,Trial,vexmor@example.com\nKalida Labs,Utrecht,Software,42,Active,kalida@example.com\nOrveto Systems,Lyon,Energy,310,Paused,orveto@example.com\nBrindel AG,Köln,Chemicals,1240,Active,brindel@example.com\nTalmar Ltd,Dublin,Retail,64,Churned,talmar@example.com\nQuorin SA,Madrid,Finance,230,Active,quorin@example.com\nLusena Oy,Tampere,Software,18,Trial,lusena@example.com\n",
+  "tokens": {
+   "cl100k": 644,
+   "deepseek-v3": 649,
+   "llama-3": 640,
+   "mistral-7b-v0.1": 865,
+   "o200k": 620,
+   "qwen2.5": 692
+  }
+ },
+ {
+  "name": "caps_prose",
+  "kind": "prose",
+  "text": "OUR COMPANY MANUFACTURES STRUCTURAL COMPONENTS FOR THE AUTOMOTIVE AND AEROSPACE INDUSTRIES. FOR MORE THAN TWENTY YEARS WE HAVE DELIVERED SOLUTIONS TAILORED TO THE NEEDS OF MID-SIZED AND LARGE ENTERPRISES. OUR TEAM COUNTS SIXTY ENGINEERS WORKING FROM OFFICES IN MANCHESTER, BRISTOL AND LEEDS. WE WORK WITH SUPPLIERS FROM ACROSS EUROPE AND DELIVER MOST ORDERS WITHIN FOURTEEN WORKING DAYS. LAST YEAR THE COMPANY OPENED A NEW RESEARCH AND DEVELOPMENT CENTRE AND GREW ITS REVENUE BY A QUARTER. WE ARE LOOKING FOR TRADE PARTNERS WHO WANT TO GROW THEIR SALES IN GERMANY, CZECHIA AND SLOVAKIA. CUSTOMERS VALUE OUR FAST SERVICE, CLEAR CONTRACT TERMS AND TECHNICAL SUPPORT IN ENGLISH. THE BOARD PLANS FURTHER INVESTMENT IN AUTOMATING THE PRODUCTION LINES.",
+  "tokens": {
+   "cl100k": 209,
+   "deepseek-v3": 226,
+   "llama-3": 209,
+   "mistral-7b-v0.1": 298,
+   "o200k": 202,
+   "qwen2.5": 209
+  }
+ },
+ {
+  "name": "short_lines",
+  "kind": "list",
+  "text": "- yes\n- no\n- ok\n- red\n- blue\n- tax\n- VAT\n- B2B\n- SaaS\n- HR\n- EU\n- UK\n- go\n- stop\n- n/a\n- TBD\n- yes\n- no\n- ok\n- red\n- blue\n- tax\n- VAT\n- B2B\n- SaaS\n- HR\n- EU\n- UK\n- go\n- stop\n- n/a\n- TBD\n- yes\n- no\n- ok\n- red\n- blue\n- tax\n- VAT\n- B2B\n- SaaS\n- HR\n- EU\n- UK\n- go\n- stop\n- n/a\n- TBD\n- yes\n- no\n- ok\n- red\n- blue\n- tax\n- VAT\n- B2B\n- SaaS\n- HR\n- EU\n- UK\n- go\n- stop\n- n/a\n- TBD\n- yes\n- no\n- ok\n- red\n- blue\n- tax\n- VAT\n- B2B\n- SaaS\n- HR\n- EU\n- UK\n- go\n- stop\n- n/a\n- TBD\n- yes\n- no\n- ok\n- red\n- blue\n- tax\n- VAT\n- B2B\n- SaaS\n- HR\n- EU\n- UK\n- go\n- stop\n- n/a\n- TBD\n- yes\n- no\n- ok\n- red\n- blue\n- tax\n- VAT\n- B2B\n- SaaS\n- HR\n- EU\n- UK\n- go\n- stop\n- n/a\n- TBD\n- yes\n- no\n- ok\n- red\n- blue\n- tax\n- VAT\n- B2B\n- SaaS\n- HR\n- EU\n- UK\n- go\n- stop\n- n/a\n- TBD\n",
+  "tokens": {
+   "cl100k": 416,
+   "deepseek-v3": 416,
+   "llama-3": 416,
+   "mistral-7b-v0.1": 448,
+   "o200k": 416,
+   "qwen2.5": 416
+  }
+ },
+ {
+  "name": "short_lines_bare",
+  "kind": "list",
+  "text": "yes\nno\nok\nred\nblue\ntax\nVAT\nB2B\nSaaS\nHR\nEU\nUK\ngo\nstop\nn/a\nTBD\nyes\nno\nok\nred\nblue\ntax\nVAT\nB2B\nSaaS\nHR\nEU\nUK\ngo\nstop\nn/a\nTBD\nyes\nno\nok\nred\nblue\ntax\nVAT\nB2B\nSaaS\nHR\nEU\nUK\ngo\nstop\nn/a\nTBD\nyes\nno\nok\nred\nblue\ntax\nVAT\nB2B\nSaaS\nHR\nEU\nUK\ngo\nstop\nn/a\nTBD\nyes\nno\nok\nred\nblue\ntax\nVAT\nB2B\nSaaS\nHR\nEU\nUK\ngo\nstop\nn/a\nTBD\nyes\nno\nok\nred\nblue\ntax\nVAT\nB2B\nSaaS\nHR\nEU\nUK\ngo\nstop\nn/a\nTBD\nyes\nno\nok\nred\nblue\ntax\nVAT\nB2B\nSaaS\nHR\nEU\nUK\ngo\nstop\nn/a\nTBD\nyes\nno\nok\nred\nblue\ntax\nVAT\nB2B\nSaaS\nHR\nEU\nUK\ngo\nstop\nn/a\nTBD\n",
+  "tokens": {
+   "cl100k": 304,
+   "deepseek-v3": 304,
+   "llama-3": 304,
+   "mistral-7b-v0.1": 328,
+   "o200k": 304,
+   "qwen2.5": 304
+  }
+ },
+ {
+  "name": "letter_ids",
+  "kind": "ids",
+  "text": "{\"ids\":[\"JJibaZUPgHViBmnb\",\"qnsGpWLuqIAidVwD\",\"QLHAGiIjHGbCXlMa\",\"XZjljENUhJduRHHJ\",\"EYXgJdpmrcXgGCJb\",\"WeCuNGMGmSrCGIZE\",\"GpSHqJmCiAhzCueQ\",\"pBenQtYhXjTPQxjq\",\"iDoVgzFkQokTBGzv\",\"AmwufUxbvJDCTbyv\",\"HNsGehYogfqrcXlr\",\"WiBRqzjIGKFSufrd\",\"ZSlBerbOfZqfMoeq\",\"hDavJArNicHTphkq\",\"dlmtOtHWnsCGRlrw\",\"ZbqcabUGJmGEpCgQ\",\"PBQFIzGtSnovmTUO\",\"izwdiaeOVqBkdfQy\",\"GQsMpSscDlkrCaqx\",\"vJupctnwlavyfErG\",\"PmpGXafqfjzLczbt\",\"tOofLHWjQTYMyWuU\",\"FjsUNPjcTGOBUSZG\",\"iHWGKZbRLZTRSPof\",\"bciOxgyCJdObOIRp\",\"FqaDZeVGIfQHeVVE\",\"qZeqpUWnoVPDFyeE\",\"RsXcNOPmeMjvqPVS\",\"tNKiaEdFrRgSnRFs\",\"THsDDDXhJmtfEbsD\",\"eGCrynneLfjVHqxi\",\"MOGrhTxoFFzbkaFR\",\"CztUjAwyuhvauWvz\",\"hmTaVsqxezyLexBW\",\"rdrgdQsOjprBGumX\",\"xYBbZWOzJJnUfdUA\",\"CNWiPsFdJikEAvst\",\"qVVPqzPptEJQzhkP\",\"kenGZFJoCvWCBiJm\",\"pflvJfupxqZKmbVA\"]}",
+  "tokens": {
+   "cl100k": 474,
+   "deepseek-v3": 461,
+   "llama-3": 472,
+   "mistral-7b-v0.1": 513,
+   "o200k": 443,
+   "qwen2.5": 474
+  }
+ },
+ {
+  "name": "base62_ids",
+  "kind": "ids",
+  "text": "{\"ids\":[\"yAVHnyrvWdFrK9xiRGHOY3\",\"2nfr5pyzPCB9t2039bicBT\",\"W5ZE9LFaez7770H2DCpYgo\",\"jjHRg80USP2W5DfJXcaYio\",\"K6cPTt9iOqHOBSWhgetH8L\",\"myqoYMaaItDr9uP14pEHpJ\",\"pb9ATPtdbmF4RPAfqoQB7x\",\"oFcSvTAxRzmaZsV2GenFmt\",\"X0moDoqW4sg8NFNl5oFA6Q\",\"d8Mj7zdnbMjAdTdlzC5T4u\",\"Uhf7kvmlP7HVDctQUy1xvC\",\"kgafrfwA94hJ9WnywX0t0Z\",\"BfdTEmxI6CmuxV5EbOApZO\",\"XzcycDeZ6dqmVe5Mvxrv99\",\"NcqVTSu7rtaUWM6ZO88eb0\",\"ogET9D9XyYq6B0Fi7FlaZ7\",\"Vt0SXjMpu3uDxYYMfGmzWk\",\"pAePcEJIukB4geqNfngAFT\",\"CloiADN5RpVI2XQWhX1ssr\",\"KrxqVqmCplppjs46Lmuezq\",\"pGHoPZgPDcgaE40o1C6xc4\",\"sohdmM0Lm7exG3lCMqXXQ8\",\"agOMTNwncxvjcnqcMUP6n0\",\"a0uARxlNtencYFJEeAgYzQ\",\"JjOIfPkzSrAsQtA9dtVK4w\",\"AAb3XZxPmzUzn8aB5kBh0f\",\"zK4xDXkiadJjPZ6zfKN7xV\",\"GkjwskHk7egyFWZY9Zmti1\",\"8c6EudM7Oyf5TNS05kOY2o\",\"NzN2m1ElKncz8HkywhjpU0\",\"5mc4J1WRcQ1uhyMDJ2OXtP\",\"AtLpByQxCGClbaNFDpCWNX\",\"0D1lZEzgeiwBxfZCGGQccO\",\"if7UuXUGfdWG5yP8Yib2eN\",\"US0hmi4Fs9Z6YkRYU7oe1w\",\"NWqku5Nr50DjqG96EnLqNG\",\"puxcmlzkO7rRu5ykYYqhXH\",\"dO2x93CJHLS45gqIO2zVZx\",\"qyxKjxvWfColNV9ds0HqtO\",\"93L7Q5uUaVcojsNOBAGx5d\"]}",
+  "tokens": {
+   "cl100k": 688,
+   "deepseek-v3": 680,
+   "llama-3": 687,
+   "mistral-7b-v0.1": 746,
+   "o200k": 660,
+   "qwen2.5": 705
+  }
+ },
+ {
+  "name": "url_list",
+  "kind": "list",
+  "text": "https://www.example-alpha.com/en/products/alpha-series/overview?ref=list\nhttps://www.example-beta.com/en/products/beta-series/overview?ref=list\nhttps://www.example-gamma.com/en/products/gamma-series/overview?ref=list\nhttps://www.example-delta.com/en/products/delta-series/overview?ref=list\nhttps://www.example-omega.com/en/products/omega-series/overview?ref=list\nhttps://www.example-nova.com/en/products/nova-series/overview?ref=list\nhttps://www.example-terra.com/en/products/terra-series/overview?ref=list\nhttps://www.example-astra.com/en/products/astra-series/overview?ref=list\nhttps://www.example-alpha.com/en/products/alpha-series/overview?ref=list\nhttps://www.example-beta.com/en/products/beta-series/overview?ref=list\nhttps://www.example-gamma.com/en/products/gamma-series/overview?ref=list\nhttps://www.example-delta.com/en/products/delta-series/overview?ref=list\nhttps://www.example-omega.com/en/products/omega-series/overview?ref=list\nhttps://www.example-nova.com/en/products/nova-series/overview?ref=list\nhttps://www.example-terra.com/en/products/terra-series/overview?ref=list\nhttps://www.example-astra.com/en/products/astra-series/overview?ref=list\nhttps://www.example-alpha.com/en/products/alpha-series/overview?ref=list\nhttps://www.example-beta.com/en/products/beta-series/overview?ref=list\nhttps://www.example-gamma.com/en/products/gamma-series/overview?ref=list\nhttps://www.example-delta.com/en/products/delta-series/overview?ref=list\nhttps://www.example-omega.com/en/products/omega-series/overview?ref=list\nhttps://www.example-nova.com/en/products/nova-series/overview?ref=list\nhttps://www.example-terra.com/en/products/terra-series/overview?ref=list\nhttps://www.example-astra.com/en/products/astra-series/overview?ref=list\nhttps://www.example-alpha.com/en/products/alpha-series/overview?ref=list\nhttps://www.example-beta.com/en/products/beta-series/overview?ref=list\nhttps://www.example-gamma.com/en/products/gamma-series/overview?ref=list\nhttps://www.example-delta.com/en/products/delta-series/overview?ref=list\nhttps://www.example-omega.com/en/products/omega-series/overview?ref=list\nhttps://www.example-nova.com/en/products/nova-series/overview?ref=list\nhttps://www.example-terra.com/en/products/terra-series/overview?ref=list\nhttps://www.example-astra.com/en/products/astra-series/overview?ref=list\n",
+  "tokens": {
+   "cl100k": 568,
+   "deepseek-v3": 600,
+   "llama-3": 568,
+   "mistral-7b-v0.1": 816,
+   "o200k": 568,
+   "qwen2.5": 568
+  }
  }
 ]

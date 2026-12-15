@@ -62,8 +62,8 @@ func evalLimitBody(text, context, extra string) string {
 }
 
 var (
-	// longItem is an item judge-x's body estimates at 534 tokens: 2,000 quarters of text and 133 of the body around
-	// it. "hello" estimates at 35.
+	// longItem is an item judge-x's body estimates at 536 tokens: 2,000 quarters of text and about 140 of the body
+	// it. "hello" estimates far under the limit of 300.
 	longItem = strings.Repeat("word ", 400)
 	// longExtra is an extra of 1,000 tokens and more that judge-x's mapping does not read, and a wire vendor sends.
 	longExtra = `{"notes":"` + strings.Repeat("x", 4000) + `"}`
@@ -85,7 +85,7 @@ func TestEvalInputLimitMapped(t *testing.T) {
 	}
 	rows := routeAttempts(t, srv, resp.Header.Get(core.HeaderCallID))
 	if len(rows) != 1 || rows[0].Vendor != "fake-w" || rows[0].Status != "ok" || rows[0].Tier != 1 ||
-		rows[0].LeftOut != "left out for an input of about 534 tokens: fake-j judge-x (max_input_tokens 300)" {
+		rows[0].LeftOut != "left out for an input of about 536 tokens: fake-j judge-x (max_input_tokens 300)" {
 		t.Fatalf("long: rows = %+v", rows)
 	}
 
@@ -132,7 +132,7 @@ func TestEvalInputLimitNoEntryLeft(t *testing.T) {
 	resp, body := evalRouteCall(t, srv, "lead.lim", evalLimitBody(longItem, "", ""))
 	if resp.StatusCode != http.StatusBadRequest || resp.Header.Get(core.HeaderShouldRetry) != "false" ||
 		!strings.Contains(string(body), `"kind":"context_length"`) ||
-		!strings.Contains(string(body), "the input is about 534 to 547 tokens, over every route entry's max_input_tokens") {
+		!strings.Contains(string(body), "the input is about 536 to 551 tokens, over every route entry's max_input_tokens") {
 		t.Fatalf("%d x-should-retry %q: %s", resp.StatusCode, resp.Header.Get(core.HeaderShouldRetry), body)
 	}
 	if len(fj.Requests()) != 0 || len(fw.Requests()) != 0 {
@@ -141,7 +141,7 @@ func TestEvalInputLimitNoEntryLeft(t *testing.T) {
 	rows := routeAttempts(t, srv, resp.Header.Get(core.HeaderCallID))
 	if len(rows) != 1 || rows[0].Vendor != "" || rows[0].Status != "refused" || rows[0].ErrorKind != core.ErrContextLength ||
 		rows[0].CostUSD != 0 || rows[0].Type != core.TypeEvaluation ||
-		rows[0].LeftOut != "left out for an input of about 534 tokens: fake-j judge-x (max_input_tokens 300); about 547 tokens: fake-w judge-w (max_input_tokens 300)" {
+		rows[0].LeftOut != "left out for an input of about 536 tokens: fake-j judge-x (max_input_tokens 300); about 551 tokens: fake-w judge-w (max_input_tokens 300)" {
 		t.Fatalf("rows = %+v", rows)
 	}
 }
