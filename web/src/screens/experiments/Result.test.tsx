@@ -98,6 +98,74 @@ describe('experiment result', () => {
     expect(arm('low-thinking').querySelector('table')).toBeNull();
   });
 
+  it('says a group sent no level, a draft prompt, no prompt, and a sliver of the calls', async () => {
+    const odd = patchedReport('reply-thinking', (r) => ({
+      ...r,
+      arms: r.arms.map((a) => (a.variant === 'low-thinking'
+        ? {
+          ...a,
+          calls: 1000,
+          sent: [
+            { model: 'small-1', calls: 999 },
+            { model: 'large-1', thinking: 'high', prompt: 'support/reply-system', prompt_version: 0, calls: 1 },
+          ],
+        }
+        : a)),
+    }));
+    open('#/experiments/reply-thinking', [odd]);
+    await result();
+    expect(rows('low-thinking')).toEqual([
+      ['small-1', 'Not sent', 'No prompt', '100% of calls 999 calls'],
+      ['large-1', 'High', 'support/reply-system draft', 'Under 1% of calls 1 call'],
+    ]);
+    expect(within(arm('low-thinking')).getByText('1,000 calls')).toBeTruthy();
+  });
+
+  it('reads an equivalent result with a winner as good and names the winner', async () => {
+    const sentence = 'low-thinking is as good as control default on latency_ms and cheaper per call: -2.7% (95% interval -8.1% to +2.7%).';
+    const won = patchedReport('reply-thinking', (r) => ({
+      ...r,
+      result: { status: 'equivalent', winner: 'low-thinking', control: 'default', arm: 'low-thinking', metric: 'latency_ms', relative: -0.0271, sentence },
+    }));
+    open('#/experiments/reply-thinking', [won]);
+    const res = await result();
+    expect(res.querySelector('.xr-ic')!.className).toContain('ok');
+    const winner = within(res).getByText('Winner').closest('.xr-num')!;
+    expect(winner.querySelector('dd.mono')!.textContent).toBe('low-thinking');
+    expect(within(res).queryByText('To decide')).toBeNull();
+    expect((await screen.findByText(/^Phase 1, /)).textContent).not.toContain('winner');
+  });
+
+  it('reads an equivalent result with no winner as neither good nor bad, with no numbers', async () => {
+    const tie = patchedReport('reply-thinking', (r) => ({
+      ...r,
+      result: {
+        status: 'equivalent', control: 'default', arm: 'low-thinking', metric: 'latency_ms',
+        sentence: 'No arm beats control default: low-thinking is equivalent on latency_ms but not shown to be cheaper per call.',
+      },
+    }));
+    open('#/experiments/reply-thinking', [tie]);
+    const res = await result();
+    expect(res.querySelector('.xr-ic')!.className).toContain('none');
+    expect(res.querySelector('.xr-nums')).toBeNull();
+    expect([...res.querySelectorAll('h2 .mono')].map((e) => e.textContent)).toEqual(['default', 'low-thinking', 'latency_ms']);
+  });
+
+  it('draws no variants card for a report with no arms', async () => {
+    open('#/experiments/reply-thinking', [patchedReport('reply-thinking', (r) => ({ ...r, arms: [] }))]);
+    await result();
+    await screen.findByRole('heading', { name: 'Split check' });
+    expect(screen.queryByRole('heading', { name: 'What each variant ran' })).toBeNull();
+  });
+
+  it('keeps the state lines that warn, with a result on screen', async () => {
+    open('#/experiments/reply-thinking', [patchedReport('reply-thinking', (r) => ({ ...r, stale: true, not_in_force: true }))]);
+    await result();
+    expect(screen.getByText(/^Phase 1, /).textContent).toMatch(/ to now\.$/);
+    expect(screen.getByText('This report is stale: the last two runs did not finish.')).toBeTruthy();
+    expect(screen.getByText('Not in force: another experiment runs on this operation.')).toBeTruthy();
+  });
+
   it('replaces the guardrail banner and the verdict words with the result', async () => {
     open('#/experiments/draft-concise?phase=3');
     const res = await result();
