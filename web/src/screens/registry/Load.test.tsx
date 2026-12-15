@@ -3,12 +3,14 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, render, renderHook, screen, waitFor, within } from '@testing-library/react';
-import type { FixtureRoute } from '../../fixtures/transport';
+import { setTransport } from '../../api/client';
+import type { ModelSpec } from '../../api/types';
+import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
 import { renderSettled } from '../../test/render';
 import { capacityAt, filterCapacity, fixtures as capacity, TENANT_B_KEY } from '../capacity/fixtures';
 import { fixtures as spend } from '../spend/fixtures';
 import { fixtures as registry } from './fixtures';
-import { HoldList, loadText, tierName } from './Load';
+import { HoldList, loadText, RouteLoad, tierName } from './Load';
 import { useUsage } from './usage';
 
 const notBuilt: FixtureRoute = { method: 'GET', path: '/admin/v1/capacity', reply: () => ({ status: 404, body: { error: { code: 'not_found', message: 'capacity is not built yet' } } }) };
@@ -111,5 +113,61 @@ describe('route load', () => {
     expect(result.current.error).toBe(false);
     expect(result.current.of('large-1')?.calls).toBeGreaterThan(0);
     expect(result.current.of('no-such-model')).toEqual({ calls: 0, cost: 0 });
+  });
+
+  it('leaves out flex and batch entries and numbers the live tiers', async () => {
+    setTransport(fixtureTransport(capacity));
+    const spec = {
+      types: ['chat'],
+      route: [
+        { vendors: [{ vendor: 'fake-a', vendor_model: 'fake-a/large-1', lane: 'batch' }] },
+        { vendors: [{ vendor: 'fake-b', vendor_model: 'large-1-b' }, { vendor: 'fake-a', vendor_model: 'fake-a/large-1', lane: 'flex' }] },
+        { vendors: [{ vendor: 'fake-c', vendor_model: 'c-large-1', lane: 'sync' }] },
+      ],
+    } as unknown as ModelSpec;
+    render(<RouteLoad model="large-1" spec={spec} />);
+    const table = await screen.findByRole('table', { name: 'Load now' });
+    const rows = rowsOf(table);
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toMatch(/^fake-b.*First choice/);
+    expect(rows[1]).toMatch(/^fake-c.*Fallback 1/);
+  });
+
+  it('keeps the last load on screen when a refresh fails', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    let fail = false;
+    const flaky: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/capacity',
+      reply: (req) => (fail
+        ? { status: 500, body: { error: { code: 'internal', message: 'the pool is busy' } } }
+        : { body: filterCapacity(capacityAt(Date.now()), req.query) }),
+    };
+    await renderSettled({ routes: [flaky, ...registry, ...spend], hash: '#/models/large-1' });
+    expect(screen.getByRole('table', { name: 'Load now' })).toBeTruthy();
+    fail = true;
+    await act(async () => {
+      vi.advanceTimersByTime(30_000);
+    });
+    expect(screen.getByRole('alert').textContent).toMatch(/^Could not refresh live load: the pool is busy/);
+    expect(rowsOf(screen.getByRole('table', { name: 'Load now' }))).toHaveLength(3);
+    fail = false;
+    await act(async () => {
+      vi.advanceTimersByTime(30_000);
+    });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(rowsOf(screen.getByRole('table', { name: 'Load now' }))).toHaveLength(3);
+  });
+
+  it('draws nothing under a model with no route', async () => {
+    const asked: string[] = [];
+    const answer = fixtureTransport(capacity);
+    setTransport((req) => {
+      asked.push(req.path);
+      return answer(req);
+    });
+    render(<RouteLoad model="large-1" spec={{ types: ['chat'], route: [] } as unknown as ModelSpec} />);
+    await waitFor(() => expect(asked.length).toBeGreaterThan(0));
+    expect(screen.queryByRole('table', { name: 'Load now' })).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });

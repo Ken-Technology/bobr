@@ -4,7 +4,7 @@
 // Live load: what the gateway sees of each vendor's model now (GET /admin/v1/capacity, read again
 // every 30 seconds), drawn next to the limits a model's route sets. Limits are edited in the route;
 // this only shows them.
-import { type ReactNode, useEffect } from 'react';
+import { type ReactNode, useEffect, useRef } from 'react';
 import { ApiError } from '../../api/client';
 import type { ModelSpec, RouteVendor } from '../../api/types';
 import { ago, count } from '../../lib/format';
@@ -22,15 +22,20 @@ import { limitsText } from './RouteTiers';
 const RELOAD_MS = 30_000;
 
 // useCapacity reads the pool members and holds for a model or a vendor, and reads them again every 30 seconds
-// while the caller is on screen.
+// while the caller is on screen. A refresh that fails keeps the last answer for the same filter in data, with
+// the error beside it, as the Capacity screen does: one failed read does not empty the screen.
 export function useCapacity(filter: { model?: string; vendor?: string }): { data?: CapacityList; error?: unknown; reload(): void } {
   const r = useApi<CapacityList>('/admin/v1/capacity', filter);
   const { reload } = r;
+  const key = JSON.stringify(filter);
+  const last = useRef<{ key: string; data: CapacityList } | undefined>(undefined);
+  if (r.data) last.current = { key, data: r.data };
+  const data = r.data ?? (last.current?.key === key ? last.current.data : undefined);
   useEffect(() => {
     const t = setInterval(reload, RELOAD_MS);
     return () => clearInterval(t);
   }, [reload]);
-  return { data: r.data, error: r.error, reload };
+  return { data, error: r.error, reload };
 }
 
 // tierName is a route tier's place in words: tier 0 is "First choice", tier 1 "Fallback 1".
@@ -93,16 +98,15 @@ interface Row { tier: number; v: RouteVendor; m?: CapacityMember; hold?: VendorH
 // route entry sets, and the load the gateway sees now. A route entry the gateway does not pool is not measured.
 export function RouteLoad({ model, spec }: { model: string; spec: ModelSpec }) {
   const cap = useCapacity({ model });
-  if (cap.error !== undefined) {
-    if (isNotBuilt(cap.error)) return <p className="ld-note">This server does not report live load.</p>;
-    return (
-      <p className="ld-note" role="alert">
-        Could not read live load{cap.error instanceof ApiError ? `: ${cap.error.message}` : '.'}
-        <Button size="xs" onClick={cap.reload}>Try again</Button>
-      </p>
-    );
-  }
-  if (!cap.data) return null;
+  if (cap.error !== undefined && isNotBuilt(cap.error)) return <p className="ld-note">This server does not report live load.</p>;
+  // With an earlier answer the table stays, under a line that says the refresh failed.
+  const failed = cap.error !== undefined && (
+    <p className="ld-note" role="alert">
+      Could not {cap.data ? 'refresh' : 'read'} live load{cap.error instanceof ApiError ? `: ${cap.error.message}` : '.'}
+      <Button size="xs" onClick={cap.reload}>Try again</Button>
+    </p>
+  );
+  if (!cap.data) return failed || null;
   const { members, holds } = cap.data;
   const rows: Row[] = syncRoute(spec.route ?? []).flatMap((t, tier) =>
     (t.vendors ?? []).map((v) => ({
@@ -125,6 +129,7 @@ export function RouteLoad({ model, spec }: { model: string; spec: ModelSpec }) {
   ];
   return (
     <div className="ld">
+      {failed}
       <DataTable label="Load now" rows={rows} columns={columns} rowKey={(r) => `${r.tier}/${r.v.vendor}/${r.v.vendor_model}`} />
     </div>
   );
