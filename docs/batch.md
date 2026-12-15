@@ -173,7 +173,7 @@ bobr batch close <id>
 
 ## Prefix order and warming
 
-Before a vendor batch is sent, its rows are sorted so rows sharing a prompt prefix (tools, system, first message) sit together. For each prefix with a cache hint shared by at least 50 rows, bobr makes one call with that prefix and `max_tokens: 1` to the same vendor just before the batch, so the batch reads a warm cache. A warm call is a ledger row with the job id and lane `sync` that belongs to no row, and an event `warmed`.
+Before a vendor batch is sent, its rows are sorted so rows sharing a prompt prefix (tools, system, first message) sit together. For each prefix with a cache hint shared by at least 50 rows, bobr makes one call with that prefix and `max_tokens: 1` to the same vendor just before the batch, so the batch reads a warm cache. A warm call is a ledger row with the job id and lane `sync` that belongs to no row, and an event `warmed`. A prefix over the vendor's sync entry's [`max_input_tokens`](concepts/models-vendors-and-routes.md#leave-out-a-vendor-that-cannot-take-the-input) is not warmed: the call sends nothing, its event says `context_length`, and the batch is sent as after any failed warm.
 
 ## Money
 
