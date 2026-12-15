@@ -197,3 +197,152 @@ func TestRunCasesWithNoDataset(t *testing.T) {
 		t.Errorf("c01: %+v, want no input, no expected and both answers", c01)
 	}
 }
+
+// bobr eval cases against the server prints the counts, each case's rows and the next page's command, and that
+// command answers the rest.
+func TestRunCasesCLI(t *testing.T) {
+	e, run := rcEnv(t)
+	out := e.Srv.MustCLI(t, "eval", "cases", run.ID, "--show", "changed", "--limit", "2")
+	want := "all 10  changed 3  failed 3  errors 1\n" +
+		"c02  dev  [q02] question 02\n" +
+		"  variant:default: fail 0.000  BAD reply  (failed: good)\n" +
+		"  model:large-1: pass 1.000  GOOD reply\n" +
+		"c03  dev  [q03] question 03\n" +
+		"  variant:default: pass 1.000  GOOD reply\n" +
+		"  model:large-1: fail 0.000  BAD reply  (failed: good)\n" +
+		"next: bobr eval cases " + run.ID + " --show changed --limit 2 --cursor Y2FzZXxjMDM\n"
+	if out != want {
+		t.Fatalf("bobr eval cases printed:\n%s\nwant:\n%s", out, want)
+	}
+	rest := e.Srv.MustCLI(t, "eval", "cases", run.ID, "--show", "changed", "--limit", "2", "--cursor", "Y2FzZXxjMDM")
+	if want := "all 10  changed 3  failed 3  errors 1\n" +
+		"c04  dev  [q04] question 04\n" +
+		"  variant:default: pass 1.000  GOOD reply\n" +
+		"  model:large-1: fail 0.000  BAD reply  (failed: good)\n"; rest != want {
+		t.Errorf("the next page printed:\n%s\nwant:\n%s", rest, want)
+	}
+}
+
+// A case's score is the mean of its scored repeats against the suite's item_pass, not 0.5; a repeat after 0 that
+// errored makes the side an error and an errors case, while its first line and error kind stay repeat 0's.
+func TestRunCasesRepeatsAndItemPass(t *testing.T) {
+	e := evaltest.Start(t)
+	e.Rules(fakevendor.Rule{Model: "small-1", Reply: fakevendor.Reply{Text: "GOOD reply"}})
+	e.Dataset(t, "gold", "support.reply", evaltest.Cases(3)...)
+	e.Put(t, core.KindSuite, "twice", core.SuiteSpec{Operation: "support.reply", Dataset: "gold", Repeats: 2, ItemPass: 0.8,
+		Scorers: []core.ScorerSpec{{Name: "good", Type: core.ScorerRegex, Pattern: "^GOOD"}}})
+	run := e.Run(t, core.StartRun{Suite: "twice", Candidates: []string{"variant:default"}})
+	ctx, pool := context.Background(), e.Srv.Store.Pool()
+	c01, c02 := core.ResultID(run.ID, "c01", "variant:default", 1), core.ResultID(run.ID, "c02", "variant:default", 1)
+	if _, err := pool.Exec(ctx, `UPDATE eval_results SET score = 0 WHERE id = $1`, c01); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `DELETE FROM eval_scores WHERE result_id = $1`, c02); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE eval_results SET status = 'error', error_kind = 'vendor_error', state = '', score = NULL,
+		code_score = NULL WHERE id = $1`, c02); err != nil {
+		t.Fatal(err)
+	}
+
+	resp, body := e.Srv.Do(t, "GET", "/admin/v1/eval/runs/"+run.ID+"/cases", "")
+	dsWant(t, "cases", resp, body, http.StatusOK)
+	page := dsDecode[core.RunCasePage](t, body)
+	if want := (core.RunCaseCounts{All: 3, Failed: 1, Errors: 1}); page.Counts != want || len(page.Cases) != 3 {
+		t.Fatalf("cases: %s, want counts %+v", body, want)
+	}
+	if a := page.Cases[0].Answers[0]; a.Score == nil || *a.Score != 0.5 || a.Passed == nil || *a.Passed || len(a.Failed) != 0 ||
+		a.Result != core.ResultID(run.ID, "c01", "variant:default", 0) {
+		t.Errorf("c01: %+v, want the mean 0.5 failing item_pass 0.8 with repeat 0's checks all passed", a)
+	}
+	if a := page.Cases[1].Answers[0]; a.Status != core.ResultError || a.Error != "" || a.FirstLine != "GOOD reply" ||
+		a.Score == nil || *a.Score != 1 || a.Passed == nil || !*a.Passed {
+		t.Errorf("c02: %+v, want an error side with repeat 0's first line and its score 1", a)
+	}
+	for show, want := range map[string][]string{"failed": {"c01"}, "errors": {"c02"}, "changed": nil} {
+		resp, body := e.Srv.Do(t, "GET", "/admin/v1/eval/runs/"+run.ID+"/cases?show="+show, "")
+		dsWant(t, "show="+show, resp, body, http.StatusOK)
+		if got := rcCaseIDs(dsDecode[core.RunCasePage](t, body)); !slices.Equal(got, want) {
+			t.Errorf("show=%s: %v, want %v", show, got, want)
+		}
+	}
+}
+
+// A judged answer past its expiry keeps its score and the checks it failed but loses its first line and the
+// judge's reason; a person's score on it is in neither failed nor reasons.
+func TestRunCasesJudgeReasonsExpireAndPeopleLeftOut(t *testing.T) {
+	e := evaltest.Start(t)
+	e.Model(t, "judge-1", 3, 6, core.Capabilities{JSONSchema: true})
+	e.Rules(
+		fakevendor.Rule{Model: "judge-1", Contains: "GOOD", Reply: fakevendor.Reply{Text: `{"helpful": {"reason": "answers it", "choice": "yes"}}`}},
+		fakevendor.Rule{Model: "judge-1", Reply: fakevendor.Reply{Text: `{"helpful": {"reason": "does not answer", "choice": "no"}}`}},
+		fakevendor.Rule{Model: "small-1", Contains: "[q02]", Reply: fakevendor.Reply{Text: "BAD reply"}},
+		fakevendor.Rule{Model: "small-1", Reply: fakevendor.Reply{Text: "GOOD reply"}},
+	)
+	e.Dataset(t, "gold", "support.reply", evaltest.Cases(3)...)
+	e.Put(t, core.KindRubric, "helpful", core.RubricSpec{Criteria: []core.Criterion{{Name: "helpful",
+		Question: "Does the reply answer what the customer asked?", Choices: []core.Choice{{Key: "yes", Score: 1}, {Key: "no", Score: 0}}}}})
+	e.Put(t, core.KindJudge, "helpful", core.JudgeSpec{Rubric: "helpful", Kind: core.JudgeClassify, Model: "judge-1", Reasoning: true})
+	e.Suite(t, "judged", "gold", core.ScorerSpec{Name: "helpful", Type: core.ScorerJudge, Judge: "helpful"})
+	run := e.Run(t, core.StartRun{Suite: "judged", Candidates: []string{"variant:default"}})
+	ctx, pool := context.Background(), e.Srv.Store.Pool()
+	// A person's failing score with a reason on c01 and c02: the judge's reason, copied, opens as the same field.
+	if _, err := pool.Exec(ctx, `INSERT INTO eval_scores (id, project, result_id, run_id, name, source, labeler, state, value, reason, created_at)
+		SELECT gen_random_uuid(), project, result_id, run_id, 'people', 'human', 'labeler-1', 'scored', 0, reason, created_at + interval '1 second'
+		FROM eval_scores WHERE run_id = $1 AND source = 'judge'`, run.ID); err != nil {
+		t.Fatal(err)
+	}
+	path := "/admin/v1/eval/runs/" + run.ID + "/cases"
+	resp, body := e.Srv.Do(t, "GET", path, "")
+	dsWant(t, "cases", resp, body, http.StatusOK)
+	page := dsDecode[core.RunCasePage](t, body)
+	if len(page.Cases) != 3 {
+		t.Fatalf("cases: %s, want three", body)
+	}
+	if a := page.Cases[0].Answers[0]; len(a.Failed) != 0 || !reflect.DeepEqual(a.Reasons,
+		[]core.JudgeReason{{Judge: "helpful", Criterion: "helpful", Choice: "yes", Reason: "answers it"}}) {
+		t.Errorf("c01: %+v, want no failed check and the judge's reason alone", a)
+	}
+	if a := page.Cases[1].Answers[0]; !slices.Equal(a.Failed, []string{"helpful/helpful"}) || len(a.Reasons) != 1 || a.Reasons[0].Judge != "helpful" {
+		t.Errorf("c02: %+v, want failed helpful/helpful and the judge's reason alone", a)
+	}
+
+	if _, err := pool.Exec(ctx, `UPDATE eval_results SET output_expires_at = now() - interval '5 minutes'
+		WHERE run_id = $1 AND case_id = 'c02'`, run.ID); err != nil {
+		t.Fatal(err)
+	}
+	resp, body = e.Srv.Do(t, "GET", path+"?show=failed", "")
+	dsWant(t, "an expired c02", resp, body, http.StatusOK)
+	page = dsDecode[core.RunCasePage](t, body)
+	if len(page.Cases) != 1 || page.Cases[0].Case != "c02" {
+		t.Fatalf("failed cases: %s, want c02 alone", body)
+	}
+	if a := page.Cases[0].Answers[0]; a.FirstLine != "" || len(a.Reasons) != 0 || !slices.Equal(a.Failed, []string{"helpful/helpful"}) ||
+		a.Score == nil || *a.Score != 0 || a.Passed == nil || *a.Passed {
+		t.Errorf("expired c02: %+v, want no first line and no reason, its failed check and score 0 kept", a)
+	}
+}
+
+// The cases list leaves explain as it was: one case's full answer, every line of it, stays there.
+func TestRunCasesLeaveExplainWhole(t *testing.T) {
+	e, run := rcEnv(t)
+	resp, body := e.Srv.Do(t, "GET", "/admin/v1/eval/runs/"+run.ID+"/cases?limit=1", "")
+	dsWant(t, "cases", resp, body, http.StatusOK)
+	if a := dsDecode[core.RunCasePage](t, body).Cases[0].Answers[0]; a.FirstLine != "GOOD reply" {
+		t.Fatalf("c01 variant:default first line %q, want GOOD reply", a.FirstLine)
+	}
+	resp, body = e.Srv.Do(t, "GET", "/admin/v1/eval/runs/"+run.ID+"/results/c01", "")
+	dsWant(t, "explain c01", resp, body, http.StatusOK)
+	var ex struct {
+		Case    core.Case         `json:"case"`
+		Results []core.EvalResult `json:"results"`
+	}
+	if err := json.Unmarshal(body, &ex); err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(ex.Results, func(r core.EvalResult) bool { return r.Candidate == "variant:default" })
+	if i < 0 || ex.Results[i].Output == nil || ex.Results[i].Output.Content[0].Text != "GOOD reply\nsecond line" ||
+		len(ex.Case.Input.Messages) != 1 {
+		t.Errorf("explain c01: %s, want the whole answer and the case's input", body)
+	}
+}
