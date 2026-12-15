@@ -77,8 +77,8 @@ type contractCase struct {
 
 var contractCases = []contractCase{
 	{name: "Object",
-		value:  Object{Project: "p", Kind: KindModel, Name: "m1", Version: 3, Spec: raw, Deleted: true, UpdatedAt: t0, UpdatedBy: "k"},
-		keys:   "project kind name version spec deleted updated_at updated_by",
+		value:  Object{Project: "p", Kind: KindModel, Name: "m1", Version: 3, Spec: raw, Deleted: true, UpdatedAt: t0, UpdatedBy: "k", FormerNames: []string{"m0"}},
+		keys:   "project kind name version spec deleted updated_at updated_by former_names",
 		always: "project kind name version spec updated_at updated_by"},
 	{name: "Change",
 		value:  Change{ID: 1, Project: "p", Kind: KindModel, Name: "m1", Version: 3, Before: raw, After: raw, Reason: "r", Actor: "a", ActorKind: "key", OnBehalfOf: "o", RevertOf: &id42, OriginAt: &t0, OriginBy: "git:ana", ChangeSet: &id42, RenamedFrom: "m0", CreatedAt: t1},

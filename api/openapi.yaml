@@ -1401,6 +1401,9 @@ paths:
       parameters:
         - name: operation
           in: query
+          description: |
+            The operation the call names. A former name of a renamed operation stands for the operation it was
+            renamed to, as on a call.
           schema:
             type: string
             maxLength: 256
@@ -1409,8 +1412,8 @@ paths:
           description: |
             The model in the request body. It is used when the call names no operation, one the registry does
             not know, or one still in group `unsorted`: there it beats the project defaults and the group, and
-            a model set on the operation, a variant or an override beats it. A model's alias stands for that
-            model, and an `@<level>` suffix is checked as on a call.
+            a model set on the operation, a variant or an override beats it. A model's alias or former name
+            stands for that model, and an `@<level>` suffix is checked as on a call.
           schema:
             type: string
             maxLength: 256
@@ -1683,6 +1686,8 @@ paths:
               $ref: "#/components/headers/Vendor"
             X-Bobr-Model:
               $ref: "#/components/headers/Model"
+            X-Bobr-Renamed:
+              $ref: "#/components/headers/Renamed"
             X-Bobr-Variant:
               $ref: "#/components/headers/Variant"
             X-Bobr-Cache:
@@ -1786,6 +1791,8 @@ paths:
               $ref: "#/components/headers/Vendor"
             X-Bobr-Model:
               $ref: "#/components/headers/Model"
+            X-Bobr-Renamed:
+              $ref: "#/components/headers/Renamed"
             X-Bobr-Variant:
               $ref: "#/components/headers/Variant"
             X-Bobr-Cost:
@@ -1861,6 +1868,8 @@ paths:
               $ref: "#/components/headers/Vendor"
             X-Bobr-Model:
               $ref: "#/components/headers/Model"
+            X-Bobr-Renamed:
+              $ref: "#/components/headers/Renamed"
             X-Bobr-Variant:
               $ref: "#/components/headers/Variant"
             X-Bobr-Cost:
@@ -1962,6 +1971,8 @@ paths:
               $ref: "#/components/headers/Vendor"
             X-Bobr-Model:
               $ref: "#/components/headers/Model"
+            X-Bobr-Renamed:
+              $ref: "#/components/headers/Renamed"
             X-Bobr-Variant:
               $ref: "#/components/headers/Variant"
             X-Bobr-Cost:
@@ -2091,6 +2102,8 @@ paths:
               $ref: "#/components/headers/Vendor"
             X-Bobr-Model:
               $ref: "#/components/headers/Model"
+            X-Bobr-Renamed:
+              $ref: "#/components/headers/Renamed"
             X-Bobr-Variant:
               $ref: "#/components/headers/Variant"
             X-Bobr-Cache:
@@ -2178,6 +2191,8 @@ paths:
               $ref: "#/components/headers/Vendor"
             X-Bobr-Model:
               $ref: "#/components/headers/Model"
+            X-Bobr-Renamed:
+              $ref: "#/components/headers/Renamed"
             X-Bobr-Variant:
               $ref: "#/components/headers/Variant"
             X-Bobr-Cache:
@@ -2348,6 +2363,8 @@ paths:
               $ref: "#/components/headers/Vendor"
             X-Bobr-Model:
               $ref: "#/components/headers/Model"
+            X-Bobr-Renamed:
+              $ref: "#/components/headers/Renamed"
             X-Bobr-Variant:
               $ref: "#/components/headers/Variant"
             X-Bobr-Cost:
@@ -2484,6 +2501,8 @@ paths:
               $ref: "#/components/headers/Vendor"
             X-Bobr-Model:
               $ref: "#/components/headers/Model"
+            X-Bobr-Renamed:
+              $ref: "#/components/headers/Renamed"
             X-Bobr-Variant:
               $ref: "#/components/headers/Variant"
             X-Bobr-Cost:
@@ -2579,6 +2598,8 @@ paths:
               $ref: "#/components/headers/Vendor"
             X-Bobr-Model:
               $ref: "#/components/headers/Model"
+            X-Bobr-Renamed:
+              $ref: "#/components/headers/Renamed"
             X-Bobr-Variant:
               $ref: "#/components/headers/Variant"
             X-Bobr-Cost:
@@ -2697,6 +2718,8 @@ paths:
               $ref: "#/components/headers/Vendor"
             X-Bobr-Model:
               $ref: "#/components/headers/Model"
+            X-Bobr-Renamed:
+              $ref: "#/components/headers/Renamed"
             X-Bobr-Rate-Wait:
               $ref: "#/components/headers/RateWait"
             X-Bobr-Rate-Limit:
@@ -2770,6 +2793,8 @@ paths:
               $ref: "#/components/headers/Vendor"
             X-Bobr-Model:
               $ref: "#/components/headers/Model"
+            X-Bobr-Renamed:
+              $ref: "#/components/headers/Renamed"
             X-Bobr-Variant:
               $ref: "#/components/headers/Variant"
             X-Bobr-Cost:
@@ -2860,6 +2885,8 @@ paths:
               $ref: "#/components/headers/Vendor"
             X-Bobr-Model:
               $ref: "#/components/headers/Model"
+            X-Bobr-Renamed:
+              $ref: "#/components/headers/Renamed"
             X-Bobr-Variant:
               $ref: "#/components/headers/Variant"
             X-Bobr-Cost:
@@ -2948,6 +2975,8 @@ paths:
               $ref: "#/components/headers/Vendor"
             X-Bobr-Model:
               $ref: "#/components/headers/Model"
+            X-Bobr-Renamed:
+              $ref: "#/components/headers/Renamed"
             X-Bobr-Variant:
               $ref: "#/components/headers/Variant"
             X-Bobr-Cost:
@@ -7765,6 +7794,8 @@ paths:
           headers:
             ETag:
               $ref: "#/components/headers/ETag"
+            X-Bobr-Renamed:
+              $ref: "#/components/headers/Renamed"
           content:
             application/json:
               schema:
@@ -7774,6 +7805,8 @@ paths:
           headers:
             ETag:
               $ref: "#/components/headers/ETag"
+            X-Bobr-Renamed:
+              $ref: "#/components/headers/Renamed"
         "400":
           $ref: "#/components/responses/Invalid"
         "401":
@@ -7869,6 +7902,8 @@ paths:
           headers:
             ETag:
               $ref: "#/components/headers/ETag"
+            X-Bobr-Renamed:
+              $ref: "#/components/headers/Renamed"
           content:
             application/json:
               schema:
@@ -7878,6 +7913,8 @@ paths:
           headers:
             ETag:
               $ref: "#/components/headers/ETag"
+            X-Bobr-Renamed:
+              $ref: "#/components/headers/Renamed"
         "400":
           $ref: "#/components/responses/LangfuseFailed"
         "401":
@@ -12732,6 +12769,15 @@ components:
         On every answer of the call, an error and a stream's start included.
       schema:
         type: string
+    Renamed:
+      description: |
+        Present when the request named an operation, a model or a prompt by
+        a former name: one value each, like `operation support.reply is now
+        support.answer`. The request ran on the current name. On every
+        answer of the call, an error and a stream's start included, and on a
+        prompt read.
+      schema:
+        type: string
     Attempts:
       description: |
         Sent by the call routes when the call asked with
@@ -12924,6 +12970,8 @@ components:
           $ref: "#/components/headers/TraceId"
         X-Bobr-Thinking-Override:
           $ref: "#/components/headers/ThinkingOverride"
+        X-Bobr-Renamed:
+          $ref: "#/components/headers/Renamed"
         X-Bobr-Attempts:
           $ref: "#/components/headers/Attempts"
         X-Bobr-Attempts-Total:
@@ -12959,6 +13007,8 @@ components:
           $ref: "#/components/headers/TraceId"
         X-Bobr-Thinking-Override:
           $ref: "#/components/headers/ThinkingOverride"
+        X-Bobr-Renamed:
+          $ref: "#/components/headers/Renamed"
         X-Bobr-Attempts:
           $ref: "#/components/headers/Attempts"
         X-Bobr-Attempts-Total:
@@ -12998,6 +13048,8 @@ components:
           $ref: "#/components/headers/TraceId"
         X-Bobr-Thinking-Override:
           $ref: "#/components/headers/ThinkingOverride"
+        X-Bobr-Renamed:
+          $ref: "#/components/headers/Renamed"
         X-Bobr-Attempts:
           $ref: "#/components/headers/Attempts"
         X-Bobr-Attempts-Total:
@@ -13027,6 +13079,8 @@ components:
           $ref: "#/components/headers/TraceId"
         X-Bobr-Thinking-Override:
           $ref: "#/components/headers/ThinkingOverride"
+        X-Bobr-Renamed:
+          $ref: "#/components/headers/Renamed"
         X-Bobr-Attempts:
           $ref: "#/components/headers/Attempts"
         X-Bobr-Attempts-Total:
@@ -13268,6 +13322,11 @@ components:
           format: date-time
         updated_by:
           type: string
+        former_names:
+          type: array
+          items:
+            type: string
+          description: The names the object had before it was renamed, sorted; left out when it has none. Calls and prompt reads that use one of them still answer, for operations, models and prompts. A former name that a live object of the same kind holds again belongs to that object, and is not listed here.
     ReferenceList:
       type: object
       description: Where an object is used.

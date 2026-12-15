@@ -123,14 +123,15 @@ func (f *files) CreateBatch(ctx context.Context, p core.Principal, in core.OpenA
 	return f.batchObject(ctx, p, *started)
 }
 
-// batchOperation picks the operation of a batch over job: header, else meta, else the draft's. A changed one must
-// be registered, must not say no_batch, and must be of the draft's type, since the rows were decoded for it. It
-// answers the name and the operation, its Type filled.
+// batchOperation picks the operation of a batch over job: header, else meta, else the draft's; a former name of a
+// renamed operation is its current name. A changed one must be registered, must not say no_batch, and must be of
+// the draft's type, since the rows were decoded for it. It answers the name and the operation, its Type filled.
 func batchOperation(snap *core.Snapshot, job *core.BatchJob, header, meta string) (string, core.OperationSpec, error) {
 	name := strings.TrimSpace(header)
 	if name == "" {
 		name = strings.TrimSpace(meta)
 	}
+	name = currentOp(snap, name)
 	if name == "" || name == job.Operation {
 		// The draft's own: the start checks again that it takes batch jobs, and cancels a draft whose operation
 		// turned no_batch.

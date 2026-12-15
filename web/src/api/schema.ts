@@ -6321,6 +6321,8 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
             updated_by: string;
+            /** @description The names the object had before it was renamed, sorted; left out when it has none. Calls and prompt reads that use one of them still answer, for operations, models and prompts. A former name that a live object of the same kind holds again belongs to that object, and is not listed here. */
+            former_names?: string[];
         };
         /** @description Where an object is used. */
         ReferenceList: {
@@ -15533,6 +15535,7 @@ export interface components {
                 "X-Bobr-Call-Id": components["headers"]["CallId"];
                 "X-Bobr-Trace-Id": components["headers"]["TraceId"];
                 "X-Bobr-Thinking-Override": components["headers"]["ThinkingOverride"];
+                "X-Bobr-Renamed": components["headers"]["Renamed"];
                 "X-Bobr-Attempts": components["headers"]["Attempts"];
                 "X-Bobr-Attempts-Total": components["headers"]["AttemptsTotal"];
                 "Retry-After": components["headers"]["RetryAfter"];
@@ -15564,6 +15567,7 @@ export interface components {
                 "X-Bobr-Call-Id": components["headers"]["CallId"];
                 "X-Bobr-Trace-Id": components["headers"]["TraceId"];
                 "X-Bobr-Thinking-Override": components["headers"]["ThinkingOverride"];
+                "X-Bobr-Renamed": components["headers"]["Renamed"];
                 "X-Bobr-Attempts": components["headers"]["Attempts"];
                 "X-Bobr-Attempts-Total": components["headers"]["AttemptsTotal"];
                 "Retry-After": components["headers"]["RetryAfter"];
@@ -15598,6 +15602,7 @@ export interface components {
                 "X-Bobr-Call-Id": components["headers"]["CallId"];
                 "X-Bobr-Trace-Id": components["headers"]["TraceId"];
                 "X-Bobr-Thinking-Override": components["headers"]["ThinkingOverride"];
+                "X-Bobr-Renamed": components["headers"]["Renamed"];
                 "X-Bobr-Attempts": components["headers"]["Attempts"];
                 "X-Bobr-Attempts-Total": components["headers"]["AttemptsTotal"];
                 "Retry-After": components["headers"]["RetryAfter"];
@@ -15622,6 +15627,7 @@ export interface components {
                 "X-Bobr-Call-Id": components["headers"]["CallId"];
                 "X-Bobr-Trace-Id": components["headers"]["TraceId"];
                 "X-Bobr-Thinking-Override": components["headers"]["ThinkingOverride"];
+                "X-Bobr-Renamed": components["headers"]["Renamed"];
                 "X-Bobr-Attempts": components["headers"]["Attempts"];
                 "X-Bobr-Attempts-Total": components["headers"]["AttemptsTotal"];
                 "Retry-After": components["headers"]["RetryAfter"];
@@ -15957,6 +15963,14 @@ export interface components {
          *     On every answer of the call, an error and a stream's start included.
          */
         ThinkingOverride: string;
+        /**
+         * @description Present when the request named an operation, a model or a prompt by
+         *     a former name: one value each, like `operation support.reply is now
+         *     support.answer`. The request ran on the current name. On every
+         *     answer of the call, an error and a stream's start included, and on a
+         *     prompt read.
+         */
+        Renamed: string;
         /**
          * @description Sent by the call routes when the call asked with
          *     `X-Bobr-Attempts: 1`: the call's attempts, in attempt order, as the
@@ -17139,12 +17153,16 @@ export interface operations {
     resolve: {
         parameters: {
             query?: {
+                /**
+                 * @description The operation the call names. A former name of a renamed operation stands for the operation it was
+                 *     renamed to, as on a call.
+                 */
                 operation?: string;
                 /**
                  * @description The model in the request body. It is used when the call names no operation, one the registry does
                  *     not know, or one still in group `unsorted`: there it beats the project defaults and the group, and
-                 *     a model set on the operation, a variant or an override beats it. A model's alias stands for that
-                 *     model, and an `@<level>` suffix is checked as on a call.
+                 *     a model set on the operation, a variant or an override beats it. A model's alias or former name
+                 *     stands for that model, and an `@<level>` suffix is checked as on a call.
                  */
                 model?: string;
                 /** @description The kind of call, as the call's route would give it. */
@@ -17460,6 +17478,7 @@ export interface operations {
                     "X-Bobr-Call-Id": components["headers"]["CallId"];
                     "X-Bobr-Vendor": components["headers"]["Vendor"];
                     "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     "X-Bobr-Variant": components["headers"]["Variant"];
                     "X-Bobr-Cache": components["headers"]["Cache"];
                     "X-Bobr-Cost": components["headers"]["Cost"];
@@ -17610,6 +17629,7 @@ export interface operations {
                     "X-Bobr-Call-Id": components["headers"]["CallId"];
                     "X-Bobr-Vendor": components["headers"]["Vendor"];
                     "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     "X-Bobr-Variant": components["headers"]["Variant"];
                     "X-Bobr-Cost": components["headers"]["Cost"];
                     "X-Bobr-Fell-Back": components["headers"]["FellBack"];
@@ -17737,6 +17757,7 @@ export interface operations {
                     "X-Bobr-Call-Id": components["headers"]["CallId"];
                     "X-Bobr-Vendor": components["headers"]["Vendor"];
                     "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     "X-Bobr-Variant": components["headers"]["Variant"];
                     "X-Bobr-Cost": components["headers"]["Cost"];
                     "X-Bobr-Fell-Back": components["headers"]["FellBack"];
@@ -17874,6 +17895,7 @@ export interface operations {
                     "X-Bobr-Call-Id": components["headers"]["CallId"];
                     "X-Bobr-Vendor": components["headers"]["Vendor"];
                     "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     "X-Bobr-Variant": components["headers"]["Variant"];
                     "X-Bobr-Cost": components["headers"]["Cost"];
                     "X-Bobr-Fell-Back": components["headers"]["FellBack"];
@@ -18040,6 +18062,7 @@ export interface operations {
                     "X-Bobr-Call-Id": components["headers"]["CallId"];
                     "X-Bobr-Vendor": components["headers"]["Vendor"];
                     "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     "X-Bobr-Variant": components["headers"]["Variant"];
                     "X-Bobr-Cache": components["headers"]["Cache"];
                     "X-Bobr-Cost": components["headers"]["Cost"];
@@ -18176,6 +18199,7 @@ export interface operations {
                     "X-Bobr-Call-Id": components["headers"]["CallId"];
                     "X-Bobr-Vendor": components["headers"]["Vendor"];
                     "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     "X-Bobr-Variant": components["headers"]["Variant"];
                     "X-Bobr-Cache": components["headers"]["Cache"];
                     "X-Bobr-Cost": components["headers"]["Cost"];
@@ -18343,6 +18367,7 @@ export interface operations {
                     "X-Bobr-Call-Id": components["headers"]["CallId"];
                     "X-Bobr-Vendor": components["headers"]["Vendor"];
                     "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     "X-Bobr-Variant": components["headers"]["Variant"];
                     "X-Bobr-Cost": components["headers"]["Cost"];
                     "X-Bobr-Fell-Back": components["headers"]["FellBack"];
@@ -18481,6 +18506,7 @@ export interface operations {
                     "X-Bobr-Call-Id": components["headers"]["CallId"];
                     "X-Bobr-Vendor": components["headers"]["Vendor"];
                     "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     "X-Bobr-Variant": components["headers"]["Variant"];
                     "X-Bobr-Cost": components["headers"]["Cost"];
                     "X-Bobr-Fell-Back": components["headers"]["FellBack"];
@@ -18614,6 +18640,7 @@ export interface operations {
                     "X-Bobr-Call-Id": components["headers"]["CallId"];
                     "X-Bobr-Vendor": components["headers"]["Vendor"];
                     "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     "X-Bobr-Variant": components["headers"]["Variant"];
                     "X-Bobr-Cost": components["headers"]["Cost"];
                     "X-Bobr-Fell-Back": components["headers"]["FellBack"];
@@ -18705,6 +18732,7 @@ export interface operations {
                     "X-Bobr-Call-Id": components["headers"]["CallId"];
                     "X-Bobr-Vendor": components["headers"]["Vendor"];
                     "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     "X-Bobr-Rate-Wait": components["headers"]["RateWait"];
                     "X-Bobr-Rate-Limit": components["headers"]["RateLimit"];
                     [name: string]: unknown;
@@ -18835,6 +18863,7 @@ export interface operations {
                     "X-Bobr-Call-Id": components["headers"]["CallId"];
                     "X-Bobr-Vendor": components["headers"]["Vendor"];
                     "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     "X-Bobr-Variant": components["headers"]["Variant"];
                     "X-Bobr-Cost": components["headers"]["Cost"];
                     "X-Bobr-Fell-Back": components["headers"]["FellBack"];
@@ -18962,6 +18991,7 @@ export interface operations {
                     "X-Bobr-Call-Id": components["headers"]["CallId"];
                     "X-Bobr-Vendor": components["headers"]["Vendor"];
                     "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     "X-Bobr-Variant": components["headers"]["Variant"];
                     "X-Bobr-Cost": components["headers"]["Cost"];
                     "X-Bobr-Fell-Back": components["headers"]["FellBack"];
@@ -19089,6 +19119,7 @@ export interface operations {
                     "X-Bobr-Call-Id": components["headers"]["CallId"];
                     "X-Bobr-Vendor": components["headers"]["Vendor"];
                     "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     "X-Bobr-Variant": components["headers"]["Variant"];
                     "X-Bobr-Cost": components["headers"]["Cost"];
                     "X-Bobr-Fell-Back": components["headers"]["FellBack"];
@@ -23198,6 +23229,7 @@ export interface operations {
             200: {
                 headers: {
                     ETag: components["headers"]["ETag"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -23208,6 +23240,7 @@ export interface operations {
             304: {
                 headers: {
                     ETag: components["headers"]["ETag"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -23280,6 +23313,7 @@ export interface operations {
             200: {
                 headers: {
                     ETag: components["headers"]["ETag"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -23290,6 +23324,7 @@ export interface operations {
             304: {
                 headers: {
                     ETag: components["headers"]["ETag"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     [name: string]: unknown;
                 };
                 content?: never;

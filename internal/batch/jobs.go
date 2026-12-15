@@ -67,6 +67,7 @@ func (j *jobs) Create(ctx context.Context, p core.Principal, in core.BatchJobCre
 	if err != nil {
 		return nil, false, err
 	}
+	in.Spec.Operation = currentOp(snap, in.Spec.Operation)
 	op, err := checkSpec(snap, in.Spec, j.e.Clock.Now())
 	if err != nil {
 		return nil, false, err
@@ -445,6 +446,13 @@ func checkSpec(snap *core.Snapshot, s core.BatchJobSpec, now time.Time) (core.Op
 		return bad("spec.min_chunk_rows and spec.max_wait_s apply to open jobs only")
 	}
 	return op, nil
+}
+
+// currentOp is the current name of the operation a job names: a former name of a renamed operation is the
+// operation it was renamed to, so a job created with it is stored, checked and run under the current name.
+func currentOp(snap *core.Snapshot, name string) string {
+	cur, _ := snap.CurrentName(core.KindOperation, name)
+	return cur
 }
 
 // registeredOp is checks 2 and 3: the operation is registered and does not say no_batch.

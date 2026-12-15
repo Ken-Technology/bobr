@@ -72,6 +72,9 @@ const (
 	// HeaderThinkingOverride is on every answer of a call whose registry's thinking level replaced a
 	// different level the request asked for: "caller=<the request's level>, registry=<the registry's level>".
 	HeaderThinkingOverride = "X-Bobr-Thinking-Override"
+	// HeaderRenamed is on the answer of a call or a prompt read that named an operation, a model or a prompt by a
+	// former name, one value each: "<kind> <old> is now <new>" (RenamedNote).
+	HeaderRenamed = "X-Bobr-Renamed"
 
 	// Webhook headers.
 	HeaderSignature = "X-Bobr-Signature" // change webhooks: "sha256=" and the hex HMAC-SHA256 of the raw body, when the settings name a webhook_secret_ref
