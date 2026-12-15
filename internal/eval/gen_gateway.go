@@ -72,34 +72,40 @@ func (gatewayGenerator) variant(ctx context.Context, x *Exec, it *Item) (string,
 	return rs.Variant, nil
 }
 
-// ConfigHash is the config hash of the call the item would make. A candidate that does not resolve,
-// such as an unknown variant, answers "": its output is never reused, and Generate reports the error.
-func (g gatewayGenerator) ConfigHash(ctx context.Context, x *Exec, it *Item) (string, error) {
+// resolved answers the config the item's call would run with: the variant it calls, the candidate's override,
+// and the prompt its own settings bind, with the config hash over that prompt. Errors come as the resolver or the
+// prompt read answered them. ConfigHash and describe both read it, so what a run keeps of a side is what its
+// results' config hash covers.
+func (g gatewayGenerator) resolved(ctx context.Context, x *Exec, it *Item) (*core.Resolved, error) {
 	variant, err := g.variant(ctx, x, it)
-	if errors.Is(err, core.ErrNotFound) || errors.Is(err, core.ErrInvalid) {
-		return "", nil
-	}
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	rs, err := resolve(ctx, x, it, variant, it.Candidate.Override)
-	if errors.Is(err, core.ErrNotFound) || errors.Is(err, core.ErrInvalid) {
-		return "", nil
-	}
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	p, err := candidatePrompt(ctx, x, it)
-	if errors.Is(err, core.ErrNotFound) || errors.Is(err, core.ErrInvalid) {
-		return "", nil
-	}
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	if p != nil && rs.Type == core.TypeChat {
 		// The prompt the call fills, which the snapshot may not hold: the hash covers its expanded text.
 		rs.Prompt = p
 		rs.ConfigHash = registry.ConfigHash(rs)
+	}
+	return rs, nil
+}
+
+// ConfigHash is the config hash of the call the item would make. A candidate that does not resolve,
+// such as an unknown variant, answers "": its output is never reused, and Generate reports the error.
+func (g gatewayGenerator) ConfigHash(ctx context.Context, x *Exec, it *Item) (string, error) {
+	rs, err := g.resolved(ctx, x, it)
+	if errors.Is(err, core.ErrNotFound) || errors.Is(err, core.ErrInvalid) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
 	}
 	return rs.ConfigHash, nil
 }
