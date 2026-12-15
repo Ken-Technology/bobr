@@ -95,6 +95,8 @@ var routes = []struct{ method, path, role string }{
 	{"POST", "/admin/v1/budget-preview", "read"},
 	{"GET", "/admin/v1/budget-check", "call"},
 	{"GET", "/admin/v1/budget-alerts", "read"},
+	{"GET", "/admin/v1/quotas", "read"},
+	{"PUT", "/admin/v1/quotas", "admin"},
 	{"GET", "/admin/v1/capacity", "read"},
 	{"POST", "/admin/v1/capacity/reset", "admin"},
 	{"POST", "/admin/v1/capacity/release", "admin"},
@@ -365,6 +367,8 @@ var coreSchemas = map[string]any{
 	"BudgetSpec":          core.BudgetSpec{},
 	"BudgetExemption":     core.BudgetExemption{},
 	"BudgetSwitch":        core.BudgetSwitch{},
+	"Quota":               core.Quota{},
+	"QuotaRequest":        core.QuotaRequest{},
 	"BudgetBucket":        core.BudgetBucket{},
 	"BudgetStatus":        core.BudgetStatus{},
 	"BudgetBounds":        core.BudgetBounds{},
@@ -895,7 +899,7 @@ func TestOpenAPIDryRun(t *testing.T) {
 	// batches (revoke many, set the role of many), secret put and delete, and the vendor key rotate.
 	// The catalog's: sync, the source write, import, review accept and reject, family move and revert.
 	// The cache's: purge and calibrate.
-	// The budgets': recount, capacity reset, hold release, bills import.
+	// The budgets': recount, capacity reset, hold release, bills import, the quotas put.
 	// The A/B workstream's: experiment start, ramp, stop, conclude and replay, variant add, set and remove.
 	// The prompts': label put and delete, push, and the operation prompt bind.
 	// The tenancy's: the tenant key put, patch and delete, the pick put and delete.
@@ -903,8 +907,8 @@ func TestOpenAPIDryRun(t *testing.T) {
 	// The evals': dataset put and delete, cases put and delete, cases from calls, dataset revert.
 	// The observability workstream's: the trace delete, cases from traces.
 	// The upstream workstream's: models added from a vendor's list (its note is optional, but the header is listed).
-	if audited != 54 {
-		t.Errorf("%d routes take %s, want 54", audited, core.HeaderReason)
+	if audited != 55 {
+		t.Errorf("%d routes take %s, want 55", audited, core.HeaderReason)
 	}
 	for _, key := range []string{"POST /admin/v1/projects", "POST /v1/ledger/calls", "POST /admin/v1/ledger/import",
 		"POST /admin/v1/budgets/{name}/recount"} {
