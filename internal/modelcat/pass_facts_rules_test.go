@@ -422,3 +422,117 @@ func TestFactsPriceKey(t *testing.T) {
 		}
 	}
 }
+
+// Under auto, a price whose automatic write was undone never comes back: the same price fetched again writes
+// nothing and stores nothing, and the item stays undone.
+func TestFactsPriceUndoneStaysUndone(t *testing.T) {
+	e := factsEnv(t) // auto
+	ctx := context.Background()
+	factsPut(t, e, core.KindModel, "swift-3", factsSwift3(factsCatalogPrice))
+	factsFile(t, e, "demo-v4.yaml")
+	factsRunOK(t, e)
+	items := factsItems(t, e)
+	if len(items) != 1 || items[0].State != core.InboxAutoApplied {
+		t.Fatalf("items %+v, want one applied automatically", items)
+	}
+	// The undo, as the inbox carries it out: the model back at its old price, the item undone.
+	factsPut(t, e, core.KindModel, "swift-3", factsSwift3(factsCatalogPrice))
+	if _, err := e.st.MoveInboxItems(ctx, core.InboxMove{Project: "demo", Keys: []string{items[0].ID},
+		From: []string{core.InboxAutoApplied}, To: core.InboxUndone, By: "ana@example.com"}); err != nil {
+		t.Fatal(err)
+	}
+	_, undoneAt := factsModel(t, e, "swift-3")
+	factsAgain(t, e, "demo-v4.yaml", 1)
+	if m, v := factsModel(t, e, "swift-3"); v != undoneAt || m.Price.Input != 3 {
+		t.Errorf("swift-3 version %d at input %v, want version %d at 3: an undone price is never applied again", v, m.Price.Input, undoneAt)
+	}
+	if items := factsItems(t, e); len(items) != 1 || items[0].State != core.InboxUndone {
+		t.Errorf("items %+v, want the one, still undone", items)
+	}
+}
+
+// Setting the rule to auto does not apply a price already waiting in the inbox: the item stays open and the model
+// keeps its price until a person applies it.
+func TestFactsPriceAutoLeavesWaiting(t *testing.T) {
+	e := factsEnv(t)
+	factsRule(t, e, "ask")
+	factsPut(t, e, core.KindModel, "swift-3", factsSwift3(factsCatalogPrice))
+	factsFile(t, e, "demo-v4.yaml")
+	factsRunOK(t, e)
+	factsRule(t, e, "auto")
+	factsAgain(t, e, "demo-v4.yaml", 1)
+	if m, v := factsModel(t, e, "swift-3"); v != 1 || m.Price.Input != 3 {
+		t.Errorf("swift-3 version %d at input %v, want version 1 at 3: a waiting price is applied by a person", v, m.Price.Input)
+	}
+	if items := factsItems(t, e); len(items) != 1 || items[0].State != core.InboxOpen {
+		t.Errorf("items %+v, want the one, still open", items)
+	}
+}
+
+// A carried price under ask is not written: its item waits with Apply price and Dismiss, holds the carried price
+// before and the catalog's after, and says a catalog now lists the price.
+func TestFactsPriceCarriedAsk(t *testing.T) {
+	e := factsEnv(t)
+	factsRule(t, e, "ask")
+	factsPut(t, e, core.KindModel, "carried-3", factsSwift3(`{"input":3,"output":12,"source":"carried"}`))
+	factsFile(t, e, "demo-v4.yaml")
+	factsRunOK(t, e)
+	if m, v := factsModel(t, e, "carried-3"); v != 1 || m.Price.Input != 3 || m.Price.Source != "carried" {
+		t.Fatalf("carried-3 version %d at %+v, want version 1, still carried at 3", v, m.Price)
+	}
+	items := factsItems(t, e)
+	if len(items) != 1 {
+		t.Fatalf("items %+v, want one", items)
+	}
+	it := items[0]
+	if it.State != core.InboxOpen || it.SetByHand || !slices.Equal(it.Actions, []string{core.InboxActApplyPrice, core.InboxActDismiss}) ||
+		it.PriceBefore == nil || it.PriceBefore.Source != "carried" ||
+		it.PriceAfter == nil || it.PriceAfter.Input != 2.4 || it.PriceAfter.Source != "catalog" || it.PriceAfter.SourceURL != factsSourceURL ||
+		it.PriceAfter.AsOf == "" || it.CreatedAt.IsZero() ||
+		it.Title != "A catalog now lists the price of carried-3 at fake-a: input $3 -> $2.4 per million tokens." {
+		t.Errorf("item %+v", it)
+	}
+}
+
+// The price rule leaves the limits as they were: under ask and under ignore, a model with a catalog price still
+// takes the catalog's new context window in a write of its own, its price unchanged and no notice sent. A vendor
+// whose catalog prices are manual asks nothing, even about a price a person set.
+func TestFactsPriceRuleKeepsLimits(t *testing.T) {
+	for _, c := range []struct {
+		rule  string
+		items int
+	}{{"ask", 1}, {"ignore", 0}} {
+		t.Run(c.rule, func(t *testing.T) {
+			e := factsEnv(t)
+			factsRule(t, e, c.rule)
+			factsPut(t, e, core.KindModel, "swift-3", factsSwift3(factsCatalogPrice))
+			factsPut(t, e, core.KindModel, "hand-m3", `{"catalog":"acme/swift-3","types":["chat"],`+
+				`"capabilities":{"context_window":128000,"max_output_tokens":8192},"price":{"input":3.5,"output":12},`+
+				`"route":[{"vendors":[{"vendor":"fake-m","vendor_model":"swift-3"}]}]}`)
+			factsRunOK(t, e) // demo-v3: the offers are created
+			v4 := string(demoFile(t, "demo-v4.yaml"))
+			factsWriteFile(t, e, []byte(strings.ReplaceAll(v4, "context_window: 128000", "context_window: 200000")))
+			factsRunOK(t, e)
+
+			m, v := factsModel(t, e, "swift-3")
+			if v != 2 || m.Capabilities.ContextWindow != 200000 || m.Price.Input != 3 || m.Route[0].Vendors[0].Price != nil {
+				t.Errorf("swift-3 version %d: %+v, want the context window at 200000 and the price at 3", v, m)
+			}
+			if m, v := factsModel(t, e, "hand-m3"); v != 1 || m.Capabilities.ContextWindow != 128000 {
+				t.Errorf("hand-m3 version %d with limits %+v, want version 1 at 128000", v, m.Capabilities)
+			}
+			items := factsItems(t, e)
+			if len(items) != c.items {
+				t.Errorf("items %+v, want %d", items, c.items)
+			}
+			for _, it := range items {
+				if it.Model != "swift-3" || it.Vendor != "fake-a" || it.State != core.InboxOpen {
+					t.Errorf("item %+v, want swift-3 at fake-a, open", it)
+				}
+			}
+			if n := factsNotices(t, e, "price.changed"); len(n) != 0 {
+				t.Errorf("notices %+v, want none", n)
+			}
+		})
+	}
+}
