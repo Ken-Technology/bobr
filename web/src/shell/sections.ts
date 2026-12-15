@@ -57,6 +57,7 @@ export const SECTIONS: Section[] = [
     key: 'evals', label: 'Evals', icon: 'eval',
     tabs: [
       { path: 'evals', label: 'Runs' },
+      { path: 'suites', label: 'Suites' },
       { path: 'judges', label: 'Judges' },
       { path: 'labels', label: 'Labels' },
       { path: 'datasets', label: 'Datasets' },
