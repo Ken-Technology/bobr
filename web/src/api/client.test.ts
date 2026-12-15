@@ -105,4 +105,26 @@ describe('api client', () => {
     await expect(api.get('/admin/v1/status')).rejects.toBeInstanceOf(ApiError);
     expect(fn).toHaveBeenCalledTimes(1);
   });
+
+  it('puts query on the address of a write, beside dry_run', async () => {
+    const seen = record(200, {});
+    await api.send('DELETE', '/admin/v1/objects/model/small-1', undefined, { reason: 'gone', query: { expected_version: 4, skip: undefined }, dryRun: true });
+    expect(seen[0].query.toString()).toBe('expected_version=4&dry_run=true');
+    expect(seen[0].body).toBeUndefined();
+  });
+
+  it('keeps the checks of a refused write on the ApiError, and only a list of them', async () => {
+    const checks = [
+      { name: 'eval gate of support.reply', ok: false, message: 'Scored 0.71, under 0.80.' },
+      { name: 'eval gate of support.classify', ok: true, advisory: true },
+    ];
+    record(409, { error: { code: 'check_failed', message: 'A check failed.', checks } });
+    const e = (await api.send('PUT', '/admin/v1/objects/operation/support.reply', { spec: {} }).catch((x: unknown) => x)) as ApiError;
+    expect(e).toBeInstanceOf(ApiError);
+    expect(e.code).toBe('check_failed');
+    expect(e.checks).toEqual(checks);
+    record(409, { error: { code: 'conflict', message: 'it changed', checks: 'not a list' } });
+    const f = (await api.get('/admin/v1/objects/model/small-1').catch((x: unknown) => x)) as ApiError;
+    expect(f.checks).toBeUndefined();
+  });
 });

@@ -14,6 +14,7 @@ import {
   useEffect,
   useId,
   useRef,
+  useState,
 } from 'react';
 import { ApiError } from '../api/client';
 import { Icon, type IconName, Mark } from './Icon';
@@ -28,10 +29,14 @@ type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement>;
 
 const VARIANT = { primary: 'pri', outline: 'out', ghost: 'gh' } as const;
 
-export function Button({ variant = 'outline', size = 'md', icon, className, type = 'button', children, ...rest }:
-  { variant?: 'primary' | 'outline' | 'ghost'; size?: 'md' | 'sm' | 'xs'; icon?: IconName } & ButtonProps) {
+// Button is the app's button. held holds it while another button of its form waits for the server
+// (Cancel while Save runs): it is aria-disabled, not disabled, so it keeps the focus, and a press, a
+// click or Enter in a field of its form, does nothing. It does not lift disabled.
+export function Button({ variant = 'outline', size = 'md', icon, className, type = 'button', held, onClick, children, ...rest }:
+  { variant?: 'primary' | 'outline' | 'ghost'; size?: 'md' | 'sm' | 'xs'; icon?: IconName; held?: boolean } & ButtonProps) {
   return (
-    <button {...rest} type={type} className={cx('btn', VARIANT[variant], size !== 'md' && size, className)}>
+    <button {...rest} type={type} className={cx('btn', VARIANT[variant], size !== 'md' && size, className)}
+      aria-disabled={held || rest['aria-disabled']} onClick={held ? (e) => e.preventDefault() : onClick}>
       {icon && <Icon name={icon} size={size === 'xs' ? 12 : 14} />}
       {children}
     </button>
@@ -152,31 +157,130 @@ export function PageHeader({ icon, title, crumbs, tabs, actions, className, ...r
   );
 }
 
+// inertOutside makes everything outside el inert (no focus, no clicks, hidden from screen readers):
+// each sibling of el and of every element above it, and what the page adds next to them while el is
+// open (a list that loads behind the drawer). It returns the undo, which touches only what it set. A
+// dialog opened later is drawn after it in the body, which is not watched, so it stays usable.
+function inertOutside(el: HTMLElement): () => void {
+  const set: Element[] = [];
+  const path = new Set<Element>();
+  const mark = (x: Element) => {
+    if (path.has(x) || x.hasAttribute('inert')) return;
+    x.setAttribute('inert', '');
+    set.push(x);
+  };
+  const added = new MutationObserver((records) => {
+    for (const r of records) for (const n of r.addedNodes) if (n instanceof Element) mark(n);
+  });
+  for (let node: HTMLElement | null = el; node && node !== document.body; node = node.parentElement) {
+    path.add(node);
+    const parent: HTMLElement | null = node.parentElement;
+    for (const sib of Array.from(parent?.children ?? [])) if (sib !== node) mark(sib);
+    if (parent && parent !== document.body) added.observe(parent, { childList: true });
+  }
+  return () => {
+    added.disconnect();
+    set.forEach((x) => x.removeAttribute('inert'));
+  };
+}
+
+const FIELD = 'input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), [role="switch"]:not(:disabled)';
+
+// closedPanel is the modal panel that closed last and what had opened it. A modal panel drawn in its
+// place in the same update (a "Loading" panel that becomes the form) was opened from inside it, so it
+// takes over that opener: closing the form gives the focus back to the Edit button, not to a title gone.
+let closedPanel: { root: HTMLElement; opener: Element | null } | null = null;
+
+// openPanels holds the panels drawn now, modal or not, by the order they were first drawn in (panelSeq).
+// Escape closes only the newest, the one on top: a panel opened from another (a drawer from a drawer such
+// as the model form's New vendor, "Add trace to dataset" beside a span's panel) closes alone. A panel
+// drawn inside another in the same update is drawn after it, so it is the newer one.
+let panelSeq = 0;
+const openPanels: number[] = [];
+
 // Panel floats over the page; Escape and its close button call onClose. Full screen on a phone.
-export function Panel({ title, onClose, actions, children, className, ...rest }: {
+// size wide (about 760px) fits a table or a step-by-step flow; md (default) fits a plain form. With
+// panels open over each other, Escape closes only the one opened last. An Escape a control inside
+// already used (preventDefault), such as one that closes a list, leaves it open.
+// modal makes it the drawer a create or edit form opens in (ObjectEditor's always is): a dialog over a
+// scrim, with the page behind it inert, so Tab and clicks stay inside; on a phone it covers the tab bar
+// too. Focus moves in on open, to the first field or, with initialFocus "title", to the title, and goes
+// back to what opened it on close; a modal panel drawn in place of one that just closed (a loading panel
+// that becomes the form) gives it back to what opened that one. A press on the scrim calls onClose.
+// Without modal it is a side panel beside a page that stays usable, such as a call's or a span's details.
+export function Panel({ title, onClose, actions, size = 'md', modal, initialFocus = 'field', children, className, ...rest }: {
   title: ReactNode;
   onClose(): void;
   actions?: ReactNode;
+  size?: 'md' | 'wide';
+  modal?: boolean;
+  initialFocus?: 'field' | 'title';
   children: ReactNode;
 } & Omit<HTMLAttributes<HTMLElement>, 'title'>) {
   const close = useRef(onClose);
   close.current = onClose;
+  const root = useRef<HTMLDivElement>(null);
+  const [opener] = useState(() => document.activeElement);
+  const openedBy = useRef<Element | null | undefined>(undefined);
+  const [seq] = useState(() => ++panelSeq);
   useEffect(() => {
+    openPanels.push(seq);
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') close.current();
+      if (e.key === 'Escape' && !e.defaultPrevented && Math.max(...openPanels) === seq) close.current();
     };
     document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, []);
-  return (
-    <aside {...rest} className={cx('panel', className)} aria-label={typeof title === 'string' ? title : undefined}>
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      openPanels.splice(openPanels.indexOf(seq), 1);
+    };
+  }, [seq]);
+  useEffect(() => {
+    const el = root.current;
+    if (!modal || !el) return;
+    if (openedBy.current === undefined) {
+      const replaced = closedPanel && opener && closedPanel.root.contains(opener) ? closedPanel : null;
+      openedBy.current = replaced ? replaced.opener : opener;
+    }
+    const undo = inertOutside(el);
+    const panel = el.querySelector<HTMLElement>('.panel')!;
+    if (!panel.contains(document.activeElement)) {
+      const t = panel.querySelector<HTMLElement>('.ph-t')!;
+      const field = initialFocus === 'field' ? panel.querySelector<HTMLElement>(`.pbody :is(${FIELD})`) : null;
+      (field ?? t).focus();
+    }
+    return () => {
+      const by = openedBy.current ?? null;
+      closedPanel = { root: el, opener: by };
+      undo();
+      if (by instanceof HTMLElement && by.isConnected) by.focus();
+    };
+    // initialFocus counts on open only.
+  }, [modal, opener]);
+  const label = typeof title === 'string' ? title : undefined;
+  const body = (
+    <>
       <div className="ph">
-        <div className="ph-t">{title}</div>
+        <div className="ph-t" tabIndex={modal ? -1 : undefined}>{title}</div>
         {actions}
         <IconButton icon="x" label="Close" onClick={() => close.current()} />
       </div>
       <div className="pbody">{children}</div>
-    </aside>
+    </>
+  );
+  if (!modal) {
+    return <aside {...rest} className={cx('panel', size === 'wide' && 'wide', className)} aria-label={label}>{body}</aside>;
+  }
+  return (
+    <div ref={root} className="panel-modal">
+      <div className="panel-scrim" onMouseDown={(e) => {
+        e.preventDefault();
+        close.current();
+      }} />
+      <div {...rest} role="dialog" aria-modal="true" aria-label={rest['aria-labelledby'] ? undefined : label}
+        className={cx('panel', 'modal', size === 'wide' && 'wide', className)}>
+        {body}
+      </div>
+    </div>
   );
 }
 

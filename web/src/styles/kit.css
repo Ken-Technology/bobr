@@ -50,7 +50,8 @@
 .btn.pri:hover{background:var(--fill-hover)}
 .btn.gh{background:transparent;color:var(--muted)}
 .btn.gh:hover{background:var(--hover);color:var(--text)}
-.btn:disabled{opacity:.5;cursor:default}
+/* aria-disabled: a button that waits for the server, or one held while another does; it keeps the focus, which a disabled one drops */
+.btn:disabled,.btn[aria-disabled="true"]{opacity:.5;cursor:default}
 .ibtn{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border:0;border-radius:7px;background:transparent;color:var(--muted);flex:none}
 .ibtn:hover{background:var(--hover);color:var(--text)}
 .link{color:var(--violet);font-weight:500;font-size:13px}
@@ -82,6 +83,19 @@
 textarea.input{height:auto;padding:8px 10px;line-height:1.5}
 .input:focus{box-shadow:inset 0 0 0 1px var(--text-2)}
 .panel{position:absolute;top:10px;right:10px;bottom:10px;width:452px;max-width:calc(100% - 20px);background:var(--surface);border-radius:16px;box-shadow:var(--sh-panel);display:flex;flex-direction:column;z-index:10;overflow:hidden;animation:pin 280ms var(--ease) backwards}
+.panel.wide{width:760px}
+/* a modal panel (Panel modal): its scrim dims the whole app, the sidebar too, which is inert behind it;
+   the wrapper takes no box */
+.panel-modal{display:contents}
+.panel-scrim{position:fixed;inset:0;z-index:9;background:rgba(20,18,16,.24);animation:pfade 200ms var(--ease) backwards}
+@keyframes pfade{from{opacity:0}to{opacity:1}}
+.dark .panel-scrim{background:rgba(0,0,0,.35)}
+/* a drawer (Panel modal) never scrolls as a box: its body does. overflow:hidden would still let a script or the
+   browser scroll it (scrollIntoView of a field near the end, a focus), which slides the header out of view and
+   leaves a blank band under the footer; clip does not */
+.panel.modal{overflow:clip}
+.ph-t:focus-visible{border-radius:4px;outline-offset:2px}
+.ph-t:focus:not(:focus-visible){outline:none}
 .dark .panel{background:#221d19}
 @keyframes pin{from{opacity:0;transform:translateX(32px)}to{opacity:1;transform:none}}
 .ph{display:flex;align-items:center;gap:10px;height:52px;padding:0 10px 0 18px;border-bottom:1px solid var(--line);flex:none}
@@ -101,7 +115,10 @@ textarea.input{height:auto;padding:8px 10px;line-height:1.5}
   .hdr .crumb.back{display:inline-flex;align-items:center;gap:2px;height:30px;margin-left:-4px}
   .hdr .crumb.back svg{transform:rotate(180deg)}
   .content{padding:18px 16px 32px}
-  .panel{top:0;right:0;bottom:0;left:0;width:auto;max-width:none;border-radius:12px}
+  .panel,.panel.wide{top:0;right:0;bottom:0;left:0;width:auto;max-width:none;border-radius:12px}
+  /* a modal panel covers the whole screen, the tab bar too */
+  .panel.modal{position:fixed;z-index:50;border-radius:0}
+  .panel-scrim{display:none}
   .tabbar{display:flex;flex:none;height:calc(60px + env(safe-area-inset-bottom));padding:4px 6px env(safe-area-inset-bottom)}
   .tabbar a,.tabbar button{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;border:0;background:transparent;color:var(--muted);font-size:11px;font-weight:500;border-radius:10px}
   .tabbar .on{color:var(--text)}
