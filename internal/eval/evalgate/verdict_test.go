@@ -59,8 +59,8 @@ func TestVerdictsPassAgainstBaseline(t *testing.T) {
 		t.Errorf("candidate verdict %+v", c)
 	}
 	for _, v := range vs {
-		if v.Sentence != "" {
-			t.Errorf("%s: sentence %q, want none yet", v.Candidate, v.Sentence)
+		if v.Sentence != evalgate.Sentence(v) || v.Sentence == "" {
+			t.Errorf("%s: sentence %q, want its Sentence", v.Candidate, v.Sentence)
 		}
 	}
 }

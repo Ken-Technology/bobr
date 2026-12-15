@@ -1,0 +1,138 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package evalgate_test
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/eval/evalgate"
+)
+
+// lone is baseRun with only its baseline, and min as the suite's gate.min.
+func lone(min *float64) *core.EvalRun {
+	r := baseRun()
+	r.Candidates = r.Candidates[:1]
+	r.Summary = &core.RunSummary{Candidates: r.Summary.Candidates[:1]}
+	r.Specs.Suite.Gate.Min = min
+	return r
+}
+
+// TestSentencesOfRuns: Verdicts words each verdict of a run as its sentence.
+func TestSentencesOfRuns(t *testing.T) {
+	regress := baseRun()
+	regress.Summary = summary(regressing, regressing)
+	few := baseRun()
+	n := passing
+	n.n = 4
+	few.Summary = summary(n, n)
+	wide := baseRun()
+	w := nums{score: 0.9, lo: 0.6, hi: 1, d: -0.10, dlo: -0.30, dhi: 0.10, n: 6}
+	wide.Summary = summary(w, w)
+	cheaper := baseRun()
+	cheaper.Summary.Candidates[1].GenCostPerItemUSD = 0.000092
+	pricier := baseRun()
+	pricier.Summary.Candidates[1].GenCostPerItemUSD = 0.00012
+	even := baseRun()
+	even.Summary.Candidates[1].GenCostPerItemUSD = 0.0001006 // 0.6% more: under 1%, left out
+	noMin := baseRun()
+	noMin.Specs.Suite.Gate.Min = nil
+	for _, tc := range []struct {
+		name string
+		run  *core.EvalRun
+		i    int
+		want string
+	}{
+		{"baseline against min", baseRun(), 0, "variant:default passed: its score 1.000 [0.610, 1.000] clears the suite's min 0.500."},
+		{"passed", baseRun(), 1, "model:small-2 passed: as good as variant:default (1.000 vs 1.000, +0.000; a drop of at most 0.050 is allowed)."},
+		{"failed", regress, 1, "model:small-2 failed: 0.667 worse than variant:default (0.333 vs 1.000; a drop of at most 0.050 is allowed)."},
+		{"too few", few, 1, "model:small-2 is undecided: only 4 cases were scored by both sides; the gate needs 6."},
+		{"interval", wide, 1, "model:small-2 is undecided: the difference -0.100 [-0.300, +0.100] on 6 cases could still be a drop of more than 0.050; about 90 more cases would settle it."},
+		{"cheaper", cheaper, 1, "model:small-2 passed: as good as variant:default (1.000 vs 1.000, +0.000; a drop of at most 0.050 is allowed). It costs 8% less per item."},
+		{"pricier", pricier, 1, "model:small-2 passed: as good as variant:default (1.000 vs 1.000, +0.000; a drop of at most 0.050 is allowed). It costs 20% more per item."},
+		{"under 1%", even, 1, "model:small-2 passed: as good as variant:default (1.000 vs 1.000, +0.000; a drop of at most 0.050 is allowed)."},
+		{"lone, no min", lone(nil), 0, "variant:default has no result: the run has no other candidate and the suite sets no min."},
+		{"lone, min 0.8", lone(p(0.8)), 0, "variant:default is undecided: its score 1.000 [0.610, 1.000] could still be below the suite's min 0.800."},
+		{"baseline, no min", noMin, 0, "variant:default is the baseline the other candidates are compared with."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			v := verdicts(t, nil, tc.run)[tc.i]
+			if v.Sentence != tc.want {
+				t.Errorf("sentence %q, want %q", v.Sentence, tc.want)
+			}
+			if got := evalgate.Sentence(v); got != v.Sentence {
+				t.Errorf("Sentence %q, the verdict's %q", got, v.Sentence)
+			}
+		})
+	}
+
+	running := baseRun()
+	running.Status = core.RunRunning
+	for _, v := range verdicts(t, nil, running) {
+		if !strings.HasSuffix(v.Sentence, " is undecided: the run is still running.") {
+			t.Errorf("running: %q", v.Sentence)
+		}
+	}
+	cheaper.Summary.Candidates[1].Generated = 0
+	if s := verdicts(t, nil, cheaper)[1].Sentence; strings.Contains(s, "costs") {
+		t.Errorf("nothing generated: %q", s)
+	}
+}
+
+func TestSentenceWordings(t *testing.T) {
+	until := time.Date(2026, 11, 27, 0, 0, 0, 0, time.UTC)
+	blocked := func(against string, r core.VerdictReason) core.RunVerdict {
+		r.Effect = core.EffectBlocks
+		return core.RunVerdict{Candidate: "variant:concise", Against: against, Baseline: "stable",
+			Result: core.RunResultUndecided, Reasons: []core.VerdictReason{r}}
+	}
+	share, two, ten := 0.1, 2, 10
+	for _, tc := range []struct {
+		v    core.RunVerdict
+		want string
+	}{
+		{blocked("baseline", core.VerdictReason{Code: core.ReasonRunPausedDailyCap, Until: &until}), "the run is paused by the daily test cap until 2026-11-27 00:00 UTC."},
+		{blocked("baseline", core.VerdictReason{Code: core.ReasonRunPaused, Text: "the run is paused"}), "the run is paused."},
+		{blocked("baseline", core.VerdictReason{Code: core.ReasonRunCapReached}), "the run reached its spending cap before it finished."},
+		{blocked("baseline", core.VerdictReason{Code: core.ReasonRunStopped, Why: "person"}), "the run was stopped (person)."},
+		{blocked("baseline", core.VerdictReason{Code: core.ReasonRunStopped}), "the run was stopped."},
+		{blocked("baseline", core.VerdictReason{Code: core.ReasonRunFailed, Text: "the run failed"}), "the run failed."},
+		{blocked("baseline", core.VerdictReason{Code: core.ReasonRunStatus, Why: "queued", Text: "the run is queued"}), "the run is queued."},
+		{blocked("baseline", core.VerdictReason{Code: core.ReasonImportedRun}), "the run is imported, and imported scores never decide a result."},
+		{blocked("baseline", core.VerdictReason{Code: core.ReasonBaselineImported, Candidate: "recorded:r1/x"}), "the baseline recorded:r1/x is an imported run, and imported scores never decide a result."},
+		{blocked("baseline", core.VerdictReason{Code: core.ReasonWrongSplit, Split: "dev", WantSplit: "holdout"}), "the run is on the dev split, and the result reads the holdout split."},
+		{blocked("baseline", core.VerdictReason{Code: core.ReasonNoSuite}), "the run has no suite, so there are no checks to read."},
+		{blocked("baseline", core.VerdictReason{Code: core.ReasonNoScoreCounts}), "no score counts: no judge is trusted yet and the suite has no code check."},
+		{blocked("baseline", core.VerdictReason{Code: core.ReasonNoSummary}), "the run has no numbers yet."},
+		{blocked("baseline", core.VerdictReason{Code: core.ReasonGraderErrors, Candidate: "stable", Count: &two, Of: &ten, Limit: &share}), "the checks could not score 2 of 10 items of stable, more than the 10% allowed."},
+		{blocked("baseline", core.VerdictReason{Code: core.ReasonGenerationErrors, Candidate: "stable", Count: &two, Of: &ten, Limit: &share}), "stable failed to answer 2 of 10 items, more than the 10% allowed."},
+		{blocked("baseline", core.VerdictReason{Code: core.ReasonGenerationErrors, Candidate: "stable", Count: &two, Of: &ten, Limit: p(0.125)}), "stable failed to answer 2 of 10 items, more than the 12.5% allowed."},
+		{blocked("min", core.VerdictReason{Code: core.ReasonTooFewCases, Count: &two, Limit: p(20)}), "only 2 cases were scored; the gate needs 20."},
+	} {
+		if got := evalgate.Sentence(tc.v); got != "variant:concise is undecided: "+tc.want {
+			t.Errorf("%s: %q, want %q", tc.v.Reasons[0].Code, got, "variant:concise is undecided: "+tc.want)
+		}
+	}
+
+	failed := func(r core.VerdictReason) core.RunVerdict {
+		r.Effect = core.EffectFails
+		return core.RunVerdict{Candidate: "variant:concise", Against: core.AgainstBaseline, Baseline: "stable", Result: core.RunResultFailed,
+			Score: p(0.41), Low: p(0.30), High: p(0.48), Min: p(0.5), Reasons: []core.VerdictReason{r}}
+	}
+	for _, tc := range []struct {
+		v    core.RunVerdict
+		want string
+	}{
+		{failed(core.VerdictReason{Code: core.ReasonScoreVsMin, Value: p(0.41), Limit: p(0.5)}), "its score 0.410 [0.300, 0.480] is below the suite's min 0.500."},
+		{failed(core.VerdictReason{Code: core.ReasonCostOver, Value: p(0.0031), Limit: p(0.002)}), "its cost per item $0.0031 is above the limit $0.002."},
+		{failed(core.VerdictReason{Code: core.ReasonLatencyOver, Value: p(800), Limit: p(500)}), "its p95 latency 800 ms is above the limit 500 ms."},
+		{failed(core.VerdictReason{Code: core.ReasonLimitsNotMeasured}), "it did not clear the suite's bar."},
+	} {
+		if got := evalgate.Sentence(tc.v); got != "variant:concise failed: "+tc.want {
+			t.Errorf("%s: %q, want %q", tc.v.Reasons[0].Code, got, "variant:concise failed: "+tc.want)
+		}
+	}
+}
