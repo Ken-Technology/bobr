@@ -262,3 +262,138 @@ func TestCallsFilterFormerNames(t *testing.T) {
 		t.Fatalf("model large-1: %s", got)
 	}
 }
+
+// The call list's vendor and group filters follow former names, each on its own: rows on two vendors and two
+// groups, where fake-b and help are former names of fake-a and support.
+func TestCallsFilterFormerVendorAndGroup(t *testing.T) {
+	ctx := context.Background()
+	st, _ := countStore(t, `{"limit":1}`)
+	now := time.Now().UTC()
+	onB := countRow("fake-b", "", 1, now)
+	onHelp := countRow("fake-a", "", 2, now.Add(time.Second))
+	onHelp.Group = "help"
+	if _, err := st.InsertCalls(ctx, []core.CallRow{countRow("fake-a", "", 4, now.Add(2*time.Second)), onB, onHelp}); err != nil {
+		t.Fatal(err)
+	}
+	former := core.FormerNames{core.KindVendor: {"fake-b": "fake-a"}, core.KindGroup: {"help": "support"}}
+	count := func(f core.CallFilter) int {
+		t.Helper()
+		rows, _, err := st.ListCalls(ctx, "demo", f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(rows)
+	}
+	for _, c := range []struct {
+		name string
+		f    core.CallFilter
+		want int
+	}{
+		{"vendor fake-a, no former names", core.CallFilter{Vendor: "fake-a"}, 2},
+		{"vendor fake-a", core.CallFilter{Vendor: "fake-a", FormerNames: former}, 3},
+		{"vendor fake-b, a former name", core.CallFilter{Vendor: "fake-b", FormerNames: former}, 1},
+		{"group support, no former names", core.CallFilter{Group: "support"}, 2},
+		{"group support", core.CallFilter{Group: "support", FormerNames: former}, 3},
+		{"group help, a former name", core.CallFilter{Group: "help", FormerNames: former}, 1},
+	} {
+		if got := count(c.f); got != c.want {
+			t.Errorf("%s: %d rows, want %d", c.name, got, c.want)
+		}
+	}
+}
+
+// A budget that gains former_names, as a rename will write them, is a new definition: its recount counts the rows
+// written under the former name, and the old definition keeps its own count.
+func TestBudgetGainsFormerNames(t *testing.T) {
+	ctx := context.Background()
+	st, _ := countStore(t, `{"limit":1}`)
+	putRenamed(t, st)
+	now := time.Now().UTC()
+	if _, err := st.InsertCalls(ctx, []core.CallRow{formerRow("small-1", "support.reply", 1, now), formerRow("small-2", "support.reply", 2, now)}); err != nil {
+		t.Fatal(err)
+	}
+	before := explainPut(t, st, "demo", "small", `{"match":{"model":["small-2"]},"split_by":["model"],"limit":100}`)
+	if err := st.Recount(ctx, "demo", "small", before, now); err != nil {
+		t.Fatal(err)
+	}
+	if r := explainRead(t, st, "small", before, now); math.Abs(r.LedgerBuckets["model=small-2"]-2) > 1e-9 || len(r.LedgerBuckets) != 1 {
+		t.Fatalf("before the rename: %v, want model=small-2 2", r.LedgerBuckets)
+	}
+	after := explainPut(t, st, "demo", "small", `{"match":{"model":["small-2"]},"split_by":["model"],"former_names":{"model":{"small-1":"small-2"}},"limit":100}`)
+	if after.CountHash() == before.CountHash() {
+		t.Fatal("gaining former_names kept the count definition")
+	}
+	if err := st.Recount(ctx, "demo", "small", after, now); err != nil {
+		t.Fatal(err)
+	}
+	if r := explainRead(t, st, "small", after, now); math.Abs(r.LedgerBuckets["model=small-2"]-3) > 1e-9 || len(r.LedgerBuckets) != 1 {
+		t.Fatalf("after the rename: %v, want model=small-2 3", r.LedgerBuckets)
+	}
+	if r := explainRead(t, st, "small", before, now); math.Abs(r.Ledger-2) > 1e-9 {
+		t.Fatalf("the old definition reads %g, want 2", r.Ledger)
+	}
+	defs, err := st.BudgetDefs(ctx, "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	hashes := map[string]bool{}
+	for _, d := range defs {
+		hashes[d.DefHash] = true
+	}
+	if !hashes[before.CountHash()] || !hashes[after.CountHash()] {
+		t.Fatalf("defs %+v, want both definitions of small", defs)
+	}
+}
+
+// What must not change: a spec with no former_names prints the SQL it printed before (no mapping, the match as
+// written); former names of one field leave another field's buckets alone; and spend by a kind with no former
+// names keeps each name's row even when other kinds have some.
+func TestFormerNamesLeaveTheRestAlone(t *testing.T) {
+	ctx := context.Background()
+	st, _ := countStore(t, `{"limit":1}`)
+	putRenamed(t, st)
+	now := time.Now().UTC()
+	if _, err := st.InsertCalls(ctx, []core.CallRow{
+		formerRow("small-1", "support.reply", 1, now), formerRow("small-2", "support.answer", 2, now), countRow("fake-b", "", 4, now),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	plain := explainPut(t, st, "demo", "plain", `{"match":{"model":["small-2","small-1"]},"split_by":["operation"],"limit":100}`)
+	start, _ := plain.WindowAt(now)
+	_, sql, err := st.LedgerSum(ctx, "demo", plain, start)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(sql, "array_position") || !strings.Contains(sql, "GROUP BY operation") ||
+		!strings.Contains(sql, "model = ANY(ARRAY['small-1', 'small-2']::text[])") {
+		t.Errorf("a spec with no former_names prints other SQL:\n%s", sql)
+	}
+	if err := st.Recount(ctx, "demo", "plain", plain, now); err != nil {
+		t.Fatal(err)
+	}
+	if r := explainRead(t, st, "plain", plain, now); fmt.Sprint(r.LedgerBuckets) != "map[operation=support.answer:2 operation=support.reply:5]" {
+		t.Errorf("plain buckets %v", r.LedgerBuckets)
+	}
+	// Former model names and a split by vendor: the vendor buckets are as written, the model rows merged.
+	byVendor := explainPut(t, st, "demo", "by-vendor", `{"match":{"model":["small-2"]},"split_by":["vendor"],"former_names":{"model":{"small-1":"small-2"}},"limit":100}`)
+	if err := st.Recount(ctx, "demo", "by-vendor", byVendor, now); err != nil {
+		t.Fatal(err)
+	}
+	if r := explainRead(t, st, "by-vendor", byVendor, now); fmt.Sprint(r.LedgerBuckets) != "map[vendor=fake-a:3 vendor=fake-b:4]" {
+		t.Errorf("by-vendor buckets %v", r.LedgerBuckets)
+	}
+	// Spend by model with former operation names only: every model keeps its own row.
+	rows, err := st.Spend(ctx, "demo", core.SpendFilter{By: "model", FormerNames: core.FormerNames{core.KindOperation: {"support.reply": "support.answer"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var keys []string
+	for _, r := range rows {
+		if !r.Total {
+			keys = append(keys, fmt.Sprintf("%s=%g", r.Key, r.CostUSD))
+		}
+	}
+	if got := strings.Join(keys, " "); got != "small-1=5 small-2=2" {
+		t.Errorf("spend by model: %s, want small-1=5 small-2=2", got)
+	}
+}
