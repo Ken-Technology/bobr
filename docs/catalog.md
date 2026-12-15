@@ -175,6 +175,12 @@ A vendor key goes only to that vendor's base URL, the way its calls send it, and
 
 To check every vendor now, run `bobr catalog sync --source vendors`: it lists all of the project's vendors at once.
 
+**New models at a vendor.** After each check of the vendors' lists, an id a vendor lists for the first time gets a `new_model` inbox item, unless a route already sends it at that vendor or it is a newer version of a model in use (that gets a `new_version` item instead). A vendor's first list is its baseline: nothing on it counts as new, so adding a vendor or binding one to the catalog floods nothing. The rule `new_model` (on the settings' `catalog.upstream`, or on the vendor's `upstream`) decides what happens: `ask`, the default, opens the item with Add model; `auto` adds the id as a model built from the catalog (one route entry at that vendor, the catalog's price, else the price the vendor's list gives, else none) and lists it as applied with an undo; `ignore` does nothing. A gateway that lists hundreds of ids is best set to ignore new models on the vendor, so its new ids stay out of the inbox:
+
+```sh
+bobr set vendor fake-c --patch '{"upstream": {"new_model": "ignore"}}' --reason "a gateway lists every model"
+```
+
 ## Upstream rules
 
 This section says what bobr does with each kind of change it finds upstream, and where you set it.
@@ -208,7 +214,7 @@ Which rules the catalog reads today:
 - `price_change`: not yet. Prices follow as [Prices and limits kept current](#prices-and-limits-kept-current) says.
 - `limits_change`: not yet. Limits follow the same way.
 - `new_version`: not yet.
-- `new_model`: not yet.
+- `new_model`: yes, after every check of the vendors' lists: see [Vendor bindings and listings](#vendor-bindings-and-listings).
 
 ## Guards
 
