@@ -124,10 +124,12 @@ const err = (status: number, code: string, message: string) => ({ status, body: 
 const WEEK = 7 * 24 * H;
 
 // inboxRoutes answers the list and dismiss from one store of its own, so each test starts fresh. A dismissed
-// item offers no actions; a restored one gets back the actions it had, as on the server.
+// item offers no actions; a restored one gets back the actions it had, as on the server. One that was
+// dismissed before the store saw it comes back with Open and Dismiss, as the server's derived kinds do.
 export function inboxRoutes(seed?: InboxItem[]): FixtureRoute[] {
   const store = { items: seed ?? inboxItems(new Date()) };
   const kept = new Map<string, InboxItem['actions']>(); // the actions of each dismissed item
+  const OPEN_ACTIONS: InboxItem['actions'] = ['open', 'dismiss'];
   const counts = () => {
     const open = store.items.filter((i) => i.state === 'open');
     const tally = (key: (i: InboxItem) => string) =>
@@ -167,7 +169,7 @@ export function inboxRoutes(seed?: InboxItem[]): FixtureRoute[] {
         const items = ids.map((id) => {
           const it = store.items.find((i) => i.id === id)!;
           if (undo) {
-            Object.assign(it, { state: to, updated_at: now, resolved_by: undefined, actions: kept.get(id) ?? [] });
+            Object.assign(it, { state: to, updated_at: now, resolved_by: undefined, actions: kept.get(id) ?? OPEN_ACTIONS });
           } else {
             kept.set(id, it.actions);
             Object.assign(it, { state: to, updated_at: now, resolved_by: 'ana@example.com', actions: [] });

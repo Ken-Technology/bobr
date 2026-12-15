@@ -208,6 +208,18 @@ describe('inbox', () => {
     expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
   });
 
+  it('lists a restored item under Needs you with its Dismiss back', async () => {
+    const title = "fake-a reports charging 14% more than bobr's price for mid-1 over the last 7 days.";
+    const { user } = renderWithApp({ hash: '#/inbox?state=dismissed', routes: inboxRoutes() });
+    await screen.findByText(title);
+    await user.click(within(rowOf(title)).getByRole('button', { name: 'Restore' }));
+    expect(await screen.findByText('1 restored.')).toBeTruthy();
+    location.hash = '#/inbox';
+    await screen.findByText('13 things need a decision, newest first. Nothing changes until you pick an action.');
+    expect(within(rowOf(title)).getByRole('link', { name: 'Open model' }).getAttribute('href')).toBe('#/models/mid-1');
+    expect(within(rowOf(title)).getByRole('button', { name: 'Dismiss' })).toBeTruthy();
+  });
+
   it('gives a read person the list and no way to dismiss', async () => {
     renderWithApp({ hash: '#/inbox', routes: [signedInAs('read'), ...inboxRoutes()] });
     await screen.findByRole('table', { name: 'Inbox' });
