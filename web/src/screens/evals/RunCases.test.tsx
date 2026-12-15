@@ -97,6 +97,46 @@ describe('a run: cases', () => {
     expect(caseCalls(calls, 'run-q2').at(-1)!.query.get('cursor')).toBeNull();
   });
 
+  it('offers at most 50 more cases at a time', async () => {
+    const page = casePage('run-q2');
+    const many = { ...page, counts: { ...page.counts, all: 120 }, next_cursor: 'c40' };
+    at('#/evals/runs/run-q2', [answer('GET', '/admin/v1/eval/runs/run-q2/cases', many)]);
+    expect(await screen.findByRole('button', { name: 'Show 50 more' })).toBeTruthy();
+    expect(screen.getByText('Showing 34 of 120')).toBeTruthy();
+  });
+
+  it('drops the answer to an older filter, and keeps the counts while a new one reads', async () => {
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    const slowChanged: FixtureRoute = {
+      method: 'GET',
+      path: '/admin/v1/eval/runs/run-q2/cases',
+      reply: async (req) => {
+        const show = req.query.get('show') ?? undefined;
+        if (show === 'changed') await held;
+        return { body: casePage('run-q2', { show }) };
+      },
+    };
+    const { user } = at('#/evals/runs/run-q2', [slowChanged]);
+    await waitFor(() => expect(ids()).toHaveLength(34));
+    const seg = screen.getByRole('group', { name: 'Show cases' });
+
+    await user.click(within(seg).getByRole('button', { name: 'Changed 3' }));
+    // The loaded pages go at once; the filter and its counts stay, and no empty state shows while it reads.
+    await waitFor(() => expect(ids()).toEqual([]));
+    expect([...screen.getByRole('group', { name: 'Show cases' }).querySelectorAll('button')].map((b) => b.textContent))
+      .toEqual(['All 34', 'Changed 3', 'Failed 3', 'Errors 1']);
+    expect(screen.queryByText('No case changed against the baseline.')).toBeNull();
+
+    await user.click(within(seg).getByRole('button', { name: 'Errors 1' }));
+    await waitFor(() => expect(ids()).toEqual(['c05']));
+    release();
+    await held;
+    await new Promise((r) => setTimeout(r, 20));
+    expect(ids()).toEqual(['c05']);
+    expect(within(seg).getByRole('button', { name: 'Errors 1' }).getAttribute('aria-pressed')).toBe('true');
+  });
+
   it('opens a case in place under its row, without a new history entry', async () => {
     const { user } = at('#/evals/runs/run-q1');
     await waitFor(() => expect(ids()).toHaveLength(34));
@@ -161,6 +201,29 @@ describe('a run: cases', () => {
       at('#/evals/runs/run-q1?case=c18');
       await detail('c18');
       await waitFor(() => expect(scrolled.mock.contexts).toContain(row('c18')));
+    } finally {
+      Element.prototype.scrollIntoView = before;
+    }
+  });
+
+  it("scrolls nowhere on a person's own open or close, and to a case a flip's link names", async () => {
+    const before = Element.prototype.scrollIntoView;
+    const scrolled = vi.fn();
+    Element.prototype.scrollIntoView = scrolled;
+    try {
+      const { user } = at('#/evals/runs/run-q2');
+      await waitFor(() => expect(ids()).toHaveLength(34));
+      await user.click(within(row('c03')).getByRole('button', { name: 'Show case c03' }));
+      await detail('c03');
+      await user.click(row('c03').children[2] as HTMLElement);
+      expect(window.location.hash).toBe('#/evals/runs/run-q2');
+      expect(scrolled).not.toHaveBeenCalled();
+
+      // The paired diff's flips link to their cases: the case opens in place and is scrolled to.
+      await user.click(await screen.findByRole('link', { name: 'c14' }));
+      expect(window.location.hash).toBe('#/evals/runs/run-q2?case=c14');
+      await detail('c14');
+      await waitFor(() => expect(scrolled.mock.contexts).toContain(row('c14')));
     } finally {
       Element.prototype.scrollIntoView = before;
     }
