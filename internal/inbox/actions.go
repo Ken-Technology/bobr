@@ -52,7 +52,7 @@ func writePrice(ctx context.Context, d Deps, it core.InboxItem, in ActInput, fol
 	}
 	var spec core.ModelSpec
 	if err := json.Unmarshal(obj.Spec, &spec); err != nil {
-		return ActDone{}, err
+		return ActDone{}, core.Errorf(core.ErrUnreadable, "model %s does not decode: %v", it.Model, err)
 	}
 	current, ok := modelcat.PriceAt(spec, it.Vendor)
 	if !ok {
@@ -79,16 +79,23 @@ func writePrice(ctx context.Context, d Deps, it core.InboxItem, in ActInput, fol
 
 // addModel creates the model the vendor lists, named as ModelFromListing names it: a new_version copies the item's
 // model, a new_model is built from the catalog. The write is create only: a model created under that name in
-// between answers conflict.
+// between answers conflict. A listing gone, or a model to copy gone, is a conflict too: what the item names changed.
 func addModel(ctx context.Context, d Deps, it core.InboxItem, in ActInput) (ActDone, error) {
 	if d.Catalog == nil {
 		return ActDone{}, core.Errorf(core.ErrConflict, "the catalog is not built on this server")
+	}
+	if it.Vendor == "" || it.VendorModel == "" {
+		return ActDone{}, core.Errorf(core.ErrConflict, "inbox item %q names no vendor and vendor model", it.ID)
 	}
 	from := ""
 	if it.Kind == core.InboxNewVersion {
 		from = it.Model
 	}
 	b, err := d.Catalog.ModelFromListing(ctx, in.Project, modelcat.ListingModel{Vendor: it.Vendor, VendorModel: it.VendorModel, From: from})
+	if errors.Is(err, core.ErrNotFound) || errors.Is(err, core.ErrInvalid) {
+		// The item is fine; what it names changed (the listing or the model to copy is gone).
+		return ActDone{}, core.Errorf(core.ErrConflict, "%s", err.Error())
+	}
 	if err != nil {
 		return ActDone{}, err
 	}

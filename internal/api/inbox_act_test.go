@@ -271,6 +271,17 @@ func TestInboxActAddModel(t *testing.T) {
 	if resp, _ := srv.Do(t, "GET", "/admin/v1/objects/model/small-1-1214", ""); resp.StatusCode != http.StatusNotFound {
 		t.Fatalf("small-1-1214 still exists: %d", resp.StatusCode)
 	}
+
+	// A model the vendor no longer lists: conflict, and the item stays open.
+	const gone = "new_model:fake-a/large-1"
+	storeItem(t, srv, core.InboxItem{ID: gone, Kind: core.InboxNewModel, Title: "fake-a lists large-1.",
+		Subject: core.InboxRef{Kind: "vendor", Name: "fake-a"}, Actions: []string{core.InboxActAddModel, core.InboxActDismiss},
+		Vendor: "fake-a", VendorModel: "large-1"})
+	resp, body = inboxAct(t, srv, "", gone, "add_model")
+	wantError(t, resp, body, http.StatusConflict, "conflict", "fake-a does not list large-1 now: bobr catalog listings --vendor fake-a shows what it lists")
+	if p := inboxList(t, srv, "?kind=new_model"); !slices.Equal(inboxIDs(p.Items), []string{gone}) {
+		t.Fatalf("open new_model items: %v", inboxIDs(p.Items))
+	}
 }
 
 func TestInboxActFamilyMove(t *testing.T) {
@@ -310,7 +321,8 @@ func TestInboxActFamilyMove(t *testing.T) {
 	}
 
 	a := actOK(t, m.Server, "", id, "undo")
-	if a.Item.State != core.InboxUndone || len(a.Changes) != 1 || a.Changes[0].Reason != "undo swift moved from swift-2 to swift-3 on its own (from the inbox)" {
+	if a.Item.State != core.InboxUndone || len(a.Changes) != 1 || a.Changes[0].Reason != "undo swift moved from swift-2 to swift-3 on its own (from the inbox)" ||
+		!a.Item.UpdatedAt.After(a.Item.CreatedAt) || len(a.Item.Actions) != 0 {
 		t.Fatalf("undo: %+v", a)
 	}
 	if got := m.snapshot(t).Families["swift"].Current; got != "swift-2" {
@@ -324,6 +336,29 @@ func TestInboxActFamilyMove(t *testing.T) {
 	}
 	if p := inboxList(t, m.Server, "?state=undone&kind=family_move"); !slices.Equal(inboxIDs(p.Items), []string{id}) {
 		t.Fatalf("undone list: %v", inboxIDs(p.Items))
+	}
+}
+
+// A family move whose change was reverted outside the inbox: undo answers conflict and leaves the family alone.
+func TestInboxActFamilyMoveRevertedElsewhere(t *testing.T) {
+	m := startMove(t, "latest", nil)
+	setList(m.a, "swift-1", "swift-2")
+	m.vendorsRun(t)
+	setList(m.a, "swift-1", "swift-2", "swift-3")
+	m.vendorsRun(t)
+	moves := m.moves(t, "swift")
+	if len(moves) == 0 || moves[0].Status != "moved" || moves[0].Trigger != "catalog" {
+		t.Fatalf("moves: %+v", moves)
+	}
+	id := fmt.Sprintf("family_move:%d", moves[0].ID)
+	if resp, body := m.Do(t, "POST", fmt.Sprintf("/admin/v1/changes/%d/revert", moves[0].ChangeID), "", core.HeaderReason, "put swift back"); resp.StatusCode != http.StatusOK {
+		t.Fatalf("revert: %d %s", resp.StatusCode, body)
+	}
+	resp, body := inboxAct(t, m.Server, "", id, "undo")
+	wantError(t, resp, body, http.StatusConflict, "conflict",
+		fmt.Sprintf(`change %d of inbox item "%s" was already reverted; there is nothing to undo`, moves[0].ChangeID, id))
+	if got := m.snapshot(t).Families["swift"].Current; got != "swift-2" {
+		t.Fatalf("family swift is on %s, want swift-2", got)
 	}
 }
 

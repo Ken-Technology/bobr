@@ -108,6 +108,8 @@ func (s *Service) Act(ctx context.Context, in ActInput) (ActResult, error) {
 	if in.DryRun {
 		return ActResult{Item: present(next), Changes: changes}, nil
 	}
+	// The registry write has landed: the moves that record it finish even when the caller has gone.
+	ctx = context.WithoutCancel(ctx)
 	defer s.Forget(in.Project)
 	rows, err := s.d.Store.ListInboxItems(ctx, core.InboxQuery{Project: in.Project, Keys: []string{in.ID}})
 	if err != nil {
