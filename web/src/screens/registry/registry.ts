@@ -144,7 +144,7 @@ export function effectiveRoute(model: ModelSpec | undefined, vendors?: string[])
 }
 
 // syncRoute is route without its flex and batch entries; route itself when it has none.
-function syncRoute(route: Tier[]): Tier[] {
+export function syncRoute(route: Tier[]): Tier[] {
   const live = (v: RouteVendor) => !v.lane || v.lane === 'sync';
   if (route.every((t) => (t.vendors ?? []).every(live))) return route;
   return route.map((t) => ({ ...t, vendors: (t.vendors ?? []).filter(live) })).filter((t) => t.vendors.length > 0);

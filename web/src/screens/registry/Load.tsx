@@ -1,0 +1,148 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// Live load: what the gateway sees of each vendor's model now (GET /admin/v1/capacity, read again
+// every 30 seconds), drawn next to the limits a model's route sets. Limits are edited in the route;
+// this only shows them.
+import { type ReactNode, useEffect } from 'react';
+import { ApiError } from '../../api/client';
+import type { ModelSpec, RouteVendor } from '../../api/types';
+import { ago, count } from '../../lib/format';
+import { useApi } from '../../lib/useApi';
+import { href } from '../../shell/route';
+import { type Column, DataTable } from '../../ui/DataTable';
+import { Button, Status } from '../../ui/kit';
+import {
+  barScale, type CapacityList, type CapacityMember, holdLeft, holdOf, isNotBuilt, keyText, learned, rateText, type VendorHold,
+} from '../capacity/capacity';
+import './load.css';
+import { syncRoute } from './registry';
+import { limitsText } from './RouteTiers';
+
+const RELOAD_MS = 30_000;
+
+// useCapacity reads the pool members and holds for a model or a vendor, and reads them again every 30 seconds
+// while the caller is on screen.
+export function useCapacity(filter: { model?: string; vendor?: string }): { data?: CapacityList; error?: unknown; reload(): void } {
+  const r = useApi<CapacityList>('/admin/v1/capacity', filter);
+  const { reload } = r;
+  useEffect(() => {
+    const t = setInterval(reload, RELOAD_MS);
+    return () => clearInterval(t);
+  }, [reload]);
+  return { data: r.data, error: r.error, reload };
+}
+
+// tierName is a route tier's place in words: tier 0 is "First choice", tier 1 "Fallback 1".
+export function tierName(i: number): string {
+  return i === 0 ? 'First choice' : `Fallback ${i}`;
+}
+
+// loadText is the calls in flight against the learned limit: "9 of 24 learned".
+export function loadText(m: Pick<CapacityMember, 'concurrency' | 'in_flight'>): string {
+  return `${count(m.in_flight)} of ${learned(m.concurrency)} learned`;
+}
+
+// LoadMeter is the learned limit as a bar scaled to barScale, with a line at the calls in flight and a tick at
+// the ceiling when the bar reaches it, then text: loadText unless the caller says otherwise.
+export function LoadMeter({ m, text = loadText(m) }: { m: CapacityMember; text?: string }) {
+  const scale = barScale(m);
+  const at = (n: number) => `${Math.min(100, Math.max(0, (n / scale) * 100))}%`;
+  const value = `${learned(m.concurrency)} of ceiling ${count(m.ceiling)}, ${count(m.in_flight)} in flight`;
+  return (
+    <span className="ld-lim">
+      <span
+        className="ld-meter"
+        role="meter"
+        aria-label={`${m.vendor} learned limit`}
+        aria-valuemin={0}
+        aria-valuenow={m.concurrency}
+        aria-valuemax={m.ceiling}
+        aria-valuetext={value}
+        title={`Learned limit ${value}`}
+      >
+        <span className="ld-track">
+          <i style={{ width: at(m.concurrency) }} />
+          {m.in_flight > 0 && <b style={{ left: at(m.in_flight) }} />}
+          {m.ceiling <= scale && <span className="ld-ceil" />}
+        </span>
+      </span>
+      <span className="ld-lt">{text}</span>
+    </span>
+  );
+}
+
+// HoldText is a vendor's hold as a row shows it: "held, 8 min left", or "tenant key held, 4 min left" when the
+// hold is on a tenant's key, which the title names.
+function HoldText({ hold, now }: { hold: VendorHold; now: Date }) {
+  return (
+    <Status tone="fail" title={hold.key_id ? `Key ${hold.key_id}` : undefined}>
+      {hold.key_id ? 'tenant key ' : ''}held, {holdLeft(hold, now)}
+    </Status>
+  );
+}
+
+// ratesOf is a member's requests and tokens a minute, "600 rpm, 90,000 tpm", the ones it knows.
+function ratesOf(m: CapacityMember): string {
+  return [m.rpm > 0 && rateText(m.rpm, 'rpm'), m.tpm > 0 && rateText(m.tpm, 'tpm')].filter(Boolean).join(', ');
+}
+
+interface Row { tier: number; v: RouteVendor; m?: CapacityMember; hold?: VendorHold }
+
+// RouteLoad is one row per vendor of the model's live (sync) route, in route order: its place, the limits the
+// route entry sets, and the load the gateway sees now. A route entry the gateway does not pool is not measured.
+export function RouteLoad({ model, spec }: { model: string; spec: ModelSpec }) {
+  const cap = useCapacity({ model });
+  if (cap.error !== undefined) {
+    if (isNotBuilt(cap.error)) return <p className="ld-note">This server does not report live load.</p>;
+    return (
+      <p className="ld-note" role="alert">
+        Could not read live load{cap.error instanceof ApiError ? `: ${cap.error.message}` : '.'}
+        <Button size="xs" onClick={cap.reload}>Try again</Button>
+      </p>
+    );
+  }
+  if (!cap.data) return null;
+  const { members, holds } = cap.data;
+  const rows: Row[] = syncRoute(spec.route ?? []).flatMap((t, tier) =>
+    (t.vendors ?? []).map((v) => ({
+      tier,
+      v,
+      m: members.find((x) => x.vendor === v.vendor && x.vendor_model === v.vendor_model),
+      hold: holdOf(v.vendor, holds),
+    })),
+  );
+  if (!rows.length) return null;
+  const now = new Date();
+  const columns: Column<Row>[] = [
+    { key: 'vendor', header: 'Vendor', mono: true, cell: (r) => <a href={href('vendors', r.v.vendor)}>{r.v.vendor}</a> },
+    { key: 'place', header: 'Place', cell: (r) => <span className="ld-nw">{tierName(r.tier)}</span> },
+    { key: 'limits', header: 'Limits', cell: (r) => limitsText(r.v.limits) },
+    { key: 'load', header: 'Load now', cell: (r) => (r.m ? <LoadMeter m={r.m} /> : <span className="muted">Not measured</span>) },
+    { key: 'rates', header: 'A minute', hidePhone: true, cell: (r) => (r.m ? ratesOf(r.m) : '') },
+    { key: '429', header: 'Last 429', cell: (r) => (!r.m ? '' : r.m.last_rate_limit_at ? ago(r.m.last_rate_limit_at, now) : 'None in the last hour') },
+    { key: 'hold', header: 'Hold', cell: (r) => (r.hold ? <HoldText hold={r.hold} now={now} /> : '') },
+  ];
+  return (
+    <div className="ld">
+      <DataTable label="Load now" rows={rows} columns={columns} rowKey={(r) => `${r.tier}/${r.v.vendor}/${r.v.vendor_model}`} />
+    </div>
+  );
+}
+
+// HoldList is a vendor's holds, one line each: the key, why and since when, the time left, and the caller's
+// action for it.
+export function HoldList({ holds, now, action }: { holds: VendorHold[]; now: Date; action?: (h: VendorHold) => ReactNode }) {
+  return (
+    <ul className="ld-holds" aria-label="Holds">
+      {holds.map((h) => (
+        <li key={`${h.project}/${h.vendor}/${h.key_id}`}>
+          <span className={h.key_id ? 'mono' : undefined}>{keyText(h)}</span>
+          <span className="muted">{h.reason}, since {ago(h.set_at, now)}</span>
+          <Status tone="fail">{holdLeft(h, now)}</Status>
+          {action?.(h)}
+        </li>
+      ))}
+    </ul>
+  );
+}
