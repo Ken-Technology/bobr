@@ -207,3 +207,32 @@ func TestImpactResolvesLikeACall(t *testing.T) {
 		t.Fatalf("large-1 touches %+v, want %+v", large.Touches, wantLarge)
 	}
 }
+
+// TestImpactLeavesTheCacheAlone pins that the impact is filled on the page's copies: the service's cached derived
+// items keep no impact and their empty touches, so a later page computes both again.
+func TestImpactLeavesTheCacheAlone(t *testing.T) {
+	d := newImpactDeps(t, true)
+	ctx := context.Background()
+	s := New(d)
+	s.Register(core.InboxPriceChange, func(_ context.Context, _ string, now time.Time) ([]core.InboxItem, error) {
+		return []core.InboxItem{{ID: "price_change:t-1", Kind: core.InboxPriceChange, Title: "fake-a cut small-1.",
+			Subject: core.InboxRef{Kind: "model", Name: "small-1"}, Touches: []core.InboxRef{}, Actions: []string{core.InboxActOpen},
+			Model: "small-1", Vendor: "fake-a", PriceAfter: &core.Price{Input: 1, Output: 4}, CreatedAt: now}}, nil
+	})
+	for range 2 {
+		page, err := s.List(ctx, "demo", ListQuery{Kinds: []string{core.InboxPriceChange}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(page.Items) != 1 || page.Items[0].Impact == nil || page.Items[0].Impact.Operations != 2 ||
+			!impactNear(page.Items[0].Impact.NewCostUSD7d, 21) || len(page.Items[0].Touches) != 3 {
+			t.Fatalf("page %+v", page.Items)
+		}
+	}
+	cached, _ := s.derived(ctx, "demo")
+	for _, it := range cached {
+		if it.Impact != nil || len(it.Touches) != 0 {
+			t.Fatalf("the cached item %s changed: impact %+v, touches %+v", it.ID, it.Impact, it.Touches)
+		}
+	}
+}
