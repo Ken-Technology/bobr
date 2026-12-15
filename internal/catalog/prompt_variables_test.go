@@ -73,3 +73,28 @@ func TestPromptVariablesPrint(t *testing.T) {
 		}
 	}
 }
+
+// A default is free text: one with line breaks, tabs or control characters prints as one table cell on one line,
+// and a long one is cut, so every variable keeps its own row.
+func TestPromptVariablesPrintDefaultInOneCell(t *testing.T) {
+	long := strings.Repeat("word ", 30)
+	body := `{"variables":[
+		{"name":"signature","prompts":[{"prompt":"support/reply","version":2,"required":false,"default":"Best,\n\tThe team\u001b[31m"}]},
+		{"name":"tone","prompts":[{"prompt":"billing/note","version":1,"required":false,"default":"` + long + `"}]}],"errors":[]}`
+	var out bytes.Buffer
+	if err := printPromptVariables(&out, []byte(body)); err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
+	if len(lines) != 3 || strings.ContainsRune(out.String(), '\x1b') {
+		t.Fatalf("printed %d lines:\n%q", len(lines), out.String())
+	}
+	if !strings.HasPrefix(strings.Join(strings.Fields(lines[1]), " "), "signature no Best, The team") ||
+		!strings.HasSuffix(lines[1], "support/reply v2") {
+		t.Errorf("signature row: %q", lines[1])
+	}
+	if !strings.Contains(lines[2], " word word") || !strings.Contains(lines[2], "... ") || strings.Contains(lines[2], long) ||
+		!strings.HasSuffix(lines[2], "billing/note v1") {
+		t.Errorf("tone row: %q", lines[2])
+	}
+}

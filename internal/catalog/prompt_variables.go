@@ -35,8 +35,12 @@ func init() {
 	})
 }
 
+// maxDefaultCell is how many characters of a default the table shows; --json has the whole default.
+const maxDefaultCell = 40
+
 // printPromptVariables prints one line per variable: whether the prompts that use it require it, its default when
-// they agree on one, and the prompts. Errors follow the table.
+// they agree on one, and the prompts. Errors follow the table. A default is free text, so it prints on one line,
+// with control characters replaced and cut to maxDefaultCell characters.
 func printPromptVariables(w io.Writer, body []byte) error {
 	var l struct {
 		Variables []struct {
@@ -85,7 +89,7 @@ func printPromptVariables(w io.Writer, body []byte) error {
 			def := "-"
 			switch {
 			case len(defaults) == 1:
-				def = defaults[0]
+				def = cutRunes(printable(oneLine(defaults[0])), maxDefaultCell)
 			case len(defaults) > 1:
 				def = "varies"
 			}
