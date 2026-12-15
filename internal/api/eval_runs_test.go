@@ -93,6 +93,18 @@ func TestRunRoutes(t *testing.T) {
 	dsWant(t, "stop a done run", resp, body, http.StatusConflict, "is already done")
 }
 
+// TestGetRunDetail: GET /admin/v1/eval/runs/{id} answers the run's fields at the top level, as an EvalRunDetail.
+func TestGetRunDetail(t *testing.T) {
+	e := rtEnv(t, 2)
+	run := e.Run(t, core.StartRun{Suite: "smoke", Candidates: []string{"variant:default"}})
+	resp, body := e.Srv.Do(t, "GET", "/admin/v1/eval/runs/"+run.ID, "")
+	dsWant(t, "get", resp, body, http.StatusOK, `"id":"`+run.ID+`"`, `"status":"done"`)
+	d := dsDecode[core.EvalRunDetail](t, body)
+	if d.ID != run.ID || d.Summary == nil || len(d.Candidates) != 1 {
+		t.Fatalf("get answered %+v", d)
+	}
+}
+
 // TestListRunsEveryContractKind lists runs by each kind the contract's listRuns offers, the trace kinds
 // included: each answers 200, and only kind run finds the one run started here.
 func TestListRunsEveryContractKind(t *testing.T) {

@@ -403,6 +403,8 @@ var coreSchemas = map[string]any{
 	"CaseCounts": core.CaseCounts{}, "Candidate": core.Candidate{}, "StartRun": core.StartRun{}, "RunCalls": core.RunCalls{},
 	"EvalRun": core.EvalRun{}, "RunSpecs": core.RunSpecs{}, "RunJudge": core.RunJudge{}, "EvalResult": core.EvalResult{},
 	"Score": core.Score{}, "RunSummary": core.RunSummary{}, "CandidateSummary": core.CandidateSummary{},
+	"CandidateRan": core.CandidateRan{}, "RunVerdict": core.RunVerdict{}, "VerdictReason": core.VerdictReason{},
+	"RunTested": core.RunTested{}, "RunCheck": core.RunCheck{}, "RunSide": core.RunSide{},
 	"PairedDiff": core.PairedDiff{}, "Flip": core.Flip{}, "PairwiseSummary": core.PairwiseSummary{}, "Funnel": core.Funnel{},
 	"GateDecision": core.GateDecision{}, "LabelItem": core.LabelItem{}, "LabelQueue": core.LabelQueue{},
 	"LabelTask": core.LabelTask{}, "Calibration": core.Calibration{}, "CalibrationMetrics": core.CalibrationMetrics{},
