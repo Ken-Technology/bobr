@@ -29,12 +29,16 @@ const verdict = (candidate: string, role: RunVerdict['role'], over: Partial<RunV
 
 describe('reasonWords', () => {
   it('words every code the API names, never as the gate text', () => {
+    const seen = new Set<string>();
     for (const code of Object.keys(ALL) as VerdictReason['code'][]) {
       const s = reasonWords(full(code));
       expect(s, code).not.toBe(full(code).text);
       expect(s, code).toMatch(/^[A-Z`].*\.$/);
-      expect(s, code).not.toMatch(/—/);
+      expect(s, code).not.toMatch(/\u2014/);
+      seen.add(s);
     }
+    // Each code has a sentence of its own.
+    expect(seen.size).toBe(Object.keys(ALL).length);
   });
 
   it('words a line from its fields', () => {
@@ -57,10 +61,14 @@ describe('reasonWords', () => {
       .toBe("The score is 0.060 below the baseline's, more than the drop of 0.020 allowed.");
     expect(reasonWords(full('diff', { effect: 'info', value: 0.031, limit: 0.02 })))
       .toBe("The score is 0.031 above the baseline's; a drop of at most 0.020 is allowed.");
+    expect(reasonWords(full('diff', { effect: 'info', value: -0.012, limit: 0.02 })))
+      .toBe("The score is 0.012 below the baseline's; a drop of at most 0.020 is allowed.");
     expect(reasonWords(full('diff', { effect: 'info', value: 0, limit: 0.02 })))
       .toBe("The score is the same as the baseline's; a drop of at most 0.020 is allowed.");
     expect(reasonWords(full('score_vs_min', { effect: 'fails', value: 0.71, limit: 0.8 })))
       .toBe("The score 0.710 is below the suite's minimum of 0.800.");
+    expect(reasonWords(full('score_vs_min', { effect: 'info', value: 0.85, limit: 0.8 })))
+      .toBe("The score is 0.850; the suite's minimum is 0.800.");
     expect(reasonWords(full('cost_over', { effect: 'fails', value: 0.0031, limit: 0.0025 })))
       .toBe('`model:small-2` costs $0.0031 per answer, above the $0.0025 limit.');
     expect(reasonWords(full('latency_over', { effect: 'fails', value: 2400, limit: 2000 })))
@@ -68,6 +76,8 @@ describe('reasonWords', () => {
     expect(reasonWords(full('run_paused_daily_cap'))).toBe('The run is paused by the daily test cap until Nov 27, 00:00 UTC.');
     expect(reasonWords(full('run_stopped', { why: 'stopped by ana@example.com.' })))
       .toBe('The run was stopped before it finished: stopped by ana@example.com.');
+    expect(reasonWords(full('baseline_imported', { candidate: 'variant:default' })))
+      .toBe('The baseline `variant:default` is an imported run, and an imported run never decides a result.');
   });
 
   it('words the stop reasons the server sets', () => {
@@ -82,6 +92,10 @@ describe('reasonWords', () => {
     expect(reasonWords(newer)).toBe('a line from a newer server');
     const bare: VerdictReason = { code: 'grader_errors', effect: 'blocks', text: 'grader errors on model:small-2: 2 of 10, above max_grader_errors 0.100' };
     expect(reasonWords(bare)).toBe(bare.text);
+    const noSplit: VerdictReason = { code: 'wrong_split', effect: 'blocks', text: 'the run is on split dev; the gate reads holdout' };
+    expect(reasonWords(noSplit)).toBe(noSplit.text);
+    const proto = { ...full('run_running'), code: 'constructor', text: 'a line named like a built-in' } as unknown as VerdictReason;
+    expect(reasonWords(proto)).toBe(proto.text);
   });
 });
 

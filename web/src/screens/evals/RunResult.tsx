@@ -56,12 +56,12 @@ const said = (v: RunVerdict) => v.sentence || `${v.candidate}: ${RESULT_WORDS[v.
 interface Tile { label: string; value: string; versus?: string; sub?: string }
 
 // costChange is how much less or more an answer costs than the baseline's, to a whole percent, as the
-// result's sentence rounds it.
+// result's sentence says it: under 1% either way is about the same, as the sentence then leaves it out.
 function costChange(c: number, b: number, base: string | undefined): string {
-  const p = Math.round((c / b - 1) * 100);
+  const d = (c / b - 1) * 100;
   const of = base ? `\`${base}\`` : 'the baseline';
-  if (p === 0) return `about the same as ${of}`;
-  return `${count(Math.abs(p))}% ${p < 0 ? 'less' : 'more'} than ${of}`;
+  if (Math.abs(d) < 1) return `about the same as ${of}`;
+  return `${count(Math.round(Math.abs(d)))}% ${d < 0 ? 'less' : 'more'} than ${of}`;
 }
 
 // tiles are the lead verdict's numbers: its score against its bar, the cases it read, its cost and

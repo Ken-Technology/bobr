@@ -108,8 +108,8 @@ const WORDS: Record<VerdictReason['code'], (r: VerdictReason) => string | undefi
 // reasonWords is one of the gate's lines as a plain sentence: the gate's own text for a code this page
 // does not know (a newer server) or a line without the field its sentence needs.
 export function reasonWords(r: VerdictReason): string {
-  const words = (WORDS as Partial<Record<string, (r: VerdictReason) => string | undefined>>)[r.code];
-  return words?.(r) ?? r.text;
+  // Own keys only, so a code such as "constructor" never reaches the object's prototype.
+  return Object.hasOwn(WORDS, r.code) ? (WORDS[r.code](r) ?? r.text) : r.text;
 }
 
 // holdsBack is a line that keeps a verdict from passing: one that blocks it or fails it.

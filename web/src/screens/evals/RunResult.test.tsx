@@ -105,6 +105,7 @@ describe('a run: the result', () => {
     expect(lines).toHaveLength(2);
     expect(lines[0].className).toContain('rr-base');
     expect(lines[0].textContent).toBe('variant:default is the baseline');
+    expect(texts(lines[0], '.mono')).toEqual(['variant:default']);
     expect(within(lines[1]).getByText('Undecided').className).toContain('warn');
     expect(lines[1].querySelector('.rr-line')!.textContent).toBe(undecided.sentence);
     expect(texts(lines[1], '.mono')).toEqual(['model:large-1']);
@@ -118,7 +119,7 @@ describe('a run: the result', () => {
     const cand: RunVerdict = {
       candidate: 'variant:concise', role: 'candidate', result: 'passed', against: 'baseline', baseline: 'variant:default',
       measure: 'score', n: 33, score: 0.97, low: 0.847, high: 0.995, baseline_score: 0.939, diff: 0.03, diff_low: -0.061,
-      diff_high: 0.121, max_drop: 0.1, min: 0.8, min_n: 20,
+      diff_high: 0.121, max_drop: 0.1, min: 0.8, min_n: 20, cost_per_item_usd: 0.001208, baseline_cost_per_item_usd: 0.0012,
       sentence: 'variant:concise passed: as good as variant:default (0.970 vs 0.939, +0.030; a drop of at most 0.100 is allowed).',
       reasons: [],
     };
@@ -128,6 +129,15 @@ describe('a run: the result', () => {
     expect(line.className).not.toContain('rr-base');
     expect(within(line).getByText('Passed').className).toContain('ok');
     expect(line.querySelector('.rr-line')!.textContent).toBe(base.sentence);
+    // Under 1% more per answer, the sentence says nothing of cost, and the tile says about the same.
+    expect(tiles(b)[2]).toEqual(['Cost per answer', '$0.0012 vs $0.0012', 'about the same as variant:default']);
+  });
+
+  it('leaves out a number the run did not measure', async () => {
+    at('#/evals/runs/run-imp-1');
+    const b = await banner();
+    expect(title(b).textContent).toBe('bobr:small-2 is undecided: the run is imported, and imported scores never decide a result.');
+    expect(tiles(b)).toEqual([['Score, against the baseline', '0.600 vs 0.800', '']]);
   });
 
   it('says a run still running is undecided, in amber, with what else is missing, and no numbers yet', async () => {
@@ -147,6 +157,7 @@ describe('a run: the result', () => {
     at('#/evals/runs/run-q3', [runAnswer({ ...runs['run-q3'], verdicts: [{ ...BASELINE, sentence: '' }, quiet] })]);
     const b = await banner();
     expect(title(b).textContent).toBe('variant:concise: undecided.');
+    expect(texts(title(b), '.mono')).toEqual(['variant:concise']);
     expect(texts(b, '.rr-why li')).toEqual(['The run is still running, so its numbers can still change.', 'The run has no numbers yet.']);
   });
 
@@ -202,5 +213,18 @@ describe('ResultPill', () => {
     expect(screen.getByText('Failed').className).toContain('fail');
     expect(screen.getByText('Undecided').className).toContain('warn');
     expect(screen.getAllByText(NONE).map((e) => e.className)).toEqual(['faint', 'faint']);
+  });
+});
+
+describe('the fixture verdicts', () => {
+  // Each fixture run's verdicts agree with the run: one per candidate, in the run's order, its baseline marked.
+  it('give each run one verdict per candidate, in its order', () => {
+    for (const [id, vs] of Object.entries(runVerdicts)) {
+      const run = runs[id];
+      expect(run, id).toBeTruthy();
+      expect(vs.map((v) => v.candidate), id).toEqual(run.candidates.map((c) => c.raw));
+      const base = run.baseline ?? run.candidates[0].raw;
+      for (const v of vs) expect(v.role, `${id} ${v.candidate}`).toBe(v.candidate === base ? 'baseline' : 'candidate');
+    }
   });
 });
