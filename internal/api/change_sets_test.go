@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/fakevendor"
 	"github.com/Ken-Technology/bobr/internal/server/servertest"
@@ -273,5 +274,107 @@ func TestApplyRecordsOneSet(t *testing.T) {
 		{"kind":"group","name":"west","spec":{}}]`, "Authorization", "Bearer "+key, core.HeaderOnBehalf, "ops@example.com")
 	if len(byKey) != 2 || byKey[0].ChangeSet == nil {
 		t.Fatalf("change key apply: %+v", byKey)
+	}
+}
+
+// The store checks the names the whole set leaves, so the order of its writes does not matter: a model deleted
+// before the operations move off it, and an operation moved into a group the set creates after it.
+func TestChangeSetOrderFree(t *testing.T) {
+	srv := changeSetSlice(t)
+	code, ans, raw := postChangeSet(t, srv, "", `{"title":"Retire small-1","writes":[
+		{"kind":"model","name":"small-1","delete":true},
+		{"kind":"operation","name":"support.reply","patch":{"settings":{"model":"large-1"}}},
+		{"kind":"operation","name":"support.classify","patch":{"group":"billing","settings":{"model":"large-1"}}},
+		{"kind":"group","name":"billing","spec":{}}]}`)
+	if code != http.StatusOK || ans.ChangeSet == nil || ans.ChangeSet.Size != 4 || len(ans.Changes) != 4 {
+		t.Fatalf("retire small-1: %d %s", code, raw)
+	}
+	if resp, got := srv.Do(t, "GET", "/admin/v1/objects/model/small-1", ""); resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("small-1 is still there: %d %s", resp.StatusCode, got)
+	}
+}
+
+// A set is its project's own: another project's key neither reads it nor reaches demo's objects through a set.
+func TestChangeSetOtherProject(t *testing.T) {
+	srv := servertest.Start(t, func(p *api.Parts) { p.BootstrapToken = "tok" })
+	srv.RegisterSlice(t, fakevendor.Start(t), nil)
+	code, ans, raw := postChangeSet(t, srv, "", `{"writes":[{"kind":"group","name":"billing","spec":{}},{"kind":"group","name":"sales","spec":{}}]}`)
+	if code != http.StatusOK || ans.ChangeSet == nil {
+		t.Fatalf("demo's set: %d %s", code, raw)
+	}
+	resp, body := srv.Do(t, "POST", "/admin/v1/projects", `{"name":"other"}`, "Authorization", "Bearer tok")
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("project other: %d %s", resp.StatusCode, body)
+	}
+	other, _ := decode(t, body)["key"].(string)
+	resp, got := srv.Do(t, "GET", fmt.Sprintf("/admin/v1/change-sets/%d", ans.ChangeSet.ID), "", "Authorization", "Bearer "+other)
+	if want := fmt.Sprintf("change set %d does not exist", ans.ChangeSet.ID); resp.StatusCode != http.StatusNotFound ||
+		!strings.Contains(string(got), want) {
+		t.Fatalf("another project reads demo's set: %d %s", resp.StatusCode, got)
+	}
+	if code, _, raw := postChangeSet(t, srv, "", `{"writes":[{"kind":"group","name":"support","patch":{"owners":["ops@example.com"]}},
+		{"kind":"group","name":"billing","delete":true}]}`, "Authorization", "Bearer "+other); code != http.StatusNotFound {
+		t.Fatalf("another project patches demo's group: %d %s", code, raw)
+	}
+	if _, got := srv.Do(t, "GET", "/admin/v1/objects/group/support", ""); strings.Contains(string(got), "ops@example.com") {
+		t.Fatalf("another project's set changed demo's group support: %s", got)
+	}
+}
+
+// The body is at most 8 MiB.
+func TestChangeSetBodyLimit(t *testing.T) {
+	srv := changeSetSlice(t)
+	body := `{"writes":[{"kind":"group","name":"a","spec":{"description":"` + strings.Repeat("a", 8<<20) + `"}}]}`
+	if code, _, raw := postChangeSet(t, srv, "", body); code != http.StatusBadRequest || !strings.Contains(raw, "the body is larger than") {
+		t.Fatalf("a body over 8 MiB: %d %.300s", code, raw)
+	}
+}
+
+// A registry file of more documents than a set holds still applies whole, as before the change sets, with no set.
+func TestApplyOverSetLimit(t *testing.T) {
+	srv := servertest.Start(t)
+	docs := make([]string, core.MaxChangeSetWrites+1)
+	for i := range docs {
+		docs[i] = fmt.Sprintf(`{"kind":"group","name":"g%04d","spec":{}}`, i)
+	}
+	changes := registryfileApplyOK(t, srv, "application/json", "", "["+strings.Join(docs, ",")+"]")
+	if len(changes) != len(docs) {
+		t.Fatalf("apply of %d documents made %d changes", len(docs), len(changes))
+	}
+	for _, c := range changes {
+		if c.ChangeSet != nil || c.ID == 0 {
+			t.Fatalf("change %+v: want a written change with no set", c)
+		}
+	}
+}
+
+// The eval gate judges a change key's set as it judges one write: an advisory gate's warning reaches the set's
+// answer, and a required gate refuses the set whole.
+func TestChangeSetEvalGate(t *testing.T) {
+	srv, change := gateSlice(t)
+	as := rolesAs(change)
+	raise := func(def, concise int, group string) string {
+		return fmt.Sprintf(`{"writes":[{"kind":"operation","name":"support.draft","patch":{"variants":[`+
+			`{"name":"default","weight":%d},{"name":"concise","weight":%d}]}},{"kind":"group","name":%q,"spec":{}}]}`, def, concise, group)
+	}
+
+	gateSet(t, srv, "operation", "support.draft", "advisory")
+	code, ans, raw := postChangeSet(t, srv, "", raise(80, 20, "billing"), as...)
+	if code != http.StatusOK || ans.ChangeSet == nil || len(ans.Warnings) != 1 || ans.Warnings[0]["name"] != "eval_gate" ||
+		ans.Warnings[0]["advisory"] != true || ans.Warnings[0]["message"] != gateNoRunMsg {
+		t.Fatalf("advisory gate: %d %s, want 200 with the gate's one warning", code, raw)
+	}
+	if w := gateWeights(t, srv); w["concise"] != 20 {
+		t.Fatalf("weights %v, want concise at 20", w)
+	}
+
+	gateSet(t, srv, "operation", "support.draft", "required")
+	resp, got := srv.Do(t, "POST", "/admin/v1/change-sets", raise(60, 40, "sales"), rolesAs(change, core.HeaderReason, "test")...)
+	gateRefused(t, "required gate", resp.StatusCode, got, gateNoRunMsg)
+	if resp, _ := srv.Do(t, "GET", "/admin/v1/objects/group/sales", ""); resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("a set the gate refused wrote group sales: %d", resp.StatusCode)
+	}
+	if w := gateWeights(t, srv); w["concise"] != 20 {
+		t.Fatalf("weights %v, want concise still at 20", w)
 	}
 }
