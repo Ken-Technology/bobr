@@ -245,10 +245,12 @@ export function navigate(to: string): void {
   location.hash = to;
 }
 
-// replaceHash goes to to without a new history entry, so Back skips the address it replaces.
+// replaceHash goes to to without a new history entry, so Back skips the address it replaces. It is the
+// app's own move (an old address sent to its new place), not the person's: the entry the app is on
+// keeps its stamp and takes the new address, no guard is asked, and screens draw it at once.
 export function replaceHash(to: string): void {
-  history.replaceState(history.state, '', to);
-  window.dispatchEvent(new HashChangeEvent('hashchange'));
+  settle(stampHere(here, to));
+  draw();
 }
 
 // href is the link to a path: href('operations', 'support.reply') is "#/operations/support.reply".

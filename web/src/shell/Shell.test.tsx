@@ -112,6 +112,31 @@ describe('shell', () => {
     expect(within(nav).getByRole('link', { name: 'Spend' }).getAttribute('aria-current')).toBe('page');
   });
 
+  it('puts the new address in place of the old one, so Back goes to the page before', async () => {
+    renderWithApp({ hash: '#/models' });
+    const nav = await screen.findByRole('navigation', { name: 'Sections' });
+    act(() => {
+      location.hash = '#/agents';
+    });
+    await waitFor(() => expect(location.hash).toBe('#/keys/connect'));
+    await waitFor(() => expect(within(nav).getByRole('link', { name: 'Spend' }).getAttribute('aria-current')).toBe('page'));
+    act(() => history.back());
+    await waitFor(() => expect(location.hash).toBe('#/models'));
+    await waitFor(() => expect(within(nav).getByRole('link', { name: 'Models' }).getAttribute('aria-current')).toBe('page'));
+    // Forward comes back to the new address, never to the old one.
+    act(() => history.forward());
+    await waitFor(() => expect(location.hash).toBe('#/keys/connect'));
+  });
+
+  it('leaves an address that has not moved where it is', async () => {
+    renderWithApp({ hash: '#/observability/ingest?x=1' });
+    const side = await screen.findByRole('complementary');
+    expect(within(side).getByRole('link', { name: 'Settings' }).getAttribute('aria-current')).toBe('page');
+    const header = document.querySelector('header.hdr') as HTMLElement;
+    expect(within(header).getByRole('link', { name: 'Integrations' }).getAttribute('aria-current')).toBe('page');
+    expect(location.hash).toBe('#/observability/ingest?x=1');
+  });
+
   it('shows "Nothing here" for an unknown path, with a link to Spend', async () => {
     renderWithApp({ hash: '#/nope' });
     expect(await screen.findByText('Nothing here')).toBeTruthy();
