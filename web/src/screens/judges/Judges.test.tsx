@@ -151,6 +151,16 @@ describe('judges list', () => {
     expect(await runs('helpful', 'judge-1')).toBe('judge-1');
   });
 
+  it("reads each judge's calibration as before, never its overview", async () => {
+    const { calls } = renderWithApp({ routes: fixtures, hash: '#/judges' });
+    expect(await within(await row('tone')).findByText('advisory')).toBeTruthy();
+    const paths = calls.map((c) => c.path);
+    for (const name of ['helpful', 'tone', 'helpful-pair']) {
+      expect(paths).toContain(`/admin/v1/eval/judges/${name}/calibration`);
+      expect(paths).not.toContain(`/admin/v1/eval/judges/${name}`);
+    }
+  });
+
   it('shows a runner judge as not run', async () => {
     renderWithApp({ routes: [...runnerRoutes, ...fixtures], hash: '#/judges' });
     const r = await row('helpful-runner');
@@ -450,6 +460,20 @@ describe('judge page', () => {
     expect(tone.textContent).not.toContain('short reason');
     // The next step sits in the trust card above.
     expect(screen.getByRole('link', { name: 'Label 18 more' }).getAttribute('href')).toBe('#/labels/tone');
+  });
+
+  it("names a panel judge's models with its thinking level", async () => {
+    const panel: JudgeOverview = {
+      ...overviews.helpful,
+      what: { ...overviews.helpful.what, model: undefined, panel: ['small-1', 'large-1'], thinking: 'high', reasoning: false },
+    };
+    renderWithApp({ routes: [overviewRoute('helpful', { body: panel }), ...fixtures], hash: '#/judges/helpful' });
+    const what = await card('What it judges');
+    expect(within(what).getByRole('link', { name: 'small-1' }).getAttribute('href')).toBe('#/models/small-1');
+    expect(within(what).getByRole('link', { name: 'large-1' }).getAttribute('href')).toBe('#/models/large-1');
+    expect(what.textContent).toContain('small-1, large-1, thinking High');
+    expect(what.textContent).toContain('A panel of 2 models');
+    expect(what.textContent).not.toContain('short reason');
   });
 
   it('is a tab of Evals', async () => {
