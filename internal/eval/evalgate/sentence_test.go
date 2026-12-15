@@ -4,6 +4,7 @@
 package evalgate_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -133,6 +134,91 @@ func TestSentenceWordings(t *testing.T) {
 	} {
 		if got := evalgate.Sentence(tc.v); got != "variant:concise failed: "+tc.want {
 			t.Errorf("%s: %q, want %q", tc.v.Reasons[0].Code, got, "variant:concise failed: "+tc.want)
+		}
+	}
+}
+
+// TestSentencesOfGateShapes: the run shapes the gate's own tests build read as the right sentence for both sides, the
+// baseline's own limits and a candidate below the suite's min included.
+func TestSentencesOfGateShapes(t *testing.T) {
+	cost := baseRun()
+	cost.Specs.Suite.Gate.MaxCostUSD = 0.00005
+	belowMin := baseRun()
+	low := nums{score: 0.3, lo: 0.1, hi: 0.45, d: 0, dlo: -0.04, dhi: 0.04, n: 6}
+	belowMin.Summary = summary(low, low)
+	unsettledMin := baseRun()
+	mid := nums{score: 0.6, lo: 0.45, hi: 0.8, d: 0, dlo: -0.02, dhi: 0.02, n: 6}
+	unsettledMin.Summary = summary(mid, mid)
+	resume := time.Date(2026, 11, 27, 0, 0, 0, 0, time.UTC)
+	paused := baseRun()
+	paused.Status, paused.StopReason, paused.ResumeAt = core.RunPaused, core.StopDailyCap, &resume
+	imported := baseRun()
+	imported.Kind = core.RunKindImport
+	loneRunning := lone(nil)
+	loneRunning.Status = core.RunRunning
+	for _, tc := range []struct {
+		name string
+		run  *core.EvalRun
+		want []string
+	}{
+		{"cost over on both sides", cost, []string{
+			"variant:default failed: its cost per item $0.0001 is above the limit $0.00005.",
+			"model:small-2 failed: its cost per item $0.0001 is above the limit $0.00005.",
+		}},
+		{"candidate below min", belowMin, []string{
+			"variant:default passed: its score 1.000 [0.610, 1.000] clears the suite's min 0.500.",
+			"model:small-2 failed: its score 0.300 [0.100, 0.450] is below the suite's min 0.500.",
+		}},
+		{"min not settled", unsettledMin, []string{
+			"variant:default passed: its score 1.000 [0.610, 1.000] clears the suite's min 0.500.",
+			"model:small-2 is undecided: its score 0.600 [0.450, 0.800] could still be below the suite's min 0.500.",
+		}},
+		{"daily cap", paused, []string{
+			"variant:default is undecided: the run is paused by the daily test cap until 2026-11-27 00:00 UTC.",
+			"model:small-2 is undecided: the run is paused by the daily test cap until 2026-11-27 00:00 UTC.",
+		}},
+		{"imported", imported, []string{
+			"variant:default is undecided: the run is imported, and imported scores never decide a result.",
+			"model:small-2 is undecided: the run is imported, and imported scores never decide a result.",
+		}},
+		{"lone and running, no min", loneRunning, []string{
+			"variant:default has no result: the run has no other candidate and the suite sets no min.",
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			vs := verdicts(t, nil, tc.run)
+			if len(vs) != len(tc.want) {
+				t.Fatalf("%d verdicts, want %d", len(vs), len(tc.want))
+			}
+			for i, v := range vs {
+				if v.Sentence != tc.want[i] {
+					t.Errorf("%s: sentence %q, want %q", v.Candidate, v.Sentence, tc.want[i])
+				}
+			}
+		})
+	}
+}
+
+// TestSentenceKeepsTheGateLines: wording a verdict changes none of its fields; each reason keeps the gate's own text.
+func TestSentenceKeepsTheGateLines(t *testing.T) {
+	regress := baseRun()
+	regress.Summary = summary(regressing, regressing)
+	for _, run := range []*core.EvalRun{baseRun(), regress, lone(nil)} {
+		for _, v := range verdicts(t, nil, run) {
+			before := texts(v.Reasons)
+			bare := v
+			bare.Sentence = ""
+			if got := evalgate.Sentence(bare); got != v.Sentence {
+				t.Errorf("%s: Sentence of the bare verdict %q, the verdict's %q", v.Candidate, got, v.Sentence)
+			}
+			if got := texts(v.Reasons); !slices.Equal(got, before) {
+				t.Errorf("%s: reasons %q after Sentence, were %q", v.Candidate, got, before)
+			}
+			for _, r := range v.Reasons {
+				if strings.HasSuffix(r.Text, ".") {
+					t.Errorf("%s: gate line %q ends with a full stop: the sentence's wording leaked into it", v.Candidate, r.Text)
+				}
+			}
 		}
 	}
 }
