@@ -110,14 +110,16 @@ function Connection({ v }: { v: VendorSpec }) {
   );
 }
 
-// Prices says how the catalog sets the vendor's prices, in words. A catalog block with no prices setting lets
-// prices come from the catalog, as "catalog" does; a vendor with no block gets none from it.
+// Prices says how the catalog may set the vendor's prices, in words. A catalog block with no prices setting lets
+// prices come from the catalog, as "catalog" does, and the project's price_change rule (ask unless set) says
+// whether a change is written or waits in the inbox, so the card says "may"; "manual" is never written; a
+// vendor with no block gets none from it.
 function Prices({ v }: { v: VendorSpec }) {
   const c = v.catalog;
   let lines: ReactNode[] = [];
   if (c) {
     lines = [
-      c.prices === 'manual' ? 'Prices are set by hand' : 'Prices follow the catalog',
+      c.prices === 'manual' ? 'Prices are set by hand' : 'Prices may come from the catalog',
       c.provider && <>Catalog provider <span className="mono">{c.provider}</span></>,
       c.list === 'off' ? 'No model list' : c.list && <>Model list from <span className="mono">{c.list}</span></>,
     ].filter(Boolean);

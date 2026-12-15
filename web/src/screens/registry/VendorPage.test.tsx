@@ -156,7 +156,8 @@ describe('vendor page', () => {
   it('says how prices are set, and keeps the history', async () => {
     await renderSettled({ routes: all, hash: '#/vendors/fake-a' });
     const prices = card('Prices');
-    expect(prices.textContent).toContain('Prices follow the catalog');
+    expect(prices.textContent).toContain('Prices may come from the catalog');
+    expect(prices.textContent).not.toContain('Prices are set by hand');
     expect(prices.textContent).toContain('Catalog provider fake-a');
     expect(screen.getByRole('heading', { name: 'History' })).toBeTruthy();
   });
@@ -168,6 +169,14 @@ describe('vendor page', () => {
     expect(prices.textContent).toContain('Prices are set by hand');
     expect(prices.textContent).toContain('Model list from openai');
     expect(card('Connection').textContent).toContain('No key');
+  });
+
+  it('reads a catalog block with no price setting as prices that may come from the catalog', async () => {
+    const vendors = vendorsAre([['fake-a', { adapter: 'openai', base_url: 'https://fake-a.example.com/v1', catalog: { list: 'off' } }]]);
+    await renderSettled({ routes: [vendors, ...all], hash: '#/vendors/fake-a' });
+    const prices = card('Prices');
+    expect(prices.textContent).toContain('Prices may come from the catalog');
+    expect(prices.textContent).toContain('No model list');
   });
 
   it('says so for a vendor with no catalog settings', async () => {
