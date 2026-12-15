@@ -26,6 +26,10 @@ func TestAdaptersDialect(t *testing.T) {
 		{"a vendor's image_api when the route vendor sets none", &Dialect{ImageAPI: DialectChat}, &Dialect{Thinking: DialectNone},
 			Dialect{Thinking: DialectNone, ImageAPI: DialectChat}},
 		{"an empty route dialect keeps the vendor's", vendor, &Dialect{}, *vendor},
+		{"a route vendor's image_inputs over the vendor's", &Dialect{ImageInputs: DialectImageURL}, &Dialect{ImageInputs: DialectURL},
+			Dialect{ImageInputs: DialectURL}},
+		{"a vendor's image_inputs when the route vendor sets none", &Dialect{ImageInputs: DialectURL}, &Dialect{Thinking: DialectNone},
+			Dialect{Thinking: DialectNone, ImageInputs: DialectURL}},
 		{"a route vendor's speed over a vendor with none", &Dialect{Thinking: DialectReasoning}, &Dialect{Speed: DialectProviderOptions},
 			Dialect{Thinking: DialectReasoning, Speed: DialectProviderOptions}},
 		{"a vendor's speed when the route vendor sets none", &Dialect{Speed: DialectProviderOptions}, &Dialect{Thinking: DialectNone},
@@ -61,6 +65,9 @@ func TestAdaptersDialect(t *testing.T) {
 		`{"image_api":""}`,
 		`{"image_api":"images"}`,
 		`{"image_api":"chat","image_options":"provider_options"}`,
+		`{"image_inputs":""}`,
+		`{"image_inputs":"image_url"}`,
+		`{"image_inputs":"url"}`,
 		`{"speed":"provider_options"}`,
 		`{"speed":""}`,
 		`{}`,
@@ -71,6 +78,7 @@ func TestAdaptersDialect(t *testing.T) {
 		`{"cost_field":"litellm"}`:         `.cost_field: must be openrouter, got "litellm"`,
 		`{"image_options":"nested"}`:       `.image_options: must be top_level or provider_options, got "nested"`,
 		`{"image_api":"chat_completions"}`: `.image_api: must be images or chat, got "chat_completions"`,
+		`{"image_inputs":"file_id"}`:       `.image_inputs: must be image_url or url, got "file_id"`,
 		`{"speed":"top_level"}`:            `.speed: must be provider_options, got "top_level"`,
 	}
 	vendorSpec := func(d string) string {
