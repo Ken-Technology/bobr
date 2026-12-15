@@ -109,7 +109,7 @@ func TestEvalRunCommand(t *testing.T) {
 		!strings.HasPrefix(lines[len(result)+1], "tested: ") {
 		t.Errorf("eval show printed\n%s\nwant its first line followed by\n%s\nthen the tested line", human, strings.Join(result, "\n"))
 	}
-	if list := srv.MustCLI(t, "eval", "list"); !strings.Contains(list, run.ID) || !strings.Contains(list, "1.000") {
+	if list := srv.MustCLI(t, "eval", "list"); !strings.Contains(list, run.ID) || !strings.Contains(list, "support.reply") {
 		t.Errorf("eval list printed %q", list)
 	}
 }

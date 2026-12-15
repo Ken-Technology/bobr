@@ -14193,9 +14193,18 @@ export interface components {
             to?: string;
         };
         RunList: {
-            runs: components["schemas"]["EvalRun"][];
+            runs: components["schemas"]["RunListItem"][];
             /** @description Pass as `cursor` for the next page; absent on the last. */
             next_cursor?: string;
+        };
+        /**
+         * @description One row of the runs list - every field of the run, the operation its suite tests, and its headline
+         *     verdict - the first candidate's result against the baseline, else the baseline's own. A calibration
+         *     run has no verdict. The run's cost is its `spent_usd`.
+         */
+        RunListItem: components["schemas"]["EvalRun"] & {
+            operation?: string;
+            verdict?: components["schemas"]["RunVerdict"];
         };
         /** @description A page of one judge version's verdicts, newest first. */
         JudgeVerdicts: {
@@ -20302,6 +20311,8 @@ export interface operations {
         parameters: {
             query?: {
                 suite?: string;
+                /** @description Only the runs whose suite tests this operation. Not an object name is 400. */
+                operation?: string;
                 kind?: components["schemas"]["RunKind"];
                 status?: components["schemas"]["RunStatus"];
                 /** @description Only the runs of this tenant. Absent or empty lists every run. A key bound to a tenant may not use this route. */
@@ -20317,7 +20328,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The runs. */
+            /** @description The runs, each with the operation it tested and its headline result. */
             200: {
                 headers: {
                     [name: string]: unknown;

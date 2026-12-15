@@ -154,6 +154,8 @@ Alongside the score, every answer gets a **code score**: the same mean over the 
 
 A run plans every case of the split, times every candidate, times the repeats, generates each answer through the gateway with the run's id as its tag, scores the answers in cascade order, and writes a summary.
 
+`bobr eval list` lists the project's 50 newest runs, newest first, with each run's operation, its **result** (the first candidate's against the baseline, else the baseline's own; see [The result](#the-result)) and its cost (`spent_usd`). It filters by `--suite`, `--operation`, `--kind`, `--status` and `--tenant`. The route is `GET /admin/v1/eval/runs`: it takes the same filters, pages with `cursor` and `limit` (default 50, at most 200), and each row carries `operation` and `verdict`. A calibration run has no result.
+
 ### Candidates
 
 A candidate is one way to produce an answer:

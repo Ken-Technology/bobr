@@ -824,6 +824,7 @@ type CalibrationDev struct {
 // RunFilter picks runs, newest first.
 type RunFilter struct {
 	Suite, Kind, Status, Executor string
+	Operation                     string // only the runs whose suite tests this operation
 	Tenant                        string // only the runs of this tenant; "" for every run
 	Cursor                        string // answer runs older than the run with this id
 	Limit                         int    // 0 means 50; at most 200
