@@ -40,13 +40,13 @@ The footer of the sidebar shows who you are and your role, the light or dark the
 
 ## The screens
 
-The sidebar lists five sections, Spend, Operations, Models, Evals and Calls, with Settings as the fixed link at its foot. Each section opens on a header with its tabs, and a tab with parts of its own shows them as a second row under the header. Every screen reads with the role `read`; on Keys and agents, only an admin sees the API keys.
+The sidebar lists five sections, Spend, Operations, Models, Evals and Calls, with Settings as the fixed link at its foot. Each section opens on a header with its tabs, and a tab with parts of its own shows them as a second row under the header. Every screen reads with the role `read`; on Keys and agents, only an admin sees which callers are API keys and agents.
 
 | Section > tab | What it shows | What you can do there |
 | -- | -- | -- |
 | Spend > Overview | this month's spend against the same days of last month, day by day | move between months; break the spend down by group, operation, model or vendor |
 | Spend > Budgets | every budget with its state, spend and buckets; a budget's page shows what it counts, its burn chart, its buckets and its alerts ([Budgets](../budgets.md)) | an admin creates and edits a budget |
-| Spend > Keys and agents | two parts. API keys: the project's API keys, live ones newest first and revoked ones apart: each key's name, its first 12 characters, its role, the tenant and grants it is bound to, and when and by whom it was created and revoked. Never a key itself: bobr shows a key once, where it is made. Connect an agent, the former Agents page: the MCP URL, the setup for each agent client and the skills | revoke a key, with a reason, after a confirm that names it; an admin makes an agent's `change` key on Connect an agent. A key made there, with `bobr key create` or through the API is listed under API keys |
+| Spend > Keys and agents | two parts. API keys: one table of everything that can spend in the project, highest spend this month first: every live key and every person who made calls this month or in the last 7 days. Each row has its kind (API key for a `call` key, agent for any other key, person for a caller whose name matches no key), the key's role with the tenant and grants it is bound to, its spend this month and its calls in the last 7 days, from the analytics query by caller, and when and by whom a key was created. A filter narrows it to API keys, agents, people, or the revoked keys, which show only under Revoked, each with when and by whom it was revoked. Someone who is not an admin sees the callers and their spend only. Never a key itself: bobr shows a key once, where it is made, and the name's hover has its first 12 characters. Connect an agent, the former Agents page: the MCP URL, the setup for each agent client and the skills | an admin revokes a key from its row, with a reason, after a confirm that names it; an admin makes an agent's `change` key on Connect an agent. A key made there, with `bobr key create` or through the API is listed under API keys |
 | Spend > Tenants | every tenant seen in the ledger in the last 30 days, or with a key or a stored pick, with its spend by who paid | open one: its keys, stored picks, the overrides that name it and its spend; switch a key's mode, revoke a key, delete a pick |
 | Operations > Operations | every operation, by group, with its model, thinking level and A/B tests | open one: its model, thinking level, variants, overrides, privacy and picks, its route, and its changes; add an operation, edit one or its group, revert a change |
 | Operations > Prompts | every prompt in folders by name, with its labels, newest version, bindings and last 7 days of calls | open one: its versions, a diff of any two, its labels and bindings; move, promote or remove a label; edit a prompt and try it in the playground |
@@ -78,7 +78,7 @@ The app calls the same admin API as the CLI, so your role decides what succeeds,
 
 - `read` reads every screen but the API keys, captured text included.
 - `change` also edits operations, groups, overrides, models, prompts and alerts, and reverts their changes.
-- `admin` also edits vendors, the project's settings and members, the observability exporters and channels, and tenant keys (a `change` key with the grant `tenant_keys` may too). Only an admin sees the API keys under Spend > Keys and agents and revokes them there, as the API lets only an admin list and revoke them. Only an admin can move a prompt label past a failed check.
+- `admin` also edits vendors, the project's settings and members, the observability exporters and channels, and tenant keys (a `change` key with the grant `tenant_keys` may too). Only an admin sees which callers under Spend > Keys and agents are keys and revokes keys there, as the API lets only an admin list and revoke them. Only an admin can move a prompt label past a failed check.
 
 The server still decides each write: a change to an operation's sensitive flag or a capture setting needs `admin` whoever makes it, and the app shows the refusal. [Roles and the audit trail](../concepts/roles-and-the-audit-trail.md) has the whole table.
 
@@ -88,6 +88,6 @@ On a narrow screen the sidebar becomes a bar at the bottom. It holds Spend, Oper
 
 Lists too wide for a phone become card rows: a call, a batch job or a batch target is a few lines, with its key numbers under its name.
 
-Under API keys, each key is one row of two lines: its name, with Revoke on the right, and under it a line with its role, its first 12 characters, what it is bound to and when it was created, so nothing scrolls sideways.
+On Keys and agents, each key or person is a card: its name, with its spend this month on the right, and under it a line each for its kind, its role, its calls in the last 7 days and when it was created, then Revoke, so nothing scrolls sideways.
 
 [Web app screens](../web.md) is for contributors: how a screen becomes a tab of a section, and how an address that moves redirects.
