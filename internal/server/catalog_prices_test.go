@@ -80,6 +80,7 @@ func TestCatalogPricesStep(t *testing.T) {
 	srv.MustCLI(t, "set", "catalog_source", "demo", "--spec", `{"kind":"file","location":"demo.yaml"}`, "--reason", "the demo catalog")
 	srv.MustCLI(t, "set", "vendor", "fake-a", "--patch", `{"catalog":{"provider":"demo-a","list":"off"}}`, "--reason", "fake-a serves demo-a")
 	srv.MustCLI(t, "set", "vendor", "fake-b", "--patch", `{"catalog":{"provider":"demo-b","list":"off"}}`, "--reason", "fake-b serves demo-b")
+	srv.MustCLI(t, "set", "settings", "project", "--patch", `{"catalog": {"upstream": {"price_change": "auto"}}}`, "--reason", "prices follow the catalog")
 	srv.MustCLI(t, "catalog", "sync", "--source", "demo")
 	asOf := clock.Now().Format(time.DateOnly)
 	// swift-3 as a move builds it from demo-v3: fake-a then fake-b at swift-3, the price demo-a's offer, source catalog,
