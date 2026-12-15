@@ -200,6 +200,77 @@ describe("a judge's recent verdicts", () => {
     expect(last?.query.get('version')).toBe('3');
     expect(last?.query.get('cursor')).toBeNull();
   });
+
+  it('draws nothing, not even its heading, while the first page loads', async () => {
+    let answer: (r: { body: unknown }) => void = () => {};
+    const pending = new Promise<{ body: unknown }>((resolve) => { answer = resolve; });
+    const { calls } = renderWithApp({ routes: [verdictsRoute('helpful', () => pending), ...fixtures], hash: '#/judges/helpful' });
+    await screen.findByRole('heading', { name: 'The numbers' });
+    await waitFor(() => expect(calls.some((c) => c.path === PATH('helpful'))).toBe(true));
+    expect(screen.queryByRole('heading', { name: 'Recent verdicts' })).toBeNull();
+    answer({ body: { judge: 'helpful', version: 2, verdicts: verdicts.helpful.verdicts.slice(0, 3) } });
+    expect(rows(await section())).toHaveLength(3);
+  });
+
+  it('counts the held-out verdicts it leaves out across the pages it read', async () => {
+    const [a, b] = verdicts.helpful.verdicts;
+    const hidden = { at: a.at, version: 2, run: 'run-q2', criterion: 'helpful', choice: 'yes', value: 1, state: 'scored' as const, held_out: true };
+    const { user } = renderWithApp({
+      routes: [
+        verdictsRoute('helpful', (req) => ({
+          body: req.query.get('cursor') === 'p2'
+            ? { judge: 'helpful', version: 2, verdicts: [hidden, b] }
+            : { judge: 'helpful', version: 2, verdicts: [a, hidden], next_cursor: 'p2' },
+        })),
+        ...fixtures,
+      ],
+      hash: '#/judges/helpful',
+    });
+    const card = await section();
+    expect(rows(card)).toHaveLength(1);
+    expect(card.textContent).toContain('1 held-out verdict is left out: your key may not see held-out answers.');
+    await user.click(within(card).getByRole('button', { name: 'Show more' }));
+    await waitFor(() => expect(rows(card)).toHaveLength(2));
+    expect(card.textContent).toContain('2 held-out verdicts are left out: your key may not see held-out answers.');
+  });
+
+  it('reads a failed older page again on the next click and clears its error', async () => {
+    // Pages of three after the first, so the page read on the retry still has older ones behind it.
+    let fail = true;
+    const list = verdicts.helpful.verdicts;
+    const { calls, user } = renderWithApp({
+      routes: [
+        verdictsRoute('helpful', (req) => {
+          const cursor = req.query.get('cursor');
+          if (!cursor) return { body: { judge: 'helpful', version: 2, verdicts: list.slice(0, 20), next_cursor: 'v20' } };
+          if (fail) return DOWN;
+          const from = Number(cursor.slice(1));
+          return { body: { judge: 'helpful', version: 2, verdicts: list.slice(from, from + 3), next_cursor: `v${from + 3}` } };
+        }),
+        ...fixtures,
+      ],
+      hash: '#/judges/helpful',
+    });
+    const card = await section();
+    await user.click(within(card).getByRole('button', { name: 'Show more' }));
+    await within(card).findByRole('alert');
+    fail = false;
+    await user.click(within(card).getByRole('button', { name: 'Show more' }));
+    await waitFor(() => expect(rows(card)).toHaveLength(23));
+    expect(within(card).queryByRole('alert')).toBeNull();
+    // The failed read asked for v20 and so did the retry; the next click asks for the page after it.
+    expect(calls.filter((c) => c.path === PATH('helpful')).map((c) => c.query.get('cursor'))).toEqual([null, 'v20', 'v20']);
+    await user.click(within(card).getByRole('button', { name: 'Show more' }));
+    await waitFor(() => expect(rows(card)).toHaveLength(26));
+    expect(calls.filter((c) => c.path === PATH('helpful')).pop()?.query.get('cursor')).toBe('v23');
+  });
+
+  it('leaves the judges list as it was: the list reads no verdicts', async () => {
+    const { calls } = renderWithApp({ routes: fixtures, hash: '#/judges' });
+    await screen.findByRole('link', { name: 'tone' });
+    expect(calls.some((c) => c.path.endsWith('/verdicts'))).toBe(false);
+    expect(screen.queryByRole('heading', { name: 'Recent verdicts' })).toBeNull();
+  });
 });
 
 describe('the words of a verdict', () => {
