@@ -14,6 +14,7 @@ import (
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/fakevendor"
 	"github.com/Ken-Technology/bobr/internal/server/servertest"
+	"github.com/Ken-Technology/bobr/internal/wsproto"
 )
 
 // fakeRename stands in for a rename, which no route does yet: it writes kind to with from's spec, runs repoint
@@ -276,5 +277,43 @@ func TestFormerNameLiveNameWins(t *testing.T) {
 	}
 	if _, got := srv.Do(t, "GET", "/admin/v1/objects/operation/support.answer", ""); strings.Contains(string(got), "former_names") {
 		t.Fatalf("a former name a live operation holds again is still listed: %s", got)
+	}
+}
+
+// What must not change: an operation no object ever had is still registered, under group unsorted, while the
+// project has former names.
+func TestFormerNamesLeaveRegisteringAlone(t *testing.T) {
+	srv := servertest.Start(t)
+	srv.RegisterSlice(t, fakevendor.Start(t), nil)
+	fakeRename(t, srv, core.KindOperation, "support.reply", "support.answer")
+
+	resp, body := srv.Do(t, "POST", "/v1/chat/completions", `{"model":"small-1","messages":[{"role":"user","content":"Say hi"}]}`,
+		core.HeaderOperation, "agents.plan")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("call to a new operation: %d %s", resp.StatusCode, body)
+	}
+	wantRenamed(t, "a new operation", resp)
+	resp, got := srv.Do(t, "GET", "/admin/v1/objects/operation/agents.plan", "")
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(got), `"group":"unsorted"`) {
+		t.Fatalf("the new operation is not registered: %d %s", resp.StatusCode, got)
+	}
+	if n := callsOf(t, srv, "agents.plan"); n != 1 {
+		t.Fatalf("agents.plan has %d calls, want 1", n)
+	}
+}
+
+// A realtime socket opened on a former operation name runs as the current operation, and its 101 says so.
+func TestFormerOperationNameRealtime(t *testing.T) {
+	srv, _, _, _ := rtSetup(t)
+	fakeRename(t, srv, core.KindOperation, "call.live", "call.voice")
+
+	conn, resp := realtimeDial(t, srv, "/v1/realtime/listen?encoding=linear16&model=live-m", core.HeaderOperation, "call.live")
+	wantRenamed(t, "the 101", resp, "operation call.live is now call.voice")
+	callID := resp.Header.Get(core.HeaderCallID)
+	in := realtimeFrames(conn)
+	_ = conn.WriteRaw(wsproto.CloseFrame(wsproto.CloseNormal, "", true))
+	realtimeNext(t, in)
+	if rows := realtimeRows(t, srv, callID, 2); rows[len(rows)-1].Operation != "call.voice" {
+		t.Fatalf("the socket's row names %q, want call.voice", rows[len(rows)-1].Operation)
 	}
 }
