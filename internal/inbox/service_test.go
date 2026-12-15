@@ -227,7 +227,9 @@ func TestDerivedCache(t *testing.T) {
 	clk := &testClock{now: time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)}
 	s := New(Deps{Clock: clk})
 	none := func(context.Context, string, time.Time) ([]core.InboxItem, error) { return nil, nil }
-	s.Register(core.InboxCatalogReview, none) // no store here
+	for kind := range collectorBuilders {
+		s.Register(kind, none) // no store here
+	}
 	ctx := context.Background()
 
 	s.derived(ctx, "a")
@@ -266,6 +268,9 @@ func TestDerivedCache(t *testing.T) {
 func TestForgetDuringRead(t *testing.T) {
 	clk := &testClock{now: time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)}
 	s := New(Deps{Clock: clk})
+	for kind := range collectorBuilders {
+		s.Register(kind, func(context.Context, string, time.Time) ([]core.InboxItem, error) { return nil, nil }) // no store here
+	}
 	started, release := make(chan struct{}), make(chan struct{})
 	var mu sync.Mutex
 	runs := 0
