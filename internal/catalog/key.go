@@ -59,6 +59,31 @@ func init() {
 		},
 		Print: printKeyWrite,
 	})
+	register(Command{
+		Path:    []string{"key", "revoke-many"},
+		Summary: "Revoke several API keys at once, in one change set; they stop working at once",
+		Args: []Arg{
+			{Name: "id", Kind: ArgList, Required: true, Help: "a key's id, from bobr key list; repeat for each key"},
+		},
+		Write: true,
+		Build: func(v Values) (Request, error) {
+			return Request{Method: "POST", Path: "/admin/v1/keys/revoke", Body: map[string]any{"ids": v.List("id")}}, nil
+		},
+		PrintArgs: printKeyBatch,
+	})
+	register(Command{
+		Path:    []string{"key", "set-role"},
+		Summary: "Give several API keys one role, in one change set; the role holds from each key's next request",
+		Args: []Arg{
+			{Name: "id", Kind: ArgList, Required: true, Help: "a key's id, from bobr key list; repeat for each key"},
+			{Name: "role", Kind: ArgString, Required: true, Help: "call, read, change or admin"},
+		},
+		Write: true,
+		Build: func(v Values) (Request, error) {
+			return Request{Method: "POST", Path: "/admin/v1/keys/update", Body: map[string]any{"ids": v.List("id"), "role": v.String("role")}}, nil
+		},
+		PrintArgs: printKeyBatch,
+	})
 }
 
 // printKeys prints the keys as a table; REVOKED is "-" for a live key, TENANT and GRANTS "-" for a key with none.
@@ -116,5 +141,60 @@ func printKeyWrite(w io.Writer, body []byte) error {
 	default:
 		_, err = fmt.Fprintf(w, "key %s is revoked\n", ans.Name)
 	}
+	return err
+}
+
+// printKeyBatch prints the answer of key revoke-many or key set-role (set-role has --role): a line per key named,
+// saying whether it changed, then the change set when there is one. A dry run prints one line of what would change.
+func printKeyBatch(w io.Writer, v Values, body []byte) error {
+	var ans struct {
+		ChangeSet *core.ChangeSet `json:"change_set"`
+		Keys      []core.APIKey   `json:"keys"`
+		Changes   []core.Change   `json:"changes"`
+	}
+	if err := json.Unmarshal(body, &ans); err != nil {
+		return err
+	}
+	role, setRole := v.String("role"), v.Has("role")
+	if v.Bool("dry-run") {
+		var err error
+		if setRole {
+			_, err = fmt.Fprintf(w, "dry run: would change %s to %s; nothing was written\n", plural(len(ans.Changes), "key"), role)
+		} else {
+			_, err = fmt.Fprintf(w, "dry run: would revoke %s; nothing was written\n", plural(len(ans.Changes), "key"))
+		}
+		return err
+	}
+	changed := make(map[string]core.Change, len(ans.Changes))
+	for _, ch := range ans.Changes {
+		changed[ch.Name] = ch
+	}
+	var b strings.Builder
+	for _, k := range ans.Keys {
+		ch, ok := changed[k.Name]
+		switch {
+		case setRole && ok:
+			var before, after struct {
+				Role core.Role4Key `json:"role"`
+			}
+			if err := json.Unmarshal(ch.Before, &before); err != nil {
+				return err
+			}
+			if err := json.Unmarshal(ch.After, &after); err != nil {
+				return err
+			}
+			fmt.Fprintf(&b, "key %s: %s -> %s\n", k.Name, before.Role, after.Role)
+		case setRole:
+			fmt.Fprintf(&b, "key %s is already %s\n", k.Name, k.Role)
+		case ok:
+			fmt.Fprintf(&b, "revoked key %s (%s)\n", k.Name, k.ID)
+		default:
+			fmt.Fprintf(&b, "key %s was already revoked\n", k.Name)
+		}
+	}
+	if ans.ChangeSet != nil {
+		fmt.Fprintf(&b, "change set %d\n", ans.ChangeSet.ID)
+	}
+	_, err := io.WriteString(w, b.String())
 	return err
 }
