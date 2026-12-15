@@ -222,7 +222,9 @@ func (s *PG) ListKeys(ctx context.Context, project string) ([]core.APIKey, error
 
 // TouchKeys sets each key's last_used_at to the later of the stored time and the given one, in one statement. An
 // id no key has is skipped. GREATEST ignores a NULL, so a key's first use sets it. The ids go in sorted, so two
-// processes that write the same keys at once lock their rows in one order and never deadlock.
+// processes that write the same keys at once on the same plan lock their rows in one order. The plan can differ
+// with the number of ids, so a deadlock is rare, not impossible: Postgres then fails one of the writes, which the
+// caller logs and drops like any failed write.
 func (s *PG) TouchKeys(ctx context.Context, used map[string]time.Time) error {
 	if len(used) == 0 {
 		return nil
