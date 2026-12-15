@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -125,3 +126,18 @@ func TestBudgetCallerSwitch(t *testing.T) {
 	}
 }
 
+// TestSpendCallerChecks: rows with no caller sum under an empty key, a caller filter keeps no row of another
+// caller, and a bad caller filter is 400 invalid naming it.
+func TestSpendCallerChecks(t *testing.T) {
+	srv := payerServer(t) // five rows written with no caller
+	if rows := spendGet(t, srv, "?by=caller"); len(rows) != 1 || rows[0].Key != "" || rows[0].Calls != 5 {
+		t.Fatalf("by=caller over rows with no caller: %+v, want one row with an empty key and 5 calls", rows)
+	}
+	if rows := spendGet(t, srv, "?caller=ci-bot"); len(rows) != 0 {
+		t.Fatalf("caller=ci-bot over rows with no caller: %+v, want none", rows)
+	}
+	for _, q := range []string{"?caller=" + strings.Repeat("x", 257), "?caller=a%0Ab"} {
+		resp, body := srv.Do(t, "GET", "/admin/v1/spend"+q, "")
+		wantError(t, resp, body, http.StatusBadRequest, "invalid", "caller must be at most 256 bytes of plain text")
+	}
+}

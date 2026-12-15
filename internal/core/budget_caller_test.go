@@ -56,3 +56,24 @@ func TestBudgetCallerValidated(t *testing.T) {
 		t.Errorf("a key name and an email are callers: %v", err)
 	}
 }
+
+// TestBudgetCallerNotADimension holds what the caller field leaves alone: a budget cannot split by caller, and
+// a budget that names no caller counts the rows and calls of every caller, the empty one included.
+func TestBudgetCallerNotADimension(t *testing.T) {
+	if _, err := DecodeSpec(KindBudget, json.RawMessage(`{"limit":1,"split_by":["caller"]}`)); err == nil {
+		t.Error("split_by caller is accepted")
+	}
+	spec := countSpec(t, `{"match":{"tenant":["t-acme"]},"limit":5}`)
+	for _, caller := range []string{"", "ci-bot", "ops@acme.example"} {
+		row := CallRow{Trusted: true, Vendor: "fake-a", Model: "small-1", Group: "support", Operation: "support.reply", Tenant: "t-acme", Caller: caller}
+		if !spec.MatchesRow(row) {
+			t.Errorf("a budget on tenant t-acme does not count a row of caller %q", caller)
+		}
+		if !spec.MatchesCall(CallScope{Group: "support", Operation: "support.reply", Model: "small-1", Tenant: "t-acme", Caller: caller}, "fake-a", "") {
+			t.Errorf("a budget on tenant t-acme does not match a call of caller %q", caller)
+		}
+		if b, ok := spec.BucketOfRow(row); !ok || b != "" {
+			t.Errorf("caller %q: bucket %q %v, want the one bucket", caller, b, ok)
+		}
+	}
+}
