@@ -159,3 +159,88 @@ func TestUpstreamModelsSkips(t *testing.T) {
 		t.Errorf("items %v, want only large-1", got)
 	}
 }
+
+// Rule auto whose build fails (large-1 and large-1-fake-b are both taken) stores the item open with the ask actions,
+// no price_confirmed, and writes nothing.
+func TestUpstreamModelsAutoBuildFails(t *testing.T) {
+	e := newModelsEnv(t, "", `{"new_model":"auto"}`)
+	retirePut(t, e, core.KindModel, "large-1", `{"types":["chat"],"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"large-x"}]}]}`)
+	retirePut(t, e, core.KindModel, "large-1-fake-b", `{"types":["chat"],"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"large-y"}]}]}`)
+	newModelsList(t, e, newModelsLater, "fake-b", map[string]string{"small-1-1017": "", "large-1": "acme/large-1"})
+	items := newModelsRun(t, e, newModelsLater)
+	it, ok := items["new_model:fake-b/large-1"]
+	if !ok || len(items) != 1 || it.State != core.InboxOpen || it.NewModel != "" || len(it.ChangeIDs) != 0 || it.PriceConfirmed != nil ||
+		!slices.Equal(it.Actions, []string{core.InboxActAddModel, core.InboxActDismiss}) {
+		t.Fatalf("items %+v", items)
+	}
+	for _, name := range []string{"large-1", "large-1-fake-b"} {
+		if changes, err := e.st.ListChanges(context.Background(), "demo", core.KindModel, name, 0, 10); err != nil || len(changes) != 1 {
+			t.Errorf("%s changes %+v %v, want only the test's own", name, changes, err)
+		}
+	}
+}
+
+// Two new ids that make one name in one auto run: the second sees the model the first added, and takes
+// <name>-<vendor>.
+func TestUpstreamModelsAutoSameName(t *testing.T) {
+	e := newModelsEnv(t, "", `{"new_model":"auto"}`)
+	newModelsList(t, e, newModelsLater, "fake-b", map[string]string{"small-1-1017": "", "LARGE-1": "acme/large-1", "large-1": "acme/large-1"})
+	items := newModelsRun(t, e, newModelsLater)
+	for id, name := range map[string]string{"LARGE-1": "large-1", "large-1": "large-1-fake-b"} {
+		if it := items["new_model:fake-b/"+id]; it.State != core.InboxAutoApplied || it.NewModel != name {
+			t.Errorf("%s: %+v, want %s added", id, it, name)
+		}
+	}
+	snap, err := e.s.registry.Snapshot("demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := routedAt(snap, "fake-b", "LARGE-1"); got != "large-1" {
+		t.Errorf("LARGE-1 is sent by %q", got)
+	}
+	if got := routedAt(snap, "fake-b", "large-1"); got != "large-1-fake-b" {
+		t.Errorf("large-1 is sent by %q", got)
+	}
+}
+
+// The vendor's own rule wins over the project's: ask on fake-b beats ignore on the project.
+func TestUpstreamModelsVendorRuleWins(t *testing.T) {
+	e := newModelsEnv(t, `{"upstream":{"new_model":"ignore"}}`, `{"new_model":"ask"}`)
+	newModelsList(t, e, newModelsLater, "fake-b", map[string]string{"small-1-1017": "", "large-1": "acme/large-1"})
+	if got := slices.Sorted(maps.Keys(newModelsRun(t, e, newModelsLater))); !slices.Equal(got, []string{"new_model:fake-b/large-1"}) {
+		t.Errorf("items %v", got)
+	}
+}
+
+// An id the vendor listed before, that went gone and is listed again, is not new: it opens nothing.
+func TestUpstreamModelsBackIsNotNew(t *testing.T) {
+	e := newModelsEnv(t, "", "")
+	newModelsList(t, e, now, "fake-b", map[string]string{"small-1-1017": "", "old-1": ""})
+	old := func() core.Listing {
+		t.Helper()
+		ls, err := e.st.ListListings(context.Background(), "demo", "fake-b")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, l := range ls {
+			if l.VendorModel == "old-1" {
+				return l
+			}
+		}
+		t.Fatal("no listing of old-1")
+		return core.Listing{}
+	}
+	for i, ids := range []map[string]string{{"small-1-1017": ""}, {"small-1-1017": ""}, {"small-1-1017": "", "old-1": ""}} {
+		at := now.Add(time.Duration(i+1) * time.Hour)
+		newModelsList(t, e, at, "fake-b", ids)
+		if items := newModelsRun(t, e, at); len(items) != 0 {
+			t.Fatalf("list %d stored %v", i+1, slices.Sorted(maps.Keys(items)))
+		}
+		if l := old(); i == 1 && l.GoneSince.IsZero() {
+			t.Fatalf("old-1 after two lists that left it out: %+v, want gone", l)
+		}
+	}
+	if l := old(); !l.GoneSince.IsZero() || !l.FirstSeen.Equal(now) {
+		t.Errorf("old-1 %+v, want back and first seen at now", l)
+	}
+}
