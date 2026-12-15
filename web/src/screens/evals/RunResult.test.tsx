@@ -133,6 +133,39 @@ describe('a run: the result', () => {
     expect(tiles(b)[2]).toEqual(['Cost per answer', '$0.0012 vs $0.0012', 'about the same as variant:default']);
   });
 
+  it("judges a lone candidate against the suite's minimum, in red, its bar beside its score", async () => {
+    const below: RunVerdict = {
+      ...BASELINE, against: 'min', result: 'failed', n: 34, score: 0.71, low: 0.6, high: 0.79, min: 0.8,
+      cost_per_item_usd: 0.0012, latency_p95_ms: 1400,
+      sentence: "variant:default failed: its score 0.710 [0.600, 0.790] is below the suite's min 0.800.",
+      reasons: [{ code: 'score_vs_min', effect: 'fails', value: 0.71, limit: 0.8, text: 'variant:default 0.710 [0.600, 0.790], min 0.800' }],
+    };
+    at('#/evals/runs/run-q1', [runAnswer({ ...runs['run-q1'], verdicts: [below] })]);
+    const b = await banner();
+    expect(title(b).textContent).toBe(below.sentence);
+    expect(b.querySelector('.rr-hl')!.className).toContain('fail');
+    // The sentence says the one line that failed it, so no list repeats it.
+    expect(b.querySelector('.rr-why')).toBeNull();
+    expect(tiles(b)).toEqual([
+      ["Score, against the suite's minimum", '0.710 vs 0.800', '[0.600, 0.790]'],
+      ['Cases scored', '34', ''],
+      ['Cost per answer', '$0.0012', ''],
+      ['Latency, p95', '1.4 s', ''],
+    ]);
+    expect(b.querySelector('.rr-others')).toBeNull();
+  });
+
+  it("says how much less an answer costs than the baseline's, to a whole percent", async () => {
+    const cheaper: RunVerdict = {
+      ...runVerdicts['run-q2'][1], cost_per_item_usd: 0.001, baseline_cost_per_item_usd: 0.0012,
+      sentence: `${runVerdicts['run-q2'][1].sentence} It costs 17% less per item.`,
+    };
+    at('#/evals/runs/run-q2', [runAnswer({ ...runs['run-q2'], verdicts: [runVerdicts['run-q2'][0], cheaper] })]);
+    const b = await banner();
+    expect(title(b).textContent).toBe(cheaper.sentence);
+    expect(tiles(b)[2]).toEqual(['Cost per answer', '$0.0010 vs $0.0012', '17% less than variant:default']);
+  });
+
   it('leaves out a number the run did not measure', async () => {
     at('#/evals/runs/run-imp-1');
     const b = await banner();
