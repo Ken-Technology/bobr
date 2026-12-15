@@ -6737,6 +6737,96 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  # ---- inbox ----
+
+  /admin/v1/inbox:
+    get:
+      operationId: listInbox
+      tags: [admin]
+      summary: The project's inbox, newest first
+      description: |
+        Needs the `read` role. One list of what needs a person's decision and of what bobr did on its own. Stored
+        items (what the catalog detected upstream) and derived items (computed on read from the review queue,
+        alerts, budgets, eval runs and the rest) share one shape. `counts` covers the whole inbox, whatever the
+        filters. A kind whose items could not be read is listed in `unavailable`; the other kinds still answer.
+      x-bobr-role: read
+      parameters:
+        - name: state
+          in: query
+          description: The state to list. Default `open`.
+          schema:
+            $ref: "#/components/schemas/InboxState"
+        - name: kind
+          in: query
+          description: Only these kinds. Repeat it for more than one.
+          style: form
+          explode: true
+          schema:
+            type: array
+            items:
+              $ref: "#/components/schemas/InboxKind"
+        - name: since
+          in: query
+          description: Only items updated at or after this time.
+          schema:
+            type: string
+            format: date-time
+        - $ref: "#/components/parameters/Limit"
+        - name: cursor
+          in: query
+          description: Opaque, the `next_cursor` of the previous page.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: One page of the inbox, newest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InboxList"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /admin/v1/inbox/dismiss:
+    post:
+      operationId: dismissInbox
+      tags: [admin]
+      summary: Dismiss inbox items, or restore them
+      description: |
+        Needs the `change` role. All or none: an unknown id answers `not_found` and an item in the wrong state
+        (dismissing an item that is not open, restoring one that is not dismissed) answers `conflict`, each naming
+        the id, and then nothing changes. A dismissed item does not come back while its key lasts; a new episode of
+        the same cause has a new key and shows. Restoring a derived item deletes its dismissal, so it shows again
+        while its cause lasts. A dismissal changes no config: it takes no `X-Bobr-Reason` and writes no change.
+      x-bobr-role: change
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InboxDismissRequest"
+      responses:
+        "200":
+          description: The items, in the order of `ids`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InboxDismissResult"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
   # ---- prompts ----
 
   /admin/v1/prompts:
@@ -21596,6 +21686,239 @@ components:
         next_cursor:
           type: string
           description: Empty on the last page.
+
+    # ---- the inbox (internal/core/inbox.go and internal/inbox) ----
+
+    InboxKind:
+      type: string
+      description: An inbox item's kind. It decides the item's group, the form of its id and its actions.
+      enum:
+        - price_change
+        - new_version
+        - new_model
+        - limits_change
+        - retiring
+        - gone
+        - catalog_review
+        - family_move
+        - source_failing
+        - vendor_key
+        - price_drift
+        - budget
+        - alert
+        - eval_gate
+        - judge_labels
+        - thinking_level
+    InboxState:
+      type: string
+      description: |
+        `open` needs a person. `auto_applied` bobr applied on its own. `applied` a person applied from the inbox.
+        `dismissed` a person dismissed. `undone` an applied item a person undid.
+      enum:
+        - open
+        - auto_applied
+        - applied
+        - dismissed
+        - undone
+    InboxRef:
+      type: object
+      required: [kind, name]
+      properties:
+        kind:
+          type: string
+          description: operation, model, vendor, family, budget, alert, judge, eval_run, source, group, variant, override, settings or rate_limit.
+        name:
+          type: string
+    InboxChange:
+      type: object
+      required: [field, before, after]
+      description: One field an item changes, as a person reads it.
+      properties:
+        field:
+          type: string
+        before:
+          type: string
+        after:
+          type: string
+    InboxImpact:
+      type: object
+      required: [operations, calls_7d, cost_usd_7d, new_cost_usd_7d]
+      description: What acting on the item would touch.
+      properties:
+        operations:
+          type: integer
+          description: The operations whose model the item changes.
+        calls_7d:
+          type: integer
+          format: int64
+          description: Last week's calls at this model and vendor.
+        cost_usd_7d:
+          type: [number, "null"]
+          description: Those calls as billed; null when a call's price is unknown.
+        new_cost_usd_7d:
+          type: [number, "null"]
+          description: Those calls at the new price; null when it is unknown.
+    InboxItem:
+      type: object
+      required: [id, kind, group, state, title, subject, touches, actions, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          description: The item's key, stable for its life, like `price_change:small-1:fake-a:3f9a0c1b2d4e`.
+        kind:
+          $ref: "#/components/schemas/InboxKind"
+        group:
+          type: string
+          description: The inbox tab the kind belongs to.
+          enum:
+            - models
+            - vendors
+            - spend
+            - quality
+            - config
+        state:
+          $ref: "#/components/schemas/InboxState"
+        title:
+          type: string
+          description: One plain sentence.
+        subject:
+          $ref: "#/components/schemas/InboxRef"
+        touches:
+          type: array
+          description: What acting on the item would change.
+          items:
+            $ref: "#/components/schemas/InboxRef"
+        actions:
+          type: array
+          description: The first is the main one. An applied item offers `undo` when it has changes to undo; a dismissed or undone item offers none.
+          items:
+            type: string
+            enum:
+              - apply_price
+              - follow_price
+              - add_model
+              - apply_limits
+              - undo
+              - dismiss
+              - review_switch
+              - open
+              - fix_levels
+        guess:
+          type: boolean
+          description: bobr guessed, like a newer version found by its name.
+        vendor:
+          type: string
+        model:
+          type: string
+          description: The registry model the item is about.
+        new_model:
+          type: string
+          description: The registry model the item added, once added.
+        vendor_model:
+          type: string
+          description: The vendor's model id the item is about.
+        price_confirmed:
+          type: boolean
+          description: False when the price was copied and no catalog lists it yet.
+        price_before:
+          $ref: "#/components/schemas/Price"
+        price_after:
+          $ref: "#/components/schemas/Price"
+        set_by_hand:
+          type: boolean
+          description: The price the item changes was set by a person.
+        due:
+          type: string
+          format: date
+          description: When it takes effect, like a retirement date.
+        changes:
+          type: array
+          items:
+            $ref: "#/components/schemas/InboxChange"
+        impact:
+          $ref: "#/components/schemas/InboxImpact"
+        change_ids:
+          type: array
+          description: The audited changes that applied it; undo reverts them.
+          items:
+            type: integer
+            format: int64
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+          description: A derived item's is its `created_at`.
+        resolved_by:
+          type: string
+          description: Who applied, dismissed or undid it; absent for bobr.
+    InboxCounts:
+      type: object
+      required: [open, auto_applied, dismissed, by_kind, by_group]
+      description: The whole inbox's totals, whatever the filters.
+      properties:
+        open:
+          type: integer
+          description: Items that need a person.
+        auto_applied:
+          type: integer
+          description: Items bobr applied on its own, updated in the last 7 days.
+        dismissed:
+          type: integer
+        by_kind:
+          type: object
+          description: Open items per kind; a kind with none is left out.
+          additionalProperties:
+            type: integer
+        by_group:
+          type: object
+          description: Open items per group; a group with none is left out.
+          additionalProperties:
+            type: integer
+    InboxList:
+      type: object
+      required: [items, counts, next_cursor, unavailable]
+      properties:
+        items:
+          type: array
+          description: Newest first.
+          items:
+            $ref: "#/components/schemas/InboxItem"
+        counts:
+          $ref: "#/components/schemas/InboxCounts"
+        next_cursor:
+          type: string
+          description: Empty on the last page.
+        unavailable:
+          type: array
+          description: The kinds whose items could not be read now; the list holds every other kind.
+          items:
+            $ref: "#/components/schemas/InboxKind"
+    InboxDismissRequest:
+      type: object
+      required: [ids]
+      additionalProperties: false
+      properties:
+        ids:
+          type: array
+          minItems: 1
+          maxItems: 200
+          items:
+            type: string
+            minLength: 1
+        undo:
+          type: boolean
+          default: false
+          description: Restore dismissed items instead.
+    InboxDismissResult:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/InboxItem"
 
     # ---- budgets: the budget kind, pools, learned capacity, billing holds and vendor bills ----
 

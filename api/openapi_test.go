@@ -234,6 +234,10 @@ var routes = []struct{ method, path, role string }{
 	{"GET", "/admin/v1/upstream/vendors/{name}/models", "read"},
 	{"POST", "/admin/v1/upstream/vendors/{name}/models", "change"},
 
+	// inbox:
+	{"GET", "/admin/v1/inbox", "read"},
+	{"POST", "/admin/v1/inbox/dismiss", "change"},
+
 	// adapters:
 	{"POST", "/v1/evaluations", "call"},
 	{"POST", "/v1/audio/transcriptions", "call"},
@@ -463,6 +467,12 @@ var coreSchemas = map[string]any{
 	"CompareResult":     core.CompareResult{},
 	"CompareSide":       core.CompareSide{},
 
+	// inbox:
+	"InboxItem":   core.InboxItem{},
+	"InboxRef":    core.InboxRef{},
+	"InboxChange": core.InboxChange{},
+	"InboxImpact": core.InboxImpact{},
+
 	// adapters:
 	"Dialect": core.Dialect{}, "UnitRule": core.UnitRule{}, "Mapping": core.Mapping{}, "Sample": core.Sample{},
 	"VerdictRow": core.VerdictRow{},
@@ -579,6 +589,10 @@ var coreEnums = map[string][]string{
 	"UnitKind":        strs([]core.UnitKind{core.UnitUnit, core.UnitTenant, core.UnitEntity, core.UnitCall}),
 
 	// catalog:
+
+	// inbox:
+	"InboxKind":  core.InboxKinds,
+	"InboxState": core.InboxStates,
 
 	// adapters:
 

@@ -3331,6 +3331,53 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/inbox": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The project's inbox, newest first
+         * @description Needs the `read` role. One list of what needs a person's decision and of what bobr did on its own. Stored
+         *     items (what the catalog detected upstream) and derived items (computed on read from the review queue,
+         *     alerts, budgets, eval runs and the rest) share one shape. `counts` covers the whole inbox, whatever the
+         *     filters. A kind whose items could not be read is listed in `unavailable`; the other kinds still answer.
+         */
+        get: operations["listInbox"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/inbox/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Dismiss inbox items, or restore them
+         * @description Needs the `change` role. All or none: an unknown id answers `not_found` and an item in the wrong state
+         *     (dismissing an item that is not open, restoring one that is not dismissed) answers `conflict`, each naming
+         *     the id, and then nothing changes. A dismissed item does not come back while its key lasts; a new episode of
+         *     the same cause has a new key and shows. Restoring a derived item deletes its dismissal, so it shows again
+         *     while its cause lasts. A dismissal changes no config: it takes no `X-Bobr-Reason` and writes no change.
+         */
+        post: operations["dismissInbox"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/prompts": {
         parameters: {
             query?: never;
@@ -11377,6 +11424,129 @@ export interface components {
             notices: components["schemas"]["Notice"][];
             /** @description Empty on the last page. */
             next_cursor: string;
+        };
+        /**
+         * @description An inbox item's kind. It decides the item's group, the form of its id and its actions.
+         * @enum {string}
+         */
+        InboxKind: "price_change" | "new_version" | "new_model" | "limits_change" | "retiring" | "gone" | "catalog_review" | "family_move" | "source_failing" | "vendor_key" | "price_drift" | "budget" | "alert" | "eval_gate" | "judge_labels" | "thinking_level";
+        /**
+         * @description `open` needs a person. `auto_applied` bobr applied on its own. `applied` a person applied from the inbox.
+         *     `dismissed` a person dismissed. `undone` an applied item a person undid.
+         * @enum {string}
+         */
+        InboxState: "open" | "auto_applied" | "applied" | "dismissed" | "undone";
+        InboxRef: {
+            /** @description operation, model, vendor, family, budget, alert, judge, eval_run, source, group, variant, override, settings or rate_limit. */
+            kind: string;
+            name: string;
+        };
+        /** @description One field an item changes, as a person reads it. */
+        InboxChange: {
+            field: string;
+            before: string;
+            after: string;
+        };
+        /** @description What acting on the item would touch. */
+        InboxImpact: {
+            /** @description The operations whose model the item changes. */
+            operations: number;
+            /**
+             * Format: int64
+             * @description Last week's calls at this model and vendor.
+             */
+            calls_7d: number;
+            /** @description Those calls as billed; null when a call's price is unknown. */
+            cost_usd_7d: number | null;
+            /** @description Those calls at the new price; null when it is unknown. */
+            new_cost_usd_7d: number | null;
+        };
+        InboxItem: {
+            /** @description The item's key, stable for its life, like `price_change:small-1:fake-a:3f9a0c1b2d4e`. */
+            id: string;
+            kind: components["schemas"]["InboxKind"];
+            /**
+             * @description The inbox tab the kind belongs to.
+             * @enum {string}
+             */
+            group: "models" | "vendors" | "spend" | "quality" | "config";
+            state: components["schemas"]["InboxState"];
+            /** @description One plain sentence. */
+            title: string;
+            subject: components["schemas"]["InboxRef"];
+            /** @description What acting on the item would change. */
+            touches: components["schemas"]["InboxRef"][];
+            /** @description The first is the main one. An applied item offers `undo` when it has changes to undo; a dismissed or undone item offers none. */
+            actions: ("apply_price" | "follow_price" | "add_model" | "apply_limits" | "undo" | "dismiss" | "review_switch" | "open" | "fix_levels")[];
+            /** @description bobr guessed, like a newer version found by its name. */
+            guess?: boolean;
+            vendor?: string;
+            /** @description The registry model the item is about. */
+            model?: string;
+            /** @description The registry model the item added, once added. */
+            new_model?: string;
+            /** @description The vendor's model id the item is about. */
+            vendor_model?: string;
+            /** @description False when the price was copied and no catalog lists it yet. */
+            price_confirmed?: boolean;
+            price_before?: components["schemas"]["Price"];
+            price_after?: components["schemas"]["Price"];
+            /** @description The price the item changes was set by a person. */
+            set_by_hand?: boolean;
+            /**
+             * Format: date
+             * @description When it takes effect, like a retirement date.
+             */
+            due?: string;
+            changes?: components["schemas"]["InboxChange"][];
+            impact?: components["schemas"]["InboxImpact"];
+            /** @description The audited changes that applied it; undo reverts them. */
+            change_ids?: number[];
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * Format: date-time
+             * @description A derived item's is its `created_at`.
+             */
+            updated_at: string;
+            /** @description Who applied, dismissed or undid it; absent for bobr. */
+            resolved_by?: string;
+        };
+        /** @description The whole inbox's totals, whatever the filters. */
+        InboxCounts: {
+            /** @description Items that need a person. */
+            open: number;
+            /** @description Items bobr applied on its own, updated in the last 7 days. */
+            auto_applied: number;
+            dismissed: number;
+            /** @description Open items per kind; a kind with none is left out. */
+            by_kind: {
+                [key: string]: number;
+            };
+            /** @description Open items per group; a group with none is left out. */
+            by_group: {
+                [key: string]: number;
+            };
+        };
+        InboxList: {
+            /** @description Newest first. */
+            items: components["schemas"]["InboxItem"][];
+            counts: components["schemas"]["InboxCounts"];
+            /** @description Empty on the last page. */
+            next_cursor: string;
+            /** @description The kinds whose items could not be read now; the list holds every other kind. */
+            unavailable: components["schemas"]["InboxKind"][];
+        };
+        InboxDismissRequest: {
+            ids: string[];
+            /**
+             * @description Restore dismissed items instead.
+             * @default false
+             */
+            undo: boolean;
+        };
+        InboxDismissResult: {
+            items: components["schemas"]["InboxItem"][];
         };
         /**
          * @description A dimension a budget splits its count by. A bucket name lists its dimensions in this order, such as `tenant=t1,vendor=fake-a`.
@@ -21864,6 +22034,69 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    listInbox: {
+        parameters: {
+            query?: {
+                /** @description The state to list. Default `open`. */
+                state?: components["schemas"]["InboxState"];
+                /** @description Only these kinds. Repeat it for more than one. */
+                kind?: components["schemas"]["InboxKind"][];
+                /** @description Only items updated at or after this time. */
+                since?: string;
+                /** @description Page size. Default 50, max 500. */
+                limit?: components["parameters"]["Limit"];
+                /** @description Opaque, the `next_cursor` of the previous page. */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of the inbox, newest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboxList"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    dismissInbox: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InboxDismissRequest"];
+            };
+        };
+        responses: {
+            /** @description The items, in the order of `ids`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboxDismissResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
         };
     };
     listPrompts: {
