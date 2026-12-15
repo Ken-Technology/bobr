@@ -22,17 +22,11 @@ import (
 // model's chat price bills it. A refused answer is bad_output and still carries that usage, so the attempt's
 // row keeps the tokens the vendor billed.
 func Evaluate(ctx context.Context, ad core.Adapter, t core.Target, req *core.EvalRequest) (*core.EvalResponse, error) {
-	system, user := evalPrompt(req)
-	schema, err := evalSchema(req)
+	chat, err := EvalChat(req)
 	if err != nil {
 		return nil, &core.VendorError{Kind: core.ErrBadRequest, Message: "bobr: the evaluation schema could not be built: " + err.Error()}
 	}
-	chat := &core.Request{
-		System:         []core.ContentPart{{Type: core.PartText, Text: system}},
-		Messages:       []core.Message{{Role: core.RoleUser, Content: user}},
-		ResponseFormat: &core.ResponseFormat{Type: "json_schema", Name: "verdicts", Schema: schema},
-		Temperature:    temperature(t),
-	}
+	chat.Temperature = temperature(t)
 	resp, err := ad.Chat(ctx, t, chat)
 	if err != nil {
 		if resp == nil {
@@ -58,6 +52,22 @@ func Evaluate(ctx context.Context, ad core.Adapter, t core.Target, req *core.Eva
 		return out, badOutput(err.Error())
 	}
 	return out, nil
+}
+
+// EvalChat is the chat request Evaluate sends for req, before the target's temperature: the eval/v1 template's
+// system prompt and user message, and the verdicts schema built from the questions. The pipeline estimates its input
+// for a via chat entry's max_input_tokens. An error when the schema cannot be built.
+func EvalChat(req *core.EvalRequest) (*core.Request, error) {
+	system, user := evalPrompt(req)
+	schema, err := evalSchema(req)
+	if err != nil {
+		return nil, err
+	}
+	return &core.Request{
+		System:         []core.ContentPart{{Type: core.PartText, Text: system}},
+		Messages:       []core.Message{{Role: core.RoleUser, Content: user}},
+		ResponseFormat: &core.ResponseFormat{Type: "json_schema", Name: "verdicts", Schema: schema},
+	}, nil
 }
 
 // temperature is the temperature a bridge sends to t: 0, or none when the model takes no temperature.

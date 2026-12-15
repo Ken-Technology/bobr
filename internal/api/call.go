@@ -50,6 +50,11 @@ type CallInput struct {
 	// A usage returned with an error is recorded and priced, like a chat's.
 	Do   func(ctx context.Context, ad core.Adapter, t core.Target) (core.Usage, error)
 	Sink StreamSink // the chat answer is streamed to it; nil means it is not streamed
+	// ChatInput is the chat request a call Do makes sends, for step 3a's input estimate (max_input_tokens): a batch
+	// warm's, or the one the chat bridge builds for an evaluation through via chat. For a call of another type than
+	// chat, only the entries that serve it through chat (via chat) are checked. Call calls it once, and only when
+	// such an entry sets max_input_tokens. nil, or a nil answer, leaves out no entry. Unused when Request is set.
+	ChatInput func() *core.Request
 
 	Run          string            // X-Bobr-Run: the eval run or climb the call belongs to; "" for none
 	Prompt       string            // X-Bobr-Prompt: the prompt version the app rendered, passed to Parts.Prompts
@@ -352,9 +357,16 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 	// 3a. max_input_tokens: a chat call leaves out of its route each entry whose limit its input estimate is over,
 	// before the rate limits, the cache plan and the routers see the route, as a resolver leaves out an entry for a
 	// static reason: the engine, a pool, a budget and the session pin see a shorter route. With no entry left, the
-	// call is refused 400 context_length and nothing is sent.
-	if req != nil {
-		if route, out, n := leaveOut(rs.Model.Route, req); out != nil {
+	// call is refused 400 context_length and nothing is sent. A call Do makes is checked by the chat request it
+	// sends (ChatInput); for another type than chat, only at the entries that serve it through chat.
+	sized, viaChat := req, false
+	if sized == nil && in.ChatInput != nil {
+		if viaChat = in.Type != core.TypeChat; inputLimited(rs.Model.Route, viaChat) {
+			sized = in.ChatInput()
+		}
+	}
+	if sized != nil {
+		if route, out, n := leaveOut(rs.Model.Route, sized, viaChat); out != nil {
 			cp := *rs
 			cp.Model.Route = route
 			rs, res.Resolved = &cp, &cp
@@ -652,18 +664,13 @@ func rawMedia(p core.ContentPart) bool {
 }
 
 // leaveOut is route without each entry whose max_input_tokens the input estimate of req is over
-// (core.RouteVendor.OverInput), those entries, and the estimate. A tier left with no entry stays, empty and with no
-// pool, so tier numbers hold; the slices are new, and route's are never written. With no entry over the estimate
-// it is route itself and nil; with no entry that sets max_input_tokens it costs one nil check per entry, and the
-// estimate is not made.
-func leaveOut(route []core.Tier, req *core.Request) (kept []core.Tier, out []core.RouteVendor, n int) {
-	limited := false
-	for _, t := range route {
-		for _, rv := range t.Vendors {
-			limited = limited || rv.MaxInputTokens != nil
-		}
-	}
-	if !limited {
+// (core.RouteVendor.OverInput), those entries, and the estimate. With viaChat, req is the chat request a call of
+// another type sends through chat, and only the entries that serve it so (via chat) are checked. A tier left with no
+// entry stays, empty and with no pool, so tier numbers hold; the slices are new, and route's are never written. With
+// no entry over the estimate it is route itself and nil; with no checked entry that sets max_input_tokens it costs
+// one nil check per entry, and the estimate is not made.
+func leaveOut(route []core.Tier, req *core.Request, viaChat bool) (kept []core.Tier, out []core.RouteVendor, n int) {
+	if !inputLimited(route, viaChat) {
 		return route, nil, 0
 	}
 	n = inputEstimate(req)
@@ -671,7 +678,7 @@ func leaveOut(route []core.Tier, req *core.Request) (kept []core.Tier, out []cor
 	for i, t := range route {
 		var vs []core.RouteVendor
 		for _, rv := range t.Vendors {
-			if rv.OverInput(n) {
+			if inputChecked(rv, viaChat) && rv.OverInput(n) {
 				out = append(out, rv)
 			} else {
 				vs = append(vs, rv)
@@ -685,6 +692,24 @@ func leaveOut(route []core.Tier, req *core.Request) (kept []core.Tier, out []cor
 		return route, nil, n
 	}
 	return kept, out, n
+}
+
+// inputLimited reports whether an entry of route that leaveOut checks (inputChecked) sets max_input_tokens.
+func inputLimited(route []core.Tier, viaChat bool) bool {
+	for _, t := range route {
+		for _, rv := range t.Vendors {
+			if rv.MaxInputTokens != nil && inputChecked(rv, viaChat) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// inputChecked reports whether leaveOut checks rv: every entry for a chat call, else (viaChat) an entry that serves
+// the call through chat.
+func inputChecked(rv core.RouteVendor, viaChat bool) bool {
+	return !viaChat || rv.Via == core.TypeChat
 }
 
 // leftOutNote is the rows' note (core.CallRow.LeftOut) on the entries out a call left out for an input estimate of

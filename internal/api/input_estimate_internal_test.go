@@ -90,7 +90,7 @@ func TestLeaveOut(t *testing.T) {
 		{Pool: pool, Vendors: []core.RouteVendor{{Vendor: "c", MaxInputTokens: limit(499)}}},
 		{Vendors: []core.RouteVendor{{Vendor: "d"}}},
 	}
-	kept, out, n := leaveOut(route, req)
+	kept, out, n := leaveOut(route, req, false)
 	if n != 500 || len(out) != 2 || out[0].Vendor != "a" || out[1].Vendor != "c" {
 		t.Fatalf("estimate %d, left out %+v", n, out)
 	}
@@ -102,11 +102,28 @@ func TestLeaveOut(t *testing.T) {
 		t.Fatalf("the route was written: %+v", route)
 	}
 
-	if kept, out, _ := leaveOut(route[:1], &core.Request{}); out != nil || &kept[0] != &route[0] {
+	if kept, out, _ := leaveOut(route[:1], &core.Request{}, false); out != nil || &kept[0] != &route[0] {
 		t.Fatalf("nothing over: kept %+v, left out %+v", kept, out)
 	}
 	plain := []core.Tier{{Vendors: []core.RouteVendor{{Vendor: "a"}}}, {Vendors: []core.RouteVendor{{Vendor: "b"}}}}
-	if kept, out, n := leaveOut(plain, req); out != nil || n != 0 || &kept[0] != &plain[0] {
+	if kept, out, n := leaveOut(plain, req, false); out != nil || n != 0 || &kept[0] != &plain[0] {
 		t.Fatalf("no limit: kept %+v, left out %+v, estimate %d; want the route itself and no estimate made", kept, out, n)
+	}
+
+	// A call of another type, sized by the chat request it sends through chat: only a via chat entry is checked. An
+	// entry that serves the type itself does not read that request, and a route whose only limit is on one is not
+	// limited, so no estimate is made.
+	mixed := []core.Tier{{Vendors: []core.RouteVendor{{Vendor: "a", MaxInputTokens: limit(100)},
+		{Vendor: "b", Via: core.TypeChat, MaxInputTokens: limit(100)}, {Vendor: "c", Via: core.TypeChat}}}}
+	kept, out, n = leaveOut(mixed, req, true)
+	if n != 500 || len(out) != 1 || out[0].Vendor != "b" || len(kept[0].Vendors) != 2 || kept[0].Vendors[0].Vendor != "a" || kept[0].Vendors[1].Vendor != "c" {
+		t.Fatalf("via chat: kept %+v, left out %+v, estimate %d; want b left out", kept, out, n)
+	}
+	if kept, out, n := leaveOut(mixed, req, false); len(out) != 2 || n != 500 || len(kept[0].Vendors) != 1 {
+		t.Fatalf("a chat call: kept %+v, left out %+v; want a and b left out", kept, out)
+	}
+	native := []core.Tier{{Vendors: []core.RouteVendor{{Vendor: "a", MaxInputTokens: limit(100)}}}}
+	if kept, out, n := leaveOut(native, req, true); out != nil || n != 0 || &kept[0] != &native[0] || inputLimited(native, true) {
+		t.Fatalf("no via chat limit: kept %+v, left out %+v, estimate %d; want the route itself and no estimate made", kept, out, n)
 	}
 }
