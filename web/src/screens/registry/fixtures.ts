@@ -5,8 +5,12 @@
 // loaded. Only fixtures mode imports this file; the production bundle leaves it out.
 import type { ApiRequest } from '../../api/client';
 import type { components } from '../../api/schema';
-import type { ApiObject, Change, ChangeList, NoChange, ObjectKind, WriteResult } from '../../api/types';
+import type { ApiObject, Change, ChangeList, NoChange, ObjectKind, ReferenceList, WriteResult } from '../../api/types';
+import { type FixtureObjects, findReferences } from '../../fixtures/references';
 import type { FixtureRoute } from '../../fixtures/transport';
+import { storedBudgets } from '../budgets/fixtures';
+import { familyData } from '../families/fixtures';
+import { judgeObjects } from '../judges/fixtures';
 import type { PrivacyCheck } from './registry';
 
 const HOUR = 3600e3;
@@ -443,3 +447,32 @@ fixtures.push(
     },
   },
 );
+
+// ---- Where used. referenceObjects are the objects the demo's where-used reads: the registry store as it is now,
+// and the budgets, families and judges of their own screens' fixtures as seeded.
+function referenceObjects(): FixtureObjects {
+  const objs: FixtureObjects = new Map();
+  const add = (kind: string, name: string, spec: unknown) => {
+    if (!objs.has(kind)) objs.set(kind, new Map());
+    objs.get(kind)!.set(name, spec);
+  };
+  for (const s of store.values()) add(s.kind, s.name, s.spec);
+  for (const [name, b] of Object.entries(storedBudgets())) add('budget', name, b.spec);
+  for (const f of familyData().objects) add('family', f.name, f.spec);
+  for (const j of judgeObjects) add('judge', j.name, j.spec);
+  return objs;
+}
+
+fixtures.push({
+  method: 'GET',
+  path: /^\/admin\/v1\/objects\/([a-z_]+)\/([^/]+)\/references$/,
+  reply: (_req, m) => {
+    const kind = m![1];
+    const name = decodeURIComponent(m![2]);
+    const objs = referenceObjects();
+    // As the server: an object that does not exist is not_found, and the settings object always exists. A kind
+    // the demo holds no objects of answers what names it.
+    if (kind !== 'settings' && objs.has(kind) && !objs.get(kind)!.has(name)) return notFound(`${kind} ${name}`);
+    return { body: { references: findReferences(objs, kind, name) } satisfies ReferenceList };
+  },
+});
