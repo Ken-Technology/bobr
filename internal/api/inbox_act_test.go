@@ -512,20 +512,21 @@ func TestInboxActFamilyMoveByChangeKey(t *testing.T) {
 	}
 }
 
-// The act route's note is optional; every other audited write still requires one.
-func TestInboxActNoteStaysRequiredElsewhere(t *testing.T) {
+// The act route's note is optional, as on every audited write; a note that is given is still checked there too, and
+// a write refused for it writes nothing.
+func TestInboxActNoteCheckedElsewhere(t *testing.T) {
 	srv := servertest.Start(t)
 	srv.RegisterSlice(t, fakevendor.Start(t), nil)
 	obj, _ := modelObject(t, srv, "small-1")
-	resp, body := srv.Do(t, "PUT", "/admin/v1/objects/model/small-2", `{"spec":`+string(obj.Spec)+`}`)
-	wantError(t, resp, body, http.StatusBadRequest, "invalid", "X-Bobr-Reason is required")
+	resp, body := srv.Do(t, "PUT", "/admin/v1/objects/model/small-2", `{"spec":`+string(obj.Spec)+`}`, core.HeaderReason, longNote)
+	wantError(t, resp, body, http.StatusBadRequest, "invalid", tooLongNote)
 	changes, err := srv.Store.ListChanges(context.Background(), srv.Project, core.KindModel, "small-1", 0, 1)
 	if err != nil || len(changes) != 1 {
 		t.Fatalf("changes of small-1: %v %v", changes, err)
 	}
-	resp, body = srv.Do(t, "POST", fmt.Sprintf("/admin/v1/changes/%d/revert", changes[0].ID), "")
-	wantError(t, resp, body, http.StatusBadRequest, "invalid", "X-Bobr-Reason is required")
+	resp, body = srv.Do(t, "POST", fmt.Sprintf("/admin/v1/changes/%d/revert", changes[0].ID), "", core.HeaderReason, longNote)
+	wantError(t, resp, body, http.StatusBadRequest, "invalid", tooLongNote)
 	if resp, _ := srv.Do(t, "GET", "/admin/v1/objects/model/small-2", ""); resp.StatusCode != http.StatusNotFound {
-		t.Fatalf("small-2 was written with no note: %d", resp.StatusCode)
+		t.Fatalf("small-2 was written with a refused note: %d", resp.StatusCode)
 	}
 }
