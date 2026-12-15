@@ -447,10 +447,15 @@ func (a *API) Routes() []Route {
 
 		{"POST /admin/v1/catalog/models/{lab}/{model}/import", core.RoleChange, FormatAdmin, a.importCatalogModel},
 
-		// upstream: what a vendor lists, and models added from it; handlers in internal/api/upstream.go.
+		// upstream: what a vendor lists, models added from it, each model's upstream state and the stats; handlers in
+		// internal/api/upstream.go and upstream_state.go.
 		{"GET /admin/v1/upstream/vendors/{name}/models", core.RoleRead, FormatAdmin, a.upstreamVendorModels},
 
 		{"POST /admin/v1/upstream/vendors/{name}/models", core.RoleChange, FormatAdmin, a.addVendorModels},
+
+		{"GET /admin/v1/upstream/models", core.RoleRead, FormatAdmin, a.upstreamModels},
+
+		{"GET /admin/v1/upstream/stats", core.RoleRead, FormatAdmin, a.upstreamStats},
 
 		// inbox: what needs a person's decision; the handlers are in internal/api/inbox.go.
 		{"GET /admin/v1/inbox", core.RoleRead, FormatAdmin, a.listInbox},

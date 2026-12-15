@@ -6127,6 +6127,55 @@ paths:
         "409":
           $ref: "#/components/responses/Conflict"
 
+  /admin/v1/upstream/models:
+    get:
+      operationId: upstreamModels
+      tags: [admin]
+      summary: Each model of the project, and where it stands upstream
+      description: |
+        Needs the `read` role. One row per model of the project, by name. `state` is the first that holds:
+        `retiring` when its identity or an offer of a vendor in its route has a retire date, past dates included
+        (`retires_at`); `newer_version` when an open `new_version` inbox item names it (`item_id`, and `newer`, the
+        vendor's newer id); `price_changed` when an open `price_change` inbox item names it (`item_id`); else
+        `up_to_date`. `price` says how the price calls at its first route entry bill is kept: `follows` the
+        catalog or the vendor's list (`price_vendor` is that entry's vendor), `not_confirmed` (copied from
+        another model until a catalog lists one; `price_vendor` too), `set_by_hand`, or `none`.
+      x-bobr-role: read
+      responses:
+        "200":
+          description: The models.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelUpstreamStateList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /admin/v1/upstream/stats:
+    get:
+      operationId: upstreamStats
+      tags: [admin]
+      summary: The last 30 days of upstream changes, per kind
+      description: |
+        Needs the `read` role. For `price_change`, `new_version`, `new_model` and `limits_change`, in that
+        order: the inbox items of that kind updated in the last 30 days (`seen`, in any state), and those
+        applied by a person (`applied`), applied by bobr under an automatic rule (`auto_applied`) and
+        dismissed (`dismissed`).
+      x-bobr-role: read
+      responses:
+        "200":
+          description: The counts.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UpstreamStats"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
   /admin/v1/catalog/families/{lab}/{line}:
     parameters:
       - $ref: "#/components/parameters/CatalogLab"
@@ -21576,6 +21625,81 @@ components:
             $ref: "#/components/schemas/Change"
         warnings:
           $ref: "#/components/schemas/ReloadWarnings"
+    ModelUpstreamState:
+      type: object
+      description: One model of the project, and where it stands upstream.
+      required: [model, state, item_id, retires_at, newer, price, price_vendor]
+      properties:
+        model:
+          type: string
+        state:
+          type: string
+          enum:
+            - up_to_date
+            - newer_version
+            - price_changed
+            - retiring
+        item_id:
+          type: string
+          description: The open inbox item behind `newer_version` or `price_changed`; empty otherwise.
+        retires_at:
+          type: string
+          description: YYYY-MM-DD, UTC, when `state` is `retiring`; empty otherwise.
+        newer:
+          type: string
+          description: The vendor's newer id when `state` is `newer_version`; empty otherwise.
+        price:
+          type: string
+          enum:
+            - follows
+            - not_confirmed
+            - set_by_hand
+            - none
+        price_vendor:
+          type: string
+          description: The vendor of the first route entry when `price` is `follows` or `not_confirmed`; empty otherwise.
+    ModelUpstreamStateList:
+      type: object
+      required: [models]
+      properties:
+        models:
+          type: array
+          items:
+            $ref: "#/components/schemas/ModelUpstreamState"
+    UpstreamKindStats:
+      type: object
+      description: One kind's inbox items updated in the window.
+      required: [kind, seen, applied, auto_applied, dismissed]
+      properties:
+        kind:
+          type: string
+          enum:
+            - price_change
+            - new_version
+            - new_model
+            - limits_change
+        seen:
+          type: integer
+          description: Items of this kind updated in the window, in any state.
+        applied:
+          type: integer
+          description: Applied by a person.
+        auto_applied:
+          type: integer
+          description: Applied by bobr under an automatic rule.
+        dismissed:
+          type: integer
+    UpstreamStats:
+      type: object
+      required: [days, kinds]
+      properties:
+        days:
+          type: integer
+          description: The window, in days back from now.
+        kinds:
+          type: array
+          items:
+            $ref: "#/components/schemas/UpstreamKindStats"
     ReviewList:
       type: object
       required: [items]

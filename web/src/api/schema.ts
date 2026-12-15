@@ -2927,6 +2927,55 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/upstream/models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Each model of the project, and where it stands upstream
+         * @description Needs the `read` role. One row per model of the project, by name. `state` is the first that holds:
+         *     `retiring` when its identity or an offer of a vendor in its route has a retire date, past dates included
+         *     (`retires_at`); `newer_version` when an open `new_version` inbox item names it (`item_id`, and `newer`, the
+         *     vendor's newer id); `price_changed` when an open `price_change` inbox item names it (`item_id`); else
+         *     `up_to_date`. `price` says how the price calls at its first route entry bill is kept: `follows` the
+         *     catalog or the vendor's list (`price_vendor` is that entry's vendor), `not_confirmed` (copied from
+         *     another model until a catalog lists one; `price_vendor` too), `set_by_hand`, or `none`.
+         */
+        get: operations["upstreamModels"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/upstream/stats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The last 30 days of upstream changes, per kind
+         * @description Needs the `read` role. For `price_change`, `new_version`, `new_model` and `limits_change`, in that
+         *     order: the inbox items of that kind updated in the last 30 days (`seen`, in any state), and those
+         *     applied by a person (`applied`), applied by bobr under an automatic rule (`auto_applied`) and
+         *     dismissed (`dismissed`).
+         */
+        get: operations["upstreamStats"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/catalog/families/{lab}/{line}": {
         parameters: {
             query?: never;
@@ -11372,6 +11421,42 @@ export interface components {
             }[];
             changes: components["schemas"]["Change"][];
             warnings?: components["schemas"]["ReloadWarnings"];
+        };
+        /** @description One model of the project, and where it stands upstream. */
+        ModelUpstreamState: {
+            model: string;
+            /** @enum {string} */
+            state: "up_to_date" | "newer_version" | "price_changed" | "retiring";
+            /** @description The open inbox item behind `newer_version` or `price_changed`; empty otherwise. */
+            item_id: string;
+            /** @description YYYY-MM-DD, UTC, when `state` is `retiring`; empty otherwise. */
+            retires_at: string;
+            /** @description The vendor's newer id when `state` is `newer_version`; empty otherwise. */
+            newer: string;
+            /** @enum {string} */
+            price: "follows" | "not_confirmed" | "set_by_hand" | "none";
+            /** @description The vendor of the first route entry when `price` is `follows` or `not_confirmed`; empty otherwise. */
+            price_vendor: string;
+        };
+        ModelUpstreamStateList: {
+            models: components["schemas"]["ModelUpstreamState"][];
+        };
+        /** @description One kind's inbox items updated in the window. */
+        UpstreamKindStats: {
+            /** @enum {string} */
+            kind: "price_change" | "new_version" | "new_model" | "limits_change";
+            /** @description Items of this kind updated in the window, in any state. */
+            seen: number;
+            /** @description Applied by a person. */
+            applied: number;
+            /** @description Applied by bobr under an automatic rule. */
+            auto_applied: number;
+            dismissed: number;
+        };
+        UpstreamStats: {
+            /** @description The window, in days back from now. */
+            days: number;
+            kinds: components["schemas"]["UpstreamKindStats"][];
         };
         ReviewList: {
             items: components["schemas"]["ReviewItem"][];
@@ -21603,6 +21688,50 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+        };
+    };
+    upstreamModels: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The models. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelUpstreamStateList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    upstreamStats: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The counts. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpstreamStats"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
         };
     };
     catalogFamily: {
