@@ -315,7 +315,7 @@ The CLI writes these codes itself, for failures that are not an answer from bobr
 | `config` | 3 | no usable connection: the config file, a URL that is not `http://` or `https://`, `BOBR_URL` without `BOBR_KEY`, no key at all, `HOME` |
 | `unreachable` | 4 | no answer from bobr |
 | `local` | 1 | a local step failed: standard input, a file to read, printing, saving |
-| `unsupported` | 5 | bobr answered without doing what an argument asked, as a server older than the argument does: `bobr eval list --tenant` against a server before v0.2.8 |
+| `unsupported` | 5 | bobr answered without doing what an argument asked, as a server older than the argument does: `bobr eval list --tenant` against a server before v0.2.8, or `bobr eval list --operation` against a server older than the operation filter |
 | `http` | 3, 5 or 6 | an error answer whose body is not JSON |
 
 Every other code comes from bobr, as the admin API documents it (`api/openapi.yaml`): `unauthorized` (401, exit 3), `forbidden` (403), `not_found` (404), `invalid` (400, 413), `conflict` (409) and `check_failed` (409, a promotion check failed), all exit 5; `internal` (500) and `unavailable` (503), exit 6; and `no_change` (200, exit 0).
@@ -524,6 +524,8 @@ bobr model lane remove small-1 --vendor fake-a --lane batch --reason "no batch f
 ```
 
 `bobr model duplicate MODEL --to NEW` adds NEW as a copy of MODEL: its route, limits, prices and capabilities, without its aliases. `--catalog` sets NEW's catalog identity, and `--vendor-model vendor=id`, repeated for each vendor, its id at that vendor; an entry whose id was MODEL's own name gets NEW, and any other keeps its id with a warning. It needs role `change`, takes `--reason`, `--on-behalf-of` and `--dry-run`, and is the MCP tool `model_duplicate`. NEW must not exist: an existing name is refused 409 `conflict`, exit 5. [Duplicate a model](concepts/models-vendors-and-routes.md#duplicate-a-model) has the details.
+
+`bobr model replace MODEL[,MODEL] --with NEW` replaces the models with NEW everywhere they are named, in one change set: written together or not at all. `--dry-run` previews it: a line for each model compared (prices, context, thinking levels, vendors), then a table of places (`PLACE`, `FIELD`, `CHANGE`, `THINKING`), then each problem, thinking note and warning. `--only place`, repeated, limits it to places from that table; `--thinking place=level` sets the level written at a place. A missing NEW is added as a copy of the first MODEL, and `--catalog` and `--vendor-model vendor=id` set the copy's catalog identity and vendor ids. It needs role `change` (a change to a budget, a rate limit or the settings object needs `admin`), takes `--reason`, `--on-behalf-of` and `--dry-run`, and is the MCP tool `model_replace`. A ticked place that cannot take NEW refuses the replace 400 `invalid`, exit 5. [Replace a model everywhere](concepts/models-vendors-and-routes.md#replace-a-model-everywhere) has the details.
 
 A vendor's `batch` block, an operation's `flex` setting and the project's `batch` settings go through `get` and `set`, like any registry field: for example `bobr set vendor fake-a --patch '{"batch": {"max_active": 10, "expected_minutes": 60}}' --reason "fake-a takes batches"`.
 

@@ -240,6 +240,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/models/replace": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Replace models with another everywhere they are named
+         * @description Lists every place the `from` models are named and changes the ticked
+         *     ones in one change set: written together or not at all. A model field
+         *     swaps to `to`; a budget, rate limit or pick list gains `to` and keeps
+         *     the old model. Each changed setting gets the thinking level `to` maps
+         *     its level to, and drops the vendors `to` is not routed to. A place
+         *     that cannot take `to` has a `problem`; a ticked one refuses the
+         *     replace (a dry run still answers 200 and lists it, with no change set
+         *     and no changes). A missing `to` is added as a copy of the first
+         *     `from`. Every write expects the version the plan read, so a write
+         *     made in between answers `conflict`. Below admin, a change only an
+         *     admin may make (a budget, a rate limit, the settings object) is
+         *     refused as apply refuses it. With `dry_run=true` nothing is written:
+         *     that is the preview.
+         */
+        post: operations["replaceModel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/objects/{kind}/{name}/references": {
         parameters: {
             query?: never;
@@ -283,7 +315,13 @@ export interface paths {
         /**
          * List changes, newest first
          * @description Changes to registry objects, keys and secrets. Without `kind` and
-         *     `name`, every change of the project.
+         *     `name`, every change of the project. `change_set` keeps the changes of
+         *     one change set. With `collapse=sets`, each change set appears once, as
+         *     its newest change the other filters keep, and changes made alone
+         *     appear as they do without it; the page cursor works the same, and a
+         *     later page does not bring a set back. With `collapse` or `change_set`,
+         *     the answer also carries `change_sets`: the sets the page's changes
+         *     belong to, with their titles and sizes.
          */
         get: operations["listChanges"];
         put?: never;
@@ -321,6 +359,44 @@ export interface paths {
          *     not block a write.
          */
         post: operations["revertChange"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/change-sets/{id}/revert": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Undo a change set
+         * @description Writes each object of the set back to its state before the set: its
+         *     `before`, or deleted when the set created it. All of them or none, as
+         *     one new change set whose `revert_of` is the undone set's id and whose
+         *     title is `Undo: <the set's title>`; each change's `revert_of` is the
+         *     change it reverts. An object already at its state before the set is
+         *     listed in `unchanged`.
+         *     An object changed since when its newest change is not the set's
+         *     change for it. Without `force=true`, such an object answers 409
+         *     `conflict`, naming each one, and nothing is written; with it, every
+         *     object is written back whatever happened since.
+         *     A set holding a change of a kind only the change log has, such as
+         *     `key` or `secret`, cannot be undone (`invalid`), and neither, yet,
+         *     can a set that renames an object.
+         *     Below `admin`, each write meets the admin rule a single write meets,
+         *     and is pinned to the version the role check read, so a write that
+         *     lands in between answers `conflict`. With `dry_run=true`, nothing is
+         *     written.
+         */
+        post: operations["revertChangeSet"];
         delete?: never;
         options?: never;
         head?: never;
@@ -431,7 +507,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * List change sets, newest first
+         * @description The project's change sets: each bulk edit that changed two or more
+         *     objects together. `actor` keeps the sets of one actor, matched
+         *     exactly; `upstream` is bobr's own.
+         */
+        get: operations["listChangeSets"];
         put?: never;
         /**
          * Write many objects as one change set
@@ -6528,6 +6610,99 @@ export interface components {
             /** @description On a project or group default model, "operation/<name>" of each operation that takes it, sorted. */
             follows?: string[];
         };
+        ModelReplaceRequest: {
+            /** @description The models to replace. A name given twice counts once. */
+            from: string[];
+            /** @description The model that takes their place. Added as a copy of the first `from` when it does not exist. */
+            to: string;
+            /**
+             * @description Place ids to change, from a dry run's `refs`. Left out, every
+             *     place but the operations that follow a default; an empty list
+             *     changes none, so only a missing `to` is added.
+             */
+            refs?: string[];
+            /** @description Place id to the thinking level written there instead of the proposed one. */
+            thinking?: {
+                [key: string]: components["schemas"]["ThinkingLevel"];
+            };
+            /** @description Only when `to` does not exist. How its copy of the first `from` differs. */
+            create?: {
+                /** @description The new model's catalog identity, like "acme/large-1". Left out, the first `from`'s. */
+                catalog?: string;
+                /** @description Vendor name to the new model's id at that vendor. Each vendor must be in the route of the first `from`. */
+                vendor_models?: {
+                    [key: string]: string;
+                };
+            };
+        };
+        /** @description What a person compares before a replace. */
+        ModelFacts: {
+            name: string;
+            /** @description False when the replace adds the model. */
+            exists: boolean;
+            /** @description USD per million input tokens. */
+            price_input: number;
+            /** @description USD per million output tokens. */
+            price_output: number;
+            /** @description 0 means unknown. */
+            context_window: number;
+            thinking_levels: components["schemas"]["ThinkingLevel"][];
+            /** @description The route's vendors, in route order. */
+            vendors: string[];
+        };
+        /** @description One place a `from` model is named, and what the replace does there. */
+        ReplaceRef: {
+            /** @description "<kind>/<name>#<json pointer>", as where-used lists it. */
+            id: string;
+            kind: components["schemas"]["ObjectKind"];
+            /** @description The object that holds the place. */
+            name: string;
+            /** @description The field in words, like "model" or "match models". */
+            field: string;
+            /** @description The where-used role (see `Reference`), or `follows` for an operation that takes its model from a default. */
+            role: string;
+            /** @description The `from` model named here. */
+            model: string;
+            /**
+             * @description `swap` the name; `add` the new model to the list and keep the
+             *     old one; `set` the new model as the operation's own (a `follows`
+             *     place, ticked only when `refs` names it).
+             * @enum {string}
+             */
+            action: "swap" | "add" | "set";
+            /** @description Whether this replace changes the place. */
+            ticked: boolean;
+            thinking?: components["schemas"]["ThinkingLevel"];
+            new_thinking?: components["schemas"]["ThinkingLevel"];
+            /** @description Why the level changes. Left out when it does not. */
+            thinking_note?: string;
+            /** @description Vendors of the setting's order the new model is not routed to; the replace leaves them out. */
+            dropped_vendors?: string[];
+            /** @description Why the place cannot take the new model. Ticked, it refuses the replace. */
+            problem?: string;
+            /** @description On a default model, "operation/<name>" of each operation that takes it. */
+            follows?: string[];
+        };
+        ModelReplaceResult: {
+            compare: {
+                from: components["schemas"]["ModelFacts"][];
+                to: components["schemas"]["ModelFacts"];
+            };
+            /** @description Every place a `from` model is named, by id. */
+            refs: components["schemas"]["ReplaceRef"][];
+            /** @description The model the replace added, or null. */
+            created: components["schemas"]["Object"] | null;
+            /** @description The set written (id 0 on a dry run), or null when fewer than two objects change. */
+            change_set: components["schemas"]["ChangeSet"] | null;
+            /** @description The changes made, each with `id` 0 on a dry run. Empty when a ticked place has a `problem`. */
+            changes: components["schemas"]["Change"][];
+            /**
+             * @description The plan's notes, each named `replace` and advisory, then the
+             *     store's warnings and `registry_reload` (see `ReloadWarnings`).
+             *     Left out when there are none.
+             */
+            warnings?: components["schemas"]["CheckResult"][];
+        };
         /** @description An object that is already deleted, as a revert that has nothing to delete answers it. */
         DeletedObject: {
             project: string;
@@ -6653,7 +6828,7 @@ export interface components {
             /** @description The set written, or on a dry run the set it would write (id 0). Null when fewer than two objects changed. */
             change_set: components["schemas"]["ChangeSet"] | null;
             changes: components["schemas"]["Change"][];
-            /** @description Each write whose result equals the live object, as "<kind> <name>". */
+            /** @description Each object the write left as it was, as "<kind> <name>". */
             unchanged: string[];
             /**
              * @description The failed checks of an advisory eval gate, and `registry_reload` when this process could not
@@ -6665,6 +6840,11 @@ export interface components {
             change_set: components["schemas"]["ChangeSet"];
             /** @description The set's changes, in id order. */
             changes: components["schemas"]["Change"][];
+        };
+        ChangeSetList: {
+            change_sets: components["schemas"]["ChangeSet"][];
+            /** @description Pass as `cursor` for the next page; empty on the last page. */
+            next_cursor: string;
         };
         /** @description Where and how to reach a vendor's API. */
         VendorSpec: {
@@ -10243,6 +10423,8 @@ export interface components {
             changes: components["schemas"]["Change"][];
             /** @description Pass as `cursor` for the next page; empty on the last page. */
             next_cursor: string;
+            /** @description The change sets the page's changes belong to, in id order; present with `collapse` or `change_set`. */
+            change_sets?: components["schemas"]["ChangeSet"][];
         };
         CaptureText: {
             request: string;
@@ -14068,9 +14250,18 @@ export interface components {
             to?: string;
         };
         RunList: {
-            runs: components["schemas"]["EvalRun"][];
+            runs: components["schemas"]["RunListItem"][];
             /** @description Pass as `cursor` for the next page; absent on the last. */
             next_cursor?: string;
+        };
+        /**
+         * @description One row of the runs list - every field of the run, the operation its suite tests, and its headline
+         *     verdict - the first candidate's result against the baseline, else the baseline's own. A calibration
+         *     run has no verdict. The run's cost is its `spent_usd`.
+         */
+        RunListItem: components["schemas"]["EvalRun"] & {
+            operation?: string;
+            verdict?: components["schemas"]["RunVerdict"];
         };
         /** @description A page of one judge version's verdicts, newest first. */
         JudgeVerdicts: {
@@ -16767,6 +16958,46 @@ export interface operations {
             409: components["responses"]["Conflict"];
         };
     };
+    replaceModel: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header: {
+                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Reason": components["parameters"]["Reason"];
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ModelReplaceRequest"];
+            };
+        };
+        responses: {
+            /** @description The comparison, each place, and the changes made (or that a dry run would make). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelReplaceResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+        };
+    };
     listObjectReferences: {
         parameters: {
             query?: never;
@@ -16799,6 +17030,10 @@ export interface operations {
             query?: {
                 kind?: components["schemas"]["Kind"];
                 name?: string;
+                /** @description Only the changes of this change set. */
+                change_set?: number;
+                /** @description Each change set appears once, as its newest change. */
+                collapse?: "sets";
                 /** @description Page size. Default 50, max 500. */
                 limit?: components["parameters"]["Limit"];
                 /** @description Opaque, the `next_cursor` of the previous page. */
@@ -16854,6 +17089,47 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WriteResult"] | components["schemas"]["NoChange"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    revertChangeSet: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+                /** @description Undo even when an object changed after the set, writing its state from before the set. */
+                force?: boolean;
+            };
+            header: {
+                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Reason": components["parameters"]["Reason"];
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The undo's change set and changes, or on a dry run, what it would write. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSetResult"];
                 };
             };
             400: components["responses"]["Invalid"];
@@ -16965,6 +17241,36 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             409: components["responses"]["Conflict"];
+        };
+    };
+    listChangeSets: {
+        parameters: {
+            query?: {
+                /** @description Only the sets of this actor, matched exactly. At most 256 bytes. */
+                actor?: string;
+                /** @description Page size. Default 50, max 500. */
+                limit?: components["parameters"]["Limit"];
+                /** @description Opaque, the `next_cursor` of the previous page. */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of change sets, newest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSetList"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
         };
     };
     writeChangeSet: {
@@ -20137,6 +20443,8 @@ export interface operations {
         parameters: {
             query?: {
                 suite?: string;
+                /** @description Only the runs whose suite tests this operation. Not an object name is 400. */
+                operation?: string;
                 kind?: components["schemas"]["RunKind"];
                 status?: components["schemas"]["RunStatus"];
                 /** @description Only the runs of this tenant. Absent or empty lists every run. A key bound to a tenant may not use this route. */
@@ -20152,7 +20460,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The runs. */
+            /** @description The runs, each with the operation it tested and its headline result. */
             200: {
                 headers: {
                     [name: string]: unknown;

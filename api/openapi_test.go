@@ -35,9 +35,12 @@ var routes = []struct{ method, path, role string }{
 	{"PATCH", "/admin/v1/objects/{kind}/{name}", "change"},
 	{"POST", "/admin/v1/objects/{kind}/{name}/revert", "change"},
 	{"POST", "/admin/v1/models/{name}/duplicate", "change"},
+	{"POST", "/admin/v1/models/replace", "change"},
 	{"GET", "/admin/v1/objects/{kind}/{name}/references", "read"},
 	{"GET", "/admin/v1/changes", "read"},
 	{"POST", "/admin/v1/changes/{id}/revert", "change"},
+	{"GET", "/admin/v1/change-sets", "read"},
+	{"POST", "/admin/v1/change-sets/{id}/revert", "change"},
 	{"PATCH", "/admin/v1/changes/{id}/origin", "admin"},
 	{"GET", "/admin/v1/export", "read"},
 	{"POST", "/admin/v1/apply", "change"},
@@ -797,7 +800,9 @@ func TestOpenAPIRouteHeaders(t *testing.T) {
 		"PATCH /admin/v1/objects/{kind}/{name}":       {core.HeaderReason, core.HeaderOnBehalf},
 		"POST /admin/v1/objects/{kind}/{name}/revert": {core.HeaderReason, core.HeaderOnBehalf},
 		"POST /admin/v1/models/{name}/duplicate":      {core.HeaderReason, core.HeaderOnBehalf},
+		"POST /admin/v1/models/replace":               {core.HeaderReason, core.HeaderOnBehalf},
 		"POST /admin/v1/changes/{id}/revert":          {core.HeaderReason, core.HeaderOnBehalf},
+		"POST /admin/v1/change-sets/{id}/revert":      {core.HeaderReason, core.HeaderOnBehalf},
 		"POST /admin/v1/apply":                        {core.HeaderReason, core.HeaderOnBehalf},
 		"POST /admin/v1/change-sets":                  {core.HeaderReason, core.HeaderOnBehalf},
 		"POST /admin/v1/keys":                         {core.HeaderReason, core.HeaderOnBehalf},
@@ -902,9 +907,9 @@ func TestOpenAPIDryRun(t *testing.T) {
 			}
 		}
 	}
-	// Object put, patch, delete and revert, model duplicate, change revert, apply, the change set write, key create
-	// and revoke, the key batches (revoke many, set the role of many), secret put and delete, and the vendor key
-	// rotate.
+	// Object put, patch, delete and revert, model duplicate and replace, change revert, change set undo, apply, the
+	// change set write, key create and revoke, the key batches (revoke many, set the role of many), secret put and
+	// delete, and the vendor key rotate.
 	// The catalog's: sync, the source write, import, review accept and reject, family move and revert.
 	// The cache's: purge and calibrate.
 	// The budgets': recount, capacity reset, hold release, bills import, the quotas put.
@@ -916,8 +921,8 @@ func TestOpenAPIDryRun(t *testing.T) {
 	// The observability workstream's: the trace delete, cases from traces.
 	// The upstream workstream's: models added from a vendor's list (its note is optional, but the header is listed).
 	// The inbox's: act (its note is optional, but the header is listed).
-	if audited != 57 {
-		t.Errorf("%d routes take %s, want 57", audited, core.HeaderReason)
+	if audited != 59 {
+		t.Errorf("%d routes take %s, want 59", audited, core.HeaderReason)
 	}
 	for _, key := range []string{"POST /admin/v1/projects", "POST /v1/ledger/calls", "POST /admin/v1/ledger/import",
 		"POST /admin/v1/budgets/{name}/recount"} {

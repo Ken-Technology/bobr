@@ -28,7 +28,7 @@ var readingPosts = map[string]bool{
 // walkValues are values for arguments by name, so every command builds: a "since" takes a time, not any word.
 var walkValues = map[string]any{
 	"change-id": "1", "for": "1h", "id": "1", "identity": "acme/swift-1", "kind": "operation", "lever": "ttl=1h",
-	"name": "x", "requests": "{}", "rows": `{"custom_id":"r1","request":{}}`, "since": "1h", "spec": "{}",
+	"name": "x", "requests": "{}", "rows": `{"custom_id":"r1","request":{}}`, "set-id": "1", "since": "1h", "spec": "{}",
 	"template": "https://t.example/{trace_id}", "type": "webhook", "version": 1, "weights": "default=100",
 	"file": "kind: operation\nname: x\nspec: {}\n",
 }

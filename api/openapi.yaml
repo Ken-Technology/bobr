@@ -465,6 +465,52 @@ paths:
         "409":
           $ref: "#/components/responses/Conflict"
 
+  /admin/v1/models/replace:
+    post:
+      operationId: replaceModel
+      tags: [admin]
+      summary: Replace models with another everywhere they are named
+      description: |
+        Lists every place the `from` models are named and changes the ticked
+        ones in one change set: written together or not at all. A model field
+        swaps to `to`; a budget, rate limit or pick list gains `to` and keeps
+        the old model. Each changed setting gets the thinking level `to` maps
+        its level to, and drops the vendors `to` is not routed to. A place
+        that cannot take `to` has a `problem`; a ticked one refuses the
+        replace (a dry run still answers 200 and lists it, with no change set
+        and no changes). A missing `to` is added as a copy of the first
+        `from`. Every write expects the version the plan read, so a write
+        made in between answers `conflict`. Below admin, a change only an
+        admin may make (a budget, a rate limit, the settings object) is
+        refused as apply refuses it. With `dry_run=true` nothing is written:
+        that is the preview.
+      x-bobr-role: change
+      parameters:
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ModelReplaceRequest"
+      responses:
+        "200":
+          description: The comparison, each place, and the changes made (or that a dry run would make).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelReplaceResult"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
   /admin/v1/objects/{kind}/{name}/references:
     parameters:
       - $ref: "#/components/parameters/Kind"
@@ -506,7 +552,13 @@ paths:
       summary: List changes, newest first
       description: |
         Changes to registry objects, keys and secrets. Without `kind` and
-        `name`, every change of the project.
+        `name`, every change of the project. `change_set` keeps the changes of
+        one change set. With `collapse=sets`, each change set appears once, as
+        its newest change the other filters keep, and changes made alone
+        appear as they do without it; the page cursor works the same, and a
+        later page does not bring a set back. With `collapse` or `change_set`,
+        the answer also carries `change_sets`: the sets the page's changes
+        belong to, with their titles and sizes.
       x-bobr-role: read
       parameters:
         - name: kind
@@ -517,6 +569,20 @@ paths:
           in: query
           schema:
             type: string
+        - name: change_set
+          in: query
+          description: Only the changes of this change set.
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+        - name: collapse
+          in: query
+          description: Each change set appears once, as its newest change.
+          schema:
+            type: string
+            enum:
+              - sets
         - $ref: "#/components/parameters/Limit"
         - name: cursor
           in: query
@@ -576,6 +642,65 @@ paths:
                 anyOf:
                   - $ref: "#/components/schemas/WriteResult"
                   - $ref: "#/components/schemas/NoChange"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /admin/v1/change-sets/{id}/revert:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+    post:
+      operationId: revertChangeSet
+      tags: [admin]
+      summary: Undo a change set
+      description: |
+        Writes each object of the set back to its state before the set: its
+        `before`, or deleted when the set created it. All of them or none, as
+        one new change set whose `revert_of` is the undone set's id and whose
+        title is `Undo: <the set's title>`; each change's `revert_of` is the
+        change it reverts. An object already at its state before the set is
+        listed in `unchanged`.
+        An object changed since when its newest change is not the set's
+        change for it. Without `force=true`, such an object answers 409
+        `conflict`, naming each one, and nothing is written; with it, every
+        object is written back whatever happened since.
+        A set holding a change of a kind only the change log has, such as
+        `key` or `secret`, cannot be undone (`invalid`), and neither, yet,
+        can a set that renames an object.
+        Below `admin`, each write meets the admin rule a single write meets,
+        and is pinned to the version the role check read, so a write that
+        lands in between answers `conflict`. With `dry_run=true`, nothing is
+        written.
+      x-bobr-role: change
+      parameters:
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
+        - name: force
+          in: query
+          description: Undo even when an object changed after the set, writing its state from before the set.
+          schema:
+            type: boolean
+            default: false
+      responses:
+        "200":
+          description: The undo's change set and changes, or on a dry run, what it would write.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChangeSetResult"
         "400":
           $ref: "#/components/responses/Invalid"
         "401":
@@ -744,6 +869,41 @@ paths:
           $ref: "#/components/responses/Conflict"
 
   /admin/v1/change-sets:
+    get:
+      operationId: listChangeSets
+      tags: [admin]
+      summary: List change sets, newest first
+      description: |
+        The project's change sets: each bulk edit that changed two or more
+        objects together. `actor` keeps the sets of one actor, matched
+        exactly; `upstream` is bobr's own.
+      x-bobr-role: read
+      parameters:
+        - name: actor
+          in: query
+          description: Only the sets of this actor, matched exactly. At most 256 bytes.
+          schema:
+            type: string
+            maxLength: 256
+        - $ref: "#/components/parameters/Limit"
+        - name: cursor
+          in: query
+          description: Opaque, the `next_cursor` of the previous page.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: One page of change sets, newest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChangeSetList"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
     post:
       operationId: writeChangeSet
       tags: [admin]
@@ -3812,6 +3972,11 @@ paths:
           in: query
           schema:
             type: string
+        - name: operation
+          in: query
+          description: Only the runs whose suite tests this operation. Not an object name is 400.
+          schema:
+            type: string
         - name: kind
           in: query
           schema:
@@ -3841,7 +4006,7 @@ paths:
             default: 50
       responses:
         "200":
-          description: The runs.
+          description: The runs, each with the operation it tested and its headline result.
           content:
             application/json:
               schema:
@@ -13655,6 +13820,171 @@ components:
           description: On a project or group default model, "operation/<name>" of each operation that takes it, sorted.
           items:
             type: string
+    ModelReplaceRequest:
+      type: object
+      additionalProperties: false
+      required: [from, to]
+      properties:
+        from:
+          type: array
+          description: The models to replace. A name given twice counts once.
+          minItems: 1
+          items:
+            type: string
+        to:
+          type: string
+          description: The model that takes their place. Added as a copy of the first `from` when it does not exist.
+        refs:
+          type: array
+          description: |
+            Place ids to change, from a dry run's `refs`. Left out, every
+            place but the operations that follow a default; an empty list
+            changes none, so only a missing `to` is added.
+          items:
+            type: string
+        thinking:
+          type: object
+          description: Place id to the thinking level written there instead of the proposed one.
+          additionalProperties:
+            $ref: "#/components/schemas/ThinkingLevel"
+        create:
+          type: object
+          additionalProperties: false
+          description: Only when `to` does not exist. How its copy of the first `from` differs.
+          properties:
+            catalog:
+              type: string
+              description: The new model's catalog identity, like "acme/large-1". Left out, the first `from`'s.
+            vendor_models:
+              type: object
+              description: Vendor name to the new model's id at that vendor. Each vendor must be in the route of the first `from`.
+              additionalProperties:
+                type: string
+    ModelFacts:
+      type: object
+      description: What a person compares before a replace.
+      required: [name, exists, price_input, price_output, context_window, thinking_levels, vendors]
+      properties:
+        name:
+          type: string
+        exists:
+          type: boolean
+          description: False when the replace adds the model.
+        price_input:
+          type: number
+          description: USD per million input tokens.
+        price_output:
+          type: number
+          description: USD per million output tokens.
+        context_window:
+          type: integer
+          description: 0 means unknown.
+        thinking_levels:
+          type: array
+          items:
+            $ref: "#/components/schemas/ThinkingLevel"
+        vendors:
+          type: array
+          description: The route's vendors, in route order.
+          items:
+            type: string
+    ReplaceRef:
+      type: object
+      description: One place a `from` model is named, and what the replace does there.
+      required: [id, kind, name, field, role, model, action, ticked]
+      properties:
+        id:
+          type: string
+          description: '"<kind>/<name>#<json pointer>", as where-used lists it.'
+        kind:
+          $ref: "#/components/schemas/ObjectKind"
+        name:
+          type: string
+          description: The object that holds the place.
+        field:
+          type: string
+          description: The field in words, like "model" or "match models".
+        role:
+          type: string
+          description: The where-used role (see `Reference`), or `follows` for an operation that takes its model from a default.
+        model:
+          type: string
+          description: The `from` model named here.
+        action:
+          type: string
+          description: |
+            `swap` the name; `add` the new model to the list and keep the
+            old one; `set` the new model as the operation's own (a `follows`
+            place, ticked only when `refs` names it).
+          enum:
+            - swap
+            - add
+            - set
+        ticked:
+          type: boolean
+          description: Whether this replace changes the place.
+        thinking:
+          $ref: "#/components/schemas/ThinkingLevel"
+        new_thinking:
+          $ref: "#/components/schemas/ThinkingLevel"
+        thinking_note:
+          type: string
+          description: Why the level changes. Left out when it does not.
+        dropped_vendors:
+          type: array
+          description: Vendors of the setting's order the new model is not routed to; the replace leaves them out.
+          items:
+            type: string
+        problem:
+          type: string
+          description: Why the place cannot take the new model. Ticked, it refuses the replace.
+        follows:
+          type: array
+          description: On a default model, "operation/<name>" of each operation that takes it.
+          items:
+            type: string
+    ModelReplaceResult:
+      type: object
+      required: [compare, refs, created, change_set, changes]
+      properties:
+        compare:
+          type: object
+          required: [from, to]
+          properties:
+            from:
+              type: array
+              items:
+                $ref: "#/components/schemas/ModelFacts"
+            to:
+              $ref: "#/components/schemas/ModelFacts"
+        refs:
+          type: array
+          description: Every place a `from` model is named, by id.
+          items:
+            $ref: "#/components/schemas/ReplaceRef"
+        created:
+          description: The model the replace added, or null.
+          anyOf:
+            - $ref: "#/components/schemas/Object"
+            - type: "null"
+        change_set:
+          description: The set written (id 0 on a dry run), or null when fewer than two objects change.
+          anyOf:
+            - $ref: "#/components/schemas/ChangeSet"
+            - type: "null"
+        changes:
+          type: array
+          description: The changes made, each with `id` 0 on a dry run. Empty when a ticked place has a `problem`.
+          items:
+            $ref: "#/components/schemas/Change"
+        warnings:
+          type: array
+          description: |
+            The plan's notes, each named `replace` and advisory, then the
+            store's warnings and `registry_reload` (see `ReloadWarnings`).
+            Left out when there are none.
+          items:
+            $ref: "#/components/schemas/CheckResult"
     DeletedObject:
       type: object
       description: An object that is already deleted, as a revert that has nothing to delete answers it.
@@ -13837,7 +14167,7 @@ components:
             $ref: "#/components/schemas/Change"
         unchanged:
           type: array
-          description: Each write whose result equals the live object, as "<kind> <name>".
+          description: Each object the write left as it was, as "<kind> <name>".
           items:
             type: string
         warnings:
@@ -13858,6 +14188,17 @@ components:
           description: The set's changes, in id order.
           items:
             $ref: "#/components/schemas/Change"
+    ChangeSetList:
+      type: object
+      required: [change_sets, next_cursor]
+      properties:
+        change_sets:
+          type: array
+          items:
+            $ref: "#/components/schemas/ChangeSet"
+        next_cursor:
+          type: string
+          description: Pass as `cursor` for the next page; empty on the last page.
     VendorSpec:
       type: object
       description: Where and how to reach a vendor's API.
@@ -19562,6 +19903,11 @@ components:
         next_cursor:
           type: string
           description: Pass as `cursor` for the next page; empty on the last page.
+        change_sets:
+          type: array
+          description: The change sets the page's changes belong to, in id order; present with `collapse` or `change_set`.
+          items:
+            $ref: "#/components/schemas/ChangeSet"
     CaptureText:
       type: object
       required: [request, response, truncated]
@@ -26459,10 +26805,23 @@ components:
         runs:
           type: array
           items:
-            $ref: "#/components/schemas/EvalRun"
+            $ref: "#/components/schemas/RunListItem"
         next_cursor:
           type: string
           description: Pass as `cursor` for the next page; absent on the last.
+    RunListItem:
+      description: |
+        One row of the runs list - every field of the run, the operation its suite tests, and its headline
+        verdict - the first candidate's result against the baseline, else the baseline's own. A calibration
+        run has no verdict. The run's cost is its `spent_usd`.
+      allOf:
+        - $ref: "#/components/schemas/EvalRun"
+        - type: object
+          properties:
+            operation:
+              type: string
+            verdict:
+              $ref: "#/components/schemas/RunVerdict"
     JudgeVerdicts:
       type: object
       description: A page of one judge version's verdicts, newest first.
