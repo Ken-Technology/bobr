@@ -12394,7 +12394,7 @@ export interface components {
             split: components["schemas"]["EvalSplit"];
             /** @description Distinct cases with a result in this run. */
             cases: number;
-            /** @description Cases in the dataset at `dataset_as_of`, every split. Absent with no dataset. */
+            /** @description Cases in the dataset at `dataset_as_of`, every split. Absent with no dataset, or when the dataset was deleted since. */
             dataset_cases?: number;
             sample_n?: number;
             repeats: number;

@@ -209,6 +209,28 @@ A run reuses what earlier runs already paid for: when a candidate's answer to a 
 
 With a baseline, `bobr eval diff <run>` prints the **paired diff**: the candidate's score minus the baseline's over the cases both scored, with its interval, and the **flips**, the cases that pass on one side and fail on the other. A pairwise scorer adds its wins, losses and ties, and its flip rate. When the suite has a code scorer, each pair's block ends with a `code score` line: the same diff and flips over the code score alone, which is what the gate counts while a judge is not at `gate` (see [Which score counts](#which-score-counts)). With `--json` it is the answer's `code_diffs`.
 
+### What was tested
+
+`bobr eval show <run>` says what the run tested, right after its first line:
+
+```text
+tested: operation support.reply, dataset support-gold, 33 of 120 cases, split dev, as of 2026-12-10, 1 repeat
+sides:
+  baseline stable: variant default, small-1 v3, thinking low, prompt support/reply-system v4, max tokens 400
+  candidate variant:concise: variant concise, small-1 v3, thinking low, prompt support/reply-system v5, max tokens 200
+checks:
+  non-empty (code, required): the answer matches "\S"
+  helpful (judge helpful v2 on large-1, advisory: shown, not counted): judge helpful asks: Does the reply answer the question?
+bar: a case passes at 0.500; the gate reads split holdout, at least 20 cases, a drop of at most 0.020, at most 10% grader errors and 10% errors
+```
+
+- **tested** names the operation, the dataset with the cases that have a result in this run out of the dataset's cases at the run's start (every split), the split, the sample and the repeats.
+- **sides** say what each candidate ran, resolved when the run started: the variant, the model and its version, the thinking level asked (and the level sent, when the model maps it to another), the prompt and its version, max tokens, temperature and the vendor order. A run started before bobr kept this says `not recorded`.
+- **checks** are the suite's scorers in order, each in words, with its kind and whether its scores count: a code check always counts; a judge counts only while every judge of the suite is at status `gate` (see [Which score counts](#which-score-counts)); a pairwise judge never does.
+- **bar** is what a case needs to pass (`item_pass`) and what the gate reads, its defaults filled.
+
+`GET /admin/v1/eval/runs/{id}` answers the same as `tested`, with `cases` and `dataset_cases`.
+
 ### Explain
 
 ```sh
