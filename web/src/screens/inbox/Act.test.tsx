@@ -136,6 +136,42 @@ describe('inbox actions', () => {
     expect(within(again).queryByRole('alert')).toBeNull();
   });
 
+  it('refuses a note a header cannot carry, in the dialog, and sends nothing', async () => {
+    const { user, calls } = renderWithApp({ hash: '#/inbox', routes: inboxRoutes() });
+    await screen.findByText(PRICE);
+    await user.click(within(rowOf(PRICE)).getByRole('button', { name: 'Apply price' }));
+    const dialog = screen.getByRole('dialog', { name: 'Apply price to large-1' });
+    await user.click(within(dialog).getByRole('textbox', { name: 'Note (optional)' }));
+    await user.paste('x'.repeat(1001));
+    await user.click(within(dialog).getByRole('button', { name: 'Apply price' }));
+    expect(within(dialog).getByRole('alert').textContent).toMatch(/^Too long: a request header holds at most 1,000 bytes/);
+    expect(acts(calls)).toHaveLength(0);
+  });
+
+  it('offers no Undo when the answer lists none', async () => {
+    const applied: FixtureRoute = { method: 'POST', path: '/admin/v1/inbox/act', reply: (req: ApiRequest) => {
+      const it = inboxItems(new Date()).find((i) => i.id === JSON.parse(req.body!).id)!;
+      return { body: { item: { ...it, state: 'applied', actions: [] }, changes: [], warnings: [] } };
+    } };
+    const { user } = renderWithApp({ hash: '#/inbox', routes: [applied, ...inboxRoutes()] });
+    await screen.findByText(PRICE);
+    await user.click(within(rowOf(PRICE)).getByRole('button', { name: 'Apply price' }));
+    await user.click(within(screen.getByRole('dialog', { name: 'Apply price to large-1' })).getByRole('button', { name: 'Apply price' }));
+    expect(await screen.findByText('Applied the new price to large-1.')).toBeTruthy();
+    expect(within(screen.getByRole('status')).queryByRole('button', { name: 'Undo' })).toBeNull();
+  });
+
+  it('still dismisses a row that has the new buttons, with its own undo', async () => {
+    const { user, calls } = renderWithApp({ hash: '#/inbox', routes: inboxRoutes() });
+    await screen.findByText(PRICE);
+    await user.click(within(rowOf(PRICE)).getByRole('button', { name: 'Dismiss' }));
+    expect(await screen.findByText('1 dismissed. It is under Dismissed.')).toBeTruthy();
+    expect(acts(calls)).toHaveLength(0);
+    await user.click(within(screen.getByRole('status')).getByRole('button', { name: 'Undo' }));
+    expect(await screen.findByText(PRICE)).toBeTruthy();
+    expect(acts(calls)).toHaveLength(0);
+  });
+
   it('shows a read person no action buttons', async () => {
     renderWithApp({ hash: '#/inbox', routes: [signedInAs('read'), ...inboxRoutes()] });
     await screen.findByText(PRICE);
