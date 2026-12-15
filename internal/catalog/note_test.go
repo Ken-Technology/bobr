@@ -87,6 +87,28 @@ func TestAuditListNote(t *testing.T) {
 	}
 }
 
+// TestAuditListSetsNote: audit list --sets prints the same NOTE column as audit list: "-" for a change with no
+// note, a set's change under the set's line, and a note as given.
+func TestAuditListSetsNote(t *testing.T) {
+	body := `{"changes":[
+		{"id":7,"kind":"operation","name":"support.tag","version":2,"reason":"","actor":"admin","change_set":3,"created_at":"2026-01-02T03:04:05Z"},
+		{"id":5,"kind":"group","name":"support","version":1,"reason":"","actor":"admin","created_at":"2026-01-02T03:04:05Z"},
+		{"id":4,"kind":"group","name":"billing","version":1,"reason":"split","actor":"admin","created_at":"2026-01-02T03:04:05Z"}
+	],"change_sets":[{"id":3,"title":"Move to large-1","size":2}],"next_cursor":""}`
+	var b strings.Builder
+	if err := printChangesBySet(&b, []byte(body)); err != nil {
+		t.Fatal(err)
+	}
+	want := "" +
+		"ID  WHEN                  OBJECT                              VERSION  ACTOR  NOTE\n" +
+		"7   2026-01-02T03:04:05Z  set 3: Move to large-1 (2 changes)  -        admin  -\n" +
+		"5   2026-01-02T03:04:05Z  group support                       1        admin  -\n" +
+		"4   2026-01-02T03:04:05Z  group billing                       1        admin  split\n"
+	if b.String() != want {
+		t.Fatalf("audit list --sets:\n%s\nwant:\n%s", b.String(), want)
+	}
+}
+
 // TestNoteOfCommands: the two commands that read the note in Build take it as Prepare does. alert mute stores it
 // as the alert's mute_reason and mutes with none; budget recount, not a Write, sends it as X-Bobr-Reason only
 // when one is given.
