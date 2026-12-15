@@ -179,10 +179,14 @@ func TestChangeSetRefusesWhole(t *testing.T) {
 		!strings.Contains(raw, "a change set holds at most 1000 writes, not 1001") {
 		t.Fatalf("1001 writes: %d %s", code, raw)
 	}
-	// The usual audited headers: a write needs its reason.
-	resp, got := srv.Do(t, "POST", "/admin/v1/change-sets", `{"writes":[{"kind":"group","name":"a","spec":{}}]}`)
-	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(got), core.HeaderReason) {
-		t.Fatalf("no reason: %d %s", resp.StatusCode, got)
+	// The usual audited headers: a note that is given is checked, and a set with one over 1,000 bytes writes nothing.
+	resp, got := srv.Do(t, "POST", "/admin/v1/change-sets", `{"writes":[{"kind":"group","name":"a","spec":{}}]}`,
+		core.HeaderReason, longNote)
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(got), tooLongNote) {
+		t.Fatalf("a note over 1,000 bytes: %d %s", resp.StatusCode, got)
+	}
+	if resp, _ := srv.Do(t, "GET", "/admin/v1/objects/group/a", ""); resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("a set refused for its note wrote group a: %d", resp.StatusCode)
 	}
 }
 
