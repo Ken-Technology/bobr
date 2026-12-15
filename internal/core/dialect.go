@@ -27,8 +27,9 @@ type Dialect struct {
 	// image models on its images endpoint, so this is usually set on a route vendor.
 	ImageAPI string `json:"image_api,omitempty"` // "" means images
 	// ImageInputs is how an image edit's reference images and mask go in its JSON body: image_url (the default),
-	// each as {"image_url": ...} in images, as OpenAI's JSON edit body takes them; or url, each as {"url": ...},
-	// one reference as image and several as images, as xAI takes them.
+	// each as {"image_url": ...}, the references in images, as OpenAI's JSON edit body takes them; or url, each
+	// reference as {"url": ...}, one as image and several as images, as xAI takes them, and no mask, which xAI
+	// documents none of: an edit with one is refused before it is sent.
 	ImageInputs string `json:"image_inputs,omitempty"` // "" means image_url
 	// Speed is how a route entry's fast mode (RouteVendor.Speed) reaches the host: provider_options sends
 	// providerOptions.gateway.speed, as an AI-SDK gateway reads it, with allowFallbackFromFast false so the host

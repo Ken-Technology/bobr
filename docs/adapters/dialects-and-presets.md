@@ -28,7 +28,7 @@ The `openai` adapter serves every host that speaks Chat Completions. A vendor de
 | `image_api` | `images` (the default) | sends an image call to the host's images endpoint, `/images/generations` or `/images/edits` |
 | | `chat` | sends it to `/chat/completions` with image output (`modalities: ["image", "text"]`), for an image model a host serves only through chat, and reads the images from the answer's `message.images`. A route vendor usually sets it ([Image models served through chat](types.md#image-models-served-through-chat)) |
 | `image_inputs` | `image_url` (the default) | sends an image edit's reference images and mask as `{"image_url": ...}` objects, the references in `images`, as OpenAI's JSON edit body takes them |
-| | `url` | sends them as `{"url": ...}` objects, one reference as `image` and several as `images`, as xAI's edits endpoint takes them; the `xai` preset sets it |
+| | `url` | sends the reference images as `{"url": ...}` objects, one as `image` and several as `images`, as xAI's edits endpoint takes them; the `xai` preset sets it. xAI documents no mask, so an edit with a `mask` is `unavailable`, not sent, and the route tries its next vendor |
 | `speed` | none (the default) | the host has no fast mode: a route entry with `speed: fast` on it is refused when written |
 | | `provider_options` | sends a fast entry's call with `providerOptions.gateway: {speed: "fast", allowFallbackFromFast: false}`, as an AI-SDK gateway takes it, so the host fails rather than answer at the standard speed a call bobr bills at the fast rate. The call bills the fast rate only when the answer's `provider_metadata` says `fast` ([Fast mode](../concepts/models-vendors-and-routes.md#fast-mode)). A privacy claim's `providerOptions.gateway` merges with it key by key |
 
@@ -166,6 +166,8 @@ xai               openai      https://api.x.ai/v1                               
 ```
 
 `deepinfra` is DeepInfra's OpenAI-compatible API; it answers images as base64 only. For its native API (reference images, its own cost) add a [mapped vendor](mapped.md#a-native-image-api-deepinfra).
+
+`xai` sets `image_inputs: url`, the form xAI's image edits read; xAI takes at most 5 reference images on an edit. A preset is copied into a vendor only when the vendor is added, so a vendor added from the `xai` preset with bobr 0.2.17 or earlier keeps the dialect it was added with: set `image_inputs: url` in its `dialect` yourself.
 
 `azure-openai` has no base URL: give yours with `--base-url`. The `mistral` preset is Mistral's OCR on the `mistral` adapter; Mistral's chat is OpenAI-compatible, so add it with `--adapter openai --base-url https://api.mistral.ai/v1`. `ollama`, `vllm` and `lmstudio` run on your own machine, and bobr reaches them only while `BOBR_OUTBOUND_PRIVATE` is `allow` (the default).
 

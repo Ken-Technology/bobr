@@ -55,7 +55,7 @@ type imageRequest struct {
 }
 
 // imageInput is one reference image or the mask of an edit body: the caller's URL or data URI, as sent, as
-// {"image_url": ...}, or as {"url": ...} on a dialect with image_inputs url (imageInputOf).
+// {"image_url": ...}, or as {"url": ...} on a dialect with image_inputs url (imageInputOf), which takes no mask.
 type imageInput struct {
 	url   string
 	byURL bool
@@ -117,8 +117,9 @@ type imageUsage struct {
 
 // Image posts to t.BaseURL (trailing "/" trimmed) + "/images/generations", the image API of OpenAI and of every
 // host that copies it; an edit (a request with reference images) posts the JSON edit body, images and mask as
-// {"image_url": ...} objects, to "/images/edits" instead. A dialect with image_inputs url sends them as {"url": ...}
-// objects, one reference as image and several as images. Every failure is a *core.VendorError. A 200 answer with
+// {"image_url": ...} objects, to "/images/edits" instead. A dialect with image_inputs url sends the references as
+// {"url": ...} objects, one as image and several as images, and refuses a mask before sending: unavailable, not
+// sent, declined mask, so the route tries its next vendor. Every failure is a *core.VendorError. A 200 answer with
 // no image comes back as the response, which carries the usage, together with an empty_output error. A 400 that
 // names an image field the call set which not every host takes is unavailable (imageClassify). An image the
 // vendor answers by URL is passed on as that URL, never fetched; a reference image goes as the caller sent it. A
@@ -140,6 +141,10 @@ func (a *Adapter) Image(ctx context.Context, t core.Target, req *core.ImageReque
 	path := "/images/generations"
 	switch {
 	case len(req.Images) > 0:
+		if req.Mask != nil && t.Dialect.ImageInputs == core.DialectURL { // xAI's edits document no mask
+			return nil, &core.VendorError{Kind: core.ErrUnavailable, NotSent: true, Declined: "mask",
+				Message: "bobr: vendor " + t.Vendor + " takes no mask on an image edit"}
+		}
 		path = "/images/edits" // with no style: OpenAI's edits endpoint takes none
 		wire.Images = make([]imageInput, len(req.Images))
 		for i, m := range req.Images {

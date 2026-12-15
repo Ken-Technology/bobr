@@ -6771,10 +6771,11 @@ export interface components {
             image_api?: string;
             /**
              * @description How an image edit's reference images and mask go in its JSON body:
-             *     `image_url` (the default, each as `{"image_url": ...}` in
-             *     `images`, as OpenAI takes them) or `url` (each as `{"url": ...}`,
-             *     one reference as `image` and several as `images`, as xAI takes
-             *     them).
+             *     `image_url` (the default, each as `{"image_url": ...}`, the
+             *     references in `images`, as OpenAI takes them) or `url` (each
+             *     reference as `{"url": ...}`, one as `image` and several as
+             *     `images`, as xAI takes them; an edit with a mask is unavailable,
+             *     not sent, since xAI documents none).
              */
             image_inputs?: string;
             /**

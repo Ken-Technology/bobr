@@ -117,6 +117,14 @@ func TestPresetsGroq(t *testing.T) {
 	}
 }
 
+// xAI's edits read each reference image as {"url": ...}, so the xai preset sets image_inputs url.
+func TestPresetsXAIImageInputs(t *testing.T) {
+	p, ok := Find("xai")
+	if !ok || p.Dialect == nil || p.Dialect.ImageInputs != core.DialectURL {
+		t.Fatalf("Find(xai) = %+v, %v: want dialect image_inputs url", p, ok)
+	}
+}
+
 func TestPresetsParseStrictly(t *testing.T) {
 	const good = "- name: a\n  adapter: openai\n  base_url: https://a.example/v1\n  types: [chat]\n  docs_url: https://a.example/docs\n"
 	ps, err := parse([]byte(good + strings.ReplaceAll(good, "name: a", "name: '0'")))
