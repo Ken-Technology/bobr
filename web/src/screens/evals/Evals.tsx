@@ -30,23 +30,10 @@ import {
   trendPoints,
   trendText,
 } from './evals';
+import { GATE_TONE, RunState, runHref } from './RunState';
 
 const SUITES = 50;
 
-// runHref is a run's page; with caseId, its case panel open.
-export function runHref(id: string, caseId?: string): string {
-  return href('evals', 'runs', id) + (caseId ? `?case=${encodeURIComponent(caseId)}` : '');
-}
-
-// RunState is a run's status: a pill, or a fail status for a failed run. Its text ends in an
-// ellipsis when the status has less room than it needs.
-export function RunState({ run }: { run: Pick<EvalRun, 'status' | 'stop_reason'> }) {
-  const s = runStatus(run);
-  const text = <span className="ev-ell">{s.text}</span>;
-  return s.tone === 'fail' ? <Status tone="fail">{text}</Status> : <Pill tone={s.tone}>{text}</Pill>;
-}
-
-export const GATE_TONE = { pass: 'ok', regression: 'fail', undecided: 'warn' } as const;
 const JUDGE_TONE = { gate: 'green', advisory: 'amber', uncalibrated: 'outline' } as const;
 
 // Trend draws up to 20 runs' scores, oldest left: a point per run and its interval as a thin line,
