@@ -223,3 +223,133 @@ func TestReplaceModelPinsVersions(t *testing.T) {
 		t.Fatalf("operation support.reply %+v %v: a refused replace wrote it", op, err)
 	}
 }
+
+// Two models replaced at once, one named twice: the set's title names each once, a place naming neither is refused
+// with both names, and a model the replace adds is written for real in the same set as the place it fills.
+func TestReplaceModelTwoModelsAndAdd(t *testing.T) {
+	srv := servertest.Start(t)
+	srv.RegisterSlice(t, fakevendor.Start(t), nil)
+	put(t, srv, "model", "small-2", `{"types":["chat"],"capabilities":{"thinking_levels":["low","medium","high"]},`+
+		`"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"small-2"}]}]}`)
+	put(t, srv, "model", "large-1", `{"types":["chat"],"capabilities":{"thinking_levels":["low","medium","high"]},`+
+		`"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"large-1"}]}]}`)
+	put(t, srv, "budget", "team-cap", `{"match":{"model":["small-2"]},"limit":10}`)
+	ctx := context.Background()
+	replace := func(query, body string) (*http.Response, []byte) {
+		return srv.Do(t, "POST", "/admin/v1/models/replace"+query, body, core.HeaderReason, "move")
+	}
+	ok := func(resp *http.Response, body []byte) replaceAnswer {
+		t.Helper()
+		var ans replaceAnswer
+		if resp.StatusCode != http.StatusOK || json.Unmarshal(body, &ans) != nil {
+			t.Fatalf("replace: %d %s", resp.StatusCode, body)
+		}
+		return ans
+	}
+
+	ans := ok(replace("", `{"from":["small-1","small-2","small-1"],"to":"large-1"}`))
+	if len(ans.Compare.From) != 2 || ans.ChangeSet == nil || ans.ChangeSet.Title != "Replace small-1, small-2 with large-1" ||
+		ans.ChangeSet.Size != 2 || ans.Created != nil {
+		t.Fatalf("two models: compare %+v, set %+v, created %v", ans.Compare.From, ans.ChangeSet, ans.Created)
+	}
+	var budget core.BudgetSpec
+	if obj, err := srv.Store.GetObject(ctx, srv.Project, core.KindBudget, "team-cap"); err != nil || json.Unmarshal(obj.Spec, &budget) != nil ||
+		!slices.Equal(budget.Match.Model, []string{"small-2", "large-1"}) {
+		t.Fatalf("budget match %v %v", budget.Match.Model, err)
+	}
+	resp, body := replace("", `{"from":["small-1","small-2"],"to":"large-1","refs":["override/t9#/settings/model"]}`)
+	wantError(t, resp, body, http.StatusBadRequest, "invalid", "override/t9#/settings/model does not name small-1 or small-2")
+
+	// An empty list of places changes none: nothing is written, and the answer says so.
+	before, err := srv.Store.GetObject(ctx, srv.Project, core.KindBudget, "team-cap")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ans = ok(replace("", `{"from":["large-1"],"to":"small-1","refs":[]}`))
+	if ans.ChangeSet != nil || ans.Changes == nil || len(ans.Changes) != 0 || ans.Created != nil || len(ans.Refs) == 0 || ans.Refs[0].Ticked {
+		t.Fatalf("no places: %+v", ans)
+	}
+	if after, err := srv.Store.GetObject(ctx, srv.Project, core.KindBudget, "team-cap"); err != nil || after.Version != before.Version {
+		t.Fatalf("a replace of no places wrote budget team-cap: %+v %v", after, err)
+	}
+
+	// The added model and the place it fills land in one set, for real.
+	ans = ok(replace("", `{"from":["large-1"],"to":"large-2","refs":["budget/team-cap#/match/model/1"],"create":{"catalog":"acme/large-2"}}`))
+	if ans.Created == nil || ans.Created.Name != "large-2" || ans.Created.Version != 1 || ans.Compare.To.Exists ||
+		ans.ChangeSet == nil || ans.ChangeSet.ID == 0 || ans.ChangeSet.Size != 2 {
+		t.Fatalf("add: created %+v, set %+v", ans.Created, ans.ChangeSet)
+	}
+	_, changes, err := srv.Store.GetChangeSet(ctx, srv.Project, ans.ChangeSet.ID)
+	if err != nil || len(changes) != 2 || !slices.ContainsFunc(changes, func(c core.Change) bool { return c.Kind == core.KindModel && c.Name == "large-2" }) {
+		t.Fatalf("stored set: %+v %v", changes, err)
+	}
+	resp, body = replace("", `{"from":["large-1"],"to":"large-2","create":{"catalog":"acme/large-2"}}`)
+	wantError(t, resp, body, http.StatusBadRequest, "invalid", "model large-2 exists: leave out create")
+}
+
+// An operation that takes its model from its group's default is listed, but a replace that does not name it leaves it
+// as it is: it keeps following the group, which now runs the new model.
+func TestReplaceModelLeavesFollowersAlone(t *testing.T) {
+	srv := servertest.Start(t)
+	srv.RegisterSlice(t, fakevendor.Start(t), nil)
+	put(t, srv, "model", "large-1", `{"types":["chat"],"capabilities":{"thinking_levels":["low","medium","high"]},`+
+		`"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"large-1"}]}]}`)
+	put(t, srv, "group", "support", `{"settings":{"model":"small-1"}}`)
+	put(t, srv, "operation", "agents.plan", `{"group":"support","type":"chat"}`)
+	ctx := context.Background()
+	opBefore, err := srv.Store.GetObject(ctx, srv.Project, core.KindOperation, "agents.plan")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	resp, body := srv.Do(t, "POST", "/admin/v1/models/replace", `{"from":["small-1"],"to":"large-1"}`, core.HeaderReason, "move")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("replace: %d %s", resp.StatusCode, body)
+	}
+	var ans replaceAnswer
+	if err := json.Unmarshal(body, &ans); err != nil {
+		t.Fatal(err)
+	}
+	follower := "operation/agents.plan#/settings/model"
+	i := slices.IndexFunc(ans.Refs, func(r modelops.ReplaceRef) bool { return r.ID == follower })
+	if i < 0 || ans.Refs[i].Role != "follows" || ans.Refs[i].Action != "set" || ans.Refs[i].Ticked {
+		t.Fatalf("follower %s: %+v", follower, ans.Refs)
+	}
+	for _, c := range ans.Changes {
+		if c.Kind == core.KindOperation && c.Name == "agents.plan" {
+			t.Fatalf("the replace changed operation agents.plan: %+v", c)
+		}
+	}
+	if op, err := srv.Store.GetObject(ctx, srv.Project, core.KindOperation, "agents.plan"); err != nil || op.Version != opBefore.Version {
+		t.Fatalf("operation agents.plan %+v %v: written by a replace that did not name it", op, err)
+	}
+	var group core.GroupSpec
+	if obj, err := srv.Store.GetObject(ctx, srv.Project, core.KindGroup, "support"); err != nil || json.Unmarshal(obj.Spec, &group) != nil ||
+		group.Settings.Model != "large-1" {
+		t.Fatalf("group support %+v %v", group.Settings, err)
+	}
+}
+
+// Below admin, what the project's admin_only setting locks is refused first, worded as apply words it, and the
+// replace writes nothing.
+func TestReplaceModelAdminOnly(t *testing.T) {
+	srv := servertest.Start(t)
+	srv.RegisterSlice(t, fakevendor.Start(t), nil)
+	put(t, srv, "model", "large-1", `{"types":["chat"],"capabilities":{"thinking_levels":["low","medium","high"]},`+
+		`"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"large-1"}]}]}`)
+	put(t, srv, "settings", "project", `{"admin_only":["support.reply"]}`)
+	ctx := context.Background()
+	before, err := srv.Store.GetObject(ctx, srv.Project, core.KindOperation, "support.reply")
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := "Bearer " + tenancyKey(t, srv, "ops-1", core.RoleChange)
+	for _, query := range []string{"?dry_run=true", ""} {
+		resp, body := srv.Do(t, "POST", "/admin/v1/models/replace"+query, `{"from":["small-1"],"to":"large-1"}`,
+			core.HeaderReason, "move", core.HeaderOnBehalf, "ops-1", "Authorization", key)
+		wantError(t, resp, body, http.StatusForbidden, "forbidden", "operation support.reply is admin-only (project setting admin_only)")
+	}
+	if after, err := srv.Store.GetObject(ctx, srv.Project, core.KindOperation, "support.reply"); err != nil || after.Version != before.Version {
+		t.Fatalf("a refused replace wrote operation support.reply: %+v %v", after, err)
+	}
+}
