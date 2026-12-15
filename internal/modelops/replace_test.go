@@ -332,6 +332,31 @@ func TestPlanReplaceNoThinkingLevel(t *testing.T) {
 	sameJSON(t, "group/support", specs["group/support"], `{"settings":{"model":"small-2","vendors":["fake-a"]}}`)
 	sameJSON(t, "support.reply", specs["operation/support.reply"], `{"group":"support","type":"chat","settings":{"model":"small-2"}}`)
 
+	// Every place ticked: the panel refuses the replace and is not written, and the judge and the variant lose
+	// their own levels too.
+	p = plan(t, fixture(), modelops.ReplaceRequest{From: []string{"small-1"}, To: "small-2"})
+	if err := p.Err(); err == nil || err.Error() != panel+": the panel would hold small-2 alone: a panel takes 2 to 5 models" {
+		t.Fatalf("err %v", err)
+	}
+	specs, _ = written(p.Puts(core.PutObject{}))
+	if _, ok := specs["judge/panel"]; ok {
+		t.Fatalf("a panel with a problem is not written: %s", specs["judge/panel"])
+	}
+	sameJSON(t, "helpful", specs["judge/helpful"], `{"rubric":"helpful","kind":"classify","model":"small-2"}`)
+	sameJSON(t, "agents.plan", specs["operation/agents.plan"], `{"group":"billing","type":"chat","budget_model":"small-2",`+
+		`"settings":{"model":"large-1"},"variants":[{"name":"a","weight":50},{"name":"b","weight":50,"settings":{"model":"small-2"}}]}`)
+
+	// A model that declares only none has no level to send either.
+	objs := fixture()
+	objs[core.KindModel]["small-3"] = json.RawMessage(`{"types":["chat"],"capabilities":{"thinking_levels":["none"]},` +
+		`"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"small-3"}]}]}`)
+	p = plan(t, objs, modelops.ReplaceRequest{From: []string{"small-1"}, To: "small-3", Refs: []string{reply}})
+	for _, r := range p.Refs {
+		if r.ID == reply && (r.NewThinking != "" || r.ThinkingNote != "small-3 takes no thinking level: thinking is left out here") {
+			t.Fatalf("%+v", r)
+		}
+	}
+
 	_, err := modelops.PlanReplace(fixture(), snapOf(t, fixture()), modelops.ReplaceRequest{From: []string{"small-1"}, To: "small-2",
 		Thinking: map[string]core.ThinkingLevel{reply: "low"}})
 	if want := "thinking for " + reply + ": small-2 has no level low; it takes none"; err == nil || err.Error() != want {
@@ -346,8 +371,8 @@ func TestPlanReplaceNothingTicked(t *testing.T) {
 			t.Fatalf("an empty list ticks nothing: %+v", r)
 		}
 	}
-	if puts := p.Puts(core.PutObject{}); len(p.Refs) != 16 || len(puts) != 0 || len(p.Warnings) != 0 {
-		t.Fatalf("%d places, puts %+v, warnings %q", len(p.Refs), puts, p.Warnings)
+	if puts := p.Puts(core.PutObject{}); len(p.Refs) != 16 || len(puts) != 0 || len(p.Warnings) != 0 || p.Err() != nil {
+		t.Fatalf("%d places, puts %+v, warnings %q, err %v", len(p.Refs), puts, p.Warnings, p.Err())
 	}
 	// With a model to add, that model is the only write.
 	p = plan(t, fixture(), modelops.ReplaceRequest{From: []string{"small-1"}, To: "large-2", Refs: []string{}})
@@ -380,4 +405,41 @@ func TestPlanReplaceExcludeLists(t *testing.T) {
 	}
 	sameJSON(t, "spare", specs["budget/spare"], `{"match":{"group":["support"]},"exclude":{"model":["small-1","large-1"]},"limit":3}`)
 	sameJSON(t, "slow", specs["rate_limit/slow"], `{"match":{"group":["support"]},"exclude":{"model":["small-1","large-1"]},"rpm":5}`)
+}
+
+func TestPlanReplaceListsAndInheritance(t *testing.T) {
+	objs := fixture()
+	objs[core.KindRateLimit]["reply-rpm"] = json.RawMessage(`{"match":{"model":["small-1","small-2"]},"rpm":5}`)
+	objs[core.KindJudge]["panel"] = json.RawMessage(`{"rubric":"helpful","kind":"classify","panel":["small-1","large-1","small-2"]}`)
+	objs[core.KindOperation]["agents.plan"] = json.RawMessage(`{"group":"billing","type":"chat","settings":{"model":"large-1","thinking":"minimal"},` +
+		`"variants":[{"name":"a","weight":50},{"name":"b","weight":50,"settings":{"model":"small-1"}}]}`)
+	variant := "operation/agents.plan#/variants/1/settings/model"
+	p := plan(t, objs, modelops.ReplaceRequest{From: []string{"small-1", "small-2"}, To: "large-1", Refs: []string{variant,
+		"rate_limit/reply-rpm#/match/model/0", "rate_limit/reply-rpm#/match/model/1"}})
+	if err := p.Err(); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range p.Refs {
+		if r.ID == variant &&
+			(r.Thinking != "minimal" || r.NewThinking != "low" || r.ThinkingNote != "minimal is not a level of large-1: it will use low") {
+			t.Fatalf("a variant runs its operation's level: %+v", r)
+		}
+	}
+	specs, order := written(p.Puts(core.PutObject{}))
+	if !slices.Equal(order, []string{"operation/agents.plan", "rate_limit/reply-rpm"}) {
+		t.Fatalf("puts %q", order)
+	}
+	// Two models of one list add large-1 once.
+	sameJSON(t, "reply-rpm", specs["rate_limit/reply-rpm"], `{"match":{"model":["small-1","small-2","large-1"]},"rpm":5}`)
+	// The variant pins the level its operation's would round to.
+	sameJSON(t, "agents.plan", specs["operation/agents.plan"], `{"group":"billing","type":"chat","settings":{"model":"large-1","thinking":"minimal"},`+
+		`"variants":[{"name":"a","weight":50},{"name":"b","weight":50,"settings":{"model":"large-1","thinking":"low"}}]}`)
+
+	// A second large-1 in the panel is dropped.
+	p = plan(t, objs, modelops.ReplaceRequest{From: []string{"small-1"}, To: "large-1", Refs: []string{"judge/panel#/panel/0"}})
+	if err := p.Err(); err != nil {
+		t.Fatal(err)
+	}
+	specs, _ = written(p.Puts(core.PutObject{}))
+	sameJSON(t, "panel", specs["judge/panel"], `{"rubric":"helpful","kind":"classify","panel":["large-1","small-2"]}`)
 }
