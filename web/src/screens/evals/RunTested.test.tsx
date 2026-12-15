@@ -31,6 +31,8 @@ describe('a run: what was tested', () => {
     at('#/evals/runs/run-q3');
     const table = await screen.findByRole('table', { name: 'What each side ran' });
     expect([...table.querySelectorAll('thead th')].map((th) => th.textContent)).toEqual(['Baselinevariant:default', 'Candidatevariant:concise']);
+    // On a phone a side's name wraps after its colon, never inside a word.
+    expect(table.querySelector('thead th b')!.innerHTML).toBe('variant:<wbr>default');
     const rowOf = (label: string) => within(table).getByRole('rowheader', { name: new RegExp(`^${label}`) }).closest('tr') as HTMLElement;
     expect(rowOf('Model').className).toBe('dif');
     expect(within(rowOf('Model')).getByText('differs')).toBeTruthy();

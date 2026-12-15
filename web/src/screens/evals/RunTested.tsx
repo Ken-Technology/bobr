@@ -54,6 +54,13 @@ function Note({ n }: { n: SideNote }): ReactElement {
   }
 }
 
+// Breakable is a candidate's name that wraps after each colon on a narrow screen ("variant:" then "concise"),
+// not inside a word.
+function Breakable({ name }: { name: string }) {
+  const parts = name.split(':');
+  return <>{parts.map((p, i) => <Fragment key={i}>{i > 0 && <wbr />}{i < parts.length - 1 ? `${p}:` : p}</Fragment>)}</>;
+}
+
 // Sides is "What each side ran": one column per side, headed by its role (when there are two or more) and its
 // name; one row per fact a side set, marked "differs" when the sides that show facts disagree. A side that shows
 // a note has one cell spanning the rows.
@@ -66,7 +73,7 @@ function Sides({ sides }: { sides: RunSide[] }) {
       <thead>
         <tr>
           <td />
-          {sides.map((s) => <th key={s.candidate} scope="col">{sides.length > 1 && ROLE_WORDS[s.role]}<b className="mono">{s.candidate}</b></th>)}
+          {sides.map((s) => <th key={s.candidate} scope="col">{sides.length > 1 && ROLE_WORDS[s.role]}<b className="mono"><Breakable name={s.candidate} /></b></th>)}
         </tr>
       </thead>
       <tbody>
