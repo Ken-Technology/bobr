@@ -228,6 +228,10 @@ var routes = []struct{ method, path, role string }{
 	{"GET", "/admin/v1/catalog/drift", "read"},
 	{"POST", "/admin/v1/catalog/models/{lab}/{model}/import", "change"},
 
+	// upstream:
+	{"GET", "/admin/v1/upstream/vendors/{name}/models", "read"},
+	{"POST", "/admin/v1/upstream/vendors/{name}/models", "change"},
+
 	// adapters:
 	{"POST", "/v1/evaluations", "call"},
 	{"POST", "/v1/audio/transcriptions", "call"},
@@ -870,8 +874,9 @@ func TestOpenAPIDryRun(t *testing.T) {
 	// The batch workstream's: chunk repoll.
 	// The evals': dataset put and delete, cases put and delete, cases from calls, dataset revert.
 	// The observability workstream's: the trace delete, cases from traces.
-	if audited != 51 {
-		t.Errorf("%d routes take %s, want 51", audited, core.HeaderReason)
+	// The upstream workstream's: models added from a vendor's list (its note is optional, but the header is listed).
+	if audited != 52 {
+		t.Errorf("%d routes take %s, want 52", audited, core.HeaderReason)
 	}
 	for _, key := range []string{"POST /admin/v1/projects", "POST /v1/ledger/calls", "POST /admin/v1/ledger/import",
 		"POST /admin/v1/budgets/{name}/recount"} {

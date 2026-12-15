@@ -2790,6 +2790,37 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/upstream/vendors/{name}/models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        /**
+         * What a vendor lists, and where the project stands with each id
+         * @description Needs the `read` role. One row per id the vendor lists or listed. `status` is the first that holds: `gone`,
+         *     `retiring` (a retire date today or later), `price_changed` (a model sends it here at another price),
+         *     `in_use`, `new` (first listed in the last 7 days), `available`.
+         */
+        get: operations["upstreamVendorModels"];
+        put?: never;
+        /**
+         * Add models to the project from ids a vendor lists
+         * @description Needs the `change` role. One model per id, written create only, all or none. With `from`, a copy of that
+         *     model sending the id here (no aliases, no family); else built from the catalog. A price copied from `from`
+         *     is `carried` and `price_confirmed` false. With no note, the change says `add small-1-1214 from fake-a`.
+         */
+        post: operations["addVendorModels"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/catalog/families/{lab}/{line}": {
         parameters: {
             query?: never;
@@ -11142,6 +11173,43 @@ export interface components {
         };
         ListingList: {
             listings: components["schemas"]["Listing"][];
+        };
+        /** @description One id a vendor lists or listed, and where the project stands with it. */
+        VendorListedModel: {
+            id: string;
+            /** @description The first model, by name, whose route sends this id at the vendor; empty when none. */
+            model: string;
+            /** @enum {string} */
+            status: "new" | "in_use" | "available" | "price_changed" | "retiring" | "gone";
+            /** Format: date-time */
+            first_seen: string;
+            /** @description The catalog offer's price at the vendor's catalog provider; null when none. */
+            price: components["schemas"]["Price"] | null;
+            context_window: number;
+        };
+        VendorListedModelList: {
+            vendor: string;
+            /** Format: date-time */
+            listed_at: string | null;
+            models: components["schemas"]["VendorListedModel"][];
+        };
+        AddVendorModelsRequest: {
+            models: {
+                id: string;
+                /** @description The new model's name. Empty makes one from the id, else `<name>-<vendor>` when taken. */
+                name?: string;
+                /** @description A model to copy. Empty builds the model from the catalog. */
+                from?: string;
+            }[];
+        };
+        AddVendorModelsResult: {
+            created: {
+                name: string;
+                vendor_model: string;
+                price_confirmed: boolean;
+            }[];
+            changes: components["schemas"]["Change"][];
+            warnings?: components["schemas"]["ReloadWarnings"];
         };
         ReviewList: {
             items: components["schemas"]["ReviewItem"][];
@@ -20882,6 +20950,76 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WriteResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    upstreamVendorModels: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The vendor's ids. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VendorListedModelList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    addVendorModels: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header?: {
+                /** @description An optional note on each change, at most 1,000 bytes. */
+                "X-Bobr-Reason"?: string;
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path: {
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddVendorModelsRequest"];
+            };
+        };
+        responses: {
+            /** @description The models built, and their changes. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddVendorModelsResult"];
                 };
             };
             400: components["responses"]["Invalid"];
