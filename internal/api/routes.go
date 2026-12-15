@@ -396,6 +396,10 @@ func (a *API) Routes() []Route {
 
 		{"GET /admin/v1/budget-alerts", core.RoleRead, FormatAdmin, a.listBudgetAlerts},
 
+		{"GET /admin/v1/quotas", core.RoleRead, FormatAdmin, a.listQuotas},
+
+		{"PUT /admin/v1/quotas", core.RoleAdmin, FormatAdmin, a.putQuotas},
+
 		{"GET /admin/v1/capacity", core.RoleRead, FormatAdmin, a.listCapacity},
 
 		{"POST /admin/v1/capacity/reset", core.RoleAdmin, FormatAdmin, a.resetCapacity},

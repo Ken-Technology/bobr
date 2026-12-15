@@ -97,6 +97,8 @@ var routes = []struct{ method, path, role string }{
 	{"POST", "/admin/v1/budget-preview", "read"},
 	{"GET", "/admin/v1/budget-check", "call"},
 	{"GET", "/admin/v1/budget-alerts", "read"},
+	{"GET", "/admin/v1/quotas", "read"},
+	{"PUT", "/admin/v1/quotas", "admin"},
 	{"GET", "/admin/v1/capacity", "read"},
 	{"POST", "/admin/v1/capacity/reset", "admin"},
 	{"POST", "/admin/v1/capacity/release", "admin"},
@@ -367,6 +369,8 @@ var coreSchemas = map[string]any{
 	"BudgetSpec":          core.BudgetSpec{},
 	"BudgetExemption":     core.BudgetExemption{},
 	"BudgetSwitch":        core.BudgetSwitch{},
+	"Quota":               core.Quota{},
+	"QuotaRequest":        core.QuotaRequest{},
 	"BudgetBucket":        core.BudgetBucket{},
 	"BudgetStatus":        core.BudgetStatus{},
 	"BudgetBounds":        core.BudgetBounds{},
@@ -899,7 +903,7 @@ func TestOpenAPIDryRun(t *testing.T) {
 	// rotate.
 	// The catalog's: sync, the source write, import, review accept and reject, family move and revert.
 	// The cache's: purge and calibrate.
-	// The budgets': recount, capacity reset, hold release, bills import.
+	// The budgets': recount, capacity reset, hold release, bills import, the quotas put.
 	// The A/B workstream's: experiment start, ramp, stop, conclude and replay, variant add, set and remove.
 	// The prompts': label put and delete, push, and the operation prompt bind.
 	// The tenancy's: the tenant key put, patch and delete, the pick put and delete.

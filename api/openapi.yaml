@@ -10427,6 +10427,74 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /admin/v1/quotas:
+    get:
+      operationId: listQuotas
+      tags: [admin]
+      summary: List quotas
+      description: |
+        Needs the `read` role. Every budget that is a quota: a budget limited
+        to one caller (the key or person that made a call) or one tenant,
+        named `quota.caller.<slug>` or `quota.tenant.<slug>`, that matches
+        that caller or tenant alone, with no exclude or split, in dollars per
+        day or month. Each has what its budget has spent in its current
+        window, and that over its limit. A budget edited out of that shape
+        is a plain budget again and is not listed.
+      x-bobr-role: read
+      responses:
+        "200":
+          description: The quotas, sorted by budget name.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/QuotaList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    put:
+      operationId: putQuotas
+      tags: [admin]
+      summary: Set a quota on callers and tenants
+      description: |
+        Needs the `admin` role, as every budget write does. Writes one budget
+        per caller and tenant named, each limited to it, all in one change
+        set: all of them or none. `at_limit` is what a quota does once spent:
+        `block` (a hard budget), `switch` (calls run on `switch_to`, a model
+        that must exist) or `alert` (observe mode). A quota written again
+        keeps its budget's notify, note, timezone, fail and exempt; every
+        other field is what the request says. Each quota in the answer has
+        what its caller or tenant spent so far in the quota's window: the
+        trusted calls the operator paid for. With `dry_run=true` nothing is
+        written, `change_set.id` and each change's `id` are 0, and the spend
+        is answered the same. `change_set` is null when fewer than two
+        budgets changed. There is no quota delete: to remove a quota, delete
+        its budget (`DELETE /admin/v1/objects/budget/{name}`).
+      x-bobr-role: admin
+      parameters:
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/QuotaRequest"
+      responses:
+        "200":
+          description: Written; on a dry run, nothing was written.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/QuotaSetResult"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
   /admin/v1/budget-alerts:
     get:
       operationId: listBudgetAlerts
@@ -22669,6 +22737,119 @@ components:
           items:
             type: string
             maxLength: 128
+    QuotaAction:
+      type: string
+      description: |
+        What a quota does at its limit: `block` refuses the call (a hard
+        budget), `switch` runs it on the quota's `switch_to` model, and
+        `alert` lets it go and only alerts (observe mode).
+      enum:
+        - block
+        - switch
+        - alert
+    Quota:
+      type: object
+      description: |
+        One quota: a budget limited to one caller or one tenant. Exactly one
+        of `caller` and `tenant` is set.
+      required: [budget, limit_usd, window, alert_at, at_limit, spent_usd, share]
+      properties:
+        budget:
+          type: string
+          description: The budget that holds the quota, like `quota.caller.ci-bot`.
+        caller:
+          type: string
+          description: The key or person the quota limits. Absent on a tenant's quota.
+        tenant:
+          type: string
+          description: The tenant the quota limits. Absent on a caller's quota.
+        limit_usd:
+          type: number
+        window:
+          type: string
+          enum:
+            - day
+            - month
+        alert_at:
+          type: number
+          description: The share of the limit that alerts; 0.8 when the budget names none.
+        at_limit:
+          $ref: "#/components/schemas/QuotaAction"
+        switch_to:
+          type: string
+          description: The model calls run on once the quota is spent. Only with at_limit switch.
+        spent_usd:
+          type: number
+          description: Spent in the current window.
+        share:
+          type: number
+          description: spent_usd over limit_usd; above 1 past the limit.
+    QuotaList:
+      type: object
+      required: [quotas]
+      properties:
+        quotas:
+          type: array
+          items:
+            $ref: "#/components/schemas/Quota"
+    QuotaRequest:
+      type: object
+      description: One quota for each caller and tenant named, at most 1,000 names in all.
+      additionalProperties: false
+      required: [limit_usd, window, at_limit]
+      properties:
+        callers:
+          type: array
+          description: Keys or people, by the name calls record as their caller.
+          items:
+            type: string
+            minLength: 1
+            maxLength: 128
+        tenants:
+          type: array
+          items:
+            type: string
+            minLength: 1
+            maxLength: 128
+        limit_usd:
+          type: number
+          exclusiveMinimum: 0
+        window:
+          type: string
+          enum:
+            - day
+            - month
+        alert_at:
+          type: number
+          description: The share of the limit that alerts. Default 0.8.
+          exclusiveMinimum: 0
+          exclusiveMaximum: 1
+        at_limit:
+          $ref: "#/components/schemas/QuotaAction"
+        switch_to:
+          type: string
+          description: The cheaper model. Required with at_limit switch, refused otherwise.
+    QuotaSetResult:
+      type: object
+      required: [change_set, quotas, changes]
+      properties:
+        change_set:
+          description: The change set the write made; null when fewer than two budgets changed.
+          anyOf:
+            - $ref: "#/components/schemas/ChangeSet"
+            - type: "null"
+        quotas:
+          type: array
+          description: One per caller and tenant named, callers first, in the order of the request.
+          items:
+            $ref: "#/components/schemas/Quota"
+        changes:
+          type: array
+          description: The budgets that changed; [] when none did.
+          items:
+            $ref: "#/components/schemas/Change"
+        warnings:
+          $ref: "#/components/schemas/ReloadWarnings"
     BudgetSpec:
       type: object
       description: |

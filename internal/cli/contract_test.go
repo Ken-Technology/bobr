@@ -143,6 +143,11 @@ func init() {
 	contractNotAudited["budget preview"] = "posts a spec to replay over the ledger; it reads only"
 }
 
+// quota set needs a caller or a tenant.
+func init() {
+	contractArgs["quota set"] = []string{"--caller", "ci-bot", "--limit-usd", "50", "--at-limit", "block"}
+}
+
 // observability 13: analytics rebuild posts without being a Write command, and its --since must be a time or a duration.
 func init() {
 	contractArgs["analytics rebuild"] = []string{"--since", "1h"}

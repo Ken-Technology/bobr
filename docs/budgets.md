@@ -67,7 +67,7 @@ A budget counts one **metric** over a **window**:
 
 It applies to any mix of vendor, model, group, operation, tenant, payer and caller. `match` selects rows: the values in one field are OR, the fields are AND, and a field left out matches everything. `exclude` takes rows back out, with the same fields.
 
-**Caller.** `caller` is the key or the person that made the call: an API key's name, or a person's email when they call from the app (the ledger's `caller`). bobr does not check that a caller exists. A budget cannot split by caller; give each caller its own budget, as a quota does.
+**Caller.** `caller` is the key or the person that made the call: an API key's name, or a person's email when they call from the app (the ledger's `caller`). bobr does not check that a caller exists. A budget cannot split by caller; give each caller its own budget, as a [quota](#quotas) does.
 
 **Buckets.** `split_by` names zero, one or two of `vendor`, `model`, `group`, `operation` and `tenant`. The budget then keeps one bucket per value, named like `tenant=t1`, or `tenant=t1,vendor=fake-a` with two dimensions. A call with no tenant falls in the bucket `tenant=`. With no `split_by` there is one bucket. `limit` is per bucket. `bucket_limits` gives some values their own limit: it needs exactly one `split_by` dimension and holds at most 1,000 values.
 
@@ -400,6 +400,40 @@ X-Bobr-Vendor: fake-a
 ```
 
 The switch reads the counted spend: it starts once a bucket's counted spend reaches its limit. The counted spend trails the calls by a second or two, and a hard budget refuses a try whose hold does not fit in what is left ([Hard budgets](#hard-budgets)). So a call in that gap can be blocked rather than switched, and a hard `usd` bucket usually blocks its last calls before its counted spend reaches the limit, so it never switches. Give a hard budget that switches `metric: calls`, as here, or make it soft.
+
+## Quotas
+
+A quota is a budget limited to one caller (the key or the person that made a call) or one tenant. `bobr quota set` writes one budget for each caller and tenant you name, all in one change set, so each has its own limit and its own bar on the budgets page. Either every budget is written or none is, and each budget's change in history carries the change set's id (`change_set`). Here two keys, `ci-bot` and `nightly-job`, get $50 a month each:
+
+```sh
+bobr quota set --caller ci-bot --caller nightly-job --limit-usd 50 --window month --at-limit block --reason "a monthly cap per key"
+bobr quota list
+```
+
+```text
+quota.caller.ci-bot: caller ci-bot, 50 usd a month, block at the limit; spent 12.5 so far (25%)
+quota.caller.nightly-job: caller nightly-job, 50 usd a month, block at the limit; spent 0 so far (0%)
+change set 7: Set quota for 2 callers
+BUDGET                    FOR                 LIMIT_USD  WINDOW  AT_LIMIT  SPENT_USD  USED
+quota.caller.ci-bot       caller ci-bot       50         month   block     12.5       25%
+quota.caller.nightly-job  caller nightly-job  50         month   block     0          0%
+```
+
+`--tenant` names a tenant the same way, and one write may name both, up to 1,000 callers and tenants in all. `--window` is `day` or `month` (the default). `--alert-at` is the share of the quota that alerts, above 0 and below 1 (default 0.8). `--at-limit` says what the quota does once spent, and sets these budget fields:
+
+| `--at-limit` | Budget fields | At the limit |
+| -- | -- | -- |
+| `block` | `hard: true` | the call is refused with 429 `budget_exceeded` ([Hard budgets](#hard-budgets)) |
+| `switch` | `switch_to`, the model `--switch-to` names | the call runs on that cheaper model ([The cheaper model at 100%](#the-cheaper-model-at-100)) |
+| `alert` | `mode: observe` | the call goes ahead, and the quota alerts |
+
+Each quota's budget matches its one caller or tenant and nothing else, with no `exclude` or `split_by`, in dollars. Its name is `quota.caller.<slug>` or `quota.tenant.<slug>`: the slug is the name in lowercase, with each run of other characters than `a-z` and `0-9` turned into one `-`, at most 48 characters. When the slug differs from the name, a dot and the first 8 hex characters of the name's SHA-256 follow, so `ops@acme.example` gets `quota.caller.ops-acme-example.<8 hex>` and two names never share a budget.
+
+- `--dry-run` shows what each caller or tenant has spent so far this window, and that share of the new quota, and writes nothing. The spend is the trusted calls the operator paid for, as the budget counts them.
+- Setting a quota again rewrites its limit, window, alert and action, and keeps the budget's `notify`, `note`, `timezone`, `fail` and `exempt`.
+- A quota is a plain budget: `bobr budget show`, alerts, explain and the budget pages all work on it. A budget edited out of a quota's shape, such as one given a `split_by` or a second caller, is a plain budget again and leaves `bobr quota list`.
+- To remove a quota, delete its budget: `bobr delete budget quota.caller.ci-bot`. There is no quota delete.
+- Writing a quota needs the `admin` role, as every budget write does. The routes are `GET /admin/v1/quotas` and `PUT /admin/v1/quotas`, and the MCP tools `quota_list` and `quota_set`.
 
 ## Alerts
 
