@@ -21,7 +21,7 @@ const MAX_COLUMNS = 4;
 const NO_ROLE = 'Running needs a key with role change or admin';
 const ROLES: Role[] = ['user', 'assistant', 'system'];
 
-interface Entry { key: number; col: ColumnState; invalid: boolean; result?: ColumnResult }
+interface Entry { key: number; col: ColumnState; result?: ColumnResult }
 interface Ref { name: string; version?: number; label?: string }
 interface Loaded { data?: PromptVersion; error?: unknown }
 
@@ -92,7 +92,7 @@ export function Playground({ query }: { query: URLSearchParams }) {
   const summaries = useApi<Summaries>('/admin/v1/prompts');
   const models = useApi<ApiObject[]>('/admin/v1/objects/model');
   const nextKey = useRef(1);
-  const [entries, setEntries] = useState<Entry[]>(() => [{ key: 0, col: startColumn(query), invalid: false }]);
+  const [entries, setEntries] = useState<Entry[]>(() => [{ key: 0, col: startColumn(query) }]);
   const [values, setValues] = useState<Record<string, string>>({});
   const [filled, setFilled] = useState<string[]>([]); // names from an example or a call, listed even when no column declares them
   const [messages, setMessages] = useState<MessageRow[]>([{ role: 'user', text: '' }]);
@@ -110,9 +110,8 @@ export function Playground({ query }: { query: URLSearchParams }) {
   ];
   const first = entries.findIndex((e) => e.col.source !== 'none');
   const examples = (first < 0 ? undefined : specs[first]?.examples) ?? [];
-  // A column runs only as it shows: with no problem, and a draft only once its version has loaded
-  // and its messages parse.
-  const ready = entries.every((e, i) => !e.invalid && !columnProblem(e.col) && !(e.col.source === 'draft' && !specs[i]));
+  // A column runs only as it shows: with no problem, and a draft only once its version has loaded.
+  const ready = entries.every((e, i) => !columnProblem(e.col) && !(e.col.source === 'draft' && !specs[i]));
   const summaryList = summaries.data?.prompts ?? [];
   const modelNames = (models.data ?? []).filter((o) => !o.deleted).map((o) => o.name);
 
@@ -125,8 +124,7 @@ export function Playground({ query }: { query: URLSearchParams }) {
 
   function addColumn() {
     const last = entries[entries.length - 1];
-    // The copy's editor starts from the last messages that parsed, so it is valid.
-    setEntries([...entries, { key: nextKey.current++, col: { ...last.col }, invalid: false }]);
+    setEntries([...entries, { key: nextKey.current++, col: { ...last.col } }]);
   }
 
   const setMessage = (i: number, m: MessageRow) => setMessages(messages.map((x, j) => (j === i ? m : x)));
@@ -223,13 +221,12 @@ export function Playground({ query }: { query: URLSearchParams }) {
                 key={e.key}
                 n={i + 1}
                 col={e.col}
-                invalid={e.invalid}
                 spec={specs[i]}
                 detail={details[i]}
                 summaries={summaryList}
                 models={modelNames}
                 result={e.result}
-                onChange={(col, invalid) => update(e.key, (x) => ({ ...x, col, invalid }))}
+                onChange={(col) => update(e.key, (x) => ({ ...x, col }))}
                 onRemove={entries.length > 1 ? () => setEntries(entries.filter((x) => x.key !== e.key)) : undefined}
                 onSaved={() => {
                   summaries.reload();
