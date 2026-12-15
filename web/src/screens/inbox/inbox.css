@@ -27,6 +27,7 @@
 /* a row: the sentence and what it touches, when, and the actions */
 .ib .ib-what{min-width:0;font-weight:400}
 .ib .ib-title{color:var(--text);line-height:1.5;overflow-wrap:anywhere}
+.ib .ib-marks{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
 .ib .ib-meta{margin-top:3px;font-size:12.5px;line-height:1.5;color:var(--muted)}
 .ib .ib-meta .mono{color:var(--text-2);font-size:11.8px}
 .ib .ib-k{margin-right:6px;color:var(--faint)}

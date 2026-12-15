@@ -264,7 +264,7 @@ describe('inbox', () => {
     expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
   });
 
-  it('names what an item touches as a sentence, up to four names', async () => {
+  it('names what an item touches as a sentence, by kind, up to three names each', async () => {
     const op = (name: string) => ({ kind: 'operation', name });
     const seed = [
       one({ id: 'alert:a:1', title: 'Alert one is firing.', touches: [op('support.reply'), op('support.classify'), op('agents.plan')] }),
@@ -273,8 +273,8 @@ describe('inbox', () => {
     renderWithApp({ hash: '#/inbox', routes: inboxRoutes(seed) });
     await screen.findByRole('table', { name: 'Inbox' });
     const meta = (title: string) => rowOf(title).querySelector('.ib-meta')?.textContent;
-    expect(meta('Alert one is firing.')).toBe('Touchessupport.reply, support.classify and agents.plan');
-    expect(meta('Alert two is firing.')).toBe('Touchesop.a, op.b, op.c, op.d and 2 more');
+    expect(meta('Alert one is firing.')).toBe('Touchesoperations support.reply, support.classify and agents.plan');
+    expect(meta('Alert two is firing.')).toBe('Touchesoperations op.a, op.b, op.c and 3 more');
   });
 
   it('says which kinds could not be read, and pages with Show more', async () => {
