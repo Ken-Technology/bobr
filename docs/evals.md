@@ -218,6 +218,21 @@ bobr eval explain <run> c12
 
 `bobr eval explain` shows one case: its input, each candidate's answer, every scorer's score and reason, and which scorer decided it. Start here when a number surprises you.
 
+### Results by check
+
+```sh
+bobr eval checks <run>
+```
+
+```text
+CHECK            KIND    stable              variant:concise
+non-empty        code    33/33 (mean 1.000)  33/33 (mean 1.000)
+helpful/answers  judge   30/33 (mean 0.909)  31/32 (mean 0.938, 1 grader error)
+helpful/answers  people  4/5 (mean 0.800)    -
+```
+
+`bobr eval checks` says, for each check and each candidate, how many cases it scored, how many passed, how many had a grader error, and the mean. A case's value on a check is the mean over its scored repeats, and it passes at the suite's `item_pass`. The suite's checks come first in suite order, a judge's criteria in its rubric's order, then every other score the run's results carry: people's labels (`people`), an app's scores (`feedback`) and imported ones (`imported`). A check the cascade did not reach on a case (an earlier required or sufficient check settled it) has no score there, so it can count fewer cases than the run has. Held-out cases count like the others; no case is named. `GET /admin/v1/eval/runs/{id}/checks` answers the same as JSON.
+
 ## Judges and calibration
 
 Code scorers cannot tell whether a reply is helpful. A judge can: a model that answers a rubric's questions about each answer. A judge is only as good as its agreement with people, so bobr measures that agreement before a judge's score counts.
@@ -867,7 +882,7 @@ People's labels from before can come too: `bobr label import --file labels.csv`,
 
 | Role | May |
 | -- | -- |
-| `read` | `bobr eval list`, `bobr eval show`, `bobr eval results`, `bobr eval diff`, `bobr eval explain` (dev cases), `bobr eval export`, `bobr dataset list`, `bobr dataset show`, `bobr dataset export` (dev cases), `bobr judge status`, `bobr label queues`, `bobr score list` |
+| `read` | `bobr eval list`, `bobr eval show`, `bobr eval checks`, `bobr eval results`, `bobr eval diff`, `bobr eval explain` (dev cases), `bobr eval export`, `bobr dataset list`, `bobr dataset show`, `bobr dataset export` (dev cases), `bobr judge status`, `bobr label queues`, `bobr score list` |
 | `change` | everything `read` may, and `bobr eval start`, `bobr eval run`, `bobr eval gate`, `bobr eval stop`, `bobr eval rescore`, `bobr eval backfill`, `bobr eval import`, `bobr dataset create`, `bobr dataset add`, `bobr dataset revert`, `bobr dataset rm`, `bobr label enqueue`, `bobr judge calibrate`, and writing rubrics, judges and suites |
 | `admin` | everything, and: held-out case text and ids, `--include-holdout`, a run cap above `tests.run_cap_usd`, the `tests` settings, lowering an `eval_gate`, `bobr label import` and `bobr eval import langfuse` |
 | `call` | calls, and `POST /v1/scores` from the SDKs |

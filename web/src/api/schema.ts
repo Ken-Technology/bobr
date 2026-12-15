@@ -1643,6 +1643,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/eval/runs/{id}/checks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The run's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Get an eval run's results by check
+         * @description For each check and each candidate, the cases it scored, the cases that passed (a case's value, the mean
+         *     over its scored repeats, at least the suite's `item_pass`), the cases with a grader error, and the mean of
+         *     the case values. The suite's checks come first in suite order, a judge's criteria in its rubric's order,
+         *     then every other score on the run's results - people's labels, an app's scores, imported ones. Held-out
+         *     cases count like the others; the answer names no case.
+         */
+        get: operations["getRunChecks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/eval/runs/{id}/rescore": {
         parameters: {
             query?: never;
@@ -12669,6 +12696,38 @@ export interface components {
             /** Format: int64 */
             latency_p95_ms: number;
         };
+        /** @description A run's results by check - the answer of `GET /admin/v1/eval/runs/{id}/checks`. */
+        RunCheckResults: {
+            run: string;
+            /** @description The value a case needs on a check to pass - the suite's item_pass, 0.5 by default. */
+            item_pass: number;
+            checks: components["schemas"]["RunCheckRow"][];
+        };
+        /**
+         * @description One check - a scorer, one criterion of a judge, people's labels or an app's scores - with one side per
+         *     candidate in the run's order.
+         */
+        RunCheckRow: {
+            /** @description The scorer's name; for people's labels, the rubric's. */
+            name: string;
+            /** @description The criterion of a judge or a rubric; absent on a code check. */
+            criterion?: string;
+            /** @enum {string} */
+            kind: "code" | "judge" | "people" | "feedback" | "imported";
+            sides: components["schemas"]["RunCheckSide"][];
+        };
+        /** @description One candidate's numbers on one check. */
+        RunCheckSide: {
+            candidate: string;
+            /** @description The cases with a scored value on this check. */
+            cases: number;
+            /** @description The cases whose value, the mean over their scored repeats, is at least item_pass. */
+            passed: number;
+            /** @description The cases with a grader error on this check in any repeat. */
+            errors: number;
+            /** @description The mean of the case values; null when no case scored. */
+            mean: number | null;
+        };
         /** @description The candidate minus the baseline over the cases both scored, with a 95% interval. */
         PairedDiff: {
             candidate: string;
@@ -18832,6 +18891,32 @@ export interface operations {
                 };
             };
             400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getRunChecks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The run's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The run's results by check. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunCheckResults"];
+                };
+            };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
