@@ -125,4 +125,21 @@ describe('inbox actions', () => {
     expect(within(rowOf(PRICE)).queryByRole('button', { name: 'Follow price' })).toBeNull();
     expect(within(rowOf(VERSION)).queryByRole('button', { name: 'Add model only' })).toBeNull();
   });
+
+  it('still leads a read person to what an item is about', async () => {
+    renderWithApp({ hash: '#/inbox', routes: [signedInAs('read'), ...inboxRoutes()] });
+    await screen.findByText(PRICE);
+    expect(within(rowOf(PRICE)).getByRole('link', { name: 'Open model' }).getAttribute('href')).toBe('#/models/large-1');
+    expect(within(rowOf('fake-a lists nimbus-2, a model this project does not use yet.')).getByRole('link', { name: 'Open vendor' })
+      .getAttribute('href')).toBe('#/vendors/fake-a');
+    expect(within(rowOf(VERSION)).getByRole('link', { name: 'Review switch' })).toBeTruthy();
+  });
+
+  it('still leads a read person from what bobr applied by itself', async () => {
+    renderWithApp({ hash: '#/inbox?state=auto_applied', routes: [signedInAs('read'), ...inboxRoutes()] });
+    const title = 'fake-b lowered the price of small-2: output $1.6 -> $1.2 per million tokens.';
+    await screen.findByText(title);
+    expect(within(rowOf(title)).queryByRole('button', { name: 'Undo' })).toBeNull();
+    expect(within(rowOf(title)).getByRole('link', { name: 'Open model' }).getAttribute('href')).toBe('#/models/small-2');
+  });
 });

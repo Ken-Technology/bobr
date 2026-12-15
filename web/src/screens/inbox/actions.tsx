@@ -70,10 +70,14 @@ export const ACTIONS: Record<string, ActionButton | undefined> = {
   fix_levels: undefined,
 };
 
+// WRITES are the actions only a person with the change role is drawn. For anyone else they draw nothing, so
+// they do not count as leading anywhere: a read person still gets Open.
+const WRITES = new Set(['apply_price', 'follow_price', 'add_model', 'apply_limits', 'undo', 'dismiss']);
+
 export function ItemActions(p: ActionProps) {
   const drawn = p.item.actions.flatMap((a) => {
     const Draw = ACTIONS[a];
-    return Draw ? [[a, Draw] as const] : [];
+    return Draw && (p.canChange || !WRITES.has(a)) ? [[a, Draw] as const] : [];
   });
   // Dismiss alone (or nothing) leaves the row a dead end: Open leads to what it is about, first, as the
   // row's main action.
