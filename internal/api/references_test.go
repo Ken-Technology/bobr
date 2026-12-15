@@ -72,3 +72,41 @@ func TestObjectReferences(t *testing.T) {
 	resp, body = srv.Do(t, "GET", "/admin/v1/objects/widget/x/references", "")
 	wantError(t, resp, body, http.StatusNotFound, "not_found", "")
 }
+
+// TestObjectReferencesIsARead checks that listing where an object is used writes nothing, and that the route sits
+// beside the object's own: GET of the object answers as before, for a prompt whose name holds a "/" too.
+func TestObjectReferencesIsARead(t *testing.T) {
+	srv := servertest.Start(t)
+	srv.RegisterSlice(t, fakevendor.Start(t), nil)
+	resp, body := srv.Do(t, "PUT", "/admin/v1/objects/prompt/support%2Freply", `{"spec":{"type":"text","text":"Hi {{name}}"}}`,
+		core.HeaderReason, "test")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("put prompt: %d %s", resp.StatusCode, body)
+	}
+	put(t, srv, "group", "support", `{"settings":{"prompt":{"name":"support/reply","label":"latest"}}}`)
+
+	before := changesLast(t, srv)
+	_, model := srv.Do(t, "GET", "/admin/v1/objects/model/small-1", "")
+	_, prompt := srv.Do(t, "GET", "/admin/v1/objects/prompt/support%2Freply", "")
+	for _, path := range []string{"/admin/v1/objects/model/small-1/references", "/admin/v1/objects/prompt/support%2Freply/references"} {
+		if resp, body := srv.Do(t, "GET", path, ""); resp.StatusCode != http.StatusOK {
+			t.Fatalf("GET %s: %d %s", path, resp.StatusCode, body)
+		}
+	}
+	resp, body = srv.Do(t, "GET", "/admin/v1/objects/prompt/support%2Freply/references", "")
+	var got struct {
+		References []core.Reference `json:"references"`
+	}
+	if err := json.Unmarshal(body, &got); err != nil || len(got.References) != 1 ||
+		got.References[0].ID != "group/support#/settings/prompt/name" || got.References[0].Role != "prompt_binding" {
+		t.Fatalf("references of prompt support/reply: %d %s", resp.StatusCode, body)
+	}
+	if after := changesLast(t, srv); after != before {
+		t.Fatalf("listing references wrote changes %d to %d", before, after)
+	}
+	for path, want := range map[string][]byte{"/admin/v1/objects/model/small-1": model, "/admin/v1/objects/prompt/support%2Freply": prompt} {
+		if resp, body := srv.Do(t, "GET", path, ""); resp.StatusCode != http.StatusOK || string(body) != string(want) {
+			t.Errorf("GET %s after references: %d %s, want %s", path, resp.StatusCode, body, want)
+		}
+	}
+}
