@@ -59,7 +59,9 @@ func (a *API) resolve(w http.ResponseWriter, r *http.Request) {
 		a.writeStoreError(w, FormatAdmin, err)
 		return
 	}
-	// As a call reads them: an alias is its model. An @level suffix is checked, but the level changes nothing here.
+	// As a call reads them: a former operation name is the operation's current name, and an alias or a former
+	// model name is its model. An @level suffix is checked, but the level changes nothing here.
+	in.Operation, _ = snap.CurrentName(core.KindOperation, in.Operation)
 	for _, name := range []*string{&in.RequestedModel, &in.Pick} {
 		if *name == "" {
 			continue

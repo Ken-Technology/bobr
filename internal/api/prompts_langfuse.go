@@ -62,6 +62,10 @@ func (a *API) langfuseGetPrompt(w http.ResponseWriter, r *http.Request) {
 		a.writeStoreError(w, FormatLangfuse, err)
 		return
 	}
+	if cur, renamed := snap.CurrentName(core.KindPrompt, name); renamed { // a former name answers the current prompt
+		w.Header().Add(core.HeaderRenamed, core.RenamedNote(core.KindPrompt, name, cur))
+		name = cur
+	}
 	latest, live := snap.PromptLatest[name]
 	if !live {
 		writeError(w, FormatLangfuse, http.StatusNotFound, "not_found", fmt.Sprintf("prompt %s does not exist", name))

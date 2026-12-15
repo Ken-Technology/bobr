@@ -65,26 +65,54 @@ func (a *API) listObjects(w http.ResponseWriter, r *http.Request) {
 		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", err.Error())
 		return
 	}
-	objs, err := a.p.Store.ListObjects(r.Context(), principal(r).Project, kind)
+	project := principal(r).Project
+	objs, err := a.p.Store.ListObjects(r.Context(), project, kind)
 	if err != nil {
 		a.writeStoreError(w, FormatAdmin, err)
 		return
 	}
+	former := a.formerNames(project)
+	for i := range objs {
+		objs[i].FormerNames = former.Of(kind, objs[i].Name)
+	}
 	writeJSON(w, http.StatusOK, objs)
 }
 
+// getObject answers one live object with its former names. A former name of a renamed object answers 404 that
+// says what it was renamed to.
 func (a *API) getObject(w http.ResponseWriter, r *http.Request) {
 	kind, err := objectKind(r)
 	if err != nil {
 		writeError(w, FormatAdmin, http.StatusNotFound, "not_found", err.Error())
 		return
 	}
-	obj, err := a.readObject(r.Context(), principal(r).Project, kind, r.PathValue("name"))
+	project, name := principal(r).Project, r.PathValue("name")
+	obj, err := a.readObject(r.Context(), project, kind, name)
+	if errors.Is(err, core.ErrNotFound) {
+		if snap, serr := a.p.Registry.Snapshot(project); serr == nil {
+			if cur, renamed := snap.CurrentName(kind, name); renamed {
+				writeError(w, FormatAdmin, http.StatusNotFound, "not_found",
+					fmt.Sprintf("%s %s does not exist: it was renamed to %s", kind, name, cur))
+				return
+			}
+		}
+	}
 	if err != nil {
 		a.writeStoreError(w, FormatAdmin, err)
 		return
 	}
+	obj.FormerNames = a.formerNames(project).Of(kind, obj.Name)
 	writeJSON(w, http.StatusOK, obj)
+}
+
+// formerNames is the project's former names from its snapshot; nil when the snapshot cannot be read, so an object
+// read answers without them rather than fail.
+func (a *API) formerNames(project string) core.FormerNames {
+	snap, err := a.p.Registry.Snapshot(project)
+	if err != nil {
+		return nil
+	}
+	return snap.FormerNames
 }
 
 // readObject reads one live object. The settings object always reads as existing: before its first write,

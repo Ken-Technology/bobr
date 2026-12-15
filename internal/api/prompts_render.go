@@ -189,6 +189,7 @@ func plainPrefix(s string) (int, bool) {
 
 // fetchPrompt serves GET /v1/prompts/{name}: one prompt, expanded, at label (default production, latest the
 // newest version) or version, from the snapshot. Only a version the snapshot does not hold is read from the store.
+// A former name of a renamed prompt answers the prompt it was renamed to, with X-Bobr-Renamed.
 // The ETag is promptTag of the prompt; If-None-Match holding it answers 304.
 func (a *API) fetchPrompt(w http.ResponseWriter, r *http.Request) {
 	name, err := promptName(r)
@@ -218,6 +219,11 @@ func (a *API) fetchPrompt(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		a.writeStoreError(w, FormatAdmin, err)
 		return
+	}
+	// A former name of a renamed prompt answers the prompt under its current name, and says so.
+	if cur, renamed := snap.CurrentName(core.KindPrompt, name); renamed {
+		w.Header().Add(core.HeaderRenamed, core.RenamedNote(core.KindPrompt, name, cur))
+		name, ref.Name = cur, cur
 	}
 	// A prompt or a label the snapshot does not know is not found; the store is not read for it.
 	if _, ok := snap.PromptLatest[name]; !ok {
