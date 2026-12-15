@@ -90,4 +90,13 @@ describe('a run: what was tested', () => {
     expect(screen.getAllByText('From the answers recorded on each case')).toHaveLength(2);
     expect(screen.getByText('No checks: the run has no suite.')).toBeTruthy();
   });
+
+  it('links a prompt whose name has a slash to its own page', async () => {
+    at('#/evals/runs/run-q3');
+    const table = await screen.findByRole('table', { name: 'What each side ran' });
+    const row = within(table).getByRole('rowheader', { name: /^Prompt/ }).closest('tr') as HTMLElement;
+    const links = within(row).getAllByRole('link', { name: 'support/reply-system' });
+    expect(links.map((a) => a.getAttribute('href'))).toEqual(['#/prompts/support%2Freply-system', '#/prompts/support%2Freply-system']);
+    expect(within(row).getByText('v1')).toBeTruthy();
+  });
 });

@@ -22,7 +22,7 @@ const HELPFUL: RunCheck = {
 };
 const PREFER: RunCheck = {
   name: 'prefer', type: 'pairwise', kind: 'judge',
-  says: "judge helpful-pair compares the answer with the baseline's, asking: Which reply answers the question better?",
+  says: "judge helpful-pair compares the answer with the baseline's, asking: Does the reply answer what the customer asked?",
   required: false, sufficient: false, judge: 'helpful-pair', judge_version: 1, judge_status: 'uncalibrated', judge_models: ['judge-pair'], counts: false,
 };
 
@@ -30,14 +30,16 @@ const PREFER: RunCheck = {
 const QUALITY_GATE: Gate = { split: 'dev', max_drop: 0.02, min_n: 20, max_grader_errors: 0.1, max_errors: 0.1 };
 const DEFAULT_GATE: Gate = { split: 'holdout', min_n: 20, max_grader_errors: 0.1, max_errors: 0.1 };
 
+// The prompt versions and the judge's question are the ones the prompts and judges fixtures hold, so a link from
+// the card opens a page that agrees with it: support/reply-system's production label is on v1, and v3 is its newest.
 const DEFAULT_RAN: Ran = {
   source: 'gateway', operation: 'support.reply', variant: 'default', model: 'small-1', model_version: 3, vendors: ['fake-a', 'fake-b'],
-  thinking: 'low', thinking_sent: 'low', max_tokens: 400, prompt: 'support/reply-system', prompt_version: 4, prompt_label: 'production',
+  thinking: 'low', thinking_sent: 'low', max_tokens: 400, prompt: 'support/reply-system', prompt_version: 1, prompt_label: 'production',
   config_hash: '3f9a1c2e',
 };
 const CONCISE_RAN: Ran = {
   source: 'gateway', operation: 'support.reply', variant: 'concise', model: 'large-1', model_version: 1, vendors: ['fake-a', 'fake-b'],
-  thinking: 'max', thinking_sent: 'high', max_tokens: 400, prompt: 'support/reply-system', prompt_version: 5, config_hash: '8b04d7e1',
+  thinking: 'max', thinking_sent: 'high', max_tokens: 400, prompt: 'support/reply-system', prompt_version: 3, config_hash: '8b04d7e1',
 };
 
 const gold = (id: string) => ({ dataset: 'support-gold', dataset_as_of: runs[id].dataset_as_of ?? undefined, dataset_cases: 40 });
