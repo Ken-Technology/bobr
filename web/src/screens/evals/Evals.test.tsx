@@ -11,122 +11,14 @@ import { calibrationRoute, DEV_CASES, explains, fixtures, results, runs } from '
 
 // at puts routes before the screen's fixtures, so they answer first; the judges' calibrations come last.
 const at = (hash: string, routes: FixtureRoute[] = []) => renderWithApp({ hash, routes: [...routes, ...fixtures, calibrationRoute] });
-const reply = (path: string) => fixtures.find((r) => r.path === path)!.reply;
 const answer = (method: string, path: string | RegExp, body: unknown, status = 200): FixtureRoute => ({ method, path, reply: () => ({ status, body }) });
 
-const suiteRows = () => [...document.querySelectorAll<HTMLElement>('.ev-sr:not(.th)')];
-const findSuite = async (name: string) => (await screen.findByText(name, { selector: '.ev-name' })).closest('.ev-sr') as HTMLElement;
 const caseIds = () => [...document.querySelectorAll('.ev-case:not(.th) .ev-cid > .mono')].map((e) => e.textContent);
 const caseRow = (id: string) => [...document.querySelectorAll<HTMLElement>('.ev-case:not(.th)')].find((r) => r.querySelector('.ev-cid > .mono')?.textContent === id)!;
 const panel = () => screen.findByRole('complementary', { name: /^Case / });
 const resultCalls = (calls: ApiRequest[], runId: string) => calls.filter((c) => c.path === `/admin/v1/eval/runs/${runId}/results`);
 
 describe('evals list', () => {
-  it('lists each suite with its last score and interval', async () => {
-    at('#/evals');
-    const quality = await findSuite('support-quality');
-    expect(suiteRows().map((r) => r.dataset.suite)).toEqual(['support-pairwise', 'support-quality', 'support-smoke']);
-    expect(within(quality).getByText('support.reply')).toBeTruthy();
-    // From run-q2, the newest done run, not the running run-q3: its challenger, not the baseline
-    // variant:default the server lists first.
-    expect(await within(quality).findByText('variant:concise')).toBeTruthy();
-    expect(within(quality).getByText('0.970', { selector: '.ev-lsv b' })).toBeTruthy();
-    expect(within(quality).getByText('[0.847, 0.995]')).toBeTruthy();
-    expect(within(quality).getByRole('link', { name: /variant:concise/ }).getAttribute('href')).toBe('#/evals/runs/run-q2');
-    expect(await within(await findSuite('support-smoke')).findByText('1.000', { selector: '.ev-lsv b' })).toBeTruthy();
-  });
-
-  it('draws the trend of done runs', async () => {
-    const { calls } = at('#/evals');
-    const quality = await findSuite('support-quality');
-    await waitFor(() => expect(quality.querySelectorAll('svg.ev-trend circle')).toHaveLength(3));
-    const titles = [...quality.querySelectorAll('svg.ev-trend title')].map((t) => t.textContent ?? '');
-    expect(titles.map((t) => t.split(' · ')[0])).toEqual(['run-q0', 'run-q1', 'run-q2']);
-    expect(titles[1]).toContain('0.939');
-    // run-q2's point is its challenger's score, not its baseline's 0.939.
-    expect(titles[2]).toContain('0.970');
-    const xs = [...quality.querySelectorAll('svg.ev-trend circle')].map((c) => Number(c.getAttribute('cx')));
-    expect(xs).toEqual([...xs].sort((a, b) => a - b));
-    // The row read its own runs.
-    expect(calls.some((c) => c.path === '/admin/v1/eval/runs' && c.query.get('suite') === 'support-quality' && c.query.get('limit') === '20')).toBe(true);
-  });
-
-  it('prints the latest score by the trend, the range over its runs in the title', async () => {
-    at('#/evals');
-    const trend = async (suite: string) => {
-      const cell = (await findSuite(suite)).querySelector('.ev-st') as HTMLElement;
-      await waitFor(() => expect(cell.querySelector('.ev-tr')).toBeTruthy());
-      return cell.querySelector('.ev-tr') as HTMLElement;
-    };
-    const quality = await trend('support-quality');
-    expect(quality.querySelector('.ev-tv')!.textContent).toBe('0.970');
-    expect(quality.getAttribute('title')).toBe('0.970, 0.909-0.970 over 3 runs');
-    // One run: only its score, no lone dot.
-    const smoke = await trend('support-smoke');
-    expect(smoke.textContent).toBe('1.000');
-    expect(smoke.getAttribute('title')).toBe('1.000');
-    expect(smoke.querySelector('svg')).toBeNull();
-  });
-
-  it('shows the last gate answer, its reason a link to the run', async () => {
-    at('#/evals');
-    const quality = await findSuite('support-quality');
-    const pass = await within(quality).findByText('pass');
-    expect(pass.className).toContain('ok');
-    const reason = within(quality).getByRole('link', { name: 'decided on the code checks' });
-    expect(reason.getAttribute('href')).toBe('#/evals/runs/run-q2');
-    expect(reason.getAttribute('title')).toBe('decided on the code checks');
-    expect(await within(await findSuite('support-smoke')).findByText('No gate yet')).toBeTruthy();
-  });
-
-  it('shows a regression and an undecided gate', async () => {
-    at('#/evals', [answer('GET', '/admin/v1/eval/runs/run-q2/gate', { answer: 'regression', reasons: ['the score dropped'] })]);
-    const regression = await within(await findSuite('support-quality')).findByText('regression');
-    expect(regression.className).toContain('fail');
-  });
-
-  it('shows an undecided gate with its reason', async () => {
-    at('#/evals', [answer('GET', '/admin/v1/eval/runs/run-q2/gate', { answer: 'undecided', reasons: ['too few scored cases'], need_more: 12 })]);
-    const quality = await findSuite('support-quality');
-    const undecided = await within(quality).findByText('undecided');
-    expect(undecided.className).toContain('warn');
-    expect(within(quality).getByText('too few scored cases')).toBeTruthy();
-  });
-
-  it('shows the status of each judge the suite names', async () => {
-    at('#/evals');
-    const chip = async (suite: string, judge: string) =>
-      (await within(await findSuite(suite)).findByText(judge, { selector: '.ev-jc > .mono' })).closest('.ev-jc') as HTMLElement;
-    const helpful = await chip('support-quality', 'helpful');
-    expect(await within(helpful).findByText('advisory')).toBeTruthy();
-    expect(helpful.getAttribute('title')).toBe('too few held-out labels');
-    expect(await within(await chip('support-pairwise', 'helpful-pair')).findByText('uncalibrated')).toBeTruthy();
-    expect((await findSuite('support-smoke')).querySelectorAll('.ev-jc')).toHaveLength(0);
-  });
-
-  it('shows a judge at gate', async () => {
-    at('#/evals', [answer('GET', '/admin/v1/eval/judges/helpful/calibration', { judge: 'helpful', version: 3, status: 'gate', calibration: null, history: [] })]);
-    const quality = await findSuite('support-quality');
-    const helpful = (await within(quality).findByText('helpful', { selector: '.ev-jc > .mono' })).closest('.ev-jc') as HTMLElement;
-    expect(await within(helpful).findByText('gate')).toBeTruthy();
-  });
-
-  it("keeps the list when one suite's reads fail", async () => {
-    const list = reply('/admin/v1/eval/runs');
-    const failing: FixtureRoute = {
-      method: 'GET',
-      path: '/admin/v1/eval/runs',
-      reply: (req, m) =>
-        req.query.get('suite') === 'support-smoke' ? { status: 500, body: { error: { code: 'internal', message: 'boom' } } } : list(req, m),
-    };
-    at('#/evals', [failing]);
-    const smoke = await findSuite('support-smoke');
-    expect(await within(await findSuite('support-quality')).findByText('0.970', { selector: '.ev-lsv b' })).toBeTruthy();
-    expect(suiteRows()).toHaveLength(3);
-    await waitFor(() => expect(within(smoke).getAllByText('-').length).toBeGreaterThan(0));
-    expect(within(smoke).queryByText('No runs yet')).toBeNull();
-  });
-
   it('lists recent runs, imported ones marked', async () => {
     at('#/evals');
     const card = (await screen.findByText('Recent runs')).closest('.card') as HTMLElement;
@@ -174,31 +66,26 @@ describe('evals list', () => {
     expect(text.parentElement!.className).toContain('fail');
   });
 
-  it('reads each judge once, however many suites name it', async () => {
-    const suite = (name: string) => ({
-      project: 'demo', kind: 'suite', name, version: 1, updated_at: '2026-11-20T00:00:00Z', updated_by: 'ana@example.com',
-      spec: { operation: 'support.reply', dataset: 'support-gold', scorers: [{ name: 'helpful', type: 'judge', judge: 'helpful' }] },
-    });
-    const { calls } = at('#/evals', [answer('GET', '/admin/v1/objects/suite', ['s-a', 's-b', 's-c'].map(suite))]);
-    await waitFor(() => expect(screen.getAllByText('advisory')).toHaveLength(3));
-    expect(calls.filter((c) => c.path === '/admin/v1/eval/judges/helpful/calibration')).toHaveLength(1);
-  });
-
   it('shows the empty state', async () => {
-    at('#/evals', [answer('GET', '/admin/v1/objects/suite', []), answer('GET', '/admin/v1/eval/runs', { runs: [] })]);
-    expect(await screen.findByText('No evals yet')).toBeTruthy();
+    at('#/evals', [answer('GET', '/admin/v1/eval/runs', { runs: [] })]);
+    expect(await screen.findByText('No runs yet')).toBeTruthy();
     expect(screen.getByText('bobr eval run --suite <name> --candidate variant:default')).toBeTruthy();
-    expect(screen.getByText('bobr apply <file>')).toBeTruthy();
   });
 
-  it('says how many more suites there are past 50', async () => {
-    const suites = Array.from({ length: 53 }, (_, i) => ({
-      project: 'demo', kind: 'suite', name: `suite-${String(i).padStart(2, '0')}`, version: 1,
-      spec: { operation: 'support.reply', dataset: 'support-gold', scorers: [] }, updated_at: '2026-11-20T00:00:00Z', updated_by: 'ana@example.com',
-    }));
-    at('#/evals', [answer('GET', '/admin/v1/objects/suite', suites)]);
-    expect(await screen.findByText('3 more suites: use bobr eval list')).toBeTruthy();
-    expect(suiteRows()).toHaveLength(50);
+  it('says when the runs cannot be read, in the recent runs card', async () => {
+    at('#/evals', [answer('GET', '/admin/v1/eval/runs', { error: { code: 'internal', message: 'boom' } }, 500)]);
+    const card = (await screen.findByText('Recent runs')).closest('.card') as HTMLElement;
+    expect(await within(card).findByText('boom')).toBeTruthy();
+    expect(within(card).getByRole('button', { name: 'Try again' })).toBeTruthy();
+    expect(screen.queryByText('No runs yet')).toBeNull();
+  });
+
+  it('lists no suites: they have a tab of their own', async () => {
+    const { calls } = at('#/evals');
+    await screen.findByRole('link', { name: 'run-q2' });
+    expect(screen.queryByText('Suites', { selector: '.card-h h2' })).toBeNull();
+    expect(screen.queryByRole('table', { name: 'Suites' })).toBeNull();
+    expect(calls.some((c) => c.path === '/admin/v1/objects/suite')).toBe(false);
   });
 });
 
@@ -482,7 +369,7 @@ describe('a run', () => {
   it('keeps the sidebar entry', async () => {
     const current = () => within(screen.getByRole('navigation', { name: 'Sections' })).getByRole('link', { name: 'Evals' });
     at('#/evals');
-    await findSuite('support-quality');
+    await screen.findByRole('link', { name: 'run-q2' });
     expect(current().getAttribute('aria-current')).toBe('page');
   });
 

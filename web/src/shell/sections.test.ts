@@ -22,17 +22,18 @@ const OLD = [
 const tabPaths = ALL_SECTIONS.flatMap((s) => s.tabs.map((t) => t.path));
 
 describe('sections', () => {
-  it('are Spend, Operations, Models, Evals and Calls, with Settings at the foot', () => {
-    expect(SECTIONS.map((s) => s.label)).toEqual(['Spend', 'Operations', 'Models', 'Evals', 'Calls']);
+  it('are Inbox, Spend, Operations, Models, Evals and Calls, with Settings at the foot', () => {
+    expect(SECTIONS.map((s) => s.label)).toEqual(['Inbox', 'Spend', 'Operations', 'Models', 'Evals', 'Calls']);
     expect(SETTINGS.label).toBe('Settings');
   });
 
   it('hold their tabs in order', () => {
     expect(ALL_SECTIONS.map((s) => [s.label, s.tabs.map((t) => t.label)])).toEqual([
+      ['Inbox', ['Inbox']],
       ['Spend', ['Overview', 'Budgets', 'Keys and agents', 'Tenants']],
       ['Operations', ['Operations', 'Prompts', 'Experiments']],
       ['Models', ['Models', 'Vendors', 'Catalog', 'Capacity']],
-      ['Evals', ['Runs', 'Judges', 'Labels', 'Datasets']],
+      ['Evals', ['Runs', 'Suites', 'Judges', 'Labels', 'Datasets']],
       ['Calls', ['Calls', 'Traces', 'Analytics', 'Batch', 'Cache']],
       ['Settings', ['Project', 'Access', 'Notifications', 'Integrations', 'Export']],
     ]);
