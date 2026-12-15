@@ -14,8 +14,8 @@ import (
 
 func TestCacheCalibrateCommand(t *testing.T) {
 	c := mustFind(t, "cache", "calibrate")
-	if !c.Write || c.NeedsReason || c.Print == nil {
-		t.Fatalf("cache calibrate: write %v, needs reason %v, print %v", c.Write, c.NeedsReason, c.Print != nil)
+	if !c.Write || c.Print == nil {
+		t.Fatalf("cache calibrate: write %v, print %v", c.Write, c.Print != nil)
 	}
 	req, err := c.Prepare(Values{"vendor": "fake-a", "since": "2026-11-01", "dry-run": true})
 	if err != nil {
@@ -26,7 +26,7 @@ func TestCacheCalibrateCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 	if req.Method != "POST" || req.Path != "/admin/v1/cache/calibrate" || req.Query.Encode() != "dry_run=true" ||
-		string(body) != `{"vendor":"fake-a","since":"2026-11-01T00:00:00Z"}` || req.Header[core.HeaderReason] != "bobr cache calibrate" {
+		string(body) != `{"vendor":"fake-a","since":"2026-11-01T00:00:00Z"}` || req.Header[core.HeaderReason] != "" {
 		t.Fatalf("request %+v, body %s", req, body)
 	}
 

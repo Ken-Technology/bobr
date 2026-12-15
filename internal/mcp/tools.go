@@ -8,7 +8,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"maps"
 	"regexp"
@@ -39,11 +38,7 @@ type ToolAnnotations struct {
 var toolName = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,128}$`)
 
 // writeSentence ends the description of a Write command's tool.
-const writeSentence = "An audited write: give reason (why); set dry-run to true to see the change without writing it."
-
-// reasonHelp describes reason over MCP. The catalog's help says it defaults to the command line, which is
-// true only on the CLI: over MCP reason is required.
-const reasonHelp = "why this change is made; it is stored on the change"
+const writeSentence = "An audited write: note (optional) says why; set dry-run to true to see the change without writing it."
 
 // stdinHelp ends the description of a Stdin argument, whose help may suggest "-": a tool call never reads standard input.
 const stdinHelp = "Give the value itself; - reads standard input only on the CLI."
@@ -82,9 +77,9 @@ func argWords(c catalog.Command, text string) string {
 }
 
 // headerArgs are the headers a command sends from one of its arguments, by header: an answer that names the
-// header is about the argument.
+// header is about the argument. X-Bobr-Reason comes from note or its older name reason, and is named as note.
 var headerArgs = map[string]string{
-	core.HeaderReason:         "reason",
+	core.HeaderReason:         "note",
 	core.HeaderOnBehalf:       "on-behalf-of",
 	core.HeaderIdempotencyKey: "idempotency-key",
 }
@@ -124,10 +119,6 @@ func newTool(c catalog.Command) Tool {
 		}
 		help := argWords(c, a.Help)
 		switch {
-		case c.Write && a.Name == "reason" && c.ReasonHelp != "":
-			help = argWords(c, c.ReasonHelp)
-		case c.Write && a.Name == "reason":
-			help = reasonHelp
 		case a.File:
 			help = sentences(help, fileHelp)
 		case a.Stdin:
@@ -144,7 +135,7 @@ func newTool(c catalog.Command) Tool {
 			p["default"] = def
 		}
 		props[a.Name] = p
-		if ((a.Required && a.Default == "") || (c.Write && a.Name == "reason")) && !slices.Contains(required, a.Name) {
+		if a.Required && a.Default == "" && !slices.Contains(required, a.Name) {
 			required = append(required, a.Name)
 		}
 	}
@@ -255,7 +246,7 @@ func failedInside(c catalog.Command, body []byte) bool {
 }
 
 // plainHeaders refuses a header value with a control character other than tab, such as a line break inside
-// reason, naming the argument it came from. net/http refuses to send one, which would read as bobr being unreachable.
+// note, naming the argument it came from. net/http refuses to send one, which would read as bobr being unreachable.
 func plainHeaders(h map[string]string) error {
 	names := slices.Sorted(maps.Keys(h))
 	for _, name := range names {
@@ -267,7 +258,7 @@ func plainHeaders(h map[string]string) error {
 }
 
 // toolValues reads a tool call's arguments into Values: each by its argument's kind, a null as absent.
-// reason must hold more than spaces on a Write command, and every Required argument with no Default must be there.
+// Every Required argument with no Default must be there; a Write's note and reason are optional.
 func toolValues(c catalog.Command, args map[string]any) (catalog.Values, error) {
 	all := map[string]catalog.Arg{}
 	for _, a := range c.AllArgs() {
@@ -297,10 +288,7 @@ func toolValues(c catalog.Command, args map[string]any) (catalog.Values, error) 
 		v[name] = x
 	}
 	for _, a := range c.AllArgs() {
-		switch {
-		case c.Write && a.Name == "reason" && strings.TrimSpace(v.String("reason")) == "":
-			return nil, errors.New("reason is required: say why this change is made; it is stored on the change")
-		case a.Required && a.Default == "" && !v.Has(a.Name):
+		if a.Required && a.Default == "" && !v.Has(a.Name) {
 			return nil, fmt.Errorf("%s is required", a.Name)
 		}
 	}

@@ -22,7 +22,7 @@ type helpDoc struct {
 type helpCommand struct {
 	Words   []string  `json:"words"`
 	Summary string    `json:"summary"`
-	Write   bool      `json:"write"`           // an audited write: takes --reason, --on-behalf-of and --dry-run
+	Write   bool      `json:"write"`           // an audited write: takes --note, --on-behalf-of and --dry-run
 	MCP     bool      `json:"mcp"`             // a catalog command served as an MCP tool; false for a local command or a CLI-only one
 	Usage   string    `json:"usage,omitempty"` // a local command's usage line
 	Args    []helpArg `json:"args"`            // a catalog command's AllArgs, then json and curl; [] for a local command

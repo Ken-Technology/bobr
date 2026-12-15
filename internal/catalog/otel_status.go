@@ -43,11 +43,10 @@ func init() {
 		},
 	})
 	register(Command{
-		Path:        []string{"otel", "exporter", "delete"},
-		Summary:     "Remove an exporter: bobr stops sending it spans",
-		Args:        []Arg{{Name: "name", Kind: ArgString, Positional: true, Required: true, Help: "exporter name"}},
-		Write:       true,
-		NeedsReason: true,
+		Path:    []string{"otel", "exporter", "delete"},
+		Summary: "Remove an exporter: bobr stops sending it spans",
+		Args:    []Arg{{Name: "name", Kind: ArgString, Positional: true, Required: true, Help: "exporter name"}},
+		Write:   true,
 		Build: func(v Values) (Request, error) {
 			return observabilityPatch(map[string]any{"exporters": map[string]any{v.String("name"): nil}}), nil
 		},

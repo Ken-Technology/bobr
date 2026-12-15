@@ -302,8 +302,10 @@ func TestFamilyMoveRoles(t *testing.T) {
 		t.Errorf("change key move's change %+v, want actor mover", ch)
 	}
 
-	resp, body = srv.Do(t, "POST", "/admin/v1/families/swift/revert", "")
-	wantAdminError(t, resp, body, http.StatusBadRequest, "invalid", core.HeaderReason+" is required")
+	// A revert with no note is checked like any other: a dry run answers what it would do.
+	if resp, body = srv.Do(t, "POST", "/admin/v1/families/swift/revert?dry_run=true", ""); resp.StatusCode != http.StatusOK {
+		t.Errorf("a family revert dry run with no note: %d %s, want 200", resp.StatusCode, body)
+	}
 	resp, body = post(srv.AdminKey, "/admin/v1/families/swift/move", `{}`)
 	wantAdminError(t, resp, body, http.StatusBadRequest, "invalid", "to is required: a model name or a catalog identity")
 	resp, body = post(srv.AdminKey, "/admin/v1/families/swift/move", `{"to": "swift-2", "when": "now"}`)
@@ -322,8 +324,8 @@ func TestFamilyMoveCommands(t *testing.T) {
 		if i < 0 {
 			t.Fatalf("no command %q", path)
 		}
-		if c := catalog.All()[i]; !strings.Contains(c.Summary, "Ask a person before") || !c.Write || !c.NeedsReason || c.CLIOnly {
-			t.Errorf("bobr %s: summary %q, write %v, needs reason %v, CLI only %v", path, c.Summary, c.Write, c.NeedsReason, c.CLIOnly)
+		if c := catalog.All()[i]; !strings.Contains(c.Summary, "Ask a person before") || !c.Write || c.CLIOnly {
+			t.Errorf("bobr %s: summary %q, write %v, CLI only %v", path, c.Summary, c.Write, c.CLIOnly)
 		}
 	}
 

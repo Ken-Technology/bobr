@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/url"
 	"strconv"
+	"strings"
 	"text/tabwriter"
 	"time"
 
@@ -100,14 +101,18 @@ func printChanges(w io.Writer, body []byte) error {
 		return err
 	}
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "ID\tWHEN\tKIND\tNAME\tVERSION\tACTOR\tREASON")
+	fmt.Fprintln(tw, "ID\tWHEN\tKIND\tNAME\tVERSION\tACTOR\tNOTE")
 	for _, c := range ans.Changes {
-		reason := c.Reason
+		// The note, "-" when none; a revert names the change it reverts after it.
+		note := c.Reason
 		if c.RevertOf != nil {
-			reason += fmt.Sprintf(" (revert of %d)", *c.RevertOf)
+			note = strings.TrimSpace(note + fmt.Sprintf(" (revert of %d)", *c.RevertOf))
+		}
+		if note == "" {
+			note = "-"
 		}
 		fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%d\t%s\t%s\n", c.ID, c.CreatedAt.UTC().Format(time.RFC3339), c.Kind, c.Name,
-			c.Version, c.Actor, reason)
+			c.Version, c.Actor, note)
 	}
 	if err := tw.Flush(); err != nil {
 		return err

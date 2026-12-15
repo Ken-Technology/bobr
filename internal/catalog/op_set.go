@@ -27,8 +27,7 @@ func init() {
 					"needs the admin role"},
 			},
 		),
-		Write:       true,
-		NeedsReason: true,
+		Write: true,
 		Build: func(v Values) (Request, error) {
 			if !slices.ContainsFunc(opSetFlags, v.Has) {
 				return Request{}, errors.New("give at least one of " + opSetFlagList)

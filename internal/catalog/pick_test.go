@@ -22,7 +22,7 @@ func TestPickCommands(t *testing.T) {
 	}
 	if req.Method != "PUT" || req.Path != "/admin/v1/picks" || req.Query != nil ||
 		bodyOf(t, req) != `{"model":"alt-1","operation":"support.pickable","tenant":"t2"}` ||
-		req.Header[core.HeaderReason] != "bobr pick set" {
+		req.Header[core.HeaderReason] != "" {
 		t.Fatalf("pick set: %+v, body %s", req, bodyOf(t, req))
 	}
 	req, err = set.Prepare(Values{"group": "support", "entity": "e9", "model": "small-1", "dry-run": true, "reason": "try"})
@@ -63,7 +63,7 @@ func TestPickCommands(t *testing.T) {
 	}
 	want = url.Values{"operation": {"support.pickable"}, "tenant": {"t2"}}
 	if req.Method != "DELETE" || req.Path != "/admin/v1/picks" || req.Query.Encode() != want.Encode() || req.Body != nil ||
-		req.Header[core.HeaderReason] != "bobr pick delete" {
+		req.Header[core.HeaderReason] != "" {
 		t.Fatalf("pick delete: %+v", req)
 	}
 }

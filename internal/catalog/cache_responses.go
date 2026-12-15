@@ -56,8 +56,7 @@ func init() {
 			{Name: "tenant", Kind: ArgString, Help: "delete this tenant's stored answers, and the shared ones its calls wrote"},
 			{Name: "all", Kind: ArgBool, Help: "delete every stored answer of the project"},
 		},
-		Write:       true,
-		NeedsReason: true,
+		Write: true,
 		Build: func(v Values) (Request, error) {
 			body := map[string]any{}
 			if s := v.String("op"); s != "" {

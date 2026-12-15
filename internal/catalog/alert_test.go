@@ -27,7 +27,7 @@ func TestMuteFor(t *testing.T) {
 
 func TestAlertMuteRequest(t *testing.T) {
 	cmd, _, ok := Find([]string{"alert", "mute"})
-	if !ok || !cmd.Write || !cmd.NeedsReason {
+	if !ok || !cmd.Write {
 		t.Fatalf("alert mute: %+v", cmd)
 	}
 	before := time.Now().UTC()

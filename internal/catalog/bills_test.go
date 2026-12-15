@@ -22,8 +22,8 @@ func billsCommand(t *testing.T, words ...string) Command {
 
 func TestBillsImportBuild(t *testing.T) {
 	c := billsCommand(t, "bills", "import")
-	if !c.Write || !c.NeedsReason || ToolName(c) != "bills_import" {
-		t.Fatalf("bills import: Write %v, NeedsReason %v, tool %s", c.Write, c.NeedsReason, ToolName(c))
+	if !c.Write || ToolName(c) != "bills_import" {
+		t.Fatalf("bills import: Write %v, tool %s", c.Write, ToolName(c))
 	}
 	content := "vendor,day,amount_usd\nfake-a,2026-11-01,1.5\n"
 	req, err := c.Prepare(Values{"file": content, "reason": "test", "dry-run": true})
@@ -35,8 +35,8 @@ func TestBillsImportBuild(t *testing.T) {
 		req.Header[core.HeaderReason] != "test" || req.Query.Get("dry_run") != "true" {
 		t.Fatalf("bills import request: %+v", req)
 	}
-	if _, err := c.Prepare(Values{"file": content}); err == nil {
-		t.Fatal("bills import without --reason built")
+	if req, err := c.Prepare(Values{"file": content}); err != nil || req.Header[core.HeaderReason] != "" {
+		t.Fatalf("bills import without a note: %+v, %v; want it built with no note", req, err)
 	}
 }
 
