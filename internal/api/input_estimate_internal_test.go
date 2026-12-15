@@ -88,14 +88,14 @@ func TestTokenTallyJSON(t *testing.T) {
 
 // TestInputEstimateSamples: on the samples in testdata, each with its count by six tokenizers, the estimate stays at
 // or above what each of five common tokenizers counts (OpenAI's cl100k and o200k, Llama 3, Qwen 2.5, DeepSeek V3):
-// JSON,
-// ids, code, a table, CSV, lists, and prose in English, eleven other European languages, Chinese, Japanese, Korean,
-// Hindi and Arabic. Dutch prose is the one exception (underCount): its long compound words of plain ASCII letters
-// split like no English word, and weighing them would over-count English prose by more than about 1.3 times. On a
-// JSON sample the evaluation body's estimate (jsonEstimate) holds too, and both are above bytes/4; a pretty-printed one
-// is the case of a vendor that lays a compact body out again in its own prompt, whose white space jsonEstimate does
-// not count (reindented). The estimate is at most 1.6 times the largest common count, and 1.35 times on the three
-// English prose samples. Mistral 7B v0.1's small vocabulary counts at most 1.15 times the estimate on JSON and English.
+// JSON, ids, code, a table, CSV, lists, and prose and evaluation bodies in English and 15 other languages, from Polish
+// and Dutch to Greek, Chinese, Hindi and Arabic. Dutch prose is the one exception (underCount): its long compound
+// words of plain ASCII letters split like no English word, and weighing them would over-count English prose by more
+// than about 1.3 times. On a JSON sample the evaluation body's estimate (jsonEstimate) holds too, and both are above
+// bytes/4; a pretty-printed one is the case of a vendor that lays a compact body out again in its own prompt, whose
+// white space jsonEstimate does not count (reindented). The estimate is at most 1.6 times the largest common count,
+// and 1.35 times on the three English prose samples. Mistral 7B v0.1's small vocabulary counts at most 1.15 times the
+// estimate on JSON and English.
 func TestInputEstimateSamples(t *testing.T) {
 	raw, err := os.ReadFile("testdata/input_estimate_samples.json")
 	if err != nil {

@@ -18,7 +18,7 @@ import (
 // The input estimate a route entry's max_input_tokens is checked against (step 3a's inputLimit). bobr runs no
 // vendor's tokenizer: it counts the text a vendor reads by the kind of each character and the word it is in
 // (tokenTally). Measured against five tokenizers (OpenAI's cl100k and o200k, Llama 3, Qwen 2.5 and DeepSeek V3) on the
-// 53 samples in testdata (JSON, ids, code, tables, lists, and prose and evaluation bodies in English and 16 other
+// 53 samples in testdata (JSON, ids, code, tables, lists, and prose and evaluation bodies in English and 15 other
 // languages), it stayed at or above every count but cl100k's on Dutch prose (0.97 of it), at 1.24 to 1.30 times their
 // count on English prose. TestInputEstimateSamples holds the figures.
 
