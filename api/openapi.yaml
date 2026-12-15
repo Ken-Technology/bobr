@@ -3880,6 +3880,39 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /admin/v1/eval/runs/{id}/checks:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: The run's id.
+        schema:
+          type: string
+    get:
+      operationId: getRunChecks
+      tags: [admin]
+      summary: Get an eval run's results by check
+      description: |
+        For each check and each candidate, the cases it scored, the cases that passed (a case's value, the mean
+        over its scored repeats, at least the suite's `item_pass`), the cases with a grader error, and the mean of
+        the case values. The suite's checks come first in suite order, a judge's criteria in its rubric's order,
+        then every other score on the run's results - people's labels, an app's scores, imported ones. Held-out
+        cases count like the others; the answer names no case.
+      x-bobr-role: read
+      responses:
+        "200":
+          description: The run's results by check.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunCheckResults"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
   /admin/v1/eval/runs/{id}/rescore:
     parameters:
       - name: id
@@ -24487,6 +24520,64 @@ components:
         latency_p95_ms:
           type: integer
           format: int64
+    RunCheckResults:
+      type: object
+      description: A run's results by check - the answer of `GET /admin/v1/eval/runs/{id}/checks`.
+      required: [run, item_pass, checks]
+      properties:
+        run:
+          type: string
+        item_pass:
+          type: number
+          description: The value a case needs on a check to pass - the suite's item_pass, 0.5 by default.
+        checks:
+          type: array
+          items:
+            $ref: "#/components/schemas/RunCheckRow"
+    RunCheckRow:
+      type: object
+      description: |
+        One check - a scorer, one criterion of a judge, people's labels or an app's scores - with one side per
+        candidate in the run's order.
+      required: [name, kind, sides]
+      properties:
+        name:
+          type: string
+          description: The scorer's name; for people's labels, the rubric's.
+        criterion:
+          type: string
+          description: The criterion of a judge or a rubric; absent on a code check.
+        kind:
+          type: string
+          enum:
+            - code
+            - judge
+            - people
+            - feedback
+            - imported
+        sides:
+          type: array
+          items:
+            $ref: "#/components/schemas/RunCheckSide"
+    RunCheckSide:
+      type: object
+      description: One candidate's numbers on one check.
+      required: [candidate, cases, passed, errors, mean]
+      properties:
+        candidate:
+          type: string
+        cases:
+          type: integer
+          description: The cases with a scored value on this check.
+        passed:
+          type: integer
+          description: The cases whose value, the mean over their scored repeats, is at least item_pass.
+        errors:
+          type: integer
+          description: The cases with a grader error on this check in any repeat.
+        mean:
+          type: [number, "null"]
+          description: The mean of the case values; null when no case scored.
     PairedDiff:
       type: object
       description: The candidate minus the baseline over the cases both scored, with a 95% interval.
