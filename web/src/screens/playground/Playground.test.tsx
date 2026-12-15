@@ -393,26 +393,32 @@ describe('playground', () => {
     await waitFor(() => expect(field('Version', column(1)).value).toBe('3'));
   });
 
-  it('refuses a chat draft whose messages are not JSON', async () => {
-    const { user } = renderWithApp({ routes: playgroundFixtures(), hash: `#/playground?${new URLSearchParams({ prompt: TRIAGE, version: '1', op: 'support.triage' })}` });
+  it('edits a chat draft message by message', async () => {
+    const { user, calls } = renderWithApp({ routes: playgroundFixtures(), hash: `#/playground?${new URLSearchParams({ prompt: TRIAGE, version: '1', op: 'support.triage' })}` });
     await screen.findByLabelText('message');
     await user.click(button('Draft', column(1)));
-    const view = await editorOf('Column 1 draft messages');
-    expect(JSON.parse(view.state.doc.toString())).toEqual([
-      { role: 'system', content: 'Sort the message into billing, bug or question.' },
-      { role: 'user', content: '{{message}}' },
-    ]);
-    act(() => view.dispatch({ changes: { from: 0, to: 1, insert: '{' } }));
-    expect(await within(column(1)).findByText('The messages are not valid JSON')).toBeTruthy();
-    expect(button('Run').disabled).toBe(true);
-    expect(button('Save as version', column(1)).disabled).toBe(true);
-    // A copy starts from the last messages that parsed, so it is valid.
+    const col = column(1);
+    expect((await within(col).findByLabelText('Message 1 role') as HTMLSelectElement).value).toBe('system');
+    expect((within(col).getByLabelText('Message 2 role') as HTMLSelectElement).value).toBe('user');
+    const second = await editorOf('Message 2');
+    expect(second.state.doc.toString()).toBe('{{message}}');
+    act(() => second.dispatch({ changes: { from: second.state.doc.length, insert: ' Thanks.' } }));
+
+    await user.click(button('Run'));
+    await waitFor(() => expect(runs(calls)).toHaveLength(1));
+    const body = JSON.parse(runs(calls)[0].body!) as RunRequest;
+    expect(body.columns[0].draft).toEqual(expect.objectContaining({
+      type: 'chat',
+      messages: [
+        { role: 'system', content: 'Sort the message into billing, bug or question.' },
+        { role: 'user', content: '{{message}} Thanks.' },
+      ],
+    }));
+    expect(button('Save as version', col).disabled).toBe(false);
+
+    // A copied column starts from the same messages.
     await user.click(button('Add column'));
-    expect(within(column(2)).queryByText('The messages are not valid JSON')).toBeNull();
-    expect(button('Save as version', column(2)).disabled).toBe(false);
-    act(() => view.dispatch({ changes: { from: 0, to: 1, insert: '[' } }));
-    await waitFor(() => expect(button('Run').disabled).toBe(false));
-    expect(within(column(1)).queryByText('The messages are not valid JSON')).toBeNull();
+    expect((within(column(2)).getByLabelText('Message 2 role') as HTMLSelectElement).value).toBe('user');
   });
 
   it('blocks a read key', async () => {
