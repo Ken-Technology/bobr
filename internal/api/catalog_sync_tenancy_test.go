@@ -46,6 +46,7 @@ func TestSyncAnswersOnlyTheCallersProject(t *testing.T) {
 	srv.RegisterSlice(t, a, b)
 	srv.MustCLI(t, "set", "vendor", "fake-a", "--patch", `{"catalog": {"provider": "demo-a"}}`, "--reason", "r")
 	srv.MustCLI(t, "set", "vendor", "fake-b", "--patch", `{"catalog": {"provider": "demo-b", "list": "off"}}`, "--reason", "r")
+	srv.MustCLI(t, "set", "settings", "project", "--patch", `{"catalog": {"upstream": {"price_change": "auto"}}}`, "--reason", "prices follow the catalog")
 	setList(a, "swift-1", "swift-2", "swift-3")
 	srv.syncCLI(t, "vendors")
 	// The family comes after the listings, so the next catalog run is the one that moves it.

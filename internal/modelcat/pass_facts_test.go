@@ -32,6 +32,7 @@ const (
 // factsEnv is a dbEnv whose catalog file is demo-v3, with pass 10 the only pass and the basic gates and the build
 // gate the only gates, so a step another file adds does not change what these tests see. Project demo has vendor
 // fake-a (bound to demo-a), vendor fake-b (bound to demo-b) and vendor fake-m (bound to demo-a, its prices manual).
+// The project's price_change rule is auto.
 func factsEnv(t *testing.T) *dbEnv {
 	t.Helper()
 	onlyGates(t, basicAndBuild)
@@ -43,6 +44,9 @@ func factsEnv(t *testing.T) *dbEnv {
 	factsPut(t, e, core.KindVendor, "fake-b", `{"adapter":"openai","base_url":"http://127.0.0.1:9/v1","catalog":{"provider":"demo-b","list":"off"}}`)
 	factsPut(t, e, core.KindVendor, "fake-m",
 		`{"adapter":"openai","base_url":"http://127.0.0.1:9/v1","catalog":{"provider":"demo-a","list":"off","prices":"manual"}}`)
+	// The tests written before upstream rules see prices follow on their own: the project's price_change rule is
+	// auto. A test of another rule writes its own with factsRule.
+	factsPut(t, e, core.KindSettings, "project", `{"catalog":{"upstream":{"price_change":"auto"}}}`)
 	return e
 }
 
@@ -224,14 +228,13 @@ func TestFactsFollowVendorPrice(t *testing.T) {
 	}
 }
 
-// A price with no source, source manual or source carried, and a price on a vendor whose catalog prices are
+// A price with no source or source manual, and a price on a vendor whose catalog prices are
 // manual, are never written; nor are the limits of a model with none of the catalog's prices.
 func TestFactsLeavePeoplesPrices(t *testing.T) {
 	e := factsEnv(t)
 	people := map[string]string{
-		"plain-3":   factsSwift3(`{"input":3,"output":12}`),
-		"manual-3":  factsSwift3(`{"input":3,"output":12,"source":"manual"}`),
-		"carried-3": factsSwift3(`{"input":3,"output":12,"source":"carried"}`),
+		"plain-3":  factsSwift3(`{"input":3,"output":12}`),
+		"manual-3": factsSwift3(`{"input":3,"output":12,"source":"manual"}`),
 		"bound-3": `{"catalog":"acme/swift-3","types":["chat"],"capabilities":{"context_window":128000,"max_output_tokens":8192},` +
 			`"price":` + factsCatalogPrice + `,"route":[{"vendors":[{"vendor":"fake-m","vendor_model":"swift-3"}]}]}`,
 		"small-3": `{"catalog":"acme/swift-3","types":["chat"],"capabilities":{"context_window":32000,"max_output_tokens":2048},` +
@@ -326,6 +329,14 @@ func TestFactsOnlyAfterOK(t *testing.T) {
 	}
 	if _, v := factsModel(t, e, "swift-3"); v != 3 {
 		t.Fatalf("swift-3 is version %d after passes of runs that were not ok, want 3", v)
+	}
+	// A price applied once is stored and never applied again; forget it, so the pass of an ok run writes again.
+	stored, err := e.st.ListInboxItems(ctx, core.InboxQuery{Project: "demo", Kinds: []string{core.InboxPriceChange}})
+	if err != nil || len(stored) != 1 {
+		t.Fatalf("stored price items %+v %v, want the one the ok run applied", stored, err)
+	}
+	if err := e.st.DeleteInboxItems(ctx, "demo", []string{stored[0].ID}); err != nil {
+		t.Fatal(err)
 	}
 	if err := factsPass(ctx, e.s, "demo", &RunResult{Run: core.CatalogRun{Status: "ok"}}, RunOptions{}); err != nil {
 		t.Fatal(err)
