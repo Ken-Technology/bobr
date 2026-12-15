@@ -240,6 +240,39 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/objects/{kind}/{name}/references": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: components["parameters"]["Kind"];
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        /**
+         * List where an object is used
+         * @description Every field of the project's live objects that names this object,
+         *     sorted by `id`: the operations, variants, overrides, group and project
+         *     defaults, pick lists, budgets, rate limits, families, judges, suites,
+         *     experiments and model routes that name it, and for the settings object
+         *     each alert channel. A model-name field may hold a model or a family,
+         *     so it is listed for both. A project or group default model lists, in
+         *     `follows`, the operations that take it. An object that does not exist
+         *     answers `not_found`; the settings object always exists. Fields held
+         *     outside registry objects (stored picks, tenant keys, key grants,
+         *     secrets) are not listed.
+         */
+        get: operations["listObjectReferences"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/changes": {
         parameters: {
             query?: never;
@@ -5993,6 +6026,38 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
             updated_by: string;
+        };
+        /** @description Where an object is used. */
+        ReferenceList: {
+            references: components["schemas"]["Reference"][];
+        };
+        /** @description One field of a live object that names another object. */
+        Reference: {
+            /** @description "<kind>/<name>#<json pointer>", like "operation/support.reply#/settings/model". */
+            id: string;
+            kind: components["schemas"]["ObjectKind"];
+            /** @description The object that holds the reference. */
+            name: string;
+            /** @description An RFC 6901 pointer into that object's spec. */
+            path: string;
+            /** @description The field in words, like "variant b model" or "match models". */
+            field: string;
+            /**
+             * @description What the field is, as a stable code: `model`, `pick`,
+             *     `vendor_order`, `prompt_binding` (a settings block's fields);
+             *     `budget_model`, `group` (an operation's); `budget_match`,
+             *     `budget_exclude`, `budget_switch_to`, `budget_exempt` (a
+             *     budget's); `rate_limit_match`, `rate_limit_exclude`;
+             *     `family_current`; `judge_model`, `judge_rubric`; `route`,
+             *     `route_rate_limit` (a model's route); `override_operation`,
+             *     `override_group`; `experiment_operation`; `suite_operation`,
+             *     `suite_dataset`, `suite_judge`; `admin_only` (the settings
+             *     object's admin_only list); `alert_channel` (an alert's notify
+             *     channel, a use of the settings object).
+             */
+            role: string;
+            /** @description On a project or group default model, "operation/<name>" of each operation that takes it, sorted. */
+            follows?: string[];
         };
         /** @description An object that is already deleted, as a revert that has nothing to delete answers it. */
         DeletedObject: {
@@ -15647,6 +15712,33 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+        };
+    };
+    listObjectReferences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: components["parameters"]["Kind"];
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The references, empty when nothing names the object. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReferenceList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     listChanges: {

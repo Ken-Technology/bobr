@@ -35,6 +35,7 @@ var routes = []struct{ method, path, role string }{
 	{"PATCH", "/admin/v1/objects/{kind}/{name}", "change"},
 	{"POST", "/admin/v1/objects/{kind}/{name}/revert", "change"},
 	{"POST", "/admin/v1/models/{name}/duplicate", "change"},
+	{"GET", "/admin/v1/objects/{kind}/{name}/references", "read"},
 	{"GET", "/admin/v1/changes", "read"},
 	{"POST", "/admin/v1/changes/{id}/revert", "change"},
 	{"PATCH", "/admin/v1/changes/{id}/origin", "admin"},
@@ -491,6 +492,9 @@ var coreSchemas = map[string]any{
 	"RouteDrop":     core.RouteDrop{},
 
 	// surfaces:
+
+	// where used:
+	"Reference": core.Reference{},
 }
 
 // coreEnums maps each component schema named after a core string type to its values.

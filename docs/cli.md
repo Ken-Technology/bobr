@@ -420,6 +420,32 @@ bobr set operation support.triage --patch '{"settings": {"max_tokens": 128}}' --
 
 `bobr member set ana@example.com --role admin --reason "first admin"` lets a person (or, with `@example.com`, everyone of a domain) sign in to the web app with a role; `member delete` and `member list` remove and show them.
 
+### Where an object is used
+
+Before you replace, rename or delete an object, `bobr refs <kind> <name>` lists every field of another object that names it: which object, the field in words, and the field's id, `<kind>/<name>#<pointer>`, where the pointer (RFC 6901) is the field's place in that object's spec. A model name may be a model or a family, so `refs model` and `refs family` both list it. A project or group default model also lists, under the table, the operations that take it. For `settings` the name is `project`, and it can be left out; its uses are the alerts' notify channels. Fields held outside registry objects, such as stored picks, tenant keys and secrets, are not listed. It is a read, and an MCP tool, `refs`, with `kind` and `name`; the API route is `GET /admin/v1/objects/{kind}/{name}/references`.
+
+On the demo, only `support.triage` names `small-1`:
+
+```sh test
+bobr refs model small-1
+```
+
+```text output
+OBJECT                    FIELD  ID
+operation support.triage  model  operation/support.triage#/settings/model
+```
+
+When a group sets the model, the operations of the group that set none follow it:
+
+```text
+OBJECT                   FIELD         ID
+group support            model         group/support#/settings/model
+operation support.reply  budget model  operation/support.reply#/budget_model
+follow group support's model: operation support.classify
+```
+
+When nothing names the object, it prints one line, `nothing names <kind> <name>`, such as `nothing names budget team-cap`.
+
 ## Batch jobs
 
 A batch job runs one operation on many rows by a deadline, each row on the cheapest lane (`sync`, `flex` or a vendor's `batch` API) that meets it; [Batch jobs](batch.md) explains lanes, deadlines and escalation. Every batch command but `batch submit` is one request and an MCP tool of its words joined by `_` (`batch_create`, `batch_add`, `batch_start`, `batch_close`, `batch_cancel`, `batch_list`, `batch_show`, `batch_results`, `batch_plan`, `batch_explain`, `batch_targets`, `batch_repoll`). A job is not registry config, so the job commands are not audited writes: they take no `--dry-run`, and the `--reason` of `batch cancel` is stored on the job, not on an audit change. `batch repoll` is the one exception: it needs `--reason`, takes `--on-behalf-of` and `--dry-run`, and stores both on the job's `repoll` event, not on an audit change.

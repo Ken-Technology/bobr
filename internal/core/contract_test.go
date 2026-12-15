@@ -800,6 +800,13 @@ var contractCases = []contractCase{
 		value:  OpenAIBatchList{Object: "list", Data: []OpenAIBatch{oaBatch}, FirstID: &fileID, LastID: &fileID, HasMore: true},
 		keys:   "object data first_id last_id has_more",
 		always: "object data first_id last_id has_more"},
+
+	// where used: a field of a live object that names another object (reference.go).
+	{name: "Reference",
+		value: Reference{ID: "group/support#/settings/model", Kind: KindGroup, Name: "support", Path: "/settings/model", Field: "model",
+			Role: "model", Follows: []string{"operation/support.classify"}},
+		keys:   "id kind name path field role follows",
+		always: "id kind name path field role"},
 }
 
 // Values of the batch workstream's types the contract cases share.
