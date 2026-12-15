@@ -310,3 +310,155 @@ func TestCatTitles(t *testing.T) {
 		}
 	}
 }
+
+// catCalls are n production calls of model small-1 at one version on one vendor, each 1000 input tokens that the
+// vendor reported at the cost given.
+func catCalls(vendor string, version int64, n int, reported float64) []core.CallRow {
+	rows := make([]core.CallRow, n)
+	for i := range rows {
+		id, cost := core.NewID(), reported
+		rows[i] = core.CallRow{ID: id, CallID: id, Attempt: 1, Project: "demo", StartedAt: catNow.Add(-time.Hour),
+			Operation: "support.reply", Group: "support", Variant: "default", Type: core.TypeChat, Model: "small-1",
+			ModelVersion: version, Vendor: vendor, VendorModel: "small-1", Status: "ok",
+			Usage: core.Usage{InputTokens: 1000, VendorCostUSD: &cost}, CostSource: core.CostVendorReported, CostUSD: cost,
+			Trusted: true, Source: core.SourceGateway, Payer: core.PayerOperator}
+	}
+	return rows
+}
+
+// TestPriceDriftKindNewestVersion: one item per vendor and model, for its newest drifting version, as the catalog's
+// drift pass sends one notice. A newer version that does not drift leaves the older drifting one's item.
+func TestPriceDriftKindNewestVersion(t *testing.T) {
+	e := newCatEnv(t)
+	ctx := context.Background()
+	e.put(t, core.KindVendor, "fake-a", catVendor)
+	e.put(t, core.KindVendor, "fake-b", catVendor)
+	route := `"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"small-1"},{"vendor":"fake-b","vendor_model":"small-1"}]}]}`
+	v1 := e.put(t, core.KindModel, "small-1", `{"types":["chat"],"price":{"input":1,"output":1},`+route)
+	v2 := e.put(t, core.KindModel, "small-1", `{"types":["chat"],"price":{"input":2,"output":2},`+route)
+	// v1 lists $0.001 a call and v2 $0.002. fake-a drifts on both versions (20% more, then 15% less); fake-b drifts
+	// on v1 only.
+	var rows []core.CallRow
+	rows = append(rows, catCalls("fake-a", v1, 12, 0.0012)...)
+	rows = append(rows, catCalls("fake-a", v2, 12, 0.0017)...)
+	rows = append(rows, catCalls("fake-b", v1, 12, 0.0012)...)
+	rows = append(rows, catCalls("fake-b", v2, 12, 0.002)...)
+	if _, err := e.st.InsertCalls(ctx, rows); err != nil {
+		t.Fatal(err)
+	}
+	byID := map[string]core.InboxItem{}
+	items := e.collect(t, priceDriftCollector)
+	for _, it := range items {
+		byID[it.ID] = it
+	}
+	a, b := fmt.Sprintf("price_drift:fake-a/small-1:%d", v2), fmt.Sprintf("price_drift:fake-b/small-1:%d", v1)
+	if len(items) != 2 || byID[a].ID == "" || byID[b].ID == "" {
+		t.Fatalf("items %v, want %s and %s", catIDs(items), a, b)
+	}
+	if got := byID[a].Title; got != "fake-a charged 15% less than its list price for small-1 over 7 days (12 calls)." {
+		t.Fatalf("fake-a title %q", got)
+	}
+	if got := byID[b].Title; got != "fake-b charged 20% more than its list price for small-1 over 7 days (12 calls)." {
+		t.Fatalf("fake-b title %q", got)
+	}
+}
+
+// TestSourceFailingKindSettings: a source's own interval sets when it goes stale (twice it, when that is longer than
+// a day), and a source that does not run never shows: one turned off, seed, or one neither built in nor a file.
+func TestSourceFailingKindSettings(t *testing.T) {
+	e := newCatEnv(t)
+	ctx := context.Background()
+	// demo is the oldest project, so it is the catalog admin project and its catalog_source objects count.
+	e.put(t, core.KindCatalogSource, "litellm", `{"kind":"litellm","every_seconds":86400}`)
+	e.put(t, core.KindCatalogSource, "modelsdev", `{"kind":"modelsdev","enabled":false}`)
+	e.put(t, core.KindCatalogSource, "extra", `{"kind":"file","location":"extra.yaml"}`)
+	e.put(t, core.KindCatalogSource, "mirror", `{"kind":"litellm","location":"https://example.com/litellm.json"}`)
+	put := func(st core.SourceState) {
+		t.Helper()
+		if err := e.st.PutSourceState(ctx, st); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put(core.SourceState{Name: "litellm", LastOKAt: catNow.Add(-30 * time.Hour)}) // daily: stale at 48 hours, not yet
+	put(core.SourceState{Name: "modelsdev", Failures: 5, LastError: "turned off"})
+	put(core.SourceState{Name: "seed", Failures: 9})
+	put(core.SourceState{Name: "mirror", Failures: 4})
+	put(core.SourceState{Name: "extra", Failures: 3, LastError: "extra.yaml: no such file"})
+
+	items := e.collect(t, sourceFailingCollector)
+	if len(items) != 1 || items[0].ID != "source_failing:extra:0" ||
+		items[0].Title != "The extra source has failed 3 times in a row and never worked: extra.yaml: no such file." ||
+		items[0].Subject != (core.InboxRef{Kind: "source", Name: "extra"}) || !items[0].CreatedAt.Equal(catNow) {
+		t.Fatalf("items %+v, want the extra source alone", items)
+	}
+
+	okAt := catNow.Add(-50 * time.Hour)
+	put(core.SourceState{Name: "litellm", LastOKAt: okAt})
+	ids := catIDs(e.collect(t, sourceFailingCollector))
+	slices.Sort(ids)
+	if want := []string{"source_failing:extra:0", fmt.Sprintf("source_failing:litellm:%d", okAt.Unix())}; !slices.Equal(ids, want) {
+		t.Fatalf("ids %v, want %v", ids, want)
+	}
+}
+
+// TestCatKindsStoreNothing: the four kinds come in through the service from init, with their groups, and a list
+// writes no inbox row; only a person's dismissal stores one, and it hides that item alone.
+func TestCatKindsStoreNothing(t *testing.T) {
+	e := newCatEnv(t)
+	ctx := context.Background()
+	e.put(t, core.KindVendor, "fake-a", catVendor)
+	e.put(t, core.KindModel, "small-1", `{"types":["chat"],"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"small-1-v"}]}]}`)
+	if _, err := e.st.PutListings(ctx, "demo", "fake-a", []core.Listing{{VendorModel: "small-1-v"}}, catNow.Add(-72*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	goneAt := catNow.Add(-2 * time.Hour)
+	if ok, err := e.st.MarkGone(ctx, "demo", "fake-a", "small-1-v", "ledger", goneAt); err != nil || !ok {
+		t.Fatalf("mark gone: %v %v", ok, err)
+	}
+	if err := e.st.PutSourceState(ctx, core.SourceState{Name: "vendors:demo", LastOKAt: catNow.Add(-time.Hour), Failures: 3}); err != nil {
+		t.Fatal(err)
+	}
+	rowCount := func() int {
+		t.Helper()
+		rows, err := e.st.ListInboxItems(ctx, core.InboxQuery{Project: "demo"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(rows)
+	}
+
+	s := New(e.d)
+	page, err := s.List(ctx, "demo", ListQuery{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	gone := fmt.Sprintf("gone:fake-a/small-1-v:%d", goneAt.Unix())
+	source := fmt.Sprintf("source_failing:vendors:%d", catNow.Add(-time.Hour).Unix())
+	groups := map[string]string{}
+	for _, it := range page.Items {
+		groups[it.ID] = it.Group
+	}
+	if len(page.Unavailable) != 0 || len(page.Items) != 2 || groups[gone] != core.InboxGroupModels || groups[source] != core.InboxGroupVendors {
+		t.Fatalf("page %+v", page)
+	}
+	if page.Counts.ByKind[core.InboxGone] != 1 || page.Counts.ByKind[core.InboxSourceFailing] != 1 {
+		t.Fatalf("counts %+v", page.Counts)
+	}
+	if n := rowCount(); n != 0 {
+		t.Fatalf("a list stored %d inbox rows, want none", n)
+	}
+
+	if _, err := s.Dismiss(ctx, "demo", []string{gone}, false, "admin"); err != nil {
+		t.Fatal(err)
+	}
+	if n := rowCount(); n != 1 {
+		t.Fatalf("after one dismissal: %d inbox rows, want 1", n)
+	}
+	page, err = s.List(ctx, "demo", ListQuery{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ids := catIDs(page.Items); !slices.Equal(ids, []string{source}) {
+		t.Fatalf("after dismissal: %v, want %s alone", ids, source)
+	}
+}
