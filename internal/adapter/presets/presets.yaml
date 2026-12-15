@@ -177,5 +177,6 @@
   base_url: https://api.x.ai/v1
   dialect:
     thinking: reasoning_effort
+    image_inputs: url
   types: [chat, image]
   docs_url: https://docs.x.ai/docs/api-reference

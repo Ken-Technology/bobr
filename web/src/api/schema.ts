@@ -6672,6 +6672,14 @@ export interface components {
              */
             image_api?: string;
             /**
+             * @description How an image edit's reference images and mask go in its JSON body:
+             *     `image_url` (the default, each as `{"image_url": ...}` in
+             *     `images`, as OpenAI takes them) or `url` (each as `{"url": ...}`,
+             *     one reference as `image` and several as `images`, as xAI takes
+             *     them).
+             */
+            image_inputs?: string;
+            /**
              * @description How the host takes a route entry's fast mode (`speed: fast`):
              *     `provider_options` sends `providerOptions.gateway` with `speed`
              *     and `allowFallbackFromFast: false`, as an AI-SDK gateway reads

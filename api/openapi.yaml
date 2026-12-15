@@ -13611,6 +13611,14 @@ components:
             images endpoint) or `chat` (Chat Completions with image output,
             for image models a host serves only through chat). Usually set on
             a route vendor.
+        image_inputs:
+          type: string
+          description: |
+            How an image edit's reference images and mask go in its JSON body:
+            `image_url` (the default, each as `{"image_url": ...}` in
+            `images`, as OpenAI takes them) or `url` (each as `{"url": ...}`,
+            one reference as `image` and several as `images`, as xAI takes
+            them).
         speed:
           type: string
           description: |

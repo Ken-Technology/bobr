@@ -49,13 +49,32 @@ type imageRequest struct {
 	Resolution      string       `json:"resolution,omitempty"`
 	FrameCount      int          `json:"frame_count,omitempty"`
 	FrameDurationMs int          `json:"frame_duration_ms,omitempty"`
+	Image           *imageInput  `json:"image,omitempty"`
 	Images          []imageInput `json:"images,omitempty"`
 	Mask            *imageInput  `json:"mask,omitempty"`
 }
 
-// imageInput is one reference image or the mask of an edit body: the caller's URL or data URI, as sent.
+// imageInput is one reference image or the mask of an edit body: the caller's URL or data URI, as sent, as
+// {"image_url": ...}, or as {"url": ...} on a dialect with image_inputs url (imageInputOf).
 type imageInput struct {
-	ImageURL string `json:"image_url"`
+	url   string
+	byURL bool
+}
+
+func (m imageInput) MarshalJSON() ([]byte, error) {
+	if m.byURL {
+		return json.Marshal(struct {
+			URL string `json:"url"`
+		}{m.url})
+	}
+	return json.Marshal(struct {
+		ImageURL string `json:"image_url"`
+	}{m.url})
+}
+
+// imageInputOf is url as t's dialect sends an edit's image.
+func imageInputOf(t core.Target, url string) imageInput {
+	return imageInput{url: url, byURL: t.Dialect.ImageInputs == core.DialectURL}
 }
 
 // imageAnswer is the part of an image answer bobr reads. Other fields are ignored. created, size and quality
@@ -98,7 +117,8 @@ type imageUsage struct {
 
 // Image posts to t.BaseURL (trailing "/" trimmed) + "/images/generations", the image API of OpenAI and of every
 // host that copies it; an edit (a request with reference images) posts the JSON edit body, images and mask as
-// {"image_url": ...} objects, to "/images/edits" instead. Every failure is a *core.VendorError. A 200 answer with
+// {"image_url": ...} objects, to "/images/edits" instead. A dialect with image_inputs url sends them as {"url": ...}
+// objects, one reference as image and several as images. Every failure is a *core.VendorError. A 200 answer with
 // no image comes back as the response, which carries the usage, together with an empty_output error. A 400 that
 // names an image field the call set which not every host takes is unavailable (imageClassify). An image the
 // vendor answers by URL is passed on as that URL, never fetched; a reference image goes as the caller sent it. A
@@ -123,10 +143,14 @@ func (a *Adapter) Image(ctx context.Context, t core.Target, req *core.ImageReque
 		path = "/images/edits" // with no style: OpenAI's edits endpoint takes none
 		wire.Images = make([]imageInput, len(req.Images))
 		for i, m := range req.Images {
-			wire.Images[i] = imageInput{ImageURL: m.URL}
+			wire.Images[i] = imageInputOf(t, m.URL)
+		}
+		if t.Dialect.ImageInputs == core.DialectURL && len(wire.Images) == 1 {
+			wire.Image, wire.Images = &wire.Images[0], nil // xAI's form: one reference is image
 		}
 		if req.Mask != nil {
-			wire.Mask = &imageInput{ImageURL: req.Mask.URL}
+			mask := imageInputOf(t, req.Mask.URL)
+			wire.Mask = &mask
 		}
 	case req.Mask != nil:
 		return nil, &core.VendorError{Kind: core.ErrBadRequest, Message: "bobr: a mask needs reference images"}

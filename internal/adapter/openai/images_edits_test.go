@@ -42,3 +42,34 @@ func TestImageEditsBody(t *testing.T) {
 		t.Fatalf("generation %s %s", r.Path, r.Body)
 	}
 }
+
+// A dialect with image_inputs url sends an edit's images and mask as {"url": ...}: one reference as image, several as
+// images, as xAI's edits endpoint takes them.
+func TestImageEditsURLInputs(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		images []core.MediaInput
+		mask   *core.MediaInput
+		want   string
+	}{
+		{"one reference", []core.MediaInput{{URL: "data:image/png;base64,aGk="}}, nil,
+			`{"model":"grok-image","prompt":"p","aspect_ratio":"16:9","image":{"url":"data:image/png;base64,aGk="}}`},
+		{"several references and a mask",
+			[]core.MediaInput{{URL: "data:image/png;base64,aGk="}, {URL: "https://img.example.com/b.png"}},
+			&core.MediaInput{URL: "data:image/png;base64,bWFzaw=="},
+			`{"model":"grok-image","prompt":"p","aspect_ratio":"16:9",` +
+				`"images":[{"url":"data:image/png;base64,aGk="},{"url":"https://img.example.com/b.png"}],` +
+				`"mask":{"url":"data:image/png;base64,bWFzaw=="}}`},
+	} {
+		srv, got := imageServer(t, 200, nil, imageOK)
+		tg := imageTarget(srv, "grok-image")
+		tg.Dialect.ImageInputs = core.DialectURL
+		req := &core.ImageRequest{Prompt: "p", AspectRatio: "16:9", Images: c.images, Mask: c.mask}
+		if _, err := New(srv.Client()).Image(context.Background(), tg, req); err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if r := <-got; r.Path != "/v1/images/edits" || !imageJSONEqual(t, r.Body, []byte(c.want)) {
+			t.Fatalf("%s: %s %s\nwant %s", c.name, r.Path, r.Body, c.want)
+		}
+	}
+}
