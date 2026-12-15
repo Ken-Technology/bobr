@@ -93,6 +93,8 @@ func (a *API) Routes() []Route {
 
 		{"GET /admin/v1/prompts", core.RoleRead, FormatAdmin, a.listPrompts},
 
+		{"GET /admin/v1/prompt-variables", core.RoleRead, FormatAdmin, a.listPromptVariables},
+
 		{"GET /admin/v1/prompts/{name}", core.RoleRead, FormatAdmin, a.getPrompt},
 
 		{"GET /admin/v1/prompts/{name}/versions", core.RoleRead, FormatAdmin, a.listPromptVersions},

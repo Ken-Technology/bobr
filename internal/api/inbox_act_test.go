@@ -304,7 +304,8 @@ func TestInboxActFamilyMove(t *testing.T) {
 	}
 	it := p.Items[0]
 	if it.ID != id || it.Title != "swift moved from swift-2 to swift-3 on its own." || it.Subject != (core.InboxRef{Kind: "family", Name: "swift"}) ||
-		!slices.Equal(it.Touches, []core.InboxRef{{Kind: "operation", Name: "support.family"}}) || !slices.Equal(it.Actions, []string{core.InboxActUndo}) ||
+		!slices.Equal(it.Touches, []core.InboxRef{{Kind: "family", Name: "swift"}, {Kind: "operation", Name: "support.family"}}) ||
+		!slices.Equal(it.Actions, []string{core.InboxActUndo}) ||
 		!slices.Equal(it.ChangeIDs, []int64{moves[0].ChangeID}) {
 		t.Fatalf("item: %+v", it)
 	}
