@@ -407,6 +407,64 @@ paths:
         "409":
           $ref: "#/components/responses/Conflict"
 
+  /admin/v1/models/{name}/duplicate:
+    parameters:
+      - $ref: "#/components/parameters/ObjectName"
+    post:
+      operationId: duplicateModel
+      tags: [admin]
+      summary: Add a model copied from another
+      description: |
+        Adds model `to` with this model's route, limits, prices,
+        capabilities, types, family and reserve. Its aliases are not copied.
+        `catalog` sets the new model's catalog identity. `vendor_models` sets
+        the new model's id at each vendor; an entry whose id was this model's
+        own name gets the new name, and any other keeps its id with a warning.
+        A duplicate never overwrites: an existing `to` answers `conflict`.
+        With `dry_run=true`, nothing is written.
+      x-bobr-role: change
+      parameters:
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [to]
+              properties:
+                to:
+                  type: string
+                  description: The new model's name.
+                catalog:
+                  type: string
+                  description: The new model's catalog identity, like "acme/large-1". Left out, the source's.
+                vendor_models:
+                  type: object
+                  description: Vendor name to the new model's id at that vendor. Each vendor must be in the route, and each id not empty.
+                  additionalProperties:
+                    type: string
+      responses:
+        "200":
+          description: The new model and its change; `warnings` holds each id kept and a catalog change to check.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WriteResult"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
   /admin/v1/changes:
     get:
       operationId: listChanges
@@ -2839,6 +2897,65 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /admin/v1/vendors/{name}/key:
+    post:
+      operationId: rotateVendorKey
+      tags: [admin]
+      summary: Store a new key for a vendor, checked with the vendor first
+      description: |
+        Stores `value`, sealed, in the secret the vendor's `key_ref` names.
+        Unless `check` is false, bobr first lists the vendor's models with
+        the new key, on a dry run too. A vendor that answers 401 or 403
+        refused it: 400 `invalid` "<vendor> refused the key: <reason>", and
+        nothing is stored. Any other failure to list, such as a vendor that
+        does not answer, is 400 `invalid` "could not check the key with
+        <vendor>: <reason>"; send `"check": false` to store it unchecked. A
+        vendor bobr cannot list (its catalog `list` is `off`, no lister has
+        its lister name, its `auth` is not `header`, or it has a `platform`)
+        is stored with `checked` false. The value is checked as
+        `PUT /admin/v1/secrets/{name}` checks it. A vendor with no `key_ref`
+        is 400 `invalid`; a vendor that does not exist is 404. Writes a
+        change of kind `secret` whose `after` holds only the secret's name.
+        `also_used_by` names the other vendors whose `key_ref` is the same
+        secret: they send the new key too. With `dry_run=true`, nothing is
+        stored and `change` has `id` 0. The key is never in an answer, a log
+        line or a change. The CLI command is `bobr vendor key rotate`; no
+        MCP tool takes a key.
+      x-bobr-role: admin
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: name
+          in: path
+          required: true
+          description: The vendor's name.
+          schema:
+            type: string
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VendorKeyRequest"
+      responses:
+        "200":
+          description: Stored; on a dry run, nothing was stored.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VendorKeyResult"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
   /admin/v1/adapters:
     get:
       operationId: listAdapters
@@ -3499,11 +3616,11 @@ paths:
       x-bobr-role: read
       responses:
         "200":
-          description: The run, with its summary once it has ended.
+          description: The run, with its summary once it has ended, what it tested and each candidate's result.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/EvalRun"
+                $ref: "#/components/schemas/EvalRunDetail"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -3962,6 +4079,38 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+
+  /admin/v1/eval/judges/{name}:
+    parameters:
+      - name: name
+        in: path
+        required: true
+        description: The judge's name.
+        schema:
+          type: string
+    get:
+      operationId: getJudge
+      tags: [admin]
+      summary: Get a judge - whether its scores count, what it judges and who uses it
+      description: |
+        What a judge's page leads with. `trust` says whether its scores count toward a run's result and, if not,
+        why and how many held-out labels are still needed; `what` is its rubric's questions and choices and the
+        model, panel or runner that answers them; `used_by` names the suites whose scorers name it. `calibration`
+        is the same answer as `GET /admin/v1/eval/judges/{name}/calibration`, for the numbers.
+      x-bobr-role: read
+      responses:
+        "200":
+          description: The judge's overview.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JudgeOverview"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
 
   /admin/v1/eval/judges/{name}/calibration:
     parameters:
@@ -12693,6 +12842,12 @@ components:
             - max_completion_tokens
         catalog:
           $ref: "#/components/schemas/VendorCatalog"
+        upstream:
+          $ref: "#/components/schemas/UpstreamRules"
+          description: |
+            Overrides the project's upstream rules (`settings.catalog.upstream`)
+            for changes found at this vendor. A kind it leaves unset takes the
+            project's rule.
         auth:
           type: string
           description: |
@@ -15457,6 +15612,11 @@ components:
           additionalProperties:
             type: integer
             format: int64
+        sent:
+          type: array
+          description: The arm's calls grouped by what they sent, most calls first. Absent on a report stored before it was recorded.
+          items:
+            $ref: "#/components/schemas/ArmSent"
         extra_cost_per_day_usd:
           type: number
           description: Treatments only.
@@ -15764,6 +15924,8 @@ components:
             $ref: "#/components/schemas/GuardrailResult"
         verdict:
           $ref: "#/components/schemas/Verdict"
+        result:
+          $ref: "#/components/schemas/ExperimentResult"
         events:
           type: array
           items:
@@ -15774,6 +15936,74 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ReportAlert"
+    ExperimentResult:
+      type: object
+      description: |
+        A report's result in one sentence, with the numbers the sentence reads - the verdict's status, the arm it
+        is about and that arm's change against the control. Worked out at every read of the report, so a stored
+        report has one too; it is never stored.
+      required: [status, control, sentence]
+      properties:
+        status:
+          type: string
+          description: The verdict's status.
+          enum:
+            - untrustworthy
+            - guardrail
+            - better
+            - worse
+            - equivalent
+            - undecided
+            - no_control
+        winner:
+          type: string
+        control:
+          type: string
+        arm:
+          type: string
+          description: The treatment the sentence is about - the winner, else the first treatment on the primary metric, or the arm of a broken guardrail.
+        metric:
+          type: string
+          description: The primary metric, or the broken guardrail's metric.
+        change:
+          type: number
+          description: The arm's value minus the control's.
+        low:
+          type: number
+        high:
+          type: number
+        relative:
+          type: number
+          description: The arm's value over the control's, minus 1.
+        relative_low:
+          type: number
+        relative_high:
+          type: number
+        units_needed:
+          type: integer
+          format: int64
+          description: The units per arm that would settle an undecided arm.
+        sentence:
+          type: string
+          description: The result in words, as the CLI prints it first.
+    ArmSent:
+      type: object
+      description: One group of an arm's calls by what they sent - the model, thinking level and prompt version of each call's last attempt.
+      required: [model, calls]
+      properties:
+        model:
+          type: string
+        thinking:
+          $ref: "#/components/schemas/ThinkingLevel"
+        prompt:
+          type: string
+        prompt_version:
+          type: integer
+          format: int64
+          description: 0 for a draft.
+        calls:
+          type: integer
+          format: int64
     ReportPoint:
       type: object
       description: One hour's stored value of one metric.
@@ -18033,6 +18263,40 @@ components:
           description: On a dry run only, the change the write would make, with `id` 0.
         warnings:
           $ref: "#/components/schemas/ReloadWarnings"
+    VendorKeyRequest:
+      type: object
+      description: A new vendor key. It is never shown again.
+      additionalProperties: false
+      required: [value]
+      properties:
+        value:
+          type: string
+          minLength: 1
+          description: The key.
+        check:
+          type: boolean
+          default: true
+          description: List the vendor's models with the key before storing it. false stores it unchecked.
+    VendorKeyResult:
+      type: object
+      description: The answer to a vendor key write. It never holds the key.
+      required: [change, checked, also_used_by]
+      properties:
+        change:
+          $ref: "#/components/schemas/Change"
+          description: The change of the vendor's key secret; on a dry run, the change the write would make, with `id` 0.
+        checked:
+          type: boolean
+          description: |
+            True when the vendor listed its models with the new key. False
+            when `check` was false or bobr cannot list this vendor.
+        also_used_by:
+          type: array
+          description: The other vendors whose `key_ref` is the same secret, sorted; they send the new key too. Empty when none.
+          items:
+            type: string
+        warnings:
+          $ref: "#/components/schemas/ReloadWarnings"
     SecretInfo:
       type: object
       description: A secret as listed. Its value is never shown.
@@ -19915,6 +20179,48 @@ components:
           minimum: 0
           maximum: 1000000
           description: The most the project's move evals spend in one UTC calendar month. 0 or absent means 100.
+        upstream:
+          $ref: "#/components/schemas/UpstreamRules"
+          description: The project's upstream rules. A kind left unset is `ask`.
+    UpstreamRules:
+      type: object
+      description: |
+        What bobr does with each kind of change it finds upstream: `ask`
+        (the change waits in the inbox and nothing changes until a person
+        applies it), `auto` (bobr applies it as an audited change and lists
+        it with an undo) or `ignore`. A vendor's rule for a kind wins over the
+        project's; a kind neither sets is `ask`. Retirements and ids a vendor
+        no longer lists have no rule: they always show.
+      additionalProperties: false
+      properties:
+        price_change:
+          type: string
+          description: A vendor's price for a model in use changed. A price set by hand always asks.
+          enum:
+            - ask
+            - auto
+            - ignore
+        new_version:
+          type: string
+          description: A vendor lists a newer version of a model in use. `auto` adds the model and never moves an operation.
+          enum:
+            - ask
+            - auto
+            - ignore
+        new_model:
+          type: string
+          description: A vendor lists a model it did not list before.
+          enum:
+            - ask
+            - auto
+            - ignore
+        limits_change:
+          type: string
+          description: A model's context window or max output changed. A change of a feature, such as tool use, always asks.
+          enum:
+            - ask
+            - auto
+            - ignore
     CatalogModel:
       type: object
       description: One identity, a model as the public knows it, the same on every vendor.
@@ -23045,6 +23351,8 @@ components:
           type: string
         recorded_candidate:
           type: string
+        ran:
+          $ref: "#/components/schemas/CandidateRan"
     StartRun:
       type: object
       description: |
@@ -23208,6 +23516,357 @@ components:
           description: By judge name.
           additionalProperties:
             $ref: "#/components/schemas/RunJudge"
+    CandidateRan:
+      type: object
+      description: |
+        What one side of a run ran, resolved when the run started. A run started before it was recorded has
+        none: a reader says "not recorded".
+      required: [source]
+      properties:
+        source:
+          type: string
+          description: |
+            Where the answers came from - `gateway` (generated through the gateway: variant, stable, settings,
+            model and file candidates), `recorded` (read from recorded outputs: recorded and recorded_run
+            candidates) or `runner` (generated by a client runner).
+          enum:
+            - gateway
+            - recorded
+            - runner
+        operation:
+          type: string
+        variant:
+          type: string
+          description: The operation's variant the settings came from.
+        model:
+          type: string
+        model_version:
+          type: integer
+          format: int64
+        vendors:
+          type: array
+          description: The vendor order, first tier first.
+          items:
+            type: string
+        thinking:
+          $ref: "#/components/schemas/ThinkingLevel"
+          description: The level the settings ask.
+        thinking_sent:
+          $ref: "#/components/schemas/ThinkingLevel"
+          description: The level the model is sent - the asked level mapped to what the model supports.
+        max_tokens:
+          type: integer
+        temperature:
+          type: number
+        prompt:
+          type: string
+        prompt_version:
+          type: integer
+          format: int64
+        prompt_label:
+          type: string
+        config_hash:
+          type: string
+        runner:
+          type: string
+        recorded_run:
+          type: string
+        error:
+          type: string
+          description: Why it could not be resolved at start; the fields above it are then empty.
+    VerdictReason:
+      type: object
+      description: |
+        One line of a verdict - a code a page can word, the fields it needs, and the gate's own text.
+      required: [code, text, effect]
+      properties:
+        code:
+          type: string
+          description: |
+            One per line the gate writes, and two for verdicts only - `no_bar` (a lone candidate and no min)
+            and `is_baseline` (the baseline, with no min). `no_candidate` is the gate route's only and never in
+            a verdict.
+          enum:
+            - run_running
+            - run_paused_daily_cap
+            - run_paused
+            - run_cap_reached
+            - run_stopped
+            - run_failed
+            - run_status
+            - imported_run
+            - baseline_imported
+            - wrong_split
+            - no_suite
+            - judge_not_counted
+            - no_score_counts
+            - no_candidate
+            - no_summary
+            - grader_errors
+            - generation_errors
+            - too_few_cases
+            - code_checks
+            - diff
+            - score_vs_min
+            - limits_not_measured
+            - cost_over
+            - latency_over
+            - no_bar
+            - is_baseline
+        text:
+          type: string
+          description: The gate's own line.
+        effect:
+          type: string
+          description: |
+            What the line does to the verdict - `blocks` keeps it undecided, `fails` makes it failed, `info`
+            explains and decides nothing.
+          enum:
+            - blocks
+            - fails
+            - info
+        candidate:
+          type: string
+          description: The side it is about - grader_errors, generation_errors, baseline_imported.
+        judge:
+          type: string
+          description: judge_not_counted.
+        judge_version:
+          type: integer
+          format: int64
+          description: judge_not_counted.
+        judge_status:
+          $ref: "#/components/schemas/JudgeStatus"
+          description: judge_not_counted - advisory or uncalibrated.
+        why:
+          type: string
+          description: The calibration's reason, the stop reason or the run status.
+        count:
+          type: integer
+          description: Errors (grader_errors, generation_errors); cases (too_few_cases).
+        of:
+          type: integer
+          description: Items (grader_errors, generation_errors).
+        value:
+          type: number
+          description: The number held to `limit` - an error share, a diff, a score, a cost, a p95 in ms.
+        limit:
+          type: number
+          description: The bar - max_grader_errors, max_errors, min_n, max_drop, min, max_cost_usd, max_latency_ms.
+        split:
+          $ref: "#/components/schemas/EvalSplit"
+          description: wrong_split - the run's split.
+        want_split:
+          $ref: "#/components/schemas/EvalSplit"
+          description: wrong_split - the split the gate reads.
+        until:
+          type: string
+          format: date-time
+          description: run_paused_daily_cap.
+    RunVerdict:
+      type: object
+      description: |
+        One candidate's result: passed, failed or undecided, against what (the baseline, the suite's min, or
+        nothing) and by how much. `sentence` says it in words; `reasons` say why, one line of the gate each.
+      required: [candidate, role, result, against, n, score, low, high, min_n, sentence, reasons]
+      properties:
+        candidate:
+          type: string
+        role:
+          type: string
+          enum:
+            - baseline
+            - candidate
+        result:
+          type: string
+          enum:
+            - passed
+            - failed
+            - undecided
+        against:
+          type: string
+          description: |
+            `baseline` - the candidate minus the baseline, against the gate's max_drop; `min` - the candidate's
+            own score, against the suite's gate.min; `none` - no bar: the baseline itself, or a lone candidate of
+            a suite with no min.
+          enum:
+            - baseline
+            - min
+            - none
+        baseline:
+          type: string
+        measure:
+          type: string
+          description: |
+            The score read - the full score, or the code checks alone when a judge does not count. Absent when
+            no score counts.
+          enum:
+            - score
+            - code_score
+        n:
+          type: integer
+          description: The cases the reading is over.
+        score:
+          type: [number, "null"]
+          description: This side's score on `measure`, with its 95% interval in `low` and `high`.
+        low:
+          type: [number, "null"]
+        high:
+          type: [number, "null"]
+        baseline_score:
+          type: number
+        diff:
+          type: number
+          description: This side minus the baseline, with its 95% interval in `diff_low` and `diff_high`.
+        diff_low:
+          type: number
+        diff_high:
+          type: number
+        max_drop:
+          type: number
+          description: Set when `against` is baseline.
+        min:
+          type: number
+          description: The suite's gate.min, when set.
+        min_n:
+          type: integer
+        cost_per_item_usd:
+          type: number
+          description: Absent when this run generated none.
+        baseline_cost_per_item_usd:
+          type: number
+        latency_p95_ms:
+          type: integer
+          format: int64
+        baseline_latency_p95_ms:
+          type: integer
+          format: int64
+        need_more:
+          type: integer
+        sentence:
+          type: string
+        reasons:
+          type: array
+          items:
+            $ref: "#/components/schemas/VerdictReason"
+    RunCheck:
+      type: object
+      description: One check of the run's suite, in words.
+      required: [name, type, kind, says, required, sufficient, counts]
+      properties:
+        name:
+          type: string
+        type:
+          $ref: "#/components/schemas/ScorerType"
+          description: The scorer type.
+        kind:
+          type: string
+          enum:
+            - code
+            - judge
+        says:
+          type: string
+          description: What it checks, one sentence.
+        required:
+          type: boolean
+        sufficient:
+          type: boolean
+        weight:
+          type: number
+        judge:
+          type: string
+        judge_version:
+          type: integer
+          format: int64
+        judge_status:
+          $ref: "#/components/schemas/JudgeStatus"
+        judge_models:
+          type: array
+          description: The judge's model, or its panel's.
+          items:
+            type: string
+        counts:
+          type: boolean
+          description: Its scores count - a code check always, a judge at status gate.
+        criteria:
+          type: array
+          description: A judge's rubric criteria - each question and its choices.
+          items:
+            $ref: "#/components/schemas/Criterion"
+    RunSide:
+      type: object
+      description: One candidate of the run and what it ran.
+      required: [candidate, role, kind]
+      properties:
+        candidate:
+          type: string
+        role:
+          type: string
+          enum:
+            - baseline
+            - candidate
+        kind:
+          $ref: "#/components/schemas/CandidateKind"
+        ran:
+          $ref: "#/components/schemas/CandidateRan"
+    RunTested:
+      type: object
+      description: What a run tested - the operation, the data, the checks and the sides.
+      required: [split, cases, repeats, item_pass, checks, sides]
+      properties:
+        operation:
+          type: string
+        subject:
+          $ref: "#/components/schemas/EvalSubject"
+        dataset:
+          type: string
+        dataset_as_of:
+          type: string
+          format: date-time
+        split:
+          $ref: "#/components/schemas/EvalSplit"
+        cases:
+          type: integer
+          description: Distinct cases with a result in this run.
+        dataset_cases:
+          type: integer
+          description: Cases in the dataset at `dataset_as_of`, every split. Absent with no dataset.
+        sample_n:
+          type: integer
+        repeats:
+          type: integer
+        item_pass:
+          type: number
+          description: The suite's item_pass, its default filled.
+        suite_version:
+          type: integer
+          format: int64
+        gate:
+          $ref: "#/components/schemas/GateSpec"
+          description: The suite's gate with its defaults filled. Absent with no suite.
+        checks:
+          type: array
+          items:
+            $ref: "#/components/schemas/RunCheck"
+        sides:
+          type: array
+          items:
+            $ref: "#/components/schemas/RunSide"
+    EvalRunDetail:
+      description: |
+        A run as `GET /admin/v1/eval/runs/{id}` answers it - every field of the run, what it tested and a result
+        for each candidate. `tested` and `verdicts` are computed when read, so older runs have them too; a field
+        is left out until the server computes it.
+      allOf:
+        - $ref: "#/components/schemas/EvalRun"
+        - type: object
+          properties:
+            tested:
+              $ref: "#/components/schemas/RunTested"
+            verdicts:
+              type: array
+              items:
+                $ref: "#/components/schemas/RunVerdict"
     RunJudge:
       type: object
       description: One judge as a run copied it.
@@ -24171,6 +24830,104 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Calibration"
+    JudgeOverview:
+      type: object
+      description: |
+        What a judge's page leads with - whether its scores count and why (`trust`), what it judges (`what`), the
+        suites whose scorers name it (`used_by`), and its calibration answer for the numbers.
+      required: [judge, version, trust, what, used_by, calibration]
+      properties:
+        judge:
+          type: string
+        version:
+          type: integer
+          format: int64
+          description: The judge's current version.
+        trust:
+          $ref: "#/components/schemas/JudgeTrust"
+        what:
+          $ref: "#/components/schemas/JudgeWhat"
+        used_by:
+          type: array
+          description: The live suites with a scorer that names this judge, sorted.
+          items:
+            type: string
+        calibration:
+          $ref: "#/components/schemas/CalibrationAnswer"
+    JudgeTrust:
+      type: object
+      description: |
+        Whether a judge's scores count, why, and what is left to do. The numbers are the current version's
+        newest calibration's, even when a model change has made the status uncalibrated since.
+      required: [counts, status, labels, agreed, min_labels, kappa, min_kappa, labels_now, to_go]
+      properties:
+        counts:
+          type: boolean
+          description: The status is `gate`, so the judge's scores count toward a run's result.
+        status:
+          $ref: "#/components/schemas/JudgeStatus"
+        reason:
+          type: string
+          description: Why the status is what it is, as the calibration says it.
+        labels:
+          type: integer
+          description: The held-out labels the status rule compares with `min_labels` - the fewest of any criterion. 0 with no calibration.
+        agreed:
+          type: integer
+          description: Of `labels`, the ones where the judge chose what people chose, on that same criterion.
+        min_labels:
+          type: integer
+          description: The held-out labels each criterion needs, from the rubric's calibration bar (default 30).
+        kappa:
+          type: [number, "null"]
+          description: The lowest kappa lower bound of any criterion - the number held to `min_kappa`. Null with no calibration, or when a criterion has none.
+        min_kappa:
+          type: number
+          description: The kappa lower bound each criterion needs, from the rubric's calibration bar (default 0.6).
+        labels_now:
+          type: integer
+          description: The labelled examples in `labels.<rubric>` now, both label splits.
+        to_go:
+          type: integer
+          description: The held-out labels still needed - `min_labels` minus `labels`, at least 0.
+        calibrated_at:
+          type: string
+          format: date-time
+          description: When the newest calibration was taken.
+        run:
+          type: string
+          description: The newest calibration's run.
+    JudgeWhat:
+      type: object
+      description: What a judge judges, and the model, panel or runner that answers for it.
+      required: [rubric, rubric_version, criteria, kind, reasoning]
+      properties:
+        rubric:
+          type: string
+        rubric_version:
+          type: integer
+          format: int64
+        criteria:
+          type: array
+          description: The rubric's questions, each with its choices.
+          items:
+            $ref: "#/components/schemas/Criterion"
+        kind:
+          type: string
+          description: '"classify" grades one answer; "pairwise" compares two.'
+        model:
+          type: string
+        panel:
+          type: array
+          items:
+            type: string
+        runner:
+          type: string
+        thinking:
+          $ref: "#/components/schemas/ThinkingLevel"
+        reasoning:
+          type: boolean
+          description: The judge gives a short reason before each choice.
     LabelQueueList:
       type: object
       required: [queues]

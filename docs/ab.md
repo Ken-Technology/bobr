@@ -171,6 +171,10 @@ bobr ab report draft-concise --fresh
 
 bobr stores a report of each running experiment every `ab.report_every_seconds` (300 by default), and a final report of the last phase once the experiment stops or concludes. Those are the reports that send alerts and run auto-stop (below). A plain read answers the newest stored report of the phase, the current one unless `--phase` says otherwise. `--fresh` computes it now and stores it too, but sends no alert, and it never holds back the next stored report. `bobr ab history draft-concise --metric cost_per_call` shows one metric's hourly values over a phase.
 
+The report leads with its result in one sentence: `result` in the JSON, and the first line of `bobr ab report`, such as `concise is better than control default on cost_per_call: -8.0% (95% interval -12.1% to -3.9%).` It names the arm the verdict is about (the winner, else the first treatment), the primary metric, the change with its interval and, for an undecided arm, the units per arm that would settle it. It is worked out from the report at each read, so an older stored report has one too.
+
+Then each arm says what its calls sent (`sent`): the model, the thinking level and the prompt version of each call's last attempt, with how many calls sent each. A scope override, a family move or a prompt label that moved during the phase shows here as a second group. A report stored before bobr recorded this says `not recorded` until it is computed again (`--fresh`, or the next stored report).
+
 Each metric is computed per unit, then per arm. Clustering by unit keeps the intervals honest: one busy unit's hundred calls are not a hundred independent samples. The report shows, per metric, each arm's value with its interval, and each treatment's change against the control with its interval and its verdict.
 
 p50 and p95 latencies are descriptive: they are shown and never decide.
@@ -192,6 +196,8 @@ Each treatment gets `better`, `worse`, `equivalent` (with `mde` set, its whole r
 - `undecided`: not yet.
 - `untrustworthy`: the split check failed, so no number on the report can be trusted.
 - `guardrail`: a treatment broke a guardrail.
+
+The result sentence says the same verdict in words: which arm, against the control, on which metric and by how much; for untrustworthy, the split check's finding; for guardrail, the guardrail and its limit.
 
 A script or a CI step reads it with `bobr ab verdict draft-concise`, which prints the verdict as JSON and exits 0 when a treatment is the winner, 7 when the verdict is decided with no winner, and 8 when it is not decided yet. See [the CLI](cli.md#ab-tests).
 

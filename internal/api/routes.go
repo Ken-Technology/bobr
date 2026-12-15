@@ -41,6 +41,8 @@ func (a *API) Routes() []Route {
 
 		{"POST /admin/v1/objects/{kind}/{name}/revert", core.RoleChange, FormatAdmin, a.revertObject},
 
+		{"POST /admin/v1/models/{name}/duplicate", core.RoleChange, FormatAdmin, a.duplicateModel},
+
 		{"GET /admin/v1/changes", core.RoleRead, FormatAdmin, a.listChanges},
 
 		{"POST /admin/v1/changes/{id}/revert", core.RoleChange, FormatAdmin, a.revertChange},
@@ -157,6 +159,7 @@ func (a *API) Routes() []Route {
 		{"GET /admin/v1/calls/{id}/verdicts", core.RoleRead, FormatAdmin, a.callVerdicts},
 
 		{"POST /admin/v1/vendors/{name}/test", core.RoleAdmin, FormatAdmin, a.vendorTest},
+		{"POST /admin/v1/vendors/{name}/key", core.RoleAdmin, FormatAdmin, a.rotateVendorKey},
 
 		{"GET /admin/v1/adapters", core.RoleRead, FormatAdmin, a.listAdapters},
 
@@ -275,6 +278,7 @@ func (a *API) Routes() []Route {
 		{"POST /admin/v1/eval/import", core.RoleChange, FormatAdmin, a.importResults},
 		{"POST /admin/v1/eval/labels/import", core.RoleAdmin, FormatAdmin, a.importLabels},
 		{"POST /admin/v1/eval/import/langfuse", core.RoleAdmin, FormatAdmin, a.importLangfuse},
+		{"GET /admin/v1/eval/judges/{name}", core.RoleRead, FormatAdmin, a.getJudge},
 		{"GET /admin/v1/eval/judges/{name}/calibration", core.RoleRead, FormatAdmin, a.getCalibration},
 		{"POST /admin/v1/eval/judges/{name}/calibrate", core.RoleChange, FormatAdmin, a.calibrateJudge},
 		{"GET /admin/v1/eval/labels", core.RoleRead, FormatAdmin, a.listLabelQueues},

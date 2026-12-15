@@ -4,7 +4,6 @@
 /* The cache screen. Every rule sits under .cr, the screen's root, so nothing reaches another screen. */
 .cr{display:flex;flex-direction:column;flex:1;min-height:0;
   --cr-hits:var(--green-dot);--cr-misses:var(--faint);--cr-bypasses:var(--amber-dot);--cr-refreshes:var(--violet);--cr-partials:color-mix(in srgb,var(--green-dot) 45%,var(--track));--cr-others:color-mix(in srgb,var(--faint) 40%,var(--track))}
-.cr .cr-subtabs{display:none}
 .cr .mono{font-family:var(--mono)}
 .cr .cr-muted{margin:0;font-size:13px;color:var(--muted)}
 .cr .cr-err{margin:8px 0 0;padding:8px 12px;border-radius:8px;background:var(--red-bg);color:var(--red);font-size:13px;overflow-wrap:anywhere}
@@ -56,9 +55,8 @@
 .cr .cr-acts{display:flex;gap:8px}
 .cr .cr-msg{margin:0;font-size:13px}
 
-/* a phone: the tabs under the header, and each row stacked with its labels */
+/* a phone: each row stacked with its labels */
 @media (max-width:767px){
-  .cr .cr-subtabs{display:flex;gap:20px;height:40px;padding:0 16px;margin:0;border-bottom:1px solid var(--line);flex:none;overflow-x:auto;scrollbar-width:none}
   .cr .cr-figs{gap:14px 28px}
   .cr .cr-fig .val{font-size:20px}
   .cr li:first-child .cr-tr{border-top:0}

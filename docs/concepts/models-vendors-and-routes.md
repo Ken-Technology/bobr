@@ -35,7 +35,15 @@ The vendor names its key's secret, never the key. An admin stores the key, encry
 printf '%s' "$VENDOR_KEY" | bobr vendor key set fake-a --value - --reason "new vendor key"
 ```
 
-bobr never shows a stored key again. Setting a key is a CLI command only: no MCP tool takes a key, so an agent cannot set or read one.
+To replace a key, `bobr vendor key rotate` asks the vendor first: it lists the vendor's models with the new key, and when the vendor refuses it (401 or 403), nothing is stored. The key goes into the secret the vendor's `key_ref` names. The answer names any other vendor whose `key_ref` is the same secret, since it sends the new key too.
+
+```sh
+printf '%s' "$NEW_VENDOR_KEY" | bobr vendor key rotate fake-a --value - --reason "rotate the vendor key"
+```
+
+`--no-check` stores the key without asking. bobr can only check a vendor it can list: an OpenAI or Anthropic API with the key in a header. Any other vendor's key is stored and answered `checked: false`.
+
+bobr never shows a stored key again. Setting or rotating a key is a CLI command only: no MCP tool takes a key, so an agent cannot set or read one.
 
 ## Models
 
@@ -99,6 +107,10 @@ Callers do not always name a model the way the registry does: one client sends `
 A request's `model`, `X-Bobr-Pick`, the native body's `pick` and `bobr resolve` take a model's name or an alias, and the name may end in `@<level>`, one of `none`, `minimal`, `low`, `medium`, `high` or `max`, to set the call's thinking level: `"model": "ACME/swift-3@high"` runs `swift-3` thinking `high`. The suffix applies only when the request names no level of its own, and the registry's level still wins over both. Any other suffix after a name something holds is 400 `invalid`, as it is on any pick. In a request's `model`, an `@` after a name nothing holds, as in a dated id like `lab-model@20240620`, is part of the name: an operation that sets the model ignores it, and with no operation it is not registered. A model's or a family's name always means that object, and a name nothing holds is answered as before, `model <name> is not registered`. The ledger and the answer's `X-Bobr-Model` show the model, not the alias.
 
 A stored pick (`PUT /admin/v1/picks`) takes an alias too and stores the model, with no `@<level>`. Registry objects name models, never aliases: a settings block's `model` and an operation's pick list are written with model names, so an exported registry reads the same whatever aliases say.
+
+### Duplicate a model
+
+`bobr model duplicate small-1 --to large-1` adds `large-1` with small-1's route, limits, prices, capabilities, types and family. Aliases are not copied, since an alias names one model. `--catalog acme/large-1` sets the new catalog identity. `--vendor-model fake-b=b-large-1` sets the new model's id at a vendor; an entry whose id was the old model's name gets the new name, and any other keeps its id with a warning. A duplicate never overwrites a model: an existing name is refused 409 `conflict`. The API route is `POST /admin/v1/models/{name}/duplicate`, and the MCP tool is `model_duplicate`.
 
 ## Routes
 

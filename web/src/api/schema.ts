@@ -211,6 +211,35 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/models/{name}/duplicate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add a model copied from another
+         * @description Adds model `to` with this model's route, limits, prices,
+         *     capabilities, types, family and reserve. Its aliases are not copied.
+         *     `catalog` sets the new model's catalog identity. `vendor_models` sets
+         *     the new model's id at each vendor; an entry whose id was this model's
+         *     own name gets the new name, and any other keeps its id with a warning.
+         *     A duplicate never overwrites: an existing `to` answers `conflict`.
+         *     With `dry_run=true`, nothing is written.
+         */
+        post: operations["duplicateModel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/changes": {
         parameters: {
             query?: never;
@@ -1173,6 +1202,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/vendors/{name}/key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Store a new key for a vendor, checked with the vendor first
+         * @description Stores `value`, sealed, in the secret the vendor's `key_ref` names.
+         *     Unless `check` is false, bobr first lists the vendor's models with
+         *     the new key, on a dry run too. A vendor that answers 401 or 403
+         *     refused it: 400 `invalid` "<vendor> refused the key: <reason>", and
+         *     nothing is stored. Any other failure to list, such as a vendor that
+         *     does not answer, is 400 `invalid` "could not check the key with
+         *     <vendor>: <reason>"; send `"check": false` to store it unchecked. A
+         *     vendor bobr cannot list (its catalog `list` is `off`, no lister has
+         *     its lister name, its `auth` is not `header`, or it has a `platform`)
+         *     is stored with `checked` false. The value is checked as
+         *     `PUT /admin/v1/secrets/{name}` checks it. A vendor with no `key_ref`
+         *     is 400 `invalid`; a vendor that does not exist is 404. Writes a
+         *     change of kind `secret` whose `after` holds only the secret's name.
+         *     `also_used_by` names the other vendors whose `key_ref` is the same
+         *     secret: they send the new key too. With `dry_run=true`, nothing is
+         *     stored and `change` has `id` 0. The key is never in an answer, a log
+         *     line or a change. The CLI command is `bobr vendor key rotate`; no
+         *     MCP tool takes a key.
+         */
+        post: operations["rotateVendorKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/adapters": {
         parameters: {
             query?: never;
@@ -1743,6 +1809,32 @@ export interface paths {
          *     it makes new runs.
          */
         post: operations["importLangfuse"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/eval/judges/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The judge's name. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Get a judge - whether its scores count, what it judges and who uses it
+         * @description What a judge's page leads with. `trust` says whether its scores count toward a run's result and, if not,
+         *     why and how many held-out labels are still needed; `what` is its rubric's questions and choices and the
+         *     model, panel or runner that answers them; `used_by` names the suites whose scorers name it. `calibration`
+         *     is the same answer as `GET /admin/v1/eval/judges/{name}/calibration`, for the numbers.
+         */
+        get: operations["getJudge"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -6006,6 +6098,12 @@ export interface components {
             max_tokens_field?: "max_completion_tokens";
             catalog?: components["schemas"]["VendorCatalog"];
             /**
+             * @description Overrides the project's upstream rules (`settings.catalog.upstream`)
+             *     for changes found at this vendor. A kind it leaves unset takes the
+             *     project's rule.
+             */
+            upstream?: components["schemas"]["UpstreamRules"];
+            /**
              * @description How a request is signed: absent or `header` (the key in a header,
              *     `key_header` or the adapter's default), `aws_sigv4` or
              *     `google_service_account`. The material is always the vendor's
@@ -7819,6 +7917,8 @@ export interface components {
             models?: {
                 [key: string]: number;
             };
+            /** @description The arm's calls grouped by what they sent, most calls first. Absent on a report stored before it was recorded. */
+            sent?: components["schemas"]["ArmSent"][];
             /** @description Treatments only. */
             extra_cost_per_day_usd?: number;
         };
@@ -7980,9 +8080,56 @@ export interface components {
             metrics: components["schemas"]["MetricResult"][];
             guardrails?: components["schemas"]["GuardrailResult"][];
             verdict: components["schemas"]["Verdict"];
+            result?: components["schemas"]["ExperimentResult"];
             events?: components["schemas"]["PhaseEvent"][];
             replay?: components["schemas"]["ReplaySummary"];
             alerts?: components["schemas"]["ReportAlert"][];
+        };
+        /**
+         * @description A report's result in one sentence, with the numbers the sentence reads - the verdict's status, the arm it
+         *     is about and that arm's change against the control. Worked out at every read of the report, so a stored
+         *     report has one too; it is never stored.
+         */
+        ExperimentResult: {
+            /**
+             * @description The verdict's status.
+             * @enum {string}
+             */
+            status: "untrustworthy" | "guardrail" | "better" | "worse" | "equivalent" | "undecided" | "no_control";
+            winner?: string;
+            control: string;
+            /** @description The treatment the sentence is about - the winner, else the first treatment on the primary metric, or the arm of a broken guardrail. */
+            arm?: string;
+            /** @description The primary metric, or the broken guardrail's metric. */
+            metric?: string;
+            /** @description The arm's value minus the control's. */
+            change?: number;
+            low?: number;
+            high?: number;
+            /** @description The arm's value over the control's, minus 1. */
+            relative?: number;
+            relative_low?: number;
+            relative_high?: number;
+            /**
+             * Format: int64
+             * @description The units per arm that would settle an undecided arm.
+             */
+            units_needed?: number;
+            /** @description The result in words, as the CLI prints it first. */
+            sentence: string;
+        };
+        /** @description One group of an arm's calls by what they sent - the model, thinking level and prompt version of each call's last attempt. */
+        ArmSent: {
+            model: string;
+            thinking?: components["schemas"]["ThinkingLevel"];
+            prompt?: string;
+            /**
+             * Format: int64
+             * @description 0 for a draft.
+             */
+            prompt_version?: number;
+            /** Format: int64 */
+            calls: number;
         };
         /** @description One hour's stored value of one metric. */
         ReportPoint: {
@@ -9347,6 +9494,29 @@ export interface components {
             change?: components["schemas"]["Change"];
             warnings?: components["schemas"]["ReloadWarnings"];
         };
+        /** @description A new vendor key. It is never shown again. */
+        VendorKeyRequest: {
+            /** @description The key. */
+            value: string;
+            /**
+             * @description List the vendor's models with the key before storing it. false stores it unchecked.
+             * @default true
+             */
+            check: boolean;
+        };
+        /** @description The answer to a vendor key write. It never holds the key. */
+        VendorKeyResult: {
+            /** @description The change of the vendor's key secret; on a dry run, the change the write would make, with `id` 0. */
+            change: components["schemas"]["Change"];
+            /**
+             * @description True when the vendor listed its models with the new key. False
+             *     when `check` was false or bobr cannot list this vendor.
+             */
+            checked: boolean;
+            /** @description The other vendors whose `key_ref` is the same secret, sorted; they send the new key too. Empty when none. */
+            also_used_by: string[];
+            warnings?: components["schemas"]["ReloadWarnings"];
+        };
         /** @description A secret as listed. Its value is never shown. */
         SecretInfo: {
             name: string;
@@ -10404,6 +10574,38 @@ export interface components {
             notify?: string[];
             /** @description The most the project's move evals spend in one UTC calendar month. 0 or absent means 100. */
             eval_monthly_cap_usd?: number;
+            /** @description The project's upstream rules. A kind left unset is `ask`. */
+            upstream?: components["schemas"]["UpstreamRules"];
+        };
+        /**
+         * @description What bobr does with each kind of change it finds upstream: `ask`
+         *     (the change waits in the inbox and nothing changes until a person
+         *     applies it), `auto` (bobr applies it as an audited change and lists
+         *     it with an undo) or `ignore`. A vendor's rule for a kind wins over the
+         *     project's; a kind neither sets is `ask`. Retirements and ids a vendor
+         *     no longer lists have no rule: they always show.
+         */
+        UpstreamRules: {
+            /**
+             * @description A vendor's price for a model in use changed. A price set by hand always asks.
+             * @enum {string}
+             */
+            price_change?: "ask" | "auto" | "ignore";
+            /**
+             * @description A vendor lists a newer version of a model in use. `auto` adds the model and never moves an operation.
+             * @enum {string}
+             */
+            new_version?: "ask" | "auto" | "ignore";
+            /**
+             * @description A vendor lists a model it did not list before.
+             * @enum {string}
+             */
+            new_model?: "ask" | "auto" | "ignore";
+            /**
+             * @description A model's context window or max output changed. A change of a feature, such as tool use, always asks.
+             * @enum {string}
+             */
+            limits_change?: "ask" | "auto" | "ignore";
         };
         /** @description One identity, a model as the public knows it, the same on every vendor. */
         CatalogModel: {
@@ -12132,6 +12334,7 @@ export interface components {
             model?: string;
             recorded_run?: string;
             recorded_candidate?: string;
+            ran?: components["schemas"]["CandidateRan"];
         };
         /**
          * @description What starting a run asks for. `files` holds, by name, the text of each
@@ -12224,6 +12427,204 @@ export interface components {
             judges?: {
                 [key: string]: components["schemas"]["RunJudge"];
             };
+        };
+        /**
+         * @description What one side of a run ran, resolved when the run started. A run started before it was recorded has
+         *     none: a reader says "not recorded".
+         */
+        CandidateRan: {
+            /**
+             * @description Where the answers came from - `gateway` (generated through the gateway: variant, stable, settings,
+             *     model and file candidates), `recorded` (read from recorded outputs: recorded and recorded_run
+             *     candidates) or `runner` (generated by a client runner).
+             * @enum {string}
+             */
+            source: "gateway" | "recorded" | "runner";
+            operation?: string;
+            /** @description The operation's variant the settings came from. */
+            variant?: string;
+            model?: string;
+            /** Format: int64 */
+            model_version?: number;
+            /** @description The vendor order, first tier first. */
+            vendors?: string[];
+            /** @description The level the settings ask. */
+            thinking?: components["schemas"]["ThinkingLevel"];
+            /** @description The level the model is sent - the asked level mapped to what the model supports. */
+            thinking_sent?: components["schemas"]["ThinkingLevel"];
+            max_tokens?: number;
+            temperature?: number;
+            prompt?: string;
+            /** Format: int64 */
+            prompt_version?: number;
+            prompt_label?: string;
+            config_hash?: string;
+            runner?: string;
+            recorded_run?: string;
+            /** @description Why it could not be resolved at start; the fields above it are then empty. */
+            error?: string;
+        };
+        /** @description One line of a verdict - a code a page can word, the fields it needs, and the gate's own text. */
+        VerdictReason: {
+            /**
+             * @description One per line the gate writes, and two for verdicts only - `no_bar` (a lone candidate and no min)
+             *     and `is_baseline` (the baseline, with no min). `no_candidate` is the gate route's only and never in
+             *     a verdict.
+             * @enum {string}
+             */
+            code: "run_running" | "run_paused_daily_cap" | "run_paused" | "run_cap_reached" | "run_stopped" | "run_failed" | "run_status" | "imported_run" | "baseline_imported" | "wrong_split" | "no_suite" | "judge_not_counted" | "no_score_counts" | "no_candidate" | "no_summary" | "grader_errors" | "generation_errors" | "too_few_cases" | "code_checks" | "diff" | "score_vs_min" | "limits_not_measured" | "cost_over" | "latency_over" | "no_bar" | "is_baseline";
+            /** @description The gate's own line. */
+            text: string;
+            /**
+             * @description What the line does to the verdict - `blocks` keeps it undecided, `fails` makes it failed, `info`
+             *     explains and decides nothing.
+             * @enum {string}
+             */
+            effect: "blocks" | "fails" | "info";
+            /** @description The side it is about - grader_errors, generation_errors, baseline_imported. */
+            candidate?: string;
+            /** @description judge_not_counted. */
+            judge?: string;
+            /**
+             * Format: int64
+             * @description judge_not_counted.
+             */
+            judge_version?: number;
+            /** @description judge_not_counted - advisory or uncalibrated. */
+            judge_status?: components["schemas"]["JudgeStatus"];
+            /** @description The calibration's reason, the stop reason or the run status. */
+            why?: string;
+            /** @description Errors (grader_errors, generation_errors); cases (too_few_cases). */
+            count?: number;
+            /** @description Items (grader_errors, generation_errors). */
+            of?: number;
+            /** @description The number held to `limit` - an error share, a diff, a score, a cost, a p95 in ms. */
+            value?: number;
+            /** @description The bar - max_grader_errors, max_errors, min_n, max_drop, min, max_cost_usd, max_latency_ms. */
+            limit?: number;
+            /** @description wrong_split - the run's split. */
+            split?: components["schemas"]["EvalSplit"];
+            /** @description wrong_split - the split the gate reads. */
+            want_split?: components["schemas"]["EvalSplit"];
+            /**
+             * Format: date-time
+             * @description run_paused_daily_cap.
+             */
+            until?: string;
+        };
+        /**
+         * @description One candidate's result: passed, failed or undecided, against what (the baseline, the suite's min, or
+         *     nothing) and by how much. `sentence` says it in words; `reasons` say why, one line of the gate each.
+         */
+        RunVerdict: {
+            candidate: string;
+            /** @enum {string} */
+            role: "baseline" | "candidate";
+            /** @enum {string} */
+            result: "passed" | "failed" | "undecided";
+            /**
+             * @description `baseline` - the candidate minus the baseline, against the gate's max_drop; `min` - the candidate's
+             *     own score, against the suite's gate.min; `none` - no bar: the baseline itself, or a lone candidate of
+             *     a suite with no min.
+             * @enum {string}
+             */
+            against: "baseline" | "min" | "none";
+            baseline?: string;
+            /**
+             * @description The score read - the full score, or the code checks alone when a judge does not count. Absent when
+             *     no score counts.
+             * @enum {string}
+             */
+            measure?: "score" | "code_score";
+            /** @description The cases the reading is over. */
+            n: number;
+            /** @description This side's score on `measure`, with its 95% interval in `low` and `high`. */
+            score: number | null;
+            low: number | null;
+            high: number | null;
+            baseline_score?: number;
+            /** @description This side minus the baseline, with its 95% interval in `diff_low` and `diff_high`. */
+            diff?: number;
+            diff_low?: number;
+            diff_high?: number;
+            /** @description Set when `against` is baseline. */
+            max_drop?: number;
+            /** @description The suite's gate.min, when set. */
+            min?: number;
+            min_n: number;
+            /** @description Absent when this run generated none. */
+            cost_per_item_usd?: number;
+            baseline_cost_per_item_usd?: number;
+            /** Format: int64 */
+            latency_p95_ms?: number;
+            /** Format: int64 */
+            baseline_latency_p95_ms?: number;
+            need_more?: number;
+            sentence: string;
+            reasons: components["schemas"]["VerdictReason"][];
+        };
+        /** @description One check of the run's suite, in words. */
+        RunCheck: {
+            name: string;
+            /** @description The scorer type. */
+            type: components["schemas"]["ScorerType"];
+            /** @enum {string} */
+            kind: "code" | "judge";
+            /** @description What it checks, one sentence. */
+            says: string;
+            required: boolean;
+            sufficient: boolean;
+            weight?: number;
+            judge?: string;
+            /** Format: int64 */
+            judge_version?: number;
+            judge_status?: components["schemas"]["JudgeStatus"];
+            /** @description The judge's model, or its panel's. */
+            judge_models?: string[];
+            /** @description Its scores count - a code check always, a judge at status gate. */
+            counts: boolean;
+            /** @description A judge's rubric criteria - each question and its choices. */
+            criteria?: components["schemas"]["Criterion"][];
+        };
+        /** @description One candidate of the run and what it ran. */
+        RunSide: {
+            candidate: string;
+            /** @enum {string} */
+            role: "baseline" | "candidate";
+            kind: components["schemas"]["CandidateKind"];
+            ran?: components["schemas"]["CandidateRan"];
+        };
+        /** @description What a run tested - the operation, the data, the checks and the sides. */
+        RunTested: {
+            operation?: string;
+            subject?: components["schemas"]["EvalSubject"];
+            dataset?: string;
+            /** Format: date-time */
+            dataset_as_of?: string;
+            split: components["schemas"]["EvalSplit"];
+            /** @description Distinct cases with a result in this run. */
+            cases: number;
+            /** @description Cases in the dataset at `dataset_as_of`, every split. Absent with no dataset. */
+            dataset_cases?: number;
+            sample_n?: number;
+            repeats: number;
+            /** @description The suite's item_pass, its default filled. */
+            item_pass: number;
+            /** Format: int64 */
+            suite_version?: number;
+            /** @description The suite's gate with its defaults filled. Absent with no suite. */
+            gate?: components["schemas"]["GateSpec"];
+            checks: components["schemas"]["RunCheck"][];
+            sides: components["schemas"]["RunSide"][];
+        };
+        /**
+         * @description A run as `GET /admin/v1/eval/runs/{id}` answers it - every field of the run, what it tested and a result
+         *     for each candidate. `tested` and `verdicts` are computed when read, so older runs have them too; a field
+         *     is left out until the server computes it.
+         */
+        EvalRunDetail: components["schemas"]["EvalRun"] & {
+            tested?: components["schemas"]["RunTested"];
+            verdicts?: components["schemas"]["RunVerdict"][];
         };
         /** @description One judge as a run copied it. */
         RunJudge: {
@@ -12755,6 +13156,71 @@ export interface components {
             min_kappa?: number;
             calibration: components["schemas"]["Calibration"] | null;
             history: components["schemas"]["Calibration"][];
+        };
+        /**
+         * @description What a judge's page leads with - whether its scores count and why (`trust`), what it judges (`what`), the
+         *     suites whose scorers name it (`used_by`), and its calibration answer for the numbers.
+         */
+        JudgeOverview: {
+            judge: string;
+            /**
+             * Format: int64
+             * @description The judge's current version.
+             */
+            version: number;
+            trust: components["schemas"]["JudgeTrust"];
+            what: components["schemas"]["JudgeWhat"];
+            /** @description The live suites with a scorer that names this judge, sorted. */
+            used_by: string[];
+            calibration: components["schemas"]["CalibrationAnswer"];
+        };
+        /**
+         * @description Whether a judge's scores count, why, and what is left to do. The numbers are the current version's
+         *     newest calibration's, even when a model change has made the status uncalibrated since.
+         */
+        JudgeTrust: {
+            /** @description The status is `gate`, so the judge's scores count toward a run's result. */
+            counts: boolean;
+            status: components["schemas"]["JudgeStatus"];
+            /** @description Why the status is what it is, as the calibration says it. */
+            reason?: string;
+            /** @description The held-out labels the status rule compares with `min_labels` - the fewest of any criterion. 0 with no calibration. */
+            labels: number;
+            /** @description Of `labels`, the ones where the judge chose what people chose, on that same criterion. */
+            agreed: number;
+            /** @description The held-out labels each criterion needs, from the rubric's calibration bar (default 30). */
+            min_labels: number;
+            /** @description The lowest kappa lower bound of any criterion - the number held to `min_kappa`. Null with no calibration, or when a criterion has none. */
+            kappa: number | null;
+            /** @description The kappa lower bound each criterion needs, from the rubric's calibration bar (default 0.6). */
+            min_kappa: number;
+            /** @description The labelled examples in `labels.<rubric>` now, both label splits. */
+            labels_now: number;
+            /** @description The held-out labels still needed - `min_labels` minus `labels`, at least 0. */
+            to_go: number;
+            /**
+             * Format: date-time
+             * @description When the newest calibration was taken.
+             */
+            calibrated_at?: string;
+            /** @description The newest calibration's run. */
+            run?: string;
+        };
+        /** @description What a judge judges, and the model, panel or runner that answers for it. */
+        JudgeWhat: {
+            rubric: string;
+            /** Format: int64 */
+            rubric_version: number;
+            /** @description The rubric's questions, each with its choices. */
+            criteria: components["schemas"]["Criterion"][];
+            /** @description "classify" grades one answer; "pairwise" compares two. */
+            kind: string;
+            model?: string;
+            panel?: string[];
+            runner?: string;
+            thinking?: components["schemas"]["ThinkingLevel"];
+            /** @description The judge gives a short reason before each choice. */
+            reasoning: boolean;
         };
         LabelQueueList: {
             queues: components["schemas"]["LabelQueue"][];
@@ -15056,6 +15522,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WriteResult"] | components["schemas"]["NoChange"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    duplicateModel: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header: {
+                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Reason": components["parameters"]["Reason"];
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path: {
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The new model's name. */
+                    to: string;
+                    /** @description The new model's catalog identity, like "acme/large-1". Left out, the source's. */
+                    catalog?: string;
+                    /** @description Vendor name to the new model's id at that vendor. Each vendor must be in the route, and each id not empty. */
+                    vendor_models?: {
+                        [key: string]: string;
+                    };
+                };
+            };
+        };
+        responses: {
+            /** @description The new model and its change; `warnings` holds each id kept and a catalog change to check. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WriteResult"];
                 };
             };
             400: components["responses"]["Invalid"];
@@ -17685,6 +18204,49 @@ export interface operations {
             404: components["responses"]["NotFound"];
         };
     };
+    rotateVendorKey: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header: {
+                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Reason": components["parameters"]["Reason"];
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path: {
+                /** @description The vendor's name. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VendorKeyRequest"];
+            };
+        };
+        responses: {
+            /** @description Stored; on a dry run, nothing was stored. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VendorKeyResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
     listAdapters: {
         parameters: {
             query?: never;
@@ -18223,13 +18785,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The run, with its summary once it has ended. */
+            /** @description The run, with its summary once it has ended, what it tested and each candidate's result. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["EvalRun"];
+                    "application/json": components["schemas"]["EvalRunDetail"];
                 };
             };
             401: components["responses"]["Unauthorized"];
@@ -18603,6 +19165,32 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+        };
+    };
+    getJudge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The judge's name. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The judge's overview. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JudgeOverview"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     getCalibration: {

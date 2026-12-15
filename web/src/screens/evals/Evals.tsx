@@ -9,7 +9,8 @@ import { api } from '../../api/client';
 import { ago, count, dateShort } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { href } from '../../shell/route';
-import { Card, CardHeader, EmptyState, ErrorState, PageHeader, Pill, Status } from '../../ui/kit';
+import { SectionHeader } from '../../shell/SectionHeader';
+import { Card, CardHeader, EmptyState, ErrorState, Pill, Status } from '../../ui/kit';
 import {
   type CalibrationAnswer,
   type EvalRun,
@@ -252,7 +253,7 @@ export function Evals() {
 
   return (
     <div className="ev-page">
-      <PageHeader icon="eval" title="Evals" />
+      <SectionHeader tab="evals" actions={<a className="btn out sm" href={href('drift')}>Verdict drift</a>} />
       <div className="scroll">
         <div className="content ev-content">{body}</div>
       </div>

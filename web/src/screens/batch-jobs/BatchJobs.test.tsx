@@ -9,7 +9,6 @@ import { money, moneyShort, timeOfDay } from '../../lib/format';
 import { PHONE } from '../../lib/usePhone';
 import { shortId } from './batch';
 import { batchData, batchRoutes, T0 } from './fixtures';
-import { nav } from './index';
 
 const NOW = new Date(T0 + 30 * 60_000);
 const data = () => batchData(NOW);
@@ -35,12 +34,11 @@ describe('batch jobs', () => {
     vi.unstubAllGlobals();
   });
 
-  it('the Batch nav entry opens the list', async () => {
-    expect(nav).toEqual([{ path: 'batch', label: 'Batch', icon: 'stack', order: 62 }]);
+  it('the Batch tab of Calls opens the list', async () => {
     const d = data();
-    const { user } = renderWithApp({ routes: batchRoutes(d), hash: '#/spend' });
-    const side = within(await screen.findByRole('navigation', { name: 'Sections' }));
-    await user.click(side.getByRole('link', { name: 'Batch' }));
+    const { user } = renderWithApp({ routes: batchRoutes(d), hash: '#/calls' });
+    const tabs = within(await screen.findByRole('navigation', { name: 'Calls' }));
+    await user.click(tabs.getByRole('link', { name: 'Batch' }));
     expect(window.location.hash).toBe('#/batch');
 
     const running = (await screen.findByText('38 of 100')).closest('tr')!;

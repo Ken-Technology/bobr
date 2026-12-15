@@ -431,7 +431,8 @@ describe('labels', () => {
     expect(tone.getAttribute('href')).toBe('#/labels/tone');
     expect(within(tone.closest('li')!).getByText('3 to label')).toBeTruthy();
     expect(window.location.hash).toBe('#/labels');
-    expect(screen.getByRole('heading', { name: 'Labels' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Evals' })).toBeTruthy();
+    expect(within(screen.getByRole('navigation', { name: 'Evals' })).getByRole('link', { name: 'Labels' }).getAttribute('aria-current')).toBe('page');
   });
 
   it('lists the queues: opens the only queue with items to label', async () => {
@@ -447,11 +448,11 @@ describe('labels', () => {
     expect(window.location.hash).toBe('#/labels');
   });
 
-  it('keeps the sidebar entry', async () => {
+  it('lights Evals in the sidebar', async () => {
     for (const hash of ['#/labels', '#/labels/helpful']) {
       renderWithApp({ routes: labelRoutes(), hash });
       const nav = await screen.findByRole('navigation', { name: 'Sections' });
-      expect(within(nav).getByRole('link', { name: 'Labels' }).getAttribute('aria-current')).toBe('page');
+      expect(within(nav).getByRole('link', { name: 'Evals' }).getAttribute('aria-current')).toBe('page');
       cleanup();
     }
   });

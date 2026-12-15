@@ -10,7 +10,9 @@ import type { components } from '../../api/schema';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { href } from '../../shell/route';
-import { Button, Card, CardHeader, EmptyState, ErrorState, Field, PageHeader, Pill, Segmented } from '../../ui/kit';
+import { SectionHeader, SubTabs } from '../../shell/SectionHeader';
+import { Button, Card, CardHeader, EmptyState, ErrorState, Field, Pill, Segmented } from '../../ui/kit';
+import { KEYS_TABS } from '../keys/Keys';
 import { headerProblem, NAME } from '../registry/registry';
 
 type SkillList = components['schemas']['SkillList'];
@@ -248,7 +250,7 @@ function KeyCard() {
             <Button type="submit" variant="primary" disabled={busy}>{busy ? 'Creating...' : 'Create key'}</Button>
           </div>
           <p className="ag-hint">
-            Revoke a key on <a className="link" href={href('keys')}>Keys</a> when its agent is done.
+            Revoke a key under <a className="link" href={href('keys')}>API keys</a> when its agent is done.
           </p>
         </form>
       )}
@@ -260,7 +262,8 @@ export function Agents() {
   const admin = can(useSession(), 'admin');
   return (
     <div className="ag">
-      <PageHeader icon="bot" title="Agents" />
+      <SectionHeader tab="keys" />
+      <SubTabs label="Keys and agents" value="connect" tabs={KEYS_TABS} />
       <div className="scroll">
         <div className="content ag-stack">
           <McpCard />

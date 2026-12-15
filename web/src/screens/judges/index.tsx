@@ -3,11 +3,9 @@
 
 // The judges screen: #/judges lists every judge with its status and its distance from the bar,
 // #/judges/<name> shows one judge's versions and its newest calibration. It only reads.
-import type { NavEntry, ScreenDef } from '../../shell/screens';
+import type { ScreenDef } from '../../shell/screens';
 import { JudgeList, JudgePage } from './Judges';
 import './judges.css';
-
-export const nav: NavEntry[] = [{ path: 'judges', label: 'Judges', icon: 'scale', order: 27 }];
 
 export const screens: ScreenDef[] = [{
   path: 'judges',

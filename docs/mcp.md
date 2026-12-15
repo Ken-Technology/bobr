@@ -5,7 +5,7 @@ test: demo
 
 bobr serves its admin commands as [Model Context Protocol](https://modelcontextprotocol.io) tools, so a coding agent can change bobr the way a person does with the `bobr` CLI. Each tool is one command of the CLI, built from the same command list, and a tool call makes exactly the admin API request that CLI command makes, with the same key. It passes the same key and role checks and writes the same audit row. This page gives an agent a key of its own, sets up Claude Code, Codex, Cursor, opencode or any HTTP MCP client, and describes the tools.
 
-It serves the CLI's command catalog except the commands that take a key or a secret (`bobr vendor key set`, `bobr tenant-key set` and `bobr secret set`) and the commands the CLI runs itself, such as the ones that import a file or need several requests (`bobr price set`, `bobr price import`, `bobr ledger import` and `bobr batch submit`). `bobr schema` marks each of them with `"mcp": false`. Run those with the CLI.
+It serves the CLI's command catalog except the commands that take a key or a secret (`bobr vendor key set`, `bobr vendor key rotate`, `bobr tenant-key set` and `bobr secret set`) and the commands the CLI runs itself, such as the ones that import a file or need several requests (`bobr price set`, `bobr price import`, `bobr ledger import` and `bobr batch submit`). `bobr schema` marks each of them with `"mcp": false`. Run those with the CLI.
 
 There are two transports:
 
@@ -26,7 +26,7 @@ Key (shown once):
 bobr_...
 ```
 
-A `change` key can do what an agent needs to tune an operation, always with a reason: switch its model, thinking level or vendor order, add and weigh variants, and add overrides. It cannot touch vendors, keys, secrets or the project's settings, and it cannot change a sensitive flag or a capture setting at any level: those writes stay with admins (`core.NeedsAdmin` decides, as for the CLI), and bobr answers them with `forbidden`. A key per agent also keeps the audit trail readable, since each change row names the key that made it, and `bobr key revoke <id>`, with the id from `bobr key list`, or Revoke on the app's Keys screen, ends one agent's access without touching the others ([Revoke an agent's key](#revoke-an-agents-key)). [Roles and the audit trail](concepts/roles-and-the-audit-trail.md) has the whole table.
+A `change` key can do what an agent needs to tune an operation, always with a reason: switch its model, thinking level or vendor order, add and weigh variants, and add overrides. It cannot touch vendors, keys, secrets or the project's settings, and it cannot change a sensitive flag or a capture setting at any level: those writes stay with admins (`core.NeedsAdmin` decides, as for the CLI), and bobr answers them with `forbidden`. A key per agent also keeps the audit trail readable, since each change row names the key that made it, and `bobr key revoke <id>`, with the id from `bobr key list`, or Revoke on the app's API keys (Spend > Keys and agents), ends one agent's access without touching the others ([Revoke an agent's key](#revoke-an-agents-key)). [Roles and the audit trail](concepts/roles-and-the-audit-trail.md) has the whole table.
 
 On the demo, create one and keep it in `AGENT_KEY` instead of on the screen, then check its role:
 
@@ -356,7 +356,7 @@ A change to a capture setting or a sensitive flag through `set` or `op_set` come
 
 ## Revoke an agent's key
 
-When an agent is done, or its key leaks, an admin revokes the key, with `bobr key revoke` or with Revoke on the app's [Keys screen](surfaces/app.md). `bobr key revoke` takes the key's id, which `bobr key list` shows, not its name: `bobr key revoke triage-agent` answers `not_found`, and the key keeps working.
+When an agent is done, or its key leaks, an admin revokes the key, with `bobr key revoke` or with Revoke on the app's [API keys](surfaces/app.md), under Spend > Keys and agents. `bobr key revoke` takes the key's id, which `bobr key list` shows, not its name: `bobr key revoke triage-agent` answers `not_found`, and the key keeps working.
 
 ```sh test
 id=$(bobr key list --json | jq -r '.[] | select(.name == "triage-agent") | .id')
@@ -400,7 +400,7 @@ The trace tools are `traces_list`, `traces_show`, `traces_graph`, `traces_send`,
 
 A tool never reads a file or standard input: a value is taken as given. `apply` takes the registry file's content itself in `file`, not a path to it, and `-` is refused, because on the CLI it means "read standard input".
 
-The commands the CLI runs itself are not tools: `help`, `init`, `serve`, `version`, `mcp`, and the commands that make more than one request, like `bobr price set` and `bobr ledger import`. Nor is a catalog command marked CLI-only, such as one that opens a browser or waits on a terminal: the server neither lists it nor runs it, and a call naming it answers `unknown tool: <name>`, like a name no command makes. Use the CLI for those. `bobr ab verdict` is CLI-only too: it exists for its exit code, and `ab_report` carries the same verdict. The three commands that take a key or a secret, `bobr vendor key set`, `bobr tenant-key set` and `bobr secret set`, are CLI-only: a key typed to an agent would sit in its transcript and its vendor's logs, while the CLI reads it from standard input. `secret_list` and `secret_delete` are tools.
+The commands the CLI runs itself are not tools: `help`, `init`, `serve`, `version`, `mcp`, and the commands that make more than one request, like `bobr price set` and `bobr ledger import`. Nor is a catalog command marked CLI-only, such as one that opens a browser or waits on a terminal: the server neither lists it nor runs it, and a call naming it answers `unknown tool: <name>`, like a name no command makes. Use the CLI for those. `bobr ab verdict` is CLI-only too: it exists for its exit code, and `ab_report` carries the same verdict. The four commands that take a key or a secret, `bobr vendor key set`, `bobr vendor key rotate`, `bobr tenant-key set` and `bobr secret set`, are CLI-only: a key typed to an agent would sit in its transcript and its vendor's logs, while the CLI reads it from standard input. `secret_list` and `secret_delete` are tools.
 
 ## Writes: reason and dry run
 

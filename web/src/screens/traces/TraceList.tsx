@@ -12,7 +12,8 @@ import { count, duration, money, tokens, utcStamp } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { href, navigate } from '../../shell/route';
-import { Button, EmptyState, ErrorState, Icon, PageHeader, Pill, Segmented, Status, Tabs } from '../../ui/kit';
+import { SectionHeader, SubTabs } from '../../shell/SectionHeader';
+import { Button, EmptyState, ErrorState, Icon, Pill, Segmented, Status } from '../../ui/kit';
 import { type ViewList, words } from '../analytics/analytics';
 import '../analytics/analytics.css';
 import { SaveView, ViewsMenu } from '../analytics/ViewsMenu';
@@ -26,7 +27,12 @@ const TABS = [
 ];
 
 export function TracesHeader({ tab, actions }: { tab: string; actions?: ReactNode }) {
-  return <PageHeader icon="hist" title="Traces" tabs={<Tabs value={tab} tabs={TABS} />} actions={actions} />;
+  return (
+    <>
+      <SectionHeader tab="traces" actions={actions} />
+      <SubTabs label="Traces" value={tab} tabs={TABS} />
+    </>
+  );
 }
 
 // useNow is the time a page's range ends: it moves only with key, the address, so a re-render asks nothing new.

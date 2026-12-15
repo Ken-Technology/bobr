@@ -391,6 +391,8 @@ type Candidate struct {
 	Model             string    `json:"model,omitempty"`
 	RecordedRun       string    `json:"recorded_run,omitempty"`
 	RecordedCandidate string    `json:"recorded_candidate,omitempty"`
+	// what it ran, resolved when the run started; nil on older runs
+	Ran *CandidateRan `json:"ran,omitempty"`
 }
 
 // Run kinds, statuses, executors and stop reasons.
@@ -875,6 +877,10 @@ type EvalStore interface {
 	LabelStore
 	CalibrationStore
 	ScoreStore
+	EvalCaseCounter
+	RunCheckReader
+	RunCaseReader
+	JudgeVerdictReader
 }
 
 // DatasetStore holds datasets and their cases. Every write takes an Audit and dryRun (the change

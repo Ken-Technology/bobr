@@ -325,6 +325,19 @@ func Outranked(stored, next core.Offer) bool {
 	return stored.ModelID != "" && linkRank(stored.LinkedBy) > linkRank(next.LinkedBy)
 }
 
+// KeepsPrice reports whether a write of batch b's offer o keeps the price of stored, the stored offer of o's key.
+// An attach-only batch keeps it, except where it prices the offers of its own provider (b.PriceProvider, OpenRouter's
+// own offers): there it writes o's price, marked source listing, when o has one and no catalog file or person linked
+// stored. Another batch keeps it when the stored link outranks o's, or when the stored price is such a listing price
+// and o ranks below a catalog file, so models.dev and OpenRouter do not flip it back and forth.
+func KeepsPrice(b core.SourceBatch, stored, o core.Offer) bool {
+	if b.AttachOnly {
+		writes := b.PriceProvider != "" && o.Provider == b.PriceProvider && !o.Price.IsZero() && linkRank(stored.LinkedBy) < linkRank("file")
+		return !writes
+	}
+	return Outranked(stored, o) || stored.Price.Source == "listing" && linkRank(o.LinkedBy) < linkRank("file")
+}
+
 // offerKey is an offer's subject without its prefix: "<provider>/<provider_model>".
 func offerKey(o core.Offer) string { return o.Provider + "/" + o.ProviderModel }
 
@@ -592,8 +605,14 @@ func (s *PG) ApplyBatch(ctx context.Context, run core.CatalogRun, b core.SourceB
 			offerWrites = append(offerWrites, o)
 			continue
 		case b.AttachOnly:
+			keep, price := KeepsPrice(b, stored, o), o.Price
 			o = attachOffer(stored, o)
+			if !keep {
+				o.Price = price
+				o.Price.Source = "listing"
+			}
 		default:
+			keep := KeepsPrice(b, stored, o)
 			modelID, linkedBy, conflict, err := resolveLink(stored, o)
 			if err != nil {
 				return diff, err
@@ -612,6 +631,9 @@ func (s *PG) ApplyBatch(ctx context.Context, run core.CatalogRun, b core.SourceB
 					o = attachOffer(o, stored)
 				}
 				o.ModelID, o.LinkedBy, o.FirstSeenRun = modelID, linkedBy, stored.FirstSeenRun
+				if keep {
+					o.Price = stored.Price // OpenRouter's listing price, which only a catalog file or a person replaces
+				}
 			}
 		}
 		if diff.Changes, err = diffOffer(diff.Changes, run.ID, stored, o); err != nil {

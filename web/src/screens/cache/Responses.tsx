@@ -8,12 +8,14 @@ import { type ReactNode, useMemo } from 'react';
 import { count, money, percent } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { href, navigate } from '../../shell/route';
-import { Card, CardHeader, EmptyState, ErrorState, PageHeader, Segmented, Tabs } from '../../ui/kit';
+import { SectionHeader, SubTabs } from '../../shell/SectionHeader';
+import { Card, CardHeader, EmptyState, ErrorState, Segmented } from '../../ui/kit';
 import { type CrRow, type CrWindowName, crBytes, crHours, crRow, crRows, crTotals, crWindow, notBuilt, WINDOWS, windowOf } from './data';
 import { Drawer } from './Drawer';
 import type { CacheStats } from './types';
 
-// The two halves of Cache: this screen and the prompt cache's, which heads its page with the same tabs.
+// The two parts of Calls > Cache: this screen and the prompt cache's, which shows the same row
+// under its header.
 export const CACHE_TABS = [
   { value: 'responses', label: 'Responses', href: '#/cache' },
   { value: 'prompt', label: 'Prompt cache', href: '#/prompt-cache' },
@@ -50,13 +52,11 @@ export function Responses({ open, query }: { open?: string; query: URLSearchPara
 
   return (
     <div className="cr">
-      <PageHeader
-        icon="layers"
-        title="Cache"
-        tabs={<Tabs className="hide-phone" value="responses" tabs={tabs} />}
+      <SectionHeader
+        tab="cache"
         actions={<Segmented<CrWindowName> label="Window" value={win} options={WINDOWS} onChange={(w) => navigate(link(w, open))} />}
       />
-      <Tabs className="cr-subtabs" value="responses" tabs={tabs} />
+      <SubTabs label="Cache" value="responses" tabs={tabs} />
       <div className="scroll">
         <div className="content">{body}</div>
       </div>

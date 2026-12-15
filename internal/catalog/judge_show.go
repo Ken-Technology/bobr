@@ -1,0 +1,107 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package catalog
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/url"
+	"strings"
+
+	"github.com/Ken-Technology/bobr/internal/core"
+)
+
+// bobr judge show: what a judge's page leads with - whether its scores count and why, what it judges and the
+// suites that use it. bobr judge status has the numbers.
+
+// judgeOverview is what GET /admin/v1/eval/judges/{name} answers (internal/api's JudgeOverview), as printed.
+type judgeOverview struct {
+	Judge   string `json:"judge"`
+	Version int64  `json:"version"`
+	Trust   struct {
+		Counts    bool     `json:"counts"`
+		Status    string   `json:"status"`
+		Reason    string   `json:"reason"`
+		Labels    int      `json:"labels"`
+		Agreed    int      `json:"agreed"`
+		MinLabels int      `json:"min_labels"`
+		Kappa     *float64 `json:"kappa"`
+		MinKappa  float64  `json:"min_kappa"`
+		LabelsNow int      `json:"labels_now"`
+		ToGo      int      `json:"to_go"`
+	} `json:"trust"`
+	What struct {
+		Rubric        string           `json:"rubric"`
+		RubricVersion int64            `json:"rubric_version"`
+		Criteria      []core.Criterion `json:"criteria"`
+		Model         string           `json:"model"`
+		Panel         []string         `json:"panel"`
+		Runner        string           `json:"runner"`
+		Thinking      string           `json:"thinking"`
+	} `json:"what"`
+	UsedBy []string `json:"used_by"`
+}
+
+func init() {
+	register(Command{
+		Path: []string{"judge", "show"},
+		Summary: "Show whether a judge's scores count and why, what it judges (its rubric's questions and choices, " +
+			"its model) and the suites that use it",
+		Args: []Arg{judgeNameArg},
+		Build: func(v Values) (Request, error) {
+			return Request{Method: "GET", Path: "/admin/v1/eval/judges/" + url.PathEscape(v.String("name"))}, nil
+		},
+		Print: printJudgeShow,
+	})
+}
+
+// printJudgeShow prints whether the judge counts, its labels, what it judges, who uses it and where the numbers are.
+func printJudgeShow(w io.Writer, body []byte) error {
+	var j judgeOverview
+	if err := json.Unmarshal(body, &j); err != nil {
+		return err
+	}
+	var b strings.Builder
+	t, wh := j.Trust, j.What
+	switch {
+	case t.Counts:
+		fmt.Fprintf(&b, "judge %s v%d: counts\n", j.Judge, j.Version)
+	case t.Reason != "":
+		fmt.Fprintf(&b, "judge %s v%d: does not count yet (%s: %s)\n", j.Judge, j.Version, t.Status, t.Reason)
+	default:
+		fmt.Fprintf(&b, "judge %s v%d: does not count yet (%s)\n", j.Judge, j.Version, t.Status)
+	}
+	fmt.Fprintf(&b, "labels: %d of %d held-out labels, %d agreed, %d to go (%d labelled in all)\n",
+		t.Labels, t.MinLabels, t.Agreed, t.ToGo, t.LabelsNow)
+	if t.Kappa != nil {
+		fmt.Fprintf(&b, "agreement: kappa lower bound %.2f, needs %.2f\n", *t.Kappa, t.MinKappa)
+	}
+	on := "model " + wh.Model
+	switch {
+	case len(wh.Panel) > 0:
+		on = "panel " + strings.Join(wh.Panel, ", ")
+	case wh.Runner != "":
+		on = "runner " + wh.Runner
+	}
+	fmt.Fprintf(&b, "judges: rubric %s v%d, %s", wh.Rubric, wh.RubricVersion, on)
+	if wh.Thinking != "" {
+		fmt.Fprintf(&b, ", thinking %s", wh.Thinking)
+	}
+	b.WriteString("\n")
+	for _, c := range wh.Criteria {
+		keys := make([]string, len(c.Choices))
+		for i, ch := range c.Choices {
+			keys[i] = ch.Key
+		}
+		fmt.Fprintf(&b, "  %s: %s (%s)\n", c.Name, c.Question, strings.Join(keys, ", "))
+	}
+	used := "no suite"
+	if len(j.UsedBy) > 0 {
+		used = strings.Join(j.UsedBy, ", ")
+	}
+	fmt.Fprintf(&b, "used by: %s\nnumbers: bobr judge status %s\n", used, j.Judge)
+	_, err := io.WriteString(w, b.String())
+	return err
+}

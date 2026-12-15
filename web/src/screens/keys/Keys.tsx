@@ -11,13 +11,20 @@ import { ago, dateShort, timeOfDay } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { href } from '../../shell/route';
-import { Button, Card, CardHeader, EmptyState, ErrorState, Field, PageHeader, Panel, Pill } from '../../ui/kit';
+import { SectionHeader, SubTabs } from '../../shell/SectionHeader';
+import { Button, Card, CardHeader, EmptyState, ErrorState, Field, Panel, Pill } from '../../ui/kit';
 import { headerProblem } from '../registry/registry';
 import { refusal, useAll } from '../tenants/tenants';
 
 type APIKey = components['schemas']['APIKey'];
 type Change = components['schemas']['Change'];
 type Role4Key = components['schemas']['Role4Key'];
+
+// KEYS_TABS are the parts of Spend > Keys and agents.
+export const KEYS_TABS: { value: 'keys' | 'connect'; label: string; href: string }[] = [
+  { value: 'keys', label: 'API keys', href: href('keys') },
+  { value: 'connect', label: 'Connect an agent', href: href('keys', 'connect') },
+];
 
 // The role pills of the members list in Settings.
 const ROLE_TONE: Record<Role4Key, 'violet' | 'neutral' | 'outline'> = { admin: 'violet', change: 'neutral', read: 'outline', call: 'outline' };
@@ -210,8 +217,8 @@ function KeyList() {
             </Card>
           )}
           <p className="ky-hint">
-            Create a <span className="mono">change</span> key for an agent on <a className="link" href={href('agents')}>Agents</a>, and
-            any other key with <span className="mono">bobr key create</span>.
+            Create a <span className="mono">change</span> key for an agent under <a className="link" href={href('keys', 'connect')}>Connect an agent</a>,
+            and any other key with <span className="mono">bobr key create</span>.
           </p>
         </div>
       </div>
@@ -242,7 +249,8 @@ export function Keys() {
   const admin = can(useSession(), 'admin');
   return (
     <div className="ky">
-      <PageHeader icon="key" title="Keys" />
+      <SectionHeader tab="keys" />
+      <SubTabs label="Keys and agents" value="keys" tabs={KEYS_TABS} />
       {admin ? <KeyList /> : <EmptyState title="Only an admin can see the project's API keys." />}
     </div>
   );

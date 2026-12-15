@@ -11,18 +11,16 @@ import { count, percent } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { usePhone } from '../../lib/usePhone';
 import { navigate } from '../../shell/route';
+import { SectionHeader } from '../../shell/SectionHeader';
 import { FilterBar } from '../../ui/FilterBar';
 import { type Filters, filterHref, filtersFrom } from '../../ui/filter';
-import { Card, EmptyState, ErrorState, PageHeader, Pill, Status, Tabs } from '../../ui/kit';
+import { Card, EmptyState, ErrorState, Pill, Status } from '../../ui/kit';
+import { BatchTabs } from '../batch-jobs/BatchJobs';
 import {
   busyRate, cancelMs, facts, failRate, inFlight, num, sortTargets, span, TARGET_FACETS, type Target, type TargetList, TARGETS_PATH,
   targetName, times,
 } from './targets';
 
-const TABS: { value: 'jobs' | 'targets'; label: string; href: string }[] = [
-  { value: 'jobs', label: 'Jobs', href: '#/batch' },
-  { value: 'targets', label: 'Targets', href: '#/batch-targets' },
-];
 const TURNAROUND = 'Batch: from submit to end. Sync and flex: call latency.';
 const FOOT = 'p50 and p95 are the turnaround from submit to end on the batch lane and the call latency on sync and flex. '
   + 'A target plans with its priors until it has 10 samples.';
@@ -153,7 +151,8 @@ export function BatchTargets({ query }: { query: URLSearchParams }) {
 
   return (
     <div className="bt">
-      <PageHeader icon="stack" title="Batch" tabs={<Tabs value="targets" tabs={TABS} />} />
+      <SectionHeader tab="batch" />
+      <BatchTabs on="targets" />
       <div className="scroll">
         <div className="content">
           <div className="bt-filter">

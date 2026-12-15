@@ -72,12 +72,12 @@ This section lists where the catalog's facts come from, how often each source ru
 | `seed` | A snapshot of models.dev and LiteLLM embedded in the binary at release | yes (models.dev part) | on | only into an empty catalog (`bobr catalog source list` shows `1h`, which the seed does not use) | MIT, kept in [NOTICE](../NOTICE) |
 | `modelsdev` | `https://models.dev/api.json`: identities, families, offers per host, prices with cache, reasoning levels, status | yes | on | 6 h | MIT |
 | `litellm` | `https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json`: deprecation date, successor, limits, cross-checks | no | on | 6 h | MIT (never anything under `litellm/enterprise/`) |
-| `openrouter` | `https://openrouter.ai/api/v1/models`: expiry dates, prices, cross-checks | no | off | 6 h | Their terms: fetched, never shipped |
+| `openrouter` | `https://openrouter.ai/api/v1/models`: expiry dates, the prices of its own offers (provider `openrouter`), cross-checks | no | off | 6 h | Their terms: fetched, never shipped |
 | `vercel` | `https://ai-gateway.vercel.sh/v1/models`: release dates, prices, cross-checks | no | off | 6 h | Their terms: fetched, never shipped |
 | `file` | YAML under `BOBR_CATALOG_DIR`: your own identities and offers (a private vendor, a fine-tune, a negotiated price list) | yes | when added | 6 h | Yours |
 | `vendors` | Each project vendor's list endpoint, with its key, through its lister | no | on | 1 h, per project | - |
 
-OpenRouter and Vercel are off. An admin turns them on per instance after reading their terms, as cross-checks only. A `catalog_source` object in the catalog admin project changes a built-in source (`enabled`, `every_seconds`, at least 60, or a mirror URL in `location`) or adds a `file` source. `bobr catalog source enable <name>` and `bobr catalog source disable <name>` write that object through `PUT /admin/v1/catalog/sources/{name}`, so they work on a built-in source that has no object yet:
+OpenRouter and Vercel are off. An admin turns them on per instance after reading their terms. Vercel is a cross-check only; OpenRouter also prices its own offers (see [Prices and limits kept current](#prices-and-limits-kept-current)). A `catalog_source` object in the catalog admin project changes a built-in source (`enabled`, `every_seconds`, at least 60, or a mirror URL in `location`) or adds a `file` source. `bobr catalog source enable <name>` and `bobr catalog source disable <name>` write that object through `PUT /admin/v1/catalog/sources/{name}`, so they work on a built-in source that has no object yet:
 
 ```sh
 bobr catalog source enable openrouter --reason "cross-check prices, terms read"
@@ -162,6 +162,41 @@ fake-a  swift-2  acme/swift-2  offer       -
 
 A vendor key goes only to that vendor's base URL, the way its calls send it, and no error text holds it. A vendor whose secret is not a header key (another auth mode, a service account), or that is on a platform, is not listed: its secret is never sent as a key. A vendor whose list fails is counted in the run's `failed_vendors`, and its listings stay as they were.
 
+## Upstream rules
+
+This section says what bobr does with each kind of change it finds upstream, and where you set it.
+
+Four kinds of change take a rule:
+
+| Kind | What changed |
+| -- | -- |
+| `price_change` | A vendor's price for a model in use |
+| `new_version` | A vendor lists a newer version of a model in use |
+| `new_model` | A vendor lists a model it did not list before |
+| `limits_change` | A model's context window or max output, or a feature such as tool use |
+
+Each rule is one of:
+
+- `ask`: the change waits in the inbox, and nothing changes until a person applies it.
+- `auto`: bobr applies it as an audited change, and lists it with an undo.
+- `ignore`: bobr does nothing.
+
+The project's rules are `catalog.upstream` in its settings. A vendor's own `upstream` block overrides any of them for changes at that vendor. A kind the vendor leaves unset takes the project's rule, and a kind neither sets is `ask`, in a new project and an old one alike. Retirements and ids a vendor no longer lists have no rule: they always show. A price set by hand always asks, whatever the rule. A change of a feature always asks too, since applying it could change what a saved call does. An automatic rule never moves an operation to another model.
+
+```sh
+bobr set settings --patch '{"catalog": {"upstream": {"price_change": "auto"}}}' --reason "prices follow the vendors"
+bobr set vendor fake-b --patch '{"upstream": {"price_change": "ask"}}' --reason "ask before fake-b's prices change"
+```
+
+Writing either needs `admin`, as every settings and vendor write does.
+
+Which rules the catalog reads today:
+
+- `price_change`: not yet. Prices follow as [Prices and limits kept current](#prices-and-limits-kept-current) says.
+- `limits_change`: not yet. Limits follow the same way.
+- `new_version`: not yet.
+- `new_model`: not yet.
+
 ## Guards
 
 This section says what stops a bad batch before it is written.
@@ -175,7 +210,7 @@ Guards check a shared source's batch before anything is written. Vendor lists ha
 | Price unit | A token price outside 0.001 to 1,000 USD per million, or more than 3x up or down from the value the source last wrote. A price equal to the stored one is no change. Only a price the run writes is checked: a higher-ranked link (a catalog file's) keeps its price. A source's first good run checks the range only, so a price is never measured against the seed's |
 | Disagreement | Two sources differ by more than 25% on the same offer's price |
 
-A disagreement on a price the run does not write, such as LiteLLM's (an attach-only source writes no price) or models.dev's on an offer a catalog file linked, does not stop the run: the stored price stays, and the run opens a `guard` item that says so.
+A disagreement on a price the run does not write, such as LiteLLM's (an attach-only source writes no price), OpenRouter's on an offer a catalog file linked, or models.dev's on an offer a catalog file linked or OpenRouter priced, does not stop the run: the stored price stays, and the run opens a `guard` item that says so.
 
 The notice reads like this:
 
@@ -428,6 +463,8 @@ Models made before the catalog have no source and stay as they are, until they a
 
 Each change is one audited model write (actor `catalog`, actor kind `system`, a reason such as `catalog facts from <source URL>: ...` that names what changed). Later call rows carry the new model version, `bobr price history` shows it and a revert undoes it. A change of an amount sends a `price.changed` notice; a change of limits alone sends none.
 
+**OpenRouter's prices.** With the `openrouter` source on, each run writes OpenRouter's price onto every offer of provider `openrouter` that exists, marked `source: listing` and stamped with where and when it was read (`source_url` is the list's location without its query, `as_of` the run's day), unless a catalog file or a person linked that offer. It never prices an offer of another provider. So only a route entry at a vendor whose `catalog.provider` is `openrouter` follows it: a model that `fake-a` also serves keeps `fake-a`'s price. Once OpenRouter has priced an offer, models.dev no longer changes that offer's price, so the two never flip it back and forth; a catalog file still does. Turning the source off keeps the last price it wrote. The guards check these prices like any price a run writes: the first time, a price more than 25% off the one models.dev stored stops the run with a `guard` item to accept; after that, a move of more than 3x up or down does. Where the source already ran before it wrote prices, its first run that writes them changes every offer it prices, so with many `openrouter` offers that run also trips the churn guard, once.
+
 Two commands bind a model on purpose:
 
 - `bobr model import <name> <lab/model> --tier V[,V]... --reason "..."` creates a model from an identity. Each vendor must list it. Each vendor's id, price and capabilities come from the catalog and its listing.
@@ -540,6 +577,7 @@ This section lists the environment variables and project settings the catalog re
 | `catalog.probe` | unset, which is true | false: a move sends no probe |
 | `catalog.notify` | none: notices are only kept | The channels notices go to, at most 20 |
 | `catalog.eval_monthly_cap_usd` | 0, which means 100 USD a month | The most the project's move evals spend in one UTC calendar month. Two moves at the same moment can each start evals for the room left, so the month can end up to that room over |
+| `catalog.upstream` | unset: every kind is `ask` | The project's [upstream rules](#upstream-rules): `price_change`, `new_version`, `new_model` and `limits_change`, each `ask`, `auto` or `ignore`. A vendor's `upstream` block overrides them for its own changes |
 
 A settings write needs `admin`.
 
@@ -784,6 +822,6 @@ That sync also marks the three ids from step 3 gone (`gone 3`): fake-a has left 
 
 This section says what the catalog's screens show. [web.md](web.md) lists every screen.
 
-- **`#/catalog`** (Catalog, in the sidebar): what changed in the last week, then every identity, searched and filtered by lab, family, provider and status. One identity's page shows its facts, every vendor's offer side by side (USD per 1M tokens), its family's timeline in release order, and the project's models that are it.
+- **`#/catalog`** (Models > Catalog, Identities): what changed in the last week, then every identity, searched and filtered by lab, family, provider and status. One identity's page shows its facts, every vendor's offer side by side (USD per 1M tokens), its family's timeline in release order, and the project's models that are it.
 - **`#/families`**: each family with its catalog family, the model it runs, the follow switch, and what comes next (its newest served member, or why a newer one waits). One family's page (`#/families/<name>`) shows where it stands, the timeline of its moves with the message each sent, and panels to follow, move and revert, each asking for a reason.
 - **`#/review`**: the review queue, open items first, where an admin accepts and an editor rejects, and the retirement map. Every value of an item came from outside bobr, so it is shown as plain text.

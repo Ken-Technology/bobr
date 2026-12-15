@@ -68,7 +68,7 @@ const phaseRowsSQL = `project = $1 AND experiment = $2 AND experiment <> '' AND 
 func callsSQL(ukey, rows, extra string) string {
 	return `
 WITH r AS (
-	SELECT call_id, attempt, variant, model, started_at, status, stream, cost_usd, latency_ms, ttft_ms, cache_status,
+	SELECT call_id, attempt, variant, model, thinking_sent, prompt_name, prompt_version, started_at, status, stream, cost_usd, latency_ms, ttft_ms, cache_status,
 		input_tokens, output_tokens, reasoning_tokens, cache_read_tokens, cache_write_tokens, cache_write_long_tokens,
 		` + ukey + ` AS ukey
 	FROM calls
@@ -224,34 +224,43 @@ func (s *PG) ArmSums(ctx context.Context, project string, q core.SumsQuery) ([]c
 	return out, nil
 }
 
-// ArmModels answers calls per model per arm, as map[variant]map[model]calls, over the rows ArmSums reads. A
-// call's model is the model of its last attempt. It runs in its own read-only transaction under the report
-// statement timeout; running past it answers core.ErrReportTimeout.
-func (s *PG) ArmModels(ctx context.Context, project string, q core.SumsQuery) (map[string]map[string]int64, error) {
+// armSentColumns are the columns ArmSent adds to c: the model, thinking level sent and prompt version of each
+// call's last attempt.
+const armSentColumns = `,
+		(array_agg(model ORDER BY attempt DESC))[1] AS model,
+		(array_agg(thinking_sent ORDER BY attempt DESC))[1] AS thinking_sent,
+		(array_agg(prompt_name ORDER BY attempt DESC))[1] AS prompt_name,
+		(array_agg(prompt_version ORDER BY attempt DESC))[1] AS prompt_version`
+
+// ArmSent answers per arm what its calls sent, as map[variant][]ArmSent, over the rows ArmSums reads: one group
+// per model, thinking level sent, prompt and prompt version of a call's last attempt, most calls first, then by
+// model, thinking level, prompt and version. It runs in its own read-only transaction under the report statement
+// timeout; running past it answers core.ErrReportTimeout. An unknown unit answers core.ErrInvalid before any query.
+func (s *PG) ArmSent(ctx context.Context, project string, q core.SumsQuery) (map[string][]core.ArmSent, error) {
 	ukey, err := unitKey(q)
 	if err != nil {
 		return nil, err
 	}
-	query := phaseCallsSQL(ukey, ",\n\t\t(array_agg(model ORDER BY attempt DESC))[1] AS model") + `
-SELECT variant, model, count(*) FROM c GROUP BY 1, 2`
+	query := phaseCallsSQL(ukey, armSentColumns) + `
+SELECT variant, model, thinking_sent, prompt_name, prompt_version, count(*) FROM c
+GROUP BY 1, 2, 3, 4, 5
+ORDER BY 1, 6 DESC, 2, 3, 4, 5`
 
-	out := map[string]map[string]int64{}
-	err = s.reportRead(ctx, q.Experiment, "arm models", func(tx pgx.Tx) error {
+	out := map[string][]core.ArmSent{}
+	err = s.reportRead(ctx, q.Experiment, "arm sent", func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, query, project, q.Experiment, q.Since, q.Until)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
-			var variant, model string
-			var calls int64
-			if err := rows.Scan(&variant, &model, &calls); err != nil {
+			var variant, thinking string
+			var g core.ArmSent
+			if err := rows.Scan(&variant, &g.Model, &thinking, &g.Prompt, &g.PromptVersion, &g.Calls); err != nil {
 				return err
 			}
-			if out[variant] == nil {
-				out[variant] = map[string]int64{}
-			}
-			out[variant][model] = calls
+			g.Thinking = core.ThinkingLevel(thinking)
+			out[variant] = append(out[variant], g)
 		}
 		return rows.Err()
 	})
@@ -259,6 +268,29 @@ SELECT variant, model, count(*) FROM c GROUP BY 1, 2`
 		return nil, err
 	}
 	return out, nil
+}
+
+// ArmModels answers calls per model per arm, as map[variant]map[model]calls: the sums of ArmSent's groups by
+// model, so the two never disagree. A call's model is the model of its last attempt.
+func (s *PG) ArmModels(ctx context.Context, project string, q core.SumsQuery) (map[string]map[string]int64, error) {
+	sent, err := s.ArmSent(ctx, project, q)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]map[string]int64, len(sent))
+	for variant, groups := range sent {
+		out[variant] = modelCalls(groups)
+	}
+	return out, nil
+}
+
+// modelCalls is the calls per model of an arm's groups.
+func modelCalls(groups []core.ArmSent) map[string]int64 {
+	m := make(map[string]int64, len(groups))
+	for _, g := range groups {
+		m[g.Model] += g.Calls
+	}
+	return m
 }
 
 // latencySampleCalls is the call budget per arm of LatencySample, so a few units with many calls each (unit

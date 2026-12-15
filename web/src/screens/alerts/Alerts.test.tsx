@@ -154,9 +154,13 @@ describe('alerts table', () => {
     expect(empty.textContent).toContain("bobr set alert NAME --spec '{...}'");
     expect(empty.textContent).toContain('MCP tool');
     expect(empty.textContent).toContain('bobr list alert');
-    expect(screen.getByRole('heading', { name: 'Alerts' })).toBeTruthy();
-    const nav = within(screen.getByRole('navigation', { name: 'Sections' }));
-    expect(nav.getByRole('link', { name: 'Alerts' }).getAttribute('aria-current')).toBe('page');
+    expect(screen.getByRole('heading', { name: 'Settings' })).toBeTruthy();
+    const side = within(screen.getByRole('navigation', { name: 'Sections' }).closest('aside')!);
+    expect(side.getByRole('link', { name: 'Settings' }).getAttribute('aria-current')).toBe('page');
+    expect(within(screen.getByRole('navigation', { name: 'Settings' })).getByRole('link', { name: 'Notifications' }).getAttribute('aria-current')).toBe('page');
+    const parts = within(screen.getByRole('navigation', { name: 'Notifications' }));
+    expect(parts.getByRole('link', { name: 'Alert rules' }).getAttribute('aria-current')).toBe('page');
+    expect(parts.getByRole('link', { name: 'Channels' }).getAttribute('href')).toBe('#/channels');
   });
 
   it('an alert whose states is null shows no data', async () => {

@@ -468,7 +468,7 @@ var (
 	evMeta  = CaseMeta{Tenant: "t", Entity: "e", Unit: "u", CallID: "c1", SourceCase: "case-0"}
 	evLabel = CaseLabel{Labeler: "ana@example.com", Choices: map[string]string{"helpful": "yes"}, Codes: []string{"invented_fact"}, At: t0}
 	evCand  = Candidate{Kind: CandidateSettings, Raw: "model:small-2", Variant: "concise", Override: &sett, File: "f.yaml", Operation: "support.reply",
-		Runner: "claude", Model: "haiku", RecordedRun: "run-1", RecordedCandidate: "stable"}
+		Runner: "claude", Model: "haiku", RecordedRun: "run-1", RecordedCandidate: "stable", Ran: &evRan}
 	evCalls    = RunCalls{Since: t0, Until: t1, Share: 0.5}
 	evRunJudge = RunJudge{Version: 3, Spec: evJudgeV, Rubric: evRubricV, RubricVersion: 2, ModelVersions: map[string]int64{"judge-1": 4}}
 	evSpecsV   = RunSpecs{Suite: &evSuiteV, Judges: map[string]RunJudge{"helpful": evRunJudge}}
@@ -536,7 +536,7 @@ var evContractCases = []contractCase{
 	{name: "CaseLabel", value: evLabel, keys: "labeler choices codes at", always: "labeler choices at"},
 	{name: "CaseCounts", value: CaseCounts{Added: 1, Changed: 2, Unchanged: 3, Removed: 4}, keys: "added changed unchanged removed", always: "added changed unchanged"},
 	{name: "Candidate", value: evCand,
-		keys: "kind raw variant override file operation runner model recorded_run recorded_candidate", always: "kind raw"},
+		keys: "kind raw variant override file operation runner model recorded_run recorded_candidate ran", always: "kind raw"},
 	{name: "StartRun",
 		value: StartRun{Kind: RunKindRun, Suite: "support-quality", Dataset: "support-gold", Judge: "helpful", Candidates: []string{"stable"}, Baseline: "stable",
 			Split: SplitHoldout, Repeats: 2, CapUSD: 1, Sample: 10, Seed: 3, Precision: 0.05, Fresh: true, Executor: ExecutorClient,

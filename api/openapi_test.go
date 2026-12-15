@@ -34,6 +34,7 @@ var routes = []struct{ method, path, role string }{
 	{"DELETE", "/admin/v1/objects/{kind}/{name}", "change"},
 	{"PATCH", "/admin/v1/objects/{kind}/{name}", "change"},
 	{"POST", "/admin/v1/objects/{kind}/{name}/revert", "change"},
+	{"POST", "/admin/v1/models/{name}/duplicate", "change"},
 	{"GET", "/admin/v1/changes", "read"},
 	{"POST", "/admin/v1/changes/{id}/revert", "change"},
 	{"PATCH", "/admin/v1/changes/{id}/origin", "admin"},
@@ -167,6 +168,7 @@ var routes = []struct{ method, path, role string }{
 	{"POST", "/admin/v1/eval/import", "change"},
 	{"POST", "/admin/v1/eval/labels/import", "admin"},
 	{"POST", "/admin/v1/eval/import/langfuse", "admin"},
+	{"GET", "/admin/v1/eval/judges/{name}", "read"},
 	{"GET", "/admin/v1/eval/judges/{name}/calibration", "read"},
 	{"POST", "/admin/v1/eval/judges/{name}/calibrate", "change"},
 	{"GET", "/admin/v1/eval/labels", "read"},
@@ -235,6 +237,7 @@ var routes = []struct{ method, path, role string }{
 	{"POST", "/v1/images/edits", "call"},
 	{"GET", "/admin/v1/calls/{id}/verdicts", "read"},
 	{"POST", "/admin/v1/vendors/{name}/test", "admin"},
+	{"POST", "/admin/v1/vendors/{name}/key", "admin"},
 	{"GET", "/admin/v1/adapters", "read"},
 	{"GET", "/admin/v1/presets", "read"},
 	{"GET", "/admin/v1/verdicts/drift", "read"},
@@ -401,6 +404,8 @@ var coreSchemas = map[string]any{
 	"CaseCounts": core.CaseCounts{}, "Candidate": core.Candidate{}, "StartRun": core.StartRun{}, "RunCalls": core.RunCalls{},
 	"EvalRun": core.EvalRun{}, "RunSpecs": core.RunSpecs{}, "RunJudge": core.RunJudge{}, "EvalResult": core.EvalResult{},
 	"Score": core.Score{}, "RunSummary": core.RunSummary{}, "CandidateSummary": core.CandidateSummary{},
+	"CandidateRan": core.CandidateRan{}, "RunVerdict": core.RunVerdict{}, "VerdictReason": core.VerdictReason{},
+	"RunTested": core.RunTested{}, "RunCheck": core.RunCheck{}, "RunSide": core.RunSide{},
 	"PairedDiff": core.PairedDiff{}, "Flip": core.Flip{}, "PairwiseSummary": core.PairwiseSummary{}, "Funnel": core.Funnel{},
 	"GateDecision": core.GateDecision{}, "LabelItem": core.LabelItem{}, "LabelQueue": core.LabelQueue{},
 	"LabelTask": core.LabelTask{}, "Calibration": core.Calibration{}, "CalibrationMetrics": core.CalibrationMetrics{},
@@ -415,6 +420,7 @@ var coreSchemas = map[string]any{
 	"ScoreDetail": core.ScoreDetail{}, "ScoreGroup": core.ScoreGroup{},
 	"Verdict": core.Verdict{}, "AlertDelivery": core.AlertDelivery{}, "ReportAlert": core.ReportAlert{},
 	"ReplaySummary": core.ReplaySummary{}, "Report": core.Report{}, "ReportPoint": core.ReportPoint{},
+	"ExperimentResult": core.ExperimentResult{}, "ArmSent": core.ArmSent{},
 	"ExperimentSummary": core.ExperimentSummary{}, "ExperimentDetail": core.ExperimentDetail{},
 	"PlanCounts": core.PlanCounts{}, "Plan": core.Plan{},
 	"ABArchiveImportResult": core.ABArchiveResult{}, "ABArchiveRowCounts": core.ABArchiveRowCounts{},
@@ -426,6 +432,7 @@ var coreSchemas = map[string]any{
 	"VendorCatalog":     core.VendorCatalog{},
 	"IDTemplate":        core.IDTemplate{},
 	"CatalogSettings":   core.CatalogSettings{},
+	"UpstreamRules":     core.UpstreamRules{},
 	"CatalogModel":      core.CatalogModel{},
 	"Offer":             core.Offer{},
 	"CatalogFamily":     core.CatalogFamily{},
@@ -747,11 +754,13 @@ func TestOpenAPIRouteHeaders(t *testing.T) {
 		"DELETE /admin/v1/objects/{kind}/{name}":      {core.HeaderReason, core.HeaderOnBehalf},
 		"PATCH /admin/v1/objects/{kind}/{name}":       {core.HeaderReason, core.HeaderOnBehalf},
 		"POST /admin/v1/objects/{kind}/{name}/revert": {core.HeaderReason, core.HeaderOnBehalf},
+		"POST /admin/v1/models/{name}/duplicate":      {core.HeaderReason, core.HeaderOnBehalf},
 		"POST /admin/v1/changes/{id}/revert":          {core.HeaderReason, core.HeaderOnBehalf},
 		"POST /admin/v1/apply":                        {core.HeaderReason, core.HeaderOnBehalf},
 		"POST /admin/v1/keys":                         {core.HeaderReason, core.HeaderOnBehalf},
 		"DELETE /admin/v1/keys/{id}":                  {core.HeaderReason, core.HeaderOnBehalf},
 		"PUT /admin/v1/secrets/{name}":                {core.HeaderReason, core.HeaderOnBehalf},
+		"POST /admin/v1/vendors/{name}/key":           {core.HeaderReason, core.HeaderOnBehalf},
 	}
 	// A call route is one whose success answer carries X-Bobr-Call-Id: it reads X-Bobr-Attempts, and each of its
 	// answers that carries the call id lists both attempts headers, but a 499, which nobody reads. A call route
@@ -846,7 +855,8 @@ func TestOpenAPIDryRun(t *testing.T) {
 			}
 		}
 	}
-	// Object put, patch, delete and revert, change revert, apply, key create and revoke, secret put and delete.
+	// Object put, patch, delete and revert, model duplicate, change revert, apply, key create and revoke, secret put
+	// and delete, and the vendor key rotate.
 	// The catalog's: sync, the source write, import, review accept and reject, family move and revert.
 	// The cache's: purge and calibrate.
 	// The budgets': recount, capacity reset, hold release, bills import.
@@ -856,8 +866,8 @@ func TestOpenAPIDryRun(t *testing.T) {
 	// The batch workstream's: chunk repoll.
 	// The evals': dataset put and delete, cases put and delete, cases from calls, dataset revert.
 	// The observability workstream's: the trace delete, cases from traces.
-	if audited != 49 {
-		t.Errorf("%d routes take %s, want 49", audited, core.HeaderReason)
+	if audited != 51 {
+		t.Errorf("%d routes take %s, want 51", audited, core.HeaderReason)
 	}
 	for _, key := range []string{"POST /admin/v1/projects", "POST /v1/ledger/calls", "POST /admin/v1/ledger/import",
 		"POST /admin/v1/budgets/{name}/recount"} {

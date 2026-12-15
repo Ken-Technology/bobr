@@ -7,7 +7,7 @@ import type { UserEvent } from '@testing-library/user-event';
 import { EditorView } from '@codemirror/view';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
-import { navEntries } from '../../shell/screens';
+import { sectionOf } from '../../shell/sections';
 import { renderWithApp } from '../../test/render';
 import { TemplateEditor } from './ChatRows';
 import { editorFixtures } from './fixtures';
@@ -84,10 +84,10 @@ describe('prompt editor', () => {
     expect((await editorOf('Template')).state.doc.toString()).toBe(V2);
     expect(variableNames()).toEqual(['product', 'customer_name']);
     expect(screen.getByText('draft of v2')).toBeTruthy();
-    // It highlights Prompts and adds no line of its own.
+    // It lights Operations > Prompts and is not a tab of its own.
     const nav = screen.getByRole('navigation', { name: 'Sections' });
-    expect(within(nav).getByRole('link', { name: 'Prompts' }).getAttribute('aria-current')).toBe('page');
-    expect(navEntries.some((e) => e.path === 'prompt-edit')).toBe(false);
+    expect(within(nav).getByRole('link', { name: 'Operations' }).getAttribute('aria-current')).toBe('page');
+    expect(sectionOf('prompt-edit')).toBeUndefined();
     expect(screen.queryByRole('list', { name: 'Warnings' })).toBeNull();
   });
 

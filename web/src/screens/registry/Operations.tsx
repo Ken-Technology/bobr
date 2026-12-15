@@ -6,9 +6,10 @@ import { useState } from 'react';
 import type { OperationSpec } from '../../api/types';
 import { can, useSession } from '../../session/session';
 import { href, navigate } from '../../shell/route';
+import { SectionHeader } from '../../shell/SectionHeader';
 import { FilterBar } from '../../ui/FilterBar';
 import { type Facet, filterHref, type Filters, filtersFrom } from '../../ui/filter';
-import { Button, Card, CardHeader, EmptyState, ErrorState, Icon, IconButton, PageHeader, Pill } from '../../ui/kit';
+import { Button, Card, CardHeader, EmptyState, ErrorState, Icon, IconButton, Pill } from '../../ui/kit';
 import { byName, editRole, modelsRun, type OpView, opView, type Registry } from './registry';
 import { FROM_LABEL } from './Settings';
 import { type EditTarget, SpecEditor } from './SpecEditor';
@@ -137,9 +138,8 @@ export function OperationList({ r, query }: { r: Registry; query: URLSearchParam
   }
   return (
     <>
-      <PageHeader
-        icon="ops"
-        title="Operations"
+      <SectionHeader
+        tab="operations"
         actions={can(session, editRole('operation')) && (
           <Button size="sm" onClick={() => setEdit({ kind: 'operation' })}>New operation</Button>
         )}

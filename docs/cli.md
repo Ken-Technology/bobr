@@ -490,6 +490,8 @@ bobr model lane add small-1 --vendor fake-a --lane batch --tier 0 --price-input 
 bobr model lane remove small-1 --vendor fake-a --lane batch --reason "no batch for small-1"
 ```
 
+`bobr model duplicate MODEL --to NEW` adds NEW as a copy of MODEL: its route, limits, prices and capabilities, without its aliases. `--catalog` sets NEW's catalog identity, and `--vendor-model vendor=id`, repeated for each vendor, its id at that vendor; an entry whose id was MODEL's own name gets NEW, and any other keeps its id with a warning. It needs role `change`, takes `--reason`, `--on-behalf-of` and `--dry-run`, and is the MCP tool `model_duplicate`. NEW must not exist: an existing name is refused 409 `conflict`, exit 5. [Duplicate a model](concepts/models-vendors-and-routes.md#duplicate-a-model) has the details.
+
 A vendor's `batch` block, an operation's `flex` setting and the project's `batch` settings go through `get` and `set`, like any registry field: for example `bobr set vendor fake-a --patch '{"batch": {"max_active": 10, "expected_minutes": 60}}' --reason "fake-a takes batches"`.
 
 ## Realtime operations
@@ -524,7 +526,7 @@ An experiment is created as a draft with the generic `bobr set experiment <name>
 | `bobr ab conclude <name>` | `--ship V`, required | ship V at 100 and every other variant at 0; the experiment cannot start again |
 | `bobr ab list` | `--op`, `--state` | the experiments with their current phase and the summary of their newest stored report; the phase reads `2 (report 1)` when that report is of an earlier phase |
 | `bobr ab show <name>` | | one experiment with every phase and its events |
-| `bobr ab report <name>` | `--phase N`, `--fresh` | the report of a phase: the newest stored one, or with `--fresh` one computed now |
+| `bobr ab report <name>` | `--phase N`, `--fresh` | the report of a phase, led by its result in one sentence and what each arm sent: the newest stored one, or with `--fresh` one computed now |
 | `bobr ab verdict <name>` | `--phase N` | CLI-only: the verdict as JSON, with the exit codes below |
 | `bobr ab history <name>` | `--metric M`, required; `--phase N` | one metric's hourly values over a phase |
 | `bobr ab plan` | `--op O --metric M --mde 0.05`, required; `--alpha` (default 0.05), `--power` (default 0.8), `--share` (default 1), `--since` (default 14d), `--variant` (default every variant), `--unit` (default unit) | the units per arm and the days a 50/50 test needs, from the operation's ledger |
