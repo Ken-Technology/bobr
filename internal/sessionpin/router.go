@@ -11,6 +11,7 @@ import (
 	"encoding/hex"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -62,6 +63,11 @@ func New(inner core.Router, clock core.Clock) *Router {
 // its last use (LongTTL when the call asked for a cache entry of more than 5 minutes). A sensitive call (the
 // operation's flag, or a zdr requirement) is pinned as any other, but gets no session prompt-cache key.
 //
+// A pin outlives its entry being left out of one call for that call alone: a route filter left it out
+// (RouteHints.LeftOut, such as max_input_tokens), or the bucket of its rate limit at entry refused the try
+// (VendorError.EntryRate). The call is served elsewhere with the pin kept and no entry pinned for it, and the
+// next call tries the pinned entry first again.
+//
 // tenancy: on a route with a tenant-key entry, an operator entry is never pinned and a pin on one is
 // dropped. The operator's key serves such a call only when the tenant's key failed in that call (fallback
 // mode), so the next call of the session tries the tenant's key first again.
@@ -85,12 +91,17 @@ func (r *Router) Do(ctx context.Context, snap *core.Snapshot, res *core.Resolved
 	var orig []int // the original tier of each tier of the route the inner router gets; nil means the same
 	keyed := onTenantKey(res.Model.Route)
 	had, pinned := r.lookup(pinKey)
+	var kept atomic.Bool // the pinned entry was left out of this call alone: the pin stays, and nothing is pinned
 	if pinned {
 		i, j := findVendor(res.Model.Route, had)
-		if i < 0 || (keyed && had.cred == "") {
+		switch {
+		case keyed && had.cred == "", i < 0 && !leftOut(h.LeftOut, had):
 			r.drop(pinKey, had) // the entry left the route, or is the operator's on a route with the tenant's key
 			pinned = false
-		} else {
+		case i < 0:
+			kept.Store(true) // a route filter left the entry out of this call alone
+			pinned = false
+		default:
 			cp := *res
 			cp.Model.Route, orig = pinRoute(res.Model.Route, i, j)
 			run = &cp
@@ -104,14 +115,18 @@ func (r *Router) Do(ctx context.Context, snap *core.Snapshot, res *core.Resolved
 		if t := att.Target.Tier; orig != nil && t >= 0 && t < len(orig) {
 			att.Target.Tier = orig[t]
 		}
+		onPinned := pinned && att.Target.Vendor == had.vendor && att.Target.Route.Credential == had.cred
 		switch {
+		case att.Err != nil && onPinned && att.Err.EntryRate:
+			kept.Store(true) // the call's bucket was full there, not the entry: it takes the session's next call
 		case att.Err != nil:
 			// A canceled attempt says the caller gave up, not that the vendor failed.
 			// Nor does an attempt the route's reserve skipped or cut: the caller's deadline ended it.
-			if pinned && att.Err.Kind != core.ErrCanceled && !att.Err.Reserve && att.Target.Vendor == had.vendor &&
-				att.Target.Route.Credential == had.cred {
+			if onPinned && att.Err.Kind != core.ErrCanceled && !att.Err.Reserve {
 				r.drop(pinKey, had)
 			}
+		case kept.Load():
+			// The pinned entry was left out of this call alone: the entry that served it is not pinned.
 		case keyed && att.Target.Route.Credential == "":
 			// The operator's key served after the tenant's failed: no pin, so the next call tries the tenant's.
 		default:
@@ -246,6 +261,11 @@ func findVendor(route []core.Tier, p pin) (i, j int) {
 		}
 	}
 	return -1, -1
+}
+
+// leftOut reports whether p's entry, its vendor on its credential, is one of out.
+func leftOut(out []core.RouteVendor, p pin) bool {
+	return slices.ContainsFunc(out, func(rv core.RouteVendor) bool { return rv.Vendor == p.vendor && rv.Credential == p.cred })
 }
 
 // onTenantKey reports whether route has an entry on a tenant key.
