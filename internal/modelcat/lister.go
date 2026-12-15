@@ -24,7 +24,7 @@ func registerLister(name string, f func(s *Service) core.Lister) {
 	listers[name] = f
 }
 
-// listerName is the lister a bound vendor uses: its catalog.list when set ("off" means none), else its adapter.
+// listerName is the lister a listed vendor uses: its catalog.list when set ("off" means none), else its adapter.
 func listerName(spec core.VendorSpec) string {
 	if spec.Catalog != nil && spec.Catalog.List != "" {
 		return spec.Catalog.List
@@ -36,6 +36,22 @@ func listerName(spec core.VendorSpec) string {
 func vendorTarget(project, vendor string, spec core.VendorSpec) core.Target {
 	return core.Target{Project: project, Vendor: vendor, Adapter: spec.Adapter, BaseURL: spec.BaseURL,
 		KeyHeader: spec.KeyHeader, Headers: spec.Headers, VendorSpec: spec}
+}
+
+// ListsVendor reports whether the vendors source lists a vendor with this spec. A vendor with a catalog block is
+// listed unless its catalog.list is off, by that lister or its adapter's. A vendor with none is listed when it is
+// on the openai adapter, whose GET <base_url>/models gives its ids, its key goes in a header and it is on no
+// platform: another adapter opts in with catalog.list openai.
+func ListsVendor(spec core.VendorSpec) bool {
+	if spec.Catalog != nil {
+		return spec.Catalog.List != "off"
+	}
+	return spec.Adapter == "openai" && (spec.Auth == "" || spec.Auth == core.AuthHeader) && spec.Platform == ""
+}
+
+// VendorStateName is the catalog_source_state row of one vendor's own list: vendors:<project>/<vendor>.
+func VendorStateName(project, vendor string) string {
+	return "vendors:" + project + "/" + vendor
 }
 
 // target is what a lister needs to reach one vendor of the snapshot: its address, headers and key. The key is
@@ -73,7 +89,7 @@ func init() {
 	}})
 }
 
-// vendorsSource lists what each vendor of one project that is bound to the catalog serves today.
+// vendorsSource lists what each vendor of one project that ListsVendor names serves today.
 type vendorsSource struct {
 	s       *Service
 	name    string
@@ -82,7 +98,7 @@ type vendorsSource struct {
 
 func (v *vendorsSource) Name() string { return v.name }
 
-// Fetch lists every bound vendor whose list is not off, one after another, each with its own 20-second limit.
+// Fetch lists every vendor ListsVendor names, one after another, each with its own 20-second limit.
 // A vendor whose list fails, or whose lister is not registered, goes into Failed with the error.
 func (v *vendorsSource) Fetch(ctx context.Context, _ core.SourceState) (core.SourceBatch, error) {
 	s := v.s
@@ -96,7 +112,7 @@ func (v *vendorsSource) Fetch(ctx context.Context, _ core.SourceState) (core.Sou
 	b := core.SourceBatch{Listed: map[string][]core.ListedModel{}, Failed: map[string]string{}, URL: "vendors:" + v.project}
 	var names []string
 	for name, spec := range snap.Vendors {
-		if spec.Catalog != nil && spec.Catalog.List != "off" {
+		if ListsVendor(spec) {
 			names = append(names, name)
 		}
 	}

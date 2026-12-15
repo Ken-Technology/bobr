@@ -59,6 +59,15 @@ func (a *API) catalogSources(w http.ResponseWriter, r *http.Request) {
 		a.writeStoreError(w, FormatAdmin, err)
 		return
 	}
+	for i := range sources {
+		if sources[i].Kind != "vendors" {
+			continue
+		}
+		if sources[i].Vendors, err = cat.VendorStates(r.Context(), principal(r).Project); err != nil {
+			a.writeStoreError(w, FormatAdmin, err)
+			return
+		}
+	}
 	writeJSON(w, http.StatusOK, struct {
 		Sources []modelcat.SourceInfo `json:"sources"`
 	}{sources})

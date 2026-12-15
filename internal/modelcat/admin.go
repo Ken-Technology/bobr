@@ -7,9 +7,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/url"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 )
@@ -174,16 +176,17 @@ func stateName(name string, spec core.CatalogSourceSpec, project string) string 
 
 // SourceInfo is one source, its settings and its fetch state.
 type SourceInfo struct {
-	Name         string           `json:"name"`
-	Kind         string           `json:"kind"`
-	Location     string           `json:"location"`
-	Enabled      bool             `json:"enabled"`
-	EverySeconds int              `json:"every_seconds"`
-	BuiltIn      bool             `json:"built_in"`
-	Version      int64            `json:"version"` // the catalog_source object's version; 0 with no object
-	State        core.SourceState `json:"state"`
-	LastStatus   string           `json:"last_status"` // the status of its last run (State.LastRun); "" when it never ran
-	Skipped      string           `json:"skipped"`     // "" when it runs; else offline, disabled or not built yet
+	Name         string            `json:"name"`
+	Kind         string            `json:"kind"`
+	Location     string            `json:"location"`
+	Enabled      bool              `json:"enabled"`
+	EverySeconds int               `json:"every_seconds"`
+	BuiltIn      bool              `json:"built_in"`
+	Version      int64             `json:"version"` // the catalog_source object's version; 0 with no object
+	State        core.SourceState  `json:"state"`
+	LastStatus   string            `json:"last_status"`       // the status of its last run (State.LastRun); "" when it never ran
+	Skipped      string            `json:"skipped"`           // "" when it runs; else offline, disabled or not built yet
+	Vendors      []VendorListState `json:"vendors,omitempty"` // the vendors source in GET /admin/v1/catalog/sources only: VendorStates
 }
 
 // Sources lists the built-in sources, then the catalog admin project's other sources by name, each with its
@@ -229,6 +232,55 @@ func (s *Service) Sources(ctx context.Context, project string) ([]SourceInfo, er
 		}
 		out = append(out, SourceInfo{Name: name, Kind: spec.Kind, Location: location, Enabled: *spec.Enabled,
 			EverySeconds: spec.EverySeconds, BuiltIn: builtIn, Version: version, State: st, LastStatus: last, Skipped: s.skipReason(spec)})
+	}
+	return out, nil
+}
+
+// VendorListState is how one vendor's own model list went.
+type VendorListState struct {
+	Vendor    string    `json:"vendor"`
+	LastRun   time.Time `json:"last_run,omitzero"`   // when its list was last tried: that run's start
+	LastOKAt  time.Time `json:"last_ok_at,omitzero"` // when it last listed
+	Failures  int       `json:"failures"`            // failed lists in a row
+	LastError string    `json:"last_error"`          // empty when its last list was good
+	Listed    int       `json:"listed"`              // its listings not gone
+}
+
+// VendorStates is each vendor of project that the vendors source lists, by name, with its own state.
+func (s *Service) VendorStates(ctx context.Context, project string) ([]VendorListState, error) {
+	snap, err := s.registry.Snapshot(project)
+	if err != nil {
+		return nil, err
+	}
+	out := []VendorListState{}
+	for _, name := range slices.Sorted(maps.Keys(snap.Vendors)) {
+		if !ListsVendor(snap.Vendors[name]) {
+			continue
+		}
+		st, err := s.store.GetSourceState(ctx, VendorStateName(project, name))
+		if err != nil {
+			return nil, err
+		}
+		v := VendorListState{Vendor: name, LastOKAt: st.LastOKAt, Failures: st.Failures, LastError: st.LastError}
+		if st.LastRun > 0 {
+			run, err := s.store.GetRun(ctx, st.LastRun)
+			switch {
+			case err == nil:
+				v.LastRun = run.StartedAt
+			case !errors.Is(err, core.ErrNotFound):
+				return nil, err
+			}
+		}
+		listings, err := s.store.ListListings(ctx, project, name)
+		if err != nil {
+			return nil, err
+		}
+		for _, l := range listings {
+			if l.GoneSince.IsZero() {
+				v.Listed++
+			}
+		}
+		out = append(out, v)
 	}
 	return out, nil
 }
