@@ -1,0 +1,127 @@
+---
+test: none
+---
+
+# Upstream changes
+
+This page is for the operator who wants bobr to keep up with what vendors and the catalog change: new prices, newer versions, new models, new limits and retirements. It says where bobr reads them, what it does with each kind, how to set that per project and per vendor, and the commands and MCP tools that show it.
+
+## Sources and their status
+
+This section lists where bobr finds upstream changes and how to see that each source works.
+
+| Source | What it can tell |
+| -- | -- |
+| Each vendor's own model list | The ids it serves: a new id, an id that is gone. Ids only |
+| models.dev, LiteLLM | Prices, limits, features and retire dates per model and vendor |
+| OpenRouter (off unless an admin turns it on) | The prices of its own offers, and expiry dates |
+| Vercel (off unless an admin turns it on) | Release dates and prices, as a cross-check only |
+| A catalog file | Your own models, offers and prices |
+
+bobr lists the models of every vendor on the `openai` adapter whose key goes in a header, and of each vendor bound to the catalog. A vendor on another adapter opts in with `{"catalog": {"list": "openai"}}`, and `{"catalog": {"list": "off"}}` turns any vendor's list off. [The model catalog](catalog.md#sources) says what each source gives and how often it runs.
+
+`bobr catalog source list` shows each source, how its last run ended and when. Each listed vendor keeps its own status: `bobr catalog source list --json` shows it under the `vendors` source, as `vendors: [{"vendor", "last_run", "last_ok_at", "failures", "last_error", "listed"}]`.
+
+**Check now.** `bobr catalog sync --source vendors` lists every vendor of the project at once; `bobr catalog sync` runs every source that is on. A source runs at most once a minute: a sync sooner answers `limited`.
+
+## Rules
+
+This section says what bobr does with each kind of change, and where you set it.
+
+Each kind takes one rule: `ask` (the change waits in the inbox, and nothing changes until a person acts), `auto` (bobr applies it as an audited change and lists it with an undo), or `ignore` (bobr does nothing). A kind no one set is `ask`, in a new project and an old one alike.
+
+| Kind | What changed | What `auto` does |
+| -- | -- | -- |
+| `price_change` | A vendor's price for a model you send there | Writes the new price for that vendor's route entry only; what calls at other vendors bill stays |
+| `new_version` | A vendor lists a newer version of a model you use | Not read yet: the rule is stored, and nothing applies it |
+| `new_model` | A vendor lists an id it did not list before | Adds a model for the id, built from the catalog, as `bobr vendor add-models` without `--from` does |
+| `limits_change` | A model's context window or max output | Not read yet: limits follow on their own, as [Prices and limits kept current](catalog.md#prices-and-limits-kept-current) says |
+
+`ignore` on `price_change` leaves the price as it is; on `new_model` it keeps the vendor's new ids out of the inbox.
+
+Some things hold whatever the rule:
+
+- A price set by hand always asks, even under `ignore`: when the catalog's price for it moves, the change waits in the inbox.
+- An automatic rule never moves an operation to another model. It writes a price or adds a model, and every operation keeps its model.
+- Retirements and ids a vendor no longer lists have no rule: they always show.
+- The first list bobr reads from a vendor opens no `new_model` item, so turning a vendor on floods nothing. For a gateway vendor, which lists hundreds of ids, set `new_model` to `ignore` for that vendor.
+
+The project's rules are `catalog.upstream` in its settings. A vendor's own `upstream` overrides any kind for changes at that vendor; a kind it leaves out takes the project's rule:
+
+```sh
+bobr upstream set price_change auto
+bobr upstream set new_model ignore --vendor fake-b
+bobr upstream rules
+```
+
+```text
+SCOPE          PRICE_CHANGE  NEW_VERSION  NEW_MODEL  LIMITS_CHANGE
+project        auto          ask          ask        ask
+vendor fake-b  -             -            ignore     -
+```
+
+A `-` takes the project's rule. `default` removes a setting: `bobr upstream set new_model default --vendor fake-b` gives `fake-b` the project's rule for new models again, and `bobr upstream set price_change default` makes the project ask again. A kind or rule other than these is refused before anything is sent.
+
+Each `upstream set` is one audited merge patch of the settings object or the vendor, so it needs `admin`, takes `--reason` (by default the command line), `--on-behalf-of` and `--dry-run`, and shows in the change history. [Upstream rules](catalog.md#upstream-rules) lists which rules the catalog reads today.
+
+## Each model's state
+
+This section says how to see which models are behind.
+
+`bobr upstream models` gives each model one state, the first that holds: `retiring` (with its retire date), `newer_version` (a vendor lists a newer version: its id), `price_changed` (a price change waits in the inbox), or `up_to_date`. PRICE says how the price billed for calls at the model's first route entry is kept: `follows` a vendor (the catalog's price, or the price the vendor's list gives), `not confirmed at` a vendor (copied from another model until a catalog lists one), `set by hand`, or `-` (none).
+
+```text
+MODEL         STATE          PRICE                    NEWER/RETIRES
+large-1       price_changed  follows fake-a           -
+small-1       up_to_date     set by hand              -
+small-1-1017  newer_version  not confirmed at fake-b  small-1-1214
+```
+
+`bobr upstream stats` counts the last 30 days of each kind: how many showed up (SEEN), how many a person applied, how many bobr applied by itself (AUTO), and how many were dismissed.
+
+```text
+Last 30 days:
+KIND           SEEN  APPLIED  AUTO  DISMISSED
+price_change   5     1        1     1
+new_version    0     0        0     0
+new_model      1     0        1     0
+limits_change  0     0        0     0
+```
+
+## What a vendor lists
+
+This section says how to see a vendor's ids and add models from them.
+
+`bobr vendor models fake-a` lists every id the vendor lists or listed, with the model that sends it there, its status (`new` in its first 7 days, `in_use`, `available`, `price_changed`, `retiring`, `gone`), the catalog's price and its context window. A vendor bobr never listed prints `fake-a has not been listed yet.`
+
+```text
+ID            MODEL    STATUS  PRICE              CONTEXT
+small-1-1017  small-1  in_use  input 1, output 4  128000
+small-1-1214  -        new     -                  -
+```
+
+`bobr vendor add-models fake-a --id small-1-1214` adds a model for an id, built from the catalog: one route entry at the vendor, at the catalog's price, else the price the vendor's list gives. `--from small-1` copies that model instead (its types, capabilities and route), sending the new id at this vendor; another vendor of its route stays only when it lists the same id. `--id` repeats, for up to 50 ids, all added or none; `--name` names the model when there is one `--id`. A price copied from `--from` shows as not confirmed until a catalog lists one:
+
+```text
+MODEL         ID            PRICE
+small-1-1214  small-1-1214  not confirmed
+```
+
+Adding models needs `change`, and takes `--reason`, `--on-behalf-of` and `--dry-run`.
+
+## For coding agents
+
+This section lists the MCP tools, one per command.
+
+| Command | MCP tool | Role |
+| -- | -- | -- |
+| `bobr upstream models` | `upstream_models` | `read` |
+| `bobr upstream stats` | `upstream_stats` | `read` |
+| `bobr upstream rules` | `upstream_rules` | `read` |
+| `bobr upstream set` | `upstream_set` | `admin` |
+| `bobr vendor models` | `vendor_models` | `read` |
+| `bobr vendor add-models` | `vendor_add_models` | `change` |
+
+`upstream_rules` answers the rules alone, `{"project": {"price_change": "auto", ...}, "vendors": [{"vendor": "fake-b", "new_model": "ignore"}]}`: the project's rule for every kind, and each vendor with only the kinds it overrides. `bobr upstream rules --json` prints the registry export it reads them from. `vendor_add_models` takes `id` as an array of strings.
+
+Ask a person before you set a rule to `auto`: from then on bobr applies that kind of change by itself.

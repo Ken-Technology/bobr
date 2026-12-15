@@ -218,6 +218,8 @@ Which rules the catalog reads today:
 - `new_version`: yes, after every catalog run: see [Retirement, gone and drift](#retirement-gone-and-drift).
 - `new_model`: yes, after every check of the vendors' lists: see [Vendor bindings and listings](#vendor-bindings-and-listings).
 
+[Upstream changes](upstream.md) shows each model's state, the last 30 days and the commands that read and set these rules: `bobr upstream rules` and `bobr upstream set`.
+
 ## Guards
 
 This section says what stops a bad batch before it is written.
@@ -556,6 +558,12 @@ This section lists every catalog, family and notice command, with the role it ne
 | `bobr catalog retiring` | The retirement map (`--within-days`) | `read` |
 | `bobr catalog estimate --from <model> --to <model>` | The expected monthly change of a switch (`--family`) | `read` |
 | `bobr catalog drift` | Vendor-reported cost against bobr's price (`--days`) | `read` |
+| `bobr upstream models` | Each model's upstream state and how its price is kept | `read` |
+| `bobr upstream stats` | The last 30 days of upstream changes per kind | `read` |
+| `bobr upstream rules` | The project's upstream rules and each vendor's overrides | `read` |
+| `bobr upstream set <kind> <rule>` | Set one upstream rule, for the project or one vendor (`--vendor`) | `admin` |
+| `bobr vendor models <vendor>` | The ids a vendor lists, their status, price and context window | `read` |
+| `bobr vendor add-models <vendor> --id <id>` | Models from ids a vendor lists (`--from`, `--name`) | `change` |
 | `bobr family status <name>` | Where a family stands | `read` |
 | `bobr family moves <name>` | A family's moves, newest first | `read` |
 | `bobr family move <name> --to <model>` | Move a family now | `change`, `admin` when locked |
