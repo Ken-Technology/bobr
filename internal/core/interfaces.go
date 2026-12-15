@@ -36,6 +36,8 @@ type Snapshot struct {
 
 	RateLimits map[string]RateLimitSpec // rate limits: live rate limits by name, with defaults
 
+	FormerNames FormerNames // each former name of the project's objects, by kind; nil when none
+
 	// tenancy: the live tenant keys and the stored picks, so a call reads neither from the database. The one read is
 	// the tenant key check's: whether each key a call would run on is still live (Store.TenantKeyStates).
 	TenantKeys   map[string]TenantKey // live tenant keys by id, Sealed included
@@ -204,6 +206,8 @@ type Store interface {
 	// Put would return for it, such as ErrVersionConflict.
 	PutMany(ctx context.Context, puts []PutObject) ([]Object, []Change, error)
 	GetChange(ctx context.Context, project string, id int64) (*Change, error)
+	// GetChangeSet returns a change set and its changes in id order. ErrNotFound when the project has no such set.
+	GetChangeSet(ctx context.Context, project string, id int64) (*ChangeSet, []Change, error)
 	// SetChangeOrigin sets the original time and author of a change that has none and answers the change. It
 	// writes one change of kind origin with a's actor and reason in the same transaction. A change that has one
 	// is ErrConflict; no such change is ErrNotFound; a change of a kind in ChangeOnlyKinds is ErrInvalid.

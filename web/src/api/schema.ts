@@ -6052,9 +6052,47 @@ export interface components {
             /** @description Who first made the version. Absent when unknown. */
             origin_by?: string;
             /**
+             * Format: int64
+             * @description The change set this change belongs to: one write that changed two
+             *     or more objects together. History lists a set as one entry, and
+             *     one undo reverts all of it. Absent on a change made alone.
+             */
+            change_set?: number;
+            /** @description The object's name before this change, when the change renamed it. Absent otherwise. */
+            renamed_from?: string;
+            /**
              * Format: date-time
              * @description When bobr wrote the change, also when it has an `origin_at`.
              */
+            created_at: string;
+        };
+        /**
+         * @description One bulk edit: the changes one write made together, all of them or
+         *     none. A write that changes fewer than two objects makes no set.
+         */
+        ChangeSet: {
+            /**
+             * Format: int64
+             * @description 0 on a dry run.
+             */
+            id: number;
+            project: string;
+            /** @description What the set does, like "Edit 5 operations". The caller's title when it gave one. */
+            title: string;
+            /** @description The note of the write (X-Bobr-Reason); "" when none was given. */
+            note: string;
+            actor: string;
+            /** @enum {string} */
+            actor_kind: "key" | "user" | "system";
+            on_behalf_of?: string;
+            /**
+             * Format: int64
+             * @description The change set this one undoes.
+             */
+            revert_of?: number;
+            /** @description How many changes the set holds. */
+            size: number;
+            /** Format: date-time */
             created_at: string;
         };
         /** @description Where and how to reach a vendor's API. */

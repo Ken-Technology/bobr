@@ -12797,10 +12797,59 @@ components:
         origin_by:
           type: string
           description: Who first made the version. Absent when unknown.
+        change_set:
+          type: integer
+          format: int64
+          description: |
+            The change set this change belongs to: one write that changed two
+            or more objects together. History lists a set as one entry, and
+            one undo reverts all of it. Absent on a change made alone.
+        renamed_from:
+          type: string
+          description: The object's name before this change, when the change renamed it. Absent otherwise.
         created_at:
           type: string
           format: date-time
           description: When bobr wrote the change, also when it has an `origin_at`.
+    ChangeSet:
+      type: object
+      description: |
+        One bulk edit: the changes one write made together, all of them or
+        none. A write that changes fewer than two objects makes no set.
+      required: [id, project, title, note, actor, actor_kind, size, created_at]
+      properties:
+        id:
+          type: integer
+          format: int64
+          description: 0 on a dry run.
+        project:
+          type: string
+        title:
+          type: string
+          description: What the set does, like "Edit 5 operations". The caller's title when it gave one.
+        note:
+          type: string
+          description: The note of the write (X-Bobr-Reason); "" when none was given.
+        actor:
+          type: string
+        actor_kind:
+          type: string
+          enum:
+            - key
+            - user
+            - system
+        on_behalf_of:
+          type: string
+        revert_of:
+          type: integer
+          format: int64
+          description: The change set this one undoes.
+        size:
+          type: integer
+          description: How many changes the set holds.
+        created_at:
+          type: string
+          format: date-time
     VendorSpec:
       type: object
       description: Where and how to reach a vendor's API.
