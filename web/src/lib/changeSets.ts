@@ -12,7 +12,9 @@ import { reloadKinds } from './objects';
 // BulkResult is what every bulk write answers: a change set's, a rename's, a quota's, a key batch's.
 // change_set is null (or absent) when the write changed fewer than two objects, so it made no set.
 export interface BulkResult { change_set?: ChangeSet | null; changes: Change[]; unchanged?: string[]; warnings?: ApiCheck[] }
-export interface SendOptions { dryRun: boolean; reason?: string }
+// SendOptions are a write's: a dry run or not, the reason, and on an apply the dry run's change count, which a title
+// built from the count reads.
+export interface SendOptions { dryRun: boolean; reason?: string; changes?: number }
 
 // writeChangeSet is POST /admin/v1/change-sets: a dry run answers what the write would do and writes
 // nothing; a real write reads again every shared list of a kind it wrote.
@@ -46,9 +48,13 @@ export function deleteWrite(o: ApiObject): ChangeSetWriteItem {
 }
 
 // sendWrites is a BulkDrawer's send for a list of writes. title names the set in history; without it
-// the server names it by what it does ("Edit 5 operations").
-export function sendWrites(writes: ChangeSetWriteItem[], title?: string): (o: SendOptions) => Promise<BulkResult> {
-  return (o) => writeChangeSet(title ? { title, writes } : { writes }, o);
+// the server names it by what it does ("Edit 5 operations"). A title that is a function gets the change count:
+// the dry run's on an apply, else the number of writes.
+export function sendWrites(writes: ChangeSetWriteItem[], title?: string | ((changes: number) => string)): (o: SendOptions) => Promise<BulkResult> {
+  return (o) => {
+    const t = typeof title === 'function' ? title(o.changes ?? writes.length) : title;
+    return writeChangeSet(t ? { title: t, writes } : { writes }, o);
+  };
 }
 
 // howMany is a count and its noun: "1 operation", "1,204 operations", "2 families" with more given.

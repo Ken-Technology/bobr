@@ -97,13 +97,13 @@ func TestThinkingWarned(t *testing.T) {
 		want string
 	}{
 		{"group level", putSpec(core.KindGroup, "support", `{"settings":{"thinking":"max"}}`),
-			"operation support.plain asks for thinking max, but model small-1 has only low and high: it is sent high"},
+			"operation support.plain takes thinking max from group support, but model small-1 has only low and high: it is sent high"},
 		{"project defaults", putSpec(core.KindSettings, "project", `{"defaults":{"thinking":"medium"}}`),
-			"operation support.plain asks for thinking medium, but model small-1 has only low and high: it is sent high"},
+			"operation support.plain takes thinking medium from the project defaults, but model small-1 has only low and high: it is sent high"},
 		{"model narrowed", putSpec(core.KindModel, "small-1", `{"types":["chat"],"capabilities":{"thinking_levels":["high"]},"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"a-1"}]}]}`),
 			"operation support.reply asks for thinking low, but model small-1 has only high: it is sent high"},
 		{"override sets only its model", putSpec(core.KindOverride, "t0", `{"tenant":"t0","operation":"support.reply","settings":{"model":"small-2"}}`),
-			"override t0 asks for thinking low, but model small-2 has no thinking control: no level is sent"},
+			"override t0 takes thinking low from operation support.reply, but model small-2 has no thinking control: no level is sent"},
 		{"override sets only its level", putSpec(core.KindOverride, "t0", `{"tenant":"t0","operation":"support.reply","settings":{"thinking":"max"}}`),
 			"override t0 asks for thinking max, but model small-1 has only low and high: it is sent high"},
 		{"variant sets only its model", putSpec(core.KindOperation, "support.reply", `{"group":"support","type":"chat","settings":{"model":"small-1","thinking":"low"},`+
@@ -247,8 +247,8 @@ func TestThinkingBatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []core.CheckResult{
-		{Name: "thinking_level", Message: "operation support.other asks for thinking max, but model small-2 has no thinking control: no level is sent", Advisory: true},
-		{Name: "thinking_level", Message: "operation support.plain asks for thinking max, but model small-1 has only low and high: it is sent high", Advisory: true},
+		{Name: "thinking_level", Message: "operation support.other takes thinking max from group support, but model small-2 has no thinking control: no level is sent", Advisory: true},
+		{Name: "thinking_level", Message: "operation support.plain takes thinking max from group support, but model small-1 has only low and high: it is sent high", Advisory: true},
 	}
 	if len(warnings) != len(want) || warnings[0] != want[0] || warnings[1] != want[1] {
 		t.Fatalf("batch warnings %+v, want %+v", warnings, want)

@@ -47,7 +47,7 @@ Replace is a page of its own (`#/replace`), and it needs the role `change`. Four
 
 ## 3. Pick the new model
 
-The first card, Replace with, picks the new model: one in the project, or a new name. It then compares the old and the new on price per 1M tokens, context, thinking levels and vendors, and marks what is the same. When the new model is not in the project yet, bobr adds it with the old one's route, limits and price settings. `Duplicate` on a model's page makes such a copy on its own, under the name you give it.
+The first card, Replace with, picks the new model: one in the project, or a new name. It then compares the old and the new on price per 1M tokens (every price its route bills, as a range when they differ), context (its catalog identity's when the model sets none), thinking levels and vendors by tier, and marks what is the same; a fact neither side knows is never marked the same. When the new model is not in the project yet, bobr adds it with the old one's route, limits and price settings, and asks each vendor whose id for the old model was the old model's own name for the new name: give another id on the model's page if a vendor calls it something else. The card says which vendors before anything is written. `Duplicate` on a model's page makes such a copy on its own, under the name you give it.
 
 ## 4. Choose the places
 
@@ -57,7 +57,7 @@ Where a place's thinking level does not exist on the new model, its row says wha
 
 ## 5. Apply and undo
 
-The third card, Apply, sums up the move: the model it adds, if any, the places it points at the new model, and that the old model stays. Under it come the server's warnings, under Thinking levels the model lacks and bobr warns, and `Show what each object becomes` opens the server's dry run object by object. Add a note if you like, then apply (the button counts the changes, as in `Apply 3 changes`): every place moves, or none does. When the server would refuse the move, a red line under the note starts `Cannot apply:` and says why, and Apply stays off. One such case is an operation left out that takes its model from a default you move, when its own vendor order names a vendor the new model is not routed to: its row says so, and you tick it too, so it keeps only the vendors that fit, or untick its default.
+The third card, Apply, sums up the move: the model it adds, if any, the places it points at the new model, and that the old model stays. Under it come the server's warnings, under Thinking levels the model lacks and bobr warns, and `Show what each object becomes` opens the server's dry run object by object. Add a note if you like, then apply (the button counts the changes, as in `Apply 3 changes`): every place moves, or none does. Apply writes what the preview showed: when a place changed since the preview, it writes nothing and the page reads the places again. When the server would refuse the move, a red line under the note starts `Cannot apply:` and says why, and Apply stays off. One such case is an operation left out that takes its model from a default you move, when its own vendor order names a vendor the new model is not routed to: its row says so, and you tick it too, so it keeps only the vendors that fit, or untick its default.
 
 The page then says how many changes were applied, with `See calls on the new model`. A move that changed two or more objects is one change set: the page offers `Undo` and links to its one entry in Settings > History, and `Undo` first lists what it puts back, as in History, then moves every place back in one step. A move that changed only one object, as on the demo, is a plain change, not a change set: the page names the object whose history holds it and offers no Undo, and `bobr audit revert <change id>` puts it back.
 
@@ -92,6 +92,7 @@ small-1: 1/2 USD per million tokens in/out; context unknown; thinking low, high;
 small-3: 1/2 USD per million tokens in/out; context unknown; thinking low, high; vendors fake-a; added as a copy of small-1
 PLACE                                     FIELD  CHANGE  THINKING
 operation/support.triage#/settings/model  model  swap    low
+warn: fake-a is asked for small-3, the new name, in place of small-1: give its id for small-3 in vendor_models if fake-a calls it something else
 ```
 
 `bobr model duplicate small-1 --to small-3` makes the same copy on its own. Without `--dry-run`, `bobr model replace` writes the changes all at once: two or more as one change set, which `bobr audit undo-set` undoes, and a single one, as on the demo, as a plain change, which `bobr audit revert` undoes.

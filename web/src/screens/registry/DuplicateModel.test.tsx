@@ -4,12 +4,13 @@
 import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import { api, ApiError, setTransport } from '../../api/client';
-import type { WriteResult } from '../../api/types';
+import type { ModelSpec, WriteResult } from '../../api/types';
 import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
 import { renderSettled } from '../../test/render';
 import { fixtures as capacity } from '../capacity/fixtures';
 import { fixtures as catalog } from '../catalog/fixtures';
 import { fixtures as spend } from '../spend/fixtures';
+import { duplicateText, renamedVendors } from './DuplicateModel';
 import { fixtures as registry } from './fixtures';
 
 const all = [...registry, ...capacity, ...catalog, ...spend];
@@ -161,5 +162,50 @@ describe('Duplicate on the model page', () => {
     await user.click(screen.getByRole('button', { name: 'Edit' }));
     expect(await screen.findByRole('dialog', { name: 'model large-1' })).toBeTruthy();
     expect(screen.queryByRole('dialog', { name: 'Duplicate large-1' })).toBeNull();
+  });
+});
+
+describe('the duplicate dialog on a model whose vendor ids are its own name', () => {
+  it('names the vendors asked for the new name before Duplicate is pressed, and the copy asks them for it', async () => {
+    // small-7 as bobr model add writes it: fake-a and fake-b know it by its own name, fake-c by another.
+    setTransport(fixtureTransport(registry));
+    await api.send('PUT', '/admin/v1/objects/model/small-7', { spec: { types: ['chat'], route: [
+      { vendors: [{ vendor: 'fake-a', vendor_model: 'small-7' }, { vendor: 'fake-b', vendor_model: 'small-7' }] },
+      { vendors: [{ vendor: 'fake-c', vendor_model: 'c-small-7' }] },
+    ] } });
+    const { calls, user } = await renderSettled({ routes: all, hash: '#/models/small-7' });
+    await user.click(screen.getByRole('button', { name: 'Duplicate' }));
+    const box = () => screen.getByRole('dialog', { name: 'Duplicate small-7' });
+    expect(box().querySelector('.dlg-text')!.textContent).toBe('The new model gets the route, limits, prices and capabilities of small-7. fake-a and ' +
+      "fake-b are asked for its new name in place of small-7, and the other vendors for the same ids: change them on the new model's page if a " +
+      'vendor calls it something else. Aliases are not copied.');
+    await user.type(within(box()).getByLabelText('New name'), 'small-70');
+    expect(box().querySelector('.dlg-text')!.textContent).toContain('fake-a and fake-b are asked for small-70, its new name, in place of small-7');
+    expect([...box().querySelectorAll('.dlg-text .mono')].map((e) => e.textContent)).toEqual(['small-7', 'fake-a', 'fake-b', 'small-70', 'small-7']);
+    await user.click(within(box()).getByRole('button', { name: 'Duplicate' }));
+    await waitFor(() => expect(location.hash).toBe('#/models/small-70'));
+    const sent = calls.find((c) => c.method === 'POST' && c.path === '/admin/v1/models/small-7/duplicate');
+    expect(sent).toBeTruthy();
+    const copy = await api.get<{ spec: Spec }>('/admin/v1/objects/model/small-70');
+    expect(copy.spec.route.map((t) => t.vendors.map((v) => `${v.vendor} ${v.vendor_model}`))).toEqual([['fake-a small-70', 'fake-b small-70'], ['fake-c c-small-7']]);
+  });
+});
+
+describe('the duplicate dialog says which vendor ids change', () => {
+  const spec = (ids: [string, string][][]) => ({ route: ids.map((t) => ({ vendors: t.map(([vendor, vendor_model]) => ({ vendor, vendor_model })) })) }) as ModelSpec;
+
+  it("lists the vendors whose id is the model's own name, once each, in route order", () => {
+    expect(renamedVendors(spec([[['fake-a', 'small-1'], ['fake-b', 'b-small-1']], [['fake-c', 'small-1'], ['fake-a', 'small-1']]]), 'small-1'))
+      .toEqual(['fake-a', 'fake-c']);
+    expect(renamedVendors(spec([[['fake-b', 'small-1-b']]]), 'small-1')).toEqual([]);
+  });
+
+  it('says it in words', () => {
+    expect(duplicateText('small-1', 'large-2', [], 2)).toBe(
+      'The new model gets the route, limits, prices and capabilities of `small-1`, and asks each vendor for the same model ids: change them on its page. Aliases are not copied.');
+    expect(duplicateText('small-1', 'large-2', ['fake-a'], 1)).toBe(
+      'The new model gets the route, limits, prices and capabilities of `small-1`. `fake-a` is asked for `large-2`, its new name, in place of `small-1`: change it on the new model\'s page if the vendor calls it something else. Aliases are not copied.');
+    expect(duplicateText('small-1', '', ['fake-a', 'fake-c'], 3)).toBe(
+      'The new model gets the route, limits, prices and capabilities of `small-1`. `fake-a` and `fake-c` are asked for its new name in place of `small-1`, and the other vendors for the same ids: change them on the new model\'s page if a vendor calls it something else. Aliases are not copied.');
   });
 });

@@ -8,6 +8,8 @@ package modelops
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 )
@@ -22,8 +24,8 @@ type DuplicateOptions struct {
 
 // Duplicate is src copied as a new model: the same route, limits, prices, capabilities, types, family and reserve.
 // Its aliases are dropped, since an alias names one model only. Each route entry's vendor model comes from
-// VendorModels; one that was the source's own name, as bobr model add writes it, becomes the new name; any other is
-// kept, with a warning. src is never changed.
+// VendorModels; one that was the source's own name, as bobr model add writes it, becomes the new name, with one
+// warning that names those vendors; any other is kept, with a warning. src is never changed.
 func Duplicate(src core.ModelSpec, opt DuplicateOptions) (core.ModelSpec, []string) {
 	var out core.ModelSpec
 	raw, err := json.Marshal(src)
@@ -40,6 +42,7 @@ func Duplicate(src core.ModelSpec, opt DuplicateOptions) (core.ModelSpec, []stri
 		warnings = append(warnings, fmt.Sprintf("the prices and capabilities are %s's: check them for %s", opt.From, opt.Catalog))
 	}
 	warned := map[string]bool{}
+	var renamed []string // the vendors asked for the new name, in route order
 	for i := range out.Route {
 		for j := range out.Route[i].Vendors {
 			rv := &out.Route[i].Vendors[j]
@@ -50,6 +53,9 @@ func Duplicate(src core.ModelSpec, opt DuplicateOptions) (core.ModelSpec, []stri
 				rv.VendorModel = id
 			case rv.VendorModel == opt.From:
 				rv.VendorModel = opt.Name
+				if !slices.Contains(renamed, rv.Vendor) {
+					renamed = append(renamed, rv.Vendor)
+				}
 			case !warned[key]:
 				warned[key] = true
 				warnings = append(warnings, fmt.Sprintf("%s keeps vendor model %s from %s: give its id for %s in vendor_models",
@@ -57,5 +63,21 @@ func Duplicate(src core.ModelSpec, opt DuplicateOptions) (core.ModelSpec, []stri
 			}
 		}
 	}
+	if len(renamed) > 0 {
+		verb, ids, calls := "is", "its id", renamed[0]+" calls"
+		if len(renamed) > 1 {
+			verb, ids, calls = "are", "their ids", "they call"
+		}
+		warnings = append(warnings, fmt.Sprintf("%s %s asked for %s, the new name, in place of %s: give %s for %s in vendor_models if %s it something else",
+			andList(renamed), verb, opt.Name, opt.From, ids, opt.Name, calls))
+	}
 	return out, warnings
+}
+
+// andList is names joined in words: "fake-a", "fake-a and fake-b", "fake-a, fake-b and fake-c".
+func andList(names []string) string {
+	if len(names) < 2 {
+		return strings.Join(names, "")
+	}
+	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
 }

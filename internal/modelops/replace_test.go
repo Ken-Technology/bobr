@@ -109,10 +109,12 @@ func TestPlanReplaceAllPlaces(t *testing.T) {
 		t.Fatalf("err %v, create %v", err, p.Create)
 	}
 	wantCompare := modelops.Compare{
-		From: []modelops.ModelFacts{{Name: "small-1", Exists: true, PriceInput: 1, PriceOutput: 2, ContextWindow: 128000,
-			ThinkingLevels: []core.ThinkingLevel{"minimal", "low", "high"}, Vendors: []string{"fake-a", "fake-b"}}},
-		To: modelops.ModelFacts{Name: "large-1", Exists: true, PriceInput: 3, PriceOutput: 15, ContextWindow: 200000,
-			ThinkingLevels: []core.ThinkingLevel{"low", "medium", "high"}, Vendors: []string{"fake-a", "fake-c"}},
+		From: []modelops.ModelFacts{{Name: "small-1", Exists: true, PriceInput: 1, PriceOutput: 2, Prices: []core.Price{{Input: 1, Output: 2}},
+			ContextWindow: 128000, ThinkingLevels: []core.ThinkingLevel{"minimal", "low", "high"}, Vendors: []string{"fake-a", "fake-b"},
+			Tiers: [][]string{{"fake-a"}, {"fake-b"}}}},
+		To: modelops.ModelFacts{Name: "large-1", Exists: true, PriceInput: 3, PriceOutput: 15, Prices: []core.Price{{Input: 3, Output: 15}},
+			ContextWindow: 200000, ThinkingLevels: []core.ThinkingLevel{"low", "medium", "high"}, Vendors: []string{"fake-a", "fake-c"},
+			Tiers: [][]string{{"fake-a"}, {"fake-c"}}},
 	}
 	if !reflect.DeepEqual(p.Compare, wantCompare) {
 		t.Fatalf("compare %+v", p.Compare)
@@ -198,6 +200,27 @@ func TestPlanReplaceAllPlaces(t *testing.T) {
 	sameJSON(t, "project", specs["settings/project"], `{"defaults":{"model":"large-1"}}`)
 }
 
+// TestReplaceFactsReadTheRoute: a model priced only on its route entries shows each price its sync route bills, the
+// lowest in price_input and price_output, and its sync vendors by tier; a batch entry is not compared.
+func TestReplaceFactsReadTheRoute(t *testing.T) {
+	objs := fixture()
+	objs[core.KindModel]["mid-1"] = json.RawMessage(`{"types":["chat"],"route":[` +
+		`{"vendors":[{"vendor":"fake-a","vendor_model":"mid-1","price":{"input":0.1113,"output":0.4451}},` +
+		`{"vendor":"fake-b","vendor_model":"mid-1","price":{"input":0.1113,"output":0.4451}}]},` +
+		`{"vendors":[{"vendor":"fake-c","vendor_model":"mid-1","price":{"input":0.2,"output":0.8}},` +
+		`{"vendor":"fake-c","vendor_model":"mid-1-b","lane":"batch","price":{"input":0.05,"output":0.2}}]}]}`)
+	p := plan(t, objs, modelops.ReplaceRequest{From: []string{"small-1"}, To: "mid-1", Refs: []string{}})
+	to := p.Compare.To
+	if !reflect.DeepEqual(to.Prices, []core.Price{{Input: 0.1113, Output: 0.4451}, {Input: 0.2, Output: 0.8}}) ||
+		to.PriceInput != 0.1113 || to.PriceOutput != 0.4451 || !reflect.DeepEqual(to.Tiers, [][]string{{"fake-a", "fake-b"}, {"fake-c"}}) {
+		t.Fatalf("mid-1's facts: %+v", to)
+	}
+	if from := p.Compare.From[0]; !reflect.DeepEqual(from.Prices, []core.Price{{Input: 1, Output: 2}}) ||
+		!reflect.DeepEqual(from.Tiers, [][]string{{"fake-a"}, {"fake-b"}}) {
+		t.Fatalf("small-1's facts: %+v", from)
+	}
+}
+
 func TestPlanReplaceTicked(t *testing.T) {
 	classify, helpful := "operation/support.classify#/settings/model", "judge/helpful#/model"
 	p := plan(t, fixture(), modelops.ReplaceRequest{From: []string{"small-1"}, To: "large-1", Refs: []string{classify, helpful},
@@ -239,6 +262,7 @@ func TestPlanReplaceCreates(t *testing.T) {
 		t.Fatalf("create %+v, compare %+v", p.Create, p.Compare.To)
 	}
 	want := []string{"the prices and capabilities are small-1's: check them for acme/large-2",
+		"fake-a and fake-b are asked for large-2, the new name, in place of small-1: give their ids for large-2 in vendor_models if they call it something else",
 		"family swift follows acme/swift: the catalog may move its current model again"}
 	if !slices.Equal(p.Warnings, want) {
 		t.Fatalf("warnings %q", p.Warnings)
@@ -585,8 +609,9 @@ func TestPlanReplaceCreatesWithVendorModels(t *testing.T) {
 		m.Route[1].Vendors[0].VendorModel != "large-2-b" || !slices.Equal(p.Compare.To.Vendors, []string{"fake-a", "fake-b"}) {
 		t.Fatalf("put %s %s, compare %+v", puts[0].Name, puts[0].Spec, p.Compare.To)
 	}
-	// No catalog given: Duplicate has nothing to warn of, so the only warning is the family's.
-	if want := []string{"family swift follows acme/swift: the catalog may move its current model again"}; !slices.Equal(p.Warnings, want) {
+	// No catalog given: fake-a is renamed, and the family follows the catalog.
+	if want := []string{"fake-a is asked for large-2, the new name, in place of small-1: give its id for large-2 in vendor_models if fake-a calls it something else",
+		"family swift follows acme/swift: the catalog may move its current model again"}; !slices.Equal(p.Warnings, want) {
 		t.Fatalf("warnings %q", p.Warnings)
 	}
 }

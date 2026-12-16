@@ -5,13 +5,15 @@
 // the model through POST /admin/v1/models/{name}/duplicate, and opens the copy's page.
 import { type ReactElement, useEffect, useState } from 'react';
 import { api, ApiError } from '../../api/client';
-import type { WriteResult } from '../../api/types';
+import type { ModelSpec, WriteResult } from '../../api/types';
+import { andList } from '../../lib/describeChange';
 import { headerProblem, NAME } from '../../lib/objects';
 import { href, navigate } from '../../shell/route';
+import { ChangeLine } from '../../ui/ChangeLine';
 import { Dialog } from '../../ui/form';
 import { Button, Field } from '../../ui/kit';
 import { NoteField } from '../../ui/NoteField';
-import { byName, type Registry } from './registry';
+import { byName, type Registry, specOf } from './registry';
 
 const BAD_NAME = 'A name is 1 to 128 characters of a-z, 0-9, dot, dash and underscore, and starts with a letter or digit.';
 
@@ -28,6 +30,25 @@ export function nameProblem(r: Registry, from: string, to: string): string | und
   return undefined;
 }
 
+// renamedVendors are the vendors whose id for from is from's own name, once each in route order: a copy asks them
+// for its own name, as the server's Duplicate does.
+export function renamedVendors(spec: ModelSpec, from: string): string[] {
+  return [...new Set((spec.route ?? []).flatMap((t) => (t.vendors ?? []).filter((v) => v.vendor_model === from).map((v) => v.vendor)))];
+}
+
+// duplicateText is the dialog's sentence: what the copy takes from from, and which vendors it asks for name (""
+// before a valid name is typed) in place of from. vendors is how many vendors from's route has.
+export function duplicateText(from: string, name: string, renamed: string[], vendors: number): string {
+  const head = `The new model gets the route, limits, prices and capabilities of \`${from}\``;
+  if (!renamed.length) return `${head}, and asks each vendor for the same model ids: change them on its page. Aliases are not copied.`;
+  const one = renamed.length === 1;
+  const asked = name ? `\`${name}\`, its new name,` : 'its new name';
+  const others = renamed.length < vendors ? ', and the other vendors for the same ids' : '';
+  const alone = one && !others;
+  return `${head}. ${andList(renamed.map((v) => `\`${v}\``))} ${one ? 'is' : 'are'} asked for ${asked} in place of \`${from}\`${others}: ` +
+    `change ${alone ? 'it' : 'them'} on the new model's page if ${alone ? 'the vendor calls' : 'a vendor calls'} it something else. Aliases are not copied.`;
+}
+
 export function DuplicateModelDialog({ r, from, onClose }: { r: Registry; from: string; onClose(): void }): ReactElement {
   const [to, setTo] = useState('');
   const [note, setNote] = useState('');
@@ -37,6 +58,10 @@ export function DuplicateModelDialog({ r, from, onClose }: { r: Registry; from: 
   const [opening, setOpening] = useState<string>();
   const name = to.trim();
   const problem = name ? nameProblem(r, from, name) : undefined;
+  const source = byName(r.models, from);
+  const spec = source ? specOf<ModelSpec>(source) : undefined;
+  const renamed = spec ? renamedVendors(spec, from) : [];
+  const vendors = new Set((spec?.route ?? []).flatMap((t) => (t.vendors ?? []).map((v) => v.vendor))).size;
 
   // The copy's page opens once the registry lists it, so it never says there is no such model. A failed
   // reload opens it too: that page offers Try again.
@@ -75,8 +100,7 @@ export function DuplicateModelDialog({ r, from, onClose }: { r: Registry; from: 
       }
     >
       <div className="dlg-text">
-        The new model gets the route, limits, prices and capabilities of <span className="mono">{from}</span>, and asks each
-        vendor for the same model ids: change them on its page. Aliases are not copied.
+        <ChangeLine text={duplicateText(from, name && !problem ? name : '', renamed, vendors)} />
       </div>
       <Field label="New name" error={problem}>
         <input className="input mono" value={to} placeholder={`${from}-copy`} autoComplete="off" autoCapitalize="off" spellCheck={false}

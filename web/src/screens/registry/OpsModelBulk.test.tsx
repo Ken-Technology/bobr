@@ -110,18 +110,49 @@ describe('operations: change model', () => {
 
   it('says that operations following their group will keep their own model, and warns of a level they only inherit', async () => {
     const { user } = renderWithApp({ routes: ROUTES, hash: '#/operations' });
-    const dialog = await open(user, ['support.classify', 'lead.fit'], 'Change model', 'Change model · 2 operations');
+    const dialog = await open(user, ['support.classify'], 'Change model', 'Change model · 1 operation');
     await pickModel(user, dialog, 'mid-1');
     await waitFor(() => expect(dialog.textContent).toContain('mid-1 has no thinking control.'));
     expect(within(dialog).queryByRole('group', { name: 'Thinking' })).toBeNull();
-    // The picked rows come in the list's order, by name.
-    expect(dialog.textContent).toContain('lead.fit and support.classify take their model from their group or the project today. After this they keep their own, so a later change there skips them.');
+    expect(dialog.textContent).toContain('support.classify takes its model from its group or the project today. After this it keeps its own, so a later change there skips it.');
     expect(within(dialog).getByRole('link', { name: 'support' }).getAttribute('href')).toBe('#/operations?group=support');
     await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
     const heading = await within(dialog).findByRole('heading', { name: 'Thinking levels the model lacks' });
-    expect(heading.parentElement!.textContent).toContain('operation support.classify asks for thinking low, but model mid-1 has no thinking control: no level is sent');
-    await user.click(within(dialog).getByRole('button', { name: 'Apply 2 changes' }));
+    // support.classify sets no level, and group support sets none: its low is the project defaults'.
+    expect(heading.parentElement!.textContent).toContain('operation support.classify takes thinking low from the project defaults, but model mid-1 has no thinking control: no level is sent');
+    expect([...heading.parentElement!.querySelectorAll('.mono')].map((e) => e.textContent)).toEqual(['support.classify', 'mid-1']);
+    await user.click(within(dialog).getByRole('button', { name: 'Apply 1 change' }));
+    expect(await banner(/Changed the model of 1 operation to mid-1\./)).toBeTruthy();
+    await waitFor(() => expect(within(screen.getByRole('link', { name: 'support.classify' }).closest('tr')!).getByText('mid-1')).toBeTruthy());
+  });
+
+  it('offers only the models every ticked operation can run', async () => {
+    const { user } = renderWithApp({ routes: ROUTES, hash: '#/operations' });
+    const dialog = await open(user, ['search.rerank', 'support.reply'], 'Change model', 'Change model · 2 operations');
+    expect(dialog.textContent).toContain('Lists the models that serve chat and rerank calls.');
+    await user.click(within(dialog).getByRole('combobox', { name: 'Model' }));
+    const names = (await screen.findAllByRole('option')).map((o) => o.textContent ?? '');
+    expect(names.some((n) => n.startsWith('small-2'))).toBe(true);
+    expect(names.filter((n) => /^(large-1|mid-1|embed-1|small-1)/.test(n))).toEqual([]);
+  });
+
+  it('offers no model when none serves every ticked type, and says which types it lists', async () => {
+    const { user } = renderWithApp({ routes: ROUTES, hash: '#/operations' });
+    const dialog = await open(user, ['lead.fit', 'support.classify'], 'Change model', 'Change model · 2 operations');
+    expect(dialog.textContent).toContain('Lists the models that serve chat and evaluation calls.');
+    await user.click(within(dialog).getByRole('combobox', { name: 'Model' }));
+    expect(await screen.findByText('No model matches.')).toBeTruthy();
+    expect(screen.queryAllByRole('option')).toEqual([]);
+  });
+
+  it('titles the history entry with the changes it makes, not the rows ticked', async () => {
+    // support.classify runs mid-1 since the test above, so of the three only agents.plan and support.reply change.
+    const { user } = renderWithApp({ routes: ROUTES, hash: '#/operations' });
+    const dialog = await open(user, ['agents.plan', 'support.classify', 'support.reply'], 'Change model', 'Change model · 3 operations');
+    await pickModel(user, dialog, 'mid-1');
+    await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
+    await user.click(await within(dialog).findByRole('button', { name: 'Apply 2 changes' }));
     expect(await banner(/Changed the model of 2 operations to mid-1\./)).toBeTruthy();
-    await waitFor(() => expect(within(screen.getByRole('link', { name: 'lead.fit' }).closest('tr')!).getByText('mid-1')).toBeTruthy());
+    expect(lastSet().set.title).toBe('Change the model of 2 operations to mid-1');
   });
 });

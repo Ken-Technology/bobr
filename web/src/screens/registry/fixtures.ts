@@ -9,7 +9,7 @@ import type {
   ApiObject, Change, ChangeList, ChangeSet, GroupSpec, ModelSpec, NoChange, ObjectKind, OperationSpec, OverrideSpec, ReferenceList, SettingsSpec,
   WriteResult,
 } from '../../api/types';
-import { registerSetCheck, registerSetGuard, registerSetKind, registerSetMover, sets, setOf, type SetWriteMeta } from '../../fixtures/changeSets';
+import { registerSetCheck, registerSetGuard, registerSetKind, registerSetMover, sets, setKindObject, setOf, type SetWriteMeta } from '../../fixtures/changeSets';
 import { type FixtureObjects, findReferences } from '../../fixtures/references';
 import type { FixtureRoute } from '../../fixtures/transport';
 import type { BulkResult } from '../../lib/changeSets';
@@ -23,7 +23,7 @@ import { familyData } from '../families/fixtures';
 import { judgeObjects } from '../judges/fixtures';
 import { liveTenantKeys } from '../tenants/fixtures';
 import type { PrivacyCheck } from './registry';
-import { type FixtureObject, replaceReply } from './replaceFixture';
+import { type FixtureObject, renamedNote, replaceReply } from './replaceFixture';
 
 const HOUR = 3600e3;
 const LOADED = Date.now();
@@ -518,10 +518,25 @@ registerSetGuard((plan) => {
   return used.length ? { status: 409, code: 'conflict', message: used.sort().join('; ') } : undefined;
 });
 
+// As the server (internal/store/vendors.go): an operation with a type runs only a model whose types hold it.
+registerSetGuard((plan) => {
+  for (const w of plan) {
+    if (w.kind !== 'operation' || !w.after) continue;
+    const op = w.after as OperationSpec;
+    const name = op.settings?.model;
+    const spec = name ? (store.get(keyOf('model', name))?.spec as ModelSpec | undefined) : undefined;
+    if (op.type && spec && (spec.route ?? []).length && !(spec.types ?? []).includes(op.type)) {
+      return { status: 400, code: 'invalid', message: `operation ${w.name}: model ${name} does not serve ${op.type} calls` };
+    }
+  }
+  return undefined;
+});
+
 // As the server does on a dry run, the demo warns about each changed operation whose model lacks the thinking level
-// it runs with: "operation lead.fit asks for thinking low, but model mid-1 has no thinking control: no level is
-// sent". (The server refuses an own level the operation's own model lacks; the bulk drawers never send one.) A
-// family name as a model is not in the store as a model, so the check skips it: the demo's operations name models.
+// it runs with, and says where a level it does not set itself comes from: "operation support.classify takes
+// thinking low from the project defaults, but model mid-1 has no thinking control: no level is sent". (The server
+// refuses an own level the operation's own model lacks; the bulk drawers never send one.) A family name as a model
+// is not in the store as a model, so the check skips it: the demo's operations name models.
 const joined = (xs: readonly string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
 registerSetCheck((planned) => planned.flatMap((c) => {
   if (c.kind !== 'operation' || !c.after) return [];
@@ -537,9 +552,11 @@ registerSetCheck((planned) => planned.flatMap((c) => {
   // None asked of a model with no thinking control is no mismatch: no thinking is what it gets.
   if (levels.includes(level) || (levels.length === 0 && level === 'none')) return [];
   const sent = nearestLevel(levels, level);
+  const from = op.settings?.thinking ? '' : group?.thinking ? `group ${op.group}` : 'the project defaults';
+  const asks = from ? `takes thinking ${level} from ${from}` : `asks for thinking ${level}`;
   const message = sent
-    ? `operation ${c.name} asks for thinking ${level}, but model ${model} has only ${joined(levels)}: it is sent ${sent}`
-    : `operation ${c.name} asks for thinking ${level}, but model ${model} has no thinking control: no level is sent`;
+    ? `operation ${c.name} ${asks}, but model ${model} has only ${joined(levels)}: it is sent ${sent}`
+    : `operation ${c.name} ${asks}, but model ${model} has no thinking control: no level is sent`;
   return [{ name: 'thinking_level', ok: false, advisory: true, message }];
 }));
 
@@ -750,8 +767,9 @@ export const fixtures: FixtureRoute[] = [
       return write(req, c.kind as ObjectKind, c.name, c.before ?? null, c.id);
     },
   },
-  // Replace a model everywhere: the demo's planner over this store, writing one change set through the change-set fixture.
-  { method: 'POST', path: '/admin/v1/models/replace', reply: (req) => replaceReply(req, (): FixtureObject[] => [...store.values()]) },
+  // Replace a model everywhere: the demo's planner over every object where used searches (this store's, and the
+  // budgets, families and judges as their change-set stores hold them), writing one change set.
+  { method: 'POST', path: '/admin/v1/models/replace', reply: (req) => replaceReply(req, replaceObjects) },
   // Import a catalog model: each vendor needs a current listing of the identity, and the model's route is
   // the tiers, each vendor at its own id for the model. As on the server, a taken name is a conflict, the
   // model's price is the first priced vendor's offer, and a vendor whose offer differs keeps its own.
@@ -805,9 +823,12 @@ export const fixtures: FixtureRoute[] = [
       delete spec.aliases;
       const warnings: S['CheckResult'][] = [];
       const warned = new Set<string>();
+      const renamed: string[] = [];
       for (const v of (spec.route ?? []).flatMap((t) => t.vendors ?? [])) {
-        if (v.vendor_model === from) v.vendor_model = to;
-        else if (!warned.has(`${v.vendor} ${v.vendor_model}`)) {
+        if (v.vendor_model === from) {
+          v.vendor_model = to;
+          if (!renamed.includes(v.vendor)) renamed.push(v.vendor);
+        } else if (!warned.has(`${v.vendor} ${v.vendor_model}`)) {
           warned.add(`${v.vendor} ${v.vendor_model}`);
           warnings.push({
             name: 'duplicate', ok: false, advisory: true,
@@ -815,6 +836,7 @@ export const fixtures: FixtureRoute[] = [
           });
         }
       }
+      if (renamed.length) warnings.push({ name: 'duplicate', ok: false, advisory: true, message: renamedNote(renamed, from, to) });
       const out = write(req, 'model', to, spec);
       return warnings.length ? { body: { ...out.body, warnings } } : out;
     },
@@ -966,6 +988,20 @@ fixtures.push(
     },
   },
 );
+
+// replaceObjects are the objects a demo replace plans over: this store's, then each budget, family and judge where
+// used names, at the version and spec its change-set store holds now.
+function replaceObjects(): FixtureObject[] {
+  const out: FixtureObject[] = [...store.values()];
+  for (const [kind, names] of referenceObjects()) {
+    if (!['budget', 'family', 'judge'].includes(kind)) continue;
+    for (const name of names.keys()) {
+      const o = setKindObject(kind, name);
+      if (o) out.push({ kind, name, version: o.version, spec: o.spec });
+    }
+  }
+  return out;
+}
 
 // ---- Where used. referenceObjects are the objects the demo's where-used reads: the registry store as it is now,
 // and the budgets, families, judges, suites and experiments of their own screens' fixtures as seeded.

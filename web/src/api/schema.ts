@@ -6955,21 +6955,34 @@ export interface components {
                     [key: string]: string;
                 };
             };
+            /**
+             * @description The `digest` of the preview this apply follows. When the plan made now differs (a place was added,
+             *     changed or removed since), the apply answers 409 `conflict` and writes nothing. Left out, the apply
+             *     writes the plan it makes now.
+             */
+            expect?: string;
         };
         /** @description What a person compares before a replace. */
         ModelFacts: {
             name: string;
             /** @description False when the replace adds the model. */
             exists: boolean;
-            /** @description USD per million input tokens. */
+            /** @description The lowest input rate among `prices`, USD per million tokens; 0 when none sets one. */
             price_input: number;
-            /** @description USD per million output tokens. */
+            /** @description The lowest output rate among `prices`, USD per million tokens; 0 when none sets one. */
             price_output: number;
-            /** @description 0 means unknown. */
+            /**
+             * @description Each price a call on the model's sync route bills, once, in route order: an entry's own price, else the
+             *     model's. A model with no sync route entry shows its own. A price that bills nothing is left out.
+             */
+            prices: components["schemas"]["Price"][];
+            /** @description 0 means unknown. A model that sets none shows its catalog identity's. */
             context_window: number;
             thinking_levels: components["schemas"]["ThinkingLevel"][];
             /** @description The route's vendors, in route order. */
             vendors: string[];
+            /** @description The vendors of the sync route by tier, each once in its tier, in route order. */
+            tiers: string[][];
         };
         /** @description One place a `from` model is named, and what the replace does there. */
         ReplaceRef: {
@@ -7028,6 +7041,11 @@ export interface components {
              *     would go through.
              */
             refusal?: string;
+            /**
+             * @description Names exactly the writes this plan makes, on the versions it read. Send it back as `expect` to apply what
+             *     the preview showed. Left out when the plan makes no writes, or a place refuses it before they are made.
+             */
+            digest?: string;
             /**
              * @description The plan's notes, each named `replace` and advisory, then the
              *     store's warnings and `registry_reload` (see `ReloadWarnings`).

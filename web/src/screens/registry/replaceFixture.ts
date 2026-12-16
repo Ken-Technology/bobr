@@ -6,14 +6,20 @@
 // ticks every place but the operations that follow a default, proposes the thinking level and vendor order each
 // changed setting takes, and writes through the demo's change sets, so the change shows on each page and in
 // history. An operation left out that a ticked default moves onto a model its own vendor order does not fit blocks
-// the replace, and a dry run the plan refuses says why in refusal, as the server's. Budgets, rate limits and
-// judges keep their own fixtures and are not searched. Only fixtures mode and tests import this file.
+// the replace, and a dry run the plan refuses says why in refusal, as the server's. It plans over the objects its
+// caller gives: the registry's, and the budgets, families and judges where used finds. A preview answers a digest of
+// its writes; an apply that sends another as expect is refused 409, as the server refuses one whose plan changed.
+// Only fixtures mode and tests import this file.
 import type { ApiRequest } from '../../api/client';
 import type { components } from '../../api/schema';
-import type { ChangeSetResult } from '../../api/types';
+import type { ChangeSetResult, ModelSpec } from '../../api/types';
 import { changeSetFixtures } from '../../fixtures/changeSets';
 import { type FixtureObjects, findReferences } from '../../fixtures/references';
+import { andList } from '../../lib/describeChange';
 import { nearestLevel } from '../../lib/thinking';
+import { MODELS } from '../catalog/fixtures';
+import { included, type Price, priced, routePrices } from './price';
+import { syncRoute } from './registry';
 
 type S = components['schemas'];
 type Ref = S['ReplaceRef'];
@@ -24,7 +30,7 @@ export interface FixtureObject { kind: string; name: string; version: number; sp
 
 interface Body {
   from?: string[]; to?: string; refs?: string[]; thinking?: Record<string, Level>;
-  create?: { catalog?: string; vendor_models?: Record<string, string> };
+  create?: { catalog?: string; vendor_models?: Record<string, string> }; expect?: string;
 }
 
 // ACTIONS is what a replace does at each model role, as the server's: swap the name, or add the new model to a
@@ -54,13 +60,49 @@ const routeOf = (spec: unknown) => strs(at(spec, '/route')) as unknown as Route;
 const levelsOf = (spec: unknown) => strs(at(spec, '/capabilities/thinking_levels')) as Level[];
 const vendorsOf = (spec: unknown) => [...new Set(routeOf(spec).flatMap((t) => (t.vendors ?? []).map((v) => v.vendor)))];
 
-// facts is a model as the comparison shows it; its price is the model's own, as the server's.
+// billedPrices are the prices a call on the model's sync route bills, each once, in route order, as the server's:
+// an entry's own price, else the model's; the model's own when it has no sync entry; one that bills nothing is out.
+function billedPrices(model: ModelSpec): Price[] {
+  const own = model.price;
+  const sync = syncRoute(model.route ?? []).some((t) => (t.vendors ?? []).length > 0);
+  const prices = sync ? routePrices(model).map((e) => e.price) : own && (priced(own) || included(own)) ? [own] : [];
+  return [...new Map(prices.map((p) => [JSON.stringify(p), p])).values()];
+}
+
+// lowest is the lowest rate above 0 among prices, 0 when none sets one.
+function lowest(prices: Price[], rate: (p: Price) => number | undefined): number {
+  const rates = prices.map(rate).filter((v): v is number => (v ?? 0) > 0);
+  return rates.length ? Math.min(...rates) : 0;
+}
+
+// facts is a model as the comparison shows it, as the server's: the prices its sync route bills, the lowest in
+// price_input and price_output, the context its catalog identity has when it sets none, and its vendors by tier.
 function facts(name: string, spec: unknown, exists: boolean): S['ModelFacts'] {
-  const price = (at(spec, '/price') as { input?: number; output?: number } | undefined) ?? {};
+  const model = spec as ModelSpec;
+  const prices = billedPrices(model);
+  const catalog = model.catalog ?? '';
+  const context = model.capabilities?.context_window || (MODELS.find((m) => m.id === catalog)?.context_window ?? 0);
   return {
-    name, exists, price_input: price.input ?? 0, price_output: price.output ?? 0,
-    context_window: (at(spec, '/capabilities/context_window') as number | undefined) ?? 0, thinking_levels: levelsOf(spec), vendors: vendorsOf(spec),
+    name, exists, price_input: lowest(prices, (p) => p.input), price_output: lowest(prices, (p) => p.output), prices,
+    context_window: context, thinking_levels: levelsOf(spec), vendors: vendorsOf(spec),
+    tiers: syncRoute(model.route ?? []).map((t) => [...new Set((t.vendors ?? []).map((v) => v.vendor))]).filter((t) => t.length > 0),
   };
+}
+
+// renamedNote is the server's warning for a copy that asks vendors for its own name: "fake-a and fake-b are asked
+// for large-2, the new name, in place of small-1: give their ids for large-2 in vendor_models if they call it
+// something else".
+export function renamedNote(renamed: string[], from: string, to: string): string {
+  const one = renamed.length === 1;
+  return `${andList(renamed)} ${one ? 'is' : 'are'} asked for ${to}, the new name, in place of ${from}: give ${one ? 'its id' : 'their ids'} for ${to} ` +
+    `in vendor_models if ${one ? `${renamed[0]} calls` : 'they call'} it something else`;
+}
+
+// digestOf is a short hash of the writes, as the server's digest names its puts: the same plan, the same digest.
+function digestOf(writes: unknown[]): string {
+  let h = 0x811c9dc5;
+  for (const ch of JSON.stringify(writes)) h = Math.imul(h ^ ch.charCodeAt(0), 0x01000193) >>> 0;
+  return h.toString(16);
 }
 
 // found lists every place a from model is named, and each operation that follows a default naming one, by id.
@@ -119,15 +161,19 @@ export async function replaceReply(req: ApiRequest, objects: () => FixtureObject
       notes.push(`the prices and capabilities are ${from[0]}'s: check them for ${body.create.catalog}`);
     }
     const warned = new Set<string>();
+    const renamed: string[] = [];
     for (const v of routeOf(created).flatMap((t) => t.vendors ?? [])) {
       const id = body.create?.vendor_models?.[v.vendor];
       if (id) v.vendor_model = id;
-      else if (v.vendor_model === from[0]) v.vendor_model = to;
-      else if (!warned.has(`${v.vendor} ${v.vendor_model}`)) {
+      else if (v.vendor_model === from[0]) {
+        v.vendor_model = to;
+        if (!renamed.includes(v.vendor)) renamed.push(v.vendor);
+      } else if (!warned.has(`${v.vendor} ${v.vendor_model}`)) {
         warned.add(`${v.vendor} ${v.vendor_model}`);
         notes.push(`${v.vendor} keeps vendor model ${v.vendor_model} from ${from[0]}: give its id for ${to} in vendor_models`);
       }
     }
+    if (renamed.length) notes.push(renamedNote(renamed, from[0], to));
   }
   const toSpec = target?.spec ?? created;
   const levels = levelsOf(toSpec);
@@ -222,6 +268,8 @@ export async function replaceReply(req: ApiRequest, objects: () => FixtureObject
       else if (next !== (own ?? inherit(key, base, 'thinking', true))) level = next;
     }
     if (!r.ticked || r.problem) continue;
+    const family = r.role === 'family_current' ? (byKey.get(key)!.spec as { follow?: string; catalog_family?: string }) : undefined;
+    if (family?.follow === 'latest') notes.push(`family ${r.name} follows ${family.catalog_family}: the catalog may move its current model again`);
     const s = edit(key);
     put(s, where, value);
     if (fit) {
@@ -274,6 +322,11 @@ export async function replaceReply(req: ApiRequest, objects: () => FixtureObject
       .map(([key, s]) => ({ kind: byKey.get(key)!.kind, name: byKey.get(key)!.name, spec: s, expected_version: byKey.get(key)!.version })),
   ];
   if (!writes.length) return { body: { ...answer, ...(warnings.length ? { warnings } : {}) } };
+  // The digest names these writes on the versions read; an apply that sends another one writes nothing.
+  const digest = digestOf(writes);
+  if (body.expect && req.query.get('dry_run') !== 'true' && body.expect !== digest) {
+    return { status: 409, body: { error: { code: 'conflict', message: 'the places changed after the preview: preview again, then apply' } } };
+  }
   const post = changeSetFixtures.find((x) => x.method === 'POST' && x.path === '/admin/v1/change-sets')!;
   const out = await post.reply({ ...req, body: JSON.stringify({ title: `Replace ${from.join(', ')} with ${to}`, writes }) }, null);
   if (out.status && out.status !== 200) return out;
@@ -284,7 +337,7 @@ export async function replaceReply(req: ApiRequest, objects: () => FixtureObject
     body: {
       ...answer,
       created: made ? { project: 'demo', kind: 'model', name: to, version: made.version, spec: made.after, updated_at: made.created_at, updated_by: made.actor } : null,
-      change_set: set.change_set, changes: set.changes, ...(all.length ? { warnings: all } : {}),
+      change_set: set.change_set, changes: set.changes, digest, ...(all.length ? { warnings: all } : {}),
     },
   };
 }
