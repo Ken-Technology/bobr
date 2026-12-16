@@ -41,6 +41,15 @@ describe('route load', () => {
     expect(asked.every((c) => c.query.get('model') === 'large-1')).toBe(true);
   });
 
+  it('opens from an old Capacity link that names the model, and shows holds without a release', async () => {
+    await renderSettled({ routes: [...registry, ...capacity, ...spend], hash: '#/capacity?model=large-1&vendor=fake-a' });
+    await waitFor(() => expect(location.hash).toBe('#/models/large-1'));
+    const table = await screen.findByRole('table', { name: 'Load now' });
+    expect(rowsOf(table)[2]).toMatch(/fake-c.*held, 8 min left/);
+    // Holds are released on the vendor's page only, so the model page stays read-only.
+    expect(screen.queryByRole('button', { name: 'Release hold' })).toBeNull();
+  });
+
   it('reads the load again every 30 seconds', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     const { calls } = await renderSettled({ routes: [...registry, ...capacity, ...spend], hash: '#/models/large-1' });

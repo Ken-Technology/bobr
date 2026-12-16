@@ -126,6 +126,24 @@ describe('vendor page', () => {
     await waitFor(() => expect(within(card('Limits and load')).queryByRole('list', { name: 'Holds' })).toBeNull());
   });
 
+  it('opens from an old Capacity link that names the vendor, with its hold', async () => {
+    await renderSettled({ routes: all, hash: '#/capacity?vendor=fake-c' });
+    await waitFor(() => expect(location.hash).toBe('#/vendors/fake-c'));
+    expect(await screen.findByRole('heading', { name: 'fake-c', level: 1 })).toBeTruthy();
+    expect(await within(card('Limits and load')).findByRole('list', { name: 'Holds' })).toBeTruthy();
+  });
+
+  it('sends no note when the note is only spaces', async () => {
+    const { calls, user } = await renderSettled({ routes: all, hash: '#/vendors/fake-c' });
+    await user.click(within(card('Limits and load')).getByRole('button', { name: 'Release hold' }));
+    const dialog = screen.getByRole('dialog', { name: 'Release the hold on fake-c?' });
+    await user.type(within(dialog).getByLabelText('Note (optional)'), '   ');
+    await user.click(within(dialog).getByRole('button', { name: 'Release' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    const sent = calls.find((c) => c.method === 'POST' && c.path === '/admin/v1/capacity/release');
+    expect(sent?.headers['X-Bobr-Reason']).toBeUndefined();
+  });
+
   it('sends a tenant key hold with its key and the note', async () => {
     const { calls, user } = await renderSettled({ routes: all, hash: '#/vendors/fake-a' });
     await user.click(within(card('Limits and load')).getByRole('button', { name: 'Release hold' }));
