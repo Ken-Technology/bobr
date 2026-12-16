@@ -19,7 +19,7 @@ export async function exportDocuments(req: ApiRequest): Promise<ExportDocument[]
   for (const kind of Object.keys(KIND_WORDS) as ObjectKind[]) {
     const path = `/admin/v1/objects/${kind}`;
     const m = path.match(list.path as RegExp);
-    if (!m) continue; // a kind the fixture's route does not answer, such as prompt_labels
+    if (!m) continue; // a kind the fixture's route does not answer
     const out = await list.reply({ ...req, path }, m);
     for (const o of (out.body ?? []) as ApiObject[]) docs.push({ kind, name: o.name, spec: o.spec });
   }

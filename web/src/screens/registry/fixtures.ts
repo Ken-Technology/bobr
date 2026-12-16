@@ -100,6 +100,8 @@ const SEEDS: [ObjectKind, string, unknown][] = [
     privacy: { zdr: 'request', no_training: 'request', regions: ['us'], request: { body: { zdr: true } } },
   }],
   ['vendor', 'fake-c', vendor('c', 'anthropic')],
+  // A rate limit a route entry can name: it counts the tries at each entry that names it.
+  ['rate_limit', 'entry-60', { mode: 'enforce', rpm: 60, at: 'entry' }],
   ['override', 'tenant-7.support.reply', { tenant: 'tenant-7', operation: 'support.reply', settings: { thinking: 'low' } }],
   ['override', 'tenant-ap.support.reply', { tenant: 'tenant-ap', operation: 'support.reply', settings: { privacy: { regions: ['ap'] } } }],
   ['settings', 'project', {
@@ -486,14 +488,14 @@ function operationUsers(name: string): string[] {
 export const fixtures: FixtureRoute[] = [
   {
     method: 'GET',
-    path: /^\/admin\/v1\/objects\/([a-z]+)$/,
+    path: /^\/admin\/v1\/objects\/([a-z_]+)$/,
     reply: (_req, m) => ({
       body: [...store.values()].filter((s) => s.kind === m![1]).sort((a, b) => (a.name < b.name ? -1 : 1)).map(asObject),
     }),
   },
   {
     method: 'GET',
-    path: /^\/admin\/v1\/objects\/([a-z]+)\/([^/]+)$/,
+    path: /^\/admin\/v1\/objects\/([a-z_]+)\/([^/]+)$/,
     reply: (_req, m) => {
       const s = store.get(keyOf(m![1], decodeURIComponent(m![2])));
       return s ? { body: asObject(s) } : notFound(`${m![1]} ${m![2]}`);
@@ -501,7 +503,7 @@ export const fixtures: FixtureRoute[] = [
   },
   {
     method: 'PUT',
-    path: /^\/admin\/v1\/objects\/([a-z]+)\/([^/]+)$/,
+    path: /^\/admin\/v1\/objects\/([a-z_]+)\/([^/]+)$/,
     reply: (req, m) => {
       const kind = m![1] as ObjectKind;
       const name = decodeURIComponent(m![2]);
@@ -523,7 +525,7 @@ export const fixtures: FixtureRoute[] = [
     // A delete keeps the deleted version in the history, as a write of null. A group an operation still uses
     // is refused, as the server refuses it, naming the operations.
     method: 'DELETE',
-    path: /^\/admin\/v1\/objects\/([a-z]+)\/([^/]+)$/,
+    path: /^\/admin\/v1\/objects\/([a-z_]+)\/([^/]+)$/,
     reply: (req, m) => {
       const kind = m![1] as ObjectKind;
       const name = decodeURIComponent(m![2]);

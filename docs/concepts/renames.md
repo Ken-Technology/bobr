@@ -4,7 +4,7 @@ test: demo
 
 # Renames
 
-`bobr rename <kind> <name> <to>` renames an operation, a model, a prompt or a group, and every place that names it, in one change set. The old name of an operation, a model or a prompt keeps answering calls, so the apps that send it keep working while you move them over.
+`bobr rename <kind> <name> <to>` renames an operation, a model, a prompt, a group, a vendor, a budget, an alert or a rate limit, and every place that names it, in one change set. The old name of an operation, a model or a prompt keeps answering calls, so the apps that send it keep working while you move them over.
 
 Here a budget names operation `support.triage`, so the rename rewrites the budget too:
 
@@ -25,10 +25,18 @@ updated budget triage-month to version 2 (change <any>)
 ## What moves with it
 
 - **The object and its history.** Its versions continue under the new name: a rename of `support.triage` at version 3 makes `support.sort` version 4, every earlier change is listed under `support.sort`, and a prompt's pinned versions (`support/greeting@v2` renamed to `support/welcome@v2`) keep working. A prompt's labels move with it.
-- **Every place that names it.** Each setting, override, budget, rate limit, family, judge, suite, experiment and pick list that named the old name is rewritten to the new one, each as its own change in the set. `bobr refs <kind> <name>` lists those places before you rename.
-- **Budgets keep counting.** A budget that counts the renamed operation, model or group remembers the old name in its `former_names`, so the calls made before the rename still count toward it. A `bucket_limits` entry for the old name, on a budget or rate limit split by that field, moves to the new name. Spend and the calls list follow the rename too.
+- **Every place that names it.** Each setting, model route, override, budget, rate limit, family, judge, suite, experiment and pick list that named the old name is rewritten to the new one, each as its own change in the set. `bobr refs <kind> <name>` lists those places before you rename.
+- **Budgets keep counting.** A budget that counts the renamed operation, model, group or vendor remembers the old name in its `former_names`, so the calls made before the rename still count toward it. A `bucket_limits` entry for the old name, on a budget or rate limit split by that field, moves to the new name. Spend and the calls list follow the rename too.
+- **Alert filters.** An alert whose `where` names the renamed operation, model, group, vendor or prompt as an exact value of that key names the new one: `vendor:fake-a` becomes `vendor:fake-c`, and so do `vendor:fake-a,fake-b`, `-vendor:fake-a` and `op:support.reply` for an operation. A prompt's versions follow too: `prompt:support/greeting@3` and `prompt:support/greeting@*`. Other prefix values such as `vendor:fake-*`, and other keys such as `vendor_model:`, stay as written.
 - **A prompt's lock.** An exact entry for the prompt in the settings' `prompts.locked` moves to the new name. A prefix entry such as `drafts/` stays as it is, so a prompt renamed out of a locked prefix is no longer locked by it.
-- **Live state keyed by the name.** Model picks and the operation's active cache plan move to the new name. The call log, spans, captures, eval runs and cached responses keep the name each was written with, and an alert's `where` filter is text that is not rewritten: edit an alert that filters on the old name.
+- **Live state keyed by the name.** Model picks, the operation's active cache plan and the batches in flight move to the new name. The call log, spans, captures, eval runs, verdicts, cached responses, cache predictions, review items and notices keep the name each was written with.
+
+## What each kind takes with it
+
+- A **vendor** keeps its key: the key stays in the secret its `key_ref` names, and `key_ref` does not change, so `bobr vendor key rotate fake-c` still replaces it there. A vendor with tenant keys that are not revoked cannot be renamed, since each is sealed to the vendor's name: revoke them, rename, and add them again. Its learned capacity, billing holds, imported bills, catalog listings, revoked tenant keys, batches and cache calibrations move to the new name. Budgets that count it remember the old name. The old name answers nothing: a write that names it is refused like any unknown vendor.
+- A **budget** keeps its spend. Right after the rename it shows what it had counted, and the recount job counts it again from the ledger under the new name. Names that start with `quota.` belong to quotas, which follow their caller or tenant: a quota's budget cannot be renamed, and no other budget can take such a name.
+- An **alert** keeps its state and its event history.
+- A **rate limit** is counted in each process. Its counters start empty under the new name, so for up to one minute after the rename it may let through up to one more minute of its `rpm`.
 
 ## What answers to the old name
 
