@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
 import type { ApiRequest } from '../../api/client';
+import { thinkingFixtures } from '../../fixtures/thinking';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { expectFormFirst } from '../../test/formFirst';
 import { renderWithApp } from '../../test/render';
@@ -238,6 +239,17 @@ describe('override form: the operation page', () => {
     expect(drawer.querySelector('[data-field="settings.max_tokens"] .field-err')?.textContent).toBe('Max tokens is a whole number, 0 or more.');
     expect(drawer.querySelector('[data-field="group"] .field-err')?.textContent).toBe('Pick the group.');
     expect(puts(calls)).toHaveLength(0);
+  });
+
+  it('offers the six thinking levels on an override with no model of its own, and asks for no model\'s levels', async () => {
+    const { user, calls } = renderWithApp({ routes: [...serve(objects()), ...thinkingFixtures()], hash: '#/operations/support.reply' });
+    await card('Overrides');
+    await user.click(screen.getByRole('button', { name: 'Edit override tenant-7.support.reply' }));
+    const drawer = await screen.findByRole('dialog', { name: 'override tenant-7.support.reply' });
+    const select = within(drawer).getByRole('combobox', { name: 'Thinking' }) as HTMLSelectElement;
+    expect([...select.options].map((o) => o.textContent)).toEqual(['Not set', 'None', 'Minimal', 'Low', 'Medium', 'High', 'Max']);
+    expect(select.value).toBe('low');
+    expect(calls.filter((c) => c.path === '/admin/v1/thinking/levels')).toEqual([]);
   });
 
   it('edits an override in the form, keeping its privacy and what the app does not know, then deletes it', async () => {
