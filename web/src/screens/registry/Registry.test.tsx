@@ -274,7 +274,7 @@ describe('registry: screens', () => {
     expect(screen.getByRole('link', { name: 'Spend > Keys and agents' }).getAttribute('href')).toBe('#/keys');
     const header = document.querySelector('header.hdr') as HTMLElement;
     expect(within(header).getByRole('link', { name: 'Access' }).getAttribute('aria-current')).toBe('page');
-    expect(within(header).getAllByRole('link').map((a) => a.textContent)).toEqual(['Project', 'Access', 'Upstream changes', 'Notifications', 'Integrations', 'Export']);
+    expect(within(header).getAllByRole('link').map((a) => a.textContent)).toEqual(['Project', 'Access', 'Upstream changes', 'Notifications', 'Integrations', 'Export', 'History']);
     await user.click(within(header).getByRole('button', { name: 'Edit' }));
     expect(screen.getByText('Edit project settings', { selector: '.ph-t' })).toBeTruthy();
   });

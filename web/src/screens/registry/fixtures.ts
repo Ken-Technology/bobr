@@ -6,7 +6,7 @@
 import type { ApiRequest } from '../../api/client';
 import type { components } from '../../api/schema';
 import type { ApiObject, Change, ChangeList, NoChange, ObjectKind, ReferenceList, WriteResult } from '../../api/types';
-import { registerSetGuard, registerSetKind, type SetWriteMeta } from '../../fixtures/changeSets';
+import { registerSetGuard, registerSetKind, sets, type SetWriteMeta } from '../../fixtures/changeSets';
 import { type FixtureObjects, findReferences } from '../../fixtures/references';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { NAME } from '../../lib/objects';
@@ -312,6 +312,16 @@ for (const kind of ['vendor', 'model', 'group', 'operation', 'override'] as cons
   });
 }
 
+// allChanges is what GET /admin/v1/changes lists with no name: every object's changes, newest first (the
+// same moment by id), kind's only when given. A change set's changes count too: a set can hold a kind whose
+// fixtures keep their own history. A change of this store in a set is the same object in both, so it is
+// listed once.
+function allChanges(kind: string | null): Change[] {
+  const all = new Set<Change>([...[...logs.values()].flat(), ...[...sets.values()].flatMap((s) => s.changes)]);
+  return [...all].filter((c) => !kind || c.kind === kind)
+    .sort((a, b) => (a.created_at === b.created_at ? b.id - a.id : a.created_at < b.created_at ? 1 : -1));
+}
+
 // The server refuses deleting an operation an override still names, unless the same set deletes that override
 // or points it elsewhere, one sentence per operation (internal/store/refs.go): "operation support.reply is still
 // used by override tenant-7.support.reply, override tenant-ap.support.reply".
@@ -452,11 +462,31 @@ export const fixtures: FixtureRoute[] = [
     method: 'GET',
     path: '/admin/v1/changes',
     reply: (req) => {
-      const all = logOf((req.query.get('kind') ?? 'operation') as ObjectKind, req.query.get('name') ?? '');
+      const name = req.query.get('name');
+      const setId = Number(req.query.get('change_set') ?? 0);
+      const collapse = req.query.get('collapse') === 'sets';
+      let all = name ? logOf((req.query.get('kind') ?? 'operation') as ObjectKind, name) : allChanges(req.query.get('kind'));
+      if (setId) all = all.filter((c) => c.change_set === setId);
+      if (collapse) {
+        // Each set once, as its newest change: the list is newest first, so the first one seen. The whole
+        // list is collapsed before it is cut into pages, so a later page does not bring a set back.
+        const seen = new Set<number>();
+        all = all.filter((c) => {
+          if (!c.change_set) return true;
+          if (seen.has(c.change_set)) return false;
+          seen.add(c.change_set);
+          return true;
+        });
+      }
       const limit = Number(req.query.get('limit') ?? 50);
       const from = Number(req.query.get('cursor') ?? 0);
       const page = all.slice(from, from + limit);
-      return { body: { changes: page, next_cursor: from + limit < all.length ? String(from + limit) : '' } satisfies ChangeList };
+      const next_cursor = from + limit < all.length ? String(from + limit) : '';
+      if (!setId && !collapse) return { body: { changes: page, next_cursor } satisfies ChangeList };
+      // The sets the page's changes belong to, in id order.
+      const ids = [...new Set(page.flatMap((c) => (c.change_set ? [c.change_set] : [])))].sort((a, b) => a - b);
+      const change_sets = ids.flatMap((i) => (sets.has(i) ? [sets.get(i)!.set] : []));
+      return { body: { changes: page, next_cursor, change_sets } satisfies ChangeList };
     },
   },
 ];

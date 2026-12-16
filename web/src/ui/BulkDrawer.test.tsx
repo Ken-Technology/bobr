@@ -233,6 +233,6 @@ describe('SetApplied', () => {
     const { rerender } = render(<SetApplied message="Moved `support.reply` to `search`." result={{ change_set: null, changes: [] }} onClose={() => undefined} />);
     expect(screen.getByRole('status').textContent).toBe('Moved support.reply to search.');
     rerender(<SetApplied message="Moved 2 operations." result={APPLIED} onClose={() => undefined} />);
-    expect(screen.getByRole('status').textContent).toBe('Moved 2 operations. One entry in history.');
+    expect(screen.getByRole('status').querySelector('.set-done-t')!.textContent).toBe('Moved 2 operations. One entry in history.');
   });
 });
