@@ -61,6 +61,8 @@
 .calls-page .pstats b{font-size:15px;font-weight:500}
 .calls-page .pstats .pv{display:block;font-size:12px;color:var(--muted)}
 .calls-page .ps-h{font-size:12.5px;font-weight:600;margin:0 0 8px;color:var(--text)}
+.calls-page .cr-now{margin:0 0 4px;font-size:12.5px}
+.calls-page .rv{margin:0 -14px 18px}
 .calls-page .att{position:relative;margin-bottom:22px}
 .calls-page .at{position:relative;display:grid;grid-template-columns:20px minmax(0,1fr) auto;gap:10px;padding:8px 0;align-items:start}
 .calls-page .at .nd{width:20px;height:20px;border-radius:99px;display:inline-flex;align-items:center;justify-content:center;margin-top:1px}
