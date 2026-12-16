@@ -18,17 +18,23 @@ import {
 
 const lastCheck = (st: Shown) => <Status tone={st.tone}>{st.text}</Status>;
 
+// ALL is busy's value while every source that is on syncs; no source name holds a *.
+const ALL = '*';
+
 export function SourcesCard({ canCheck }: { canCheck: boolean }): ReactElement {
   const list = useApi<{ sources: Source[] }>(SOURCES);
   const reloadInbox = useReloadInbox();
-  const [busy, setBusy] = useState(false);
+  // busy is the source a sync runs now, ALL for everything: its button reads Checking..., and the others are held.
+  const [busy, setBusy] = useState<string>();
+  const held = busy !== undefined;
+  const label = (key: string, idle: string) => (busy === key ? 'Checking...' : idle);
   const [said, setSaid] = useState<{ text: string; error?: boolean }>();
 
   // check syncs one source, or every source that is on when source is undefined. No note: a sync writes no
   // config, so it sends no X-Bobr-Reason.
   const check = async (source?: string) => {
-    if (busy) return;
-    setBusy(true);
+    if (held) return;
+    setBusy(source ?? ALL);
     setSaid(undefined);
     try {
       const res = await api.send<SyncResult>('POST', SYNC, undefined, source ? { query: { source } } : {});
@@ -38,7 +44,7 @@ export function SourcesCard({ canCheck }: { canCheck: boolean }): ReactElement {
     } catch (e) {
       setSaid({ text: (e as Error).message, error: true });
     } finally {
-      setBusy(false);
+      setBusy(undefined);
     }
   };
 
@@ -64,7 +70,9 @@ export function SourcesCard({ canCheck }: { canCheck: boolean }): ReactElement {
     sourceCols.push({
       key: 'check', header: '', align: 'right',
       cell: (s) => checkable(s) && (
-        <Button size="sm" variant="ghost" held={busy} aria-label={`Check ${sourceLabel(s)} now`} onClick={() => check(s.name)}>Check now</Button>
+        <Button size="sm" variant="ghost" held={held} aria-label={`Check ${sourceLabel(s)} now`} onClick={() => check(s.name)}>
+          {label(s.name, 'Check now')}
+        </Button>
       ),
     });
   }
@@ -72,7 +80,7 @@ export function SourcesCard({ canCheck }: { canCheck: boolean }): ReactElement {
   return (
     <Card className="up-src">
       <CardHeader title="Where bobr looks">
-        {canCheck && <Button size="sm" held={busy} onClick={() => check()}>Check everything now</Button>}
+        {canCheck && <Button size="sm" held={held} onClick={() => check()}>{label(ALL, 'Check everything now')}</Button>}
       </CardHeader>
       <p className="up-desc">
         A vendor's own list wins. The public catalogs fill in what a vendor does not publish, such as a retirement date.
@@ -87,7 +95,7 @@ export function SourcesCard({ canCheck }: { canCheck: boolean }): ReactElement {
             {/* The run as a whole: off, never run or failed says why every row below is stale. */}
             {vendors && sourceState(vendors).tone !== 'ok' && lastCheck(sourceState(vendors))}
             {canCheck && vendors && checkable(vendors) && (
-              <Button size="sm" variant="ghost" held={busy} onClick={() => check('vendors')}>Check every vendor now</Button>
+              <Button size="sm" variant="ghost" held={held} onClick={() => check('vendors')}>{label('vendors', 'Check every vendor now')}</Button>
             )}
           </div>
           <DataTable label="Vendor lists" rows={vendors?.vendors ?? []} rowKey={(v) => v.vendor} columns={vendorCols}

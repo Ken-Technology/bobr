@@ -107,6 +107,26 @@ describe('where bobr looks', () => {
     await waitFor(() => expect(calls.filter((c) => c.path === '/admin/v1/catalog/sources').length).toBeGreaterThanOrEqual(4));
   });
 
+  it('says which check runs, and holds the others until it ends', async () => {
+    let release = () => {};
+    const slow: FixtureRoute = {
+      method: 'POST', path: '/admin/v1/catalog/sync',
+      reply: () => new Promise((done) => {
+        release = () => done({ body: { runs: [{ id: 1, source: 'modelsdev', project: '', started_at: at(0), status: 'ok' }], moves: [], notices: [], running: [] } });
+      }),
+    };
+    const { user } = renderWithApp({ hash: '#/upstream', routes: [slow, ...sourceRoutes(), ...registry] });
+    await user.click(await screen.findByRole('button', { name: 'Check models.dev now' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Check models.dev now' }).textContent).toBe('Checking...'));
+    expect(screen.getByRole('button', { name: 'Check LiteLLM now' }).textContent).toBe('Check now');
+    expect(screen.getByRole('button', { name: 'Check LiteLLM now' }).getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Check everything now' }).getAttribute('aria-disabled')).toBe('true');
+    release();
+    expect(await screen.findByText('models.dev: checked.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Check models.dev now' }).textContent).toBe('Check now');
+    expect(screen.getByRole('button', { name: 'Check everything now' }).getAttribute('aria-disabled')).toBeNull();
+  });
+
   it("shows the server's refusal", async () => {
     const { user } = renderWithApp({ hash: '#/upstream', routes: [...sourceRoutes({ limited: true }), ...registry] });
     await user.click(await screen.findByRole('button', { name: 'Check models.dev now' }));
