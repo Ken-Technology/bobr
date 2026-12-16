@@ -57,7 +57,8 @@ function runs<R>(columns: Column<R>[]): { group?: string; columns: Column<R>[] }
 
 // A real <table>. Sorting is kept by the table unless sort and onSort are given. With selected and
 // onSelect each row has a checkbox and the header has one for all shown rows (Shift+click selects a
-// span). onRowClick makes a row a button (Enter and Space too) and activeKey marks the open one.
+// span, across the tables that share a range). onRowClick makes a row a button (Enter and Space too)
+// and activeKey marks the open one.
 // On a phone each row is a card: the first column is its title, the others label and value lines. A column
 // with phoneAside sits at the right of the title line instead, as a count or a state beside a name.
 //
@@ -68,6 +69,9 @@ export function DataTable<R>(p: {
   rows: R[]; columns: Column<R>[]; rowKey(row: R): string; label: string;
   sort?: Sort; onSort?(s: Sort): void;
   selected?: Set<string>; onSelect?(keys: Set<string>): void;
+  // range is for one list drawn as several tables (a card per group): keys is the whole list in the order the
+  // tables draw it, and anchor the last row clicked in any of them, so Shift+click spans the tables.
+  range?: { keys: readonly string[]; anchor: { current: string | undefined } };
   onRowClick?(row: R): void; activeKey?: string;
   empty?: ReactNode; footer?: ReactNode; stickyHeader?: boolean;
 }): ReactElement {
@@ -78,6 +82,7 @@ export function DataTable<R>(p: {
   const [limit, setLimit] = useState(PAGE);
   // anchor is the key of the last row whose checkbox was clicked: Shift+click selects from it.
   const anchor = useRef<string | undefined>(undefined);
+  const last = p.range?.anchor ?? anchor;
   const id = useId();
 
   const sortCol = columns.find((c) => c.key === sort?.key && c.sort);
@@ -115,14 +120,17 @@ export function DataTable<R>(p: {
     if (!selected || !onSelect) return;
     const on = !selected.has(key);
     const next = new Set(selected);
-    const from = shift && anchor.current !== undefined ? keys.indexOf(anchor.current) : -1;
-    const to = keys.indexOf(key);
-    const range = from >= 0 && to >= 0 ? keys.slice(Math.min(from, to), Math.max(from, to) + 1) : [key];
-    for (const k of range) {
+    const from = last.current;
+    // Within this table a span follows the rows as it draws them; from a row of another table of the range, the range.
+    const order: readonly string[] = from !== undefined && !keys.includes(from) && p.range ? p.range.keys : keys;
+    const a = shift && from !== undefined ? order.indexOf(from) : -1;
+    const b = order.indexOf(key);
+    const span = a >= 0 && b >= 0 ? order.slice(Math.min(a, b), Math.max(a, b) + 1) : [key];
+    for (const k of span) {
       if (on) next.add(k);
       else next.delete(k);
     }
-    anchor.current = key;
+    last.current = key;
     onSelect(next);
   }
 

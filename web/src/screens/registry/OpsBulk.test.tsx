@@ -74,6 +74,22 @@ describe('operations: selecting rows', () => {
     expect(bar()).toBeNull();
   });
 
+  it('ticks a range with Shift across the group cards, in the order the cards draw them', async () => {
+    const { user } = renderWithApp({ routes: ROUTES, hash: '#/operations' });
+    await screen.findByRole('link', { name: 'support.reply' });
+    await user.click(box('agents.plan'));
+    await user.keyboard('{Shift>}');
+    await user.click(box('search.rerank'));
+    await user.keyboard('{/Shift}');
+    expect(within(bar()!).getByText('3 selected')).toBeTruthy();
+    expect((box('search.embed') as HTMLInputElement).checked).toBe(true);
+    await user.keyboard('{Shift>}');
+    await user.click(box('lead.fit'));
+    await user.keyboard('{/Shift}');
+    expect(within(bar()!).getByText('4 selected')).toBeTruthy();
+    expect((box('support.classify') as HTMLInputElement).checked).toBe(false);
+  });
+
   it("ticks only the rows a filter shows from a card's header, and acts on those alone", async () => {
     const { user } = renderWithApp({ routes: ROUTES, hash: '#/operations?type=chat' });
     await screen.findByRole('link', { name: 'support.reply' });
