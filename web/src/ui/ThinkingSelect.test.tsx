@@ -3,7 +3,7 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useState } from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { setTransport } from '../api/client';
 import { fixtureTransport } from '../fixtures/transport';
@@ -161,6 +161,39 @@ describe('ThinkingSelect for a model', () => {
     expect(line.id).toBe('th');
     expect(document.querySelector('label')!.htmlFor).toBe('th');
     expect(screen.queryByText(/takes no thinking level/)).toBeNull();
+  });
+
+  it('keeps only its button when the form says the refusal itself', async () => {
+    render(<Field label="Thinking"><ThinkingSelect model="small-1" value="max" mustFix said onChange={() => undefined} /></Field>);
+    expect(await screen.findByRole('button', { name: 'Use High' })).toBeTruthy();
+    expect(screen.queryByText(/does not have Max/)).toBeNull();
+    // The button stands alone: no amber box around nothing but it, as the warning is the form's.
+    expect(document.querySelector('.th-note')).toBeNull();
+    cleanup();
+    render(<Field label="Thinking"><ThinkingSelect model="small-2" value="low" mustFix said onChange={() => undefined} /></Field>);
+    expect(await screen.findByRole('button', { name: 'Clear' })).toBeTruthy();
+    expect(screen.queryByText(/clear the level to save/)).toBeNull();
+    expect(document.querySelector('.th-note')).toBeNull();
+  });
+
+  it('draws no note at all when the form says the refusal and there is no level to use', async () => {
+    // embed-1 has only none: low has no nearest level, so there is no Use button either.
+    setTransport(fixtureTransport([{
+      method: 'GET', path: '/admin/v1/thinking/levels',
+      reply: () => ({ body: { models: [{ name: 'embed-1', model: 'embed-1', levels: ['none'], vendors: [] }] } }),
+    }]));
+    render(<Field label="Thinking"><ThinkingSelect model="embed-1" value="low" mustFix said onChange={() => undefined} /></Field>);
+    const select = screen.getByLabelText('Thinking') as HTMLSelectElement;
+    await waitFor(() => expect([...select.options].map((o) => o.value)).toEqual(['', 'none', 'low']));
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(document.querySelector('[id$="-note"]')).toBeNull();
+    expect(select.getAttribute('aria-describedby') ?? '').not.toMatch(/-note/);
+  });
+
+  it('names the empty choice as the form asks', () => {
+    render(<Field label="Thinking"><ThinkingSelect value={undefined} unsetLabel="the operation's" onChange={() => undefined} /></Field>);
+    const select = screen.getByLabelText('Thinking') as HTMLSelectElement;
+    expect(select.options[0].text).toBe("the operation's");
   });
 
   it('says so and proposes the nearest level when the model changes under a level it lacks', async () => {

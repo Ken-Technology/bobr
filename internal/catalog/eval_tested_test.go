@@ -89,3 +89,51 @@ func TestEvalShowSaysAGateThatAllowsNoDrop(t *testing.T) {
 		t.Errorf("eval show printed\n%s\nwant it to hold %q", out.String(), want)
 	}
 }
+
+// TestEvalShowSaysALevelIsNotSent: a side whose model has no thinking control asked a level and was sent none; its
+// line says so.
+func TestEvalShowSaysALevelIsNotSent(t *testing.T) {
+	show, _, ok := catalog.Find([]string{"eval", "show"})
+	if !ok {
+		t.Fatal("no command eval show")
+	}
+	body := `{"id":"r1","kind":"run","suite":"smoke","status":"done","spent_usd":0,"cap_usd":1,"tested":{
+		"operation":"support.reply","dataset":"gold","split":"dev","cases":3,"repeats":1,"checks":[],
+		"sides":[{"candidate":"stable","role":"baseline","kind":"stable","ran":{"source":"gateway","variant":"default","model":"small-2","thinking":"low"}}]}}`
+	var out bytes.Buffer
+	if err := show.Print(&out, []byte(body)); err != nil {
+		t.Fatal(err)
+	}
+	if want := "  baseline stable: variant default, small-2, thinking low (not sent)\n"; !strings.Contains(out.String(), want) {
+		t.Errorf("no line %q in:\n%s", want, out.String())
+	}
+}
+
+// TestEvalShowWordsEachThinkingLine: a side's thinking reads as asked, with what was sent when it differs, "not
+// sent" when nothing was, and only the level sent for a side that asked none. Asking none of a model with no
+// thinking control is what its calls get anyway, so that line says nothing more, as the Operations list does.
+func TestEvalShowWordsEachThinkingLine(t *testing.T) {
+	show, _, ok := catalog.Find([]string{"eval", "show"})
+	if !ok {
+		t.Fatal("no command eval show")
+	}
+	for _, c := range []struct{ ran, want string }{
+		{`"thinking":"low","thinking_sent":"low"`, "small-2, thinking low\n"},
+		{`"thinking":"max","thinking_sent":"high"`, "small-2, thinking max (sent high)\n"},
+		{`"thinking":"low"`, "small-2, thinking low (not sent)\n"},
+		{`"thinking":"none"`, "small-2, thinking none\n"},
+		{`"thinking_sent":"low"`, "small-2, thinking sent low\n"},
+		{`"max_tokens":400`, "small-2, max tokens 400\n"},
+	} {
+		body := `{"id":"r1","kind":"run","suite":"smoke","status":"done","spent_usd":0,"cap_usd":1,"tested":{
+			"operation":"support.reply","dataset":"gold","split":"dev","cases":3,"repeats":1,"checks":[],
+			"sides":[{"candidate":"stable","role":"baseline","kind":"stable","ran":{"source":"gateway","variant":"default","model":"small-2",` + c.ran + `}}]}}`
+		var out bytes.Buffer
+		if err := show.Print(&out, []byte(body)); err != nil {
+			t.Fatal(err)
+		}
+		if want := "  baseline stable: variant default, " + c.want; !strings.Contains(out.String(), want) {
+			t.Errorf("ran {%s}: no line %q in:\n%s", c.ran, want, out.String())
+		}
+	}
+}

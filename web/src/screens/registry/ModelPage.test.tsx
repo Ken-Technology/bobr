@@ -119,15 +119,15 @@ describe('model page', () => {
     expect(levels()).toEqual(['LowNone', 'High1 operation']);
   });
 
-  it('adds the level to a word two of its levels share', async () => {
+  it("names a level its first vendor sends as another level by bobr's word", async () => {
     // fake-a is sent Low for both minimal and low.
     const shared: ModelThinking = {
       name: 'large-1', model: 'large-1', levels: ['minimal', 'low', 'high'],
       vendors: [LARGE.vendors[0]],
     };
     await renderSettled({ routes: [thinkingOf(shared), ...all], hash: '#/models/large-1' });
-    expect(levels().map((t) => t?.replace(/(None|\d+ operations?)$/, ''))).toEqual(['Low (minimal)', 'Low (low)', 'High']);
-    expect(card('Thinking').querySelector('.card-h .rg-hint')?.textContent).toBe("in fake-a's words");
+    expect(levels().map((t) => t?.replace(/(None|\d+ operations?)$/, ''))).toEqual(['Minimal', 'Low', 'High']);
+    expect(card('Thinking').querySelector('.card-h .rg-hint')).toBeNull();
   });
 
   it("lists the model's own levels in bobr's words while its route's levels load", async () => {
