@@ -69,6 +69,8 @@ agent-1 (key) in project demo, role change
 
 `bobr key list` shows every key of the project, revoked ones included, with its prefix: the first 12 characters, enough to tell keys apart and never enough to use one.
 
+LAST USED is the last request the key authenticated, to about a minute: each bobr process writes the keys it saw once a minute, so a restart can lose the last minute. A key not used since the server started recording this shows `-`. People signed in to the app are not keys and have no last use. `GET /admin/v1/keys` answers the same time as `last_used_at`, absent when there is none.
+
 ```sh test
 bobr key list
 ```
