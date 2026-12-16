@@ -64,4 +64,8 @@ describe('filter grammar', () => {
     expect(parseFilter('kind:"Eval or Pairwise"', kinds).filters).toEqual({ kind: 'run' });
     expect(parseFilter('kind:weekly', kinds).errors).toEqual(['"weekly" is not a kind. Try: Eval or Pairwise, Trace backfill.']);
   });
+
+  it('reads every token as free text when there is no facet, so a name with a colon is found', () => {
+    expect(parseFilter('eu:north acme', [])).toEqual({ filters: {}, free: 'eu:north acme', errors: [] });
+  });
 });

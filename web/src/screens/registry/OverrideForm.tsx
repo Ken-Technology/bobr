@@ -10,13 +10,14 @@ import { type ReactElement, useId, useMemo } from 'react';
 import type { ApiObject, OverrideSpec, Settings } from '../../api/types';
 import { count } from '../../lib/format';
 import { patch } from '../../lib/objects';
+import { overrideRefusals } from '../../lib/thinking';
 import { can, useSession } from '../../session/session';
 import { Section, Select } from '../../ui/form';
 import { Field, Icon } from '../../ui/kit';
 import type { Problem } from '../../ui/formContext';
 import { ObjectEditor } from '../../ui/ObjectEditor';
 import { GroupPicker, OperationPicker, TenantPicker } from '../../ui/pickers';
-import type { PickPolicy, PrivacyNeed, Registry, TenantKeyUse } from './registry';
+import { levelSource, type PickPolicy, type PrivacyNeed, refusalProblems, type Registry, type TenantKeyUse } from './registry';
 import { settingText } from './Settings';
 import { inheritedFor, SettingsForm } from './SettingsForm';
 
@@ -160,7 +161,11 @@ export function OverrideEditor(p: {
   // an empty string.
   return (
     <ObjectEditor<OverrideSpec> kind="override" noun="override" object={p.object} name={p.name} nameHint={NAME_HINT} initial={{ tenant: '', ...p.preset }}
-      problem={overrideProblem} summary={(draft) => <InWords spec={draft} />} onClose={p.onClose}
+      problem={(d, name, base) => {
+        const out = [...(overrideProblem(d) ?? []), ...refusalProblems(overrideRefusals(levelSource(p.r), name, d, base))];
+        return out.length ? out : undefined;
+      }}
+      summary={(draft) => <InWords spec={draft} />} onClose={p.onClose}
       onSaved={(saved) => {
         p.onSaved(saved);
         p.onClose();
@@ -171,15 +176,17 @@ export function OverrideEditor(p: {
       })}>
       {(draft, set, ctx) => (
         <OverrideFields r={p.r} draft={draft} set={set} admin={admin} readOnly={ctx.readOnly} errorFor={ctx.errorFor}
-          stored={ctx.stored?.settings ?? {}} />
+          stored={ctx.stored?.settings ?? {}} levelRefused={overrideRefusals(levelSource(p.r), ctx.name, draft, ctx.stored).length > 0} />
       )}
     </ObjectEditor>
   );
 }
 
 // OverrideFields is the form. stored is the saved override's settings ({} for a new one), which the settings
-// form reads for the rules that let through what is already stored.
-function OverrideFields({ r, draft, set, admin, readOnly, errorFor, stored }: {
+// form reads for the rules that let through what is already stored. levelRefused is the editor's answer, by the
+// server's rule (overrideRefusals), to whether the override's own thinking level will not save: the stored run it
+// compares with may take its model or level from the operation, which the settings form does not see.
+function OverrideFields({ r, draft, set, admin, readOnly, errorFor, stored, levelRefused }: {
   r: Registry;
   draft: OverrideSpec;
   set(next: OverrideSpec): void;
@@ -187,6 +194,7 @@ function OverrideFields({ r, draft, set, admin, readOnly, errorFor, stored }: {
   readOnly: boolean;
   errorFor(field: string): string | undefined;
   stored: Settings;
+  levelRefused: boolean;
 }): ReactElement {
   const uid = useId();
   const scope = scopeOf(draft);
@@ -231,7 +239,7 @@ function OverrideFields({ r, draft, set, admin, readOnly, errorFor, stored }: {
       </Section>
       <Section title="Settings" hint="Only what this tenant runs differently. Everything else comes from the operation.">
         <SettingsForm value={draft.settings} level="override" inherited={inherited} admin={admin} disabled={readOnly}
-          path="settings" errorFor={errorFor} stored={stored} onChange={(s) => set(patch(draft, { settings: s }))} />
+          path="settings" errorFor={errorFor} stored={stored} levelRefused={levelRefused} onChange={(s) => set(patch(draft, { settings: s }))} />
       </Section>
     </>
   );
