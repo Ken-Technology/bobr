@@ -83,7 +83,9 @@ const messageOf = (err: unknown) => (err instanceof ApiError ? err.message : 'So
 const refusal = (message: string) => `bobr refused this change: ${message}`;
 // usable is the trimmed text when it can travel in a header, else undefined.
 const usable = (s: string) => (s.trim() && !headerProblem(s) ? s.trim() : undefined);
-const checkText = (c: ApiCheck) => (c.message ? `${c.name}: ${c.message}` : c.name);
+// checkText is a check in words: its message, which names its subject, else its name in words. The name is bobr's
+// internal one ("thinking_level", "eval_gate").
+const checkText = (c: ApiCheck) => c.message || c.name.replace(/_/g, ' ');
 // FOCUSABLE is what the editor puts the focus in when it shows a field's problem.
 const FOCUSABLE = 'input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), button:not(:disabled), [tabindex]:not([tabindex="-1"])';
 // PENDING is an input that holds text typed but not added (a MultiSelect with allowCustom), or a row the
