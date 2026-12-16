@@ -286,6 +286,8 @@ bobr eval explain <run> c12
 
 `bobr eval cases <run>` lists the run's cases, a block each: the first line of the case's question and of its expected answer, then each candidate's result - pass or fail, its score, the first line of its answer, the checks it failed and the checks that could not grade it (`could not grade`); while the code score counts, a judge's checks are listed in neither - and under it each judge's reason, labelled as the judge's. A case's score on a candidate is the mean of its scored repeats, and it passes at the suite's `item_pass`. It is the score the run's result reads: while a judge does not count, the code score, and the first line ends `on the code checks` (`measure: code_score` in the answer; the run page's Cases heading says "Pass and fail on the code checks"). `--show changed` keeps the cases whose pass or fail differs from the baseline's, `--show failed` the cases a candidate failed, and `--show errors` those with a generation error or a grader error; the first line counts each kind over every case. A caller that may not see held-out detail sees no held-out case, only how many are hidden. A run over calls, traces or sessions has no dataset, so its cases show no question or expected answer. The route is `GET /admin/v1/eval/runs/{id}/cases`, a page of 50 cases at a time by default.
 
+While the code score counts, a judge that could not grade a case is shown on it but not counted, so `--show errors` and the Errors count keep the cases with a generation error or a code check that could not grade.
+
 `bobr eval explain` shows one case: its input, each candidate's answer, every scorer's score and reason, and which scorer decided it. Start here when a number surprises you.
 
 ### Results by check
