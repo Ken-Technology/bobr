@@ -539,6 +539,10 @@ var contractCases = []contractCase{
 		keys: "id kind group state title subject touches actions guess vendor model new_model vendor_model price_confirmed " +
 			"price_before price_after set_by_hand due changes impact change_ids created_at updated_at resolved_by",
 		always: "id kind group state title subject touches actions created_at updated_at"},
+	{name: "UpstreamVendorSeen",
+		value: UpstreamVendorSeen{Vendor: "fake-a", LastChangeAt: t0, LastChangeKind: InboxNewModel, LastChangeState: InboxOpen,
+			LastChangeTitle: "fake-a lists large-1, a model this project does not use yet."},
+		keys: "vendor last_change_at last_change_kind last_change_state last_change_title", always: "vendor"},
 	{name: "MoveMessage",
 		value: MoveMessage{MoveID: 1, Family: "swift", From: "swift-2", To: "swift-3", Identity: "acme/swift-3", Released: "2026-11-20",
 			Trigger: "catalog", ServedBy: []VendorSince{since}, NotYet: []string{"v2"}, Prices: []PriceLine{priceLine}, Predicted: estimate,

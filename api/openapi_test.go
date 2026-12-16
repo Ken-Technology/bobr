@@ -250,6 +250,7 @@ var routes = []struct{ method, path, role string }{
 	{"POST", "/admin/v1/upstream/vendors/{name}/models", "change"},
 	{"GET", "/admin/v1/upstream/models", "read"},
 	{"GET", "/admin/v1/upstream/stats", "read"},
+	{"GET", "/admin/v1/upstream/vendors", "read"},
 
 	// inbox:
 	{"GET", "/admin/v1/inbox", "read"},
@@ -495,10 +496,11 @@ var coreSchemas = map[string]any{
 	"CompareSide":       core.CompareSide{},
 
 	// inbox:
-	"InboxItem":   core.InboxItem{},
-	"InboxRef":    core.InboxRef{},
-	"InboxChange": core.InboxChange{},
-	"InboxImpact": core.InboxImpact{},
+	"InboxItem":          core.InboxItem{},
+	"InboxRef":           core.InboxRef{},
+	"InboxChange":        core.InboxChange{},
+	"InboxImpact":        core.InboxImpact{},
+	"UpstreamVendorSeen": core.UpstreamVendorSeen{},
 
 	// adapters:
 	"Dialect": core.Dialect{}, "UnitRule": core.UnitRule{}, "Mapping": core.Mapping{}, "Sample": core.Sample{},

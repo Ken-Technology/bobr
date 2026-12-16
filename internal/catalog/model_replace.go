@@ -117,6 +117,7 @@ func printReplace(w io.Writer, body []byte) error {
 		Changes []struct {
 			ID int64 `json:"id"`
 		} `json:"changes"`
+		Refusal  string `json:"refusal"`
 		Warnings []struct {
 			Name    string `json:"name"`
 			Message string `json:"message"`
@@ -142,6 +143,8 @@ func printReplace(w io.Writer, body []byte) error {
 		fmt.Fprintf(w, "replacing %s is refused: 1 place cannot take %s; leave it out with --only\n", what, to)
 	case problems > 1:
 		fmt.Fprintf(w, "replacing %s is refused: %d places cannot take %s; leave them out with --only\n", what, problems, to)
+	case ans.Refusal != "": // an operation left out that blocks it, or the store's own check
+		fmt.Fprintf(w, "replacing %s is refused: %s\n", what, ans.Refusal)
 	case n == 0:
 		fmt.Fprintf(w, "replacing %s changes nothing\n", what)
 	case ans.Changes[0].ID == 0:

@@ -322,13 +322,16 @@ export interface paths {
          *     the old model. Each changed setting gets the thinking level `to` maps
          *     its level to, and drops the vendors `to` is not routed to. A place
          *     that cannot take `to` has a `problem`; a ticked one refuses the
-         *     replace (a dry run still answers 200 and lists it, with no change set
-         *     and no changes). A missing `to` is added as a copy of the first
-         *     `from`. Every write expects the version the plan read, so a write
-         *     made in between answers `conflict`. Below admin, a change only an
-         *     admin may make (a budget, a rate limit, the settings object) is
-         *     refused as apply refuses it. With `dry_run=true` nothing is written:
-         *     that is the preview.
+         *     replace, and so does an operation left out that takes its model from
+         *     a default this replace changes when its own vendor order names a
+         *     vendor `to` is not routed to. A dry run that the apply would refuse
+         *     still answers 200: it lists every place, with no change set and no
+         *     changes, and says why in `refusal`. A missing `to` is added as a
+         *     copy of the first `from`. Every write expects the version the plan
+         *     read, so a write made in between answers `conflict`. Below admin, a
+         *     change only an admin may make (a budget, a rate limit, the settings
+         *     object) is refused as apply refuses it. With `dry_run=true` nothing
+         *     is written: that is the preview.
          */
         post: operations["replaceModel"];
         delete?: never;
@@ -3391,6 +3394,30 @@ export interface paths {
          *     dismissed (`dismissed`).
          */
         get: operations["upstreamStats"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/upstream/vendors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Each vendor with the last upstream change bobr saw at it
+         * @description Needs the `read` role. Every vendor of the project, by name, with the newest inbox item bobr stored
+         *     about it of the kinds a rule governs (`price_change`, `new_version`, `new_model`, `limits_change`), in
+         *     any state: when bobr saw it (`last_change_at`, the item's `created_at`), its kind, its state and its
+         *     sentence. A vendor with no such item has `vendor` alone. Items of other kinds, such as a retirement,
+         *     are left out. The route writes nothing.
+         */
+        get: operations["listUpstreamVendors"];
         put?: never;
         post?: never;
         delete?: never;
@@ -6916,7 +6943,11 @@ export interface components {
             thinking_note?: string;
             /** @description Vendors of the setting's order the new model is not routed to; the replace leaves them out. */
             dropped_vendors?: string[];
-            /** @description Why the place cannot take the new model. Ticked, it refuses the replace. */
+            /**
+             * @description Why the place cannot take the new model. Ticked, it refuses the
+             *     replace. On an operation left out that follows a default this
+             *     replace changes, it refuses the replace too, and says what to do.
+             */
             problem?: string;
             /** @description On a default model, "operation/<name>" of each operation that takes it. */
             follows?: string[];
@@ -6932,8 +6963,15 @@ export interface components {
             created: components["schemas"]["Object"] | null;
             /** @description The set written (id 0 on a dry run), or null when fewer than two objects change. */
             change_set: components["schemas"]["ChangeSet"] | null;
-            /** @description The changes made, each with `id` 0 on a dry run. Empty when a ticked place has a `problem`. */
+            /** @description The changes made, each with `id` 0 on a dry run. Empty when the replace is refused. */
             changes: components["schemas"]["Change"][];
+            /**
+             * @description On a dry run only: the sentence the apply would refuse with
+             *     (400 `invalid`), such as a place that cannot take `to` or an
+             *     operation left out that would break. Left out when the apply
+             *     would go through.
+             */
+            refusal?: string;
             /**
              * @description The plan's notes, each named `replace` and advisory, then the
              *     store's warnings and `registry_reload` (see `ReloadWarnings`).
@@ -12342,6 +12380,27 @@ export interface components {
             /** @description The window, in days back from now. */
             days: number;
             kinds: components["schemas"]["UpstreamKindStats"][];
+        };
+        UpstreamVendorList: {
+            /** @description Every vendor of the project, by name. */
+            vendors: components["schemas"]["UpstreamVendorSeen"][];
+        };
+        /**
+         * @description A vendor and the newest upstream change bobr stored about it. The four `last_change_*` keys are absent
+         *     together when bobr stored none.
+         */
+        UpstreamVendorSeen: {
+            vendor: string;
+            /**
+             * Format: date-time
+             * @description When bobr saw the change, the item's `created_at`.
+             */
+            last_change_at?: string;
+            /** @enum {string} */
+            last_change_kind?: "price_change" | "new_version" | "new_model" | "limits_change";
+            last_change_state?: components["schemas"]["InboxState"];
+            /** @description The item's sentence, as the inbox shows it. */
+            last_change_title?: string;
         };
         ReviewList: {
             items: components["schemas"]["ReviewItem"][];
@@ -23556,6 +23615,28 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UpstreamStats"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    listUpstreamVendors: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The vendors. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpstreamVendorList"];
                 };
             };
             401: components["responses"]["Unauthorized"];
