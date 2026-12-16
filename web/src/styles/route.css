@@ -1,0 +1,57 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* RouteView: a route as bobr runs it. Every rule sits under .rv, so the drawing looks the same on the model page,
+   an operation's Route tab, a call's panel and the history, and reaches nothing else. The route lays itself out by
+   its own width (a container query), so a narrow call panel stacks it as a phone does. Neutral tints only: violet
+   stays for selection, focus and the active tab. A few class names (.tl, .pr, .ld) are also the roots of other
+   screens, whose unscoped rules would reach in here: the rules below set what those would change. */
+.rv{container-type:inline-size;padding-bottom:2px}
+.rv .rv-say{margin:0;padding:2px 16px 6px;font-size:14px;color:var(--text)}
+.rv .rv-say.rv-warn{color:var(--amber)}
+.rv .tier{display:grid;grid-template-columns:110px minmax(0,1fr);gap:16px;padding:14px 16px}
+.rv .tier .tl{display:block;position:static;min-height:0}
+.rv .tier .tl b{display:block;font-weight:500}
+.rv .tier .tl small{font-size:12.5px;color:var(--muted)}
+.rv .rv-pool{margin:0 0 8px;font-size:12.5px;color:var(--text-2)}
+.rv .rbar{display:flex;gap:3px;height:34px}
+.rv .rseg{display:flex;align-items:center;gap:8px;padding:0 12px;border-radius:8px;font-size:13px;font-weight:500;min-width:0;white-space:nowrap;overflow:hidden;color:var(--text)}
+.rv .rseg.first{background:color-mix(in srgb,var(--text) 14%,transparent)}
+.rv .rseg.fb{background:color-mix(in srgb,var(--text) 7%,transparent)}
+.rv .rseg span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rv .rseg .w{font-weight:600;flex-shrink:0}
+.rv .vrows{margin-top:6px}
+.rv .vrow{display:grid;grid-template-columns:minmax(0,120px) minmax(0,1fr) auto 48px;gap:2px 12px;align-items:center;min-height:40px;padding:8px 0;font-size:13.5px;border-bottom:1px solid var(--line)}
+.rv .vrow:last-child{border-bottom:0}
+.rv .vrow .n{font-weight:500}
+.rv .vrow .vm{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;min-width:0}
+.rv .vrow .vm .mono{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rv .vrow .w{text-align:right}
+.rv .vrow .lim{color:var(--muted);font-size:12.5px;text-align:right;white-space:nowrap}
+.rv .vrow .pr{display:block;min-height:0;grid-column:2 / -1;grid-row:2;color:var(--muted);font-size:12.5px;overflow-wrap:anywhere}
+.rv .vrow .pr.faint{color:var(--faint)}
+.rv .vrow .ld{grid-column:2 / -1;border-top:0;font-size:12.5px;color:var(--text-2)}
+.rv .rv-notes{grid-column:2 / -1;font-size:12.5px;color:var(--text-2)}
+.rv .rv-notes p{margin:2px 0 0}
+.rv .rv-untried{font-size:12.5px;color:var(--faint)}
+.rv .hop{display:flex;align-items:center;gap:10px;min-height:36px;padding:0 16px 0 142px;font-size:12.5px;color:var(--muted);border-top:1px solid var(--line);border-bottom:1px solid var(--line);background:var(--well)}
+.rv .hop svg{color:var(--faint);flex:none}
+.rv .rv-rules{display:grid;grid-template-columns:220px minmax(0,1fr);gap:8px 16px;margin:0;padding:14px 16px 16px;border-top:1px solid var(--line);font-size:13px}
+.rv .rv-rules dt{color:var(--muted)}
+.rv .rv-rules dd{margin:0;color:var(--text-2)}
+.rv .rv-gone{margin:0;padding:0 16px 12px;font-size:12.5px;color:var(--muted)}
+.rv-lane + .rv-lane{border-top:1px solid var(--line)}
+.rv-lane-h{margin:0;padding:14px 16px 2px;font-size:12.5px;font-weight:600;color:var(--text)}
+
+@container (max-width:600px){
+  .rv .tier{grid-template-columns:1fr;gap:10px;padding:14px}
+  .rv .tier .tl{display:flex;flex-direction:row;gap:8px;align-items:baseline}
+  .rv .rv-say,.rv .rv-gone{padding-left:14px;padding-right:14px}
+  .rv .hop{padding:0 14px}
+  .rv .rseg{padding:0 10px}
+  .rv .vrow{grid-template-columns:auto minmax(0,1fr) auto;align-items:baseline}
+  .rv .vrow .lim{grid-column:2 / -1;grid-row:2;text-align:left;white-space:normal}
+  .rv .vrow .pr{grid-row:3}
+  .rv .rv-rules{grid-template-columns:1fr;gap:2px;padding:14px}
+  .rv .rv-rules dd + dt{margin-top:8px}
+}

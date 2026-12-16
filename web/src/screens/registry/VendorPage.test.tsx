@@ -219,7 +219,7 @@ describe('vendor page', () => {
     await renderSettled({ routes: [models, ...all], hash: '#/vendors/fake-a' });
     const rows = rowsOf('Limits and load');
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatch(/^lim-1.*4 at once, 600 per minute/);
+    expect(rows[0]).toMatch(/^lim-1.*4 at once, 600 a minute/);
     expect(propOf('Models')).toBe('1 in this project');
   });
 

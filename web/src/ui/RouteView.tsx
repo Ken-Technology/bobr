@@ -1,0 +1,317 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// RouteView draws a route as bobr runs it: a sentence first, then each tier with its vendors, their share, limits,
+// timeouts, own price and claims, and each rule that differs from bobr's defaults, in words. It is the one drawing
+// of a route: the model page, an operation's Route tab, a call's panel and the history all use it. Tiers count from
+// 0, as the ledger, the call filter, the CLI and the API count them; a sentence names a tier by its place instead.
+import { Fragment, type ReactElement, type ReactNode } from 'react';
+import type { RouteVendor, Tier } from '../api/types';
+import { andList, code, FAILURE_WORDS, ordinal, timeSpan } from '../lib/describeChange';
+import { count, percent } from '../lib/format';
+import { type Price, priced, ratesText } from '../screens/registry/price';
+import { claimBadges } from '../screens/registry/registry';
+import { ChangeLine } from './ChangeLine';
+import { Icon, Pill, Status } from './kit';
+import '../styles/route.css';
+
+type Limits = NonNullable<RouteVendor['limits']>;
+type Capabilities = NonNullable<RouteVendor['capabilities']>;
+type PoolSpec = NonNullable<Tier['pool']>;
+type Lane = 'sync' | 'flex' | 'batch';
+const laneOf = (v: RouteVendor): Lane => v.lane || 'sync';
+const weight = (v: RouteVendor) => v.weight || 1;
+
+// laneRoute is the route a call on lane walks, as the server builds it (EffectiveRoute in internal/core/registry.go,
+// LaneRoute in internal/batch): the lane's entries, tiers left empty dropped; with vendors, those vendors in that
+// order, one per tier, each its own entry of the lane, with no pool. missing is the first name the lane lacks.
+function laneRoute(route: Tier[], lane: Lane, vendors?: string[]): { tiers: Tier[]; missing?: string } {
+  const live = route.map((t) => ({ ...t, vendors: (t.vendors ?? []).filter((v) => laneOf(v) === lane) })).filter((t) => t.vendors.length > 0);
+  if (!vendors?.length) return { tiers: live };
+  const all = live.flatMap((t) => t.vendors);
+  const tiers: Tier[] = [];
+  for (const name of vendors) {
+    const v = all.find((x) => x.vendor === name);
+    if (!v) return { tiers: [], missing: name };
+    tiers.push({ vendors: [v] });
+  }
+  return { tiers };
+}
+
+// routeLanes are the lanes a route has entries on, sync first.
+export function routeLanes(route: Tier[]): Lane[] {
+  return (['sync', 'flex', 'batch'] as const).filter((l) => l === 'sync' || route.some((t) => (t.vendors ?? []).some((v) => laneOf(v) === l)));
+}
+
+// STOPS are the failure kinds after which bobr stops a call when an entry's on sets nothing (DefaultActions in
+// internal/core/registry.go); after every other kind it tries another vendor of the tier, then the next tier.
+const STOPS = new Set(['refused', 'bad_request', 'canceled']);
+const defaultAction = (kind: string) => (STOPS.has(kind) ? 'stop' : 'next_vendor');
+const ownRules = (v: RouteVendor) => Object.entries(v.on ?? {}).filter(([k, a]) => a && a !== defaultAction(k));
+const orList = (items: string[]) => andList(items).replace(/ and ([^,]*)$/, ' or $1');
+
+// tierNames says who a tier sends calls to: "`fake-a`", "`fake-a` (75%) and `fake-b` (25%)", or a pool's vendors
+// "shared by the limits bobr learns".
+function tierNames(t: Tier): string {
+  const vs = t.vendors;
+  if (vs.length === 1) return code(vs[0].vendor);
+  if (t.pool) return `${andList(vs.map((v) => code(v.vendor)))}, shared by the limits bobr learns`;
+  const total = vs.reduce((n, v) => n + weight(v), 0);
+  return andList(vs.map((v) => `${code(v.vendor)} (${percent(weight(v) / total)})`));
+}
+const failed = (t: Tier) => (t.vendors.length === 1 ? 'it fails or is at its limit'
+  : t.vendors.length === 2 ? 'both fail or are at their limits' : `all ${count(t.vendors.length)} fail or are at their limits`);
+
+// routeSentence says a route in one breath, names in backticks for ChangeLine: "Calls go to `fake-a`. If it fails or
+// is at its limit, they go to `fake-b`." lane picks the lane's entries (sync by default) and vendors an operation's
+// vendor order, which makes the route those vendors, one per tier.
+export function routeSentence(route: Tier[], opts: { lane?: string; vendors?: string[] } = {}): string {
+  const lane: Lane = opts.lane === 'flex' || opts.lane === 'batch' ? opts.lane : 'sync';
+  const { tiers, missing } = laneRoute(route, lane, opts.vendors);
+  if (missing) return `Calls fail: the vendor order names ${code(missing)}, which is not in this route.`;
+  if (!tiers.length) return lane === 'sync' ? 'This model has no route for live calls.' : `This model has no ${lane} lane.`;
+  const all = tiers.flatMap((t) => t.vendors);
+  if (lane === 'batch') return `Batch jobs can send their rows to ${andList(all.map((v) => code(v.vendor)))}.`;
+  const out = [`${lane === 'flex' ? 'On the flex lane, calls go to' : 'Calls go to'} ${tierNames(tiers[0])}.`];
+  for (let i = 1; i < tiers.length; i++) out.push(`If ${failed(tiers[i - 1])}, they go to ${tierNames(tiers[i])}.`);
+  const own = [...new Set(all.filter((v) => ownRules(v).length).map((v) => code(v.vendor)))];
+  if (own.length) out.push(`${andList(own)} ${own.length === 1 ? 'has its' : 'have their'} own rules for some failures.`);
+  return out.join(' ');
+}
+
+// hopWords is the line between tier i-1 and tier i.
+function hopWords(tiers: Tier[], i: number): string {
+  const before = tiers[i - 1].vendors;
+  const who = before.length === 1 ? `${code(before[0].vendor)} fails or is at its limit` : `every vendor of the ${ordinal(i - 1)} tier fails or is at its limit`;
+  return `If ${who}, the ${ordinal(i)} tier`;
+}
+
+// limitsWords is "32 at once, 1,200 a minute, 90,000 tokens a minute", or "No limits".
+export function limitsWords(l: Limits | undefined): string {
+  const parts: string[] = [];
+  if (l?.concurrency) parts.push(`${count(l.concurrency)} at once`);
+  if (l?.rpm) parts.push(`${count(l.rpm)} a minute`);
+  if (l?.tpm) parts.push(`${count(l.tpm)} tokens a minute`);
+  return parts.length ? parts.join(', ') : 'No limits';
+}
+
+// limitsText is limitsWords under the name the live-load table and the vendor page import.
+export const limitsText = limitsWords;
+
+// entryNotes are the sentences under an entry's row: its timeout, a stream's bounds, what makes a call skip it,
+// what it changes in a call, and its own rules after a failure, grouped by what they do.
+function entryNotes(v: RouteVendor): string[] {
+  const out = [v.timeout_ms
+    ? `Each try may take up to ${timeSpan(v.timeout_ms)} (a stream, up to its first chunk), then counts as failed.`
+    : "Each try may take as long as the call's own deadline."];
+  const stream: string[] = [];
+  if (v.first_token_ms) stream.push(`its first output takes over ${timeSpan(v.first_token_ms)}`);
+  if (v.first_answer_ms) stream.push(`its first answer text takes over ${timeSpan(v.first_answer_ms)}`);
+  if (v.idle_ms) stream.push(`a gap between chunks passes ${timeSpan(v.idle_ms)}`);
+  if (stream.length) out.push(`A stream counts as failed when ${orList(stream)}.`);
+  if (v.max_input_tokens) out.push(`A call with more than about ${count(v.max_input_tokens)} input tokens skips it.`);
+  if (v.rate_limit) out.push(`Each try counts toward the rate limit ${code(v.rate_limit)}: when its minute is full, the call skips it.`);
+  if (v.reasoning) out.push(`It gets thinking level ${v.reasoning}, whatever the call asks for.`);
+  if (v.max_tokens) out.push(`It gets at most ${count(v.max_tokens)} max tokens.`);
+  const by = new Map<string, string[]>();
+  for (const [k, a] of ownRules(v)) by.set(a, [...(by.get(a) ?? []), FAILURE_WORDS[k] ?? code(k)]);
+  for (const [a, kinds] of by) out.push(`On ${orList(kinds)}, ${actionWords(a, v)}.`);
+  return out;
+}
+
+function actionWords(a: string, v: RouteVendor): string {
+  if (a === 'retry') {
+    return v.retry_ms ? `bobr retries it for up to ${timeSpan(v.retry_ms)}, then tries another vendor`
+      : 'bobr retries it up to 2 times, then tries another vendor';
+  }
+  if (a === 'next_tier') return 'the call goes straight to the next tier';
+  if (a === 'stop') return 'the call stops with that error';
+  return 'bobr tries another vendor of the tier, then the next tier';
+}
+
+// poolWords says how a pool tier shares its load. A pool's wait applies on the route's first tier only
+// (internal/pool/router.go reads the first tier's queue_ms).
+function poolWords(p: PoolSpec, first: boolean): string {
+  const out = ['Its vendors share the load by the limits bobr learns.'];
+  if (p.initial || p.min) {
+    out.push(`A new vendor starts at ${p.initial ? `${count(p.initial)} at once` : 'the default limit'}${p.min ? `, never below ${count(p.min)} at once` : ''}.`);
+  }
+  if (p.queue_ms) {
+    out.push(first ? `When every vendor is full, a call waits up to ${timeSpan(p.queue_ms)} for a free slot.`
+      : 'Its wait for a free slot applies only on the first tier.');
+  }
+  return out.join(' ');
+}
+
+// limitRule is the route's "When a vendor is at its limit" line, or undefined when no entry has a limit and no
+// tier is a pool. A full entry rate limit or a declined field moves on whatever the entry's rules say (MovesOn in
+// internal/route); the gate's refusal at an entry's own limits is the failure kind limited, which an entry's on
+// may set otherwise, so such an entry's row says its rule.
+function limitRule(tiers: Tier[]): string | undefined {
+  const entries = tiers.flatMap((t) => t.vendors);
+  const limited = tiers.some((t) => t.pool) || entries.some((v) => v.limits?.concurrency || v.limits?.rpm || v.limits?.tpm || v.rate_limit);
+  if (!limited) return undefined;
+  const wait = tiers[0]?.pool?.queue_ms;
+  let skip = 'A vendor at its limit is skipped at once: the call goes to the next vendor, as after a failure.';
+  if (entries.some((v) => ownRules(v).some(([k]) => k === 'limited'))) skip += ' A vendor with its own rule for bobr\'s own limit follows that rule when its limits are full.';
+  return wait ? `When every vendor of the first tier is full, a call waits up to ${timeSpan(wait)} for a free slot. ${skip}` : skip;
+}
+
+const sentence = (words: string[]) => (words.length ? words.join(', ').replace(/^./, (c) => c.toUpperCase()) + '.' : '');
+
+// capabilitiesText is "Thinking: low, high. Tools, streaming. Up to 32,000 output tokens."
+function capabilitiesText(c: Capabilities): string {
+  const levels = c.thinking_levels ?? [];
+  const parts = [levels.length ? `Thinking: ${levels.join(', ')}.` : 'No thinking control.'];
+  const features: string[] = [];
+  if (c.tools) features.push('tools');
+  if (c.json_schema) features.push('JSON schema');
+  if (c.streaming) features.push('streaming');
+  if (c.prompt_cache) features.push('prompt cache');
+  if (features.length) parts.push(sentence(features));
+  if (c.max_output_tokens) parts.push(`Up to ${count(c.max_output_tokens)} output tokens.`);
+  return parts.join(' ');
+}
+
+type Attempt = NonNullable<RouteViewProps['attempts']>[number];
+
+// tryWords says what a call's tries at one vendor came to: "Answered", "Answered on try 3", "Failed: Timeout",
+// "Failed 3 times: Server error".
+function tryWords(tries: Attempt[]): string {
+  const last = tries[tries.length - 1];
+  if (last.ok) return tries.length === 1 ? 'Answered' : `Answered on try ${count(tries.length)}`;
+  const times = tries.length === 1 ? 'Failed' : `Failed ${count(tries.length)} times`;
+  return last.error ? `${times}: ${last.error}` : times;
+}
+
+export interface RouteViewProps {
+  route: Tier[];
+  model?: string;
+  lane?: 'sync' | 'flex' | 'batch';
+  vendors?: string[];
+  attempts?: { vendor: string; vendor_model?: string; tier?: number; ok: boolean; error?: string }[];
+  load?: (entry: RouteVendor, at: { tier: number; lane: string }) => ReactNode;
+  compact?: boolean;
+  modelPrice?: Price; // the model's own price: a row with no price of its own bills at it
+}
+
+// Entry is one vendor's row: who and as what, its pills, limits, share and the price its calls bill at, then
+// its notes, and with attempts what this call's tries there came to.
+function Entry({ v, tier, lane, share, p }: { v: RouteVendor; tier: number; lane: Lane; share: number; p: RouteViewProps }) {
+  const own = v.price != null;
+  const price = own ? v.price : p.modelPrice;
+  const tries = (p.attempts ?? []).filter((a) => a.vendor === v.vendor);
+  const notes = lane === 'batch' ? [] : entryNotes(v);
+  return (
+    <div className="vrow">
+      <span className="n">{v.vendor}</span>
+      <span className="vm">
+        <span className="mono">{v.vendor_model}</span>
+        {v.capabilities && <Pill tone="neutral" title={capabilitiesText(v.capabilities)}>Own capabilities</Pill>}
+        {own && <Pill tone="neutral" title="This vendor's price replaces the model's">Own price</Pill>}
+        {claimBadges(v.privacy).map((b, i) => <Pill key={`${i}-${b.text}`} tone="neutral" title={b.title}>{b.text}</Pill>)}
+        {p.attempts && (tries.length
+          ? <Status tone={tries[tries.length - 1].ok ? 'ok' : 'fail'}>{tryWords(tries)}</Status>
+          : <span className="rv-untried">Not tried</span>)}
+      </span>
+      <span className="lim">{limitsWords(v.limits)}</span>
+      <span className="w">{percent(share)}</span>
+      <span className={priced(price) ? 'pr' : 'pr faint'} title={!own && priced(price) ? "The model's price" : undefined}>{ratesText(price)}</span>
+      {p.load && <span className="ld">{p.load(v, { tier, lane })}</span>}
+      {notes.length > 0 && <div className="rv-notes">{notes.map((n, i) => <p key={i}><ChangeLine text={n} /></p>)}</div>}
+    </div>
+  );
+}
+
+// RouteView draws route for one lane (sync unless lane says), or with vendors an operation's vendor order. compact
+// draws the sentence only. attempts marks each vendor with what a call's tries there came to; load, when given,
+// draws each vendor's live load in its row.
+export function RouteView(p: RouteViewProps): ReactElement {
+  const lane: Lane = p.lane ?? 'sync';
+  const { tiers, missing } = laneRoute(p.route, lane, p.vendors);
+  const label = p.model ? `Route of ${p.model}` : 'Route';
+  const say = <p className={missing ? 'rv-say rv-warn' : 'rv-say'}><ChangeLine text={routeSentence(p.route, { lane, vendors: p.vendors })} /></p>;
+  if (p.compact || missing || !tiers.length) return <div className="rv" role="group" aria-label={label}>{say}</div>;
+  const drawn = new Set(tiers.flatMap((t) => t.vendors.map((v) => v.vendor)));
+  // A try with no vendor was refused before the route (a budget, a privacy need): it names no vendor to list.
+  const elsewhere = [...new Set((p.attempts ?? []).map((a) => a.vendor).filter((v) => v && !drawn.has(v)))];
+  const atLimit = lane === 'batch' ? undefined : limitRule(tiers);
+  const anyOwn = tiers.some((t) => t.vendors.some((v) => ownRules(v).length > 0));
+  return (
+    <div className="rv" role="group" aria-label={label}>
+      {say}
+      {tiers.map((t, i) => {
+        const total = t.vendors.reduce((n, v) => n + weight(v), 0);
+        return (
+          <Fragment key={i}>
+            {i > 0 && (
+              <div className="hop">
+                <Icon name="fallback" size={14} />
+                <span><ChangeLine text={hopWords(tiers, i)} /></span>
+              </div>
+            )}
+            <div className="tier" role="group" aria-label={`Tier ${i}`}>
+              <div className="tl">
+                <b>Tier {i}</b>
+                <small>{i === 0 ? 'First choice' : `If the ${ordinal(i - 1)} tier fails`}</small>
+              </div>
+              <div>
+                {t.pool && <p className="rv-pool">{poolWords(t.pool, i === 0)}</p>}
+                <div className="rbar">
+                  {t.vendors.map((v, j) => (
+                    <div key={j} className={i === 0 ? 'rseg first' : 'rseg fb'} style={{ flex: weight(v) }} title={`${v.vendor} ${percent(weight(v) / total)}`}>
+                      <span>{v.vendor}</span>
+                      <span className="w">{percent(weight(v) / total)}</span>
+                    </div>
+                  ))}
+                </div>
+                <div className="vrows">
+                  {t.vendors.map((v, j) => <Entry key={j} v={v} tier={i} lane={lane} share={weight(v) / total} p={p} />)}
+                </div>
+              </div>
+            </div>
+          </Fragment>
+        );
+      })}
+      {lane !== 'batch' && (
+        <dl className="rv-rules">
+          <dt>When a try fails</dt>
+          <dd>
+            bobr tries another vendor of the tier, then the next tier. A refusal, a bad request or a canceled call stops the call.
+            {anyOwn && ' Rules a vendor sets for itself are under its row.'}
+          </dd>
+          {atLimit && (
+            <>
+              <dt>When a vendor is at its limit</dt>
+              <dd>{atLimit}</dd>
+            </>
+          )}
+        </dl>
+      )}
+      {elsewhere.length > 0 && (
+        <p className="rv-gone">
+          <ChangeLine text={`This call also tried ${andList(elsewhere.map(code))}, which ${elsewhere.length === 1 ? 'is' : 'are'} not in this route now.`} />
+        </p>
+      )}
+    </div>
+  );
+}
+
+const LANE_TITLES: Record<Lane, string> = { sync: 'Live calls', flex: 'Flex lane', batch: 'Batch lane' };
+
+// RouteLanes draws every lane a model's route has, each under its title, sync first; a route with live entries
+// only is one RouteView with no title. The model page and a model change in the history draw a route this way.
+export function RouteLanes({ route, model, modelPrice }: { route: Tier[]; model?: string; modelPrice?: Price }): ReactElement {
+  const lanes = routeLanes(route);
+  if (lanes.length === 1) return <RouteView route={route} model={model} modelPrice={modelPrice} />;
+  return (
+    <>
+      {lanes.map((l) => (
+        <section key={l} className="rv-lane" aria-label={LANE_TITLES[l]}>
+          <h3 className="rv-lane-h">{LANE_TITLES[l]}</h3>
+          <RouteView route={route} model={model} lane={l} modelPrice={modelPrice} />
+        </section>
+      ))}
+    </>
+  );
+}

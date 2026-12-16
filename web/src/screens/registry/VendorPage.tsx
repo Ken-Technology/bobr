@@ -18,7 +18,7 @@ import { type CapacityMember, isNotBuilt } from '../capacity/capacity';
 import { Changes } from './Changes';
 import { HoldList, LoadMeter, tierName, useCapacity } from './Load';
 import { byName, editRole, type Registry, specOf, syncRoute } from './registry';
-import { limitsText } from './RouteTiers';
+import { limitsText } from '../../ui/RouteView';
 import { type EditTarget, SpecEditor } from './SpecEditor';
 import { UnreadUseProp, useUsage } from './usage';
 import { VendorListings } from './VendorListings';

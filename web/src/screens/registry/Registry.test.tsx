@@ -110,18 +110,21 @@ describe('registry', () => {
   it('draws the route in the vendor order the operation sets, with timeouts and own capabilities', async () => {
     renderWithApp({ routes: routes([]), hash: '#/operations/support.draft/route' });
     expect(await screen.findByText('Vendor order from the operation: fake-c, fake-a')).toBeTruthy();
-    // Tiers count from 0, as the ledger, the call filter, the CLI and the API count them.
+    expect(document.querySelector('.rv-say')?.textContent).toBe('Calls go to fake-c. If it fails or is at its limit, they go to fake-a.');
+    // Tiers count from 0, as the ledger, the call filter, the CLI and the API count them; a sentence names a tier by its place.
     expect(screen.getByText('Tier 0')).toBeTruthy();
-    expect(screen.getByText('If every vendor in tier 0 fails, tier 1')).toBeTruthy();
+    expect(document.querySelector('.hop')?.textContent).toBe('If fake-c fails or is at its limit, the second tier');
     expect(screen.getByText('Tier 1')).toBeTruthy();
-    expect(screen.getByText('If tier 0 fails')).toBeTruthy();
+    expect(screen.getByText('If the first tier fails')).toBeTruthy();
     expect(screen.queryByText('Tier 2')).toBeNull();
     expect(screen.queryByText('fake-b')).toBeNull();
     const [c] = screen.getAllByText('fake-c');
     const [a] = screen.getAllByText('fake-a');
     expect(c.compareDocumentPosition(a) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    const bounds = screen.getByText('No limits, 30 s per attempt, first token within 3.0 s, answer within 6.0 s, 10 s idle');
-    expect(bounds.getAttribute('title')).toBe('First token, answer and idle bound streamed calls only');
+    expect(screen.getByText('Each try may take up to 30 s (a stream, up to its first chunk), then counts as failed.')).toBeTruthy();
+    expect(screen.getByText(
+      'A stream counts as failed when its first output takes over 3.0 s, its first answer text takes over 6.0 s or a gap between chunks passes 10 s.',
+    )).toBeTruthy();
     expect(screen.getByText('Own capabilities').getAttribute('title')).toContain('low, high');
   });
 
@@ -706,8 +709,9 @@ describe('registry: screens', () => {
     };
     renderWithApp({ routes: routes([], order), hash: '#/operations/agents.plan/route' });
     expect(await screen.findByText('Vendor order from group: fake-c, fake-x')).toBeTruthy();
-    const warn = screen.getByText('Vendor fake-x is not in the route of model large-1.');
-    expect(warn.classList.contains('rg-warn')).toBe(true);
+    const warn = document.querySelector('.rv-say') as HTMLElement;
+    expect(warn.textContent).toBe('Calls fail: the vendor order names fake-x, which is not in this route.');
+    expect(warn.classList.contains('rv-warn')).toBe(true);
     expect(screen.queryByText('Tier 0')).toBeNull();
   });
 
@@ -912,6 +916,30 @@ describe('registry: changes', () => {
     expect(within(created).getByText('This change created operation support.reply, so reverting it deletes the operation.')).toBeTruthy();
     expect(created.querySelector('.rg-rv')).toBeNull();
     expect(within(created).queryByText('Reverting makes these changes:')).toBeNull();
+  });
+
+  it('offers the route a model change left, only for a change that changed the route', async () => {
+    const before = { types: ['chat'], route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'a-large' }] }] };
+    const after = { types: ['chat'], route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'a-large' }] }, { vendors: [{ vendor: 'fake-b', vendor_model: 'b-large' }] }] };
+    const modelChanges: FixtureRoute = {
+      method: 'GET',
+      path: '/admin/v1/changes',
+      reply: () => ({ body: { changes: [
+        { id: 21, project: 'demo', kind: 'model', name: 'large-1', version: 3, before: after, after: { ...after, types: ['chat', 'rerank'] }, reason: '', actor: 'ana@example.com', actor_kind: 'user', created_at: '2026-11-22T10:00:00Z' },
+        { id: 20, project: 'demo', kind: 'model', name: 'large-1', version: 2, before, after, reason: '', actor: 'ana@example.com', actor_kind: 'user', created_at: '2026-11-21T10:00:00Z' },
+      ], next_cursor: '' } }),
+    };
+    const { user } = renderWithApp({ routes: [modelChanges, ...routes([])], hash: '#/models/large-1' });
+    const typesOnly = (await screen.findByText('Changed the types to chat and rerank (was chat).')).closest('.chg') as HTMLElement;
+    expect(within(typesOnly).queryByRole('button', { name: 'Route after this change' })).toBeNull();
+    const moved = document.querySelectorAll('.chg')[1] as HTMLElement;
+    expect(moved.querySelector('.what')?.textContent).toBe('Added fake-b to the second tier, as b-large.');
+    const open = within(moved).getByRole('button', { name: 'Route after this change' });
+    expect(open.getAttribute('aria-expanded')).toBe('false');
+    expect(moved.querySelector('.rv')).toBeNull(); // drawn only when opened
+    await user.click(open);
+    expect(open.getAttribute('aria-expanded')).toBe('true');
+    expect(moved.querySelector('.rv-say')?.textContent).toBe('Calls go to fake-a. If it fails or is at its limit, they go to fake-b.');
   });
 });
 
