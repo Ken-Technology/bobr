@@ -37,11 +37,13 @@ export function MoveDrawer({ picked, onClose, onApplied, r }: ActionProps<OpView
   const noun = howMany(picked.length, 'operation');
   const names = [...new Set(r.groups.map((g) => g.name))].filter((g) => g !== UNSORTED).sort();
   const options = [...names.map((g) => ({ value: g, label: g })), { value: UNSORTED, label: 'No group' }];
+  // where names the group in the set's title; the banner draws the name in mono.
   const where = group === UNSORTED ? 'no group' : group;
+  const named = group === UNSORTED ? where : code(group);
   return (
     <BulkDrawer title="Move to group" noun={noun} problem={group ? undefined : 'Pick a group.'} onClose={onClose}
       send={sendWrites(picked.map((v) => patchWrite(v.object, { group })), `Move ${noun} to ${where}`)}
-      onApplied={(res) => onApplied(res, `Moved ${howMany(res.changes.length, 'operation')} to ${where}.`)}>
+      onApplied={(res) => onApplied(res, `Moved ${howMany(res.changes.length, 'operation')} to ${named}.`)}>
       <Field label="Group" hint="Each one takes the group's settings where it sets none of its own. No group puts them in unsorted.">
         <Select value={group} options={options} placeholder="Pick a group" onChange={setGroup} />
       </Field>

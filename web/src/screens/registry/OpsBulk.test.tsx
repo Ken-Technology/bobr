@@ -139,8 +139,9 @@ describe('operations: selecting rows', () => {
     expect(list.textContent).toContain('Changed the group to search (was support).');
     expect(list.textContent).toContain('Changed the group to search (was agents).');
     await user.click(within(dialog).getByRole('button', { name: 'Apply 2 changes' }));
-    const done = (await screen.findByText(/Moved 2 operations to search\./)).closest('[role="status"]') as HTMLElement;
-    expect(done.textContent).toContain('One entry in history.');
+    const done = (await screen.findByText(/^Moved 2 operations to/)).closest('[role="status"]') as HTMLElement;
+    expect(done.textContent).toContain('Moved 2 operations to search. One entry in history.');
+    expect(within(done).getByText('search').className).toContain('mono');
     expect(bar()).toBeNull();
     await waitFor(() => expect(within(cardOf('search')).getByRole('link', { name: 'agents.plan' })).toBeTruthy());
     expect(within(cardOf('search')).getByRole('link', { name: 'support.classify' })).toBeTruthy();
