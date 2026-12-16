@@ -323,6 +323,20 @@ describe('suite editor', () => {
     expect(bodyOf(saved(calls)[0])).toEqual({ spec: after, expected_version: 4 });
   });
 
+  it('changes nothing when what it scores is picked again, even with a dataset the list does not offer', async () => {
+    // The server takes any dataset name; classify-gold was recorded for another operation, so the list does not
+    // offer it for support.reply and the form could not pick it back.
+    suiteObjects.push(obj('suite', 'support-legacy', { operation: 'support.reply', dataset: 'classify-gold', scorers: [FORMAT] }, 2));
+    const { user, drawer } = await openSuite('support-legacy');
+    const ds = () => within(drawer).getByRole('combobox', { name: /^Dataset/ }) as HTMLInputElement;
+    await user.click(ds());
+    await waitFor(() => expect(optionValues()).toEqual(['support-gold']));
+    await user.keyboard('{Escape}');
+    await user.click(button(scores(drawer), 'Calls'));
+    expect(ds().value).toBe('classify-gold');
+    expect(within(drawer).getByText('No changes yet')).toBeTruthy();
+  });
+
   it('drops what a suite guards when it turns to traces', async () => {
     suiteObjects.push(obj('suite', 'support-floor', {
       operation: 'support.reply', dataset: 'support-gold', scorers: [{ name: 'valid-json', type: 'json_valid' }],

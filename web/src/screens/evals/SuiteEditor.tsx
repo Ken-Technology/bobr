@@ -120,7 +120,7 @@ function SuiteForm({ draft, set, ctx }: { draft: SuiteSpec; set(next: SuiteSpec)
       <Section title="What it tests" hint="The operation whose answers this suite scores, and the cases it runs.">
         <div className="field" data-field="subject">
           <span className="se-lbl">It scores</span>
-          <Segmented<EvalSubject> label="It scores" value={subject} onChange={setSubject}
+          <Segmented<EvalSubject> label="It scores" value={subject} onChange={(s) => s !== subject && setSubject(s)}
             options={SUBJECTS.map((s) => ({ value: s.value, label: s.label }))} />
           <div className="field-hint">{SUBJECTS.find((s) => s.value === subject)?.hint}</div>
         </div>
