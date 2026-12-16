@@ -18,7 +18,9 @@ const ALERTS = ['support-errors', 'support-latency', 'help-latency'].map((name) 
 }));
 
 let calls: ApiRequest[] = [];
-function serve(refuse?: string) {
+// serve answers the drawer's reads and its bulk rename; refuse answers every rename with that conflict, and behalf
+// refuses one that does not say on whose behalf it writes, as the server answers a change key.
+function serve(refuse?: string, behalf = false) {
   calls = [];
   const routes: FixtureRoute[] = [
     { method: 'GET', path: '/admin/v1/objects/alert', reply: () => ({ body: ALERTS }) },
@@ -26,6 +28,9 @@ function serve(refuse?: string) {
       method: 'POST', path: '/admin/v1/renames',
       reply: (req) => {
         if (refuse) return { status: 409, body: { error: { code: 'conflict', message: refuse } } };
+        if (behalf && !req.headers['X-Bobr-On-Behalf-Of']) {
+          return { status: 400, body: { error: { code: 'invalid', message: 'a change key must name on whose behalf it writes: send X-Bobr-On-Behalf-Of' } } };
+        }
         const dry = req.query.get('dry_run') === 'true';
         return { body: {
           change_set: { id: dry ? 0 : 31, project: 'demo', title: 'Rename 2 alerts', note: '', actor: 'ana@example.com', actor_kind: 'user', size: 2, created_at: '2026-12-15T10:00:00Z' },
@@ -102,6 +107,19 @@ describe('RenameManyDrawer', () => {
     await user.click(screen.getByRole('button', { name: 'Review changes' }));
     expect((await screen.findByRole('alert')).textContent).toBe('alert shop-errors was deleted, and its history keeps the name; pick another name');
     expect(table()).toBeTruthy();
+  });
+
+  it('sends on whose behalf it renames when the server asks, on the dry run and the write', async () => {
+    serve(undefined, true);
+    const { user, onRenamed } = open();
+    await user.type(screen.getByLabelText('Add a prefix'), 'shop-');
+    await user.click(screen.getByRole('button', { name: 'Review changes' }));
+    await user.type(await screen.findByLabelText('On behalf of'), 'OPS-1');
+    await user.click(screen.getByRole('button', { name: 'Review changes' }));
+    await screen.findByRole('list', { name: 'What changes' });
+    await user.click(screen.getByRole('button', { name: 'Apply 2 changes' }));
+    await waitFor(() => expect(onRenamed).toHaveBeenCalledTimes(1));
+    expect(posts().map((c) => [c.query.get('dry_run'), c.headers['X-Bobr-On-Behalf-Of']])).toEqual([['true', undefined], ['true', 'OPS-1'], [null, 'OPS-1']]);
   });
 
   it('says what keeps working, for many', () => {

@@ -36,7 +36,8 @@ export function sendRename(t: RenameTarget, to: string): (o: SendOptions) => Pro
 // set. A real rename reads again every shared list of a kind it wrote.
 export function sendRenames(kind: ObjectKind, pairs: { from: string; to: string }[]): (o: SendOptions) => Promise<BulkResult> {
   return async (o) => {
-    const res = await api.send<BulkResult>('POST', '/admin/v1/renames', { kind, renames: pairs }, { dryRun: o.dryRun, reason: o.reason });
+    const res = await api.send<BulkResult>('POST', '/admin/v1/renames', { kind, renames: pairs },
+      { dryRun: o.dryRun, reason: o.reason, onBehalfOf: o.onBehalfOf });
     if (!o.dryRun) reloadKinds([kind, ...res.changes.map((c) => c.kind)]);
     return { change_set: res.change_set ?? null, changes: res.changes, warnings: res.warnings };
   };
