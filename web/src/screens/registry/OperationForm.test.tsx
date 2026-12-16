@@ -567,13 +567,14 @@ describe('operation page in words', () => {
     }
   });
 
-  it("keeps an override's Edit on the JSON editor, not the operation's form", async () => {
+  it("opens an override's Edit in the override form, not the operation's form", async () => {
     const store = objects();
     store.override = [obj('override', 'tenant-7.support.reply', { tenant: 'tenant-7', operation: 'support.reply', settings: { thinking: 'low' } })];
     const { user } = renderWithApp({ routes: serve(store), hash: '#/operations/support.reply' });
     await user.click(await screen.findByRole('button', { name: 'Edit override tenant-7.support.reply' }));
-    expect(JSON.parse((await screen.findByLabelText('Spec') as HTMLTextAreaElement).value))
-      .toEqual({ tenant: 'tenant-7', operation: 'support.reply', settings: { thinking: 'low' } });
+    const drawer = await screen.findByRole('dialog', { name: 'override tenant-7.support.reply' });
+    expect(within(drawer).queryByLabelText('Spec')).toBeNull();
+    expect((within(drawer).getByRole('combobox', { name: 'Thinking' }) as HTMLSelectElement).value).toBe('low');
     expect(screen.queryByRole('dialog', { name: 'operation support.reply' })).toBeNull();
   });
 });
