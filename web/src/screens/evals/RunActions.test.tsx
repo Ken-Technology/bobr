@@ -8,7 +8,7 @@ import type { FixtureRoute } from '../../fixtures/transport';
 import { renderWithApp } from '../../test/render';
 import { fixtures, runs } from './fixtures';
 import { runTested } from './fixtures.tested';
-import { rescoreLines } from './RunActions';
+import { canRescore, rescoreLines } from './RunActions';
 import type { EvalRunPreview } from './StartRun';
 
 const asKey = (role: Role4Key): FixtureRoute => ({
@@ -177,5 +177,72 @@ describe('rescoreLines', () => {
       'It stops when it has spent $1.50.',
     ]);
     expect(rescoreLines(pv(0, 0), false)[0]).toBe("Nothing to score: the run's dataset has no case on its split.");
+  });
+});
+
+describe('canRescore', () => {
+  it('takes a done or stopped run or rescore of a suite, and nothing else', () => {
+    const run = (status: string, kind: string, suite = 'support-quality') => ({ status, kind, suite }) as Parameters<typeof canRescore>[0];
+    expect(canRescore(run('done', 'run'))).toBe(true);
+    expect(canRescore(run('stopped', 'run'))).toBe(true);
+    expect(canRescore(run('done', 'rescore'))).toBe(true);
+    for (const status of ['running', 'paused', 'failed']) expect(canRescore(run(status, 'run'))).toBe(false);
+    for (const kind of ['import', 'calibration', 'backfill', 'online']) expect(canRescore(run('done', kind))).toBe(false);
+    expect(canRescore(run('done', 'run', ''))).toBe(false);
+  });
+});
+
+describe('a run: rescore, edge cases', () => {
+  const dryRuns = (calls: { method: string; path: string; query: URLSearchParams }[]) =>
+    calls.filter((c) => c.method === 'POST' && c.path === '/admin/v1/eval/runs/run-q2/rescore' && c.query.get('dry_run') === 'true');
+
+  it('keeps Rescore off when the preview has nothing to score', async () => {
+    const empty: FixtureRoute = {
+      method: 'POST', path: '/admin/v1/eval/runs/run-q2/rescore',
+      reply: () => ({
+        body: {
+          run: { ...runs['run-q2'], id: '', kind: 'rescore', parent_run: 'run-q2', cap_usd: 1, status: 'running' },
+          tested: { ...runTested['run-q2'], cases: 0 }, items: 0,
+        },
+      }),
+    };
+    const { user } = at('#/evals/runs/run-q2', 'change', [empty]);
+    await user.click(await screen.findByRole('button', { name: 'Rescore' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Rescore run-q2' });
+    await user.click(within(dialog).getByRole('button', { name: 'Preview' }));
+    expect(await within(dialog).findByText("Nothing to score: the run's dataset has no case on its split.")).toBeTruthy();
+    expect(within(dialog).getByRole<HTMLButtonElement>('button', { name: 'Rescore' }).disabled).toBe(true);
+  });
+
+  it('drops a preview that answers after a change', async () => {
+    let release = () => {};
+    const held = new Promise<void>((r) => {
+      release = r;
+    });
+    let first = true;
+    const slow: FixtureRoute = {
+      method: 'POST', path: '/admin/v1/eval/runs/run-q2/rescore',
+      reply: async () => {
+        if (!first) return { status: 404, body: { error: { code: 'not_found', message: 'unused' } } };
+        first = false;
+        await held;
+        return {
+          body: {
+            run: { ...runs['run-q2'], id: '', kind: 'rescore', parent_run: 'run-q2', cap_usd: 1, status: 'running', fresh: false },
+            tested: { ...runTested['run-q2'], cases: 34 }, items: 68,
+          },
+        };
+      },
+    };
+    const { calls, user } = at('#/evals/runs/run-q2', 'change', [slow]);
+    await user.click(await screen.findByRole('button', { name: 'Rescore' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Rescore run-q2' });
+    await user.click(within(dialog).getByRole('button', { name: 'Preview' }));
+    await waitFor(() => expect(dryRuns(calls)).toHaveLength(1));
+    await user.click(within(dialog).getByRole('switch', { name: 'Ask every judge again' }));
+    release();
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Preview' }).getAttribute('aria-disabled')).not.toBe('true'));
+    expect(within(dialog).queryByText('What will be scored')).toBeNull();
+    expect(within(dialog).getByRole<HTMLButtonElement>('button', { name: 'Rescore' }).disabled).toBe(true);
   });
 });
