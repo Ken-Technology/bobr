@@ -378,7 +378,7 @@ function QuotaCard({ tenant }: { tenant: string }) {
     <Card className="tn-list">
       <CardHeader title="Quota" className="tn-qh">
         {admin && <Button size="sm" onClick={() => setOpen('set')}>Set quota</Button>}
-        {admin && q && <Button size="sm" className="danger" onClick={() => setOpen('remove')}>Remove quota</Button>}
+        {admin && q && <Button size="sm" onClick={() => setOpen('remove')}>Remove quota</Button>}
       </CardHeader>
       <Section loading={quotas.loading && !quotas.data} error={quotas.error} stub="Quotas are not built yet." onRetry={quotas.reload}>
         {() => <div className="tn-qt"><QuotaCell q={q} /></div>}
