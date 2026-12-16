@@ -7,7 +7,7 @@
 // what it tested. A part imports only from fixtures.data.ts (and types from ./evals).
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
-import type { EvalRun, EvalRunDetail, ResultList, RunDiff, RunList } from './evals';
+import type { EvalRun, EvalRunDetail, ResultList, RunDiff, RunList, RunTested } from './evals';
 import { actionFixtures } from './fixtures.actions';
 import { suiteBulkFixtures } from './fixtures.bulk';
 import { caseFixtures } from './fixtures.cases';
@@ -59,10 +59,20 @@ function listResults(req: ApiRequest, runId: string): { status?: number; body?: 
   return { body };
 }
 
-// runDetail is GET /admin/v1/eval/runs/{id}'s answer: the run, its verdicts and what it tested. A part
-// with no entry for the run leaves its field out, as a server from before that field does.
+// testedOf is what the server answers for a run with no entry: its data, no operation, no checks, a side per
+// candidate (internal/api/eval_tested.go).
+function testedOf(r: EvalRun): RunTested {
+  return {
+    ...(r.dataset ? { dataset: r.dataset, dataset_as_of: r.dataset_as_of ?? undefined } : {}), split: r.split, repeats: r.repeats,
+    cases: new Set((results[r.id] ?? []).map((x) => x.case_id)).size, item_pass: 0.5, checks: [],
+    sides: r.candidates.map((c) => ({ candidate: c.raw, role: c.raw === r.baseline ? 'baseline' : 'candidate', kind: c.kind })),
+  };
+}
+
+// runDetail is GET /admin/v1/eval/runs/{id}'s answer: the run, its verdicts and what it tested. A run with no
+// verdicts leaves them out; a run with no entry in runTested answers what the server builds for it (testedOf).
 function runDetail(id: string): EvalRunDetail {
-  return { ...runs[id], verdicts: runVerdicts[id], tested: runTested[id] };
+  return { ...runs[id], verdicts: runVerdicts[id], tested: runTested[id] ?? testedOf(runs[id]) };
 }
 
 const RUN = '^/admin/v1/eval/runs/([^/]+)';

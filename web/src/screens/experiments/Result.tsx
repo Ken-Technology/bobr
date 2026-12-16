@@ -12,6 +12,8 @@ import { count, delta, sig4 } from '../../lib/format';
 import { EntityLink } from '../../ui/EntityLink';
 import { Card, CardHeader, Icon, type IconName, Pill } from '../../ui/kit';
 import { LEVEL_WORDS } from '../../ui/ThinkingSelect';
+import { places } from './places';
+import { change } from './units';
 import './result.css';
 
 type S = components['schemas'];
@@ -71,10 +73,13 @@ interface Num { k: ReactNode; v: string; s?: string; mono?: boolean }
 function resultNums(res: ExperimentResult): Num[] {
   const out: Num[] = [];
   if (res.change !== undefined) {
+    // In the metric's unit, as the tables below write it: an error_rate change of 0.25 is "+25.0%".
+    const dp = places([res.change, res.low, res.high]);
+    const say = (v: number) => (res.metric ? change(res.metric, dp, v) : sig4(v, true));
     out.push({
       k: res.metric ? <>Change on <span className="mono">{res.metric}</span></> : 'Change',
-      v: sig4(res.change, true),
-      s: res.low !== undefined && res.high !== undefined ? `interval ${sig4(res.low, true)} to ${sig4(res.high, true)}` : undefined,
+      v: say(res.change),
+      s: res.low !== undefined && res.high !== undefined ? `interval ${say(res.low)} to ${say(res.high)}` : undefined,
     });
   }
   if (res.relative !== undefined) {

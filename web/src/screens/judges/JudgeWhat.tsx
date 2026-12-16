@@ -24,7 +24,7 @@ function joined(items: ReactNode[]): ReactNode {
 function RunsOn({ what }: { what: JudgeWhat }): ReactElement {
   const thinking = what.thinking ? `, thinking ${LEVEL_WORDS[what.thinking] ?? what.thinking}` : '';
   if (what.runner) {
-    return <><span className="mono">{what.runner}</span><small>A runner: it answers only from the CLI</small></>;
+    return <><span className="mono">{what.runner}</span><small>A runner, which bobr does not run</small></>;
   }
   if (what.panel?.length) {
     return (

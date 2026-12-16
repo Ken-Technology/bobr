@@ -21,6 +21,15 @@ type Part = components['schemas']['ContentPart'];
 type Message = components['schemas']['Message'];
 
 const SOURCE_TONE = { code: 'neutral', judge: 'violet', human: 'green', feedback: 'amber', imported: 'outline' } as const;
+// Stored values in words, as KIND_WORDS words a run's kind: a result's status and state, a check's source.
+const STATUS_WORDS: Record<string, string> = { ok: 'Answered', error: 'Failed', reused: 'Reused from an earlier run', skipped: 'Skipped' };
+const STATE_WORDS: Record<string, string> = { scored: 'Scored', unscored: 'Not scored' };
+const SOURCE_WORDS: Record<string, string> = { code: 'Code', judge: 'Judge', human: 'Person', feedback: 'Feedback', imported: 'Imported' };
+// resultWords is a result's status: "Answered", or a failure with its kind, "Failed: rate limit".
+const resultWords = (r: EvalResult) => {
+  const s = STATUS_WORDS[r.status] ?? r.status;
+  return r.error_kind ? `${s}: ${r.error_kind.replace(/_/g, ' ')}` : s;
+};
 
 // partsText is the text parts as they are, and any other part as [type].
 function partsText(parts: Part[] | undefined): string {
@@ -78,8 +87,8 @@ function ScoreLine({ s, mark }: { s: Score; mark: Mark }) {
         {mark === 'none' && <span className="cs-mk" aria-hidden="true" />}
         <b>{s.name}</b>
         {s.criterion && <span className="muted">{s.criterion}</span>}
-        <Pill tone={SOURCE_TONE[s.source] ?? 'outline'}>{s.source}</Pill>
-        {s.state === 'grader_error' ? <Status tone="warn">grader error</Status> : s.state !== 'scored' && <span className="muted">{s.state}</span>}
+        <Pill tone={SOURCE_TONE[s.source] ?? 'outline'}>{SOURCE_WORDS[s.source] ?? s.source}</Pill>
+        {s.state === 'grader_error' ? <Status tone="warn">grader error</Status> : s.state !== 'scored' && <span className="muted">{STATE_WORDS[s.state] ?? s.state}</span>}
         {s.choice && <span className="mono">{s.choice}</span>}
         {s.value !== null && s.value !== undefined && <span className="mono">{fmtScore(s.value)}</span>}
       </div>
@@ -124,9 +133,9 @@ function Output({ r, run, gate, itemPass, pairwise }: { r: EvalResult; run: Eval
         {text === undefined ? <div className="ev-pad muted">Output not stored</div> : <div className="ev-text ev-pad">{text}</div>}
       </div>
       <div className="ev-of">
-        <span>{r.error_kind ? `${r.status}: ${r.error_kind}` : r.status}</span>
+        <span>{resultWords(r)}</span>
         <span>{`score ${fmtScore(r.score)}`}</span>
-        {r.state === 'grader_error' ? <Status tone="warn">grader error</Status> : r.state && <span>{r.state}</span>}
+        {r.state === 'grader_error' ? <Status tone="warn">grader error</Status> : r.state && <span>{STATE_WORDS[r.state] ?? r.state}</span>}
         {r.decided_by && <span>{decidedText(run, r.decided_by, gate)}</span>}
         {recorded(r.cost_usd, imported) && <span>{money(r.cost_usd)}</span>}
         {recorded(r.latency_ms, imported) && <span>{duration(r.latency_ms)}</span>}

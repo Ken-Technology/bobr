@@ -42,6 +42,7 @@ const named = (what: string) => (v: string) => (NAME.test(v) ? undefined : `"${v
 export const RUN_FACETS: Facet[] = [
   { key: 'suite', label: 'suite', check: named('a suite name') },
   { key: 'operation', label: 'operation', check: named('an operation name') },
-  { key: 'kind', label: 'kind', values: RUN_KINDS },
+  // The kinds by the words the Kind column shows. A pairwise run is kind run: the server filters no other way.
+  { key: 'kind', label: 'kind', values: RUN_KINDS, words: { ...KIND_WORDS, run: 'Eval or Pairwise' } },
   { key: 'status', label: 'status', values: RUN_STATUSES },
 ];

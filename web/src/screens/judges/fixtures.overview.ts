@@ -21,7 +21,7 @@ export const overviews = {
       counts: false, status: 'advisory', reason: 'too few held-out labels', labels: 19, agreed: 19, min_labels: 30,
       kappa: 1, min_kappa: 0.6, labels_now: 34, to_go: 11, calibrated_at: calibrations.helpful.calibration.created_at, run: 'run-cal-h3',
     },
-    what: { rubric: 'helpful', rubric_version: 1, criteria: criteriaOf('helpful'), kind: 'classify', model: 'judge-1', thinking: 'low', reasoning: true },
+    what: { rubric: 'helpful', rubric_version: 1, criteria: criteriaOf('helpful'), kind: 'classify', model: 'small-2', thinking: 'low', reasoning: true },
     calibration: calibrations.helpful,
   },
   // tone v1: 12 of 30 held-out labels, 9 agreed (3 cold, 4 neutral, 2 warm), kappa lower bound 0.42, so 18 to go.
@@ -31,7 +31,7 @@ export const overviews = {
       counts: false, status: 'advisory', reason: 'kappa lower bound under 0.6', labels: 12, agreed: 9, min_labels: 30,
       kappa: 0.42, min_kappa: 0.6, labels_now: 22, to_go: 18, calibrated_at: calibrations.tone.calibration.created_at, run: 'run-cal-t4',
     },
-    what: { rubric: 'tone', rubric_version: 1, criteria: criteriaOf('tone'), kind: 'classify', model: 'judge-2', reasoning: false },
+    what: { rubric: 'tone', rubric_version: 1, criteria: criteriaOf('tone'), kind: 'classify', model: 'mid-1', reasoning: false },
     calibration: calibrations.tone,
   },
   // helpful-pair v1: compares two answers, never calibrated. Its rubric helpful has the 19 held-out labels
@@ -42,7 +42,7 @@ export const overviews = {
       counts: false, status: 'uncalibrated', reason: '', labels: 19, agreed: 0, min_labels: 30,
       kappa: null, min_kappa: 0.6, labels_now: 34, to_go: 11,
     },
-    what: { rubric: 'helpful', rubric_version: 1, criteria: criteriaOf('helpful'), kind: 'pairwise', model: 'judge-pair', reasoning: false },
+    what: { rubric: 'helpful', rubric_version: 1, criteria: criteriaOf('helpful'), kind: 'pairwise', model: 'small-2', reasoning: false },
     calibration: calibrations['helpful-pair'],
   },
 } satisfies Record<string, JudgeOverview>;
