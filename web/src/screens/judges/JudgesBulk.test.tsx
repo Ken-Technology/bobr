@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, describe, expect, it } from 'vitest';
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { changeSetFixtures, sets } from '../../fixtures/changeSets';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { renderWithApp } from '../../test/render';
@@ -170,6 +170,24 @@ describe('judges bulk edits', () => {
     expect(await screen.findByRole('link', { name: 'spare' })).toBeTruthy();
     expect(screen.getByRole('status').textContent).toContain('Undid 2 changes.');
     expect(screen.queryByRole('button', { name: 'Undo all 2' })).toBeNull();
+  });
+
+  it('undoes a bulk edit in one step from the banner', async () => {
+    const { user } = renderWithApp({ routes, hash: '#/judges' });
+    await user.click(await box(/^Select helpful v/));
+    await user.click(await box(/^Select tone v/));
+    await user.click(within(bar()).getByRole('button', { name: 'Edit settings' }));
+    const dialog = screen.getByRole('dialog', { name: 'Edit settings · 2 judges' });
+    await user.type(within(dialog).getByLabelText('Max tokens'), '400');
+    await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
+    await user.click(await within(dialog).findByRole('button', { name: 'Apply 2 changes' }));
+    await user.click(await screen.findByRole('button', { name: 'Undo all 2' }));
+    const undo = await screen.findByRole('dialog', { name: 'Undo · Set max tokens to 400 on 2 judges' });
+    await user.click(await within(undo).findByRole('button', { name: 'Undo 2 changes' }));
+    await waitFor(() => expect(judge('helpful')).toMatchObject({ version: 4, spec: { model: 'judge-1', max_tokens: 300 } }));
+    expect(judge('tone')).toMatchObject({ version: 3 });
+    expect(judge('tone')!.spec).not.toHaveProperty('max_tokens');
+    expect(await within((await screen.findByRole('link', { name: 'tone' })).closest('tr')!).findByText('v3')).toBeTruthy();
   });
 
   it("names one judge's scores as its own in the delete drawer", async () => {
