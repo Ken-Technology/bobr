@@ -71,6 +71,8 @@ func (a *API) Routes() []Route {
 
 		{"DELETE /admin/v1/keys/{id}", core.RoleAdmin, FormatAdmin, a.revokeKey},
 
+		{"POST /admin/v1/keys/{id}/rename", core.RoleAdmin, FormatAdmin, a.renameKey},
+
 		{"POST /admin/v1/keys/revoke", core.RoleAdmin, FormatAdmin, a.revokeKeys},
 
 		{"POST /admin/v1/keys/update", core.RoleAdmin, FormatAdmin, a.updateKeys},
@@ -483,6 +485,10 @@ func (a *API) Routes() []Route {
 		{"POST /admin/v1/inbox/dismiss", core.RoleChange, FormatAdmin, a.dismissInbox},
 
 		{"POST /admin/v1/inbox/act", core.RoleChange, FormatAdmin, a.actInbox},
+
+		// thinking: the settings whose model lacks their thinking level; the handler is in
+		// internal/api/thinking_mismatches.go.
+		{"GET /admin/v1/thinking/mismatches", core.RoleRead, FormatAdmin, a.listThinkingMismatches},
 
 		// cache: the response cache and cache prediction.
 		{"GET /admin/v1/cache/stats", core.RoleRead, FormatAdmin, a.cacheStats},

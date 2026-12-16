@@ -116,7 +116,12 @@ func (s *PG) Spend(ctx context.Context, project string, f core.SpendFilter) ([]c
 	if f.Tenant != "" {
 		cond(eqSQL("tenant"), f.Tenant)
 	}
-	if f.Caller != "" {
+	// A caller filter also matches the rows written under a former name of its key.
+	switch names := core.ExpandFormerNames(f.FormerNames, core.KindKey, f.Caller); {
+	case f.Caller == "":
+	case len(names) > 1:
+		cond("caller = ANY($%d)", names)
+	default:
 		cond("caller = $%d", f.Caller)
 	}
 	if f.Run != "" {
@@ -196,9 +201,9 @@ FROM r`
 	return out, nil
 }
 
-// spendKinds is the kind of the objects each renamable By names; "" is group.
+// spendKinds is the kind of the objects each renamable By names; "" is group. A caller is a key's name.
 var spendKinds = map[string]core.Kind{"": core.KindGroup, "group": core.KindGroup, "operation": core.KindOperation,
-	"model": core.KindModel, "vendor": core.KindVendor}
+	"model": core.KindModel, "vendor": core.KindVendor, "caller": core.KindKey}
 
 // spendFormerNames lists the former names of f.By's kind and the current name of each, in the same order, sorted by
 // former name; none when f.By names no renamable kind or the kind has no former name.
