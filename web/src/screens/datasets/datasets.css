@@ -89,3 +89,6 @@
   .ds .ds-detail{grid-template-columns:minmax(0,1fr);gap:4px;margin:0 12px 12px;padding:10px 12px}
   .ds .ds-detail > div + div > dt{margin-top:8px}
 }
+
+/* the list's filter, above its card */
+.ds .ds-filter{margin-bottom:16px}
