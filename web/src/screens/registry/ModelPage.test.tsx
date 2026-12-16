@@ -196,6 +196,9 @@ describe('model page', () => {
     const facts = card('Catalog facts');
     expect(within(facts).getByText('Knowledge cutoff')).toBeTruthy();
     expect(within(facts).getByRole('link', { name: 'Open in the catalog' }).getAttribute('href')).toBe('#/catalog/acme/swift-3');
+    const fact = (label: string) => within(facts).getByText(label, { selector: 'dt' }).nextElementSibling?.textContent;
+    expect(fact('Status')).toBe('Available');
+    expect(fact('Source')).toBe('A catalog file');
   });
 
   it('says when the catalog lacks the identity', async () => {

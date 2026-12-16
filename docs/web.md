@@ -104,8 +104,8 @@ On a phone, the sections with `bar: true` sit on the bottom bar, in order, follo
 | Calls | Batch | Jobs at `#/batch` and `#/batch/<id>`, Targets at `#/batch-targets` |
 | Calls | Cache | Responses at `#/cache` and `#/cache/<operation>`, Prompt cache at `#/prompt-cache` |
 | Settings | Project | `#/settings` |
-| Settings | Access | `#/access` |
 | Settings | Upstream changes | `#/upstream` |
+| Settings | Access | `#/access` |
 | Settings | Notifications | Alert rules at `#/alerts` and `#/alerts/<name>`, Channels at `#/channels` |
 | Settings | Integrations | Exporters at `#/observability` and `#/observability/exporters`, Ingest at `#/observability/ingest` |
 | Settings | Export | `#/export` |
@@ -130,7 +130,7 @@ Every bobr object is created and edited in a form, never by typing its JSON, and
 - **Errors by field.** A field's `Field` carries `data-field="<key>"` and shows `ctx.errorFor('<key>')` as its error, so a problem the form or the server names by field shows under that field.
 - **A stored spec the form cannot draw** does not take the page down: that part of the form says so, and Review changes lets the server say what is wrong.
 
-Each kind has its own editor, which any page can open: `OperationEditor`, `PrivacyEditor`, `GroupEditor`, `OverrideEditor`, `ProjectEditor`, `ModelEditor`, `RouteEditorDrawer`, `VendorEditor`, `MappingEditor`, `BudgetEditor`, `AlertEditor`, `SuiteEditor`, `JudgeEditor` and `RubricEditor`. Most take `{ object?, name?, onClose, onSaved, onDeleted? }` plus what their kind needs; `RouteEditorDrawer` takes the `model` whose route it edits.
+Each kind has its own editor, which any page can open: `OperationEditor`, `PrivacyEditor`, `GroupEditor`, `OverrideEditor`, `ProjectEditor`, `ModelEditor`, `RouteEditorDrawer`, `VendorEditor`, `MappingEditor`, `BudgetEditor`, `AlertEditor`, `SuiteEditor`, `JudgeEditor`, `RubricEditor` and `ExperimentForm` (with `EditExperiment`, which reads a stored experiment by name). Most take `{ object?, name?, onClose, onSaved, onDeleted? }` plus what their kind needs; `RouteEditorDrawer` takes the `model` whose route it edits.
 
 ```tsx
 <ObjectEditor<BudgetSpec> kind="budget" noun="budget" object={object} initial={{} as BudgetSpec}
