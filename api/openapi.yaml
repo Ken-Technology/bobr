@@ -448,7 +448,11 @@ paths:
         filtered by an operation also lists the runs made under its former
         names. An open inbox item about a renamed model or vendor is dropped,
         and the next catalog or vendors run opens it again under the new name
-        if it still applies.
+        if it still finds the change: a newer version, or a catalog price or
+        limit the model still differs from. A change to a price set by hand,
+        or to a model's features, is asked about only when the catalog
+        changes it, so it comes back only at the next such change. A vendor's
+        open new-model items move to its new name.
         A `suite` and a `judge` rename too. A suite's runs move with it, its
         online runs and its gate's baseline among them. A judge's scores,
         calibrations and status changes move with it, so a calibrated judge

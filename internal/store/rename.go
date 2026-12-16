@@ -291,7 +291,7 @@ func (s *PG) moveObject(ctx context.Context, tx pgx.Tx, pl *planned, updatedAt *
 			return fmt.Errorf("move %s.%s: %w", c.Table, c.Column, err)
 		}
 	}
-	if err := dropRenamedInbox(ctx, tx, o.Project, o.Kind, from); err != nil {
+	if err := dropRenamedInbox(ctx, tx, o.Project, o.Kind, from, o.Name); err != nil {
 		return err
 	}
 	return moveRenamedEvals(ctx, tx, pl)

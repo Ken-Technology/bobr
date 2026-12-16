@@ -158,3 +158,60 @@ func TestRenameLeavesOtherProjectsInbox(t *testing.T) {
 		t.Fatalf("the other project's item after the rename: %q %v", state, err)
 	}
 }
+
+// TestRenameMovesNewModelItems: a vendor rename moves the vendor's open new_model items to its new name, since the
+// vendors check would not open them again; a dismissed one stays under the old name, and an open one whose new key
+// is stored already is dropped.
+func TestRenameMovesNewModelItems(t *testing.T) {
+	ctx := context.Background()
+	st := refsStore(t)
+	const vendor = `{"adapter":"openai","base_url":"http://127.0.0.1:9/v1"}`
+	if _, _, err := st.Put(ctx, objPut(core.KindVendor, "fake-q", vendor)); err != nil {
+		t.Fatal(err)
+	}
+	item := func(v, id string) core.InboxItem {
+		return core.InboxItem{ID: "new_model:" + v + "/" + id, Kind: core.InboxNewModel, Title: v + " lists " + id + ", a model this project does not use yet.",
+			Subject: core.InboxRef{Kind: "vendor", Name: v}, Actions: []string{core.InboxActAddModel, core.InboxActDismiss},
+			Vendor: v, VendorModel: id, CreatedAt: time.Now().UTC()}
+	}
+	for _, it := range []core.InboxItem{item("fake-q", "x-1"), item("fake-q", "x-2"), item("fake-q", "x-3"), item("fake-z", "x-3"), item("fake-a", "x-1")} {
+		if _, _, err := st.AddInboxItem(ctx, "demo", it); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := st.MoveInboxItems(ctx, core.InboxMove{Project: "demo", Keys: []string{"new_model:fake-q/x-2", "new_model:fake-z/x-3"},
+		From: []string{core.InboxOpen}, To: core.InboxDismissed, By: "admin", At: time.Now().UTC()}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := st.PutMany(ctx, []core.PutObject{renamePut(core.KindVendor, "fake-q", "fake-z", vendor)}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := st.ListInboxItems(ctx, core.InboxQuery{Project: "demo", Kinds: []string{core.InboxNewModel}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	byKey := map[string]core.InboxItem{}
+	for _, it := range got {
+		byKey[it.ID] = it
+	}
+	if len(byKey) != 4 {
+		t.Fatalf("after the rename: %+v, want 4 items", got)
+	}
+	moved, ok := byKey["new_model:fake-z/x-1"]
+	if !ok || moved.State != core.InboxOpen || moved.Vendor != "fake-z" || moved.VendorModel != "x-1" || moved.Subject.Name != "fake-z" ||
+		moved.Title != "fake-z lists x-1, a model this project does not use yet." {
+		t.Errorf("the moved item: %+v", moved)
+	}
+	if it := byKey["new_model:fake-q/x-2"]; it.State != core.InboxDismissed || it.Vendor != "fake-q" {
+		t.Errorf("the dismissed item: %+v", it)
+	}
+	if it := byKey["new_model:fake-z/x-3"]; it.State != core.InboxDismissed {
+		t.Errorf("the stored item under the new key: %+v", it)
+	}
+	if _, ok := byKey["new_model:fake-q/x-3"]; ok {
+		t.Errorf("the open item whose new key was stored is still stored: %+v", got)
+	}
+	if it := byKey["new_model:fake-a/x-1"]; it.State != core.InboxOpen || it.Vendor != "fake-a" {
+		t.Errorf("another vendor's item: %+v", it)
+	}
+}

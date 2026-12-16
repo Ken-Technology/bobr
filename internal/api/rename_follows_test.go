@@ -4,10 +4,12 @@
 package api_test
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/eval/evaltest"
@@ -148,5 +150,52 @@ func TestEvalSideFollowsARenamedOperation(t *testing.T) {
 	dsWant(t, "runs of support.reply", resp, body, http.StatusOK)
 	if page := dsDecode[rtListItems](t, body); len(page.Runs) != 0 {
 		t.Fatalf("runs of support.reply: %s, want none", body)
+	}
+}
+
+// TestRenameVendorKeepsNewModelItem: an open new_model item about a renamed vendor is open under the vendor's new
+// name after the next vendors check, as the docs say. The check opens new_model items only for ids first listed
+// since its last run, and the vendor's listings keep their first time when they move, so it never opens one again.
+func TestRenameVendorKeepsNewModelItem(t *testing.T) {
+	srv, v := vendorSlice(t)
+	items := func() []core.InboxItem {
+		t.Helper()
+		got, err := srv.Store.ListInboxItems(context.Background(), core.InboxQuery{Project: srv.Project, Kinds: []string{core.InboxNewModel}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	setList(v, "small-1")
+	srv.syncCLI(t, "vendors")
+	srv.clock.Add(time.Minute)
+	setList(v, "small-1", "swift-1")
+	srv.syncCLI(t, "vendors")
+	if got := items(); len(got) != 1 || got[0].ID != "new_model:fake-a/swift-1" || got[0].State != core.InboxOpen {
+		t.Fatalf("before the rename: %+v", got)
+	}
+	// The item stays open over one more check, so swift-1 is no longer an id the next check sees as new.
+	srv.clock.Add(time.Minute)
+	srv.syncCLI(t, "vendors")
+	if code, _, raw := rename(t, srv.Server, "vendor", "fake-a", "fake-c", ""); code != http.StatusOK {
+		t.Fatalf("rename: %d %s", code, raw)
+	}
+	srv.clock.Add(time.Minute)
+	if res := srv.syncCLI(t, "vendors"); len(res.Runs) != 1 || res.Runs[0].Status != "ok" {
+		t.Fatalf("check after the rename: %+v", res.Runs)
+	}
+	var open []core.InboxItem
+	for _, it := range items() {
+		if it.State == core.InboxOpen {
+			open = append(open, it)
+		}
+	}
+	if len(open) != 1 || open[0].ID != "new_model:fake-c/swift-1" || open[0].Vendor != "fake-c" || open[0].VendorModel != "swift-1" ||
+		open[0].Subject.Name != "fake-c" || !strings.HasPrefix(open[0].Title, "fake-c lists swift-1") {
+		t.Fatalf("after the rename: %+v, want new_model:fake-c/swift-1 open", open)
+	}
+	// Add model reads the listing that moved with the vendor.
+	if a := actOK(t, srv.Server, "", "new_model:fake-c/swift-1", core.InboxActAddModel); a.Item.State != core.InboxApplied || a.Item.NewModel == "" {
+		t.Fatalf("add_model on the moved item: %+v", a)
 	}
 }
