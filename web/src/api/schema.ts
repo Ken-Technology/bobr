@@ -2188,7 +2188,14 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Score a run's outputs again in a new run */
+        /**
+         * Score a run's outputs again in a new run
+         * @description Starts a run of kind `rescore` that scores the run's kept answers again
+         *     with the suite's checks as they are now, calling no candidate. A run is
+         *     not a config change: this takes no `X-Bobr-Reason`. With
+         *     `dry_run=true` it answers what the rescore would be, with 200, and
+         *     starts nothing.
+         */
         post: operations["rescoreRun"];
         delete?: never;
         options?: never;
@@ -21577,7 +21584,16 @@ export interface operations {
     };
     rescoreRun: {
         parameters: {
-            query?: never;
+            query?: {
+                /**
+                 * @description true answers a preview of the rescore - the run as it would start,
+                 *     what it would score, how many cases and items (an answer whose
+                 *     output has expired by then is skipped), its cap, and whether the
+                 *     day's test cap would pause it - and writes nothing. It refuses what
+                 *     the rescore refuses, with the same errors.
+                 */
+                dry_run?: boolean;
+            };
             header?: never;
             path: {
                 /** @description The run's id. */
@@ -21591,6 +21607,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description A preview (`dry_run=true`) - nothing was started. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvalRunPreview"];
+                };
+            };
             /** @description The rescore run, as started. */
             201: {
                 headers: {
