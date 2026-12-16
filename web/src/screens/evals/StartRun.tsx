@@ -1,9 +1,11 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// Start a run. StartRunButton opens StartRun, a dialog that builds StartRun's body from pickers: the suite,
-// each candidate and the baseline, the split, a sample, the repeats and the cap. The split opens on the one the
-// suite's gate reads, which the server picks for a body that names none, so the run's result can be decided.
+// Start a run. StartRunButton opens StartRun, a dialog that builds StartRun's body from pickers: the suite, the
+// dataset the cases come from, each candidate (a model with its thinking level, longest reply and temperature) and
+// the baseline, the split, a sample with its seed, the repeats and the cap. The split opens on the one the suite's
+// gate reads, on the dataset the run reads, which the server picks for a body that names none, so the run's
+// result can be decided.
 // Preview sends it to POST /admin/v1/eval/runs?dry_run=true and draws what the run will do, which writes and spends nothing;
 // Start run sends the same body without dry_run. Any change clears the preview, so a run starts only as
 // previewed. A run is not a config change: the route takes no note. Starting needs the role change. A trace
@@ -31,6 +33,7 @@ import './start-run.css';
 type StartBody = components['schemas']['StartRun'];
 type Split = components['schemas']['EvalSplit'];
 type Dataset = components['schemas']['Dataset'];
+type DatasetList = components['schemas']['DatasetList'];
 export type EvalRunPreview = components['schemas']['EvalRunPreview'];
 
 // DEFAULT_CAP is the project's run cap when its settings set none (tests.run_cap_usd).
@@ -40,6 +43,8 @@ const MAX_CANDIDATES = 10;
 
 interface Draft {
   suite: string | null;
+  // null is the suite's own dataset; a name runs on that cases dataset of the operation.
+  dataset: string | null;
   candidates: CandidateDraft[];
   // undefined is the default (baselineOf); null is Nothing.
   baseline?: CandidateDraft | null;
@@ -48,6 +53,8 @@ interface Draft {
   repeats: number | null;
   cap: number | null;
   sample: number | null;
+  // Sent only with a sample: a seed alone changes nothing.
+  seed: number | null;
 }
 
 interface Problem { field: string; message: string }
@@ -58,10 +65,18 @@ function baselineOf(d: Pick<Draft, 'baseline' | 'candidates'>): CandidateDraft |
   return d.candidates.some((c) => c.kind === 'stable') ? null : { kind: 'stable' };
 }
 
-// rowProblem is what is missing in one candidate row, by the field it is about.
+// rowProblem is what is missing or out of range in one candidate row, by the field it is about.
 function rowProblem(c: CandidateDraft): Problem | undefined {
   if (c.kind === 'variant' && !c.variant) return { field: 'variant', message: 'Pick a variant.' };
-  if (c.kind === 'model' && !c.model) return { field: 'model', message: 'Pick a model.' };
+  if (c.kind === 'model') {
+    if (!c.model) return { field: 'model', message: 'Pick a model.' };
+    if (c.maxTokens !== undefined && !(Number.isSafeInteger(c.maxTokens) && c.maxTokens >= 1)) {
+      return { field: 'max_tokens', message: 'Longest reply takes a whole number of tokens, at least 1.' };
+    }
+    if (c.temperature !== undefined && !(c.temperature >= 0 && c.temperature <= 2)) {
+      return { field: 'temperature', message: 'Temperature takes a number from 0 to 2.' };
+    }
+  }
   return undefined;
 }
 
@@ -94,12 +109,16 @@ function startProblem(d: Draft, spec: SuiteSpec | undefined, traces: boolean): P
   if (d.sample !== null && !(Number.isInteger(d.sample) && d.sample >= 1)) {
     return { field: 'sample', message: 'Only some cases takes a whole number of cases, at least 1.' };
   }
+  if (d.sample !== null && d.seed !== null && !Number.isSafeInteger(d.seed)) {
+    return { field: 'seed', message: 'Seed takes a whole number.' };
+  }
   return undefined;
 }
 
 // startBody is what Preview and Start run send: every field that is empty or at its default is left out.
 function startBody(d: Draft, traces: boolean): StartBody {
   const body: StartBody = { kind: 'run', suite: d.suite ?? '' };
+  if (!traces && d.dataset !== null) body.dataset = d.dataset;
   if (traces) {
     body.candidates = ['recorded'];
   } else {
@@ -111,6 +130,7 @@ function startBody(d: Draft, traces: boolean): StartBody {
   if (d.repeats !== null) body.repeats = d.repeats;
   if (d.cap !== null) body.cap_usd = d.cap;
   if (d.sample !== null) body.sample = d.sample;
+  if (d.sample !== null && d.seed !== null) body.seed = d.seed;
   return body;
 }
 
@@ -127,10 +147,10 @@ function suiteLine(spec: SuiteSpec): string {
 // suiteHint is the picker's line under each suite. It is one function for every render, as ObjectPicker asks.
 const suiteHint = (o: ApiObject) => suiteLine(specOf(o) ?? ({} as SuiteSpec));
 
-// blankDraft is the form as it opens on suite: one variant to pick, compared with the stable setup, on the
-// split the suite's gate reads.
+// blankDraft is the form as it opens on suite: its own dataset, one variant to pick, compared with the stable
+// setup, on the split the suite's gate reads.
 const blankDraft = (suite: string | null): Draft => ({
-  suite, candidates: [blankCandidate('variant')], split: null, repeats: null, cap: null, sample: null,
+  suite, dataset: null, candidates: [blankCandidate('variant')], split: null, repeats: null, cap: null, sample: null, seed: null,
 });
 
 // gateSplit is the split the suite's result reads: its gate's, holdout when it sets none.
@@ -235,7 +255,9 @@ export function StartRun({ suite, onClose, onStarted }: { suite?: string; onClos
   const projectCap = above0((settings.data?.spec as { tests?: { run_cap_usd?: number } } | undefined)?.tests?.run_cap_usd);
   const capDefault = above0(spec?.cap_usd) ?? projectCap ?? DEFAULT_CAP;
   const repeatsDefault = above0(spec?.repeats) ?? 1;
-  const info = useApi<Dataset>(!traces && spec?.dataset ? `/admin/v1/eval/datasets/${encodeURIComponent(spec.dataset)}` : null);
+  // datasetName is the dataset the run reads: the one picked under Cases from, else the suite's.
+  const datasetName = traces ? undefined : draft.dataset ?? spec?.dataset;
+  const info = useApi<Dataset>(datasetName ? `/admin/v1/eval/datasets/${encodeURIComponent(datasetName)}` : null);
 
   const errorFor = (field: string) => (problem?.field === field ? problem.message : undefined);
   // update takes any change of the form: it clears the problem, the server's answer and the preview, so
@@ -248,11 +270,16 @@ export function StartRun({ suite, onClose, onStarted }: { suite?: string; onClos
     setPreview(null);
   };
   const set = (part: Partial<Draft>) => update({ ...draft, ...part });
-  // Another suite may run another operation: its variants start over.
+  // Another suite may run another operation: its variants start over, and so does the dataset, back to the suite's.
+  // A dataset picked that is the next suite's own goes back to the suite's too: Cases from lists it as that.
   const pickSuite = (name: string | null) => {
-    const same = specFor(name)?.operation === spec?.operation;
+    const next = specFor(name);
+    const same = next?.operation === spec?.operation;
     const clear = (c: CandidateDraft): CandidateDraft => (c.kind === 'variant' && !same ? blankCandidate('variant') : c);
-    update({ ...draft, suite: name, candidates: draft.candidates.map(clear), baseline: draft.baseline ? clear(draft.baseline) : draft.baseline });
+    update({
+      ...draft, suite: name, dataset: same && draft.dataset !== next?.dataset ? draft.dataset : null, candidates: draft.candidates.map(clear),
+      baseline: draft.baseline ? clear(draft.baseline) : draft.baseline,
+    });
   };
 
   // send previews the run (dryRun) or starts it. A preview sends the form; a problem in it is marked on its
@@ -328,6 +355,7 @@ export function StartRun({ suite, onClose, onStarted }: { suite?: string; onClos
             <ObjectPicker kind="suite" value={draft.suite} onChange={pickSuite} hint={suiteHint} placeholder="Pick a suite" />
           </Field>
         )}
+        {spec && !traces && <CasesFrom spec={spec} value={draft.dataset} onChange={(v) => set({ dataset: v })} />}
         {traces ? (
           <div className="field">
             <span className="sr-lbl">What to test</span>
@@ -372,6 +400,9 @@ export function StartRun({ suite, onClose, onStarted }: { suite?: string; onClos
           <Field label="Only some cases" data-field="sample" error={errorFor('sample')}>
             <NumberField integer min={1} unit="cases, at random" placeholder="All" value={draft.sample} onChange={(v) => set({ sample: v })} />
           </Field>
+          <Field label="Seed" hint="The same seed picks the same cases again." data-field="seed" error={errorFor('seed')}>
+            <NumberField integer placeholder="0" disabled={draft.sample === null} value={draft.seed} onChange={(v) => set({ seed: v })} />
+          </Field>
           <Field label="Runs each case" data-field="repeats" error={errorFor('repeats')}>
             <NumberField integer min={1} max={10} unit="times" placeholder={decimal(repeatsDefault)} value={draft.repeats}
               onChange={(v) => set({ repeats: v })} />
@@ -390,6 +421,23 @@ export function StartRun({ suite, onClose, onStarted }: { suite?: string; onClos
         )}
       </div>
     </Dialog>
+  );
+}
+
+// CasesFrom picks the run's dataset: the suite's own (null, sent as nothing), or another cases dataset of the suite's
+// operation, or of none, which the server accepts too.
+function CasesFrom({ spec, value, onChange }: { spec: SuiteSpec; value: string | null; onChange(v: string | null): void }): ReactElement {
+  const list = useSharedGet<DatasetList>('/admin/v1/eval/datasets');
+  const others = (list.data?.datasets ?? []).filter((d) => d.kind === 'cases' && (d.subject ?? 'call') === 'call' &&
+    (!d.operation || d.operation === spec.operation) && d.name !== spec.dataset);
+  const options = [
+    { value: '', label: spec.dataset ? `The suite's dataset (${spec.dataset})` : "The suite's dataset" },
+    ...others.map((d) => ({ value: d.name, label: d.name })),
+  ];
+  return (
+    <Field label="Cases from" hint="Run on another dataset of the same operation, or keep the suite's." data-field="dataset">
+      <Select value={value ?? ''} options={options} onChange={(v) => onChange(v || null)} />
+    </Field>
   );
 }
 
@@ -431,6 +479,14 @@ function CandidateRow({ at, label, value, nothing, operation, errorFor, onChange
             <Field label="Thinking" {...f('thinking')}>
               <ThinkingSelect model={value.model || undefined} value={value.thinking}
                 onChange={(t) => onChange({ ...value, thinking: t as ThinkingLevel | undefined })} />
+            </Field>
+            <Field label="Longest reply" {...f('max_tokens')}>
+              <NumberField integer min={1} unit="tokens" placeholder="Default" value={value.maxTokens ?? null}
+                onChange={(n) => onChange({ ...value, maxTokens: n ?? undefined })} />
+            </Field>
+            <Field label="Temperature" {...f('temperature')}>
+              <NumberField min={0} max={2} step={0.1} placeholder="Default" value={value.temperature ?? null}
+                onChange={(n) => onChange({ ...value, temperature: n ?? undefined })} />
             </Field>
           </>
         )}
