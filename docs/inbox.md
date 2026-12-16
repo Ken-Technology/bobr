@@ -85,7 +85,7 @@ The buttons on a row are its actions:
 - **Open model**, **Open vendor** and the other Open buttons open the item's subject: the model, the vendor, the operation, the family, the budget, the alert, the judge, the eval run, the review queue, or Settings > Upstream changes for a failing source. A row with no other button that leads anywhere gets one.
 - **Dismiss** hides the row. Tick several rows to dismiss them at once; the line that confirms it has **Undo**, and the Dismissed tab has **Restore**, for one row or the ones ticked.
 
-The buttons that write need the `change` role. Someone with only `read` sees the inbox, the Open buttons and Review switch.
+The buttons that write need the `change` role, and so does Review switch, as Replace does. Someone with only `read` sees the inbox and the Open buttons.
 
 ## The CLI and the MCP tools
 
