@@ -140,7 +140,7 @@ describe('budgets screen', () => {
     await user.type(within(drawer).getByLabelText('Note (optional)'), 'Cap the support group');
     await user.click(button(drawer, 'Check'));
     expect(await within(drawer).findByText('Save makes this change')).toBeTruthy();
-    expect(within(drawer).getByText('This month so far')).toBeTruthy();
+    expect(await within(drawer).findByText('This month so far')).toBeTruthy();
     expect(within(drawer).getByText('Last month')).toBeTruthy();
     const [dry, preview] = writes(calls);
     expect(dry.method).toBe('PUT');
@@ -162,6 +162,54 @@ describe('budgets screen', () => {
     expect(JSON.parse(save.body!)).toEqual({ spec, expected_version: 0 });
     await waitFor(() => expect(lists(calls)).toHaveLength(2));
     expect(await screen.findByRole('link', { name: 'support-cap' })).toBeTruthy();
+  });
+
+  it('sets each bucket the change moves beside the budget as it is', async () => {
+    const { user, calls } = renderWithApp({ hash: '#/budgets', routes: budgetFixtures() });
+    const drawer = await openFakeA(user);
+    await user.click(button(drawer, 'Check'));
+    const tables = await within(drawer).findAllByRole('table', { name: 'As it is and after the change' });
+    expect(within(tables[0]).getByRole('columnheader', { name: 'As it is, $5.00' })).toBeTruthy();
+    expect(within(tables[0]).getByRole('columnheader', { name: 'After, $1,000.00' })).toBeTruthy();
+    const asked = calls.filter((c) => c.method === 'POST' && c.path === '/admin/v1/budget-preview').map((c) => JSON.parse(c.body!).limit);
+    expect(asked).toEqual([1000, 5]);
+  });
+
+  it('drops the preview when the text changes, and asks none for a spec the dry run refuses', async () => {
+    const msg = 'limit must be at least 10';
+    const routes = budgetFixtures();
+    const refuses = override(routes, 'PUT', (req, m) => {
+      const { spec } = JSON.parse(req.body!) as { spec: { limit: number } };
+      return spec.limit < 10 ? { status: 400, body: { error: { code: 'invalid', message: msg } } } : routes.find((r) => r.method === 'PUT')!.reply(req, m);
+    });
+    const { user, calls } = renderWithApp({ hash: '#/budgets', routes: [refuses, ...routes] });
+    const drawer = await openFakeA(user);
+    await user.click(button(drawer, 'Check'));
+    expect(await within(drawer).findByLabelText('Preview')).toBeTruthy();
+
+    const box = within(drawer).getByLabelText('Spec') as HTMLTextAreaElement;
+    await setSpec(user, drawer, box.value.replace('"limit": 1000', '"limit": 7'));
+    expect(within(drawer).getByText('The text changed since this check. Check again.')).toBeTruthy();
+    expect(within(drawer).queryByLabelText('Preview')).toBeNull();
+
+    await user.click(button(drawer, 'Check'));
+    expect(await within(drawer).findByText(msg)).toBeTruthy();
+    expect(within(drawer).queryByLabelText('Preview')).toBeNull();
+    expect(within(drawer).queryByText('Loading what it would have done')).toBeNull();
+    const asked = calls.filter((c) => c.method === 'POST' && c.path === '/admin/v1/budget-preview').map((c) => JSON.parse(c.body!).limit);
+    expect(asked).toEqual([1000, 5]);
+  });
+
+  it('still previews a check that finds nothing to change, asking once', async () => {
+    const { user, calls } = renderWithApp({ hash: '#/budgets', routes: budgetFixtures() });
+    await user.click(await screen.findByRole('button', { name: 'Edit fake-a-monthly' }));
+    const drawer = await drawerOf('Edit budget fake-a-monthly');
+    await within(drawer).findByLabelText('Spec');
+    await user.click(button(drawer, 'Check'));
+    expect(await within(drawer).findByText('Nothing to change: the spec is the same.')).toBeTruthy();
+    expect(await within(drawer).findByLabelText('Preview')).toBeTruthy();
+    expect(within(drawer).queryByRole('table', { name: /as it is and after the change/i })).toBeNull();
+    expect(calls.filter((c) => c.method === 'POST' && c.path === '/admin/v1/budget-preview')).toHaveLength(1);
   });
 
   it('checks and saves a budget with no note, and sends no note header', async () => {

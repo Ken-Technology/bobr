@@ -1,0 +1,16 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* The budget preview's own rules; the rest of the preview's are in budgets.css. */
+/* a bucket as it is beside the change: one row per fact, read across */
+.bud .bud-cmp{width:100%;border-collapse:collapse;table-layout:fixed;font-size:13px}
+.bud .bud-cmp th,.bud .bud-cmp td{padding:5px 8px 5px 0;text-align:left;vertical-align:top;font-weight:400;overflow-wrap:anywhere}
+.bud .bud-cmp thead th{padding-bottom:6px;font-size:12px;font-weight:500;color:var(--muted)}
+.bud .bud-cmp thead th:first-child{color:var(--text)}
+.bud .bud-cmp tbody tr{border-top:1px solid var(--line)}
+.bud .bud-cmp tr > :first-child{width:110px}
+.bud .bud-cmp tbody th{color:var(--muted)}
+.bud .bud-cmp td{color:var(--text);font-weight:400}
+/* where the change moves a fact, its new value leads */
+.bud .bud-cmp td:last-child:not(.same){font-weight:600}
+.bud .bud-cmp td.same{color:var(--muted);font-weight:400}
