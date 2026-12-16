@@ -26,6 +26,11 @@ describe('prompt rename (fixture)', () => {
     await expect(rename('support/tone', 'support/triage')).rejects.toMatchObject({ status: 409 });
     await expect(rename('support/tone', 'support/tone')).rejects.toMatchObject({ status: 400 });
     await expect(rename('support/tone', 'Support/Tone')).rejects.toMatchObject({ status: 400 });
+    // support/triage includes support/tone, and a rename ends the old name.
+    await expect(rename('support/tone', 'style/tone', true)).rejects.toMatchObject({
+      status: 409,
+      message: 'prompt support/tone is still used by support/triage v1 (an include); prompt support/tone is still used by support/triage v2 (an include)',
+    });
   });
 });
 
@@ -45,6 +50,21 @@ describe('prompt change sets (fixture)', () => {
     await api.send('POST', `/admin/v1/change-sets/${set.change_set!.id}/revert`);
     expect(await labelsOf('support/reply-system')).toEqual({ production: 1, staging: 2 });
     expect(await labelsOf('support/tone')).toEqual({ production: 1 });
+  });
+
+  it('refuses deleting a prompt, or removing a label, that an include uses, as the server does', async () => {
+    setTransport(fixtureTransport([...changeSetFixtures, ...promptFixtures()]));
+    const send = (writes: unknown[]) => api.send<Result>('POST', '/admin/v1/change-sets', { writes }, { dryRun: true });
+    await expect(send([
+      { kind: 'prompt', name: 'support/tone', delete: true },
+      { kind: 'prompt_labels', name: 'support/tone', delete: true },
+    ])).rejects.toMatchObject({ status: 409, message: expect.stringMatching(/^prompt support\/tone is still used by support\/triage v1 \(an include\);/) });
+    // support/triage holds {{> support/tone@production}}, which follows production; a label no include uses goes.
+    await expect(send([{ kind: 'prompt_labels', name: 'support/tone', patch: { labels: { production: null } } }])).rejects.toMatchObject({
+      status: 409,
+      message: 'label production of support/tone is still used by support/triage v1 (an include); label production of support/tone is still used by support/triage v2 (an include)',
+    });
+    await send([{ kind: 'prompt_labels', name: 'support/reply-system', patch: { labels: { staging: null } } }]);
   });
 
   it('brings a deleted prompt back with its labels', async () => {

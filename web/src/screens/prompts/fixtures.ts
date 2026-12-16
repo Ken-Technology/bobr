@@ -6,9 +6,9 @@
 // Only fixtures mode and the tests import this file; the production bundle leaves it out.
 import type { ApiObject, Change, WriteResult } from '../../api/types';
 import type { ApiRequest } from '../../api/client';
-import { registerSetKind, type SetWriteMeta } from '../../fixtures/changeSets';
+import { registerSetGuard, registerSetKind, type SetWriteMeta } from '../../fixtures/changeSets';
 import type { FixtureRoute } from '../../fixtures/transport';
-import { declaredOrInferred } from './shared/template';
+import { declaredOrInferred, usedIncludes } from './shared/template';
 import type {
   CheckResult, LabelMove, ObjectWrite, PromptBinding, PromptCheck, PromptDiff, PromptSpec, PromptStats, PromptVariableIn,
   PromptVariableList, PromptVersion, PromptVersions, PromptVersionStats, Summaries,
@@ -116,6 +116,59 @@ function seed(): Record<string, Prompt> {
 const notFound = (message: string) => ({ status: 404, body: { error: { code: 'not_found', message } } });
 const invalid = (message: string) => ({ status: 400, body: { error: { code: 'invalid', message } } });
 const conflict = (message: string) => ({ status: 409, body: { error: { code: 'conflict', message } } });
+// sentences is the server's refusal of several things at once: each sentence once, sorted, joined by "; ".
+const sentences = (msgs: string[]) => [...new Set(msgs)].sort().join('; ');
+// A prompt is live while its newest version is not a delete. A change set's labels write for a prompt the
+// store lacks makes an entry with no versions yet.
+const live = (p: Prompt) => p.versions.at(-1)?.spec !== undefined;
+
+// eachInclude calls fn with every include of every held version of every live prompt, by prompt name, then
+// version, as the server's eachInclude (internal/prompts/rules.go).
+function eachInclude(prompts: Record<string, Prompt>, fn: (user: string, version: number, ref: { name: string; label?: string; version?: number }) => void) {
+  for (const user of Object.keys(prompts).sort()) {
+    const p = prompts[user];
+    if (!live(p)) continue;
+    p.versions.forEach((v, i) => {
+      if (v.spec) for (const ref of usedIncludes(v.spec)) fn(user, i + 1, ref);
+    });
+  }
+}
+
+// The prompts of the latest promptFixtures(), which the change sets' guard reads: the latest store of each
+// kind is the one a change set writes.
+let current: Record<string, Prompt> = {};
+
+// The server refuses a change set that deletes a prompt, or removes a label, that an include of a live prompt
+// still uses, whatever a drawer let through (internal/prompts/rules.go: deleteRule, then labelRemovalRule).
+registerSetGuard((plan) => {
+  // The prompts as the set leaves them: a deleted one is no longer live, a written one holds its new version.
+  const state: Record<string, Prompt> = { ...current };
+  for (const w of plan) {
+    if (w.kind !== 'prompt') continue;
+    const p = current[w.name] ?? { versions: [], labels: {}, bindings: [], stats: [] };
+    const next: Stored = { ...(w.after === null ? {} : { spec: w.after as PromptSpec }), reason: '', actor: '', created_at: '' };
+    state[w.name] = { ...p, versions: [...p.versions, next] };
+  }
+  const deleted = new Set(plan.filter((w) => w.kind === 'prompt' && w.after === null).map((w) => w.name));
+  const gone: string[] = [];
+  eachInclude(state, (user, version, ref) => {
+    if (deleted.has(ref.name)) gone.push(`prompt ${ref.name} is still used by ${user} v${version} (an include)`);
+  });
+  if (gone.length) return { status: 409, code: 'conflict', message: sentences(gone) };
+  const removed = new Set(plan.filter((w) => w.kind === 'prompt_labels').flatMap((w) => {
+    const kept = (w.after as { labels?: Record<string, number> } | null)?.labels ?? {};
+    return Object.keys(current[w.name]?.labels ?? {}).filter((l) => !(l in kept)).map((l) => `${w.name}@${l}`);
+  }));
+  const used: string[] = [];
+  eachInclude(state, (user, version, ref) => {
+    // An include with no label follows production; one at latest or at a version follows no label.
+    const label = ref.label || 'production';
+    if (ref.version === undefined && ref.label !== 'latest' && removed.has(`${ref.name}@${label}`)) {
+      used.push(`label ${label} of ${ref.name} is still used by ${user} v${version} (an include)`);
+    }
+  });
+  return used.length ? { status: 409, code: 'conflict', message: sentences(used) } : undefined;
+});
 // opaque is a spec as the generated Object type holds it.
 const opaque = (v: unknown) => v as ApiObject['spec'];
 const labelsOf = (p: Prompt, version: number) => Object.keys(p.labels).filter((l) => p.labels[l] === version).sort();
@@ -158,6 +211,7 @@ function labelsObject(name: string, p: Prompt, version: number): ApiObject {
 // versions are saved in the demo. Each test takes a fresh copy.
 export function promptFixtures(): FixtureRoute[] {
   const prompts = seed();
+  current = prompts;
   // Each prompt's labels are one object with its own version, which every label write adds one to. A
   // seeded prompt with labels starts at version 1; one that never had any has no labels object.
   const labelVersions = new Map(Object.entries(prompts).map(([name, p]) => [name, Object.keys(p.labels).length ? 1 : 0]));
@@ -170,8 +224,6 @@ export function promptFixtures(): FixtureRoute[] {
     const name = decodeURIComponent(m![1]);
     return { name, p: prompts[name] as Prompt | undefined };
   };
-  // A change set's labels write for a prompt the store lacks makes an entry with no versions yet.
-  const live = (p: Prompt) => p.versions.at(-1)?.spec !== undefined;
 
   // The demo's change sets write prompts and their labels here, so a bulk edit shows in the list and on
   // each prompt's page. A prompt's version is how many versions it holds (a delete is one). Each
@@ -440,6 +492,12 @@ export function promptFixtures(): FixtureRoute[] {
         const there = prompts[to];
         if (there && live(there)) return conflict(`prompt ${to} already exists`);
         if (there) return conflict(`prompt ${to} was deleted, and its history keeps the name; pick another name`);
+        // A rename ends the old name, which an include of another prompt may still use (deleteRule).
+        const users: string[] = [];
+        eachInclude(prompts, (user, version, ref) => {
+          if (user !== name && ref.name === name) users.push(`prompt ${name} is still used by ${user} v${version} (an include)`);
+        });
+        if (users.length) return conflict(sentences(users));
         const dry = req.query.get('dry_run') === 'true';
         const spec = p.versions.at(-1)!.spec!;
         const c = change(to, 'prompt', p.versions.length + 1, req, spec, spec);
