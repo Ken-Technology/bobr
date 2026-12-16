@@ -218,6 +218,7 @@ func TestDeleteTenantDataScale(t *testing.T) {
 		{"calls: captures", `DELETE FROM captures WHERE project = $1 AND call_id = ANY($2::uuid[])`, []any{"demo", callIDs}},
 		{"session scores delete", `DELETE FROM eval_scores WHERE project = $1 AND id = ANY(ARRAY(` + q["session score ids"] + `))`,
 			[]any{"demo", "acme", "acme-s7", runs, []string{}, foreign}},
+		{"done: late spans", q["late spans"], []any{"demo", "acme"}},
 	}
 	for _, b := range batches {
 		plan := ex(b.label, b.sql, b.args...)

@@ -353,7 +353,7 @@ func TestDeleteTenantDataLeavesOtherTenant(t *testing.T) {
 		t.Errorf("the change's counts %v", ch[1]["counts"])
 	}
 	// The done change names the started one, and holds what it found left: nothing.
-	if left, _ := ch[1]["remaining"].(map[string]any); ch[1]["started_change"] != ch[0]["id"] || len(left) != 5 || left["calls"] != 0.0 {
+	if left, _ := ch[1]["remaining"].(map[string]any); ch[1]["started_change"] != ch[0]["id"] || len(left) != 6 || left["calls"] != 0.0 {
 		t.Errorf("the done change's started_change %v (started %v), remaining %v", ch[1]["started_change"], ch[0]["id"], left)
 	}
 	if _, ok := ch[0]["started_change"]; ok {
@@ -971,8 +971,8 @@ func TestDeleteTenantDataForeignImportAfterPlan(t *testing.T) {
 		t.Fatal(err)
 	}
 	for q, n := range map[string]int{
-		`eval_results WHERE run_id = '00000000-0000-0000-0000-0000000000b2'`:                                         1,
-		`eval_scores WHERE result_id = '00000000-0000-0000-0000-0000000000b3'`:                                       1,
+		`eval_results WHERE run_id = '00000000-0000-0000-0000-0000000000b2'`:                                        1,
+		`eval_scores WHERE result_id = '00000000-0000-0000-0000-0000000000b3'`:                                      1,
 		`eval_scores WHERE session_id = 'chat-acme' AND call_id IS NULL AND trace_id IS NULL AND result_id IS NULL`: 1,
 	} {
 		if got := delCount(t, st, q); got != n {
@@ -1000,14 +1000,19 @@ func TestDeleteTenantDataLateCallNotComplete(t *testing.T) {
 		  RETURN NULL;
 		END $$`)
 	tdExec(t, st, `CREATE TRIGGER td_late AFTER DELETE ON ab_archive_experiments FOR EACH STATEMENT EXECUTE FUNCTION td_late()`)
-	if _, err := st.DeleteTenantData(ctx, "demo", "acme", false, tdAudit); err != nil {
+	res, err := st.DeleteTenantData(ctx, "demo", "acme", false, tdAudit)
+	if err != nil {
 		t.Fatal(err)
+	}
+	if want := (core.TenantRemaining{Calls: 1, Spans: 1}); res.Complete == nil || *res.Complete || res.Remaining == nil ||
+		*res.Remaining != want {
+		t.Errorf("answered complete %v, remaining %+v, want false with %+v", res.Complete, res.Remaining, want)
 	}
 	ch := tdChanges(t, st, "demo")
 	last := ch[len(ch)-1]
 	remaining, _ := last["remaining"].(map[string]any)
-	if last["stage"] != "done" || last["complete"] != false || remaining["calls"] != 1.0 {
-		t.Errorf("done change %v, want complete false with the late call remaining", last)
+	if last["stage"] != "done" || last["complete"] != false || remaining["calls"] != 1.0 || remaining["spans"] != 1.0 {
+		t.Errorf("done change %v, want complete false with the late call and span remaining", last)
 	}
 	tdExec(t, st, `DROP TRIGGER td_late ON ab_archive_experiments`)
 	again, err := st.DeleteTenantData(ctx, "demo", "acme", false, tdAudit)
@@ -1022,6 +1027,69 @@ func TestDeleteTenantDataLateCallNotComplete(t *testing.T) {
 	}
 	if n := delCount(t, st, `calls WHERE tenant = 'acme'`) + delCount(t, st, `spans WHERE tenant = 'acme'`); n != 0 {
 		t.Errorf("%d of acme's ledger rows and spans left after the rerun", n)
+	}
+}
+
+// A span of acme that comes with no ledger row (an agent or tool span, which often arrives last) and lands after the
+// trace step stays, and the run says so: complete false with the span in remaining, counted while its trace is not
+// summed up yet (the span's write marks it). A rerun deletes it and has complete true.
+func TestDeleteTenantDataLateSpanNotComplete(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	newProject(t, st, "demo")
+	tdWorld(t, st, "demo", "acme")
+	late := tdHex("late-span", 32)
+	tdExec(t, st, `CREATE FUNCTION td_late_span() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN
+		  INSERT INTO spans (project, trace_id, span_id, id, name, type, kind, started_at, ended_at, status, tenant, session_id)
+		  VALUES ('demo', '`+late+`', 'cdcdcdcdcdcdcdcd', gen_random_uuid(), 'tool', 'span', 'internal', now(), now(), 'ok', 'acme',
+		    'late-s')
+		  ON CONFLICT DO NOTHING;
+		  RETURN NULL;
+		END $$`)
+	tdExec(t, st, `CREATE TRIGGER td_late_span AFTER DELETE ON ab_archive_experiments FOR EACH STATEMENT EXECUTE FUNCTION td_late_span()`)
+	res, err := st.DeleteTenantData(ctx, "demo", "acme", false, tdAudit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (core.TenantRemaining{Spans: 1}); res.Complete == nil || *res.Complete || res.Remaining == nil || *res.Remaining != want {
+		t.Errorf("answered complete %v, remaining %+v, want false with %+v", res.Complete, res.Remaining, want)
+	}
+	tdExec(t, st, `DROP TRIGGER td_late_span ON ab_archive_experiments`)
+	again, err := st.DeleteTenantData(ctx, "demo", "acme", false, tdAudit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.Counts.Spans != 1 || again.Complete == nil || !*again.Complete {
+		t.Errorf("the rerun deleted %+v and answered complete %v, want the late span and true", again.Counts, again.Complete)
+	}
+	if n := delCount(t, st, `spans WHERE tenant = 'acme'`); n != 0 {
+		t.Errorf("%d of acme's spans left after the rerun", n)
+	}
+}
+
+// What the docs warn of: a capture is written off the call path, and one that lands after the batch that deleted its
+// call has nothing left that ties it to the tenant. A rerun cannot find it and answers complete, so the docs say to
+// stop the tenant's traffic and wait for queued captures before the delete, not after.
+func TestDeleteTenantDataCaptureAfterItsCallStays(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	newProject(t, st, "demo")
+	call := core.NewID()
+	tdCall(t, st, "demo", "acme", call, call, 1, "s-late", "")
+	if _, err := st.DeleteTenantData(ctx, "demo", "acme", false, tdAudit); err != nil {
+		t.Fatal(err)
+	}
+	putCapture(t, st, "demo", call) // the queued capture lands
+	again, err := st.DeleteTenantData(ctx, "demo", "acme", false, tdAudit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.Counts.Captures != 0 || again.Complete == nil || !*again.Complete {
+		t.Errorf("the rerun deleted %d captures and answered complete %v, want 0 and true", again.Counts.Captures, again.Complete)
+	}
+	if n := delCount(t, st, `captures WHERE call_id = $1`, call); n != 1 {
+		t.Errorf("captures of the deleted call: %d left, want the late one kept", n)
 	}
 }
 

@@ -68,10 +68,12 @@ type SessionScoreDeletion struct {
 	LabelItems  int64 `json:"label_items"`  // label queue items on those results
 }
 
-// TenantRemaining counts what of the tenant a delete found left at its end, in its last transaction: rows written
-// while it ran, such as calls of traffic that did not stop. Each kind is one indexed lookup by the tenant.
+// TenantRemaining counts what of the tenant a delete found left at its end: rows written while it ran, such as calls
+// of traffic that did not stop. Each kind is one indexed lookup by the tenant, in its last transaction, but Spans,
+// read just before it. It does not look at captures, trace summaries, or spans of traces summed up since they came.
 type TenantRemaining struct {
 	Calls        int64 `json:"calls"`         // ledger rows
+	Spans        int64 `json:"spans"`         // spans of traces not summed up yet, such as an agent span that came last
 	EvalRuns     int64 `json:"eval_runs"`     // eval runs that name the tenant
 	TenantKeys   int64 `json:"tenant_keys"`   // its own vendor keys
 	Picks        int64 `json:"picks"`         // its stored picks

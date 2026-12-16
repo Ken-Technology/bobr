@@ -120,8 +120,8 @@ func printTenantDelete(w io.Writer, body []byte) error {
 	for _, r := range []struct {
 		name string
 		n    int64
-	}{{"calls", left.Calls}, {"eval_runs", left.EvalRuns}, {"tenant_keys", left.TenantKeys}, {"picks", left.Picks},
-		{"cache_entries", left.CacheEntries}} {
+	}{{"calls", left.Calls}, {"spans", left.Spans}, {"eval_runs", left.EvalRuns}, {"tenant_keys", left.TenantKeys},
+		{"picks", left.Picks}, {"cache_entries", left.CacheEntries}} {
 		if r.n == 0 {
 			continue
 		}
@@ -129,7 +129,8 @@ func printTenantDelete(w io.Writer, body []byte) error {
 			return err
 		}
 	}
-	_, err := fmt.Fprintln(w, "Stop its traffic, revoke the keys bound to it, wait a minute and run the delete again.")
+	_, err := fmt.Fprintln(w, "Stop its traffic and revoke the keys bound to it, wait a minute so queued captures and span "+
+		"exports land, then run the delete again.")
 	return err
 }
 

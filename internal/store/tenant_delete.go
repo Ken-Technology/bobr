@@ -41,7 +41,7 @@ import (
 // project, which take that lock shared, never wait for them. A trace batch takes the capture locks of its own traces.
 // The first transaction takes the project's change lock, writes the run's started change and deletes the tenant's
 // keys and picks, before any data goes; the last takes it, purges the cache, counts what of the tenant is left
-// (remaining) and writes the done change, complete when nothing is. A run that stops part way writes a stopped change
+// (remaining, with the spans read just before it) and writes the done change, complete when nothing is. A run that stops part way writes a stopped change
 // with the counts so far and leaves the rest for the next run, which deletes it. A dry run only reads (count), each
 // read in a read-only transaction of its own: it takes no lock a delete takes.
 //
@@ -259,6 +259,11 @@ func (r *tenantRun) deleteAll(ctx context.Context, res *core.TenantDeleteResult,
 			return err
 		}
 	}
+	// The tenant's spans left, read before the last transaction so it holds the change lock no longer for them.
+	var spans int64
+	if err := r.s.pool.QueryRow(ctx, lateSpansSQL, r.project, r.tenant).Scan(&spans); err != nil {
+		return err
+	}
 	var changeID int64
 	var left core.TenantRemaining
 	err = r.lockedBatch(ctx, &res.Counts, func(tx pgx.Tx, d *core.TenantDeletion) error {
@@ -270,6 +275,7 @@ func (r *tenantRun) deleteAll(ctx context.Context, res *core.TenantDeleteResult,
 		if left, err = r.remaining(ctx, tx); err != nil {
 			return err
 		}
+		left.Spans = spans
 		total := res.Counts
 		total.Add(*d)
 		changeID, err = r.writeChange(ctx, tx, total, tenantStageDone, &left, a)
@@ -283,9 +289,17 @@ func (r *tenantRun) deleteAll(ctx context.Context, res *core.TenantDeleteResult,
 	return nil
 }
 
+// lateSpansSQL counts the spans of tenant $2 in the traces of project $1 not summed up yet (traces_dirty, which every
+// span write marks): a span that came after the trace step, such as an agent or tool span with no ledger row, which
+// often arrives last. It reads the summarizer's short backlog (traces_dirty) and each of its traces' spans by the spans
+// primary key. A span whose trace was summed up since it came is not counted.
+const lateSpansSQL = `SELECT count(*) FROM traces_dirty d JOIN spans s ON s.project = d.project AND s.trace_id = d.trace_id
+	WHERE d.project = $1 AND s.tenant = $2`
+
 // remaining counts, in the run's last transaction, what of the tenant is left: rows written while the run went, such
 // as calls of traffic that did not stop, or keys set again. Each count is one lookup by an index on the tenant. The
-// cache's runs after the purge in the same transaction, under the change lock every cache fill takes shared.
+// cache's runs after the purge in the same transaction, under the change lock every cache fill takes shared. The
+// spans (lateSpansSQL) are read before that transaction, by deleteAll.
 func (r *tenantRun) remaining(ctx context.Context, tx pgx.Tx) (core.TenantRemaining, error) {
 	var left core.TenantRemaining
 	if err := tx.QueryRow(ctx, `SELECT
@@ -495,10 +509,20 @@ const otherTenantIn = `(EXISTS (SELECT 1 FROM traces t WHERE t.project = $1 AND 
 	OR EXISTS (SELECT 1 FROM spans s WHERE s.project = $1 AND s.trace_id = tid AND s.tenant NOT IN ('', $2))
 	OR EXISTS (SELECT 1 FROM calls c WHERE c.project = $1 AND c.trace_id = tid AND c.tenant NOT IN ('', $2)))`
 
+// splitTracesSQL answers, for each of traces $3, whether it holds a summary, span or call of a tenant other than $2 in
+// project $1. Each trace's three lookups sit in one LATERAL subquery with LIMIT 1, which Postgres can only run per
+// trace, by each table's trace index, never as one hashed scan of the table, however the project's tables grow.
+const splitTracesSQL = `SELECT u.tid, x.hit IS NOT NULL FROM unnest($3::text[]) AS u(tid)
+	LEFT JOIN LATERAL (
+		SELECT 1 AS hit FROM traces t WHERE t.project = $1 AND t.trace_id = u.tid AND t.tenant NOT IN ('', $2)
+		UNION ALL SELECT 1 FROM spans s WHERE s.project = $1 AND s.trace_id = u.tid AND s.tenant NOT IN ('', $2)
+		UNION ALL SELECT 1 FROM calls c WHERE c.project = $1 AND c.trace_id = u.tid AND c.tenant NOT IN ('', $2)
+		LIMIT 1) x ON true`
+
 // splitTraces parts ids into the traces that are the tenant's alone (whole) and those that hold another tenant's
 // summary, span or call too (mixed), reading through q.
 func (r *tenantRun) splitTraces(ctx context.Context, q tdQuerier, ids []string) (whole, mixed []string, err error) {
-	rows, _ := q.Query(ctx, `SELECT tid, `+otherTenantIn+` FROM unnest($3::text[]) AS u(tid)`, r.project, r.tenant, ids)
+	rows, _ := q.Query(ctx, splitTracesSQL, r.project, r.tenant, ids)
 	var id string
 	var shared bool
 	_, err = pgx.ForEachRow(rows, []any{&id, &shared}, func() error {

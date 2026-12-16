@@ -152,7 +152,7 @@ func TestTenantDeleteOverHTTP(t *testing.T) {
 	}
 	// Nothing of acme was left at the end: the answer says complete, with every remaining kind at 0.
 	if res.Complete == nil || !*res.Complete || res.Remaining == nil || *res.Remaining != (core.TenantRemaining{}) ||
-		!strings.Contains(string(body), `"remaining":{"calls":0,"eval_runs":0,"tenant_keys":0,"picks":0,"cache_entries":0}`) {
+		!strings.Contains(string(body), `"remaining":{"calls":0,"spans":0,"eval_runs":0,"tenant_keys":0,"picks":0,"cache_entries":0}`) {
 		t.Errorf("delete %s, want complete with nothing remaining", body)
 	}
 	ch, err := srv.Store.GetChange(context.Background(), srv.Project, res.ChangeID)

@@ -12087,18 +12087,23 @@ export interface components {
              * @description The run's last `tenant_deletion` change, with stage `done`; absent on a dry run.
              */
             change_id?: number;
-            /** @description True when the run's last step found nothing of the tenant left; false when rows came in while it ran, which `remaining` counts. Stop the tenant's traffic and run the delete again until it is true. Absent on a dry run. */
+            /** @description True when the run's last step found none of the kinds `remaining` counts; false when rows of those kinds came in while it ran, which `remaining` counts. It does not look at captures or trace summaries, so stop the tenant's traffic and revoke the keys bound to it, and wait a minute so queued captures and span exports land, before the delete. When it is false, run the delete again. Absent on a dry run. */
             complete?: boolean;
             remaining?: components["schemas"]["TenantRemaining"];
             warnings?: components["schemas"]["ReloadWarnings"];
         };
-        /** @description What of the tenant a delete found left at its end, each kind looked up by the tenant. Absent on a dry run. */
+        /** @description What of the tenant a delete found left at its end, each kind looked up by the tenant. It does not look at captures, trace summaries, or spans of traces summed up since they came. Absent on a dry run. */
         TenantRemaining: {
             /**
              * Format: int64
              * @description Ledger rows.
              */
             calls: number;
+            /**
+             * Format: int64
+             * @description Spans of the tenant in traces not summed up yet, such as an agent or tool span that came after the delete's trace step.
+             */
+            spans: number;
             /**
              * Format: int64
              * @description Eval runs that name the tenant.
