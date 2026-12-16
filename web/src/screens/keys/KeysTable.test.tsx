@@ -128,6 +128,19 @@ describe('keys and agents', () => {
     expect(within(table()).getByRole('columnheader', { name: /Created/ }).classList.contains('hide-phone')).toBe(false);
   });
 
+  it('lets the created date and who made the key wrap on a phone', async () => {
+    // Created draws the date and who made the key as two lines, each kept to one line with an ellipsis at
+    // 1280 px, where the hover has them in full. A phone has no hover: there both lines wrap instead.
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
+    const css = fs.readFileSync(`${dir}/keys.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const phone = css.slice(css.indexOf('@media (max-width:767px)'));
+    const lines = [...phone.matchAll(/\.ky \.ky-when > \.ky-ell\{([^}]*)\}/g)].map((m) => m[1]).join(';');
+    expect(lines).toMatch(/white-space:normal/);
+    expect(lines).toMatch(/overflow-wrap:anywhere/);
+  });
+
   it('keeps Last used for someone who is not an admin, with no value', async () => {
     await renderSettled({ routes: [me('read'), ...routes()], hash: '#/keys' });
     expect(within(table()).getByRole('columnheader', { name: /Last used/ })).toBeTruthy();

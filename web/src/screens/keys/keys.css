@@ -29,7 +29,8 @@
 .ky-dialog .ky-acts{display:flex;gap:8px}
 
 @media (max-width:767px){
-  /* a phone card's lines wrap: a date line is not cut */
+  /* a phone card's lines wrap: a date line is not cut, nor who made the key under it, as a phone has no hover */
   .ky .ky-when{max-width:none;white-space:normal}
+  .ky .ky-when > .ky-ell{white-space:normal;overflow-wrap:anywhere}
   .ky .ky-filter .seg{overflow-x:auto;max-width:100%}
 }
