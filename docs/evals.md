@@ -360,9 +360,12 @@ People label answers in the app's **Labels** screen. Queue answers for them firs
 
 ```sh
 bobr label enqueue --rubric helpful --from-run <run>
+bobr label enqueue --rubric helpful --from-run <run> --case c03 --case c11
 bobr label enqueue --rubric helpful --from-calls --op support.reply --since 7d --n 50
 bobr label queues
 ```
+
+`--case` (the MCP tool `label_enqueue`'s `case`, the route's `cases`) queues only those cases' answers of the run, up to 1,000 case ids. A case id the run has no answer for adds nothing.
 
 The screen shows one answer at a time with its input and the rubric's questions, and hides the judge's choice until the person has answered, so it cannot sway them; after the answer, it shows the judge's choice and the agreement so far. Labels come only from people: a signed-in person with the role `change`, or an `admin` key on a server with no sign-in provider. A `change` key cannot take an item. Each label also becomes a labelled example in the dataset `labels.<rubric>`, which `bobr dataset show labels.helpful` counts.
 
@@ -450,6 +453,15 @@ A run's page (`#/evals/runs/<id>`) has the run's status and its actions in its h
 5. **The numbers**: each candidate's score with its interval, and the paired diff with its flips ([Reading the summary](#reading-the-summary)).
 
 While the run is running, the page reads it again every 3 seconds, with its results by check and its cases, so a run started from the app fills in as it goes; What was tested counts the cases so far. On a phone, Results by check shows one card per check, each side and the difference on a labelled line.
+
+### Ticked cases
+
+With the `change` role, on a run of a suite of calls, each row of **Cases** has a checkbox, and the header's ticks every case shown. A new choice of All, Changed, Failed or Errors clears the ticks. With cases ticked, the bar above the table offers:
+
+- **Ask people to label**: pick a call rubric, then Queue for labels puts every candidate's answer to the ticked cases into its queue, as `bobr label enqueue --from-run <run> --case <id>` does. An answer already queued, or with no stored output, is left out, and the line after it says how many were queued.
+- **Add to a dataset**: pick another cases dataset of the run's operation (or of none). Review reads the ticked cases as the run read them and shows what the dataset's own dry run says: how many it adds, how many it replaces because it holds a case with the same id, and how many are already there. Each copy keeps its id and its split, so a held-out case stays held out. The write is audited like `bobr dataset add`, with an optional note.
+
+Add to a dataset stays off on a run that read no dataset, such as an import, and Ask people to label on more than 1,000 ticked cases.
 
 ### Start, stop and run again
 
