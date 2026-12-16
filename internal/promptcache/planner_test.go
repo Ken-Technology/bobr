@@ -994,6 +994,70 @@ func TestPlannerActivePastManyRows(t *testing.T) {
 	}
 }
 
+// TestPlannerActiveUnderNewerEndedPlan: an operation renamed back over a plan that a planner on an old snapshot put
+// in force under its old name keeps its own plan, and the stale plan ends as replaced (the store's rename). The
+// stale plan is then the variant's newest row though it is not in force. The planner still reads the operation's
+// own plan as the one in force: it keeps a plan it would choose again, and ends it when the operation sets no model
+// or turns plans off.
+func TestPlannerActiveUnderNewerEndedPlan(t *testing.T) {
+	setup := func(t *testing.T) (*planFixture, int64) {
+		t.Helper()
+		f := planSetup(t)
+		own := f.activate(t, "support.reply", "a", planSig, planT0.Add(-48*time.Hour), "replaced")
+		if _, err := f.st.Pool().Exec(context.Background(), `INSERT INTO cache_plans (project, operation, variant, plan,
+				expected_read_share, saving_usd_day, levers, reason, active, created_at, ended_at, end_reason)
+			VALUES ('demo', 'support.reply', 'a', '{"ttl":"long","affinity_split":1}', 0.5, 1, '[]', 'stale', false, $1, $2, 'replaced')`,
+			planT0.Add(-24*time.Hour), planT0.Add(-time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		return f, own
+	}
+	ended := func(t *testing.T, f *planFixture, own int64, reason string) {
+		t.Helper()
+		if p := f.active(t, "support.reply", "a"); p != nil {
+			t.Errorf("plan %d still in force, want it ended %s", p.ID, reason)
+		}
+		for _, r := range f.history(t, "support.reply", "a") {
+			if r.ID == own && (r.EndReason != reason || r.EndedAt == nil || !r.EndedAt.Equal(planT0)) {
+				t.Errorf("plan %d: %+v, want ended %s now", own, r, reason)
+			}
+		}
+	}
+
+	t.Run("the same plan", func(t *testing.T) {
+		f, own := setup(t)
+		f.search.answer("support.reply/a", planPassing(planSig))
+		f.round(t, nil)
+		if p := f.active(t, "support.reply", "a"); p == nil || p.ID != own {
+			t.Errorf("in force %+v, want plan %d", p, own)
+		}
+		if rows := f.history(t, "support.reply", "a"); len(rows) != 2 {
+			t.Errorf("history %+v, want the two rows it had", rows)
+		}
+		if events, _ := f.alerts.all(); len(events) != 0 {
+			t.Errorf("events %+v, want none", events)
+		}
+	})
+
+	t.Run("no model", func(t *testing.T) {
+		f, own := setup(t)
+		op := f.reg.op("support.reply")
+		op.Settings.Model = ""
+		f.reg.setOp("support.reply", op)
+		f.round(t, nil)
+		ended(t, f, own, "no_model")
+	})
+
+	t.Run("plans off", func(t *testing.T) {
+		f, own := setup(t)
+		op := f.reg.op("support.reply")
+		op.Settings.Cache = &core.CachePolicy{Plan: core.CachePlanOff}
+		f.reg.setOp("support.reply", op)
+		f.round(t, nil)
+		ended(t, f, own, "off")
+	})
+}
+
 // planSearchLevers maps the real levers' choice: its calls, best plan, best and baseline costs and table.
 func TestPlannerSearchLevers(t *testing.T) {
 	ctx := context.Background()
