@@ -112,21 +112,24 @@ export const formFixtures: FixtureRoute[] = [
   { method: 'GET', path: '/admin/v1/outcomes', reply: () => ({ body: { outcomes: OUTCOMES } satisfies S['OutcomeList'] }) },
   { method: 'GET', path: /^\/admin\/v1\/operations\/([^/]+)\/plan$/, reply: (req, m) => plan(req, name(m)) },
   {
-    // The list as listFixtures answers it, with the drafts created here and without the experiments deleted here.
+    // The list as listFixtures answers it, without the experiments deleted here and with each one written here at
+    // its new version and spec: a created draft is added, an edited one keeps its phase and report. The filters
+    // read the spec as written.
     method: 'GET',
     path: '/admin/v1/experiments',
     reply: async (req) => {
-      const out = await listFixtures[0].reply(req, null);
-      const list = (out.body as S['ExperimentList']).experiments.filter((e) => !deleted.has(e.name) && !created.has(e.name));
+      const out = await listFixtures[0].reply({ ...req, query: new URLSearchParams() }, null);
+      const rows = (out.body as S['ExperimentList']).experiments.filter((e) => !deleted.has(e.name));
+      for (const o of created.values()) {
+        const row = { name: o.name, version: o.version, spec: o.spec as unknown as S['ExperimentSpec'] };
+        const at = rows.findIndex((e) => e.name === o.name);
+        if (at >= 0) rows[at] = { ...rows[at], ...row };
+        else rows.push(row);
+      }
       const state = req.query.get('state');
       const operation = req.query.get('operation');
-      for (const o of created.values()) {
-        const spec = o.spec as unknown as S['ExperimentSpec'];
-        if ((!state || (spec.state ?? 'draft') === state) && (!operation || spec.operation === operation)) {
-          list.push({ name: o.name, version: o.version, spec });
-        }
-      }
-      return { body: { experiments: list } satisfies S['ExperimentList'] };
+      const experiments = rows.filter((e) => (!state || (e.spec.state ?? 'draft') === state) && (!operation || e.spec.operation === operation));
+      return { body: { experiments } satisfies S['ExperimentList'] };
     },
   },
   {

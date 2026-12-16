@@ -508,4 +508,22 @@ describe('experiment form', () => {
     expect(await screen.findByText('Version 2', { exact: false })).toBeTruthy();
   });
 
+  it("the demo's list keeps an edited experiment's phase and report, and filters by its new spec", async () => {
+    const answer = fixtureTransport(routes());
+    const ask = async (method: string, path: string, query = '', body?: unknown) => {
+      const out = await answer({ method, path, query: new URLSearchParams(query), headers: {}, body: body === undefined ? undefined : JSON.stringify(body) });
+      return JSON.parse(out.body) as unknown;
+    };
+    const rowOf = async (name: string, query = '') =>
+      ((await ask('GET', '/admin/v1/experiments', query)) as S['ExperimentList']).experiments.find((e) => e.name === name);
+    const before = (await rowOf('reply-thinking'))!;
+    expect(before.phase).toBeTruthy();
+    const stored = (await ask('GET', '/admin/v1/objects/experiment/reply-thinking')) as ApiObject;
+    const spec = { ...(stored.spec as unknown as Spec), mde: 0.2 };
+    await ask('PUT', '/admin/v1/objects/experiment/reply-thinking', '', { spec, expected_version: stored.version });
+    const after = (await rowOf('reply-thinking'))!;
+    expect(after).toEqual({ ...before, version: stored.version + 1, spec });
+    expect(await rowOf('reply-thinking', 'state=running')).toBeTruthy();
+    expect(await rowOf('reply-thinking', 'state=draft')).toBeUndefined();
+  });
 });
