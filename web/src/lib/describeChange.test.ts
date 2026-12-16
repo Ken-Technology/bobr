@@ -1,0 +1,280 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+import { describe, expect, it } from 'vitest';
+import { andList, code, describeChange, ordinal, timeSpan } from './describeChange';
+
+describe('describeChange', () => {
+  it('says an operation that was created', () => {
+    expect(describeChange('operation', null, {group: 'support', type: 'chat'})).toEqual([
+      'Created the operation.',
+      'Set the group to `support`.',
+      'Set the type to chat.',
+    ]);
+  });
+
+  it('says an operation that was deleted', () => {
+    expect(describeChange('operation', {group: 'support', type: 'chat'}, null)).toEqual([
+      'Deleted the operation.',
+    ]);
+  });
+
+  it("says an operation's model", () => {
+    expect(describeChange('operation', {group: 'support', type: 'chat', settings: {model: 'small-1'}}, {group: 'support', type: 'chat', settings: {model: 'large-1'}})).toEqual([
+      'Changed the model to `large-1` (was `small-1`).',
+    ]);
+  });
+
+  it('says a number raised', () => {
+    expect(describeChange('operation', {group: 'support', type: 'chat', settings: {max_tokens: 256}}, {group: 'support', type: 'chat', settings: {max_tokens: 512}})).toEqual([
+      'Raised the max tokens to 512 (was 256).',
+    ]);
+  });
+
+  it("says an operation's other fields and settings", () => {
+    expect(describeChange('operation', {group: 'support', type: 'chat', settings: {temperature: 0.7, thinking: 'low', vendors: ['fake-a']}}, {group: 'search', type: 'chat', sensitive: true, settings: {thinking: 'high', vendors: ['fake-c', 'fake-a'], eval_gate: 'required', capture: true, cache: {response: true, ttl_seconds: 3600}, prompt: {name: 'support-reply', label: 'production'}}})).toEqual([
+      'Changed the group to `search` (was `support`).',
+      'Marked the operation sensitive: bobr stores none of its text.',
+      'Changed the vendor order to `fake-c`, then `fake-a` (was `fake-a`).',
+      'Changed the thinking level to high (was low).',
+      'Cleared the temperature (was 0.7).',
+      'Set the prompt to `support-reply` at label `production`.',
+      'Turned on the response cache.',
+      'Set the time a cached response is kept to 1 h.',
+      'Turned on the capture of request and response text.',
+      'Set the eval gate to required.',
+    ]);
+  });
+
+  it("says an operation's variants", () => {
+    expect(describeChange('operation', {group: 'g', type: 'chat', variants: [{name: 'a', weight: 1}, {name: 'b', weight: 1, settings: {model: 'small-1'}}]}, {group: 'g', type: 'chat', variants: [{name: 'a', weight: 3}, {name: 'c', settings: {model: 'large-1'}}]})).toEqual([
+      'Raised the weight of variant `a` to 3 (was 1).',
+      'Added variant `c`.',
+      'Set the model of variant `c` to `large-1`.',
+      'Removed variant `b`.',
+    ]);
+  });
+
+  it('says a group', () => {
+    expect(describeChange('group', {owners: ['ana@example.com']}, {owners: ['ana@example.com', 'bo@example.com'], settings: {privacy: {zdr: true, regions: ['eu']}}})).toEqual([
+      'Turned on the zero data retention requirement.',
+      'Set the allowed regions to `eu`.',
+      'Changed the owners to `ana@example.com` and `bo@example.com` (was `ana@example.com`).',
+    ]);
+  });
+
+  it('says an override', () => {
+    expect(describeChange('override', {tenant: 'acme', operation: 'support.reply', settings: {model: 'small-1'}}, {tenant: 'acme', operation: 'support.reply', settings: {model: 'large-1', tenant_keys: 'required'}})).toEqual([
+      'Changed the model to `large-1` (was `small-1`).',
+      'Set the use of tenant keys to required.',
+    ]);
+  });
+
+  it('says the project settings', () => {
+    expect(describeChange('settings', {defaults: {thinking: 'medium'}}, {defaults: {thinking: 'low', max_tokens: 2048}, capture_days: 14, members: {'ana@example.com':'change'}, observability: {trace_url: 'https://traces.example.com/t/{trace_id}'}})).toEqual([
+      'Changed the default thinking level to low (was medium).',
+      'Set the default max tokens to 2,048.',
+      'Set the role of `ana@example.com` to change.',
+      'Set how long captures are kept to 14 days.',
+      'Set the observability trace url to "https://traces.example.com/t/{trace_id}".',
+    ]);
+  });
+
+  it("says a route's tiers", () => {
+    expect(describeChange('model', {types: ['chat'], route: [{vendors: [{vendor: 'fake-a', vendor_model: 'a-large', weight: 3}, {vendor: 'fake-b', vendor_model: 'b-large', limits: {concurrency: 16}}]}]}, {types: ['chat'], route: [{vendors: [{vendor: 'fake-a', vendor_model: 'a-large', weight: 3}]}, {vendors: [{vendor: 'fake-b', vendor_model: 'b-large', limits: {concurrency: 32, rpm: 1200}}, {vendor: 'fake-c', vendor_model: 'c-large', timeout_ms: 30000}]}]})).toEqual([
+      'Moved `fake-b` to the second tier.',
+      'Raised the concurrency limit of `fake-b` to 32 at once (was 16 at once).',
+      'Set the request limit of `fake-b` to 1,200 a minute.',
+      'Added `fake-c` to the second tier, as `c-large`.',
+      'Set the timeout of `fake-c` to 30 s.',
+    ]);
+  });
+
+  it('says a vendor removed from a route', () => {
+    expect(describeChange('model', {types: ['chat'], route: [{vendors: [{vendor: 'fake-a', vendor_model: 'a-large', weight: 3}]}, {vendors: [{vendor: 'fake-b', vendor_model: 'b-large', limits: {concurrency: 32, rpm: 1200}}, {vendor: 'fake-c', vendor_model: 'c-large', timeout_ms: 30000}]}]}, {types: ['chat'], route: [{vendors: [{vendor: 'fake-a', vendor_model: 'a-large', weight: 3}]}, {vendors: [{vendor: 'fake-c', vendor_model: 'c-large', timeout_ms: 30000}]}]})).toEqual([
+      'Removed `fake-b` from the second tier.',
+    ]);
+  });
+
+  it("says an entry's rules", () => {
+    expect(describeChange('model', {types: ['chat'], route: [{vendors: [{vendor: 'fake-a', vendor_model: 'x', on: {timeout: 'retry'}}]}]}, {types: ['chat'], route: [{vendors: [{vendor: 'fake-a', vendor_model: 'x', on: {timeout: 'stop', rate_limit: 'next_tier'}}]}]})).toEqual([
+      "Set the rule for the vendor's rate limit at `fake-a` to go to the next tier.",
+      'Changed the rule for a timeout at `fake-a` to stop the call (was retry the same vendor).',
+    ]);
+  });
+
+  it('says a tier made a pool', () => {
+    expect(describeChange('model', {types: ['chat'], route: [{vendors: [{vendor: 'fake-a', vendor_model: 'x'}]}]}, {types: ['chat'], route: [{vendors: [{vendor: 'fake-a', vendor_model: 'x'}], pool: {initial: 8, queue_ms: 2000}}]})).toEqual([
+      'Made the first tier a pool: its vendors share the load by the limits bobr learns.',
+      'Set the limit a new vendor starts at in the first tier to 8 at once.',
+      'Set the longest wait for a free vendor in the first tier to 2.0 s.',
+    ]);
+  });
+
+  it('says a pool turned off', () => {
+    expect(describeChange('model', {types: ['chat'], route: [{vendors: [{vendor: 'fake-a', vendor_model: 'x'}], pool: {initial: 8}}]}, {types: ['chat'], route: [{vendors: [{vendor: 'fake-a', vendor_model: 'x'}]}]})).toEqual([
+      'The first tier is no longer a pool: each call picks its vendor by weight.',
+    ]);
+  });
+
+  it("says a model's price, types and capabilities", () => {
+    expect(describeChange('model', {types: ['chat'], price: {input: 2.5, output: 12}, route: [{vendors: [{vendor: 'fake-a', vendor_model: 'a-large', weight: 3}, {vendor: 'fake-b', vendor_model: 'b-large', limits: {concurrency: 16}}]}]}, {types: ['chat', 'rerank'], price: {input: 3, output: 15, cache_read: 0.3}, capabilities: {tools: true, thinking_levels: ['low', 'high']}, reserve_ms: 5000, route: [{vendors: [{vendor: 'fake-a', vendor_model: 'a-large', weight: 3}, {vendor: 'fake-b', vendor_model: 'b-large', limits: {concurrency: 16}}]}]})).toEqual([
+      'Changed the types to chat and rerank (was chat).',
+      'Raised the input price to $3.00 (was $2.50).',
+      'Raised the output price to $15.00 (was $12.00).',
+      'Set the cache read price to $0.30.',
+      'Set the thinking levels to low and high.',
+      'Now declares tool calls.',
+      'Set the time kept for the last tier to 5.0 s.',
+    ]);
+  });
+
+  it('says an entry on another lane', () => {
+    expect(describeChange('model', {types: ['chat'], route: [{vendors: [{vendor: 'fake-a', vendor_model: 'x'}]}]}, {types: ['chat'], route: [{vendors: [{vendor: 'fake-a', vendor_model: 'x'}, {vendor: 'fake-a', vendor_model: 'x-flex', lane: 'flex', price: {input: 1}}]}]})).toEqual([
+      'Added `fake-a` in the flex lane to the first tier, as `x-flex`.',
+      'Set the input price at `fake-a` in the flex lane to $1.00.',
+    ]);
+  });
+
+  it("says an entry's own fields", () => {
+    expect(describeChange('model', {types: ['chat'], route: [{vendors: [{vendor: 'fake-a', vendor_model: 'x', price: {input: 1, output: 2}}]}]}, {types: ['chat'], route: [{vendors: [{vendor: 'fake-a', vendor_model: 'x2', price: {input: 1.2, output: 2}, capabilities: {tools: true}, dialect: {thinking: 'reasoning'}, privacy: {zdr: 'account'}, reasoning: 'low', no_temperature: true}]}]})).toEqual([
+      'Changed the vendor model at `fake-a` to `x2` (was `x`).',
+      'Set the thinking level sent to `fake-a` to low.',
+      "`fake-a` no longer gets the call's temperature.",
+      'Raised the input price at `fake-a` to $1.20 (was $1.00).',
+      'Now declares tool calls at `fake-a`.',
+      "Set the zero data retention claim at `fake-a` to every call on the operator's account.",
+      'Set the thinking dialect at `fake-a` to `reasoning`.',
+    ]);
+  });
+
+  it('says a model that was created', () => {
+    expect(describeChange('model', undefined, {types: ['chat'], price: {input: 1}, route: [{vendors: [{vendor: 'fake-a', vendor_model: 'x', weight: 2}]}]})).toEqual([
+      'Created the model.',
+      'Added `fake-a` to the first tier, as `x`.',
+      'Set the weight of `fake-a` to 2.',
+      'Set the types to chat.',
+      'Set the input price to $1.00.',
+    ]);
+  });
+
+  it('says vendors reordered inside a tier', () => {
+    expect(describeChange('model', {types: ['chat'], route: [{vendors: [{vendor: 'fake-a', vendor_model: 'x'}, {vendor: 'fake-b', vendor_model: 'y'}]}]}, {types: ['chat'], route: [{vendors: [{vendor: 'fake-b', vendor_model: 'y'}, {vendor: 'fake-a', vendor_model: 'x'}]}]})).toEqual([
+      'Reordered the vendors inside a tier.',
+    ]);
+  });
+
+  it('says a vendor', () => {
+    expect(describeChange('vendor', {adapter: 'openai', base_url: 'https://api.fake-a.example/v1'}, {adapter: 'openai', base_url: 'https://api.fake-a.example/v2', key_ref: 'fake-a-key', headers: {'X-Org':'acme'}, privacy: {zdr: 'account', evidence: 'Demo DPA, section 4'}, mapping: {chat: {method: 'POST'}}})).toEqual([
+      'Changed the address to `https://api.fake-a.example/v2` (was `https://api.fake-a.example/v1`).',
+      'Set the secret that holds the key to `fake-a-key`.',
+      'Set the header `X-Org` to `acme`.',
+      "Set the zero data retention claim to every call on the operator's account.",
+      'Set the evidence for the claims to "Demo DPA, section 4".',
+      'Set the mapping for `chat` calls.',
+    ]);
+  });
+
+  it('says a budget', () => {
+    expect(describeChange('budget', {limit: 100, alert_at: [0.8]}, {limit: 150, alert_at: [0.5, 0.8], hard: true, match: {model: ['small-1']}, split_by: ['tenant'], bucket_limits: {acme: 50}, window: 'week', mode: 'observe', note: 'Cap the trial tenants'})).toEqual([
+      'Set the models it counts to `small-1`.',
+      'Set what it splits the limit by to tenants.',
+      'Raised the limit to $150.00 (was $100.00).',
+      'Set the limit for `acme` to $50.00.',
+      'Set the window to one week.',
+      'Changed the alert points to 50% and 80% of the limit (was 80% of the limit).',
+      'The budget now only counts and alerts.',
+      'Made the budget hard: it refuses a call that would spend past its limit.',
+      'Set the note to "Cap the trial tenants".',
+    ]);
+  });
+
+  it("says a budget's metric and limit together", () => {
+    expect(describeChange('budget', {limit: 100}, {limit: 1000000, metric: 'tokens'})).toEqual([
+      'Set what it counts to tokens.',
+      'Raised the limit to 1,000,000 tokens (was $100.00).',
+    ]);
+  });
+
+  it('says an alert', () => {
+    expect(describeChange('alert', {measure: 'error_rate', window: '5m', condition: {op: '>', value: 0.05}}, {measure: 'error_rate', window: '15m', condition: {op: '>=', value: 0.1}, severity: 'critical', disabled: true, muted_until: '2026-12-20T00:00:00Z'})).toEqual([
+      'Changed the window to `15m` (was `5m`).',
+      'Changed the condition to at or above 0.1 (was above 0.05).',
+      'Set the severity to critical.',
+      "Set the mute's end to `2026-12-20T00:00:00Z`.",
+      'Turned the alert off.',
+    ]);
+  });
+
+  it('says a rate limit', () => {
+    expect(describeChange('rate_limit', {rpm: 60}, {rpm: 600, split_by: ['tenant'], bucket_limits: {acme: 1200}, at: 'entry', no_tenant: 'count', match: {operation: ['support.reply']}})).toEqual([
+      'Set the operations it counts to `support.reply`.',
+      'Set what it splits by to tenants.',
+      'Raised the limit to 600 a minute (was 60 a minute).',
+      'Set the limit for `acme` to 1,200 a minute.',
+      'Calls that name no tenant now count, in one bucket.',
+      'The rate limit now counts each try at the route entries that name it.',
+    ]);
+  });
+
+  it('says a kind with no words of its own', () => {
+    expect(describeChange('judge', {rubric: 'tone', kind: 'classify', model: 'small-1'}, {rubric: 'tone', kind: 'score', model: 'large-1', criteria: [{a: 1}]})).toEqual([
+      'Set the criteria.',
+      'Changed the kind to `score` (was `classify`).',
+      'Changed the model to `large-1` (was `small-1`).',
+    ]);
+  });
+
+  it('says a spec that changed only in how it is stored', () => {
+    expect(describeChange('operation', {group: 'g', type: 'chat', settings: {capture: false}}, {group: 'g', type: 'chat'})).toEqual([
+      'Changed the operation.',
+    ]);
+  });
+
+  it('says nothing for a spec that did not change', () => {
+    expect(describeChange('operation', { group: 'g' }, { group: 'g' })).toEqual([]);
+  });
+
+  it('quotes free text and cuts it at 60 characters, and never writes JSON', () => {
+    expect(describeChange('budget', null, { limit: 100, window: 'month', note: 'x'.repeat(80) })).toEqual([
+      'Created the budget.',
+      'Set the limit to $100.00.',
+      'Set the window to one month.',
+      `Set the note to "${'x'.repeat(60)}...".`,
+    ]);
+    expect(describeChange('vendor', { adapter: 'openai' }, { adapter: 'openai', mapping: { chat: { a: { b: 1 } } }, samples: [{ x: 1 }] })).toEqual([
+      'Set the mapping for `chat` calls.',
+      'Set the sample requests.',
+    ]);
+    expect(describeChange('operation', { settings: { model: 'a`b' } }, { settings: { model: 'c d' } })).toEqual([
+      'Changed the model to "c d" (was "a\'b").',
+    ]);
+  });
+
+  it('says a deleted model in one line', () => {
+    expect(describeChange('model', { route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'x' }] }] }, null)).toEqual(['Deleted the model.']);
+  });
+});
+
+describe('the words describeChange shares', () => {
+  it('names a tier by its place, counted from 0', () => {
+    expect([0, 1, 2, 9, 10, 11, 12, 20, 21, 22, 100, 110].map(ordinal)).toEqual(
+      ['first', 'second', 'third', 'tenth', '11th', '12th', '13th', '21st', '22nd', '23rd', '101st', '111th'],
+    );
+  });
+
+  it('joins a list as a sentence does', () => {
+    expect([[], ['a'], ['a', 'b'], ['a', 'b', 'c']].map(andList)).toEqual(['', 'a', 'a and b', 'a, b and c']);
+  });
+
+  it('puts a name in backticks, and a backtick inside it becomes a quote', () => {
+    expect(code('fake-a')).toBe('`fake-a`');
+    expect(code('a`b')).toBe("`a'b`");
+  });
+
+  it('says a time in its largest whole unit', () => {
+    expect([500, 1500, 30000, 90000, 120000, 3600000, 86400000, 172800000].map(timeSpan)).toEqual(
+      ['500 ms', '1.5 s', '30 s', '90 s', '2 min', '1 h', '1 day', '2 days'],
+    );
+  });
+});
