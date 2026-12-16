@@ -1,0 +1,48 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+import { beforeAll, describe, expect, it } from 'vitest';
+import { screen, waitFor, within } from '@testing-library/react';
+import { api, setTransport } from '../../api/client';
+import type { ApiObject, ChangeSetResult } from '../../api/types';
+import { changeSetFixtures } from '../../fixtures/changeSets';
+import { fixtureTransport } from '../../fixtures/transport';
+import { renderSettled } from '../../test/render';
+import { fixtures } from './fixtures';
+
+const demo = [...changeSetFixtures, ...fixtures];
+let set = 0;
+
+beforeAll(async () => {
+  setTransport(fixtureTransport(demo));
+  const res = await api.send<ChangeSetResult>('POST', '/admin/v1/change-sets', { title: 'Move 2 operations to search', writes: [
+    { kind: 'operation', name: 'support.classify', patch: { group: 'search' } },
+    { kind: 'operation', name: 'agents.plan', patch: { group: 'search' } },
+  ] }, { reason: 'tidy groups' });
+  set = res.change_set!.id;
+});
+
+describe("an object's Changes card and its change set", () => {
+  it('marks a change of a set, links the set, and undoes all of it', async () => {
+    const { calls, user } = await renderSettled({ routes: demo, hash: '#/operations/agents.plan/changes' });
+    const part = await screen.findByText(/^Part of/);
+    expect(within(part).getByRole('link', { name: 'Move 2 operations to search' }).getAttribute('href')).toBe(`#/history?set=${set}`);
+    expect(part.textContent).toBe('Part of Move 2 operations to search, 2 changes');
+    expect(screen.getAllByRole('button', { name: 'Revert' }).length).toBeGreaterThan(1); // reverting one change stays
+    await user.click(screen.getByRole('button', { name: 'Undo all 2' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Undo · Move 2 operations to search' });
+    const list = await within(dialog).findByRole('list', { name: 'What changes' });
+    expect(within(list).getByText('support.classify')).toBeTruthy();
+    await user.click(within(dialog).getByRole('button', { name: 'Undo 2 changes' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(calls.filter((c) => c.path === `/admin/v1/change-sets/${set}/revert`)).toHaveLength(2);
+    const op = await api.get<ApiObject>('/admin/v1/objects/operation/agents.plan');
+    expect((op.spec as { group?: string }).group).toBe('agents');
+    expect(await screen.findByText(/^Reverted change/)).toBeTruthy();
+  });
+
+  it("links a titled Changes card to all changes", async () => {
+    await renderSettled({ routes: demo, hash: '#/models/small-1' });
+    expect((await screen.findByRole('link', { name: 'All changes' })).getAttribute('href')).toBe('#/history');
+  });
+});

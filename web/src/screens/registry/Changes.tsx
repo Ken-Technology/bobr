@@ -2,10 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // An object's change history, newest first, twenty at a time. Each change reads as sentences
-// (describeChange), and Revert first says what reverting would change.
+// (describeChange), and Revert first says what reverting would change. A change made in a change set
+// names its set, links it in Settings > History, and offers Undo all, which undoes the whole set.
 import { useEffect, useState } from 'react';
 import { api, ApiError } from '../../api/client';
-import type { Change, ChangeList, ModelSpec, ObjectKind } from '../../api/types';
+import type { Change, ChangeList, ChangeSet, ModelSpec, ObjectKind } from '../../api/types';
+import { changeSetSummary, historyHref, howMany } from '../../lib/changeSets';
 import { code, describeChange } from '../../lib/describeChange';
 import { ago, count } from '../../lib/format';
 import { specKey } from '../../lib/objects';
@@ -13,11 +15,13 @@ import { can, useSession } from '../../session/session';
 import { ChangeLine } from '../../ui/ChangeLine';
 import { Button, Card, CardHeader, ErrorState, Field, Icon, Mark, Pill } from '../../ui/kit';
 import { RouteLanes } from '../../ui/RouteView';
+import { UndoSetDialog } from '../../ui/UndoSet';
 import { editRole, headerProblem, initials } from './registry';
 
 const PAGE = 20;
 
-function Avatar({ c }: { c: Change }) {
+// Avatar is who made a change or a change set: a person's initials, a key, the first admin key, or bobr.
+export function Avatar({ c }: { c: Pick<Change, 'actor' | 'actor_kind'> }) {
   switch (c.actor_kind) {
     case 'user':
       return <span className="avatar" aria-hidden="true">{initials(c.actor)}</span>;
@@ -118,12 +122,16 @@ function RouteAfter({ c }: { c: Change }) {
 }
 
 // changeWords are the sentences of one change in the history: a revert first names the change it reverts.
-function changeWords(c: Change): string[] {
+export function changeWords(c: Change): string[] {
   const lines = describeChange(c.kind, c.before, c.after);
   return c.revert_of ? [`Reverted change ${c.revert_of}.`, ...lines] : lines;
 }
 
-function Entry({ c, now, later, canRevert, onReverted }: { c: Change; now: unknown; later: number; canRevert: boolean; onReverted(): void }) {
+// Entry is one change. set is the change set it was made in, once read: the change names it, and Undo all
+// undoes the whole set beside Revert, which reverts this change alone.
+function Entry({ c, now, later, canRevert, set, onUndoSet, onReverted }: {
+  c: Change; now: unknown; later: number; canRevert: boolean; set?: ChangeSet; onUndoSet(s: ChangeSet): void; onReverted(): void;
+}) {
   const lines = changeWords(c);
   const [open, setOpen] = useState(false);
   return (
@@ -137,6 +145,11 @@ function Entry({ c, now, later, canRevert, onReverted }: { c: Change; now: unkno
           <span>{ago(c.created_at)}</span>
           <span>v{c.version}</span>
         </div>
+        {set && (
+          <div className="rg-set">
+            Part of <a className="link" href={historyHref({ set: set.id })}>{set.title}</a>, {howMany(set.size, 'change')}
+          </div>
+        )}
         {c.reason && <div className="why"><span>Note: </span>{c.reason}</div>}
         <RouteAfter c={c} />
         {open && (
@@ -151,9 +164,18 @@ function Entry({ c, now, later, canRevert, onReverted }: { c: Change; now: unkno
           />
         )}
       </div>
-      {canRevert && (open
-        ? <Button size="xs" variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
-        : <Button size="xs" icon="undo" onClick={() => setOpen(true)}>Revert</Button>)}
+      {canRevert && (
+        <span className="rg-chg-acts">
+          {open
+            ? <Button size="xs" variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
+            : (
+              <>
+                {set && <Button size="xs" icon="undo" onClick={() => onUndoSet(set)}>Undo all {count(set.size)}</Button>}
+                <Button size="xs" icon="undo" onClick={() => setOpen(true)}>Revert</Button>
+              </>
+            )}
+        </span>
+      )}
     </div>
   );
 }
@@ -161,7 +183,8 @@ function Entry({ c, now, later, canRevert, onReverted }: { c: Change; now: unkno
 interface Pages { key: string; changes: Change[]; next: string; error?: unknown; more?: unknown }
 
 // Changes lists GET /admin/v1/changes for one object, with Load more while there is a next page.
-// An editor can revert each change. version is the object's: a new one loads the list again.
+// An editor can revert each change, and undo the change set a change was made in. version is the
+// object's: a new one loads the list again. A titled card links to all of the project's changes.
 export function Changes({ kind, name, title, version, onReverted }: {
   kind: ObjectKind;
   name: string;
@@ -175,6 +198,8 @@ export function Changes({ kind, name, title, version, onReverted }: {
   const [pages, setPages] = useState<Pages | null>(null);
   const [tick, setTick] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [sets, setSets] = useState<Map<number, ChangeSet>>(() => new Map());
+  const [undoing, setUndoing] = useState<ChangeSet>();
 
   useEffect(() => {
     let live = true;
@@ -188,6 +213,19 @@ export function Changes({ kind, name, title, version, onReverted }: {
   }, [key, tick, version]);
 
   const current = pages?.key === key ? pages : null;
+  // The change sets the loaded changes were made in, read for their titles and sizes: one small read
+  // each, never collapse=sets, which collapses the whole set and would hide this object's other changes.
+  const setIds = [...new Set((current?.changes ?? []).flatMap((c) => (c.change_set ? [c.change_set] : [])))].join(',');
+  useEffect(() => {
+    if (!setIds) return;
+    let live = true;
+    void Promise.all(setIds.split(',').map((id) => changeSetSummary(Number(id)).catch(() => undefined))).then((found) => {
+      if (live) setSets(new Map(found.flatMap((s): [number, ChangeSet][] => (s ? [[s.id, s]] : []))));
+    });
+    return () => {
+      live = false;
+    };
+  }, [setIds]);
   // more adds the next page to the pages it was asked from. A reload while it loads (a revert, a
   // save) puts a new first page in place, which the answer does not follow, so it is dropped.
   const more = async () => {
@@ -218,6 +256,8 @@ export function Changes({ kind, name, title, version, onReverted }: {
             now={current.changes[0].after}
             later={i}
             canRevert={canRevert}
+            set={c.change_set ? sets.get(c.change_set) : undefined}
+            onUndoSet={setUndoing}
             onReverted={() => {
               setTick((t) => t + 1);
               onReverted?.();
@@ -234,9 +274,19 @@ export function Changes({ kind, name, title, version, onReverted }: {
     );
   }
   return (
-    <Card className="rg-changes">
-      {title && <CardHeader title={title} />}
-      {body}
-    </Card>
+    <>
+      <Card className="rg-changes">
+        {title && <CardHeader title={title}><a className="rg-all" href={historyHref()}>All changes</a></CardHeader>}
+        {body}
+      </Card>
+      {undoing && (
+        <UndoSetDialog id={undoing.id} title={undoing.title} onClose={() => setUndoing(undefined)}
+          onUndone={() => {
+            setUndoing(undefined);
+            setTick((t) => t + 1);
+            onReverted?.();
+          }} />
+      )}
+    </>
   );
 }

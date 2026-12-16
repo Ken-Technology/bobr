@@ -51,7 +51,8 @@ export interface ListAction<T> {
 // opsActions(r) makes new action objects on every render, and the drawer must not be remounted (and lose
 // what the person typed) when the list renders again. Closing a drawer, applied or not, reads the list
 // again (reload, for a list read with useApi; shared lists read themselves after a write), so the next
-// drawer starts from the versions the server has. An apply also clears the ticks and shows the banner.
+// drawer starts from the versions the server has. An apply also clears the ticks and shows the banner, and
+// an undo from the banner reads the list again too.
 export function useBulk<T>(o: { noun: string; actions: ListAction<T>[]; picked: T[]; onClear(): void; reload?(): void }): { bar: ReactNode; drawer: ReactNode; banner: ReactNode } {
   const [open, setOpen] = useState<{ action: ListAction<T>; picked: T[] }>();
   const [done, setDone] = useState<{ message: string; result: BulkResult }>();
@@ -78,6 +79,6 @@ export function useBulk<T>(o: { noun: string; actions: ListAction<T>[]; picked: 
         o.reload?.();
       }} />
   ) : null;
-  const banner = done ? <SetApplied message={done.message} result={done.result} onClose={() => setDone(undefined)} /> : null;
+  const banner = done ? <SetApplied message={done.message} result={done.result} onClose={() => setDone(undefined)} onUndone={() => o.reload?.()} /> : null;
   return { bar, drawer, banner };
 }

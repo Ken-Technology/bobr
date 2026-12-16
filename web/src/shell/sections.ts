@@ -83,7 +83,8 @@ export const SETTINGS: Section = {
     { path: 'upstream', label: 'Upstream changes' },
     { path: 'alerts', label: 'Notifications' },
     { path: 'observability', label: 'Integrations' },
-    { path: 'export', label: 'Export' }, // last
+    { path: 'export', label: 'Export' },
+    { path: 'history', label: 'History' }, // last
   ],
 };
 
