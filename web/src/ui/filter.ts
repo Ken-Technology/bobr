@@ -3,7 +3,8 @@
 
 // The filter grammar the spend, registry and calls screens share. The text is tokens separated by
 // spaces. key:value, where key is a facet's key, is a filter; a value in double quotes may hold
-// spaces. A word before a colon that is no facet's key is an error. Any other token is free text.
+// spaces. A word before a colon that is no facet's key is an error. Any other token is free text, and so is
+// every token when there is no facet: a list filtered by text alone finds a name with a colon in it.
 
 export interface Facet {
   key: string; // the word before the colon, and the hash query parameter: "model"
@@ -51,7 +52,7 @@ export function parseFilter(text: string, facets: Facet[]): ParsedFilter {
   const free: string[] = [];
   const errors: string[] = [];
   for (const t of filterTokens(text)) {
-    const m = FILTER.exec(t);
+    const m = facets.length ? FILTER.exec(t) : null;
     if (!m) {
       free.push(t);
       continue;

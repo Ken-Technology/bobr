@@ -53,4 +53,8 @@ describe('filter grammar', () => {
       filters: { since: '2026-11-20' }, free: '1:2 3f2a', errors: [],
     });
   });
+
+  it('reads every token as free text when there is no facet, so a name with a colon is found', () => {
+    expect(parseFilter('eu:north acme', [])).toEqual({ filters: {}, free: 'eu:north acme', errors: [] });
+  });
 });

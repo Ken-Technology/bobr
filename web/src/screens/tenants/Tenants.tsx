@@ -4,7 +4,7 @@
 // The tenants list: every tenant seen in the ledger in the last 30 days, and every tenant with a
 // live key or a stored pick, with its spend split by who paid, its quota, its keys and its picks. An admin
 // ticks tenants and sets one quota on all of them from the bar; a tenant takes no other action, having no
-// object behind it.
+// object behind it. A filter in the address narrows the list by tenant.
 import { type ReactNode, useMemo, useState } from 'react';
 import type { ApiObject, SpendReport } from '../../api/types';
 import { count, money } from '../../lib/format';
@@ -15,7 +15,10 @@ import { href, navigate } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
 import { useBulk } from '../../ui/BulkBar';
 import { type Column, DataTable } from '../../ui/DataTable';
+import type { Facet } from '../../ui/filter';
+import { FilterBar } from '../../ui/FilterBar';
 import { Card, EmptyState, ErrorState, Pill, Status } from '../../ui/kit';
+import { matchesText, useListFilter } from '../../ui/listFilter';
 import { type Quota, QuotaCell, useQuotas } from '../keys/quota';
 import { quotaAction } from '../keys/QuotaDrawer';
 import { isNotBuilt, type Pick, refusal, since30, summarize, type TenantKeyItem, type TenantRow, useAll, useStale } from './tenants';
@@ -64,6 +67,9 @@ function columns(o: { keysKnown: boolean; picksKnown: boolean; quotas?: Map<stri
   ];
 }
 
+// A tenant has no state to filter by: the filter is text, matched against the tenant.
+const FACETS: Facet[] = [];
+
 export function Tenants() {
   // Computed once, so the queries stay the same and do not read again on each render.
   const [since] = useState(() => since30());
@@ -110,9 +116,11 @@ export function Tenants() {
     [quotas.data],
   );
   const cols = useMemo(() => columns({ keysKnown: !keys.error, picksKnown: !picks.error, quotas: byTenant }), [keys.error, picks.error, byTenant]);
-  const ids = useMemo(() => rows.map(tenantOf), [rows]);
-  const sel = useSelection('tenants', ids);
-  const picked = rows.filter((r) => sel.selected.has(r.tenant));
+  const filter = useListFilter('tenants', FACETS);
+  const shown = useMemo(() => rows.filter((r) => matchesText(filter.q, r.tenant)), [rows, filter.q]);
+  const ids = useMemo(() => shown.map(tenantOf), [shown]);
+  const sel = useSelection(filter.scope, ids);
+  const picked = shown.filter((r) => sel.selected.has(r.tenant));
   // Set quota is a tenant's only action, and only an admin writes budgets.
   const bulk = useBulk({
     noun: 'tenants',
@@ -125,15 +133,21 @@ export function Tenants() {
     body = <ErrorState error={failed[0].error} onRetry={() => failed.forEach((f) => f.retry())} />;
   } else if (ready) {
     body = rows.length ? (
-      <Card className="tn-list">
-        {bulk.bar}
-        <DataTable
-          label="Tenants" rows={rows} columns={cols} rowKey={tenantOf}
-          selected={admin ? sel.selected : undefined} onSelect={admin ? sel.onSelect : undefined}
-          // The tenant is a link; the rest of the row opens it too.
-          onRowClick={(r) => navigate(href('tenants', r.tenant))}
-        />
-      </Card>
+      <>
+        <div className="tn-filter">
+          <FilterBar facets={FACETS} value={filter.filters} free={filter.q} placeholder="Filter tenants" onChange={filter.onChange} />
+        </div>
+        <Card className="tn-list">
+          {bulk.bar}
+          <DataTable
+            label="Tenants" rows={shown} columns={cols} rowKey={tenantOf}
+            selected={admin ? sel.selected : undefined} onSelect={admin ? sel.onSelect : undefined}
+            // The tenant is a link; the rest of the row opens it too.
+            onRowClick={(r) => navigate(href('tenants', r.tenant))}
+            empty={<EmptyState title="No tenants match." action={<a className="link" href={filter.clear}>Clear the filter</a>} />}
+          />
+        </Card>
+      </>
     ) : (
       <EmptyState title="No tenants in the last 30 days.">A call names its tenant in the X-Bobr-Tenant header.</EmptyState>
     );
