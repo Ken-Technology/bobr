@@ -66,8 +66,8 @@ describe('upstream rules', () => {
     expect(ruleSentence('new_model', 'ignore')).toBe('When a vendor lists a model it did not list before, bobr does nothing and lists nothing.');
   });
 
-  it('is a Settings tab after Access', () => {
-    expect(SETTINGS.tabs.map((t) => t.label).slice(0, 3)).toEqual(['Project', 'Access', 'Upstream changes']);
+  it('is a Settings tab after Project', () => {
+    expect(SETTINGS.tabs.map((t) => t.label).slice(0, 3)).toEqual(['Project', 'Upstream changes', 'Access']);
   });
 
   it('shows the project rule per kind and the retirement row', async () => {

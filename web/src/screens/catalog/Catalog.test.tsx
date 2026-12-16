@@ -30,7 +30,7 @@ describe('catalog list', () => {
     expect(listed()).toEqual(['acme/swift-1', 'acme/swift-2', 'acme/swift-3', 'acme/swift-4', 'nimbus/cirrus-1']);
     expect(screen.getByRole('link', { name: 'acme/swift-3' }).getAttribute('href')).toBe('#/catalog/acme/swift-3');
     const row = screen.getByRole('link', { name: 'nimbus/cirrus-1' }).parentElement!;
-    expect(row.textContent).toBe('nimbus/cirrus-1nimbus/cirrus2026-10-02preview128k');
+    expect(row.textContent).toBe('nimbus/cirrus-1nimbus/cirrus2026-10-02Preview128k');
   });
 
   it('sends the search and the filters from the address', async () => {
@@ -164,9 +164,11 @@ describe('one identity', () => {
       ['Provider', 'Id', 'Input', 'Output', 'Cache', 'Context', 'Thinking', 'Status', 'Retires', 'Linked by'],
     );
     expect(rows).toHaveLength(3);
-    expect(cells(rows[0])).toEqual(['fake-a', 'swift-3', '$3.00', '$15.00', '$0.3000', '200k', 'low, medium, high', 'ga', '-', 'file']);
-    expect(cells(rows[1])).toEqual(['fake-b', 'swift-3', '$3.00', '$15.00', '-', '200k', '-', 'ga', '-', 'file']);
-    expect(cells(rows[2])).toEqual(['fake-c', 'swift-3', '$3.00', '$15.00', '-', '200k', '-', 'ga', '-', 'file']);
+    expect(cells(rows[0])).toEqual(['fake-a', 'swift-3', '$3.00', '$15.00', '$0.3000', '200k', 'low, medium, high', 'Available', '-', 'A catalog file']);
+    expect(cells(rows[1])).toEqual(['fake-b', 'swift-3', '$3.00', '$15.00', '-', '200k', '-', 'Available', '-', 'A catalog file']);
+    expect(cells(rows[2])).toEqual(['fake-c', 'swift-3', '$3.00', '$15.00', '-', '200k', '-', 'Available', '-', 'A catalog file']);
+    // The status as stored is on the hover.
+    expect(within(rows[0]).getByText('Available').getAttribute('title')).toBe('ga');
     expect(calls.some((c) => c.path === '/admin/v1/catalog/models/acme/swift-3')).toBe(true);
 
     // A source URL on the web links the provider in a new tab; anything else is plain text.
@@ -202,7 +204,8 @@ describe('one identity', () => {
     expect(fact('Input modalities')).toBe('text, image');
     expect(fact('Output modalities')).toBe('text');
     expect(fact('Context window')).toBe('200k');
-    expect(fact('Source')).toBe('file');
+    expect(fact('Source')).toBe('A catalog file');
+    expect(fact('Status')).toBe('Available');
   });
 
   it("keeps its own Facts card: titled Facts, with no link back to the catalog", async () => {

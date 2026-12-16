@@ -49,7 +49,6 @@ const COLUMNS: Column<PromptVariableUse>[] = [
   {
     key: 'prompts',
     header: 'Used by',
-    hidePhone: true,
     cell: (v) =>
       v.prompts.map((p, i) => (
         <span key={p.prompt}>

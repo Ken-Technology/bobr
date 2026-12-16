@@ -12,7 +12,7 @@ import { href } from '../../shell/route';
 import { filterHref } from '../../ui/filter';
 import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader, Pill } from '../../ui/kit';
 import { AddModelDialog } from './AddModel';
-import { identityHref, priceCell, retryable } from './catalog';
+import { fromWord, identityHref, priceCell, retryable } from './catalog';
 import { StatusText } from './Catalog';
 import type { CatalogModel, CatalogModelDetail, ListingList, Offer } from './types';
 
@@ -37,7 +37,7 @@ export function Facts({ m, title = 'Facts', children }: { m: CatalogModel; title
     ['Context window', size(m.context_window)],
     ['Max input', size(m.max_input)],
     ['Max output', size(m.max_output)],
-    ['Source', <span className="mono">{m.source || '-'}</span>],
+    ['Source', m.source ? fromWord(m.source) : '-'],
   ];
   return (
     <Card>
@@ -83,7 +83,7 @@ function Offers({ offers }: { offers: Offer[] }) {
           list(o.capabilities?.thinking_levels),
           <StatusText status={o.status} />,
           retires(o),
-          o.linked_by || '-',
+          o.linked_by ? fromWord(o.linked_by) : '-',
         ];
         return (
           <div key={`${o.provider}/${o.provider_model}`} className="ct-tr ct-offer" role="row">

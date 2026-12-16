@@ -21,6 +21,7 @@ import { DataTable } from '../../ui/DataTable';
 import { Button, Card, ErrorState, Pill, Segmented } from '../../ui/kit';
 import { useAll } from '../tenants/tenants';
 import { keyActions } from './KeysBulk';
+import { GrantPill } from './grants';
 import { type Quota, QuotaCell, useQuotas } from './quota';
 import { monthStart, revokedOf, type Spender, type SpenderKind, spendersOf, weekStart } from './spenders';
 
@@ -67,7 +68,7 @@ function Bound({ k }: { k: APIKey }) {
   return (
     <>
       {k.tenant && <Pill title="The tenant the key acts for">tenant {k.tenant}</Pill>}
-      {k.grants?.map((g) => <Pill key={g} tone="neutral" title="A grant beyond the key's role">{g}</Pill>)}
+      {k.grants?.map((g) => <GrantPill key={g} grant={g} />)}
     </>
   );
 }
