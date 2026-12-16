@@ -49,7 +49,7 @@ export function stateTitle(s: ModelState, now = new Date()): string {
 
 const TONE: Record<string, 'violet' | 'amber'> = { newer_version: 'violet', price_changed: 'amber', retiring: 'amber' };
 
-// needsLook: a state other than up to date, which the phone line names and the page links to the inbox.
+// needsLook: a state other than up to date, which the list draws as a pill and the page links to the inbox.
 export const needsLook = (s: ModelState | undefined): s is ModelState => !!s && s.state !== 'up_to_date';
 
 export function UpstreamState({ s }: { s?: ModelState }): ReactElement | null {

@@ -100,7 +100,7 @@ func (storeReuser) Verdict(ctx context.Context, x *Exec, key core.VerdictKey) ([
 
 // rescoreParent checks a rescore run's parent, a run of kind run or rescore of the project that still
 // keeps an output, and gives the run the parent's dataset as of the parent's dataset time: Start pinned
-// it at now.
+// it at now. It keeps the parent on x, so describeCandidates records what the parent ran.
 func rescoreParent(ctx context.Context, x *Exec, _ core.Principal) error {
 	run := x.Run
 	if run.Kind != core.RunKindRescore {
@@ -124,6 +124,7 @@ func rescoreParent(ctx context.Context, x *Exec, _ core.Principal) error {
 		return core.Errorf(core.ErrInvalid, "run %s has no kept outputs to re-score", parent.ID)
 	}
 	run.Dataset, run.DatasetAsOf = parent.Dataset, parent.DatasetAsOf
+	x.parent = parent
 	return nil
 }
 

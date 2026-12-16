@@ -286,6 +286,7 @@ func (a *API) Routes() []Route {
 		{"DELETE /admin/v1/eval/datasets/{name}/cases/{case}", core.RoleChange, FormatAdmin, a.deleteCase},
 		{"POST /admin/v1/eval/datasets/{name}/from-calls", core.RoleChange, FormatAdmin, a.addCasesFromCalls},
 		{"POST /admin/v1/eval/datasets/{name}/revert", core.RoleChange, FormatAdmin, a.revertDataset},
+		{"POST /admin/v1/eval/datasets/{name}/rename", core.RoleChange, FormatAdmin, a.renameDataset},
 		{"GET /admin/v1/eval/runs", core.RoleRead, FormatAdmin, a.listRuns},
 		{"POST /admin/v1/eval/runs", core.RoleChange, FormatAdmin, a.startRun},
 		{"GET /admin/v1/eval/runs/{id}", core.RoleRead, FormatAdmin, a.getRun},

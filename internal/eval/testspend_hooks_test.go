@@ -179,7 +179,7 @@ func TestTestSpendStartPausedAtDailyCap(t *testing.T) {
 func TestTestSpendDailyCapPausesRun(t *testing.T) {
 	// The daily cap holds about 4 of the 10 calls: the run pauses when the cap refuses one.
 	e := spendEnv(t, 10, map[string]any{"daily_cap_usd": 0.005})
-	run := e.Run(t, core.StartRun{Suite: "smoke", Candidates: []string{"variant:default"}})
+	run := e.Run(t, core.StartRun{Suite: "smoke", Candidates: []string{"variant:default"}, Split: core.SplitAll})
 	midnight := testspend.NextMidnight(time.Now())
 	if run.Status != core.RunPaused || run.StopReason != core.StopDailyCap || run.ResumeAt == nil || !run.ResumeAt.Equal(midnight) || run.FinishedAt != nil {
 		t.Fatalf("run %s (%s) resuming at %v, want paused by daily_cap until %s", run.Status, run.StopReason, run.ResumeAt, midnight)
@@ -191,7 +191,7 @@ func TestTestSpendDailyCapPausesRun(t *testing.T) {
 
 func TestTestSpendRunCapStops(t *testing.T) {
 	e := spendEnv(t, 10, nil)
-	run := e.Run(t, core.StartRun{Suite: "smoke", Candidates: []string{"variant:default"}, CapUSD: 0.01})
+	run := e.Run(t, core.StartRun{Suite: "smoke", Candidates: []string{"variant:default"}, Split: core.SplitAll, CapUSD: 0.01})
 	if run.Status != core.RunStopped || run.StopReason != core.StopBudget || run.CapUSD != 0.01 {
 		t.Fatalf("run %s (%s) with cap %v, want stopped by budget with cap 0.01", run.Status, run.StopReason, run.CapUSD)
 	}

@@ -222,3 +222,70 @@ func TestSentenceKeepsTheGateLines(t *testing.T) {
 		}
 	}
 }
+
+// TestSentencesOnTheCodeChecks: while the judge does not count, the gate reads the code score, and each sentence that
+// states a score or a difference says it is on the code checks; with the judge at gate, the same run says nothing of it.
+func TestSentencesOnTheCodeChecks(t *testing.T) {
+	failing := judgeRun()
+	failing.Summary = summary(passing, regressing)
+	wide := judgeRun()
+	wide.Summary = summary(passing, nums{score: 0.9, lo: 0.6, hi: 1, d: -0.10, dlo: -0.30, dhi: 0.10, n: 6})
+	belowMin := judgeRun()
+	belowMin.Summary = summary(passing, nums{score: 0.3, lo: 0.1, hi: 0.45, d: 0, dlo: -0.04, dhi: 0.04, n: 6})
+	unsettled := judgeRun()
+	unsettled.Summary = summary(passing, nums{score: 0.6, lo: 0.45, hi: 0.8, d: 0, dlo: -0.02, dhi: 0.02, n: 6})
+	for _, tc := range []struct {
+		name string
+		run  *core.EvalRun
+		want []string
+	}{
+		{"passed", judgeRun(), []string{
+			"variant:default passed: its score 1.000 [0.610, 1.000] clears the suite's min 0.500 on the code checks.",
+			"model:small-2 passed: as good as variant:default on the code checks (1.000 vs 1.000, +0.000; a drop of at most 0.050 is allowed).",
+		}},
+		{"failed", failing, []string{
+			"variant:default passed: its score 1.000 [0.610, 1.000] clears the suite's min 0.500 on the code checks.",
+			"model:small-2 failed: 0.667 worse than variant:default on the code checks (0.333 vs 1.000; a drop of at most 0.050 is allowed).",
+		}},
+		{"interval", wide, []string{
+			"variant:default passed: its score 1.000 [0.610, 1.000] clears the suite's min 0.500 on the code checks.",
+			"model:small-2 is undecided: the difference -0.100 [-0.300, +0.100] on 6 cases could still be a drop of more than 0.050 on the code checks; about 90 more cases would settle it.",
+		}},
+		{"below min", belowMin, []string{
+			"variant:default passed: its score 1.000 [0.610, 1.000] clears the suite's min 0.500 on the code checks.",
+			"model:small-2 failed: its score 0.300 [0.100, 0.450] is below the suite's min 0.500 on the code checks.",
+		}},
+		{"min not settled", unsettled, []string{
+			"variant:default passed: its score 1.000 [0.610, 1.000] clears the suite's min 0.500 on the code checks.",
+			"model:small-2 is undecided: its score 0.600 [0.450, 0.800] could still be below the suite's min 0.500 on the code checks.",
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			vs := verdicts(t, nil, tc.run)
+			if len(vs) != len(tc.want) {
+				t.Fatalf("%d verdicts, want %d", len(vs), len(tc.want))
+			}
+			for i, v := range vs {
+				if v.Measure != core.MeasureCodeScore || v.Sentence != tc.want[i] {
+					t.Errorf("%s: measure %q, sentence %q, want code_score and %q", v.Candidate, v.Measure, v.Sentence, tc.want[i])
+				}
+			}
+		})
+	}
+
+	// The judge at gate counts: the full score is read, and the sentence is the plain one.
+	counted := verdicts(t, &fakeStore{cals: gateCal(core.JudgeGate, "")}, judgeRun())
+	for _, v := range counted {
+		if v.Measure != core.MeasureScore || strings.Contains(v.Sentence, "code checks") {
+			t.Errorf("%s with the judge at gate: measure %q, sentence %q", v.Candidate, v.Measure, v.Sentence)
+		}
+	}
+	// A blocked verdict on the code checks says only what blocks it.
+	running := judgeRun()
+	running.Status = core.RunRunning
+	for _, v := range verdicts(t, nil, running) {
+		if v.Sentence != v.Candidate+" is undecided: the run is still running." {
+			t.Errorf("running on the code checks: %q", v.Sentence)
+		}
+	}
+}

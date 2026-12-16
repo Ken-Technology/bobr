@@ -1,8 +1,8 @@
 /* Copyright 2026 The bobr Authors */
 /* SPDX-License-Identifier: Apache-2.0 */
 
-/* Keys and agents. Every rule sits under .ky, the screen's root, .ky-dialog, its revoke panel, or .nk-form, the
-   New key dialog's form, so nothing reaches another screen.
+/* Keys and agents. Every rule sits under .ky, the screen's root, or .nk-form, the New key dialog's form, so
+   nothing reaches another screen.
    The table itself is the shared DataTable (styles/datatable.css). */
 .ky{display:flex;flex-direction:column;flex:1;min-height:0}
 .ky .ky-filter{display:flex;gap:12px;align-items:center;margin-bottom:12px}
@@ -23,11 +23,9 @@
 .ky .ky-by{font-size:12px;color:var(--muted)}
 .ky .ky-bound{display:flex;flex-wrap:wrap;gap:4px;min-width:0}
 
-/* the revoke panel */
-.ky-dialog .ky-form{display:flex;flex-direction:column;gap:14px}
-.ky-dialog .ky-plain{margin:0;font-size:13.5px;overflow-wrap:anywhere}
-.ky-dialog .ky-warn{margin:0;font-size:13px;color:var(--amber);font-weight:500}
-.ky-dialog .ky-acts{display:flex;gap:8px}
+/* the revoke drawer's words; the drawer draws in place, under .ky */
+.ky .ky-plain{margin:0;font-size:13.5px;overflow-wrap:anywhere}
+.ky .ky-warn{margin:0;font-size:13px;color:var(--amber);font-weight:500}
 
 @media (max-width:767px){
   /* a phone card's lines wrap: a date line is not cut, nor who made the key under it, as a phone has no hover */

@@ -3,19 +3,24 @@
 
 // The budgets screen: every budget, how far along its window it is, and for an admin the budget form that
 // creates, edits and deletes one. The state filter lives in the address, #/budgets?state=over, so a link
-// keeps it. The rows are a grid that becomes one card per budget on a phone.
+// keeps it. The rows are the shared table; an admin ticks rows to edit, rename or delete them together.
+// The state filter is the selection's scope: a new filter starts the selection from nothing.
 import { useState } from 'react';
 import { count, dateShort, percent } from '../../lib/format';
+import { useSelection } from '../../lib/selection';
 import { useApi } from '../../lib/useApi';
 import { href, navigate } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
 import { can, useSession } from '../../session/session';
+import { useBulk } from '../../ui/BulkBar';
+import { type Column, DataTable } from '../../ui/DataTable';
 import { Button, Card, EmptyState, ErrorState, Pill, Segmented, Status } from '../../ui/kit';
 import {
   badge, type BudgetLevel, type BudgetList, type BudgetStatus, fillTone, LEVEL_LABEL, scopeWords, sortBudgets, stateTone, ticks, usedText,
   windowWords,
 } from './budgets';
 import { BudgetEditor } from './BudgetForm';
+import { budgetActions } from './BudgetsBulk';
 
 type Filter = 'all' | BudgetLevel;
 const FILTERS: Filter[] = ['all', 'ok', 'alert', 'exhausted', 'over', 'counting'];
@@ -44,6 +49,22 @@ export function Budgets({ query }: { query: URLSearchParams }) {
   const shown = filter === 'all' ? all : all.filter((b) => b.state === filter);
   const n = (f: Filter) => (f === 'all' ? all.length : all.filter((b) => b.state === f).length);
   const newButton = admin && <Button size="sm" onClick={() => setEditing({})}>New budget</Button>;
+  const sel = useSelection(filter, shown.map((b) => b.name));
+  const picked = shown.filter((b) => sel.selected.has(b.name));
+  const bulk = useBulk({ noun: 'budgets', actions: budgetActions(), picked, onClear: sel.clear, reload: list.reload });
+  const columns: Column<BudgetStatus>[] = [
+    { key: 'name', header: 'Name', cell: (b) => <a className="mono bud-link" href={href('budget', b.name)} title={b.name}>{b.name}</a> },
+    { key: 'scope', header: 'Scope', cell: (b) => scopeWords(b.spec) },
+    { key: 'window', header: 'Window', cell: (b) => windowWords(b.spec) },
+    { key: 'used', header: 'Used', cell: (b) => <span className="bud-used"><Meter b={b} /><span className="bud-amt">{usedText(b)}</span></span> },
+    { key: 'state', header: 'State', phoneAside: true, cell: (b) => <Status tone={stateTone(b.state)}>{b.state}</Status> },
+    { key: 'type', header: 'Type', cell: (b) => <Pill tone={BADGE_TONE[badge(b.spec)]}>{badge(b.spec)}</Pill> },
+    { key: 'out', header: 'Runs out', align: 'right', cell: (b) => (b.forecast?.runs_out_at ? dateShort(b.forecast.runs_out_at) : '') },
+    ...(admin ? [{
+      key: 'edit', header: '', align: 'right' as const,
+      cell: (b: BudgetStatus) => <Button size="xs" aria-label={`Edit ${b.name}`} onClick={() => setEditing({ name: b.name })}>Edit</Button>,
+    }] : []),
+  ];
 
   let body = null;
   if (list.error) {
@@ -68,19 +89,12 @@ export function Budgets({ query }: { query: URLSearchParams }) {
               label: <>{f === 'all' ? 'All' : LEVEL_LABEL[f]} <span className="bud-n">{count(n(f))}</span></>,
             }))}
           />
+          {bulk.banner}
           {shown.length ? (
-            <Card className={admin ? 'bud-table admin' : 'bud-table'} role="table" aria-label="Budgets">
-              <div className="bud-tr bud-th" role="row">
-                <span role="columnheader">Name</span>
-                <span role="columnheader">Scope</span>
-                <span role="columnheader">Window</span>
-                <span role="columnheader">Used</span>
-                <span role="columnheader">State</span>
-                <span role="columnheader">Type</span>
-                <span role="columnheader">Runs out</span>
-                {admin && <span role="columnheader" aria-label="Actions" />}
-              </div>
-              {shown.map((b) => <Row key={b.name} b={b} admin={admin} onEdit={() => setEditing({ name: b.name })} />)}
+            <Card className="bud-list">
+              {admin && bulk.bar}
+              <DataTable rows={shown} columns={columns} rowKey={(b) => b.name} label="Budgets"
+                {...(admin ? { selected: sel.selected, onSelect: sel.onSelect } : {})} />
             </Card>
           ) : (
             <EmptyState className="bud-none" title="No budgets in this state." />
@@ -103,30 +117,7 @@ export function Budgets({ query }: { query: URLSearchParams }) {
           onDeleted={() => list.reload()}
         />
       )}
-    </div>
-  );
-}
-
-function Row({ b, admin, onEdit }: { b: BudgetStatus; admin: boolean; onEdit(): void }) {
-  const kind = badge(b.spec);
-  const runsOut = b.forecast?.runs_out_at;
-  return (
-    <div className="bud-tr" role="row">
-      <span className="bud-name" role="cell"><a className="mono" href={href('budget', b.name)} title={b.name}>{b.name}</a></span>
-      <span className="bud-scope" role="cell">{scopeWords(b.spec)}</span>
-      <span className="bud-window" role="cell">{windowWords(b.spec)}</span>
-      <span className="bud-used" role="cell">
-        <Meter b={b} />
-        <span className="bud-amt">{usedText(b)}</span>
-      </span>
-      <span className="bud-state" role="cell"><Status tone={stateTone(b.state)}>{b.state}</Status></span>
-      <span className="bud-kind" role="cell"><Pill tone={BADGE_TONE[kind]}>{kind}</Pill></span>
-      <span className="bud-out" role="cell" data-k={runsOut ? 'Runs out' : undefined}>{runsOut ? dateShort(runsOut) : '-'}</span>
-      {admin && (
-        <span className="bud-acts" role="cell">
-          <Button size="xs" aria-label={`Edit ${b.name}`} onClick={onEdit}>Edit</Button>
-        </span>
-      )}
+      {bulk.drawer}
     </div>
   );
 }

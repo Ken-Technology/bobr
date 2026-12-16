@@ -302,9 +302,12 @@ describe('vendor page', () => {
     expect(screen.queryByRole('dialog', { name: 'vendor fake-c' })).toBeNull();
   });
 
-  it('shows Mapping for a mapped vendor', async () => {
-    await renderSettled({ routes: all, hash: '#/vendors/fake-j' });
-    expect(within(header()).getByRole('button', { name: 'Mapping of vendor fake-j' })).toBeTruthy();
+  it('shows Mapping for a mapped vendor, which opens its call types in the Mapping drawer', async () => {
+    const { user } = await renderSettled({ routes: all, hash: '#/vendors/fake-j' });
+    await user.click(within(header()).getByRole('button', { name: 'Mapping of vendor fake-j' }));
+    const drawer = await screen.findByRole('dialog', { name: 'Mapping of fake-j' });
+    expect(within(drawer).getByRole('group', { name: 'Evaluation' })).toBeTruthy();
+    expect(within(drawer).getByRole('region', { name: 'Test' })).toBeTruthy();
   });
 
   it('shows no editors below admin', async () => {
