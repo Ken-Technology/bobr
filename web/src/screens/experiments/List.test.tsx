@@ -157,11 +157,13 @@ describe('experiment list', () => {
     expect(listCalls(calls).filter((c) => c.query.has('state'))).toEqual([]);
   });
 
-  it('shows the empty state', async () => {
+  it('shows the empty state, with no JSON to type', async () => {
     renderWithApp({ routes: [answer({ experiments: [] })], hash: '#/experiments' });
     expect(await screen.findByText('No experiments yet')).toBeTruthy();
-    expect(screen.getByText('bobr set experiment <name> --spec <json>')).toBeTruthy();
+    expect(screen.getByText('bobr set experiment')).toBeTruthy();
+    expect(screen.getByText('bobr apply')).toBeTruthy();
     expect(screen.getByText('bobr ab start <name>')).toBeTruthy();
+    expect(screen.queryByText(/json/i)).toBeNull();
   });
 
   it('shows a failed request with a retry', async () => {
