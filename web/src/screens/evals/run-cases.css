@@ -59,6 +59,9 @@
   .ev-page .cs-table tbody th,.ev-page .cs-table tbody td{padding-top:0;padding-bottom:0}
   .ev-page .cs-table .dtbl-row{padding-left:48px}
   .ev-page .cs-table .dtbl-row > td.cs-twc{position:absolute;top:8px;left:12px;display:block}
+  /* with the checkbox before the chevron, the card's text starts past both, and an open case's detail keeps the card's padding */
+  .ev-page .cs-table.pick .dtbl-row{padding-left:72px}
+  .ev-page .cs-table.pick tr.cs-x > td{padding-left:16px}
   .ev-page .cs-table tr.cs-x > td{display:block;padding:14px 16px}
   .ev-page .cs-1{white-space:normal}
   .ev-page .cs-msg{grid-template-columns:minmax(0,1fr)}

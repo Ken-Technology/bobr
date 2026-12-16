@@ -169,6 +169,22 @@ describe('a run: ticked cases', () => {
   });
 });
 
+describe('ticked cases: a phone', () => {
+  it('starts a card\'s text past the checkbox and the chevron, and keeps an open case\'s detail at the card\'s padding', async () => {
+    // On a phone each row is a card with its first cell in the corner, 12 px in: the checkbox (15 px), the gap
+    // (8 px) and the chevron (24 px) end at 59 px, so the card's text must start past that or the chevron covers
+    // the case id. jsdom lays nothing out, so this reads the stylesheet's phone rules.
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
+    const css = fs.readFileSync(`${dir}/run-cases.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const phone = css.slice(css.indexOf('@media (max-width:767px){'));
+    const px = (rule: RegExp) => Number(rule.exec(phone)?.[1]);
+    expect(px(/\.ev-page \.cs-table\.pick \.dtbl-row\{padding-left:(\d+)px\}/)).toBeGreaterThanOrEqual(12 + 15 + 8 + 24 + 8);
+    expect(px(/\.ev-page \.cs-table\.pick tr\.cs-x > td\{padding-left:(\d+)px\}/)).toBe(16);
+  });
+});
+
 describe('ticked cases: the actions', () => {
   it('keeps Ask people to label off past 1,000 ticked cases', () => {
     const label = runCaseActions(runs['run-q2']).find((a) => a.key === 'labels')!;
