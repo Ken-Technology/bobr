@@ -21,6 +21,10 @@ const cell = (name: string, header: string) => {
 };
 const value = (name: string, header: string) => cell(name, header).querySelector('.dtbl-v')?.textContent ?? cell(name, header).textContent;
 
+// NO_QUOTAS answers no quotas, for a test of the callers spend names alone: a caller with a quota has a row
+// whatever spend says.
+const NO_QUOTAS: FixtureRoute = { method: 'GET', path: '/admin/v1/quotas', reply: () => ({ body: { quotas: [] } }) };
+
 const me = (role: string): FixtureRoute => ({
   method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role } }),
 });
@@ -55,9 +59,10 @@ describe('keys and agents', () => {
     expect(names()).not.toContain('triage-agent');
     expect(screen.getByText('2 revoked keys are under Revoked.')).toBeTruthy();
 
-    // Highest spend first; the keys nobody called this month spent $0.00 with no calls.
+    // Highest spend first; the keys nobody called this month spent $0.00 with no calls, and so did bobr's own
+    // eval caller, listed for its quota.
     expect(names().slice(0, 3)).toEqual(['checkout-web', 'support-bot', 'ana@example.com']);
-    expect(names().slice(3).sort()).toEqual(['admin', 'ci-deploy', 'dashboard-reader']);
+    expect(names().slice(3).sort()).toEqual(['admin', 'ci-deploy', 'dashboard-reader', 'evals']);
     expect(value('admin', 'Spend this month')).toBe('$0.00');
     expect(value('admin', 'Calls, 7 days')).toBe('0');
     expect(value('checkout-web', 'Calls, 7 days')).toMatch(/^[\d,]+$/);
@@ -71,8 +76,18 @@ describe('keys and agents', () => {
     expect(value('ana@example.com', 'Created')).toBe('–');
     expect(within(row('ana@example.com')).queryByRole('button')).toBeNull();
 
-    // The line under the table: how many callers spent how much.
+    // bobr's own caller is no person, and has its quota with no calls.
+    expect(value('evals', 'Kind')).toBe('bobr itself');
+    expect(value('evals', 'Spend this month')).toBe('$0.00');
+    expect(value('evals', 'Quota')).toBe('$0.00 of $50 a day');
+    // A person past a small quota: red, with what that does to the calls.
+    expect(cell('ana@example.com', 'Quota').querySelector('.qt.over')).toBeTruthy();
+    expect(cell('ana@example.com', 'Quota').querySelector('.qt-over')!.textContent).toBe('Blocked');
+    expect(cell('checkout-web', 'Quota').querySelector('.qt-over')).toBeNull();
+
+    // The lines under the table: how many callers spent how much, and what a quota counts.
     expect(screen.getByText(/^3 callers spent \$[\d,.]+ this month\.$/)).toBeTruthy();
+    expect(screen.getByText("A quota counts only the calls this project pays for with its own vendor keys, in its own day or month. Spend this month counts every call, a tenant's own key included.")).toBeTruthy();
     expect(screen.queryByText(/top 1,000/)).toBeNull();
     // Never a whole key: "bobr_" and 40 base62 characters.
     expect(document.body.textContent).not.toMatch(/bobr_[A-Za-z0-9]{40}/);
@@ -103,7 +118,7 @@ describe('keys and agents', () => {
     await user.click(head);
     await user.click(head);
     expect(names().slice(0, 4)).toEqual(['admin', 'support-bot', 'checkout-web', 'dashboard-reader']);
-    expect(names().slice(4).sort()).toEqual(['ana@example.com', 'ci-deploy']);
+    expect(names().slice(4).sort()).toEqual(['ana@example.com', 'ci-deploy', 'evals']);
   });
 
   it('gives the year of a last use in another year', async () => {
@@ -144,7 +159,7 @@ describe('keys and agents', () => {
   it('keeps Last used for someone who is not an admin, with no value', async () => {
     await renderSettled({ routes: [me('read'), ...routes()], hash: '#/keys' });
     expect(within(table()).getByRole('columnheader', { name: /Last used/ })).toBeTruthy();
-    expect(names().map((n) => value(n!, 'Last used'))).toEqual([NONE, NONE, NONE]);
+    expect(names().map((n) => value(n!, 'Last used'))).toEqual([NONE, NONE, NONE, NONE]);
   });
 
   it('narrows to one kind', async () => {
@@ -156,6 +171,7 @@ describe('keys and agents', () => {
     await user.click(within(show).getByRole('button', { name: 'Agents' }));
     expect(names().sort()).toEqual(['admin', 'ci-deploy', 'dashboard-reader', 'support-bot']);
     await user.click(within(show).getByRole('button', { name: 'People' }));
+    // bobr's own callers show under All only.
     expect(names()).toEqual(['ana@example.com']);
     await user.click(within(show).getByRole('button', { name: 'Revoked' }));
     expect(names()).toEqual(expect.arrayContaining(['old-ingest', 'triage-agent']));
@@ -174,7 +190,7 @@ describe('keys and agents', () => {
     await user.click(head('Calls, 7 days'));
     expect(names().slice(0, 3)).toEqual(['support-bot', 'ana@example.com', 'checkout-web']);
     await user.click(head('Name'));
-    expect(names()).toEqual(['admin', 'ana@example.com', 'checkout-web', 'ci-deploy', 'dashboard-reader', 'support-bot']);
+    expect(names()).toEqual(['admin', 'ana@example.com', 'checkout-web', 'ci-deploy', 'dashboard-reader', 'evals', 'support-bot']);
   });
 
   it('filters in place, with no change of address', async () => {
@@ -214,7 +230,8 @@ describe('keys and agents', () => {
 
   it('shows someone who is not an admin the callers and their spend, without kinds', async () => {
     const { calls } = await renderSettled({ routes: [me('read'), ...routes()], hash: '#/keys' });
-    expect(names().sort()).toEqual(['ana@example.com', 'checkout-web', 'support-bot']);
+    // The callers spend names, and evals for its quota.
+    expect(names().sort()).toEqual(['ana@example.com', 'checkout-web', 'evals', 'support-bot']);
     expect(value('checkout-web', 'Kind')).toBe('–');
     expect(value('checkout-web', 'Spend this month')).toMatch(/^\$[\d,.]+$/);
     expect(within(screen.getByRole('group', { name: 'Show' })).getAllByRole('button').map((b) => b.textContent)).toEqual(['All']);
@@ -230,7 +247,9 @@ describe('keys and agents', () => {
       reply: (req, m) => (fail ? { status: 500, body: { error: { code: 'internal', message: 'no spend' } } } : answer([['checkout-web', 4.5, 30]]).reply(req, m)),
     };
     const { user } = await renderSettled({ routes: [flaky, ...keyFixtures()], hash: '#/keys' });
-    expect(names()).toHaveLength(5);
+    // The 5 live keys, and the callers with a quota and no key: ana@example.com and evals.
+    expect(names()).toHaveLength(7);
+    expect(value('ana@example.com', 'Spend this month')).toBe('–');
     expect(value('checkout-web', 'Spend this month')).toBe('–');
     expect(value('checkout-web', 'Calls, 7 days')).toBe('–');
     expect(screen.getByText(/Could not read spend\./)).toBeTruthy();
@@ -242,7 +261,7 @@ describe('keys and agents', () => {
 
   it('tells someone who is not an admin when the callers could not be read', async () => {
     const broken: FixtureRoute = { method: 'GET', path: '/admin/v1/spend', reply: () => ({ status: 500, body: { error: { code: 'internal', message: 'no spend' } } }) };
-    await renderSettled({ routes: [me('read'), broken, ...keyFixtures()], hash: '#/keys' });
+    await renderSettled({ routes: [me('read'), broken, NO_QUOTAS, ...keyFixtures()], hash: '#/keys' });
     expect(names()).toEqual([]);
     expect(screen.getByText('Could not read the callers.')).toBeTruthy();
     expect(screen.getByText(/Could not read spend\./)).toBeTruthy();
@@ -262,7 +281,7 @@ describe('keys and agents', () => {
         return fail ? { status: 500, body: { error: { code: 'internal', message: 'no spend' } } } : answer([]).reply(req, m);
       },
     };
-    const { user } = await renderSettled({ routes: [noKeys, query, ...keyFixtures()], hash: '#/keys' });
+    const { user } = await renderSettled({ routes: [noKeys, query, NO_QUOTAS, ...keyFixtures()], hash: '#/keys' });
     expect(await screen.findByText('Reading spend...')).toBeTruthy();
     expect(screen.queryByText(/nobody made calls/)).toBeNull();
 
@@ -337,9 +356,10 @@ describe('keys and agents', () => {
     expect(screen.queryByRole('table', { name: 'Keys and agents' })).toBeNull();
     fail = false;
     await user.click(screen.getByRole('button', { name: 'Try again' }));
-    // With no keys every caller is a person.
+    // With no keys every caller is a person, bobr's own aside.
     expect(await screen.findByRole('table', { name: 'Keys and agents' })).toBeTruthy();
-    expect(names().sort()).toEqual(['ana@example.com', 'checkout-web', 'support-bot']);
+    expect(names().sort()).toEqual(['ana@example.com', 'checkout-web', 'evals', 'support-bot']);
     expect(value('checkout-web', 'Kind')).toBe('Person');
+    expect(value('evals', 'Kind')).toBe('bobr itself');
   });
 });

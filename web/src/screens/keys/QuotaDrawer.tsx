@@ -70,7 +70,7 @@ export function quotaResult(r: QuotaSetResult): BulkResult {
 }
 
 // describeQuota is a quota change in sentences: what changed, and what is already spent of the new quota
-// when that is past its alert.
+// when that is past its alert; past the quota itself, what starts once it applies.
 export function describeQuota(c: Change): string[] | undefined {
   const kind: string = c.kind;
   if (kind !== 'caller' && kind !== 'tenant') return undefined;
@@ -83,8 +83,17 @@ export function describeQuota(c: Change): string[] | undefined {
     lines.push(`At the limit: ${b ? atLimitWords(b, true) : 'none'} → ${atLimitWords(a, true)}.`);
   }
   if (!b || b.alert_at !== a.alert_at) lines.push(`Alert at: ${b ? percent(b.alert_at) : 'none'} → ${percent(a.alert_at)}.`);
-  if (a.spent_usd !== undefined && a.share !== undefined && a.share >= a.alert_at) {
-    lines.push(`Already spent ${money(a.spent_usd)} ${a.window === 'day' ? 'today' : 'this month'}, ${percent(a.share)} of the new quota.`);
+  if (a.spent_usd !== undefined && a.share !== undefined) {
+    const when = a.window === 'day' ? 'today' : 'this month';
+    const until = `until the ${a.window === 'day' ? 'day' : 'month'} starts over`;
+    if (a.share >= 1) {
+      const then = a.at_limit === 'block' ? `its calls are refused ${until}`
+        : a.at_limit === 'switch' ? `its calls run on \`${a.switch_to ?? ''}\` ${until}`
+          : 'it alerts, and its calls go ahead';
+      lines.push(`Already spent ${money(a.spent_usd)} ${when}, over the new quota of ${limitText(a.limit_usd)}: once it applies, ${then}.`);
+    } else if (a.share >= a.alert_at) {
+      lines.push(`Already spent ${money(a.spent_usd)} ${when}, ${percent(a.share)} of the new quota.`);
+    }
   }
   return lines;
 }

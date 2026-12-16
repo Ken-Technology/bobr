@@ -149,3 +149,75 @@ func TestKeyRenameRefusals(t *testing.T) {
 	resp, body = rename(ops.ID, `{"to":"ops-old"}`)
 	wantError(t, resp, body, http.StatusBadRequest, "invalid", "key ops-runner is revoked; a revoked key keeps its name")
 }
+
+// TestQuotaAfterKeyRename: after a key with a quota is renamed, the quota review counts the calls made under the old
+// name as the budget and the list do, and a quota on the old name is refused, naming the key.
+func TestQuotaAfterKeyRename(t *testing.T) {
+	srv, _, _ := budgetSlice(t)
+	bot, row := rolesNewKey(t, srv, "ci-bot", core.RoleCall)
+	putQuotas(t, srv, "", `{"callers":["ci-bot"],"limit_usd":5,"window":"month","at_limit":"block"}`, http.StatusOK)
+	srv.WaitBudgetState(t)
+	if resp, raw := callAs(t, srv, bot); resp.StatusCode != http.StatusOK {
+		t.Fatalf("call: %d %s", resp.StatusCode, raw)
+	}
+	srv.Settle(t)
+	if resp, raw := srv.Do(t, "POST", "/admin/v1/keys/"+row.ID+"/rename", `{"to":"ci-runner"}`, core.HeaderReason, "clearer name"); resp.StatusCode != http.StatusOK {
+		t.Fatalf("rename: %d %s", resp.StatusCode, raw)
+	}
+	// The quota written again under the new name counts its window once recounted.
+	if resp, raw := srv.Do(t, "POST", "/admin/v1/budgets/quota.caller.ci-runner/recount", "", core.HeaderReason, "test"); resp.StatusCode != http.StatusOK {
+		t.Fatalf("recount: %d %s", resp.StatusCode, raw)
+	}
+	listed := getQuotas(t, srv)
+	if len(listed) != 1 || listed[0].Caller != "ci-runner" || listed[0].SpentUSD == 0 {
+		t.Fatalf("listed %+v, want ci-runner with the call made as ci-bot", listed)
+	}
+	ans, _ := putQuotas(t, srv, "?dry_run=true", `{"callers":["ci-runner"],"limit_usd":8,"window":"month","at_limit":"block"}`, http.StatusOK)
+	if len(ans.Quotas) != 1 || ans.Quotas[0].SpentUSD != listed[0].SpentUSD {
+		t.Fatalf("review %+v, want the spend the list shows, %v", ans.Quotas, listed[0].SpentUSD)
+	}
+	_, raw := putQuotas(t, srv, "", `{"callers":["ci-bot"],"limit_usd":8,"window":"month","at_limit":"block"}`, http.StatusBadRequest)
+	if !strings.Contains(raw, "caller ci-bot is a former name of key ci-runner, and its calls count there; set the quota on ci-runner") {
+		t.Fatalf("a quota on the old name: %s", raw)
+	}
+}
+
+// TestOwnCallerNamesAreNoKeys: evals and catalog are the callers of bobr's own work, so no key is created or renamed
+// to either.
+func TestOwnCallerNamesAreNoKeys(t *testing.T) {
+	srv, _, _ := budgetSlice(t)
+	for _, name := range []string{"evals", "catalog"} {
+		resp, body := srv.Do(t, "POST", "/admin/v1/keys", `{"name":"`+name+`","role":"call"}`, core.HeaderReason, "test")
+		if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(body), "key name "+name+" is kept for bobr's own calls") {
+			t.Errorf("create %s: %d %s", name, resp.StatusCode, body)
+		}
+	}
+	_, row := rolesNewKey(t, srv, "ci-bot", core.RoleCall)
+	resp, body := srv.Do(t, "POST", "/admin/v1/keys/"+row.ID+"/rename", `{"to":"catalog"}`, core.HeaderReason, "test")
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(body), "key name catalog is kept for bobr's own calls") {
+		t.Fatalf("rename to catalog: %d %s", resp.StatusCode, body)
+	}
+}
+
+// TestOwnCallerNamesOnlyThemselves: only evals and catalog themselves are kept, on a dry run as on the write; a key
+// named like them is made and renamed as before, and a quota on bobr's own caller is set as any caller's.
+func TestOwnCallerNamesOnlyThemselves(t *testing.T) {
+	srv, _, _ := budgetSlice(t)
+	resp, body := srv.Do(t, "POST", "/admin/v1/keys?dry_run=true", `{"name":"evals","role":"call"}`, core.HeaderReason, "test")
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(body), "key name evals is kept for bobr's own calls") {
+		t.Fatalf("a dry run of evals: %d %s", resp.StatusCode, body)
+	}
+	_, row := rolesNewKey(t, srv, "evals-bot", core.RoleCall)
+	rolesNewKey(t, srv, "catalog-sync", core.RoleRead)
+	resp, body = srv.Do(t, "POST", "/admin/v1/keys/"+row.ID+"/rename?dry_run=true", `{"to":"evals"}`, core.HeaderReason, "test")
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(body), "key name evals is kept for bobr's own calls") {
+		t.Fatalf("a dry run of a rename to evals: %d %s", resp.StatusCode, body)
+	}
+	if resp, body := srv.Do(t, "POST", "/admin/v1/keys/"+row.ID+"/rename", `{"to":"evals.runner"}`, core.HeaderReason, "test"); resp.StatusCode != http.StatusOK {
+		t.Fatalf("a rename to evals.runner: %d %s", resp.StatusCode, body)
+	}
+	ans, _ := putQuotas(t, srv, "", `{"callers":["evals","catalog"],"limit_usd":50,"window":"day","at_limit":"alert"}`, http.StatusOK)
+	if len(ans.Changes) != 2 {
+		t.Fatalf("quotas on bobr's own callers: %+v", ans.Changes)
+	}
+}

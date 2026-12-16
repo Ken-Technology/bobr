@@ -111,7 +111,7 @@ func TestNativeSettings(t *testing.T) {
 	resp, body = srv.Do(t, "POST", "/v1/calls", abBody(`,"run":"r1","settings":{"model":"small-2"}`), rolesAs(callKey)...)
 	wantError(t, resp, body, 403, "forbidden", "settings need a key with role change or admin")
 
-	changeKey, _ := rolesNewKey(t, srv, "evals", core.RoleChange)
+	changeKey, _ := rolesNewKey(t, srv, "tuner", core.RoleChange)
 	resp, body = srv.Do(t, "POST", "/v1/calls", abBody(`,"run":"r1","settings":{"model":"small-2"}`), rolesAs(changeKey)...)
 	if resp.StatusCode != http.StatusOK || decode(t, body)["model"] != "small-2" {
 		t.Fatalf("with settings: %d %s", resp.StatusCode, body)

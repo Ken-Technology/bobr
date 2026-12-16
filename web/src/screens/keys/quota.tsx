@@ -3,8 +3,9 @@
 
 // Quotas: a quota is a budget limited to one caller (a key, an agent's key, a person) or one tenant. The
 // server lists them with what each has spent in its current window (GET /admin/v1/quotas). QuotaCell is a
-// list row's quota: a thin bar over "$412.06 of $1,000 a month", or "No quota".
-import { type ReactElement, useCallback } from 'react';
+// list row's quota: a thin bar over "$412.06 of $1,000 a month", red past the limit with what that does to
+// the calls, or "No quota".
+import { type ReactElement, type ReactNode, useCallback } from 'react';
 import type { Quota, QuotaList } from '../../api/types';
 import { count, money, moneyShort, percent } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
@@ -40,18 +41,28 @@ export function atLimitWords(q: Pick<Quota, 'at_limit' | 'switch_to'>, mono = fa
   return `switch to ${mono ? `\`${model}\`` : model}`;
 }
 
-// QuotaCell is a row's quota: amber from the quota's alert on, the bar full past the limit. Its text keeps
-// to one line where the table has room, else wraps after "of", so the column takes little of a full table.
+// overWords is what a quota past its limit does to its holder's calls now, for its cell.
+export function overWords(q: Pick<Quota, 'at_limit' | 'switch_to'>): ReactNode {
+  if (q.at_limit === 'block') return 'Blocked';
+  if (q.at_limit === 'alert') return 'Over, alerting only';
+  return <>Switched to <span className="mono">{q.switch_to ?? ''}</span></>;
+}
+
+// QuotaCell is a row's quota: amber from the quota's alert on, red past the limit with what that does to the
+// calls. Its text keeps to one line where the table has room, else wraps after "of", so the column takes
+// little of a full table.
 export function QuotaCell({ q }: { q?: Quota }): ReactElement {
   if (!q) return <span className="qt-none">No quota</span>;
-  const warn = q.share >= q.alert_at;
+  const over = q.share >= 1;
+  const warn = !over && q.share >= q.alert_at;
   const [spent, limit] = quotaParts(q);
   return (
-    <span className={warn ? 'qt warn' : 'qt'} title={`${percent(q.share)} used; at the limit: ${atLimitWords(q)}`}>
+    <span className={over ? 'qt over' : warn ? 'qt warn' : 'qt'} title={`${percent(q.share)} used; at the limit: ${atLimitWords(q)}`}>
       <span className="qt-bar" aria-hidden="true">
         <span className="qt-fill" style={{ width: `${Math.min(100, Math.max(0, q.share * 100))}%` }} />
       </span>
       <span className="qt-t"><span className="qt-nw">{spent}</span> <span className="qt-nw">{limit}</span></span>
+      {over && <span className="qt-over">{overWords(q)}</span>}
     </span>
   );
 }
