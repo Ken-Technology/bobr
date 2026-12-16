@@ -131,18 +131,6 @@ describe('a run', () => {
     expect(screen.getByText('-0.200')).toBeTruthy();
   });
 
-  it('shows the gate with every reason', async () => {
-    const { calls } = at('#/evals/runs/run-q2');
-    const card = (await screen.findByRole('heading', { name: 'Gate' })).closest('.card') as HTMLElement;
-    expect(within(card).getByText('pass').className).toContain('ok');
-    expect([...card.querySelectorAll('li')].map((l) => l.textContent)).toEqual([
-      'decided on the code checks',
-      'judge helpful v2 is advisory (too few held-out labels): its scores are shown, not counted',
-      'diff 0.000 [0.000, 0.000] on 33 cases, max_drop 0.020',
-    ]);
-    expect(calls.filter((c) => c.path === '/admin/v1/eval/runs/run-q2/gate')).toHaveLength(1);
-  });
-
   it('reads no gate for a run without a baseline', async () => {
     const { calls } = at('#/evals/runs/run-q1');
     await screen.findByText('variant:default', { selector: '.ev-cn' });

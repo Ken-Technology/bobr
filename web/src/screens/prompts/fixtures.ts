@@ -9,8 +9,8 @@ import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { declaredOrInferred } from './shared/template';
 import type {
-  CheckResult, LabelMove, ObjectWrite, PromptBinding, PromptCheck, PromptDiff, PromptSpec, PromptStats, PromptVersion,
-  PromptVersions, PromptVersionStats, Summaries,
+  CheckResult, LabelMove, ObjectWrite, PromptBinding, PromptCheck, PromptDiff, PromptSpec, PromptStats, PromptVariableIn,
+  PromptVariableList, PromptVersion, PromptVersions, PromptVersionStats, Summaries,
 } from './shared/types';
 
 const HOUR = 3600e3;
@@ -181,6 +181,34 @@ export function promptFixtures(): FixtureRoute[] {
             };
           });
         return { body: { prompts: list } satisfies Summaries };
+      },
+    },
+    {
+      // Every variable across the live prompts, read at the label's version or the newest, as the server's
+      // GET /admin/v1/prompt-variables answers. No seeded include declares variables, so leaving includes out
+      // answers what the server would.
+      method: 'GET',
+      path: '/admin/v1/prompt-variables',
+      reply: (req) => {
+        const [prefix, label, tag] = ['prefix', 'label', 'tag'].map((k) => req.query.get(k) ?? '');
+        const uses = new Map<string, PromptVariableIn[]>();
+        for (const [name, p] of Object.entries(prompts).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
+          if (!live(p) || !name.startsWith(prefix)) continue;
+          if (tag && !(p.versions.at(-1)!.spec!.tags ?? []).includes(tag)) continue;
+          const version = label && label !== 'latest' ? p.labels[label] : p.versions.length;
+          const spec = version ? p.versions[version - 1]?.spec : undefined;
+          if (!spec) continue;
+          for (const v of declaredOrInferred(spec)) {
+            const list = uses.get(v.name) ?? [];
+            list.push({
+              prompt: name, version, required: v.required !== false,
+              ...(v.default ? { default: v.default } : {}), ...(v.description ? { description: v.description } : {}),
+            });
+            uses.set(v.name, list);
+          }
+        }
+        const variables = [...uses.keys()].sort().map((name) => ({ name, prompts: uses.get(name)! }));
+        return { body: { variables, errors: [] } satisfies PromptVariableList };
       },
     },
     {

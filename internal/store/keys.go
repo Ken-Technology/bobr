@@ -8,8 +8,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -197,10 +199,18 @@ func (s *PG) FindKeys(ctx context.Context, sha256Hexes []string) (map[string]cor
 	return found, nil
 }
 
-// ListKeys returns every key of the project, revoked ones included, oldest first.
+// ListKeys returns every key of the project, revoked ones included, oldest first, each with its last use.
 func (s *PG) ListKeys(ctx context.Context, project string) ([]core.APIKey, error) {
-	rows, _ := s.pool.Query(ctx, `SELECT `+keyColumns+` FROM api_keys WHERE project = $1 ORDER BY created_at, id`, project)
-	keys, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (core.APIKey, error) { return scanKey(row) })
+	rows, _ := s.pool.Query(ctx, `SELECT `+keyColumns+`, last_used_at FROM api_keys WHERE project = $1 ORDER BY created_at, id`, project)
+	keys, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (core.APIKey, error) {
+		var used *time.Time
+		k, err := scanKey(row, &used)
+		if used != nil {
+			t := used.UTC()
+			k.LastUsedAt = &t
+		}
+		return k, err
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -208,6 +218,25 @@ func (s *PG) ListKeys(ctx context.Context, project string) ([]core.APIKey, error
 		keys = []core.APIKey{}
 	}
 	return keys, nil
+}
+
+// TouchKeys sets each key's last_used_at to the later of the stored time and the given one, in one statement. An
+// id no key has is skipped. GREATEST ignores a NULL, so a key's first use sets it. The ids go in sorted, so two
+// processes that write the same keys at once on the same plan lock their rows in one order. The plan can differ
+// with the number of ids, so a deadlock is rare, not impossible: Postgres then fails one of the writes, which the
+// caller logs and drops like any failed write.
+func (s *PG) TouchKeys(ctx context.Context, used map[string]time.Time) error {
+	if len(used) == 0 {
+		return nil
+	}
+	ids := slices.Sorted(maps.Keys(used))
+	ats := make([]time.Time, len(ids))
+	for i, id := range ids {
+		ats[i] = used[id]
+	}
+	_, err := s.pool.Exec(ctx, `UPDATE api_keys AS k SET last_used_at = GREATEST(k.last_used_at, u.at)
+		FROM unnest($1::text[], $2::timestamptz[]) AS u(id, at) WHERE k.id = u.id`, ids, ats)
+	return err
 }
 
 // RevokeKey revokes a key and writes its change row. A key already revoked is returned as it is, with no change.

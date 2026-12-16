@@ -248,6 +248,9 @@ type Store interface {
 	// in the map. The API's key check calls it with every key its waiting requests send.
 	FindKeys(ctx context.Context, sha256Hexes []string) (map[string]APIKey, error)
 	ListKeys(ctx context.Context, project string) ([]APIKey, error)
+	// TouchKeys sets each key's last_used_at to the later of the stored time and the given one, by key id, in one
+	// statement. An id no key has is skipped.
+	TouchKeys(ctx context.Context, used map[string]time.Time) error
 	// RevokeKey sets the key's RevokedAt and returns the revoked key. A key
 	// already revoked is returned as it is, with a nil Change; nothing is written.
 	// Revoking the project's last live admin key is an error wrapping ErrConflict

@@ -1,0 +1,12 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* Operations > Prompts > Variables. Every rule sits under .pv, the screen's root, so nothing reaches another
+   screen; the layout comes from .pr, the prompt screens' root. */
+.pv .pv-card{overflow:hidden}
+.pv .pv-differs{text-decoration:underline dotted;text-underline-offset:3px;cursor:help}
+
+/* the prompts bobr refuses calls to, above the table */
+.pv .pv-errs{padding:10px 14px;border-radius:8px;background:var(--amber-bg);color:var(--amber);font-size:13px;line-height:1.5}
+.pv .pv-errs p{margin:0}
+.pv .pv-errs ul{margin:4px 0 0;padding-left:18px}

@@ -166,6 +166,7 @@ func (a *API) authenticate(w http.ResponseWriter, r *http.Request, f ErrorFormat
 		writeError(w, f, http.StatusUnauthorized, "unauthorized", "invalid API key")
 		return core.Principal{}, false
 	}
+	a.keyUse.note(k.ID, a.p.Clock.Now()) // in memory; KeyUseJob writes it
 	return core.Principal{Project: k.Project, Name: k.Name, Kind: "key", Role: k.Role, Tenant: k.Tenant, Grants: k.Grants}, true
 }
 
