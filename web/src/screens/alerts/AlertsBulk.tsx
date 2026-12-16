@@ -66,6 +66,10 @@ function EditDrawer({ picked, onClose, onApplied }: ActionProps<AlertStatus>): R
   const tomorrow = dayOf(new Date(now.getTime() + DAY));
   const project = (settings.data ?? []).find((o) => o.name === 'project')?.spec as { observability?: { channels?: Record<string, unknown> } } | undefined;
   const channels = Object.keys(project?.observability?.channels ?? {}).sort();
+  // While the settings are read the field waits; it says there are none only once they are read.
+  const channelHint = settings.data === undefined
+    ? settings.error ? 'Could not read the channels. Close this and open it again.' : undefined
+    : channels.length ? undefined : 'No channels yet. An admin adds them under Settings > Notifications > Channels.';
   const used = [...new Set(picked.flatMap((a) => a.spec.notify ?? []))].sort();
   const edit: AlertEdit = {
     ...(add ? { add } : {}),
@@ -91,7 +95,7 @@ function EditDrawer({ picked, onClose, onApplied }: ActionProps<AlertStatus>): R
     <BulkDrawer title="Edit" noun={n} problem={problem} send={sendWrites(writes, `Edit ${n}`)} onClose={onClose}
       onApplied={(res) => onApplied(res, `Edited ${howMany(res.changes.length, 'alert')}.`)}>
       <p className="al-bulk-hint">Each field is left as it is until you change it.</p>
-      <Field label="Add a channel" hint={channels.length ? undefined : 'No channels yet. An admin adds them under Settings > Notifications > Channels.'}>
+      <Field label="Add a channel" hint={channelHint}>
         <Select value={add} onChange={setAdd} disabled={!channels.length}
           options={[{ value: '', label: LEAVE }, ...channels.map((c) => ({ value: c, label: c }))]} />
       </Field>

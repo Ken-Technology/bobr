@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { api, type ApiRequest } from '../../api/client';
 import type { ApiObject } from '../../api/types';
 import { changeSetFixtures } from '../../fixtures/changeSets';
@@ -122,6 +122,36 @@ describe('alerts bulk', () => {
     await user.type(box, 'support-errors');
     await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
     expect((await within(drawer).findByRole('alert')).textContent).toContain('alert support-errors already exists');
+  });
+
+  it('says there are no channels only once the settings are read', async () => {
+    const answer = (reply: FixtureRoute['reply']) => {
+      const { user } = renderWithApp({ hash: '#/alerts', routes: [{ method: 'GET', path: '/admin/v1/objects/settings', reply }, ...changeSetFixtures, ...fixtures] });
+      return user;
+    };
+    const drawerOf = async (user: ReturnType<typeof answer>) => {
+      await tick(user, 'shop-latency');
+      await user.click(within(bar()).getByRole('button', { name: 'Edit' }));
+      return screen.getByRole('dialog', { name: 'Edit · 1 alert' });
+    };
+
+    // Still reading: no hint yet.
+    let user = answer(() => new Promise(() => {}));
+    let drawer = await drawerOf(user);
+    expect(within(drawer).queryByText(/No channels yet/)).toBeNull();
+    cleanup();
+
+    // Read, and none.
+    user = answer(() => ({ body: [{ project: 'demo', kind: 'settings', name: 'project', version: 1, updated_at: '2026-12-01T10:00:00Z', updated_by: 'ana@example.com', spec: {} }] }));
+    drawer = await drawerOf(user);
+    expect(await within(drawer).findByText(/No channels yet/)).toBeTruthy();
+    cleanup();
+
+    // Not read: says so.
+    user = answer(() => ({ status: 500, body: { error: { code: 'internal', message: 'the database is down' } } }));
+    drawer = await drawerOf(user);
+    expect(await within(drawer).findByText(/Could not read the channels/)).toBeTruthy();
+    expect(within(drawer).queryByText(/No channels yet/)).toBeNull();
   });
 
   it('adds a channel and sets the severity on two alerts, as one change set', async () => {
