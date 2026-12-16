@@ -32,6 +32,22 @@ describe('demo: changing the vendors of models in a change set', () => {
     expect(JSON.stringify((await large()).spec)).not.toContain('fake-b');
   });
 
+  it('still writes a model whose route keeps every vendor an operation orders', async () => {
+    setTransport(fixtureTransport([...changeSetFixtures, ...fixtures]));
+    const o = await large();
+    const spec = { ...specOf<ModelSpec>(o), price: { input: 4, output: 16 } };
+    const res = await api.send<BulkResult>('POST', '/admin/v1/change-sets', { writes: [{ kind: 'model', name: 'large-1', spec, expected_version: o.version }] });
+    expect(res.changes.map((c) => c.name)).toEqual(['large-1']);
+  });
+
+  it('still refuses to delete a model an operation uses with the 409 it gave before', async () => {
+    setTransport(fixtureTransport([...changeSetFixtures, ...fixtures]));
+    const err = await api.send('POST', '/admin/v1/change-sets', { writes: [{ kind: 'model', name: 'large-1', delete: true }] }, { dryRun: true })
+      .catch((e: unknown) => e);
+    expect(err).toMatchObject({ status: 409, code: 'conflict' });
+    expect((err as Error).message).toMatch(/^model large-1 is still used by .*operation agents\.plan/);
+  });
+
   it('takes out a vendor an operation orders when the same set drops the order', async () => {
     setTransport(fixtureTransport([...changeSetFixtures, ...fixtures]));
     const op = (await api.get<ApiObject[]>('/admin/v1/objects/operation')).find((o) => o.name === 'agents.plan')!;

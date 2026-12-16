@@ -109,6 +109,26 @@ describe('models: change vendors and set limits', () => {
     expect((await banner(/^Removed/)).textContent).toContain('Removed fake-b from 2 models. One entry in history.');
   });
 
+  it("shows the server's refusal in its own words, and stays on the form", async () => {
+    const message = 'operation agents.plan: vendors names fake-c, which is not in the route of model large-1';
+    const posts: ApiRequest[] = [];
+    const refusing = routes([]).map((r) => (r.method !== 'POST' ? r : {
+      ...r, reply: (req: ApiRequest) => {
+        posts.push(req);
+        return { status: 400, body: { error: { code: 'invalid', message } } };
+      },
+    }));
+    const { user } = renderWithApp({ routes: refusing, hash: '#/models' });
+    const dialog = await open(user, 'Change vendors', 'large-1');
+    await user.click(within(dialog).getByRole('radio', { name: 'Remove a vendor' }));
+    await user.selectOptions(within(dialog).getByRole('combobox', { name: 'Vendor to remove' }), 'fake-c');
+    await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
+    expect((await within(dialog).findByRole('alert')).textContent).toBe(message);
+    expect(posts.map((p) => p.query.get('dry_run'))).toEqual(['true']);
+    expect(within(dialog).queryByRole('list', { name: 'What changes' })).toBeNull();
+    expect(within(dialog).getByRole('button', { name: 'Review changes' })).toBeTruthy();
+  });
+
   it('holds the review when a model would have no vendor left for calls', async () => {
     const { user } = renderWithApp({ routes: routes([]), hash: '#/models' });
     const dialog = await open(user, 'Change vendors', 'embed-1', 'large-1');

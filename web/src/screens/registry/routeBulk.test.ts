@@ -50,6 +50,11 @@ describe('route edits for many models', () => {
     expect(withVendorMoved(BATCHY, 'fake-c', 'first')).toBe(BATCHY);
   });
 
+  it('moves a tier that holds nothing but the entry whole, its pool with it', () => {
+    const pooled: ModelSpec = { types: ['chat'], route: [{ vendors: [A, B] }, { vendors: [C], pool: { initial: 4 } }] };
+    expect(withVendorMoved(pooled, 'fake-c', 'first')).toEqual({ types: ['chat'], route: [{ vendors: [C], pool: { initial: 4 } }, { vendors: [A, B] }] });
+  });
+
   it('leaves a vendor that live calls already try alone at that end, whatever batch entries share its tier', () => {
     const solo: ModelSpec = { types: ['chat'], route: [{ vendors: [A] }, { vendors: [B, C_BATCH] }] };
     expect(withVendorMoved(solo, 'fake-b', 'last')).toBe(solo);
