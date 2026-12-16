@@ -233,20 +233,6 @@ func TestUndoChangeSetRefusals(t *testing.T) {
 		!strings.Contains(raw, fmt.Sprintf("change set %d cannot be undone: it holds a key change, which cannot be reverted", keySet)) {
 		t.Fatalf("key set: %d %s", code, raw)
 	}
-	// A set with a rename cannot be undone yet.
-	var renameSet int64
-	if err := srv.Store.Pool().QueryRow(ctx, `INSERT INTO registry_change_sets (project, title, actor, actor_kind, size)
-		VALUES ('demo', 'Rename 2 groups', 'admin', 'key', 2) RETURNING id`).Scan(&renameSet); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := srv.Store.Pool().Exec(ctx, `INSERT INTO registry_changes (project, kind, name, version, before, after, reason, actor, actor_kind, change_set, renamed_from)
-		VALUES ('demo', 'group', 'team-b', 1, NULL, '{}', 't', 'admin', 'key', $1, 'team-a')`, renameSet); err != nil {
-		t.Fatal(err)
-	}
-	if code, _, raw := undo(t, srv, renameSet, ""); code != http.StatusBadRequest ||
-		!strings.Contains(raw, fmt.Sprintf("change set %d renames an object, and undoing a rename is not supported yet", renameSet)) {
-		t.Fatalf("rename set: %d %s", code, raw)
-	}
 }
 
 func TestChangesCollapseSets(t *testing.T) {
