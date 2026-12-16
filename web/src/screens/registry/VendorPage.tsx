@@ -3,8 +3,8 @@
 
 // A vendor's page, #/vendors/<name>: how bobr connects to it, its limits and load across the models that route
 // to it, the models it lists, how its prices are set and what bobr does when it changes one, and its history.
-// Limits are set on each model's route; this page only shows them. An admin releases a billing hold here. A key's
-// value is never shown, only the secret it comes from.
+// Limits are set on each model's route; this page only shows them, with a note on what each column is. An admin
+// releases a billing hold here. A key's value is never shown, only the secret it comes from.
 import { type ReactNode, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import type { ApiObject, ModelSpec, RouteVendor, VendorSpec } from '../../api/types';
@@ -22,7 +22,7 @@ import { SetApplied } from '../../ui/SetApplied';
 import { WhereUsed } from '../../ui/WhereUsed';
 import { type CapacityMember, isNotBuilt, type VendorHold } from '../capacity/capacity';
 import { Changes } from './Changes';
-import { CircuitText, HoldList, LoadMeter, tierName, useCapacity } from './Load';
+import { CircuitText, HoldList, last429Text, LOAD_NOTE, LoadMeter, rateLimitText, tierName, useCapacity } from './Load';
 import { byName, editRole, headerProblem, type Registry, specOf, syncRoute } from './registry';
 import { limitsText } from '../../ui/RouteView';
 import { UnreadUseProp, useUsage } from './usage';
@@ -181,9 +181,10 @@ function LimitsAndLoad({ r, name }: { r: Registry; name: string }) {
   );
   const columns: Column<LoadRow>[] = [
     { key: 'model', header: 'Model', cell: (e) => modelLink(e.model) },
-    { key: 'id', header: 'Vendor id', mono: true, cell: (e) => e.v.vendor_model },
+    // A vendor id is a name: it keeps to one line (ld-nw) while the limits, rates and times wrap.
+    { key: 'id', header: 'Vendor id', mono: true, cell: (e) => <span className="ld-nw">{e.v.vendor_model}</span> },
     { key: 'place', header: 'Place', cell: (e) => <span className="ld-nw">{tierName(e.tier)}</span> },
-    { key: 'limits', header: 'Limits', cell: (e) => limitsText(e.v.limits) },
+    { key: 'limits', header: 'Route limits', cell: (e) => limitsText(e.v.limits) },
     {
       key: 'load', header: 'Load now',
       cell: (e) => {
@@ -191,7 +192,8 @@ function LimitsAndLoad({ r, name }: { r: Registry; name: string }) {
         return e.c ? <span className="ld-load">{load}<CircuitText c={e.c} now={now} /></span> : load;
       },
     },
-    { key: '429', header: 'Last 429', cell: (e) => (!e.m ? '' : e.m.last_rate_limit_at ? ago(e.m.last_rate_limit_at, now) : 'None in the last hour') },
+    { key: 'rates', header: 'Limit a minute', hidePhone: true, cell: (e) => (e.m ? rateLimitText(e.m) : '') },
+    { key: '429', header: 'Last 429', cell: (e) => (e.m ? last429Text(e.m, now) : '') },
   ];
   const holds = cap.data?.holds ?? [];
   return (
@@ -208,7 +210,7 @@ function LimitsAndLoad({ r, name }: { r: Registry; name: string }) {
           <HoldList holds={holds} now={now} action={admin ? (h) => <Button size="xs" onClick={() => setReleasing(h)}>Release hold</Button> : undefined} />
         </div>
       )}
-      <p className="ld-note">Limits are set on each model's route.</p>
+      <p className="ld-note">{LOAD_NOTE}</p>
       {releasing && <ReleaseDialog hold={releasing} onClose={() => setReleasing(null)} onDone={cap.reload} />}
     </Card>
   );

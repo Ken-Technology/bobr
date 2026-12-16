@@ -21,7 +21,8 @@ export interface Section {
   icon: IconName;
   bar?: boolean; // also on the phone's bottom bar; at most four sections set it
   tabs: Tab[]; // in order; the sidebar link opens the first one the person sees
-  useCount?: () => number | undefined; // a number on the sidebar link, such as unread items; a hook
+  // a number on the sidebar link and the More sheet's row (with a dot on More), such as unread items; a hook
+  useCount?: () => number | undefined;
 }
 
 export const SECTIONS: Section[] = [
@@ -79,8 +80,8 @@ export const SETTINGS: Section = {
   key: 'settings', label: 'Settings', icon: 'settings',
   tabs: [
     { path: 'settings', label: 'Project' },
-    { path: 'access', label: 'Access' },
     { path: 'upstream', label: 'Upstream changes' },
+    { path: 'access', label: 'Access' },
     { path: 'alerts', label: 'Notifications' },
     { path: 'observability', label: 'Integrations' },
     { path: 'export', label: 'Export' },

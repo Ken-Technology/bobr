@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Live load: what the gateway sees of each vendor's model now (GET /admin/v1/capacity, read again
-// every 30 seconds), drawn next to the limits a model's route sets, with the circuits open now. Limits
-// are edited in the route; this only shows them.
+// every 30 seconds), drawn next to the limits a model's route sets, with the circuits open now and a note on
+// what each column is. Limits are edited in the route; this only shows them.
 import { type ReactNode, useEffect, useRef } from 'react';
 import { ApiError } from '../../api/client';
 import type { ModelSpec, RouteVendor } from '../../api/types';
@@ -14,7 +14,7 @@ import { href } from '../../shell/route';
 import { type Column, DataTable } from '../../ui/DataTable';
 import { Button, Status } from '../../ui/kit';
 import {
-  barScale, type CapacityList, type CapacityMember, holdLeft, holdOf, isNotBuilt, keyText, learned, rateText, type VendorHold,
+  barScale, type CapacityList, type CapacityMember, holdLeft, holdOf, isNotBuilt, learned, rateText, type VendorHold,
 } from '../capacity/capacity';
 import './load.css';
 import { syncRoute } from './registry';
@@ -96,9 +96,34 @@ export function CircuitText({ c, now }: { c?: OpenCircuit; now: Date }) {
 }
 
 // ratesOf is a member's requests and tokens a minute, "600 rpm, 90,000 tpm", the ones it knows.
-function ratesOf(m: CapacityMember): string {
+function ratesOf(m: Pick<CapacityMember, 'rpm' | 'tpm'>): string {
   return [m.rpm > 0 && rateText(m.rpm, 'rpm'), m.tpm > 0 && rateText(m.tpm, 'tpm')].filter(Boolean).join(', ');
 }
+
+// rateLimitText is the requests and tokens a minute bobr holds a member to, and where that number came from:
+// "500 rpm, 200,000 tpm, from the vendor's headers" when the vendor's headers stated it in the last 10 minutes,
+// else ", set on the route". Empty when bobr holds the member to neither.
+export function rateLimitText(m: Pick<CapacityMember, 'rpm' | 'tpm' | 'limits_source'>): string {
+  const rates = ratesOf(m);
+  if (!rates) return '';
+  return `${rates}, ${m.limits_source === 'vendor_header' ? "from the vendor's headers" : 'set on the route'}`;
+}
+
+// last429Text is when the vendor last answered 429 as a rate limit, then how many times in the last hour:
+// "38 min ago, 1 in the last hour". The time has no bound and a restarted process forgets it, so with no time it
+// is the count alone, or "None recorded".
+export function last429Text(m: Pick<CapacityMember, 'last_rate_limit_at' | 'rate_limits_last_hour'>, now: Date): string {
+  const n = m.rate_limits_last_hour;
+  const hour = n > 0 ? `${count(n)} in the last hour` : '';
+  if (!m.last_rate_limit_at) return hour || 'None recorded';
+  return [ago(m.last_rate_limit_at, now), hour].filter(Boolean).join(', ');
+}
+
+// LOAD_NOTE says what the columns of the model page's Load now table and the vendor page's Limits and load
+// table are.
+export const LOAD_NOTE =
+  "Route limits are set on each model's route. Load now is the calls in flight against how many at once bobr has learned " +
+  'the vendor takes. Limit a minute is the requests and tokens a minute bobr holds the vendor to, and where that number came from.';
 
 interface Row { tier: number; v: RouteVendor; m?: CapacityMember; hold?: VendorHold; c?: OpenCircuit }
 
@@ -132,7 +157,7 @@ export function RouteLoad({ model, spec }: { model: string; spec: ModelSpec }) {
   const columns: Column<Row>[] = [
     { key: 'vendor', header: 'Vendor', mono: true, cell: (r) => <a href={href('vendors', r.v.vendor)}>{r.v.vendor}</a> },
     { key: 'place', header: 'Place', cell: (r) => <span className="ld-nw">{tierName(r.tier)}</span> },
-    { key: 'limits', header: 'Limits', cell: (r) => limitsText(r.v.limits) },
+    { key: 'limits', header: 'Route limits', cell: (r) => limitsText(r.v.limits) },
     {
       key: 'load', header: 'Load now',
       cell: (r) => {
@@ -140,28 +165,44 @@ export function RouteLoad({ model, spec }: { model: string; spec: ModelSpec }) {
         return r.c ? <span className="ld-load">{load}<CircuitText c={r.c} now={now} /></span> : load;
       },
     },
-    { key: 'rates', header: 'A minute', hidePhone: true, cell: (r) => (r.m ? ratesOf(r.m) : '') },
-    { key: '429', header: 'Last 429', cell: (r) => (!r.m ? '' : r.m.last_rate_limit_at ? ago(r.m.last_rate_limit_at, now) : 'None in the last hour') },
+    { key: 'rates', header: 'Limit a minute', hidePhone: true, cell: (r) => (r.m ? rateLimitText(r.m) : '') },
+    { key: '429', header: 'Last 429', cell: (r) => (r.m ? last429Text(r.m, now) : '') },
     { key: 'hold', header: 'Hold', cell: (r) => (r.hold ? <HoldText hold={r.hold} now={now} /> : '') },
   ];
   return (
-    <div className="ld">
-      {failed}
-      <DataTable label="Load now" rows={rows} columns={columns} rowKey={(r) => `${r.tier}/${r.v.vendor}/${r.v.vendor_model}`} />
-    </div>
+    <>
+      <div className="ld">
+        {failed}
+        <DataTable label="Load now" rows={rows} columns={columns} rowKey={(r) => `${r.tier}/${r.v.vendor}/${r.v.vendor_model}`} />
+      </div>
+      <p className="ld-note">{LOAD_NOTE}</p>
+    </>
   );
 }
 
-// HoldList is a vendor's holds, one line each: the key, why and since when, the time left, and the caller's
-// action for it.
+// holdFor is how long a hold has left, as its sentence says it: "for 8 more minutes", "for 1 more minute", or
+// "for less than a minute more", also when held_until is not a time. Whole minutes rounded up, as holdLeft.
+export function holdFor(h: Pick<VendorHold, 'held_until'>, now: Date): string {
+  const ms = Date.parse(h.held_until) - now.getTime();
+  if (!(ms >= 60_000)) return 'for less than a minute more';
+  const n = Math.ceil(ms / 60_000);
+  return n === 1 ? 'for 1 more minute' : `for ${count(n)} more minutes`;
+}
+
+// HoldList is a vendor's holds, one sentence each: which key bobr skips, for how long and why, then the caller's
+// action for it. "Tenant key tk_... is skipped for 4 more minutes: fake-a said its account has no money 6 min
+// ago." billing is the only reason the server writes; another reads as bobr's own.
 export function HoldList({ holds, now, action }: { holds: VendorHold[]; now: Date; action?: (h: VendorHold) => ReactNode }) {
   return (
     <ul className="ld-holds" aria-label="Holds">
       {holds.map((h) => (
         <li key={`${h.project}/${h.vendor}/${h.key_id}`}>
-          <span className={h.key_id ? 'mono' : undefined}>{keyText(h)}</span>
-          <span className="muted">{h.reason}, since {ago(h.set_at, now)}</span>
-          <Status tone="fail">{holdLeft(h, now)}</Status>
+          <span>
+            {h.key_id ? <>Tenant key <span className="mono">{h.key_id}</span></> : 'The operator key'} is skipped {holdFor(h, now)}:{' '}
+            {h.reason === 'billing'
+              ? <><span className="mono">{h.vendor}</span> said its account has no money {ago(h.set_at, now)}.</>
+              : <>bobr held it ({h.reason}) {ago(h.set_at, now)}.</>}
+          </span>
           {action?.(h)}
         </li>
       ))}

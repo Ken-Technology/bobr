@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '../../api/client';
-import { changeText, identityHref, notBuilt, priceCell, statusTone, subjectText } from './catalog';
+import { changeText, fromWord, identityHref, notBuilt, priceCell, statusTone, statusWord, subjectText } from './catalog';
 
 describe('subjectText', () => {
   it('reads a model, an offer and anything else', () => {
@@ -75,5 +75,13 @@ describe('statusTone', () => {
     expect(statusTone('ga')).toBe('ok');
     expect(statusTone('preview')).toBe('warn');
     expect(statusTone('')).toBe('none');
+  });
+});
+
+describe('statusWord and fromWord', () => {
+  it('says a status and who wrote or linked a row in words, anything else as given', () => {
+    expect(['ga', 'preview', 'deprecated', 'retired', 'beta'].map(statusWord)).toEqual(['Available', 'Preview', 'Deprecated', 'Retired', 'beta']);
+    expect(['file', 'modelsdev', 'seed', 'litellm', 'openrouter', 'person', 'vendor', 'other'].map(fromWord)).toEqual(
+      ['A catalog file', 'models.dev', 'Built-in snapshot', 'LiteLLM', 'OpenRouter', 'A person', "The vendor's list", 'other']);
   });
 });

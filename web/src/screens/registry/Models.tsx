@@ -72,6 +72,8 @@ const COLUMNS: Column<ApiObject>[] = [
 export function ModelList({ r, query }: { r: Registry; query: URLSearchParams }) {
   const session = useSession();
   const canEdit = can(session, editRole('model'));
+  // A model is added from its catalog page (Add to project), so the list links there.
+  const toCatalog = (text: string, className: string) => <a className={className} href={href('catalog')}>{text}</a>;
   const states = useUpstreamStates();
   const columns = useMemo<Column<ApiObject>[]>(
     // A model the upstream pass has no state for (or a read that failed) shows the empty cell.
@@ -91,8 +93,13 @@ export function ModelList({ r, query }: { r: Registry; query: URLSearchParams })
   let body;
   if (r.error) body = <ErrorState error={r.error} onRetry={r.reload} />;
   else if (r.loading) body = null;
-  else if (!r.models.length) body = <EmptyState title="No models yet." />;
-  else {
+  else if (!r.models.length) {
+    body = (
+      <EmptyState title="No models yet." action={canEdit ? toCatalog('Add one from the Catalog', 'link') : undefined}>
+        {canEdit ? 'Open a model in the Catalog and pick Add to project.' : undefined}
+      </EmptyState>
+    );
+  } else {
     const chip = (type: string | undefined, label: string, n: number) => (
       <a key={label} className="mb-chip" aria-current={filters.type === type ? 'true' : undefined}
         href={filterHref('models', { ...filters, type: type ?? '', q })}>
@@ -124,7 +131,7 @@ export function ModelList({ r, query }: { r: Registry; query: URLSearchParams })
   }
   return (
     <>
-      <SectionHeader tab="models" />
+      <SectionHeader tab="models" actions={canEdit ? toCatalog('Add from the Catalog', 'btn out sm') : undefined} />
       {body}
       {bulk.drawer}
     </>
