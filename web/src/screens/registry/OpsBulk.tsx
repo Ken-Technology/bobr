@@ -12,6 +12,7 @@ import { BulkDrawer } from '../../ui/BulkDrawer';
 import { ChangeLine } from '../../ui/ChangeLine';
 import { Select } from '../../ui/form';
 import { Field } from '../../ui/kit';
+import { ChangeModelDrawer, SetThinkingDrawer } from './OpsModelBulk';
 import type { OpView, Registry } from './registry';
 
 // UNSORTED is the group of an operation with no group: it needs no group object and gives no settings.
@@ -25,6 +26,8 @@ export function namesText(names: string[], max = 3): string {
 
 export function opsActions(r: Registry): ListAction<OpView>[] {
   return [
+    { key: 'model', label: 'Change model', Drawer: (p) => <ChangeModelDrawer {...p} r={r} /> },
+    { key: 'thinking', label: 'Set thinking', Drawer: SetThinkingDrawer },
     { key: 'move', label: 'Move to group', Drawer: (p) => <MoveDrawer {...p} r={r} /> },
     { key: 'delete', label: 'Delete', icon: 'trash', danger: true, Drawer: DeleteDrawer },
   ];

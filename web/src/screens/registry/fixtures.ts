@@ -5,12 +5,15 @@
 // loaded. Only fixtures mode imports this file; the production bundle leaves it out.
 import type { ApiRequest } from '../../api/client';
 import type { components } from '../../api/schema';
-import type { ApiObject, Change, ChangeList, ChangeSet, NoChange, ObjectKind, ReferenceList, WriteResult } from '../../api/types';
-import { registerSetGuard, registerSetKind, sets, type SetWriteMeta } from '../../fixtures/changeSets';
+import type {
+  ApiObject, Change, ChangeList, ChangeSet, GroupSpec, ModelSpec, NoChange, ObjectKind, OperationSpec, ReferenceList, SettingsSpec, WriteResult,
+} from '../../api/types';
+import { registerSetCheck, registerSetGuard, registerSetKind, sets, type SetWriteMeta } from '../../fixtures/changeSets';
 import { type FixtureObjects, findReferences } from '../../fixtures/references';
 import type { FixtureRoute } from '../../fixtures/transport';
 import type { BulkResult } from '../../lib/changeSets';
 import { NAME } from '../../lib/objects';
+import { nearestLevel } from '../../lib/thinking';
 import { storedBudgets } from '../budgets/fixtures';
 import { listingsAt, OFFERS } from '../catalog/fixtures';
 import { suiteObjects } from '../evals/fixtures.data';
@@ -440,6 +443,30 @@ registerSetGuard((plan) => {
   }
   return used.length ? { status: 409, code: 'conflict', message: used.sort().join('; ') } : undefined;
 });
+
+// As the server does on a dry run, the demo warns about each changed operation whose model lacks the thinking level
+// it runs with: "operation lead.fit asks for thinking low, but model mid-1 has no thinking control: no level is
+// sent". (The server refuses an own level the operation's own model lacks; the bulk drawers never send one.) A
+// family name as a model is not in the store as a model, so the check skips it: the demo's operations name models.
+const joined = (xs: readonly string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
+registerSetCheck((planned) => planned.flatMap((c) => {
+  if (c.kind !== 'operation' || !c.after) return [];
+  const op = c.after as unknown as OperationSpec;
+  const unsorted = op.group === 'unsorted';
+  const group = unsorted ? undefined : (store.get(keyOf('group', op.group))?.spec as GroupSpec | undefined)?.settings;
+  const project = (store.get(keyOf('settings', 'project'))?.spec as SettingsSpec | undefined)?.defaults;
+  const model = op.settings?.model ?? (unsorted ? undefined : group?.model ?? project?.model);
+  const level = op.settings?.thinking ?? group?.thinking ?? project?.thinking;
+  const spec = model ? (store.get(keyOf('model', model))?.spec as ModelSpec | undefined) : undefined;
+  if (!level || !spec) return [];
+  const levels: readonly string[] = spec.capabilities?.thinking_levels ?? [];
+  if (levels.includes(level)) return [];
+  const sent = nearestLevel(levels, level);
+  const message = sent
+    ? `operation ${c.name} asks for thinking ${level}, but model ${model} has only ${joined(levels)}: it is sent ${sent}`
+    : `operation ${c.name} asks for thinking ${level}, but model ${model} has no thinking control: no level is sent`;
+  return [{ name: 'thinking_level', ok: false, advisory: true, message }];
+}));
 
 // EXPERIMENT_OPERATIONS are the experiments the experiments fixtures hold, by the operation each runs on,
 // drafts or running: the server refuses to delete an operation one of them names.
