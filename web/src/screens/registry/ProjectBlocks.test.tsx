@@ -185,6 +185,23 @@ describe('project settings blocks', () => {
     expect(lastSpec(writes)).toEqual(STORED);
   });
 
+  it('takes 36,500 days for both eval output settings, and refuses 40,000 imported days before any request', async () => {
+    const { routes, writes } = serve();
+    const { user } = renderWithApp({ routes, hash: '#/settings' });
+    const drawer = await open(user);
+    const tests = section(drawer, 'Tests and evals');
+    const imported = num(tests, 'Keep imported eval outputs for');
+    await type(user, imported, '40000');
+    await user.click(button(drawer, 'Review changes'));
+    expect(footerAlert(drawer)).toBe('Keep imported eval outputs for: enter a whole number, 0 to 36,500 days, or leave it empty for the default.');
+    expect(document.activeElement).toBe(imported);
+    expect(writes).toHaveLength(0);
+    await type(user, imported, '36500');
+    await type(user, num(tests, 'Keep eval outputs for'), '36500');
+    expectWords(await review(user, drawer));
+    expect(lastSpec(writes)).toEqual({ ...STORED, tests: { imported_output_days: 36_500, output_days: 36_500 } });
+  });
+
   it('opens a stored 0 the form would not offer, as for batch results, prompt shapes and Report every, unmarked, and keeps it', async () => {
     // The server reads 0 as the default for each: a spec set from the CLI may hold it.
     const { routes, writes } = serve({ ...STORED, ab: { report_every_seconds: 0 }, batch: { results_days: 0 }, cache_fingerprint_days: 0 });
@@ -202,6 +219,16 @@ describe('project settings blocks', () => {
     await type(user, num(section(drawer, 'Batch jobs'), 'Jobs at once'), '20');
     await review(user, drawer);
     expect(lastSpec(writes)).toEqual({ ...STORED, ab: { report_every_seconds: 0 }, batch: { results_days: 0, max_running_jobs: 20 }, cache_fingerprint_days: 0 });
+  });
+
+  it('keeps the catalog upstream rules, which no field here draws, when the probe changes', async () => {
+    const upstream = { price: 'auto', new_model: 'ignore' };
+    const { routes, writes } = serve({ ...STORED, catalog: { upstream } });
+    const { user } = renderWithApp({ routes, hash: '#/settings' });
+    const drawer = await open(user);
+    await user.click(within(section(drawer, 'Model catalog')).getByRole('switch', { name: 'Send a probe call before a move' }));
+    expectWords(await review(user, drawer));
+    expect(lastSpec(writes)).toEqual({ ...STORED, catalog: { upstream, probe: false } });
   });
 
   it('refuses batch results kept 31 days, and writes 2.5 GiB as bytes', async () => {
