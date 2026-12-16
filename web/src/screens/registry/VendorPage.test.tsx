@@ -11,6 +11,7 @@ import { fixtures as catalog } from '../catalog/fixtures';
 import { vendorModelRoutes } from '../inbox/fixtures';
 import { fixtures as spend } from '../spend/fixtures';
 import { fixtures as registry } from './fixtures';
+import { LOAD_NOTE } from './Load';
 import { addable, type Listed, statusText } from './VendorListings';
 
 const all = [...vendorModelRoutes(), ...registry, ...capacity, ...catalog, ...spend];
@@ -94,15 +95,26 @@ describe('vendor page', () => {
   it('shows the limits each route sets next to the load, across models', async () => {
     await renderSettled({ routes: all, hash: '#/vendors/fake-a' });
     const rows = rowsOf('Limits and load');
+    expect(within(screen.getByRole('table', { name: 'Limits and load' })).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(
+      ['Model', 'Vendor id', 'Place', 'Route limits', 'Load now', 'Limit a minute', 'Last 429']);
+    // A phone leaves Limit a minute out, as the model page does.
+    expect(within(screen.getByRole('table', { name: 'Limits and load' })).getAllByRole('columnheader')
+      .filter((h) => h.classList.contains('hide-phone')).map((h) => h.textContent)).toEqual(['Limit a minute']);
+    // With Limit a minute beside it, a vendor id such as fake-a/embed-1 broke at its hyphen: it keeps to one line.
+    const ids = within(screen.getByRole('table', { name: 'Limits and load' })).getAllByText(/^fake-a\//);
+    expect(ids.map((s) => s.textContent)).toEqual(['fake-a/embed-1', 'fake-a/large-1', 'fake-a/mid-1', 'fake-a/small-1', 'fake-a/small-2']);
+    expect(ids.every((s) => s.classList.contains('ld-nw') && s.closest('.ld') !== null)).toBe(true);
+    expect(rows.find((r) => r.startsWith('large-1'))).toMatch(/500 rpm, 200,000 tpm, from the vendor's headers.*None recorded/);
     expect(rows.map((r) => r.split('Vendor id')[0])).toEqual(['embed-1', 'large-1', 'mid-1', 'small-1', 'small-2']);
     expect(rows.find((r) => r.startsWith('large-1'))).toMatch(/fake-a\/large-1.*First choice.*No limits.*9 of 24 learned/);
     expect(rows.find((r) => r.startsWith('small-1'))).toMatch(/Fallback 1/);
-    expect(rows.find((r) => r.startsWith('small-2'))).toMatch(/3 of 3\.6 learned.*2 min ago/);
+    expect(rows.find((r) => r.startsWith('small-2'))).toMatch(/3 of 3\.6 learned.*2 min ago, 4 in the last hour/);
     expect(rows.find((r) => r.startsWith('embed-1'))).toContain('Not measured');
     const table = screen.getByRole('table', { name: 'Limits and load' });
     expect(within(table).getByRole('link', { name: 'large-1' }).getAttribute('href')).toBe('#/models/large-1');
-    expect(within(card('Limits and load')).getByRole('list', { name: 'Holds' }).textContent).toContain('4 min left');
-    expect(within(card('Limits and load')).getByText('Limits are set on each model\'s route.')).toBeTruthy();
+    expect(within(card('Limits and load')).getByRole('list', { name: 'Holds' }).textContent)
+      .toContain(`Tenant key ${TENANT_B_KEY} is skipped for 4 more minutes: fake-a said its account has no money 6 min ago.`);
+    expect(within(card('Limits and load')).getByText(LOAD_NOTE)).toBeTruthy();
   });
 
   it('asks for this vendor\'s load only', async () => {

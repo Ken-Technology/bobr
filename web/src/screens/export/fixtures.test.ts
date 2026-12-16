@@ -4,6 +4,9 @@
 import { describe, expect, it } from 'vitest';
 import type { ApiRequest } from '../../api/client';
 import { fixtureTransport } from '../../fixtures/transport';
+import { storedBudgets } from '../budgets/fixtures';
+import { suiteObjects } from '../evals/fixtures.data';
+import { judgeObjects, rubricObjects } from '../judges/fixtures.data';
 import { fixtures as registry } from '../registry/fixtures';
 import { fixtures, registryYAML, yamlOf } from './fixtures';
 
@@ -15,12 +18,29 @@ describe('the demo export', () => {
     const res = await read('application/json');
     expect(res.status).toBe(200);
     const docs = JSON.parse(res.body) as { kind: string; name: string }[];
-    expect([...new Set(docs.map((d) => d.kind))]).toEqual(['settings', 'vendor', 'model', 'group', 'operation', 'override', 'rate_limit']);
+    expect([...new Set(docs.map((d) => d.kind))]).toEqual(
+      ['settings', 'vendor', 'model', 'prompt', 'prompt_labels', 'group', 'operation', 'override', 'rubric', 'judge', 'suite', 'budget', 'rate_limit']);
     // Each kind holds what the registry pages list, by name.
     for (const kind of ['settings', 'vendor', 'model', 'group', 'operation', 'override', 'rate_limit']) {
       const listed = JSON.parse((await fixtureTransport(registry)(get(`/admin/v1/objects/${kind}`))).body) as { name: string }[];
       expect(docs.filter((d) => d.kind === kind).map((d) => d.name)).toEqual(listed.map((o) => o.name));
     }
+  });
+
+  it('holds the prompts, rubrics, judges, suites and budgets the other demo pages show, by name', async () => {
+    const docs = JSON.parse((await read('application/json')).body) as { kind: string; name: string; spec: unknown }[];
+    const names = (kind: string) => docs.filter((d) => d.kind === kind).map((d) => d.name);
+    const sorted = (xs: string[]) => [...xs].sort();
+    expect(names('prompt')).toEqual(['billing/invoice-note', 'onboarding/welcome', 'support/reply-system', 'support/tone', 'support/triage']);
+    expect(names('prompt_labels')).toEqual(names('prompt'));
+    expect(docs.find((d) => d.kind === 'prompt_labels' && d.name === 'support/reply-system')?.spec).toEqual({ labels: { production: 1, staging: 2 } });
+    expect(docs.find((d) => d.kind === 'prompt' && d.name === 'support/tone')?.spec).toMatchObject({ type: 'text', text: 'Write in a calm, friendly tone. Keep it short.' });
+    expect(names('rubric')).toEqual(sorted(rubricObjects.map((o) => o.name)));
+    // The judges fixture is not in name order; the export is.
+    expect(judgeObjects.map((o) => o.name)).not.toEqual(names('judge'));
+    expect(names('judge')).toEqual(['helpful', 'helpful-pair', 'tone']);
+    expect(names('suite')).toEqual(sorted(suiteObjects.map((o) => o.name)));
+    expect(names('budget')).toEqual(sorted(Object.keys(storedBudgets())));
   });
 
   it('answers the same documents as a YAML stream otherwise', async () => {
