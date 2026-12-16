@@ -1,0 +1,14 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* ValueRows (ui/ValueRows.tsx): a value as rows of keys and values. Keys line up in one column; a nested object or
+   list goes under its key, one step in, with a rule at its left. */
+.vrows{min-width:0;font-size:13px;line-height:1.5}
+.vr{display:grid;grid-template-columns:minmax(0,max-content) minmax(0,1fr);gap:4px 14px;margin:0}
+.vr-row{display:contents}
+.vr dt{min-width:0;color:var(--muted);overflow-wrap:anywhere}
+.vr dd{min-width:0;margin:0;color:var(--text)}
+.vr-list > .vr-row > dt{color:var(--faint);font-variant-numeric:tabular-nums}
+.vr-nest > dt,.vr-nest > dd{grid-column:1 / -1}
+.vr-nest > dd{padding-left:12px;border-left:1px solid var(--line)}
+.vr-text{white-space:pre-wrap;overflow-wrap:anywhere}
