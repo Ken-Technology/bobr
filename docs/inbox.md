@@ -4,7 +4,7 @@ test: none
 
 # The inbox
 
-The inbox is one list of what needs a person's decision in a project, and of what bobr did on its own. bobr fills it from what it already tracks: the catalog's review queue, the families that follow the latest version, price changes and new models at your vendors, retirements, failing vendor keys, budgets near their limit, firing alerts, undecided eval gates and judges that need labels. The web app opens on it; the CLI and the MCP tools read and act on the same list.
+The inbox is one list of what needs a person's decision in a project, and of what bobr did on its own. bobr fills it from what it already tracks: the catalog's review queue, the families that follow the latest version, price changes and new models at your vendors, retirements, failing vendor keys, budgets near their limit, firing alerts, undecided eval gates, judges that need labels, and settings that ask for a thinking level their model does not take. The web app opens on it; the CLI and the MCP tools read and act on the same list.
 
 ## What an item says
 
@@ -35,7 +35,7 @@ Each item has:
 | `alert` | quality | an alert is firing | `open`, `dismiss` |
 | `eval_gate` | quality | an eval run's gate could not decide | `open`, `dismiss` |
 | `judge_labels` | quality | a judge needs more labels before it can gate | `open`, `dismiss` |
-| `thinking_level` | config | an operation asks for a thinking level its model does not take (not listed yet) | - |
+| `thinking_level` | config | an operation or override asks for a thinking level its model does not take, as [the mismatch list](concepts/thinking-levels.md#settings-whose-model-lacks-their-level) shows; the title says what calls are sent instead | `fix_levels`, `dismiss` |
 
 The actions above are an open item's. An item bobr applied on its own, or a person applied, offers `undo` in their place when it wrote a change, and keeps `review_switch` when it had it. A dismissed or undone item offers nothing.
 

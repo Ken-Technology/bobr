@@ -8,6 +8,7 @@ import type { FixtureRoute } from '../../fixtures/transport';
 import { SETTINGS } from '../../shell/sections';
 import { renderWithApp } from '../../test/render';
 import { inboxRoutes } from '../inbox/fixtures';
+import { sourceRoutes } from './fixtures';
 import { ruleOf, ruleSentence, withProjectRule, withVendorRules } from './rules';
 
 const signedInAs = (role: 'read' | 'change' | 'admin'): FixtureRoute => ({
@@ -35,6 +36,7 @@ function routes(writes: ApiRequest[], settings: unknown = SETTINGS_SPEC): Fixtur
         return { body: { object: obj(m![1], m![2], body.spec, body.expected_version + 1), change: { id: 9 } } };
       },
     },
+    ...sourceRoutes(),
   ];
 }
 const sent = (w: ApiRequest) => JSON.parse(w.body!) as { spec: Record<string, unknown>; expected_version: number };
