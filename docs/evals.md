@@ -390,7 +390,7 @@ bobr judge status helpful
 
 `bobr judge calibrate` has the judge answer every labelled example, then measures, for each criterion on the held-out labels: Cohen's kappa with a bootstrap interval, accuracy, the confusion matrix, precision and recall per choice, and the codes. It also reports the people's own agreement (Krippendorff's alpha over the examples two people labelled), and on the dev labels, the disagreements and grader errors.
 
-While a calibration of the judge is running or paused, `bobr judge calibrate` and Calibrate start no second one: they answer that run, and the page follows it.
+While a calibration of the judge's current version is running or paused, `bobr judge calibrate` and Calibrate start no second one: they answer that run, and the page follows it. A calibration of an older version does not stop a new one.
 
 ### Where it disagreed with people
 

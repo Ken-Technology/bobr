@@ -75,13 +75,15 @@ func (a *API) calibrateJudge(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, p, name := r.Context(), principal(r), r.PathValue("name")
 	// A missing judge is not found here; Start would answer it as a bad request.
-	if _, err := a.p.Store.GetObject(ctx, p.Project, core.KindJudge, name); err != nil {
+	judge, err := a.p.Store.GetObject(ctx, p.Project, core.KindJudge, name)
+	if err != nil {
 		a.writeEvalError(w, err)
 		return
 	}
-	// A calibration of this judge that is running or paused already measures it: answer that run, as a slow
-	// calibration is answered, so a second click or a second person does not pay for the same judge calls twice.
-	going, err := goingCalibration(ctx, a.p.Store, p.Project, name)
+	// A calibration of this judge version that is running or paused already measures it: answer that run, as a
+	// slow calibration is answered, so a second click or a second person does not pay for the same judge calls
+	// twice. One of an older version measures what the judge no longer is, so it does not stop this one.
+	going, err := goingCalibration(ctx, a.p.Store, p.Project, name, judge.Version)
 	if err != nil {
 		a.writeEvalError(w, err)
 		return
@@ -136,9 +138,9 @@ wait:
 	writeJSON(w, http.StatusAccepted, redactRun(run, p))
 }
 
-// goingCalibration answers a calibration run of judge that is running, else one that is paused; nil when there is
-// none. It reads as the demote loop's calibrating does, 200 runs a page.
-func goingCalibration(ctx context.Context, st core.Store, project, judge string) (*core.EvalRun, error) {
+// goingCalibration answers a calibration run of judge's version that is running, else one that is paused; nil when
+// there is none. It reads as the demote loop's calibrating does, 200 runs a page.
+func goingCalibration(ctx context.Context, st core.Store, project, judge string, version int64) (*core.EvalRun, error) {
 	for _, status := range []string{core.RunRunning, core.RunPaused} {
 		f := core.RunFilter{Kind: core.RunKindCalibration, Status: status, Limit: 200}
 		for {
@@ -147,7 +149,7 @@ func goingCalibration(ctx context.Context, st core.Store, project, judge string)
 				return nil, err
 			}
 			for i := range runs {
-				if _, ok := runs[i].Specs.Judges[judge]; ok {
+				if rj, ok := runs[i].Specs.Judges[judge]; ok && rj.Version == version {
 					return &runs[i], nil
 				}
 			}

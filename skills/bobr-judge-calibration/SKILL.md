@@ -120,7 +120,7 @@ Stop here and report (step 7). Never label, never call a label route yourself, a
 bobr judge calibrate <judge> --json > bobr-receipts/calibration.json
 ```
 
-It answers when the calibration finishes, within about 50 seconds. A longer one answers with the run instead: an `id` and `status` `running`. While a calibration of the judge is already running or paused, it starts no second one and answers that run, whose `status` may be `paused`. Read it with `bobr eval show <run> --json` until its `status` is no longer `running`, then read `bobr judge status <judge> --json > bobr-receipts/calibration.json`. `bobr eval list --kind calibration --json` lists the calibration runs.
+It answers when the calibration finishes, within about 50 seconds. A longer one answers with the run instead: an `id` and `status` `running`. While a calibration of the judge's current version is already running or paused, it starts no second one and answers that run, whose `status` may be `paused`. Read it with `bobr eval show <run> --json` until its `status` is no longer `running`, then read `bobr judge status <judge> --json > bobr-receipts/calibration.json`. `bobr eval list --kind calibration --json` lists the calibration runs.
 
 In `calibration.json`, `status` and `reason` are the judge's status now, and `calibration` the measurement:
 

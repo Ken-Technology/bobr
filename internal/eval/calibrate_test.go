@@ -573,6 +573,43 @@ func TestCalibrateFollowsACalibrationGoing(t *testing.T) {
 	}
 }
 
+// TestCalibrateStartsPastAnotherVersionsCalibration: a calibration paused on an older version of judge helpful, or
+// running on another judge, does not stop Calibrate: it measures the judge as it is now, and the new version gets
+// its own calibration.
+func TestCalibrateStartsPastAnotherVersionsCalibration(t *testing.T) {
+	ce := newCalEnv(t, 10)
+	ce.putLabels(t)
+	ctx, st := context.Background(), ce.Srv.Store
+	// Client runs: the server's executor never picks them up, so they stay as written.
+	client := func(judge string, version int64, status string) *core.EvalRun {
+		t.Helper()
+		r := &core.EvalRun{ID: core.NewID(), Project: ce.Srv.Project, Kind: core.RunKindCalibration, Split: core.SplitDev, Repeats: 1,
+			Executor: core.ExecutorClient, Status: core.RunRunning, CapUSD: 1, CreatedBy: "admin", CreatedByKind: "key",
+			Specs: core.RunSpecs{Judges: map[string]core.RunJudge{judge: {Version: version}}}}
+		if err := st.CreateRun(ctx, r); err != nil {
+			t.Fatal(err)
+		}
+		if status != r.Status {
+			r.Status = status
+			if err := st.UpdateRun(ctx, r, core.RunRunning); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return r
+	}
+	old := client("helpful", 1, core.RunPaused)
+	other := client("tone", 2, core.RunRunning)
+	j := helpfulJudge()
+	j.MaxTokens = 500
+	ce.Put(t, core.KindJudge, "helpful", j)
+
+	ans := ce.calibrated(t)
+	if ans.Version != 2 || ans.Calibration.JudgeVersion != 2 || ans.Calibration.RunID == old.ID || ans.Calibration.RunID == other.ID {
+		t.Errorf("calibrate helpful v2 past a paused v1 calibration and another judge's: %+v, want a calibration of v2 from a new run",
+			ans.Calibration)
+	}
+}
+
 // raceStore writes the calibration other, with its change row, right before the first calibration written
 // through it: another calibrate of the judge that ended between this one's status read and its write.
 type raceStore struct {

@@ -5115,8 +5115,8 @@ paths:
                 $ref: "#/components/schemas/CalibrationAnswer"
         "202":
           description: |
-            The calibration run is still going: the one this request started, or a calibration of the judge that was
-            already running or paused, which this request answers instead of starting a second one.
+            The calibration run is still going: the one this request started, or a calibration of the judge's current
+            version that was already running or paused, which this request answers instead of starting a second one.
           content:
             application/json:
               schema:

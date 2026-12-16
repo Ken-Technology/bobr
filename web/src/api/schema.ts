@@ -21967,8 +21967,8 @@ export interface operations {
                 };
             };
             /**
-             * @description The calibration run is still going: the one this request started, or a calibration of the judge that was
-             *     already running or paused, which this request answers instead of starting a second one.
+             * @description The calibration run is still going: the one this request started, or a calibration of the judge's current
+             *     version that was already running or paused, which this request answers instead of starting a second one.
              */
             202: {
                 headers: {
