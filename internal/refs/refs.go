@@ -41,12 +41,30 @@ func Load(ctx context.Context, st core.Store, project string) (Objects, error) {
 	return objs, nil
 }
 
+// Index is objs with each spec decoded at most once, for a caller that looks up many names in one set of objects,
+// such as the inbox on one page of items. It is not safe for concurrent use.
+type Index struct {
+	objs    Objects
+	decoded map[core.Kind]map[string]any // the specs decoded so far, by kind; nil for one that does not decode
+	follow  map[string][]string          // the operations that take each default model, by holder; built once
+}
+
+// NewIndex wraps objs; nothing is decoded until a Find needs it.
+func NewIndex(objs Objects) *Index {
+	return &Index{objs: objs, decoded: map[core.Kind]map[string]any{}}
+}
+
 // Find lists every field of objs that names the object kind/name, sorted by id. A model-name field may hold a model
 // or a family, so it counts for both kinds. Kind "dataset" lists the suites that run on a dataset. An object that
 // does not decode names nothing. Find reads every field whatever its object's state, so a stopped experiment still
 // names its operation; none when nothing names the object.
 func Find(objs Objects, kind core.Kind, name string) []core.Reference {
-	f := &finder{objs: objs, kind: kind, name: name, decoded: map[core.Kind]map[string]any{}}
+	return NewIndex(objs).Find(kind, name)
+}
+
+// Find is the package's Find on the index's objects, decoding each spec once across every call.
+func (x *Index) Find(kind core.Kind, name string) []core.Reference {
+	f := &finder{Index: x, kind: kind, name: name}
 	f.blocks()
 	f.models()
 	f.operations()
@@ -61,13 +79,12 @@ func Find(objs Objects, kind core.Kind, name string) []core.Reference {
 	return f.out
 }
 
+// finder is one Find: the target, on a shared index.
 type finder struct {
-	objs    Objects
-	kind    core.Kind
-	name    string
-	decoded map[core.Kind]map[string]any // the specs each has decoded, by kind; nil for one that does not decode
-	follow  map[string][]string          // the operations that take each default model, by holder; built once
-	out     []core.Reference
+	*Index
+	kind core.Kind
+	name string
+	out  []core.Reference
 }
 
 func (f *finder) add(r core.Reference) {
@@ -83,7 +100,7 @@ func (f *finder) modelName(value string) bool {
 	return value == f.name && (f.kind == core.KindModel || f.kind == core.KindFamily)
 }
 
-// each calls fn with every object of kind that decodes to a *T, in name order. Each spec is decoded once per Find.
+// each calls fn with every object of kind that decodes to a *T, in name order. Each spec is decoded once per Index.
 func each[T any](f *finder, kind core.Kind, fn func(name string, spec *T)) {
 	cache := f.decoded[kind]
 	if cache == nil {

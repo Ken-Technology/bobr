@@ -6,6 +6,7 @@ package inbox
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"math"
@@ -29,9 +30,10 @@ func init() {
 }
 
 const (
-	catRetiringDays = 90  // a retirement shows this many days ahead
-	catDriftDays    = 7   // the window price drift reads, as the catalog's drift pass does
-	catErrorRunes   = 120 // the characters of a source's last error a title keeps
+	catRetiringDays = 90                  // a retirement shows this many days ahead
+	catDriftDays    = 7                   // the window price drift reads, as the catalog's drift pass does
+	catDriftSeen    = 30 * 24 * time.Hour // how far back a drift item looks for the notice that dates it
+	catErrorRunes   = 120                 // the characters of a source's last error a title keeps
 
 	// From internal/modelcat: staleFailures and staleAfter (schedule.go:21-22) and defaultEvery (admin.go:40). This
 	// package cannot call modelcat's unexported isStale (schedule.go:54); catStale is its rule.
@@ -291,14 +293,46 @@ func catSentence(s string) string {
 	return s + "."
 }
 
+// catDriftSince answers, by "<vendor>/<model>:<version>", the time of the oldest price.drift notice of the 30 days
+// before now about that vendor, model and version: when the drift pass first told a person. It reads one page of
+// the newest 500 such notices; the pass sends at most one per vendor and model a week.
+func catDriftSince(ctx context.Context, st core.Store, project string, now time.Time) (map[string]time.Time, error) {
+	notices, err := st.ListNotices(ctx, core.NoticeQuery{Project: project, Type: "price.drift", Since: now.Add(-catDriftSeen), Limit: 500})
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]time.Time{}
+	for _, n := range notices {
+		var d struct {
+			Vendor       string `json:"vendor"`
+			Model        string `json:"model"`
+			ModelVersion int64  `json:"model_version"`
+		}
+		if json.Unmarshal(n.Data, &d) != nil {
+			continue
+		}
+		key := fmt.Sprintf("%s/%s:%d", d.Vendor, d.Model, d.ModelVersion)
+		if at, ok := out[key]; !ok || n.CreatedAt.Before(at) {
+			out[key] = n.CreatedAt
+		}
+	}
+	return out, nil
+}
+
 // priceDriftCollector answers, per vendor and model, the newest model version whose reported cost drifts from its list
-// price over the last 7 days, as the catalog's drift pass sends one notice (internal/modelcat/drift.go:177).
+// price over the last 7 days, as the catalog's drift pass sends one notice (internal/modelcat/drift.go:177). Each item
+// is dated by the first price.drift notice about it in the last 30 days, else by the start of the 7-day window, so it
+// keeps its place in the list instead of reading as new on every pass.
 func priceDriftCollector(d Deps) Collector {
 	return func(ctx context.Context, project string, now time.Time) ([]core.InboxItem, error) {
 		if d.Catalog == nil {
 			return nil, nil
 		}
 		rep, err := d.Catalog.Drift(ctx, project, catDriftDays)
+		if err != nil {
+			return nil, err
+		}
+		since, err := catDriftSince(ctx, d.Store, project, now)
 		if err != nil {
 			return nil, err
 		}
@@ -320,10 +354,15 @@ func priceDriftCollector(d Deps) Collector {
 		var out []core.InboxItem
 		for _, k := range keys {
 			r := newest[k]
-			out = append(out, core.InboxItem{ID: fmt.Sprintf("price_drift:%s/%s:%d", r.Vendor, r.Model, r.ModelVersion),
+			key := fmt.Sprintf("%s/%s:%d", r.Vendor, r.Model, r.ModelVersion)
+			at, ok := since[key]
+			if !ok {
+				at = now.Add(-catDriftDays * 24 * time.Hour) // no notice yet: the start of the window the drift is read over
+			}
+			out = append(out, core.InboxItem{ID: "price_drift:" + key,
 				Kind: core.InboxPriceDrift, Title: catDriftTitle(r, rep.Days), Subject: core.InboxRef{Kind: "model", Name: r.Model},
 				Touches: []core.InboxRef{{Kind: "model", Name: r.Model}}, Actions: []string{core.InboxActOpen, core.InboxActDismiss},
-				Vendor: r.Vendor, Model: r.Model, CreatedAt: now})
+				Vendor: r.Vendor, Model: r.Model, CreatedAt: at})
 		}
 		return out, nil
 	}
