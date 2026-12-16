@@ -174,10 +174,15 @@ function Compare({ c }: { c: ReplaceResult['compare'] }) {
 }
 
 // placeNote is a note that starts with a place's id ("operation/agents.plan#/settings/model: ...") with the place
-// named as its row names it: "`agents.plan`, its model: ...".
+// named as its row names it: "`agents.plan`, its model: ...". A note on a block no row lists, such as one whose
+// inherited thinking level moves ("operation/search.embed#/settings/thinking: ..."), names its object instead.
 function placeNote(m: string, refs: ReplaceRef[]): string {
   const r = refs.find((x) => m.startsWith(`${x.id}: `));
-  return r ? `${mono(r.name)}, ${whereText(r).replace(/^./, (c) => c.toLowerCase())}: ${m.slice(r.id.length + 2)}` : m;
+  if (r) return `${mono(r.name)}, ${whereText(r).replace(/^./, (c) => c.toLowerCase())}: ${m.slice(r.id.length + 2)}`;
+  const o = /^([a-z_]+)\/([^#\s]+)#(\S*): /.exec(m);
+  if (!o) return m;
+  const what = `${o[1].replace(/_/g, ' ')} ${mono(o[2])}`;
+  return `${o[3].startsWith('/variants/') ? `A variant of ${what}` : what.replace(/^./, (c) => c.toUpperCase())}: ${m.slice(o[0].length)}`;
 }
 
 // Warnings are the dry run's failed checks: a thinking level a model lacks under its own heading, the rest under

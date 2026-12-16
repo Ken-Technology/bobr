@@ -46,7 +46,7 @@ type Refusal = { status: number; code: string; message: string };
 // server answers POST /admin/v1/models/replace for these places as the real one would: refs ticks exactly the ids
 // given, a ticked place says what it becomes, one change per object, a set from two changes, and a ticked place
 // with a problem leaves nothing to write.
-function server(places: Place[], o: { to?: ModelFacts; refuse?(s: Sent): Refusal | undefined } = {}) {
+function server(places: Place[], o: { to?: ModelFacts; refuse?(s: Sent): Refusal | undefined; notes?: string[] } = {}) {
   const sent: Sent[] = [];
   const route: FixtureRoute = {
     method: 'POST',
@@ -75,7 +75,8 @@ function server(places: Place[], o: { to?: ModelFacts; refuse?(s: Sent): Refusal
       const set = changes.length >= 2 ? { id: s.dry ? 0 : 12, project: 'demo', title: `Replace ${body.from.join(', ')} with ${body.to}`,
         note: s.reason ?? '', actor: 'ana@example.com', actor_kind: 'user', size: changes.length, created_at: '2026-12-15T10:00:00Z' } : null;
       const warnings = refs.filter((r) => r.ticked && r.dropped_vendors).map((r) => ({ name: 'replace', ok: false, advisory: true,
-        message: `${r.id}: ${body.to} is not routed to fake-c: the vendor order here is now fake-a` }));
+        message: `${r.id}: ${body.to} is not routed to fake-c: the vendor order here is now fake-a` }))
+        .concat((o.notes ?? []).map((message) => ({ name: 'replace', ok: false, advisory: true, message })));
       return { body: { compare: { from: body.from.map((f) => facts(f)), to }, refs, created: null, change_set: set, changes, ...(warnings.length ? { warnings } : {}) } };
     },
   };
@@ -128,6 +129,23 @@ describe('Replace page', () => {
     // A note on one place names it as its row does, not by its id.
     expect(screen.getByText(/is not routed to fake-c/).textContent).toBe('agents.plan, its model: small-2 is not routed to fake-c: the vendor order here is now fake-a');
     expect(screen.getByText('One entry in history. Undo restores all 4.')).toBeTruthy();
+  });
+
+  it('names the object of a note on a block no row lists, never by its id', async () => {
+    await open('#/replace?from=large-1&to=small-2', [REPLY], { notes: [
+      'operation/search.embed#/settings/thinking: it runs embed-1 and inherits its thinking level, which moves from medium to low',
+      'operation/support.reply#/variants/1/settings/thinking: it runs mid-1 and inherits its thinking level, which moves from medium to low',
+      'group/agents#/settings/thinking: it runs large-1 and inherits its thinking level, which moves from medium to low',
+      'the prices and capabilities are large-1\'s: check them for acme/small-2',
+    ] });
+    await screen.findByRole('button', { name: 'Apply 1 change' });
+    const notes = within(screen.getByRole('heading', { name: 'bobr warns' }).parentElement!).getAllByRole('listitem').map((li) => li.textContent);
+    expect(notes).toEqual([
+      'Operation search.embed: it runs embed-1 and inherits its thinking level, which moves from medium to low',
+      'A variant of operation support.reply: it runs mid-1 and inherits its thinking level, which moves from medium to low',
+      'Group agents: it runs large-1 and inherits its thinking level, which moves from medium to low',
+      "the prices and capabilities are large-1's: check them for acme/small-2",
+    ]);
   });
 
   it('starts a place the new model cannot take unticked, says why, and holds Apply while it is ticked', async () => {
