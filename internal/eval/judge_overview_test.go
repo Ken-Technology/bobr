@@ -157,3 +157,37 @@ func TestJudgeOverviewLeavesTheCalibrationRoute(t *testing.T) {
 		}
 	}
 }
+
+// TestJudgeOverviewBeforeTheFirstCalibration: before a judge version's first calibration, the held-out labels people
+// already gave count toward to_go, as the calibration then counts them: short of the bar, the overview says how many
+// are left; at the bar, to_go is 0 with no calibrated_at, and bobr judge show says calibrating is the next step.
+func TestJudgeOverviewBeforeTheFirstCalibration(t *testing.T) {
+	short := newCalEnv(t, 30)
+	short.putLabels(t)
+	if tr := short.overview(t, "helpful").Trust; tr.Status != core.JudgeUncalibrated || tr.Labels != 19 || tr.Agreed != 0 ||
+		tr.ToGo != 11 || tr.LabelsNow != 34 || tr.CalibratedAt != nil || tr.Run != "" {
+		t.Errorf("34 labels, a bar of 30, no calibration: %+v, want 19 held-out labels and 11 to go", tr)
+	}
+	out := short.Srv.MustCLI(t, "judge", "show", "helpful")
+	if !strings.Contains(out, "labels: 19 of 30 held-out labels, 11 to go (34 labelled in all)\n") || strings.Contains(out, "next:") {
+		t.Errorf("bobr judge show short of labels printed\n%s", out)
+	}
+
+	enough := newCalEnv(t, 10)
+	enough.putLabels(t)
+	if tr := enough.overview(t, "helpful").Trust; tr.Labels != 19 || tr.ToGo != 0 || tr.CalibratedAt != nil {
+		t.Errorf("34 labels, a bar of 10, no calibration: %+v, want 19 held-out labels and none to go", tr)
+	}
+	out = enough.Srv.MustCLI(t, "judge", "show", "helpful")
+	if !strings.Contains(out, "labels: 19 of 10 held-out labels, 0 to go (34 labelled in all)\nnext: it has enough labels to calibrate: bobr judge calibrate helpful\n") {
+		t.Errorf("bobr judge show with enough labels printed\n%s\nwant the next step to calibrate", out)
+	}
+	cal := enough.calibrated(t).Calibration
+	if tr := enough.overview(t, "helpful").Trust; tr.Labels != cal.Metrics.Criteria[0].HeldOut || tr.Labels != 19 || tr.CalibratedAt == nil ||
+		!tr.CalibratedAt.Equal(cal.CreatedAt) || tr.Run != cal.RunID {
+		t.Errorf("after calibrating: %+v, want the 19 held-out labels counted before, at the calibration's time", tr)
+	}
+	if out = enough.Srv.MustCLI(t, "judge", "show", "helpful"); strings.Contains(out, "next:") {
+		t.Errorf("bobr judge show after calibrating printed\n%s\nwant no next step", out)
+	}
+}

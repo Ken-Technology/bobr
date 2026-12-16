@@ -13,7 +13,8 @@ type JudgeVerdictReader interface {
 	// RecentJudgeScores answers the scores judge gave at version in project (source judge), newest first:
 	// created_at, then id, both descending. It answers at most limit (1 or more), each with its result's candidate,
 	// case, split and opened output when it is on a result. cursor is the id of the last score of the page before, ""
-	// for the first page; one that is not a UUID wraps ErrInvalid. The next cursor is "" on the last page.
+	// for the first page; one that is not a UUID wraps ErrInvalid. The next cursor is "" on the last page. Each row
+	// carries its result's output expiry, so a reader can drop an expired answer and reason before the expire loop.
 	RecentJudgeScores(ctx context.Context, k EvalKeys, project, judge string, version int64, cursor string, limit int) ([]JudgeScoreRow, string, error)
 }
 
@@ -23,7 +24,10 @@ type JudgeScoreRow struct {
 	Candidate string // "" for a score on no result (a call, trace or session)
 	CaseID    string
 	Split     string
-	Output    *Response // the judged answer; nil on no result or once the output expired
+	Output    *Response // the judged answer; nil on no result or once the expire loop deleted it
+	// OutputExpiresAt is when the result's output and its judges' reasons expire; nil on no result or when they
+	// never do. Until the hourly expire loop deletes them, a reader past it drops both itself.
+	OutputExpiresAt *time.Time
 }
 
 // JudgeVerdicts is a page of one judge version's verdicts, newest first.

@@ -1,0 +1,38 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* The project settings form (ProjectForm.tsx): the member rows, an email or domain and its role, with the
+   role's line under them. The column heads line up with the rows, whose Remove button sits at the right. */
+.pf-cols{display:grid;grid-template-columns:minmax(0,1fr) 128px 32px;gap:8px;margin-bottom:-2px;font-size:12px;font-weight:500;color:var(--muted)}
+.pf-member{display:grid;grid-template-columns:minmax(0,1fr) 128px;gap:4px 8px;align-items:center;min-width:0}
+.pf-member .input{min-width:0}
+.pf-rh,.pf-member .field-err{grid-column:1 / -1}
+.pf-rh{font-size:12.5px;line-height:1.5;color:var(--muted)}
+.pf-you{display:inline-block;margin-right:6px;padding:0 6px;border-radius:999px;background:var(--sel);color:var(--text-2);font-size:11.5px;font-weight:500;line-height:18px}
+/* A row the review refused: its address is ringed in red, as the form kit rings its own fields. */
+.pf-member .input[aria-invalid="true"]{box-shadow:inset 0 0 0 1.5px var(--red)}
+.pf-member .input[aria-invalid="true"]:focus{box-shadow:inset 0 0 0 1.5px var(--red),0 0 0 2px var(--focus)}
+.pf-none{margin:0;font-size:13px;color:var(--muted)}
+.pf-members .rowlist{margin-top:6px}
+.pf-members > .field-hint{margin-top:8px}
+
+/* The block sections (ProjectBlocks.tsx): a channel list with the line under it that names a channel the
+   project does not have yet. */
+.pb-chans{display:flex;flex-direction:column;gap:6px;min-width:0}
+/* A duration's number and its unit, seconds or minutes, side by side. */
+.pb-dur{display:flex;gap:8px;align-items:center;min-width:0}
+.pb-dur > :first-child{flex:1;min-width:0}
+.pb-dur > :last-child{flex:none;width:auto}
+
+/* Prose, not figures: the app's tabular figures draw a hyphen as wide as a digit ("sign - on"), so the form's
+   lines take proportional ones. */
+.pf :is(.pf-rh,.pf-none,.fsec-d,.field-hint){font-variant-numeric:normal;font-feature-settings:"cv11" 1}
+/* Set by, under a project default that groups or operations set themselves (SetBy in ProjectBlocks.tsx). */
+.pb-by-l{color:var(--faint)}
+.pb-more{white-space:nowrap}
+
+/* On a phone the role column narrows. */
+@media (max-width:480px){
+  .pf-cols{grid-template-columns:minmax(0,1fr) 104px 32px}
+  .pf-member{grid-template-columns:minmax(0,1fr) 104px}
+}

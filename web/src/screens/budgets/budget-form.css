@@ -1,0 +1,82 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* the budget form and its drawer, inside .bud */
+.bud .bud-form{display:flex;flex-direction:column;min-width:0}
+.bud .bud-lh{display:flex;align-items:baseline;gap:8px}
+.bud .bud-ll{font-size:13px;font-weight:500;color:var(--text-2)}
+.bud .bud-opt{font-size:12px;color:var(--faint)}
+.bud .bud-rc{flex:none;font-size:12px;color:var(--muted)}
+.bud .bud-quiet{margin:0;font-size:13px;color:var(--muted);line-height:1.45}
+.bud .bud-add,.bud .field > .seg{align-self:flex-start}
+.bud .field > .seg{max-width:100%;flex-wrap:wrap}
+.bud .bud-cond{display:grid;grid-template-columns:150px minmax(0,1fr) auto;gap:8px;align-items:start}
+.bud .bud-cond-rm{margin-top:2px}
+.bud .bud-dims{display:flex;flex-wrap:wrap;gap:6px}
+.bud .bud-dim{height:28px;padding:0 12px;border:0;border-radius:999px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line-strong);color:var(--text-2);font-size:12.5px;font-weight:500}
+.bud .bud-dim:hover:not(:disabled){background:var(--hover);color:var(--text)}
+.bud .bud-dim.on{background:var(--violet-tint);box-shadow:inset 0 0 0 1px var(--violet);color:var(--violet)}
+.bud .bud-dim:disabled{opacity:.45;cursor:default}
+.bud .bud-lim{display:grid;grid-template-columns:auto minmax(0,1fr);gap:16px 24px;align-items:start}
+.bud .bud-limit{max-width:340px}
+.bud .bud-own{display:flex;flex-direction:column;gap:4px;min-width:0}
+.bud .bud-own-g{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,220px);gap:8px;align-items:center}
+.bud .bud-own-v{min-width:0;overflow-wrap:anywhere;font-size:12.5px}
+.bud .bud-date,.bud .bud-tz{max-width:340px}
+.bud .bud-chips{display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:0;list-style:none}
+.bud .bud-chip{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 2px 0 10px;border-radius:999px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);font-size:12.5px;font-weight:500}
+.bud .bud-chip-a{color:var(--muted);font-weight:400}
+.bud .bud-chip-x{width:24px;height:24px}
+.bud .bud-chip-x:disabled{opacity:.4;cursor:default}
+.bud .bud-addalert{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px}
+.bud .bud-addalert-f{width:140px}
+.bud .bud-addalert + .field-err{margin-top:4px}
+
+/* Note's optional sits after its title, as every other optional does */
+.bud-note-sec .fsec-h{justify-content:flex-start;align-items:baseline;gap:8px}
+.bud-note-sec .fsec-h h3{flex:none}
+
+/* the budget in words, over the form */
+.bud .bud-inwords{margin-bottom:12px;padding:12px 14px;border-radius:10px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);font-size:13.5px;line-height:1.55;color:var(--text)}
+.bud .bud-inwords-h{display:flex;align-items:center;gap:6px;margin-bottom:4px;font-size:12px;color:var(--muted)}
+.bud .bud-inwords p{margin:0;overflow-wrap:anywhere}
+
+/* when it is spent: three choices as cards, each with its radio dot */
+.bud .bud-choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.bud .bud-choice{position:relative;display:flex;flex-direction:column;gap:3px;padding:11px 12px 12px 36px;border:0;border-radius:10px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line-strong);color:var(--text);text-align:left;transition:box-shadow 150ms var(--ease),background-color 150ms var(--ease)}
+.bud .bud-choice:hover:not(:disabled){background:var(--hover)}
+.bud .bud-choice::before{content:"";position:absolute;left:12px;top:13px;width:14px;height:14px;border-radius:99px;box-shadow:inset 0 0 0 1px var(--line-strong);background:var(--surface)}
+.bud .bud-choice b{font-size:13px;font-weight:500}
+.bud .bud-choice small{font-size:12.5px;line-height:1.4;color:var(--muted)}
+.bud .bud-choice[aria-checked="true"]{background:var(--violet-row);box-shadow:inset 0 0 0 1.5px var(--violet)}
+.bud .bud-choice[aria-checked="true"]::before{box-shadow:inset 0 0 0 4.5px var(--violet);background:var(--on-violet)}
+.bud .bud-choice:disabled{opacity:.6;cursor:default}
+.bud .bud-model{max-width:340px;margin-left:42px}
+.bud .bud-dflt{color:var(--muted);font-weight:400}
+.bud .seg button.on .bud-dflt{color:var(--text-2)}
+
+/* exemptions: models, the day it ends and its status, a row each */
+.bud .bud-ex{display:grid;grid-template-columns:minmax(0,1fr) 160px 64px;gap:8px;align-items:start}
+.bud .bud-ex-h{padding-right:38px;font-size:12px;color:var(--muted)}
+.bud .bud-ex-s{display:flex;align-items:center;min-height:32px}
+
+/* former names: the field, the former name and the name it counts as now, a row each */
+.bud .bud-fn{display:grid;grid-template-columns:150px minmax(0,1fr) minmax(0,1fr);gap:8px;align-items:start}
+.bud .bud-fn-h{padding-right:38px;font-size:12px;color:var(--muted)}
+.bud .bud-fn-r .field-err{margin-top:4px}
+
+@media (max-width:767px){
+  .bud .bud-cond{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"field rm" "values values"}
+  .bud .bud-cond-f{grid-area:field}
+  .bud .bud-cond .combo{grid-area:values}
+  .bud .bud-cond-rm{grid-area:rm}
+  .bud .bud-lim{grid-template-columns:minmax(0,1fr)}
+  .bud .bud-choices{grid-template-columns:minmax(0,1fr)}
+  .bud .bud-model{margin-left:0}
+  .bud .bud-ex-h{display:none}
+  .bud .bud-ex{grid-template-columns:minmax(0,1fr) auto}
+  .bud .bud-ex > :first-child{grid-column:1 / -1}
+  .bud .bud-own-g{grid-template-columns:minmax(0,1fr)}
+  .bud .bud-fn-h{display:none}
+  .bud .bud-fn{grid-template-columns:minmax(0,1fr)}
+}
