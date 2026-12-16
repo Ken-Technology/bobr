@@ -9,7 +9,7 @@ import type { ModelSpec, ThinkingLevel } from '../../api/types';
 import { can, useSession } from '../../session/session';
 import { href, navigate, replaceHash } from '../../shell/route';
 import { ago, percent } from '../../lib/format';
-import { LADDER, levelLabels, nearestLevel, sentLine, useModelThinking } from '../../lib/thinking';
+import { forVendors, LADDER, levelLabels, nearestLevel, sentLine, useModelThinking } from '../../lib/thinking';
 import { useApi } from '../../lib/useApi';
 import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader, Tabs } from '../../ui/kit';
 import { RenameDrawer } from '../../ui/RenameDrawer';
@@ -119,12 +119,14 @@ function ModelCard({ v, run, onChange }: { v: OpView; run: Served; onChange?: ()
 // names are read (GET /admin/v1/thinking/levels), it draws only that model's levels, each in the word its route's
 // first vendor is sent, with what each vendor gets, and says when the level set is one the model lacks and what
 // calls send instead, or that no level is sent (a model with only none, asked another: core.MapThinking never
-// turns thinking off). While they load, when they cannot be read, and with no model, it is LadderCard.
+// turns thinking off). The words and the vendors follow the operation's vendor order in force. While they load,
+// when they cannot be read, and with no model, it is LadderCard.
 function ThinkingCard({ v, model, onChange }: { v: OpView; model?: ModelSpec; onChange?: () => void }) {
   const t = v.settings.thinking;
   const level = t?.value as ThinkingLevel | undefined;
   const name = v.settings.model?.value as string | undefined;
-  const { data: m } = useModelThinking(name);
+  const { data } = useModelThinking(name);
+  const m = data && forVendors(data, v.settings.vendors?.value as string[] | undefined);
   if (!m) return <LadderCard v={v} model={model} onChange={onChange} />;
   const levels = LADDER.filter((l) => m.levels.includes(l as ThinkingLevel));
   const labels = levelLabels(m);
@@ -156,7 +158,11 @@ function ThinkingCard({ v, model, onChange }: { v: OpView; model?: ModelSpec; on
             {sent && <div className="foot">{sentLine(m, sent)}</div>}
           </>
         ) : (
-          <div className="foot">This model has no thinking control.{level && ' The level set here is not sent.'}</div>
+          <div className="foot">
+            This model has no thinking control.
+            {/* The operation's level, or its only variant's, is set here; the group's or the project's is inherited. */}
+            {level && (t?.source === 'group' || t?.source === 'project' ? ' The level it inherits is not sent.' : ' The level set here is not sent.')}
+          </div>
         )}
       </div>
     </Card>
