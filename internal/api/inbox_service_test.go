@@ -17,10 +17,12 @@ import (
 )
 
 // api.New builds the inbox on the server's own parts: an open item of the catalog review queue shows as one
-// catalog_review item, and dismissing it hides it from the inbox and leaves the queue alone.
+// catalog_review item (here an unmatched id a route sends), and dismissing it hides it from the inbox and leaves the
+// queue alone.
 func TestInboxServiceCatalogReview(t *testing.T) {
 	srv := servertest.Start(t)
 	ctx := context.Background()
+	routeTo(t, srv, "fake-a", "small-1-1214")
 	svc := srv.API.Inbox()
 	if svc == nil {
 		t.Fatal("api.New built no inbox")
