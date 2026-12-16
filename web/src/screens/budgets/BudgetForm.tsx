@@ -53,7 +53,10 @@ const OPTIONAL = <span className="bud-opt">optional</span>;
 const DEFAULT_ALERTS = [0.8];
 const MAX_EXEMPT = 20;
 const MAX_EXEMPT_MODELS = 50;
+const MAX_FORMER = 1000;
 const DAY = 86_400_000;
+// RENAMED are the scope fields a rename leaves a former name in: the keys of former_names.
+const RENAMED: ScopeField[] = ['operation', 'group', 'model', 'vendor', 'caller'];
 
 // SPENT are the choices of When it is spent, each with its line.
 const SPENT: { value: Badge; title: string; line: string }[] = [
@@ -127,6 +130,7 @@ export function BudgetForm({ draft, set, ctx }: BudgetFormProps): ReactElement {
         <ScopeRows field="exclude" label="Leave out calls where" optional add="Add a condition" firstAdd="Leave some calls out" scope={draft.exclude}
           error={errorFor('exclude')} onChange={(exclude) => set(patch(draft, { exclude }))} />
         <SplitBy value={split} onChange={(next) => set(patch(draft, { split_by: next.length ? next : undefined }))} />
+        <FormerNames value={draft.former_names} onChange={(former_names) => set(patch(draft, { former_names }))} />
       </Section>
 
       <Section title="Limit" hint={split.length ? 'How much each bucket may use in one window.' : 'How much it may use in one window.'}>
@@ -482,6 +486,87 @@ function SplitBy({ value, onChange }: { value: Dim[]; onChange(next: Dim[]): voi
         {value.length
           ? `One budget, with a separate count (a bucket) for each ${value.join(' and ')}. Each bucket gets the limit below.`
           : 'Off: one count for everything this budget counts.'}
+      </div>
+    </div>
+  );
+}
+
+type FormerMap = NonNullable<BudgetSpec['former_names']>;
+interface FormerRow { field: ScopeField; from: string; to: string }
+
+// formerRows is former_names as rows, a field at a time, in the order the spec holds them.
+function formerRows(names: FormerMap | undefined): FormerRow[] {
+  return Object.entries(names ?? {}).flatMap(([field, m]) => Object.entries(m ?? {}).map(([from, to]) => ({ field: field as ScopeField, from, to })));
+}
+
+// formerOf is the rows as former_names. A row counts once it says both names; a former name a row above
+// gives already for the same field does not count.
+function formerOf(rows: FormerRow[]): FormerMap | undefined {
+  const by = new Map<string, Map<string, string>>();
+  for (const r of rows) {
+    if (r.from === '' || r.to === '') continue;
+    const m = by.get(r.field) ?? new Map<string, string>();
+    if (!m.has(r.from)) m.set(r.from, r.to);
+    by.set(r.field, m);
+  }
+  return by.size ? Object.fromEntries([...by].map(([f, m]) => [f, Object.fromEntries(m)])) : undefined;
+}
+
+// FormerNames edits former_names: a row per former name, with its field and the name it counts as now. A
+// rename writes these itself, so the calls made before it keep counting; the rows let a person read, fix
+// or remove one. A row with one name only, or with a former name a row above gives already, does not
+// count: its line shows under it, and its data-pending holds the review (ObjectEditor), so it is not lost.
+function FormerNames({ value, onChange }: { value: FormerMap | undefined; onChange(v: FormerMap | undefined): void }) {
+  const id = useId();
+  const [rows, setRows] = useState(() => formerRows(value));
+  // A value that is not the echo of these rows (a loaded version) replaces them.
+  const [seen, setSeen] = useState(value);
+  if (seen !== value) {
+    setSeen(value);
+    if (specKey(value ?? null) !== specKey(formerOf(rows) ?? null)) setRows(formerRows(value));
+  }
+  const update = (next: FormerRow[]) => {
+    setRows(next);
+    const names = formerOf(next);
+    if (specKey(names ?? null) !== specKey(value ?? null)) onChange(names);
+  };
+  // firstAt is, for each row, the row above that has its field's former name already (render is pure: React
+  // may draw a row twice).
+  const firstAt = rows.map((r, i) => {
+    const j = r.from === '' ? -1 : rows.findIndex((q) => q.field === r.field && q.from === r.from);
+    return j >= 0 && j < i ? j : undefined;
+  });
+  return (
+    <div className="field" data-field="former_names">
+      <Label text="Former names" optional="optional" />
+      {rows.length > 0 && (
+        <div className="bud-fn bud-fn-h" aria-hidden="true"><span>Field</span><span>Former name</span><span>Counts as</span></div>
+      )}
+      <RowList<FormerRow> rows={rows} onChange={update} label="Former names" addLabel="Add a former name" max={MAX_FORMER}
+        aria-describedby={`${id}-n`} blank={() => ({ field: 'model', from: '', to: '' })}
+        render={(r, setRow, i) => {
+          const at = firstAt[i];
+          const twice = at !== undefined ? `Row ${at + 1} has the former ${r.field} name ${r.from} already. Remove row ${i + 1}, or change it.` : undefined;
+          const half = !twice && (r.from === '') !== (r.to === '') ? `Row ${i + 1} needs both names. Fill in the other one, or remove the row.` : undefined;
+          const err = `${id}-${i}`;
+          // The input a problem is about carries it: the former name given twice, or the name left out.
+          const pending = (on: boolean) => (on ? { 'data-pending': twice ?? half, 'data-pending-shown': '', 'aria-invalid': true, 'aria-describedby': err } : {});
+          return (
+            <div className="bud-fn-r">
+              <div className="bud-fn">
+                <Select<ScopeField> aria-label={`Renamed field ${i + 1}`} value={r.field}
+                  options={RENAMED.map((f) => ({ value: f, label: FIELD_LABEL[f] }))} onChange={(field) => setRow({ ...r, field })} />
+                <input className="input mono" value={r.from} aria-label={`Former name ${i + 1}`} placeholder="Former name" autoComplete="off"
+                  spellCheck={false} {...pending(!!twice || (!!half && r.from === ''))} onChange={(e) => setRow({ ...r, from: e.target.value })} />
+                <input className="input mono" value={r.to} aria-label={`Counts as ${i + 1}`} placeholder="Name now" autoComplete="off"
+                  spellCheck={false} {...pending(!!half && r.to === '')} onChange={(e) => setRow({ ...r, to: e.target.value })} />
+              </div>
+              {(twice ?? half) && <div className="field-err" id={err}>{twice ?? half}</div>}
+            </div>
+          );
+        }} />
+      <div className="field-hint" id={`${id}-n`}>
+        A rename adds these, so the calls made under a former name keep counting, as the name it has now.
       </div>
     </div>
   );

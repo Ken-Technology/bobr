@@ -847,6 +847,64 @@ describe('budget form', () => {
     await review(user, drawer);
     expect(specOf(calls)).toEqual({ ...stored.spec, later_knob: { level: 2 }, limit: 10 });
   });
+
+  // renamed is fake-a-monthly as a rename leaves it: with the former names it counts across.
+  const renamed = (): FixtureRoute => {
+    const stored = storedBudgets(NOW)['fake-a-monthly'];
+    const spec = { ...stored.spec, former_names: { model: { 'small-0': 'small-1' }, caller: { 'old-key': 'ci-bot' } } };
+    return { method: 'GET', path: '/admin/v1/objects/budget/fake-a-monthly', reply: () => ({ body: budgetObject('fake-a-monthly', spec, stored.version) }) };
+  };
+
+  it('shows the former names a rename left, keeps them, and edits them', async () => {
+    const { user, calls } = renderWithApp({ hash: '#/budgets', routes: routes([renamed()]) });
+    const drawer = await openEdit(user, 'fake-a-monthly');
+    const former = group(drawer, 'Former names');
+    expect((within(former).getByRole('combobox', { name: 'Renamed field 1' }) as HTMLSelectElement).value).toBe('model');
+    expect((within(former).getByRole('textbox', { name: 'Former name 1' }) as HTMLInputElement).value).toBe('small-0');
+    expect((within(former).getByRole('textbox', { name: 'Counts as 1' }) as HTMLInputElement).value).toBe('small-1');
+    expect((within(former).getByRole('textbox', { name: 'Former name 2' }) as HTMLInputElement).value).toBe('old-key');
+
+    // A change elsewhere sends them as they are.
+    await setNumber(user, within(drawer).getByRole('spinbutton', { name: 'Limit' }), '10');
+    await review(user, drawer);
+    expect(specOf(calls).former_names).toEqual({ model: { 'small-0': 'small-1' }, caller: { 'old-key': 'ci-bot' } });
+    await user.click(button(drawer, 'Back'));
+
+    await user.click(within(former).getByRole('button', { name: 'Remove row 2' }));
+    await user.click(button(former, 'Add a former name'));
+    await user.selectOptions(within(former).getByRole('combobox', { name: 'Renamed field 2' }), 'vendor');
+    await user.type(within(former).getByRole('textbox', { name: 'Former name 2' }), 'fake-z');
+    await user.type(within(former).getByRole('textbox', { name: 'Counts as 2' }), 'fake-a');
+    await review(user, drawer);
+    expect(specOf(calls).former_names).toEqual({ model: { 'small-0': 'small-1' }, vendor: { 'fake-z': 'fake-a' } });
+    expect(within(drawer).getByText(/Saving starts a recount\./).closest('p')!.textContent).toMatch(/former names changed/);
+    expect(linesOf(drawer)).toEqual(wordsFor({ ...storedSpec('fake-a-monthly'), former_names: { model: { 'small-0': 'small-1' }, caller: { 'old-key': 'ci-bot' } } }, specOf(calls)));
+  });
+
+  it('holds the review on a former name with one name only, or given twice', async () => {
+    const { user, calls } = renderWithApp({ hash: '#/budgets', routes: routes() });
+    const drawer = await openEdit(user, 'fake-a-monthly');
+    const former = group(drawer, 'Former names');
+    await user.click(button(former, 'Add a former name'));
+    await user.type(within(former).getByRole('textbox', { name: 'Former name 1' }), 'small-0');
+    await user.click(button(drawer, 'Review changes'));
+    expect(await within(footerOf(drawer)).findByText(/Row 1 needs both names/)).toBeTruthy();
+    expect(document.activeElement).toBe(within(former).getByRole('textbox', { name: 'Counts as 1' }));
+    expect(puts(calls)).toHaveLength(0);
+
+    await user.type(within(former).getByRole('textbox', { name: 'Counts as 1' }), 'small-1');
+    await user.click(button(former, 'Add a former name'));
+    await user.type(within(former).getByRole('textbox', { name: 'Former name 2' }), 'small-0');
+    await user.type(within(former).getByRole('textbox', { name: 'Counts as 2' }), 'large-1');
+    expect(within(former).getByText('Row 1 has the former model name small-0 already. Remove row 2, or change it.')).toBeTruthy();
+    await user.click(button(drawer, 'Review changes'));
+    expect(await within(footerOf(drawer)).findByText(/Row 1 has the former model name small-0 already/)).toBeTruthy();
+    expect(puts(calls)).toHaveLength(0);
+
+    await user.click(within(former).getByRole('button', { name: 'Remove row 2' }));
+    await review(user, drawer);
+    expect(specOf(calls).former_names).toEqual({ model: { 'small-0': 'small-1' } });
+  });
 });
 
 describe('budget editor', () => {
