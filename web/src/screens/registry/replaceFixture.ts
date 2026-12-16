@@ -5,8 +5,9 @@
 // over the registry fixtures' objects. It lists each place a model is named as the demo's where-used finds it,
 // ticks every place but the operations that follow a default, proposes the thinking level and vendor order each
 // changed setting takes, and writes through the demo's change sets, so the change shows on each page and in
-// history. Budgets, rate limits and judges keep their own fixtures and are not searched. Only fixtures mode and
-// tests import this file.
+// history. An operation left out that a ticked default moves onto a model its own vendor order does not fit blocks
+// the replace, and a dry run the plan refuses says why in refusal, as the server's. Budgets, rate limits and
+// judges keep their own fixtures and are not searched. Only fixtures mode and tests import this file.
 import type { ApiRequest } from '../../api/client';
 import type { components } from '../../api/schema';
 import type { ChangeSetResult } from '../../api/types';
@@ -232,15 +233,38 @@ export async function replaceReply(req: ApiRequest, objects: () => FixtureObject
     if (level) put(s, `${base}/thinking`, level);
   }
 
+  // An operation left out that takes its model from a default this replace moves (ticked, with no problem) and
+  // orders, itself, a vendor to is not routed to: the write would leave it on to with that order, which the server
+  // refuses, so it blocks the replace until it is ticked too or its default is left out. One in group unsorted is
+  // left alone, as the server leaves it, and so is one that orders no vendor itself: the order it takes is its
+  // group's, which ticking it would not mend.
+  const moves = new Set(refs.filter((r) => r.ticked && !r.problem).flatMap((r) => (r.follows ?? []).map((op) => `${op}/${r.model}`)));
+  const blocks = new Set<string>();
+  for (const r of refs) {
+    const own = spec(`operation/${r.name}`);
+    const order = strs(at(own, '/settings/vendors'));
+    if (r.role !== 'follows' || r.ticked || !moves.has(`operation/${r.name}/${r.model}`) || at(own, '/group') === 'unsorted' || !order.length) continue;
+    const words = r.field.replace(/^model, from /, '');
+    if (r.problem) {
+      r.problem = `it takes its model from ${words}, which moves to ${to}, and ${to} is routed to none of the vendors it orders: ${order.join(', ')}; ` +
+        `leave ${words} out, or change its vendor order first`;
+    } else if (r.dropped_vendors?.length) {
+      r.problem = `it takes its model from ${words}, which moves to ${to}, and its vendor order names ${r.dropped_vendors.join(', ')}, ` +
+        `which ${to} is not routed to; change it too, so it keeps only the vendors ${to} is routed to, or leave ${words} out`;
+    } else continue;
+    blocks.add(r.id);
+  }
+
   const answer = {
     compare: { from: from.map((f) => facts(f, model(f)!.spec, true)), to: facts(to, toSpec, target !== undefined) },
     refs, created: null as unknown, change_set: null as unknown, changes: [] as unknown[],
   };
   const warnings = notes.map((message) => ({ name: 'replace', ok: false, message, advisory: true }));
-  const blocked = refs.filter((r) => r.ticked && r.problem);
+  const blocked = refs.filter((r) => (r.ticked || blocks.has(r.id)) && r.problem);
   if (blocked.length) {
-    if (req.query.get('dry_run') !== 'true') return refuse(blocked.map((r) => `${r.id}: ${r.problem}`).join('; '));
-    return { body: { ...answer, ...(warnings.length ? { warnings } : {}) } };
+    const refusal = blocked.map((r) => `${r.id}: ${r.problem}`).join('; ');
+    if (req.query.get('dry_run') !== 'true') return refuse(refusal);
+    return { body: { ...answer, refusal, ...(warnings.length ? { warnings } : {}) } };
   }
   const writes = [
     ...(created ? [{ kind: 'model', name: to, spec: created, expected_version: 0 }] : []),

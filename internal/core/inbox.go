@@ -153,6 +153,16 @@ type InboxQuery struct {
 	Limit   int       // 0, or more than 1000: 1000
 }
 
+// UpstreamVendorSeen is a vendor and the newest upstream change bobr stored about it: the newest inbox item of the
+// kinds a rule governs that names the vendor, in any state. The four LastChange fields are zero when it has none.
+type UpstreamVendorSeen struct {
+	Vendor          string    `json:"vendor"`
+	LastChangeAt    time.Time `json:"last_change_at,omitzero"`     // when bobr saw it: the item's created_at
+	LastChangeKind  string    `json:"last_change_kind,omitempty"`  // price_change, new_version, new_model or limits_change
+	LastChangeState string    `json:"last_change_state,omitempty"` // the item's state
+	LastChangeTitle string    `json:"last_change_title,omitempty"` // the item's sentence
+}
+
 // InboxMove moves stored items to another state, all or none.
 type InboxMove struct {
 	Project   string
@@ -174,6 +184,10 @@ type InboxStore interface {
 	AddInboxItem(ctx context.Context, project string, it InboxItem) (InboxItem, bool, error)
 	// ListInboxItems lists stored items, the most recently updated first.
 	ListInboxItems(ctx context.Context, q InboxQuery) ([]InboxItem, error)
+	// LatestVendorChanges answers, for each vendor the project's stored items of kinds name, the newest of them by
+	// created_at (the highest row id breaks a tie), in any state, ordered by vendor. An item with no vendor is left
+	// out; no kinds is no rows.
+	LatestVendorChanges(ctx context.Context, project string, kinds []string) ([]UpstreamVendorSeen, error)
 	// MoveInboxItems moves the rows of m.Keys to m.To and answers them, in m.Keys order. All or none: a key with no
 	// row is ErrNotFound and a row in no state of m.From is ErrConflict, each naming the key, and nothing moves.
 	MoveInboxItems(ctx context.Context, m InboxMove) ([]InboxItem, error)

@@ -207,3 +207,21 @@ func (s *PG) CountInboxItems(ctx context.Context, project string, since time.Tim
 	}
 	return out, nil
 }
+
+func (s *PG) LatestVendorChanges(ctx context.Context, project string, kinds []string) ([]core.UpstreamVendorSeen, error) {
+	rows, _ := s.pool.Query(ctx, `SELECT DISTINCT ON (item->>'vendor') item->>'vendor', kind, state, coalesce(item->>'title', ''), created_at
+		FROM inbox_items WHERE project = $1 AND kind = ANY($2) AND coalesce(item->>'vendor', '') <> ''
+		ORDER BY item->>'vendor', created_at DESC, id DESC`, project, nonNil(kinds))
+	out := []core.UpstreamVendorSeen{}
+	var seen core.UpstreamVendorSeen
+	_, err := pgx.ForEachRow(rows, []any{&seen.Vendor, &seen.LastChangeKind, &seen.LastChangeState, &seen.LastChangeTitle, &seen.LastChangeAt},
+		func() error {
+			seen.LastChangeAt = seen.LastChangeAt.UTC()
+			out = append(out, seen)
+			return nil
+		})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}

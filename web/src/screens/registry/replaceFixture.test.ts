@@ -56,6 +56,32 @@ describe('POST /admin/v1/models/replace (demo fixture)', () => {
     expect(res.change_set).toBeNull();
   });
 
+  it('refuses for an operation left out that a moved group would break, and says why on the dry run', async () => {
+    const group = 'group/support#/settings/model';
+    const want = 'operation/lead.fit#/settings/model: it takes its model from group support, which moves to included-1, and included-1 is ' +
+      'routed to none of the vendors it orders: fake-b; leave group support out, or change its vendor order first';
+    const dry = await replace({ from: ['small-1'], to: 'included-1', refs: [group] }, { dryRun: true });
+    expect(dry.refusal).toBe(want);
+    expect(dry.refs.find((r) => r.id === 'operation/lead.fit#/settings/model')?.problem).toBe(want.slice(want.indexOf(': ') + 2));
+    expect([dry.change_set, dry.changes]).toEqual([null, []]);
+    const err = await replace({ from: ['small-1'], to: 'included-1', refs: [group] }).catch((e: ApiError) => e);
+    expect([(err as ApiError).status, (err as ApiError).message]).toEqual([400, want]);
+    expect((await replace({ from: ['small-1'], to: 'included-1', refs: [] }, { dryRun: true })).refusal).toBeUndefined();
+
+    // A partial fit: ticked too, the operation keeps the vendors the new model is routed to.
+    await api.send('PUT', '/admin/v1/objects/model/small-3', { spec: { types: ['chat'], route: [{ vendors: [{ vendor: 'fake-b', vendor_model: 'small-3-b' }] }] } }, { reason: 'test' });
+    const op = await api.get<ApiObject>('/admin/v1/objects/operation/support.classify');
+    await api.send('PUT', '/admin/v1/objects/operation/support.classify',
+      { spec: { ...(op.spec as object), settings: { vendors: ['fake-a', 'fake-b'] } }, expected_version: op.version }, { reason: 'pin vendors' });
+    const classify = 'operation/support.classify#/settings/model';
+    const left = await replace({ from: ['small-1'], to: 'small-3', refs: [group] }, { dryRun: true });
+    expect(left.refusal).toBe(`${classify}: it takes its model from group support, which moves to small-3, and its vendor order names fake-a, ` +
+      'which small-3 is not routed to; change it too, so it keeps only the vendors small-3 is routed to, or leave group support out');
+    const both = await replace({ from: ['small-1'], to: 'small-3', refs: [group, classify] }, { dryRun: true });
+    expect(both.refusal).toBeUndefined();
+    expect(both.changes.find((c) => c.name === 'support.classify')?.after).toMatchObject({ settings: { model: 'small-3', vendors: ['fake-b'] } });
+  });
+
   it('refuses what the server refuses', async () => {
     expect(await refused({ from: [], to: 'small-2' })).toBe('400 from is required: the models to replace');
     expect(await refused({ from: ['large-1'], to: '' })).toBe('400 to is required: the model that takes their place');

@@ -85,13 +85,29 @@ func TestPrintReplace(t *testing.T) {
 	wantLines(t, `{"compare":{"from":[{"name":"small-1","exists":true,"vendors":["fake-a"]}],"to":{"name":"large-1","exists":true,"vendors":["fake-a"]}},
 	 "refs":[{"id":"operation/support.classify#/settings/model","field":"model","action":"swap","ticked":true,
 	   "problem":"large-1 is routed to none of the vendors this setting orders: fake-b"}],
-	 "created":null,"change_set":null,"changes":[]}`, []string{
+	 "created":null,"change_set":null,"changes":[],
+	 "refusal":"operation/support.classify#/settings/model: large-1 is routed to none of the vendors this setting orders: fake-b"}`, []string{
 		"replacing small-1 with large-1 is refused: 1 place cannot take large-1; leave it out with --only",
 		"small-1: 0/0 USD per million tokens in/out; context unknown; thinking none; vendors fake-a",
 		"large-1: 0/0 USD per million tokens in/out; context unknown; thinking none; vendors fake-a",
 		"PLACE FIELD CHANGE THINKING",
 		"operation/support.classify#/settings/model model swap",
 		"problem: operation/support.classify#/settings/model: large-1 is routed to none of the vendors this setting orders: fake-b",
+	})
+	// A refusal no ticked place explains: an operation left out that blocks, or the store's own check.
+	wantLines(t, `{"compare":{"from":[{"name":"small-1","exists":true,"vendors":["fake-a","fake-b"]}],"to":{"name":"large-1","exists":true,"vendors":["fake-a"]}},
+	 "refs":[{"id":"group/support#/settings/model","field":"model","action":"swap","ticked":true},
+	  {"id":"operation/agents.plan#/settings/model","field":"model, from group support","action":"set","ticked":false,
+	   "problem":"it takes its model from group support, which moves to large-1, and large-1 is routed to none of the vendors it orders: fake-b; leave group support out, or change its vendor order first"}],
+	 "created":null,"change_set":null,"changes":[],
+	 "refusal":"operation/agents.plan#/settings/model: it takes its model from group support, which moves to large-1, and large-1 is routed to none of the vendors it orders: fake-b; leave group support out, or change its vendor order first"}`, []string{
+		"replacing small-1 with large-1 is refused: operation/agents.plan#/settings/model: it takes its model from group support, which moves to large-1, and large-1 is routed to none of the vendors it orders: fake-b; leave group support out, or change its vendor order first",
+		"small-1: 0/0 USD per million tokens in/out; context unknown; thinking none; vendors fake-a, fake-b",
+		"large-1: 0/0 USD per million tokens in/out; context unknown; thinking none; vendors fake-a",
+		"PLACE FIELD CHANGE THINKING",
+		"group/support#/settings/model model swap",
+		"operation/agents.plan#/settings/model model, from group support skipped",
+		"problem: operation/agents.plan#/settings/model: it takes its model from group support, which moves to large-1, and large-1 is routed to none of the vendors it orders: fake-b; leave group support out, or change its vendor order first",
 	})
 	wantLines(t, `{"compare":{"from":[{"name":"small-1","exists":true}],"to":{"name":"large-1","exists":true}},
 	 "refs":[{"id":"operation/support.reply#/settings/model","field":"model","action":"swap","ticked":true}],
