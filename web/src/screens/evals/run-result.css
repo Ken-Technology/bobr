@@ -1,0 +1,41 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* A run's result (RunResult.tsx): the lead verdict as a banner in its tone, its numbers in a bordered
+   strip, then a line for each other candidate. Every rule sits under .ev-page, the screen's root. */
+.ev-page .rr-ban{display:flex;flex-direction:column;gap:16px;padding:20px 22px}
+.ev-page .rr-hl{display:flex;gap:14px;align-items:flex-start}
+.ev-page .rr-ic{display:inline-flex;align-items:center;justify-content:center;flex:none;width:32px;height:32px;margin-top:1px;border-radius:99px}
+.ev-page .rr-hl.ok .rr-ic{background:var(--green-bg);color:var(--green)}
+.ev-page .rr-hl.fail .rr-ic{background:var(--red-bg);color:var(--red)}
+.ev-page .rr-hl.warn .rr-ic{background:var(--amber-bg);color:var(--amber)}
+.ev-page .rr-tx{min-width:0}
+.ev-page .rr-title{margin:0;font-size:18px;font-weight:600;letter-spacing:-.01em;line-height:1.4;text-wrap:balance;overflow-wrap:anywhere}
+.ev-page .rr-title .mono{font-weight:500}
+.ev-page .rr-why,.ev-page .rr-info{margin:6px 0 0;padding:0;list-style:none;line-height:1.5;max-width:80ch}
+.ev-page .rr-why{font-size:13.5px;color:var(--text-2)}
+.ev-page .rr-info{font-size:13px;color:var(--muted)}
+/* the score's tile, first, says its bar and its interval, so it gets more room than the rest. A tile
+   never gets narrower than its number, so a strip too narrow for every tile wraps them onto a new row
+   instead of letting a number run over its edge; the tiles of a short last row share its width. Each
+   tile draws the line on its left and the one above it, and the strip clips the ones on its own edge. */
+.ev-page .rr-nums{display:flex;flex-wrap:wrap;margin-left:46px;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.ev-page .rr-num{display:flex;flex:1 1 150px;flex-direction:column;gap:2px;margin:-1px 0 0 -1px;padding:12px 16px;border-left:1px solid var(--line);border-top:1px solid var(--line)}
+.ev-page .rr-num:first-child{flex:1.5 1 240px}
+.ev-page .rr-num .k{font-size:12px;font-weight:500;color:var(--muted)}
+.ev-page .rr-num .v{font-size:18px;font-weight:600;letter-spacing:-.01em;font-variant-numeric:tabular-nums;white-space:nowrap}
+.ev-page .rr-vs{font-size:13px;font-weight:400;color:var(--muted)}
+.ev-page .rr-num .s{font-size:12.5px;color:var(--muted)}
+.ev-page .rr-others{display:flex;flex-direction:column;gap:6px;margin:0 0 0 46px;padding:0;list-style:none;font-size:13.5px}
+.ev-page .rr-others li{display:flex;gap:10px;align-items:baseline}
+.ev-page .rr-others .st{flex:none;font-size:13px}
+/* the baseline's line is one sentence, not a result and its words: no gap after its name */
+.ev-page .rr-others .rr-base{display:block;color:var(--muted)}
+.ev-page .rr-cal{margin:0;font-size:13px}
+
+/* a phone: the strip and the lines use the full width, the numbers stack */
+@media (max-width:767px){
+  .ev-page .rr-ban{padding:16px}
+  .ev-page .rr-nums,.ev-page .rr-others{margin-left:0}
+  .ev-page .rr-num,.ev-page .rr-num:first-child{flex-basis:100%}
+}

@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // A run's numbers, under the page's "The numbers" heading: each candidate's score, interval, passes,
-// cost and latency; the gate's answer for a run with a baseline; the paired diff with its flips.
+// cost and latency, and the paired diff with its flips. The gate's answer is the result at the top of
+// the page now.
 import type { ReactElement } from 'react';
 import { count, duration, money, percent } from '../../lib/format';
 import { Card, CardHeader, ErrorState, Status } from '../../ui/kit';
@@ -22,7 +23,7 @@ import {
   recorded,
   type RunDiff,
 } from './evals';
-import { GATE_TONE, runHref } from './RunState';
+import { runHref } from './RunState';
 
 // RunDiffRead is the run page's read of GET /admin/v1/eval/runs/{id}/diff.
 export interface RunDiffRead { data?: RunDiff; error?: unknown; reload(): void }
@@ -147,21 +148,6 @@ function DiffBlock({ run, d, code }: { run: EvalRun; d: PairedDiff; code?: Paire
   );
 }
 
-// Gate is the gate's answer for the run's candidate against its baseline, with every reason.
-function Gate({ gate }: { gate: GateDecision }) {
-  return (
-    <Card className="ev-card">
-      <CardHeader title="Gate">
-        <Status tone={GATE_TONE[gate.answer]}>{gate.answer}</Status>
-      </CardHeader>
-      <ul className="ev-reasons">
-        {(gate.reasons ?? []).map((r) => <li key={r}>{r}</li>)}
-        {(gate.need_more ?? 0) > 0 && <li className="muted">{`About ${plural(gate.need_more ?? 0, 'more scored case')} would settle it`}</li>}
-      </ul>
-    </Card>
-  );
-}
-
 function PairwiseLine({ p }: { p: PairwiseSummary }) {
   return (
     <div className="ev-pw">
@@ -192,11 +178,12 @@ function Diff({ run, diff }: { run: EvalRun; diff: RunDiffRead }) {
   );
 }
 
-export function RunNumbers({ run, gate, diff }: { run: EvalRunDetail; gate?: GateDecision; diff: RunDiffRead }): ReactElement {
+// RunNumbers takes the page's gate answer, which it no longer draws: the result at the top says it for
+// every candidate.
+export function RunNumbers({ run, diff }: { run: EvalRunDetail; gate?: GateDecision; diff: RunDiffRead }): ReactElement {
   return (
     <>
       <Candidates run={run} />
-      {gate && <Gate gate={gate} />}
       <Diff run={run} diff={diff} />
     </>
   );
