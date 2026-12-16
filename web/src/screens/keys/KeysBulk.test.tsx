@@ -111,6 +111,62 @@ describe('keys and agents in bulk', () => {
     expect(within(table()).queryAllByRole('checkbox')).toEqual([]);
   });
 
+  it('changes the role of two keys as one set, and its banner has no Undo', async () => {
+    const { calls, user } = await renderSettled({ routes: routes(), hash: '#/keys' });
+    await tick(user, 'ci-deploy');
+    await tick(user, 'dashboard-reader');
+    await user.click(action('Change role'));
+    const dialog = screen.getByRole('dialog', { name: 'Change role · 2 keys' });
+    await user.selectOptions(within(dialog).getByLabelText('New role'), 'call');
+    await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
+    const list = await within(dialog).findByRole('list', { name: 'What changes' });
+    expect(list.textContent).toContain('Role change → call.');
+    expect(list.textContent).toContain('Role read → call.');
+    await user.click(within(dialog).getByRole('button', { name: 'Apply 2 changes' }));
+
+    const done = await screen.findByRole('status');
+    expect(done.textContent).toContain('Changed the role of 2 keys to call. One entry in history.');
+    expect(within(done).queryByRole('button', { name: /undo/i })).toBeNull();
+    await waitFor(() => expect(within(row('dashboard-reader')).getByText('call')).toBeTruthy());
+    expect(JSON.parse(posts(calls, '/admin/v1/keys/update').at(-1)!.body!)).toEqual({ ids: ['key-3', 'key-4'], role: 'call' });
+  });
+
+  it('ticks a range with Shift+click, and every row shown from the header', async () => {
+    const { user } = await renderSettled({ routes: routes(), hash: '#/keys' });
+    await tick(user, 'admin');
+    await user.keyboard('{Shift>}');
+    await tick(user, 'dashboard-reader');
+    await user.keyboard('{/Shift}');
+    expect(within(bar()).getByText('3 selected')).toBeTruthy();
+    expect(['admin', 'ci-deploy', 'dashboard-reader'].map((n) => (within(row(n)).getByRole('checkbox') as HTMLInputElement).checked)).toEqual([true, true, true]);
+    expect(action('Revoke').disabled).toBe(false);
+
+    await user.click(action('Clear'));
+    const header = within(table()).getAllByRole('checkbox')[0];
+    await user.click(header);
+    expect(within(bar()).getByText(`${names().length} selected`)).toBeTruthy();
+    // A person is among them: the key actions are greyed.
+    expect(action('Revoke').title).toBe('Only keys can be revoked');
+  });
+
+  it('writes nothing when a review is left: the keys keep their roles', async () => {
+    const { calls, user } = await renderSettled({ routes: routes(), hash: '#/keys' });
+    await tick(user, 'ci-deploy');
+    await user.click(action('Change role'));
+    const dialog = screen.getByRole('dialog', { name: 'Change role · 1 key' });
+    await user.selectOptions(within(dialog).getByLabelText('New role'), 'admin');
+    await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
+    await within(dialog).findByRole('list', { name: 'What changes' });
+    await user.click(within(dialog).getByRole('button', { name: 'Back' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(posts(calls, '/admin/v1/keys/update').map((c) => c.query.get('dry_run'))).toEqual(['true']);
+    await waitFor(() => expect(within(row('ci-deploy')).getByText('change')).toBeTruthy());
+    expect(within(row('ci-deploy')).queryByText('admin')).toBeNull();
+  });
+
   it("shows the server's refusal for the last admin key, and writes nothing", async () => {
     const { calls, user } = await renderSettled({ routes: routes(), hash: '#/keys' });
     await tick(user, 'admin');
