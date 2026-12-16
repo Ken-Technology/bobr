@@ -71,7 +71,6 @@ STEPS.forEach(([spec, reason, actor, actor_kind, ago], i) => record({
 
 const object = (): ApiObject => ({ project: 'demo', kind: 'settings', name: 'project', ...clone(current), spec: current.spec as never });
 const error = (status: number, code: string, message: string) => ({ status, body: { error: { code, message } } });
-const noReason = (req: ApiRequest) => !(req.headers['X-Bobr-Reason'] ?? '').trim();
 
 const health = (exporter: string, instance: string, h: object) => ({
   project: 'demo', exporter, instance, sent: 0, dropped: 0, failed: 0, updated_at: minutesAgo(0.5), ...h,
@@ -94,9 +93,8 @@ function write(req: ApiRequest, spec: SettingsSpec, revertOf?: number) {
   return { body: { object: object(), change: record(change) } };
 }
 
-// put answers a PUT: a reason is required and a stale version is a 409.
+// put answers a PUT: the note is optional, as on the server, and a stale version is a 409.
 function put(req: ApiRequest) {
-  if (noReason(req)) return error(400, 'invalid', 'X-Bobr-Reason is required');
   const body = JSON.parse(req.body ?? '{}') as { spec?: SettingsSpec; expected_version?: number };
   if (typeof body.spec !== 'object' || body.spec === null || Array.isArray(body.spec)) return error(400, 'invalid', 'spec must be an object');
   if (body.expected_version !== undefined && body.expected_version !== current.version) {
@@ -133,7 +131,6 @@ export const fixtures: FixtureRoute[] = [
     reply: (req, m) => {
       const c = byId.get(Number(m![1]));
       if (!c) return registryRevert.reply(req, m);
-      if (noReason(req)) return error(400, 'invalid', 'X-Bobr-Reason is required');
       // The first change created the settings: reverting it deletes them, and the settings read as empty again.
       return write(req, (c.before ?? {}) as SettingsSpec, c.id);
     },
