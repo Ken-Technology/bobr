@@ -1,0 +1,74 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* The experiment form in its drawer. Every rule sits under .exf, the form's root, so nothing reaches another screen. */
+.exf{display:flex;flex-direction:column;min-width:0}
+.exf .exf-l{display:block;font-size:13px;font-weight:500;color:var(--text-2)}
+.exf .exf-quiet{margin:0;font-size:13px;line-height:1.5;color:var(--muted)}
+.exf .field-hint.exf-above{margin:-2px 0 2px}
+.exf .exf-two{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px;align-items:start}
+/* a segmented control is as wide as its buttons, not the field */
+.exf .field > .seg{align-self:flex-start;max-width:100%;overflow-x:auto}
+.exf [data-field="control"]{display:flex;flex-direction:column;gap:6px}
+
+/* another experiment on the picked operation, under its field */
+.exf .exf-other{display:flex;align-items:flex-start;gap:8px;margin:-4px 0 0;font-size:13px;line-height:1.45;color:var(--text-2)}
+.exf .exf-other svg{flex:none;margin-top:2px;color:var(--muted)}
+.exf .exf-other.warn,.exf .exf-other.warn svg{color:var(--amber)}
+
+/* the variants: one row each, its radio for the control, its name, settings and share today */
+.exf .exf-arms{display:flex;flex-direction:column;border-radius:10px;box-shadow:inset 0 0 0 1px var(--line)}
+.exf .exf-arms-h{display:grid;grid-template-columns:72px minmax(0,1fr);padding:8px 12px 6px 8px;font-size:12px;color:var(--muted)}
+.exf .exf-arm{display:grid;grid-template-columns:72px minmax(0,1fr);align-items:center;min-height:52px;padding:8px 12px 8px 8px;border-top:1px solid var(--line);cursor:pointer;transition:background-color 150ms var(--ease)}
+.exf .exf-arm:hover{background:var(--hover)}
+.exf .exf-arm.on{background:var(--violet-row)}
+.exf .exf-arm:last-child{border-radius:0 0 10px 10px}
+.exf .exf-arm.off{cursor:default}
+.exf .exf-arm input,.exf .exf-card input{width:16px;height:16px;margin:0 0 0 6px;accent-color:var(--violet)}
+.exf .exf-arm-m{display:flex;flex-direction:column;gap:3px;min-width:0}
+.exf .exf-arm-n{font-weight:500;color:var(--text);overflow-wrap:anywhere}
+.exf .exf-arm-s{font-size:12.5px;color:var(--muted);overflow-wrap:anywhere}
+.exf .exf-one{margin:0;font-size:13px;line-height:1.5;color:var(--text-2)}
+.exf .exf-one a{color:inherit;text-decoration:underline;text-underline-offset:2px}
+
+/* a guardrail row: measure, words, number, unit */
+.exf .exf-guard{display:grid;grid-template-columns:minmax(0,1.4fr) auto minmax(88px,.6fr) minmax(96px,.5fr);gap:8px;align-items:center}
+.exf .exf-worse{font-size:13px;color:var(--muted);white-space:nowrap}
+
+/* the split: four labelled radios drawn as cards */
+.exf .exf-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.exf .exf-card{display:flex;gap:8px;align-items:flex-start;padding:11px 12px 11px 6px;border-radius:10px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line);cursor:pointer;transition:box-shadow 150ms var(--ease),background-color 150ms var(--ease)}
+.exf .exf-card:hover{box-shadow:inset 0 0 0 1px var(--line-strong)}
+.exf .exf-card.on{background:var(--violet-row);box-shadow:inset 0 0 0 1.5px var(--violet)}
+.exf .exf-card.off{cursor:default}
+.exf .exf-card.off:not(.on){opacity:.6}
+.exf .exf-card input{margin-top:1px;flex:none}
+.exf .exf-card:has(input:focus-visible),.exf .exf-arm:has(input:focus-visible){outline:2px solid var(--focus);outline-offset:1px}
+.exf .exf-ct{display:flex;flex-direction:column;gap:2px;min-width:0}
+.exf .exf-ct b{font-size:13.5px;font-weight:500;color:var(--text)}
+.exf .exf-ct span{font-size:12.5px;line-height:1.4;color:var(--muted)}
+.exf .exf-warn{margin:0;padding:8px 12px;border-radius:8px;background:var(--amber-bg);color:var(--amber);font-size:13px;line-height:1.45}
+
+/* the plan */
+.exf .exf-mde{max-width:280px}
+.exf .exf-units{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px 12px}
+.exf .exf-units .field{flex:0 1 280px;min-width:0}
+.exf .exf-units .btn{margin-bottom:22px}
+.exf .exf-plan{display:flex;flex-direction:column;gap:4px;padding:12px 14px;border-radius:10px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line)}
+.exf .exf-plan-big{margin:0;font-size:14px;line-height:1.5;color:var(--text-2)}
+.exf .exf-plan-big b{font-weight:600;color:var(--text)}
+.exf .exf-plan-src{margin:0;font-size:12.5px;color:var(--muted)}
+.exf .exf-plan-no{margin:0;font-size:13px;line-height:1.5;color:var(--text-2)}
+
+@media (max-width:767px){
+  .exf .exf-two{grid-template-columns:minmax(0,1fr)}
+  .exf .exf-cards{grid-template-columns:minmax(0,1fr)}
+  .exf .exf-guard{grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-areas:"m m" "w w" "n u"}
+  .exf .exf-gm{grid-area:m}
+  .exf .exf-worse{grid-area:w}
+  .exf .exf-gn{grid-area:n}
+  .exf .exf-gu{grid-area:u}
+}
+
+/* the drawer that holds the form's place while the experiment loads */
+.oe .exf-quiet{margin:0;font-size:13px;color:var(--muted)}

@@ -73,6 +73,8 @@ While an experiment runs, its `operation`, `control`, `unit` and `started_at` st
 
 A project runs at most 50 experiments at once, or the project setting `ab.max_running`.
 
+In the app, Operations > Experiments > New experiment writes the same draft in a form: the operation, its variants with the control, the primary measure and which way is better, the guardrails, more measures to show, the split, the smallest change worth seeing with the plan for it, how the result is read, and whether a broken guardrail stops the test. The review says in words what the draft will do before it is saved. Edit on an experiment's page changes a draft or a running experiment; while it runs, the operation, the control and the split are read only there, as they are to `bobr set`.
+
 ## Pick the unit
 
 The unit is what gets one arm for the whole test. Pick the thing whose outcome you measure:

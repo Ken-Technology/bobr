@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { ApiRequest } from '../../api/client';
 import type { components } from '../../api/schema';
 import type { FixtureRoute } from '../../fixtures/transport';
@@ -385,6 +385,29 @@ describe('experiment page', () => {
     open('#/experiments/reply-thinking', [signedInAs('read')]);
     await screen.findByRole('heading', { name: 'Metrics' });
     for (const name of ['Ramp', 'Stop', 'Conclude']) expect(screen.queryByRole('button', { name })).toBeNull();
+  });
+
+  it('offers Edit on a draft and a running experiment, to the change role only', async () => {
+    open('#/experiments/reply-thinking', [signedInAs('change')]);
+    const header = (await screen.findByRole('heading', { level: 1, name: 'reply-thinking' })).closest('header') as HTMLElement;
+    await within(header).findByRole('button', { name: 'Edit' });
+    expect(within(header).getAllByRole('button').map((b) => b.textContent)).toEqual(['Edit', 'Ramp', 'Stop', 'Conclude']);
+    cleanup();
+
+    open('#/experiments/classify-small', [signedInAs('change')]);
+    expect(await screen.findByRole('button', { name: 'Edit' })).toBeTruthy();
+    cleanup();
+
+    // A concluded experiment is not edited.
+    open('#/experiments/draft-concise', [signedInAs('change')]);
+    expect(await screen.findByText('shipped default')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+  });
+
+  it('offers no Edit to a reader', async () => {
+    open('#/experiments/classify-small', [signedInAs('read')]);
+    expect(await screen.findByText('Not started yet')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
   });
 
   it('offers only conclude on a stopped experiment, and nothing on a concluded one', async () => {
