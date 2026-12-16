@@ -241,6 +241,29 @@ describe('suites tab', () => {
     expect(screen.getByText('bobr eval run --suite <name> --candidate variant:default')).toBeTruthy();
   });
 
+  it('filters by operation, dataset and text, in the address', async () => {
+    const mixed = [
+      { ...suite('reply-smoke'), spec: { operation: 'support.reply', dataset: 'support-gold', scorers: [] } },
+      { ...suite('reply-judged'), spec: { operation: 'support.reply', dataset: 'from-prod', scorers: HELPFUL } },
+      { ...suite('rerank-smoke'), spec: { operation: 'search.rerank', dataset: 'search-gold', scorers: [] } },
+    ];
+    const { user } = at('#/suites', [answer('GET', '/admin/v1/objects/suite', mixed), answer('GET', '/admin/v1/eval/runs', { runs: [] })]);
+    await findSuite('rerank-smoke');
+    await user.type(screen.getByLabelText('Filter suites'), 'operation:support.reply{Enter}');
+    await waitFor(() => expect(names()).toEqual(['reply-judged', 'reply-smoke']));
+    expect(window.location.hash).toBe('#/suites?operation=support.reply');
+    window.location.hash = '#/suites?dataset=search-gold';
+    await waitFor(() => expect(names()).toEqual(['rerank-smoke']));
+    window.location.hash = '#/suites?q=helpful';
+    await waitFor(() => expect(names()).toEqual(['reply-judged'])); // by the judge it names
+    window.location.hash = '#/suites?q=nothing-like-this';
+    expect(await screen.findByText('No suites match.')).toBeTruthy();
+    // In the card, under the table's header, as every other list says it.
+    expect(within(screen.getByRole('table', { name: 'Suites' })).getByText('No suites match.')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Clear the filter' }).getAttribute('href')).toBe('#/suites');
+    expect(screen.queryByText('No suites yet')).toBeNull();
+  });
+
   it('says when the suites cannot be read', async () => {
     at('#/suites', [answer('GET', '/admin/v1/objects/suite', { error: { code: 'internal', message: 'boom' } }, 500)]);
     expect(await screen.findByText('boom')).toBeTruthy();

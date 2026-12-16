@@ -4,7 +4,8 @@
 // The Suites tab at #/suites: every suite in one table with its dataset, its checks in words, its last result
 // (the newest done run's verdict), the trend of its runs and the status of its judges. A suite's name opens the
 // runs list filtered to it. New suite and Edit come from SuiteEditor.tsx, Start a run from StartRun.tsx; until
-// those are built they draw nothing, and suites are applied and run from the CLI and MCP.
+// those are built they draw nothing, and suites are applied and run from the CLI and MCP. A filter in the address
+// narrows the table by operation, dataset or text.
 import { type ReactElement, type ReactNode, useEffect, useState } from 'react';
 import { api } from '../../api/client';
 import type { ApiObject } from '../../api/types';
@@ -16,8 +17,10 @@ import { SectionHeader } from '../../shell/SectionHeader';
 import { useBulk } from '../../ui/BulkBar';
 import { type Column, DataTable } from '../../ui/DataTable';
 import { EntityLink } from '../../ui/EntityLink';
-import { filterHref } from '../../ui/filter';
+import { type Facet, filterHref, type Filters } from '../../ui/filter';
+import { FilterBar } from '../../ui/FilterBar';
 import { Card, EmptyState, ErrorState, Pill } from '../../ui/kit';
+import { matchesText, useListFilter } from '../../ui/listFilter';
 import {
   type CalibrationAnswer,
   codeChecksWords,
@@ -216,8 +219,11 @@ function NoSuites() {
 // runs once, for its Last result and Trend cells, and nothing else; each judge's calibration is read once for the
 // whole table. A person who can change suites ticks rows: the bar above the table holds Edit settings, Rename and
 // Delete (SuitesBulk.tsx), and the line above the card says what an apply did, kept when a delete leaves no suite.
-// scope is the list's filter as text: a new filter clears the ticks.
-export function SuitesTable({ suites, onChanged, scope = 'all' }: { suites: ApiObject[]; onChanged(): void; scope?: string }): ReactElement {
+// scope is the list's filter as text: a new filter clears the ticks. empty is what the card says when no suite is
+// left to show (a filter that matches none); with no empty and no suite, how to start in place of the card.
+export function SuitesTable({ suites, onChanged, scope = 'all', empty }: {
+  suites: ApiObject[]; onChanged(): void; scope?: string; empty?: ReactNode;
+}): ReactElement {
   const changer = can(useSession(), 'change');
   const sel = useSelection(scope, suites.map((o) => o.name));
   const bulk = useBulk({ noun: 'suites', actions: suiteActions(), picked: suites.filter((o) => sel.selected.has(o.name)), onClear: sel.clear, reload: onChanged });
@@ -258,11 +264,11 @@ export function SuitesTable({ suites, onChanged, scope = 'all' }: { suites: ApiO
   return (
     <>
       {changer && bulk.banner}
-      {suites.length ? (
+      {suites.length || empty ? (
         <Card className="ev-card su-card">
           {changer && bulk.bar}
           <DataTable rows={suites} columns={columns} rowKey={(o) => o.name} label="Suites" sort={{ key: 'suite', dir: 'asc' }}
-            selected={changer ? sel.selected : undefined} onSelect={changer ? sel.onSelect : undefined} />
+            selected={changer ? sel.selected : undefined} onSelect={changer ? sel.onSelect : undefined} empty={empty} />
         </Card>
       ) : <NoSuites />}
       {bulk.drawer}
@@ -270,14 +276,39 @@ export function SuitesTable({ suites, onChanged, scope = 'all' }: { suites: ApiO
   );
 }
 
-// SuitesPage is the Suites tab.
+const uniq = (xs: (string | undefined)[]) => [...new Set(xs.filter((x): x is string => !!x))].sort();
+
+// suiteMatches says whether a suite passes the tab's filter: its operation, its dataset, and the text in its name,
+// operation, dataset or a judge it names.
+function suiteMatches(o: ApiObject, f: Filters, q: string): boolean {
+  const s = specOf(o);
+  if (f.operation && s.operation !== f.operation) return false;
+  if (f.dataset && s.dataset !== f.dataset) return false;
+  return matchesText(q, o.name, s.operation, s.dataset, ...judgesOf(s));
+}
+
+// SuitesPage is the Suites tab, with a filter in the address by operation, dataset and text.
 export function SuitesPage(): ReactElement {
   const suites = useObjects('suite');
+  const all = suites.data ?? [];
+  const facets: Facet[] = [
+    { key: 'operation', label: 'operation', values: uniq(all.map((o) => specOf(o).operation)) },
+    { key: 'dataset', label: 'dataset', values: uniq(all.map((o) => specOf(o).dataset)) },
+  ];
+  const filter = useListFilter('suites', facets);
   let body: ReactNode = null;
   if (suites.error) {
     body = <ErrorState error={suites.error} onRetry={suites.reload} />;
   } else if (suites.data) {
-    body = <SuitesTable suites={suites.data} onChanged={suites.reload} />;
+    body = (
+      <>
+        {all.length > 0 && (
+          <FilterBar facets={facets} value={filter.filters} free={filter.q} placeholder="Filter suites" onChange={filter.onChange} />
+        )}
+        <SuitesTable suites={all.filter((o) => suiteMatches(o, filter.filters, filter.q))} onChanged={suites.reload} scope={filter.scope}
+          empty={filter.filtering ? <EmptyState title="No suites match." action={<a className="link" href={filter.clear}>Clear the filter</a>} /> : undefined} />
+      </>
+    );
   }
   return (
     <div className="ev-page">
