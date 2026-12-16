@@ -55,9 +55,9 @@ export function JudgeTrustCard({ overview, onChanged }: { overview: JudgeOvervie
   const words = trustWords(t, what);
   const [lead, rest] = splitLead(words.title);
   const calibrates = !what.runner && what.kind !== 'pairwise';
-  // Labelling is the next step while labels are short: after a calibration that had too few, or before the
-  // first calibration while nothing is labelled. Otherwise calibrating is, unless the scores already count.
-  const labelFirst = !t.counts && (t.calibrated_at ? t.to_go > 0 : t.labels_now === 0);
+  // Labelling is the next step while held-out labels are short (to_go counts the ones people already gave, before
+  // the first calibration too). Otherwise calibrating is, unless the scores already count.
+  const labelFirst = !t.counts && t.to_go > 0;
   return (
     <section className="card jt" aria-label="Whether its scores count">
       <div className="jt-hl">

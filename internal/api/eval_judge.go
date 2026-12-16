@@ -30,15 +30,15 @@ type JudgeTrust struct {
 	Counts       bool       `json:"counts"` // status gate: its scores count toward a run's result
 	Status       string     `json:"status"` // core.JudgeGate, core.JudgeAdvisory or core.JudgeUncalibrated
 	Reason       string     `json:"reason,omitempty"`
-	Labels       int        `json:"labels"` // the held-out labels the status rule compares with MinLabels: the fewest of any criterion
+	Labels       int        `json:"labels"` // the held-out labels the status rule compares with MinLabels: the fewest of any criterion; with no calibration of this version, those people gave so far
 	Agreed       int        `json:"agreed"` // of Labels, the ones where the judge chose what people chose
 	MinLabels    int        `json:"min_labels"`
 	Kappa        *float64   `json:"kappa"` // the lowest kappa lower bound of any criterion: the number held to MinKappa
 	MinKappa     float64    `json:"min_kappa"`
-	LabelsNow    int        `json:"labels_now"` // labelled examples in labels.<rubric> now, both label splits
-	ToGo         int        `json:"to_go"`      // max(MinLabels - Labels, 0)
-	CalibratedAt *time.Time `json:"calibrated_at,omitempty"`
-	Run          string     `json:"run,omitempty"` // the calibration run
+	LabelsNow    int        `json:"labels_now"`              // labelled examples in labels.<rubric> now, both label splits
+	ToGo         int        `json:"to_go"`                   // max(MinLabels - Labels, 0); 0 with no CalibratedAt means calibrating is the next step
+	CalibratedAt *time.Time `json:"calibrated_at,omitempty"` // when the version's newest calibration that has a run was measured
+	Run          string     `json:"run,omitempty"`           // that calibration's run
 }
 
 // JudgeWhat is what a judge judges and what answers for it.

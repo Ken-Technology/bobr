@@ -69,8 +69,8 @@ func TestRecentJudgeScoresPagesNewestFirst(t *testing.T) {
 	}
 }
 
-// TestRecentJudgeScoresOnResults: a judge score on a result comes with the result's candidate, case, split and opened
-// output, and without the output once it expired. A score of another source on the same result, the same judge's
+// TestRecentJudgeScoresOnResults: a judge score on a result comes with the result's candidate, case, split, opened
+// output and output expiry, and without the output once it expired. A score of another source on the same result, the same judge's
 // score in another project, and a cursor that names a score of another project never bring a row.
 func TestRecentJudgeScoresOnResults(t *testing.T) {
 	ctx := context.Background()
@@ -110,8 +110,9 @@ func TestRecentJudgeScoresOnResults(t *testing.T) {
 		}
 		byCase[row.CaseID] = row
 	}
-	if row := byCase["c01"]; row.Split != core.SplitDev || core.ResponseLine(row.Output) != "GOOD reply" || row.Score.Reason != "answers c01" {
-		t.Errorf("c01: %+v, want split dev, answer GOOD reply and its reason", row)
+	if row := byCase["c01"]; row.Split != core.SplitDev || core.ResponseLine(row.Output) != "GOOD reply" || row.Score.Reason != "answers c01" ||
+		row.OutputExpiresAt == nil || row.OutputExpiresAt.Sub(later).Abs() > time.Millisecond {
+		t.Errorf("c01: %+v, want split dev, answer GOOD reply, its reason and its output expiry %s", row, later)
 	}
 	if row := byCase["c02"]; row.Split != core.SplitHoldout || core.ResponseLine(row.Output) != "held reply" {
 		t.Errorf("c02: %+v, want split holdout and its answer", row)

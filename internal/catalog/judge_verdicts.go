@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"text/tabwriter"
@@ -24,7 +25,7 @@ func init() {
 	register(Command{
 		Path: []string{"judge", "verdicts"},
 		Summary: "List a judge version's newest verdicts across every run, newest first: when, the run, the case, " +
-			"its choice, its reason and the answer it judged",
+			"the criterion, its choice, its reason and the answer it judged",
 		Args: []Arg{judgeNameArg,
 			{Name: "version", Kind: ArgInt, Help: "the judge version to read (default its current one)"},
 			{Name: "limit", Kind: ArgInt, Help: "how many, 1 to 100 (default 20)"},
@@ -50,8 +51,8 @@ func init() {
 	})
 }
 
-// printJudgeVerdicts prints "judge <name> v<version>", then WHEN RUN CASE CHOICE REASON ANSWER, newest first, then
-// "more: --cursor <c>" when there is more.
+// printJudgeVerdicts prints "judge <name> v<version>", then WHEN RUN CASE CRITERION CHOICE REASON ANSWER, newest
+// first, then "more: --cursor <c>" when there is more. CRITERION shows only when a verdict on the page has one.
 func printJudgeVerdicts(w io.Writer, body []byte) error {
 	var p core.JudgeVerdicts
 	if err := json.Unmarshal(body, &p); err != nil {
@@ -61,12 +62,20 @@ func printJudgeVerdicts(w io.Writer, body []byte) error {
 		_, err := fmt.Fprintf(w, "judge %s v%d has no verdicts yet\n", p.Judge, p.Version)
 		return err
 	}
+	criteria := slices.ContainsFunc(p.Verdicts, func(v core.JudgeVerdict) bool { return v.Criterion != "" })
 	fmt.Fprintf(w, "judge %s v%d\n", p.Judge, p.Version)
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "WHEN\tRUN\tCASE\tCHOICE\tREASON\tANSWER")
+	head := []string{"WHEN", "RUN", "CASE", "CHOICE", "REASON", "ANSWER"}
+	if criteria {
+		head = slices.Insert(head, 3, "CRITERION")
+	}
+	fmt.Fprintln(tw, strings.Join(head, "\t"))
 	for _, v := range p.Verdicts {
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", v.At.UTC().Format("2006-01-02 15:04"), cell(v.Run), jvCase(v),
-			jvChoice(v), jvText(v.Reason), jvText(v.Answer))
+		row := []string{v.At.UTC().Format("2006-01-02 15:04"), cell(v.Run), jvCase(v), jvChoice(v), jvText(v.Reason), jvText(v.Answer)}
+		if criteria {
+			row = slices.Insert(row, 3, cell(v.Criterion))
+		}
+		fmt.Fprintln(tw, strings.Join(row, "\t"))
 	}
 	if err := tw.Flush(); err != nil {
 		return err

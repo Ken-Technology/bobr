@@ -93,8 +93,8 @@ func TestArmSent(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string][]core.ArmSent{
-		"default": {{Model: "m-b", Thinking: core.ThinkingLow, Prompt: "support-reply", PromptVersion: 4, Calls: 2}, {Model: "m-a", Calls: 1}},
-		"concise": {{Model: "m-c", Thinking: core.ThinkingHigh, Prompt: "support-reply", PromptVersion: 5, Calls: 2}},
+		"default": {{Model: "m-b", Thinking: core.ThinkingLow, Prompt: "support-reply", PromptVersion: version(4), Calls: 2}, {Model: "m-a", Calls: 1}},
+		"concise": {{Model: "m-c", Thinking: core.ThinkingHigh, Prompt: "support-reply", PromptVersion: version(5), Calls: 2}},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("sent = %+v, want %+v: the two-attempt call under its last attempt only", got, want)
@@ -115,9 +115,13 @@ func TestArmSent(t *testing.T) {
 	}
 }
 
+// version is a prompt version as ArmSent answers it.
+func version(v int64) *int64 { return &v }
+
 // TestArmSentOrder: groups with as many calls come by model, then thinking level, prompt and version; a draft
-// (version 0) is a group of its own beside a released version of the same prompt; a call's group is its last
-// attempt's even when an earlier attempt sent another prompt version.
+// (version 0) is a group of its own beside a released version of the same prompt, and keeps its 0, while a group
+// with no prompt has no version at all; a call's group is its last attempt's even when an earlier attempt sent
+// another prompt version.
 func TestArmSentOrder(t *testing.T) {
 	ctx := context.Background()
 	st := testdb.Store(t)
@@ -144,8 +148,8 @@ func TestArmSentOrder(t *testing.T) {
 	}
 	want := map[string][]core.ArmSent{"default": {
 		{Model: "m-a", Thinking: core.ThinkingLow, Calls: 2},
-		{Model: "m-b", Prompt: "support-reply", Calls: 1},
-		{Model: "m-b", Prompt: "support-reply", PromptVersion: 1, Calls: 1},
+		{Model: "m-b", Prompt: "support-reply", PromptVersion: version(0), Calls: 1},
+		{Model: "m-b", Prompt: "support-reply", PromptVersion: version(1), Calls: 1},
 		{Model: "m-b", Thinking: core.ThinkingLow, Calls: 1},
 	}}
 	if !reflect.DeepEqual(got, want) {

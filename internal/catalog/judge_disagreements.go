@@ -10,21 +10,25 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // bobr judge disagreements: the labelled examples where a judge chose differently from people on its newest
-// calibration, with what was asked, the answer, both choices and the judge's reason.
+// calibration run, with what was asked, the answer, both choices and the judge's reason. A judge demoted since keeps
+// them: the demotion's copy has no run, so the list is the run's it copied.
 
 // judgeDisagreements is what GET /admin/v1/eval/judges/{name}/disagreements answers (internal/api's
 // JudgeDisagreements), as printed.
 type judgeDisagreements struct {
-	Judge    string `json:"judge"`
-	Version  int64  `json:"version"`
-	Run      string `json:"run"`
-	Compared int    `json:"compared"`
-	Agreed   int    `json:"agreed"`
-	Hidden   int    `json:"hidden"`
-	Examples []struct {
+	Judge          string     `json:"judge"`
+	Version        int64      `json:"version"`
+	CurrentVersion int64      `json:"current_version"` // 0 from a server older than the field
+	Run            string     `json:"run"`
+	CalibratedAt   *time.Time `json:"calibrated_at"`
+	Compared       int        `json:"compared"`
+	Agreed         int        `json:"agreed"`
+	Hidden         int        `json:"hidden"`
+	Examples       []struct {
 		Case         string `json:"case"`
 		Split        string `json:"split"`
 		Criterion    string `json:"criterion"`
@@ -54,20 +58,30 @@ func init() {
 	})
 }
 
-// printJudgeDisagreements prints the counts, then each example with what was asked, the answer and the reason.
+// printJudgeDisagreements prints the counts, then each example with what was asked, the answer and the reason. It
+// says "no calibration yet" only for a judge never calibrated, and says so when the list comes from a version older
+// than the current one.
 func printJudgeDisagreements(w io.Writer, body []byte) error {
 	var d judgeDisagreements
 	if err := json.Unmarshal(body, &d); err != nil {
 		return err
 	}
-	var b strings.Builder
 	if d.Run == "" {
-		fmt.Fprintf(&b, "judge %s v%d has no calibration yet: bobr judge calibrate %s\n", d.Judge, d.Version, d.Judge)
-		_, err := io.WriteString(w, b.String())
+		line := fmt.Sprintf("judge %s v%d has no calibration yet: bobr judge calibrate %s\n", d.Judge, d.Version, d.Judge)
+		if d.CalibratedAt != nil {
+			line = fmt.Sprintf("judge %s v%d was calibrated %s, but that calibration's run or labelled examples are gone: "+
+				"bobr judge calibrate %s\n", d.Judge, d.Version, d.CalibratedAt.UTC().Format(time.RFC3339), d.Judge)
+		}
+		_, err := io.WriteString(w, line)
 		return err
 	}
+	var b strings.Builder
 	fmt.Fprintf(&b, "judge %s v%d agreed with people on %d of %d compared (calibration run %s)\n",
 		d.Judge, d.Version, d.Agreed, d.Compared, d.Run)
+	if d.CurrentVersion > d.Version {
+		fmt.Fprintf(&b, "these are from v%d, its newest calibration: v%d, its current version, has not been calibrated yet\n",
+			d.Version, d.CurrentVersion)
+	}
 	if d.Compared == d.Agreed {
 		b.WriteString("no disagreement\n")
 	}
