@@ -85,7 +85,12 @@ describe('POST /admin/v1/objects/{kind}/{name}/rename (fixture)', () => {
   });
 
   it('refuses what the server refuses, and writes nothing', async () => {
-    await expect(rename('vendor', 'fake-a', 'fake-z')).rejects.toMatchObject({ status: 400, message: 'a vendor cannot be renamed yet' });
+    await expect(rename('vendor', 'fake-a', 'fake-z')).rejects.toMatchObject({
+      status: 409, code: 'conflict',
+      message: "vendor fake-a holds 2 tenant keys, each sealed to the vendor's name; revoke them, rename the vendor, then add them again under the new name",
+    });
+    // The server refuses a name in use before it counts the vendor's tenant keys (internal/store/rename.go).
+    await expect(rename('vendor', 'fake-a', 'fake-b')).rejects.toMatchObject({ status: 409, code: 'conflict', message: 'vendor fake-b already exists' });
     await expect(rename('override', 'tenant-7.support.reply', 'x')).rejects.toMatchObject({ status: 400, message: 'an override cannot be renamed yet' });
     await expect(rename('operation', 'nothing.here', 'x')).rejects.toMatchObject({ status: 404, message: 'operation nothing.here does not exist' });
     await expect(rename('operation', 'search.embed', 'search.embed')).rejects.toMatchObject({ status: 400, message: 'operation search.embed is already named search.embed' });
@@ -95,5 +100,6 @@ describe('POST /admin/v1/objects/{kind}/{name}/rename (fixture)', () => {
     await expect(rename('model', 'large-1', 'mid-1')).rejects.toMatchObject({ status: 409, code: 'conflict', message: 'model mid-1 already exists' });
     expect((await get('operation', 'search.embed')).name).toBe('search.embed');
     expect((await get('model', 'large-1')).name).toBe('large-1');
+    expect((await get('vendor', 'fake-a')).name).toBe('fake-a');
   });
 });

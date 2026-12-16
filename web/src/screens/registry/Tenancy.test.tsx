@@ -87,8 +87,8 @@ const signedInAs = (role: 'read' | 'change' | 'admin'): FixtureRoute => ({
   method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role } }),
 });
 
-// rowOf is the list row that holds text.
-const rowOf = (text: string) => screen.getByText(text).closest('.rg-tr') as HTMLElement;
+// rowOf is the vendor list's row that holds text.
+const rowOf = (text: string) => screen.getByText(text).closest('tr') as HTMLElement;
 
 // card is the operation's "Privacy and picks" card.
 const card = async () => (await screen.findByText('Privacy and picks')).closest('.card') as HTMLElement;
@@ -112,7 +112,7 @@ describe('tenancy: vendor badges', () => {
     expect(within(r).getByText('no training on request')).toBeTruthy();
     expect(within(r).getByText('region us')).toBeTruthy();
     expect(within(rowOf('fake-a')).getByText('None declared')).toBeTruthy();
-    expect(screen.getByText('Privacy', { selector: '.th > span' })).toBeTruthy();
+    expect(screen.getByRole('columnheader', { name: 'Privacy' })).toBeTruthy();
     // A phone hides the column heads and puts privacy on its own line, so the cell says what it is; the
     // desktop hides that label under its Privacy head.
     expect(rowOf('fake-a').querySelector('.rg-priv')?.textContent).toBe('Privacy:None declared');

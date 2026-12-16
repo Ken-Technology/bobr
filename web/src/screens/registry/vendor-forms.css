@@ -22,7 +22,6 @@
 .rg .vf-samples{display:flex;flex-direction:column;gap:10px}
 .rg .vf-add-type{display:flex;align-items:flex-end;gap:8px;flex-wrap:wrap}
 .rg .vf-sub{display:block;font-size:12px;overflow-wrap:anywhere}
-.rg .rg-vendor .rg-flags{flex-wrap:wrap;padding:4px 0}
 @media (max-width:767px){
   .rg .vf-row{grid-template-columns:1fr}
 }
