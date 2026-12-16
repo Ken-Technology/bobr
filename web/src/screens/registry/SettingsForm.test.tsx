@@ -501,6 +501,8 @@ describe('SettingsForm: a level the model lacks', () => {
     expect(within(fieldOf('thinking')).getByText(/clear the level to save\./)).toBeTruthy();
     expect(within(fieldOf('thinking')).getByRole('button', { name: 'Clear' })).toBeTruthy();
     expect(sourceOf('thinking')).toBe('Set here: Low, which small-1 does not take');
+    // The select says it already: the form adds no note of its own that the model ignores a level.
+    expect(fieldOf('thinking').querySelector('.sf-note')).toBeNull();
   });
 
   it('reads the levels a route entry adds, not only the model\'s own', async () => {

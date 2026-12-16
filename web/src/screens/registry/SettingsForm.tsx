@@ -386,22 +386,23 @@ export function SettingsForm({
   // levels is the levels of the model in force, by the server's rule (internal/thinking LevelsOf): the levels route's
   // answer for thinkingModel, read once here and handed to the select; while it loads, and where a level reaches
   // several models, the model's route as the registry holds it (levelsOf). noThinking: that model lists none, so bobr
-  // sends it none, whatever a level sets. For an operation or a variant whose calls run that model, the select is off
-  // and a level set here or above says it is ignored. The project defaults, a group and an operation in group unsorted
-  // reach calls that may run another model, so there the select stays on, with a note (in group unsorted, for the calls
-  // that name a model). An override's own model is said by the select itself.
+  // sends it none, whatever a level sets.
   const think = useModelThinking(thinkingModel);
   const levels = think.data?.levels ?? (run.spec ? levelsOf(run.spec) : undefined);
   const noThinking = !!levels && levels.length === 0;
-  const thinkingOff = noThinking && (level === 'operation' || level === 'variant') && thinkingModel !== undefined;
   // refused: the level set here is one the model lacks, and the model or the level is not what is stored, so the
   // server refuses the save (internal/store/thinking_check.go; the editor holds the review with the same rule, in
-  // lib/thinking operationRefusals, and gives its answer as levelRefused). Then the select stays on so it can be
-  // cleared, and nothing says "ignores it".
+  // lib/thinking operationRefusals, and gives its answer as levelRefused). Then the select stays on and says what to
+  // pick or to clear it, and nothing says "ignores it".
   const saved = stored ?? first;
   const ownLevel = typeof own.thinking === 'string' && own.thinking ? own.thinking : undefined;
   const refused = levelRefused ?? (thinkingModel !== undefined && !!levels && ownLevel !== undefined && !levels.includes(ownLevel)
     && !(levels.length === 0 && ownLevel === 'none') && (ownLevel !== saved?.thinking || own.model !== saved?.model));
+  // thinkingOff: for an operation or a variant whose calls run a model with no thinking control, the select is off and
+  // a level set here or above says it is ignored, unless the level set here is refused. The project defaults, a group
+  // and an operation in group unsorted reach calls that may run another model, so there the select stays on, with a
+  // note (in group unsorted, for the calls that name a model). An override's own model is said by the select itself.
+  const thinkingOff = noThinking && (level === 'operation' || level === 'variant') && thinkingModel !== undefined && !refused;
   const source = (k: Drawn) => {
     const from = above[k];
     if (k === 'thinking' && refused) return `Set here: ${words(k, own[k])}, which ${run.model ?? thinkingModel} does not take`;
@@ -479,7 +480,7 @@ export function SettingsForm({
             notes: note(strayText || (known && !run.spec && (modelName ? `${String(modelName)} is not in the registry, so its vendors are not known.` : 'Pick a model first: the vendors come from its route.'))),
           })}
           {line('thinking', (
-            <ThinkingSelect id={ids('thinking').id} model={thinkingModel} value={thinking} disabled={disabled || (thinkingOff && !refused)}
+            <ThinkingSelect id={ids('thinking').id} model={thinkingModel} value={thinking} disabled={disabled || thinkingOff}
               thinking={think} vendors={order} mustFix={refused} onChange={(t) => write({ thinking: t as ThinkingLevel | undefined })} />
           ), {
             notes: note(noThinking && (thinkingOff
