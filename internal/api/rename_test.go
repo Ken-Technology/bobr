@@ -542,3 +542,40 @@ func TestRenameRevertedTwice(t *testing.T) {
 		t.Fatalf("support.sort after the reverts: %d", resp.StatusCode)
 	}
 }
+
+// TestRenameKeepsTheCallLog: the call log is history, so a rename rewrites none of its rows: a call made before keeps
+// the operation and model it ran with, while reads follow the former names.
+func TestRenameKeepsTheCallLog(t *testing.T) {
+	srv := renameSlice(t)
+	if resp, body := srv.Do(t, "POST", "/v1/calls", `{"operation":"support.reply",`+formerNamesTurn+`}`); resp.StatusCode != http.StatusOK {
+		t.Fatalf("call: %d %s", resp.StatusCode, body)
+	}
+	for _, r := range [][3]string{{"operation", "support.reply", "support.answer"}, {"model", "small-1", "small-2"}} {
+		if code, _, raw := rename(t, srv, r[0], r[1], r[2], ""); code != http.StatusOK {
+			t.Fatalf("rename %s: %d %s", r[1], code, raw)
+		}
+	}
+	// The calls list filtered by the new name finds the call, which reads the name it was made with.
+	resp, body := srv.Do(t, "GET", "/admin/v1/calls?operation=support.answer", "")
+	if resp.StatusCode != http.StatusOK || strings.Count(string(body), `"operation":"support.reply"`) != 1 {
+		t.Fatalf("calls of support.answer: %d %s", resp.StatusCode, body)
+	}
+	rows, err := srv.Store.Pool().Query(context.Background(), `SELECT operation, model FROM calls WHERE project = 'demo'`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	n := 0
+	for rows.Next() {
+		var op, model string
+		if err := rows.Scan(&op, &model); err != nil {
+			t.Fatal(err)
+		}
+		if n++; op != "support.reply" || model != "small-1" {
+			t.Fatalf("a call row reads operation %q, model %q after the renames", op, model)
+		}
+	}
+	if n == 0 {
+		t.Fatal("no call row")
+	}
+}
