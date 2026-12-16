@@ -11,6 +11,7 @@ import { href } from '../../shell/route';
 import { ago, percent } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { Button, Card, CardHeader, EmptyState, ErrorState, Field, PageHeader, Panel, Tabs } from '../../ui/kit';
+import { RouteView } from '../../ui/RouteView';
 import { WhereUsed } from '../../ui/WhereUsed';
 import { Changes } from './Changes';
 import { Sensitive } from './Operations';
@@ -21,7 +22,6 @@ import {
   effectivePicks, effectivePrivacy, effectiveUse, isNotBuilt, NAME, type PickPolicy, type PrivacyCheck, type PrivacyNeed, privacyText,
   type Source, type TenantKeyUse,
 } from './registry';
-import { RouteTiers } from './RouteTiers';
 import { FROM_LABEL, SettingsRows, specValue } from './Settings';
 import { type EditTarget, SpecEditor } from './SpecEditor';
 
@@ -418,18 +418,27 @@ function Overview({ r, v, onEdit, onTenancy }: { r: Registry; v: OpView; onEdit?
   );
 }
 
+// FROM says where an operation's vendor order comes from.
+const FROM: Record<Source, string> = { variant: 'the variant', operation: 'the operation', group: 'group', project: 'project' };
+
+// Route draws the route the operation's calls take: its model's route, or the route its vendor order makes.
 function Route({ r, v }: { r: Registry; v: OpView }) {
   const run = runOf(r, v);
   const name = run.model;
+  const vendors = v.settings.vendors?.value as string[] | undefined;
   return (
     <Card>
       <CardHeader title={name ? <>Route for <span className="mono rg-plain">{name}</span>{run.family && `, family ${run.family}`}</> : 'Route'} />
-      <RouteTiers
-        model={run.spec}
-        name={name}
-        vendors={v.settings.vendors?.value as string[] | undefined}
-        from={v.settings.vendors?.source}
-      />
+      {run.spec ? (
+        <>
+          {vendors?.length ? <p className="rg-order">Vendor order from {FROM[v.settings.vendors?.source ?? 'operation']}: {vendors.join(', ')}</p> : null}
+          <RouteView route={run.spec.route ?? []} model={name} vendors={vendors} modelPrice={run.spec.price} />
+        </>
+      ) : (
+        <p className="rg-note">
+          {name ? <>No model named <span className="mono">{name}</span> is in the registry.</> : 'No model is set for this operation.'}
+        </p>
+      )}
     </Card>
   );
 }
