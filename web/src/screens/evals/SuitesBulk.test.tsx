@@ -164,11 +164,31 @@ describe('describeSuite', () => {
       'Lowered the repeats to 2 (was 4).', 'Raised the spend cap to $20.00 (was $10.00).',
     ]);
     expect(describeSuite(change({ ...base, cap_usd: 10 }, base))).toEqual(["Took the project's spend cap again (was $10.00)."]);
-    // 0 repeats is 1, so writing 1 over it changes nothing a run sees.
-    expect(describeSuite(change({ ...base, repeats: 0 }, { ...base, repeats: 1 }))).toEqual([]);
+    // 0 or no repeats is 1, so writing 1 over it changes nothing a run sees, but the stored spec changes: the review
+    // says so in words rather than the kit's bare "Changed.".
+    expect(describeSuite(change({ ...base, repeats: 0 }, { ...base, repeats: 1 }))).toEqual(['Set the repeats to 1, as runs already read it.']);
+    expect(describeSuite(change(base, { ...base, repeats: 1 }))).toEqual(['Set the repeats to 1, as runs already read it.']);
+    expect(describeSuite(change({ ...base, cap_usd: 0 }, base))).toEqual(["Took the project's spend cap, as runs already read it."]);
+    expect(describeSuite(change(base, base))).toEqual([]);
   });
 
   it('leaves a delete to the kit', () => {
     expect(describeSuite(change(base, null))).toBeUndefined();
+  });
+});
+
+describe('the edit review', () => {
+  it('says a repeats of 1 written over none in words', async () => {
+    const { user } = renderWithApp({ routes, hash: '#/suites' });
+    await user.click(await box('support-quality'));
+    await user.click(await box('support-smoke'));
+    await user.click(within(bar()).getByRole('button', { name: 'Edit settings' }));
+    const dialog = screen.getByRole('dialog', { name: 'Edit settings · 2 suites' });
+    await user.type(within(dialog).getByLabelText('Repeats'), '1');
+    await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
+    const list = await within(dialog).findByRole('list', { name: 'What changes' });
+    const text = within(list).getByText('support-smoke').closest('li')!.textContent!;
+    expect(text).not.toContain('Changed.');
+    expect(text).toContain('Set the repeats to 1, as runs already read it.');
   });
 });

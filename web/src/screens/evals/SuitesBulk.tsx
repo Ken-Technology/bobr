@@ -60,7 +60,8 @@ const repeatsOf = (s: Spec) => (s.repeats && s.repeats > 0 ? s.repeats : 1);
 const capOf = (s: Spec) => (s.cap_usd && s.cap_usd > 0 ? s.cap_usd : 0);
 
 // describeSuite says a suite's change in the review: repeats and the spend cap as a run reads them, then any other
-// field as the history says it. A delete or a new suite is the kit's to say.
+// field as the history says it. A field written to what a run already read (repeats 1 over none) is still a change
+// the server stores, so it gets its sentence too. A delete or a new suite is the kit's to say.
 export function describeSuite(c: Change): string[] | undefined {
   if (!isSpec(c.before) || !isSpec(c.after)) return undefined;
   const b = c.before as Spec;
@@ -68,11 +69,14 @@ export function describeSuite(c: Change): string[] | undefined {
   const lines: string[] = [];
   const [rb, ra] = [repeatsOf(b), repeatsOf(a)];
   if (rb !== ra) lines.push(`${ra > rb ? 'Raised' : 'Lowered'} the repeats to ${count(ra)} (was ${count(rb)}).`);
+  else if (b.repeats !== a.repeats) lines.push(`Set the repeats to ${count(ra)}, as runs already read it.`);
   const [cb, ca] = [capOf(b), capOf(a)];
   if (cb !== ca) {
     if (!cb) lines.push(`Set a spend cap of ${money(ca)} (was the project's cap).`);
     else if (!ca) lines.push(`Took the project's spend cap again (was ${money(cb)}).`);
     else lines.push(`${ca > cb ? 'Raised' : 'Lowered'} the spend cap to ${money(ca)} (was ${money(cb)}).`);
+  } else if (b.cap_usd !== a.cap_usd) {
+    lines.push("Took the project's spend cap, as runs already read it."); // a cap of 0 removed, or 0 written over none
   }
   const rest = (s: Spec) => Object.fromEntries(Object.entries(s).filter(([k]) => k !== 'repeats' && k !== 'cap_usd'));
   return [...lines, ...describeChange('suite', rest(b), rest(a))];
