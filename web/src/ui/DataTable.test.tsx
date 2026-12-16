@@ -361,4 +361,16 @@ describe('DataTable', () => {
     expect(phone).toContain('.dtbl .dtbl-row:has(> .dtbl-aside) > *{grid-column:1 / -1}');
     expect(phone).toContain('.dtbl .dtbl-row:has(> .dtbl-aside) > .dtbl-ck{grid-column:auto;grid-row:auto}');
   });
+
+  it('draws a box canSelect refuses as off, not as one that takes a tick', async () => {
+    // A native box that is off looks the same as one that is on in the dark theme, so a row it refuses read as
+    // one a click would tick. jsdom applies no stylesheet, so this reads it: the box fades and the cell takes no
+    // pointer.
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
+    const css = fs.readFileSync(`${dir}/../styles/datatable.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(css).toContain('.dtbl .dtbl-ck input:disabled{opacity:.35;cursor:default}');
+    expect(css).toContain('.dtbl .dtbl-ck:has(input:disabled){cursor:default}');
+  });
 });

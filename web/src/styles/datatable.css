@@ -30,7 +30,8 @@
 .dtbl .dtbl-ckcol{width:40px}
 .dtbl .dtbl-ck{width:40px;padding-right:0;cursor:pointer;user-select:none}
 .dtbl .dtbl-ck input{display:block;width:15px;height:15px;margin:0;accent-color:var(--fill);cursor:pointer}
-.dtbl .dtbl-ck input:disabled{cursor:default}
+.dtbl .dtbl-ck input:disabled{opacity:.35;cursor:default}
+.dtbl .dtbl-ck:has(input:disabled){cursor:default}
 
 /* the rows */
 .dtbl tbody th,.dtbl tbody td{height:46px;padding-top:6px;padding-bottom:6px;border-bottom:1px solid var(--line)}
