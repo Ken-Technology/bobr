@@ -204,6 +204,38 @@ describe('vendor form', () => {
     expect(body.spec).toEqual({ ...MAPPED, base_url: 'https://fake-a.example.com/v2', headers: { 'X-Team': 'demo' } });
   });
 
+  it('writes a stored vendor back exactly as stored when nothing is edited, a key it does not know at any depth too', async () => {
+    // Opening the form must change nothing: a default it shows, a body it formats or a field it hides is
+    // written back as the stored spec holds it.
+    const stored: Stored[] = [
+      ...VENDORS,
+      obj('fake-g', {
+        adapter: 'gemini', base_url: 'https://fake-g.example.com', platform: 'vertex', region: 'us-central1', project: 'demo-1',
+        auth: 'google_service_account', key_ref: 'fake-g-key',
+      }),
+      obj('fake-w', { adapter: 'bedrock', base_url: 'https://fake-w.example.com', auth: 'aws_sigv4', region: 'us-east-1', service: 'bedrock' }),
+      obj('fake-u', {
+        adapter: 'openai', base_url: 'https://fake-u.example.com/v1', max_tokens_field: 'max_completion_tokens', query: { v: '2' },
+        dialect: { thinking: 'none', speed: 'provider_options', later_key: 'x' },
+        privacy: { zdr: 'request', no_training: 'account', evidence: 'test DPA', request: { headers: { 'X-Zdr': '1' }, body: { b: 1, a: { z: 2, y: [3] } }, later: 1 }, later: true },
+        catalog: { provider: 'demo-u', prices: 'catalog', templates: [{ labs: ['acme'], template: 'u-{model}' }], later: 'kept' },
+        upstream: { price_change: 'ignore' },
+        batch: { api: 'openai', max_rows: 0, upload_path: '/files/upload', later: 2 },
+        otel_provider: 'demo.u',
+      }),
+    ];
+    for (const o of stored) {
+      cleanup();
+      const writes: ApiRequest[] = [];
+      const { user } = renderWithApp({ routes: routes(writes, { vendors: stored }), hash: '#/vendors' });
+      const drawer = await openEdit(user, o.name);
+      await user.click(button(drawer, 'Review changes'));
+      await waitFor(() => expect(puts(writes)).toHaveLength(1));
+      expect(specOf(puts(writes)[0]), o.name).toEqual(o.spec);
+      expect(await within(footerOf(drawer)).findByText(/Nothing to change/)).toBeTruthy();
+    }
+  });
+
   it('refuses a header bobr sets itself and the header that carries the key, before any request', async () => {
     const writes: ApiRequest[] = [];
     const { user } = renderWithApp({ routes: routes(writes), hash: '#/vendors' });
