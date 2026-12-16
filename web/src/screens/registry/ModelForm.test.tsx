@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { type ApiRequest, setTransport } from '../../api/client';
-import type { ApiObject } from '../../api/types';
+import type { ApiObject, ModelSpec } from '../../api/types';
 import { baseFixtures } from '../../fixtures/base';
 import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
 import { describeChange } from '../../lib/describeChange';
@@ -13,7 +13,7 @@ import { SessionProvider } from '../../session/session';
 import { expectFormFirst } from '../../test/formFirst';
 import { renderWithApp } from '../../test/render';
 import { ADAPTERS } from './fixtures';
-import { ModelEditor } from './ModelForm';
+import { capabilitiesProblems, ModelEditor, modelProblem, priceProblems } from './ModelForm';
 
 const obj = (kind: string, name: string, spec: unknown, version = 1) => ({
   project: 'demo', kind, name, version, spec, updated_at: '2026-11-20T10:00:00Z', updated_by: 'ana@example.com',
@@ -378,5 +378,103 @@ describe('model form', () => {
     await user.click(within(drawer).getByRole('tab', { name: 'Per token' }));
     expect(within(drawer).getByRole('tab', { name: 'Per token' }).getAttribute('aria-selected')).toBe('true');
     expect(puts(writes)).toHaveLength(0);
+  });
+
+  it('makes a price the catalog set a person\'s when the person includes it in a plan', async () => {
+    const writes: ApiRequest[] = [];
+    const listed = seed();
+    listed.model.push(obj('model', 'cat-2', { ...VOICE, price: { per_unit: 0.006, unit_kind: 'second', source: 'catalog', as_of: '2026-11-01' } }, 2));
+    const { user } = renderWithApp({ routes: routes(writes, listed), hash: '#/models/cat-2' });
+    const drawer = await openEdit(user, 'cat-2');
+    await user.click(within(drawer).getByRole('switch', { name: 'Included in a plan' }));
+    expect((within(drawer).getByRole('combobox', { name: 'Set by' }) as HTMLSelectElement).value).toBe('manual');
+    await review(user, drawer);
+    expect(lastSpec(writes).price).toEqual({ included: true, unit_kind: 'second', source: 'manual', as_of: '2026-11-01' });
+  });
+
+  // The form must not rewrite what it only shows: levels out of ladder order, an empty budget map, an
+  // included price the catalog set, a family no family object names and a key it does not know all go back
+  // as stored when the person reviews without a change.
+  it('sends a stored spec back untouched when the person reviews it without a change', async () => {
+    const writes: ApiRequest[] = [];
+    const ODD = {
+      family: 'other', types: ['chat', 'realtime'],
+      capabilities: { thinking_levels: ['high', 'low'], thinking_budgets: {}, no_temperature: false },
+      price: { included: true, unit_kind: 'second', source: 'catalog' },
+      route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'a-odd', limits: { rpm: 60 } }] }],
+      x_keep: { nested: [1, 2] },
+    };
+    const { user } = renderWithApp({ routes: routes(writes, seed({ model: [obj('model', 'odd-2', ODD, 7)] })), hash: '#/models/odd-2' });
+    const drawer = await openEdit(user, 'odd-2');
+    expect(within(drawer).getByRole('switch', { name: 'Included in a plan' }).getAttribute('aria-checked')).toBe('true');
+    expect(spin(drawer, 'Input').disabled).toBe(true);
+    await review(user, drawer);
+    expect(bodyOf(puts(writes).at(-1)!)).toEqual({ spec: ODD, expected_version: 7 });
+  });
+});
+
+describe('model form checks', () => {
+  // A later form runs these on a route entry's own price and capabilities: every field is under at.
+  const at = 'route.0.vendors.1.price';
+
+  it('words every price problem on its field under at', () => {
+    const nine = Object.fromEntries(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i'].map((k) => [k, 'x']));
+    expect(priceProblems({
+      input: -1, per_unit: -0.5, unit_kind: 'second', unit_name: 'credits',
+      unit_rules: [
+        { when: {}, per_unit: 1 },
+        { when: { voice: 'calm', ...nine }, per_unit: 1 },
+        { when: { voice: ' ' }, per_unit: 1 },
+        { when: { agent_speak: 'a,b' }, per_unit: 1 },
+        { when: { realtime: 'true' } } as never,
+        { when: { size: '1024x1024' }, per_unit: -1 },
+        { when: { agent_think: 'plan' }, per_unit: 0.2 },
+      ],
+      source_url: 'https://ana:secret@prices.example.com/list',
+    }, at)).toEqual([
+      { field: `${at}.input`, message: 'A price cannot be below 0.' },
+      { field: `${at}.per_unit`, message: 'A price cannot be below 0.' },
+      { field: `${at}.unit_name`, message: "A unit name is only for the vendor's own unit. Pick that unit, or clear the name." },
+      { field: `${at}.unit_rules.0`, message: 'Rule 1: give it 1 to 8 facts.' },
+      { field: `${at}.unit_rules.1`, message: expect.stringMatching(/^Rule 2: "a" is not a fact a rule can match\./) },
+      { field: `${at}.unit_rules.2`, message: 'Rule 3: give each fact a value of 1 to 64 characters.' },
+      { field: `${at}.unit_rules.3`, message: 'Rule 4: agent_speak names one value, with no comma.' },
+      { field: `${at}.unit_rules.4`, message: 'Rule 5: enter its price per unit.' },
+      { field: `${at}.unit_rules.5`, message: 'Rule 6: a price cannot be below 0.' },
+      { field: `${at}.source_url`, message: 'Leave the user name and password out of the address.' },
+    ]);
+    expect(priceProblems({ unit_kind: 'vendor_unit', unit_name: 'Credits', source_url: 'ftp://prices.example.com' }, at)).toEqual([
+      { field: `${at}.unit_name`, message: 'A unit name is 1 to 64 characters of a-z, 0-9 and _.' },
+      { field: `${at}.source_url`, message: 'Enter the page as a web address that starts with https://.' },
+    ]);
+    expect(priceProblems({ source_url: `https://prices.example.com/${'a'.repeat(2048)}` }, at)).toEqual([
+      { field: `${at}.source_url`, message: 'The address is too long: at most 2,048 characters.' },
+    ]);
+    expect(priceProblems(undefined, at)).toEqual([]);
+    expect(priceProblems({ included: true, unit_kind: 'second' }, at)).toEqual([]);
+  });
+
+  it('words every capabilities problem on its field under at', () => {
+    const caps = 'route.0.vendors.1.capabilities';
+    expect(capabilitiesProblems({
+      thinking_levels: ['minimal', 'max'], thinking_budgets: { minimal: -1, max: 1_000_001 }, max_output_tokens: -1, context_window: -5,
+    }, caps)).toEqual([
+      { field: `${caps}.thinking_budgets.minimal`, message: 'The thinking budget at Minimal is 0 to 1,000,000 tokens.' },
+      { field: `${caps}.thinking_budgets.max`, message: 'The thinking budget at Max is 0 to 1,000,000 tokens.' },
+      { field: `${caps}.max_output_tokens`, message: 'Enter 0 tokens or more, or leave it empty.' },
+      { field: `${caps}.context_window`, message: 'Enter 0 tokens or more, or leave it empty.' },
+    ]);
+    expect(capabilitiesProblems({ thinking_budgets: { high: 1_000_000, low: 0 } }, caps)).toEqual([]);
+  });
+
+  it('asks a stored model for a type only, and a new one for its first vendor too', () => {
+    const stored = LARGE as unknown as ModelSpec;
+    expect(modelProblem(stored, stored)).toBeUndefined();
+    // A stored model's route is the route editor's: an entry with no vendor is the server's to refuse.
+    const noVendor = { ...stored, types: [], route: [{ vendors: [{ vendor: '', vendor_model: '' }] }] } as unknown as ModelSpec;
+    expect(modelProblem(noVendor, stored)).toEqual([{ field: 'types', message: 'Pick at least one type.' }]);
+    expect(modelProblem({ types: ['chat'], route: [{ vendors: [{ vendor: 'fake-a', vendor_model: '  ' }] }] } as ModelSpec)).toEqual([
+      { field: 'route.0.vendors.0.vendor_model', message: 'Enter the id this vendor gives the model.' },
+    ]);
   });
 });
