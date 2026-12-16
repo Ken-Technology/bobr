@@ -3,14 +3,15 @@
 
 // One operation: what it runs (Overview), the route its calls run on (Route), and its history
 // (Changes).
-import { type CSSProperties, type ReactNode, useState } from 'react';
+import { type CSSProperties, type ReactNode, useEffect, useState } from 'react';
 import type { components } from '../../api/schema';
 import type { ModelSpec, ThinkingLevel } from '../../api/types';
 import { can, useSession } from '../../session/session';
-import { href, navigate } from '../../shell/route';
+import { href, navigate, replaceHash } from '../../shell/route';
 import { ago, percent } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader, Tabs } from '../../ui/kit';
+import { RenameDrawer } from '../../ui/RenameDrawer';
 import { RouteView } from '../../ui/RouteView';
 import { WhereUsed } from '../../ui/WhereUsed';
 import { type CachePolicy, cacheText } from './CacheFields';
@@ -360,6 +361,15 @@ export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab
     setEditor({ focus });
   };
   const o = byName(r.operations, name);
+  const [renaming, setRenaming] = useState(false);
+  // movedTo is the name a rename, or the revert of one, gave the operation. The page waits until the list
+  // holds it, then opens it there, on this tab, in place of this address, which names nothing now. A failed
+  // reload opens it too: that page offers Try again.
+  const [movedTo, setMovedTo] = useState<string>();
+  const arrived = movedTo !== undefined && (byName(r.operations, movedTo) !== undefined || r.error !== undefined);
+  useEffect(() => {
+    if (arrived && movedTo) replaceHash(tab === 'overview' ? href('operations', movedTo) : href('operations', movedTo, tab));
+  }, [arrived, movedTo, tab]);
   const tabs = [
     { value: 'overview' as const, label: 'Overview', href: href('operations', name) },
     { value: 'route' as const, label: 'Route', href: href('operations', name, 'route') },
@@ -371,11 +381,19 @@ export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab
       crumbs={[{ label: 'Operations', href: href('operations') }]}
       title={<span className="mono">{name}</span>}
       tabs={o && <Tabs className="hide-phone" value={tab} tabs={tabs} />}
-      actions={o && canEdit && <Button size="sm" onClick={() => openEditor()}>Edit</Button>}
+      actions={o && canEdit && (
+        <>
+          <Button size="sm" onClick={() => {
+            setSaid('');
+            setRenaming(true);
+          }}>Rename</Button>
+          <Button size="sm" onClick={() => openEditor()}>Edit</Button>
+        </>
+      )}
     />
   );
   if (r.error) return <>{header}<ErrorState error={r.error} onRetry={r.reload} /></>;
-  if (r.loading) return header;
+  if (r.loading || movedTo !== undefined) return header;
   if (!o) {
     return (
       <>
@@ -411,7 +429,13 @@ export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab
             />
           )}
           {tab === 'route' && <Route r={r} v={v} />}
-          {tab === 'changes' && <Changes kind="operation" name={name} version={o.version} onReverted={r.reload} />}
+          {tab === 'changes' && (
+            <Changes kind="operation" name={name} version={o.version}
+              onReverted={(renamedTo) => {
+                if (renamedTo) setMovedTo(renamedTo);
+                r.reload();
+              }} />
+          )}
         </div>
       </div>
       {tenancy && (
@@ -430,6 +454,14 @@ export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab
           onDeleted={() => {
             r.reload();
             navigate(href('operations'));
+          }} />
+      )}
+      {renaming && (
+        <RenameDrawer target={{ kind: 'operation', name }} onClose={() => setRenaming(false)}
+          onRenamed={(to) => {
+            setRenaming(false);
+            setMovedTo(to);
+            r.reload();
           }} />
       )}
     </>
