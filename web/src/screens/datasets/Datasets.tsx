@@ -2,58 +2,73 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The datasets list: every dataset of the project with its counts of live cases by side. Counts are
-// aggregates, so every reader sees them; case text is never shown here.
+// aggregates, so every reader sees them; case text is never shown here. A person with the change role
+// ticks one dataset to rename or delete it (DatasetsBulk.tsx).
 import type { components } from '../../api/schema';
 import { count } from '../../lib/format';
+import { useSelection } from '../../lib/selection';
 import { useApi } from '../../lib/useApi';
+import { can, useSession } from '../../session/session';
 import { href } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
+import { useBulk } from '../../ui/BulkBar';
+import { type Column, DataTable } from '../../ui/DataTable';
 import { Card, EmptyState, ErrorState } from '../../ui/kit';
+import { type Dataset, datasetActions } from './DatasetsBulk';
 
-type Dataset = components['schemas']['Dataset'];
 type DatasetList = components['schemas']['DatasetList'];
 
 const casesText = (n: number) => (n === 1 ? '1 case' : `${count(n)} cases`);
 
+// A phone shows the name with the counts by side under it (ds-sub), and the cases beside it.
+const COLUMNS: Column<Dataset>[] = [
+  {
+    key: 'dataset', header: 'Dataset', cell: (d) => (
+      <span className="ds-first">
+        <span className="mono ds-name"><a href={href('datasets', d.name)}>{d.name}</a></span>
+        <span className="ds-sub muted">{`${count(d.dev)} dev · ${count(d.holdout)} held out`}</span>
+      </span>
+    ),
+  },
+  { key: 'kind', header: 'Kind', hidePhone: true, cell: (d) => <span className="muted">{d.kind}</span> },
+  {
+    key: 'operation', header: 'Operation', mono: true, hidePhone: true,
+    cell: (d) => d.operation || (d.rubric ? <span className="muted">Rubric {d.rubric}</span> : ''),
+  },
+  { key: 'cases', header: 'Cases', align: 'right', phoneAside: true, cell: (d) => casesText(d.cases) },
+  { key: 'dev', header: 'Dev', align: 'right', hidePhone: true, cell: (d) => <span className="muted">{count(d.dev)} dev</span> },
+  { key: 'holdout', header: 'Held out', align: 'right', hidePhone: true, cell: (d) => <span className="muted">{count(d.holdout)} held out</span> },
+];
+
 export function Datasets() {
-  const { data, error, loading, reload } = useApi<DatasetList>('/admin/v1/eval/datasets');
+  const { data, error, reload } = useApi<DatasetList>('/admin/v1/eval/datasets');
+  const session = useSession();
+  const changer = can(session, 'change');
+  const list = data?.datasets ?? [];
+  const sel = useSelection('datasets', list.map((d) => d.name));
+  const picked = list.filter((d) => sel.selected.has(d.name));
+  const bulk = useBulk({ noun: 'datasets', actions: datasetActions({ admin: can(session, 'admin') }), picked, onClear: sel.clear, reload });
   let body;
+  // A reload after a write keeps the rows it has until the answer comes.
   if (error) body = <ErrorState error={error} onRetry={reload} />;
-  else if (loading) body = null;
-  else if (!data?.datasets.length) {
+  else if (!data) body = null;
+  else if (!list.length) {
     body = <EmptyState title="No datasets yet">Create one with bobr dataset create &lt;name&gt; --op &lt;operation&gt;.</EmptyState>;
   } else {
     body = (
       <Card className="ds-list">
-        <div className="ds-tr th">
-          <span>Dataset</span>
-          <span>Kind</span>
-          <span>Operation</span>
-          <span className="ds-r">Cases</span>
-          <span className="ds-r">Dev</span>
-          <span className="ds-r">Held out</span>
-        </div>
-        {data.datasets.map((d: Dataset) => (
-          <div key={d.name} className="ds-tr">
-            <span className="ds-first">
-              <span className="mono ds-name"><a href={href('datasets', d.name)}>{d.name}</a></span>
-              <span className="ds-sub muted">{`${count(d.dev)} dev · ${count(d.holdout)} held out`}</span>
-            </span>
-            <span className="muted">{d.kind}</span>
-            <span className="mono ds-ell">{d.operation || (d.rubric ? <span className="muted">Rubric {d.rubric}</span> : <span className="muted">-</span>)}</span>
-            <span className="ds-r">{casesText(d.cases)}</span>
-            <span className="ds-r muted">{count(d.dev)} dev</span>
-            <span className="ds-r muted">{count(d.holdout)} held out</span>
-          </div>
-        ))}
+        {changer && bulk.bar}
+        <DataTable label="Datasets" rows={list} columns={COLUMNS} rowKey={(d) => d.name}
+          selected={changer ? sel.selected : undefined} onSelect={changer ? sel.onSelect : undefined} />
       </Card>
     );
   }
+  // The banner and the drawer sit outside body, so deleting the last dataset still says so above the empty state.
   return (
     <>
       <SectionHeader tab="datasets" />
       <div className="scroll">
-        <div className="content">{body}</div>
+        <div className="content">{bulk.banner}{body}{bulk.drawer}</div>
       </div>
     </>
   );
