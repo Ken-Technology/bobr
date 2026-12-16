@@ -20,7 +20,7 @@ import { dismissItems, failed, firstWrite, ItemActions } from './actions';
 import { ApplyDrawer } from './BulkApply';
 import { INBOX, useReloadInbox } from './count';
 import { ItemDetails } from './ItemDetails';
-import { inboxHref, openHref, openLabel } from './links';
+import { inboxHref, openHref, openLabel, reviewQueueHref } from './links';
 import {
   andList, GROUP_LABEL, GROUPS, type InboxActManyResult, type InboxGroup, type InboxItem, type InboxList, type InboxState, KIND_GROUP,
   KIND_WORDS, KINDS, STATES,
@@ -54,6 +54,15 @@ const LEDE: Record<Exclude<InboxState, 'open'>, string> = {
 const STORED = new Set<string>(['price_change', 'new_version', 'new_model', 'limits_change']);
 const byBobr = (it: InboxItem) => it.state === 'dismissed' && !it.resolved_by && STORED.has(it.kind);
 const canPick = (it: InboxItem) => !byBobr(it);
+
+// Unrouted is the line under Needs you's list about the unmatched ids no route sends: the inbox leaves them out,
+// and they wait in the review queue.
+function Unrouted({ n }: { n: number }) {
+  const what = n === 1
+    ? '1 model id at your vendors matches no catalog model, and nothing routes to it. It waits in the'
+    : `${count(n)} model ids at your vendors match no catalog model, and nothing routes to them. They wait in the`;
+  return <p className="ib-unrouted">{what} <a href={reviewQueueHref()}>review queue</a>.</p>;
+}
 
 function Empty({ state }: { state: InboxState }) {
   if (state === 'auto_applied') return <EmptyState title="bobr has applied nothing by itself" />;
@@ -283,6 +292,7 @@ export function Inbox({ query }: { query: URLSearchParams }) {
                 <Button size="sm" disabled={reading} onClick={() => void showMore()}>Show more</Button>
               </div>
             )}
+            {state === 'open' && data.review_unrouted > 0 && <Unrouted n={data.review_unrouted} />}
             {applying && <ApplyDrawer items={applying} onClose={() => setApplying(undefined)} onApplied={applied} />}
           </div>
         </div>

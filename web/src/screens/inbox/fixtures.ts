@@ -3,7 +3,7 @@
 
 // Invented inbox items for `pnpm demo` and the tests: twelve that need a decision (at least one of most
 // kinds), three bobr applied by itself and two dismissed: one by a person, one by bobr (a price change a newer one
-// replaced). Names are the demo registry's. Next to them, what each demo vendor lists, which the vendor page reads
+// replaced). The list also says three unmatched ids no route sends wait in the review queue. Names are the demo registry's. Next to them, what each demo vendor lists, which the vendor page reads
 // and adds models from, and each demo model's upstream state.
 import type { ApiRequest } from '../../api/client';
 import type { components } from '../../api/schema';
@@ -60,9 +60,10 @@ export function inboxItems(now: Date): InboxItem[] {
       changes: [{ field: 'max_output_tokens', before: '32000', after: '64000' }],
     }),
     item(now, {
+      // An unmatched id is listed only when a route sends it: mid-1 routes to mid-1-b at fake-b.
       id: 'catalog_review:11', kind: 'catalog_review', hours: 30,
-      title: 'fake-a lists swift-latest, and no catalog model matches it.',
-      subject: { kind: 'vendor', name: 'fake-a' }, actions: ['open', 'dismiss'], vendor: 'fake-a', vendor_model: 'swift-latest',
+      title: 'fake-b lists mid-1-b, and no catalog model matches it.',
+      subject: { kind: 'vendor', name: 'fake-b' }, actions: ['open', 'dismiss'], vendor: 'fake-b', vendor_model: 'mid-1-b',
     }),
     item(now, {
       id: 'new_model:fake-a/nimbus-2', kind: 'new_model', hours: 2,
@@ -193,7 +194,10 @@ export function inboxRoutes(seed?: InboxItem[]): FixtureRoute[] {
         const all = store.items.filter((i) => i.state === state && (!kinds.length || kinds.includes(i.kind)))
           .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
         const items = all.slice(from, from + limit);
-        return { body: { items, counts: counts(), next_cursor: from + limit < all.length ? String(from + limit) : '', unavailable: [], truncated: false } };
+        return { body: {
+          items, counts: counts(), next_cursor: from + limit < all.length ? String(from + limit) : '', unavailable: [], truncated: false,
+          review_unrouted: 3,
+        } };
       },
     },
     {
