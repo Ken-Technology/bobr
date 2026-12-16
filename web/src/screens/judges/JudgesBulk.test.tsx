@@ -1,0 +1,198 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+import { afterEach, describe, expect, it } from 'vitest';
+import { screen, within } from '@testing-library/react';
+import { changeSetFixtures, sets } from '../../fixtures/changeSets';
+import type { FixtureRoute } from '../../fixtures/transport';
+import { renderWithApp } from '../../test/render';
+import { suiteObjects } from '../evals/fixtures';
+import { calibrations, fixtures, judgeObjects } from './fixtures';
+import { judgePatch, judgeProblem, type JudgeEdit } from './JudgesBulk';
+import type { JudgeObject } from './judges';
+
+const model = (name: string) => ({ project: 'demo', kind: 'model', name, version: 1, spec: { type: 'chat' }, updated_at: '2026-11-20T09:00:00Z', updated_by: 'ana@example.com' });
+const models: FixtureRoute = { method: 'GET', path: '/admin/v1/objects/model', reply: () => ({ body: [model('judge-1'), model('mid-1')] }) };
+const routes: FixtureRoute[] = [...changeSetFixtures, ...fixtures, models];
+
+const signedInAs = (role: 'read' | 'change' | 'admin'): FixtureRoute => ({
+  method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role } }),
+});
+
+// Each test starts from the seed: applies write into judgeObjects and calibrations, a rename into the suites too.
+const seed = JSON.parse(JSON.stringify({ judgeObjects, calibrations, suiteObjects })) as { judgeObjects: typeof judgeObjects; calibrations: typeof calibrations; suiteObjects: typeof suiteObjects };
+afterEach(() => {
+  const copy = JSON.parse(JSON.stringify(seed)) as typeof seed;
+  judgeObjects.splice(0, judgeObjects.length, ...copy.judgeObjects);
+  suiteObjects.splice(0, suiteObjects.length, ...copy.suiteObjects);
+  for (const k of Object.keys(calibrations)) delete (calibrations as Record<string, unknown>)[k];
+  Object.assign(calibrations, copy.calibrations);
+});
+
+const box = (re: RegExp) => screen.findByRole('checkbox', { name: re });
+const bar = () => screen.getByRole('group', { name: 'Selected judges' });
+const judge = (name: string) => (judgeObjects as JudgeObject[]).find((j) => j.name === name);
+
+describe('judges bulk edits', () => {
+  it('sets max tokens and temperature on two judges in one change set, each a new uncalibrated version', async () => {
+    const { user } = renderWithApp({ routes, hash: '#/judges' });
+    await user.click(await box(/^Select helpful v/));
+    await user.click(await box(/^Select tone v/));
+    expect(within(bar()).getByText('2 selected')).toBeTruthy();
+
+    await user.click(within(bar()).getByRole('button', { name: 'Edit settings' }));
+    const dialog = screen.getByRole('dialog', { name: 'Edit settings · 2 judges' });
+    expect(within(dialog).getByText('Change at least one field.')).toBeTruthy();
+    expect(dialog.textContent).toContain('starts uncalibrated');
+    expect(within(dialog).getByText('helpful').closest('li')!.textContent).toContain('judge-1, 300 max tokens');
+
+    await user.type(within(dialog).getByLabelText('Max tokens'), '400');
+    await user.selectOptions(within(dialog).getByLabelText('Temperature'), 'set');
+    await user.type(within(dialog).getByLabelText('Temperature to send'), '0');
+    await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
+    const list = await within(dialog).findByRole('list', { name: 'What changes' });
+    expect(within(list).getByText('helpful')).toBeTruthy();
+    expect(within(list).getByText('tone')).toBeTruthy();
+    await user.click(within(dialog).getByRole('button', { name: 'Apply 2 changes' }));
+
+    const status = await screen.findByRole('status');
+    expect(status.textContent).toContain('Set max tokens to 400 and temperature to 0 on 2 judges.');
+    expect(status.textContent).toContain('One entry in history.');
+    expect(judge('helpful')).toMatchObject({ version: 3, spec: { model: 'judge-1', max_tokens: 400, temperature: 0 } });
+    expect(judge('tone')).toMatchObject({ version: 2, spec: { max_tokens: 400, temperature: 0 } });
+    expect([...sets.values()].at(-1)!.set.title).toBe('Set max tokens to 400 and temperature to 0 on 2 judges');
+    // The list reads the new versions: uncalibrated until calibrated again.
+    expect(await within((await screen.findByRole('link', { name: 'tone' })).closest('tr')!).findByText('uncalibrated')).toBeTruthy();
+  });
+
+  it('sets a model only on a judge that runs one model', async () => {
+    const panel: JudgeObject = { project: 'demo', kind: 'judge', name: 'jury', version: 1, updated_at: '2026-11-20T09:00:00Z', updated_by: 'ana@example.com',
+      spec: { rubric: 'helpful', kind: 'classify', panel: ['judge-1', 'mid-1'] } };
+    (judgeObjects as JudgeObject[]).push(panel);
+    (calibrations as Record<string, unknown>).jury = { judge: 'jury', version: 1, status: 'uncalibrated', reason: '', calibration: null, history: [] };
+    const { user } = renderWithApp({ routes, hash: '#/judges' });
+    await user.click(await box(/^Select jury v/));
+    await user.click(await box(/^Select tone v/));
+    await user.click(within(bar()).getByRole('button', { name: 'Edit settings' }));
+    const dialog = screen.getByRole('dialog', { name: 'Edit settings · 2 judges' });
+    await user.click(within(dialog).getByRole('combobox', { name: 'Model' }));
+    await user.click(await screen.findByRole('option', { name: /mid-1/ }));
+    expect(dialog.textContent).toContain('A judge that runs a panel or a runner takes no model. Left as is: jury');
+    await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
+    const list = await within(dialog).findByRole('list', { name: 'What changes' });
+    expect(within(list).queryByText('jury')).toBeNull();
+    await user.click(within(dialog).getByRole('button', { name: 'Apply 1 change' }));
+    expect((await screen.findByRole('status')).textContent).toContain('Set the model to mid-1 on 1 judge.');
+    expect(judge('tone')!.spec.model).toBe('mid-1');
+    expect(judge('jury')!.spec).not.toHaveProperty('model');
+  });
+
+  it('holds the review back when no ticked judge takes the edit', async () => {
+    (judgeObjects as JudgeObject[])[0] = { ...judgeObjects[0], spec: { rubric: 'helpful', kind: 'classify', runner: 'cli/one' } } as JudgeObject;
+    const { user } = renderWithApp({ routes, hash: '#/judges' });
+    await user.click(await box(/^Select helpful v/));
+    await user.click(within(bar()).getByRole('button', { name: 'Edit settings' }));
+    const dialog = screen.getByRole('dialog', { name: 'Edit settings · 1 judge' });
+    await user.click(within(dialog).getByRole('combobox', { name: 'Model' }));
+    await user.click(await screen.findByRole('option', { name: /mid-1/ }));
+    expect(within(dialog).getByText('None of these judges runs one model, so none takes a model.')).toBeTruthy();
+    expect((within(dialog).getByRole('button', { name: 'Review changes' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('greys Rename unless one judge is ticked', async () => {
+    const { user } = renderWithApp({ routes, hash: '#/judges' });
+    await user.click(await box(/^Select helpful v/));
+    await user.click(await box(/^Select tone v/));
+    const rename = within(bar()).getByRole('button', { name: 'Rename' }) as HTMLButtonElement;
+    expect(rename.disabled).toBe(true);
+    expect(rename.title).toBe('Rename one at a time');
+    await user.click(await box(/^Select helpful v/));
+    expect(rename.disabled).toBe(false);
+  });
+
+  it('renames one judge with the suite that names it, as one change set', async () => {
+    const { user } = renderWithApp({ routes, hash: '#/judges' });
+    await user.click(await box(/^Select helpful v/));
+    await user.click(within(bar()).getByRole('button', { name: 'Rename' }));
+    const dialog = screen.getByRole('dialog', { name: 'Rename · judge helpful' });
+    await user.clear(within(dialog).getByLabelText('New name'));
+    await user.type(within(dialog).getByLabelText('New name'), 'helpful-v2');
+    await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
+    const list = await within(dialog).findByRole('list', { name: 'What changes' });
+    expect(within(list).getByText('helpful-v2')).toBeTruthy();
+    expect(within(list).getByText('support-quality')).toBeTruthy();
+    await user.click(within(dialog).getByRole('button', { name: 'Apply 2 changes' }));
+    const status = await screen.findByRole('status');
+    expect(status.textContent).toContain('Renamed judge helpful to helpful-v2.');
+    expect(status.textContent).toContain('One entry in history.');
+    expect(await screen.findByRole('link', { name: 'helpful-v2' })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'helpful' })).toBeNull();
+  });
+
+  it('deletes judges as one change set', async () => {
+    // No suite names tone or spare (support-quality names helpful, support-pairwise helpful-pair).
+    (judgeObjects as JudgeObject[]).push({ ...(judgeObjects[1] as JudgeObject), name: 'spare' });
+    (calibrations as Record<string, unknown>).spare = { judge: 'spare', version: 1, status: 'uncalibrated', reason: '', calibration: null, history: [] };
+    const { user } = renderWithApp({ routes, hash: '#/judges' });
+    await user.click(await box(/^Select tone v/));
+    await user.click(await box(/^Select spare v/));
+    await user.click(within(bar()).getByRole('button', { name: 'Delete' }));
+    const dialog = screen.getByRole('dialog', { name: 'Delete · 2 judges' });
+    expect(dialog.textContent).toContain('Deletes spare, tone.');
+    await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
+    await user.click(await within(dialog).findByRole('button', { name: 'Delete 2 judges' }));
+    expect((await screen.findByRole('status')).textContent).toContain('Deleted 2 judges.');
+    expect(judgeObjects.map((j) => j.name)).toEqual(['helpful', 'helpful-pair']);
+  });
+
+  it("shows the server's refusal of a judge a suite still names", async () => {
+    const used: FixtureRoute = { method: 'POST', path: '/admin/v1/change-sets', reply: () => ({ status: 409, body: { error: { code: 'conflict', message: 'judge helpful is still used by suite support-quality' } } }) };
+    const { user } = renderWithApp({ routes: [used, ...routes], hash: '#/judges' });
+    await user.click(await box(/^Select helpful v/));
+    await user.click(within(bar()).getByRole('button', { name: 'Delete' }));
+    const dialog = screen.getByRole('dialog', { name: 'Delete · 1 judge' });
+    await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
+    expect((await within(dialog).findByRole('alert')).textContent).toBe('judge helpful is still used by suite support-quality');
+    expect(judgeObjects).toHaveLength(3);
+  });
+
+  it('refuses in the demo, as the server does, to delete a judge a suite names', async () => {
+    const { user } = renderWithApp({ routes, hash: '#/judges' });
+    await user.click(await box(/^Select helpful v/));
+    await user.click(await box(/^Select helpful-pair v/));
+    await user.click(within(bar()).getByRole('button', { name: 'Delete' }));
+    const dialog = screen.getByRole('dialog', { name: 'Delete · 2 judges' });
+    await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
+    expect((await within(dialog).findByRole('alert')).textContent)
+      .toBe('judge helpful is still used by suite support-quality; judge helpful-pair is still used by suite support-pairwise');
+    expect(judgeObjects).toHaveLength(3);
+  });
+
+  it('shows no checkboxes to a read person', async () => {
+    renderWithApp({ routes: [signedInAs('read'), ...routes], hash: '#/judges' });
+    expect(await screen.findByRole('link', { name: 'tone' })).toBeTruthy();
+    expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
+  });
+});
+
+describe('judgePatch and judgeProblem', () => {
+  const none: JudgeEdit = { model: null, maxTokens: null, tempMode: 'leave', temp: null };
+  const one = judgeObjects[0] as JudgeObject;                       // helpful, runs judge-1
+  const jury = { ...one, spec: { rubric: 'helpful', kind: 'classify', panel: ['judge-1', 'mid-1'] } } as JudgeObject;
+
+  it('sends only what changes, a model only to a one-model judge, and null for the default temperature', () => {
+    expect(judgePatch(one, none)).toEqual({});
+    expect(judgePatch(one, { ...none, model: 'mid-1', maxTokens: 400 })).toEqual({ model: 'mid-1', max_tokens: 400 });
+    expect(judgePatch(jury, { ...none, model: 'mid-1', maxTokens: 400 })).toEqual({ max_tokens: 400 });
+    expect(judgePatch(one, { ...none, tempMode: 'default' })).toEqual({ temperature: null });
+    expect(judgePatch(one, { ...none, tempMode: 'set', temp: 0 })).toEqual({ temperature: 0 });
+  });
+
+  it('holds the review back with the server bounds', () => {
+    expect(judgeProblem(none)).toBe('Change at least one field.');
+    expect(judgeProblem({ ...none, maxTokens: 0 })).toBe('Max tokens is a whole number above 0.');
+    expect(judgeProblem({ ...none, tempMode: 'set', temp: null })).toBe('Temperature is from 0 to 2.');
+    expect(judgeProblem({ ...none, tempMode: 'set', temp: 2.5 })).toBe('Temperature is from 0 to 2.');
+    expect(judgeProblem({ ...none, tempMode: 'set', temp: 0 })).toBeUndefined();
+  });
+});
