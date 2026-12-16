@@ -122,9 +122,10 @@ export function VendorList({ r, query }: { r: Registry; query: URLSearchParams }
         if (!upstream.data) return '';
         const w = seenWords(seen.get(o.name), now);
         if (!w) return <span className="muted vb-nw">Nothing seen yet</span>;
+        // The kind and the time each stay whole; where the list is tight, the time goes under the kind.
         return (
           <span title={w.title || undefined}>
-            <span className="vb-nw">{w.text}</span>
+            <span className="vb-nw">{w.kind},</span> <span className="vb-nw">{w.when}</span>
             {w.state && <span className="muted vb-sub">{w.state}</span>}
           </span>
         );
@@ -151,7 +152,7 @@ export function VendorList({ r, query }: { r: Registry; query: URLSearchParams }
   else {
     body = (
       <div className="scroll">
-        <div className="content rg-stack">
+        <div className="content rg-stack vb-page">
           {bulk.banner}
           <FilterBar facets={facets} value={filters} free={q} placeholder="Filter vendors"
             onChange={(f, free) => navigate(filterHref('vendors', { ...f, q: free }))} />

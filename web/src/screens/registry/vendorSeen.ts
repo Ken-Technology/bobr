@@ -33,12 +33,16 @@ export function modelCount(models: ApiObject[], vendor: string): number {
   return models.filter((o) => routeVendors(specOf<ModelSpec>(o)).includes(vendor)).length;
 }
 
-// seenWords is a vendor's last change seen in words: "New version, 38 min ago", what became of it ("Needs you"),
-// and the item's own sentence for a tooltip. Undefined when bobr saw none at the vendor.
-export function seenWords(s: VendorSeen | undefined, now: Date = new Date()): { text: string; state: string; title: string } | undefined {
+// seenWords is a vendor's last change seen in words: "New version, 38 min ago" (text), also as its kind and its
+// time so a tight list can put the time under the kind, what became of it ("Needs you"), and the item's own
+// sentence for a tooltip. Undefined when bobr saw none at the vendor.
+export function seenWords(s: VendorSeen | undefined, now: Date = new Date()):
+  { text: string; kind: string; when: string; state: string; title: string } | undefined {
   if (!s?.last_change_at || !s.last_change_kind) return undefined;
+  const kind = SEEN_KIND[s.last_change_kind] ?? s.last_change_kind;
+  const when = ago(s.last_change_at, now);
   return {
-    text: `${SEEN_KIND[s.last_change_kind] ?? s.last_change_kind}, ${ago(s.last_change_at, now)}`,
+    text: `${kind}, ${when}`, kind, when,
     state: s.last_change_state ? (SEEN_STATE[s.last_change_state] ?? s.last_change_state) : '',
     title: s.last_change_title ?? '',
   };

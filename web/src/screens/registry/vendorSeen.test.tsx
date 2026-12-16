@@ -54,9 +54,12 @@ describe('seenWords', () => {
     expect(seenWords({
       vendor: 'fake-a', last_change_at: '2026-12-16T11:22:00Z', last_change_kind: 'new_version', last_change_state: 'open',
       last_change_title: 'fake-a lists small-1-1214, a newer version of small-1.',
-    }, NOW)).toEqual({ text: 'New version, 38 min ago', state: 'Needs you', title: 'fake-a lists small-1-1214, a newer version of small-1.' });
+    }, NOW)).toEqual({
+      text: 'New version, 38 min ago', kind: 'New version', when: '38 min ago', state: 'Needs you',
+      title: 'fake-a lists small-1-1214, a newer version of small-1.',
+    });
     expect(seenWords({ vendor: 'fake-b', last_change_at: '2026-12-16T07:00:00Z', last_change_kind: 'price_change', last_change_state: 'auto_applied' }, NOW))
-      .toEqual({ text: 'Price change, 5 h ago', state: 'Applied automatically', title: '' });
+      .toEqual({ text: 'Price change, 5 h ago', kind: 'Price change', when: '5 h ago', state: 'Applied automatically', title: '' });
     expect(seenWords({ vendor: 'fake-b', last_change_at: '2026-12-10T07:00:00Z', last_change_kind: 'limits_change', last_change_state: 'undone' }, NOW)?.text)
       .toBe('Limit change, Dec 10');
   });
@@ -78,8 +81,22 @@ describe('vendor list: Your models and Last change seen', () => {
     expect(cell('fake-b', 'Last change seen')).toBe('Price change, 5 h agoApplied automatically');
     expect(cell('fake-c', 'Last change seen')).toBe('Nothing seen yet');
     const a = within(screen.getByRole('link', { name: 'fake-a' }).closest('tr')!);
-    expect(a.getByText('New version, 38 min ago').closest('[title]')?.getAttribute('title'))
-      .toBe('fake-a lists small-1-1214, a newer version of small-1.');
+    expect(a.getByTitle('fake-a lists small-1-1214, a newer version of small-1.').textContent)
+      .toBe('New version, 38 min agoNeeds you');
+  });
+
+  it('fits 1280 px with an admin\'s buttons: the time may go under the kind, and the list is wider', async () => {
+    await renderSettled({ routes: [...vendorSeenRoutes(), ...all], hash: '#/vendors' });
+    // The kind and the time each stay on one line, with a space between them where the line may break.
+    const seen = screen.getByTitle('fake-a lists small-1-1214, a newer version of small-1.');
+    expect([...seen.querySelectorAll('.vb-nw')].map((s) => s.textContent)).toEqual(['New version,', '38 min ago']);
+    // The list's content is the wider one, and its stylesheet lets it pass the 1000px of other pages.
+    expect(screen.getByRole('table', { name: 'Vendors' }).closest('.content')?.classList.contains('vb-page')).toBe(true);
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
+    const css = fs.readFileSync(`${dir}/vendors-bulk.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(css).toMatch(/\.rg \.vb-page\{max-width:1240px\}/);
   });
 
   it('shows the dash when the route fails, and the rest of the list as before', async () => {
