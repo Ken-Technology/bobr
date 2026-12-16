@@ -91,8 +91,15 @@ describe('sources in words', () => {
   });
 
   it('counts 30 days per kind', () => {
-    const stats = { days: 30, kinds: [{ kind: 'price_change', seen: 6, applied: 2, auto_applied: 1, dismissed: 1 }, { kind: 'limits_change', seen: 0, applied: 0, auto_applied: 0, dismissed: 0 }] };
-    expect(statText(stats, 'price_change')).toBe('6 seen, 2 applied, 1 applied automatically, 1 dismissed');
+    const zero = { waiting: 0, applied: 0, auto_applied: 0, dismissed: 0, closed_by_bobr: 0, undone: 0 };
+    const stats = { days: 30, kinds: [
+      { ...zero, kind: 'price_change', seen: 6, waiting: 2, applied: 2, auto_applied: 1, dismissed: 1 },
+      { ...zero, kind: 'new_version', seen: 2, auto_applied: 1, undone: 1 },
+      { ...zero, kind: 'new_model', seen: 38, waiting: 5, applied: 3, dismissed: 4, closed_by_bobr: 26 },
+      { ...zero, kind: 'limits_change', seen: 0 }] };
+    expect(statText(stats, 'price_change')).toBe('6 seen: 2 waiting, 2 applied, 1 applied automatically, 1 dismissed');
+    expect(statText(stats, 'new_version')).toBe('2 seen: 1 applied automatically, 1 undone');
+    expect(statText(stats, 'new_model')).toBe('38 seen: 5 waiting, 3 applied, 4 dismissed, 26 closed by bobr');
     expect(statText(stats, 'limits_change')).toBe('None');
     expect(statText(undefined, 'price_change')).toBe('–');
   });
@@ -211,7 +218,7 @@ describe('where bobr looks', () => {
 
   it('names the count in each rule row for a phone, whose table head is hidden, and leaves the retirement row out', async () => {
     renderWithApp({ hash: '#/upstream', routes: [...sourceRoutes(), ...registry] });
-    const cell = (await screen.findByText('6 seen, 2 applied, 1 applied automatically, 1 dismissed')).closest('td') as HTMLElement;
+    const cell = (await screen.findByText('6 seen: 2 waiting, 2 applied, 1 applied automatically, 1 dismissed')).closest('td') as HTMLElement;
     expect(within(cell).getByText('Last 30 days:').className).toBe('up-lbl');
     const retiring = screen.getByText('A model is retiring, or a vendor no longer lists it').closest('tr') as HTMLElement;
     expect(retiring.querySelector('td.up-n')!.classList.contains('up-skip')).toBe(true);
@@ -221,7 +228,7 @@ describe('where bobr looks', () => {
     renderWithApp({ hash: '#/upstream', routes: [signedInAs('read'), ...sourceRoutes(), ...registry] });
     await screen.findByRole('table', { name: 'Catalog sources' });
     expect(screen.queryByRole('button', { name: /^Check/ })).toBeNull();
-    expect(await screen.findByText('6 seen, 2 applied, 1 applied automatically, 1 dismissed')).toBeTruthy();
+    expect(await screen.findByText('6 seen: 2 waiting, 2 applied, 1 applied automatically, 1 dismissed')).toBeTruthy();
     expect(screen.getByRole('columnheader', { name: 'Last 30 days' })).toBeTruthy();
   });
 });

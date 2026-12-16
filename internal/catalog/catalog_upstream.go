@@ -38,7 +38,7 @@ func init() {
 	})
 	register(Command{
 		Path:    []string{"upstream", "stats"},
-		Summary: "Count the last 30 days of upstream changes per kind: seen, applied, applied automatically and dismissed",
+		Summary: "Count the last 30 days of upstream changes per kind: seen, waiting, applied, applied automatically, dismissed, closed by bobr and undone",
 		Build: func(v Values) (Request, error) {
 			return Request{Method: "GET", Path: "/admin/v1/upstream/stats"}, nil
 		},
@@ -169,16 +169,19 @@ func printUpstreamModels(w io.Writer, body []byte) error {
 	return tw.Flush()
 }
 
-// printUpstreamStats prints the window, then one line per kind.
+// printUpstreamStats prints the window, then one line per kind, each item counted once (BY_BOBR: closed by bobr itself).
 func printUpstreamStats(w io.Writer, body []byte) error {
 	var ans struct {
 		Days  int `json:"days"`
 		Kinds []struct {
-			Kind        string `json:"kind"`
-			Seen        int    `json:"seen"`
-			Applied     int    `json:"applied"`
-			AutoApplied int    `json:"auto_applied"`
-			Dismissed   int    `json:"dismissed"`
+			Kind         string `json:"kind"`
+			Seen         int    `json:"seen"`
+			Waiting      int    `json:"waiting"`
+			Applied      int    `json:"applied"`
+			AutoApplied  int    `json:"auto_applied"`
+			Dismissed    int    `json:"dismissed"`
+			ClosedByBobr int    `json:"closed_by_bobr"`
+			Undone       int    `json:"undone"`
 		} `json:"kinds"`
 	}
 	if err := json.Unmarshal(body, &ans); err != nil {
@@ -186,9 +189,9 @@ func printUpstreamStats(w io.Writer, body []byte) error {
 	}
 	fmt.Fprintf(w, "Last %d days:\n", ans.Days)
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "KIND\tSEEN\tAPPLIED\tAUTO\tDISMISSED")
+	fmt.Fprintln(tw, "KIND\tSEEN\tWAITING\tAPPLIED\tAUTO\tDISMISSED\tBY_BOBR\tUNDONE")
 	for _, k := range ans.Kinds {
-		fmt.Fprintf(tw, "%s\t%d\t%d\t%d\t%d\n", k.Kind, k.Seen, k.Applied, k.AutoApplied, k.Dismissed)
+		fmt.Fprintf(tw, "%s\t%d\t%d\t%d\t%d\t%d\t%d\t%d\n", k.Kind, k.Seen, k.Waiting, k.Applied, k.AutoApplied, k.Dismissed, k.ClosedByBobr, k.Undone)
 	}
 	return tw.Flush()
 }
