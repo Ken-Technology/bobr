@@ -20,10 +20,15 @@ func TestRenameOperationMovesJobsAndDatasets(t *testing.T) {
 	if _, _, err := st.Put(ctx, objPut(core.KindOperation, "support.reply", op)); err != nil {
 		t.Fatal(err)
 	}
+	newProject(t, st, "other")
 	for _, q := range []string{
 		`INSERT INTO batch_jobs (id, project, operation, state, spec, created_by, created_by_kind)
 			VALUES ('00000000-0000-0000-0000-000000000011', 'demo', 'support.reply', 'running', '{"operation":"support.reply"}', 'admin', 'key')`,
 		`INSERT INTO eval_datasets (project, name, kind, operation) VALUES ('demo', 'replies', 'cases', 'support.reply')`,
+		// Another project's rows under the same name stay.
+		`INSERT INTO batch_jobs (id, project, operation, state, spec, created_by, created_by_kind)
+			VALUES ('00000000-0000-0000-0000-000000000012', 'other', 'support.reply', 'running', '{"operation":"support.reply"}', 'admin', 'key')`,
+		`INSERT INTO eval_datasets (project, name, kind, operation) VALUES ('other', 'replies', 'cases', 'support.reply')`,
 	} {
 		if _, err := st.Pool().Exec(ctx, q); err != nil {
 			t.Fatalf("%s: %v", q, err)
@@ -40,6 +45,11 @@ func TestRenameOperationMovesJobsAndDatasets(t *testing.T) {
 	if err := st.Pool().QueryRow(ctx, `SELECT operation FROM eval_datasets WHERE project = 'demo' AND name = 'replies'`).Scan(&dataset); err != nil ||
 		dataset != "support.answer" {
 		t.Fatalf("the dataset after the rename: %q %v", dataset, err)
+	}
+	var others int
+	if err := st.Pool().QueryRow(ctx, `SELECT (SELECT count(*) FROM batch_jobs WHERE project = 'other' AND operation = 'support.reply')
+		+ (SELECT count(*) FROM eval_datasets WHERE project = 'other' AND operation = 'support.reply')`).Scan(&others); err != nil || others != 2 {
+		t.Fatalf("another project's job and dataset under the old name: %d %v, want 2", others, err)
 	}
 }
 
@@ -67,12 +77,14 @@ func TestRenameDropsOpenInboxItems(t *testing.T) {
 		item("price_change:solo-1:fake-a:0000000000a2", "fake-a", "solo-1"),
 		item("price_change:other-1:fake-b:0000000000b1", "fake-b", "other-1"),
 		item("price_change:other-1:fake-q:0000000000c1", "fake-q", "other-1"),
+		item("price_change:other-1:fake-q:0000000000c2", "fake-q", "other-1"),
 	} {
 		if _, _, err := st.AddInboxItem(ctx, "demo", it); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := st.MoveInboxItems(ctx, core.InboxMove{Project: "demo", Keys: []string{"price_change:solo-1:fake-a:0000000000a2"},
+	if _, err := st.MoveInboxItems(ctx, core.InboxMove{Project: "demo",
+		Keys: []string{"price_change:solo-1:fake-a:0000000000a2", "price_change:other-1:fake-q:0000000000c2"},
 		From: []string{core.InboxOpen}, To: core.InboxDismissed, By: "admin", At: time.Now().UTC()}); err != nil {
 		t.Fatal(err)
 	}
@@ -107,14 +119,19 @@ func TestRenameDropsOpenInboxItems(t *testing.T) {
 		got["price_change:other-1:fake-q:0000000000c1"] != core.InboxOpen {
 		t.Fatalf("after the model rename: %v, want the dismissed item and the other model's items kept", got)
 	}
-	// A vendor rename drops the open items about the vendor: other-1 on fake-q goes, other-1 on fake-b stays.
+	// A vendor rename drops the open items about the vendor: other-1 on fake-q goes, its dismissed item and other-1
+	// on fake-b stay.
 	if _, _, err := st.PutMany(ctx, []core.PutObject{renamePut(core.KindVendor, "fake-q", "fake-z", vendor)}); err != nil {
 		t.Fatal(err)
 	}
 	got = keys()
 	if _, ok := got["price_change:other-1:fake-q:0000000000c1"]; ok || got["price_change:other-1:fake-b:0000000000b1"] != core.InboxOpen ||
-		got["price_change:solo-1:fake-a:0000000000a2"] != core.InboxDismissed {
+		got["price_change:other-1:fake-q:0000000000c2"] != core.InboxDismissed {
 		t.Fatalf("after the vendor rename: %v", got)
+	}
+	// The item opens again under the new name: its new key is free.
+	if _, added, err := st.AddInboxItem(ctx, "demo", item("price_change:solo-2:fake-a:0000000000a1", "fake-a", "solo-2")); err != nil || !added {
+		t.Fatalf("the item under the new name: added %v, %v", added, err)
 	}
 }
 

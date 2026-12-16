@@ -447,8 +447,8 @@ paths:
         cache entries keep the name they were written with; the runs list
         filtered by an operation also lists the runs made under its former
         names. An open inbox item about a renamed model or vendor is dropped,
-        and the next catalog run opens it again under the new name if it
-        still applies.
+        and the next catalog or vendors run opens it again under the new name
+        if it still applies.
         A `suite` and a `judge` rename too. A suite's runs move with it, its
         online runs and its gate's baseline among them. A judge's scores,
         calibrations and status changes move with it, so a calibrated judge
@@ -6501,7 +6501,9 @@ paths:
         the picked model while it is one the operation lets them pick; a
         stale pick never fails a call. A key bound to a tenant acts only for
         that tenant. At most 10,000 stored picks per project (409
-        `conflict`). With `dry_run=true`, nothing is written.
+        `conflict`). With `dry_run=true`, nothing is written. A former name
+        of a renamed operation or group stands for its current name, as on a
+        call, and the answer says so in `X-Bobr-Renamed`.
       x-bobr-role: call
       parameters:
         - $ref: "#/components/parameters/Reason"

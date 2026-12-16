@@ -336,7 +336,7 @@ func pickQuery(p core.Principal, q url.Values) core.Pick {
 
 // pickRenamed maps the operation and the group a picks request names to their current names, as a call reads them,
 // and notes each former name on the answer with X-Bobr-Renamed. A name nothing holds stays as it is, so a delete of
-// a pick whose operation is gone still finds it. snap may be nil: the names then stay as they are.
+// a pick whose operation is gone still finds it.
 func pickRenamed(w http.ResponseWriter, snap *core.Snapshot, pk *core.Pick) {
 	for _, f := range []struct {
 		kind core.Kind
@@ -366,8 +366,11 @@ func (a *API) deletePick(w http.ResponseWriter, r *http.Request) {
 		bad.write(w)
 		return
 	}
-	// A snapshot that cannot be read leaves the names as given, so the delete still runs; a dry run needs it.
-	snap, snapErr := a.p.Registry.Snapshot(p.Project)
+	snap, err := a.p.Registry.Snapshot(p.Project)
+	if err != nil {
+		a.writeStoreError(w, FormatAdmin, err)
+		return
+	}
 	pickRenamed(w, snap, &pk)
 	if bad := pickScope(pk); bad != nil {
 		bad.write(w)
@@ -376,10 +379,6 @@ func (a *API) deletePick(w http.ResponseWriter, r *http.Request) {
 	audit := core.Audit{Reason: reason, Actor: p.Name, ActorKind: p.Kind, OnBehalfOf: onBehalfOf}
 
 	if dryRun {
-		if snapErr != nil {
-			a.writeStoreError(w, FormatAdmin, snapErr)
-			return
-		}
 		cur, ok := snap.Picks[core.PickKey(pk.Operation, pk.Group, pk.Tenant, pk.Entity)]
 		if !ok {
 			writeError(w, FormatAdmin, http.StatusNotFound, "not_found", "there is no stored pick for this scope")
@@ -414,7 +413,11 @@ func (a *API) listPicks(w http.ResponseWriter, r *http.Request) {
 		bad.write(w)
 		return
 	}
-	snap, _ := a.p.Registry.Snapshot(p.Project) // nil when it cannot be read: the names filter as given
+	snap, err := a.p.Registry.Snapshot(p.Project)
+	if err != nil {
+		a.writeStoreError(w, FormatAdmin, err)
+		return
+	}
 	pickRenamed(w, snap, &pk)
 	limit := 100
 	if s := q.Get("limit"); s != "" {

@@ -35,7 +35,8 @@ func TestPicksFollowARenamedOperation(t *testing.T) {
 	}
 	// A dry run reads the same snapshot: it finds the pick under the new name and deletes nothing.
 	resp, body = srv.Do(t, "DELETE", "/admin/v1/picks?operation=support.pickable&tenant=t2&dry_run=true", "", core.HeaderReason, "test")
-	if resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderRenamed) != note {
+	if resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderRenamed) != note ||
+		!strings.Contains(string(body), `"name":"operation=support.choosy tenant=t2"`) {
 		t.Fatalf("dry-run delete under the old name: %d %q %s", resp.StatusCode, resp.Header.Get(core.HeaderRenamed), body)
 	}
 	resp, body = srv.Do(t, "DELETE", "/admin/v1/picks?operation=support.pickable&tenant=t2", "", core.HeaderReason, "test")
@@ -71,6 +72,9 @@ func TestPicksFollowARenamedGroup(t *testing.T) {
 	resp, body = srv.Do(t, "DELETE", "/admin/v1/picks?group=support&tenant=t7", "", core.HeaderReason, "test")
 	if resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderRenamed) != note {
 		t.Fatalf("delete under the old name: %d %q %s", resp.StatusCode, resp.Header.Get(core.HeaderRenamed), body)
+	}
+	if got := listPicks(t, srv, "group=help"); len(got) != 0 {
+		t.Fatalf("the pick is still stored: %+v", got)
 	}
 }
 
@@ -138,5 +142,11 @@ func TestEvalSideFollowsARenamedOperation(t *testing.T) {
 		if run.Operation != "support.triage" {
 			t.Fatalf("the suite's runs: %s, want every run under support.triage", body)
 		}
+	}
+	// Another operation's filter does not take these runs.
+	resp, body = e.Srv.Do(t, "GET", "/admin/v1/eval/runs?operation=support.reply", "")
+	dsWant(t, "runs of support.reply", resp, body, http.StatusOK)
+	if page := dsDecode[rtListItems](t, body); len(page.Runs) != 0 {
+		t.Fatalf("runs of support.reply: %s, want none", body)
 	}
 }
