@@ -1,11 +1,14 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
+import { StrictMode } from 'react';
 import { describe, expect, it } from 'vitest';
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
-import type { UserEvent } from '@testing-library/user-event';
-import type { ApiRequest } from '../../api/client';
-import type { FixtureRoute } from '../../fixtures/transport';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent, { type UserEvent } from '@testing-library/user-event';
+import { App } from '../../app';
+import { type ApiRequest, setTransport } from '../../api/client';
+import { baseFixtures } from '../../fixtures/base';
+import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
 import { describeChange } from '../../lib/describeChange';
 import { specKey } from '../../lib/objects';
 import { expectFormFirst } from '../../test/formFirst';
@@ -582,6 +585,21 @@ describe('vendor form', () => {
 
   it("opens on the Privacy section from the list's Privacy button", async () => {
     const { user } = renderWithApp({ routes: routes([]), hash: '#/vendors' });
+    await user.click(await screen.findByRole('button', { name: 'Edit privacy of vendor fake-b' }));
+    const drawer = await screen.findByRole('dialog', { name: 'vendor fake-b' });
+    const zdr = await within(drawer).findByLabelText('Zero data retention');
+    await waitFor(() => expect(document.activeElement).toBe(zdr));
+  });
+
+  it('keeps the focus on the Privacy section when the app runs in StrictMode, as main.tsx renders it', async () => {
+    // In development React runs a new drawer's effects twice; the drawer's own first focus must not take
+    // the focus back from the Privacy section on the second run.
+    history.replaceState(null, '', '/#/vendors');
+    sessionStorage.clear();
+    localStorage.clear();
+    setTransport(fixtureTransport([...routes([]), ...baseFixtures()]));
+    const user = userEvent.setup();
+    render(<StrictMode><App /></StrictMode>);
     await user.click(await screen.findByRole('button', { name: 'Edit privacy of vendor fake-b' }));
     const drawer = await screen.findByRole('dialog', { name: 'vendor fake-b' });
     const zdr = await within(drawer).findByLabelText('Zero data retention');

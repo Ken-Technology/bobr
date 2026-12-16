@@ -9,7 +9,7 @@
 // later release adds) is written back as it was. DialectFields and PrivacyClaimFields are exported for a
 // route entry's own dialect and claim. Styled by vendor-form.css.
 import './vendor-form.css';
-import { type ReactElement, type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { type ReactElement, type ReactNode, type RefObject, useEffect, useId, useRef, useState } from 'react';
 import { ApiError } from '../../api/client';
 import type { ApiObject, ModelSpec, VendorSpec } from '../../api/types';
 import { count } from '../../lib/format';
@@ -213,14 +213,6 @@ export function VendorEditor(p: {
   const titleId = useId();
   const root = useRef<HTMLDivElement>(null);
   const ready = adapters.data !== undefined || adapters.error !== undefined;
-  // The form draws once the adapters are read, after the drawer's own first focus: the Privacy section's first
-  // field takes it then.
-  useEffect(() => {
-    if (!ready || focus !== 'privacy') return;
-    const at = root.current?.querySelector<HTMLElement>('[data-field="privacy.zdr"] select');
-    at?.scrollIntoView?.({ block: 'center' });
-    at?.focus({ preventScroll: true });
-  }, [ready, focus]);
 
   // The server takes a vendor with batch off while routes still have Batch entries on it, and batch jobs
   // then skip those entries: the review names the models, so nothing is stranded unseen.
@@ -268,10 +260,24 @@ export function VendorEditor(p: {
       {(draft, set, ctx) => (
         <div ref={root} className="vf">
           <VendorFields draft={draft} set={set} ctx={ctx} adapters={list} listError={adapters.error} />
+          {focus === 'privacy' && <FocusOn field="privacy.zdr" root={root} />}
         </div>
       )}
     </ObjectEditor>
   );
+}
+
+// FocusOn puts the focus in the select of field when the form draws, scrolled into view. It sits inside the
+// drawer, so its effect runs before the drawer's own first focus, which then leaves the focus where it is. In
+// development React runs a new drawer's effects twice: this runs again too, before the drawer's, so the focus
+// stays on field. An effect of VendorEditor's, outside the drawer, would not run again and lose it.
+function FocusOn({ field, root }: { field: string; root: RefObject<HTMLElement | null> }): null {
+  useEffect(() => {
+    const at = root.current?.querySelector<HTMLElement>(`[data-field="${field}"] select`);
+    at?.scrollIntoView?.({ block: 'center' });
+    at?.focus({ preventScroll: true });
+  }, [field, root]);
+  return null;
 }
 
 function VendorFields({ draft, set, ctx, adapters, listError }: {
