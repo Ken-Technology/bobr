@@ -94,7 +94,7 @@ The server still decides each write: a change to an operation's sensitive flag o
 
 ## On a phone
 
-On a narrow screen the sidebar becomes a bar at the bottom. It holds Spend, Operations, Models and Calls, then More. More opens a sheet with Inbox and Evals, then Settings, the theme and Sign out; while Inbox has open items, its row in the sheet shows how many and a dot marks More; Escape closes it and only it, so a call or trace open under the sheet stays open. A section's tabs take their own line under its title and scroll sideways.
+On a narrow screen the sidebar becomes a bar at the bottom. It holds Inbox, Spend, Operations and Models, then More. More opens a sheet with Evals and Calls, then Settings, the theme and Sign out; while Inbox has open items, a dot marks Inbox on the bar; Escape closes it and only it, so a call or trace open under the sheet stays open. A section's tabs take their own line under its title and scroll sideways.
 
 Lists too wide for a phone become card rows: a call, a batch job or a batch target is a few lines, with its key numbers under its name.
 

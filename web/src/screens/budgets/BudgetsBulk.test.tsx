@@ -49,8 +49,8 @@ describe('budgets bulk', () => {
     const { user, seen } = open();
     await tick(user, 'fake-a-monthly', 'new-one');
     expect(within(bar()).getByText('2 selected')).toBeTruthy();
-    await user.click(within(bar()).getByRole('button', { name: 'Edit' }));
-    const drawer = screen.getByRole('dialog', { name: 'Edit · 2 budgets' });
+    await user.click(within(bar()).getByRole('button', { name: 'Edit settings' }));
+    const drawer = screen.getByRole('dialog', { name: 'Edit settings · 2 budgets' });
     expect((within(drawer).getByRole('button', { name: 'Review changes' }) as HTMLButtonElement).disabled).toBe(true);
     expect(within(drawer).getByText('Change at least one field.')).toBeTruthy();
 
@@ -79,8 +79,8 @@ describe('budgets bulk', () => {
   it('holds the limit when the budgets count in different units, and refuses a cheaper model on a watch-only budget', async () => {
     const { user } = open();
     await tick(user, 'metered-op', 'watch');
-    await user.click(within(bar()).getByRole('button', { name: 'Edit' }));
-    const drawer = screen.getByRole('dialog', { name: 'Edit · 2 budgets' });
+    await user.click(within(bar()).getByRole('button', { name: 'Edit settings' }));
+    const drawer = screen.getByRole('dialog', { name: 'Edit settings · 2 budgets' });
     expect((within(drawer).getByLabelText('Limit') as HTMLInputElement).disabled).toBe(true);
     expect(within(drawer).getByText('These budgets count in different units, so set their limits one at a time.')).toBeTruthy();
     await waitFor(() => expect(within(within(drawer).getByLabelText('Cheaper model')).getByRole('option', { name: 'small-1' })).toBeTruthy());
@@ -93,8 +93,8 @@ describe('budgets bulk', () => {
   it('takes only a new limit for a quota, and says where to change the rest', async () => {
     const { user } = open(WITH_QUOTA);
     await tick(user, 'quota.caller.ci-bot', 'new-one');
-    await user.click(within(bar()).getByRole('button', { name: 'Edit' }));
-    const drawer = screen.getByRole('dialog', { name: 'Edit · 2 budgets' });
+    await user.click(within(bar()).getByRole('button', { name: 'Edit settings' }));
+    const drawer = screen.getByRole('dialog', { name: 'Edit settings · 2 budgets' });
     const review = () => within(drawer).getByRole('button', { name: 'Review changes' }) as HTMLButtonElement;
     const why = 'A quota takes only a new limit here. Change its window, alert or action on Keys or Tenants.';
     await user.selectOptions(within(drawer).getByLabelText('Starts over'), 'week');
@@ -179,8 +179,8 @@ describe('budgets bulk', () => {
   it('sends only what changes: the rest stays as stored, and a budget already so is left as is', async () => {
     const { user, seen } = open();
     await tick(user, 'tenant-cap', 'fc');
-    await user.click(within(bar()).getByRole('button', { name: 'Edit' }));
-    const drawer = screen.getByRole('dialog', { name: 'Edit · 2 budgets' });
+    await user.click(within(bar()).getByRole('button', { name: 'Edit settings' }));
+    const drawer = screen.getByRole('dialog', { name: 'Edit settings · 2 budgets' });
     await user.selectOptions(within(drawer).getByLabelText('When it is spent'), 'hard');
     await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
     const review = await within(drawer).findByRole('list', { name: 'What changes' });
@@ -201,8 +201,8 @@ describe('budgets bulk', () => {
   it('undoes a bulk edit in one step from the banner', async () => {
     const { user } = open();
     await tick(user, 'fake-a-monthly', 'new-one');
-    await user.click(within(bar()).getByRole('button', { name: 'Edit' }));
-    const drawer = screen.getByRole('dialog', { name: 'Edit · 2 budgets' });
+    await user.click(within(bar()).getByRole('button', { name: 'Edit settings' }));
+    const drawer = screen.getByRole('dialog', { name: 'Edit settings · 2 budgets' });
     await user.type(within(drawer).getByLabelText('Limit'), '50');
     await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
     await user.click(await within(drawer).findByRole('button', { name: 'Apply 2 changes' }));
@@ -222,7 +222,7 @@ describe('budgets bulk', () => {
     await user.click(screen.getByRole('button', { name: 'Edit watch' }));
     const form = await screen.findByRole('dialog', { name: 'budget watch' });
     expect(await within(form).findByRole('spinbutton', { name: 'Limit' })).toBeTruthy();
-    expect(screen.queryByRole('dialog', { name: /^Edit · / })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: /^Edit settings · / })).toBeNull();
   });
 });
 

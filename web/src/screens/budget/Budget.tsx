@@ -16,7 +16,7 @@ import { amount, badge, type BudgetSpec, type BudgetStatus, dateTime, fillTone, 
 import { BudgetEditor } from '../budgets/BudgetForm';
 import { isNotBuilt } from '../registry/registry';
 import {
-  alertWords, amountOf, type BudgetAlertList, type BudgetBucket, type BudgetExplain, type BudgetPreview, burnPoints, chartLabel, delivery,
+  alertWords, amountOf, bucketParts, bucketText, type BudgetAlertList, type BudgetBucket, type BudgetExplain, type BudgetPreview, burnPoints, chartLabel, delivery,
   focusOn, forecastLine, isZero, limitText, lookupBucket, resetsText, sentence, sortBuckets, windowEnd, windowText,
 } from './budget';
 import { BurnChart } from './BurnChart';
@@ -24,6 +24,21 @@ import { BurnChart } from './BurnChart';
 const BADGE_TONE = { hard: 'amber', soft: 'outline', observe: 'neutral' } as const;
 const message = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong.');
 const missing = (e: unknown) => e instanceof ApiError && e.status === 404 && e.code === 'not_found' && !isNotBuilt(e);
+
+// BucketName is a bucket in words, each value in mono: tenant `t-new`, or "no tenant" for an empty value
+// (bucketText); the name as the API writes it, tenant=t-new, is on hover.
+function BucketName({ bucket }: { bucket: string }) {
+  return (
+    <span title={bucket}>
+      {bucketParts(bucket).map(([d, v], i) => (
+        <Fragment key={i}>
+          {i > 0 && ', '}
+          {!d ? <span className="mono">{v}</span> : v ? <>{d} <span className="mono">{v}</span></> : `no ${d}`}
+        </Fragment>
+      ))}
+    </span>
+  );
+}
 
 // bucketHref is the link that shows one bucket of the budget.
 const bucketHref = (name: string, bucket: string) => `${href('budget', name)}?${new URLSearchParams({ bucket })}`;
@@ -191,7 +206,7 @@ function Summary({ name, st, asked, explain }: { name: string; st: BudgetStatus;
         </ul>
         {asked && (
           <p className="bdt-asked">
-            <span>Bucket <span className="mono">{asked}</span></span>
+            <span>Bucket <BucketName bucket={asked} /></span>
             <a href={href('budget', name)}>Show all buckets</a>
           </p>
         )}
@@ -218,7 +233,7 @@ function Burn({ st, asked, preview, now }: { st: BudgetStatus; asked: string | n
       </CardHeader>
       {caption && (
         <p className="bdt-caption">
-          Showing <span className="mono">{focus.bucket}</span>, {caption}.
+          Showing <BucketName bucket={focus.bucket} />, {caption}.
           {focus.why === 'closest' && <RanOut names={focus.ranOut} more={focus.moreRanOut} />}
         </p>
       )}
@@ -246,9 +261,9 @@ function Burn({ st, asked, preview, now }: { st: BudgetStatus; asked: string | n
 }
 
 // RanOut names the buckets that already ran out beside the one the chart shows, which is forecast to:
-// " tenant=t-new and tenant=t-sw already ran out." Nothing when none did.
+// " tenant t-new and tenant t-sw already ran out." Nothing when none did.
 function RanOut({ names, more }: { names: string[]; more: number }) {
-  const parts = names.map((n) => <span key={n} className="mono">{n}</span>);
+  const parts = names.map((n) => <BucketName key={n} bucket={n} />);
   if (more > 0) parts.push(<span key={'\u0000more'}>{parts.length ? `${count(more)} more` : `${count(more)} ${more === 1 ? 'bucket' : 'buckets'}`}</span>);
   if (!parts.length) return null;
   return (
@@ -289,7 +304,8 @@ function Buckets({ name, path, status, asked }: { name: string; path: string; st
   const seen = new Set<string>();
   const rows = sortBuckets([...(status.buckets ?? []), ...more].filter((b) => !seen.has(b.bucket) && seen.add(b.bucket)));
   const q = text.trim().toLowerCase();
-  const shown = q ? rows.filter((r) => r.bucket.toLowerCase().includes(q)) : rows;
+  // A search matches the name as the API writes it, tenant=t-new, or as the table shows it, tenant t-new.
+  const shown = q ? rows.filter((r) => [r.bucket, bucketText(r.bucket)].some((b) => b.toLowerCase().includes(q))) : rows;
 
   const loadMore = async () => {
     const at = round.current;
@@ -337,7 +353,7 @@ function Buckets({ name, path, status, asked }: { name: string; path: string; st
       </div>
       {list.map((b) => (
         <div key={b.bucket} className={b.bucket === asked ? 'bdt-tr on' : 'bdt-tr'} role="row">
-          <span className="bdt-b" role="cell"><a className="mono" href={bucketHref(name, b.bucket)}>{b.bucket}</a></span>
+          <span className="bdt-b" role="cell"><a href={bucketHref(name, b.bucket)}><BucketName bucket={b.bucket} /></a></span>
           <span className="bdt-n" role="cell">{amount(spec.metric, b.spent)}</span>
           <span className="bdt-n bdt-lim" role="cell">{amount(spec.metric, b.limit)}</span>
           <span className="bdt-u" role="cell">
@@ -410,7 +426,7 @@ function Alerts({ r, notify }: { r: ReturnType<typeof useApi<BudgetAlertList>>; 
             <div className="bdt-ev-b">
               <div className="bdt-ev-k">{alertWords(a)}{a.mode === 'observe' && <Pill tone="neutral">observe</Pill>}</div>
               <div className="bdt-ev-m">
-                {a.bucket && <span className="mono">{a.bucket}</span>}
+                {a.bucket && <BucketName bucket={a.bucket} />}
                 <span>{amount(a.metric, a.spent)} of {amountOf(a.metric, a.limit)}</span>
               </div>
               <div className={`bdt-ev-d ${d.tone}`}>{d.text}</div>
@@ -449,20 +465,22 @@ function ExplainBody({ e, metric }: { e: BudgetExplain; metric?: BudgetSpec['met
   };
   return (
     <div className="bdt-explain">
-      <dl className="bdt-stats">
-        <div><dt>Counter</dt><dd>{amountOf(metric, e.counter)}</dd></div>
-        <div><dt>Ledger sum</dt><dd>{amountOf(metric, e.ledger)}</dd></div>
-        <div><dt>Drift</dt><dd>{amountOf(metric, e.drift)}</dd></div>
-      </dl>
-      {isZero(e.drift)
-        ? <p className="bdt-drift ok">No drift</p>
-        : <p className="bdt-drift warn">Drift {amountOf(metric, e.drift)}: the daily check recounts it</p>}
-      <pre className="mono bdt-sql" ref={pre}>{e.sql}</pre>
-      <div className="bdt-copy">
-        <Button size="xs" onClick={copy}>Copy SQL</Button>
-        {copied && <span className="bdt-quiet" role="status">{copied === 'copied' ? 'Copied' : 'Selected: copy it with your keyboard'}</span>}
-      </div>
-      <p className="bdt-quiet">Anyone with read access to the database can run this query.</p>
+      {/* The counter is bobr's running count; the ledger is a fresh sum of the calls it counts (the SQL below). */}
+      <p className={isZero(e.drift) ? 'bdt-drift ok' : 'bdt-drift warn'}>
+        {isZero(e.drift)
+          ? `bobr's running count, ${amountOf(metric, e.counter)}, matches a fresh sum of the calls it counts.`
+          : `bobr's running count is ${amountOf(metric, e.counter)}, and a fresh sum of the calls it counts is ${amountOf(metric, e.ledger)}: `
+            + `${amountOf(metric, e.drift)} apart. The daily check recounts it.`}
+      </p>
+      <details className="bdt-sqlbox">
+        <summary>The query behind the sum</summary>
+        <pre className="mono bdt-sql" ref={pre}>{e.sql}</pre>
+        <div className="bdt-copy">
+          <Button size="xs" onClick={copy}>Copy SQL</Button>
+          {copied && <span className="bdt-quiet" role="status">{copied === 'copied' ? 'Copied' : 'Selected: copy it with your keyboard'}</span>}
+        </div>
+        <p className="bdt-quiet">Anyone with read access to the database can run this query.</p>
+      </details>
     </div>
   );
 }

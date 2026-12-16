@@ -137,6 +137,7 @@ describe('observability', () => {
     renderWithApp({ routes: routes(server()), hash: '#/observability/channels' });
     await waitFor(() => expect(window.location.hash).toBe('#/channels'));
     expect((await row('ops-hook')).textContent).toContain('https://hooks.example.com/bobr');
+    expect(screen.getByText('Alerts and health notifications go to these. An alert rule picks its channels in its Notify field, a budget in its Send alerts to field.')).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Settings' })).toBeTruthy();
     expect(within(screen.getByRole('navigation', { name: 'Settings' })).getByRole('link', { name: 'Notifications' }).getAttribute('aria-current')).toBe('page');
     const parts = screen.getByRole('navigation', { name: 'Notifications' });
@@ -688,8 +689,9 @@ describe('observability', () => {
     expect(putBody(s)).toEqual({ spec: { ...SEED, observability: { ...SEED.observability, ingest: { max_spans_per_minute: 500 } } }, expected_version: 4 });
   });
 
-  it('keeps the channels card note as it is', async () => {
+  it('says on the channels card where an alert rule and a budget pick their channels', async () => {
     renderWithApp({ routes: routes(server()), hash: '#/channels' });
-    expect(await screen.findByText('Alerts and health notifications go to these. Alerts name them in notify.')).toBeTruthy();
+    expect(await screen.findByText('Alerts and health notifications go to these. An alert rule picks its channels in its Notify field, a budget in '
+      + 'its Send alerts to field.')).toBeTruthy();
   });
 });

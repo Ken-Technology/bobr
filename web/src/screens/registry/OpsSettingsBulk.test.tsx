@@ -89,7 +89,8 @@ describe('operations: edit settings', () => {
     await user.click(within(bar()).getByRole('button', { name: 'Edit settings' }));
     const dialog = screen.getByRole('dialog', { name: 'Edit settings · 1 operation' });
     await user.click(within(within(dialog).getByRole('group', { name: 'Eval gate' })).getByRole('button', { name: 'Clear' }));
-    expect(dialog.textContent).toContain("Each one then takes its group's or the project's value.");
+    expect(dialog.textContent).toContain("The operation then takes its group's or the project's eval gate, or off when neither sets one.");
+    expect(dialog.textContent).not.toContain('Each one');
     await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
     await within(dialog).findByRole('list', { name: 'What changes' });
     await user.click(within(dialog).getByRole('button', { name: 'Apply 1 change' }));
@@ -98,6 +99,19 @@ describe('operations: edit settings', () => {
     expect(JSON.parse(applied.at(-1)!.body as string).writes).toEqual([
       expect.objectContaining({ kind: 'operation', name: 'lead.fit', patch: { settings: { eval_gate: null } } }),
     ]);
+  });
+
+  it("says what a cleared field falls back to on each of several operations, each field in its own words", async () => {
+    const { user } = renderWithApp({ routes: ROUTES, hash: '#/operations' });
+    await tick(user, ['support.reply', 'agents.plan']);
+    await user.click(within(bar()).getByRole('button', { name: 'Edit settings' }));
+    const dialog = screen.getByRole('dialog', { name: 'Edit settings · 2 operations' });
+    await user.click(within(within(dialog).getByRole('group', { name: 'Max tokens' })).getByRole('button', { name: 'Clear' }));
+    expect(within(dialog).getByText("Each operation then takes its group's or the project's max tokens, or the model's default when neither sets one."))
+      .toBeTruthy();
+    await user.click(within(within(dialog).getByRole('group', { name: 'Temperature' })).getByRole('button', { name: 'Clear' }));
+    expect(within(dialog).getByText("Each operation then takes its group's or the project's temperature, or the model's default when neither sets one."))
+      .toBeTruthy();
   });
 
   it('picks an eval gate from its three words', async () => {

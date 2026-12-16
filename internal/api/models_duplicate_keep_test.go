@@ -59,7 +59,7 @@ func TestDuplicateModelLeavesTheSource(t *testing.T) {
 		t.Fatalf("duplicate over a deleted name: %d %s", resp.StatusCode, body)
 	}
 
-	// An empty id in vendor_models is refused in its own words, and nothing is written.
+	// An empty vendor model id is refused in its own words, and nothing is written.
 	resp, body = srv.Do(t, "POST", "/admin/v1/models/small-1/duplicate", `{"to":"small-3","vendor_models":{"fake-a":""}}`,
 		core.HeaderReason, "test")
 	wantError(t, resp, body, http.StatusBadRequest, "invalid", "vendor_models gives fake-a an empty id: give the new model's id at fake-a")
@@ -71,7 +71,7 @@ func TestDuplicateModelLeavesTheSource(t *testing.T) {
 		"--vendor-model", "fake-b=b-small-3", "--dry-run")
 	want := "dry run: model small-3 would be version 1; nothing was written\n" +
 		"warn: duplicate: the prices and capabilities are small-1's: check them for acme/small-3\n" +
-		"warn: duplicate: fake-a is asked for small-3, the new name, in place of small-1: give its id for small-3 in vendor_models if fake-a calls it something else\n"
+		"warn: duplicate: fake-a is asked for small-3, the new name, in place of small-1: give its id for small-3 as the vendor model if fake-a calls it something else\n"
 	if code != 0 || out != want || errOut != "" {
 		t.Fatalf("bobr model duplicate --dry-run: exit %d\n%s%s", code, out, errOut)
 	}

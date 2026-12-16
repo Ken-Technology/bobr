@@ -27,10 +27,10 @@ describe('route load', () => {
     expect(rows).toHaveLength(3);
     expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(
       ['Vendor', 'Place', 'Route limits', 'Load now', 'Limit a minute', 'Last 429', 'Hold']);
-    expect(rows[0]).toMatch(/fake-a.*First choice.*No limits.*9 of 24 learned.*500 rpm, 200,000 tpm, from the vendor's headers.*None recorded/);
-    expect(rows[1]).toMatch(/fake-b.*First choice.*10 at once, 600 a minute, 90,000 tokens a minute.*2 of 7\.2 learned/);
+    expect(rows[0]).toMatch(/fake-a.*Tier 0, first choice.*No limits.*9 of 24 learned.*500 rpm, 200,000 tpm, from the vendor's headers.*None recorded/);
+    expect(rows[1]).toMatch(/fake-b.*Tier 0, first choice.*10 at once, 600 a minute, 90,000 tokens a minute.*2 of 7\.2 learned/);
     expect(rows[1]).toMatch(/600 rpm, 90,000 tpm, set on the route.*38 min ago, 1 in the last hour/);
-    expect(rows[2]).toMatch(/fake-c.*Fallback 1.*None recorded.*held, 8 min left/);
+    expect(rows[2]).toMatch(/fake-c.*Tier 1, fallback.*None recorded.*held, 8 min left/);
     expect(screen.getByText(LOAD_NOTE)).toBeTruthy();
     expect(within(table).getByRole('link', { name: 'fake-b' }).getAttribute('href')).toBe('#/vendors/fake-b');
     // The meter is named for its vendor.
@@ -85,7 +85,7 @@ describe('route load', () => {
     };
     await renderSettled({ routes: [some, ...registry, ...spend], hash: '#/models/large-1' });
     const rows = rowsOf(screen.getByRole('table', { name: 'Load now' }));
-    expect(rows[2]).toMatch(/fake-c.*Fallback 1.*No limits.*Not measured/);
+    expect(rows[2]).toMatch(/fake-c.*Tier 1, fallback.*No limits.*Not measured/);
     expect(rows[2]).not.toMatch(/held/);
     // An answer with no circuits, as an older server sends, shows none.
     expect(screen.queryByText(/^Stopped|^Trying again/)).toBeNull();
@@ -145,9 +145,20 @@ describe('route load', () => {
   });
 
   it('names tiers and load in words', () => {
-    expect([tierName(0), tierName(1), tierName(2)]).toEqual(['First choice', 'Fallback 1', 'Fallback 2']);
+    expect([tierName(0), tierName(1), tierName(2)]).toEqual(['Tier 0, first choice', 'Tier 1, fallback', 'Tier 2, fallback']);
     expect(loadText({ concurrency: 7.2, in_flight: 2 } as never)).toBe('2 of 7.2 learned');
     expect(loadText({ concurrency: 24, in_flight: 9 } as never)).toBe('9 of 24 learned');
+  });
+
+  it('names a tier one way: Tier 0, first choice; Tier 2, fallback', () => {
+    expect(tierName(0)).toBe('Tier 0, first choice');
+    expect(tierName(2)).toBe('Tier 2, fallback');
+  });
+
+  it('says what stopped, held and Not measured mean under the load table', () => {
+    expect(LOAD_NOTE).toContain('Stopped means');
+    expect(LOAD_NOTE).toContain('Held means');
+    expect(LOAD_NOTE).toContain('Not measured means');
   });
 
   it('says each hold in a sentence: which key is skipped, for how long and why, then the caller\'s action', () => {
@@ -217,8 +228,8 @@ describe('route load', () => {
     const table = await screen.findByRole('table', { name: 'Load now' });
     const rows = rowsOf(table);
     expect(rows).toHaveLength(2);
-    expect(rows[0]).toMatch(/^fake-b.*First choice/);
-    expect(rows[1]).toMatch(/^fake-c.*Fallback 1/);
+    expect(rows[0]).toMatch(/^fake-b.*Tier 0, first choice/);
+    expect(rows[1]).toMatch(/^fake-c.*Tier 1, fallback/);
   });
 
   it('keeps the last load on screen when a refresh fails', async () => {
