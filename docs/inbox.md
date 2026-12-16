@@ -23,7 +23,7 @@ Each item has:
 | `price_change` | models | a vendor's price for a model in use changed | `apply_price`, `dismiss`, and `follow_price` when a person set the price |
 | `new_version` | models | a vendor lists a newer version of a model in use | `review_switch`, `add_model`, `dismiss` |
 | `new_model` | vendors | a vendor lists a model it did not list before | `add_model`, `dismiss` |
-| `limits_change` | models | a model's context window, max output or features changed (not listed yet) | - |
+| `limits_change` | models | a model's context window, max output, tool use or structured output changed | `apply_limits`, `dismiss` |
 | `retiring` | models | a model in use retires on a known date | `review_switch`, `dismiss` |
 | `gone` | models | a vendor no longer lists a model in use | `review_switch`, `dismiss` |
 | `catalog_review` | models | an item of the catalog's [review queue](catalog.md#the-review-queue) is open | `open`, `dismiss` |
@@ -39,7 +39,7 @@ Each item has:
 
 The actions above are an open item's. An item bobr applied on its own, or a person applied, offers `undo` in their place when it wrote a change, and keeps `review_switch` when it had it. A dismissed or undone item offers nothing.
 
-The server carries out `apply_price`, `follow_price`, `add_model` and `undo` (`POST /admin/v1/inbox/act`) and `dismiss` (`POST /admin/v1/inbox/dismiss`). The other three are the web app's: `open` opens the item's subject, `review_switch` opens Replace with the new version chosen, and `fix_levels` opens the operations to fix.
+The server carries out `apply_price`, `follow_price`, `add_model`, `apply_limits` and `undo` (`POST /admin/v1/inbox/act`) and `dismiss` (`POST /admin/v1/inbox/dismiss`). The other three are the web app's: `open` opens the item's subject, `review_switch` opens Replace with the new version chosen, and `fix_levels` opens the operations to fix.
 
 ## States
 
@@ -65,6 +65,7 @@ Acting on an item writes through the audited path, as any change to the registry
 
 - `apply_price` makes the item's new price what calls at its vendor bill on its model. A price a person set stays marked as set by a person. Other vendors' bills never change.
 - `follow_price` does the same and marks the price as the catalog's, so the catalog keeps it current from now on.
+- `apply_limits` writes the item's new context window, max output, tool use or structured output onto its model, in one change, such as `apply the new limits of small-1 (from the inbox)`.
 - `add_model` adds the model the vendor lists. A newer version copies the model it replaces; its price is marked as copied until a catalog lists one.
 - `undo` reverts what an applied item changed, newest change first, each as a change marked as a revert. For a `family_move`, it moves the family back. An undone item never opens again. One change can apply several items (an automatic price change of one model at two vendors is one change): undoing one of them marks all of them undone. An item whose change was already reverted elsewhere, such as with `POST /admin/v1/changes/{id}/revert`, answers `conflict`: there is nothing to undo.
 
