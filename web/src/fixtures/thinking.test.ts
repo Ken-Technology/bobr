@@ -31,7 +31,7 @@ describe('thinking levels fixture', () => {
   it('answers one model alone, and not_found for a name that is neither a chat model nor a family', async () => {
     const one = (await get('model=large-1')).body as Answer;
     expect(one.models).toHaveLength(1);
-    expect(one.models[0].vendors[2]).toMatchObject({ vendor: 'fake-c', tier: 2 });
+    expect(one.models[0].vendors[2]).toMatchObject({ vendor: 'fake-c', tier: 1 });
     expect(one.models[0].vendors[2].sends[3]).toEqual({
       level: 'medium', sent: 'high', word: 'High', wire: 'output_config.effort: high, thinking.type: adaptive',
     });

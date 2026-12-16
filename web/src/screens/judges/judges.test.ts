@@ -171,30 +171,30 @@ describe('trustWords', () => {
   it('says a judge at gate counts, with its numbers', () => {
     expect(trustWords(trust({ counts: true, status: 'gate', labels: 34, agreed: 32, kappa: 0.81, to_go: 0 }), what())).toEqual({
       title: 'Trusted: its scores count',
-      detail: 'It agrees with people on 32 of 34 labelled answers (kappa 0.81, the bar is 0.60).',
+      detail: 'It agrees with people on 32 of 34 held-out answers (kappa 0.81, the bar is 0.60).',
       tone: 'ok',
     });
   });
 
   it('says how many labels are still needed', () => {
     expect(trustWords(trust(), what())).toEqual({
-      title: 'Not trusted yet: it agrees with people on 19 of 19 labelled answers, but 30 are needed before its scores count',
+      title: 'Not trusted yet: it agrees with people on 19 of 19 held-out answers, but 30 are needed before its scores count',
       detail: 'Only held-out answers count, about half of what people label. Label more, then calibrate it again.',
       tone: 'warn',
     });
     expect(trustWords(trust({ labels: 1, agreed: 1, to_go: 29 }), what()).title)
-      .toBe('Not trusted yet: it agrees with people on 1 of 1 labelled answer, but 30 are needed before its scores count');
+      .toBe('Not trusted yet: it agrees with people on 1 of 1 held-out answer, but 30 are needed before its scores count');
   });
 
   it('checks the labels before the kappa, as the server does', () => {
     expect(trustWords(trust({ labels: 12, agreed: 9, kappa: 0.42, to_go: 18 }), what()).title)
-      .toBe('Not trusted yet: it agrees with people on 9 of 12 labelled answers, but 30 are needed before its scores count');
+      .toBe('Not trusted yet: it agrees with people on 9 of 12 held-out answers, but 30 are needed before its scores count');
   });
 
   it('says a judge that agrees too seldom, or whose kappa could not be measured', () => {
     expect(trustWords(trust({ labels: 34, agreed: 25, kappa: 0.42, to_go: 0 }), what())).toEqual({
       title: 'Not trusted: it agrees with people too seldom',
-      detail: 'It agrees with people on 25 of 34 labelled answers: a kappa of 0.42 at the low end, and the bar is 0.60.',
+      detail: 'It agrees with people on 25 of 34 held-out answers: a kappa of 0.42 at the low end, and the bar is 0.60.',
       tone: 'warn',
     });
     expect(trustWords(trust({ labels: 34, agreed: 30, kappa: null, to_go: 0 }), what()).detail)
@@ -233,10 +233,10 @@ describe('trustWords', () => {
     });
   });
 
-  it('says a runner judge is not run here, before anything else', () => {
+  it('says a runner judge is not run, before anything else', () => {
     expect(trustWords(trust({ status: 'uncalibrated', calibrated_at: undefined }), what({ model: undefined, runner: 'cli/small-1' }))).toEqual({
-      title: 'Not run here: it runs cli/small-1',
-      detail: 'A runner judge answers only from the CLI, so this server cannot calibrate it. Give it a model or a panel to calibrate it here.',
+      title: 'Not run: bobr runs no runner judge',
+      detail: 'A run or calibration that uses it is refused. Give it a model or a panel to use it.',
       tone: 'none',
     });
   });

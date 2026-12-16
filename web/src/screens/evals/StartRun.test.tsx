@@ -112,7 +112,7 @@ describe('Start a run', () => {
     await user.click(button(dialog, 'Preview'));
     await within(dialog).findByText('What will be tested');
     await user.click(button(dialog, 'Start run'));
-    await waitFor(() => expect(location.hash).toBe('#/evals/runs/run-q3'));
+    await waitFor(() => expect(location.hash).toMatch(/^#\/evals\/runs\/run-new-\d+$/));
     const [preview, start] = starts(calls);
     expect(start.query.has('dry_run')).toBe(false);
     expect(start.body).toBe(preview.body);

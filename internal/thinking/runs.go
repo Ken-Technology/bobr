@@ -193,7 +193,7 @@ func LevelsOf(m core.ModelSpec) []core.ThinkingLevel {
 type Sent struct {
 	Vendor      string
 	VendorModel string
-	Tier        int // 1 for the route's first tier
+	Tier        int // 0 for the route's first tier, as call rows count it
 	Lane        string
 	Level       core.ThinkingLevel // "" sends no thinking control
 }
@@ -206,7 +206,7 @@ func SentAt(m core.ModelSpec, level core.ThinkingLevel, maxTokens int) []Sent {
 		for _, rv := range t.Vendors {
 			req := core.Request{MaxTokens: maxTokens}
 			rv.Shape(&req, level, m.Capabilities, Ladder{})
-			out = append(out, Sent{Vendor: rv.Vendor, VendorModel: rv.VendorModel, Tier: i + 1, Lane: rv.LaneOf(), Level: req.Thinking})
+			out = append(out, Sent{Vendor: rv.Vendor, VendorModel: rv.VendorModel, Tier: i, Lane: rv.LaneOf(), Level: req.Thinking})
 		}
 	}
 	return out

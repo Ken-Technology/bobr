@@ -54,15 +54,15 @@ export function fmtKappa(n: number | null | undefined): string {
 // one sentence under it, and the tone (ok green, warn amber, none grey).
 export interface TrustWords { title: string; detail: string; tone: 'ok' | 'warn' | 'none' }
 
-// labelled is "19 labelled answers", "1 labelled answer".
-const labelled = (n: number) => `${count(n)} labelled ${n === 1 ? 'answer' : 'answers'}`;
+// heldOut is "19 held-out answers": the trust card counts held-out labels only.
+const heldOut = (n: number) => `${count(n)} held-out ${n === 1 ? 'answer' : 'answers'}`;
 
-// firstUpper starts a server reason as a sentence: "model judge-1 changed" is "Model judge-1 changed".
+// firstUpper starts a server reason as a sentence: "model small-2 changed" is "Model small-2 changed".
 const firstUpper = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 // trustWords says whether a judge's scores count and why, from the overview's trust and what. The first
 // check that holds answers, in this order:
-//  1. a runner judge: the server never runs it, so it is never calibrated here;
+//  1. a runner judge: bobr runs none, so a run or calibration that uses it is refused;
 //  2. a pairwise judge: the server does not calibrate one yet;
 //  3. status gate: its scores count;
 //  4. no calibration of this version yet: label answers, or calibrate once to_go is 0;
@@ -71,12 +71,12 @@ const firstUpper = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 //  7. a kappa lower bound missing or under the bar, the rule's second check;
 //  8. advisory with numbers that meet the bar: demoted after a change, which the reason names.
 export function trustWords(t: JudgeTrust, what: JudgeWhat): TrustWords {
-  const agrees = `it agrees with people on ${count(t.agreed)} of ${labelled(t.labels)}`;
+  const agrees = `it agrees with people on ${count(t.agreed)} of ${heldOut(t.labels)}`;
   const bar = fmtKappa(t.min_kappa);
   if (what.runner) {
     return {
-      title: `Not run here: it runs ${what.runner}`,
-      detail: 'A runner judge answers only from the CLI, so this server cannot calibrate it. Give it a model or a panel to calibrate it here.',
+      title: 'Not run: bobr runs no runner judge',
+      detail: 'A run or calibration that uses it is refused. Give it a model or a panel to use it.',
       tone: 'none',
     };
   }
@@ -90,7 +90,7 @@ export function trustWords(t: JudgeTrust, what: JudgeWhat): TrustWords {
   if (t.counts) {
     return {
       title: 'Trusted: its scores count',
-      detail: `It agrees with people on ${count(t.agreed)} of ${labelled(t.labels)} (kappa ${fmtKappa(t.kappa)}, the bar is ${bar}).`,
+      detail: `It agrees with people on ${count(t.agreed)} of ${heldOut(t.labels)} (kappa ${fmtKappa(t.kappa)}, the bar is ${bar}).`,
       tone: 'ok',
     };
   }

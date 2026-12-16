@@ -240,20 +240,29 @@ export interface paths {
          *     the new one, so versions continue and a prompt's pinned versions keep
          *     working. A prompt's labels move with it. The old name becomes a former
          *     name: calls and prompt reads that name an operation, a model or a
-         *     prompt by it run on the renamed object, with `X-Bobr-Renamed`. A
-         *     budget that counts the renamed operation, model, group or vendor gets
-         *     a `former_names` entry, so its calls before the rename keep counting,
-         *     and a `bucket_limits` key of the old name, on a budget or rate limit
-         *     split by that field, moves to the new name. An alert whose `where`
-         *     names the old operation, model, group, vendor or prompt as an exact
-         *     value of that key names the new one.
-         *     Live state moves to the new name: picks and the active cache plan; a
-         *     vendor's learned capacity, holds, bills, catalog listings, tenant keys
-         *     and batches (its `key_ref` does not change); a budget's spend, which
-         *     the recount job then counts again from the ledger; an alert's state
-         *     and events. A rate limit's counters start empty. The call log,
-         *     captures, eval runs and cache entries keep the name they were written
-         *     with.
+         *     prompt by it run on the renamed object, with `X-Bobr-Renamed`, and
+         *     the picks routes take an operation's or a group's old name the same
+         *     way. A budget that counts the renamed operation, model, group or
+         *     vendor gets a `former_names` entry, so its calls before the rename
+         *     keep counting, and a `bucket_limits` key of the old name, on a budget
+         *     or rate limit split by that field, moves to the new name. An alert
+         *     whose `where` names the old operation, model, group, vendor or prompt
+         *     as an exact value of that key names the new one.
+         *     Live state moves to the new name: picks, the active cache plan, and
+         *     an operation's batch jobs and eval datasets; a vendor's learned
+         *     capacity, holds, bills, catalog listings, tenant keys and batches (its
+         *     `key_ref` does not change); a budget's spend, which the recount job
+         *     then counts again from the ledger; an alert's state and events. A rate
+         *     limit's counters start empty. The call log, captures, eval runs and
+         *     cache entries keep the name they were written with; the runs list
+         *     filtered by an operation also lists the runs made under its former
+         *     names. An open inbox item about a renamed model or vendor is dropped,
+         *     and the next catalog or vendors run opens it again under the new name
+         *     if it still finds the change: a newer version, or a catalog price or
+         *     limit the model still differs from. A change to a price set by hand,
+         *     or to a model's features, is asked about only when the catalog
+         *     changes it, so it comes back only at the next such change. A vendor's
+         *     open new-model items move to its new name.
          *     A `suite` and a `judge` rename too. A suite's runs move with it, its
          *     online runs and its gate's baseline among them. A judge's scores,
          *     calibrations and status changes move with it, so a calibrated judge
@@ -3183,7 +3192,9 @@ export interface paths {
          *     the picked model while it is one the operation lets them pick; a
          *     stale pick never fails a call. A key bound to a tenant acts only for
          *     that tenant. At most 10,000 stored picks per project (409
-         *     `conflict`). With `dry_run=true`, nothing is written.
+         *     `conflict`). With `dry_run=true`, nothing is written. A former name
+         *     of a renamed operation or group stands for its current name, as on a
+         *     call, and the answer says so in `X-Bobr-Renamed`.
          */
         put: operations["putPick"];
         post?: never;
@@ -3806,7 +3817,9 @@ export interface paths {
          *     object first when `to` is an identity the project has no model for.
          *     A target the family's catalog family does not have answers `invalid`;
          *     a family that changed meanwhile answers `conflict`. With
-         *     `dry_run=true`, nothing is written.
+         *     `dry_run=true`, nothing is written. The answer's `warnings` lists
+         *     each setting the write leaves asking for a thinking level the new
+         *     model lacks.
          */
         post: operations["moveFamily"];
         delete?: never;
@@ -3833,7 +3846,9 @@ export interface paths {
          *     no move to revert answers `conflict`. With `expected_move`, a family
          *     whose last move to revert is another one (a newer move landed, or
          *     that one is reverted already) answers `conflict` and nothing changes.
-         *     With `dry_run=true`, nothing is written.
+         *     With `dry_run=true`, nothing is written. The answer's `warnings`
+         *     lists each setting the write leaves asking for a thinking level the
+         *     new model lacks.
          */
         post: operations["revertFamily"];
         delete?: never;
@@ -8218,7 +8233,7 @@ export interface components {
             vendor: string;
             /** @description The model's name at the vendor. */
             vendor_model: string;
-            /** @description The entry's tier, 1 for the route's first. */
+            /** @description The entry's tier, 0 for the route's first, as call rows count it. */
             tier: number;
             /** @description The entry's lane, such as `sync`. */
             lane: string;
@@ -12522,6 +12537,13 @@ export interface components {
             change: components["schemas"]["Change"];
             notice: components["schemas"]["Notice"] | null;
             would_hold: string[];
+            /**
+             * @description The store's advisory checks of the family write, a dry run's too:
+             *     one `thinking_level` for each setting the move leaves asking for a
+             *     thinking level the family's new model lacks, with what is sent
+             *     instead. Empty when there are none.
+             */
+            warnings: components["schemas"]["CheckResult"][];
         };
         NoticeList: {
             /** @description Newest first. */
@@ -12709,7 +12731,7 @@ export interface components {
         ThinkingSent: {
             vendor: string;
             vendor_model: string;
-            /** @description The entry's tier, 1 for the route's first. */
+            /** @description The entry's tier, 0 for the route's first, as call rows count it. */
             tier: number;
             /** @description The level sent; empty when no thinking control is sent. */
             level: string;
@@ -14805,6 +14827,11 @@ export interface components {
          *     run has no verdict. The run's cost is its `spent_usd`.
          */
         RunListItem: components["schemas"]["EvalRun"] & {
+            /**
+             * @description The operation its suite tests, under its current name: a run
+             *     made before the operation was renamed answers the new name,
+             *     while its `specs` keep the name it ran with.
+             */
             operation?: string;
             verdict?: components["schemas"]["RunVerdict"];
         };
@@ -17076,8 +17103,9 @@ export interface components {
          * @description Present when the request named an operation, a model or a prompt by
          *     a former name: one value each, like `operation support.reply is now
          *     support.answer`. The request ran on the current name. On every
-         *     answer of the call, an error and a stream's start included, and on a
-         *     prompt read.
+         *     answer of the call, an error and a stream's start included, on a
+         *     prompt read, and on a picks route, which also takes a group's former
+         *     name.
          */
         Renamed: string;
         /**
@@ -21316,7 +21344,10 @@ export interface operations {
         parameters: {
             query?: {
                 suite?: string;
-                /** @description Only the runs whose suite tests this operation. Not an object name is 400. */
+                /**
+                 * @description Only the runs whose suite tests this operation, under its name or a
+                 *     former name it was renamed from. Not an object name is 400.
+                 */
                 operation?: string;
                 kind?: components["schemas"]["RunKind"];
                 status?: components["schemas"]["RunStatus"];
@@ -23273,6 +23304,7 @@ export interface operations {
             /** @description One page of picks. */
             200: {
                 headers: {
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -23316,6 +23348,7 @@ export interface operations {
             /** @description The stored pick and its change. */
             200: {
                 headers: {
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -23360,6 +23393,7 @@ export interface operations {
             /** @description The removed pick and its change. */
             200: {
                 headers: {
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     [name: string]: unknown;
                 };
                 content: {
