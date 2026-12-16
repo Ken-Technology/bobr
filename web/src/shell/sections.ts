@@ -50,7 +50,6 @@ export const SECTIONS: Section[] = [
       { path: 'models', label: 'Models' },
       { path: 'vendors', label: 'Vendors' },
       { path: 'catalog', label: 'Catalog' },
-      { path: 'capacity', label: 'Capacity' }, // until the model and vendor pages show load
     ],
   },
   {
@@ -81,6 +80,7 @@ export const SETTINGS: Section = {
   tabs: [
     { path: 'settings', label: 'Project' },
     { path: 'access', label: 'Access' },
+    { path: 'upstream', label: 'Upstream changes' },
     { path: 'alerts', label: 'Notifications' },
     { path: 'observability', label: 'Integrations' },
     { path: 'export', label: 'Export' }, // last

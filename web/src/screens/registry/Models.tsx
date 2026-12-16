@@ -10,13 +10,13 @@ import { href } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
 import { ago, count, money } from '../../lib/format';
 import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader } from '../../ui/kit';
+import { RouteLanes } from '../../ui/RouteView';
 import { Changes } from './Changes';
 import { DuplicateModelDialog } from './DuplicateModel';
 import { RouteLoad } from './Load';
 import { CatalogFactsCard, ModelUsedBy, ThinkingCard, useCatalogIdentity } from './ModelCards';
 import { billsTokens, included, listPrices, type Price, priceSource, priceText, sourceText, span, unitRates } from './price';
 import { byName, editRole, priceUsd, type Registry, routeText, specOf } from './registry';
-import { RouteTiers } from './RouteTiers';
 import { SpecEditor } from './SpecEditor';
 import { needsLook, stateText, UpstreamRow, UpstreamState, useUpstreamStates } from './upstream';
 import { UnreadUseProp, useUsage } from './usage';
@@ -205,7 +205,7 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
           </div>
           <Card className="rg-gap">
             <CardHeader title="Route" />
-            <RouteTiers model={m} name={name} />
+            <RouteLanes route={m.route ?? []} model={name} modelPrice={m.price} />
             <RouteLoad model={name} spec={m} />
           </Card>
           <div className="two rg-gap">

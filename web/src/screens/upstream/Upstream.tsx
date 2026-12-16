@@ -1,0 +1,180 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// Settings > Upstream changes: what bobr does with each kind of change it finds upstream, for the project and
+// per vendor. The project's rules live on the settings object (catalog.upstream), a vendor's on the vendor.
+import { useState } from 'react';
+import { ApiError } from '../../api/client';
+import type { ApiObject, SettingsSpec, VendorSpec } from '../../api/types';
+import { NONE } from '../../lib/format';
+import { editRole, headerProblem, useObjects, writeObject } from '../../lib/objects';
+import { useApi } from '../../lib/useApi';
+import { can, useSession } from '../../session/session';
+import { href } from '../../shell/route';
+import { SectionHeader } from '../../shell/SectionHeader';
+import { type Column, DataTable } from '../../ui/DataTable';
+import { EntityLink } from '../../ui/EntityLink';
+import { ConfirmDialog } from '../../ui/form';
+import { Button, Card, CardHeader, ErrorState, Segmented } from '../../ui/kit';
+import { specOf } from '../registry/registry';
+import { type Rule, type RuleKind, RULE_KINDS, RULE_SHORT, RULE_WORDS, RULES, ruleOf, ruleSentence, withProjectRule } from './rules';
+import { SourcesCard } from './Sources';
+import { STATS, type Stats, statText } from './sources';
+import { VendorRulesDialog } from './VendorRules';
+
+const labelOf = (kind: RuleKind) => RULE_KINDS.find((k) => k.kind === kind)!.label;
+
+// counted draws a rule row's last 30 days; the dash (loading, or the retirement row) is faint. A phone hides the
+// table's head, so the cell names its column there.
+const counted = (text: string) => (
+  <><span className="up-lbl">Last 30 days: </span>{text === NONE ? <span className="faint">{NONE}</span> : text}</>
+);
+
+const CONFLICT = "Someone else changed the project's settings meanwhile. Change rule again to set it on their latest version.";
+
+export function UpstreamPage() {
+  const session = useSession();
+  const admin = can(session, editRole('settings'));
+  const vendorAdmin = can(session, editRole('vendor'));
+  const settings = useObjects('settings');
+  const vendors = useObjects('vendor');
+  const stats = useApi<Stats>(STATS);
+  const project = settings.data?.find((o) => o.name === 'project');
+  const spec = specOf<SettingsSpec>(project);
+  const rules = spec.catalog?.upstream;
+  const [pending, setPending] = useState<{ kind: RuleKind; rule: Rule }>();
+  // editing is the vendor's name, so the dialog gets the vendor as the list reads it now: after a reload, its
+  // latest version.
+  const [editing, setEditing] = useState<string>();
+  const editingVendor = editing === undefined ? undefined : vendors.data?.find((v) => v.name === editing);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+
+  const close = () => {
+    setPending(undefined);
+    setError(undefined);
+  };
+  const save = async (note: string) => {
+    if (!pending || busy) return;
+    const problem = note ? headerProblem(note) : undefined;
+    if (problem) return setError(problem);
+    setBusy(true);
+    setError(undefined);
+    try {
+      // No settings object yet: version 0 creates it.
+      await writeObject('settings', 'project', withProjectRule(spec, pending.kind, pending.rule),
+        { expectedVersion: project?.version ?? 0, reason: note || undefined });
+      close();
+    } catch (e) {
+      // conflict is a version conflict: the reload gives the next try the new version and spec. A 409
+      // check_failed is a refusal its message explains.
+      const stale = e instanceof ApiError && e.status === 409 && e.code === 'conflict';
+      setError(stale ? CONFLICT : (e as Error).message);
+      settings.reload();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const columns: Column<ApiObject>[] = [
+    { key: 'vendor', header: 'Vendor', cell: (v) => <EntityLink kind="vendor" name={v.name} preview={false} /> },
+    ...RULE_KINDS.map((k): Column<ApiObject> => ({
+      key: k.kind,
+      header: k.label,
+      cell: (v) => {
+        const own = specOf<VendorSpec>(v).upstream?.[k.kind];
+        return own ? RULE_SHORT[own] : <span className="faint">Project's: {RULE_SHORT[ruleOf(rules, k.kind)]}</span>;
+      },
+    })),
+  ];
+  if (vendorAdmin) {
+    columns.push({
+      key: 'edit', header: '', align: 'right',
+      cell: (v) => <Button size="sm" variant="ghost" aria-label={`Edit rules for ${v.name}`} onClick={() => setEditing(v.name)}>Edit</Button>,
+    });
+  }
+
+  const failed = settings.error ?? vendors.error;
+  let body = null;
+  if (failed) {
+    body = <ErrorState error={failed} onRetry={() => { settings.reload(); vendors.reload(); }} />;
+  } else if (settings.data && vendors.data) {
+    body = (
+      <div className="scroll">
+        <div className="content up-stack">
+          <p className="up-lede">
+            bobr checks each vendor's model list and the public catalogs, and spots changes made outside it. For each kind of
+            change, pick what happens. Retirements always show, and a price you set by hand is never changed without asking.
+          </p>
+          <Card>
+            <CardHeader title="What to do when something changes"><span className="muted up-hint">The project's rule, for every vendor</span></CardHeader>
+            <div className="up-wrap">
+              <table className="up-rules">
+                <thead><tr><th scope="col">When</th><th scope="col">What bobr does</th><th scope="col" className="up-n">Last 30 days</th></tr></thead>
+                <tbody>
+                  {RULE_KINDS.map((k) => (
+                    <tr key={k.kind}>
+                      <th scope="row"><div>{k.when}</div><div className="muted up-note">{k.note}</div></th>
+                      <td>
+                        {admin ? (
+                          <Segmented
+                            label={k.label}
+                            value={ruleOf(rules, k.kind)}
+                            options={RULES.map((r) => ({ value: r, label: RULE_WORDS[r] }))}
+                            onChange={(r) => r !== ruleOf(rules, k.kind) && setPending({ kind: k.kind, rule: r })}
+                          />
+                        ) : RULE_WORDS[ruleOf(rules, k.kind)]}
+                      </td>
+                      <td className="muted up-n">{counted(statText(stats.data, k.kind))}</td>
+                    </tr>
+                  ))}
+                  <tr>
+                    <th scope="row">
+                      <div>A model is retiring, or a vendor no longer lists it</div>
+                      <div className="muted up-note">Calls to a retired model fail, so these always show.</div>
+                    </th>
+                    <td className="muted">Always in the inbox</td>
+                    <td className="up-n up-skip">{counted(NONE)}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div className="up-foot">
+              Everything bobr applies by itself is listed in the inbox under{' '}
+              <a href={`${href('inbox')}?state=auto_applied`}>Applied automatically</a>, with an undo.
+            </div>
+          </Card>
+          <Card>
+            <CardHeader title="Per vendor"><span className="muted up-hint">A vendor's own rule wins over the project's</span></CardHeader>
+            <DataTable label="Vendor rules" rows={vendors.data} rowKey={(v) => v.name} columns={columns} empty="No vendors yet." />
+          </Card>
+          <SourcesCard canCheck={can(session, 'change')} />
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <>
+      <SectionHeader tab="upstream" />
+      {body}
+      {pending && (
+        <ConfirmDialog
+          title={`Change the rule for ${labelOf(pending.kind).toLowerCase()}`}
+          confirmLabel="Change rule"
+          note
+          busy={busy}
+          error={error}
+          onConfirm={save}
+          onClose={close}
+        >
+          <p>{ruleSentence(pending.kind, pending.rule)}</p>
+          <p className="muted">Today: {RULE_WORDS[ruleOf(rules, pending.kind)]}. This is the project's rule; a vendor's own rule still wins.</p>
+        </ConfirmDialog>
+      )}
+      {editingVendor && (
+        <VendorRulesDialog vendor={editingVendor} project={rules} onStale={vendors.reload} onClose={() => setEditing(undefined)} />
+      )}
+    </>
+  );
+}

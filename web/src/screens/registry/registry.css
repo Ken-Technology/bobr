@@ -121,31 +121,10 @@
 .rg .subtabs{display:none}
 
 /* route */
-.rg .rg-route{padding-bottom:2px}
 .rg .rg-order{margin:0;padding:2px 16px 4px;font-size:13px;color:var(--muted)}
-.rg .tier{display:grid;grid-template-columns:110px minmax(0,1fr);gap:16px;padding:16px}
-.rg .tier + .tier{border-top:1px solid var(--line)}
-.rg .tier .tl b{display:block;font-weight:500}
-.rg .tier .tl small{font-size:12.5px;color:var(--muted)}
-.rg .rbar{display:flex;gap:3px;height:36px}
-.rg .rseg{display:flex;align-items:center;gap:8px;padding:0 12px;border-radius:8px;font-size:13px;font-weight:500;min-width:0;white-space:nowrap;overflow:hidden}
-.rg .rseg.live{background:var(--violet);color:var(--on-violet)}
-.rg .rseg.fb{background:var(--sel);color:var(--text)}
-.rg .rseg span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.rg .rseg .w{font-weight:600;flex-shrink:0}
-.rg .vrows{margin-top:6px}
-.rg .vrow{display:grid;grid-template-columns:minmax(0,120px) minmax(0,1fr) auto 48px;gap:2px 12px;align-items:center;min-height:40px;padding:8px 0;font-size:13.5px;border-bottom:1px solid var(--line)}
-.rg .vrow:last-child{border-bottom:0}
-.rg .vrow .n{font-weight:500}
-.rg .vrow .vm{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;min-width:0}
-.rg .vrow .vm .mono{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.rg .vrow .w{text-align:right}
-.rg .vrow .lim{color:var(--muted);font-size:12.5px;text-align:right;white-space:nowrap}
-.rg .vrow .pr{grid-column:2 / -1;grid-row:2;color:var(--muted);font-size:12.5px;overflow-wrap:anywhere}
-.rg .vrow .pr.faint{color:var(--faint)}
 .rg .rg-source{margin-bottom:0}
-.rg .hop{display:flex;align-items:center;gap:10px;padding:0 16px 0 142px;margin:-4px 0 -4px;height:40px;font-size:12.5px;color:var(--muted);position:relative}
-.rg .hop svg{color:var(--faint)}
+.rg .rg-route-after{margin-top:8px}
+.rg .rg-route-after .rv{margin-top:6px;padding-top:10px;border-radius:8px;box-shadow:inset 0 0 0 1px var(--line)}
 
 /* changes */
 .rg .chg{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:12px;padding:14px 16px;border-top:1px solid var(--line);align-items:start}
@@ -163,6 +142,7 @@
 .rg .rg-revert{margin-top:12px;padding:12px;border-radius:8px;box-shadow:inset 0 0 0 1px var(--line)}
 .rg .rg-revert .rg-err{margin:0}
 .rg .rg-acts{display:flex;align-items:center;gap:8px}
+.rg .rg-rv{margin:-8px 0 0;padding-left:18px;font-size:13px;color:var(--text-2)}
 .rg textarea.rg-spec{min-height:280px;resize:vertical;font-size:12.5px;line-height:1.55;white-space:pre;tab-size:2}
 .rg .rg-answer{margin:0;padding:10px 12px;border-radius:8px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);font-size:13px}
 .rg .rg-answer.stale{opacity:.6}
@@ -182,13 +162,6 @@
   .rg .rg-unread{justify-content:flex-start;padding:8px 14px}
   .rg .ct-facts{padding:4px 14px 0}
   .rg .rg-facts-foot{padding:12px 14px 14px}
-  .rg .tier{grid-template-columns:1fr;gap:10px;padding:14px}
-  .rg .tier .tl{display:flex;gap:8px;align-items:baseline}
-  .rg .hop{padding:0 14px;margin:0}
-  .rg .vrow{grid-template-columns:auto minmax(0,1fr) auto;gap:2px 12px;align-items:baseline;padding:8px 0}
-  .rg .vrow .lim{grid-column:2 / -1;grid-row:2;text-align:left;white-space:normal}
-  .rg .vrow .pr{grid-row:3}
-  .rg .rseg{padding:0 10px}
   .rg .lad-l{font-size:11px;gap:2px}
   .rg .chg{padding:14px;grid-template-columns:28px minmax(0,1fr)}
   .rg .chg .btn{grid-column:2;justify-self:start}
@@ -229,3 +202,6 @@
   .rg .rg-lh .seg{max-width:100%;overflow-x:auto}
   .rg-add-row{grid-template-columns:1fr}
 }
+/* a vendor's price setting, at the foot of its Prices card */
+.rg .rg-rule{display:grid;gap:4px;margin-top:12px;padding-top:12px;border-top:1px solid var(--line);font-size:13px}
+.rg .rg-rule-h{display:flex;align-items:center;justify-content:space-between;gap:8px}

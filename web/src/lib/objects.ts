@@ -44,6 +44,11 @@ function reloadKind(kind: ObjectKind): void {
   if (e) load(key, e);
 }
 
+// reloadKinds reads each kind's shared list again, after a change set wrote objects of those kinds.
+export function reloadKinds(kinds: Iterable<string>): void {
+  for (const k of new Set(kinds)) reloadKind(k as ObjectKind);
+}
+
 // useSharedGet reads path with GET once for every caller on a page with the same path and query: a list
 // that many pickers on one form read (the tenants, a kind's objects). It is read when the first caller
 // mounts and forgotten when the last one goes, so the next page reads it fresh. reload reads it again for

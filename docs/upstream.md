@@ -24,6 +24,8 @@ bobr lists the models of every vendor on the `openai` adapter whose key goes in 
 
 **Check now.** `bobr catalog sync --source vendors` lists every vendor of the project at once; `bobr catalog sync` runs every source that is on. A source runs at most once a minute: a sync sooner answers `limited`.
 
+In the web app, Settings > Upstream changes (`#/upstream`) shows the same under **Where bobr looks**: each vendor's list with how many ids it lists and its last check, and each catalog or file with what it gives, how often it runs and its last check. A failed check reads red, with its reason. Anyone with the `change` role runs Check now there on one source, on every vendor's list, or on everything; it asks no note, since a sync changes no config. An inbox item about a failing source opens this page. Turning a source on or off stays `bobr catalog source enable` and `disable` ([The model catalog](catalog.md#sources)).
+
 ## Rules
 
 This section says what bobr does with each kind of change, and where you set it.
@@ -35,7 +37,7 @@ Each kind takes one rule: `ask` (the change waits in the inbox, and nothing chan
 | `price_change` | A vendor's price for a model you send there | Writes the new price for that vendor's route entry only; what calls at other vendors bill stays |
 | `new_version` | A vendor lists a newer version of a model you use | Adds the newer version as a model of its own, copied from the one in use with the new id at that vendor, as `bobr vendor add-models --from` does: at the catalog's price, else the old model's, marked not confirmed. [Newer versions](catalog.md#retirement-gone-and-drift) says how bobr finds one |
 | `new_model` | A vendor lists an id it did not list before | Adds a model for the id, built from the catalog, as `bobr vendor add-models` without `--from` does |
-| `limits_change` | A model's context window or max output | Not read yet: limits follow on their own, as [Prices and limits kept current](catalog.md#prices-and-limits-kept-current) says |
+| `limits_change` | A model's context window or max output, or a feature such as tool use | Writes the new context window and max output, as [Prices and limits kept current](catalog.md#prices-and-limits-kept-current) says. A change of tool use or structured output always asks |
 
 `ignore` on `price_change` leaves the price as it is; on `new_version` and `new_model` it keeps that vendor's newer versions or new ids out of the inbox.
 
@@ -63,6 +65,8 @@ vendor fake-b  -             -            ignore     -
 A `-` takes the project's rule. `default` removes a setting: `bobr upstream set new_model default --vendor fake-b` gives `fake-b` the project's rule for new models again, and `bobr upstream set price_change default` makes the project ask again. A kind or rule other than these is refused before anything is sent.
 
 Each `upstream set` is one audited merge patch of the settings object or the vendor, so it needs `admin`, takes `--note` (optional), `--on-behalf-of` and `--dry-run`, and shows in the change history. [Upstream rules](catalog.md#upstream-rules) lists which rules the catalog reads today.
+
+In the web app, Settings > Upstream changes (`#/upstream`) shows the same rules: the project's rule for each kind, and each vendor's own rules next to the project's it follows. An admin changes the project's rule there, which asks first and takes an optional note, and sets a vendor's own rules with Edit on its row. Each kind's row also shows how many changes of that kind bobr saw in the last 30 days, how many were applied, applied automatically and dismissed, as `bobr upstream stats` does. The inbox links to it from its header.
 
 ## Each model's state
 

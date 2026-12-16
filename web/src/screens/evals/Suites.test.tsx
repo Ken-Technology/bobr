@@ -219,13 +219,12 @@ describe('suites tab', () => {
     await waitFor(() => expect(runReads()).toHaveLength(205));
   });
 
-  it('draws no buttons in a row or the header until their forms are built', async () => {
+  it('draws Start a run in a row, and no suite button until its form is built', async () => {
     at('#/suites');
     const quality = await findSuite('support-quality');
-    expect(value(quality, '').textContent).toBe('');
-    expect(within(quality).queryAllByRole('button')).toHaveLength(0);
+    expect(within(quality).getAllByRole('button').map((b) => b.textContent)).toEqual(['Start a run']);
     const header = screen.getByRole('navigation', { name: 'Evals' }).closest('header') ?? document.body;
-    expect(within(header as HTMLElement).queryByRole('button', { name: /suite|run/i })).toBeNull();
+    expect(within(header as HTMLElement).queryByRole('button', { name: /suite/i })).toBeNull();
   });
 
   it('shows the empty state', async () => {

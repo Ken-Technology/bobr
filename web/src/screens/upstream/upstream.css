@@ -1,0 +1,53 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* Settings > Upstream changes. Colors come from the tokens, so light and dark both follow them. */
+.up{display:flex;flex-direction:column;flex:1;min-height:0}
+/* minmax(0,1fr): a card never grows wider than the page to fit what is inside it. */
+.up .up-stack{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-content:start}
+.up .up-lede{margin:0;color:var(--muted);max-width:72ch;line-height:1.5}
+.up .up-hint{font-size:12.5px}
+.up .up-note{font-size:12px;margin-top:2px;font-weight:400;line-height:1.45}
+.up .up-wrap{padding:6px 0 0}
+.up .up-rules{width:100%;border-collapse:collapse;font-size:13.5px}
+.up .up-rules th,.up .up-rules td{text-align:left;padding:12px 16px;border-top:1px solid var(--line);vertical-align:top}
+.up .up-rules thead th{font-size:12px;color:var(--muted);font-weight:500;border-top:0;padding-top:4px;padding-bottom:8px}
+.up .up-rules tbody th{font-weight:500;width:40%}
+.up .up-rules tbody td{vertical-align:middle}
+.up .up-foot{padding:12px 16px 14px;border-top:1px solid var(--line);font-size:12.5px;color:var(--muted)}
+.up .up-foot a{color:var(--text-2);text-decoration:underline;text-decoration-color:var(--faint);text-underline-offset:2px}
+@media (max-width:640px){
+  .up .up-rules thead{display:none}
+  .up .up-rules tbody tr{display:grid;border-top:1px solid var(--line)}
+  .up .up-rules tbody th,.up .up-rules tbody td{width:auto;border-top:0}
+  .up .up-rules tbody td{padding-top:0}
+  /* The three choices share the row and wrap their words, so none is cut off on a narrow phone. */
+  .up .up-rules .seg{display:flex;border-radius:12px}
+  .up .up-rules .seg button{flex:1 1 0;min-width:0;height:auto;min-height:30px;padding:4px 6px;border-radius:10px;white-space:normal;line-height:1.25;text-align:center}
+}
+/* The rules table's third column, the last 30 days: the counts wrap. */
+.up .up-rules .up-n{width:24%;font-size:13px}
+/* The "Where bobr looks" card. */
+.up .up-src .up-nw{white-space:nowrap}
+.up .up-desc{margin:0;padding:6px 16px 4px;color:var(--muted);font-size:13px;line-height:1.5;max-width:80ch}
+.up .up-said{margin:8px 16px 0;font-size:13px;line-height:1.45}
+.up .up-said:empty{margin:0}
+.up .up-h{display:flex;align-items:center;gap:10px;min-height:30px;padding:14px 16px 2px}
+.up .up-h h3{margin:0;font-size:13px;font-weight:600}
+.up .up-h .muted{font-size:12.5px}
+.up .up-h .btn{margin-left:auto}
+/* A last check can be long (a failure and its reason): it wraps, and a failure reads red. */
+.up .up-src .st{white-space:normal;align-items:flex-start;line-height:1.45}
+.up .up-src .st::before{margin-top:6px}
+.up .up-src .st.fail{color:var(--red)}
+/* The rules table's head names the count column; a phone hides that head, so each cell names it. */
+.up .up-rules .up-lbl{display:none}
+@media (max-width:640px){
+  .up .up-rules .up-n{width:auto}
+  .up .up-rules .up-lbl{display:inline}
+  /* The retirement row is not counted: its dash says nothing on a phone. */
+  .up .up-rules .up-n.up-skip{display:none}
+  /* A section's title, how often and its button wrap as a whole rather than word by word. */
+  .up .up-h{flex-wrap:wrap}
+  .up .up-h h3,.up .up-h>.muted{white-space:nowrap}
+}

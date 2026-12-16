@@ -70,11 +70,9 @@ describe('promote dialog', () => {
     expect(within(dialog()).queryByRole('button', { name: 'Move anyway' })).toBeNull();
   });
 
-  it('lets an admin move anyway, with force and the reason', async () => {
+  it('lets an admin move anyway, with force and the note', async () => {
     const { calls, user } = await open('production', []);
-    await user.click(within(dialog()).getByRole('button', { name: 'Move anyway' }));
-    expect(await within(dialog()).findByText('Say why you make this change.')).toBeTruthy();
-    await user.type(within(dialog()).getByLabelText('Reason'), 'Plan is sent now');
+    await user.type(within(dialog()).getByLabelText('Note (optional)'), 'Plan is sent now');
     await user.click(within(dialog()).getByRole('button', { name: 'Move anyway' }));
     await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Move a label of support/reply-system' })).toBeNull());
     const [move] = moves(calls);
@@ -85,18 +83,18 @@ describe('promote dialog', () => {
     expect(await screen.findByRole('link', { name: 'v3' })).toBeTruthy();
   });
 
-  it('moves a label whose checks pass without force', async () => {
+  it('moves a label whose checks pass without force, an empty note sent as no header', async () => {
     const { calls, user } = await open('staging', [signedInAs('change'), checkAnswer('staging', PASSING)]);
     expect([...within(dialog()).getAllByRole('listitem')].map((li) => li.textContent)).toEqual([
       'renderPassedv3 renders with each of its examples.',
       'variablesPassedNo new required variable.',
       'includesPassedEvery include resolves.',
     ]);
-    await user.type(within(dialog()).getByLabelText('Reason'), 'Try the plan on staging');
     await user.click(within(dialog()).getByRole('button', { name: 'Move' }));
     await waitFor(() => expect(moves(calls)).toHaveLength(1));
     expect(moves(calls)[0].path).toBe('/admin/v1/prompts/support%2Freply-system/labels/staging');
     expect(JSON.parse(moves(calls)[0].body!)).toEqual({ version: 3, force: false });
+    expect(moves(calls)[0].headers).not.toHaveProperty('X-Bobr-Reason');
   });
 
   it('moves a label that is not protected even when a check fails, as the server does', async () => {
@@ -105,7 +103,7 @@ describe('promote dialog', () => {
     expect(within(dialog()).getByText('Moves staging from v2 to v3. staging is not protected.')).toBeTruthy();
     expect(checkLine('variables').textContent).toContain('Failed');
     expect(within(dialog()).queryByText('A check failed. Only an admin can move this label anyway.')).toBeNull();
-    await user.type(within(dialog()).getByLabelText('Reason'), 'Try the plan on staging');
+    await user.type(within(dialog()).getByLabelText('Note (optional)'), 'Try the plan on staging');
     await user.click(within(dialog()).getByRole('button', { name: 'Move' }));
     await waitFor(() => expect(moves(calls)).toHaveLength(1));
     expect(JSON.parse(moves(calls)[0].body!)).toEqual({ version: 3, force: false });
@@ -118,7 +116,7 @@ describe('promote dialog', () => {
     expect(evals.textContent).toContain('Warning');
     expect(evals.querySelector('.st')!.className).toContain('warn');
     expect(within(dialog()).queryByText('A check failed. Only an admin can move this label anyway.')).toBeNull();
-    await user.type(within(dialog()).getByLabelText('Reason'), 'Small drop is fine');
+    await user.type(within(dialog()).getByLabelText('Note (optional)'), 'Small drop is fine');
     await user.click(within(dialog()).getByRole('button', { name: 'Move' }));
     await waitFor(() => expect(moves(calls)).toHaveLength(1));
     expect(JSON.parse(moves(calls)[0].body!)).toEqual({ version: 3, force: false });
@@ -131,7 +129,7 @@ describe('promote dialog', () => {
       reply: () => ({ status: 409, body: { error: { code: 'check_failed', message: 'moving staging to v3 failed a check: includes', checks: [] } } }),
     };
     const { user } = await open('staging', [refused, checkAnswer('staging', PASSING)]);
-    await user.type(within(dialog()).getByLabelText('Reason'), 'Try it');
+    await user.type(within(dialog()).getByLabelText('Note (optional)'), 'Try it');
     await user.click(within(dialog()).getByRole('button', { name: 'Move' }));
     expect(await within(dialog()).findByText('moving staging to v3 failed a check: includes')).toBeTruthy();
   });
@@ -155,7 +153,7 @@ describe('promote dialog', () => {
     };
     const { user } = await open('production', [signedInAs('change'), changing, refused]);
     expect(checkLine('variables').textContent).toContain('Passed');
-    await user.type(within(dialog()).getByLabelText('Reason'), 'Plan is sent now');
+    await user.type(within(dialog()).getByLabelText('Note (optional)'), 'Plan is sent now');
     await user.click(within(dialog()).getByRole('button', { name: 'Move' }));
     expect(await within(dialog()).findByText('moving production to v3 failed a check: variables')).toBeTruthy();
     await waitFor(() => expect(checkLine('variables').textContent).toContain('Failed'));

@@ -1022,7 +1022,9 @@ paths:
         Writes a change of kind `key` whose `after` holds the key's name and
         role, and its `tenant` and `grants` when it has them, never the
         secret. A key's name is never reused in the project, revoked keys
-        included: a taken name answers 409. With `dry_run=true`, the request is
+        included: a taken name answers 409, and so does a former name of a
+        renamed key, whose budgets count the calls made under it. With
+        `dry_run=true`, the request is
         checked the same way, no key is minted, nothing is stored, and the
         answer is 200 with the change the write would make, with `id` 0.
       x-bobr-role: admin
@@ -1107,6 +1109,101 @@ paths:
           description: |
             The key is the project's last admin key, which cannot be revoked.
             Code `conflict`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /admin/v1/keys/{id}/rename:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    post:
+      operationId: renameKey
+      tags: [admin]
+      summary: Rename an API key
+      description: |
+        Renames a key in one transaction. The key keeps working: its secret,
+        id, role, tenant and grants stay as they are. A key's name is the
+        `caller` of every call it makes, so the rename also moves what
+        counts its calls:
+
+        - The key's change history moves to the new name, so its versions
+          continue, and the old name is recorded as a former name of kind
+          `key`.
+        - One change of kind `key` under the new name holds the key's name
+          and role, and its `tenant` and `grants` when it has them, in
+          `before` and `after`, and the old name in `renamed_from`.
+        - Every live budget whose `match.caller` or `exclude.caller` names
+          the old name is rewritten to the new name and gets
+          `former_names.caller` old -> new, so the calls made before the
+          rename keep counting.
+        - The key's quota, the budget `quota.caller.<old slug>`, is deleted
+          and written again under the new name's quota budget name, so it
+          stays the key's quota. A live budget that already holds that name
+          is not overwritten: the rename is refused with 409.
+
+        When two or more changes are written, they share one change set
+        titled like "Rename key ci-bot to ci-runner", whose note is the
+        request's reason. After the rename, `GET /admin/v1/spend` sums a
+        former key name's rows under the current name with `by=caller`, and
+        its `caller` filter matches the former names too. Calls and other
+        history keep the caller name they were written with, and alert
+        filters on a caller are not rewritten. A new key cannot take a
+        former name while the renamed key exists. With `dry_run=true`,
+        nothing is written and the answer is the same, with change and set
+        ids 0.
+      x-bobr-role: admin
+      parameters:
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RenameRequest"
+      responses:
+        "200":
+          description: The key as it is after the rename, and the changes it made.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KeyRenameResult"
+        "400":
+          description: |
+            The new name is the key's own name, or breaks the rule of a key
+            name (1 to 128 characters of `a-z`, `0-9`, `.`, `_` and `-`,
+            starting with a letter or digit, as on a create), or the key is
+            revoked (a revoked key keeps its name). Code `invalid`. Nothing
+            was written.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: |
+            The key does not exist in the project; a key of another project
+            counts as missing. Code `not_found`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: |
+            Another key has the new name, revoked keys included, since key
+            names are never reused in a project; or the new name is a former
+            name of another key, whose budgets count the calls made under
+            it; or a budget the rename rewrites cannot take the change. Code
+            `conflict`. Nothing was written.
           content:
             application/json:
               schema:
@@ -7425,12 +7522,14 @@ paths:
         family. `apply_price` writes an open `price_change` item's new price as what calls at its vendor bill on its
         model, keeping the source the price has, so a price a person set stays theirs; other vendors' bills never
         change. `follow_price` does the same and marks the price `catalog`, so the catalog keeps it current.
-        `add_model` creates the model an open `new_version` or `new_model` item names, create only. `undo` reverts
-        what an `applied` or `auto_applied` item changed, newest change first, and every other item that holds a
-        change it reverts reads `undone` too; an undone item never opens again. A `family_move` item undoes through
-        the family's revert. An action the item does not offer, an item in a state the action does not take, a
-        change already reverted, or a listing or model to copy that is gone answers `conflict`. `X-Bobr-Reason` is
-        optional: with none, the change says what the action did, like
+        `add_model` creates the model an open `new_version` or `new_model` item names, create only. `apply_limits`
+        writes an open `limits_change` item's `changes` (`context_window`, `max_output_tokens`, `tools`, `json_schema`)
+        onto its model's capabilities in one write; another field, or a value that does not parse, answers `invalid`
+        and writes nothing. `undo` reverts what an `applied` or `auto_applied` item changed, newest change first, and
+        every other item that holds a change it reverts reads `undone` too; an undone item never opens again. A
+        `family_move` item undoes through the family's revert. An action the item does not offer, an item in a state
+        the action does not take, a change already reverted, or a listing or model to copy that is gone answers
+        `conflict`. `X-Bobr-Reason` is optional: with none, the change says what the action did, like
         `apply the new fake-a price to small-1 (from the inbox)`. A dry run writes nothing and moves no item.
       x-bobr-role: change
       parameters:
@@ -7465,6 +7564,32 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+
+  /admin/v1/thinking/mismatches:
+    get:
+      operationId: listThinkingMismatches
+      tags: [admin]
+      summary: Each operation, variant and override that asks for a thinking level its model lacks, with what is sent
+      description: |
+        Needs the `read` role. Lists the project's whole registry: each operation with no variants, each variant and
+        each override that runs one model, whose thinking level that model does not have. A level set on a group or
+        the project defaults counts for each operation it reaches. Nothing changes: a call still rounds the level,
+        and `sent` shows what each route entry gets. Asking `none` of a model with no thinking control is not a
+        mismatch.
+      x-bobr-role: read
+      responses:
+        "200":
+          description: Every mismatch, in order of kind, name and variant; an empty list when there is none.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ThinkingMismatches"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
 
   # ---- prompts ----
 
@@ -19801,6 +19926,39 @@ components:
             $ref: "#/components/schemas/Change"
         warnings:
           $ref: "#/components/schemas/ReloadWarnings"
+    RenameRequest:
+      type: object
+      description: The new name of what a rename renames.
+      additionalProperties: false
+      required: [to]
+      properties:
+        to:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: The new name. A key's name is 1 to 128 characters of `a-z`, `0-9`, `.`, `_` and `-`, starting with a letter or digit, as on a create.
+    KeyRenameResult:
+      type: object
+      description: The answer of a key rename.
+      required: [change_set, key, changes]
+      properties:
+        change_set:
+          description: The set the changes share when the rename wrote two or more, with `id` 0 on a dry run; null otherwise.
+          anyOf:
+            - $ref: "#/components/schemas/ChangeSet"
+            - type: "null"
+        key:
+          $ref: "#/components/schemas/APIKey"
+        changes:
+          type: array
+          description: |
+            The key's change first, with `renamed_from`; then each budget
+            the rename rewrote, by name, with a quota's delete right before
+            its create under the new name. `id` 0 on a dry run.
+          items:
+            $ref: "#/components/schemas/Change"
+        warnings:
+          $ref: "#/components/schemas/ReloadWarnings"
     PutSecretRequest:
       type: object
       required: [value]
@@ -23203,11 +23361,13 @@ components:
           type: string
           description: |
             `apply_price` and `follow_price` take an open `price_change` item; `add_model` an open `new_version` or
-            `new_model` item; `undo` an `applied` or `auto_applied` item that lists it.
+            `new_model` item; `undo` an `applied` or `auto_applied` item that lists it; `apply_limits` an open
+            `limits_change` item.
           enum:
             - apply_price
             - follow_price
             - add_model
+            - apply_limits
             - undo
     InboxActResult:
       type: object
@@ -23224,6 +23384,82 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/CheckResult"
+
+    # ---- thinking: settings whose model lacks their thinking level ----
+
+    ThinkingMismatches:
+      type: object
+      required: [mismatches]
+      properties:
+        mismatches:
+          type: array
+          description: In order of kind, name and variant.
+          items:
+            $ref: "#/components/schemas/ThinkingMismatch"
+    ThinkingMismatch:
+      type: object
+      required: [kind, name, variant, level, level_from, model, family, model_from, own_level, own_model, levels, nearest, sent, message]
+      properties:
+        kind:
+          type: string
+          enum:
+            - operation
+            - override
+        name:
+          type: string
+        variant:
+          type: string
+          description: The variant, or empty for an operation with no variants and for an override.
+        level:
+          $ref: "#/components/schemas/ThinkingLevel"
+        level_from:
+          type: string
+          description: Where the level is set, like "group support" or "the project defaults".
+        model:
+          type: string
+          description: The model it runs.
+        family:
+          type: string
+          description: The family the setting names, or empty when it names a model.
+        model_from:
+          type: string
+          description: Where the model is set.
+        own_level:
+          type: boolean
+          description: The object itself sets the level (an operation's settings or one of its variants', or the override's).
+        own_model:
+          type: boolean
+          description: The object itself sets the model.
+        levels:
+          type: array
+          description: The levels the model has; empty when it has no thinking control.
+          items:
+            $ref: "#/components/schemas/ThinkingLevel"
+        nearest:
+          type: string
+          description: The level a form proposes in its place; empty when the model has no thinking control.
+        sent:
+          type: array
+          description: What each entry of the model's route is sent, in route order.
+          items:
+            $ref: "#/components/schemas/ThinkingSent"
+        message:
+          type: string
+          description: The mismatch in one sentence, with what is sent.
+    ThinkingSent:
+      type: object
+      required: [vendor, vendor_model, tier, level]
+      properties:
+        vendor:
+          type: string
+        vendor_model:
+          type: string
+        tier:
+          type: integer
+          description: The entry's tier, 1 for the route's first.
+        level:
+          type: string
+          description: The level sent; empty when no thinking control is sent.
 
     # ---- budgets: the budget kind, pools, learned capacity, billing holds and vendor bills ----
 
@@ -23552,26 +23788,34 @@ components:
           type: object
           description: |
             Renames this budget counts across: scope field (`vendor`, `model`,
-            `group` or `operation`) -> former name -> current name. Ledger
-            rows written under a former name count, and fall in buckets, as
-            the current name; so do match, exclude and exempt. A rename adds
-            the entries; a budget with none counts as before. Each name must
-            be valid for its field, a former name is never its own current
-            name nor another entry's current name, and at most 1,000 names in
-            all (`invalid`). Adding an entry recounts the current window.
+            `group`, `operation` or `caller`) -> former name -> current name.
+            Ledger rows written under a former name count, and fall in
+            buckets, as the current name; so do match, exclude and exempt. A
+            rename adds the entries: renaming an API key adds its former name
+            under `caller`. A budget with none counts as before. Each name
+            must be valid for its field: an object name of 1 to 128
+            characters of `a-z`, `0-9`, `.`, `_` and `-` for vendor, model,
+            group and operation, and 1 to 128 printable characters with no
+            comma for a caller. A former name is never its own current name
+            nor another entry's current name, and there are at most 1,000
+            names in all (`invalid`). Adding an entry recounts the current
+            window.
           propertyNames:
             enum:
               - vendor
               - model
               - group
               - operation
+              - caller
           additionalProperties:
             type: object
             propertyNames:
-              pattern: "^[a-z0-9][a-z0-9._-]{0,127}$"
+              minLength: 1
+              maxLength: 128
             additionalProperties:
               type: string
-              pattern: "^[a-z0-9][a-z0-9._-]{0,127}$"
+              minLength: 1
+              maxLength: 128
         note:
           type: string
     BudgetExemption:

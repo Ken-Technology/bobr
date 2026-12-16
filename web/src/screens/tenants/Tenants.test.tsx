@@ -200,46 +200,38 @@ describe('tenants', () => {
     expect(await screen.findByText(/^No live keys\./)).toBeTruthy();
   });
 
-  it('an admin revokes a key with a reason', async () => {
+  it('an admin revokes a key with an empty note, sent as no header', async () => {
     const writes: ApiRequest[] = [];
     const { calls, user } = renderWithApp({ routes: routes({ writes }), hash: '#/tenants/acme' });
     await user.click(await screen.findByRole('button', { name: 'Revoke key fake-k' }));
     expect(screen.getByText(/This cannot be undone\./).textContent).toContain('Calls for this tenant on fake-k go back');
-    await user.click(screen.getByRole('button', { name: 'Revoke' }));
-    expect(screen.getByRole('alert').textContent).toBe('Say why you revoke this key.');
-    expect(writes).toHaveLength(0);
-
-    await user.type(screen.getByLabelText('Reason'), 'The tenant left');
+    expect(screen.getByLabelText('Note (optional)').getAttribute('placeholder')).toBe('Why, for whoever reads the history');
     await user.click(screen.getByRole('button', { name: 'Revoke' }));
     await waitFor(() => expect(gets(calls, '/admin/v1/tenants/acme/keys')).toHaveLength(2));
     expect(writes).toHaveLength(1);
     expect(writes[0].method).toBe('DELETE');
     expect(writes[0].path).toBe('/admin/v1/tenants/acme/keys/fake-k');
-    expect(writes[0].headers['X-Bobr-Reason']).toBe('The tenant left');
-    await waitFor(() => expect(screen.queryByLabelText('Reason')).toBeNull());
+    expect(writes[0].headers).not.toHaveProperty('X-Bobr-Reason');
+    await waitFor(() => expect(screen.queryByLabelText('Note (optional)')).toBeNull());
   });
 
   it('keeps the revoke form open on a refusal', async () => {
     const { user } = renderWithApp({ routes: routes({ refuse: true }), hash: '#/tenants/acme' });
     await user.click(await screen.findByRole('button', { name: 'Revoke key fake-k' }));
-    await user.type(screen.getByLabelText('Reason'), 'The tenant left');
+    await user.type(screen.getByLabelText('Note (optional)'), 'The tenant left');
     await user.click(screen.getByRole('button', { name: 'Revoke' }));
     expect((await screen.findByRole('alert')).textContent).toBe('This needs admin or the tenant_keys grant.');
-    expect(screen.getByLabelText('Reason')).toBeTruthy();
+    expect(screen.getByLabelText('Note (optional)')).toBeTruthy();
   });
 
-  it("an admin switches a key's mode with a reason", async () => {
+  it("an admin switches a key's mode with a note", async () => {
     const writes: ApiRequest[] = [];
     const { calls, user } = renderWithApp({ routes: routes({ writes }), hash: '#/tenants/acme' });
     await screen.findByText('fake-k');
     expect(cell(keyRow('fake-k'), 'mode')).toBe('fallback');
     await user.click(screen.getByRole('button', { name: 'Set key fake-k to exclusive' }));
     expect(screen.getByText(/With exclusive, they fail instead\./)).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Set to exclusive' }));
-    expect(screen.getByRole('alert').textContent).toBe("Say why you change this key's mode.");
-    expect(writes).toHaveLength(0);
-
-    await user.type(screen.getByLabelText('Reason'), 'Never fall back for this tenant');
+    await user.type(screen.getByLabelText('Note (optional)'), 'Never fall back for this tenant');
     await user.click(screen.getByRole('button', { name: 'Set to exclusive' }));
     await waitFor(() => expect(gets(calls, '/admin/v1/tenants/acme/keys')).toHaveLength(2));
     expect(writes).toHaveLength(1);
@@ -252,10 +244,10 @@ describe('tenants', () => {
   it('keeps the mode form open on a refusal', async () => {
     const { user } = renderWithApp({ routes: routes({ refuse: true }), hash: '#/tenants/acme' });
     await user.click(await screen.findByRole('button', { name: 'Set key fake-k to exclusive' }));
-    await user.type(screen.getByLabelText('Reason'), 'Never fall back');
+    await user.type(screen.getByLabelText('Note (optional)'), 'Never fall back');
     await user.click(screen.getByRole('button', { name: 'Set to exclusive' }));
     expect((await screen.findByRole('alert')).textContent).toBe('This needs admin or the tenant_keys grant.');
-    expect(screen.getByLabelText('Reason')).toBeTruthy();
+    expect(screen.getByLabelText('Note (optional)')).toBeTruthy();
   });
 
   it('a change user deletes a pick, and sees no Revoke', async () => {
@@ -269,15 +261,10 @@ describe('tenants', () => {
     await user.click(del);
     expect(screen.getByText(/This cannot be undone\./).textContent).toContain("sends this tenant's calls to the operation's model");
     await user.click(screen.getByRole('button', { name: 'Delete' }));
-    expect(screen.getByRole('alert').textContent).toBe('Say why you delete this pick.');
-    expect(writes).toHaveLength(0);
-
-    await user.type(screen.getByLabelText('Reason'), 'The model is retired');
-    await user.click(screen.getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(writes).toHaveLength(1));
     expect(writes[0].method).toBe('DELETE');
     expect(writes[0].path).toBe('/admin/v1/picks?operation=support.reply&tenant=t2');
-    expect(writes[0].headers['X-Bobr-Reason']).toBe('The model is retired');
+    expect(writes[0].headers).not.toHaveProperty('X-Bobr-Reason');
     await waitFor(() => expect(gets(calls, '/admin/v1/picks').filter((c) => c.query.get('tenant') === 't2')).toHaveLength(2));
   });
 

@@ -93,7 +93,6 @@ On a phone, the sections with `bar: true` sit on the bottom bar, in order, follo
 | Models | Models | `#/models`, `#/models/<name>` |
 | Models | Vendors | `#/vendors`, `#/vendors/<name>` |
 | Models | Catalog | Identities at `#/catalog` and `#/catalog/<lab>/<model>`, Families at `#/families...`, Review at `#/review` |
-| Models | Capacity | `#/capacity`, until the model and vendor pages show load |
 | Evals | Runs | `#/evals`, filtered `#/evals?suite=<s>&operation=<op>&kind=<k>&status=<st>`, `#/evals/runs/<id>`; verdict drift at `#/drift` |
 | Evals | Suites | `#/suites`; a suite's name opens its runs at `#/evals?suite=<name>` |
 | Evals | Judges | `#/judges...` |
@@ -106,10 +105,11 @@ On a phone, the sections with `bar: true` sit on the bottom bar, in order, follo
 | Calls | Cache | Responses at `#/cache` and `#/cache/<operation>`, Prompt cache at `#/prompt-cache` |
 | Settings | Project | `#/settings` |
 | Settings | Access | `#/access` |
+| Settings | Upstream changes | `#/upstream` |
 | Settings | Notifications | Alert rules at `#/alerts` and `#/alerts/<name>`, Channels at `#/channels` |
 | Settings | Integrations | Exporters at `#/observability` and `#/observability/exporters`, Ingest at `#/observability/ingest` |
 | Settings | Export | `#/export` |
 
-Two addresses moved and redirect: `#/agents` opens `#/keys/connect`, and `#/observability/channels` opens `#/channels`.
+Three addresses moved and redirect: `#/agents` opens `#/keys/connect`, `#/observability/channels` opens `#/channels`, and `#/capacity` opens the page that shows its load: `?model=<name>` opens `#/models/<name>` (a model wins over a vendor), `?vendor=<name>` opens `#/vendors/<name>`, `?view=vendor` opens `#/vendors`, and anything else `#/models`.
 
 Every section's icon is in `web/src/ui/icons.ts` already. A task that needs another icon names it in its report instead of editing that file.

@@ -6,10 +6,12 @@
 import type { ApiRequest } from '../../api/client';
 import type { components } from '../../api/schema';
 import type { ApiObject, Change, ChangeList, NoChange, ObjectKind, ReferenceList, WriteResult } from '../../api/types';
+import { registerSetKind, type SetWriteMeta } from '../../fixtures/changeSets';
 import { type FixtureObjects, findReferences } from '../../fixtures/references';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { NAME } from '../../lib/objects';
 import { storedBudgets } from '../budgets/fixtures';
+import { listingsAt, OFFERS } from '../catalog/fixtures';
 import { suiteObjects } from '../evals/fixtures.data';
 import { experiments } from '../experiments/fixtures.page';
 import { familyData } from '../families/fixtures';
@@ -93,7 +95,7 @@ const SEEDS: [ObjectKind, string, unknown][] = [
     catalog: { provider: 'fake-a', prices: 'catalog' },
   }],
   ['vendor', 'fake-b', {
-    ...vendor('b', 'openai'), headers: { 'X-Region': 'one' },
+    ...vendor('b', 'openai'), headers: { 'X-Region': 'one' }, upstream: { price_change: 'auto' },
     privacy: { zdr: 'request', no_training: 'request', regions: ['us'], request: { body: { zdr: true } } },
   }],
   ['vendor', 'fake-c', vendor('c', 'anthropic')],
@@ -251,34 +253,63 @@ const PRIVACY_CHECK: PrivacyCheck = {
   }],
 };
 
+// draft is what a write of spec would do to the stored object, before its change gets an id: the change's
+// fields and the object it stores. spec null deletes.
+function draft(kind: ObjectKind, name: string, spec: unknown, meta: SetWriteMeta & { onBehalfOf?: string }) {
+  const current = store.get(keyOf(kind, name));
+  const version = (current?.version ?? 0) + 1;
+  const now = new Date().toISOString();
+  const next: Stored = { kind, name, version, spec: clone(spec), updated_at: now, updated_by: 'ana@example.com' };
+  const fields = {
+    kind, name, version, before: (current?.spec ?? null) as never, after: (spec ?? null) as never, reason: meta.reason,
+    actor: 'ana@example.com', actor_kind: 'user' as const, created_at: now,
+    ...(meta.onBehalfOf ? { on_behalf_of: meta.onBehalfOf } : {}),
+    ...(meta.revertOf ? { revert_of: meta.revertOf } : {}),
+    ...(meta.changeSet ? { change_set: meta.changeSet } : {}),
+  };
+  return { fields, next };
+}
+
+// record makes one change, adds it to the object's history and stores its result: spec null deletes. The
+// PUT route, the revert route and the demo's change sets all write through it.
+function record(kind: ObjectKind, name: string, spec: unknown, meta: SetWriteMeta & { onBehalfOf?: string }): Change {
+  const { fields, next } = draft(kind, name, spec, meta);
+  const c = change(fields);
+  logOf(kind, name).unshift(c);
+  if (spec === null) store.delete(keyOf(kind, name));
+  else store.set(keyOf(kind, name), next);
+  return c;
+}
+
 // write answers a PUT or a revert as the server would: a dry run writes nothing and its change
 // has id 0; a real write stores the new version and adds the change to the object's history. The
 // note is optional: a write with none stores an empty reason.
 function write(req: ApiRequest, kind: ObjectKind, name: string, spec: unknown, revertOf?: number) {
-  const reason = req.headers['X-Bobr-Reason'] ?? '';
-  const k = keyOf(kind, name);
-  const current = store.get(k);
+  const meta = { reason: req.headers['X-Bobr-Reason'] ?? '', revertOf, onBehalfOf: req.headers['X-Bobr-On-Behalf-Of'] };
+  const current = store.get(keyOf(kind, name));
   if (current && same(current.spec, spec)) {
     return { body: { changed: false, error: { code: 'no_change', message: 'the spec is the same' }, object: asObject(current) } satisfies NoChange };
   }
-  const version = (current?.version ?? 0) + 1;
-  const dry = req.query.get('dry_run') === 'true';
-  const now = new Date().toISOString();
-  const next: Stored = { kind, name, version, spec: clone(spec), updated_at: now, updated_by: 'ana@example.com' };
-  const fields = {
-    kind, name, version, before: (current?.spec ?? null) as never, after: (spec ?? null) as never, reason,
-    actor: 'ana@example.com', actor_kind: 'user' as const, created_at: now,
-    ...(req.headers['X-Bobr-On-Behalf-Of'] ? { on_behalf_of: req.headers['X-Bobr-On-Behalf-Of'] } : {}),
-    ...(revertOf ? { revert_of: revertOf } : {}),
-  };
-  if (dry) {
-    return { body: { object: asObject(spec === null ? { ...current!, version } : next), change: { id: 0, project: 'demo', ...fields } } satisfies WriteResult };
+  if (req.query.get('dry_run') === 'true') {
+    const { fields, next } = draft(kind, name, spec, meta);
+    return { body: { object: asObject(spec === null ? { ...current!, version: next.version } : next), change: { id: 0, project: 'demo', ...fields } } satisfies WriteResult };
   }
-  const c = change(fields);
-  logOf(kind, name).unshift(c);
-  if (spec === null) store.delete(k);
-  else store.set(k, next);
-  return { body: { object: asObject(spec === null ? { ...current!, version } : next), change: c } satisfies WriteResult };
+  const c = record(kind, name, spec, meta);
+  return { body: { object: asObject(spec === null ? { ...current!, version: c.version } : store.get(keyOf(kind, name))!), change: c } satisfies WriteResult };
+}
+
+// The registry kinds this store holds write through record in a change set too. The settings object is left
+// out: in the demo the observability fixtures answer its routes first, so a set written here would not show
+// there. Settings, families, budgets, prompts and the rest keep their own screens' stores, and the change
+// that lets a list edit them in bulk registers their kind.
+for (const kind of ['vendor', 'model', 'group', 'operation', 'override'] as const) {
+  registerSetKind(kind, {
+    get: (name) => {
+      const s = store.get(keyOf(kind, name));
+      return s && { version: s.version, spec: clone(s.spec) };
+    },
+    write: (name, spec, meta) => record(kind, name, spec, meta),
+  });
 }
 
 export const fixtures: FixtureRoute[] = [
@@ -321,6 +352,38 @@ export const fixtures: FixtureRoute[] = [
       if (c.kind === 'key' || c.kind === 'secret') return invalid(`a ${c.kind} change cannot be reverted`);
       if (c.before === null && !store.has(keyOf(c.kind, c.name))) return invalid(`${c.kind} ${c.name} is already gone`);
       return write(req, c.kind as ObjectKind, c.name, c.before ?? null, c.id);
+    },
+  },
+  // Import a catalog model: each vendor needs a current listing of the identity, and the model's route is
+  // the tiers, each vendor at its own id for the model. As on the server, a taken name is a conflict, the
+  // model's price is the first priced vendor's offer, and a vendor whose offer differs keeps its own.
+  {
+    method: 'POST',
+    path: /^\/admin\/v1\/catalog\/models\/([^/]+)\/([^/]+)\/import$/,
+    reply: (req, m) => {
+      const id = `${decodeURIComponent(m![1])}/${decodeURIComponent(m![2])}`;
+      const body = JSON.parse(req.body ?? '{}') as { name?: string; tiers?: string[][] };
+      const name = body.name ?? '';
+      if (store.has(keyOf('model', name))) return { status: 409, body: { error: { code: 'conflict', message: `model ${name} already exists` } } };
+      const listed = listingsAt(Date.now()).filter((l) => l.model_id === id && !l.gone_since);
+      const priceAt = (v: string) => OFFERS.find((o) => o.provider === v && o.model_id === id)?.price;
+      const route: { vendors: { vendor: string; vendor_model: string; price?: unknown }[] }[] = [];
+      for (const tier of body.tiers ?? []) {
+        const vendors = [];
+        for (const v of tier) {
+          const l = listed.find((x) => x.vendor === v);
+          if (!l) return invalid(`vendor ${v} has no current listing of ${id}`);
+          vendors.push({ vendor: v, vendor_model: l.vendor_model });
+        }
+        if (vendors.length) route.push({ vendors });
+      }
+      if (!route.length) return invalid('tiers must name at least one vendor');
+      const price = route.flatMap((t) => t.vendors).map((rv) => priceAt(rv.vendor)).find(Boolean);
+      for (const rv of route.flatMap((t) => t.vendors)) {
+        const own = priceAt(rv.vendor);
+        if (own && !same(own, price)) rv.price = own;
+      }
+      return write(req, 'model', name, { catalog: id, types: ['chat'], ...(price ? { price } : {}), route });
     },
   },
   {

@@ -9,6 +9,7 @@ import { api, ApiError } from '../../api/client';
 import { ago } from '../../lib/format';
 import { can, useSession } from '../../session/session';
 import { Button, Card, EmptyState, ErrorState, Field, Pill, Segmented, Status } from '../../ui/kit';
+import { NoteField } from '../../ui/NoteField';
 import { useApi } from '../../lib/useApi';
 import { href } from '../../shell/route';
 import { headerProblem } from '../registry/registry';
@@ -133,7 +134,7 @@ function Decide({ item, action, onDone }: { item: ReviewItem; action: Action; on
     const identity = pick ?? typed.trim();
     const found = {
       identity: unmatched && !identity ? 'Pick or type the identity this id is.' : undefined,
-      reason: reason.trim() ? headerProblem(reason) : 'Say why.',
+      reason: reason.trim() ? headerProblem(reason) : undefined,
       behalf: headerProblem(behalf),
     };
     setProblems(found);
@@ -142,7 +143,7 @@ function Decide({ item, action, onDone }: { item: ReviewItem; action: Action; on
     setFailure(undefined);
     try {
       await api.send<ReviewResult>('POST', `/admin/v1/catalog/review/${item.id}/${action}`, unmatched ? { identity } : undefined, {
-        reason: reason.trim(),
+        reason: reason.trim() || undefined,
         onBehalfOf: behalf.trim() || undefined,
       });
       onDone();
@@ -202,9 +203,7 @@ function Decide({ item, action, onDone }: { item: ReviewItem; action: Action; on
         </fieldset>
       )}
       <div className="rv-fields">
-        <Field label="Reason" error={problems.reason}>
-          <input className="input" value={reason} autoComplete="off" autoFocus={!unmatched} onChange={(e) => setReason(e.target.value)} />
-        </Field>
+        <NoteField value={reason} onChange={setReason} error={problems.reason} autoFocus={!unmatched} />
         <Field label="On behalf of" hint="Optional: the issue or person this is for" error={problems.behalf}>
           <input className="input" value={behalf} autoComplete="off" onChange={(e) => setBehalf(e.target.value)} />
         </Field>

@@ -2,7 +2,7 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 
 /* The live load of a vendor's model: a bar of the learned limit with a line at the calls in flight, and a tick
-   at its end when the bar reaches the ceiling. The model page and the Capacity screen both draw it. */
+   at its end when the bar reaches the ceiling. The model and vendor pages both draw it. */
 .ld-lim{display:flex;align-items:center;gap:10px;min-width:0}
 .ld-meter{position:relative;display:block;flex:1;min-width:56px;max-width:140px}
 .ld-track{position:relative;display:block;height:6px;border-radius:6px;background:var(--track)}
