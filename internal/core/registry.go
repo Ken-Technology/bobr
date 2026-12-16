@@ -525,6 +525,14 @@ type RouteVendor struct {
 	// adapters: the dialect and the bridge.
 	Dialect *Dialect      `json:"dialect,omitempty"` // overrides the vendor's, field by field
 	Via     OperationType `json:"via,omitempty"`     // "chat": serve the model's type through a chat model
+	// Body holds top-level body fields every request at this entry sends as they are, such as a host's own routing
+	// options. The adapter adds them as it adds a privacy claim's fields (Target.ExtraBody): a field bobr writes must
+	// hold the same value. A privacy claim the call relies on (Send) merges with them: two objects key by key, and any
+	// other value both set must be the same JSON. Either conflict refuses the attempt with kind privacy before
+	// anything is sent, so a claim always reaches the vendor (base.MergeBody). The store refuses it on a vendor whose
+	// adapter sends no body fields (AdapterInfo.BodyFields), and on a lane batch entry, whose vendor batch lines carry
+	// none.
+	Body map[string]json.RawMessage `json:"body,omitempty"`
 
 	// tenancy: Privacy is what this entry claims, over its vendor's claims; an input. Credential and Send are
 	// output only, set by the tenancy resolver wrapper and never written: the tenant key id the entry runs on
@@ -1382,6 +1390,17 @@ func (rv *RouteVendor) validate(p *problems, field string) {
 	}
 	if rv.Dialect != nil {
 		rv.Dialect.validate(p, field+".dialect")
+	}
+	for _, key := range sortedKeys(rv.Body) {
+		switch {
+		case key == "":
+			p.add(field+".body", "a field name must not be empty")
+		case !json.Valid(rv.Body[key]):
+			p.add(field+".body", "the value of %q is not valid JSON", cutBytes(key, 64))
+		}
+	}
+	if len(rv.Body) > 0 && rv.Lane == LaneBatch {
+		p.add(field+".body", "applies to live calls only; a lane batch entry's vendor batch lines carry no body fields")
 	}
 	if rv.Credential != "" {
 		p.add(field+".credential", "is set by bobr and cannot be written")
