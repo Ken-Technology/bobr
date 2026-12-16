@@ -13,6 +13,7 @@ import (
 
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/eval/evaltest"
+	"github.com/Ken-Technology/bobr/internal/server/servertest"
 )
 
 // TestPicksFollowARenamedOperation: a caller that manages picks with an operation's old name keeps working: the
@@ -131,6 +132,12 @@ func TestEvalSideFollowsARenamedOperation(t *testing.T) {
 			t.Fatalf("runs of %s: %s, want run %s under support.triage", q, body, before.ID)
 		}
 	}
+	// The run itself is history: its specs keep the name it ran with.
+	resp, body = e.Srv.Do(t, "GET", "/admin/v1/eval/runs/"+before.ID, "")
+	var run core.EvalRun
+	if resp.StatusCode != http.StatusOK || json.Unmarshal(body, &run) != nil || run.Specs.Suite.Operation != "support.classify" {
+		t.Fatalf("the run before the rename: %d %s, want its specs under support.classify", resp.StatusCode, body)
+	}
 	// A run made after the rename lists under the same name, and the unfiltered list answers the current name too.
 	after := e.Run(t, core.StartRun{Suite: "intents", Candidates: []string{"variant:default"}})
 	resp, body = e.Srv.Do(t, "GET", "/admin/v1/eval/runs?operation=support.triage", "")
@@ -197,5 +204,30 @@ func TestRenameVendorKeepsNewModelItem(t *testing.T) {
 	// Add model reads the listing that moved with the vendor.
 	if a := actOK(t, srv.Server, "", "new_model:fake-c/swift-1", core.InboxActAddModel); a.Item.State != core.InboxApplied || a.Item.NewModel == "" {
 		t.Fatalf("add_model on the moved item: %+v", a)
+	}
+}
+
+// TestVendorFormerNameAfterDelete: a vendor's former name says what it was renamed to only while that vendor
+// exists; once it is deleted the name is free, and a new vendor under it is its own.
+func TestVendorFormerNameAfterDelete(t *testing.T) {
+	srv := servertest.Start(t)
+	const spec = `{"adapter":"openai","base_url":"http://127.0.0.1:9/v1"}`
+	srv.MustCLI(t, "set", "vendor", "fake-x", "--spec", spec, "--reason", "test")
+	if code, _, raw := rename(t, srv, "vendor", "fake-x", "fake-y", ""); code != http.StatusOK {
+		t.Fatalf("rename: %d %s", code, raw)
+	}
+	resp, body := srv.Do(t, "GET", "/admin/v1/objects/vendor/fake-x", "")
+	if resp.StatusCode != http.StatusNotFound || !strings.Contains(string(body), "vendor fake-x does not exist: it was renamed to fake-y") {
+		t.Fatalf("the former name while fake-y exists: %d %s", resp.StatusCode, body)
+	}
+	srv.MustCLI(t, "delete", "vendor", "fake-y", "--reason", "test")
+	resp, body = srv.Do(t, "GET", "/admin/v1/objects/vendor/fake-x", "")
+	if resp.StatusCode != http.StatusNotFound || strings.Contains(string(body), "renamed") {
+		t.Fatalf("the former name once fake-y is deleted: %d %s", resp.StatusCode, body)
+	}
+	srv.MustCLI(t, "set", "vendor", "fake-x", "--spec", spec, "--reason", "test")
+	resp, body = srv.Do(t, "GET", "/admin/v1/objects/vendor/fake-x", "")
+	if resp.StatusCode != http.StatusOK || strings.Contains(string(body), "former_names") {
+		t.Fatalf("the new fake-x: %d %s", resp.StatusCode, body)
 	}
 }
