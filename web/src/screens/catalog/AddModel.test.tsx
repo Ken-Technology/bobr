@@ -80,6 +80,18 @@ describe('add a catalog model to the project', () => {
     expect(await within(dialog).findByText('A family named swift-4 already exists. Choose another name.')).toBeTruthy();
   });
 
+  it('says a model has a taken name that holds the word family', async () => {
+    const taken: FixtureRoute = {
+      method: 'POST', path: IMPORT,
+      reply: () => ({ status: 409, body: { error: { code: 'conflict', message: 'model family-1 exists; import makes a new model: pick another name' } } }),
+    };
+    const { user, dialog } = await open('#/catalog/acme/swift-4', [taken, ...all]);
+    await user.clear(within(dialog).getByLabelText('Name'));
+    await user.type(within(dialog).getByLabelText('Name'), 'family-1');
+    await user.click(within(dialog).getByRole('button', { name: 'Add model' }));
+    expect(await within(dialog).findByText('A model named family-1 already exists. Choose another name.')).toBeTruthy();
+  });
+
   it("shows another refusal's message above the buttons", async () => {
     const refuse: FixtureRoute = {
       method: 'POST', path: IMPORT,

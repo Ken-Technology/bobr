@@ -78,9 +78,11 @@ export function AddModelDialog({ id, vendors, onClose }: { id: string; vendors: 
       await api.send<WriteResult>('POST', path, { name: n, tiers }, { reason: reason || undefined });
     } catch (err) {
       setBusy(false);
-      // A name is taken by a model, or by a family: a model and a family may not share one.
+      // A name is taken by a model, or by a family: a model and a family may not share one. The server's
+      // message for a family starts "a family is named"; a model's starts with "model", and its name may
+      // hold the word family too.
       if (err instanceof ApiError && err.code === 'conflict') {
-        setProblems({ name: `${/\bfamily\b/.test(err.message) ? 'A family' : 'A model'} named ${n} already exists. Choose another name.` });
+        setProblems({ name: `${/^a family is named /.test(err.message) ? 'A family' : 'A model'} named ${n} already exists. Choose another name.` });
       } else {
         setProblems({ form: err instanceof ApiError ? err.message : 'bobr did not answer. Nothing changed. Try again.' });
       }
