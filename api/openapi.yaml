@@ -886,8 +886,8 @@ paths:
         One YAML document per object, each with `kind`, `name` and `spec` (see
         the ExportDocument schema). Objects come in the order of the kinds
         settings, vendor, model, family, prompt, prompt_labels, group,
-        operation, override, rubric, judge, suite, catalog_source, then by
-        name.
+        operation, override, experiment, rubric, judge, suite, budget, alert,
+        rate_limit, catalog_source, then by name.
         Keys and secrets are not objects and are never exported.
         `POST /admin/v1/apply` takes the same format. With
         `Accept: application/json`, the same documents come as a JSON array.
@@ -7006,7 +7006,8 @@ paths:
         Needs the `read` role. Lists the built-in sources and every source a
         `catalog_source` object of the catalog admin project adds. The
         `vendors` source's entry lists each vendor of the caller's project
-        it lists, with how that vendor's own list went.
+        it lists, with how that vendor's own list went. Each source's
+        `editable` says whether the caller may change it.
       x-bobr-role: read
       responses:
         "200":
@@ -22981,7 +22982,7 @@ components:
     CatalogSourceInfo:
       type: object
       description: One source, its settings, its fetch state and how its last run ended.
-      required: [name, kind, location, enabled, every_seconds, built_in, version, state, last_status, skipped]
+      required: [name, kind, location, enabled, every_seconds, built_in, version, state, last_status, skipped, editable]
       properties:
         name:
           type: string
@@ -23018,6 +23019,12 @@ components:
         skipped:
           type: string
           description: Empty when it runs; else `offline`, `disabled`, or another reason it does not.
+        editable:
+          type: boolean
+          description: |
+            True when the caller may change this source with
+            `PUT /admin/v1/catalog/sources/{name}`: an admin of the catalog
+            admin project. Always false in `GET /admin/v1/catalog/status`.
         vendors:
           type: array
           description: |

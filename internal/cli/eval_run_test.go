@@ -340,3 +340,22 @@ func TestEvalRunTakesNoDryRun(t *testing.T) {
 		t.Errorf("after eval run --dry-run, eval list printed %s, want no run", list)
 	}
 }
+
+// TestEvalRunDataset: bobr eval run --dataset runs on that dataset's cases, the run names it, and the usage
+// line lists the flag.
+func TestEvalRunDataset(t *testing.T) {
+	e := evaltest.Start(t)
+	e.Rules(fakevendor.Rule{Model: "small-1", Reply: fakevendor.Reply{Text: "GOOD reply"}})
+	e.Dataset(t, "gold", "support.reply", evaltest.Cases(2)...)
+	e.Dataset(t, "gold-2", "support.reply", evaltest.Cases(5)...)
+	e.Suite(t, "smoke", "gold", core.ScorerSpec{Name: "starts-good", Type: core.ScorerRegex, Pattern: "^GOOD"})
+	out := e.Srv.MustCLI(t, "eval", "run", "--suite", "smoke", "--candidate", "variant:default", "--split", "all", "--dataset", "gold-2", "--json")
+	var run core.EvalRun
+	mustJSON(t, out, &run)
+	if run.Status != "done" || run.Dataset != "gold-2" || run.Summary == nil || len(run.Summary.Candidates) != 1 || run.Summary.Candidates[0].N != 5 {
+		t.Fatalf("eval run --dataset gold-2 printed %s, want a done run on gold-2 with its 5 cases", out)
+	}
+	if help := e.Srv.MustCLI(t, "eval", "run", "--help"); !strings.Contains(strings.SplitN(help, "\n", 2)[0], "[--dataset D]") {
+		t.Errorf("eval run --help's usage line %q does not list --dataset", strings.SplitN(help, "\n", 2)[0])
+	}
+}

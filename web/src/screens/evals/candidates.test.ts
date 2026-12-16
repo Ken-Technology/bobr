@@ -11,6 +11,13 @@ describe('candidateString', () => {
     expect(candidateString({ kind: 'model', model: 'large-1' })).toBe('model:large-1');
     expect(candidateString({ kind: 'model', model: 'large-1', thinking: 'high' })).toBe('model:large-1,thinking=high');
   });
+
+  it('writes a model with its thinking level, longest reply and temperature, in that order', () => {
+    expect(candidateString({ kind: 'model', model: 'large-1', maxTokens: 512 })).toBe('model:large-1,max_tokens=512');
+    expect(candidateString({ kind: 'model', model: 'large-1', temperature: 0 })).toBe('model:large-1,temperature=0');
+    expect(candidateString({ kind: 'model', model: 'large-1', thinking: 'low', maxTokens: 512, temperature: 0.7 }))
+      .toBe('model:large-1,thinking=low,max_tokens=512,temperature=0.7');
+  });
 });
 
 describe('blankCandidate', () => {

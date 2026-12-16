@@ -198,7 +198,7 @@ bobr eval run --suite support-quality --candidate variant:concise --candidate mo
 
 `bobr eval start` starts the run in the server and answers at once; `bobr eval show <run>` follows it and `bobr eval stop <run>` stops it, skipping the items it has not run. `bobr eval run` starts it, waits for its end and prints it. A run with a `runner:` candidate runs on your machine and only with `bobr eval run`; `bobr eval run --resume <run>` continues one that was cut off.
 
-`--split` picks the cases: `dev`, `holdout` or `all`. Without it, a run is on the split the suite's gate reads (`gate.split`, default `holdout`), so its result can be decided; when the dataset has no case on that split, the run is on `all` instead, and its result reads undecided. `--repeat` overrides the suite's repeats and `--cap` its spending cap.
+`--split` picks the cases: `dev`, `holdout` or `all`. Without it, a run is on the split the suite's gate reads (`gate.split`, default `holdout`), so its result can be decided; when the dataset has no case on that split, the run is on `all` instead, and its result reads undecided. `--repeat` overrides the suite's repeats and `--cap` its spending cap. `--dataset <name>` runs on another cases dataset of the suite's operation in place of the suite's own; only a run of kind `run` takes it, and the split it opens on is read from that dataset.
 
 **What each side ran.** When a run starts, bobr resolves each candidate once, as the first call of a case would, and keeps what it found on the run, in `candidates[].ran` of `GET /admin/v1/eval/runs/{id}`: the model and its version, the vendor order, the thinking level asked (`thinking`) and the level the route's first entry sends (`thinking_sent`, before an attempt steps it down to fit its max tokens), max tokens, temperature, the prompt with its version and label, and the config hash its results carry. A `recorded` candidate keeps `source: recorded` (and `recorded_run` for `recorded:<run>/<candidate>`), and a `runner:` candidate its runner and model. It is resolved for a case with no tenant, so a case whose tenant has its own settings may run differently; that result's `config_hash` then differs from `ran.config_hash`. A candidate that does not resolve, such as an unknown variant, still starts, and `ran.error` says why. A rescore generates nothing, so each of its candidates keeps the `ran` of the same candidate in the run it re-scores, whatever the settings say now; when that run kept none, it says `source: recorded` with `recorded_run` that run. A run started before bobr kept this has no `ran`.
 
@@ -456,8 +456,8 @@ While the run is running, the page reads it again every 3 seconds, with its resu
 To start a run from the app:
 
 1. Open Evals > Suites and click Start a run on the suite's row. Start a run in the header of Evals > Runs opens the same form with the suite to pick first, and Run again, on the page of a finished run of a suite, opens it on that run's suite.
-2. Under What to test, pick a candidate: a variant of the suite's operation, a model with a thinking level, or the stable setup. Add a candidate adds another. A trace or session suite runs `recorded`, the recorded traces of its dataset.
-3. Under Compare with, pick the baseline: the stable setup unless you change it, or Nothing. Under Which cases, pick Dev, Held out or All: the form opens on the split the suite's result reads (`gate.split`, Held out unless the gate sets one, or All when the dataset has no case on it), and another split says the run will read undecided. Set Only some cases, Runs each case and Spend cap if you need them.
+2. Under What to test, pick a candidate: a variant of the suite's operation, a model with a thinking level, and if you need them its longest reply (max tokens) and temperature, or the stable setup. Add a candidate adds another. A trace or session suite runs `recorded`, the recorded traces of its dataset.
+3. Under Compare with, pick the baseline: the stable setup unless you change it, or Nothing. Cases from, under the suite, runs on another cases dataset of the suite's operation in place of the suite's own. Under Which cases, pick Dev, Held out or All: the form opens on the split the suite's result reads (`gate.split`, Held out unless the gate sets one, or All when the dataset has no case on it), and another split says the run will read undecided. Set Only some cases (with a Seed, which picks the same cases again), Runs each case and Spend cap if you need them.
 4. Click Preview. bobr checks the run as `bobr eval start --dry-run` does, writes and spends nothing, and shows what will be tested, how many answers the run makes, the cap it stops at and its notes, such as that the run's split is not the one its result reads. When today's test spend has reached the project's daily cap, the preview says the run would start paused.
 5. Click Start run. It starts the run the preview showed and opens the run's page. A change to the form after a preview clears it: preview again before you start.
 
@@ -465,7 +465,7 @@ Stop, on the page of a running or paused run, asks first, then stops the run as 
 
 Rescore, on the page of a done or stopped run of a suite, scores the run's kept answers again with the suite's checks as they are now, as `bobr eval rescore` does. Set a spend cap or Ask every judge again if you need them, click Preview to see what it will score, then Rescore. It opens the new run's page.
 
-A `settings:`, `file:` or `runner:` candidate, a model's max tokens or temperature, another dataset, a seed, `--precision` and `--fresh` stay in the CLI ([start and run](#start-and-run)).
+A `settings:`, `file:` or `runner:` candidate, `--precision` and `--fresh` stay in the CLI ([start and run](#start-and-run)).
 
 ### Make it the default
 
