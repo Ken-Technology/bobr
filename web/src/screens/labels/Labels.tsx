@@ -217,12 +217,14 @@ export function LabelSession({ rubric }: { rubric: string }) {
     setWork((w) => w && !w.answer ? { ...w, codes: w.codes.includes(key) ? w.codes.filter((c) => c !== key) : [...w.codes, key] } : w);
   }
 
-  // The keys listen on the document; the latest render's handler answers, so it sees current state. A key
-  // pressed in a dialog over the queue (the rubric drawer) is the dialog's.
+  // The keys listen on the document; the latest render's handler answers, so it sees current state. While a
+  // dialog is open over the queue (the rubric drawer), the queue behind it takes no key, even one pressed
+  // with nothing focused after a click on the dialog's text.
   const onKey = useRef<(e: KeyboardEvent) => void>(() => {});
   onKey.current = (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || isTyping(e.target)) return;
     if (e.target instanceof Element && e.target.closest('[role="dialog"]')) return;
+    if (document.querySelector('[aria-modal="true"]')) return;
     if (view !== 'item' || !work || !rub || busyRef.current) return;
     if (e.key === 'Enter') {
       // A focused link or button (the sidebar, Skip, Show all) takes its own Enter. A choice or a

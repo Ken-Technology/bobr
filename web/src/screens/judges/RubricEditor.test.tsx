@@ -111,6 +111,13 @@ describe('new rubric', () => {
     expect(rubricObjects.some((r) => r.name === 'refund-check')).toBe(true);
   });
 
+  it('is on Labels with no queue open, beside the empty state, for the change role', async () => {
+    const empty: FixtureRoute = { method: 'GET', path: '/admin/v1/eval/labels', reply: () => ({ body: { queues: [] } }) };
+    renderWithApp({ hash: '#/labels', routes: labelsAt([empty, asPerson('change')]) });
+    expect(await screen.findByText('Nothing to label')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'New rubric' })).toBeTruthy();
+  });
+
   it('is on the queue page too, which #/labels opens when one queue is open', async () => {
     renderWithApp({ hash: '#/labels/tone', routes: labelsAt() });
     expect(await screen.findByRole('button', { name: 'New rubric' })).toBeTruthy();
@@ -307,6 +314,25 @@ describe('a stored rubric', () => {
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(screen.getByText('yes', { selector: '.lb-ck' }).closest('button')!.getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('keeps them from the queue when a press in the drawer left nothing focused, and gives them back on close', async () => {
+    // A press on the drawer's text focuses nothing, so the keys go to the page; the queue is behind a modal and keeps out.
+    const { user, calls } = renderWithApp({ hash: '#/labels/helpful', routes: labelsAt() });
+    expect(await screen.findByRole('button', { name: /^Skip/ })).toBeTruthy();
+    const yes = () => screen.getByText('yes', { selector: '.lb-ck' }).closest('button')!.getAttribute('aria-pressed');
+    const drawer = await openStored(user, 'helpful');
+    await user.click(within(drawer).getByText('What it grades'));
+    expect(document.activeElement).toBe(document.body);
+    await user.keyboard('s1');
+    expect(calls.some((c) => c.path.endsWith('/skip'))).toBe(false);
+    expect(yes()).toBe('false');
+    await user.click(button(drawer, 'Cancel'));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    // With the drawer closed the queue's keys work again.
+    (document.activeElement as HTMLElement | null)?.blur();
+    await user.keyboard('1');
+    expect(yes()).toBe('true');
   });
 
   it("shows the server's refusal to delete a rubric a judge uses", async () => {
