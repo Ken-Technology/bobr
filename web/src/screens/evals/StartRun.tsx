@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Start a run. StartRunButton opens StartRun, a dialog that builds StartRun's body from pickers: the suite,
-// each candidate and the baseline, the split, a sample, the repeats and the cap. Preview sends it to
-// POST /admin/v1/eval/runs?dry_run=true and draws what the run will do, which writes and spends nothing;
+// each candidate and the baseline, the split, a sample, the repeats and the cap. The split opens on the one the
+// suite's gate reads, which the server picks for a body that names none, so the run's result can be decided.
+// Preview sends it to POST /admin/v1/eval/runs?dry_run=true and draws what the run will do, which writes and spends nothing;
 // Start run sends the same body without dry_run. Any change clears the preview, so a run starts only as
 // previewed. A run is not a config change: the route takes no note. Starting needs the role change. A trace
 // or session suite's runs take only the candidate recorded.
@@ -42,7 +43,8 @@ interface Draft {
   candidates: CandidateDraft[];
   // undefined is the default (baselineOf); null is Nothing.
   baseline?: CandidateDraft | null;
-  split: Split;
+  // null is the default: the split the suite's gate reads (defaultSplit), left to the server.
+  split: Split | null;
   repeats: number | null;
   cap: number | null;
   sample: number | null;
@@ -105,7 +107,7 @@ function startBody(d: Draft, traces: boolean): StartBody {
     const base = baselineOf(d);
     if (base) body.baseline = candidateString(base);
   }
-  if (d.split !== 'all') body.split = d.split;
+  if (d.split !== null) body.split = d.split;
   if (d.repeats !== null) body.repeats = d.repeats;
   if (d.cap !== null) body.cap_usd = d.cap;
   if (d.sample !== null) body.sample = d.sample;
@@ -125,13 +127,32 @@ function suiteLine(spec: SuiteSpec): string {
 // suiteHint is the picker's line under each suite. It is one function for every render, as ObjectPicker asks.
 const suiteHint = (o: ApiObject) => suiteLine(specOf(o) ?? ({} as SuiteSpec));
 
-// blankDraft is the form as it opens on suite: one variant to pick, compared with the stable setup.
+// blankDraft is the form as it opens on suite: one variant to pick, compared with the stable setup, on the
+// split the suite's gate reads.
 const blankDraft = (suite: string | null): Draft => ({
-  suite, candidates: [blankCandidate('variant')], split: 'all', repeats: null, cap: null, sample: null,
+  suite, candidates: [blankCandidate('variant')], split: null, repeats: null, cap: null, sample: null,
 });
 
+// gateSplit is the split the suite's result reads: its gate's, holdout when it sets none.
+const gateSplit = (spec: SuiteSpec | undefined): Split => spec?.gate?.split ?? 'holdout';
+
+// defaultSplit is the split a run that names none runs on, as the server picks it: the gate's, or all when the
+// dataset has no case on it.
+function defaultSplit(spec: SuiteSpec | undefined, info: Dataset | undefined): Split {
+  const gate = gateSplit(spec);
+  return gate !== 'all' && info?.[gate] === 0 ? 'all' : gate;
+}
+
+// sentence is a note of the server's as a sentence: a capital first and a full stop.
+const sentence = (s: string) => `${s.charAt(0).toUpperCase()}${s.slice(1)}${s.endsWith('.') ? '' : '.'}`;
+
+// wrongSplit is the preview's line for a run whose split is not the one its result reads.
+const wrongSplit = (split: Split, gate: Split) =>
+  `this run is on the ${split} split, and the result reads the ${gate} split: the run will read undecided`;
+
 // previewLines is what a preview says above what will be tested: how many answers the run makes, the cap
-// it stops at, and whether today's test spend would hold it paused.
+// it stops at, whether today's test spend would hold it paused, and the server's notes, such as that its
+// result will read undecided.
 export function previewLines(pv: EvalRunPreview): string[] {
   const { run, items } = pv;
   const lines: string[] = [];
@@ -146,6 +167,7 @@ export function previewLines(pv: EvalRunPreview): string[] {
     const until = run.resume_at ? ` until ${utcStamp(run.resume_at)} UTC` : '';
     lines.push(`It starts paused${until}: today's test spend has reached the project's daily cap.`);
   }
+  for (const n of pv.notes ?? []) lines.push(sentence(n));
   return lines;
 }
 
@@ -276,6 +298,8 @@ export function StartRun({ suite, onClose, onStarted }: { suite?: string; onClos
     if (!busy) onClose();
   };
   const ready = !!preview && preview.answer.items > 0;
+  const split = draft.split ?? defaultSplit(spec, info.data);
+  const gate = gateSplit(spec);
   const splitLabel = (label: string, n: number | undefined) => (n === undefined ? label : <>{label} <span className="sr-n">{count(n)}</span></>);
 
   return (
@@ -337,12 +361,12 @@ export function StartRun({ suite, onClose, onStarted }: { suite?: string; onClos
         )}
         <div className="field" data-field="split">
           <span className="sr-lbl">Which cases</span>
-          <Segmented<Split> label="Which cases" value={draft.split} onChange={(s) => set({ split: s })} options={[
+          <Segmented<Split> label="Which cases" value={split} onChange={(s) => set({ split: s })} options={[
             { value: 'dev', label: splitLabel('Dev', info.data?.dev) },
             { value: 'holdout', label: splitLabel('Held out', info.data?.holdout) },
             { value: 'all', label: splitLabel('All', info.data?.cases) },
           ]} />
-          <div className="field-hint">Tune on dev. Held out gives the honest score.</div>
+          <div className="field-hint">{split === gate ? 'Tune on dev. Held out gives the honest score.' : sentence(wrongSplit(split, gate))}</div>
         </div>
         <div className="sr-grid">
           <Field label="Only some cases" data-field="sample" error={errorFor('sample')}>

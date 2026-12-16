@@ -923,7 +923,7 @@ func TestPausedRuns(t *testing.T) {
 	}
 
 	e.Put(t, core.KindSettings, "project", map[string]any{"tests": map[string]any{"daily_cap_usd": 1}})
-	run := e.StartRun(t, core.StartRun{Suite: "smoke", Candidates: []string{runnerCand}, Executor: core.ExecutorClient})
+	run := e.StartRun(t, core.StartRun{Suite: "smoke", Candidates: []string{runnerCand}, Executor: core.ExecutorClient, Split: core.SplitAll})
 	code, out := postAs(t, e, "", "/admin/v1/eval/runs/"+run.ID+"/finish",
 		map[string]any{"status": "paused", "stop_reason": "daily_cap", "resume_at": time.Now().Add(time.Hour)})
 	var ended core.EvalRun

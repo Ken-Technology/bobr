@@ -204,9 +204,10 @@ func Start(ctx context.Context, env Env, in Input) (*Started, error) {
 		return nil, core.Errorf(core.ErrInvalid, "phase %d of experiment %s has no captured calls to replay", n, name)
 	}
 
-	// The run: the control is the baseline, which the run puts first, and each other arm is a candidate.
+	// The run: the control is the baseline, which the run puts first, and each other arm is a candidate. It scores
+	// every replayed call, so it names split all: a run that names none starts on the split the suite's gate reads.
 	run, err := env.Runner.Start(ctx, in.Principal, core.StartRun{
-		Suite: in.Suite, Dataset: dataset, Candidates: out.Candidates[1:], Baseline: out.Baseline, CapUSD: capUSD,
+		Suite: in.Suite, Dataset: dataset, Candidates: out.Candidates[1:], Baseline: out.Baseline, Split: core.SplitAll, CapUSD: capUSD,
 	})
 	if err != nil {
 		return nil, err
