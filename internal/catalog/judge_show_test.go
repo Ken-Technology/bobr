@@ -24,20 +24,25 @@ func TestJudgeShow(t *testing.T) {
 		Choices: []core.Choice{{Key: "yes", Score: 1}, {Key: "no", Score: 0}}}}
 	advisory := map[string]any{"judge": "helpful", "version": 2,
 		"trust": map[string]any{"counts": false, "status": "advisory", "reason": "criterion helpful: 19 of 30 held-out labels",
-			"labels": 19, "agreed": 19, "min_labels": 30, "kappa": 1.0, "min_kappa": 0.6, "labels_now": 34, "to_go": 11,
+			"labels": 19, "agreed": 19, "min_labels": 30, "kappa": 1.0, "kappa_estimate": 1.0, "min_kappa": 0.6, "labels_now": 34, "to_go": 11,
 			"calibrated_at": "2026-12-10T09:00:00Z", "run": "r1"},
 		"what": map[string]any{"rubric": "helpful", "rubric_version": 3, "criteria": criteria, "kind": "classify",
 			"model": "judge-1", "thinking": "low", "reasoning": true},
 		"used_by": []string{"judged", "support-quality"}}
 	want := "judge helpful v2: does not count yet (advisory: criterion helpful: 19 of 30 held-out labels)\n" +
 		"labels: 19 of 30 held-out labels, 19 agreed, 11 to go (34 labelled in all)\n" +
-		"agreement: kappa lower bound 1.00, needs 0.60\n" +
+		"agreement: kappa 1.00, lower bound 1.00, needs 0.60\n" +
 		"judges: rubric helpful v3, model judge-1, thinking low\n" +
 		"  helpful: Does the reply answer what the customer asked? (yes, no)\n" +
 		"used by: judged, support-quality\n" +
 		"numbers: bobr judge status helpful\n"
 	if got := printed(t, show, advisory); got != want {
 		t.Errorf("advisory printed\n%s\nwant\n%s", got, want)
+	}
+	// An older server sends no kappa_estimate: the lower bound alone, as before.
+	delete(advisory["trust"].(map[string]any), "kappa_estimate")
+	if got := printed(t, show, advisory); !strings.Contains(got, "\nagreement: kappa lower bound 1.00, needs 0.60\n") {
+		t.Errorf("no kappa estimate printed\n%s", got)
 	}
 
 	gate := map[string]any{"judge": "helpful", "version": 4,
@@ -47,7 +52,7 @@ func TestJudgeShow(t *testing.T) {
 			"panel": []string{"judge-1", "judge-2"}, "reasoning": false},
 		"used_by": []string{}}
 	want = "judge helpful v4: counts\n" +
-		"labels: 31 of 30 held-out labels, 30 agreed, 0 to go (62 labelled in all)\n" +
+		"labels: 31 held-out labels (30 needed), 30 agreed, 0 to go (62 labelled in all)\n" +
 		"judges: rubric helpful v3, panel judge-1, judge-2\n" +
 		"  helpful: Does the reply answer what the customer asked? (yes, no)\n" +
 		"used by: no suite\n" +
@@ -67,7 +72,7 @@ func TestJudgeShow(t *testing.T) {
 			"used_by": []string{}}
 	}
 	want = "judge helpful v1: does not count yet (uncalibrated)\n" +
-		"labels: 19 of 10 held-out labels, 0 to go (34 labelled in all)\n" +
+		"labels: 19 held-out labels (10 needed), 0 to go (34 labelled in all)\n" +
 		"next: it has enough labels to calibrate: bobr judge calibrate helpful\n" +
 		"judges: rubric helpful v3, model judge-1\n"
 	if got := printed(t, show, never(19, 0)); !strings.HasPrefix(got, want) {

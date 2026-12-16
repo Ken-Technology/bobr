@@ -106,7 +106,7 @@ func TestJudgeOverviewAfterAModelChange(t *testing.T) {
 		t.Fatalf("after a model change: %+v, want uncalibrated with the last calibration's numbers", tr)
 	}
 	out := ce.Srv.MustCLI(t, "judge", "show", "helpful")
-	if !strings.Contains(out, ": does not count yet (uncalibrated)\n") || !strings.Contains(out, "labels: 19 of 10 held-out labels, 19 agreed, 0 to go") {
+	if !strings.Contains(out, ": does not count yet (uncalibrated)\n") || !strings.Contains(out, "labels: 19 held-out labels (10 needed), 19 agreed, 0 to go") {
 		t.Errorf("bobr judge show after a model change printed\n%s", out)
 	}
 }
@@ -183,7 +183,7 @@ func TestJudgeOverviewBeforeTheFirstCalibration(t *testing.T) {
 		t.Errorf("34 labels, a bar of 10, no calibration: %+v, want 19 held-out labels and none to go", tr)
 	}
 	out = enough.Srv.MustCLI(t, "judge", "show", "helpful")
-	if !strings.Contains(out, "labels: 19 of 10 held-out labels, 0 to go (34 labelled in all)\nnext: it has enough labels to calibrate: bobr judge calibrate helpful\n") {
+	if !strings.Contains(out, "labels: 19 held-out labels (10 needed), 0 to go (34 labelled in all)\nnext: it has enough labels to calibrate: bobr judge calibrate helpful\n") {
 		t.Errorf("bobr judge show with enough labels printed\n%s\nwant the next step to calibrate", out)
 	}
 	cal := enough.calibrated(t).Calibration
@@ -193,5 +193,60 @@ func TestJudgeOverviewBeforeTheFirstCalibration(t *testing.T) {
 	}
 	if out = enough.Srv.MustCLI(t, "judge", "show", "helpful"); strings.Contains(out, "next:") {
 		t.Errorf("bobr judge show after calibrating printed\n%s\nwant no next step", out)
+	}
+}
+
+// TestLabelQueuesSayWhatTheJudgeNeeds: a label queue names each classify judge of its rubric that still needs
+// held-out labels, with the to_go of the judge's own overview, by name; a judge at its bar is not named.
+func TestLabelQueuesSayWhatTheJudgeNeeds(t *testing.T) {
+	ce := newCalEnv(t, 30)
+	ce.Put(t, core.KindJudge, "strict", helpfulJudge())
+	run := ce.judgeRun(t)
+	if status, out := ce.do(t, "POST", "/admin/v1/eval/labels/enqueue", `{"rubric":"helpful","run":"`+run.ID+`"}`); status != http.StatusOK {
+		t.Fatalf("enqueue: %d %s", status, out)
+	}
+	judges := func() []core.LabelQueueJudge {
+		t.Helper()
+		status, out := ce.do(t, "GET", "/admin/v1/eval/labels", "")
+		var ans struct {
+			Queues []core.LabelQueue `json:"queues"`
+		}
+		if status != http.StatusOK || json.Unmarshal(out, &ans) != nil || len(ans.Queues) != 1 || ans.Queues[0].Rubric != "helpful" {
+			t.Fatalf("queues: %d %s, want the one queue of helpful", status, out)
+		}
+		return ans.Queues[0].Judges
+	}
+	want := func(step string, j ...core.LabelQueueJudge) {
+		t.Helper()
+		if j == nil {
+			j = []core.LabelQueueJudge{}
+		}
+		if got := judges(); !reflect.DeepEqual(got, j) {
+			t.Errorf("%s: judges %+v, want %+v", step, got, j)
+		}
+	}
+	want("no labels yet", core.LabelQueueJudge{Judge: "helpful", ToGo: 30}, core.LabelQueueJudge{Judge: "strict", ToGo: 30})
+
+	ce.putLabels(t)
+	want("19 held-out labels, never calibrated", core.LabelQueueJudge{Judge: "helpful", ToGo: 11}, core.LabelQueueJudge{Judge: "strict", ToGo: 11})
+
+	ce.calibrated(t)
+	toGo := ce.overview(t, "helpful").Trust.ToGo
+	if toGo != 11 {
+		t.Fatalf("helpful's overview after a calibration short of labels: %d to go, want 11", toGo)
+	}
+	want("calibrated short of labels", core.LabelQueueJudge{Judge: "helpful", ToGo: toGo}, core.LabelQueueJudge{Judge: "strict", ToGo: 11})
+
+	out := ce.Srv.MustCLI(t, "label", "queues")
+	if !strings.Contains(out, "\n  judge helpful needs 11 more held-out labels\n  judge strict needs 11 more held-out labels\n") {
+		t.Errorf("bobr label queues short of labels printed\n%s\nwant a line for each judge", out)
+	}
+
+	ce.Put(t, core.KindRubric, "helpful", calRubric(10))
+	want("a bar of 10, met by both")
+
+	out = ce.Srv.MustCLI(t, "label", "queues")
+	if strings.Contains(out, "judge ") {
+		t.Errorf("bobr label queues at the bar printed\n%s\nwant no judge line", out)
 	}
 }
