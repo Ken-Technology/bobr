@@ -185,6 +185,25 @@ describe('project settings blocks', () => {
     expect(lastSpec(writes)).toEqual(STORED);
   });
 
+  it('opens a stored 0 the form would not offer, as for batch results, prompt shapes and Report every, unmarked, and keeps it', async () => {
+    // The server reads 0 as the default for each: a spec set from the CLI may hold it.
+    const { routes, writes } = serve({ ...STORED, ab: { report_every_seconds: 0 }, batch: { results_days: 0 }, cache_fingerprint_days: 0 });
+    const { user } = renderWithApp({ routes, hash: '#/settings' });
+    const drawer = await open(user);
+    const fields = [
+      num(section(drawer, 'A/B experiments'), 'Report every'),
+      num(section(drawer, 'Batch jobs'), 'Keep results for'),
+      num(section(drawer, 'Cache limits'), 'Keep prompt shapes for'),
+    ];
+    for (const f of fields) {
+      expect(f.value).toBe('0');
+      expect(f.getAttribute('aria-invalid')).toBeNull();
+    }
+    await type(user, num(section(drawer, 'Batch jobs'), 'Jobs at once'), '20');
+    await review(user, drawer);
+    expect(lastSpec(writes)).toEqual({ ...STORED, ab: { report_every_seconds: 0 }, batch: { results_days: 0, max_running_jobs: 20 }, cache_fingerprint_days: 0 });
+  });
+
   it('refuses batch results kept 31 days, and writes 2.5 GiB as bytes', async () => {
     const { routes, writes } = serve();
     const { user } = renderWithApp({ routes, hash: '#/settings' });

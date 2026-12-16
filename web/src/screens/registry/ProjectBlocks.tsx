@@ -195,11 +195,12 @@ function DurationField({ it, field, raw, lo, hi, error, disabled, onChange }: {
 const NOT_CHANNEL = 'is not a channel name: use lowercase letters, digits, dots, dashes and underscores.';
 
 // rangeOf is the range a number field takes, in shown units: the form's own, widened to the value the
-// stored spec holds, which the server took (a value set from the CLI before the form's range moved), so
-// opening the form never marks or refuses it.
+// stored spec holds, which the server took (a value set from the CLI before the form's range moved, or a 0,
+// which the server reads as the default where the form starts at 1), so opening the form never marks or
+// refuses it.
 function rangeOf(it: Num, stored: unknown): { lo: number; hi?: number } {
   const lo = it.min ?? 0;
-  if (!isNum(stored) || stored === 0) return { lo, hi: it.max };
+  if (!isNum(stored)) return { lo, hi: it.max };
   const v = UNIT[it.unit].from(stored);
   return { lo: Math.min(lo, v), hi: it.max === undefined ? undefined : Math.max(it.max, v) };
 }
