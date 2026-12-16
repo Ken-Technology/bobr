@@ -8,7 +8,7 @@ import type { components } from '../../api/schema';
 import type {
   ApiObject, Change, ChangeList, ChangeSet, GroupSpec, ModelSpec, NoChange, ObjectKind, OperationSpec, ReferenceList, SettingsSpec, WriteResult,
 } from '../../api/types';
-import { registerSetCheck, registerSetGuard, registerSetKind, sets, type SetWriteMeta } from '../../fixtures/changeSets';
+import { registerSetCheck, registerSetGuard, registerSetKind, registerSetMover, sets, setOf, type SetWriteMeta } from '../../fixtures/changeSets';
 import { type FixtureObjects, findReferences } from '../../fixtures/references';
 import type { FixtureRoute } from '../../fixtures/transport';
 import type { BulkResult } from '../../lib/changeSets';
@@ -198,6 +198,8 @@ interface Stored { kind: ObjectKind; name: string; version: number; spec: unknow
 
 const store = new Map<string, Stored>();
 const keyOf = (kind: string, name: string) => `${kind}/${name}`;
+// formerNames is each stored object's former names, sorted, by keyOf, as the server's registry_former_names.
+const formerNames = new Map<string, string[]>();
 const changes = new Map<number, Change>(); // every change by id, to revert
 const logs = new Map<string, Change[]>(); // each object's changes, newest first
 let nextId = 100;
@@ -246,7 +248,11 @@ function logOf(kind: ObjectKind, name: string): Change[] {
   return logs.get(k)!;
 }
 
-const asObject = (s: Stored): ApiObject => ({ project: 'demo', ...clone(s), spec: s.spec as never });
+// asObject is a stored object as the server lists it, with its former names when it has some.
+const asObject = (s: Stored): ApiObject => {
+  const former = formerNames.get(keyOf(s.kind, s.name));
+  return { project: 'demo', ...clone(s), spec: s.spec as never, ...(former?.length ? { former_names: [...former] } : {}) };
+};
 
 const notFound = (what: string) => ({ status: 404, body: { error: { code: 'not_found', message: `${what} does not exist` } } });
 const invalid = (message: string) => ({ status: 400, body: { error: { code: 'invalid', message } } });
@@ -409,6 +415,10 @@ function move(kind: ObjectKind, name: string, to: string, spec: unknown, more: {
   logs.set(keyOf(kind, name), []);
   store.delete(keyOf(kind, name));
   store.set(keyOf(kind, to), { ...current, name: to, version, spec: clone(spec), updated_at: now, updated_by: 'ana@example.com' });
+  // Every name that led to name leads to to, name joins them, and to stops being one (recordRename on the server).
+  const formers = [...(formerNames.get(keyOf(kind, name)) ?? []), name].filter((n) => n !== to);
+  formerNames.delete(keyOf(kind, name));
+  formerNames.set(keyOf(kind, to), [...new Set(formers)].sort());
   const moved = change({ kind, name: to, version, before: current.spec as never, after: spec as never, actor: 'ana@example.com',
     actor_kind: 'user', created_at: now, renamed_from: name, ...more });
   log.unshift(moved);
@@ -467,6 +477,9 @@ for (const kind of ['vendor', 'model', 'group', 'operation', 'override'] as cons
     write: (name, spec, meta) => record(kind, name, spec, meta),
   });
 }
+
+// An undo of a rename set renames the object back through move first, as the server's undo does.
+registerSetMover((kind, from, to, spec, meta) => move(kind as ObjectKind, from, to, spec, meta));
 
 // allChanges is what GET /admin/v1/changes lists with no name: every object's changes, newest first (the
 // same moment by id), kind's only when given. A change set's changes count too: a set can hold a kind whose
@@ -810,7 +823,7 @@ export const fixtures: FixtureRoute[] = [
       if (!setId && !collapse) return { body: { changes: page, next_cursor } satisfies ChangeList };
       // The sets the page's changes belong to, in id order.
       const ids = [...new Set(page.flatMap((c) => (c.change_set ? [c.change_set] : [])))].sort((a, b) => a - b);
-      const change_sets = ids.flatMap((i) => (sets.has(i) ? [sets.get(i)!.set] : []));
+      const change_sets = ids.flatMap((i) => (sets.has(i) ? [setOf(sets.get(i)!)] : []));
       return { body: { changes: page, next_cursor, change_sets } satisfies ChangeList };
     },
   },

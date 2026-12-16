@@ -3,10 +3,11 @@
 
 // UndoSetDialog undoes a change set in one step. It first asks the server what the undo would write (a
 // dry run) and lists that the way a bulk edit's review does; one button then writes it all as a new
-// change set. When an object changed after the set, the server refuses and names it; Undo anyway asks
-// again with force=true, which writes the state from before the set over those later changes. Any other
-// refusal (a set holding a key change, a set that is gone) is the server's message, and the dialog's
-// Close in its header.
+// change set. When an object changed after the set, the server refuses and names it (its message starts
+// "change set N cannot be undone as it is:"); Undo anyway asks again with force=true, which writes the
+// state from before the set over those later changes. Any other refusal (a set holding a key change, a
+// set that is gone, a model the set made that an operation now uses) is the server's message, and the
+// dialog's Close in its header.
 import { type ReactElement, useEffect, useState } from 'react';
 import { ApiError } from '../api/client';
 import { type BulkResult, revertChangeSet } from '../lib/changeSets';
@@ -29,8 +30,15 @@ type Step =
 // the dialog offers Undo anyway in its place.
 const FORCE_TAIL = /\s*Undo with force=true[\s\S]*$/;
 
+// CHANGED_SINCE starts the server's refusal of an undo when objects changed after the set
+// (internal/api/change_sets_undo.go): the one refusal force writes over. Any other 409, such as a model the set
+// made that an operation now uses, stands as it is.
+const CHANGED_SINCE = /^change set \d+ cannot be undone as it is: /;
+
 function refusal(e: unknown, force: boolean): Step {
-  if (e instanceof ApiError && e.status === 409 && e.code === 'conflict' && !force) return { kind: 'changed', message: e.message.replace(FORCE_TAIL, '') };
+  if (e instanceof ApiError && e.status === 409 && !force && CHANGED_SINCE.test(e.message)) {
+    return { kind: 'changed', message: e.message.replace(FORCE_TAIL, '') };
+  }
   return { kind: 'refused', message: e instanceof ApiError ? e.message : 'The server did not answer. Try again.' };
 }
 

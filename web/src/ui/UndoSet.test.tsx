@@ -105,6 +105,13 @@ describe('UndoSetDialog', () => {
     expect(screen.getByRole('button', { name: 'Close' })).toBeTruthy();
   });
 
+  it('offers no Undo anyway for a refusal that force does not change', async () => {
+    serve([revert(() => ({ status: 409, body: { error: { code: 'conflict', message: 'model large-2 is still used by operation support.reply' } } }))]);
+    open();
+    expect((await screen.findByRole('alert')).textContent).toBe('model large-2 is still used by operation support.reply');
+    expect(screen.queryByRole('button', { name: 'Undo anyway' })).toBeNull();
+  });
+
   it('says when every object is already as it was', async () => {
     serve([revert(() => ({ body: { change_set: null, changes: [], unchanged: ['operation support.classify', 'operation agents.plan'], warnings: [] } }))]);
     open();
