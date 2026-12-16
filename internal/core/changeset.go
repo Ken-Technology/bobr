@@ -24,6 +24,10 @@ type ChangeSet struct {
 	RevertOf   *int64    `json:"revert_of,omitempty"` // the set this one undoes
 	Size       int       `json:"size"`                // how many changes it holds
 	CreatedAt  time.Time `json:"created_at"`
+	// NoUndo is true when the set holds a change only the change log has (ChangeOnlyKinds): its undo is refused.
+	NoUndo bool `json:"no_undo,omitempty"`
+	// UndoneBy is the newest set whose RevertOf is this one, once a set undid it. The store fills both on every read.
+	UndoneBy *int64 `json:"undone_by,omitempty"`
 }
 
 // ChangeSetInput is what a caller says about a set it writes. The store fills in the rest.
@@ -34,6 +38,12 @@ type ChangeSetInput struct {
 	ActorKind  string
 	OnBehalfOf string
 	RevertOf   *int64 // the set this one undoes
+}
+
+// UndoRefused is whether a set of these changes cannot be undone: it holds a change of a kind only the change log
+// has (ChangeOnlyKinds), which the undo refuses.
+func UndoRefused(changes []Change) bool {
+	return slices.ContainsFunc(changes, func(c Change) bool { return slices.Contains(ChangeOnlyKinds, c.Kind) })
 }
 
 // ChangeFilter picks a page of changes, newest first.
@@ -97,7 +107,8 @@ func PutSet(ctx context.Context, st Store, in ChangeSetInput, puts []PutObject) 
 			title = DefaultChangeSetTitle(changes)
 		}
 		return &ChangeSet{Project: puts[0].Project, Title: title, Note: in.Note, Actor: in.Actor, ActorKind: in.ActorKind,
-			OnBehalfOf: in.OnBehalfOf, RevertOf: in.RevertOf, Size: len(changes), CreatedAt: time.Now().UTC()}, objs, changes, nil
+			OnBehalfOf: in.OnBehalfOf, RevertOf: in.RevertOf, Size: len(changes), CreatedAt: time.Now().UTC(),
+			NoUndo: UndoRefused(changes)}, objs, changes, nil
 	}
 	return nil, objs, changes, nil
 }

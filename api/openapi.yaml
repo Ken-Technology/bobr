@@ -14518,6 +14518,16 @@ components:
         created_at:
           type: string
           format: date-time
+        no_undo:
+          type: boolean
+          description: |
+            True when the set holds a change bobr records but never reverts (a key's,
+            a secret's, a dataset's and the other kinds only the change log keeps),
+            so its undo is refused. Left out when false.
+        undone_by:
+          type: integer
+          format: int64
+          description: The newest change set that undoes this one; left out while none does.
     ChangeSetWrite:
       type: object
       additionalProperties: false
