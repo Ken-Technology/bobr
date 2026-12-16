@@ -325,3 +325,10 @@ describe('describeChange on a value written as its default', () => {
     expect(describeChange('alert', { measure: 'm', severity: 'warning' }, { measure: 'm', severity: 'critical' })).toEqual(['Changed the severity to critical (was warning).']);
   });
 });
+
+describe('describeChange on an empty vendor order', () => {
+  it('reads an empty vendor order as none set, as the server does', () => {
+    expect(describeChange('operation', { settings: { vendors: [] } }, { settings: { vendors: ['fake-a'] } })).toEqual(['Set the vendor order to `fake-a`.']);
+    expect(describeChange('operation', { settings: { vendors: ['fake-a', 'fake-b'] } }, { settings: { vendors: [] } })).toEqual(['Cleared the vendor order (was `fake-a`, then `fake-b`).']);
+  });
+});

@@ -52,8 +52,8 @@ type Say = (v: unknown, spec: Obj) => string | undefined;
 
 // A Field is how one path reads. label names it ("the model"); {*} in it is the path's map key, written by key
 // (code by default); {who} is the route entry, for an entry's fields. to holds a whole sentence for a new value,
-// keyed by String(value), dflt being what an absent value means. zero: 0 means not set. whole: a value said
-// whole, never path by path.
+// keyed by String(value), dflt being what an absent value means. zero: 0 or an empty list means not set. whole: a
+// value said whole, never path by path.
 interface Field {
   label: string;
   say?: Say;
@@ -109,7 +109,7 @@ const declares = (label: string) => ({ true: `Now declares ${label}.`, false: `N
 // SETTINGS is one settings block, as an operation, a group, an override, a variant and the project's defaults hold it.
 const SETTINGS: Table = [
   ['model', { label: 'the model' }],
-  ['vendors', { label: 'the vendor order', say: (v) => (Array.isArray(v) ? v.map((x) => code(String(x))).join(', then ') : undefined) }],
+  ['vendors', { label: 'the vendor order', zero: true, say: (v) => (Array.isArray(v) ? v.map((x) => code(String(x))).join(', then ') : undefined) }],
   ['thinking', { label: 'the thinking level', say: levels }],
   ['max_tokens', { label: 'the max tokens', zero: true }],
   ['temperature', { label: 'the temperature' }],
@@ -375,8 +375,9 @@ function leaves(table: Table, b: unknown, a: unknown, path: string[], out: Leaf[
 // "Set {label} to {value}.", "Cleared {label} (was {value}).", "Raised", "Lowered" or "Changed {label} to {value}
 // (was {value})." A value the field cannot say leaves the value out: "Changed {label}.".
 function line(f: Field, l: Leaf, sides: [Obj, Obj], fill: (s: string) => string): string | undefined {
-  const b = f.zero && l.before === 0 ? undefined : l.before;
-  const a = f.zero && l.after === 0 ? undefined : l.after;
+  const none = (v: unknown) => f.zero && (v === 0 || (Array.isArray(v) && !v.length));
+  const b = none(l.before) ? undefined : l.before;
+  const a = none(l.after) ? undefined : l.after;
   if (same(b, a)) return undefined;
   // A value moved to or from what an absent one means is stored another way and means the same.
   if (f.dflt !== undefined && same(b ?? f.dflt, a ?? f.dflt)) return undefined;
