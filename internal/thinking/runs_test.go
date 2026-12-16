@@ -4,7 +4,9 @@
 package thinking_test
 
 import (
+	"cmp"
 	"encoding/json"
+	"maps"
 	"slices"
 	"testing"
 
@@ -209,5 +211,168 @@ func TestFromObjects(t *testing.T) {
 	}
 	if _, ok := r.Models["broken"]; ok {
 		t.Error("an object that does not decode is left out")
+	}
+}
+
+// TestRunsOverrideChain pins the override chain: override, the operation it names, its group (its own, else the
+// operation's), the project defaults; and which overrides are runs.
+func TestRunsOverrideChain(t *testing.T) {
+	reg := thinking.Registry{
+		Defaults: core.Settings{Model: "small-1", Thinking: low, MaxTokens: 100},
+		Groups: map[string]core.GroupSpec{
+			"support": {Settings: core.Settings{Thinking: high}},
+			"other":   {Settings: core.Settings{Model: "large-1", Thinking: medium}},
+		},
+		Operations: map[string]core.OperationSpec{
+			"support.reply": {Group: "support", Type: core.TypeChat, Settings: core.Settings{Model: "small-1", MaxTokens: 300}},
+			"misc.thing":    {Group: core.UnsortedGroup, Type: core.TypeChat, Settings: core.Settings{Thinking: maximum}},
+			"misc.own":      {Group: core.UnsortedGroup, Type: core.TypeChat, Settings: core.Settings{Model: "large-1"}},
+			"agents.plan": {Group: "support", Type: core.TypeChat, Settings: core.Settings{Thinking: high},
+				Variants: []core.Variant{{Name: "a", Weight: 50}, {Name: "b", Weight: 50}}},
+		},
+		Overrides: map[string]core.OverrideSpec{
+			"o-op":             {Tenant: "t", Operation: "support.reply", Settings: core.Settings{Thinking: medium}},
+			"o-unsorted":       {Tenant: "t", Operation: "misc.thing", Settings: core.Settings{Thinking: high}},
+			"o-variants":       {Tenant: "t", Operation: "agents.plan", Settings: core.Settings{Thinking: low}},
+			"o-variants-model": {Tenant: "t", Operation: "agents.plan", Settings: core.Settings{Model: "large-1"}},
+			"o-group":          {Tenant: "t", Group: "other", Settings: core.Settings{Model: "small-1"}},
+			"o-wide":           {Tenant: "t", Settings: core.Settings{Model: "large-1"}},
+			"o-missing-op":     {Tenant: "t", Operation: "nope", Settings: core.Settings{Thinking: low}},
+		},
+	}
+	runs := thinking.Runs(reg)
+	find := func(kind core.Kind, name, variant string) (thinking.Run, bool) {
+		i := slices.IndexFunc(runs, func(r thinking.Run) bool { return r.Kind == kind && r.Name == name && r.Variant == variant })
+		if i < 0 {
+			return thinking.Run{}, false
+		}
+		return runs[i], true
+	}
+	want := map[string]thinking.Run{
+		// the model comes from the operation it names, the max tokens too; the level is the override's own
+		"o-op": {Kind: core.KindOverride, Name: "o-op", Model: "small-1", ModelFrom: "operation support.reply",
+			Level: medium, LevelFrom: "override o-op", MaxTokens: 300, OwnLevel: true},
+		// group unsorted: the defaults' model is none
+		"o-unsorted": {Kind: core.KindOverride, Name: "o-unsorted", Level: high, LevelFrom: "override o-unsorted", MaxTokens: 100, OwnLevel: true},
+		// its own model makes a run even on an operation with variants; the level is the operation's
+		"o-variants-model": {Kind: core.KindOverride, Name: "o-variants-model", Model: "large-1", ModelFrom: "override o-variants-model",
+			Level: high, LevelFrom: "operation agents.plan", MaxTokens: 100, OwnModel: true},
+		// a group override that sets a model: its group's level
+		"o-group": {Kind: core.KindOverride, Name: "o-group", Model: "small-1", ModelFrom: "override o-group",
+			Level: medium, LevelFrom: "group other", MaxTokens: 100, OwnModel: true},
+		// a project-wide override that sets a model: the project defaults' level
+		"o-wide": {Kind: core.KindOverride, Name: "o-wide", Model: "large-1", ModelFrom: "override o-wide",
+			Level: low, LevelFrom: "the project defaults", MaxTokens: 100, OwnModel: true},
+	}
+	for name, w := range want {
+		got, ok := find(core.KindOverride, name, "")
+		if !ok || got != w {
+			t.Errorf("%s:\n got %+v (found %v)\nwant %+v", name, got, ok, w)
+		}
+	}
+	for _, name := range []string{"o-variants", "o-missing-op"} {
+		if r, ok := find(core.KindOverride, name, ""); ok {
+			t.Errorf("%s reaches several models or none, so it is not a run: %+v", name, r)
+		}
+	}
+	// An operation in group unsorted that sets its own model keeps it.
+	if own, _ := find(core.KindOperation, "misc.own", ""); own.Model != "large-1" || !own.OwnModel {
+		t.Errorf("misc.own: %+v", own)
+	}
+	// Sorted by kind, name and variant: operations before overrides.
+	if !slices.IsSortedFunc(runs, func(a, b thinking.Run) int {
+		return cmp.Or(cmp.Compare(a.Kind, b.Kind), cmp.Compare(a.Name, b.Name), cmp.Compare(a.Variant, b.Variant))
+	}) {
+		t.Errorf("not sorted: %+v", runs)
+	}
+}
+
+// TestMismatchSentWords pins the sent part of a warning: the run's max tokens step a level down as a call does,
+// an entry's own reasoning wins at that entry, a vendor is named once at its first entry, and an entry that sends
+// nothing reads "no level at".
+func TestMismatchSentWords(t *testing.T) {
+	budgets := core.Capabilities{ThinkingLevels: []core.ThinkingLevel{low, high}, ThinkingBudgets: map[core.ThinkingLevel]int{low: 500, high: 2000}}
+	noLevels := &core.Capabilities{}
+	reg := thinking.Registry{
+		Groups: map[string]core.GroupSpec{"support": {Settings: core.Settings{MaxTokens: 1000}}},
+		Operations: map[string]core.OperationSpec{
+			// max rounds to high, whose budget of 2000 does not fit the group's 1000 max tokens: low is sent
+			"support.budget": {Group: "support", Type: core.TypeChat, Settings: core.Settings{Model: "budget-1", Thinking: maximum}},
+			// fake-a's own reasoning low wins there
+			"support.reason": {Group: "support", Type: core.TypeChat, Settings: core.Settings{Model: "reason-1", Thinking: maximum}},
+			"support.many":   {Group: "support", Type: core.TypeChat, Settings: core.Settings{Model: "many-1", Thinking: minimal}},
+			// none of a model that lacks none rounds up, as a call does
+			"support.none": {Group: "support", Type: core.TypeChat, Settings: core.Settings{Model: "many-1", Thinking: none}},
+			// none of a model that declares it is met
+			"support.off": {Group: "support", Type: core.TypeChat, Settings: core.Settings{Model: "off-1", Thinking: none}},
+			// a model that does not exist, and a family whose current model does not exist: no mismatch
+			"support.gone":   {Group: "support", Type: core.TypeChat, Settings: core.Settings{Model: "gone-1", Thinking: maximum}},
+			"support.family": {Group: "support", Type: core.TypeChat, Settings: core.Settings{Model: "empty", Thinking: maximum}},
+			// a name that is a model and a family is the model
+			"support.both": {Group: "support", Type: core.TypeChat, Settings: core.Settings{Model: "budget-1", Thinking: minimal}},
+		},
+		Models: map[string]core.ModelSpec{
+			"budget-1": {Capabilities: budgets, Route: tiers(entry("fake-a"))},
+			"reason-1": {Capabilities: caps(low, medium, high), Route: []core.Tier{
+				{Vendors: []core.RouteVendor{{Vendor: "fake-a", VendorModel: "r", Reasoning: low}}},
+				{Vendors: []core.RouteVendor{{Vendor: "fake-b", VendorModel: "r"}}}}},
+			"many-1": {Capabilities: caps(low, medium, high), Route: []core.Tier{
+				{Vendors: []core.RouteVendor{{Vendor: "fake-a", VendorModel: "m"}, {Vendor: "fake-b", VendorModel: "m", Capabilities: &core.Capabilities{ThinkingLevels: []core.ThinkingLevel{high}}}}},
+				{Vendors: []core.RouteVendor{{Vendor: "fake-a", VendorModel: "m2", Capabilities: noLevels}, {Vendor: "fake-c", VendorModel: "m", Capabilities: noLevels}}}}},
+			"off-1": {Capabilities: caps(none, low), Route: tiers(entry("fake-a"))},
+		},
+		Families: map[string]core.FamilySpec{
+			"empty":    {CatalogFamily: "acme/empty", Current: "missing-1"},
+			"budget-1": {CatalogFamily: "acme/budget", Current: "reason-1"},
+		},
+	}
+	got := map[string]thinking.Mismatch{}
+	for _, m := range thinking.Mismatches(reg) {
+		got[m.Subject()] = m
+	}
+	want := map[string]string{
+		"operation support.budget": "operation support.budget asks for thinking max, but model budget-1 has only low and high: it is sent low",
+		"operation support.reason": "operation support.reason asks for thinking max, but model reason-1 has only low, medium and high: it is sent low at fake-a and high at fake-b",
+		"operation support.many": "operation support.many asks for thinking minimal, but model many-1 has only low, medium and high: " +
+			"it is sent low at fake-a, high at fake-b and no level at fake-c",
+		"operation support.none": "operation support.none asks for thinking none, but model many-1 has only low, medium and high: " +
+			"it is sent low at fake-a, high at fake-b and no level at fake-c",
+		"operation support.both": "operation support.both asks for thinking minimal, but model budget-1 has only low and high: it is sent low",
+	}
+	if len(got) != len(want) {
+		t.Errorf("got %d mismatches, want %d: %v", len(got), len(want), slices.Sorted(maps.Keys(got)))
+	}
+	for subject, w := range want {
+		if m := got[subject]; m.Warning() != w {
+			t.Errorf("%s:\n got %q\nwant %q", subject, m.Warning(), w)
+		}
+	}
+	if m := got["operation support.budget"]; m.MaxTokens != 1000 || m.Nearest != high || len(m.Sent) != 1 || m.Sent[0].Level != low {
+		t.Errorf("support.budget: %+v", m)
+	}
+	if m := got["operation support.both"]; m.Family != "" || m.Resolved != "budget-1" {
+		t.Errorf("a model of the name wins over a family of it: %+v", m)
+	}
+	if m := got["operation support.many"]; len(m.Sent) != 4 || m.Sent[2].Tier != 2 || m.Sent[2].VendorModel != "m2" || m.Sent[2].Level != "" {
+		t.Errorf("support.many sent: %+v", m.Sent)
+	}
+}
+
+// TestFromObjectsKinds pins that FromObjects reads only the project settings object and the kinds the rules read.
+func TestFromObjectsKinds(t *testing.T) {
+	r := thinking.FromObjects([]core.Object{
+		{Kind: core.KindSettings, Name: "other", Spec: json.RawMessage(`{"defaults":{"model":"large-1"}}`)},
+		{Kind: core.KindVendor, Name: "fake-a", Spec: json.RawMessage(`{"adapter":"openai","base_url":"http://127.0.0.1:1"}`)},
+		{Kind: core.KindFamily, Name: "large", Spec: json.RawMessage(`{"catalog_family":"acme/large","current":"large-1"}`)},
+		{Kind: core.KindOverride, Name: "t0", Spec: json.RawMessage(`{"tenant":"t0","settings":{"model":"large"}}`)},
+	})
+	if r.Defaults.Model != "" {
+		t.Errorf("a settings object other than project is left out: %+v", r.Defaults)
+	}
+	if r.Families["large"].Current != "large-1" || r.Overrides["t0"].Settings.Model != "large" {
+		t.Errorf("%+v", r)
+	}
+	if name, _, family, ok := (thinking.Registry{Models: map[string]core.ModelSpec{"large-1": {}}, Families: r.Families}).ModelOf("large"); !ok || name != "large-1" || family != "large" {
+		t.Errorf("ModelOf(large): %q %q %v", name, family, ok)
 	}
 }
