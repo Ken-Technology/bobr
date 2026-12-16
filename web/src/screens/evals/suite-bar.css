@@ -1,0 +1,30 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* The suite form's Passing, Gate, What it guards and Scoring live traffic sections, each with its bar first. Every rule sits under .se-form, like suite-editor.css. */
+.se-form .ss-short{max-width:calc(50% - 8px)}
+
+/* the gate: one row per rule, its label and hint on the left, its control on the right */
+.se-form .ss-rules{display:flex;flex-direction:column;min-width:0;border-radius:10px;box-shadow:inset 0 0 0 1px var(--line)}
+.se-form .ss-rules > .field{display:grid;grid-template-columns:minmax(0,1fr) 220px;gap:2px 24px;align-items:center;padding:12px 14px;border-top:1px solid var(--line)}
+.se-form .ss-rules > .field:first-child{border-top:0}
+.se-form .ss-rules > .field > :first-child{grid-column:1;grid-row:1}
+.se-form .ss-rules > .field > :nth-child(2){grid-column:2;grid-row:1 / span 2;justify-self:end;max-width:100%}
+.se-form .ss-rules > .field > .numf{width:100%}
+.se-form .ss-rules > .field > .field-hint,.se-form .ss-rules > .field > .field-err{grid-column:1;grid-row:2}
+
+/* live scoring's switch, beside the section's title: the title names it, so its label is for screen readers only */
+.se-form .ss-live{flex:none;align-items:center}
+.se-form .ss-live .swt{margin-top:0}
+.se-form .ss-live .swt-t{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+
+/* a section's bar: its sentences, first in the section */
+.se-form .sb-bar{display:flex;flex-direction:column;gap:4px;padding:10px 12px;border-radius:10px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);font-size:13px;line-height:1.5;color:var(--text-2)}
+.se-form .sb-bar p{margin:0}
+
+@media (max-width:767px){
+  .se-form .ss-short{max-width:none}
+  .se-form .ss-rules > .field{grid-template-columns:minmax(0,1fr);gap:6px}
+  .se-form .ss-rules > .field > :nth-child(2){grid-column:1;grid-row:2;justify-self:stretch}
+  .se-form .ss-rules > .field > .field-hint,.se-form .ss-rules > .field > .field-err{grid-row:3}
+}
