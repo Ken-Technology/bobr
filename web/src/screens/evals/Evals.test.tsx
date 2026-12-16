@@ -2,76 +2,245 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { screen, within } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
+import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
-import { money } from '../../lib/format';
+import { ago, money, NONE, utcStamp } from '../../lib/format';
 import { renderWithApp } from '../../test/render';
-import { calibrationRoute, fixtures, runs } from './fixtures';
+import type { RunVerdict } from './evals';
+import { calibrationRoute, fixtures, listRuns, runs } from './fixtures';
+import { runVerdicts } from './fixtures.verdicts';
+import type { RunListItem } from './runs';
+import { headlineVerdict } from './verdicts';
 
 // at puts routes before the screen's fixtures, so they answer first; the judges' calibrations come last.
 const at = (hash: string, routes: FixtureRoute[] = []) => renderWithApp({ hash, routes: [...routes, ...fixtures, calibrationRoute] });
 const answer = (method: string, path: string | RegExp, body: unknown, status = 200): FixtureRoute => ({ method, path, reply: () => ({ status, body }) });
 
+const RUNS = '/admin/v1/eval/runs';
+const runsTable = () => screen.getByRole('table', { name: 'Runs' });
+const runIds = () => [...document.querySelectorAll('table[aria-label="Runs"] tbody .rl-id')].map((a) => a.textContent);
+const runHeaders = () => within(runsTable()).getAllByRole('columnheader').map((h) => h.textContent ?? '');
+// runRow is a run's row, found by the link its id is.
+const runRow = async (id: string) => (await screen.findByRole('link', { name: id })).closest('tr') as HTMLElement;
+// cell is a row's value under header, without the label a phone card shows.
+function cell(row: HTMLElement, header: string): HTMLElement {
+  const c = row.children[runHeaders().indexOf(header)] as HTMLElement;
+  return (c.querySelector('.dtbl-v') ?? c) as HTMLElement;
+}
+const listCalls = (calls: ApiRequest[]) => calls.filter((c) => c.path === RUNS);
+// verdict is an invented headline verdict.
+const verdict = (result: RunVerdict['result'], over: Partial<RunVerdict> = {}): RunVerdict => ({
+  candidate: 'variant:concise', role: 'candidate', result, against: 'baseline', baseline: 'variant:default', measure: 'score',
+  n: 34, score: 0.97, low: 0.847, high: 0.995, min_n: 20, sentence: `variant:concise ${result} against variant:default.`, reasons: [],
+  ...over,
+});
+// paged answers the runs list from list, 50 (or limit) at a time by cursor, as the server pages it.
+function paged(list: RunListItem[]): FixtureRoute {
+  return {
+    method: 'GET',
+    path: RUNS,
+    reply: (req) => {
+      const cursor = req.query.get('cursor');
+      const from = cursor ? list.findIndex((r) => r.id === cursor) + 1 : 0;
+      const limit = Number(req.query.get('limit') || 50);
+      const page = list.slice(from, from + limit);
+      return { body: { runs: page, next_cursor: from + limit < list.length ? page[page.length - 1].id : undefined } };
+    },
+  };
+}
+const many: RunListItem[] = Array.from({ length: 120 }, (_, i) => ({ ...runs['run-q1'], id: `run-${String(i + 1).padStart(3, '0')}` }));
+
 describe('evals list', () => {
-  it('lists recent runs, imported ones marked', async () => {
-    at('#/evals');
-    const card = (await screen.findByText('Recent runs')).closest('.card') as HTMLElement;
-    const link = await within(card).findByRole('link', { name: 'run-imp-1' });
-    expect(link.getAttribute('href')).toBe('#/evals/runs/run-imp-1');
-    const row = link.closest('.ev-rr') as HTMLElement;
-    expect(row.textContent).toContain('imported');
-    expect(row.textContent).toContain('promptfoo');
-    expect(row.textContent).toContain('eval-demo-0001');
-    expect(within(card).getByRole('link', { name: 'run-q3' })).toBeTruthy();
-  });
-
-  it('heads the recent runs with their columns', async () => {
-    at('#/evals');
-    const card = (await screen.findByText('Recent runs')).closest('.card') as HTMLElement;
-    await within(card).findByRole('link', { name: 'run-q2' });
-    const head = card.querySelector('.ev-rr.th') as HTMLElement;
-    expect([...head.children].map((c) => c.textContent)).toEqual(['Run', 'Kind', 'Suite', 'State', 'Score', 'When']);
-    // The header comes first, then a row per run.
-    expect(card.querySelectorAll('.ev-rr')[0]).toBe(head);
-    expect(card.querySelectorAll('.ev-rr:not(.th)')).toHaveLength(7);
-  });
-
-  it("shows a recent run's challenger score, not its baseline's", async () => {
-    at('#/evals');
-    const card = (await screen.findByText('Recent runs')).closest('.card') as HTMLElement;
-    const row = (id: string) => within(card).getByRole('link', { name: id }).closest('.ev-rr') as HTMLElement;
-    await within(card).findByRole('link', { name: 'run-q2' });
-    expect(row('run-q2').querySelector('.ev-rsc')!.textContent).toBe('0.970 variant:concise');
-    expect(row('run-pair-1').querySelector('.ev-rsc')!.textContent).toBe('0.500 model:small-2');
-    // A run without a baseline shows its first candidate.
-    expect(row('run-imp-1').querySelector('.ev-rsc')!.textContent).toBe('0.800 bobr:small-1');
-  });
-
-  it("keeps a failed run's long status in its column, whole in the title", async () => {
-    const reason = 'scorer exact: type exact is not built in this version';
-    const failed = { ...runs['run-q1'], id: 'run-f1', status: 'failed', stop_reason: reason, summary: null };
-    at('#/evals', [answer('GET', '/admin/v1/eval/runs', { runs: [failed] })]);
-    const card = (await screen.findByText('Recent runs')).closest('.card') as HTMLElement;
-    const row = (await within(card).findByRole('link', { name: 'run-f1' })).closest('.ev-rr') as HTMLElement;
-    const cell = row.querySelector('.ev-rst') as HTMLElement;
-    expect(cell.getAttribute('title')).toBe(`failed: ${reason}`);
-    const text = within(cell).getByText(`failed: ${reason}`);
-    expect(text.className).toContain('ev-ell');
-    expect(text.parentElement!.className).toContain('fail');
-  });
-
   it('shows the empty state', async () => {
     at('#/evals', [answer('GET', '/admin/v1/eval/runs', { runs: [] })]);
     expect(await screen.findByText('No runs yet')).toBeTruthy();
     expect(screen.getByText('bobr eval run --suite <name> --candidate variant:default')).toBeTruthy();
   });
 
-  it('says when the runs cannot be read, in the recent runs card', async () => {
-    at('#/evals', [answer('GET', '/admin/v1/eval/runs', { error: { code: 'internal', message: 'boom' } }, 500)]);
-    const card = (await screen.findByText('Recent runs')).closest('.card') as HTMLElement;
-    expect(await within(card).findByText('boom')).toBeTruthy();
-    expect(within(card).getByRole('button', { name: 'Try again' })).toBeTruthy();
+  it('heads the runs with their columns, newest first, 50 asked', async () => {
+    const { calls } = at('#/evals');
+    await runRow('run-q2');
+    expect(runHeaders()).toEqual(['Run', 'Suite', 'Operation', 'Kind', 'Result', 'Cost', 'Started', 'Status']);
+    expect(runIds()).toEqual(['run-q3', 'run-q2', 'run-imp-1', 'run-pair-1', 'run-q1', 'run-smoke-1', 'run-q0']);
+    expect(listCalls(calls)[0].query.get('limit')).toBe('50');
+    expect(screen.queryByRole('button', { name: 'Show older runs' })).toBeNull();
+  });
+
+  it("says each run's suite, operation, kind, cost, start and status", async () => {
+    at('#/evals');
+    const q2 = await runRow('run-q2');
+    expect(within(q2).getByRole('link', { name: 'run-q2' }).getAttribute('href')).toBe('#/evals/runs/run-q2');
+    expect(within(cell(q2, 'Suite')).getByRole('link', { name: 'support-quality' }).getAttribute('href')).toBe('#/evals?suite=support-quality');
+    expect(within(cell(q2, 'Operation')).getByRole('link', { name: 'support.reply' }).getAttribute('href')).toBe('#/operations/support.reply');
+    expect(cell(q2, 'Kind').textContent).toBe('Eval');
+    expect(cell(q2, 'Cost').textContent).toBe(money(0.1364));
+    expect(cell(q2, 'Started').textContent).toBe(ago(runs['run-q2'].created_at));
+    expect(cell(q2, 'Started').querySelector('[title]')!.getAttribute('title')).toBe(`${utcStamp(runs['run-q2'].created_at)} UTC`);
+    expect(cell(q2, 'Status').textContent).toBe('done');
+    expect(cell(await runRow('run-q0'), 'Kind').textContent).toBe('Rescore');
+    expect(cell(await runRow('run-pair-1'), 'Kind').textContent).toBe('Pairwise');
+    const imp = await runRow('run-imp-1');
+    expect(cell(imp, 'Kind').textContent).toBe('Imported from promptfoo');
+    expect(cell(imp, 'Suite').textContent).toBe('eval-demo-0001');
+    expect(cell(imp, 'Operation').textContent).toBe(NONE);
+    // An imported run's 0 means its tool recorded no cost.
+    expect(cell(imp, 'Cost').textContent).toBe(NONE);
+  });
+
+  it("shows each run's result from its verdict, the sentence in the title", async () => {
+    const list = [
+      { ...runs['run-q2'], id: 'run-a', verdict: verdict('passed') },
+      { ...runs['run-q2'], id: 'run-b', verdict: verdict('failed') },
+      { ...runs['run-q2'], id: 'run-c', verdict: verdict('undecided') },
+      { ...runs['run-q2'], id: 'run-d' },
+    ];
+    at('#/evals', [answer('GET', RUNS, { runs: list })]);
+    await runRow('run-d');
+    const words = await Promise.all(['run-a', 'run-b', 'run-c', 'run-d'].map(async (id) => cell(await runRow(id), 'Result').textContent));
+    expect(words).toEqual(['Passed', 'Failed', 'Undecided', NONE]);
+    expect(cell(await runRow('run-a'), 'Result').querySelector('.rl-res')!.getAttribute('title')).toBe(verdict('passed').sentence);
+  });
+
+  it('answers the fixture runs with their operation and headline verdict', () => {
+    const body = listRuns({ method: 'GET', path: RUNS, query: new URLSearchParams(), headers: {} }).body as { runs: RunListItem[] };
+    const q2 = body.runs.find((r) => r.id === 'run-q2')!;
+    expect(q2.operation).toBe('support.reply');
+    expect(q2.verdict).toEqual(headlineVerdict(runVerdicts['run-q2']));
+    expect(body.runs.find((r) => r.id === 'run-imp-1')!.operation).toBeUndefined();
+    const only = listRuns({ method: 'GET', path: RUNS, query: new URLSearchParams('operation=support.classify'), headers: {} }).body as { runs: RunListItem[] };
+    expect(only.runs).toEqual([]);
+  });
+
+  it('narrows the runs to a filter typed in, and keeps it in the address', async () => {
+    const { calls, user } = at('#/evals');
+    await runRow('run-q2');
+    await user.type(screen.getByRole('textbox', { name: 'Filter runs' }), 'suite:support-smoke{Enter}');
+    await waitFor(() => expect(window.location.hash).toBe('#/evals?suite=support-smoke'));
+    await waitFor(() => expect(runIds()).toEqual(['run-smoke-1']));
+    expect(listCalls(calls).at(-1)!.query.get('suite')).toBe('support-smoke');
+    // A reload of the address keeps the filter.
+    cleanup();
+    at(window.location.hash);
+    await waitFor(() => expect(runIds()).toEqual(['run-smoke-1']));
+    expect((screen.getByRole('textbox', { name: 'Filter runs' }) as HTMLInputElement).value).toBe('suite:support-smoke');
+  });
+
+  it('reads the filter from the address and sends it to the list', async () => {
+    const { calls } = at('#/evals?operation=support.reply&kind=rescore');
+    await waitFor(() => expect(runIds()).toEqual(['run-q0']));
+    const q = listCalls(calls)[0].query;
+    expect([q.get('operation'), q.get('kind'), q.get('limit')]).toEqual(['support.reply', 'rescore', '50']);
+  });
+
+  it('refuses a kind it does not know', async () => {
+    const { user } = at('#/evals');
+    await runRow('run-q2');
+    await user.type(screen.getByRole('textbox', { name: 'Filter runs' }), 'kind:weekly{Enter}');
+    expect((await screen.findByRole('alert')).textContent).toContain('"weekly" is not a kind.');
+    expect(window.location.hash).toBe('#/evals');
+  });
+
+  it('goes back to every run with Back, the field emptied', async () => {
+    const { user } = at('#/evals');
+    await runRow('run-q2');
+    await user.type(screen.getByRole('textbox', { name: 'Filter runs' }), 'suite:support-smoke{Enter}');
+    await waitFor(() => expect(runIds()).toEqual(['run-smoke-1']));
+    act(() => history.back());
+    await waitFor(() => expect(window.location.hash).toBe('#/evals'));
+    await waitFor(() => expect(runIds()).toHaveLength(7));
+    expect((screen.getByRole('textbox', { name: 'Filter runs' }) as HTMLInputElement).value).toBe('');
+  });
+
+  it("opens a suite's runs from its name in the list", async () => {
+    const { user } = at('#/evals');
+    await user.click(within(cell(await runRow('run-smoke-1'), 'Suite')).getByRole('link', { name: 'support-smoke' }));
+    await waitFor(() => expect(window.location.hash).toBe('#/evals?suite=support-smoke'));
+    await waitFor(() => expect(runIds()).toEqual(['run-smoke-1']));
+    expect((screen.getByRole('textbox', { name: 'Filter runs' }) as HTMLInputElement).value).toBe('suite:support-smoke');
+  });
+
+  it('asks older runs under the same filter', async () => {
+    const { calls, user } = at('#/evals?status=done&kind=run', [paged(many)]);
+    await runRow('run-050');
+    await user.click(screen.getByRole('button', { name: 'Show older runs' }));
+    await runRow('run-100');
+    const q = listCalls(calls).at(-1)!.query;
+    expect([q.get('status'), q.get('kind'), q.get('cursor'), q.get('limit')]).toEqual(['done', 'run', 'run-050', '50']);
+  });
+
+  it('keeps Verdict drift in the header', async () => {
+    at('#/evals');
+    await runRow('run-q2');
+    const header = screen.getByRole('heading', { name: 'Evals' }).closest('header') as HTMLElement;
+    expect(within(header).getByRole('link', { name: 'Verdict drift' }).getAttribute('href')).toBe('#/drift');
+  });
+
+  it('says when no run matches the filter', async () => {
+    at('#/evals?operation=support.classify');
+    expect(await screen.findByText('No runs match this filter.')).toBeTruthy();
     expect(screen.queryByText('No runs yet')).toBeNull();
+  });
+
+  it('shows older runs 50 at a time, appended', async () => {
+    const { calls, user } = at('#/evals', [paged(many)]);
+    await runRow('run-050');
+    expect(runIds()).toHaveLength(50);
+    await user.click(screen.getByRole('button', { name: 'Show older runs' }));
+    await runRow('run-100');
+    expect(runIds()).toEqual(many.slice(0, 100).map((r) => r.id));
+    await user.click(screen.getByRole('button', { name: 'Show older runs' }));
+    await runRow('run-120');
+    expect(runIds()).toHaveLength(120);
+    expect(screen.queryByRole('button', { name: 'Show older runs' })).toBeNull();
+    expect(listCalls(calls).map((c) => c.query.get('cursor'))).toEqual([null, 'run-050', 'run-100']);
+    expect(listCalls(calls).every((c) => c.query.get('limit') === '50')).toBe(true);
+  });
+
+  it('starts over from the newest runs when the filter changes', async () => {
+    const { calls, user } = at('#/evals', [paged(many)]);
+    await runRow('run-050');
+    await user.click(screen.getByRole('button', { name: 'Show older runs' }));
+    await runRow('run-100');
+    await user.type(screen.getByRole('textbox', { name: 'Filter runs' }), 'status:done{Enter}');
+    await waitFor(() => expect(window.location.hash).toBe('#/evals?status=done'));
+    await waitFor(() => expect(runIds()).toHaveLength(50));
+    const last = listCalls(calls).at(-1)!.query;
+    expect([last.get('status'), last.get('cursor')]).toEqual(['done', null]);
+  });
+
+  it('says when older runs cannot be read, and tries again', async () => {
+    const list = paged(many);
+    let fail = true;
+    const flaky: FixtureRoute = {
+      method: 'GET',
+      path: RUNS,
+      reply: (req, m) => (req.query.get('cursor') && fail ? { status: 500, body: { error: { code: 'internal', message: 'boom' } } } : list.reply(req, m)),
+    };
+    const { user } = at('#/evals', [flaky]);
+    await runRow('run-050');
+    await user.click(screen.getByRole('button', { name: 'Show older runs' }));
+    expect(await screen.findByText('Older runs could not be read.')).toBeTruthy();
+    expect(runIds()).toHaveLength(50);
+    fail = false;
+    await user.click(screen.getByRole('button', { name: 'Show older runs' }));
+    await runRow('run-100');
+    expect(screen.queryByText('Older runs could not be read.')).toBeNull();
+  });
+
+  it("keeps a failed run's long status whole in the title", async () => {
+    const reason = 'scorer exact: type exact is not built in this version';
+    const failed = { ...runs['run-q1'], id: 'run-f1', status: 'failed', stop_reason: reason, summary: null };
+    at('#/evals', [answer('GET', RUNS, { runs: [failed] })]);
+    const status = cell(await runRow('run-f1'), 'Status');
+    expect(status.querySelector('.rl-st')!.getAttribute('title')).toBe(`failed: ${reason}`);
+    expect(within(status).getByText(`failed: ${reason}`).parentElement!.className).toContain('fail');
+  });
+
+  it('says when the runs cannot be read', async () => {
+    at('#/evals', [answer('GET', RUNS, { error: { code: 'internal', message: 'boom' } }, 500)]);
+    expect(await screen.findByText('boom')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
   });
 
   it('lists no suites: they have a tab of their own', async () => {

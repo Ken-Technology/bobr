@@ -2,14 +2,13 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 
 /* The Suites tab (Suites.tsx). Every rule sits under .ev-page, the page's root; the moved parts (the last score,
-   the gate, the trend, the judge chips) keep their rules in evals.css. */
+   the trend, the judge chips) keep their rules in evals.css. */
 .ev-page .su-card{overflow:hidden}
 .ev-page .su-name{display:flex;flex-direction:column;min-width:0}
 .ev-page .su-link{font-weight:500;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ev-page .su-link:hover{text-decoration:underline;text-underline-offset:3px}
 .ev-page .su-op{font-size:12px;font-weight:400}
-.ev-page .su-last{display:flex;flex-direction:column;gap:4px;min-width:0}
-.ev-page .su-sub{font-size:12px}
+.ev-page .su-res{gap:2px}
 .ev-page .su-acts{display:inline-flex;gap:6px;justify-content:flex-end}
 /* A name or a short phrase stays on one line: a mono name breaks at its dashes otherwise. */
 .ev-page .su-nw{white-space:nowrap}

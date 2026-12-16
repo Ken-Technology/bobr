@@ -6,7 +6,8 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { NONE } from '../../lib/format';
 import { renderWithApp } from '../../test/render';
-import { calibrationRoute, fixtures } from './fixtures';
+import type { RunVerdict } from './evals';
+import { calibrationRoute, fixtures, runs } from './fixtures';
 import { checksWords } from './Suites';
 
 // at puts routes before the screen's fixtures, so they answer first; the judges' calibrations come last.
@@ -82,17 +83,37 @@ describe('suites tab', () => {
     expect(link.getAttribute('title')).toBe('support-quality');
   });
 
-  it("shows a suite's last score and interval, linking its run", async () => {
-    at('#/suites');
+  it("shows a suite's last result: its newest done run's verdict, linking the run", async () => {
+    const v: RunVerdict = {
+      candidate: 'variant:concise', role: 'candidate', result: 'failed', against: 'baseline', baseline: 'variant:default',
+      measure: 'score', n: 34, score: 0.912, low: 0.8, high: 0.97, min_n: 20, reasons: [],
+      sentence: 'variant:concise failed: 0.058 below variant:default, more than the 0.02 the gate allows.',
+    };
+    at('#/suites', [answer('GET', '/admin/v1/eval/runs', { runs: [{ ...runs['run-q3'] }, { ...runs['run-q2'], verdict: v }] })]);
     const last = value(await findSuite('support-quality'), 'Last result');
-    // From run-q2, the newest done run, not the running run-q3: its challenger, not the baseline
-    // variant:default the server lists first.
-    expect(await within(last).findByText('variant:concise')).toBeTruthy();
-    expect(within(last).getByText('0.970', { selector: '.ev-lsv b' })).toBeTruthy();
+    expect(await within(last).findByText('Failed')).toBeTruthy();
+    expect(within(last).getByText('0.912', { selector: '.ev-lsv b' })).toBeTruthy();
+    expect(within(last).getByText('[0.800, 0.970]')).toBeTruthy();
+    expect(within(last).getByText('variant:concise')).toBeTruthy();
+    const link = within(last).getByRole('link');
+    expect(link.getAttribute('href')).toBe('#/evals/runs/run-q2');
+    expect(link.getAttribute('title')).toBe(v.sentence);
+  });
+
+  it('shows the score alone for a run listed without a verdict', async () => {
+    at('#/suites', [answer('GET', '/admin/v1/eval/runs', { runs: [runs['run-q2']] })]);
+    const last = value(await findSuite('support-quality'), 'Last result');
+    expect(await within(last).findByText('0.970', { selector: '.ev-lsv b' })).toBeTruthy();
     expect(within(last).getByText('[0.847, 0.995]')).toBeTruthy();
-    expect(within(last).getByRole('link', { name: /variant:concise/ }).getAttribute('href')).toBe('#/evals/runs/run-q2');
-    const smoke = value(await findSuite('support-smoke'), 'Last result');
-    expect(await within(smoke).findByText('1.000', { selector: '.ev-lsv b' })).toBeTruthy();
+    expect(within(last).queryByText(/^(Passed|Failed|Undecided)$/)).toBeNull();
+  });
+
+  it('reads no gate: the verdict is the result', async () => {
+    const { calls } = at('#/suites');
+    const quality = await findSuite('support-quality');
+    await waitFor(() => expect(quality.querySelectorAll('svg.ev-trend circle')).toHaveLength(3));
+    expect(calls.some((c) => c.path.endsWith('/gate'))).toBe(false);
+    expect(screen.queryByText('No gate yet')).toBeNull();
   });
 
   it("reads a suite's runs once for its last result and its trend", async () => {
@@ -134,31 +155,6 @@ describe('suites tab', () => {
     expect(smoke.querySelector('svg')).toBeNull();
   });
 
-  it('shows the last gate answer, its reason a link to the run', async () => {
-    at('#/suites');
-    const quality = await findSuite('support-quality');
-    const pass = await within(quality).findByText('pass');
-    expect(pass.className).toContain('ok');
-    const reason = within(quality).getByRole('link', { name: 'decided on the code checks' });
-    expect(reason.getAttribute('href')).toBe('#/evals/runs/run-q2');
-    expect(reason.getAttribute('title')).toBe('decided on the code checks');
-    expect(await within(await findSuite('support-smoke')).findByText('No gate yet')).toBeTruthy();
-  });
-
-  it('shows a regression gate', async () => {
-    at('#/suites', [answer('GET', '/admin/v1/eval/runs/run-q2/gate', { answer: 'regression', reasons: ['the score dropped'] })]);
-    const regression = await within(await findSuite('support-quality')).findByText('regression');
-    expect(regression.className).toContain('fail');
-  });
-
-  it('shows an undecided gate with its reason', async () => {
-    at('#/suites', [answer('GET', '/admin/v1/eval/runs/run-q2/gate', { answer: 'undecided', reasons: ['too few scored cases'], need_more: 12 })]);
-    const quality = await findSuite('support-quality');
-    const undecided = await within(quality).findByText('undecided');
-    expect(undecided.className).toContain('warn');
-    expect(within(quality).getByText('too few scored cases')).toBeTruthy();
-  });
-
   it('shows the status of each judge the suite names', async () => {
     at('#/suites');
     const chip = async (name: string, judge: string) =>
@@ -187,7 +183,7 @@ describe('suites tab', () => {
     };
     at('#/suites', [failing]);
     const smoke = await findSuite('support-smoke');
-    expect(await within(value(await findSuite('support-quality'), 'Last result')).findByText('0.970', { selector: '.ev-lsv b' })).toBeTruthy();
+    expect(await within(value(await findSuite('support-quality'), 'Last result')).findByText('1.000', { selector: '.ev-lsv b' })).toBeTruthy();
     expect(names()).toHaveLength(3);
     await waitFor(() => expect(within(value(smoke, 'Last result')).getByTitle('Could not be read').textContent).toBe(NONE));
     expect(within(value(smoke, 'Trend')).getByTitle('Could not be read')).toBeTruthy();

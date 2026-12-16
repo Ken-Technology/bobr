@@ -7,7 +7,7 @@
 // what it tested. A part imports only from fixtures.data.ts (and types from ./evals).
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
-import type { EvalRunDetail, ResultList, RunDiff, RunList } from './evals';
+import type { EvalRun, EvalRunDetail, ResultList, RunDiff, RunList } from './evals';
 import { actionFixtures } from './fixtures.actions';
 import { caseFixtures } from './fixtures.cases';
 import { checkFixtures } from './fixtures.checks';
@@ -15,18 +15,29 @@ import { calibrations, diffs, explains, gates, notFound, results, RUN_ORDER, run
 import { suiteFixtures } from './fixtures.suites';
 import { runTested } from './fixtures.tested';
 import { runVerdicts } from './fixtures.verdicts';
+import type { RunListItem } from './runs';
+import { headlineVerdict } from './verdicts';
 
 export * from './fixtures.data';
 
-// listRuns answers GET /admin/v1/eval/runs: newest first, filtered by suite, kind and status,
-// paged by cursor (the runs older than the cursor's run) and limit.
+// listItem is a run as the list answers it: the operation its suite tests and its headline verdict (none on a
+// calibration run), as GET /admin/v1/eval/runs does.
+function listItem(r: EvalRun): RunListItem {
+  const operation = r.specs?.suite?.operation || undefined;
+  const verdict = r.kind === 'calibration' ? undefined : headlineVerdict(runVerdicts[r.id]);
+  return { ...r, ...(operation && { operation }), ...(verdict && { verdict }) };
+}
+
+// listRuns answers GET /admin/v1/eval/runs: newest first, each run as a list item, filtered by suite, operation,
+// kind and status, paged by cursor (the runs older than the cursor's run) and limit.
 export function listRuns(req: ApiRequest): { status?: number; body?: unknown } {
   const q = req.query;
   let ids = RUN_ORDER;
   const cursor = q.get('cursor');
   if (cursor) ids = ids.slice(ids.indexOf(cursor) + 1);
-  const list = ids.map((id) => runs[id]).filter((r) =>
-    (!q.get('suite') || r.suite === q.get('suite')) && (!q.get('kind') || r.kind === q.get('kind')) && (!q.get('status') || r.status === q.get('status')));
+  const list = ids.map((id) => listItem(runs[id])).filter((r) =>
+    (!q.get('suite') || r.suite === q.get('suite')) && (!q.get('operation') || r.operation === q.get('operation')) &&
+    (!q.get('kind') || r.kind === q.get('kind')) && (!q.get('status') || r.status === q.get('status')));
   const limit = Number(q.get('limit') || 50);
   const page = list.slice(0, limit);
   const body: RunList = { runs: page, next_cursor: list.length > limit ? page[page.length - 1].id : undefined };
