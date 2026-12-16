@@ -6938,6 +6938,30 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
 
+  /admin/v1/upstream/vendors:
+    get:
+      operationId: listUpstreamVendors
+      tags: [admin]
+      summary: Each vendor with the last upstream change bobr saw at it
+      description: |
+        Needs the `read` role. Every vendor of the project, by name, with the newest inbox item bobr stored
+        about it of the kinds a rule governs (`price_change`, `new_version`, `new_model`, `limits_change`), in
+        any state: when bobr saw it (`last_change_at`, the item's `created_at`), its kind, its state and its
+        sentence. A vendor with no such item has `vendor` alone. Items of other kinds, such as a retirement,
+        are left out. The route writes nothing.
+      x-bobr-role: read
+      responses:
+        "200":
+          description: The vendors.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UpstreamVendorList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
   /admin/v1/catalog/families/{lab}/{line}:
     parameters:
       - $ref: "#/components/parameters/CatalogLab"
@@ -23240,6 +23264,40 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/UpstreamKindStats"
+    UpstreamVendorList:
+      type: object
+      required: [vendors]
+      properties:
+        vendors:
+          type: array
+          description: Every vendor of the project, by name.
+          items:
+            $ref: "#/components/schemas/UpstreamVendorSeen"
+    UpstreamVendorSeen:
+      type: object
+      description: |
+        A vendor and the newest upstream change bobr stored about it. The four `last_change_*` keys are absent
+        together when bobr stored none.
+      required: [vendor]
+      properties:
+        vendor:
+          type: string
+        last_change_at:
+          type: string
+          format: date-time
+          description: When bobr saw the change, the item's `created_at`.
+        last_change_kind:
+          type: string
+          enum:
+            - price_change
+            - new_version
+            - new_model
+            - limits_change
+        last_change_state:
+          $ref: "#/components/schemas/InboxState"
+        last_change_title:
+          type: string
+          description: The item's sentence, as the inbox shows it.
     ReviewList:
       type: object
       required: [items]

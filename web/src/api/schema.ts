@@ -3399,6 +3399,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/upstream/vendors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Each vendor with the last upstream change bobr saw at it
+         * @description Needs the `read` role. Every vendor of the project, by name, with the newest inbox item bobr stored
+         *     about it of the kinds a rule governs (`price_change`, `new_version`, `new_model`, `limits_change`), in
+         *     any state: when bobr saw it (`last_change_at`, the item's `created_at`), its kind, its state and its
+         *     sentence. A vendor with no such item has `vendor` alone. Items of other kinds, such as a retirement,
+         *     are left out. The route writes nothing.
+         */
+        get: operations["listUpstreamVendors"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/catalog/families/{lab}/{line}": {
         parameters: {
             query?: never;
@@ -12339,6 +12363,27 @@ export interface components {
             /** @description The window, in days back from now. */
             days: number;
             kinds: components["schemas"]["UpstreamKindStats"][];
+        };
+        UpstreamVendorList: {
+            /** @description Every vendor of the project, by name. */
+            vendors: components["schemas"]["UpstreamVendorSeen"][];
+        };
+        /**
+         * @description A vendor and the newest upstream change bobr stored about it. The four `last_change_*` keys are absent
+         *     together when bobr stored none.
+         */
+        UpstreamVendorSeen: {
+            vendor: string;
+            /**
+             * Format: date-time
+             * @description When bobr saw the change, the item's `created_at`.
+             */
+            last_change_at?: string;
+            /** @enum {string} */
+            last_change_kind?: "price_change" | "new_version" | "new_model" | "limits_change";
+            last_change_state?: components["schemas"]["InboxState"];
+            /** @description The item's sentence, as the inbox shows it. */
+            last_change_title?: string;
         };
         ReviewList: {
             items: components["schemas"]["ReviewItem"][];
@@ -23525,6 +23570,28 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UpstreamStats"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    listUpstreamVendors: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The vendors. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpstreamVendorList"];
                 };
             };
             401: components["responses"]["Unauthorized"];
