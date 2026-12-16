@@ -4049,9 +4049,9 @@ export interface paths {
          *     model's capabilities in one write; another field, or a value that does not parse, answers `invalid` and writes
          *     nothing. `release_source` runs a held catalog source once without its guards and accepts every open guard item
          *     of it, as accepting one in the review queue does; it needs the admin role in the catalog admin project (else
-         *     `forbidden`), writes no registry change (the item then offers no `undo`), and answers `conflict` when the
-         *     source is running or its run does not end `ok` or `not_modified`. `undo` reverts what an `applied` or
-         *     `auto_applied` item changed, newest change first, and refuses
+         *     `forbidden`; an item in any other project does not offer it), writes no registry change (the item then offers
+         *     no `undo`), and answers `conflict` when the source is running or its run does not end `ok` or `not_modified`.
+         *     `undo` reverts what an `applied` or `auto_applied` item changed, newest change first, and refuses
          *     (`conflict`) when something changed the object after the item's last change to it and was not put back,
          *     naming the newer change; every other item that holds a change it reverts reads `undone` too; an undone
          *     item never opens again. A `family_move` item undoes through the family's revert. An action the item does not
