@@ -6,7 +6,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import { setTransport } from '../api/client';
 import type { RouteVendor, Tier } from '../api/types';
 import { fixtureTransport } from '../fixtures/transport';
-import { RouteLanes, RouteView, routeSentence } from './RouteView';
+import { RouteLanes, RouteView, routeSentence, takenOrder } from './RouteView';
 
 const A: RouteVendor = { vendor: 'fake-a', vendor_model: 'a-large' };
 const B: RouteVendor = { vendor: 'fake-b', vendor_model: 'b-large' };
@@ -319,5 +319,15 @@ describe('RouteView says when bobr stops sending to a vendor', () => {
     const route = screen.getByRole('group', { name: 'Route of large-1' });
     expect(route.children).toHaveLength(1);
     expect(route.querySelector('.rv-rules')).toBeNull();
+  });
+});
+
+describe('takenOrder', () => {
+  it("is nothing when a call's tries fit the route, else the vendors it went to by tier, less those the route lost", () => {
+    expect(takenOrder(LARGE, 'sync', [{ vendor: 'fake-a', tier: 0 }, { vendor: 'fake-c', tier: 1 }])).toBeUndefined();
+    expect(takenOrder(LARGE, 'sync', [{ vendor: '' }, { vendor: 'fake-b', tier: 0 }])).toBeUndefined();
+    expect(takenOrder(LARGE, 'sync', [{ vendor: 'fake-a', tier: 1 }, { vendor: 'fake-c', tier: 0 }])).toEqual(['fake-c', 'fake-a']);
+    expect(takenOrder(LARGE, 'sync', [{ vendor: 'fake-d', tier: 0 }, { vendor: 'fake-a', tier: 1 }])).toEqual(['fake-a']);
+    expect(takenOrder(LARGE, 'sync', [{ vendor: 'fake-d', tier: 0 }])).toBeUndefined();
   });
 });

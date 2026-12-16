@@ -39,6 +39,19 @@ function laneRoute(route: Tier[], lane: Lane, vendors?: string[]): { tiers: Tier
   return { tiers };
 }
 
+// takenOrder is the vendors a call went to, by tier, when its tries do not fit route on lane as it is now: a try at
+// tier i whose vendor is not in the route's tier i was sent there by a vendor order, which makes the route one vendor
+// per tier (EffectiveRoute in internal/core/registry.go), or the route has changed since. It leaves out a vendor the
+// route no longer has, which RouteView lists under the route. undefined when every try with a vendor and a tier fits.
+export function takenOrder(route: Tier[], lane: 'sync' | 'flex' | 'batch', tries: { vendor: string; tier?: number }[]): string[] | undefined {
+  const { tiers } = laneRoute(route, lane);
+  const placed = tries.filter((t) => t.vendor && typeof t.tier === 'number').sort((a, b) => a.tier! - b.tier!);
+  if (placed.every((t) => tiers[t.tier!]?.vendors.some((v) => v.vendor === t.vendor))) return undefined;
+  const known = new Set(tiers.flatMap((t) => t.vendors.map((v) => v.vendor)));
+  const order = [...new Set(placed.map((t) => t.vendor))].filter((v) => known.has(v));
+  return order.length ? order : undefined;
+}
+
 // routeLanes are the lanes a route has entries on, sync first.
 export function routeLanes(route: Tier[]): Lane[] {
   return (['sync', 'flex', 'batch'] as const).filter((l) => l === 'sync' || route.some((t) => (t.vendors ?? []).some((v) => laneOf(v) === l)));
