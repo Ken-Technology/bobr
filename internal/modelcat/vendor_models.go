@@ -34,11 +34,12 @@ type VendorListedModel struct {
 	ContextWindow int         `json:"context_window"` // the offer's; 0 when unknown
 }
 
-// VendorListedModelList is every id a vendor lists or listed, by id.
+// VendorListedModelList is every id a vendor lists or listed, by id, and why bobr does not list it when it does not.
 type VendorListedModelList struct {
-	Vendor   string              `json:"vendor"`
-	ListedAt *time.Time          `json:"listed_at"` // the newest time a list held one of its ids; nil when never listed
-	Models   []VendorListedModel `json:"models"`
+	Vendor    string              `json:"vendor"`
+	ListedAt  *time.Time          `json:"listed_at"` // the newest time a list held one of its ids; nil when never listed
+	Models    []VendorListedModel `json:"models"`
+	NotListed string              `json:"not_listed,omitempty"` // why bobr does not list the vendor (NotListedReason); "" when it does
 }
 
 // VendorListedModels lists every id vendor lists or listed, by id, each with the first status that holds: gone;
@@ -71,7 +72,7 @@ func (s *Service) VendorListedModels(ctx context.Context, project, vendor string
 	}
 	now := s.clock.Now().UTC()
 	today := now.Format(time.DateOnly)
-	out := VendorListedModelList{Vendor: vendor, Models: []VendorListedModel{}}
+	out := VendorListedModelList{Vendor: vendor, Models: []VendorListedModel{}, NotListed: NotListedReason(vs)}
 	for _, l := range listings {
 		if out.ListedAt == nil || l.LastSeen.After(*out.ListedAt) {
 			at := l.LastSeen

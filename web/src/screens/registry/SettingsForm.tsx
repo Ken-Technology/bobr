@@ -484,7 +484,7 @@ export function SettingsForm({
               thinking={think} vendors={order} mustFix={refused} onChange={(t) => write({ thinking: t as ThinkingLevel | undefined })} />
           ), {
             notes: note(noThinking && (thinkingOff
-              ? `${run.model} has no thinking control, so bobr sends it no thinking level. Pick a model that lists thinking levels to set one.`
+              ? `bobr sends ${run.model} no thinking level. Pick a model that lists thinking levels to set one.`
               : thinkingModel === undefined
                 && `${run.model} has no thinking control: calls on it ignore this level. It applies to ${level === 'operation' || level === 'variant'
                   ? 'calls that name a model' : 'operations that pick a model'} with thinking levels.`)),

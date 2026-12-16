@@ -104,6 +104,12 @@ small-1-1017  small-1  in_use  input 1, output 4  128000
 small-1-1214  -        new     -                  -
 ```
 
+A vendor bobr does not list prints why, before any id it listed earlier, and the vendor's page says the same. For fake-b, on the anthropic adapter with no catalog block:
+
+```text
+bobr does not list fake-b: it has no catalog block; add one to list it.
+```
+
 `bobr vendor add-models fake-a --id small-1-1214` adds a model for an id, built from the catalog: one route entry at the vendor, at the catalog's price, else the price the vendor's list gives. `--from small-1` copies that model instead (its types, capabilities and route), sending the new id at this vendor; another vendor of its route stays only when it lists the same id. `--id` repeats, for up to 50 ids, all added or none; `--name` names the model when there is one `--id`. A price copied from `--from` shows as not confirmed until a catalog lists one:
 
 ```text

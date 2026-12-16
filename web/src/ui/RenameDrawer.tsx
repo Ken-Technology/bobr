@@ -93,7 +93,7 @@ export function renameAction<T>(o: { target(t: T): RenameTarget; onRenamed?(to: 
       return (
         <RenameDrawer target={t} onClose={onClose}
           onRenamed={(to, res) => {
-            onApplied(res, `Renamed ${word(t.kind)} ${t.name} to ${to}.`);
+            onApplied(res, `Renamed ${word(t.kind)} ${code(t.name)} to ${code(to)}.`);
             o.onRenamed?.(to);
           }} />
       );
