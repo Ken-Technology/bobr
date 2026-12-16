@@ -142,3 +142,29 @@ func TestFamilyMoveWarnsThinkingLevels(t *testing.T) {
 		t.Fatalf("after a dry run family swift is on %s, want swift-2", got)
 	}
 }
+
+// bobr family move prints, after what it printed before, a warn: line for each setting the move leaves asking for
+// a thinking level the new model lacks. A revert that leaves none prints its one line, as before, and no warn: line.
+func TestFamilyMoveCLIPrintsThinkingWarnings(t *testing.T) {
+	m := startMove(t, "off", nil)
+	setList(m.a, "swift-2", "swift-3")
+	m.vendorsRun(t)
+	m.MustCLI(t, "set", "model", "swift-2", "--patch", `{"capabilities": {"thinking_levels": ["low", "medium", "high", "max"]}}`, "--reason", "r")
+	m.MustCLI(t, "set", "operation", "support.reply", "--spec",
+		`{"group": "support", "type": "chat", "settings": {"model": "swift", "thinking": "max"}}`, "--reason", "r")
+
+	out := m.MustCLI(t, "family", "move", "swift", "--to", "acme/swift-3", "--reason", "r")
+	lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
+	const warn = "warn: thinking_level: operation support.reply asks for thinking max, but family swift (now model swift-3) has only " +
+		"low, medium and high"
+	if !strings.HasPrefix(lines[0], "swift moved from swift-2 to swift-3 (acme/swift-3), move ") ||
+		!strings.HasPrefix(lines[len(lines)-1], warn) || strings.Count(out, "warn:") != 1 {
+		t.Fatalf("move printed %q, want the move line first and one warn line last", out)
+	}
+
+	out = m.MustCLI(t, "family", "revert", "swift", "--reason", "r")
+	if !strings.HasPrefix(out, "swift moved back from swift-3 to swift-2 (move ") || !strings.HasSuffix(out, " reverted).\n") ||
+		strings.Count(out, "\n") != 1 {
+		t.Fatalf("revert printed %q, want one line and no warn line", out)
+	}
+}
