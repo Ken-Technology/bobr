@@ -129,6 +129,13 @@ describe('model page', () => {
     expect(await within(card('Catalog facts')).findByRole('link', { name: 'Open in the catalog' })).toBeTruthy();
   });
 
+  it("says under its route when bobr stops sending to a vendor, with the server's numbers", async () => {
+    const { calls } = await renderSettled({ routes: all, hash: '#/models/large-1' });
+    const rules = await within(card('Route')).findByText('When a vendor keeps failing');
+    expect(rules.nextElementSibling?.textContent).toMatch(/^After 5 failures in a row, .* for 30 s, .* never longer than 1 hour\. .* for 5 minutes\. .* has run 5\.0 s,/);
+    expect(calls.filter((c) => c.path === '/admin/v1/status')).toHaveLength(1);
+  });
+
   it('keeps Used by and calls the changes History', async () => {
     await renderSettled({ routes: all, hash: '#/models/large-1' });
     expect(within(card('Used by')).getByRole('link', { name: 'support.reply' })).toBeTruthy();

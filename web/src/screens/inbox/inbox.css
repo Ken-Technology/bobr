@@ -35,6 +35,9 @@
 .ib .ib-acts{display:flex;gap:6px;justify-content:flex-end;white-space:nowrap}
 .ib .ib-more{display:flex;justify-content:center;margin-top:12px}
 
+/* the Fix levels dialog's rows. The dialog is drawn outside .ib, so its rule sits under its own class. */
+.dlg.ib-fix .ib-fix-rows{display:flex;flex-direction:column;gap:6px;margin:0;padding-left:18px}
+
 @media (max-width:767px){
   .ib .ib-top .seg{overflow-x:auto;max-width:100%}
   .ib .ib-acts{flex-wrap:wrap;justify-content:flex-start}

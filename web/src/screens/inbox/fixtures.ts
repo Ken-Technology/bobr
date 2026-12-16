@@ -329,4 +329,41 @@ export function vendorModelRoutes(now = new Date()): FixtureRoute[] {
   ];
 }
 
-export const fixtures: FixtureRoute[] = [...inboxRoutes(), ...vendorModelRoutes(), ...upstreamModelRoutes()];
+// The settings whose model does not take their thinking level, as GET /admin/v1/thinking/mismatches
+// answers them: support.classify takes the project's low on small-1, which has no thinking control, and
+// agents.plan's max is sent high on large-1.
+export function mismatches(): unknown[] {
+  return [
+    {
+      kind: 'operation', name: 'support.classify', variant: '', level: 'low', level_from: 'project defaults', model: 'small-1',
+      family: '', model_from: 'group support', own_level: false, own_model: false, levels: [], nearest: '',
+      sent: [{ vendor: 'fake-b', vendor_model: 'small-1-b', tier: 1, level: '' }, { vendor: 'fake-a', vendor_model: 'fake-a/small-1', tier: 2, level: '' }],
+      message: 'operation support.classify asks for thinking low, but model small-1 has no thinking control: it is sent none',
+    },
+    {
+      kind: 'operation', name: 'agents.plan', variant: '', level: 'max', level_from: 'operation agents.plan', model: 'large-1',
+      family: '', model_from: 'operation agents.plan', own_level: true, own_model: true, levels: ['low', 'medium', 'high'], nearest: 'high',
+      sent: [{ vendor: 'fake-c', vendor_model: 'c-large-1', tier: 1, level: 'high' }],
+      message: 'operation agents.plan asks for thinking max, but model large-1 has only low, medium and high: it is sent high',
+    },
+  ];
+}
+
+// levelItem is the demo's inbox item for agents.plan, added to the demo only (the tests count the others).
+export function levelItem(now: Date): InboxItem {
+  const at = ago(now, 7);
+  return {
+    id: 'thinking_level:agents.plan:large-1:max', kind: 'thinking_level', group: 'config', state: 'open',
+    title: 'agents.plan asks for thinking level max, which large-1 does not take. Calls are sent high instead.',
+    subject: { kind: 'operation', name: 'agents.plan' }, touches: [{ kind: 'operation', name: 'agents.plan' }, { kind: 'model', name: 'large-1' }],
+    actions: ['fix_levels', 'dismiss'], model: 'large-1', created_at: at, updated_at: at,
+  };
+}
+
+export function levelRoutes(rows: unknown[] = mismatches()): FixtureRoute[] {
+  return [{ method: 'GET', path: '/admin/v1/thinking/mismatches', reply: () => ({ body: { mismatches: rows } }) }];
+}
+
+export const fixtures: FixtureRoute[] = [
+  ...inboxRoutes([...inboxItems(new Date()), levelItem(new Date())]), ...vendorModelRoutes(), ...upstreamModelRoutes(), ...levelRoutes(),
+];
