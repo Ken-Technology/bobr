@@ -210,3 +210,58 @@ func TestCapacityListCircuits(t *testing.T) {
 		t.Errorf("capacity list text lacks the vendor's circuit:\n%s", text)
 	}
 }
+
+// TestCapacityListCircuitsOnTheDefaultGate: the server's own wiring lists its gate's circuits. A 401 from fake-a
+// stops every model of fake-a for 5 minutes, and the capacity answer says so for fake-a and for none other.
+func TestCapacityListCircuitsOnTheDefaultGate(t *testing.T) {
+	srv := servertest.Start(t)
+	fakeA := fakevendor.Start(t)
+	srv.RegisterSlice(t, fakeA, nil)
+	anthPut(t, srv, "model", "small-1", `{"types":["chat"],"price":{"input":1,"output":2},`+
+		`"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"small-1"}]}]}`)
+	fakeA.SetDefault(fakevendor.Reply{Status: 401})
+	before := time.Now()
+	if resp, body := gateChat(t, srv); resp.StatusCode != http.StatusBadGateway {
+		t.Fatalf("call: status %d: %s", resp.StatusCode, body)
+	}
+	list, raw := capacityList(t, srv, "--vendor", "fake-a")
+	if len(list.Circuits) != 1 || list.Circuits[0].Vendor != "fake-a" || list.Circuits[0].Model != "" || list.Circuits[0].Trial ||
+		list.Circuits[0].Until.Before(before.Add(4*time.Minute)) || list.Circuits[0].Until.After(time.Now().Add(5*time.Minute)) {
+		t.Fatalf("--vendor fake-a: %s, want fake-a's own circuit for 5 minutes", raw)
+	}
+	if strings.Contains(raw, `"model": ""`) {
+		t.Errorf("a vendor-wide circuit sends an empty model: %s", raw)
+	}
+	if list, raw := capacityList(t, srv, "--vendor", "fake-b"); len(list.Circuits) != 0 {
+		t.Fatalf("--vendor fake-b: %s, want none", raw)
+	}
+}
+
+// listlessGate is a gate that cannot list its circuits.
+type listlessGate struct{ core.Gate }
+
+// TestCapacityListCircuitsWithoutALister: a gate that cannot list its circuits answers an empty list, never
+// null, and the members and holds as before.
+func TestCapacityListCircuitsWithoutALister(t *testing.T) {
+	clk := &gateClock{now: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
+	srv := servertest.Start(t, func(p *api.Parts) {
+		p.Gate = listlessGate{gate.New(clk, p.Log, gate.Options{})}
+		p.Router = simple.Router{Gate: p.Gate}
+	})
+	fakeA := fakevendor.Start(t)
+	srv.RegisterSlice(t, fakeA, nil)
+	fakeA.SetDefault(fakevendor.Reply{Status: 500})
+	for range 5 {
+		gateChat(t, srv)
+	}
+	if resp, body := gateChat(t, srv); resp.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("sixth call: status %d, want the circuit open: %s", resp.StatusCode, body)
+	}
+	list, raw := capacityList(t, srv)
+	if len(list.Circuits) != 0 || (!strings.Contains(raw, `"circuits": []`) && !strings.Contains(raw, `"circuits":[]`)) {
+		t.Fatalf("capacity list: %s, want circuits []", raw)
+	}
+	if text := srv.MustCLI(t, "capacity", "list"); strings.Contains(text, "stopped") {
+		t.Errorf("capacity list text names a circuit it cannot see:\n%s", text)
+	}
+}

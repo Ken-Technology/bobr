@@ -84,3 +84,63 @@ func TestOpenOrder(t *testing.T) {
 		t.Fatalf("open: %+v, want %+v", got, want)
 	}
 }
+
+// TestOpenFollowsTheTrial: a circuit whose trial is in flight still says Trial, a failed trial lists it again with
+// its new wait, and a rate limit's own wait is the circuit's end from the moment it opens.
+func TestOpenFollowsTheTrial(t *testing.T) {
+	c := newClock()
+	g := newGate(c)
+	start := c.Now()
+	a := target("fake-a")
+	open(t, g, a)
+	c.Add(30 * time.Second)
+	done := allow(t, g, a) // the trial, in flight
+	want := []core.OpenCircuit{{Model: "small-1", Vendor: "fake-a", Until: start.Add(30 * time.Second), Trial: true}}
+	if got := g.Open("demo"); !sameCircuits(got, want) {
+		t.Fatalf("trial in flight: %+v, want %+v", got, want)
+	}
+	c.Add(2 * time.Second)
+	done(core.Usage{}, fail(core.ErrServer))
+	want = []core.OpenCircuit{{Model: "small-1", Vendor: "fake-a", Until: start.Add(62 * time.Second)}}
+	if got := g.Open("demo"); !sameCircuits(got, want) {
+		t.Fatalf("after a failed trial: %+v, want %+v", got, want)
+	}
+
+	b := target("fake-b")
+	if r := try(t, g, b, &core.VendorError{Kind: core.ErrRateLimit, RetryAfter: 10 * time.Second}); r != nil {
+		t.Fatal(r)
+	}
+	want = append(want, core.OpenCircuit{Model: "small-1", Vendor: "fake-b", Until: c.Now().Add(10 * time.Second)})
+	if got := g.Open("demo"); !sameCircuits(got, want) {
+		t.Fatalf("after a 429 with a wait: %+v, want %+v", got, want)
+	}
+}
+
+// TestOpenChangesNothing: listing the circuits only reads them. The trial a cool-down earned is still the next
+// call's after Open, and a vendor circuit CloseVendor ended is no longer listed.
+func TestOpenChangesNothing(t *testing.T) {
+	c := newClock()
+	g := newGate(c)
+	a := target("fake-a")
+	open(t, g, a)
+	if r := try(t, g, target("fake-b"), fail(core.ErrBilling)); r != nil {
+		t.Fatal(r)
+	}
+	c.Add(30 * time.Second)
+	for range 3 {
+		if got := g.Open("demo"); len(got) != 2 || !got[0].Trial {
+			t.Fatalf("open: %+v, want fake-a's trial and fake-b's own", got)
+		}
+	}
+	done := allow(t, g, a) // Open took no trial: this call is it
+	wantRefused(t, try(t, g, a, nil), core.ErrCircuitOpen, time.Second)
+	done(core.Usage{}, nil)
+
+	g.CloseVendor("demo", "fake-b", "")
+	if got := g.Open("demo"); len(got) != 0 {
+		t.Fatalf("after a good trial and CloseVendor: %+v, want none", got)
+	}
+	if got := g.Open("nobody"); got == nil || len(got) != 0 {
+		t.Fatalf("a project with no entries: %#v, want an empty list", got)
+	}
+}
