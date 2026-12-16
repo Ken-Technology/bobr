@@ -23,14 +23,19 @@ const runCaseCursor = "case|"
 // failed on a side or had an error. A case is held out when any of its results is. $5 is whether held-out cases
 // are seen; $6 the show filter; $7 the last case id of the page before ("" for the first); $8 the page size plus
 // one (NULL for every case). $9 reads the code score in place of the score: the mean of the repeats that have one,
-// as the summary's code score is. Every row carries the counts; with an empty page, one row carries them alone.
+// as the summary's code score is. On the code score a grader error is a code check's alone: a judge's is not
+// counted, as the case's answer leaves it out. Every row carries the counts; with an empty page, one row carries
+// them alone.
 const runCaseStatesSQL = `
 WITH items AS (
   SELECT case_id, candidate, max(split) AS split,
          avg(CASE WHEN $9::boolean THEN code_score ELSE score END) FILTER (WHERE status NOT IN ('error', 'skipped') AND
            CASE WHEN $9::boolean THEN code_score IS NOT NULL ELSE state = 'scored' AND score IS NOT NULL END) AS mean,
          bool_or(status = 'error') AS errored,
-         bool_or(state = 'grader_error') AS grader_error,
+         bool_or(CASE WHEN $9::boolean
+           THEN EXISTS (SELECT 1 FROM eval_scores s WHERE s.result_id = eval_results.id AND s.project = eval_results.project
+             AND s.source = 'code' AND s.state = 'grader_error')
+           ELSE state = 'grader_error' END) AS grader_error,
          coalesce(min(status) FILTER (WHERE repeat = 0), min(status)) AS first_status
   FROM eval_results
   WHERE project = $1 AND run_id = $2
