@@ -76,7 +76,7 @@ var InboxStates = []string{InboxOpen, InboxAutoApplied, InboxApplied, InboxDismi
 // follow_price, add_model, apply_limits and undo (POST /admin/v1/inbox/act) and dismiss (POST /admin/v1/inbox/dismiss); the web
 // app carries out review_switch (opens Replace with the new version chosen), open (opens the subject) and
 // fix_levels (opens a dialog that writes, for each setting whose model lacks its thinking level, the nearest level that
-// model takes).
+// model takes, or none for a model with no thinking control).
 const (
 	InboxActApplyPrice   = "apply_price"
 	InboxActFollowPrice  = "follow_price"
