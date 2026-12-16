@@ -75,7 +75,8 @@ var InboxStates = []string{InboxOpen, InboxAutoApplied, InboxApplied, InboxDismi
 // Inbox actions, as an item lists them; the first is the main one. The server carries out apply_price,
 // follow_price, add_model, apply_limits and undo (POST /admin/v1/inbox/act) and dismiss (POST /admin/v1/inbox/dismiss); the web
 // app carries out review_switch (opens Replace with the new version chosen), open (opens the subject) and
-// fix_levels (opens the operations to fix).
+// fix_levels (opens a dialog that writes, for each setting whose model lacks its thinking level, the nearest level that
+// model takes).
 const (
 	InboxActApplyPrice   = "apply_price"
 	InboxActFollowPrice  = "follow_price"

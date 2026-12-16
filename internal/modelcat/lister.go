@@ -61,6 +61,22 @@ func ListsVendor(spec core.VendorSpec) bool {
 	return spec.Adapter == "openai" && (spec.Auth == "" || spec.Auth == core.AuthHeader) && spec.Platform == ""
 }
 
+// NotListedReason says why the vendors source does not list a vendor with this spec, as a phrase for a person; ""
+// when ListsVendor lists it. A vendor refused with an adapter a lister serves and a list that is not off has no
+// catalog block: with one, the lister named like its adapter lists it.
+func NotListedReason(spec core.VendorSpec) string {
+	switch {
+	case ListsVendor(spec):
+		return ""
+	case spec.Catalog != nil && spec.Catalog.List == "off":
+		return "its catalog.list is off"
+	case listers[spec.Adapter] == nil:
+		return "this vendor's adapter cannot list models; set catalog.list to a lister it serves, such as openai, to list it"
+	default:
+		return "it has no catalog block; add one to list it"
+	}
+}
+
 // VendorStateName is the catalog_source_state row of one vendor's own list: vendors:<project>/<vendor>.
 func VendorStateName(project, vendor string) string {
 	return "vendors:" + project + "/" + vendor

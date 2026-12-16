@@ -211,6 +211,9 @@ func TestUpstreamPrint(t *testing.T) {
 		})
 	check("vendor models, never listed", printed([]string{"vendor", "models"}, `{"vendor": "fake-c", "listed_at": null, "models": []}`),
 		[]string{"fake-c has not been listed yet."})
+	check("vendor models, not listed", printed([]string{"vendor", "models"},
+		`{"vendor": "fake-b", "listed_at": null, "models": [], "not_listed": "it has no catalog block; add one to list it"}`),
+		[]string{"bobr does not list fake-b: it has no catalog block; add one to list it."})
 
 	check("vendor add-models", printed([]string{"vendor", "add-models"}, `{"created": [
 		{"name": "small-1-1214", "vendor_model": "small-1-1214", "price_confirmed": false},

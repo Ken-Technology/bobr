@@ -52,6 +52,32 @@ func TestListsVendor(t *testing.T) {
 	}
 }
 
+// NotListedReason says why each vendor ListsVendor refuses is not listed, and nothing for one it lists.
+func TestNotListedReason(t *testing.T) {
+	const noLister = "this vendor's adapter cannot list models; set catalog.list to a lister it serves, such as openai, to list it"
+	const noBlock = "it has no catalog block; add one to list it"
+	for _, c := range []struct {
+		name string
+		spec core.VendorSpec
+		want string
+	}{
+		{"listed", core.VendorSpec{Adapter: "openai"}, ""},
+		{"opted in", core.VendorSpec{Adapter: unlistable, Catalog: &core.VendorCatalog{List: "openai"}}, ""},
+		{"list off", core.VendorSpec{Adapter: "openai", Catalog: &core.VendorCatalog{List: "off"}}, "its catalog.list is off"},
+		{"no lister, a block that sets prices", core.VendorSpec{Adapter: unlistable, Catalog: &core.VendorCatalog{Prices: "manual"}}, noLister},
+		{"no lister, no block", core.VendorSpec{Adapter: unlistable}, noLister},
+		{"anthropic, no block", core.VendorSpec{Adapter: "anthropic"}, noBlock},
+		{"openai on a platform, no block", core.VendorSpec{Adapter: "openai", Platform: "vertex"}, noBlock},
+	} {
+		if got := NotListedReason(c.spec); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+		if listed := ListsVendor(c.spec); listed != (c.want == "") {
+			t.Errorf("%s: ListsVendor %v, but the reason is %q", c.name, listed, c.want)
+		}
+	}
+}
+
 // A vendor on the openai adapter with no catalog block is listed for its ids: they are stored matched to nothing
 // and open no review item. Each vendor a run tried keeps its own state; an unbound one that fails fails no run.
 func TestVendorListsUnbound(t *testing.T) {
@@ -270,8 +296,12 @@ func TestVendorListsSkipVendorsNoListerServes(t *testing.T) {
 		t.Fatalf("VendorStates %+v %v, want only fake-a", got, err)
 	}
 	list, err := e.s.VendorListedModels(ctx, "demo", "fake-b")
-	if err != nil || list.Vendor != "fake-b" || list.ListedAt != nil || len(list.Models) != 0 {
-		t.Errorf("fake-b's listed models %+v %v, want none and never listed", list, err)
+	if err != nil || list.Vendor != "fake-b" || list.ListedAt != nil || len(list.Models) != 0 ||
+		list.NotListed != "this vendor's adapter cannot list models; set catalog.list to a lister it serves, such as openai, to list it" {
+		t.Errorf("fake-b's listed models %+v %v, want none, never listed, and why", list, err)
+	}
+	if list, err := e.s.VendorListedModels(ctx, "demo", "fake-a"); err != nil || list.ListedAt == nil || list.NotListed != "" {
+		t.Errorf("fake-a's listed models %+v %v, want listed and no reason", list, err)
 	}
 }
 
