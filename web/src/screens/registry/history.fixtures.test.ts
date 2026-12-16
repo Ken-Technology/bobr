@@ -86,3 +86,17 @@ describe('POST /admin/v1/change-sets/{id}/revert (fixture)', () => {
     await expect(undo(99999, { dryRun: true })).rejects.toMatchObject({ status: 404, message: 'change set 99999 does not exist' });
   });
 });
+
+describe('GET /admin/v1/changes for one object (fixture), as before', () => {
+  it("answers that object's changes only, newest first, with no change_sets key, a set's change included", async () => {
+    const id = (await move(['search.embed', 'search.rerank'], 'support')).change_set!.id;
+    const one = await list({ kind: 'operation', name: 'search.rerank', limit: 50 });
+    expect(Object.keys(one).sort()).toEqual(['changes', 'next_cursor']);
+    expect(one.changes.every((c) => c.kind === 'operation' && c.name === 'search.rerank')).toBe(true);
+    expect(one.changes[0].change_set).toBe(id);
+    expect(one.changes.map((c) => c.version)).toEqual([...one.changes.map((c) => c.version)].sort((a, b) => b - a));
+    const page = await list({ kind: 'operation', name: 'search.rerank', limit: 2 });
+    expect(page.changes).toEqual(one.changes.slice(0, 2));
+    expect(page.next_cursor).toBe(one.changes.length > 2 ? '2' : '');
+  });
+});

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { Change, ChangeSet } from '../../api/types';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { renderSettled } from '../../test/render';
@@ -139,6 +139,14 @@ function pageOf(first: object, next?: object): FixtureRoute {
 }
 
 describe('Settings > History: the rest of what it says', () => {
+  it('names the set an undo undoes, as a link to it', async () => {
+    const UNDO: ChangeSet = { ...MOVE, id: 15, title: 'Undo: Move 2 operations to search', note: '', revert_of: 12 };
+    const undone = change(302, 'operation', 'agents.plan', { group: 'search' }, { group: 'agents' }, { change_set: 15, revert_of: 202 });
+    await renderSettled({ routes: [pageOf({ changes: [undone], next_cursor: '', change_sets: [UNDO] })], hash: '#/history' });
+    const link = within(entry('Undo: Move 2 operations to search')).getByRole('link', { name: 'Undoes change set 12' });
+    expect(link.getAttribute('href')).toBe('#/history?set=12');
+  });
+
   it('offers no Undo for a set of key changes, which the server never undoes', async () => {
     const KEYS: ChangeSet = { ...MOVE, id: 16, title: 'Revoke 2 keys', note: '' };
     const revoked = change(310, 'key', 'ci-bot', {}, null, { change_set: 16 });
@@ -147,5 +155,35 @@ describe('Settings > History: the rest of what it says', () => {
     expect(within(entry('Revoke 2 keys')).getByRole('button', { name: 'Show changes' })).toBeTruthy();
     expect(within(entry('Move 2 operations to search')).getByRole('button', { name: 'Undo' })).toBeTruthy();
     expect(calls.some((c) => c.path.includes('/revert'))).toBe(false);
+  });
+
+  it('loads the next page with the cursor and adds it under the first', async () => {
+    const older = change(90, 'model', 'large-1', { price: { input: 1 } }, { price: { input: 2 } }, { reason: 'older price' });
+    const { calls, user } = await renderSettled({ routes: [pageOf({ ...PAGE, next_cursor: '150' }, { changes: [older], next_cursor: '', change_sets: [] })], hash: '#/history' });
+    expect(screen.queryByText('older price')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Load more' }));
+    expect(await screen.findByText('older price')).toBeTruthy();
+    expect(screen.getByText('new price')).toBeTruthy();
+    const more = calls.filter((c) => c.path === '/admin/v1/changes').at(-1)!;
+    expect(more.query.get('cursor')).toBe('150');
+    expect(more.query.get('collapse')).toBe('sets');
+    expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
+  });
+
+  it('says when there is nothing to list', async () => {
+    await renderSettled({ routes: [pageOf({ changes: [], next_cursor: '', change_sets: [] })], hash: '#/history' });
+    expect(screen.getByText('No changes yet.')).toBeTruthy();
+  });
+
+  it('says when bobr changed nothing by itself, on the whole list or on the page read', async () => {
+    const people = { changes: [PAGE.changes[2]], next_cursor: '', change_sets: [] };
+    await renderSettled({ routes: [pageOf(people)], hash: '#/history?actor=upstream' });
+    expect(screen.getByText('bobr has changed nothing on its own yet.')).toBeTruthy();
+    cleanup();
+    // A full page of people's changes, with more after it.
+    const full = Array.from({ length: 50 }, (_, i) => change(400 - i, 'model', 'small-1', { price: { input: i } }, { price: { input: i + 1 } }, { actor: 'bo@example.com' }));
+    await renderSettled({ routes: [pageOf({ changes: full, next_cursor: '351', change_sets: [] })], hash: '#/history?actor=upstream' });
+    expect(screen.getByText('bobr made none of the newest 50 changes.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Load more' })).toBeTruthy();
   });
 });

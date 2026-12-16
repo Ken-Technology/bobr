@@ -41,6 +41,20 @@ describe("an object's Changes card and its change set", () => {
     expect(await screen.findByText(/^Reverted change/)).toBeTruthy();
   });
 
+  it("reads one object's own changes as before, never collapsed, and an untitled card has no All changes link", async () => {
+    const { calls } = await renderSettled({ routes: demo, hash: '#/operations/support.classify/changes' });
+    await screen.findAllByRole('button', { name: 'Revert' });
+    const own = calls.filter((c) => c.path === '/admin/v1/changes' && c.query.get('name') === 'support.classify');
+    expect(own.length).toBeGreaterThan(0);
+    for (const c of own) {
+      expect(c.query.get('kind')).toBe('operation');
+      expect(c.query.get('collapse')).toBeNull();
+      expect(c.query.get('change_set')).toBeNull();
+    }
+    expect(calls.some((c) => c.path === '/admin/v1/changes' && c.query.get('collapse') !== null)).toBe(false);
+    expect(screen.queryByRole('link', { name: 'All changes' })).toBeNull();
+  });
+
   it("links a titled Changes card to all changes", async () => {
     await renderSettled({ routes: demo, hash: '#/models/small-1' });
     expect((await screen.findByRole('link', { name: 'All changes' })).getAttribute('href')).toBe('#/history');
