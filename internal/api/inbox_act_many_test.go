@@ -204,3 +204,39 @@ func TestInboxActManyWaitsForTheLock(t *testing.T) {
 		t.Fatal("the refused write moved the price item")
 	}
 }
+
+// A change key applies for the person it names: the set, each change and each item say who and for whom. With no
+// note, each change says what its action did and the set has no note. A single act afterwards writes at once, in no
+// set, as it did before act-many.
+func TestInboxActManyByChangeKey(t *testing.T) {
+	srv := actManyEnv(t)
+	changer, _ := rolesNewKey(t, srv, "inbox-changer", core.RoleChange)
+
+	// A change key names whom the change is for, as on act.
+	resp, body := actMany(t, srv, "", []string{manyPrice + "=apply_price"}, "Authorization", "Bearer "+changer)
+	wantError(t, resp, body, http.StatusBadRequest, "invalid", core.HeaderOnBehalf+
+		" is required for a change key: name the person or issue the change is for")
+
+	a := actManyOK(t, srv, "", []string{manyPrice + "=apply_price", manyVersion + "=add_model"}, rolesAs(changer)...)
+	if a.ChangeSet == nil || a.ChangeSet.OnBehalfOf != "OPS-1" || a.ChangeSet.Actor != "inbox-changer" || a.ChangeSet.Note != "" ||
+		len(a.Changes) != 2 || len(a.Items) != 2 {
+		t.Fatalf("set: %+v", a)
+	}
+	reasons := []string{"apply the new fake-a price to small-1 (from the inbox)", "add small-1-1214 from fake-a (from the inbox)"}
+	for i, c := range a.Changes {
+		if c.OnBehalfOf != "OPS-1" || c.Actor != "inbox-changer" || c.Reason != reasons[i] || c.ChangeSet == nil || *c.ChangeSet != a.ChangeSet.ID {
+			t.Errorf("change %d: %+v", i, c)
+		}
+		if a.Items[i].ResolvedBy != "inbox-changer" {
+			t.Errorf("item %d resolved by %q", i, a.Items[i].ResolvedBy)
+		}
+	}
+
+	u := actOK(t, srv, "", manyLimits, "apply_limits")
+	if len(u.Changes) != 1 || u.Changes[0].ID == 0 || u.Changes[0].ChangeSet != nil || u.Item.State != core.InboxApplied {
+		t.Fatalf("act: %+v", u)
+	}
+	if _, spec := modelObject(t, srv, "small-1"); spec.Capabilities.MaxOutputTokens != 64000 || entryPrice(t, spec, "fake-a") == nil {
+		t.Fatalf("small-1 after both: %+v", spec)
+	}
+}
