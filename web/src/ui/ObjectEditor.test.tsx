@@ -1573,6 +1573,83 @@ describe('ObjectEditor: what the acceptance run found', () => {
   });
 });
 
+describe('ObjectEditor: Copy as JSON and the note, at their edges', () => {
+  it('copies a new object\'s draft as JSON, since nothing is stored yet', async () => {
+    const { user } = await setup({ props: { object: undefined, initial: { limit: 50, window: 'day' } } });
+    await setLimit(user, '60');
+    await user.click(within(footer()).getByRole('button', { name: 'More' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Copy as JSON' }));
+    expect(await navigator.clipboard.readText()).toBe(JSON.stringify({ limit: 60, window: 'day' }, null, 2));
+    expect((await within(footer()).findByRole('status')).textContent).toBe('Copied the budget as JSON.');
+  });
+
+  it('copies the latest stored version after Load the latest version, not the one the drawer opened at', async () => {
+    const latest = { ...STORED, version: 4, spec: { ...(STORED.spec as object), window: 'day' } as unknown as ApiObject['spec'] };
+    let first = true;
+    const { user } = await setup({
+      put: (req, m) => {
+        if (first) {
+          first = false;
+          return conflict('budget support-cap is at version 4, not 3');
+        }
+        return echo(req, m);
+      },
+      get: () => ({ body: latest }),
+    });
+    await setLimit(user, '150');
+    await review(user);
+    await user.click(await within(footer()).findByRole('button', { name: 'Load the latest version' }));
+    await screen.findByText(/Loaded version 4/);
+    await user.click(within(footer()).getByRole('button', { name: 'More' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Copy as JSON' }));
+    expect(await navigator.clipboard.readText()).toBe(JSON.stringify(latest.spec, null, 2));
+  });
+
+  it('keeps Copy as JSON, read only, for a role that cannot edit the kind', async () => {
+    const { user } = await setup({ me: { ...ADMIN, role: 'read' }, props: { onDeleted: () => undefined } });
+    await user.click(within(footer()).getByRole('button', { name: 'More' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Copy as JSON' }));
+    expect(await navigator.clipboard.readText()).toBe(JSON.stringify(STORED.spec, null, 2));
+    expect(within(footer()).getByRole('button', { name: 'Close' })).toBeTruthy();
+  });
+
+  it('takes a note of only spaces as no note on a save', async () => {
+    const { user, calls, onSaved } = await setup();
+    await setLimit(user, '150');
+    await review(user);
+    await user.type(await screen.findByLabelText('Note (optional)'), '   ');
+    await user.click(screen.getByRole('button', { name: 'Save budget' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    expect(puts(calls).map((c) => c.headers['X-Bobr-Reason'])).toEqual([undefined, undefined]);
+  });
+
+  it('takes a note of only spaces as no note on a delete', async () => {
+    const onDeleted = vi.fn();
+    const { user, calls } = await setup({ props: { onDeleted } });
+    const dialog = await openDelete(user);
+    await user.type(within(dialog).getByLabelText('Note (optional)'), '   ');
+    await user.click(within(dialog).getByRole('button', { name: 'Delete budget' }));
+    await waitFor(() => expect(onDeleted).toHaveBeenCalledTimes(1));
+    expect(calls.filter((c) => c.method === 'DELETE').map((c) => c.headers['X-Bobr-Reason'])).toEqual([undefined]);
+  });
+
+  it('sends what a change key typed in On behalf of on its dry run, not the stand-in', async () => {
+    const { user, calls } = await setup({
+      me: { project: 'demo', name: 'ci-bot', kind: 'key', role: 'change' },
+      props: { kind: 'group', noun: 'group' },
+    });
+    await setLimit(user, '150');
+    await review(user);
+    await user.type(await screen.findByLabelText('On behalf of'), 'OPS-7');
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    await setLimit(user, '160');
+    await review(user);
+    await screen.findByRole('button', { name: 'Save group' });
+    expect(puts(calls).map((c) => c.headers['X-Bobr-On-Behalf-Of'])).toEqual(['Checked from the app', 'OPS-7']);
+    expect(puts(calls).map((c) => c.headers['X-Bobr-Reason'])).toEqual([undefined, undefined]);
+  });
+});
+
 describe('object-editor.css', () => {
   it('clips the drawer box and the editor\'s body, so only the form scrolls, whatever asks to scroll them', async () => {
     // Vitest hands a test every stylesheet as an empty string, so this one is read from disk. The app's types
