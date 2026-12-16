@@ -91,6 +91,10 @@ describe('Rename from an object page', () => {
     await waitFor(() => expect(location.hash).toBe('#/models/included-1'));
     expect(await screen.findByRole('heading', { level: 1, name: 'included-1' })).toBeTruthy();
     expect(screen.queryByText(/No model named/)).toBeNull();
+    // The first rename now names the model it renamed from: reverting it writes its spec back, renaming nothing.
+    const first = (await screen.findByText((_, el) => el?.className === 'what' && el.textContent === 'Renamed from included-1.')).closest('.chg') as HTMLElement;
+    await user.click(within(first).getByRole('button', { name: 'Revert' }));
+    expect(first.textContent).not.toContain('back to');
   });
 
   it('puts Rename before Edit on an operation page', async () => {

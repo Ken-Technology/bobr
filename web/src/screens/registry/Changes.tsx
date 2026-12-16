@@ -38,12 +38,16 @@ function refusal(e: unknown): string {
   return e instanceof ApiError ? e.message : 'Something went wrong.';
 }
 
+// renames is whether c renamed its object, as the server's Change.Renames: once the object is renamed back,
+// its history takes the old name again, and that change names the object it was renamed from.
+const renames = (c: Change) => Boolean(c.renamed_from) && c.renamed_from !== c.name;
+
 // RevertPreview says what reverting c does to the object as it is now (now: the newest change's after).
 // The server writes c's before, so every change after c is undone with it: later says how many there are.
 // A rename made alone is reverted by renaming the object back, with its spec from before.
 function RevertPreview({ c, now, later }: { c: Change; now: unknown; later: number }) {
   const lines = [
-    ...(c.renamed_from ? [`Renames ${c.kind} ${code(c.name)} back to ${code(c.renamed_from)}.`] : []),
+    ...(renames(c) ? [`Renames ${c.kind} ${code(c.name)} back to ${code(c.renamed_from ?? '')}.`] : []),
     ...describeChange(c.kind, now, c.before),
   ];
   return (
@@ -145,7 +149,6 @@ export function entryWords(c: Change): string[] {
 function Entry({ c, now, later, canRevert, set, onUndoSet, onReverted }: {
   c: Change; now: unknown; later: number; canRevert: boolean; set?: ChangeSet; onUndoSet(s: ChangeSet): void; onReverted(renamedTo?: string): void;
 }) {
-  const renames = Boolean(c.renamed_from) && c.renamed_from !== c.name;
   const lines = entryWords(c);
   const [open, setOpen] = useState(false);
   return (
@@ -173,7 +176,7 @@ function Entry({ c, now, later, canRevert, set, onUndoSet, onReverted }: {
             later={later}
             onDone={() => {
               setOpen(false);
-              onReverted(renames ? c.renamed_from : undefined);
+              onReverted(renames(c) ? c.renamed_from : undefined);
             }}
           />
         )}
@@ -185,7 +188,7 @@ function Entry({ c, now, later, canRevert, set, onUndoSet, onReverted }: {
             : (
               <>
                 {set && <Button size="xs" icon="undo" onClick={() => onUndoSet(set)}>Undo all {count(set.size)}</Button>}
-                {!(renames && c.change_set) && <Button size="xs" icon="undo" onClick={() => setOpen(true)}>Revert</Button>}
+                {!(renames(c) && c.change_set) && <Button size="xs" icon="undo" onClick={() => setOpen(true)}>Revert</Button>}
               </>
             )}
         </span>
