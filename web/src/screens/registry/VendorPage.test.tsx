@@ -106,8 +106,8 @@ describe('vendor page', () => {
     expect(ids.every((s) => s.classList.contains('ld-nw') && s.closest('.ld') !== null)).toBe(true);
     expect(rows.find((r) => r.startsWith('large-1'))).toMatch(/500 rpm, 200,000 tpm, from the vendor's headers.*None recorded/);
     expect(rows.map((r) => r.split('Vendor id')[0])).toEqual(['embed-1', 'large-1', 'mid-1', 'small-1', 'small-2']);
-    expect(rows.find((r) => r.startsWith('large-1'))).toMatch(/fake-a\/large-1.*First choice.*No limits.*9 of 24 learned/);
-    expect(rows.find((r) => r.startsWith('small-1'))).toMatch(/Fallback 1/);
+    expect(rows.find((r) => r.startsWith('large-1'))).toMatch(/fake-a\/large-1.*Tier 0, first choice.*No limits.*9 of 24 learned/);
+    expect(rows.find((r) => r.startsWith('small-1'))).toMatch(/Tier 1, fallback/);
     expect(rows.find((r) => r.startsWith('small-2'))).toMatch(/3 of 3\.6 learned.*2 min ago, 4 in the last hour/);
     expect(rows.find((r) => r.startsWith('embed-1'))).toContain('Not measured');
     const table = screen.getByRole('table', { name: 'Limits and load' });

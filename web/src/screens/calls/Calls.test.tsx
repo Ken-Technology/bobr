@@ -574,7 +574,7 @@ describe('call panel', () => {
     expect(screen.getByText('Order 1042 left the warehouse today.').closest('details')).toBeNull();
     expect(screen.getByText('The order number is in the question.').closest('details')).toBeTruthy(); // thinking, apart
     expect(screen.getByText('Empty answer after 180 ms')).toBeTruthy();  // the failed first attempt
-    expect(screen.getByText('Tier 1')).toBeTruthy(); // the second attempt's tier, counted from 0 as the list counts it
+    expect(screen.getByText('Tier 1, fallback')).toBeTruthy(); // the second attempt's tier, counted from 0 as the list counts it
     expect(screen.getByText('Nov 23, 11:58:00 UTC')).toBeTruthy(); // the call's start
     expect(screen.getByText('Cut off at the token limit.')).toBeTruthy();
     expect(screen.getByText('800')).toBeTruthy();                    // cached tokens of the final attempt
