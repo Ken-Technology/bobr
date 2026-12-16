@@ -40,8 +40,9 @@ func init() {
 	})
 }
 
-// printEvalCases writes the counts, then each case: its question, its expected answer, each side's result with
-// the checks it failed and the judges' reasons under it; then the next page's command when there is one.
+// printEvalCases writes the counts, and that pass and fail read the code checks when they do, then each case: its
+// question, its expected answer, each side's result with the checks it failed and the judges' reasons under it;
+// then the next page's command when there is one.
 func printEvalCases(w io.Writer, v Values, body []byte) error {
 	var page core.RunCasePage
 	if err := json.Unmarshal(body, &page); err != nil {
@@ -52,6 +53,9 @@ func printEvalCases(w io.Writer, v Values, body []byte) error {
 	fmt.Fprintf(&b, "all %d  changed %d  failed %d  errors %d", c.All, c.Changed, c.Failed, c.Errors)
 	if c.Hidden > 0 {
 		fmt.Fprintf(&b, "  hidden %d", c.Hidden)
+	}
+	if page.Measure == core.MeasureCodeScore {
+		b.WriteString("  on the code checks")
 	}
 	b.WriteString("\n")
 	for _, row := range page.Cases {

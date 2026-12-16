@@ -279,7 +279,7 @@ func TestExportHoldoutHidden(t *testing.T) {
 	if holdout == 0 {
 		t.Fatal("no held-out case among c01..c20")
 	}
-	run := e.Run(t, core.StartRun{Suite: "smoke", Candidates: []string{"variant:default"}})
+	run := e.Run(t, core.StartRun{Suite: "smoke", Candidates: []string{"variant:default"}, Split: core.SplitAll})
 	count := func(lines []eiLine) (cases, results, heldOut int) {
 		for _, l := range lines {
 			switch {
