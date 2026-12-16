@@ -5,6 +5,7 @@
 // operation's own prompt), its overrides, and its answer.
 import { useState } from 'react';
 import { Button, Card, CardHeader, Field, IconButton, Segmented } from '../../ui/kit';
+import { ThinkingSelect } from '../../ui/ThinkingSelect';
 import { ChatRows } from '../prompt-editor/ChatRows';
 import { CodeEditor } from '../prompts/shared/CodeEditor';
 import { SaveVersion } from '../prompts/shared/SaveVersion';
@@ -12,8 +13,6 @@ import type { PromptSpec, PromptSummary, PromptVersion } from '../prompts/shared
 import { Result } from './Result';
 import { type ColumnProblem, type ColumnResult, columnProblem, type ColumnState, type ThinkingLevel } from './run';
 
-// Every thinking level of the schema: a Record, so a new level fails the typecheck until it is here.
-const LEVELS: Record<ThinkingLevel, true> = { none: true, minimal: true, low: true, medium: true, high: true, max: true };
 const SOURCES: { value: ColumnState['source']; label: string }[] = [
   { value: 'version', label: 'Version' },
   { value: 'label', label: 'Label' },
@@ -32,13 +31,14 @@ function DraftEditor(props: Parameters<typeof CodeEditor>[0]) {
 const num = (s: string) => (s.trim() === '' || !Number.isFinite(Number(s)) ? undefined : Number(s));
 const defaultLabel = (s?: PromptSummary) => (s && 'production' in s.labels ? 'production' : (Object.keys(s?.labels ?? {})[0] ?? 'latest'));
 
-export function Column({ n, col, spec, detail, summaries, models, result, onChange, onRemove, onSaved }: {
+export function Column({ n, col, spec, detail, summaries, models, opModel, result, onChange, onRemove, onSaved }: {
   n: number; // its place, from 1
   col: ColumnState;
   spec?: PromptSpec; // the spec the column fills: the loaded version, or the draft
   detail?: { data?: PromptVersion; error?: unknown }; // the version it shows, or its draft started from
   summaries: PromptSummary[];
   models: string[];
+  opModel?: string; // the model the column's operation runs, when known
   result?: ColumnResult;
   onChange: (col: ColumnState) => void;
   onRemove?: () => void; // absent for the last column
@@ -155,10 +155,8 @@ export function Column({ n, col, spec, detail, summaries, models, result, onChan
             </select>
           </Field>
           <Field label="Thinking">
-            <select className="input" value={col.thinking} onChange={(e) => set({ ...col, thinking: e.target.value as ThinkingLevel | '' })}>
-              <option value="">the operation's</option>
-              {Object.keys(LEVELS).map((l) => <option key={l} value={l}>{l}</option>)}
-            </select>
+            <ThinkingSelect model={col.model || opModel} value={col.thinking || undefined} unsetLabel="the operation's"
+              onChange={(t) => set({ ...col, thinking: (t ?? '') as ThinkingLevel | '' })} />
           </Field>
         </div>
         <div className="pg-pair">

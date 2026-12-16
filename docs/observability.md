@@ -116,6 +116,8 @@ Each span is read by the attribute families below. A span that one of them calls
 
 The row's operation is the first of the operation attributes that holds a value (`observability.ingest.operation_attributes` replaces the built-in list), else `service.name` and the span's operation word, like `shop-api.chat`. An operation the registry does not hold goes to the group in `bobr.group`, or to `unsorted`; a project takes 1,000 such new names a day in each bobr process (a restart starts the count again), and past that the rows go to `unsorted.overflow`. The model is bobr's model of that name, and the vendor the registered vendor whose name, `otel_provider` or adapter matches the span's provider.
 
+Settings > Integrations > Ingest lists the operation names ingest saw that the registry does not hold. Register opens the operation form on one, and its next ingested calls are filed under the group it gets. An admin edits the gateway hosts, the operation attributes and the span limit there under Ingest settings.
+
 Ingest never writes the registry. Its rows are untrusted (`trusted` false), are priced from bobr's own price table (`cost_usd`; the span's own cost is kept as `vendor_cost_usd`), are never exported again by an exporter, and do not count toward budgets. Cache tokens a model has no cache price for are billed at its input price and the cost is marked `estimate`. A sensitive operation's text is never kept (`text_dropped_sensitive`).
 
 ### Families
@@ -461,6 +463,8 @@ A Slack channel posts the title in bold and the text to a Slack incoming webhook
 ```sh
 bobr set settings project --patch '{"observability":{"health_channel":"ops"}}' --note "health to ops"
 ```
+
+In the app, an admin picks it under Settings > Notifications > Channels: the line under the channels says where health notifications go, and Change (Pick a channel when none is set) opens a list of the project's channels, with Nowhere to send none.
 
 Each process checks its own counters every minute and reports: ledger rows spilled to its spill file or lost, an exporter that sent nothing while failing for 10 minutes, a channel whose deliveries fail, and ingest refusing spans over its limit. Each problem is sent at most once an hour per process. `bobr channel list` shows which channel it is.
 

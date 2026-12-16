@@ -18,6 +18,29 @@ function withTZ<T>(tz: string, f: () => T): T {
 }
 
 describe('describeChange', () => {
+  it('says a family', () => {
+    expect(describeChange('family', null, { catalog_family: 'acme/swift', current: 'small-1', follow: 'latest' })).toEqual([
+      'Created the family.',
+      'Set the catalog family to `acme/swift`.',
+      'Set the model it runs to `small-1`.',
+      'Now follows each new release that passes the checks.',
+    ]);
+    const before = { catalog_family: 'acme/swift', current: 'small-1', follow: 'latest' };
+    expect(describeChange('family', before, { ...before, follow: 'off', locked: true })).toEqual([
+      'Does not follow new releases: it moves only when someone moves it.',
+      'Locked it: only an admin changes, moves or reverts it now.',
+    ]);
+    expect(describeChange('family', before, { ...before, current: 'large-1' })).toEqual(['Changed the model it runs to `large-1` (was `small-1`).']);
+  });
+
+  it('does not say following changed when a family goes between an empty follow and off', () => {
+    const base = { catalog_family: 'acme/swift', current: 'small-1' };
+    expect(describeChange('family', { ...base, follow: '' }, { ...base, follow: 'off' })).toEqual(['Changed the family.']);
+    expect(describeChange('family', { ...base, follow: 'off' }, { ...base, follow: '' })).toEqual(['Changed the family.']);
+    expect(describeChange('family', { ...base, follow: '' }, { ...base, follow: 'latest' })).toEqual(['Now follows each new release that passes the checks.']);
+    expect(describeChange('family', { ...base, locked: true }, base)).toEqual(['Unlocked it.']);
+  });
+
   it('says an operation that was created', () => {
     expect(describeChange('operation', null, {group: 'support', type: 'chat'})).toEqual([
       'Created the operation.',

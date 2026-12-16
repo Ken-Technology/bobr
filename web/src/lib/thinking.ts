@@ -30,14 +30,22 @@ export function nearestLevel(levels: readonly string[], asked: string): string |
   return top >= 0 ? LADDER[top] : undefined;
 }
 
-// levelLabels is each of the model's levels as the vendor of its route's first entry words it ("Xhigh" for max on
-// an OpenAI-compatible one), else as bobr does. Two levels with one word both add bobr's word: "Low (minimal)".
+// levelLabels names each of m's levels for a select: by the word its first vendor uses for it when that vendor sends
+// the level as itself (max reads Xhigh on an OpenAI-compatible vendor, none Off on an Anthropic-format one), else by
+// bobr's word. A vendor word that another level of the list also reads, or that is another level's own word, gives way
+// to bobr's, so no two options read the same. sentLine says what each vendor gets.
 export function levelLabels(m: ModelThinking): Record<string, string> {
   const sends = m.vendors[0]?.sends ?? [];
-  const word = (l: string) => sends.find((s) => s.level === l)?.word || cap(l);
-  const count = new Map<string, number>();
-  for (const l of m.levels) count.set(word(l), (count.get(word(l)) ?? 0) + 1);
-  return Object.fromEntries(m.levels.map((l) => [l, (count.get(word(l)) ?? 0) > 1 ? `${word(l)} (${l})` : word(l)]));
+  const own = (l: string) => {
+    const s = sends.find((x) => x.level === l);
+    return s && s.sent === l && s.word ? s.word : undefined;
+  };
+  const words = m.levels.map(own);
+  return Object.fromEntries(m.levels.map((l, i) => {
+    const w = words[i];
+    const clash = !w || words.some((x, j) => j !== i && x === w) || m.levels.some((o) => o !== l && cap(o) === w);
+    return [l, clash ? cap(l) : w];
+  }));
 }
 
 // sentLine says what each vendor gets for level: "Sent as High" when one word for all, else "fake-a gets Xhigh,
@@ -55,6 +63,25 @@ export function sentLine(m: ModelThinking, level: string): string {
   if (parts.length === 0) return '';
   if (parts.every(([, w]) => w === parts[0][1])) return parts[0][1] === 'nothing' ? 'Nothing is sent' : `Sent as ${parts[0][1]}`;
   return parts.map(([v, w]) => `${v} gets ${w}`).join(', ');
+}
+
+// levelShown is a level as a list shows it: its word, and when calls do not send it as it is, a short note and the
+// sentence the operation page says (Operation.tsx's Thinking card). model is the model in force and levels its levels
+// (undefined while they are not known: nothing is said then). Asking none of a model with no thinking control is what
+// its calls get, so it has no note.
+export function levelShown(level: string, inherited: boolean, model: string | undefined, levels: readonly string[] | undefined): {
+  word: string; note?: string; title?: string;
+} {
+  const word = cap(level);
+  if (!model || !levels || levels.includes(level)) return { word };
+  if (levels.length === 0) {
+    if (level === 'none') return { word };
+    return { word, note: 'not sent', title: `${model} has no thinking control. ${inherited ? 'The level it inherits is not sent.' : 'The level set here is not sent.'}` };
+  }
+  const sent = nearestLevel(levels, level);
+  return sent
+    ? { word, note: `sent as ${cap(sent)}`, title: `${model} does not have ${word}. Calls send ${cap(sent)}.` }
+    : { word, note: 'not sent', title: `${model} does not have ${word}. No level is sent.` };
 }
 
 // levelsOf is the levels model m has, lowest first, as the server's LevelsOf (internal/thinking/runs.go) counts them:
