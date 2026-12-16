@@ -672,6 +672,17 @@ func TestOpenAPIIsValid31(t *testing.T) {
 	}
 }
 
+// TestOpenAPIExportNamesEveryKind: GET /admin/v1/export's description lists the kinds in the order the export writes
+// them (core.AllKinds), so it does not fall behind when a kind is added.
+func TestOpenAPIExportNamesEveryKind(t *testing.T) {
+	doc := loadDoc(t)
+	desc := strings.Join(strings.Fields(doc.Paths.Find("/admin/v1/export").Get.Description), " ")
+	want := "the kinds " + strings.Join(strs(core.AllKinds), ", ") + ", then by name"
+	if !strings.Contains(desc, want) {
+		t.Errorf("the export description does not say %q:\n%s", want, desc)
+	}
+}
+
 func TestOpenAPIRoutes(t *testing.T) {
 	doc := loadDoc(t)
 	want := map[string]string{}
