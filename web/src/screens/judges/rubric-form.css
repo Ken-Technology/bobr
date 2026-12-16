@@ -1,0 +1,50 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* The rubric form in its drawer. Every rule sits under .rb-form, so nothing reaches the rest of the screen. */
+/* the form */
+.rb-form .rb-l{font-size:13px;font-weight:500;color:var(--text-2)}
+.rb-form .rb-seg{align-self:flex-start}
+.rb-form .rb-quiet{margin:0;font-size:13px;color:var(--muted);line-height:1.45}
+.rb-form .rb-qs-f,.rb-form .rb-codes-f{display:flex;flex-direction:column;gap:8px;min-width:0}
+.rb-form .rb-qs{gap:12px}
+.rb-form .rb-head{font-size:12px;color:var(--muted)}
+
+/* a question is a card; its Up, Down and Remove sit in its top right corner */
+.rb-form .rb-qs > .rowlist-row{position:relative}
+.rb-form .rb-qs > .rowlist-row > .rowlist-acts{position:absolute;top:8px;right:8px}
+.rb-form .rb-q{display:flex;flex-direction:column;gap:14px;min-width:0;padding:12px 14px 14px;border-radius:10px;box-shadow:inset 0 0 0 1px var(--line)}
+.rb-form .rb-q-name{margin-right:100px}
+.rb-form .rb-q-f{display:grid;grid-template-columns:minmax(0,1fr) 180px;align-items:start;gap:16px;padding-top:12px;border-top:1px solid var(--line)}
+
+/* choices: an answer and its score; the header leaves room for a row's three buttons */
+.rb-form .rb-ch{display:grid;grid-template-columns:minmax(0,1fr) 120px;gap:8px;align-items:center}
+.rb-form .rb-ch.rb-head{padding-right:96px;margin-bottom:-2px}
+
+/* codes: the code and what it means */
+.rb-form .rb-code{display:grid;grid-template-columns:minmax(0,200px) minmax(0,1fr);gap:8px;align-items:center}
+.rb-form .rb-code.rb-head{padding-right:36px;margin-bottom:-2px}
+
+/* the bar: each field's label and hint on the left, its input on the right */
+.rb-form .rb-bar{display:flex;flex-direction:column;gap:16px}
+.rb-form .rb-bar > .field{display:grid;grid-template-columns:minmax(0,1fr) 180px;column-gap:16px;row-gap:2px;align-items:start}
+.rb-form .rb-bar > .field > label{grid-column:1;grid-row:1}
+.rb-form .rb-bar > .field > .numf{grid-column:2;grid-row:1 / span 2}
+.rb-form .rb-bar > .field > .field-hint,.rb-form .rb-bar > .field > .field-err{grid-column:1;grid-row:2}
+
+@media (max-width:767px){
+  .rb-form .rb-q{padding:10px 10px 12px}
+  .rb-form .rb-q-name{margin-right:96px}
+  .rb-form .rb-q-f{grid-template-columns:minmax(0,1fr)}
+  .rb-form .rb-ch{grid-template-columns:minmax(0,1fr) 92px;gap:6px}
+  /* a code is short; what it means takes the rest of the row */
+  .rb-form .rb-code{grid-template-columns:112px minmax(0,1fr);gap:6px}
+  .rb-form .rb-bar > .field{grid-template-columns:minmax(0,1fr)}
+  .rb-form .rb-bar > .field > .numf{grid-column:1;grid-row:2}
+  .rb-form .rb-bar > .field > .field-hint,.rb-form .rb-bar > .field > .field-err{grid-row:3}
+}
+/* a question with no text: the server takes it, so its hint is a warning, not an error */
+.rb-form .rb-q-empty .field-hint{color:var(--amber)}
+/* the drawer opened from a header (Panel has no portal): the page's alignment and text size again */
+.rb-host{display:contents;text-align:left;font-size:14px}
+.oe .rb-quiet{margin:0;color:var(--muted);font-size:13px}
