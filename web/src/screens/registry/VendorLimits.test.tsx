@@ -104,10 +104,11 @@ describe('Set limits from the vendor list', () => {
     await tick(user, 'fake-c');
     await user.click(within(bar()).getByRole('button', { name: 'Set limits' }));
     const dialog = screen.getByRole('dialog', { name: 'Set limits · 2 vendors' });
-    // The demo routes five models to fake-b or fake-c: large-1 and mid-1 to both, small-1 and small-2 to fake-b,
-    // included-1 to fake-c. embed-1 routes only to fake-a.
+    // The demo routes six models to fake-b or fake-c: large-1 and mid-1 to both, small-1, small-2 and embed-2 (which
+    // bobr added from fake-b's list) to fake-b, included-1 to fake-c. embed-1 routes only to fake-a.
     const now = within(dialog).getByRole('list', { name: 'Now' });
     expect(within(now).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      'embed-2 at fake-bNo limits',
       'included-1 at fake-cNo limits',
       'large-1 at fake-b10 at once, 600 a minute, 90,000 tokens a minute',
       'large-1 at fake-cNo limits',
@@ -116,26 +117,27 @@ describe('Set limits from the vendor list', () => {
       'small-1 at fake-bNo limits',
       'small-2 at fake-bNo limits',
     ]);
-    expect(within(dialog).getByText((_, el) => el?.tagName === 'P' && /^Each route entry at fake-b and fake-c on 5 models gets these limits\./.test(el.textContent ?? ''))).toBeTruthy();
+    expect(within(dialog).getByText((_, el) => el?.tagName === 'P' && /^Each route entry at fake-b and fake-c on 6 models gets these limits\./.test(el.textContent ?? ''))).toBeTruthy();
     expect((within(dialog).getByRole('button', { name: 'Review changes' }) as HTMLButtonElement).disabled).toBe(true);
     await user.selectOptions(within(dialog).getByRole('combobox', { name: 'Requests a minute' }), 'Set to');
     await user.type(within(dialog).getByRole('spinbutton', { name: 'Requests a minute, the limit' }), '300');
     await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
     const list = await within(dialog).findByRole('list', { name: 'What changes' });
-    for (const m of ['included-1', 'large-1', 'mid-1', 'small-1', 'small-2']) expect(list.textContent).toContain(m);
+    for (const m of ['embed-2', 'included-1', 'large-1', 'mid-1', 'small-1', 'small-2']) expect(list.textContent).toContain(m);
     expect(list.textContent).not.toContain('embed-1');
-    await user.click(within(dialog).getByRole('button', { name: 'Apply 5 changes' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Apply 6 changes' }));
     const banner = (await screen.findByText(/^Set limits at/)).closest('[role="status"]') as HTMLElement;
-    expect(banner.textContent).toContain('Set limits at fake-b and fake-c on 5 models. One entry in history.');
+    expect(banner.textContent).toContain('Set limits at fake-b and fake-c on 6 models. One entry in history.');
     expect([...banner.querySelectorAll('.mono')].map((n) => n.textContent)).toEqual(['fake-b', 'fake-c']);
     const sets = calls.filter((c) => c.method === 'POST' && c.path === '/admin/v1/change-sets');
     expect(sets.map((c) => c.query.get('dry_run'))).toEqual(['true', null]);
     const body = JSON.parse(sets[1].body!) as ChangeSetWrite;
-    expect(body.title).toBe('Set limits at fake-b and fake-c on 5 models');
+    expect(body.title).toBe('Set limits at fake-b and fake-c on 6 models');
     expect(body.writes.map((w) => [w.kind, w.name, w.expected_version])).toEqual([
-      ['model', 'included-1', 4], ['model', 'large-1', 4], ['model', 'mid-1', 4], ['model', 'small-1', 4], ['model', 'small-2', 4],
+      ['model', 'embed-2', 1], ['model', 'included-1', 4], ['model', 'large-1', 4], ['model', 'mid-1', 4], ['model', 'small-1', 4],
+      ['model', 'small-2', 5],
     ]);
-    const large = specOf(body.writes[1]);
+    const large = specOf(body.writes[2]);
     expect(large.route[0].vendors[0].limits?.rpm).toBeUndefined();
     expect(large.route[0].vendors[1].limits).toEqual({ concurrency: 10, rpm: 300, tpm: 90000 });
     expect(large.route[1].vendors[0].limits?.rpm).toBe(300);

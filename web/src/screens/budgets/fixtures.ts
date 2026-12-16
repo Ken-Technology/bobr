@@ -79,7 +79,7 @@ export function storedBudgets(now = new Date()): Record<string, { version: numbe
         alert_at: [0.7, 0.9],
       },
     },
-    'new-one': { version: 1, spec: { match: { model: ['large-1'] }, exclude: { vendor: ['fake-c'] }, limit: 100, window: 'week' } },
+    'new-one': { version: 1, spec: { match: { model: ['large-1', 'small-2'] }, exclude: { vendor: ['fake-c'] }, limit: 100, window: 'week' } },
   };
 }
 

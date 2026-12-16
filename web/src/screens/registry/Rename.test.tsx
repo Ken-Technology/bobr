@@ -38,7 +38,9 @@ describe('Rename from an object page', () => {
     expect(d.textContent).toContain('Callers that still use support.classify keep working');
     const list = await within(d).findByRole('list', { name: 'What changes' });
     expect(list.textContent).toContain('Renamed from support.classify.');
-    await user.click(within(d).getByRole('button', { name: 'Apply 1 change' }));
+    // The override tenant-a.support.classify names the operation, so the rename rewrites it too.
+    expect(reviewed(list)).toEqual(['support.triage', 'tenant-a.support.classify']);
+    await user.click(within(d).getByRole('button', { name: 'Apply 2 changes' }));
     await waitFor(() => expect(location.hash).toBe('#/operations/support.triage/changes'));
     expect(await screen.findByRole('heading', { level: 1, name: 'support.triage' })).toBeTruthy();
     expect(screen.queryByText(/No operation named/)).toBeNull();
@@ -49,23 +51,24 @@ describe('Rename from an object page', () => {
     const { user } = await renderSettled({ routes: demo, hash: '#/models/small-2' });
     const d = await open(user, 'Rename · model small-2', 'small-3');
     const list = await within(d).findByRole('list', { name: 'What changes' });
-    // support.triage is support.classify, renamed by the test above: its variant small runs small-2.
-    expect(reviewed(list)).toEqual(['small-3', 'support.reply', 'search.rerank', 'support.triage']);
+    // support.triage is support.classify, renamed by the test above: its variant small runs small-2, as does
+    // the override tenant-a.support.classify.
+    expect(reviewed(list)).toEqual(['small-3', 'support.reply', 'search.rerank', 'tenant-a.support.classify', 'support.triage']);
     expect(within(d).getByText('One entry in history, undone in one step')).toBeTruthy();
-    await user.click(within(d).getByRole('button', { name: 'Apply 4 changes' }));
+    await user.click(within(d).getByRole('button', { name: 'Apply 5 changes' }));
     await waitFor(() => expect(location.hash).toBe('#/models/small-3'));
     expect(await screen.findByRole('heading', { level: 1, name: 'small-3' })).toBeTruthy();
     expect(screen.queryByText(/No model named/)).toBeNull();
     // Only the set's undo renames it back, as it also puts back the operations: the entry offers no Revert.
     const entry = (await screen.findByText((_, el) => el?.className === 'what' && el.textContent === 'Renamed from small-2.')).closest('.chg') as HTMLElement;
-    expect(await within(entry).findByRole('button', { name: 'Undo all 4' })).toBeTruthy();
+    expect(await within(entry).findByRole('button', { name: 'Undo all 5' })).toBeTruthy();
     expect(within(entry).queryByRole('button', { name: 'Revert' })).toBeNull();
     // An operation the rename rewrote, in the same set, still reverts on its own.
     await act(async () => {
       location.hash = '#/operations/support.reply/changes';
     });
     const rewritten = (await screen.findByText((_, el) => el?.className === 'what' && /small-3/.test(el.textContent ?? ''))).closest('.chg') as HTMLElement;
-    expect(await within(rewritten).findByRole('button', { name: 'Undo all 4' })).toBeTruthy();
+    expect(await within(rewritten).findByRole('button', { name: 'Undo all 5' })).toBeTruthy();
     expect(within(rewritten).getByRole('button', { name: 'Revert' })).toBeTruthy();
   });
 

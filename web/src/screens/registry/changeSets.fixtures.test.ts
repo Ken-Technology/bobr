@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { api, setTransport } from '../../api/client';
+import { api, type ApiError, setTransport } from '../../api/client';
 import type { ApiObject, ChangeList, ChangeSetResult, NoChange, WriteResult } from '../../api/types';
 import { changeSetFixtures } from '../../fixtures/changeSets';
 import { fixtureTransport } from '../../fixtures/transport';
@@ -67,5 +67,26 @@ describe('registry fixtures in a change set', () => {
     expect(log.changes[0].id).toBe(res.change.id);
     const same = await api.send<NoChange>('PUT', '/admin/v1/objects/operation/lead.fit', { spec, expected_version: before.version + 1 });
     expect(same.changed).toBe(false);
+  });
+
+  it("refuses a variant or an override whose model does not serve the operation's type", async () => {
+    setTransport(fixtureTransport([...changeSetFixtures, ...fixtures]));
+    const why = (writes: unknown[]) => api.send('POST', '/admin/v1/change-sets', { writes }, { dryRun: true }).then(() => 'answered', (e: ApiError) => e.message);
+    expect(await why([{ kind: 'operation', name: 'lead.fit', patch: { variants: [{ name: 'default', weight: 100 }, { name: 'b', weight: 0, settings: { model: 'mid-1' } }] } }]))
+      .toBe('operation lead.fit: model mid-1 does not serve evaluation calls');
+    expect(await why([{ kind: 'override', name: 'tenant-a.lead.fit', spec: { tenant: 'tenant-a', operation: 'lead.fit', settings: { model: 'mid-1' } } }]))
+      .toBe('operation lead.fit: model mid-1 does not serve evaluation calls');
+    expect(await why([{ kind: 'operation', name: 'lead.fit', patch: { settings: { max_tokens: 200 } } }])).toBe('answered');
+  });
+
+  it('reads a thinking level a route entry adds, as the server counts levels', async () => {
+    setTransport(fixtureTransport([...changeSetFixtures, ...fixtures]));
+    await api.send('PUT', '/admin/v1/objects/model/entry-levels', { spec: {
+      types: ['chat'], route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'fake-a/entry-levels', capabilities: { thinking_levels: ['low', 'high'] } }] }],
+    } });
+    const res = await api.send<ChangeSetResult>('POST', '/admin/v1/change-sets', { writes: [
+      { kind: 'operation', name: 'support.draft', patch: { settings: { model: 'entry-levels', thinking: 'high' } } },
+    ] }, { dryRun: true });
+    expect(res.warnings.filter((w) => w.name === 'thinking_level')).toEqual([]);
   });
 });

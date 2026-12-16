@@ -80,7 +80,7 @@ describe('vendor list: Your models and Last change seen', () => {
   it('shows each vendor\'s model count and last change', async () => {
     await renderSettled({ routes: [...vendorSeenRoutes(), ...all], hash: '#/vendors' });
     expect(cell('fake-a', 'Your models')).toBe('5');
-    expect(cell('fake-b', 'Your models')).toBe('4');
+    expect(cell('fake-b', 'Your models')).toBe('5');
     expect(cell('fake-c', 'Your models')).toBe('3');
     expect(cell('fake-j', 'Your models')).toBe('0');
     expect(cell('fake-a', 'Last change seen')).toBe('New version, 38 min agoNeeds you');

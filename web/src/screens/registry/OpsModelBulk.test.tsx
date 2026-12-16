@@ -89,7 +89,7 @@ describe('operations: change model', () => {
     expect(within(thinking).getAllByRole('button').map((b) => b.textContent)).toEqual(["Keep each one's level", 'None', 'Low']);
     expect(pressed(thinking)).toBe("Keep each one's level");
     expect(dialog.textContent).toContain('support.reply asks for High: small-2 has only None and Low.');
-    expect(dialog.textContent).toContain('agents.plan asks for High: small-2 has only None and Low.');
+    expect(dialog.textContent).toContain('agents.plan asks for Max: small-2 has only None and Low.');
     expect(dialog.textContent).toContain('agents.plan sets its own vendor order, which the route of small-2 lacks: the order is removed.');
     const row = within(dialog).getByRole('group', { name: 'Level for support.reply' });
     expect(pressed(row)).toBe('Low');
