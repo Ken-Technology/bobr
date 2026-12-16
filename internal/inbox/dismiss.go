@@ -25,8 +25,7 @@ const maxDismiss = 200
 // in the wrong state core.ErrConflict, each naming the id, and then nothing changes. A restored item has no
 // resolver.
 //
-// The writes are several store calls: the moves of stored rows (one transaction), one per frozen copy, the copies'
-// timestamp, and the deletes. A database error part way through leaves the ids written before it changed.
+// It holds the project's inbox lock, and writes in one transaction: a database error leaves every id as it was.
 func (s *Service) Dismiss(ctx context.Context, project string, ids []string, undo bool, by string) ([]core.InboxItem, error) {
 	if len(ids) == 0 || len(ids) > maxDismiss {
 		return nil, core.Errorf(core.ErrInvalid, "ids must list 1 to 200 item ids")
@@ -41,6 +40,11 @@ func (s *Service) Dismiss(ctx context.Context, project string, ids []string, und
 		}
 		seen[id] = true
 	}
+	unlock, err := s.lock(ctx, project)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
 	defer s.Forget(project)
 	from, to, resolver := core.InboxOpen, core.InboxDismissed, by
 	if undo {
@@ -73,60 +77,33 @@ func (s *Service) Dismiss(ctx context.Context, project string, ids []string, und
 		}
 	}
 
-	var move, add, del []string
+	d := core.InboxDismissal{From: from, To: to, By: resolver, At: s.d.Clock.Now()}
 	for _, id := range ids {
 		r, isStored := stored[id]
 		switch {
 		case !isStored:
-			add = append(add, id)
-		case !undo || slices.Contains(storedKinds, r.Kind):
-			move = append(move, id)
-		default:
-			del = append(del, id)
-		}
-	}
-	now := s.d.Clock.Now()
-	out := make(map[string]core.InboxItem, len(ids))
-	if len(move) > 0 {
-		moved, err := s.d.Store.MoveInboxItems(ctx, core.InboxMove{Project: project, Keys: move, From: []string{from}, To: to,
-			By: resolver, At: now})
-		if err != nil {
-			return nil, err
-		}
-		for _, it := range moved {
-			out[it.ID] = it
-		}
-	}
-	if len(add) > 0 {
-		for _, id := range add {
 			it := derived[id]
 			it.State, it.ResolvedBy = core.InboxDismissed, by
-			if _, _, err := s.d.Store.AddInboxItem(ctx, project, it); err != nil {
-				return nil, err
-			}
-		}
-		// The store dates a new row's updated_at at its created_at, the item's own; stamp the copies with the
-		// dismissal, as the moves above are, so the dismissed list reads newest dismissal first. A row another
-		// dismissal stored meanwhile is dismissed too and moves; one in any other state is a conflict.
-		frozen, err := s.d.Store.MoveInboxItems(ctx, core.InboxMove{Project: project, Keys: add, From: []string{core.InboxDismissed},
-			To: core.InboxDismissed, By: by, At: now})
-		if err != nil {
-			return nil, err
-		}
-		for _, it := range frozen {
-			out[it.ID] = it
+			d.Add = append(d.Add, it)
+		case !undo || slices.Contains(storedKinds, r.Kind):
+			d.Move = append(d.Move, id)
+		default:
+			d.Delete = append(d.Delete, id)
 		}
 	}
-	if len(del) > 0 {
-		if err := s.d.Store.DeleteInboxItems(ctx, project, del); err != nil {
-			return nil, err
-		}
-		for _, id := range del {
-			// Open again as the collector answers it: a derived item's updated_at is its created_at.
-			it := stored[id]
-			it.State, it.ResolvedBy, it.UpdatedAt = core.InboxOpen, "", it.CreatedAt
-			out[id] = it
-		}
+	written, err := s.d.Store.ApplyInboxDismissal(ctx, project, d)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]core.InboxItem, len(ids))
+	for _, it := range written {
+		out[it.ID] = it
+	}
+	for _, id := range d.Delete {
+		// Open again as the collector answers it: a derived item's updated_at is its created_at.
+		it := out[id]
+		it.State, it.ResolvedBy, it.UpdatedAt = core.InboxOpen, "", it.CreatedAt
+		out[id] = it
 	}
 	answer := make([]core.InboxItem, 0, len(ids))
 	for _, id := range ids {
