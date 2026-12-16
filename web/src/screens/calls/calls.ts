@@ -7,6 +7,7 @@
 import type { Query } from '../../api/client';
 import type { CallRow, ModelThinking } from '../../api/types';
 import { type Facet, parseFilter } from '../../ui/filter';
+import { LEVEL_WORDS } from '../../ui/ThinkingSelect';
 
 // CallGroup is one call in the list. latest is the call's first row in the list, which is its
 // latest attempt since the ledger answers newest first, and first its last row, the earliest attempt
@@ -220,9 +221,8 @@ export function finishNote(reason?: string): string | undefined {
   return undefined;
 }
 
-// The thinking levels in bobr's words.
-const LEVEL: Record<string, string> = { none: 'None', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', max: 'Max' };
-const levelWord = (l: string) => (Object.hasOwn(LEVEL, l) ? LEVEL[l] : l);
+// levelWord is a thinking level in bobr's words, the ones the forms use; a level it does not know reads as itself.
+const levelWord = (l: string) => (Object.hasOwn(LEVEL_WORDS, l) ? LEVEL_WORDS[l] : l);
 
 // thinkingLine is an attempt's thinking in words: the level it ran with, what its vendor was sent in the
 // vendor's word (from the levels route's entry for the attempt's model and route entry), and the request's
