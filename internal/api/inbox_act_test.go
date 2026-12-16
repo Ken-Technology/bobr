@@ -341,7 +341,8 @@ func TestInboxActFamilyMove(t *testing.T) {
 	}
 }
 
-// A family move whose change was reverted outside the inbox: undo answers conflict and leaves the family alone.
+// A family move whose change was reverted outside the inbox can no longer be undone: the inbox stops listing it, an
+// undo finds no item, and the family stays where the revert put it.
 func TestInboxActFamilyMoveRevertedElsewhere(t *testing.T) {
 	m := startMove(t, "latest", nil)
 	setList(m.a, "swift-1", "swift-2")
@@ -356,9 +357,12 @@ func TestInboxActFamilyMoveRevertedElsewhere(t *testing.T) {
 	if resp, body := m.Do(t, "POST", fmt.Sprintf("/admin/v1/changes/%d/revert", moves[0].ChangeID), "", core.HeaderReason, "put swift back"); resp.StatusCode != http.StatusOK {
 		t.Fatalf("revert: %d %s", resp.StatusCode, body)
 	}
+	// The move can no longer be undone, so the inbox no longer lists it, and an undo finds no item.
+	if p := inboxList(t, m.Server, "?state=auto_applied&kind=family_move"); len(p.Items) != 0 {
+		t.Fatalf("a move put back elsewhere is still listed: %+v", p.Items)
+	}
 	resp, body := inboxAct(t, m.Server, "", id, "undo")
-	wantError(t, resp, body, http.StatusConflict, "conflict",
-		fmt.Sprintf(`change %d of inbox item "%s" was already reverted; there is nothing to undo`, moves[0].ChangeID, id))
+	wantError(t, resp, body, http.StatusNotFound, "not_found", fmt.Sprintf(`no inbox item "%s"`, id))
 	if got := m.snapshot(t).Families["swift"].Current; got != "swift-2" {
 		t.Fatalf("family swift is on %s, want swift-2", got)
 	}
