@@ -102,6 +102,33 @@ describe('make it the default', () => {
     expect(within(drawer).getByRole<HTMLButtonElement>('button', { name: 'Review changes' }).disabled).toBe(true);
   });
 
+  it('says a write that landed since the drawer read the operation refused, and keeps the button', async () => {
+    const landed: FixtureRoute = {
+      method: 'POST', path: '/admin/v1/change-sets',
+      reply: (req) => (req.query.get('dry_run') === 'true'
+        ? SETS.reply(req, null)
+        : { status: 409, body: { error: { code: 'conflict', message: 'operation support.reply is at version 8; the write expected version 7' } } }),
+    };
+    const { user } = at('change', [OP, experiments([]), landed]);
+    const result = await screen.findByRole('region', { name: 'Result' });
+    await user.click(within(result).getByRole('button', { name: 'Make it the default' }));
+    const drawer = await screen.findByRole('dialog', { name: 'Make it the default · variant:concise' });
+    await waitFor(() => expect(within(drawer).getByRole<HTMLButtonElement>('button', { name: 'Review changes' }).disabled).toBe(false));
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
+    await user.click(await within(drawer).findByRole('button', { name: 'Make it the default' }));
+    expect((await within(drawer).findByRole('alert')).textContent).toContain(
+      'operation support.reply is at version 8; the write expected version 7. Someone changed it after this page read it.');
+    expect(screen.getByRole('dialog')).toBe(drawer);
+    expect(within(result).queryByRole('status')).toBeNull();
+  });
+
+  it('draws no button on an import, which has no suite, and reads nothing for it', async () => {
+    const { calls } = at('change', [OP, experiments([])], '#/evals/runs/run-imp-1');
+    await screen.findByRole('region', { name: 'Result' });
+    expect(screen.queryByRole('button', { name: 'Make it the default' })).toBeNull();
+    expect(calls.some((c) => c.path.startsWith('/admin/v1/objects/operation/') || c.path === '/admin/v1/experiments')).toBe(false);
+  });
+
   it('draws no button for the role read', async () => {
     at('read', [OP, experiments([])]);
     await screen.findByRole('region', { name: 'Result' });
