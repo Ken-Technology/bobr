@@ -359,4 +359,27 @@ export const pageFixtures: FixtureRoute[] = [
     // The demo writes nothing: it answers the write's shape with no objects and no changes.
     reply: (_req, m) => (experiments[name(m)] ? { body: { objects: [], changes: [] } satisfies S['ABWriteResult'] } : notFound(name(m))),
   },
+  {
+    method: 'POST',
+    path: /^\/admin\/v1\/experiments\/([^/]+)\/replay$/,
+    // The demo starts no run and stores nothing: a dry run answers each arm's share of the sample, a replay a run id the
+    // demo has no page for, and the report keeps its newest replay.
+    reply: (req, m) => {
+      const e = experiments[name(m)];
+      if (!e) return notFound(name(m));
+      const body = JSON.parse(req.body ?? '{}') as S['ReplayRequest'];
+      const n = body.phase ?? Math.max(...e.detail.phases.map((p) => p.number));
+      const phase = e.detail.phases.find((p) => p.number === n);
+      if (!phase) return { status: 400, body: { error: { code: 'invalid', message: `experiment ${name(m)} has no phase ${n}` } } };
+      const share = Math.ceil((body.sample ?? 50) / phase.arms.length); // as the server rounds it
+      const dry = req.query.get('dry_run') === 'true';
+      return {
+        body: {
+          run_id: dry ? '' : 'run_demo_replay', dataset: `ab.${name(m)}.p${n}-1764000000`, phase: n,
+          cases: Object.fromEntries(phase.arms.map((a) => [a, share])), baseline: `variant:${e.detail.spec.control ?? 'default'}`,
+          candidates: phase.arms.map((a) => `variant:${a}`), changed: [], cap_usd: 2,
+        } satisfies S['ReplayResponse'],
+      };
+    },
+  },
 ];

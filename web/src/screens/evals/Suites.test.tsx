@@ -236,7 +236,7 @@ describe('suites tab', () => {
     expect(within(header as HTMLElement).getByRole('button', { name: 'New suite' })).toBeTruthy();
   });
 
-  it('shows the empty state: New suite for a person who may, the CLI lines for one who may only read', async () => {
+  it('shows the empty state: New suite for a person who may, who may for one who may only read', async () => {
     at('#/suites', [answer('GET', '/admin/v1/objects/suite', [])]);
     expect(await screen.findByText('No suites yet')).toBeTruthy();
     expect(screen.getByText(/^A suite says what good means for an operation/).textContent).toBe(
@@ -244,8 +244,10 @@ describe('suites tab', () => {
     expect(screen.queryByText('bobr apply <file>')).toBeNull();
     cleanup();
     at('#/suites', [READER, answer('GET', '/admin/v1/objects/suite', [])]);
-    expect(await screen.findByText('bobr apply <file>')).toBeTruthy();
-    expect(screen.getByText('bobr eval run --suite <name> --candidate variant:default')).toBeTruthy();
+    expect((await screen.findByText(/^A suite says what good means for an operation/)).textContent).toBe(
+      'A suite says what good means for an operation: the cases it runs and the checks each answer must pass. A person with the change role adds one with New suite.');
+    expect(screen.queryByText('bobr apply <file>')).toBeNull();
+    expect(screen.queryByText(/bobr eval run/)).toBeNull();
   });
 
   it('filters by operation, dataset and text, in the address', async () => {

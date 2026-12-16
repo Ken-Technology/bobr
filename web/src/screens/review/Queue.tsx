@@ -1,9 +1,9 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// The review queue: what bobr would not decide alone, open items first. An admin accepts an item, an
-// editor rejects one; each asks for a reason. Every value of an item comes from outside bobr, so it is
-// shown as text and cut.
+// The review queue: what bobr would not decide alone, open items first, each in the sentence the inbox
+// uses for it. An admin accepts an item, an editor rejects one or reopens a rejected unmatched id; each
+// asks for a reason. Every value of an item comes from outside bobr, so it is shown as text and cut.
 import { type ReactNode, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import { ago } from '../../lib/format';
@@ -13,7 +13,10 @@ import { NoteField } from '../../ui/NoteField';
 import { useApi } from '../../lib/useApi';
 import { href } from '../../shell/route';
 import { headerProblem } from '../registry/registry';
-import { cut, detailLines, detailsOf, kindTone, sortItems, type StatusChoice, statusOf, suggestionsOf } from './review';
+import {
+  cut, detailsOf, HOW, kindTone, kindWords, LINE, reasonLines, REOPEN_NOTE, routedLine, sortItems, STATUS_WORDS, type StatusChoice, statusOf,
+  suggestionsOf, UNDO,
+} from './review';
 import type { ReviewItem, ReviewList, ReviewResult } from './types';
 
 const STATUSES: { value: StatusChoice; label: string }[] = [
@@ -27,7 +30,9 @@ export function StatusControl({ query, go }: { query: URLSearchParams; go(change
   );
 }
 
-type Action = 'accept' | 'reject';
+type Action = 'accept' | 'reject' | 'reopen';
+
+const LABELS: Record<Action, string> = { accept: 'Accept', reject: 'Reject', reopen: 'Reopen' };
 
 function refusal(e: unknown): string {
   return e instanceof ApiError ? e.message : 'Something went wrong.';
@@ -116,7 +121,7 @@ function AcceptNote({ item }: { item: ReviewItem }) {
   );
 }
 
-// Decide is the inline form that accepts or rejects one item.
+// Decide is the inline form that accepts or rejects one item, or reopens a rejected unmatched id.
 function Decide({ item, action, onDone }: { item: ReviewItem; action: Action; onDone(): void }) {
   const unmatched = action === 'accept' && item.kind === 'unmatched';
   const alias = unmatched && detailsOf(item).reason === 'moving alias';
@@ -128,7 +133,7 @@ function Decide({ item, action, onDone }: { item: ReviewItem; action: Action; on
   const [problems, setProblems] = useState<{ identity?: string; reason?: string; behalf?: string }>({});
   const [failure, setFailure] = useState<string>();
   const [busy, setBusy] = useState(false);
-  const label = action === 'accept' ? 'Accept' : 'Reject';
+  const label = LABELS[action];
 
   const submit = async () => {
     const identity = pick ?? typed.trim();
@@ -142,9 +147,12 @@ function Decide({ item, action, onDone }: { item: ReviewItem; action: Action; on
     setBusy(true);
     setFailure(undefined);
     try {
-      await api.send<ReviewResult>('POST', `/admin/v1/catalog/review/${item.id}/${action}`, unmatched ? { identity } : undefined, {
+      // Reopening is the reject route with undo=true: the server answers 409 for any other item.
+      const path = `/admin/v1/catalog/review/${item.id}/${action === 'reopen' ? 'reject' : action}`;
+      await api.send<ReviewResult>('POST', path, unmatched ? { identity } : undefined, {
         reason: reason.trim() || undefined,
         onBehalfOf: behalf.trim() || undefined,
+        query: action === 'reopen' ? { undo: 'true' } : undefined,
       });
       onDone();
     } catch (e) {
@@ -174,6 +182,7 @@ function Decide({ item, action, onDone }: { item: ReviewItem; action: Action; on
       }}
     >
       {action === 'accept' && <AcceptNote item={item} />}
+      {action === 'reopen' && <p className="muted rv-plain">{REOPEN_NOTE}</p>}
       {unmatched && (
         <fieldset className="rv-pick">
           <legend>Identity</legend>
@@ -222,28 +231,34 @@ const STATUS_TONE: Record<string, 'ok' | 'none'> = { accepted: 'ok' };
 function Item({ item, admin, editor, onDone }: { item: ReviewItem; admin: boolean; editor: boolean; onDone(): void }) {
   const [form, setForm] = useState<Action | null>(null);
   const isOpen = item.status === 'open';
-  const buttons = isOpen && (admin || editor);
+  const reopenable = item.status === 'rejected' && item.kind === 'unmatched';
+  const buttons = (isOpen && (admin || editor)) || (reopenable && editor);
+  const routed = routedLine(item);
   return (
     <div className="rv-item">
       <div className="rv-row">
-        <Pill tone={kindTone(item.kind)} className="rv-kind">{item.kind}</Pill>
+        <Pill tone={kindTone(item.kind)} className="rv-kind">{kindWords(item.kind)}</Pill>
         <div className="rv-main">
           <div className="rv-subj">
-            <span className="mono rv-subject">{cut(item.subject)}</span>
+            {/* A sentence holds up to two values from outside bobr, so it may run to twice a line. */}
+            <span className="rv-sentence">{cut(item.sentence || item.subject, 2 * LINE)}</span>
             {item.project === '' && <Pill tone="neutral" title="An item about the shared catalog">server</Pill>}
           </div>
-          {detailLines(item).map((l, i) => <div key={i} className="muted rv-line">{l}</div>)}
+          <span className="mono muted rv-subject">{cut(item.subject)}</span>
+          {reasonLines(item).map((l, i) => <div key={i} className="muted rv-line">{l}</div>)}
+          {routed && <div className="muted rv-line rv-routed">{routed}</div>}
           {!isOpen && (
             <div className="rv-res">
-              <Status tone={STATUS_TONE[item.status] ?? 'none'}>{item.status}</Status>
+              <Status tone={STATUS_TONE[item.status] ?? 'none'}>{STATUS_WORDS[item.status] ?? item.status}</Status>
               {item.resolved_by && <span className="muted">by {cut(item.resolved_by)}</span>}
               {item.resolved_at && <span className="muted">{ago(item.resolved_at)}</span>}
             </div>
           )}
           {!isOpen && item.reason && <div className="rv-why"><span className="muted">Reason: </span>{cut(item.reason)}</div>}
-          {item.status === 'rejected' && item.kind === 'unmatched' && (
+          {reopenable && (
             <p className="muted rv-plain rv-undo">
-              A sync does not open this id again. To reopen it: <span className="mono">bobr catalog review reject {item.id} --undo</span>
+              {UNDO}
+              {!editor && ' A person with the change role can reopen it.'}
             </p>
           )}
         </div>
@@ -252,16 +267,18 @@ function Item({ item, admin, editor, onDone }: { item: ReviewItem; admin: boolea
           <div className="rv-btns">
             {form ? (
               <Button size="xs" variant="ghost" onClick={() => setForm(null)}>Cancel</Button>
-            ) : (
+            ) : isOpen ? (
               <>
                 {admin && <Button size="xs" onClick={() => setForm('accept')}>Accept</Button>}
                 {editor && <Button size="xs" onClick={() => setForm('reject')}>Reject</Button>}
               </>
+            ) : (
+              <Button size="xs" onClick={() => setForm('reopen')}>Reopen</Button>
             )}
           </div>
         )}
       </div>
-      {form && isOpen && (
+      {form && (isOpen || form === 'reopen') && (
         <Decide
           key={form}
           item={item}
@@ -292,8 +309,11 @@ export function Queue({ query }: { query: URLSearchParams }) {
   const admin = can(session, 'admin');
   const editor = can(session, 'change');
   return (
-    <Card className="rv-list">
-      {items.map((i) => <Item key={i.id} item={i} admin={admin} editor={editor} onDone={list.reload} />)}
-    </Card>
+    <>
+      <p className="muted rv-plain rv-hint rv-how">{HOW}</p>
+      <Card className="rv-list">
+        {items.map((i) => <Item key={i.id} item={i} admin={admin} editor={editor} onDone={list.reload} />)}
+      </Card>
+    </>
   );
 }
