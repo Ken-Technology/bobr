@@ -1013,7 +1013,7 @@ Deleted 2 scores of session chat-42 of tenant acme (change 53).
 
 It is `DELETE /admin/v1/tenants/{tenant}/sessions/{session}/scores`, in one transaction, and writes a `tenant_deletion` change that names the session. Its dry run only reads. An import names each result's session with a json mapping's `session_id` ([Evals](evals.md)); the results of an import without one carry no session, so they go only with the whole tenant.
 
-Both need an `admin` key and a note, unless `--dry-run`. A key bound to a tenant is never `admin`, so a tenant cannot delete its own or another tenant's data. Both are CLI only, never MCP tools: deleting a customer's data cannot be undone, so it is a step a person takes.
+Both need an `admin` key, or a `call` or `change` key with the grant `tenant_data`, and a note, unless `--dry-run`. The grant lets the backend that erases a customer on request do it without an admin key. The delete removes the tenant's own vendor keys too, so a key with the grant can also remove those. A key bound to a tenant cannot carry the grant (`bobr key create` refuses it with 400) and reaches neither route, whatever grant it has, so a tenant cannot delete its own or another tenant's data. Both are CLI only, never MCP tools: deleting a customer's data cannot be undone, so it is a step a person or a backend takes, never an agent.
 
 ## Roles
 
@@ -1024,7 +1024,7 @@ Both need an `admin` key and a note, unless `--dry-run`. A key bound to a tenant
 | Add or narrow a requirement, edit an allow-list (agents included), set `tenant_keys` | `change` |
 | Remove or widen a requirement, any route-entry claim, a vendor's claims, `admin_only` and what it locks | `admin` |
 | Set or revoke a tenant key, or change its mode | `admin`, or a key with the grant `tenant_keys` |
-| Delete a tenant's data, or the scores of one of its sessions | `admin` |
+| Delete a tenant's data, or the scores of one of its sessions | `admin`, or a key with the grant `tenant_data`; never a key bound to a tenant |
 | List tenant keys | `read`, or a key bound to that tenant |
 
 An agent over MCP goes through the same server checks ([MCP server](mcp.md)): the client decides nothing. Every write tool also takes an optional `note` that says why, as `--note` does on the CLI. Here the `change` key stores a pick for `t4` over MCP, on standard input:

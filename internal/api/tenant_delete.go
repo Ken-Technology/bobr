@@ -11,9 +11,25 @@ import (
 )
 
 // The tenant data delete: DELETE /admin/v1/tenants/{tenant}/data deletes everything one tenant owns, and
-// DELETE /admin/v1/tenants/{tenant}/sessions/{session}/scores the scores of one of its sessions. Both need admin, take
-// the reason and the dry run as every audited route does, and need a reason unless the run is dry. The store decides
-// what is the tenant's (store/tenant_delete.go).
+// DELETE /admin/v1/tenants/{tenant}/sessions/{session}/scores the scores of one of its sessions. Both are open to call
+// and need admin or the tenant_data grant (tenantDataDeleter), so a backend never needs an admin key; a key bound to a
+// tenant reaches neither, as neither is in tenantBoundPatterns. Both take the reason and the dry run as every audited
+// route does, and need a reason unless the run is dry. The store decides what is the tenant's (store/tenant_delete.go).
+
+const msgTenantDataDeleter = "deleting a tenant's data needs the admin role or the tenant_data grant"
+
+// tenantDataDeleter answers whether p may delete tenant's data or its sessions' scores, and if not, the 403 message:
+// admin, or the tenant_data grant, and never for a tenant other than the one p's key is bound to. checkRole already
+// refuses a bound key on both routes; a bound key cannot carry the grant either (keyBindingProblem).
+func tenantDataDeleter(p core.Principal, tenant string) (bool, string) {
+	if !tenantAllowed(p, tenant) {
+		return false, errTenantBound.Error()
+	}
+	if p.Role != core.RoleAdmin && !core.HasGrant(p, core.GrantTenantData) {
+		return false, msgTenantDataDeleter
+	}
+	return true, ""
+}
 
 // tenantDeleteAnswer is the answer of a tenant data delete: what the store deleted, and the registry_reload warning when
 // the reload after it failed.
@@ -22,10 +38,15 @@ type tenantDeleteAnswer struct {
 	Warnings []core.CheckResult `json:"warnings,omitempty"`
 }
 
-// tenantDeleteTarget reads the tenant of the path and the audit of the request, and writes the 400 itself when either
-// is bad.
+// tenantDeleteTarget checks the caller's right to delete the tenant's data, then reads the tenant of the path and the
+// audit of the request, and writes the 403 or the 400 itself.
 func tenantDeleteTarget(w http.ResponseWriter, r *http.Request) (tenant string, a core.Audit, dryRun, ok bool) {
+	p := principal(r)
 	tenant = r.PathValue("tenant")
+	if allowed, msg := tenantDataDeleter(p, tenant); !allowed {
+		writeError(w, FormatAdmin, http.StatusForbidden, "forbidden", msg)
+		return "", core.Audit{}, false, false
+	}
 	if tenant == "" || !core.ValidTenant(tenant) {
 		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", msgTenantPlain+", with no space at either end")
 		return "", core.Audit{}, false, false
@@ -35,7 +56,6 @@ func tenantDeleteTarget(w http.ResponseWriter, r *http.Request) (tenant string, 
 		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", err.Error())
 		return "", core.Audit{}, false, false
 	}
-	p := principal(r)
 	return tenant, core.Audit{Reason: reason, Actor: p.Name, ActorKind: p.Kind, OnBehalfOf: onBehalfOf}, dryRun, true
 }
 

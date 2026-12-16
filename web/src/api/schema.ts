@@ -3300,6 +3300,10 @@ export interface paths {
          *     dry run only reads: it counts what a delete would remove, takes
          *     none of its locks and writes nothing. Keys bound to the tenant are
          *     not revoked: revoke them with `DELETE /admin/v1/keys/{id}`.
+         *
+         *     Needs admin, or a key with the `tenant_data` grant; never a key
+         *     bound to a tenant. The delete removes the tenant's own vendor keys
+         *     too, so the grant also lets a key below admin remove them.
          */
         delete: operations["deleteTenantData"];
         options?: never;
@@ -3335,7 +3339,8 @@ export interface paths {
          *     counts 0. It writes one change of kind `tenant_deletion`, named by
          *     the tenant, with the session, the reason and the counts. A reason
          *     (`X-Bobr-Reason`) is required unless `dry_run=true`; a dry run only
-         *     reads, counts and writes nothing.
+         *     reads, counts and writes nothing. Needs admin, or a key with the
+         *     `tenant_data` grant; never a key bound to a tenant.
          */
         delete: operations["deleteSessionScores"];
         options?: never;

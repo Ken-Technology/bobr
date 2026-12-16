@@ -58,15 +58,15 @@ func keyJSON(k core.APIKey) []byte {
 }
 
 // checkKeyBinding refuses a tenant or grants the key may not carry: a tenant no call can carry (core.ValidTenant);
-// a grant that is not core.ValidGrant, or one given twice; either on a role other than call or change. The API
-// checks the same rules with the same messages.
+// a grant that is not core.ValidGrant, or one given twice; either on a role other than call or change; tenant_data
+// on a key bound to a tenant. The API checks the same rules with the same messages.
 func checkKeyBinding(key core.APIKey) error {
 	if !core.ValidTenant(key.Tenant) {
 		return core.Errorf(core.ErrInvalid, "tenant must be at most 256 bytes of plain text, with no space at either end")
 	}
 	for i, g := range key.Grants {
 		if !core.ValidGrant(g) {
-			return core.Errorf(core.ErrInvalid, "grant must be tenant_keys, budget-limits:<budget>, rate-limits:<rate limit> or prompts:<prompt or prefix/>, not %q", g)
+			return core.Errorf(core.ErrInvalid, "grant must be tenant_keys, tenant_data, budget-limits:<budget>, rate-limits:<rate limit> or prompts:<prompt or prefix/>, not %q", g)
 		}
 		if slices.Contains(key.Grants[:i], g) {
 			return core.Errorf(core.ErrInvalid, "grant %s is given twice", g)
@@ -74,6 +74,9 @@ func checkKeyBinding(key core.APIKey) error {
 	}
 	if (key.Tenant != "" || len(key.Grants) > 0) && key.Role != core.RoleCall && key.Role != core.RoleChange {
 		return core.Errorf(core.ErrInvalid, "tenant and grants are allowed only on call and change keys")
+	}
+	if key.Tenant != "" && slices.Contains(key.Grants, core.GrantTenantData) {
+		return core.Errorf(core.ErrInvalid, "a key bound to a tenant cannot carry tenant_data")
 	}
 	return nil
 }

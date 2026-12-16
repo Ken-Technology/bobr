@@ -13,8 +13,8 @@ import (
 )
 
 // bobr tenant delete and bobr tenant delete-session-scores: the tenant data delete. Both are audited writes that need
-// an admin key and a note unless --dry-run, and both are CLI only: deleting a customer's data cannot be undone, so it
-// is a step a person takes, never a tool an agent picks.
+// an admin key or one with the tenant_data grant, and a note unless --dry-run, and both are CLI only: deleting a
+// customer's data cannot be undone, so it is a step a person takes, never a tool an agent picks.
 
 // tenantDeleteTimeout is how long the CLI waits for a tenant delete: a large tenant's runs for minutes.
 const tenantDeleteTimeout = 30 * time.Minute
@@ -29,7 +29,7 @@ func init() {
 		},
 		Write:    true,
 		CLIOnly:  true,
-		NoteHelp: "why the tenant's data is deleted, kept on its tenant_deletion change; required unless --dry-run",
+		NoteHelp: "why the tenant's data is deleted, kept on its tenant_deletion change; required unless --dry-run; the delete needs a key with admin or tenant_data",
 		Build: func(v Values) (Request, error) {
 			tenant, err := pathSegment("tenant", v.String("tenant"))
 			if err != nil {
@@ -49,7 +49,7 @@ func init() {
 		},
 		Write:    true,
 		CLIOnly:  true,
-		NoteHelp: "why the scores are deleted, kept on the tenant_deletion change; required unless --dry-run",
+		NoteHelp: "why the scores are deleted, kept on the tenant_deletion change; required unless --dry-run; the delete needs a key with admin or tenant_data",
 		Build: func(v Values) (Request, error) {
 			tenant, err := pathSegment("tenant", v.String("tenant"))
 			if err != nil {

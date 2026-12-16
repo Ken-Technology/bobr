@@ -6669,7 +6669,11 @@ paths:
         dry run only reads: it counts what a delete would remove, takes
         none of its locks and writes nothing. Keys bound to the tenant are
         not revoked: revoke them with `DELETE /admin/v1/keys/{id}`.
-      x-bobr-role: admin
+
+        Needs admin, or a key with the `tenant_data` grant; never a key
+        bound to a tenant. The delete removes the tenant's own vendor keys
+        too, so the grant also lets a key below admin remove them.
+      x-bobr-role: call
       parameters:
         - $ref: "#/components/parameters/Reason"
         - $ref: "#/components/parameters/OnBehalfOf"
@@ -6715,8 +6719,9 @@ paths:
         counts 0. It writes one change of kind `tenant_deletion`, named by
         the tenant, with the session, the reason and the counts. A reason
         (`X-Bobr-Reason`) is required unless `dry_run=true`; a dry run only
-        reads, counts and writes nothing.
-      x-bobr-role: admin
+        reads, counts and writes nothing. Needs admin, or a key with the
+        `tenant_data` grant; never a key bound to a tenant.
+      x-bobr-role: call
       parameters:
         - $ref: "#/components/parameters/Reason"
         - $ref: "#/components/parameters/OnBehalfOf"
@@ -19389,8 +19394,8 @@ components:
           items:
             type: string
             maxLength: 265
-            pattern: '^(tenant_keys|budget-limits:[a-z0-9][a-z0-9._-]{0,127}|rate-limits:[a-z0-9][a-z0-9._-]{0,127}|prompts:[a-z0-9][a-z0-9._-]{0,127}(/[a-z0-9][a-z0-9._-]{0,127})*/?)$'
-            description: A grant. `tenant_keys` lets the key set and revoke tenant keys; `budget-limits:<budget>` lets it set that budget's `bucket_limits` with a PATCH of the budget; `rate-limits:<rate limit>` lets it set that rate limit's `bucket_limits` with a PATCH of the rate limit; `prompts:<entry>`, where entry is a prompt name of at most 256 characters with no `..`, or such a name followed by `/` as a prefix, lets it push, set and label the prompts entry covers, locked ones included, and nothing else.
+            pattern: '^(tenant_keys|tenant_data|budget-limits:[a-z0-9][a-z0-9._-]{0,127}|rate-limits:[a-z0-9][a-z0-9._-]{0,127}|prompts:[a-z0-9][a-z0-9._-]{0,127}(/[a-z0-9][a-z0-9._-]{0,127})*/?)$'
+            description: A grant. `tenant_keys` lets the key set and revoke tenant keys; `tenant_data` lets it delete a tenant's data and its sessions' scores, and a key bound to a tenant cannot carry it; `budget-limits:<budget>` lets it set that budget's `bucket_limits` with a PATCH of the budget; `rate-limits:<rate limit>` lets it set that rate limit's `bucket_limits` with a PATCH of the rate limit; `prompts:<entry>`, where entry is a prompt name of at most 256 characters with no `..`, or such a name followed by `/` as a prefix, lets it push, set and label the prompts entry covers, locked ones included, and nothing else.
 
     # ---- Interfaces (internal/core/interfaces.go) ----
 
@@ -19508,8 +19513,8 @@ components:
           items:
             type: string
             maxLength: 265
-            pattern: '^(tenant_keys|budget-limits:[a-z0-9][a-z0-9._-]{0,127}|rate-limits:[a-z0-9][a-z0-9._-]{0,127}|prompts:[a-z0-9][a-z0-9._-]{0,127}(/[a-z0-9][a-z0-9._-]{0,127})*/?)$'
-            description: A grant. `tenant_keys` lets the key set and revoke tenant keys; `budget-limits:<budget>` lets it set that budget's `bucket_limits` with a PATCH of the budget; `rate-limits:<rate limit>` lets it set that rate limit's `bucket_limits` with a PATCH of the rate limit; `prompts:<entry>`, where entry is a prompt name of at most 256 characters with no `..`, or such a name followed by `/` as a prefix, lets it push, set and label the prompts entry covers, locked ones included, and nothing else.
+            pattern: '^(tenant_keys|tenant_data|budget-limits:[a-z0-9][a-z0-9._-]{0,127}|rate-limits:[a-z0-9][a-z0-9._-]{0,127}|prompts:[a-z0-9][a-z0-9._-]{0,127}(/[a-z0-9][a-z0-9._-]{0,127})*/?)$'
+            description: A grant. `tenant_keys` lets the key set and revoke tenant keys; `tenant_data` lets it delete a tenant's data and its sessions' scores, and a key bound to a tenant cannot carry it; `budget-limits:<budget>` lets it set that budget's `bucket_limits` with a PATCH of the budget; `rate-limits:<rate limit>` lets it set that rate limit's `bucket_limits` with a PATCH of the rate limit; `prompts:<entry>`, where entry is a prompt name of at most 256 characters with no `..`, or such a name followed by `/` as a prefix, lets it push, set and label the prompts entry covers, locked ones included, and nothing else.
 
     # ---- Prompts (internal/core/prompt.go) ----
 
@@ -20685,8 +20690,8 @@ components:
           items:
             type: string
             maxLength: 265
-            pattern: '^(tenant_keys|budget-limits:[a-z0-9][a-z0-9._-]{0,127}|rate-limits:[a-z0-9][a-z0-9._-]{0,127}|prompts:[a-z0-9][a-z0-9._-]{0,127}(/[a-z0-9][a-z0-9._-]{0,127})*/?)$'
-            description: A grant. `tenant_keys` lets the key set and revoke tenant keys; `budget-limits:<budget>` lets it set that budget's `bucket_limits` with a PATCH of the budget; `rate-limits:<rate limit>` lets it set that rate limit's `bucket_limits` with a PATCH of the rate limit; `prompts:<entry>`, where entry is a prompt name of at most 256 characters with no `..`, or such a name followed by `/` as a prefix, lets it push, set and label the prompts entry covers, locked ones included, and nothing else.
+            pattern: '^(tenant_keys|tenant_data|budget-limits:[a-z0-9][a-z0-9._-]{0,127}|rate-limits:[a-z0-9][a-z0-9._-]{0,127}|prompts:[a-z0-9][a-z0-9._-]{0,127}(/[a-z0-9][a-z0-9._-]{0,127})*/?)$'
+            description: A grant. `tenant_keys` lets the key set and revoke tenant keys; `tenant_data` lets it delete a tenant's data and its sessions' scores, and a key bound to a tenant cannot carry it; `budget-limits:<budget>` lets it set that budget's `bucket_limits` with a PATCH of the budget; `rate-limits:<rate limit>` lets it set that rate limit's `bucket_limits` with a PATCH of the rate limit; `prompts:<entry>`, where entry is a prompt name of at most 256 characters with no `..`, or such a name followed by `/` as a prefix, lets it push, set and label the prompts entry covers, locked ones included, and nothing else.
     CreateKeyResponse:
       type: object
       required: [key, api_key]

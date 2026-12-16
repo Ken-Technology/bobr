@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -63,17 +64,44 @@ func tdCount(t *testing.T, srv *servertest.Server, sql string, args ...any) int 
 	return n
 }
 
-// The tenant delete over HTTP: only an admin may run it, a real run needs a reason, the dry run counts what the delete
-// then removes, the run writes a tenant_deletion change with who, the tenant, the reason and the counts, the tenant's
-// key stops on this process at once, beta keeps everything, and a second run deletes nothing.
+// msgTenantDataDeleter is the 403 of a key below admin without the tenant_data grant.
+const msgTenantDataDeleter = "deleting a tenant's data needs the admin role or the tenant_data grant"
+
+// tdGrantKey creates an unbound key of role with the tenant_data grant through bobr key create and returns it.
+func tdGrantKey(t *testing.T, srv *servertest.Server, name string, role core.Role4Key) string {
+	t.Helper()
+	var out struct {
+		Key string `json:"key"`
+	}
+	if err := json.Unmarshal([]byte(srv.MustCLI(t, "key", "create", name, "--role", string(role), "--grant", core.GrantTenantData,
+		"--json")), &out); err != nil || out.Key == "" {
+		t.Fatalf("create %s key %s with tenant_data: %v", role, name, err)
+	}
+	return out.Key
+}
+
+// tdWantActor checks that change id is a tenant_deletion the key name wrote for OPS-9.
+func tdWantActor(t *testing.T, srv *servertest.Server, id int64, name string) {
+	t.Helper()
+	ch, err := srv.Store.GetChange(context.Background(), srv.Project, id)
+	if err != nil || ch.Kind != core.KindTenantDeletion || ch.Actor != name || ch.ActorKind != "key" || ch.OnBehalfOf != "OPS-9" {
+		t.Errorf("change %d: %+v %v, want a tenant_deletion by key %s for OPS-9", id, ch, err, name)
+	}
+}
+
+// The tenant delete over HTTP: only an admin or a key with the tenant_data grant may run it, a key bound to a tenant
+// never, a real run needs a reason, the dry run counts what the delete then removes, the run writes a tenant_deletion
+// change with who, the tenant, the reason and the counts, the tenant's key stops on this process at once, beta keeps
+// everything, and a second run deletes nothing.
 func TestTenantDeleteOverHTTP(t *testing.T) {
 	srv, a := tdStart(t)
 	for _, role := range []core.Role4Key{core.RoleCall, core.RoleRead, core.RoleChange} {
 		key := checkKey(t, srv, "td-"+string(role), role)
-		for _, path := range []string{tdPath("acme", ""), tdPath("acme", "chat-acme")} {
+		for _, path := range []string{tdPath("acme", ""), tdPath("acme", "chat-acme"), tdPath("acme", "") + "?dry_run=true",
+			tdPath("acme", "chat-acme") + "?dry_run=true"} {
 			resp, body := srv.Do(t, "DELETE", path, "", "Authorization", "Bearer "+key, core.HeaderReason, "x",
 				core.HeaderOnBehalf, "OPS-1")
-			wantError(t, resp, body, http.StatusForbidden, "forbidden", "needs the admin role; the caller has "+string(role))
+			wantError(t, resp, body, http.StatusForbidden, "forbidden", msgTenantDataDeleter)
 		}
 	}
 	var bound struct {
@@ -83,9 +111,14 @@ func TestTenantDeleteOverHTTP(t *testing.T) {
 		"--grant", "tenant_keys", "--json")), &bound); err != nil || bound.Key == "" {
 		t.Fatalf("bound key: %v", err)
 	}
-	resp, body := srv.Do(t, "DELETE", tdPath("acme", ""), "", "Authorization", "Bearer "+bound.Key, core.HeaderReason, "x")
-	wantError(t, resp, body, http.StatusForbidden, "forbidden", "needs the admin role; the caller has call")
-	resp, body = srv.Do(t, "DELETE", tdPath("acme", ""), "")
+	// A bound key reaches neither route, for its own tenant or another: the route check refuses it before the handler.
+	for _, tenant := range []string{"acme", "beta"} {
+		for _, path := range []string{tdPath(tenant, ""), tdPath(tenant, "chat-"+tenant), tdPath(tenant, "") + "?dry_run=true"} {
+			resp, body := srv.Do(t, "DELETE", path, "", "Authorization", "Bearer "+bound.Key, core.HeaderReason, "x")
+			wantError(t, resp, body, http.StatusForbidden, "forbidden", "a key bound to a tenant may not use this route")
+		}
+	}
+	resp, body := srv.Do(t, "DELETE", tdPath("acme", ""), "")
 	wantError(t, resp, body, http.StatusBadRequest, "invalid", "a delete needs a reason: say why in the note")
 	resp, body = srv.Do(t, "DELETE", tdPath(" acme", ""), "", core.HeaderReason, "x")
 	wantError(t, resp, body, http.StatusBadRequest, "invalid", "tenant must be 1 to 256 bytes of plain text, with no space at either end")
@@ -169,6 +202,81 @@ func TestTenantDeleteOverHTTP(t *testing.T) {
 	resp, body = srv.Do(t, "DELETE", tdPath("acme", ""), "", core.HeaderReason, "and again")
 	if again := tkDecode[core.TenantDeleteResult](t, body); resp.StatusCode != http.StatusOK || again.Counts != (core.TenantDeletion{}) {
 		t.Errorf("third run: %d %s, want nothing", resp.StatusCode, body)
+	}
+}
+
+// The tenant_data grant: an unbound call or change key with it runs both deletes, dry and real, and each change names
+// that key; a key bound to a tenant cannot carry it; and it opens no other admin route.
+func TestTenantDeleteGrant(t *testing.T) {
+	srv, _ := tdStart(t)
+	keys := map[core.Role4Key]string{}
+	for _, c := range []struct {
+		role   core.Role4Key
+		tenant string
+	}{{core.RoleCall, "acme"}, {core.RoleChange, "beta"}} {
+		name := "erase-" + string(c.role)
+		keys[c.role] = tdGrantKey(t, srv, name, c.role)
+		// A change key names who each write is for, dry run included.
+		auth := []string{"Authorization", "Bearer " + keys[c.role], core.HeaderOnBehalf, "OPS-9"}
+
+		// The session's scores first: the tenant delete would leave none.
+		session := tdPath(c.tenant, "chat-"+c.tenant)
+		resp, body := srv.Do(t, "DELETE", session+"?dry_run=true", "", auth...)
+		if dry := tkDecode[core.SessionScoreDeleteResult](t, body); resp.StatusCode != http.StatusOK || !dry.DryRun || dry.Counts.Scores != 1 {
+			t.Fatalf("%s key, session dry run: %d %s", c.role, resp.StatusCode, body)
+		}
+		resp, body = srv.Do(t, "DELETE", session, "", append(auth, core.HeaderReason, "the user asked")...)
+		scores := tkDecode[core.SessionScoreDeleteResult](t, body)
+		if resp.StatusCode != http.StatusOK || scores.Counts.Scores != 1 || scores.ChangeID == 0 {
+			t.Fatalf("%s key, session delete: %d %s", c.role, resp.StatusCode, body)
+		}
+		tdWantActor(t, srv, scores.ChangeID, name)
+
+		resp, body = srv.Do(t, "DELETE", tdPath(c.tenant, "")+"?dry_run=true", "", auth...)
+		dry := tkDecode[core.TenantDeleteResult](t, body)
+		if resp.StatusCode != http.StatusOK || !dry.DryRun || dry.Counts.Calls != 2 || dry.Counts.TenantKeys != 1 {
+			t.Fatalf("%s key, dry run: %d %s", c.role, resp.StatusCode, body)
+		}
+		resp, body = srv.Do(t, "DELETE", tdPath(c.tenant, ""), "", append(auth, core.HeaderReason, c.tenant+" closed its account")...)
+		res := tkDecode[core.TenantDeleteResult](t, body)
+		if resp.StatusCode != http.StatusOK || res.DryRun || res.Counts != dry.Counts || res.ChangeID == 0 {
+			t.Fatalf("%s key, delete: %d %s; the dry run counted %+v", c.role, resp.StatusCode, body, dry.Counts)
+		}
+		tdWantActor(t, srv, res.ChangeID, name)
+		if n := tdCount(t, srv, `calls WHERE tenant = $1`, c.tenant); n != 0 {
+			t.Errorf("%s key: %d of %s's calls left", c.role, n, c.tenant)
+		}
+	}
+
+	// A key bound to a tenant cannot carry the grant, over HTTP and from the CLI.
+	for _, body := range []string{`{"name":"acme-erase","role":"call","tenant":"acme","grants":["tenant_data"]}`,
+		`{"name":"acme-erase","role":"change","tenant":"acme","grants":["tenant_keys","tenant_data"]}`} {
+		for _, path := range []string{"/admin/v1/keys", "/admin/v1/keys?dry_run=true"} {
+			resp, out := srv.Do(t, "POST", path, body, core.HeaderReason, "test")
+			wantError(t, resp, out, http.StatusBadRequest, "invalid", "a key bound to a tenant cannot carry tenant_data")
+		}
+	}
+	_, stderr, code := srv.CLI(t, "key", "create", "acme-erase", "--role", "call", "--tenant", "acme", "--grant", "tenant_data")
+	if code != 5 || !strings.Contains(stderr, "a key bound to a tenant cannot carry tenant_data") {
+		t.Errorf("bound key with tenant_data from the CLI: exit %d, %s", code, stderr)
+	}
+	if ks, err := srv.Store.ListKeys(context.Background(), srv.Project); err != nil || slices.ContainsFunc(ks, func(k core.APIKey) bool {
+		return k.Name == "acme-erase"
+	}) {
+		t.Errorf("a refused key was stored: %v", err)
+	}
+
+	// The grant opens nothing else: deleting a trace or revoking a key still needs admin, and setting a tenant key
+	// needs admin or tenant_keys.
+	for role, key := range keys {
+		auth := []string{"Authorization", "Bearer " + key, core.HeaderReason, "x", core.HeaderOnBehalf, "OPS-9"}
+		resp, body := srv.Do(t, "DELETE", "/admin/v1/traces/4bf92f3577b34da6a3ce929d0e0e4736", "", auth...)
+		wantError(t, resp, body, http.StatusForbidden, "forbidden", "needs the admin role; the caller has "+string(role))
+		resp, body = srv.Do(t, "DELETE", "/admin/v1/keys/1", "", auth...)
+		wantError(t, resp, body, http.StatusForbidden, "forbidden", "needs the admin role; the caller has "+string(role))
+		resp, body = srv.Do(t, "PUT", "/admin/v1/tenants/acme/keys/fake-a", `{"key":"acme-2"}`, auth...)
+		wantError(t, resp, body, http.StatusForbidden, "forbidden",
+			"setting a tenant key, changing its mode or revoking it needs the admin role or the tenant_keys grant")
 	}
 }
 
