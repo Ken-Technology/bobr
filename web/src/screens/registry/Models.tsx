@@ -19,6 +19,7 @@ import { CatalogFactsCard, ModelUsedBy, ThinkingCard, useCatalogIdentity } from 
 import { ModelEditor } from './ModelForm';
 import { billsTokens, included, listPrices, type Price, priceSource, priceText, sourceText, span, unitRates } from './price';
 import { byName, editRole, priceUsd, type Registry, routeText, specOf } from './registry';
+import { RouteEditorDrawer } from './RouteEditor';
 import { SpecEditor } from './SpecEditor';
 import { needsLook, stateText, UpstreamRow, UpstreamState, useUpstreamStates } from './upstream';
 import { UnreadUseProp, useUsage } from './usage';
@@ -126,6 +127,7 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
   const session = useSession();
   const [editing, setEditing] = useState<'form' | 'json' | null>(null);
   const [duplicating, setDuplicating] = useState(false);
+  const [routeOpen, setRouteOpen] = useState(false);
   const o = byName(r.models, name);
   const [renaming, setRenaming] = useState(false);
   // movedTo is the name a rename, or the revert of one, gave the model. The page waits until the list holds
@@ -227,7 +229,9 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
             <ThinkingCard r={r} name={name} levels={caps.thinking_levels} />
           </div>
           <Card className="rg-gap">
-            <CardHeader title="Route" />
+            <CardHeader title="Route">
+              {can(session, editRole('model')) && <Button size="sm" variant="ghost" onClick={() => setRouteOpen(true)}>Edit route</Button>}
+            </CardHeader>
             <RouteLanes route={m.route ?? []} model={name} modelPrice={m.price} />
             <RouteLoad model={name} spec={m} />
           </Card>
@@ -264,6 +268,13 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
           }} />
       )}
       {editing === 'json' && <SpecEditor kind="model" object={o} onClose={() => setEditing(null)} onSaved={r.reload} />}
+      {routeOpen && (
+        <RouteEditorDrawer model={o} onClose={() => setRouteOpen(false)}
+          onSaved={() => {
+            setRouteOpen(false);
+            r.reload();
+          }} />
+      )}
     </>
   );
 }

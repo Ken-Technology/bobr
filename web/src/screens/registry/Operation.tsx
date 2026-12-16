@@ -26,6 +26,7 @@ import {
 import {
   effectivePicks, effectivePrivacy, effectiveUse, isNotBuilt, type PickPolicy, type PrivacyCheck, privacyText, type Source,
 } from './registry';
+import { RouteEditorDrawer } from './RouteEditor';
 import { FROM_LABEL, SETTING_LABEL, settingText } from './Settings';
 
 export type OpTab = 'overview' | 'route' | 'changes';
@@ -310,13 +311,22 @@ function Overview({ r, v, onTenancy, onOperation }: {
 const FROM: Record<Source, string> = { variant: 'the variant', operation: 'the operation', group: 'group', project: 'project' };
 
 // Route draws the route the operation's calls take: its model's route, or the route its vendor order makes.
+// Someone who may write models edits that route on the model from here.
 function Route({ r, v }: { r: Registry; v: OpView }) {
+  const session = useSession();
+  const [editing, setEditing] = useState(false);
   const run = runOf(r, v);
   const name = run.model;
+  // The stored model, never run.spec: for a family, run.spec carries a family key the model does not store.
+  const model = byName(r.models, name);
   const vendors = v.settings.vendors?.value as string[] | undefined;
   return (
     <Card>
-      <CardHeader title={name ? <>Route for <span className="mono rg-plain">{name}</span>{run.family && `, family ${run.family}`}</> : 'Route'} />
+      <CardHeader title={name ? <>Route for <span className="mono rg-plain">{name}</span>{run.family && `, family ${run.family}`}</> : 'Route'}>
+        {model && can(session, editRole('model')) && (
+          <Button size="sm" variant="ghost" onClick={() => setEditing(true)}>Edit the route on the model</Button>
+        )}
+      </CardHeader>
       {run.spec ? (
         <>
           {vendors?.length ? <p className="rg-order">Vendor order from {FROM[v.settings.vendors?.source ?? 'operation']}: {vendors.join(', ')}</p> : null}
@@ -326,6 +336,13 @@ function Route({ r, v }: { r: Registry; v: OpView }) {
         <p className="rg-note">
           {name ? <>No model named <span className="mono">{name}</span> is in the registry.</> : 'No model is set for this operation.'}
         </p>
+      )}
+      {editing && model && (
+        <RouteEditorDrawer model={model} onClose={() => setEditing(false)}
+          onSaved={() => {
+            setEditing(false);
+            r.reload();
+          }} />
       )}
     </Card>
   );
