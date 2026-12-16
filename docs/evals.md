@@ -270,7 +270,7 @@ bar: a case passes at 0.500; the gate reads split holdout, at least 20 cases, a 
 ```
 
 - **tested** names the operation, the dataset with the cases that have a result in this run out of the dataset's cases at the run's start (every split), the split, the sample and the repeats.
-- **sides** say what each candidate ran, resolved when the run started: the variant, the model and its version, the thinking level asked (and the level sent, when the model maps it to another, or `not sent` when the model has no thinking control), the prompt and its version, max tokens, temperature and the vendor order. A rescore keeps what its parent run recorded. A run started before bobr kept this says `not recorded`.
+- **sides** say what each candidate ran, resolved when the run started: the variant, the model and its version, the thinking level asked (and the level sent, when the model maps it to another, or `not sent` when the model has no thinking control and the level is not `none`), the prompt and its version, max tokens, temperature and the vendor order. A rescore keeps what its parent run recorded. A run started before bobr kept this says `not recorded`.
 - **checks** are the suite's scorers in order, each in words, with its kind and whether its scores count: a code check always counts; a judge counts only while every judge of the suite is at status `gate` (see [Which score counts](#which-score-counts)); a pairwise judge never does.
 - **bar** is what a case needs to pass (`item_pass`) and what the gate reads, its defaults filled. A gate with `max_drop` 0 reads `no drop allowed`.
 

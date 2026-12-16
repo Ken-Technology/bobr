@@ -60,6 +60,14 @@ describe('sideRows and sideNote', () => {
     expect(sideRows([a, none]).find((r) => r.label === 'Thinking')?.cells[1]).toEqual({ value: 'Low', note: 'not sent' });
   });
 
+  it('says nothing more for none asked of a model with no thinking control: its calls get that anyway', () => {
+    const off = side('model:small-2', 'candidate', gw({ variant: 'default', model: 'small-2', thinking: 'none' }));
+    expect(sideRows([a, off]).find((r) => r.label === 'Thinking')?.cells[1]).toEqual({ value: 'None' });
+    // A level sent as it is, and a side that only recorded what was sent, are as they were.
+    const sent = side('model:small-1', 'candidate', gw({ variant: 'default', model: 'small-1', thinking_sent: 'low' }));
+    expect(sideRows([a, sent]).find((r) => r.label === 'Thinking')?.cells).toEqual([{ value: 'Low' }, { value: 'Sent as Low' }]);
+  });
+
   it('counts an unset value against a set one as a difference, and keeps a temperature of 0', () => {
     const warm = side('variant:warm', 'candidate', gw({ ...a.ran, temperature: 0 }));
     expect(sideRows([a, warm]).find((r) => r.key === 'temperature'))
