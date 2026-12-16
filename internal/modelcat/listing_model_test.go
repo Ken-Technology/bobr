@@ -291,6 +291,8 @@ func TestVendorListedModels(t *testing.T) {
 	retirePut(t, e, core.KindModel, "large", `{"types":["chat"],"price":{"input":1,"output":1},
 		"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"large-1"}]}]}`)
 	retirePut(t, e, core.KindVendor, "fake-c", `{"adapter":"openai","base_url":"http://127.0.0.1:9/v1"}`)
+	// The group names small-1, so small-1 is in use, as the inbox counts it; nothing names large.
+	retirePut(t, e, core.KindGroup, "support", `{"settings":{"model":"small-1"}}`)
 
 	statuses := func() map[string]VendorListedModel {
 		t.Helper()
@@ -308,8 +310,8 @@ func TestVendorListedModels(t *testing.T) {
 	for id, want := range map[string][2]string{
 		"Acme/Small.2:Fast": {"", ListedNew},
 		"gone-1":            {"", ListedGone},
-		"large-1":           {"large", ListedPriceChanged}, // the offer says 2 and 8, large bills 1 and 1
-		"small-1-1017":      {"small-1", ListedRetiring},   // its offer retires on 2026-12-31
+		"large-1":           {"large", ListedInUse},      // its offer says 2 and 8 and large bills 1 and 1, but no price item waits
+		"small-1-1017":      {"small-1", ListedRetiring}, // small-1 is in use, and its offer retires on 2026-12-31, within 90 days
 		"small-1-1214":      {"", ListedNew},
 	} {
 		if m := got[id]; m.Model != want[0] || m.Status != want[1] || !m.FirstSeen.Equal(now) {
@@ -321,6 +323,23 @@ func TestVendorListedModels(t *testing.T) {
 	}
 	if m := got["Acme/Small.2:Fast"]; m.Price != nil || m.ContextWindow != 0 {
 		t.Errorf("an id with no offer: %+v", m)
+	}
+
+	// A price item waiting for large at fake-a makes large-1 price_changed; once a person dismisses it, it is in use.
+	item := core.InboxItem{ID: "price_change:large:fake-a:0123456789ab", Kind: core.InboxPriceChange, Vendor: "fake-a",
+		Model: "large", Title: "fake-a raised the price of large-1."}
+	if _, _, err := e.st.AddInboxItem(ctx, "demo", item); err != nil {
+		t.Fatal(err)
+	}
+	if m := statuses()["large-1"]; m.Status != ListedPriceChanged {
+		t.Errorf("large-1 with a price item waiting: %+v", m)
+	}
+	if _, err := e.st.MoveInboxItems(ctx, core.InboxMove{Project: "demo", Keys: []string{item.ID}, From: []string{core.InboxOpen},
+		To: core.InboxDismissed, By: "ana@example.com"}); err != nil {
+		t.Fatal(err)
+	}
+	if m := statuses()["large-1"]; m.Status != ListedInUse {
+		t.Errorf("large-1 after a person dismissed its item: %+v", m)
 	}
 
 	// Eight days on, a new id is only available.
@@ -337,20 +356,31 @@ func TestVendorListedModels(t *testing.T) {
 		t.Errorf("fake-z: %v", err)
 	}
 
-	// A retire date the listing's own facts name counts too: fake-b has no offer for small-1-1214.
-	if _, err := e.st.PutListings(ctx, "demo", "fake-b", []core.Listing{{VendorModel: "small-1-1214",
-		Facts: json.RawMessage(`{"retires_at":"2027-01-31"}`)}}, e.clock.Now()); err != nil {
-		t.Fatal(err)
+	// A retire date the listing's own facts name counts too, within 90 days of the clock (now 2026-11-28): fake-b has
+	// no offer for small-1-1017, which small-1 sends there.
+	factsSay := func(date string) string {
+		t.Helper()
+		if _, err := e.st.PutListings(ctx, "demo", "fake-b", []core.Listing{{VendorModel: "small-1-1017",
+			Facts: json.RawMessage(`{"retires_at":"` + date + `"}`)}, {VendorModel: "small-1-1214"}}, e.clock.Now()); err != nil {
+			t.Fatal(err)
+		}
+		list, err := e.s.VendorListedModels(ctx, "demo", "fake-b")
+		if err != nil || len(list.Models) != 2 || list.Models[0].ID != "small-1-1017" {
+			t.Fatalf("fake-b: %+v %v", list, err)
+		}
+		return list.Models[0].Status
 	}
-	if list, err := e.s.VendorListedModels(ctx, "demo", "fake-b"); err != nil || len(list.Models) != 2 || list.Models[1].Status != ListedRetiring {
-		t.Errorf("fake-b: %+v %v", list, err)
+	if s := factsSay("2027-06-30"); s != ListedInUse {
+		t.Errorf("small-1-1017 at fake-b retiring in 2027-06: %s, want in_use", s)
+	}
+	if s := factsSay("2027-01-31"); s != ListedRetiring {
+		t.Errorf("small-1-1017 at fake-b retiring on 2027-01-31: %s, want retiring", s)
 	}
 }
 
-// TestVendorListedModelsOffers pins how the list reads an offer against what a model bills: amounts the model bills
-// already are in use whatever the price's source and date; an entry's own price is the one compared; a retire date
-// before today is not retiring and today is; and an id an admin mapped (no offer at its own id) shows the offer the
-// builder prices it at.
+// TestVendorListedModelsOffers pins how the list reads an offer: an offer's price that differs from what a model bills
+// is not price_changed while no price item waits; a retire date, past or today, does not make an id retiring while
+// no model in use sends it; and an id an admin mapped (no offer at its own id) shows the offer the builder prices it at.
 func TestVendorListedModelsOffers(t *testing.T) {
 	e := listingEnv(t)
 	ctx := context.Background()
@@ -382,9 +412,9 @@ func TestVendorListedModelsOffers(t *testing.T) {
 	}
 	got := rows("fake-a")
 	for id, want := range map[string]string{
-		"large-1":           ListedInUse,        // the offer's 2 and 8 are what large bills; source and date differ
-		"small-1-1017":      ListedPriceChanged, // its offer retired yesterday; 2 and 8 against small-1's 1 and 4
-		"Acme/Small.2:Fast": ListedRetiring,     // the listing's own date is today
+		"large-1":           ListedInUse, // no price item waits
+		"small-1-1017":      ListedInUse, // its offer retired yesterday and bills differ, but nothing names small-1 and no item waits
+		"Acme/Small.2:Fast": ListedNew,   // its listing's date is today, but no model sends it
 		"fast-small":        ListedNew,
 	} {
 		if got[id].Status != want {

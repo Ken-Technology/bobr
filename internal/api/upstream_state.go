@@ -57,14 +57,17 @@ type ModelUpstreamStateList struct {
 	Models []ModelUpstreamState `json:"models"`
 }
 
-// UpstreamKindStats is one kind's items updated in the window: all of them, and those applied, applied
-// automatically and dismissed.
+// UpstreamKindStats is one kind's items updated in the window, each counted once by where it stands, so Seen is the
+// sum of the rest. Dismissed is a person's dismissal; ClosedByBobr is an item bobr closed itself (no resolver).
 type UpstreamKindStats struct {
-	Kind        string `json:"kind"`
-	Seen        int    `json:"seen"`
-	Applied     int    `json:"applied"`
-	AutoApplied int    `json:"auto_applied"`
-	Dismissed   int    `json:"dismissed"`
+	Kind         string `json:"kind"`
+	Seen         int    `json:"seen"`
+	Waiting      int    `json:"waiting"`
+	Applied      int    `json:"applied"`
+	AutoApplied  int    `json:"auto_applied"`
+	Dismissed    int    `json:"dismissed"`
+	ClosedByBobr int    `json:"closed_by_bobr"`
+	Undone       int    `json:"undone"`
 }
 
 // UpstreamStats is the answer of GET /admin/v1/upstream/stats.
@@ -192,7 +195,7 @@ func upstreamPrice(spec core.ModelSpec) (label, vendor string) {
 func (a *API) upstreamStats(w http.ResponseWriter, r *http.Request) {
 	project := principal(r).Project
 	since := a.p.Clock.Now().Add(-upstreamStatsDays * 24 * time.Hour)
-	counts, err := a.p.Store.CountInboxItems(r.Context(), project, since)
+	counts, err := a.p.Store.CountInboxOutcomes(r.Context(), project, since)
 	if err != nil {
 		a.writeStoreError(w, FormatAdmin, err)
 		return
@@ -200,8 +203,9 @@ func (a *API) upstreamStats(w http.ResponseWriter, r *http.Request) {
 	out := UpstreamStats{Days: upstreamStatsDays, Kinds: []UpstreamKindStats{}}
 	for _, kind := range upstreamRuleKinds {
 		byState := counts[kind] // nil for a kind with no rows: every count of it is 0
-		k := UpstreamKindStats{Kind: kind, Applied: byState[core.InboxApplied], AutoApplied: byState[core.InboxAutoApplied],
-			Dismissed: byState[core.InboxDismissed]}
+		k := UpstreamKindStats{Kind: kind, Waiting: byState[core.InboxOpen], Applied: byState[core.InboxApplied],
+			AutoApplied: byState[core.InboxAutoApplied], Dismissed: byState[core.InboxDismissed],
+			ClosedByBobr: byState[core.InboxClosedByBobr], Undone: byState[core.InboxUndone]}
 		for _, n := range byState {
 			k.Seen += n
 		}

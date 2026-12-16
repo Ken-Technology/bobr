@@ -24,6 +24,10 @@ const (
 
 const listedNewFor = 7 * 24 * time.Hour // how long an id counts as new after the vendor first lists it
 
+// listedRetiringDays is how far ahead a listed id reads retiring: as the model states' upstreamRetiringDays
+// (internal/api/upstream_state.go) and the inbox's retirements.
+const listedRetiringDays = 90
+
 // VendorListedModel is one id a vendor lists or listed.
 type VendorListedModel struct {
 	ID            string      `json:"id"`
@@ -42,9 +46,11 @@ type VendorListedModelList struct {
 	NotListed string              `json:"not_listed,omitempty"` // why bobr does not list the vendor (NotListedReason); "" when it does
 }
 
-// VendorListedModels lists every id vendor lists or listed, by id, each with the first status that holds: gone;
-// retiring (the offer or the listing names a retire date today or later); price_changed (a model sends it there and
-// the offer's price differs from PriceAt in an amount); in_use; new (first listed under 7 days ago); available.
+// VendorListedModels lists every id vendor lists or listed, by id, each with the first status that holds, by the rules
+// of the model states (GET /admin/v1/upstream/models): gone; retiring (a model something names sends the id, and the
+// offer or the listing names a retire date at most 90 days away, past dates included); price_changed (a model sends
+// the id and an open price_change item at the vendor names that model); in_use; new (first listed under 7 days ago);
+// available.
 func (s *Service) VendorListedModels(ctx context.Context, project, vendor string) (VendorListedModelList, error) {
 	snap, err := s.registry.Snapshot(project)
 	if err != nil {
@@ -70,8 +76,22 @@ func (s *Service) VendorListedModels(ctx context.Context, project, vendor string
 			identities[o.ModelID] = append(identities[o.ModelID], o)
 		}
 	}
+	overrides, err := retiringOverrides(ctx, s.store, project)
+	if err != nil {
+		return VendorListedModelList{}, err
+	}
+	open, err := s.store.ListInboxItems(ctx, core.InboxQuery{Project: project, Vendor: vendor, States: []string{core.InboxOpen},
+		Kinds: []string{core.InboxPriceChange}})
+	if err != nil {
+		return VendorListedModelList{}, err
+	}
+	waiting := map[string]bool{} // the models a price item waits for at vendor
+	for _, it := range open {
+		waiting[it.Model] = true
+	}
 	now := s.clock.Now().UTC()
-	today := now.Format(time.DateOnly)
+	limit := now.AddDate(0, 0, listedRetiringDays).Format(time.DateOnly)
+	soon := func(date string) bool { return date != "" && date <= limit } // past dates included, as Retiring counts them
 	out := VendorListedModelList{Vendor: vendor, Models: []VendorListedModel{}, NotListed: NotListedReason(vs)}
 	for _, l := range listings {
 		if out.ListedAt == nil || l.LastSeen.After(*out.ListedAt) {
@@ -92,13 +112,12 @@ func (s *Service) VendorListedModels(ctx context.Context, project, vendor string
 			RetiresAt string `json:"retires_at"`
 		}
 		_ = json.Unmarshal(l.Facts, &facts) // no facts: no date
-		billed, _ := PriceAt(snap.Models[row.Model], vendor)
 		switch {
 		case !l.GoneSince.IsZero():
 			row.Status = ListedGone
-		case o.RetiresAt >= today || facts.RetiresAt >= today: // "" is no date: never today or later
+		case row.Model != "" && (soon(o.RetiresAt) || soon(facts.RetiresAt)) && len(retireNamedBy(snap, overrides, row.Model)) > 0:
 			row.Status = ListedRetiring
-		case row.Model != "" && row.Price != nil && len(factsAmountChanges("", billed, *row.Price)) > 0:
+		case row.Model != "" && waiting[row.Model]:
 			row.Status = ListedPriceChanged
 		case row.Model != "":
 			row.Status = ListedInUse

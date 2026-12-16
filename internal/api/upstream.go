@@ -39,7 +39,8 @@ type vendorModelAdded struct {
 // addVendorModels is POST /admin/v1/upstream/vendors/{name}/models: one model per id (ModelFromListing), written
 // create only in one write, all or none: two or more are one change set, titled "Add <n> models from <vendor>" with
 // the note as its note. With no note, each change says "add <model> from <vendor>" or "add <n> models from <vendor>".
-// A write closes the open inbox items whose id a model now sends (closeUsedItems).
+// A write closes the open inbox items whose id a model now sends (closeUsedItems). An id a model already sends at the
+// vendor is a conflict, and one id twice is invalid.
 func (a *API) addVendorModels(w http.ResponseWriter, r *http.Request) {
 	cat := a.catalogService(w, r)
 	if cat == nil {
@@ -66,12 +67,29 @@ func (a *API) addVendorModels(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p, vendor := principal(r), r.PathValue("name")
+	snap, err := a.p.Registry.Snapshot(p.Project)
+	if err != nil {
+		a.writeStoreError(w, FormatAdmin, err)
+		return
+	}
+	sent := map[string]bool{} // the ids of this request so far
 	created := make([]vendorModelAdded, 0, len(body.Models))
 	puts := make([]core.PutObject, 0, len(body.Models))
 	zero := int64(0) // create only: a model that exists answers 409
 	for i, m := range body.Models {
 		if m.ID == "" {
 			writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", fmt.Sprintf("models[%d] has no id: send an id the vendor lists", i))
+			return
+		}
+		if sent[m.ID] {
+			writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", fmt.Sprintf("models[%d] repeats the id %s: send each id once", i, m.ID))
+			return
+		}
+		sent[m.ID] = true
+		// As the inbox's Add model: a model that sends the id already makes a second one moot.
+		if at := modelcat.RoutedAt(snap, vendor, m.ID); at != "" {
+			a.writeStoreError(w, FormatAdmin, core.Errorf(core.ErrConflict,
+				"model %s already sends %s at %s: a second model would send the same id", at, m.ID, vendor))
 			return
 		}
 		b, err := cat.ModelFromListing(r.Context(), p.Project, modelcat.ListingModel{Vendor: vendor, VendorModel: m.ID, Name: m.Name, From: m.From})
