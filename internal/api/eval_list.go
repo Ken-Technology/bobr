@@ -11,11 +11,13 @@ import (
 	"github.com/Ken-Technology/bobr/internal/eval/evalgate"
 )
 
-// listMemo is the store a runs list reads its verdicts through: it asks for each judge version's latest calibration
-// and each run once per request, so a page of runs on one suite asks once per judge. Every other method is st's.
+// listMemo is the store a runs list reads its verdicts through: it asks for each judge version's latest calibration,
+// each calibration a finished run ran under, and each run once per request, so a page of runs on one suite asks once
+// per judge. Every other method is st's.
 type listMemo struct {
 	core.Store
 	cals map[string]memoCal
+	fors map[string]memoCal
 	runs map[string]memoRun
 }
 
@@ -30,7 +32,7 @@ type memoRun struct {
 }
 
 func newListMemo(st core.Store) *listMemo {
-	return &listMemo{Store: st, cals: map[string]memoCal{}, runs: map[string]memoRun{}}
+	return &listMemo{Store: st, cals: map[string]memoCal{}, fors: map[string]memoCal{}, runs: map[string]memoRun{}}
 }
 
 func (m *listMemo) LatestCalibration(ctx context.Context, project, judge string, version int64) (*core.Calibration, error) {
@@ -40,6 +42,17 @@ func (m *listMemo) LatestCalibration(ctx context.Context, project, judge string,
 	}
 	c, err := m.Store.LatestCalibration(ctx, project, judge, version)
 	m.cals[key] = memoCal{c, err}
+	return c, err
+}
+
+func (m *listMemo) CalibrationFor(ctx context.Context, project, judge string, version, rubricVersion, modelVersion int64) (*core.Calibration, error) {
+	key := project + "\x00" + judge + "\x00" + strconv.FormatInt(version, 10) + "\x00" + strconv.FormatInt(rubricVersion, 10) +
+		"\x00" + strconv.FormatInt(modelVersion, 10)
+	if a, ok := m.fors[key]; ok {
+		return a.c, a.err
+	}
+	c, err := m.Store.CalibrationFor(ctx, project, judge, version, rubricVersion, modelVersion)
+	m.fors[key] = memoCal{c, err}
 	return c, err
 }
 

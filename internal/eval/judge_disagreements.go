@@ -44,8 +44,9 @@ func (s *Service) JudgeDisagreements(ctx context.Context, p core.Principal, judg
 	if err != nil {
 		return nil, err
 	}
-	name, rj, ok := calibrationJudge(run)
-	if !ok || name != judge {
+	// The calibration row ties its run to this judge: the run copied it under the name it had then.
+	_, rj, ok := calibrationJudge(run)
+	if !ok {
 		return out, nil
 	}
 

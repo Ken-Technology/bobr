@@ -540,6 +540,39 @@ func TestCalibrateAnswersTheRunWithoutACalibration(t *testing.T) {
 	}
 }
 
+// TestCalibrateFollowsACalibrationGoing: while a calibration of judge helpful is running or paused, Calibrate answers
+// 202 with that run and starts no second one, so the judge's calls are not paid for twice.
+func TestCalibrateFollowsACalibrationGoing(t *testing.T) {
+	ce := newCalEnv(t, 10)
+	ce.putLabels(t)
+	ctx, st := context.Background(), ce.Srv.Store
+	// A client run: the server's executor never picks it up, so it stays as written.
+	going := &core.EvalRun{ID: core.NewID(), Project: ce.Srv.Project, Kind: core.RunKindCalibration, Split: core.SplitDev, Repeats: 1,
+		Executor: core.ExecutorClient, Status: core.RunRunning, CapUSD: 1, CreatedBy: "admin", CreatedByKind: "key",
+		Specs: core.RunSpecs{Judges: map[string]core.RunJudge{"helpful": {Version: 1}}}}
+	if err := st.CreateRun(ctx, going); err != nil {
+		t.Fatal(err)
+	}
+	for _, status := range []string{core.RunRunning, core.RunPaused} {
+		if status != going.Status {
+			from := going.Status
+			going.Status = status
+			if err := st.UpdateRun(ctx, going, from); err != nil {
+				t.Fatal(err)
+			}
+		}
+		code, out := ce.calibrate(t, "helpful")
+		var run core.EvalRun
+		if code != http.StatusAccepted || json.Unmarshal(out, &run) != nil || run.ID != going.ID || run.Status != status {
+			t.Fatalf("calibrate while a calibration is %s: %d %s, want 202 with run %s", status, code, out, going.ID)
+		}
+		runs, _, err := st.ListEvalRuns(ctx, ce.Srv.Project, core.RunFilter{Kind: core.RunKindCalibration})
+		if err != nil || len(runs) != 1 {
+			t.Fatalf("calibration runs while one is %s: %d %v, want 1", status, len(runs), err)
+		}
+	}
+}
+
 // raceStore writes the calibration other, with its change row, right before the first calibration written
 // through it: another calibrate of the judge that ended between this one's status read and its write.
 type raceStore struct {

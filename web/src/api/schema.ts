@@ -14892,8 +14892,13 @@ export interface components {
             score: number | null;
             /** @description The score is at least the suite's item_pass; null when no repeat scored. */
             passed: boolean | null;
-            /** @description The checks that did not pass, as name, or name/criterion for a judge's criterion. */
+            /** @description The counted checks scored below the suite's item_pass, as name, or name/criterion for a judge's criterion. */
             failed?: string[];
+            /**
+             * @description The counted checks that could not grade the answer, as name, or name/criterion for a judge's criterion.
+             *     While the page's `measure` is `code_score` a judge's checks are not counted and are in neither list.
+             */
+            grader_errors?: string[];
             /** @description The error kind of a generation that failed. */
             error?: string;
             /** @description Why each judge scored the answer as it did. */
@@ -21961,7 +21966,10 @@ export interface operations {
                     "application/json": components["schemas"]["CalibrationAnswer"];
                 };
             };
-            /** @description The calibration run is still going. */
+            /**
+             * @description The calibration run is still going: the one this request started, or a calibration of the judge that was
+             *     already running or paused, which this request answers instead of starting a second one.
+             */
             202: {
                 headers: {
                     [name: string]: unknown;

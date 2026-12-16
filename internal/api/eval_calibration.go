@@ -79,6 +79,17 @@ func (a *API) calibrateJudge(w http.ResponseWriter, r *http.Request) {
 		a.writeEvalError(w, err)
 		return
 	}
+	// A calibration of this judge that is running or paused already measures it: answer that run, as a slow
+	// calibration is answered, so a second click or a second person does not pay for the same judge calls twice.
+	going, err := goingCalibration(ctx, a.p.Store, p.Project, name)
+	if err != nil {
+		a.writeEvalError(w, err)
+		return
+	}
+	if going != nil {
+		writeJSON(w, http.StatusAccepted, redactRun(going, p))
+		return
+	}
 	run, err := a.p.Evals.Start(ctx, p, core.StartRun{Kind: core.RunKindCalibration, Judge: name})
 	if err != nil {
 		a.writeEvalError(w, err)
@@ -123,4 +134,28 @@ wait:
 		}
 	}
 	writeJSON(w, http.StatusAccepted, redactRun(run, p))
+}
+
+// goingCalibration answers a calibration run of judge that is running, else one that is paused; nil when there is
+// none. It reads as the demote loop's calibrating does, 200 runs a page.
+func goingCalibration(ctx context.Context, st core.Store, project, judge string) (*core.EvalRun, error) {
+	for _, status := range []string{core.RunRunning, core.RunPaused} {
+		f := core.RunFilter{Kind: core.RunKindCalibration, Status: status, Limit: 200}
+		for {
+			runs, next, err := st.ListEvalRuns(ctx, project, f)
+			if err != nil {
+				return nil, err
+			}
+			for i := range runs {
+				if _, ok := runs[i].Specs.Judges[judge]; ok {
+					return &runs[i], nil
+				}
+			}
+			if next == "" {
+				break
+			}
+			f.Cursor = next
+		}
+	}
+	return nil, nil
 }

@@ -64,7 +64,8 @@ func TestEvalShowReadsDetail(t *testing.T) {
 }
 
 // TestEvalCasesPrint: bobr eval cases prints the counts, each case's question and expected answer, each side's
-// result with the checks it failed, the judges' reasons under it, and the next page's command.
+// result with the checks it failed and those that could not grade it, the judges' reasons under it, and the next
+// page's command.
 func TestEvalCasesPrint(t *testing.T) {
 	cmd, _, ok := catalog.Find([]string{"eval", "cases"})
 	if !ok || cmd.PrintArgs == nil {
@@ -73,7 +74,7 @@ func TestEvalCasesPrint(t *testing.T) {
 	body := `{"counts":{"all":10,"changed":3,"failed":3,"errors":1,"hidden":1},"cases":[{"case":"c03","split":"dev",` +
 		`"input":"[q03] question 03","expected":"intent: refund","changed":true,"answers":[` +
 		`{"candidate":"variant:default","status":"ok","first_line":"GOOD reply","score":1,"passed":true},` +
-		`{"candidate":"model:large-1","status":"ok","first_line":"BAD reply","score":0,"passed":false,"failed":["good"],` +
+		`{"candidate":"model:large-1","status":"ok","first_line":"BAD reply","score":0,"passed":false,"failed":["good"],"grader_errors":["tone"],` +
 		`"reasons":[{"judge":"helpful","criterion":"helpful","choice":"no","reason":"does not answer"}]},` +
 		`{"candidate":"variant:concise","status":"error","first_line":"","score":null,"passed":null,"error":"vendor_error"}]}],` +
 		`"next_cursor":"Y2FzZXxjMDM"}`
@@ -85,7 +86,7 @@ func TestEvalCasesPrint(t *testing.T) {
 		"c03  dev  [q03] question 03\n" +
 		"  expected: intent: refund\n" +
 		"  variant:default: pass 1.000  GOOD reply\n" +
-		"  model:large-1: fail 0.000  BAD reply  (failed: good)\n" +
+		"  model:large-1: fail 0.000  BAD reply  (failed: good)  (could not grade: tone)\n" +
 		"    judge helpful chose no: does not answer\n" +
 		"  variant:concise: error vendor_error\n" +
 		"next: bobr eval cases r1 --show changed --cursor Y2FzZXxjMDM\n"

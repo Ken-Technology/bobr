@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // A run's cases as GET /admin/v1/eval/runs/{id}/cases answers them, built from the results explains holds, by
-// the route's rules: each side's first line, failed checks and judge reasons from repeat 0, its score the mean
-// of its scored repeats, passed at item_pass; cases by case id, a page after the cursor (here the page's last
-// case id; the server's is opaque). The demo signs in as a person, who sees every held-out case, so hidden is
-// 0 unless a test asks for more. It also answers POST /admin/v1/eval/labels/enqueue for a run's ticked cases.
+// the route's rules: each side's first line, failed checks, checks that could not grade and judge reasons from
+// repeat 0, its score the mean of its scored repeats, passed at item_pass; cases by case id, a page after the
+// cursor (here the page's last case id; the server's is opaque). The demo signs in as a person, who sees every
+// held-out case, so hidden is 0 unless a test asks for more. It also answers POST /admin/v1/eval/labels/enqueue
+// for a run's ticked cases.
 import type { FixtureRoute } from '../../fixtures/transport';
 import type { CaseAnswer, EvalResult, RunCasePage, RunCaseRow } from './evals';
 import { explains, notFound, runs } from './fixtures.data';
@@ -30,9 +31,9 @@ function answerOf(candidate: string, rs: EvalResult[], itemPass: number): CaseAn
   const scored = rs.filter((r) => r.status !== 'error' && r.status !== 'skipped' && r.state === 'scored' && typeof r.score === 'number');
   const score = scored.length ? scored.reduce((n, r) => n + (r.score as number), 0) / scored.length : null;
   const checks = (r0.scores ?? []).filter((s) => s.source === 'code' || s.source === 'judge');
-  const failed = [...new Set(checks
-    .filter((s) => s.state === 'grader_error' || (s.state === 'scored' && typeof s.value === 'number' && s.value < itemPass))
-    .map((s) => (s.criterion ? `${s.name}/${s.criterion}` : s.name)))];
+  const named = (s: (typeof checks)[number]) => (s.criterion ? `${s.name}/${s.criterion}` : s.name);
+  const failed = [...new Set(checks.filter((s) => s.state === 'scored' && typeof s.value === 'number' && s.value < itemPass).map(named))];
+  const graderErrors = [...new Set(checks.filter((s) => s.state === 'grader_error').map(named))];
   const reasons = (r0.scores ?? [])
     .filter((s) => s.source === 'judge' && s.reason)
     .map((s) => ({ judge: s.judge ?? s.name, criterion: s.criterion, choice: s.choice, reason: s.reason as string }));
@@ -44,6 +45,7 @@ function answerOf(candidate: string, rs: EvalResult[], itemPass: number): CaseAn
     score,
     passed: score === null ? null : score >= itemPass,
     ...(failed.length ? { failed } : {}),
+    ...(graderErrors.length ? { grader_errors: graderErrors } : {}),
     ...(r0.error_kind ? { error: r0.error_kind } : {}),
     ...(reasons.length ? { reasons } : {}),
   };

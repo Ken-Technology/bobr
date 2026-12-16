@@ -16,12 +16,13 @@ import (
 	"github.com/Ken-Technology/bobr/internal/eval/evalgate"
 )
 
-// fakeStore answers LatestCalibration and GetEvalRun from maps; every other method panics.
+// fakeStore answers LatestCalibration and GetEvalRun from maps, and CalibrationFor from history; every other method panics.
 type fakeStore struct {
 	core.Store
-	cals   map[string]*core.Calibration // by judge "/" version
-	calErr error
-	runs   map[string]*core.EvalRun
+	cals    map[string]*core.Calibration // by judge "/" version
+	history []*core.Calibration          // newest first, for CalibrationFor
+	calErr  error
+	runs    map[string]*core.EvalRun
 }
 
 // errNotBuilt is what the store answers for a calibration while task 15 is not merged.
@@ -33,6 +34,18 @@ func (f *fakeStore) LatestCalibration(_ context.Context, _, judge string, versio
 	}
 	if c, ok := f.cals[fmt.Sprintf("%s/%d", judge, version)]; ok {
 		return c, nil
+	}
+	return nil, errNotBuilt
+}
+
+func (f *fakeStore) CalibrationFor(_ context.Context, _, judge string, version, rubricVersion, modelVersion int64) (*core.Calibration, error) {
+	if f.calErr != nil {
+		return nil, f.calErr
+	}
+	for _, c := range f.history {
+		if c.Judge == judge && c.JudgeVersion == version && c.RubricVersion == rubricVersion && c.JudgeModelVersion == modelVersion {
+			return c, nil
+		}
 	}
 	return nil, errNotBuilt
 }
@@ -339,6 +352,46 @@ func TestJudgeStatus(t *testing.T) {
 	}
 	boom := errors.New("connection reset")
 	if _, _, err := evalgate.JudgeStatus(ctx, &fakeStore{calErr: boom}, judgeRun(), "helpful"); !errors.Is(err, boom) {
+		t.Errorf("store error: %v", err)
+	}
+}
+
+// TestJudgeStatusHeldForAFinishedRun: a finished run reads the newest calibration of exactly the judge version, rubric
+// version and model version it copied, so a newer row on another rubric or model version (a rubric rewording's copy,
+// a model change's advisory row) leaves its status alone. A run that has not finished reads the newest row, as before,
+// and a finished run whose newest row matches never asks for more.
+func TestJudgeStatusHeldForAFinishedRun(t *testing.T) {
+	ctx := context.Background()
+	measured := gateCal(core.JudgeGate, "kappa 0.8")["helpful/2"]
+	reworded := gateCal(core.JudgeGate, "kappa 0.8")["helpful/2"]
+	reworded.RubricVersion = 4
+	advisory := gateCal(core.JudgeAdvisory, "its model changed")["helpful/2"]
+	advisory.JudgeModelVersion = 5
+	at := time.Date(2026, 11, 2, 9, 0, 0, 0, time.UTC)
+	finished := judgeRun()
+	finished.FinishedAt = &at
+
+	for name, newest := range map[string]*core.Calibration{"a rubric rewording": reworded, "a model change": advisory} {
+		st := &fakeStore{cals: map[string]*core.Calibration{"helpful/2": newest}, history: []*core.Calibration{newest, measured}}
+		if status, why, err := evalgate.JudgeStatus(ctx, st, finished, "helpful"); err != nil || status != core.JudgeGate || why != "kappa 0.8" {
+			t.Errorf("after %s, the finished run: %s %q %v, want gate as it ran", name, status, why, err)
+		}
+		if status, why, err := evalgate.JudgeStatus(ctx, st, judgeRun(), "helpful"); err != nil || status != core.JudgeUncalibrated || why != "" {
+			t.Errorf("after %s, a run still going: %s %q %v, want uncalibrated as today", name, status, why, err)
+		}
+	}
+	// Nothing at the versions it ran: uncalibrated, as today.
+	if status, _, err := evalgate.JudgeStatus(ctx, &fakeStore{cals: map[string]*core.Calibration{"helpful/2": reworded},
+		history: []*core.Calibration{reworded}}, finished, "helpful"); err != nil || status != core.JudgeUncalibrated {
+		t.Errorf("no calibration at the run's versions: %s %v, want uncalibrated", status, err)
+	}
+	// The newest row matches: answered from it, CalibrationFor is never asked (its history would say advisory).
+	if status, _, err := evalgate.JudgeStatus(ctx, &fakeStore{cals: gateCal(core.JudgeGate, ""),
+		history: []*core.Calibration{advisory}}, finished, "helpful"); err != nil || status != core.JudgeGate {
+		t.Errorf("a matching newest row: %s %v, want gate", status, err)
+	}
+	boom := errors.New("connection reset")
+	if _, _, err := evalgate.JudgeStatus(ctx, &fakeStore{calErr: boom}, finished, "helpful"); !errors.Is(err, boom) {
 		t.Errorf("store error: %v", err)
 	}
 }

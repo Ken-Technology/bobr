@@ -78,6 +78,9 @@ func printEvalCases(w io.Writer, v Values, body []byte) error {
 			if len(a.Failed) > 0 {
 				b.WriteString("  (failed: " + strings.Join(a.Failed, ", ") + ")")
 			}
+			if len(a.GraderErrors) > 0 {
+				b.WriteString("  (could not grade: " + strings.Join(a.GraderErrors, ", ") + ")")
+			}
 			b.WriteString("\n")
 			for _, r := range a.Reasons {
 				who := "judge " + r.Judge

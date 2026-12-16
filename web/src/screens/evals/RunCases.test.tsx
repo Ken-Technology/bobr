@@ -71,6 +71,23 @@ describe('a run: cases', () => {
     expect(window.location.hash).toBe('#/evals/runs/run-q2');
   });
 
+  it('says which checks did not pass and which could not grade, apart', async () => {
+    const cands = candidatesOf(runs['run-q2']);
+    const page = casePage('run-q2');
+    const first = page.cases[0];
+    page.cases = [{
+      ...first,
+      answers: first.answers.map((a) => (a.candidate === cands[0]
+        ? { ...a, score: 0.5, passed: false, failed: ['good'], grader_errors: ['helpful/answers'] }
+        : { ...a, score: 1, passed: true, failed: undefined, grader_errors: ['tone'] })),
+    }];
+    at('#/evals/runs/run-q2', [answer('GET', '/admin/v1/eval/runs/run-q2/cases', page)]);
+    await waitFor(() => expect(ids()).toEqual([first.case]));
+    const words = (i: number) => [...(row(first.case).children[4 + i] as HTMLElement).querySelectorAll('.cs-fl')].map((e) => e.textContent);
+    expect(words(0)).toEqual(['did not pass good', 'could not grade helpful/answers']);
+    expect(words(1)).toEqual(['could not grade tone']);
+  });
+
   // While a judge does not count, the result reads the code checks, and the cases answer says it read them too.
   it('says in its heading when pass and fail read the code checks', async () => {
     at('#/evals/runs/run-q2', [answer('GET', '/admin/v1/eval/runs/run-q2/cases', { ...casePage('run-q2'), measure: 'code_score' })]);

@@ -980,6 +980,11 @@ type CalibrationStore interface {
 	// answer wraps ErrConflict, so the caller reads again.
 	PutCalibration(ctx context.Context, c Calibration, prev string, statusChange *Change) error
 	LatestCalibration(ctx context.Context, project, judge string, version int64) (*Calibration, error)
+	// CalibrationFor answers the newest calibration of the judge version taken on rubric version rubricVersion and
+	// judge model version modelVersion: what a run that copied exactly that judge ran under. judge is the name the
+	// run copied; when it has no such calibration and is a former name of a live judge, that judge's answer. An
+	// error wrapping ErrNotFound when there is none.
+	CalibrationFor(ctx context.Context, project, judge string, version, rubricVersion, modelVersion int64) (*Calibration, error)
 	ListCalibrations(ctx context.Context, project, judge string, limit int) ([]Calibration, error)
 }
 
