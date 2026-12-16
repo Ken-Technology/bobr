@@ -200,3 +200,75 @@ describe('Start a run on the Runs tab', () => {
     expect(starts(calls)).toHaveLength(0);
   });
 });
+
+describe('Start a run: what the form sends', () => {
+  const MODELS: FixtureRoute = {
+    method: 'GET',
+    path: '/admin/v1/objects/model',
+    reply: () => ({
+      body: ['large-1', 'small-1'].map((name, i) => ({
+        project: 'demo', kind: 'model', name, version: i + 1, updated_at: '2026-01-01T00:00:00Z', updated_by: 'ana@example.com', spec: { types: ['chat'] },
+      })),
+    }),
+  };
+  const PREVIEW: FixtureRoute = { method: 'POST', path: '/admin/v1/eval/runs', reply: () => ({ body: pvOf() }) };
+
+  it('sends a model candidate with its thinking level, and with none when it is not set', async () => {
+    const { calls, user } = at('#/evals/runs/run-q2', 'change', [MODELS]);
+    await user.click(await screen.findByRole('button', { name: 'Run again' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Start a run' });
+    const row = within(dialog).getByRole('group', { name: 'Candidate 1' });
+    await user.selectOptions(within(row).getByLabelText('Kind'), 'model');
+    const model = within(row).getByRole('combobox', { name: 'Model' });
+    await user.click(model);
+    await user.type(model, 'large-1');
+    await user.keyboard('{Enter}');
+    expect(await within(row).findByText('model:large-1')).toBeTruthy();
+    await user.click(button(dialog, 'Preview'));
+    await within(dialog).findByText('What will be tested');
+    expect(JSON.parse(starts(calls)[0].body!).candidates).toEqual(['model:large-1']);
+
+    await user.selectOptions(within(row).getByLabelText('Thinking'), 'high');
+    expect(within(dialog).queryByText('What will be tested')).toBeNull();
+    await user.click(button(dialog, 'Preview'));
+    await within(dialog).findByText('What will be tested');
+    expect(JSON.parse(starts(calls)[1].body!)).toEqual({
+      kind: 'run', suite: 'support-quality', candidates: ['model:large-1,thinking=high'], baseline: 'stable',
+    });
+  });
+
+  it('runs a trace suite on its recorded traces only, with no baseline', async () => {
+    const traceSuite = {
+      project: 'demo', kind: 'suite', name: 'support-traces', version: 9, updated_at: '2026-01-01T00:00:00Z', updated_by: 'ana@example.com',
+      spec: { subject: 'trace', dataset: 'support-trace-set', scorers: [{ name: 'format', type: 'regex', pattern: '^GOOD' }] },
+    };
+    const SUITES: FixtureRoute = { method: 'GET', path: '/admin/v1/objects/suite', reply: () => ({ body: [traceSuite] }) };
+    const { calls, user } = at('#/evals', 'change', [SUITES, PREVIEW]);
+    await user.click(await screen.findByRole('button', { name: 'Start a run' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Start a run' });
+    const suite = within(dialog).getByRole('combobox', { name: 'Suite' });
+    await user.click(suite);
+    await user.type(suite, 'support-traces');
+    await user.keyboard('{Enter}');
+    expect(await within(dialog).findByText('recorded')).toBeTruthy();
+    expect(within(dialog).queryByRole('group', { name: 'Compare with' })).toBeNull();
+    await user.click(button(dialog, 'Preview'));
+    await within(dialog).findByText('What will be tested');
+    expect(JSON.parse(starts(calls)[0].body!)).toEqual({ kind: 'run', suite: 'support-traces', candidates: ['recorded'] });
+  });
+
+  it('closes on Cancel and sends nothing', async () => {
+    const { calls, user } = at('#/evals/runs/run-q2');
+    const dialog = await openOnQuality(user);
+    await user.click(button(dialog, 'Cancel'));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(starts(calls)).toHaveLength(0);
+    expect(location.hash).toBe('#/evals/runs/run-q2');
+  });
+
+  it('is not drawn in the Runs tab header for the role read, which keeps Verdict drift', async () => {
+    at('#/evals', 'read');
+    await screen.findByRole('link', { name: 'Verdict drift' });
+    expect(screen.queryByRole('button', { name: 'Start a run' })).toBeNull();
+  });
+});
