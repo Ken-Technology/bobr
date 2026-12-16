@@ -28,8 +28,8 @@ export function detailsOf(item: ReviewItem): Details {
 
 // HOW is the line over the queue: what each button changes.
 export const HOW =
-  'Accept does what an item asks: it maps an unmatched id to the identity you pick, or runs a guarded source again without its guards; ' +
-  'for any other kind it only closes the item. Reject closes an item and changes nothing else.';
+  'Accept does what an item asks: it maps an unmatched id to the identity you pick, writes a price a guard held, or runs a guarded source ' +
+  'again without its guards; for any other kind it only closes the item. Reject closes an item and changes nothing else.';
 
 // ROUTED and NOT_ROUTED say an unmatched item's routed: whether a route of the project sends the id. A decided
 // item says only NOT_SENT: the inbox reads open items only, so it neither lists nor counts a decided one.

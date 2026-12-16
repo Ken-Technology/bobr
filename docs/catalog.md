@@ -88,7 +88,7 @@ In the app, the switch on a source's row under Settings > Upstream changes write
 
 `bobr catalog source list` shows how each source's last run ended under `LAST RUN` (`last_status` in the API). `bobr catalog status` shows a source whose last run was `guarded` as `guarded`, even when an earlier run was good.
 
-**How a run works.** The job `catalog.fetch` looks every minute, in one process at a time, for sources that are due. Each source keeps a fixed slot: its interval plus a small wait below a tenth of it. Fetch state (ETag, Last-Modified, the last good run, failures in a row, the last error) lives in a table, not in the object, so a fetch writes no change row. A run fetches with `If-None-Match` and `If-Modified-Since`, stores the SHA-256 of what it got, and writes its batch in one transaction or not at all. Only one run of a source happens at a time, across all bobr processes. A sync that meets a running source lists it under `running`. A run ends `ok`, `failed`, `guarded`, `dry_run` or `not_modified` (it is `running` until then). After a run that ends `ok`, its follow-up steps (the planner, newer versions, new models at a vendor) run for each project it touched, one pass per project at a time across all bobr processes: a pass waits up to 10 minutes for another to end, then goes on.
+**How a run works.** The job `catalog.fetch` looks every minute, in one process at a time, for sources that are due. Each source keeps a fixed slot: its interval plus a small wait below a tenth of it. Fetch state (ETag, Last-Modified, the last good run, failures in a row, the last error) lives in a table, not in the object, so a fetch writes no change row. A run fetches with `If-None-Match` and `If-Modified-Since`, stores the SHA-256 of what it got, and writes its batch in one transaction or not at all. Only one run of a source happens at a time, across all bobr processes. A sync that meets a running source lists it under `running`. A run ends `ok`, `failed`, `guarded`, `dry_run` or `not_modified` (it is `running` until then). An `ok` run may have held some prices one by one (see [Guards](#guards)): `counts.prices_held` says how many. After a run that ends `ok`, its follow-up steps (the planner, newer versions, new models at a vendor) run for each project it touched, one pass per project at a time across all bobr processes: a pass waits up to 10 minutes for another to end, then goes on.
 
 **Manual sync.** `bobr catalog sync` runs every source that is on, the project's `vendors` last, never `seed`. `--source` names one source, and repeats for several. A source that ran less than a minute ago answers 429 `limited` with `Retry-After`:
 
@@ -226,14 +226,14 @@ Which rules the catalog reads today:
 
 This section says what stops a bad batch before it is written.
 
-Guards check a shared source's batch before anything is written. Vendor lists have no guards. A run that trips one writes nothing, keeps the last good data and ends `guarded`. It opens one `guard` review item per problem, and a `catalog.guarded` notice goes to the catalog admin project.
+Guards check a shared source's batch before anything is written. Vendor lists have no guards. A price the Price unit or the Disagreement guard refuses holds that offer's price, not the run: the run writes the rest of its batch and ends `ok` with `counts.prices_held`, the offer keeps its stored price (an offer the run creates gets none), and one `guard` item per held offer says so. Any other problem holds the whole run, and so do refused prices that are more than a tenth of the offer prices the run writes: a unit mix-up or a broken column moves most prices at once, while an honest run moves a few. A run held whole writes nothing, keeps the last good data and ends `guarded`. It opens one `guard` review item per problem, and a `catalog.guarded` notice goes to the catalog admin project.
 
-| Guard | Trips when |
-| -- | -- |
-| Empty or shrunk | The batch is empty, or has fewer than 80% of the source's last good count of models or offers |
-| Churn | More than 10 models created, 10 models gone, or 15 models and offers changed in one run of a public source (not its first run). The cap on changes is 1% of the batch's offers when that is more than 15. A price whose `as_of` alone moved is no change |
-| Price unit | A token price outside 0.001 to 1,000 USD per million, or more than 3x up or down from the value the source last wrote. A price equal to the stored one is no change. Only a price the run writes is checked: a higher-ranked link (a catalog file's) keeps its price. A source's first good run checks the range only, so a price is never measured against the seed's |
-| Disagreement | Two sources differ by more than 25% on the same offer's price |
+| Guard | Trips when | Holds |
+| -- | -- | -- |
+| Empty or shrunk | The batch is empty, or has fewer than 80% of the source's last good count of models or offers | The run |
+| Churn | More than 10 models created, 10 models gone, or 15 models and offers changed in one run of a public source (not its first run). The cap on changes is 1% of the batch's offers when that is more than 15. A price whose `as_of` alone moved is no change, and neither is a held price, as it is not written | The run |
+| Price unit | A token price outside 0.001 to 1,000 USD per million, or more than 3x up or down from the value the source last wrote. A price equal to the stored one is no change. Only a price the run writes is checked: a higher-ranked link (a catalog file's) keeps its price. A source's first good run checks the range only, so a price is never measured against the seed's | That price; the run when more than a tenth of its prices |
+| Disagreement | Two sources differ by more than 25% on the same offer's price | That price; the run when more than a tenth of its prices |
 
 A disagreement on a price the run does not write, such as LiteLLM's (an attach-only source writes no price), OpenRouter's on an offer a catalog file linked, or models.dev's on an offer a catalog file linked or OpenRouter priced, does not stop the run: the stored price stays, and the run opens a `guard` item that says so.
 
@@ -245,7 +245,17 @@ Catalog source demo was guarded: run 41 wrote nothing, and the catalog keeps its
 Each problem is an open guard item (bobr catalog review list). Accepting one, as admin in the catalog admin project, runs the source again without its guards.
 ```
 
-Accepting a `guard` item runs its source again with the guards skipped, then accepts every open guard item of that source. It needs `admin` in the catalog admin project. The items are accepted when that run ends `ok` or `not_modified`; any other end, `failed` say, leaves them open.
+A run that held prices one by one sends `catalog.guarded` when it opened a new item, such as:
+
+```text
+Catalog source demo held 1 price: run 42 wrote the rest of its batch, and each held offer keeps its stored price.
+- offer demo-a/swift-3 price.input would change from 2.4 to 24: more than 3x
+Each held price is an open guard item (bobr catalog review list). Accepting one, as admin in the catalog admin project, writes that price.
+```
+
+When refused prices hold the whole run, its notice says so before its last line, such as `The price guards refused 3 of the 20 offer prices this run writes, more than a tenth, so they hold the whole run.`
+
+Accepting a `guard` item runs its source again with the guards skipped, then accepts every open guard item of that source. It needs `admin` in the catalog admin project. The items are accepted when that run ends `ok` or `not_modified`; any other end, `failed` say, leaves them open. Accepting a held price's item (details `scope` `price`) runs nothing: it writes that one price to its offer as one catalog change, recorded under the run that held it, and accepts the item. When the offer's stored price changed since, nothing is written, it answers `conflict` and the item stays open: reject it. A held price stays under one open item while the source reads the same value; another value closes it (`closed`, by `catalog`) and opens a new one; when the source no longer reads a refused price, bobr closes its item. A run with its guards on that ends `ok` closes every open guard item of its source it no longer finds. Models that follow the catalog's price take an accepted price after the next good catalog run.
 
 ## The review queue
 
@@ -257,7 +267,7 @@ Each open item also shows in [the inbox](inbox.md) as a `catalog_review` item, e
 | -- | -- | -- |
 | `unmatched` | A vendor lists an id no rule matched, or a moving alias | Project |
 | `conflict` | Two sources link one offer to two identities | Server |
-| `guard` | A run tripped a guard, or a source disagreed on a price the run kept | Server |
+| `guard` | A run tripped a guard, a guard held one offer's price, or a source disagreed on a price the run kept | Server |
 | `hold` | A family's newer member would break a call through the family, or its model name is taken | Project |
 | `tie` | Two newer members of a family share a release date, or one shares the current model's | Project |
 | `probe` | Three probes of a family's candidate failed in a row | Project |
@@ -266,11 +276,11 @@ There is at most one open item per kind and subject. An item is `open`, `accepte
 
 - `bobr catalog review list` lists open items. `--status` takes `open` (the default), `accepted`, `rejected`, `closed` or `all`, and `--kind` one kind.
 - The list (`GET /admin/v1/catalog/review`) gives each item `sentence`, the sentence the inbox shows for it, and each `unmatched` item `routed`: true when a route of the caller's project sends the id at that vendor, false when none does.
-- `bobr catalog review accept <id> --identity acme/swift-2` (`admin`) does what an item proposes. An `unmatched` item takes the identity and writes the vendor's `map` in one audited vendor write. A `guard` item runs its source again. Any other kind is only closed. A moving alias cannot be mapped: reject it.
+- `bobr catalog review accept <id> --identity acme/swift-2` (`admin`) does what an item proposes. An `unmatched` item takes the identity and writes the vendor's `map` in one audited vendor write. A `guard` item runs its source again; a held price's writes that price. Any other kind is only closed. A moving alias cannot be mapped: reject it.
 - `bobr catalog review reject <id>` (`change`) closes an item and changes nothing else.
 - An item about shared data (`conflict`, `guard`) needs `admin` in the catalog admin project to accept or reject.
 
-A run that opened items sends one `review.opened` notice per project, never one per item: a vendors run's to its project; a shared source's to each project whose items it opened (the family planner opens `hold`, `tie` and `probe` items in every project), and the catalog admin project's also counts the server's items. A guarded run sends `catalog.guarded` instead.
+A run that opened items sends one `review.opened` notice per project, never one per item: a vendors run's to its project; a shared source's to each project whose items it opened (the family planner opens `hold`, `tie` and `probe` items in every project), and the catalog admin project's also counts the server's items. A guarded run sends `catalog.guarded` instead. A run that held a price under a new item sends both: `review.opened` counts the item, `catalog.guarded` says what was held.
 
 ```text
 Run 3 of source vendors opened 3 review items: 3 unmatched.
@@ -448,7 +458,7 @@ The types:
 | `price.drift` | A vendor billed off its listed price |
 | `model.retiring` | A model retires in 30, 7 or 1 days |
 | `model.gone` | A vendor stopped serving a model |
-| `catalog.guarded` | A run tripped a guard |
+| `catalog.guarded` | A run tripped a guard and wrote nothing, or held prices one by one and wrote the rest |
 | `catalog.stale` | A source has failed or gone without a good run |
 | `review.opened` | A run opened review items |
 
@@ -520,7 +530,7 @@ Models made before the catalog have no source and keep their prices and limits, 
 
 Each write is one audited model write (actor `catalog`, actor kind `system`, a note such as `catalog facts from <source URL>: ...` that names what changed). Later call rows carry the new model version, `bobr price history` shows it and a revert undoes it. A change of an amount that is written sends a `price.changed` notice; a change of limits alone, and a change that waits in the inbox, send none.
 
-**OpenRouter's prices.** With the `openrouter` source on, each run writes OpenRouter's price onto every offer of provider `openrouter` that exists, marked `source: listing` and stamped with where and when it was read (`source_url` is the list's location without its query, `as_of` the run's day), unless a catalog file or a person linked that offer. It never prices an offer of another provider. So only a route entry at a vendor whose `catalog.provider` is `openrouter` follows it, as that vendor's `price_change` rule says: a model that `fake-a` also serves keeps `fake-a`'s price. Once OpenRouter has priced an offer, models.dev no longer changes that offer's price, so the two never flip it back and forth; a catalog file still does. Turning the source off keeps the last price it wrote. The guards check these prices like any price a run writes: the first time, a price more than 25% off the one models.dev stored stops the run with a `guard` item to accept; after that, a move of more than 3x up or down does. Where the source already ran before it wrote prices, its first run that writes them changes every offer it prices, so with many `openrouter` offers that run also trips the churn guard, once.
+**OpenRouter's prices.** With the `openrouter` source on, each run writes OpenRouter's price onto every offer of provider `openrouter` that exists, marked `source: listing` and stamped with where and when it was read (`source_url` is the list's location without its query, `as_of` the run's day), unless a catalog file or a person linked that offer. It never prices an offer of another provider. So only a route entry at a vendor whose `catalog.provider` is `openrouter` follows it, as that vendor's `price_change` rule says: a model that `fake-a` also serves keeps `fake-a`'s price. Once OpenRouter has priced an offer, models.dev no longer changes that offer's price, so the two never flip it back and forth; a catalog file still does. Turning the source off keeps the last price it wrote. The guards check these prices like any price a run writes: the first time, a price more than 25% off the one models.dev stored holds that price with a `guard` item to accept; after that, a move of more than 3x up or down does. Where the source already ran before it wrote prices, its first run that writes them changes every offer it prices, so with many `openrouter` offers that run also trips the churn guard, once.
 
 Two commands bind a model on purpose:
 

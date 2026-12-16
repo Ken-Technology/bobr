@@ -503,7 +503,8 @@ describe('inbox', () => {
     await screen.findByRole('table', { name: 'Inbox' });
     const line = document.querySelector('.ib-unrouted');
     expect(line?.textContent).toBe(
-      '3 model ids at your vendors match no catalog model, and nothing routes to them. They wait in the review queue.');
+      '3 model ids at your vendors match no catalog model, and nothing routes to them; ' +
+        '2 prices catalog sources held back are for offers no model of yours uses. They wait in the review queue.');
     expect(within(line as HTMLElement).getByRole('link', { name: 'review queue' }).getAttribute('href')).toBe('#/review');
     expect(table().compareDocumentPosition(line!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // The heading's count and the chips leave them out.
@@ -519,6 +520,21 @@ describe('inbox', () => {
       method: 'GET', path: '/admin/v1/inbox',
       reply: () => ({ body: { items: [], counts: { open: 0, auto_applied: 0, dismissed: 0, by_kind: {}, by_group: {} }, next_cursor: '',
         unavailable: [], truncated: false, review_unrouted: n } }),
+    };
+    renderWithApp({ hash: '#/inbox', routes: [answer] });
+    expect(await screen.findByText('Nothing needs you')).toBeTruthy();
+    expect(document.querySelector('.ib-unrouted')?.textContent).toBe(text);
+  });
+
+  it.each([
+    [1, 0, '1 price a catalog source held back is for an offer no model of yours uses. It waits in the review queue.'],
+    [1, 1, '1 model id at your vendors matches no catalog model, and nothing routes to it; ' +
+      '1 price a catalog source held back is for an offer no model of yours uses. They wait in the review queue.'],
+  ])('says %i held prices (and %i ids) under the empty state', async (prices, ids, text) => {
+    const answer: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/inbox',
+      reply: () => ({ body: { items: [], counts: { open: 0, auto_applied: 0, dismissed: 0, by_kind: {}, by_group: {} }, next_cursor: '',
+        unavailable: [], truncated: false, review_unrouted: ids, review_unrouted_prices: prices } }),
     };
     renderWithApp({ hash: '#/inbox', routes: [answer] });
     expect(await screen.findByText('Nothing needs you')).toBeTruthy();
