@@ -228,8 +228,9 @@ export interface paths {
         put?: never;
         /**
          * Rename an object everywhere it is used
-         * @description Renames an operation, a model, a prompt or a group to `to`, and
-         *     rewrites every field of every live object that names it (the uses
+         * @description Renames an operation, a model, a prompt, a group, a vendor, a budget,
+         *     an alert or a rate limit to `to`, and rewrites every field of every
+         *     live object that names it (the uses
          *     `GET /admin/v1/objects/{kind}/{name}/references` lists), all in one
          *     change set titled `Rename <kind> <name> to <to>`. The rename's own
          *     change has `renamed_from`; it comes first in `changes`, then each
@@ -240,9 +241,17 @@ export interface paths {
          *     working. A prompt's labels move with it. The old name becomes a former
          *     name: calls and prompt reads that name an operation, a model or a
          *     prompt by it run on the renamed object, with `X-Bobr-Renamed`. A
-         *     budget that counts the renamed operation, model or group gets a
-         *     `former_names` entry, so its calls before the rename keep counting.
-         *     Picks and the active cache plan move to the new name; the call log,
+         *     budget that counts the renamed operation, model, group or vendor gets
+         *     a `former_names` entry, so its calls before the rename keep counting,
+         *     and a `bucket_limits` key of the old name, on a budget or rate limit
+         *     split by that field, moves to the new name. An alert whose `where`
+         *     names the old operation, model, group, vendor or prompt as an exact
+         *     value of that key names the new one.
+         *     Live state moves to the new name: picks and the active cache plan; a
+         *     vendor's learned capacity, holds, bills, catalog listings, tenant keys
+         *     and batches (its `key_ref` does not change); a budget's spend, which
+         *     the recount job then counts again from the ledger; an alert's state
+         *     and events. A rate limit's counters start empty. The call log,
          *     captures, eval runs and cache entries keep the name they were written
          *     with.
          *     A `suite` and a `judge` rename too. A suite's runs move with it, its
@@ -253,7 +262,8 @@ export interface paths {
          *     `POST /admin/v1/eval/datasets/{name}/rename`.
          *     Any other kind answers `invalid`. A new name that is live, was
          *     deleted, or is a former name of another live object answers
-         *     `conflict`; renaming an object back to one of its own former names is
+         *     `conflict`, as does a vendor that holds tenant keys that are not
+         *     revoked; renaming an object back to one of its own former names is
          *     allowed. Each write meets the admin rule a single write meets, the
          *     rename's on the object it moves, and below `admin` is pinned to the
          *     version the role check read. With `dry_run=true`, nothing is written.
@@ -17368,11 +17378,42 @@ export interface operations {
                     "application/json": components["schemas"]["RenameResult"];
                 };
             };
-            400: components["responses"]["Invalid"];
+            /**
+             * @description The kind is not one the route takes (`an override cannot be
+             *     renamed yet`), `to` is missing, breaks the kind's name rule or is
+             *     the object's own name, the budget is a quota's (`budget
+             *     quota.caller.ci-bot is a quota, named after its caller or tenant;
+             *     it cannot be renamed`), or `to` starts with `quota.` (`budget names
+             *     that start with "quota." are kept for quotas; pick another name`).
+             *     Code `invalid`. Nothing was written.
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
-            409: components["responses"]["Conflict"];
+            /**
+             * @description The new name is taken (live, deleted, or a former name of another
+             *     live object), a write expected another version, or the vendor
+             *     holds tenant keys that are not revoked, each sealed to the
+             *     vendor's name (`vendor fake-a holds 2 tenant keys, each sealed to
+             *     the vendor's name; revoke them, rename the vendor, then add them
+             *     again under the new name`). Code `conflict`. Nothing was written.
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     duplicateModel: {
