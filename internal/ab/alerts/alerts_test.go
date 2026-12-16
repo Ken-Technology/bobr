@@ -174,7 +174,7 @@ func TestDecidedAlert(t *testing.T) {
 		t.Fatalf("sent %+v, want one", got)
 	}
 	n := got[0].n
-	want := "Experiment exp1 on support.draft, phase 2: cost_per_call concise better -0.0012 [-0.0019, -0.0005]"
+	want := "Experiment exp1 on support.draft, phase 2: cost_per_call concise better -$0.0012 [-$0.0019, -$0.0005]"
 	if n.Severity != "info" || n.Text != want || n.Title != "Experiment exp1: cost_per_call decided" {
 		t.Fatalf("notification %+v, want severity info and text %q", n, want)
 	}
@@ -193,7 +193,7 @@ func TestDecidedAlert(t *testing.T) {
 		{Variant: "terse", Verdict: core.VerdictWorse},
 	}
 	run(t, env(settingsStore{notify: []string{"ops"}}, rec), r)
-	if got := rec.calls(); len(got) != 1 || !strings.HasSuffix(got[0].n.Text, "concise better -0.0012 [-0.0019, -0.0005]; terse worse - [-, -]") {
+	if got := rec.calls(); len(got) != 1 || !strings.HasSuffix(got[0].n.Text, "concise better -$0.0012 [-$0.0019, -$0.0005]; terse worse - [-, -]") {
 		t.Fatalf("sent %+v", got)
 	}
 
@@ -229,7 +229,7 @@ func TestGuardrailAlertText(t *testing.T) {
 		t.Fatalf("sent %+v, want one", got)
 	}
 	n := got[0].n
-	want := "Experiment exp1 on support.draft, phase 2: concise broke a guardrail: error_rate +0.25 [+0.13, +0.37], limit +0.02"
+	want := "Experiment exp1 on support.draft, phase 2: concise broke a guardrail: error_rate +25.0% [+13.0%, +37.0%], limit +2.0%"
 	if n.Severity != "warning" || n.Text != want || n.Title != "Experiment exp1: guardrail error_rate broken" {
 		t.Fatalf("notification %+v, want severity warning and text %q", n, want)
 	}
@@ -239,14 +239,14 @@ func TestGuardrailAlertText(t *testing.T) {
 
 	rel := core.GuardrailResult{Metric: "latency_ms", MaxWorse: 0.25, Relative: true, Variant: "concise",
 		Change: f(0.3), Low: f(0.27), High: f(0.33), Broken: true}
-	if got := guardrailText(rel, core.BetterLower); got != "latency_ms +30% [+27%, +33%], limit +25%" {
+	if got := guardrailText(rel, core.BetterLower); got != "latency_ms +30.0% [+27.0%, +33.0%], limit +25.0%" {
 		t.Fatalf("relative text %q", got)
 	}
 	rec = &recNotifier{}
 	r = baseReport()
 	r.Guardrails = []core.GuardrailResult{rel}
 	run(t, env(settingsStore{notify: []string{"ops"}}, rec), r)
-	if got := rec.calls(); len(got) != 1 || !strings.HasSuffix(got[0].n.Text, "latency_ms +30% [+27%, +33%], limit +25%") {
+	if got := rec.calls(); len(got) != 1 || !strings.HasSuffix(got[0].n.Text, "latency_ms +30.0% [+27.0%, +33.0%], limit +25.0%") {
 		t.Fatalf("sent %+v", got)
 	}
 
@@ -257,8 +257,8 @@ func TestGuardrailAlertText(t *testing.T) {
 	r.Guardrails = []core.GuardrailResult{{Metric: "outcome:reply", MaxWorse: 0.02, Variant: "concise",
 		Change: f(-0.25), Low: f(-0.37), High: f(-0.13), Broken: true}}
 	run(t, env(settingsStore{notify: []string{"ops"}}, rec), r)
-	if got := rec.calls(); len(got) != 1 || !strings.HasSuffix(got[0].n.Text, "outcome:reply -0.25 [-0.37, -0.13], limit -0.02") {
-		t.Fatalf("sent %+v, want the limit -0.02", got)
+	if got := rec.calls(); len(got) != 1 || !strings.HasSuffix(got[0].n.Text, "outcome:reply -25.0% [-37.0%, -13.0%], limit -2.0%") {
+		t.Fatalf("sent %+v, want the limit -2.0%%", got)
 	}
 
 	// Not broken, or broken on the control: nothing.
@@ -283,13 +283,13 @@ func TestGuardrailTextNumbers(t *testing.T) {
 		want   string
 	}{
 		{core.GuardrailResult{Metric: "cost_per_call", MaxWorse: 0.001, Change: f(0.0123456), Low: f(0.00456789), High: f(0.0201)}, core.BetterLower,
-			"cost_per_call +0.0123 [+0.00457, +0.0201], limit +0.001"},
+			"cost_per_call +$0.0123 [+$0.00457, +$0.0201], limit +$0.001"},
 		{core.GuardrailResult{Metric: "latency_ms", MaxWorse: 100, Change: f(12345.6), Low: f(-0.0), High: f(23456)}, core.BetterLower,
-			"latency_ms +12300 [+0, +23500], limit +100"},
+			"latency_ms +12 s [0 ms, +23 s], limit +100 ms"},
 		{core.GuardrailResult{Metric: "error_rate", MaxWorse: 0.02}, "",
-			"error_rate - [-, -], limit +0.02"},
+			"error_rate - [-, -], limit +2.0%"},
 		{core.GuardrailResult{Metric: "outcome:reply", MaxWorse: 0.1, Relative: true, Change: f(-0.2), Low: f(-0.3), High: f(-0.1)}, core.BetterHigher,
-			"outcome:reply -20% [-30%, -10%], limit -10%"},
+			"outcome:reply -20.0% [-30.0%, -10.0%], limit -10.0%"},
 	} {
 		if got := guardrailText(c.g, c.better); got != c.want {
 			t.Errorf("guardrailText(%+v, %q) = %q, want %q", c.g, c.better, got, c.want)
