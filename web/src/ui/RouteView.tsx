@@ -7,6 +7,7 @@
 // 0, as the ledger, the call filter, the CLI and the API count them; a sentence names a tier by its place instead.
 import { Fragment, type ReactElement, type ReactNode } from 'react';
 import type { RouteVendor, Tier } from '../api/types';
+import { breakerWords, useBreakerRules } from '../lib/breaker';
 import { andList, code, FAILURE_WORDS, ordinal, timeSpan } from '../lib/describeChange';
 import { count, percent } from '../lib/format';
 import { type Price, priced, ratesText } from '../screens/registry/price';
@@ -229,8 +230,10 @@ function Entry({ v, tier, lane, share, p }: { v: RouteVendor; tier: number; lane
 
 // RouteView draws route for one lane (sync unless lane says), or with vendors an operation's vendor order. compact
 // draws the sentence only. attempts marks each vendor with what a call's tries there came to; load, when given,
-// draws each vendor's live load in its row.
+// draws each vendor's live load in its row. Under the tiers it says the route's rules, with when bobr stops sending
+// to a vendor that keeps failing once the server's status tells it.
 export function RouteView(p: RouteViewProps): ReactElement {
+  const breaker = useBreakerRules();
   const lane: Lane = p.lane ?? 'sync';
   const { tiers, missing } = laneRoute(p.route, lane, p.vendors);
   const label = p.model ? `Route of ${p.model}` : 'Route';
@@ -284,6 +287,12 @@ export function RouteView(p: RouteViewProps): ReactElement {
             bobr tries another vendor of the tier, then the next tier. A refusal, a bad request or a canceled call stops the call.
             {anyOwn && ' Rules a vendor sets for itself are under its row.'}
           </dd>
+          {breaker && (
+            <>
+              <dt>When a vendor keeps failing</dt>
+              <dd>{breakerWords(breaker)}</dd>
+            </>
+          )}
           {atLimit && (
             <>
               <dt>When a vendor is at its limit</dt>
