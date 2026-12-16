@@ -85,8 +85,10 @@ func undecidedWhy(v core.RunVerdict) string {
 		if *v.MaxDrop == 0 {
 			s = fmt.Sprintf("the difference %s [%s, %s] on %s%s could still be a drop, and this suite's gate allows no drop",
 				signed(v.Diff), signed(v.DiffLow), signed(v.DiffHigh), cases(v.N), onChecks(v))
-			// With no drop allowed the gate estimates no more cases for a tie (needMore: the gap is 0), and none settles it.
-			if v.NeedMore == 0 {
+			// With no drop allowed no number of cases settles a tie: the gate estimates none (needMore: the gap is 0). A
+			// tie is a level difference, rounding aside, not NeedMore 0: a candidate off level whose interval is skewed
+			// below 0 gets no estimate either, and a mean with rounding left in it gets a wild one.
+			if v.Diff != nil && math.Abs(*v.Diff) < 1e-9 {
 				return s + "; more cases will not settle a tie: allow a small drop with max_drop in the suite's gate, such as 0.02."
 			}
 			break
@@ -237,7 +239,8 @@ func onChecks(v core.RunVerdict) string {
 }
 
 // allowed says the drop the gate allows: "a drop of at most 0.050 is allowed", or "this suite's gate allows no drop"
-// for a max_drop of 0, under which a candidate level with its baseline can never pass.
+// for a max_drop of 0, under which a candidate level with its baseline passes only when it scores the same on every
+// case.
 func allowed(v core.RunVerdict) string {
 	if v.MaxDrop != nil && *v.MaxDrop == 0 {
 		return "this suite's gate allows no drop"

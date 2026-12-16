@@ -243,6 +243,92 @@ func TestSentencesOfAGateThatAllowsNoDrop(t *testing.T) {
 	}
 }
 
+// TestSentenceOfANoDropGateCallsOnlyATieATie: under a gate with max_drop 0, a candidate ahead of its baseline whose
+// interval is skewed below 0 gets no estimate of more cases from the gate either (the interval's half width is under
+// its gap), and it is not a tie: the sentence says it could still be a drop, and gives no advice about a tie.
+func TestSentenceOfANoDropGateCallsOnlyATieATie(t *testing.T) {
+	run := baseRun()
+	run.Specs.Suite.Gate.MaxDrop = 0
+	ahead := nums{score: 1, lo: 0.610, hi: 1, d: 0.02, dlo: -0.005, dhi: 0.03, n: 40}
+	run.Summary = summary(ahead, ahead)
+	vs := verdicts(t, nil, run)
+	if len(vs) != 2 {
+		t.Fatalf("got %d verdicts, want 2", len(vs))
+	}
+	v := vs[1]
+	if v.Result != core.RunResultUndecided || v.NeedMore != 0 {
+		t.Fatalf("got result %s with need_more %d, want undecided with 0", v.Result, v.NeedMore)
+	}
+	want := "model:small-2 is undecided: the difference +0.020 [-0.005, +0.030] on 40 cases could still be a drop, and this suite's gate allows no drop."
+	if v.Sentence != want {
+		t.Errorf("sentence %q, want %q", v.Sentence, want)
+	}
+}
+
+// TestSentenceOfANoDropGateKnowsATieWithRounding: a tie whose mean keeps a float's rounding (0.1 + 0.2 - 0.3 is not 0)
+// is still a tie, whatever the gate estimates for it: more cases will not settle it.
+func TestSentenceOfANoDropGateKnowsATieWithRounding(t *testing.T) {
+	a, b, c := 0.1, 0.2, 0.3
+	run := baseRun()
+	run.Specs.Suite.Gate.MaxDrop = 0
+	level := nums{score: 1, lo: 0.610, hi: 1, d: a + b - c, dlo: -0.03, dhi: 0.03, n: 40}
+	run.Summary = summary(level, level)
+	vs := verdicts(t, nil, run)
+	if len(vs) != 2 || vs[1].Result != core.RunResultUndecided {
+		t.Fatalf("got %+v, want 2 verdicts, the candidate's undecided", vs)
+	}
+	want := "model:small-2 is undecided: the difference +0.000 [-0.030, +0.030] on 40 cases could still be a drop, and this suite's gate allows no drop; more cases will not settle a tie: allow a small drop with max_drop in the suite's gate, such as 0.02."
+	if vs[1].Sentence != want {
+		t.Errorf("sentence %q, want %q", vs[1].Sentence, want)
+	}
+}
+
+// TestSentenceOfADropGateKeepsItsWords: a gate with max_drop above 0 reads as it did before a gate with no drop had words
+// of its own, a candidate exactly at the line it must clear (so no estimate of more cases) and one on the code checks
+// included: no tie advice, no "allows no drop".
+func TestSentenceOfADropGateKeepsItsWords(t *testing.T) {
+	drop := 0.05
+	vs := func(result string, d, dlo, dhi float64, needMore int, measure string, reasons ...core.VerdictReason) core.RunVerdict {
+		return core.RunVerdict{Candidate: "model:small-2", Against: core.AgainstBaseline, Baseline: "variant:default", Result: result,
+			Measure: measure, Score: p(0.9 + d), BaselineScore: p(0.9), Diff: p(d), DiffLow: p(dlo), DiffHigh: p(dhi), MaxDrop: &drop,
+			N: 40, NeedMore: needMore, Reasons: reasons}
+	}
+	fails := core.VerdictReason{Code: core.ReasonDiff, Effect: core.EffectFails, Value: p(-0.1)}
+	for _, tc := range []struct {
+		name string
+		v    core.RunVerdict
+		want string
+	}{
+		{"at the line", vs(core.RunResultUndecided, -0.05, -0.08, -0.02, 0, core.MeasureScore),
+			"model:small-2 is undecided: the difference -0.050 [-0.080, -0.020] on 40 cases could still be a drop of more than 0.050."},
+		{"a tie", vs(core.RunResultUndecided, 0, -0.06, 0.06, 0, core.MeasureScore),
+			"model:small-2 is undecided: the difference +0.000 [-0.060, +0.060] on 40 cases could still be a drop of more than 0.050."},
+		{"on the code checks", vs(core.RunResultUndecided, 0, -0.06, 0.06, 0, core.MeasureCodeScore),
+			"model:small-2 is undecided: the difference +0.000 [-0.060, +0.060] on 40 cases could still be a drop of more than 0.050 on the code checks."},
+		{"passed", vs(core.RunResultPassed, 0, -0.01, 0.01, 0, core.MeasureScore),
+			"model:small-2 passed: as good as variant:default (0.900 vs 0.900, +0.000; a drop of at most 0.050 is allowed)."},
+		{"failed", vs(core.RunResultFailed, -0.1, -0.13, -0.07, 0, core.MeasureScore, fails),
+			"model:small-2 failed: 0.100 worse than variant:default (0.800 vs 0.900; a drop of at most 0.050 is allowed)."},
+	} {
+		if got := evalgate.Sentence(tc.v); got != tc.want {
+			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+// TestSentenceOfANoDropTieOnTheCodeChecks: a tie under a gate with no drop that read the code checks says so where the
+// difference is.
+func TestSentenceOfANoDropTieOnTheCodeChecks(t *testing.T) {
+	zero := 0.0
+	v := core.RunVerdict{Candidate: "model:small-2", Against: core.AgainstBaseline, Baseline: "variant:default",
+		Result: core.RunResultUndecided, Measure: core.MeasureCodeScore, Score: p(0.9), BaselineScore: p(0.9), Diff: p(0),
+		DiffLow: p(-0.03), DiffHigh: p(0.03), MaxDrop: &zero, N: 40}
+	want := "model:small-2 is undecided: the difference +0.000 [-0.030, +0.030] on 40 cases on the code checks could still be a drop, and this suite's gate allows no drop; more cases will not settle a tie: allow a small drop with max_drop in the suite's gate, such as 0.02."
+	if got := evalgate.Sentence(v); got != want {
+		t.Errorf("sentence %q, want %q", got, want)
+	}
+}
+
 // TestSentenceKeepsTheGateLines: wording a verdict changes none of its fields; each reason keeps the gate's own text.
 func TestSentenceKeepsTheGateLines(t *testing.T) {
 	regress := baseRun()
