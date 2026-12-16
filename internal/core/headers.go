@@ -73,7 +73,8 @@ const (
 	// different level the request asked for: "caller=<the request's level>, registry=<the registry's level>".
 	HeaderThinkingOverride = "X-Bobr-Thinking-Override"
 	// HeaderRenamed is on the answer of a call or a prompt read that named an operation, a model or a prompt by a
-	// former name, one value each: "<kind> <old> is now <new>" (RenamedNote).
+	// former name, and of a picks route that named an operation or a group by one, one value each: "<kind> <old> is
+	// now <new>" (RenamedNote).
 	HeaderRenamed = "X-Bobr-Renamed"
 
 	// Webhook headers.

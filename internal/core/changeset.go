@@ -177,14 +177,15 @@ func (f FormerNames) Of(kind Kind, name string) []string {
 }
 
 // CurrentName is the live name of kind that name stands for: name itself when a live object of kind holds it or it is
-// no former name, else the name it was renamed to. renamed is true only in the last case. Only the kinds a caller
-// names (operation, model, prompt) are checked against the snapshot's live objects, both name and the name it was
-// renamed to; for every other kind a former name is current whenever the snapshot's FormerNames says so.
+// no former name, else the name it was renamed to. renamed is true only in the last case. The kinds the snapshot
+// holds (operation, model, prompt, vendor, group, budget and rate limit) are checked against its live objects, both
+// name and the name it was renamed to, so a new object under a former name, or a renamed object since deleted, is
+// never read as the renamed one. For every other kind a former name is current whenever FormerNames says so.
 func (s *Snapshot) CurrentName(kind Kind, name string) (current string, renamed bool) {
 	if s == nil {
 		return name, false
 	}
-	checked := kind == KindOperation || kind == KindModel || kind == KindPrompt
+	checked := checkedKinds[kind]
 	if checked && s.liveName(kind, name) {
 		return name, false
 	}
@@ -195,8 +196,12 @@ func (s *Snapshot) CurrentName(kind Kind, name string) (current string, renamed 
 	return cur, true
 }
 
-// liveName reports whether a live object of kind, one of operation, model and prompt, is called name. A snapshot
-// loaded without its prompts holds no live prompt.
+// checkedKinds are the kinds whose live objects a snapshot holds by name.
+var checkedKinds = map[Kind]bool{KindOperation: true, KindModel: true, KindPrompt: true, KindVendor: true,
+	KindGroup: true, KindBudget: true, KindRateLimit: true}
+
+// liveName reports whether a live object of kind, one of checkedKinds, is called name. A snapshot loaded without
+// its prompts holds no live prompt.
 func (s *Snapshot) liveName(kind Kind, name string) bool {
 	var ok bool
 	switch kind {
@@ -206,6 +211,14 @@ func (s *Snapshot) liveName(kind Kind, name string) bool {
 		_, ok = s.Models[name]
 	case KindPrompt:
 		_, ok = s.PromptLatest[name]
+	case KindVendor:
+		_, ok = s.Vendors[name]
+	case KindGroup:
+		_, ok = s.Groups[name]
+	case KindBudget:
+		_, ok = s.Budgets[name]
+	case KindRateLimit:
+		_, ok = s.RateLimits[name]
 	}
 	return ok
 }
