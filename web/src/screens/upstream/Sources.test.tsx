@@ -167,6 +167,14 @@ describe('where bobr looks', () => {
     expect((await screen.findByRole('status')).textContent).toBe('this needs the change role');
   });
 
+  it('names the count in each rule row for a phone, whose table head is hidden, and leaves the retirement row out', async () => {
+    renderWithApp({ hash: '#/upstream', routes: [...sourceRoutes(), ...registry] });
+    const cell = (await screen.findByText('6 seen, 2 applied, 1 applied automatically, 1 dismissed')).closest('td') as HTMLElement;
+    expect(within(cell).getByText('Last 30 days:').className).toBe('up-lbl');
+    const retiring = screen.getByText('A model is retiring, or a vendor no longer lists it').closest('tr') as HTMLElement;
+    expect(retiring.querySelector('td.up-n')!.classList.contains('up-skip')).toBe(true);
+  });
+
   it('has no check buttons for a reader, and counts 30 days per rule', async () => {
     renderWithApp({ hash: '#/upstream', routes: [signedInAs('read'), ...sourceRoutes(), ...registry] });
     await screen.findByRole('table', { name: 'Catalog sources' });

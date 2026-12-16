@@ -40,6 +40,14 @@
 .up .up-src .st{white-space:normal;align-items:flex-start;line-height:1.45}
 .up .up-src .st::before{margin-top:6px}
 .up .up-src .st.fail{color:var(--red)}
+/* The rules table's head names the count column; a phone hides that head, so each cell names it. */
+.up .up-rules .up-lbl{display:none}
 @media (max-width:640px){
   .up .up-rules .up-n{width:auto}
+  .up .up-rules .up-lbl{display:inline}
+  /* The retirement row is not counted: its dash says nothing on a phone. */
+  .up .up-rules .up-n.up-skip{display:none}
+  /* A section's title, how often and its button wrap as a whole rather than word by word. */
+  .up .up-h{flex-wrap:wrap}
+  .up .up-h h3,.up .up-h>.muted{white-space:nowrap}
 }

@@ -24,8 +24,11 @@ import { VendorRulesDialog } from './VendorRules';
 
 const labelOf = (kind: RuleKind) => RULE_KINDS.find((k) => k.kind === kind)!.label;
 
-// counted draws a rule row's last 30 days; the dash (loading, or the retirement row) is faint.
-const counted = (text: string) => (text === NONE ? <span className="faint">{NONE}</span> : text);
+// counted draws a rule row's last 30 days; the dash (loading, or the retirement row) is faint. A phone hides the
+// table's head, so the cell names its column there.
+const counted = (text: string) => (
+  <><span className="up-lbl">Last 30 days: </span>{text === NONE ? <span className="faint">{NONE}</span> : text}</>
+);
 
 const CONFLICT = "Someone else changed the project's settings meanwhile. Change rule again to set it on their latest version.";
 
@@ -131,7 +134,7 @@ export function UpstreamPage() {
                       <div className="muted up-note">Calls to a retired model fail, so these always show.</div>
                     </th>
                     <td className="muted">Always in the inbox</td>
-                    <td className="up-n">{counted(NONE)}</td>
+                    <td className="up-n up-skip">{counted(NONE)}</td>
                   </tr>
                 </tbody>
               </table>
