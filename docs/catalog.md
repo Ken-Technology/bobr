@@ -511,7 +511,7 @@ Each write is one audited model write (actor `catalog`, actor kind `system`, a n
 
 Two commands bind a model on purpose:
 
-- `bobr model import <name> <lab/model> --tier V[,V]... --note "..."` creates a model from an identity. Each vendor must list it. Each vendor's id, price and capabilities come from the catalog and its listing.
+- `bobr model import <name> <lab/model> --tier V[,V]... --note "..."` creates a model from an identity. Each vendor must list it. Each vendor's id, price and capabilities come from the catalog and its listing. In the app, an identity's page has an Add to project button that does the same: a name, which of the project's vendors that list it serve it first and which are fallbacks, and an optional note. It then opens the new model's page.
 - `bobr model add <name> --tier <tier> --catalog <lab/model>` binds one by hand. Its prices stay the person's.
 
 Tiered prices a source gives (such as long context, or audio) are kept in the catalog's facts. A registry price stays one flat price per vendor.
@@ -874,6 +874,6 @@ That sync also marks the three ids from step 3 gone (`gone 3`): fake-a has left 
 
 This section says what the catalog's screens show. [web.md](web.md) lists every screen.
 
-- **`#/catalog`** (Models > Catalog, Identities): what changed in the last week, then every identity, searched and filtered by lab, family, provider and status. One identity's page shows its facts, every vendor's offer side by side (USD per 1M tokens), its family's timeline in release order, and the project's models that are it.
+- **`#/catalog`** (Models > Catalog, Identities): what changed in the last week, then every identity, searched and filtered by lab, family, provider and status. One identity's page shows its facts, every vendor's offer side by side (USD per 1M tokens), its family's timeline in release order, and the project's models that are it. Someone with the `change` role adds it to the project from there with Add to project: a name (the identity's model part to start), each project vendor that lists it now as first choice, fallback or not used, and an optional note. The button is off when no vendor of the project lists it.
 - **`#/families`**: each family with its catalog family, the model it runs, the follow switch, and what comes next (its newest served member, or why a newer one waits). One family's page (`#/families/<name>`) shows where it stands, the timeline of its moves with the message each sent, and panels to follow, move and revert, each asking for a reason.
 - **`#/review`**: the review queue, open items first, where an admin accepts and an editor rejects, and the retirement map. Every value of an item came from outside bobr, so it is shown as plain text.
