@@ -22,7 +22,7 @@ import {
 } from './checks';
 import { type EvalRunDetail, fmtDiff, fmtScore, plural } from './evals';
 import '../../styles/datatable.css';
-import { useWhileRunning } from './useWhileRunning';
+import { useLastData, useWhileRunning } from './useWhileRunning';
 import './run-checks.css';
 
 const HEADING = 'Results by check';
@@ -70,10 +70,13 @@ function Difference({ words }: { words: string | undefined }) {
 }
 
 export function RunChecks({ run }: { run: EvalRunDetail }): ReactElement | null {
-  const answer = useApi<RunCheckResults>(`/admin/v1/eval/runs/${encodeURIComponent(run.id)}/checks`);
+  const path = `/admin/v1/eval/runs/${encodeURIComponent(run.id)}/checks`;
+  const answer = useApi<RunCheckResults>(path);
+  // What it read last stays while a read again fails, as the run page keeps the run.
+  const data = useLastData(path, answer.data);
   useWhileRunning(run, answer.reload);
   if (answer.error instanceof ApiError && answer.error.status === 404) return null;
-  if (answer.error) {
+  if (answer.error && !data) {
     return (
       <>
         <h2 className="ev-h2">{HEADING}</h2>
@@ -81,7 +84,7 @@ export function RunChecks({ run }: { run: EvalRunDetail }): ReactElement | null 
       </>
     );
   }
-  const rows: RunCheckRow[] = answer.data?.checks ?? [];
+  const rows: RunCheckRow[] = data?.checks ?? [];
   if (rows.length === 0) return null;
 
   // Every row has a side per candidate in the run's order; the first row names the columns.
@@ -156,7 +159,7 @@ export function RunChecks({ run }: { run: EvalRunDetail }): ReactElement | null 
           </table>
         </div>
         <p className="rc-note">
-          {`Cases that passed, of the cases each check scored. A case passes a check when its value is ${decimal(answer.data!.item_pass)} or more.`}
+          {`Cases that passed, of the cases each check scored. A case passes a check when its value is ${decimal(data!.item_pass)} or more.`}
         </p>
       </Card>
     </>

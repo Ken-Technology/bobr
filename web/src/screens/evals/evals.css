@@ -7,6 +7,7 @@
 .ev-page .ev-card{overflow:hidden}
 .ev-page .ev-ell{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .ev-page .ev-none{margin:0;padding:12px 16px 16px;font-size:13.5px}
+.ev-page .ev-stale{margin:0;padding:8px 12px;border-radius:8px;background:var(--amber-bg);color:var(--amber);font-size:13px;line-height:1.45}
 .ev-page .ev-more{padding:10px 16px;border-top:1px solid var(--line);font-size:13px}
 
 /* the suites: a table on wide screens */

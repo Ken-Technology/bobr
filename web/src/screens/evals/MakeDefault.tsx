@@ -16,7 +16,7 @@ import { href } from '../../shell/route';
 import { BulkDrawer } from '../../ui/BulkDrawer';
 import { ChangeLine } from '../../ui/ChangeLine';
 import { Button } from '../../ui/kit';
-import type { EvalRunDetail, RunVerdict } from './evals';
+import { type EvalRunDetail, operationOf, type RunVerdict } from './evals';
 import { type Candidate, defaultWrite, promotable } from './makeDefault';
 
 type ExperimentList = components['schemas']['ExperimentList'];
@@ -36,7 +36,7 @@ export function MakeDefaultButton({ run, candidate, lead }: { run: EvalRunDetail
   const session = useSession();
   const [open, setOpen] = useState(false);
   const [done, setDone] = useState(false);
-  const op = run.specs?.suite?.operation;
+  const op = operationOf(run);
   const cand = run.candidates.find((c) => c.raw === candidate);
   if (!can(session, 'change') || !op || !cand) return null;
   if (done) {
@@ -85,6 +85,13 @@ function MakeDefaultDrawer({ op, candidate, onClose, onApplied }: { op: string; 
       footnote="One entry in the operation's history, undone with Revert on its Changes tab"
       onClose={onClose} onApplied={() => onApplied()}>
       <p className="rr-plan"><ChangeLine text={line} /></p>
+      {plan?.kind === 'none' && exps.data && exps.data.experiments.length > 0 && (
+        <p className="rr-plan">
+          <a className="link" href={href('experiments', exps.data.experiments[0].name)}>
+            Open experiment <span className="mono">{exps.data.experiments[0].name}</span>
+          </a>
+        </p>
+      )}
     </BulkDrawer>
   );
 }

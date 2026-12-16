@@ -479,22 +479,41 @@ func read(sum *core.RunSummary, cs *core.CandidateSummary, cand, base string, co
 	return rd
 }
 
-// needMore estimates how many more cases would settle an undecided answer: the cases min_n still asks
-// for, or ceil(n * (h / gap)^2) - n, h being the half width of the diff's interval and gap the distance
-// from the diff to the line it must clear, whichever is more. The interval gives no estimate when gap is
-// 0; nothing is estimated with no case.
+// maxNeedMore is the most cases an estimate names. Past it a reading sits so close to its line that no run would
+// settle it, and as the gap nears 0 the estimate would overflow an int.
+const maxNeedMore = 1_000_000
+
+// moreCases is ceil(n * (h / gap)^2) - n: the cases that would narrow an interval of half width h, around a reading
+// gap from its line, until it clears the line. ok is false when that passes maxNeedMore. A gap of 0 gives no
+// estimate: 0, ok.
+func moreCases(n int, h, gap float64) (int, bool) {
+	if gap <= 0 {
+		return 0, true
+	}
+	ratio := h / gap
+	// The small step down keeps a product that is whole on paper from rounding up by one.
+	want := math.Ceil(float64(n)*ratio*ratio-1e-9) - float64(n)
+	if math.IsNaN(want) || want > maxNeedMore {
+		return 0, false
+	}
+	return int(want), true
+}
+
+// needMore estimates how many more cases would settle an undecided answer: the cases min_n still asks for, or
+// moreCases with h the half width of the diff's interval and gap the distance from the diff to the line it must
+// clear, whichever is more. Nothing is estimated with no case, or when moreCases passes maxNeedMore: the cases
+// min_n asks for would not settle it either.
 func needMore(rd reading, g core.GateSpec) int {
 	if rd.n == 0 {
 		return 0
 	}
 	need := g.MinN - rd.n
 	if rd.d != nil {
-		h := (*rd.dhi - *rd.dlo) / 2
-		if gap := math.Abs(*rd.d + g.MaxDrop); gap > 0 {
-			ratio := h / gap
-			// The small step down keeps a product that is whole on paper from rounding up by one.
-			need = max(need, int(math.Ceil(float64(rd.n)*ratio*ratio-1e-9))-rd.n)
+		more, ok := moreCases(rd.n, (*rd.dhi-*rd.dlo)/2, math.Abs(*rd.d+g.MaxDrop))
+		if !ok {
+			return 0
 		}
+		need = max(need, more)
 	}
 	return max(need, 0)
 }

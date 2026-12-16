@@ -284,12 +284,14 @@ describe('a run', () => {
 
   it('shows the paired diff and its flips', async () => {
     at('#/evals/runs/run-q2');
-    const card = (await screen.findByText('variant:concise vs variant:default')).closest('.card') as HTMLElement;
-    expect(within(card).getByText('+0.030')).toBeTruthy();
-    expect(within(card).getByText('[-0.061, 0.121]')).toBeTruthy();
-    expect(within(card).getByText('on 33 cases')).toBeTruthy();
+    const lead = (await screen.findByText('code checks, which the result reads')).closest('.ev-dl') as HTMLElement;
+    expect(within(lead).getByText('+0.000')).toBeTruthy();
+    expect(within(lead).getByText('[0.000, 0.000]')).toBeTruthy();
+    expect(within(lead).getByText('on 33 cases')).toBeTruthy();
+    const card = lead.closest('.card') as HTMLElement;
     expect(within(card).getAllByText('no clear difference')).toHaveLength(2);
-    expect(within(card).getByText('Code score +0.000 [0.000, 0.000] on 33 cases')).toBeTruthy();
+    expect(within(card).getByText('All checks, not counted: +0.030 [-0.061, 0.121] on 33 cases')).toBeTruthy();
+    expect(within(card).getByText('Flips on all checks')).toBeTruthy();
     for (const c of ['c12', 'c14', 'c18']) {
       expect(within(card).getByRole('link', { name: c }).getAttribute('href')).toBe(`#/evals/runs/run-q2?case=${c}`);
     }

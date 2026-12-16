@@ -65,6 +65,9 @@ func TestResultSentences(t *testing.T) {
 	relGuard.Guardrails = []core.GuardrailResult{{Metric: "reply_rate", MaxWorse: 0.25, Relative: true, Variant: "b", Change: f(-0.30), Low: f(-0.36), High: f(-0.27), Broken: true}}
 	noControl := resultReport(better)
 	noControl.NoControl = true
+	waiting := resultReport(better)
+	waiting.NoControl = true
+	waiting.Arms = []core.ArmSummary{{Variant: "ctl", Control: true, Weight: 90}, {Variant: "b", Weight: 10}}
 	notBuilt := resultReport()
 	notBuilt.Metrics[0] = core.MetricResult{Metric: "error_rate", Better: core.BetterNone, Role: core.MetricAdvisory, Note: "not built yet"}
 	advisory := resultReport(better)
@@ -93,7 +96,8 @@ func TestResultSentences(t *testing.T) {
 		{"leak", redecide(leak), "Untrustworthy: 3 units reached an arm of weight 0, so no number on this report counts until the callers are checked."},
 		{"guardrail", redecide(guard), "Guardrail broken: b made error_rate worse than control ctl by more than its guardrail allows: +25.0%, limit +2.0%."},
 		{"relative guardrail", redecide(relGuard), "Guardrail broken: b made reply_rate worse than control ctl by more than its guardrail allows: -30.0%, limit -25.0%."},
-		{"no control", redecide(noControl), "No result: control ctl has no units in this phase."},
+		{"no control", redecide(noControl), "No result: control ctl has weight 0 in this phase, so no arm is compared with it."},
+		{"no control yet", redecide(waiting), "No result yet: control ctl has had no units in this phase."},
 	} {
 		res := Result(c.r)
 		if res.Sentence != c.want {

@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/eval/evalgate"
@@ -48,23 +49,39 @@ func (a *API) previewRun(w http.ResponseWriter, r *http.Request, p core.Principa
 	}
 	run.ID = ""
 	writeJSON(w, http.StatusOK, core.EvalRunPreview{Run: *redactRun(run, p), Tested: tested,
-		Items: tested.Cases * len(run.Candidates) * run.Repeats, Notes: previewNotes(in, run)})
+		Items: tested.Cases * len(run.Candidates) * run.Repeats, Notes: previewNotes(in, run, tested)})
 }
 
 // previewNotes are what a person should know before starting run, which in asked for: that a run that named no
-// split runs on all because its dataset has no case on the split its gate reads, and that a run whose split is not
-// the gate's will read undecided. A run with no suite has no gate, and none.
-func previewNotes(in core.StartRun, run *core.EvalRun) []string {
+// split runs on all because its dataset has no case on the split its gate reads, and that the run will read
+// undecided because its split is not the gate's, because it scores fewer cases than the gate's min_n, or because
+// no check of its suite counts. tested is what it would test, with the cases it would score; the last two are for
+// a run or a rescore with cases, the kinds the gate reads. A run with no suite has no gate, and none.
+func previewNotes(in core.StartRun, run *core.EvalRun, tested core.RunTested) []string {
 	if run.Specs.Suite == nil {
 		return nil
 	}
 	var notes []string
-	gate := evalgate.GateOf(run.Specs.Suite.Gate).Split
+	g := evalgate.GateOf(run.Specs.Suite.Gate)
+	gate := g.Split
 	if in.Split == "" && run.Kind == core.RunKindRun && run.Split == core.SplitAll && gate != core.SplitAll {
 		notes = append(notes, fmt.Sprintf("dataset %s has no case on the %s split, so this run is on the all split", run.Dataset, gate))
 	}
 	if run.Split != gate {
 		notes = append(notes, fmt.Sprintf("this run is on the %s split, and the result reads the %s split: the run will read undecided", run.Split, gate))
+	}
+	if (run.Kind != core.RunKindRun && run.Kind != core.RunKindRescore) || tested.Cases == 0 {
+		return notes
+	}
+	if tested.Cases < g.MinN {
+		noun := "cases"
+		if tested.Cases == 1 {
+			noun = "case"
+		}
+		notes = append(notes, fmt.Sprintf("this run scores %d %s, fewer than the %d its gate needs (min_n): the run will read undecided", tested.Cases, noun, g.MinN))
+	}
+	if !slices.ContainsFunc(tested.Checks, func(c core.RunCheck) bool { return c.Counts }) {
+		notes = append(notes, "no score counts: no judge is trusted yet and the suite has no code check, so the run will read undecided")
 	}
 	return notes
 }
