@@ -8,8 +8,9 @@
 // model): the select then offers only that model's levels (GET /admin/v1/thinking/levels), each under the
 // word its route's first vendor is sent, with a line under it that says what each vendor gets. A model with
 // no thinking control gets no select, only a line that says so. A level the model lacks stays shown, with
-// the level calls send in its place (or, with mustFix, a request to pick one it has) and a button that picks
-// the nearest. With no model, while the levels load, and
+// the level calls send in its place (or, with mustFix, a request to pick one it has; with said, only the button,
+// since the form says the refusal) and a button that picks the nearest. unsetLabel names Not set where the form
+// calls it otherwise (a playground column: "the operation's"). With no model, while the levels load, and
 // for a name the server does not know (a model not saved yet), it offers the six levels: the server still
 // checks the write. Styled by styles/form.css.
 import { type ReactElement, useId, useRef } from 'react';
@@ -23,7 +24,7 @@ import { Button } from './kit';
 export const LEVEL_WORDS: Record<string, string> = { none: 'None', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', max: 'Max' };
 
 const LEVELS: ThinkingLevel[] = ['none', 'minimal', 'low', 'medium', 'high', 'max'];
-const OPTIONS: { value: string; label: string }[] = [{ value: '', label: 'Not set' }, ...LEVELS.map((l) => ({ value: l, label: LEVEL_WORDS[l] }))];
+const SIX: { value: string; label: string }[] = LEVELS.map((l) => ({ value: l, label: LEVEL_WORDS[l] }));
 
 const word = (l: string) => LEVEL_WORDS[l] ?? l;
 
@@ -40,9 +41,15 @@ export interface ThinkingSelectProps {
   // mustFix: the level is the setting's own and the server will not save it on this model, so the note asks for a
   // level it has, or for clearing it, instead of saying what calls send.
   mustFix?: boolean;
+  // unsetLabel names the empty choice: 'Not set' in a settings form; a playground column says "the operation's".
+  unsetLabel?: string;
+  // said: the form shows the refusal under the field itself, so the note keeps only its button (Use <level>, Clear).
+  said?: boolean;
 }
 
-export function ThinkingSelect({ model, value, onChange, id, disabled, thinking, vendors, mustFix }: ThinkingSelectProps): ReactElement {
+export function ThinkingSelect({
+  model, value, onChange, id, disabled, thinking, vendors, mustFix, unsetLabel = 'Not set', said,
+}: ThinkingSelectProps): ReactElement {
   const read = useModelThinking(thinking ? undefined : model);
   const answer = (thinking ?? read).data;
   const data = answer && forVendors(answer, vendors);
@@ -57,10 +64,12 @@ export function ThinkingSelect({ model, value, onChange, id, disabled, thinking,
       <div className="th-pick">
         <span id={id} className="th-none"><span className="mono">{model}</span> has no thinking control.</span>
         {value && !disabled && (
-          <div className="th-note">
-            <span>
-              <span className="mono">{model}</span>{mustFix ? ' has no thinking control: clear the level to save.' : ' takes no thinking level. Calls send none.'}
-            </span>
+          <div className={said ? undefined : 'th-note'}>
+            {!said && (
+              <span>
+                <span className="mono">{model}</span>{mustFix ? ' has no thinking control: clear the level to save.' : ' takes no thinking level. Calls send none.'}
+              </span>
+            )}
             <Button size="xs" onClick={() => onChange(undefined)}>Clear</Button>
           </div>
         )}
@@ -73,10 +82,11 @@ export function ThinkingSelect({ model, value, onChange, id, disabled, thinking,
   const lacks = levels && value && !levels.includes(value) ? value : undefined;
   const fix = levels && lacks ? nearestLevel(levels, lacks) : undefined;
   const sent = data && levels && value && !lacks ? sentLine(data, value) : '';
-  let options = OPTIONS;
+  const unset = { value: '', label: unsetLabel };
+  let options = [unset, ...SIX];
   if (data && levels) {
     const labels = levelLabels(data);
-    options = [{ value: '', label: 'Not set' }, ...levels.map((l) => ({ value: l, label: labels[l] }))];
+    options = [unset, ...levels.map((l) => ({ value: l, label: labels[l] }))];
     if (lacks) options.push({ value: lacks, label: `${word(lacks)} (not on ${model})` });
   }
   const use = () => {
@@ -84,18 +94,23 @@ export function ThinkingSelect({ model, value, onChange, id, disabled, thinking,
     flushSync(() => onChange(fix));
     root.current?.querySelector('select')?.focus();
   };
-  const describedBy = [sent && `${uid}-sent`, lacks && `${uid}-note`].filter(Boolean).join(' ') || undefined;
+  // noted is the lacked level the note is drawn for. With said and no level to use, the note would hold nothing: the
+  // form's own line says it all. With said, the button stands alone, out of the amber box: the warning is the form's.
+  const noted = said && !fix ? undefined : lacks;
+  const describedBy = [sent && `${uid}-sent`, noted && `${uid}-note`].filter(Boolean).join(' ') || undefined;
   // One element in every case, so the select a person is on stays the same one when the levels come.
   return (
     <div ref={root} className="th-pick">
       <Select id={id} value={value ?? ''} options={options} disabled={disabled} onChange={pick} aria-describedby={describedBy} />
       {sent && <div id={`${uid}-sent`} className="field-hint">{sent}</div>}
-      {lacks && (
-        <div id={`${uid}-note`} className="th-note">
-          <span>
-            <span className="mono">{model}</span> does not have {word(lacks)}
-            {mustFix ? ': pick a level it has to save.' : `.${fix ? ` Calls send ${word(fix)}.` : ''}`}
-          </span>
+      {noted && (
+        <div id={`${uid}-note`} className={said ? undefined : 'th-note'}>
+          {!said && (
+            <span>
+              <span className="mono">{model}</span> does not have {word(noted)}
+              {mustFix ? ': pick a level it has to save.' : `.${fix ? ` Calls send ${word(fix)}.` : ''}`}
+            </span>
+          )}
           {fix && <Button size="xs" disabled={disabled} onClick={use}>Use {word(fix)}</Button>}
         </div>
       )}

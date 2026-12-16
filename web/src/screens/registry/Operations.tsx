@@ -11,6 +11,7 @@ import { useState } from 'react';
 import type { ApiObject, GroupSpec, OperationSpec } from '../../api/types';
 import type { BulkResult } from '../../lib/changeSets';
 import { useSelection } from '../../lib/selection';
+import { type LevelSource, levelShown } from '../../lib/thinking';
 import { can, useSession } from '../../session/session';
 import { href, navigate } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
@@ -24,7 +25,8 @@ import { SetApplied } from '../../ui/SetApplied';
 import { GroupEditor } from './GroupForm';
 import { OperationEditor } from './OperationForm';
 import { opsActions } from './OpsBulk';
-import { byName, editRole, modelsRun, type OpView, opView, type Registry, specOf } from './registry';
+import { runModel } from './opsThinking';
+import { byName, editRole, levelSource, modelsRun, type OpView, opView, type Registry, specOf } from './registry';
 import { FROM_LABEL } from './Settings';
 
 export const TYPES: OperationSpec['type'][] = ['chat', 'embedding', 'rerank', 'transcription', 'speech', 'image', 'video', 'ocr', 'evaluation', 'external', 'realtime'];
@@ -48,41 +50,54 @@ export function Sensitive() {
 }
 
 // The columns of every group's table. The first cell is the name link alone: the table names a row's checkbox
-// after it ("Select support.reply"). The flags sit beside the name on a phone.
-const COLUMNS: Column<OpView>[] = [
-  { key: 'name', header: 'Operation', cell: (v) => <a className="mono rg-name" href={href('operations', v.name)}>{v.name}</a> },
-  { key: 'type', header: 'Type', width: '120px', cell: (v) => <span className="muted">{v.spec.type}</span> },
-  {
-    key: 'model', header: 'Model', width: '34%',
-    cell: (v) => {
-      const model = v.settings.model;
-      if (!model) return <span className="faint">No model</span>;
-      return (
-        <>
-          <span className="mono">{String(model.value)}</span>
-          {model.source !== 'operation' && <span className="muted rg-src">{FROM_LABEL[model.source]}</span>}
-        </>
-      );
+// after it ("Select support.reply"). The flags sit beside the name on a phone. levels reads the levels of the
+// model an operation runs, for the thinking cell.
+function columns(levels: LevelSource['levels']): Column<OpView>[] {
+  return [
+    { key: 'name', header: 'Operation', cell: (v) => <a className="mono rg-name" href={href('operations', v.name)}>{v.name}</a> },
+    { key: 'type', header: 'Type', width: '120px', cell: (v) => <span className="muted">{v.spec.type}</span> },
+    {
+      key: 'model', header: 'Model', width: '34%',
+      cell: (v) => {
+        const model = v.settings.model;
+        if (!model) return <span className="faint">No model</span>;
+        return (
+          <>
+            <span className="mono">{String(model.value)}</span>
+            {model.source !== 'operation' && <span className="muted rg-src">{FROM_LABEL[model.source]}</span>}
+          </>
+        );
+      },
     },
-  },
-  {
-    key: 'thinking', header: 'Thinking', width: '110px',
-    cell: (v) => {
-      const t = v.settings.thinking;
-      if (!t) return '';
-      return t.source === 'operation' ? String(t.value) : <span className="muted" title={FROM_LABEL[t.source]}>{String(t.value)}</span>;
+    {
+      // The level in words, and when the model in force does not take it as it is, what calls send: the operation
+      // page's sentence in the title. An only variant's own model is the one its calls run.
+      key: 'thinking', header: 'Thinking', width: '130px',
+      cell: (v) => {
+        const t = v.settings.thinking;
+        if (!t) return '';
+        const m = v.settings.model;
+        const model = m?.source === 'variant' && typeof m.value === 'string' ? m.value : runModel(v);
+        const shown = levelShown(String(t.value), t.source === 'group' || t.source === 'project', model, model ? levels(model)?.levels : undefined);
+        const own = t.source === 'operation';
+        return (
+          <span className={own ? undefined : 'muted'} title={shown.title ?? (own ? undefined : FROM_LABEL[t.source])}>
+            {shown.word}{shown.note && <> <span className="muted rg-src">{shown.note}</span></>}
+          </span>
+        );
+      },
     },
-  },
-  {
-    key: 'flags', header: '', width: '72px', align: 'right', phoneAside: true,
-    cell: (v) => (
-      <span className="rg-flags">
-        {(v.spec.variants?.length ?? 0) > 1 && <Pill tone="violet" title="Runs an A/B test">A/B</Pill>}
-        {v.spec.sensitive && <Sensitive />}
-      </span>
-    ),
-  },
-];
+    {
+      key: 'flags', header: '', width: '72px', align: 'right', phoneAside: true,
+      cell: (v) => (
+        <span className="rg-flags">
+          {(v.spec.variants?.length ?? 0) > 1 && <Pill tone="violet" title="Runs an A/B test">A/B</Pill>}
+          {v.spec.sensitive && <Sensitive />}
+        </span>
+      ),
+    },
+  ];
+}
 
 const nameOf = (v: OpView) => v.name;
 
@@ -98,6 +113,7 @@ export function OperationList({ r, query }: { r: Registry; query: URLSearchParam
   const [renaming, setRenaming] = useState<string | null>(null);
   const [done, setDone] = useState<{ message: string; result: BulkResult; from: string; to: string }>();
   const views = r.operations.map((o) => opView(r, o));
+  const cols = columns(levelSource(r).levels);
   const groups = sorted([...r.groups.map((g) => g.name), ...views.map((v) => v.spec.group)]);
   const facets: Facet[] = [
     { key: 'group', label: 'group', values: groups },
@@ -170,7 +186,7 @@ export function OperationList({ r, query }: { r: Registry; query: URLSearchParam
                     )}
                   </CardHeader>
                   {c.ops.length ? (
-                    <DataTable rows={c.ops} columns={COLUMNS} rowKey={nameOf} label={`Operations in ${c.name}`}
+                    <DataTable rows={c.ops} columns={cols} rowKey={nameOf} label={`Operations in ${c.name}`}
                       selected={canEdit ? sel.selected : undefined} onSelect={canEdit ? sel.onSelect : undefined}
                       range={canEdit ? { keys: order, anchor: sel.anchor } : undefined} />
                   ) : (

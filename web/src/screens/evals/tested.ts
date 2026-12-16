@@ -54,7 +54,13 @@ const ROWS: { key: RowKey; label: string; cell(r: Ran): SideCell | undefined }[]
   { key: 'model', label: 'Model', cell: (r) => (r.model ? { value: r.model, mono: true, link: 'model', version: version(r.model_version) } : undefined) },
   {
     key: 'thinking', label: 'Thinking', cell: (r) => {
-      if (r.thinking) return { value: level(r.thinking), note: r.thinking_sent && r.thinking_sent !== r.thinking ? `sent as ${level(r.thinking_sent)}` : undefined };
+      // An empty thinking_sent beside an asked level: the model has no thinking control, so nothing was sent. Asking
+      // none of it is what its calls get anyway, so that says nothing more (lib/thinking levelShown).
+      if (r.thinking) {
+        const unsent = !r.thinking_sent && r.thinking !== 'none';
+        const note = unsent ? 'not sent' : r.thinking_sent && r.thinking_sent !== r.thinking ? `sent as ${level(r.thinking_sent)}` : undefined;
+        return { value: level(r.thinking), note };
+      }
       return r.thinking_sent ? { value: `Sent as ${level(r.thinking_sent)}` } : undefined;
     },
   },
