@@ -4,10 +4,14 @@
 package api_test
 
 import (
+	"fmt"
 	"net/http"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/server/servertest"
 )
 
@@ -115,5 +119,54 @@ func TestPromptVariablesRouteShadowsNoPrompt(t *testing.T) {
 	}
 	if in := at(vars[0], "prompts").([]any)[0]; at(in, "prompt") != "variables" || at(in, "version") != 1.0 || at(in, "required") != true {
 		t.Fatalf("topic: %s", body)
+	}
+}
+
+// TestPromptIncludeBehindADraftRoutes: support/close includes support/sign with no label, so it reads sign's
+// production version, v1, while sign's newest is a draft v2. The routes that read prompts outside the call path
+// (render, a version's detail with resolve, the variables route) resolve it as the gateway does, from sign v1.
+func TestPromptIncludeBehindADraftRoutes(t *testing.T) {
+	srv := servertest.Start(t)
+	for _, w := range [][2]string{
+		{"prompt/support%2Fsign", `{"type":"text","text":"Thanks, {{agent}}.","variables":[{"name":"agent","description":"Who signs"}]}`},
+		{"prompt_labels/support%2Fsign", `{"labels":{"production":1}}`},
+		{"prompt/support%2Fsign", `{"type":"text","text":"Thanks, {{agent}} from {{team}}."}`},
+		{"prompt/support%2Fclose", `{"type":"text","text":"Bye. {{> support/sign}}"}`},
+	} {
+		if resp, body := srv.Do(t, "PUT", "/admin/v1/objects/"+w[0], `{"spec":`+w[1]+`}`, core.HeaderReason, "include test"); resp.StatusCode != http.StatusOK {
+			t.Fatalf("write %s: %d %s", w[0], resp.StatusCode, body)
+		}
+	}
+
+	out := mustRender(t, srv, srv.AdminKey, `{"name":"support/close","label":"latest","variables":{"agent":"Ana"}}`)
+	if out.Version != 1 || out.Text != "Bye. Thanks, Ana." || !reflect.DeepEqual(variableNames(out.Variables), []string{"agent"}) ||
+		!slices.Contains(out.Includes, core.PromptVersionRef{Name: "support/sign", Version: 1}) || len(out.Missing) != 0 {
+		t.Fatalf("render support/close: %+v", out)
+	}
+
+	resp, body := srv.Do(t, "GET", "/admin/v1/prompts/support%2Fclose?resolve=true", "")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("detail of support/close: %d %s", resp.StatusCode, body)
+	}
+	if vars := at(decode(t, body), "resolved", "variables").([]any); len(vars) != 1 || at(vars[0], "name") != "agent" {
+		t.Fatalf("detail of support/close: %s", body)
+	}
+
+	resp, body = srv.Do(t, "GET", "/admin/v1/prompt-variables", "")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("variables: %d %s", resp.StatusCode, body)
+	}
+	got := decode(t, body)
+	if errs, _ := got["errors"].([]any); errs == nil || len(errs) != 0 {
+		t.Fatalf("errors %v", got["errors"])
+	}
+	uses := map[string][]string{}
+	for _, v := range got["variables"].([]any) {
+		for _, in := range at(v, "prompts").([]any) {
+			uses[at(v, "name").(string)] = append(uses[at(v, "name").(string)], fmt.Sprintf("%s v%v", at(in, "prompt"), at(in, "version")))
+		}
+	}
+	if !reflect.DeepEqual(uses, map[string][]string{"agent": {"support/close v1", "support/sign v2"}, "team": {"support/sign v2"}}) {
+		t.Fatalf("variables %v", uses)
 	}
 }
