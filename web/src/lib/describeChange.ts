@@ -364,9 +364,22 @@ const SUITE: Table = [
   ['cap_usd', { label: 'the spend cap', zero: true, say: num(money) }],
 ];
 
+// FAMILY names a family's fields as the family form does. follow "" is off on the server, as "off" is, so a write
+// between the two says nothing.
+const FAMILY: Table = [
+  ['catalog_family', { label: 'the catalog family' }],
+  ['current', { label: 'the model it runs' }],
+  ['follow', {
+    label: 'following', dflt: 'off',
+    to: { latest: 'Now follows each new release that passes the checks.', off: 'Does not follow new releases: it moves only when someone moves it.' },
+  }],
+  ['locked', { label: 'the lock', dflt: false, to: { true: 'Locked it: only an admin changes, moves or reverts it now.', false: 'Unlocked it.' } }],
+];
+
 const TABLES: Record<string, Table> = {
   operation: OPERATION, group: GROUP, override: OVERRIDE, settings: PROJECT, model: MODEL, vendor: VENDOR,
   budget: BUDGET, alert: ALERT, rate_limit: RATE_LIMIT, suite: SUITE,
+  family: FAMILY,
 };
 
 const NOUNS: Record<string, string> = { settings: 'project settings', rate_limit: 'rate limit', prompt_labels: 'prompt labels', catalog_source: 'catalog source' };

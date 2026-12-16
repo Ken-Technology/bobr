@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ModelSpec, ModelThinking, OperationSpec, OverrideSpec } from '../api/types';
 import {
-  forVendors, levelLabels, levelsOf, type LevelSource, nearestLevel, operationRefusals, overrideRefusals, refusalText, sentLine,
+  forVendors, levelLabels, levelShown, levelsOf, type LevelSource, nearestLevel, operationRefusals, overrideRefusals, refusalText, sentLine,
 } from './thinking';
 
 const six = (words: Record<string, [string, string]>) =>
@@ -38,9 +38,20 @@ describe('levelLabels', () => {
     expect(levelLabels(model([{ vendor: 'fake-a', sends: OPENAI }], ['low', 'medium', 'high', 'max'])))
       .toEqual({ low: 'Low', medium: 'Medium', high: 'High', max: 'Xhigh' });
   });
-  it('adds bobr\'s word when two levels share a vendor word', () => {
+  it("uses bobr's word for a level its first vendor sends as another level", () => {
+    // ANTHROPIC sends minimal as low: minimal is not sent as itself, so it reads Minimal, and low keeps Low.
     expect(levelLabels(model([{ vendor: 'fake-b', sends: ANTHROPIC }], ['minimal', 'low', 'high'])))
-      .toEqual({ minimal: 'Low (minimal)', low: 'Low (low)', high: 'High' });
+      .toEqual({ minimal: 'Minimal', low: 'Low', high: 'High' });
+  });
+  it('never gives two levels the same label', () => {
+    // fake-c takes low and high only: medium is sent as high, and both read High in its words.
+    const narrow = six({ none: ['low', 'Low'], minimal: ['low', 'Low'], low: ['low', 'Low'], medium: ['high', 'High'], high: ['high', 'High'], max: ['high', 'High'] });
+    expect(levelLabels(model([{ vendor: 'fake-c', sends: narrow }, { vendor: 'fake-a', sends: OPENAI }], ['low', 'medium', 'high'])))
+      .toEqual({ low: 'Low', medium: 'Medium', high: 'High' });
+    // A vendor word that is another level's own word, or that two levels share, gives way to bobr's.
+    const odd = six({ none: ['none', 'Off'], minimal: ['minimal', 'Low'], low: ['low', 'Low'], medium: ['medium', 'On'], high: ['high', 'On'], max: ['max', 'Max'] });
+    expect(levelLabels(model([{ vendor: 'fake-b', sends: odd }], ['none', 'minimal', 'low', 'medium', 'high', 'max'])))
+      .toEqual({ none: 'Off', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', max: 'Max' });
   });
   it('falls back to bobr\'s word where the first vendor has none', () => {
     expect(levelLabels(model([{ vendor: 'fake-c', sends: NOTHING }], ['low', 'high']))).toEqual({ low: 'Low', high: 'High' });
@@ -61,6 +72,31 @@ describe('sentLine', () => {
   });
   it('says nothing for no level', () => {
     expect(sentLine(model([{ vendor: 'fake-a', sends: OPENAI }], ['low']), '')).toBe('');
+  });
+});
+
+describe('levelShown', () => {
+  it('words a level the model takes, with nothing after it', () => {
+    expect(levelShown('medium', false, 'large-1', ['low', 'medium', 'high'])).toEqual({ word: 'Medium' });
+    expect(levelShown('low', true, undefined, undefined)).toEqual({ word: 'Low' });
+    expect(levelShown('low', true, 'large-1', undefined)).toEqual({ word: 'Low' }); // levels not known yet
+  });
+  it('says a level is not sent on a model with no thinking control, as the operation page does', () => {
+    expect(levelShown('low', true, 'small-1', [])).toEqual({
+      word: 'Low', note: 'not sent', title: 'small-1 has no thinking control. The level it inherits is not sent.',
+    });
+    expect(levelShown('high', false, 'small-1', [])).toEqual({
+      word: 'High', note: 'not sent', title: 'small-1 has no thinking control. The level set here is not sent.',
+    });
+    expect(levelShown('none', false, 'small-1', [])).toEqual({ word: 'None' }); // what its calls get anyway
+  });
+  it('says what a lacked level is sent as', () => {
+    expect(levelShown('max', false, 'large-1', ['low', 'medium', 'high'])).toEqual({
+      word: 'Max', note: 'sent as High', title: 'large-1 does not have Max. Calls send High.',
+    });
+    expect(levelShown('low', false, 'embed-1', ['none'])).toEqual({
+      word: 'Low', note: 'not sent', title: 'embed-1 does not have Low. No level is sent.',
+    });
   });
 });
 

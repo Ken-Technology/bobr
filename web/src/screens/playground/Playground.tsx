@@ -13,6 +13,8 @@ import { href } from '../../shell/route';
 import { Button, Card, CardHeader, IconButton, PageHeader } from '../../ui/kit';
 import type { PromptSpec, PromptVariable, PromptVersion, Summaries } from '../prompts/shared/types';
 import { VariablesForm } from '../prompts/shared/VariablesForm';
+import { runModel } from '../registry/opsThinking';
+import { byName, opView, type Registry, useRegistry } from '../registry/registry';
 import { Column } from './Column';
 import { LoadFromCall } from './LoadFromCall';
 import { type ColumnResult, columnProblem, type ColumnState, columnVariables, type MessageRow, type Role, runBody, type RunResult, variablesOf } from './run';
@@ -87,10 +89,18 @@ function specOf(c: ColumnState, loaded?: Loaded): PromptSpec | undefined {
   return loaded?.data?.spec;
 }
 
+// opModelOf is the model the column's operation runs, as the registry resolves it; undefined for an operation it
+// does not hold (the column's thinking select then offers the six levels).
+function opModelOf(r: Registry, name: string): string | undefined {
+  const o = name ? byName(r.operations, name) : undefined;
+  return o ? runModel(opView(r, o)) : undefined;
+}
+
 export function Playground({ query }: { query: URLSearchParams }) {
   const allowed = can(useSession(), 'change');
   const summaries = useApi<Summaries>('/admin/v1/prompts');
   const models = useApi<ApiObject[]>('/admin/v1/objects/model');
+  const r = useRegistry();
   const nextKey = useRef(1);
   const [entries, setEntries] = useState<Entry[]>(() => [{ key: 0, col: startColumn(query) }]);
   const [values, setValues] = useState<Record<string, string>>({});
@@ -225,6 +235,7 @@ export function Playground({ query }: { query: URLSearchParams }) {
                 detail={details[i]}
                 summaries={summaryList}
                 models={modelNames}
+                opModel={opModelOf(r, e.col.operation)}
                 result={e.result}
                 onChange={(col) => update(e.key, (x) => ({ ...x, col }))}
                 onRemove={entries.length > 1 ? () => setEntries(entries.filter((x) => x.key !== e.key)) : undefined}
