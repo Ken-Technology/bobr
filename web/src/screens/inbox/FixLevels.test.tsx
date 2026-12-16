@@ -106,6 +106,39 @@ describe('fix levels', () => {
     expect(puts(calls)[0].headers['X-Bobr-Reason']).toBe('large-1 tops out at high');
   });
 
+  it('counts a write the server answers "no change" as done', async () => {
+    const seed = [levelItem(new Date())];
+    const spec = { group: 'agents', type: 'chat', settings: { model: 'large-1', thinking: 'high' } };
+    const unchanged: FixtureRoute = {
+      method: 'PUT', path: '/admin/v1/objects/operation/agents.plan',
+      reply: () => ({ body: { changed: false, error: { code: 'no_change', message: 'the spec is the same' } } }),
+    };
+    const { user, calls } = renderWithApp({
+      hash: '#/inbox?group=config', routes: [unchanged, ...objects({ 'operation/agents.plan': { version: 4, spec } }), ...levelRoutes(), ...inboxRoutes(seed)],
+    });
+    await user.click(await screen.findByRole('button', { name: 'Fix levels' }));
+    const dialog = screen.getByRole('dialog', { name: 'Fix thinking levels' });
+    await within(dialog).findByText(line('agents.plan: thinking max -> high'));
+    await user.click(within(dialog).getByRole('button', { name: 'Fix levels' }));
+    expect(await screen.findByText('Fixed the thinking level of agents.plan.')).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(puts(calls)).toHaveLength(1);
+  });
+
+  it('draws Fix levels as outline when it is not the first action, and Cancel writes nothing', async () => {
+    const seed = [{ ...levelItem(new Date()), actions: ['dismiss', 'fix_levels'] } as InboxItem];
+    const { user, calls } = renderWithApp({ hash: '#/inbox?group=config', routes: [...levelRoutes(), ...inboxRoutes(seed)] });
+    await screen.findByText(PLAN);
+    const button = within(rowOf(PLAN)).getByRole('button', { name: 'Fix levels' });
+    expect(button.classList.contains('pri')).toBe(false);
+    await user.click(button);
+    const dialog = screen.getByRole('dialog', { name: 'Fix thinking levels' });
+    await within(dialog).findByText(line('agents.plan: thinking max -> high'));
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(calls.filter((c) => c.method !== 'GET')).toHaveLength(0);
+  });
+
   it('keeps the dialog open on a refusal, with the server\'s message', async () => {
     const item: InboxItem = { ...levelItem(new Date()), id: 'thinking_level:override/t7:large-1:max', subject: { kind: 'override', name: 't7' },
       title: 't7 asks for thinking level max, which large-1 does not take. Calls are sent high instead.' };
