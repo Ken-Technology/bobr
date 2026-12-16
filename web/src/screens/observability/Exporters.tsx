@@ -8,6 +8,7 @@ import { ago, count, percent } from '../../lib/format';
 import { can, useSession } from '../../session/session';
 import { Button, Card, CardHeader, EmptyState, Field, Status } from '../../ui/kit';
 import { NoteField } from '../../ui/NoteField';
+import { SecretField } from '../../ui/pickers';
 import {
   BAD_NAME, exporterForm, type ExporterForm, type ExporterSpec, exporterSpec, healthTone, type MergedHealth, mergeHealth, messageOf, NAME, type Obs,
   reasonProblem, TONE_LABEL, traceUrlProblem,
@@ -167,8 +168,8 @@ function ExporterPanel({ o, name: editing, onClose }: { o: Obs; name?: string; o
       <Field label="Operations" hint="Only these operations, comma separated. Empty means all.">
         <input className="input mono" value={f.operations} autoComplete="off" spellCheck={false} onChange={(e) => up('operations', e.target.value)} />
       </Field>
-      <Field label="Headers secret" hint="A secret holding k=v,k=v, by name; store it with bobr secret set NAME --value -">
-        <input className="input mono" value={f.headers_ref} autoComplete="off" spellCheck={false} onChange={(e) => up('headers_ref', e.target.value)} />
+      <Field label="Headers secret" hint="The secret that holds the headers, as k=v,k=v. Pick a stored one, or store a new one.">
+        <SecretField value={f.headers_ref || null} suggestedName={`${editing ?? (name || 'exporter')}-headers`} onChange={(v) => up('headers_ref', v ?? '')} />
       </Field>
       <Field label="Service name">
         <input className="input mono" value={f.service_name} placeholder="bobr" autoComplete="off" spellCheck={false} onChange={(e) => up('service_name', e.target.value)} />
