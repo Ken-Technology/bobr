@@ -887,6 +887,32 @@ describe('registry: changes', () => {
     expect(edit.querySelector('.rg-revert')?.textContent).toContain('Nothing to change: operation support.reply already holds the state before this change.');
     expect(within(edit).getByRole('button', { name: 'Revert' })).toBeTruthy(); // still allowed
   });
+
+  it('counts the later changes a revert undoes, and keeps the delete warning on the change that created the object', async () => {
+    const back = {
+      ...CHANGES.changes[0], id: 13, version: 4, revert_of: 12, reason: '', on_behalf_of: undefined,
+      before: { settings: { max_tokens: 512 } }, after: { settings: { max_tokens: 256 } }, created_at: '2026-11-23T10:00:00Z',
+    };
+    const warm = {
+      ...back, id: 14, version: 5, revert_of: undefined,
+      before: { settings: { max_tokens: 256 } }, after: { settings: { max_tokens: 256, temperature: 0.2 } }, created_at: '2026-11-24T10:00:00Z',
+    };
+    const four: FixtureRoute = { method: 'GET', path: '/admin/v1/changes', reply: () => ({ body: { changes: [warm, back, ...CHANGES.changes], next_cursor: '' } }) };
+    const { user } = renderWithApp({ routes: [four, ...routes([])], hash: '#/operations/support.reply/changes' });
+
+    // Change 12 has two changes above it: reverting it writes back its before, which drops the temperature set since.
+    const edit = (await screen.findByText('Raised the max tokens to 512 (was 256).', { selector: '.what' })).closest('.chg') as HTMLElement;
+    await user.click(within(edit).getByRole('button', { name: 'Revert' }));
+    expect(within(edit).getByText('This is not the newest change: reverting it also undoes the 2 later changes above.')).toBeTruthy();
+    expect([...edit.querySelectorAll('.rg-rv li')].map((l) => l.textContent)).toEqual(['Cleared the temperature (was 0.2).']);
+
+    // The change that created the object: reverting it deletes it, said as before, with no list of changes.
+    const created = screen.getByText('Created the operation.').closest('.chg') as HTMLElement;
+    await user.click(within(created).getByRole('button', { name: 'Revert' }));
+    expect(within(created).getByText('This change created operation support.reply, so reverting it deletes the operation.')).toBeTruthy();
+    expect(created.querySelector('.rg-rv')).toBeNull();
+    expect(within(created).queryByText('Reverting makes these changes:')).toBeNull();
+  });
 });
 
 describe('registry: editing', () => {
