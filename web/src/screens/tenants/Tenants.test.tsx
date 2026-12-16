@@ -240,7 +240,8 @@ describe('tenants', () => {
     expect(location.hash).toBe('#/tenants');
     const bar = screen.getByRole('group', { name: 'Selected tenants' });
     expect(bar.textContent).toContain('2 selected');
-    expect([...bar.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Set quota', 'Clear']);
+    expect([...bar.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Set quota', 'Remove quota', 'Clear']);
+    expect((within(bar).getByRole('button', { name: 'Remove quota' }) as HTMLButtonElement).disabled).toBe(true);
     await user.click(within(bar).getByRole('button', { name: 'Set quota' }));
 
     const dialog = screen.getByRole('dialog', { name: 'Set quota · 2 tenants' });
@@ -319,6 +320,33 @@ describe('tenants', () => {
     await user.click(await within(undo).findByRole('button', { name: 'Undo 2 changes' }));
     await waitFor(() => expect(listCell('acme', 'Quota')).toBe('No quota'));
     expect(listCell('beta', 'Quota')).toBe('No quota');
+  });
+
+  it("sets and removes a tenant's quota on its page", async () => {
+    const { calls, user } = renderWithApp({ routes: [...changeSetFixtures, ...routes()], hash: '#/tenants/acme' });
+    expect(await screen.findByText('No quota')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Remove quota' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Set quota' }));
+    const set = screen.getByRole('dialog', { name: 'Set quota · 1 tenant' });
+    await user.type(within(set).getByLabelText('Quota'), '100');
+    await user.click(within(set).getByRole('button', { name: 'Review changes' }));
+    await user.click(await within(set).findByRole('button', { name: 'Apply 1 change' }));
+    expect(await screen.findByText('Set a quota of $100 a month on 1 tenant.')).toBeTruthy();
+    expect(await screen.findByText('$100 a month')).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Remove quota' }));
+    const dialog = screen.getByRole('dialog', { name: 'Remove quota · 1 tenant' });
+    await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
+    const changes = await within(dialog).findByRole('list', { name: 'What changes' });
+    expect(within(changes).getByText('acme').closest('li')!.textContent).toContain('Quota: $100 a month → none.');
+    await user.click(within(dialog).getByRole('button', { name: 'Remove 1 quota' }));
+    expect(await screen.findByText('Removed the quota of 1 tenant.')).toBeTruthy();
+    expect(await screen.findByText('No quota')).toBeTruthy();
+    const posts = calls.filter((c) => c.method === 'POST' && c.path === '/admin/v1/change-sets');
+    expect(posts.map((c) => c.query.get('dry_run'))).toEqual(['true', null]);
+    expect(JSON.parse(posts[1].body!)).toEqual({
+      title: 'Remove the quota of 1 tenant', writes: [{ kind: 'budget', name: 'quota.tenant.acme', delete: true }],
+    });
   });
 
   it('opens a tenant', async () => {

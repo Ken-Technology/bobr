@@ -4,6 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
+import type { Change } from '../../api/types';
 import { changeSetFixtures } from '../../fixtures/changeSets';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { NONE } from '../../lib/format';
@@ -11,6 +12,8 @@ import { renderSettled } from '../../test/render';
 import { fixtures as registryFixtures } from '../registry/fixtures';
 import { fixtures as spendFixtures } from '../spend/fixtures';
 import { keyFixtures } from './fixtures';
+import type { Quota } from './quota';
+import { describeQuota, removedResult, removeQuotaAction } from './QuotaDrawer';
 
 const routes = () => [...keyFixtures(), ...spendFixtures, ...registryFixtures];
 const table = () => screen.getByRole('table', { name: 'Keys and agents' });
@@ -48,12 +51,12 @@ describe('quotas on keys and agents', () => {
     await tick(user, 'checkout-web');
     await tick(user, 'support-bot');
     await tick(user, 'ana@example.com');
-    expect([...bar().querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Set quota', 'Change role', 'Rename', 'Revoke', 'Clear']);
+    expect([...bar().querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Set quota', 'Remove quota', 'Change role', 'Rename', 'Revoke', 'Clear']);
     await user.click(within(bar()).getByRole('button', { name: 'Set quota' }));
 
     const dialog = screen.getByRole('dialog', { name: 'Set quota · 3 callers' });
     expect(dialog.textContent).toContain('Each one gets its own quota, a budget limited to it.');
-    expect(within(dialog).getByRole('link', { name: 'Budgets' }).getAttribute('href')).toBe('#/budgets');
+    expect(dialog.textContent).toContain('Remove quota takes it off again.');
     expect(within(dialog).getByText('Enter a quota above $0.')).toBeTruthy();
     expect(within(dialog).getByText('Calls get an error until the month starts over.')).toBeTruthy();
     await user.type(within(dialog).getByLabelText('Quota'), '500');
@@ -158,5 +161,20 @@ describe('quotas on keys and agents', () => {
     await user.click(screen.getByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(value('checkout-web', 'Quota')).toBe('No quota'));
     expect(screen.queryByText(/Could not read the quotas\./)).toBeNull();
+  });
+});
+
+describe('removing quotas', () => {
+  const q = (over: Partial<Quota>): Quota => ({ budget: 'quota.caller.ci-bot', caller: 'ci-bot', limit_usd: 5, window: 'month', alert_at: 0.8,
+    at_limit: 'block', spent_usd: 1, share: 0.2, ...over });
+  it('names each caller or tenant whose quota goes, and greys the action on rows with none', () => {
+    const res = removedResult({ change_set: null, changes: [{ id: 1, project: 'demo', kind: 'budget', name: 'quota.caller.ci-bot', version: 2,
+      before: { match: { caller: ['ci-bot'] }, limit: 5, window: 'month', hard: true }, after: null } as unknown as Change] }, [q({})]);
+    expect(res.changes[0].name).toBe('ci-bot');
+    expect(describeQuota(res.changes[0])).toEqual(['Quota: $5 a month → none.']);
+    const a = removeQuotaAction<{ name: string }>({ field: 'caller', nameOf: (r) => r.name, quotas: [q({})] });
+    expect(a.why?.([{ name: 'ci-deploy' }])).toBe('It has no quota');
+    expect(a.why?.([{ name: 'ci-deploy' }, { name: 'nightly-job' }])).toBe('None of these has a quota');
+    expect(a.why?.([{ name: 'ci-deploy' }, { name: 'ci-bot' }])).toBeUndefined();
   });
 });

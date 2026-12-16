@@ -1,18 +1,21 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// One tenant: its keys, its stored picks, the overrides that name it and its spend. Each card
+// One tenant: its quota, its keys, its stored picks, the overrides that name it and its spend. Each card
 // reads on its own, so one failing read never hides the others. Revoking a key, switching its mode
 // and deleting a pick are final: the server audits them, and nothing reverts them.
 import { type ReactNode, useState } from 'react';
 import { api } from '../../api/client';
 import type { ApiObject, SpendReport, SpendRow } from '../../api/types';
+import type { BulkResult } from '../../lib/changeSets';
 import { ago, count, money } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { href } from '../../shell/route';
 import { Button, Card, CardHeader, ErrorState, PageHeader, Pill, Status } from '../../ui/kit';
 import { NoteField } from '../../ui/NoteField';
+import { QuotaCell, useQuotas } from '../keys/quota';
+import { QuotaDrawer, RemoveQuotaDrawer } from '../keys/QuotaDrawer';
 import { headerProblem } from '../registry/registry';
 import {
   failing, isNotBuilt, overridesFor, overrideSpec, type Pick, pickId, refusal, scopeText, send, since30,
@@ -358,12 +361,42 @@ function SpendCard({ tenant }: { tenant: string }) {
   );
 }
 
+// QuotaCard is the tenant's quota and what it has spent of it; for an admin, Set quota and Remove quota, the drawers
+// of the Tenants list's bulk bar.
+function QuotaCard({ tenant }: { tenant: string }) {
+  const admin = can(useSession(), 'admin');
+  const quotas = useQuotas();
+  const [open, setOpen] = useState<'set' | 'remove' | null>(null);
+  const [said, setSaid] = useState<string>();
+  const q = quotas.of('tenant', tenant);
+  const applied = (_: BulkResult, message: string) => {
+    setOpen(null);
+    setSaid(message);
+    quotas.reload();
+  };
+  return (
+    <Card className="tn-list">
+      <CardHeader title="Quota" className="tn-qh">
+        {admin && <Button size="sm" onClick={() => setOpen('set')}>Set quota</Button>}
+        {admin && q && <Button size="sm" className="danger" onClick={() => setOpen('remove')}>Remove quota</Button>}
+      </CardHeader>
+      <Section loading={quotas.loading && !quotas.data} error={quotas.error} stub="Quotas are not built yet." onRetry={quotas.reload}>
+        {() => <div className="tn-qt"><QuotaCell q={q} /></div>}
+      </Section>
+      {said && <p className="tn-note tn-in" role="status">{said}</p>}
+      {open === 'set' && <QuotaDrawer tenants={[tenant]} quotas={quotas.data ?? []} onClose={() => setOpen(null)} onApplied={applied} />}
+      {open === 'remove' && q && <RemoveQuotaDrawer quotas={[q]} onClose={() => setOpen(null)} onApplied={applied} />}
+    </Card>
+  );
+}
+
 export function TenantDetail({ tenant }: { tenant: string }) {
   return (
     <>
       <PageHeader icon="users" crumbs={[{ label: 'Tenants', href: href('tenants') }]} title={tenant} />
       <div className="scroll">
         <div className="content tn-stack">
+          <QuotaCard tenant={tenant} />
           <KeysCard tenant={tenant} />
           <PicksCard tenant={tenant} />
           <OverridesCard tenant={tenant} />

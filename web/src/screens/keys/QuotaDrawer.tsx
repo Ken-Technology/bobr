@@ -7,10 +7,9 @@
 import { useState } from 'react';
 import { api } from '../../api/client';
 import type { ApiObject, Change, ModelSpec, QuotaRequest, QuotaSetResult } from '../../api/types';
-import { type BulkResult, howMany, type SendOptions } from '../../lib/changeSets';
+import { type BulkResult, howMany, type SendOptions, sendWrites } from '../../lib/changeSets';
 import { count, money, percent } from '../../lib/format';
 import { reloadKinds } from '../../lib/objects';
-import { href } from '../../shell/route';
 import type { ActionProps, ListAction } from '../../ui/BulkBar';
 import { BulkDrawer } from '../../ui/BulkDrawer';
 import { NumberField } from '../../ui/form';
@@ -75,8 +74,10 @@ export function describeQuota(c: Change): string[] | undefined {
   const kind: string = c.kind;
   if (kind !== 'caller' && kind !== 'tenant') return undefined;
   const b = c.before as unknown as QuotaFields | null;
-  const a = c.after as unknown as QuotaFields;
+  const a = c.after as unknown as QuotaFields | null;
   const amount = (q: QuotaFields | null) => (q ? `${limitText(q.limit_usd)} ${perWindow(q.window)}` : 'none');
+  // A quota removed has no after.
+  if (!a) return [`Quota: ${amount(b)} → none.`];
   const lines: string[] = [];
   if (!b || b.limit_usd !== a.limit_usd || b.window !== a.window) lines.push(`Quota: ${amount(b)} → ${amount(a)}.`);
   if (!b || b.at_limit !== a.at_limit || (b.switch_to ?? '') !== (a.switch_to ?? '')) {
@@ -105,6 +106,41 @@ export function sendQuota(req: QuotaRequest): (o: SendOptions) => Promise<BulkRe
     if (!o.dryRun) reloadKinds(['budget']);
     return quotaResult(r);
   };
+}
+
+// removedResult reads a change set that deletes quota budgets as a bulk result: each deleted budget becomes its
+// caller's or tenant's quota before, and none after, so the review names the caller, not the budget.
+export function removedResult(r: BulkResult, quotas: Quota[]): BulkResult {
+  const byBudget = new Map(quotas.map((q) => [q.budget, q]));
+  return {
+    ...r,
+    changes: r.changes.map((c): Change => {
+      const q = byBudget.get(c.name);
+      if (!q) return c;
+      return {
+        ...c, kind: (q.caller !== undefined ? 'caller' : 'tenant') as unknown as Change['kind'], name: q.caller ?? q.tenant ?? c.name,
+        before: fromSpec(c.before) as unknown as Change['before'], after: null as unknown as Change['after'],
+      };
+    }),
+  };
+}
+
+// RemoveQuotaDrawer removes the quota of each caller or tenant: it deletes their quota budgets, as one change set when
+// there are two or more. The review names each one with its quota.
+export function RemoveQuotaDrawer({ quotas, onClose, onApplied }: {
+  quotas: Quota[]; onClose(): void; onApplied(res: BulkResult, message: string): void;
+}) {
+  const callers = quotas.filter((q) => q.caller !== undefined).length;
+  const noun = nounOf(callers, quotas.length - callers);
+  const write = sendWrites(quotas.map((q) => ({ kind: 'budget' as const, name: q.budget, delete: true })), `Remove the quota of ${noun}`);
+  return (
+    <BulkDrawer title="Remove quota" noun={noun} danger describe={describeQuota}
+      send={async (o) => removedResult(await write(o), quotas)}
+      applyLabel={(n) => (n === 1 ? 'Remove 1 quota' : `Remove ${count(n)} quotas`)}
+      onClose={onClose} onApplied={(res) => onApplied(res, `Removed the quota of ${noun}.`)}>
+      <p className="qt-intro">Each one's quota budget is deleted, so a quota no longer counts or limits its calls.</p>
+    </BulkDrawer>
+  );
 }
 
 // sameQuota is the quota every one has when they all have the same one, so the form starts from it.
@@ -150,10 +186,7 @@ export function QuotaDrawer({ callers = [], tenants = [], quotas, onClose, onApp
       onClose={onClose}
       onApplied={(res) => onApplied(res, `Set a quota of ${limitText(limit ?? 0)} ${perWindow(span)} on ${noun}.`)}
     >
-      <p className="qt-intro">
-        Each one gets its own quota, a budget limited to it. To remove a quota, delete its budget
-        on <a className="link" href={href('budgets')}>Budgets</a>.
-      </p>
+      <p className="qt-intro">Each one gets its own quota, a budget limited to it. Remove quota takes it off again.</p>
       <Field label="Quota"><NumberField value={limit} onChange={setLimit} unit="USD" above={0} /></Field>
       <Field label="Per"><Segmented<Span> label="Per" value={span} options={SPANS} onChange={setSpan} /></Field>
       <Field label="Alert at"><NumberField value={alert} onChange={setAlert} unit="% of quota" min={1} max={99} integer /></Field>
@@ -180,5 +213,20 @@ export function quotaAction<T>(o: { field: 'caller' | 'tenant'; nameOf(t: T): st
       const names = picked.map((t) => o.nameOf(t));
       return <QuotaDrawer {...(o.field === 'caller' ? { callers: names } : { tenants: names })} quotas={o.quotas} onClose={onClose} onApplied={onApplied} />;
     },
+  };
+}
+
+// removeQuotaAction is a list's Remove quota: it removes the quota of each ticked row that has one. It sits beside Set
+// quota, not with the bar's danger actions: one step in history undoes it.
+export function removeQuotaAction<T>(o: { field: 'caller' | 'tenant'; nameOf(t: T): string; quotas: Quota[] }): ListAction<T> {
+  const of = (picked: T[]) => picked.flatMap((t) => o.quotas.filter((q) => q[o.field] === o.nameOf(t)));
+  return {
+    key: 'unquota', label: 'Remove quota',
+    why: (picked) => {
+      const n = of(picked).length;
+      if (n > MAX) return `Remove at most ${count(MAX)} quotas at once`;
+      return n ? undefined : picked.length === 1 ? 'It has no quota' : 'None of these has a quota';
+    },
+    Drawer: ({ picked, onClose, onApplied }: ActionProps<T>) => <RemoveQuotaDrawer quotas={of(picked)} onClose={onClose} onApplied={onApplied} />,
   };
 }

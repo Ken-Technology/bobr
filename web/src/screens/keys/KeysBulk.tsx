@@ -18,7 +18,7 @@ import { Select } from '../../ui/form';
 import { Field } from '../../ui/kit';
 import { renameAction } from '../../ui/RenameDrawer';
 import type { Quota } from './quota';
-import { quotaAction } from './QuotaDrawer';
+import { quotaAction, removeQuotaAction } from './QuotaDrawer';
 import type { Spender } from './spenders';
 
 // ROLES are the roles a key can be given, least to most, each with what it adds.
@@ -111,6 +111,7 @@ export function keyActions(o: { admin: boolean; quotas?: Quota[] }): ListAction<
   if (!o.admin) return [];
   return [
     quotaAction<Spender>({ field: 'caller', nameOf: (s) => s.name, quotas: o.quotas ?? [] }),
+    removeQuotaAction<Spender>({ field: 'caller', nameOf: (s) => s.name, quotas: o.quotas ?? [] }),
     { key: 'role', label: 'Change role', why: onlyKeys('Only keys have a role'), Drawer: RoleDrawer },
     keyRename(),
     { key: 'revoke', label: 'Revoke', danger: true, why: onlyKeys('Only keys can be revoked'), Drawer: RevokeDrawer },
