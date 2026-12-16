@@ -772,7 +772,7 @@ The `eval_gate` setting decides:
 | `advisory` | runs, and a failure is shown in the move's checks while the move goes through |
 | `required` | runs, and a failure refuses the move |
 
-Since `off` is the default, nothing is checked until someone sets it. Under `required` a prompt that no suite names is refused too, and the message names the two ways on: add the prompt to a suite's `promotes`, or an admin moves the label with `--force` and a reason. Under `advisory` that failure is only shown.
+Since `off` is the default, nothing is checked until someone sets it. Under `required` a prompt that no suite names is refused too, and the message names the two ways on: add the prompt to a suite's `promotes`, or an admin moves the label with `--force` and a `--note` saying why. Under `advisory` that failure is only shown.
 
 The setting that counts is the strictest (`required` over `advisory` over `off`) of the operations that use the prompt at that label, each read as [The eval_gate setting](#the-eval_gate-setting) says. A prompt that no operation binds, such as one apps fetch, reads the project defaults'. To ask for evidence on every prompt the support operations use:
 

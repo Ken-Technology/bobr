@@ -339,7 +339,7 @@ swift waits for acme/swift-3: no vendor in swift-2's route serves it.
 ```text
 swift stays on swift-2: <reason>.
 Calls through swift would fail on acme/swift-3, so bobr holds the move. The hold is open in the review queue: bobr catalog review list --kind hold
-To move anyway: bobr family move swift --to acme/swift-3 --reason "<why>"
+To move anyway: bobr family move swift --to acme/swift-3 --note "<why>"
 ```
 
 **Building the model.** If a model whose `catalog` is the candidate exists, it is used as it is: a person's config wins. Otherwise bobr writes one named after the identity's model id. A name taken by another model or by a family is a `hold`. The new model copies the types and the route of the current model, tier by tier, with each vendor's listed id, and keeps each entry's weight, limits, failure rules, service tier, lane and request caps (`max_tokens`, which the new model's max output lowers when it is smaller, and `reasoning`, which the new model's thinking levels map; a `reasoning` whose thinking budget on the new model is at or above the entry's `max_tokens` is left out, as a write would refuse it). An entry's own `capabilities` and `no_temperature` are not copied, so the new model's capabilities decide whether a call at it sends a temperature. A vendor that does not serve it yet is left out. Its thinking levels are those every route vendor's offer accepts. Tools, JSON schema, streaming and prompt cache come from the catalog, else from the current model. The context window and max output are the smallest the route's offers give, else the identity's, else the current model's.
@@ -399,7 +399,7 @@ Price per million tokens on fake-a: input $2 -> $3, output $8 -> $12.
 Expected monthly change: +$0.0192 (+50%), from 20 calls over 1 day on 1 operation, assuming the same tokens per call.
 Moved: support.reply. Pinned, not moved: support.pinned (swift-2).
 Eval: support.reply has no test set.
-Undo: bobr family revert swift --reason "<why>"
+Undo: bobr family revert swift --note "<why>"
 ```
 
 **Seven days later.** The job `catalog.measure` runs each hour. For each move made 7 days ago or more and not reverted, it sends `family.measured`: the new model's real cost and tokens per call over those 7 days against the old model's 30 days before the move, measured against the prediction.
@@ -421,7 +421,7 @@ swift eval on support.reply ended: swift-2 against swift-3 (run 41).
 swift-2: score 0.82 (0.71 to 0.90), $0.0012 per call, p50 840 ms.
 swift-3: score 0.86 (0.76 to 0.93), $0.0018 per call, p50 910 ms.
 Spend: $0.0123. Gate: pass.
-This report does not move or revert swift. Undo the move: bobr family revert swift --reason "<why>"
+This report does not move or revert swift. Undo the move: bobr family revert swift --note "<why>"
 ```
 
 ## Notices
@@ -864,7 +864,7 @@ swift moved back from swift-3 to swift-2 (move 1 reverted).
 
 swift moved back from swift-3 to swift-2.
 Reverted by admin: test revert
-The catalog will not move swift to acme/swift-3 again by itself. To move it there: bobr family move swift --to swift-3 --reason "<why>"
+The catalog will not move swift to acme/swift-3 again by itself. To move it there: bobr family move swift --to swift-3 --note "<why>"
 ```
 
 After another vendors sync, `bobr family status swift` still reads:

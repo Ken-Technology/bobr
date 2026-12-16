@@ -255,7 +255,7 @@ func TestPromotionNoSuiteFails(t *testing.T) {
 	srv := promoSetup(t, core.EvalGateRequired)
 	promoPutSuite(t, srv, promoSuite, "support/reply") // another prompt: promotes holds the name exactly
 	promoMove(t, promoChangeKey(t, srv), promoPrompt, cli.ExitAPI, "check_failed", "eval_gate",
-		"no suite covers support/reply-system: add support/reply-system to a suite's promotes, or an admin moves the label with --force and a reason")
+		"no suite covers support/reply-system: add support/reply-system to a suite's promotes, or an admin moves the label with --force --note \"<why>\"")
 	promoLabel(t, srv, promoPrompt, 1)
 }
 
