@@ -10,7 +10,10 @@ import { api } from '../../api/client';
 import type { ApiObject } from '../../api/types';
 import { count, dateShort, NONE } from '../../lib/format';
 import { useObjects, useSharedGet } from '../../lib/objects';
+import { useSelection } from '../../lib/selection';
+import { can, useSession } from '../../session/session';
 import { SectionHeader } from '../../shell/SectionHeader';
+import { useBulk } from '../../ui/BulkBar';
 import { type Column, DataTable } from '../../ui/DataTable';
 import { EntityLink } from '../../ui/EntityLink';
 import { filterHref } from '../../ui/filter';
@@ -33,6 +36,7 @@ import type { RunListItem } from './runs';
 import { runHref } from './RunState';
 import { StartRunButton } from './StartRun';
 import { EditSuiteButton, NewSuiteButton } from './SuiteEditor';
+import { suiteActions } from './SuitesBulk';
 import './suites.css';
 
 const RUNS = '/admin/v1/eval/runs';
@@ -183,9 +187,29 @@ function SuiteTrend({ suite }: { suite: string }) {
   return data ? <Trend points={trendPoints(data.runs)} /> : null;
 }
 
-// SuitesTable is the suites by name. Each drawn row reads its suite's newest runs once, for its Last result and
-// Trend cells, and nothing else; each judge's calibration is read once for the whole table.
-export function SuitesTable({ suites, onChanged }: { suites: ApiObject[]; onChanged(): void }): ReactElement {
+// NoSuites is the tab with no suite: how to apply one and run it.
+function NoSuites() {
+  return (
+    <EmptyState title="No suites yet">
+      <p>A suite says what good means for an operation. Apply one, then run it:</p>
+      <div className="ev-cmd">
+        <code>bobr apply &lt;file&gt;</code> <span className="muted">with</span>{' '}
+        <code>{'kind: suite, spec: {operation, dataset, scorers: [{name, type: regex, pattern}]}'}</code>
+      </div>
+      <div className="ev-cmd"><code>bobr eval run --suite &lt;name&gt; --candidate variant:default</code></div>
+    </EmptyState>
+  );
+}
+
+// SuitesTable is the suites by name in their card, or how to start with none. Each drawn row reads its suite's newest
+// runs once, for its Last result and Trend cells, and nothing else; each judge's calibration is read once for the
+// whole table. A person who can change suites ticks rows: the bar above the table holds Edit settings, Rename and
+// Delete (SuitesBulk.tsx), and the line above the card says what an apply did, kept when a delete leaves no suite.
+// scope is the list's filter as text: a new filter clears the ticks.
+export function SuitesTable({ suites, onChanged, scope = 'all' }: { suites: ApiObject[]; onChanged(): void; scope?: string }): ReactElement {
+  const changer = can(useSession(), 'change');
+  const sel = useSelection(scope, suites.map((o) => o.name));
+  const bulk = useBulk({ noun: 'suites', actions: suiteActions(), picked: suites.filter((o) => sel.selected.has(o.name)), onClear: sel.clear, reload: onChanged });
   const judges = useCalibrations([...new Set(suites.flatMap((o) => judgesOf(specOf(o))))]);
   const columns: Column<ApiObject>[] = [
     { key: 'suite', header: 'Suite', sort: byName, cell: (o) => <SuiteName obj={o} /> },
@@ -220,7 +244,19 @@ export function SuitesTable({ suites, onChanged }: { suites: ApiObject[]; onChan
       ),
     },
   ];
-  return <DataTable rows={suites} columns={columns} rowKey={(o) => o.name} label="Suites" sort={{ key: 'suite', dir: 'asc' }} />;
+  return (
+    <>
+      {changer && bulk.banner}
+      {suites.length ? (
+        <Card className="ev-card su-card">
+          {changer && bulk.bar}
+          <DataTable rows={suites} columns={columns} rowKey={(o) => o.name} label="Suites" sort={{ key: 'suite', dir: 'asc' }}
+            selected={changer ? sel.selected : undefined} onSelect={changer ? sel.onSelect : undefined} />
+        </Card>
+      ) : <NoSuites />}
+      {bulk.drawer}
+    </>
+  );
 }
 
 // SuitesPage is the Suites tab.
@@ -229,23 +265,8 @@ export function SuitesPage(): ReactElement {
   let body: ReactNode = null;
   if (suites.error) {
     body = <ErrorState error={suites.error} onRetry={suites.reload} />;
-  } else if (suites.data && !suites.data.length) {
-    body = (
-      <EmptyState title="No suites yet">
-        <p>A suite says what good means for an operation. Apply one, then run it:</p>
-        <div className="ev-cmd">
-          <code>bobr apply &lt;file&gt;</code> <span className="muted">with</span>{' '}
-          <code>{'kind: suite, spec: {operation, dataset, scorers: [{name, type: regex, pattern}]}'}</code>
-        </div>
-        <div className="ev-cmd"><code>bobr eval run --suite &lt;name&gt; --candidate variant:default</code></div>
-      </EmptyState>
-    );
   } else if (suites.data) {
-    body = (
-      <Card className="ev-card su-card">
-        <SuitesTable suites={suites.data} onChanged={suites.reload} />
-      </Card>
-    );
+    body = <SuitesTable suites={suites.data} onChanged={suites.reload} />;
   }
   return (
     <div className="ev-page">
