@@ -227,12 +227,12 @@ export function niceMax(max: number): { top: number; step: number } {
 export const objectPath = (name: string) => `/admin/v1/objects/alert/${encodeURIComponent(name)}`;
 
 // writeAlert reads the alert object, merges change into its spec and puts the whole spec back
-// at the version it read, with reason in the header: the same audited, revertible write the
-// registry's editor makes. A change made meanwhile answers 409.
+// at the version it read, with the note in the header when there is one: the same audited, revertible
+// write the registry's editor makes. A change made meanwhile answers 409.
 export async function writeAlert(name: string, change: Partial<AlertSpec>, reason: string): Promise<void> {
   const object = await api.get<ApiObject>(objectPath(name));
   const spec = { ...(object.spec as unknown as AlertSpec), ...change };
-  await api.send('PUT', objectPath(name), { spec, expected_version: object.version }, { reason });
+  await api.send('PUT', objectPath(name), { spec, expected_version: object.version }, { reason: reason.trim() || undefined });
 }
 
 // writeError is what a failed write says: a 409 its own line, any other error the server's message.

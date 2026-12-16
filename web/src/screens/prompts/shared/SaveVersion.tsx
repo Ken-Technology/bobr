@@ -1,7 +1,7 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// A dialog that saves spec as the next version of a prompt. The message is the change's reason.
+// A dialog that saves spec as the next version of a prompt, with an optional note: the change's reason.
 import { type FormEvent, useState } from 'react';
 import { api, ApiError } from '../../../api/client';
 import { can, useSession } from '../../../session/session';
@@ -38,7 +38,7 @@ export function SaveVersion({ name, spec, expectedVersion, onSaved, onClose }: {
         'PUT',
         '/admin/v1/objects/prompt/' + encodeURIComponent(name),
         { spec, expected_version: expectedVersion },
-        { reason: message.trim(), onBehalfOf: onBehalfOf.trim() || undefined },
+        { reason: message.trim() || undefined, onBehalfOf: onBehalfOf.trim() || undefined },
       );
       if ('changed' in res && res.changed === false) {
         setAnswer(`Nothing changed: this is already v${res.object?.version ?? expectedVersion}.`);
@@ -57,8 +57,8 @@ export function SaveVersion({ name, spec, expectedVersion, onSaved, onClose }: {
   return (
     <Panel title={title} onClose={onClose} className="pr-dialog">
       <form className="pr-form" onSubmit={(e) => void save(e)}>
-        <Field label="Message" hint="What changed and why. It is stored as the reason of this version." error={problem.message}>
-          <input className="input" value={message} autoComplete="off" onChange={(e) => setMessage(e.target.value)} />
+        <Field label="Note (optional)" hint="What changed and why. Kept with this version." error={problem.message}>
+          <input className="input" value={message} autoComplete="off" placeholder="Why, for whoever reads the history" onChange={(e) => setMessage(e.target.value)} />
         </Field>
         <Field label="On behalf of" hint="Optional: the person or ticket you act for" error={problem.onBehalfOf}>
           <input className="input" value={onBehalfOf} autoComplete="off" onChange={(e) => setOnBehalfOf(e.target.value)} />

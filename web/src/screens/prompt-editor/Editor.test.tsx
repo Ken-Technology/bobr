@@ -55,7 +55,7 @@ const prefixText = (n: number, total: number) => `${n} bytes can be cached befor
 async function save(user: UserEvent, calls: ApiRequest[], message: string) {
   await user.click(button('Save'));
   const dialog = await screen.findByRole('complementary', { name: /^Save / });
-  await user.type(within(dialog).getByLabelText('Message'), message);
+  await user.type(within(dialog).getByLabelText('Note (optional)'), message);
   await user.click(within(dialog).getByRole('button', { name: 'Save' }));
   await waitFor(() => expect(sent(calls, 'PUT')).toHaveLength(1));
   const put = sent(calls, 'PUT')[0];
@@ -325,7 +325,7 @@ describe('prompt editor', () => {
     await save(user, calls, 'Say we');
     const dialog = screen.getByRole('complementary', { name: 'Save support/reply-system as v3' });
     expect((await within(dialog).findByRole('alert')).textContent).toBe('prompt support/reply-system is locked; only an admin may change it or its labels');
-    expect(within(dialog).getByLabelText<HTMLInputElement>('Message').value).toBe('Say we');
+    expect(within(dialog).getByLabelText<HTMLInputElement>('Note (optional)').value).toBe('Say we');
     expect(view.state.doc.toString()).toBe(V2.replace('You', 'We'));
     expect(location.hash).toBe(REPLY);
   });

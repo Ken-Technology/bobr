@@ -197,7 +197,7 @@ describe('keys and agents', () => {
     const { user } = await renderSettled({ routes: routes(), hash: '#/keys' });
     await user.click(within(row('ci-deploy')).getByRole('button', { name: 'Revoke key ci-deploy' }));
     const panel = screen.getByRole('complementary', { name: 'Revoke key ci-deploy' });
-    await user.type(within(panel).getByLabelText('Reason'), 'the deploy job moved');
+    await user.type(within(panel).getByLabelText('Note (optional)'), 'the deploy job moved');
     await user.click(within(panel).getByRole('button', { name: 'Revoke key' }));
     expect(await screen.findByText('3 revoked keys are under Revoked.')).toBeTruthy();
     expect(names()).not.toContain('ci-deploy');

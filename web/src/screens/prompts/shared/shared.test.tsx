@@ -131,11 +131,16 @@ describe('VariablesForm', () => {
 });
 
 describe('reasonProblem', () => {
-  it('asks for a reason, and refuses one too long or on two lines', () => {
-    expect(reasonProblem('  ')).toBe('Say why you make this change.');
+  it('takes an empty note', () => {
+    expect(reasonProblem('')).toBeUndefined();
+    expect(reasonProblem('   ')).toBeUndefined();
+    expect(reasonProblem('a\tb')).toBe('Keep the note under 1000 bytes, on one line.');
+  });
+
+  it('refuses a note too long or on two lines', () => {
     expect(reasonProblem('Shorter reply')).toBeUndefined();
-    expect(reasonProblem('a\nb')).toBe('Keep the message under 1000 bytes, on one line.');
-    expect(reasonProblem('é'.repeat(501))).toBe('Keep the message under 1000 bytes, on one line.');
+    expect(reasonProblem('a\nb')).toBe('Keep the note under 1000 bytes, on one line.');
+    expect(reasonProblem('é'.repeat(501))).toBe('Keep the note under 1000 bytes, on one line.');
     expect(reasonProblem('é'.repeat(500))).toBeUndefined();
   });
 });
@@ -174,15 +179,13 @@ async function signedIn(calls: ApiRequest[]) {
 const put = (reply: FixtureRoute['reply']): FixtureRoute => ({ method: 'PUT', path: '/admin/v1/objects/prompt/support%2Freply-system', reply });
 
 describe('SaveVersion', () => {
-  it('saves the spec with the message as the reason and the version it was opened at', async () => {
+  it('saves the spec with the note and the version it was opened at', async () => {
     const { calls, onSaved, user } = renderSave([
       put(() => ({ body: { object: { ...OBJECT, version: 4 }, change: { id: 9, project: 'demo', kind: 'prompt', name: 'support/reply-system', version: 4, reason: 'x', actor: 'ana@example.com', actor_kind: 'user', created_at: '2026-11-23T12:00:00Z' } } })),
     ]);
     const save = await screen.findByRole('button', { name: 'Save' });
     await waitFor(() => expect((save as HTMLButtonElement).disabled).toBe(false));
-    await user.click(save);
-    expect(await screen.findByText('Say why you make this change.')).toBeTruthy();
-    await user.type(screen.getByLabelText('Message'), 'Shorter reply');
+    await user.type(screen.getByLabelText('Note (optional)'), 'Shorter reply');
     await user.type(screen.getByLabelText('On behalf of'), 'TICKET-7');
     await user.click(save);
     await waitFor(() => expect(onSaved).toHaveBeenCalledWith(4));
@@ -192,11 +195,25 @@ describe('SaveVersion', () => {
     expect(JSON.parse(req.body!)).toEqual({ spec: SPEC, expected_version: 3 });
   });
 
+  it('sends an empty note as no header', async () => {
+    const { calls, onSaved, user } = renderSave([
+      put(() => ({ body: { object: { ...OBJECT, version: 4 }, change: { id: 9, project: 'demo', kind: 'prompt', name: 'support/reply-system', version: 4, reason: '', actor: 'ana@example.com', actor_kind: 'user', created_at: '2026-11-23T12:00:00Z' } } })),
+    ]);
+    const note = await screen.findByLabelText('Note (optional)');
+    expect(note.getAttribute('placeholder')).toBe('Why, for whoever reads the history');
+    const save = screen.getByRole('button', { name: 'Save' });
+    await waitFor(() => expect((save as HTMLButtonElement).disabled).toBe(false));
+    await user.click(save);
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith(4));
+    const req = calls.find((c) => c.method === 'PUT')!;
+    expect(req.headers).not.toHaveProperty('X-Bobr-Reason');
+  });
+
   it('says when nothing changed, and keeps the dialog open', async () => {
     const { onSaved, user } = renderSave([
       put(() => ({ body: { changed: false, error: { code: 'no_change', message: 'the spec is the same' }, object: OBJECT } })),
     ]);
-    await user.type(await screen.findByLabelText('Message'), 'Same text');
+    await user.type(await screen.findByLabelText('Note (optional)'), 'Same text');
     await waitFor(() => expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(false));
     await user.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('Nothing changed: this is already v3.')).toBeTruthy();
@@ -205,7 +222,7 @@ describe('SaveVersion', () => {
 
   it('says to reload when the prompt moved since it was opened', async () => {
     const { user } = renderSave([put(() => ({ status: 409, body: { error: { code: 'conflict', message: 'version moved' } } }))]);
-    await user.type(await screen.findByLabelText('Message'), 'Late edit');
+    await user.type(await screen.findByLabelText('Note (optional)'), 'Late edit');
     await waitFor(() => expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(false));
     await user.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('This prompt changed since you opened it. Reload to see the newest version.')).toBeTruthy();
@@ -213,7 +230,7 @@ describe('SaveVersion', () => {
 
   it('shows the message of any other refusal', async () => {
     const { onSaved, user } = renderSave([put(() => ({ status: 400, body: { error: { code: 'invalid', message: 'variables: product is declared twice' } } }))]);
-    await user.type(await screen.findByLabelText('Message'), 'Declare product');
+    await user.type(await screen.findByLabelText('Note (optional)'), 'Declare product');
     await waitFor(() => expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(false));
     await user.click(screen.getByRole('button', { name: 'Save' }));
     expect((await screen.findByRole('alert')).textContent).toBe('variables: product is declared twice');

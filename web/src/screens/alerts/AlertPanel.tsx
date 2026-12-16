@@ -3,14 +3,15 @@
 
 // One alert's panel: its state and rule, its details, a 24-hour chart with the threshold, its
 // events, and for the change role mute, disable and edit. Every write is a PUT of the whole
-// object with a reason (writeAlert); Edit reads the object again and opens the registry's editor
+// object with an optional note (writeAlert); Edit reads the object again and opens the registry's editor
 // on it, and closing the editor reloads the list and the events.
 import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import type { ApiObject } from '../../api/types';
 import { count, dateShort, duration, money, percent, timeOfDay, tokens } from '../../lib/format';
 import { can, useSession } from '../../session/session';
-import { Button, EmptyState, Field, Panel, Pill, Status } from '../../ui/kit';
+import { Button, EmptyState, Panel, Pill, Status } from '../../ui/kit';
+import { NoteField } from '../../ui/NoteField';
 import { headerProblem } from '../registry/registry';
 import { SpecEditor } from '../registry/SpecEditor';
 import {
@@ -20,7 +21,6 @@ import {
 } from './alerts';
 
 const HOUR = 3_600_000;
-const NO_REASON = 'Say why you make this change.';
 const STATES: Record<string, string> = { ok: 'OK', pending: 'Pending', firing: 'Firing', resolved: 'Resolved' };
 
 // when is a time as "Nov 25, 14:03", in local time.
@@ -117,7 +117,7 @@ function Summary({ a }: { a: AlertStatus }) {
 
 interface Act { title: string; change(reason: string): Partial<AlertSpec> }
 
-// Actions are mute, unmute, disable, enable and edit. Each write asks for a reason first. Edit
+// Actions are mute, unmute, disable, enable and edit. Each write takes an optional note first. Edit
 // reads the alert object and hands it on, so the editor starts from its current version.
 function Actions({ a, onDone, onEdit }: { a: AlertStatus; onDone(): void; onEdit(o: ApiObject): void }) {
   const [act, setAct] = useState<Act | null>(null);
@@ -135,7 +135,7 @@ function Actions({ a, onDone, onEdit }: { a: AlertStatus; onDone(): void; onEdit
 
   async function save(e: FormEvent) {
     e.preventDefault();
-    const p = reason.trim() ? headerProblem(reason) : NO_REASON;
+    const p = reason.trim() ? headerProblem(reason) : undefined;
     setProblem(p);
     if (p || !act) return;
     setBusy(true);
@@ -174,7 +174,8 @@ function Actions({ a, onDone, onEdit }: { a: AlertStatus; onDone(): void; onEdit
               size="sm"
               onClick={() => open({
                 title: `Mute for ${h} hour${h === 1 ? '' : 's'}`,
-                change: (r) => ({ muted_until: iso(Date.now() + h * HOUR), mute_reason: r }),
+                // The note is the mute's reason when there is one; an empty note sends none.
+                change: (r) => ({ muted_until: iso(Date.now() + h * HOUR), mute_reason: r || undefined }),
               })}
             >
               Mute {h} h
@@ -191,9 +192,7 @@ function Actions({ a, onDone, onEdit }: { a: AlertStatus; onDone(): void; onEdit
       {act && (
         <form className="al-form" aria-label={act.title} onSubmit={(e) => void save(e)}>
           <p className="al-form-t">{act.title}</p>
-          <Field label="Reason" error={problem}>
-            <input className="input" value={reason} autoComplete="off" onChange={(e) => setReason(e.target.value)} />
-          </Field>
+          <NoteField value={reason} onChange={setReason} error={problem} />
           <div className="al-acts">
             <Button type="submit" size="sm" variant="primary" disabled={busy}>Save</Button>
             <Button size="sm" variant="ghost" onClick={() => setAct(null)}>Cancel</Button>
