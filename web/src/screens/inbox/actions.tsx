@@ -6,11 +6,13 @@
 // nothing else it draws leads anywhere.
 import { type ReactNode, useState } from 'react';
 import { api, ApiError } from '../../api/client';
+import type { SendOptions } from '../../lib/changeSets';
+import { reloadKinds } from '../../lib/objects';
 import { Button } from '../../ui/kit';
-import { ActButton } from './ActAction';
+import { ActButton, type ActName } from './ActAction';
 import { FixLevelsAction } from './FixLevels';
 import { openHref, openLabel, replaceHref } from './links';
-import type { InboxItem } from './types';
+import type { InboxActManyResult, InboxItem } from './types';
 
 export interface ActionProps {
   item: InboxItem;
@@ -28,6 +30,24 @@ export function dismissItems(ids: string[], undo?: boolean): Promise<InboxItem[]
 // failed is what the status line says when a request is refused.
 export function failed(e: unknown): string {
   return e instanceof ApiError ? e.message : 'Something went wrong. Nothing changed.';
+}
+
+// BULK_ACTIONS are the actions Apply carries out on many items at once: each writes one object on the server.
+export const BULK_ACTIONS: readonly ActName[] = ['apply_price', 'follow_price', 'add_model', 'apply_limits'];
+
+// firstWrite is the item's first action when Apply carries it out; an item whose first action opens a page or is
+// the web app's own write has none, and Apply leaves it out.
+export function firstWrite(it: InboxItem): ActName | undefined {
+  const a = it.actions[0];
+  return BULK_ACTIONS.find((b) => b === a);
+}
+
+// actMany is POST /admin/v1/inbox/act-many: every act as one change set, all or none. A dry run writes nothing;
+// a real write reads again every shared list of a kind it wrote.
+export async function actMany(acts: { id: string; action: ActName }[], o: SendOptions): Promise<InboxActManyResult> {
+  const res = await api.send<InboxActManyResult>('POST', '/admin/v1/inbox/act-many', { acts }, { dryRun: o.dryRun, reason: o.reason });
+  if (!o.dryRun) reloadKinds(res.changes.map((c) => c.kind));
+  return res;
 }
 
 function OpenAction({ item }: ActionProps) {

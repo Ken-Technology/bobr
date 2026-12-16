@@ -19,6 +19,10 @@ type ActInput struct {
 	Project, ID, Action, Reason, Actor, ActorKind, OnBehalfOf string
 	ActorRole                                                 core.Role4Key
 	DryRun                                                    bool
+
+	// plan, when set, collects the action's registry write instead of making it: write appends the finished put
+	// (audit fields, pinned version, role checked) and answers no change. ActMany writes them all as one set.
+	plan *[]core.PutObject
 }
 
 // ActResult is the item after the action, and the changes the action wrote.
@@ -76,22 +80,20 @@ func (s *Service) Act(ctx context.Context, in ActInput) (ActResult, error) {
 		return ActResult{}, err
 	}
 	defer unlock()
-	it, err := s.Get(ctx, in.Project, in.ID)
+	it, err := s.check(ctx, in.Project, in.ID, in.Action, act)
 	if err != nil {
 		return ActResult{}, err
 	}
-	if !slices.Contains(act.from, it.State) {
-		return ActResult{}, core.Errorf(core.ErrConflict, "inbox item %q is %s: %s takes an item that is %s",
-			in.ID, it.State, in.Action, strings.Join(act.from, " or "))
-	}
-	if !slices.Contains(it.Actions, in.Action) {
-		offers := "nothing"
-		if len(it.Actions) > 0 {
-			offers = strings.Join(it.Actions, ", ")
-		}
-		return ActResult{}, core.Errorf(core.ErrConflict, "inbox item %q does not offer %s; it offers %s", in.ID, in.Action, offers)
-	}
 	done, err := act.do(ctx, s.d, it, in)
+	if err != nil {
+		return ActResult{}, err
+	}
+	if !in.DryRun {
+		// The registry write has landed: the moves that record it finish even when the caller has gone.
+		ctx = context.WithoutCancel(ctx)
+		defer s.Forget(in.Project)
+	}
+	item, err := s.finish(ctx, it, act, done, in)
 	if err != nil {
 		return ActResult{}, err
 	}
@@ -99,8 +101,34 @@ func (s *Service) Act(ctx context.Context, in ActInput) (ActResult, error) {
 	if changes == nil {
 		changes = []core.Change{}
 	}
+	return ActResult{Item: item, Changes: changes}, nil
+}
+
+// check reads item id and refuses it unless it is in a state act takes and offers name.
+func (s *Service) check(ctx context.Context, project, id, name string, act action) (core.InboxItem, error) {
+	it, err := s.Get(ctx, project, id)
+	if err != nil {
+		return core.InboxItem{}, err
+	}
+	if !slices.Contains(act.from, it.State) {
+		return core.InboxItem{}, core.Errorf(core.ErrConflict, "inbox item %q is %s: %s takes an item that is %s",
+			id, it.State, name, strings.Join(act.from, " or "))
+	}
+	if !slices.Contains(it.Actions, name) {
+		offers := "nothing"
+		if len(it.Actions) > 0 {
+			offers = strings.Join(it.Actions, ", ")
+		}
+		return core.InboxItem{}, core.Errorf(core.ErrConflict, "inbox item %q does not offer %s; it offers %s", id, name, offers)
+	}
+	return it, nil
+}
+
+// finish moves it to act's state with the changes done wrote (and done.Also with it), and answers it presented.
+// A dry run moves nothing. The caller holds the inbox lock.
+func (s *Service) finish(ctx context.Context, it core.InboxItem, act action, done ActDone, in ActInput) (core.InboxItem, error) {
 	ids := slices.Clone(it.ChangeIDs)
-	for _, c := range changes {
+	for _, c := range done.Changes {
 		if c.ID != 0 { // a dry run's changes are unsaved
 			ids = append(ids, c.ID)
 		}
@@ -112,38 +140,35 @@ func (s *Service) Act(ctx context.Context, in ActInput) (ActResult, error) {
 		next.PriceConfirmed = done.PriceConfirmed
 	}
 	if in.DryRun {
-		return ActResult{Item: present(next), Changes: changes}, nil
+		return present(next), nil
 	}
-	// The registry write has landed: the moves that record it finish even when the caller has gone.
-	ctx = context.WithoutCancel(ctx)
-	defer s.Forget(in.Project)
-	rows, err := s.d.Store.ListInboxItems(ctx, core.InboxQuery{Project: in.Project, Keys: []string{in.ID}})
+	rows, err := s.d.Store.ListInboxItems(ctx, core.InboxQuery{Project: in.Project, Keys: []string{it.ID}})
 	if err != nil {
-		return ActResult{}, err
+		return core.InboxItem{}, err
 	}
-	move := core.InboxMove{Project: in.Project, Keys: []string{in.ID}, From: act.from, To: act.to, By: in.Actor, ChangeIDs: ids,
+	move := core.InboxMove{Project: in.Project, Keys: []string{it.ID}, From: act.from, To: act.to, By: in.Actor, ChangeIDs: ids,
 		NewModel: done.NewModel, At: next.UpdatedAt}
 	if len(rows) == 0 {
 		// A derived item: store its frozen copy, then stamp it with this action as a move does, since the store
 		// dates a new row at its created_at. A row another request stored meanwhile in another state is a conflict.
 		if _, _, err := s.d.Store.AddInboxItem(ctx, in.Project, next); err != nil {
-			return ActResult{}, err
+			return core.InboxItem{}, err
 		}
 		move.From = []string{act.to}
 	}
 	moved, err := s.d.Store.MoveInboxItems(ctx, move)
 	if err != nil {
-		return ActResult{}, err
+		return core.InboxItem{}, err
 	}
 	item := moved[0]
 	if len(done.Also) > 0 {
 		if _, err := s.d.Store.MoveInboxItems(ctx, core.InboxMove{Project: in.Project, Keys: done.Also, From: act.from, To: act.to,
 			By: in.Actor, At: next.UpdatedAt}); err != nil {
-			return ActResult{}, err
+			return core.InboxItem{}, err
 		}
 	}
 	if done.PriceConfirmed != nil {
 		item.PriceConfirmed = done.PriceConfirmed
 	}
-	return ActResult{Item: present(item), Changes: changes}, nil
+	return present(item), nil
 }
