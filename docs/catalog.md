@@ -10,7 +10,7 @@ This page is for the operator who sets up bobr's model catalog and wants to trus
 
 This section says in one paragraph what the catalog and families are.
 
-The catalog is bobr's record of the public facts about AI models: who made each one, when it came out, its limits, and what each vendor charges for it, plus the ids your own vendors serve today, each matched exactly to one of those models. A family names a model line, such as `acme/swift`, and the model of your project that runs it now. When a newer release of that line is out and a vendor already in the route serves it, a family that follows moves the operations that name it to the new release. Nothing moves without a change row with a note that says why, a message that prices the move, and a one-command revert.
+The catalog is bobr's record of the public facts about AI models: who made each one, when it came out, its limits, and what each vendor charges for it, plus the ids your own vendors serve today, each matched exactly to one of those models. A family names a model line, such as `acme/swift`, and the model of your project that runs it now. When a newer release of that line is out and a vendor already in the route serves it, a family that follows moves the operations that name it to the new release. Nothing moves without a change row, a message that prices the move, and a one-command revert; a move bobr makes by itself says why in the change's note, and a person's move carries the note they give.
 
 ## Two layers
 
