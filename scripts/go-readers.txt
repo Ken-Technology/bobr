@@ -32,7 +32,7 @@ examples/ internal/thinking:TestExamplesAskOnlyLevelsTheirModelsHave internal/tr
 examples/ab/ internal/api
 examples/batch/ internal/api internal/batch internal/cli:TestBatchDemoApplies
 examples/cache/ internal/api:TestCacheDemoFileApplies
-examples/demo/ internal/doctest internal/skilltrial
+examples/demo/ internal/doctest internal/eval/judge:TestDemoJudgeRulesGiveReasons internal/skilltrial
 examples/evals/ internal/api internal/catalog internal/cli internal/eval internal/eval/importers
 examples/otel/ internal/api:TestOTLPRoute internal/otel internal/otlp
 examples/prompt-defaults/ internal/cli

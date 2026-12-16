@@ -211,13 +211,42 @@ func budgetCollector(d Deps) Collector {
 			default:
 				continue
 			}
+			since, err := budgetSince(ctx, d.Store, project, b)
+			if err != nil {
+				return nil, err
+			}
 			ref := core.InboxRef{Kind: "budget", Name: b.Name}
 			out = append(out, core.InboxItem{ID: fmt.Sprintf("budget:%s:%s:%d", b.Name, b.DefHash, b.WindowStart.Unix()), Kind: core.InboxBudget,
 				Title: opsBudgetTitle(b), Subject: ref, Touches: []core.InboxRef{ref},
-				Actions: []string{core.InboxActOpen, core.InboxActDismiss}, CreatedAt: b.WindowStart})
+				Actions: []string{core.InboxActOpen, core.InboxActDismiss}, CreatedAt: since})
 		}
 		return out, nil
 	}
+}
+
+// budgetSince is when b reached the level its item is about: the first threshold, exhausted or over alert bobr
+// claimed for its definition and current window, else the window's start (a budget past its level before alerts
+// were kept has none).
+func budgetSince(ctx context.Context, st core.Store, project string, b core.BudgetStatus) (time.Time, error) {
+	alerts, err := st.ListBudgetAlerts(ctx, core.BudgetAlertFilter{Project: project, Budget: b.Name, Limit: 1000})
+	if err != nil {
+		return time.Time{}, err
+	}
+	var since time.Time
+	for _, a := range alerts {
+		switch a.Kind {
+		case core.BudgetAlertThreshold, core.BudgetAlertExhausted, core.BudgetAlertOver:
+		default:
+			continue
+		}
+		if a.DefHash == b.DefHash && a.WindowStart.Equal(b.WindowStart) && (since.IsZero() || a.FiredAt.Before(since)) {
+			since = a.FiredAt
+		}
+	}
+	if since.IsZero() {
+		return b.WindowStart, nil
+	}
+	return since, nil
 }
 
 func opsBudgetTitle(b core.BudgetStatus) string {
@@ -241,7 +270,8 @@ func opsBudgetTitle(b core.BudgetStatus) string {
 
 var opsWindows = map[core.BudgetWindow]string{core.BudgetDay: "today", core.BudgetWeek: "this week", core.BudgetMonth: "this month", core.BudgetTotal: "in total"}
 
-// opsAmount is internal/budget's amount (alerts.go:316): $1.50, 1500 tokens, 12 calls. No metric reads as usd.
+// opsAmount is internal/budget's amount (alerts.go:316): $1.50, $0.00010, 1500 tokens, 12 calls. No metric reads as
+// usd.
 func opsAmount(m core.BudgetMetric, x float64) string {
 	switch m {
 	case core.BudgetTokens:
@@ -249,7 +279,18 @@ func opsAmount(m core.BudgetMetric, x float64) string {
 	case core.BudgetCalls:
 		return strconv.FormatFloat(x, 'f', -1, 64) + " calls"
 	}
-	return fmt.Sprintf("$%.2f", x)
+	return opsBudgetUSD(x)
+}
+
+// opsBudgetUSD is a budget's dollar amount, internal/budget's usd: to the cent from $0.01 up, else to two significant
+// digits ("$0.00010"), as the web's money does, so a small limit never reads $0.00. opsUSD keeps four decimals under
+// $1 for a cost per call; a budget's limit reads to the cent.
+func opsBudgetUSD(x float64) string {
+	a := math.Abs(x)
+	if a == 0 || a >= 0.01 {
+		return fmt.Sprintf("$%.2f", x)
+	}
+	return fmt.Sprintf("$%.*f", 1-int(math.Floor(math.Log10(a))), x)
 }
 
 // vendorKeyCollector answers each vendor that refuses bobr's own key since its last ok call with it, while the

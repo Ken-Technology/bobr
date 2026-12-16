@@ -13,8 +13,8 @@
 # answers it wrong when k < 17, small-1 at high when k < 7, small-2 when k < 1,
 # and tiny-1 always answers other. A wrong answer is the label's usual
 # confusion. Every triage rule flips to another wrong label 3% of the time.
-# The judge, judge-1, says GRADE correct: yes exactly when small-1 at low is
-# planned to be right.
+# The judge, judge-1, gives a REASON correct line, then says GRADE correct: yes
+# exactly when small-1 at low is planned to be right.
 #
 # The check starts bin/fakevendor on the rules (DEMO_RULES, default
 # examples/demo/fake-rules.json), sends it every ticket and checks the data,
@@ -83,8 +83,8 @@ def plain: {prompt: .p, completion: 2};
   | . + {p: (40 + (.text | split(" ") | length))}]
 | (.[] | {model: "judge-1", contains: .text,
     text: (if .k < 17
-      then "Reason: The ticket is about \(.label | topic), so the label should be \(.label).\nGRADE correct: no"
-      else "Reason: The ticket is about \(.label | topic), which the label \(.label) covers.\nGRADE correct: yes" end),
+      then "REASON correct: The ticket is about \(.label | topic), so the label should be \(.label).\nGRADE correct: no"
+      else "REASON correct: The ticket is about \(.label | topic), which the label \(.label) covers.\nGRADE correct: yes" end),
     usage: {prompt: (2 * .p + 80), completion: 12}}),
   (.[] | {model: "tiny-1"} + answering("other"; plain)),
   {model: "tiny-1", text: "other", usage: {prompt: 50, completion: 2}, flip: {share: 0.03, text: "bug"}},

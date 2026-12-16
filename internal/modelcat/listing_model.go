@@ -157,7 +157,15 @@ func liveListing(listings []core.Listing, vendor, id string) (core.Listing, bool
 
 // routedAt is the first model of snap, by name, whose route sends id at vendor; "" when none.
 func routedAt(snap *core.Snapshot, vendor, id string) string {
+	return routedAtOther(snap, vendor, id, "")
+}
+
+// routedAtOther is the first model of snap other than except, by name, whose route sends id at vendor; "" when none.
+func routedAtOther(snap *core.Snapshot, vendor, id, except string) string {
 	for _, name := range slices.Sorted(maps.Keys(snap.Models)) {
+		if name == except {
+			continue
+		}
 		for _, tier := range snap.Models[name].Route {
 			for _, rv := range tier.Vendors {
 				if rv.Vendor == vendor && rv.VendorModel == id {

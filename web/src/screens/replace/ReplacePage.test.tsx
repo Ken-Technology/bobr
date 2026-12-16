@@ -113,6 +113,11 @@ async function open(hash: string, places: Place[], o: Parameters<typeof server>[
   return { ...s, ...app };
 }
 
+// changeKey answers GET /admin/v1/me as a change key: the server asks it on whose behalf it writes.
+const changeKey: FixtureRoute = {
+  method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'ci-bot', kind: 'key', role: 'change' } }),
+};
+
 const table = (name: string) => screen.getByRole('table', { name });
 const box = (t: HTMLElement, row: string) => within(t).getByRole('checkbox', { name: `Select ${row}` }) as HTMLInputElement;
 
@@ -311,6 +316,22 @@ describe('Replace page', () => {
     expect(await screen.findByText('Undone: 2 changes reverted.')).toBeTruthy();
     await waitFor(() => expect(sent.slice(before).map((s) => s.body.refs)).toContainEqual([]));
     expect(await screen.findByRole('button', { name: 'Apply 2 changes' })).toBeTruthy();
+  });
+
+  it("asks a change key on whose behalf it replaces, and sends the app's word with the previews", async () => {
+    const { calls, user } = await open('#/replace?from=large-1&to=small-2', [REPLY, PLAN], {}, [changeKey]);
+    const posts = () => calls.filter((c) => c.method === 'POST' && c.path === '/admin/v1/models/replace');
+    const writes = () => posts().filter((c) => c.query.get('dry_run') === null);
+    await user.click(await screen.findByRole('button', { name: 'Apply 2 changes' }));
+    expect(posts().at(-1)!.query.get('dry_run')).toBe('true');
+    expect(posts().at(-1)!.headers['X-Bobr-On-Behalf-Of']).toBe('Checked from the app');
+    expect(writes()).toHaveLength(0); // the field is empty: nothing is written
+    const field = screen.getByLabelText('On behalf of');
+    expect(document.activeElement).toBe(field);
+    await user.type(field, 'OPS-142');
+    await user.click(screen.getByRole('button', { name: 'Apply 2 changes' }));
+    await screen.findByRole('status', { name: '2 changes applied' });
+    expect(writes().map((c) => c.headers['X-Bobr-On-Behalf-Of'])).toEqual(['OPS-142']);
   });
 
   it('applies a single change with no set, so with no Undo', async () => {

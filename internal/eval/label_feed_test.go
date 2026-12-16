@@ -832,7 +832,7 @@ func TestFeedLabelsPerDay(t *testing.T) {
 	if err := eval.FeedLabels(ctx, svc, le.onlineRun(t, suite, "watch", "first")); err != nil {
 		t.Fatal(err)
 	}
-	want := []core.LabelQueue{{Rubric: "helpful", Pending: 2}}
+	want := []core.LabelQueue{{Rubric: "helpful", Pending: 2, Judges: []core.LabelQueueJudge{{Judge: "helpful", ToGo: 30}}}}
 	if got := queues(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("queues %+v, want %+v", got, want)
 	}

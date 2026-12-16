@@ -11,7 +11,7 @@ import { href } from '../../shell/route';
 import { EntityLink } from '../../ui/EntityLink';
 import { Icon } from '../../ui/kit';
 import { CalibrateButton } from './Calibrate';
-import { fmtKappa, type JudgeOverview, trustWords } from './judges';
+import { heldOutWords, type JudgeOverview, kappaWords, trustWords } from './judges';
 import './judge-trust.css';
 
 const ICON = { ok: 'check', warn: 'info', none: 'info' } as const;
@@ -26,8 +26,9 @@ export function splitLead(title: string): [string, string] {
 function TrustStrip({ overview }: { overview: JudgeOverview }): ReactElement {
   const t = overview.trust;
   const share = t.min_labels > 0 ? Math.min(1, t.labels / t.min_labels) : 1;
-  const held = `${count(t.labels)} of ${count(t.min_labels)}`;
-  // A judge past the bar (34 of 30) shows a full bar: its value stays within the range, and the text says how many.
+  const held = heldOutWords(t.labels, t.min_labels);
+  // A judge past the bar (34 held-out labels, 30 needed) shows a full bar: its value stays within the range, and the
+  // text says how many.
   return (
     <div className="jt-strip">
       <div
@@ -37,9 +38,13 @@ function TrustStrip({ overview }: { overview: JudgeOverview }): ReactElement {
         <i style={{ width: `${share * 100}%` }} />
       </div>
       <div className="jt-facts">
-        <span><b>{held}</b> held-out labels</span>
+        <span>
+          {t.labels < t.min_labels
+            ? <><b>{`${count(t.labels)} of ${count(t.min_labels)}`}</b> held-out labels</>
+            : <><b>{count(t.labels)}</b>{` held-out ${t.labels === 1 ? 'label' : 'labels'} (${count(t.min_labels)} needed)`}</>}
+        </span>
         <span>{t.to_go > 0 ? `${count(t.to_go)} to go` : 'Enough labels'}</span>
-        <span>{t.kappa === null ? `No kappa yet, the bar is ${fmtKappa(t.min_kappa)}` : `kappa ${fmtKappa(t.kappa)}, the bar is ${fmtKappa(t.min_kappa)}`}</span>
+        <span>{kappaWords(t.kappa_estimate, t.kappa, t.min_kappa)}</span>
         <span>
           {t.calibrated_at
             ? <>{`Calibrated ${dateShort(t.calibrated_at)}`}{t.run && <> in run <EntityLink kind="run" name={t.run} /></>}</>

@@ -97,8 +97,8 @@ func printJudgeStatus(w io.Writer, body []byte) error {
 	if c := a.Calibration; c != nil {
 		m := c.Metrics
 		for _, cm := range m.Criteria {
-			fmt.Fprintf(&b, "  %s: kappa %s [%s, %s], %d of %d held-out labels, accuracy %s\n", cm.Criterion,
-				calNumber(cm.Kappa), calNumber(cm.KappaLower), calNumber(cm.KappaUpper), cm.HeldOut, a.MinLabels, calPercent(cm.Accuracy))
+			fmt.Fprintf(&b, "  %s: kappa %s [%s, %s], %s, accuracy %s\n", cm.Criterion,
+				calNumber(cm.Kappa), calNumber(cm.KappaLower), calNumber(cm.KappaUpper), heldOutOf(cm.HeldOut, a.MinLabels), calPercent(cm.Accuracy))
 		}
 		alpha := "not computed"
 		if m.PeopleAlpha != nil {

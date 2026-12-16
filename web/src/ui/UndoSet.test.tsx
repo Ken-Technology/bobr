@@ -7,7 +7,9 @@ import userEvent from '@testing-library/user-event';
 import { type ApiRequest, setTransport } from '../api/client';
 import type { Change, ChangeSet } from '../api/types';
 import { type BulkResult, undoable } from '../lib/changeSets';
+import { baseFixtures } from '../fixtures/base';
 import { type FixtureRoute, fixtureTransport } from '../fixtures/transport';
+import { SessionProvider } from '../session/session';
 import { SetApplied } from './SetApplied';
 import { UndoSetDialog } from './UndoSet';
 
@@ -44,6 +46,11 @@ function serve(routes: FixtureRoute[]) {
     return answer(req);
   });
 }
+// changeKey answers GET /admin/v1/me as a change key: the server asks it on whose behalf it writes.
+const changeKey: FixtureRoute = {
+  method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'ci-bot', kind: 'key', role: 'change' } }),
+};
+const behalfOf = (r: ApiRequest) => r.headers['X-Bobr-On-Behalf-Of'];
 const revert = (reply: FixtureRoute['reply']): FixtureRoute => ({ method: 'POST', path: '/admin/v1/change-sets/12/revert', reply });
 const undoes = revert((req) => ({ body: undo(req.query.get('dry_run') === 'true') }));
 
@@ -153,5 +160,26 @@ describe('SetApplied', () => {
     expect(screen.queryByRole('button', { name: /^Undo/ })).toBeNull();
     rerender(<SetApplied message="Set 2 roles." result={{ change_set: SET, changes: [change('ci-bot', {}, {}, { kind: 'key' }), change('ci-runner', {}, {}, { kind: 'key' })] }} onClose={none} />);
     expect(screen.queryByRole('button', { name: /^Undo/ })).toBeNull();
+  });
+});
+
+describe('UndoSetDialog on behalf of', () => {
+  it('asks a change key on whose behalf it undoes, and sends the name with the undo', async () => {
+    serve([changeKey, undoes, ...baseFixtures()]);
+    render(<SessionProvider><UndoSetDialog id={12} onClose={vi.fn()} onUndone={vi.fn()} /></SessionProvider>);
+    const user = userEvent.setup();
+    const field = await screen.findByLabelText('On behalf of');
+    await screen.findByRole('button', { name: 'Undo 2 changes' });
+    const reverts = () => calls.filter((c) => c.path === '/admin/v1/change-sets/12/revert');
+    // The first dry run may go before the session has read who is signed in; the last one names the app.
+    await waitFor(() => expect(behalfOf(reverts().at(-1)!)).toBe('Checked from the app'));
+    expect(reverts().every((c) => c.query.get('dry_run') === 'true')).toBe(true);
+    await user.click(screen.getByRole('button', { name: 'Undo 2 changes' }));
+    expect(reverts().every((c) => c.query.get('dry_run') === 'true')).toBe(true); // the field is empty: no undo is sent
+    expect(document.activeElement).toBe(field);
+    await user.type(field, 'OPS-142');
+    await user.click(screen.getByRole('button', { name: 'Undo 2 changes' }));
+    await waitFor(() => expect(reverts().filter((c) => c.query.get('dry_run') === null)).toHaveLength(1));
+    expect(behalfOf(reverts().find((c) => c.query.get('dry_run') === null)!)).toBe('OPS-142');
   });
 });

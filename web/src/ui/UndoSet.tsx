@@ -16,6 +16,7 @@ import { headerProblem } from '../lib/objects';
 import { ReviewList } from './BulkDrawer';
 import { Button, Icon, Panel } from './kit';
 import { NoteField } from './NoteField';
+import { useBehalf } from './ObjectEditor';
 import '../styles/form.css';
 import '../styles/bulk.css';
 import '../styles/undo.css';
@@ -52,28 +53,33 @@ export function UndoSetDialog({ id, title, onClose, onUndone }: {
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const noteProblem = note.trim() ? headerProblem(note.trim()) : undefined;
+  // A change key names on whose behalf it undoes. The dry run sends the app's word, and is asked again once the
+  // server has asked for the field (dry changes then).
+  const behalf = useBehalf();
+  const dry = behalf.dry;
 
   useEffect(() => {
     let live = true;
     setStep({ kind: 'asking' });
-    revertChangeSet(id, { dryRun: true, force }).then(
+    revertChangeSet(id, { dryRun: true, force, onBehalfOf: dry }).then(
       (result) => live && setStep({ kind: 'review', result }),
-      (e: unknown) => live && setStep(refusal(e, force)),
+      (e: unknown) => live && !behalf.failed(e) && setStep(refusal(e, force)),
     );
     return () => {
       live = false;
     };
-  }, [id, force]);
+    // behalf is a new object each render: dry is the part of it the dry run reads.
+  }, [id, force, dry]);
 
   const n = step.kind === 'review' ? step.result.changes.length : 0;
   const ready = !busy && n > 0 && noteProblem === undefined;
   async function apply() {
-    if (!ready) return;
+    if (!ready || !behalf.check()) return;
     setBusy(true);
     try {
-      onUndone(await revertChangeSet(id, { dryRun: false, force, reason: note.trim() || undefined }));
+      onUndone(await revertChangeSet(id, { dryRun: false, force, reason: note.trim() || undefined, onBehalfOf: behalf.value }));
     } catch (e) {
-      setStep(refusal(e, force));
+      if (!behalf.failed(e)) setStep(refusal(e, force));
       setBusy(false);
     }
   }
@@ -89,12 +95,14 @@ export function UndoSetDialog({ id, title, onClose, onUndone }: {
           </div>
         )}
         {step.kind === 'refused' && <p className="bulk-err" role="alert">{step.message}</p>}
+        {step.kind === 'refused' && behalf.needed && behalf.field}
         {step.kind === 'review' && (
           <>
             <p className="undo-lead">Each object goes back to how it was before this change set.</p>
             {force && <p className="undo-force">This writes over what changed after the set.</p>}
             <ReviewList result={step.result} />
             {n > 0 && <NoteField value={note} onChange={setNote} error={noteProblem} onEnter={() => void apply()} />}
+            {behalf.field}
           </>
         )}
         {step.kind !== 'refused' && (

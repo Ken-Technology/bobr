@@ -26,7 +26,7 @@ export function renamePath(t: RenameTarget): string {
 // a kind it wrote. A key's answer also carries the key; the drawer needs only the changes.
 export function sendRename(t: RenameTarget, to: string): (o: SendOptions) => Promise<BulkResult> {
   return async (o) => {
-    const res = await api.send<BulkResult>('POST', renamePath(t), { to }, { dryRun: o.dryRun, reason: o.reason });
+    const res = await api.send<BulkResult>('POST', renamePath(t), { to }, { dryRun: o.dryRun, reason: o.reason, onBehalfOf: o.onBehalfOf });
     if (!o.dryRun) reloadKinds([t.kind, ...res.changes.map((c) => c.kind)]);
     return { change_set: res.change_set ?? null, changes: res.changes, warnings: res.warnings };
   };

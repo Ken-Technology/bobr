@@ -161,3 +161,9 @@ export function useSession(): SessionContext {
   if (!s) throw new Error('useSession needs a SessionProvider');
   return s;
 }
+
+// useOptionalSession is the session, or null outside a SessionProvider: for a part that also renders alone, such as a
+// drawer in its own test.
+export function useOptionalSession(): SessionContext | null {
+  return useContext(Context);
+}

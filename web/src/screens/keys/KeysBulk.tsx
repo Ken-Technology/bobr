@@ -18,7 +18,7 @@ import { Select } from '../../ui/form';
 import { Field } from '../../ui/kit';
 import { renameAction } from '../../ui/RenameDrawer';
 import type { Quota } from './quota';
-import { quotaAction } from './QuotaDrawer';
+import { quotaAction, removeQuotaAction } from './QuotaDrawer';
 import type { Spender } from './spenders';
 
 // ROLES are the roles a key can be given, least to most, each with what it adds.
@@ -45,7 +45,7 @@ export function describeKey(c: Change): string[] | undefined {
 // (already revoked, already at the role) is "already as asked".
 export function sendKeys(path: '/admin/v1/keys/revoke' | '/admin/v1/keys/update', body: { ids: string[]; role?: Role4Key }): (o: SendOptions) => Promise<BulkResult> {
   return async (o) => {
-    const r = await api.send<KeyBatchResult>('POST', path, body, { dryRun: o.dryRun, reason: o.reason });
+    const r = await api.send<KeyBatchResult>('POST', path, body, { dryRun: o.dryRun, reason: o.reason, onBehalfOf: o.onBehalfOf });
     const changed = new Set(r.changes.map((c) => c.name));
     return {
       change_set: r.change_set, changes: r.changes, warnings: r.warnings,
@@ -112,6 +112,7 @@ export function keyActions(o: { admin: boolean; quotas?: Quota[] }): ListAction<
   if (!o.admin) return [];
   return [
     quotaAction<Spender>({ field: 'caller', nameOf: (s) => s.name, quotas: o.quotas ?? [] }),
+    removeQuotaAction<Spender>({ field: 'caller', nameOf: (s) => s.name, quotas: o.quotas ?? [] }),
     { key: 'role', label: 'Change role', why: onlyKeys('Only keys have a role'), Drawer: RoleDrawer },
     keyRename(),
     { key: 'revoke', label: 'Revoke', danger: true, why: onlyKeys('Only keys can be revoked'), Drawer: RevokeDrawer },

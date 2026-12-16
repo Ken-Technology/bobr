@@ -14789,7 +14789,8 @@ components:
       type: object
       description: |
         One bulk edit: the changes one write made together, all of them or
-        none. A write that changes fewer than two objects makes no set.
+        none. A write that changes fewer than two objects makes no set. An
+        undo of a set makes one even for one object.
       required: [id, project, title, note, actor, actor_kind, size, created_at]
       properties:
         id:
@@ -14876,7 +14877,7 @@ components:
       required: [change_set, changes, unchanged, warnings]
       properties:
         change_set:
-          description: The set written, or on a dry run the set it would write (id 0). Null when fewer than two objects changed.
+          description: The set written, or on a dry run the set it would write (id 0). Null when fewer than two objects changed. An undo of a set makes one even for one object.
           anyOf:
             - $ref: "#/components/schemas/ChangeSet"
             - type: "null"
@@ -27660,8 +27661,8 @@ components:
           format: date-time
     LabelQueue:
       type: object
-      description: One rubric's counts of label items.
-      required: [rubric, pending, done, skipped, locked]
+      description: One rubric's counts of label items, and the judges of the rubric that still need held-out labels.
+      required: [rubric, pending, done, skipped, locked, judges]
       properties:
         rubric:
           type: string
@@ -27673,6 +27674,24 @@ components:
           type: integer
         locked:
           type: integer
+        judges:
+          type: array
+          description: |
+            The classify judges of the rubric, not run by a runner, that still need held-out labels before their
+            scores can count, by name, each with the `to_go` of its overview (`GET /admin/v1/eval/judges/{name}`).
+            Empty when none does. About half of what people label is held out.
+          items:
+            $ref: "#/components/schemas/LabelQueueJudge"
+    LabelQueueJudge:
+      type: object
+      description: A judge of a label queue's rubric and the held-out labels it still needs.
+      required: [judge, to_go]
+      properties:
+        judge:
+          type: string
+        to_go:
+          type: integer
+          description: The held-out labels still needed, the judge overview's `trust.to_go`.
     LabelTask:
       type: object
       description: An item to label, with its text. It never holds the judge's choice.
@@ -28592,7 +28611,7 @@ components:
       description: |
         Whether a judge's scores count, why, and what is left to do. The numbers are the current version's
         newest calibration's, even when a model change has made the status uncalibrated since.
-      required: [counts, status, labels, agreed, min_labels, kappa, min_kappa, labels_now, to_go]
+      required: [counts, status, labels, agreed, min_labels, kappa, kappa_estimate, min_kappa, labels_now, to_go]
       properties:
         counts:
           type: boolean
@@ -28616,6 +28635,11 @@ components:
         kappa:
           type: [number, "null"]
           description: The lowest kappa lower bound of any criterion - the number held to `min_kappa`. Null with no calibration, or when a criterion has none.
+        kappa_estimate:
+          type: [number, "null"]
+          description: |
+            The kappa of the criterion whose lower bound is `kappa`: the point estimate `bobr judge status` prints
+            before its interval. Null when `kappa` is null.
         min_kappa:
           type: number
           description: The kappa lower bound each criterion needs, from the rubric's calibration bar (default 0.6).

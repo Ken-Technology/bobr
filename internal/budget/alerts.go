@@ -313,7 +313,7 @@ func notification(a core.BudgetAlert, spec core.BudgetSpec) core.Notification {
 	return core.Notification{Kind: "budget", Title: title, Text: text, Severity: severity, At: a.FiredAt, Link: link, Data: data}
 }
 
-// amount shows a number in a budget's metric: $1.50, 1500 tokens, 12 calls. No metric reads as usd.
+// amount shows a number in a budget's metric: $1.50, $0.00010, 1500 tokens, 12 calls. No metric reads as usd.
 func amount(m core.BudgetMetric, x float64) string {
 	switch m {
 	case core.BudgetTokens:
@@ -321,5 +321,15 @@ func amount(m core.BudgetMetric, x float64) string {
 	case core.BudgetCalls:
 		return strconv.FormatFloat(x, 'f', -1, 64) + " calls"
 	}
-	return fmt.Sprintf("$%.2f", x)
+	return usd(x)
+}
+
+// usd is a dollar amount: to the cent from $0.01 up, else to two significant digits ("$0.00010"), as the web's money
+// does, so a small limit never reads $0.00.
+func usd(x float64) string {
+	a := math.Abs(x)
+	if a == 0 || a >= 0.01 {
+		return fmt.Sprintf("$%.2f", x)
+	}
+	return fmt.Sprintf("$%.*f", 1-int(math.Floor(math.Log10(a))), x)
 }
