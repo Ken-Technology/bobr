@@ -53,7 +53,7 @@ An object's own page lists its changes too. A change made in a bulk edit names t
 
 Some writes have no one-step undo, and their drawers say so before you apply:
 
-- Revoking a key, rotating a vendor's key and deleting a dataset cannot be undone.
+- Revoking a key, rotating a vendor's key, deleting datasets and changing a dataset's description cannot be undone. A description is put back by editing it again.
 - A key's role change is changed back by hand, and History shows no Undo for it.
 - A key or a dataset is renamed back to undo its rename.
 
@@ -71,7 +71,7 @@ Some writes have no one-step undo, and their drawers say so before you apply:
 | Alert rules | Edit (add or remove a channel, severity, mute, on or off), Rename, Delete | `change` |
 | Suites | Edit settings (repeats, spend cap), Rename, Delete | `change` |
 | Judges | Edit settings (model, max tokens, temperature), Rename, Delete. A changed judge gets a new version, which starts uncalibrated | `change` |
-| Datasets | Rename, Delete, one dataset at a time. A labels dataset keeps its name, and only an admin deletes one | `change` |
+| Datasets | Edit description (one description for every ticked dataset; empty clears it), Rename (one dataset at a time), Delete. A labels dataset keeps its name and its description, and only an admin deletes one | `change` |
 
 Replace with... opens a page of its own: [Replace a model everywhere](replace-a-model-everywhere.md).
 
