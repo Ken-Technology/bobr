@@ -38,6 +38,13 @@ describe('ways into Replace', () => {
     expect(links.map((a) => a.getAttribute('href'))).toEqual(['#/replace?from=large-1', '#/replace?from=large-1']);
   });
 
+  it('offers no Replace everywhere to a caller who cannot change models', async () => {
+    const readOnly = { method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role: 'read' } }) };
+    await renderSettled({ hash: '#/models/large-1', routes: [readOnly, ...changeSetFixtures, ...registry] });
+    expect(await screen.findByText(/name this model/)).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Replace everywhere' })).toBeNull();
+  });
+
   it('goes from a ticked row on Models to the Replace page', async () => {
     const { user } = await renderSettled({ hash: '#/models', routes: [...changeSetFixtures, ...registry] });
     await user.click(await screen.findByRole('checkbox', { name: 'Select small-1' }));

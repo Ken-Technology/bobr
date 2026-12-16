@@ -90,9 +90,9 @@ const SPEND: FixtureRoute = {
   reply: () => ({ body: { rows: [{ key: 'support.reply', calls: 1204, cost_usd: 3.1 }, { key: 'agents.plan', calls: 310, cost_usd: 0.9 }], total: { calls: 1514, cost_usd: 4 } } }),
 };
 
-async function open(hash: string, places: Place[], o: Parameters<typeof server>[1] = {}) {
+async function open(hash: string, places: Place[], o: Parameters<typeof server>[1] = {}, first: FixtureRoute[] = []) {
   const s = server(places, o);
-  const app = await renderSettled({ hash, routes: [s.route, SPEND, ...registry] });
+  const app = await renderSettled({ hash, routes: [...first, s.route, SPEND, ...registry] });
   return { ...s, ...app };
 }
 
@@ -146,6 +146,18 @@ describe('Replace page', () => {
       'Group agents: it runs large-1 and inherits its thinking level, which moves from medium to low',
       "the prices and capabilities are large-1's: check them for acme/small-2",
     ]);
+  });
+
+  it('starts over on another new model, and leaves the address as it is', async () => {
+    const { sent, last, user } = await open('#/replace?from=large-1&to=small-2', [REPLY, PLAN]);
+    await user.selectOptions(await screen.findByRole('combobox', { name: 'Thinking for support.reply (model)' }), 'none');
+    await waitFor(() => expect(last().body.thinking).toEqual({ [REPLY.id]: 'none' }));
+    const before = sent.length;
+    await user.click(screen.getByRole('combobox', { name: 'New model' }));
+    await user.click(screen.getByRole('option', { name: /mid-1/ }));
+    await waitFor(() => expect(sent[before]?.body).toEqual({ from: ['large-1'], to: 'mid-1', refs: [] }));
+    await waitFor(() => expect(last().body).toEqual({ from: ['large-1'], to: 'mid-1', refs: [PLAN.id, REPLY.id] }));
+    expect(location.hash).toBe('#/replace?from=large-1&to=small-2');
   });
 
   it('starts a place the new model cannot take unticked, says why, and holds Apply while it is ticked', async () => {
@@ -282,6 +294,15 @@ describe('Replace page', () => {
     const { sent } = await open('#/replace', []);
     expect(screen.getByText(/Pick the model to replace/)).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Open Models' }).getAttribute('href')).toBe('#/models');
+    expect(sent).toHaveLength(0);
+  });
+
+  it('asks for the change role before it reads any place', async () => {
+    const { sent } = await open('#/replace?from=large-1&to=small-2', [REPLY], {}, [{
+      method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role: 'read' } }),
+    }]);
+    expect(screen.getByText('Replacing a model needs the change role.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Apply/ })).toBeNull();
     expect(sent).toHaveLength(0);
   });
 
