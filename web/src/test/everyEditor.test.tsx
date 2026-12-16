@@ -139,6 +139,10 @@ const PATHS: Path[] = [
   // Judges: web/src/screens/judges (JudgeEditor).
   { screen: 'judges', name: 'new judge', route: '#/judges', open: (u) => editor(u, 'New judge', /^New judge/) },
   { screen: 'judges', name: 'edit a judge, from its page', route: '#/judges/tone', open: (u) => editor(u, 'Edit judge', /^judge tone/) },
+
+  // Experiments: web/src/screens/experiments (ExperimentForm).
+  { screen: 'experiments', name: 'new experiment', route: '#/experiments', open: (u) => editor(u, 'New experiment', /^New experiment/) },
+  { screen: 'experiments', name: 'edit an experiment, from its page', route: '#/experiments/classify-small', open: (u) => editor(u, 'Edit', /^experiment classify-small/) },
 ];
 
 describe('every create and edit path opens on a form', () => {
