@@ -254,3 +254,68 @@ func TestRescoreDryRun(t *testing.T) {
 	resp, body = e.Srv.Do(t, "POST", path+"?dry_run=true", "")
 	dsWant(t, "no kept outputs", resp, body, http.StatusBadRequest, "run "+parent.ID+" has no kept outputs to re-score")
 }
+
+// TestRescoreDryRunRefusesAsTheRescore: a rescore's preview refuses an import and another project's run as the
+// rescore does, opens no test spend counter where the rescore opens one, takes the default cap when the body names
+// none, and previews a rescore of a rescore on the rescore.
+func TestRescoreDryRunRefusesAsTheRescore(t *testing.T) {
+	ctx := context.Background()
+	e := rescoreEnv(t, 3)
+	counters := func() int {
+		t.Helper()
+		var n int
+		if err := e.Srv.Store.Pool().QueryRow(ctx, `SELECT count(*) FROM test_spend_runs WHERE project = $1`, e.Srv.Project).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	now := time.Now().UTC()
+	imported := &core.EvalRun{ID: core.NewID(), Project: e.Srv.Project, Kind: core.RunKindImport, Suite: "smoke", Split: core.SplitAll,
+		Repeats: 1, Executor: core.ExecutorClient, Status: core.RunDone, FinishedAt: &now, CreatedBy: "admin", CreatedByKind: "key"}
+	if err := e.Srv.Store.CreateRun(ctx, imported); err != nil {
+		t.Fatal(err)
+	}
+	resp, body := e.Srv.Do(t, "POST", "/admin/v1/eval/runs/"+imported.ID+"/rescore?dry_run=true", "")
+	dsWant(t, "an import's preview", resp, body, http.StatusBadRequest, "only runs of kind run or rescore can be re-scored")
+
+	parent := e.Run(t, core.StartRun{Suite: "smoke", Candidates: []string{"variant:default"}, Split: core.SplitAll})
+	if parent.Status != core.RunDone {
+		t.Fatalf("the parent run ended %s (%s)", parent.Status, parent.StopReason)
+	}
+	before := counters()
+	resp, body = e.Srv.Do(t, "POST", "/admin/v1/eval/runs/"+parent.ID+"/rescore?dry_run=true", "")
+	dsWant(t, "a preview with no cap", resp, body, http.StatusOK, `"items":3`)
+	if pv := dsDecode[core.EvalRunPreview](t, body); pv.Run.CapUSD <= 0 || pv.Run.Fresh {
+		t.Fatalf("a preview with no cap: cap %v, fresh %v; want the default cap and not fresh", pv.Run.CapUSD, pv.Run.Fresh)
+	}
+	if n := counters(); n != before {
+		t.Fatalf("a rescore's preview opened %d test spend counters", n-before)
+	}
+
+	admin := core.APIKey{ID: core.NewID(), Project: "other", Name: "admin", Role: core.RoleAdmin, Prefix: "bobr_other"}
+	if _, err := e.Srv.Store.CreateProject(ctx, "other", admin, "hash-other", false); err != nil {
+		t.Fatal(err)
+	}
+	theirs := *parent
+	theirs.ID, theirs.Project = core.NewID(), "other"
+	if err := e.Srv.Store.CreateRun(ctx, &theirs); err != nil {
+		t.Fatal(err)
+	}
+	resp, body = e.Srv.Do(t, "POST", "/admin/v1/eval/runs/"+theirs.ID+"/rescore?dry_run=true", "")
+	dsWant(t, "another project's run", resp, body, http.StatusNotFound)
+
+	// The rescore itself still opens its counter, and its own rescore previews on it.
+	code, started, msg := rescore(t, e, parent.ID, "")
+	if code != http.StatusCreated {
+		t.Fatalf("rescore: %d %s", code, msg)
+	}
+	if n := counters(); n != before+1 {
+		t.Fatalf("a rescore opened %d test spend counters, want 1", n-before)
+	}
+	e.Wait(t, started.ID)
+	resp, body = e.Srv.Do(t, "POST", "/admin/v1/eval/runs/"+started.ID+"/rescore?dry_run=true", `{"fresh":true}`)
+	dsWant(t, "a rescore's rescore", resp, body, http.StatusOK, `"items":3`)
+	if pv := dsDecode[core.EvalRunPreview](t, body); pv.Run.Kind != core.RunKindRescore || pv.Run.ParentRun != started.ID || !pv.Run.Fresh {
+		t.Fatalf("a rescore's rescore preview %+v, want a fresh rescore of %s", pv.Run, started.ID)
+	}
+}

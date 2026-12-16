@@ -262,3 +262,43 @@ func TestEvalStartDryRun(t *testing.T) {
 		t.Fatalf("eval_start with dry-run sent %+v, want POST /admin/v1/eval/runs?dry_run=true", d.got)
 	}
 }
+
+// TestEvalRescoreDryRun checks that eval_rescore takes dry-run, a boolean, and sends it as the rescore route's dry_run,
+// and that without it the tool still starts the rescore with no dry_run.
+func TestEvalRescoreDryRun(t *testing.T) {
+	s := mcp.New(catalog.All(), "test")
+	byName := map[string]mcp.Tool{}
+	for _, tool := range s.Tools() {
+		byName[tool.Name] = tool
+	}
+	tool, ok := byName["eval_rescore"]
+	if !ok {
+		t.Fatal("no tool eval_rescore")
+	}
+	raw, err := json.Marshal(tool.InputSchema)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var schema struct {
+		Properties map[string]struct {
+			Type string `json:"type"`
+		} `json:"properties"`
+	}
+	if err := json.Unmarshal(raw, &schema); err != nil || schema.Properties["dry-run"].Type != "boolean" {
+		t.Fatalf("eval_rescore's dry-run: %s (%v), want a boolean", raw, err)
+	}
+	d := &mcpFakeDoer{status: 200, body: `{"run":{"id":"","kind":"rescore"},"tested":{},"items":0}`}
+	if isErr, text := toolCall(t, s, d, "eval_rescore", map[string]any{"run": "r1", "dry-run": true}); isErr {
+		t.Fatalf("eval_rescore with dry-run: %s", text)
+	}
+	if len(d.got) != 1 || d.got[0].Method != "POST" || d.got[0].Path != "/admin/v1/eval/runs/r1/rescore" || d.got[0].Query.Get("dry_run") != "true" {
+		t.Fatalf("eval_rescore with dry-run sent %+v, want POST /admin/v1/eval/runs/r1/rescore?dry_run=true", d.got)
+	}
+	d = &mcpFakeDoer{status: 201, body: `{"id":"r2","kind":"rescore","parent_run":"r1"}`}
+	if isErr, text := toolCall(t, s, d, "eval_rescore", map[string]any{"run": "r1"}); isErr {
+		t.Fatalf("eval_rescore: %s", text)
+	}
+	if len(d.got) != 1 || d.got[0].Path != "/admin/v1/eval/runs/r1/rescore" || d.got[0].Query.Has("dry_run") {
+		t.Fatalf("eval_rescore sent %+v, want POST /admin/v1/eval/runs/r1/rescore with no dry_run", d.got)
+	}
+}
