@@ -128,8 +128,8 @@ describe('Prompts > Variables', () => {
   it("leaves the prompt list's own columns and search as they were", async () => {
     const { user } = renderWithApp({ routes: promptFixtures(), hash: '#/prompts' });
     await screen.findByRole('link', { name: 'reply-system' });
-    expect([...document.querySelectorAll('.pr-row.th > span')].map((s) => s.textContent)).toEqual(
-      ['Name', 'Labels', 'Newest', 'Last change', 'Bound by', 'Calls, 7 days'],
+    expect([...screen.getByRole('table', { name: 'Prompts' }).querySelectorAll('th[scope="col"]')].map((s) => s.textContent)).toEqual(
+      ['Name', 'Folder', 'Labels', 'Newest', 'Last change', 'Bound by', 'Calls, 7 days'],
     );
     const box = screen.getByRole('textbox', { name: 'Search prompts' });
     await user.type(box, 'label:production{Enter}');

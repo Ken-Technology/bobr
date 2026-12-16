@@ -178,20 +178,25 @@ describe('alerts table', () => {
     expect(await p.findByText('No data')).toBeTruthy();
   });
 
-  it('the list holds the rows', async () => {
+  it('filters by state, and the selection starts over with a new filter', async () => {
     const { user } = renderWithApp({ routes: routes(), hash: '#/alerts' });
-    const list = within(await screen.findByRole('list', { name: 'Alerts list' }));
-    const items = list.getAllByRole('link');
-    expect(items).toHaveLength(7);
-    const support = list.getByRole('link', { name: /support-errors/ });
-    expect(support.querySelector('.al-l1')!.textContent).toContain('Firing');
-    expect(support.querySelector('.al-l2')!.textContent).toBe('error rate above 50% over 5 minutes');
-    expect(support.querySelector('.al-l3')!.textContent).toContain('62%');
-    expect(support.querySelector('.al-l3')!.textContent).toContain('12 min ago');
-    expect(list.getByRole('link', { name: /cost-spike/ }).querySelector('.al-l1')!.textContent).toContain('Muted');
+    const t = await table();
+    await user.click(t.getByRole('checkbox', { name: 'Select support-errors' }));
+    expect(within(screen.getByRole('group', { name: 'Selected alerts' })).getByText('1 selected')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'All 7' }).getAttribute('aria-pressed')).toBe('true');
+    await user.click(screen.getByRole('button', { name: 'Muted 1' }));
+    expect(t.getAllByRole('link').map((a) => a.textContent)).toEqual(['cost-spike']);
+    expect(screen.queryByRole('group', { name: 'Selected alerts' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Firing 1' }));
+    expect(t.getAllByRole('link').map((a) => a.textContent)).toEqual(['support-errors']);
+    await user.click(screen.getByRole('button', { name: 'Off 1' }));
+    expect(t.getAllByRole('link').map((a) => a.textContent)).toEqual(['old-check']);
+  });
 
-    await user.click(support);
-    expect(window.location.hash).toBe('#/alerts/support-errors');
+  it('shows a read user no checkboxes', async () => {
+    renderWithApp({ routes: [READER, ...routes()], hash: '#/alerts' });
+    await table();
+    expect(screen.queryByRole('checkbox')).toBeNull();
   });
 });
 

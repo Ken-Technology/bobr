@@ -24,7 +24,7 @@ import { limitsText } from '../../ui/RouteView';
 import { UnreadUseProp, useUsage } from './usage';
 import { VendorListings } from './VendorListings';
 import { VendorEditor } from './VendorForm';
-import { VendorMappingPanel } from './VendorMapping';
+import { MappingEditor } from './VendorMapping';
 import { VendorPriceRule } from './VendorPriceRule';
 import { headersText, PrivacyBadges, whereOf } from './Vendors';
 
@@ -259,7 +259,7 @@ export function VendorPage({ r, name }: { r: Registry; name: string }) {
             navigate(href('vendors'));
           }} />
       )}
-      {mappingOf && <VendorMappingPanel key={mappingOf.name} object={mappingOf} onClose={() => setMappingOf(null)} onSaved={r.reload} />}
+      {mappingOf && <MappingEditor key={mappingOf.name} object={mappingOf} onClose={() => setMappingOf(null)} onSaved={() => r.reload()} />}
     </>
   );
 }
