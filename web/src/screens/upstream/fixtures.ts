@@ -10,7 +10,7 @@ const MIN = 60e3;
 const before = (min: number) => new Date(Date.now() - min * MIN).toISOString();
 
 const source = (name: string, kind: string, over: Partial<Source> = {}): Source => ({
-  name, kind, location: '', enabled: true, every_seconds: 21600, built_in: true, version: 0,
+  name, kind, location: '', enabled: true, every_seconds: 21600, built_in: true, version: 0, editable: true,
   state: { name, failures: 0, last_ok_at: before(120) }, last_status: 'ok', skipped: '', ...over,
 });
 
@@ -47,12 +47,32 @@ export function upstreamStats(): Stats {
   };
 }
 
-// sourceRoutes answers the sources, the stats and the sync. limited: every sync answers 429, as when a source
-// ran less than a minute ago.
-export function sourceRoutes(o: { limited?: boolean } = {}): FixtureRoute[] {
+// sourceRoutes answers the sources, the stats, the sync and a source's switch. limited: every sync answers 429, as
+// when a source ran less than a minute ago. editable false: the caller may turn no source on or off, as anyone but an
+// admin of the catalog admin project, and the switch's write answers 403.
+export function sourceRoutes(o: { limited?: boolean; editable?: boolean } = {}): FixtureRoute[] {
+  const turned = new Map<string, boolean>(); // each source a switch turned, on or off
+  const listed = () => sources().map((s): Source => {
+    const enabled = turned.get(s.name) ?? s.enabled;
+    const skipped = enabled ? (s.skipped === 'disabled' ? '' : s.skipped) : 'disabled';
+    return { ...s, editable: o.editable ?? true, enabled, skipped };
+  });
   return [
-    { method: 'GET', path: '/admin/v1/catalog/sources', reply: () => ({ body: { sources: sources() } }) },
+    { method: 'GET', path: '/admin/v1/catalog/sources', reply: () => ({ body: { sources: listed() } }) },
     { method: 'GET', path: '/admin/v1/upstream/stats', reply: () => ({ body: upstreamStats() }) },
+    {
+      method: 'PUT', path: /^\/admin\/v1\/catalog\/sources\/([^/]+)$/,
+      reply: (req, m) => {
+        if (o.editable === false) {
+          return { status: 403, body: { error: { code: 'forbidden', message: 'catalog sources are set in the catalog admin project, demo' } } };
+        }
+        const name = decodeURIComponent(m![1]);
+        const { enabled } = JSON.parse(req.body ?? '{}') as { enabled?: boolean };
+        if (enabled !== undefined) turned.set(name, enabled);
+        const object = { project: 'demo', kind: 'catalog_source', name, version: 1, spec: { enabled }, updated_at: new Date().toISOString(), updated_by: 'ana@example.com' };
+        return { body: { object, change: { id: 501 } } };
+      },
+    },
     {
       method: 'POST', path: '/admin/v1/catalog/sync',
       reply: (req) => {

@@ -11,7 +11,7 @@ import { openHref, openLabel } from '../inbox/links';
 import type { InboxItem } from '../inbox/types';
 import { fixtures as registry } from '../registry/fixtures';
 import { sourceRoutes, sources } from './fixtures';
-import { every, sourceState, statText, syncText, vendorState } from './sources';
+import { every, sourceState, statText, switchedText, switchSentence, syncText, vendorState } from './sources';
 
 const signedInAs = (role: 'read' | 'change' | 'admin'): FixtureRoute => ({
   method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role } }),
@@ -49,6 +49,19 @@ describe('sources in words', () => {
       ],
       moves: [], notices: [], running: ['vendors'],
     })).toBe("models.dev: checked. LiteLLM: no change since the last check. demo: failed, demo.yaml: bad price. Your vendors' lists: already running.");
+  });
+
+  it('says what turning a source on or off does', () => {
+    expect(switchSentence(named('modelsdev'), false)).toBe(
+      'bobr stops fetching models.dev for every project on this server. What it already wrote stays as it is.');
+    expect(switchSentence(named('openrouter'), true)).toBe(
+      "bobr fetches OpenRouter every 6 hours, for every project on this server. Read OpenRouter's terms first: bobr fetches its list and never ships it.");
+    expect(switchSentence(named('demo'), true)).toBe('bobr reads demo every 6 hours, for every project on this server.');
+    expect(switchSentence(named('vendors'), false)).toBe(
+      "bobr stops reading every vendor's model list, in every project on this server: no new model, newer version or gone id is found until they are on again. What bobr already found stays.");
+    expect(switchSentence(named('vendors'), true)).toBe("bobr reads every vendor's model list every hour again, in every project on this server.");
+    expect(switchedText(named('modelsdev'), false)).toBe('models.dev is off.');
+    expect(switchedText(named('vendors'), true)).toBe("The vendors' lists are on.");
   });
 
   it('counts 30 days per kind', () => {
@@ -184,5 +197,77 @@ describe('where bobr looks', () => {
     expect(screen.queryByRole('button', { name: /^Check/ })).toBeNull();
     expect(await screen.findByText('6 seen, 2 applied, 1 applied automatically, 1 dismissed')).toBeTruthy();
     expect(screen.getByRole('columnheader', { name: 'Last 30 days' })).toBeTruthy();
+  });
+});
+
+describe('turning a source on or off', () => {
+  it('turns models.dev off after asking, with the note, and says so', async () => {
+    const { user, calls } = renderWithApp({ hash: '#/upstream', routes: [...sourceRoutes(), ...registry] });
+    const catalogs = await screen.findByRole('table', { name: 'Catalog sources' });
+    const sw = within(catalogs).getByRole('switch', { name: 'models.dev on' });
+    expect(sw.getAttribute('aria-checked')).toBe('true');
+    await user.click(sw);
+    const dlg = await screen.findByRole('dialog', { name: 'Turn off models.dev?' });
+    expect(within(dlg).getByText(/^bobr stops fetching models\.dev for every project on this server\./)).toBeTruthy();
+    await user.type(within(dlg).getByRole('textbox', { name: 'Note (optional)' }), 'prices come from our own file now');
+    await user.click(within(dlg).getByRole('button', { name: 'Turn off' }));
+    expect(await screen.findByText('models.dev is off.')).toBeTruthy();
+    const put = calls.find((c) => c.method === 'PUT' && c.path === '/admin/v1/catalog/sources/modelsdev')!;
+    expect(JSON.parse(put.body!)).toEqual({ enabled: false });
+    expect(put.headers['X-Bobr-Reason']).toBe('prices come from our own file now');
+    await waitFor(() => {
+      const row = within(screen.getByRole('table', { name: 'Catalog sources' })).getByText('models.dev').closest('tr') as HTMLElement;
+      expect(within(row).getByRole('switch', { name: 'models.dev on' }).getAttribute('aria-checked')).toBe('false');
+      expect(within(row).getByText('Off')).toBeTruthy();
+      expect(within(row).queryByRole('button', { name: 'Check models.dev now' })).toBeNull();
+    });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('says what turning OpenRouter on does, and sends no note when none is given', async () => {
+    const { user, calls } = renderWithApp({ hash: '#/upstream', routes: [...sourceRoutes(), ...registry] });
+    await user.click(await screen.findByRole('switch', { name: 'OpenRouter on' }));
+    const dlg = await screen.findByRole('dialog', { name: 'Turn on OpenRouter?' });
+    expect(within(dlg).getByText(/Read OpenRouter's terms first/)).toBeTruthy();
+    await user.click(within(dlg).getByRole('button', { name: 'Turn on' }));
+    expect(await screen.findByText('OpenRouter is on.')).toBeTruthy();
+    const put = calls.find((c) => c.method === 'PUT' && c.path === '/admin/v1/catalog/sources/openrouter')!;
+    expect(JSON.parse(put.body!)).toEqual({ enabled: true });
+    expect(put.headers['X-Bobr-Reason']).toBeUndefined();
+  });
+
+  it("puts the vendors' switch in its heading, and cancel writes nothing", async () => {
+    const { user, calls } = renderWithApp({ hash: '#/upstream', routes: [...sourceRoutes(), ...registry] });
+    const sw = await screen.findByRole('switch', { name: "Your vendors' lists on" });
+    expect(sw.closest('.up-h')).toBeTruthy();
+    await user.click(sw);
+    const dlg = await screen.findByRole('dialog', { name: "Turn off the vendors' lists?" });
+    await user.click(within(dlg).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(calls.some((c) => c.method === 'PUT')).toBe(false);
+  });
+
+  it('has no switch for the snapshot', async () => {
+    renderWithApp({ hash: '#/upstream', routes: [...sourceRoutes(), ...registry] });
+    const catalogs = await screen.findByRole('table', { name: 'Catalog sources' });
+    expect(within(within(catalogs).getByText('Built-in snapshot').closest('tr') as HTMLElement).queryByRole('switch')).toBeNull();
+  });
+
+  it('draws no switch at all for a caller the server says may not change sources', async () => {
+    renderWithApp({ hash: '#/upstream', routes: [...sourceRoutes({ editable: false }), ...registry] });
+    await screen.findByRole('table', { name: 'Catalog sources' });
+    expect(screen.queryByRole('switch')).toBeNull();
+  });
+
+  it("keeps the dialog open with the server's refusal", async () => {
+    const refuse: FixtureRoute = {
+      method: 'PUT', path: '/admin/v1/catalog/sources/litellm',
+      reply: () => ({ status: 403, body: { error: { code: 'forbidden', message: 'catalog sources are set in the catalog admin project, demo' } } }),
+    };
+    const { user } = renderWithApp({ hash: '#/upstream', routes: [refuse, ...sourceRoutes(), ...registry] });
+    await user.click(await screen.findByRole('switch', { name: 'LiteLLM on' }));
+    const dlg = await screen.findByRole('dialog', { name: 'Turn off LiteLLM?' });
+    await user.click(within(dlg).getByRole('button', { name: 'Turn off' }));
+    expect((await within(dlg).findByRole('alert')).textContent).toBe('catalog sources are set in the catalog admin project, demo');
   });
 });
