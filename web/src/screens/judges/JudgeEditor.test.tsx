@@ -448,4 +448,45 @@ describe('a stored judge', () => {
     expect(await within(await header('helpful')).findByText('v2')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Edit judge' })).toBeNull();
   });
+
+  it('writes with the version it read: a change made meanwhile is a conflict, and the latest version saves on top', async () => {
+    const { user, calls } = renderWithApp({ hash: '#/judges/helpful', routes: routes() });
+    const drawer = await openEdit(user, 'helpful');
+    // Someone else saves version 3 while the drawer is open.
+    store({ ...judge('helpful')!, version: 3, spec: { ...judge('helpful')!.spec, max_tokens: 500 } });
+    await user.type(within(drawer).getByRole('spinbutton', { name: 'Temperature' }), '0');
+    await user.click(button(drawer, 'Review changes'));
+    expect(await within(drawer).findByText(/Someone changed this judge since you opened it \(judge helpful is at version 3, not 2\)/)).toBeTruthy();
+    expect(bodyOf(puts(calls)[0]).expected_version).toBe(2);
+    await user.click(within(footer(drawer)).getByRole('button', { name: 'Load the latest version' }));
+    await review(user, drawer);
+    // The drawer cannot tell the number of the version a save makes on top of one it loaded.
+    expect(drawer.textContent).toContain('Saving makes a new version of this judge.');
+    await user.click(button(drawer, 'Save judge'));
+    await waitFor(() => expect(saved(calls)).toHaveLength(1));
+    expect(bodyOf(saved(calls)[0])).toMatchObject({ expected_version: 3, spec: { max_tokens: 500, temperature: 0 } });
+    expect(judge('helpful')!.version).toBe(4);
+  });
+
+  it('writes nothing when it is closed with no change', async () => {
+    const { user, calls } = renderWithApp({ hash: '#/judges/helpful', routes: routes() });
+    const drawer = await openEdit(user, 'helpful');
+    await user.click(button(footer(drawer), 'Cancel'));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(calls.filter((c) => c.method !== 'GET')).toEqual([]);
+    expect(judge('helpful')!.version).toBe(2);
+    expect(within(await header('helpful')).getByText('v2')).toBeTruthy();
+  });
+
+  it("points a runner judge's calibration card at Edit judge, and shows a reader the fields to set", async () => {
+    store({ ...judge('tone')!, name: 'tone-cli', spec: { rubric: 'tone', kind: 'classify', runner: 'cli/large-1' } });
+    renderWithApp({ hash: '#/judges/tone-cli', routes: routes() });
+    expect(await screen.findByText(/Pick a model or a panel with Edit judge to calibrate it\./)).toBeTruthy();
+    expect(within(await header('tone-cli')).getByRole('button', { name: 'Edit judge' })).toBeTruthy();
+    cleanup();
+    renderWithApp({ hash: '#/judges/tone-cli', routes: routes([asPerson('read')]) });
+    expect(await screen.findByText(/This version runs no runner judge/)).toBeTruthy();
+    expect(screen.queryByText(/with Edit judge/)).toBeNull();
+    expect(screen.getByText(/This version runs no runner judge/).textContent).toContain('Name a model or a panel to calibrate it.');
+  });
 });
