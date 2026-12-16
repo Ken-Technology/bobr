@@ -149,7 +149,6 @@ export function editorFixtures(): FixtureRoute[] {
       path: /^\/admin\/v1\/objects\/prompt\/([^/]+)$/,
       reply: (req, m) => {
         const name = decodeURIComponent(m![1]);
-        if (!req.headers['X-Bobr-Reason']) return problem(400, 'invalid', 'X-Bobr-Reason is required');
         const body = JSON.parse(req.body ?? '{}') as { spec: PromptSpec; expected_version: number };
         const p = prompts[name] ?? { versions: [], labels: {} };
         if (body.expected_version !== p.versions.length) {
@@ -162,7 +161,7 @@ export function editorFixtures(): FixtureRoute[] {
           };
         }
         prompts[name] = p;
-        p.versions.push({ spec: body.spec, reason: req.headers['X-Bobr-Reason'], created_at: new Date().toISOString() });
+        p.versions.push({ spec: body.spec, reason: req.headers['X-Bobr-Reason'] ?? '', created_at: new Date().toISOString() });
         const version = p.versions.length;
         return { body: { object: object(name, version, body.spec), change: change(name, version, req, newest?.spec ?? null, body.spec) } satisfies ObjectWrite };
       },

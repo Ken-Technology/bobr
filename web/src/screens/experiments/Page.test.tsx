@@ -405,20 +405,17 @@ describe('experiment page', () => {
     expect(header.querySelector('.acts')).toBeNull();
   });
 
-  it('asks for a reason before it stops', async () => {
+  it('stops with an empty note, sent as no header', async () => {
     const { calls, user } = open('#/experiments/reply-thinking', [signedInAs('change')]);
     await user.click(await screen.findByRole('button', { name: 'Stop' }));
     const form = panel('Stop reply-thinking');
-    await user.click(within(form).getByRole('button', { name: 'Stop' }));
-    expect(within(form).getByRole('alert').textContent).toBe('Say why you stop this experiment.');
-    expect(posts(calls)).toEqual([]);
+    expect(within(form).getByLabelText('Note (optional)').getAttribute('placeholder')).toBe('Why, for whoever reads the history');
     const before = reads(calls, 'reply-thinking').length;
-    await user.type(within(form).getByLabelText('Reason'), 'enough data');
     await user.click(within(form).getByRole('button', { name: 'Stop' }));
     await waitFor(() => expect(posts(calls).length).toBe(1));
     const sent = posts(calls)[0];
     expect(sent.path).toBe('/admin/v1/experiments/reply-thinking/stop');
-    expect(sent.headers['X-Bobr-Reason']).toBe('enough data');
+    expect(sent.headers).not.toHaveProperty('X-Bobr-Reason');
     expect(sent.body).toBeUndefined();
     await waitFor(() => expect(reads(calls, 'reply-thinking').length).toBe(before + 1));
     expect(screen.queryByRole('complementary', { name: 'Stop reply-thinking' })).toBeNull();
@@ -428,7 +425,7 @@ describe('experiment page', () => {
     const { calls, user } = open('#/experiments/reply-thinking', [signedInAs('change')]);
     await user.click(await screen.findByRole('button', { name: 'Stop' }));
     const form = panel('Stop reply-thinking');
-    await user.type(within(form).getByLabelText('Reason'), 'bad\u0007');
+    await user.type(within(form).getByLabelText('Note (optional)'), 'bad\u0007');
     await user.click(within(form).getByRole('button', { name: 'Stop' }));
     expect(within(form).getByRole('alert').textContent).toContain('A request header cannot carry');
     expect(posts(calls)).toEqual([]);
@@ -442,7 +439,7 @@ describe('experiment page', () => {
     const low = within(form).getByLabelText('low-thinking') as HTMLInputElement;
     expect(def.value).toBe('80');
     expect(low.value).toBe('20');
-    await user.type(within(form).getByLabelText('Reason'), 'ramp');
+    await user.type(within(form).getByLabelText('Note (optional)'), 'ramp');
 
     // The current weights would start no phase: the server writes nothing for them.
     await user.click(within(form).getByRole('button', { name: 'Ramp' }));
@@ -491,7 +488,7 @@ describe('experiment page', () => {
     await user.type(within(form).getByLabelText('default'), '50');
     await user.clear(within(form).getByLabelText('low-thinking'));
     await user.type(within(form).getByLabelText('low-thinking'), '50');
-    await user.type(within(form).getByLabelText('Reason'), 'ramp');
+    await user.type(within(form).getByLabelText('Note (optional)'), 'ramp');
     await user.click(within(form).getByRole('button', { name: 'Ramp' }));
     return form;
   }
@@ -501,7 +498,7 @@ describe('experiment page', () => {
     const form = await rampTo50(user);
     const line = await within(form).findByRole('status');
     expect(line.textContent).toBe(`Warning: ${gateMessage}`);
-    expect(within(form).queryByLabelText('Reason')).toBeNull();
+    expect(within(form).queryByLabelText('Note (optional)')).toBeNull();
     const before = reads(calls, 'reply-thinking').length;
     await user.click(within(form).getByRole('button', { name: 'Done' }));
     expect(screen.queryByRole('complementary', { name: 'Ramp reply-thinking' })).toBeNull();
@@ -522,7 +519,7 @@ describe('experiment page', () => {
     const { calls, user } = open('#/experiments/reply-thinking', [signedInAs('change')]);
     await user.click(await screen.findByRole('button', { name: 'Ramp' }));
     const form = panel('Ramp reply-thinking');
-    await user.type(within(form).getByLabelText('Reason'), 'ramp');
+    await user.type(within(form).getByLabelText('Note (optional)'), 'ramp');
     await user.click(within(form).getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('complementary', { name: 'Ramp reply-thinking' })).toBeNull();
     expect(posts(calls)).toEqual([]);
@@ -542,22 +539,18 @@ describe('experiment page', () => {
     await user.click(await screen.findByRole('button', { name: 'Ramp' }));
     const form = panel('Ramp reply-thinking');
     const labels = Array.from(form.querySelectorAll('.field > label')).map((l) => l.textContent);
-    expect(labels).toEqual(['default', 'low-thinking', 'a-low', 'Reason']);
+    expect(labels).toEqual(['default', 'low-thinking', 'a-low', 'Note (optional)']);
   });
 
   it('concludes with the variant chosen', async () => {
     const { calls, user } = open('#/experiments/reply-thinking', [signedInAs('change')]);
     await user.click(await screen.findByRole('button', { name: 'Conclude' }));
     const form = panel('Conclude reply-thinking');
-    await user.type(within(form).getByLabelText('Reason'), 'done');
+    await user.type(within(form).getByLabelText('Note (optional)'), 'done');
     await user.click(within(form).getByRole('button', { name: 'Conclude' }));
     expect(within(form).getByRole('alert').textContent).toBe('Pick the variant to ship.');
-    await user.clear(within(form).getByLabelText('Reason'));
-    await user.selectOptions(within(form).getByLabelText('Ship'), 'default');
-    await user.click(within(form).getByRole('button', { name: 'Conclude' }));
-    expect(within(form).getByRole('alert').textContent).toBe('Say why you conclude this experiment.');
     expect(posts(calls)).toEqual([]);
-    await user.type(within(form).getByLabelText('Reason'), 'done');
+    await user.selectOptions(within(form).getByLabelText('Ship'), 'default');
     await user.click(within(form).getByRole('button', { name: 'Conclude' }));
     await waitFor(() => expect(posts(calls).length).toBe(1));
     const sent = posts(calls)[0];
@@ -574,7 +567,7 @@ describe('experiment page', () => {
     const { user } = open('#/experiments/reply-thinking', [signedInAs('change'), refuse]);
     await user.click(await screen.findByRole('button', { name: 'Stop' }));
     const form = panel('Stop reply-thinking');
-    await user.type(within(form).getByLabelText('Reason'), 'enough data');
+    await user.type(within(form).getByLabelText('Note (optional)'), 'enough data');
     await user.click(within(form).getByRole('button', { name: 'Stop' }));
     await waitFor(() => expect(within(form).getByRole('alert').textContent).toBe('concluded: experiment reply-thinking is concluded'));
     expect(panel('Stop reply-thinking')).toBe(form);

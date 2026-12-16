@@ -210,7 +210,21 @@ describe('cache: responses', () => {
     }
   });
 
-  it('purges with a reason after a dry run', async () => {
+  it('purges with the note left empty, sent as no header', async () => {
+    const writes: ApiRequest[] = [];
+    const { user } = renderWithApp({ routes: [signedInAs('change'), stats(), resolve('tenant'), purge(writes)], hash: '#/cache/support.reply?window=7d' });
+    const panel = await drawer('support.reply');
+    await user.click(await within(panel).findByRole('button', { name: 'Check' }));
+    const purgeButton = await within(panel).findByRole('button', { name: 'Purge 3 entries' });
+    expect(purgeButton.hasAttribute('disabled')).toBe(false);
+    await user.click(purgeButton);
+    expect(await within(panel).findByText(/Deleted 3 entries/)).toBeTruthy();
+    expect(writes).toHaveLength(2);
+    expect(writes[1].query.has('dry_run')).toBe(false);
+    expect(writes[1].headers).not.toHaveProperty('X-Bobr-Reason');
+  });
+
+  it('purges after a dry run, with an optional note', async () => {
     const writes: ApiRequest[] = [];
     const { calls, user } = renderWithApp({
       routes: [signedInAs('change'), stats(), resolve('tenant'), purge(writes)],
@@ -218,17 +232,18 @@ describe('cache: responses', () => {
     });
     const panel = await drawer('support.reply');
     const check = await within(panel).findByRole('button', { name: 'Check' });
-    expect(check.hasAttribute('disabled')).toBe(true);
-
-    await user.type(within(panel).getByLabelText('Reason'), 'stale answers after the prompt fix');
+    // The note is optional: Check is on with it empty, and the dry run goes with no header.
     expect(check.hasAttribute('disabled')).toBe(false);
+    expect(within(panel).getByLabelText('Note (optional)').getAttribute('placeholder')).toBe('Why, for whoever reads the history');
+    expect(within(panel).queryByText('Stored on the change row.')).toBeNull();
     await user.click(check);
     expect(await within(panel).findByText('3 entries would be deleted')).toBeTruthy();
     expect(writes).toHaveLength(1);
     expect(writes[0].query.get('dry_run')).toBe('true');
-    expect(writes[0].headers['X-Bobr-Reason']).toBe('stale answers after the prompt fix');
+    expect(writes[0].headers).not.toHaveProperty('X-Bobr-Reason');
     expect(JSON.parse(writes[0].body!)).toEqual({ operation: 'support.reply' });
 
+    await user.type(within(panel).getByLabelText('Note (optional)'), 'stale answers after the prompt fix');
     const before = pageStats(calls).length;
     await user.click(within(panel).getByRole('button', { name: 'Purge 3 entries' }));
     expect(await within(panel).findByText(/Deleted 3 entries/)).toBeTruthy();
@@ -247,7 +262,7 @@ describe('cache: responses', () => {
       hash: '#/cache/support.reply?window=7d',
     });
     const panel = await drawer('support.reply');
-    await user.type(await within(panel).findByLabelText('Reason'), 'clean up');
+    await user.type(await within(panel).findByLabelText('Note (optional)'), 'clean up');
     await user.click(within(panel).getByRole('button', { name: 'Check' }));
     expect(await within(panel).findByText('the reason is too long')).toBeTruthy();
     expect(within(panel).queryByRole('button', { name: /^Purge/ })).toBeNull();
@@ -258,7 +273,7 @@ describe('cache: responses', () => {
     const panel = await drawer('support.reply');
     await within(panel).findByRole('list', { name: 'Bypass reasons' });
     expect(within(panel).queryByRole('button', { name: 'Check' })).toBeNull();
-    expect(within(panel).queryByLabelText('Reason')).toBeNull();
+    expect(within(panel).queryByLabelText('Note (optional)')).toBeNull();
     expect(within(panel).queryByText('Purge')).toBeNull();
   });
 
@@ -278,7 +293,7 @@ describe('cache: responses', () => {
     // Every call of support.off was off and nothing is stored: it is not a use of the cache.
     renderWithApp({ routes: [stats([op('support.idle'), op('support.off', { calls: 10, statuses: { off: 10 } })])], hash: '#/cache' });
     expect(await screen.findByText('No call used the response cache in this window.')).toBeTruthy();
-    expect(screen.getByText('bobr op set <op> --cache-response on --reason ...')).toBeTruthy();
+    expect(screen.getByText('bobr op set <op> --cache-response on --note ...')).toBeTruthy();
     expect(screen.queryByRole('list', { name: 'Operations' })).toBeNull();
   });
 
@@ -346,10 +361,10 @@ describe('cache: demo fixtures', () => {
     const w = crWindow('24h', new Date());
     const before = (await statsOf({ ...w, operation: 'support.reply' })).operations[0].entries;
     expect(before).toBeGreaterThan(0);
-    expect((await ask('POST', '/admin/v1/cache/purge', {}, { operation: 'support.reply' }, '')).status).toBe(400);
     expect((await ask('POST', '/admin/v1/cache/purge', {}, { operation: 'support.reply', all: true })).status).toBe(400);
 
-    const dry = (await ask('POST', '/admin/v1/cache/purge', { dry_run: 'true' }, { operation: 'support.reply' })).body as CachePurgeResult;
+    // A purge with no note goes through.
+    const dry = (await ask('POST', '/admin/v1/cache/purge', { dry_run: 'true' }, { operation: 'support.reply' }, '')).body as CachePurgeResult;
     expect(dry).toEqual({ deleted: before, change_id: 0 });
     expect((await statsOf({ ...w, operation: 'support.reply' })).operations[0].entries).toBe(before);
 
