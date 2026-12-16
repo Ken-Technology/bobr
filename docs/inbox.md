@@ -39,7 +39,7 @@ Each item has:
 
 The actions above are an open item's. An item bobr applied on its own, or a person applied, offers `undo` in their place when it wrote a change, and keeps `review_switch` when it had it. A dismissed or undone item offers nothing.
 
-The server carries out `apply_price`, `follow_price`, `add_model`, `apply_limits` and `undo` (`POST /admin/v1/inbox/act`) and `dismiss` (`POST /admin/v1/inbox/dismiss`). The other three are the web app's: `open` opens the item's subject, `review_switch` opens Replace for the item's model, and `fix_levels` writes the nearest level the model takes in place of the one it lacks (see [Settings whose model lacks their level](concepts/thinking-levels.md#settings-whose-model-lacks-their-level)).
+The server carries out `apply_price`, `follow_price`, `add_model`, `apply_limits` and `undo` (`POST /admin/v1/inbox/act`) and `dismiss` (`POST /admin/v1/inbox/dismiss`), and the first four on many items at once (`POST /admin/v1/inbox/act-many`). The other three are the web app's: `open` opens the item's subject, `review_switch` opens Replace for the item's model, and `fix_levels` writes the nearest level the model takes in place of the one it lacks (see [Settings whose model lacks their level](concepts/thinking-levels.md#settings-whose-model-lacks-their-level)).
 
 ## States
 
@@ -65,7 +65,7 @@ A `new_version` or `new_model` item closes once a model sends its id at its vend
 
 Dismissing hides an item, all or none for up to 200 ids. It changes no config, so it writes no change row and takes no note. A dismissed item does not come back while its id lasts; a new change of the same cause gets a new id and shows. Restoring a dismissed item (`undo: true`, or `bobr inbox dismiss --undo`) opens a stored item again, and lets a derived item show again while its cause lasts.
 
-The inbox takes one write at a time per project: a dismiss or an action waits up to 2 seconds for the one before it, then answers `conflict` (`busy: ...`). A dismiss of many items lands all or none, also when the database fails part way.
+The inbox takes one write at a time per project: a dismiss, an action or a bulk apply waits up to 2 seconds for the one before it, then answers `conflict` (`busy: ...`). A dismiss of many items lands all or none, also when the database fails part way.
 
 Acting on an item writes through the audited path, as any change to the registry does: it needs the `change` role (and `admin` where the object routes need it, such as for a locked family), and its change row says who and why. Over the API the note (`X-Bobr-Reason`) is optional on this route: with none, the change says what the action did, such as `apply the new fake-a price to small-1 (from the inbox)`.
 
@@ -74,6 +74,8 @@ Acting on an item writes through the audited path, as any change to the registry
 - `apply_limits` writes the item's new context window, max output, tool use or structured output onto its model, in one change, such as `apply the new limits of small-1 (from the inbox)`.
 - `add_model` adds the model the vendor lists. A newer version copies the model it replaces; its price is marked as copied until a catalog lists one.
 - `undo` reverts what an applied item changed, newest change first, each as a change marked as a revert. For a `family_move`, it moves the family back. An undone item never opens again. One change can apply several items (an automatic price change of one model at two vendors is one change): undoing one of them marks all of them undone. An item whose change was already reverted elsewhere, such as with `POST /admin/v1/changes/{id}/revert`, answers `conflict`: there is nothing to undo. A `family_move` leaves the inbox as soon as its move can no longer be undone (a newer move replaced it, or the family was put back elsewhere), so its undo answers `not_found`.
+
+Applying many items at once (`POST /admin/v1/inbox/act-many`, up to 200) carries out each item's own action, one of `apply_price`, `follow_price`, `add_model` and `apply_limits`, as one change set: all of them or none, one entry in history and one undo. Every item is checked before anything is written, and two items that change the same object refuse the whole request, naming both. The note, when given, is the set's note and each change's reason. With only one object changed there is no set, and that item's own `undo` reverts it. Undoing the set (`POST /admin/v1/change-sets/{id}/revert`) puts the objects back; the items stay applied and do not come back to Needs you.
 
 ## In the web app
 
@@ -89,6 +91,7 @@ The buttons on a row are its actions:
 - **Review switch** opens Replace with the item's model as the one to replace. A newer version comes chosen: the model bobr added, else its id at the vendor, which Replace adds as a model when you apply. A retirement's successor comes chosen when the project has it as a model; otherwise, as for a vendor that no longer lists an id, you pick the new model there. Nothing moves until you apply it.
 - **Fix levels** sets each setting that asks for a thinking level its model lacks to the nearest level the model takes (`none` for a model with no thinking control), one change per object, after a dialog that lists them and takes an optional note.
 - **Open model**, **Open vendor** and the other Open buttons open the item's subject: the model, the vendor, the operation, the family, the budget, the alert, the judge, the eval run, the review queue, or Settings > Upstream changes for a failing source. A row with no other button that leads anywhere gets one.
+- **Apply**, on the bar over ticked rows in Needs you, carries out each ticked item's first action when it is Apply price, Follow price, Add model or Apply limits, as one change set, after a review of what each object becomes and an optional note. The drawer says what each item's action does and names the ticked items it leaves out, those whose first action opens a page or is Fix levels; Apply is off when it would leave out every one. The line that confirms it has **Undo**, which undoes the whole set.
 - **Dismiss** hides the row. Tick several rows to dismiss them at once; the line that confirms it has **Undo**, and the Dismissed tab has **Restore**, for one row or the ones ticked.
 
 The buttons that write need the `change` role, and so does Review switch, as Replace does. Someone with only `read` sees the inbox and the Open buttons.
@@ -115,4 +118,4 @@ price_change    fake-a lowered the price of small-1: input $3 -> $2.4 per millio
 catalog_review  fake-a lists small-1-1214, and no catalog model matches it.                open, dismiss         catalog_review:12
 ```
 
-The routes are `GET /admin/v1/inbox`, `POST /admin/v1/inbox/dismiss` and `POST /admin/v1/inbox/act`; the API reference has their fields.
+The routes are `GET /admin/v1/inbox`, `POST /admin/v1/inbox/dismiss`, `POST /admin/v1/inbox/act` and `POST /admin/v1/inbox/act-many`; the API reference has their fields.

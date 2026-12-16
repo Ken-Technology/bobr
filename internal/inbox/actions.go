@@ -253,7 +253,7 @@ func undoMove(ctx context.Context, d Deps, it core.InboxItem, in ActInput, note 
 
 // write runs one audited registry write for an action: the audit fields from in, the version pinned to before
 // (nil: create only), and the role rule the object routes apply. It answers the change; none when the spec equals
-// the stored one.
+// the stored one. With in.plan set it writes nothing: it appends the finished put there and answers no change.
 func write(ctx context.Context, d Deps, in ActInput, put core.PutObject, before *core.Object) ([]core.Change, error) {
 	put.Project, put.Actor, put.ActorKind, put.ActorRole = in.Project, in.Actor, in.ActorKind, in.ActorRole
 	put.OnBehalfOf, put.DryRun = in.OnBehalfOf, in.DryRun
@@ -268,6 +268,10 @@ func write(ctx context.Context, d Deps, in ActInput, put core.PutObject, before 
 	}
 	if in.ActorRole != core.RoleAdmin && core.NeedsAdmin(put.Kind, old, after) {
 		return nil, core.Errorf(core.ErrForbidden, "this change to %s %s needs the admin role", put.Kind, put.Name)
+	}
+	if in.plan != nil {
+		*in.plan = append(*in.plan, put)
+		return nil, nil
 	}
 	_, ch, err := d.Store.Put(ctx, put)
 	if errors.Is(err, core.ErrNoChange) {

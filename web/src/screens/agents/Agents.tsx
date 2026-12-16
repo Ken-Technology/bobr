@@ -7,6 +7,7 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import type { components } from '../../api/schema';
+import { formerNameProblem } from '../../lib/renames';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { href } from '../../shell/route';
@@ -224,7 +225,7 @@ function KeyCard({ onCreated }: { onCreated(): void }) {
       setKey(made.key);
     } catch (err) {
       if (!live.current) return;
-      if (err instanceof ApiError && err.code === 'conflict') setProblems({ name: `A key named ${n} already exists. Choose another name.` });
+      if (err instanceof ApiError && err.code === 'conflict') setProblems({ name: formerNameProblem(err) ?? `A key named ${n} already exists. Choose another name.` });
       else setProblems({ form: err instanceof ApiError ? err.message : 'bobr did not answer. Try again.' });
     } finally {
       if (live.current) setBusy(false);

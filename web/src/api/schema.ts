@@ -3993,6 +3993,35 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/inbox/act-many": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Carry out many inbox items' actions as one change set
+         * @description Needs the `change` role, and the admin role for a write the object routes keep for admins. Takes 1 to 200
+         *     open items, each with one of `apply_price`, `follow_price`, `add_model` or `apply_limits`, which do what they
+         *     do on `POST /admin/v1/inbox/act`. Every item is checked and every write planned before anything is written;
+         *     the writes then land as one change set, all or none, and each item moves to `applied` with its own change.
+         *     Two items that change the same object refuse the whole request (`invalid`), naming both. A set is made when
+         *     two or more objects change: `change_set` is null with one, and that item's own `undo` reverts it. Undoing
+         *     the set (`POST /admin/v1/change-sets/{id}/revert`) puts the objects back and leaves the items `applied`.
+         *     `X-Bobr-Reason` is optional: when given, it is the set's note and each change's reason; with none, each
+         *     change says what its action did. One inbox write runs at a time per project: a request waits up to 2
+         *     seconds for the one before it, then answers `conflict`. A dry run writes nothing and moves no item.
+         */
+        post: operations["actInboxMany"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/thinking/mismatches": {
         parameters: {
             query?: never;
@@ -7115,6 +7144,17 @@ export interface components {
             size: number;
             /** Format: date-time */
             created_at: string;
+            /**
+             * @description True when the set holds a change bobr records but never reverts (a key's,
+             *     a secret's, a dataset's and the other kinds only the change log keeps),
+             *     so its undo is refused. Left out when false.
+             */
+            no_undo?: boolean;
+            /**
+             * Format: int64
+             * @description The newest change set that undoes this one; left out while none does.
+             */
+            undone_by?: number;
         };
         ChangeSetWrite: {
             /** @description What the set does, shown in history. Without it the title is made from the changes, like "Edit 5 operations". */
@@ -12726,6 +12766,26 @@ export interface components {
             item: components["schemas"]["InboxItem"];
             /** @description The audited changes the action wrote, in the order it wrote them; a dry run's are unsaved. Empty when it changed nothing. */
             changes: components["schemas"]["Change"][];
+            warnings: components["schemas"]["CheckResult"][];
+        };
+        InboxActManyRequest: {
+            acts: components["schemas"]["InboxActPick"][];
+        };
+        InboxActPick: {
+            id: string;
+            /**
+             * @description The action to carry out on the item; it must be one the item offers.
+             * @enum {string}
+             */
+            action: "apply_price" | "follow_price" | "add_model" | "apply_limits";
+        };
+        InboxActManyResult: {
+            /** @description Each item after its action, in the order asked. */
+            items: components["schemas"]["InboxItem"][];
+            /** @description The audited changes, in the order asked; a dry run's are unsaved. An item whose action changed nothing has none. */
+            changes: components["schemas"]["Change"][];
+            /** @description The set written, or on a dry run the set it would write (id 0). Null when fewer than two objects changed. */
+            change_set: components["schemas"]["ChangeSet"] | null;
             warnings: components["schemas"]["CheckResult"][];
         };
         ThinkingMismatches: {
@@ -24515,6 +24575,47 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InboxActResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    actInboxMany: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header?: {
+                /** @description Why. Optional; at most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Reason"?: string;
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InboxActManyRequest"];
+            };
+        };
+        responses: {
+            /** @description The items after their actions, in the order asked, the changes, the set and the registry's warnings. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboxActManyResult"];
                 };
             };
             400: components["responses"]["Invalid"];

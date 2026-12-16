@@ -1,0 +1,55 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+import { describe, expect, it } from 'vitest';
+import { ApiError } from '../api/client';
+import type { ApiObject, Change, ChangeSet } from '../api/types';
+import { backWords, formerNameProblem, formerOwner, formerWords, renamedBack, renamedWords, renameLine } from './renames';
+
+const change = (kind: string, name: string, renamed_from?: string): Change => ({
+  id: 1, project: 'demo', kind, name, version: 2, before: {}, after: {}, reason: '', actor: 'ana@example.com', actor_kind: 'user',
+  created_at: '2026-12-15T10:00:00Z', ...(renamed_from ? { renamed_from } : {}),
+}) as Change;
+const SET = { id: 900, project: 'demo', title: 'Rename model small-2 to small-3', note: '', actor: 'ana@example.com', actor_kind: 'user', size: 3, created_at: '2026-12-15T10:00:00Z' } as ChangeSet;
+
+describe('rename words', () => {
+  it('names the old name of a rename, and says when the object took that name again', () => {
+    expect(renameLine(change('operation', 'support.triage', 'support.classify'))).toBe('Renamed from `support.classify`.');
+    expect(renameLine(change('operation', 'support.classify', 'support.classify'))).toBe('Renamed, and later renamed back.');
+    expect(renameLine(change('operation', 'support.classify'))).toBeUndefined();
+  });
+
+  it('finds the name an undo gave back to an object, and nothing when it renamed nothing of it', () => {
+    const res = { changes: [change('operation', 'support.reply'), change('model', 'small-2', 'small-3')] };
+    expect(renamedBack(res, 'model', 'small-3')).toBe('small-2');
+    expect(renamedBack(res, 'operation', 'small-3')).toBeUndefined();
+    expect(renamedBack(res, 'model', 'small-2')).toBeUndefined();
+  });
+
+  it('finds the object that once had a name', () => {
+    const objects = [{ name: 'small-2', former_names: ['small-0', 'small-1'] }, { name: 'large-1' }] as ApiObject[];
+    expect(formerOwner(objects, 'small-1')?.name).toBe('small-2');
+    expect(formerOwner(objects, 'large-0')).toBeUndefined();
+  });
+
+  it('says what a rename did, and where to undo one made alone', () => {
+    expect(renamedWords('model', 'small-2', 'small-3', { changes: [], change_set: SET }, 'under History'))
+      .toBe('Renamed model `small-2` to `small-3`. Calls to `small-2` still run here.');
+    expect(renamedWords('operation', 'search.rerank', 'search.rank', { changes: [], change_set: null }, 'on the Changes tab'))
+      .toBe('Renamed operation `search.rerank` to `search.rank`. Calls to `search.rerank` still run here. To undo it, revert the rename on the Changes tab.');
+    expect(renamedWords('vendor', 'fake-j', 'fake-k', { changes: [] }, 'under History'))
+      .toBe('Renamed vendor `fake-j` to `fake-k`. To undo it, revert the rename under History.');
+    expect(backWords('operation', 'support.triage', 'support.classify')).toBe('Renamed operation `support.triage` back to `support.classify`.');
+    expect(formerWords('operation', 'lead.fit', 'lead.score')).toBe('Operation `lead.fit` is now called `lead.score`. Calls to `lead.fit` still run here.');
+    expect(formerWords('vendor', 'fake-j', 'fake-k')).toBe('Vendor `fake-j` is now called `fake-k`.');
+  });
+
+  it("words a refusal for another object's former name, and no other refusal", () => {
+    expect(formerNameProblem(new ApiError(409, 'conflict', 'key ci is a former name of key ci-2, and its calls count there; pick another name')))
+      .toBe('Key ci is a former name of key ci-2, and its calls count there. Choose another name.');
+    expect(formerNameProblem(new ApiError(409, 'conflict', 'model small-0 is a former name of model small-1, and calls to it run there; pick another name')))
+      .toBe('Model small-0 is a former name of model small-1, and calls to it run there. Choose another name.');
+    expect(formerNameProblem(new ApiError(409, 'conflict', 'key "ci" exists'))).toBeUndefined();
+    expect(formerNameProblem(new Error('offline'))).toBeUndefined();
+  });
+});
