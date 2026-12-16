@@ -22,4 +22,13 @@ describe('breakerWords', () => {
     expect(s).toContain('for 90 s.');
     expect(s).toContain('has run 500 ms');
   });
+
+  it('says a wait in hours or minutes only when it is whole, and counts through count', () => {
+    const s = breakerWords({ failures: 1200, cool_down_ms: 45_000, vendor_cool_down_ms: 5_400_000, max_open_ms: 1_500, slow_timeout_ms: 12_000 });
+    expect(s).toContain('After 1,200 failures in a row');
+    expect(s).toContain('for 45 s, then');
+    expect(s).toContain('never longer than 1.5 s.');
+    expect(s).toContain('every model of that vendor for 90 minutes.');
+    expect(s).toContain('has run 12 s,');
+  });
 });

@@ -282,4 +282,36 @@ describe('RouteView says when bobr stops sending to a vendor', () => {
     expect(asked).toEqual(['/admin/v1/status']);
     expect(screen.getByRole('region', { name: 'Batch lane' }).querySelector('.rv-rules')).toBeNull();
   });
+
+  it('draws no breaker line until the status answers, then draws it', async () => {
+    const answer = status({ breaker: { failures: 5, cool_down_ms: 30_000, vendor_cool_down_ms: 300_000, max_open_ms: 3_600_000, slow_timeout_ms: 5_000 } });
+    let release: () => void = () => {};
+    const held = new Promise<void>((r) => {
+      release = r;
+    });
+    setTransport(async (req) => {
+      await held;
+      return answer(req);
+    });
+    render(<RouteView route={LARGE} />);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(texts(document, '.rv-rules dt')).toEqual(['When a try fails']);
+    release();
+    await waitFor(() => expect(texts(document, '.rv-rules dt')).toEqual(['When a try fails', 'When a vendor keeps failing']));
+  });
+
+  it('leaves the other rules and a compact route as they were', async () => {
+    setTransport(status({ breaker: { failures: 5, cool_down_ms: 30_000, vendor_cool_down_ms: 300_000, max_open_ms: 3_600_000, slow_timeout_ms: 5_000 } }));
+    const { unmount } = render(<RouteView route={[{ vendors: [{ ...A, limits: { concurrency: 4 }, on: { timeout: 'retry' } }] }]} />);
+    await waitFor(() => expect(texts(document, '.rv-rules dt')).toHaveLength(3));
+    const dd = texts(document, '.rv-rules dd');
+    expect(dd[0]).toBe('bobr tries another vendor of the tier, then the next tier. A refusal, a bad request or a canceled call stops the call. Rules a vendor sets for itself are under its row.');
+    expect(dd[2]).toBe('A vendor at its limit is skipped at once: the call goes to the next vendor, as after a failure.');
+    unmount();
+    render(<RouteView route={LARGE} model="large-1" compact />);
+    await new Promise((r) => setTimeout(r, 50));
+    const route = screen.getByRole('group', { name: 'Route of large-1' });
+    expect(route.children).toHaveLength(1);
+    expect(route.querySelector('.rv-rules')).toBeNull();
+  });
 });
