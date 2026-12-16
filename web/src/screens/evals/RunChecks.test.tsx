@@ -224,6 +224,10 @@ describe('the words of a check', () => {
     expect(tot.children[0].textContent).toBe('Score all checks');
     expect(tot.children[1].className).toBe('rc-none');
     expect([...tot.querySelectorAll('.dtbl-lbl')].map((l) => l.textContent)).toEqual([`Baseline ${D}`, `Candidate ${C}`, 'Difference']);
+    // Only the candidate's name is mono: its role is a word.
+    const sides = [...format.querySelectorAll('.rc-side .dtbl-lbl')];
+    expect(sides.map((l) => l.classList.contains('mono'))).toEqual([false, false]);
+    expect(sides.map((l) => l.querySelector('.mono')?.textContent)).toEqual([D, C]);
   });
 
   it('labels a side by its candidate alone when the run has no baseline', async () => {

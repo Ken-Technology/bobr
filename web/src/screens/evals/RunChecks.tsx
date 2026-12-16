@@ -5,7 +5,7 @@
 // scored, the difference for a run of two, then the score of all checks. The rows and sides come in the
 // server's order; the page counts nothing. A server without the route (404) and a run with no check
 // draw nothing.
-import type { ReactElement } from 'react';
+import type { ReactElement, ReactNode } from 'react';
 import { ApiError } from '../../api/client';
 import { decimal, NONE } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
@@ -29,17 +29,17 @@ const HEADING = 'Results by check';
 
 // Each cell starts with its label, which only a phone shows (datatable.css): there each row is a card and each
 // cell a labelled line.
-const Lbl = ({ label, mono }: { label: string; mono?: boolean }) => <span className={mono ? 'dtbl-lbl mono' : 'dtbl-lbl'}>{label}</span>;
+const Lbl = ({ label }: { label: ReactNode }) => <span className="dtbl-lbl">{label}</span>;
 
-function SideCell({ side, judge, label }: { side: RunCheckSide | undefined; judge: boolean; label: string }) {
+function SideCell({ side, judge, label }: { side: RunCheckSide | undefined; judge: boolean; label: ReactNode }) {
   const n = side && passedText(side);
   if (!side || (!n && side.errors === 0)) {
-    return <td className="rc-side"><Lbl label={label} mono /><div className="dtbl-v"><span className="faint">{NONE}</span></div></td>;
+    return <td className="rc-side"><Lbl label={label} /><div className="dtbl-v"><span className="faint">{NONE}</span></div></td>;
   }
   const mean = judge && side.mean !== null ? `mean ${fmtScore(side.mean)}` : undefined;
   return (
     <td className="rc-side">
-      <Lbl label={label} mono />
+      <Lbl label={label} />
       <div className="dtbl-v">
         {n && (
           <div className="rc-top">
@@ -92,8 +92,8 @@ export function RunChecks({ run }: { run: EvalRunDetail }): ReactElement | null 
   const sideOf = (row: RunCheckRow, c: string | undefined) => row.sides.find((s) => s.candidate === c);
   const role = (c: string) => (c === run.baseline ? 'Baseline' : 'Candidate');
   const roles = !!run.baseline && cols.length > 1;
-  // A side's label on a phone card is its column header in one line: "Candidate variant:concise".
-  const sideLabel = (c: string) => (roles ? `${role(c)} ${c}` : c);
+  // A side's label on a phone card is its column header in one line, its candidate in mono: "Candidate variant:concise".
+  const sideLabel = (c: string) => <>{roles && `${role(c)} `}<span className="mono">{c}</span></>;
 
   const sum = run.summary;
   const scoreOf = (c: string) => sum?.candidates.find((x) => x.candidate === c)?.score ?? null;
@@ -140,7 +140,7 @@ export function RunChecks({ run }: { run: EvalRunDetail }): ReactElement | null 
                   <td className="rc-none" />
                   {cols.map((c) => (
                     <td key={c} className="rc-side rc-score">
-                      <Lbl label={sideLabel(c)} mono />
+                      <Lbl label={sideLabel(c)} />
                       <div className="dtbl-v">{scoreOf(c) === null ? <span className="faint">{NONE}</span> : fmtScore(scoreOf(c))}</div>
                     </td>
                   ))}

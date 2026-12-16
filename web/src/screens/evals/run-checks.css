@@ -35,5 +35,5 @@
   .ev-page .rc-sh,.ev-page .rc-check{min-width:0}
   .ev-page .rc-none{display:none}
   .ev-page .rc-tbl .rc-tot{background:var(--well)}
-  .ev-page .rc-tot .dtbl-lbl{font-weight:400}
+  .ev-page .rc-tot .dtbl-lbl,.ev-page .rc-d.rc-up .dtbl-lbl{font-weight:400}
 }
