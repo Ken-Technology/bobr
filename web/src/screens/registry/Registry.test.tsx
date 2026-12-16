@@ -148,9 +148,34 @@ describe('registry', () => {
     const row = (name: string) => screen.getByRole('link', { name }).closest('tr') as HTMLElement;
     await screen.findByRole('link', { name: 'support.reply' });
     expect(within(row('support.reply')).getByText('chat')).toBeTruthy();
-    expect(within(row('support.reply')).getByText('medium')).toBeTruthy();
+    expect(within(row('support.reply')).getByText('Medium')).toBeTruthy();
     expect(within(row('support.classify')).getByText('small-1')).toBeTruthy();
     expect(within(row('support.classify')).getByText('from group')).toBeTruthy();
+  });
+
+  it('words each thinking level, and says when the model in force does not take it', async () => {
+    const levels: Objects = {
+      ...OBJECTS,
+      operation: [
+        ...OBJECTS.operation,
+        obj('operation', 'support.wide', { group: 'support', type: 'chat', settings: { model: 'large-1', thinking: 'max' } }),
+        obj('operation', 'support.own', { group: 'support', type: 'chat', settings: { thinking: 'high' } }),
+      ],
+      group: [obj('group', 'support', { settings: { model: 'small-1', thinking: 'low' } })],
+    };
+    renderWithApp({ routes: routes([], levels), hash: '#/operations' });
+    await screen.findByRole('link', { name: 'support.reply' });
+    const row = (name: string) => within(screen.getByRole('link', { name }).closest('tr') as HTMLElement);
+    const titleOf = (el: HTMLElement) => el.closest('[title]')?.getAttribute('title');
+    // small-1 has no thinking control: the group's low is not sent, nor support.own's own high.
+    expect(row('support.classify').getByText('not sent')).toBeTruthy();
+    expect(titleOf(row('support.classify').getByText('Low'))).toBe('small-1 has no thinking control. The level it inherits is not sent.');
+    expect(titleOf(row('support.own').getByText('High'))).toBe('small-1 has no thinking control. The level set here is not sent.');
+    // large-1 has low, medium and high: max is sent as high.
+    expect(row('support.wide').getByText('sent as High')).toBeTruthy();
+    expect(titleOf(row('support.wide').getByText('Max'))).toBe('large-1 does not have Max. Calls send High.');
+    expect(row('support.reply').getByText('Medium')).toBeTruthy();
+    expect(row('support.reply').queryByText(/sent/)).toBeNull();
   });
 
   it('filters the operations by the model they run, and by name', async () => {
