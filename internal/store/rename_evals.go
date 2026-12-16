@@ -25,15 +25,12 @@ func init() {
 // object's own rows.
 var renameChangeKinds = map[core.Kind][]core.Kind{core.KindJudge: {core.KindJudgeStatus}}
 
-// judgeVersionTables are the tables whose rows a judge version owns: a calibration and a verdict count only for the
-// version they were made with.
-var judgeVersionTables = []string{"eval_calibrations", "eval_scores"}
-
 // moveRenamedEvals is the evals' part of moveObject, run once the object and its side state carry the new name: it
-// relabels the change rows of renameChangeKinds, and for a judge whose spec the rename keeps, gives the calibrations
-// and verdicts of the version it left to the version it writes. That version is the same judge under a new name,
-// so it stays calibrated and its verdicts are reused. A rename that also changes the spec makes another judge,
-// which starts uncalibrated, as any edit does.
+// relabels the change rows of renameChangeKinds, and for a judge whose spec the rename keeps, gives the verdicts of
+// the version it left to the version it writes and copies that version's calibrations to it. That version is the
+// same judge under a new name, so it stays calibrated and its verdicts are reused; the calibrations stay at the
+// version a finished run copied too, which reads them there (CalibrationFor). A rename that also changes the spec
+// makes another judge, which starts uncalibrated, as any edit does.
 func moveRenamedEvals(ctx context.Context, tx pgx.Tx, pl *planned) error {
 	o, from := pl.obj, pl.renameFrom
 	for _, k := range renameChangeKinds[o.Kind] {
@@ -45,11 +42,17 @@ func moveRenamedEvals(ctx context.Context, tx pgx.Tx, pl *planned) error {
 	if o.Kind != core.KindJudge || !sameJSON(pl.change.Before, pl.change.After) {
 		return nil
 	}
-	for _, table := range judgeVersionTables {
-		if _, err := tx.Exec(ctx, fmt.Sprintf(`UPDATE %s SET judge_version = $4 WHERE project = $1 AND judge = $2 AND judge_version = $3`, table),
-			o.Project, o.Name, o.Version-1, o.Version); err != nil {
-			return fmt.Errorf("move %s.judge_version: %w", table, err)
-		}
+	// A copy keeps the calibration's time, run, metrics and status, so the newest stays the newest.
+	if _, err := tx.Exec(ctx, `INSERT INTO eval_calibrations (id, project, judge, judge_version, rubric_version,
+		judge_model_version, run_id, metrics, status, reason, created_at)
+		SELECT gen_random_uuid(), project, judge, $4, rubric_version, judge_model_version, run_id, metrics, status, reason, created_at
+		FROM eval_calibrations WHERE project = $1 AND judge = $2 AND judge_version = $3`,
+		o.Project, o.Name, o.Version-1, o.Version); err != nil {
+		return fmt.Errorf("copy the calibrations of %s v%d: %w", o.Name, o.Version-1, err)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE eval_scores SET judge_version = $4 WHERE project = $1 AND judge = $2 AND judge_version = $3`,
+		o.Project, o.Name, o.Version-1, o.Version); err != nil {
+		return fmt.Errorf("move eval_scores.judge_version: %w", err)
 	}
 	return nil
 }

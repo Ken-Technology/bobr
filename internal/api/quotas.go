@@ -5,6 +5,7 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"time"
 
@@ -57,6 +58,12 @@ func (a *API) putQuotas(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p, ctx, now := principal(r), r.Context(), a.p.Clock.Now()
+	// A key's former name counts as the key's current one (core.BudgetFormerNames), so a quota on it would count
+	// nothing. This process's snapshot holds the former names; when it cannot be read, the check is skipped.
+	var snap *core.Snapshot
+	if s, err := a.p.Registry.Snapshot(p.Project); err == nil {
+		snap = s
+	}
 
 	// The stored budgets, as written (no defaults filled), so a quota written again keeps the fields set by hand.
 	stored, err := a.p.Store.ListObjects(ctx, p.Project, core.KindBudget)
@@ -91,6 +98,13 @@ func (a *API) putQuotas(w http.ResponseWriter, r *http.Request) {
 		values []string
 	}{{"caller", req.Callers}, {"tenant", req.Tenants}} {
 		for _, v := range f.values {
+			if f.field == "caller" && snap != nil {
+				if cur, renamed := snap.FormerNames.Current(core.KindKey, v); renamed {
+					writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", fmt.Sprintf(
+						"caller %s is a former name of key %s, and its calls count there; set the quota on %s", v, cur, cur))
+					return
+				}
+			}
 			name := core.QuotaBudgetName(f.field, v)
 			spec := core.QuotaSpec(bases[name], f.field, v, req)
 			raw, err := json.Marshal(spec)
@@ -102,7 +116,7 @@ func (a *API) putQuotas(w http.ResponseWriter, r *http.Request) {
 			start, _ := spec.Defaults().WindowAt(now)
 			at := window{f.field, start}
 			all = append(all, quota{v, at, spec, q})
-			if len(spec.Exempt) == 0 {
+			if len(spec.Exempt) == 0 && len(spec.FormerNames) == 0 {
 				values[at] = append(values[at], v)
 			}
 			puts = append(puts, core.PutObject{Project: p.Project, Kind: core.KindBudget, Name: name, Spec: raw,
@@ -111,7 +125,8 @@ func (a *API) putQuotas(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// The spend so far does not depend on the write, so it is read first: a failed read writes nothing. A budget
-	// that keeps exempt models set by hand leaves their calls out, so its quota is summed as that budget counts.
+	// that keeps exempt models set by hand, or a renamed key's former names, counts differently from the plain sum,
+	// so its quota is summed as that budget counts.
 	spent := make(map[window]map[string]float64, len(values))
 	for at, vs := range values {
 		if spent[at], err = a.p.Store.QuotaSpend(ctx, p.Project, at.field, vs, at.since); err != nil {
@@ -120,7 +135,7 @@ func (a *API) putQuotas(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	for i, o := range all {
-		if len(o.spec.Exempt) == 0 {
+		if len(o.spec.Exempt) == 0 && len(o.spec.FormerNames) == 0 {
 			all[i].q.SpentUSD = spent[o.at][o.value]
 			continue
 		}

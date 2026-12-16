@@ -34,10 +34,6 @@ var budgetFieldOfKind = map[core.Kind]string{core.KindOperation: "operation", co
 var whereKeyOfKind = map[core.Kind]string{core.KindOperation: "operation", core.KindModel: "model",
 	core.KindGroup: "group", core.KindVendor: "vendor", core.KindPrompt: "prompt"}
 
-// quotaPrefix starts the name of every quota's budget (core.QuotaBudgetName), which is named after its caller or
-// tenant: such a budget is never renamed, and no budget is renamed to such a name.
-const quotaPrefix = "quota."
-
 // renameResult is the answer of POST /admin/v1/objects/{kind}/{name}/rename: the set (nil when only the object
 // itself changed), the changes, the rename's own first, and the write's warnings.
 type renameResult struct {
@@ -83,10 +79,10 @@ func (a *API) renameObject(w http.ResponseWriter, r *http.Request) {
 	case from == to:
 		invalid(fmt.Sprintf("%s %s is already named %s", kind, from, to))
 		return
-	case kind == core.KindBudget && strings.HasPrefix(from, quotaPrefix):
+	case kind == core.KindBudget && strings.HasPrefix(from, core.QuotaPrefix):
 		invalid(fmt.Sprintf("budget %s is a quota, named after its caller or tenant; it cannot be renamed", from))
 		return
-	case kind == core.KindBudget && strings.HasPrefix(to, quotaPrefix):
+	case kind == core.KindBudget && strings.HasPrefix(to, core.QuotaPrefix):
 		invalid(`budget names that start with "quota." are kept for quotas; pick another name`)
 		return
 	}

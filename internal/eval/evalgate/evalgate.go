@@ -325,20 +325,37 @@ func judgeLines(ctx context.Context, st core.Store, run *core.EvalRun) (count bo
 }
 
 // JudgeStatus answers the status of judge's version copied on run (core.JudgeGate, core.JudgeAdvisory or
-// core.JudgeUncalibrated) and its calibration's reason. A version with no calibration, or one taken on another
-// judge model version or rubric version than the run's copy, is uncalibrated with reason "". err is only a store
-// failure other than not found.
+// core.JudgeUncalibrated) and its calibration's reason. A run reads its judge version's newest calibration, which
+// counts only when taken on the judge model version and rubric version of the run's copy. When it is not, a finished
+// run reads the newest calibration taken on exactly what it ran (CalibrationFor), so a later rewording, model change
+// or rename does not change its result; a run still going reads it as uncalibrated, with reason "". err is only a
+// store failure other than not found.
 func JudgeStatus(ctx context.Context, st core.Store, run *core.EvalRun, judge string) (status, why string, err error) {
 	rj := run.Specs.Judges[judge]
+	ran := func(c *core.Calibration) bool {
+		return c != nil && c.JudgeModelVersion == judgeModelVersion(rj) && c.RubricVersion == rj.RubricVersion
+	}
 	c, err := st.LatestCalibration(ctx, run.Project, judge, rj.Version)
 	switch {
 	case errors.Is(err, core.ErrNotFound):
+		c = nil
 	case err != nil:
 		return "", "", err
-	case c != nil && c.JudgeModelVersion == judgeModelVersion(rj) && c.RubricVersion == rj.RubricVersion:
+	}
+	if ran(c) {
 		return c.Status, c.Reason, nil
 	}
-	return core.JudgeUncalibrated, "", nil
+	if run.FinishedAt == nil {
+		return core.JudgeUncalibrated, "", nil
+	}
+	c, err = st.CalibrationFor(ctx, run.Project, judge, rj.Version, rj.RubricVersion, judgeModelVersion(rj))
+	switch {
+	case errors.Is(err, core.ErrNotFound):
+		return core.JudgeUncalibrated, "", nil
+	case err != nil:
+		return "", "", err
+	}
+	return c.Status, c.Reason, nil
 }
 
 // judgeModelVersion is the model version a judge's scores carry, as the judge scorer writes it: its

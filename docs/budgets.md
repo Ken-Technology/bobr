@@ -438,9 +438,11 @@ quota.caller.nightly-job  caller nightly-job  50         month   block     0    
 
 Each quota's budget matches its one caller or tenant and nothing else, with no `exclude` or `split_by`, in dollars. Its name is `quota.caller.<slug>` or `quota.tenant.<slug>`: the slug is the name in lowercase, with each run of other characters than `a-z` and `0-9` turned into one `-`, at most 48 characters. When the slug differs from the name, a dot and the first 8 hex characters of the name's SHA-256 follow, so `ops@acme.example` gets `quota.caller.ops-acme-example.<8 hex>` and two names never share a budget.
 
-- `--dry-run` shows what each caller or tenant has spent so far this window, and that share of the new quota, and writes nothing. The spend is the trusted calls the operator paid for, as the budget counts them.
+- `--dry-run` shows what each caller or tenant has spent so far this window, and that share of the new quota, and writes nothing. The spend is the trusted calls the operator paid for, as the budget counts them, with the calls a renamed key made under its old name when its quota moved with it.
+- A quota names a key by its current name: a key's former name is refused, naming the key it is now.
+- bobr's own work calls under two callers of its own, `evals` (online evals, drift checks, calibrations) and `catalog` (catalog probes). A quota on either caps that work, and no key may take either name.
 - Setting a quota again rewrites its limit, window, alert and action, and keeps the budget's `notify`, `note`, `timezone`, `fail` and `exempt`.
-- A quota is a plain budget: `bobr budget show`, alerts, explain and the budget pages all work on it. A budget edited out of a quota's shape, such as one given a `split_by` or a second caller, is a plain budget again and leaves `bobr quota list`.
+- A quota is a budget: `bobr budget show`, alerts, explain and the budget pages all work on it. A budget whose name starts with `quota.` keeps a quota's shape: a write that gives it a `split_by`, a second caller, a week window, a second alert point, or Block with a cheaper model is refused, and so is any other budget that takes such a name. A budget written under such a name before this rule, already out of that shape, may still be written as it is.
 - To remove a quota, delete its budget: `bobr delete budget quota.caller.ci-bot`. There is no quota delete.
 - Renaming a key moves its quota: `bobr key rename` deletes `quota.caller.ci-bot` and writes the same quota as `quota.caller.ci-runner`, which keeps counting the calls made as `ci-bot`.
 - Writing a quota needs the `admin` role, as every budget write does. The routes are `GET /admin/v1/quotas` and `PUT /admin/v1/quotas`, and the MCP tools `quota_list` and `quota_set`.

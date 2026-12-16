@@ -9,7 +9,7 @@ import type { FixtureRoute } from '../../fixtures/transport';
 import { renderWithApp } from '../../test/render';
 import type { BudgetSpec, BudgetStatus } from './budgets';
 import { budgetActions, editBudget, parseShares } from './BudgetsBulk';
-import { budgetFixtures } from './fixtures';
+import { budgetFixtures, budgetList, withDefaults } from './fixtures';
 
 const MODELS: FixtureRoute = {
   method: 'GET', path: '/admin/v1/objects/model',
@@ -17,14 +17,27 @@ const MODELS: FixtureRoute = {
 };
 
 // open renders the budgets list over a fresh fixture store, the change-set routes and a spy that keeps
-// each change-set request.
-function open() {
+// each change-set request. A route of first answers before the fixtures.
+function open(...first: FixtureRoute[]) {
   const seen: ApiRequest[] = [];
   const post = changeSetFixtures.find((r) => r.method === 'POST')!;
   const spy: FixtureRoute = { method: 'POST', path: '/admin/v1/change-sets', reply: (req, m) => { seen.push(req); return post.reply(req, m); } };
-  const app = renderWithApp({ hash: '#/budgets', routes: [spy, ...changeSetFixtures, MODELS, ...budgetFixtures()] });
+  const app = renderWithApp({ hash: '#/budgets', routes: [...first, spy, ...changeSetFixtures, MODELS, ...budgetFixtures()] });
   return { ...app, seen };
 }
+
+// WITH_QUOTA is the list with a quota's budget added, as the server lists one.
+const WITH_QUOTA: FixtureRoute = {
+  method: 'GET', path: '/admin/v1/budgets',
+  reply: () => {
+    const list = budgetList();
+    const quota: BudgetStatus = {
+      ...list[0], name: 'quota.caller.ci-bot', spec: withDefaults({ match: { caller: ['ci-bot'] }, limit: 50, hard: true }),
+      def_hash: 'h-quota', state: 'ok', spent: 12, limit: 50, used: 0.24, bucket_counts: { ok: 1 },
+    };
+    return { body: { budgets: [...list, quota] } };
+  },
+};
 
 const tick = async (user: ReturnType<typeof open>['user'], ...names: string[]) => {
   for (const n of names) await user.click(await screen.findByRole('checkbox', { name: `Select ${n}` }));
@@ -75,6 +88,28 @@ describe('budgets bulk', () => {
     expect(within(drawer).getByText('watch cannot run calls on a cheaper model. Not with Watch only: it never changes a call.')).toBeTruthy();
     await user.type(within(drawer).getByLabelText('Alert at'), '0, 50');
     expect(within(drawer).getByText('Enter whole percents from 1 to 100, such as 50, 80.')).toBeTruthy();
+  });
+
+  it('takes only a new limit for a quota, and says where to change the rest', async () => {
+    const { user } = open(WITH_QUOTA);
+    await tick(user, 'quota.caller.ci-bot', 'new-one');
+    await user.click(within(bar()).getByRole('button', { name: 'Edit' }));
+    const drawer = screen.getByRole('dialog', { name: 'Edit · 2 budgets' });
+    const review = () => within(drawer).getByRole('button', { name: 'Review changes' }) as HTMLButtonElement;
+    const why = 'A quota takes only a new limit here. Change its window, alert or action on Keys or Tenants.';
+    await user.selectOptions(within(drawer).getByLabelText('Starts over'), 'week');
+    expect(review().disabled).toBe(true);
+    expect(within(drawer).getByText(why)).toBeTruthy();
+    // What the quota already has is no change: a month quota stays a month quota.
+    await user.selectOptions(within(drawer).getByLabelText('Starts over'), 'month');
+    expect(within(drawer).queryByText(why)).toBeNull();
+    await user.selectOptions(within(drawer).getByLabelText('Starts over'), '');
+    await user.type(within(drawer).getByLabelText('Limit'), '80');
+    expect(review().disabled).toBe(false);
+    expect(within(drawer).queryByText(why)).toBeNull();
+    await user.selectOptions(within(drawer).getByLabelText('When it is spent'), 'observe');
+    expect(review().disabled).toBe(true);
+    expect(within(drawer).getByText(why)).toBeTruthy();
   });
 
   it('greys Rename for two budgets and for a quota', () => {

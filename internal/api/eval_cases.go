@@ -78,7 +78,7 @@ func (a *API) listRunCases(w http.ResponseWriter, r *http.Request) {
 		a.writeEvalError(w, err)
 		return
 	}
-	out := runCasePage(run, page, results, cases, itemPass, a.p.Clock.Now())
+	out := runCasePage(run, page, results, cases, itemPass, measure, a.p.Clock.Now())
 	out.Measure = measure
 	writeJSON(w, http.StatusOK, out)
 }
@@ -119,7 +119,7 @@ func (a *API) runCaseInputs(ctx context.Context, run *core.EvalRun, ids []string
 // runCasePage builds the answer: each case of the page with its question, its expected answer and each side's
 // answer, in the run's candidate order.
 func runCasePage(run *core.EvalRun, page core.RunCaseStatePage, results []core.EvalResult, cases map[string]core.Case,
-	itemPass float64, now time.Time) core.RunCasePage {
+	itemPass float64, measure string, now time.Time) core.RunCasePage {
 	first := make(map[[2]string]*core.EvalResult, len(results)) // by case id and candidate
 	for i := range results {
 		first[[2]string{results[i].CaseID, results[i].Candidate}] = &results[i]
@@ -132,7 +132,7 @@ func runCasePage(run *core.EvalRun, page core.RunCaseStatePage, results []core.E
 		}
 		for _, cand := range run.Candidates {
 			if i := slices.IndexFunc(st.Sides, func(s core.RunCaseSide) bool { return s.Candidate == cand.Raw }); i >= 0 {
-				row.Answers = append(row.Answers, caseAnswer(st.Sides[i], first[[2]string{st.CaseID, cand.Raw}], itemPass, now))
+				row.Answers = append(row.Answers, caseAnswer(st.Sides[i], first[[2]string{st.CaseID, cand.Raw}], itemPass, measure, now))
 			}
 		}
 		out.Cases = append(out.Cases, row)
@@ -141,9 +141,10 @@ func runCasePage(run *core.EvalRun, page core.RunCaseStatePage, results []core.E
 }
 
 // caseAnswer is one side's answer to a case: its score and pass from all its repeats, the rest from repeat 0
-// (res, nil when the store has none). Past its expiry, the output and the judges' reasons are left out, as explain
-// leaves them out.
-func caseAnswer(side core.RunCaseSide, res *core.EvalResult, itemPass float64, now time.Time) core.CaseAnswer {
+// (res, nil when the store has none). failed lists the counted checks scored below item_pass, grader_errors those
+// that could not grade; while the code score counts (measure), a judge's checks are in neither. Past its expiry, the
+// output and the judges' reasons are left out, as explain leaves them out.
+func caseAnswer(side core.RunCaseSide, res *core.EvalResult, itemPass float64, measure string, now time.Time) core.CaseAnswer {
 	a := core.CaseAnswer{Candidate: side.Candidate, Status: side.Status, Score: side.Score}
 	if side.Errored {
 		a.Status = core.ResultError
@@ -168,9 +169,18 @@ func caseAnswer(side core.RunCaseSide, res *core.EvalResult, itemPass float64, n
 		if sc.Criterion != "" {
 			name += "/" + sc.Criterion
 		}
-		below := sc.State == core.StateScored && sc.Value != nil && *sc.Value < itemPass
-		if (below || sc.State == core.StateGraderError) && !slices.Contains(a.Failed, name) {
-			a.Failed = append(a.Failed, name)
+		switch {
+		case measure == core.MeasureCodeScore && sc.Source == core.ScoreSourceJudge:
+			// While the code score counts, a judge's check is shown, not counted: it neither fails the answer nor
+			// leaves it ungraded. Its reason is still listed below.
+		case sc.State == core.StateGraderError:
+			if !slices.Contains(a.GraderErrors, name) {
+				a.GraderErrors = append(a.GraderErrors, name)
+			}
+		case sc.State == core.StateScored && sc.Value != nil && *sc.Value < itemPass:
+			if !slices.Contains(a.Failed, name) {
+				a.Failed = append(a.Failed, name)
+			}
 		}
 		if sc.Source == core.ScoreSourceJudge && sc.Reason != "" && !expired {
 			a.Reasons = append(a.Reasons, core.JudgeReason{Judge: sc.Judge, Criterion: sc.Criterion, Choice: sc.Choice, Reason: sc.Reason})
