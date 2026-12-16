@@ -491,6 +491,30 @@ func TestNotificationText(t *testing.T) {
 	}
 }
 
+// TestNotificationLink pins where each notice opens in the app: a vendor billing notice opens its vendor's
+// page, its name one escaped path segment, and every budget alert keeps opening its budget.
+func TestNotificationLink(t *testing.T) {
+	window := time.Date(2026, 3, 11, 0, 0, 0, 0, time.UTC)
+	for _, c := range []struct {
+		a    core.BudgetAlert
+		link string
+	}{
+		{core.BudgetAlert{Kind: core.BudgetAlertVendorBilling, Vendor: "fake-c", KeyID: "tk_1", WindowStart: window}, "#/vendors/fake-c"},
+		{core.BudgetAlert{Kind: core.BudgetAlertVendorBilling, Vendor: "fake c/eu", WindowStart: window}, "#/vendors/fake%20c%2Feu"},
+		{core.BudgetAlert{Budget: "support-tenants", Kind: core.BudgetAlertThreshold, Fraction: 0.8, WindowStart: window}, "#/budget/support-tenants"},
+		{core.BudgetAlert{Budget: "b", Kind: core.BudgetAlertExhausted, WindowStart: window}, "#/budget/b"},
+		{core.BudgetAlert{Budget: "b", Kind: core.BudgetAlertOver, WindowStart: window}, "#/budget/b"},
+		{core.BudgetAlert{Budget: "b", Kind: core.BudgetAlertBlocked, WindowStart: window}, "#/budget/b"},
+		{core.BudgetAlert{Budget: "b", Kind: core.BudgetAlertSwitched, Model: "small-1", WindowStart: window}, "#/budget/b"},
+		{core.BudgetAlert{Budget: "b", Kind: core.BudgetAlertForecast, WindowStart: window}, "#/budget/b"},
+		{core.BudgetAlert{Budget: "b", Kind: core.BudgetAlertUnbucketed, WindowStart: window}, "#/budget/b"},
+	} {
+		if got := notification(c.a, core.BudgetSpec{}).Link; got != c.link {
+			t.Errorf("%s %s%s: link %q, want %q", c.a.Kind, c.a.Budget, c.a.Vendor, got, c.link)
+		}
+	}
+}
+
 func TestQueueBound(t *testing.T) {
 	q := NewAlerter().(*queue)
 	for i := range maxQueued + 1 {
