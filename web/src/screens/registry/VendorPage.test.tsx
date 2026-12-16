@@ -271,7 +271,35 @@ describe('vendor page', () => {
     expect(within(header()).getByRole('button', { name: 'Edit vendor fake-a' })).toBeTruthy();
     expect(within(header()).queryByRole('button', { name: 'Mapping of vendor fake-a' })).toBeNull();
     await user.click(within(header()).getByRole('button', { name: 'Edit privacy of vendor fake-a' }));
-    expect(screen.getByText('Privacy of fake-a', { selector: '.ph-t' })).toBeTruthy();
+    // Privacy opens the vendor form on its Privacy section.
+    const drawer = await screen.findByRole('dialog', { name: 'vendor fake-a' });
+    const zdr = await within(drawer).findByLabelText('Zero data retention');
+    await waitFor(() => expect(document.activeElement).toBe(zdr));
+    expect(within(drawer).queryByLabelText('Spec')).toBeNull();
+  });
+
+  it('goes to the vendor list once the vendor is deleted from its page', async () => {
+    const deletes: string[] = [];
+    // Its own DELETE, ahead of the registry fixtures, so no other test loses fake-c.
+    const del: FixtureRoute = {
+      method: 'DELETE', path: /^\/admin\/v1\/objects\/vendor\/([^/]+)$/,
+      reply: (req, m) => {
+        deletes.push(`${req.path}?expected_version=${req.query.get('expected_version')}`);
+        return { body: { change: { id: 100, kind: 'vendor', name: m![1], version: 2, before: {}, after: null } } };
+      },
+    };
+    const { user } = await renderSettled({ routes: [del, ...all], hash: '#/vendors/fake-c' });
+    await user.click(within(header()).getByRole('button', { name: 'Edit vendor fake-c' }));
+    const drawer = await screen.findByRole('dialog', { name: 'vendor fake-c' });
+    await within(drawer).findByLabelText('Adapter');
+    await user.click(within(drawer).getByRole('button', { name: 'More' }));
+    await user.click(await screen.findByRole('menuitem', { name: /Delete vendor/ }));
+    const confirm = await screen.findByRole('dialog', { name: 'Delete vendor fake-c?' });
+    await user.click(within(confirm).getByRole('button', { name: 'Delete vendor' }));
+    await waitFor(() => expect(window.location.hash).toBe('#/vendors'));
+    expect(deletes).toHaveLength(1);
+    expect(deletes[0]).toMatch(/^\/admin\/v1\/objects\/vendor\/fake-c\?expected_version=\d+$/);
+    expect(screen.queryByRole('dialog', { name: 'vendor fake-c' })).toBeNull();
   });
 
   it('shows Mapping for a mapped vendor', async () => {
