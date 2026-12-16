@@ -245,8 +245,9 @@ func (pl *Planner) planStep(ctx context.Context, n core.Notifier, snap *core.Sna
 		return err
 	}
 	var cur *core.CachePlanRecord
-	if len(hist) > 0 && hist[0].Active {
-		cur = &hist[0]
+	at := planInForce(hist)
+	if at >= 0 {
+		cur = &hist[at]
 	}
 
 	// Plans off, or a sensitive operation: bobr adds no markers of its own to its calls, so no plan could act.
@@ -263,7 +264,7 @@ func (pl *Planner) planStep(ctx context.Context, n core.Notifier, snap *core.Sna
 	}
 
 	if cur != nil && !now.Before(cur.CreatedAt.Add(planRevertAfter)) {
-		if reverted, err := pl.planRevert(ctx, n, project, operation, variant, hist, now); err != nil || reverted {
+		if reverted, err := pl.planRevert(ctx, n, project, operation, variant, hist[at:], now); err != nil || reverted {
 			return err
 		}
 	}
@@ -320,18 +321,19 @@ func (pl *Planner) planStep(ctx context.Context, n core.Notifier, snap *core.Sna
 // whatever model it names, so the plan ends with reason no_model and one warning. A variant with no plan in force
 // changes nothing and logs nothing here.
 func (pl *Planner) planEndNoModel(ctx context.Context, project, operation, variant string, now time.Time) error {
-	hist, err := pl.store.CachePlanHistory(ctx, project, operation, variant, 1)
+	hist, err := pl.store.CachePlanHistory(ctx, project, operation, variant, planHistoryRows)
 	if err != nil {
 		return err
 	}
-	if len(hist) == 0 || !hist[0].Active {
+	at := planInForce(hist)
+	if at < 0 {
 		return nil
 	}
 	if err := pl.store.EndCachePlan(ctx, project, operation, variant, "no_model", now); err != nil {
 		return err
 	}
 	pl.log.Warn("cache plan ended, its operation sets no model", "project", project, "operation", operation,
-		"variant", variant, "plan", hist[0].ID, "reason", "no_model")
+		"variant", variant, "plan", hist[at].ID, "reason", "no_model")
 	return nil
 }
 
@@ -425,6 +427,14 @@ func (pl *Planner) planAchieved(ctx context.Context, project, operation, variant
 		return 0, calls, nil
 	}
 	return float64(read) / float64(prompt), calls, nil
+}
+
+// planInForce is the index in a variant's history (newest first) of its plan in force, the one active row, or -1
+// with none. It is the newest row but after an operation's rename back over a plan a planner on an old snapshot put
+// in force under the name: the rename ends that newer plan as replaced and keeps the operation's own
+// (store.renameSideEnds).
+func planInForce(hist []core.CachePlanRecord) int {
+	return slices.IndexFunc(hist, func(r core.CachePlanRecord) bool { return r.Active })
 }
 
 // planQuietSince reports whether a plan of the history was reverted within the last 7 days.
