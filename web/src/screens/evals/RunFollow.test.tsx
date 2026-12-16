@@ -7,6 +7,7 @@ import type { FixtureRoute } from '../../fixtures/transport';
 import { renderWithApp } from '../../test/render';
 import type { EvalRunDetail } from './evals';
 import { calibrationRoute, fixtures } from './fixtures';
+import { casePage } from './fixtures.cases';
 import { RUN_POLL } from './useWhileRunning';
 
 const PATH = '/admin/v1/eval/runs/run-q3';
@@ -96,5 +97,27 @@ describe('a running run', () => {
     });
     expect(await screen.findByRole('button', { name: 'Try again' })).toBeTruthy();
     expect(screen.queryByRole('region', { name: 'What was tested' })).toBeNull();
+  });
+
+  it('leaves Show more ready when a read of the cases while it follows the run fails', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const run = ending(99);
+    let reads = 0;
+    const cases: FixtureRoute = {
+      method: 'GET', path: `${PATH}/cases`,
+      reply: (req) => {
+        reads++;
+        if (req.query.get('cursor')) return new Promise(() => {}); // Show more: still on its way when the run is read again
+        if (reads > 1) return { status: 503, body: { error: { code: 'unavailable', message: 'the server is restarting' } } };
+        return { body: casePage('run-q3', { limit: 2 }) };
+      },
+    };
+    const { user } = renderWithApp({ hash: '#/evals/runs/run-q3', routes: [run.route, cases, ...fixtures, calibrationRoute] });
+    const more = await screen.findByRole('button', { name: /^Show \d+ more$/ });
+    await user.click(more);
+    expect(more.getAttribute('aria-disabled')).toBe('true');
+    await act(() => vi.advanceTimersByTimeAsync(RUN_POLL));
+    expect(reads).toBe(3);
+    expect(screen.getByRole('button', { name: /^Show \d+ more$/ }).getAttribute('aria-disabled')).toBeNull();
   });
 });

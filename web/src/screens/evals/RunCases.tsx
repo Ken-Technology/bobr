@@ -58,12 +58,15 @@ function useCasePages(runId: string, show: Show) {
       if (state.next) void load(state.next, state.cases);
     },
     retry: () => void load(undefined, []),
-    // refresh reads the first page again and keeps what shows until it answers: a running run's new results.
+    // refresh reads the first page again and keeps what shows until it answers: a running run's new results. One
+    // that fails keeps what shows, and ends a Show more it replaced, so its button is ready again.
     refresh: () => {
       const mine = ++seq.current;
       void api.get<RunCasePage>(`/admin/v1/eval/runs/${encodeURIComponent(runId)}/cases`, { show, limit: PAGE }).then((page) => {
         if (mine === seq.current) setState({ counts: page.counts, measure: page.measure, cases: page.cases, next: page.next_cursor || undefined, loading: false });
-      }, () => {});
+      }, () => {
+        if (mine === seq.current) setState((s) => ({ ...s, loading: false }));
+      });
     },
   };
 }
