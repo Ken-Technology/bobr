@@ -18,4 +18,11 @@ describe('Start run in the demo', () => {
     expect((await api.get<EvalRunDetail>(`/admin/v1/eval/runs/${a.id}`)).tested?.checks.map((c) => c.name)).toEqual(['format']);
     expect((await api.get<{ runs: { id: string }[] }>('/admin/v1/eval/runs')).runs[0].id).toBe(b.id);
   });
+
+  it('counts no case yet on a run it just started, as the server counts the cases with a result', async () => {
+    const preview = await api.send<{ tested: { cases: number } }>('POST', '/admin/v1/eval/runs', { suite: 'support-smoke', candidates: ['variant:default'] }, { dryRun: true });
+    const run = await api.send<EvalRunDetail>('POST', '/admin/v1/eval/runs', { suite: 'support-smoke', candidates: ['variant:default'] });
+    expect(preview.tested.cases).toBeGreaterThan(0);
+    expect((await api.get<EvalRunDetail>(`/admin/v1/eval/runs/${run.id}`)).tested?.cases).toBe(0);
+  });
 });

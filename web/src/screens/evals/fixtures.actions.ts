@@ -123,7 +123,8 @@ export const actionFixtures: FixtureRoute[] = [
       const { run, tested } = res.body as EvalRunPreview;
       const id = `run-new-${++started}`;
       runs[id] = { ...run, id, specs: { ...run.specs, suite: spec }, created_at: new Date().toISOString() };
-      runTested[id] = tested;
+      // The server counts the cases with a result (internal/api/eval_tested.go): none yet on a run just started.
+      runTested[id] = { ...tested, cases: 0 };
       RUN_ORDER.unshift(id);
       return { status: 201, body: runs[id] };
     },
