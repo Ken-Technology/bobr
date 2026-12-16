@@ -575,3 +575,22 @@ func TestRestoreRefusesBobrsDismissal(t *testing.T) {
 		t.Fatalf("restore the person's dismissal: %+v %v", got, err)
 	}
 }
+
+// TestRestoreDerivedWithNoResolver: only a stored kind with no resolver counts as bobr's dismissal. A derived item's
+// dismissed row restores whatever its resolver, so the refusal never reaches it.
+func TestRestoreDerivedWithNoResolver(t *testing.T) {
+	st := testdb.Store(t)
+	ctx := context.Background()
+	clk := &testClock{now: time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)}
+	s := New(Deps{Store: st, Clock: clk})
+	s.Register(core.InboxAlert, func(_ context.Context, _ string, now time.Time) ([]core.InboxItem, error) {
+		return []core.InboxItem{{ID: "alert:slow:all:1", Title: "Alert slow is firing.", Subject: core.InboxRef{Kind: "alert", Name: "slow"},
+			Actions: []string{core.InboxActOpen, core.InboxActDismiss}, CreatedAt: now.Add(-time.Hour)}}, nil
+	})
+	if got, err := s.Dismiss(ctx, "demo", []string{"alert:slow:all:1"}, false, ""); err != nil || got[0].ResolvedBy != "" {
+		t.Fatalf("dismiss with no resolver: %+v %v", got, err)
+	}
+	if got, err := s.Dismiss(ctx, "demo", []string{"alert:slow:all:1"}, true, "ana@example.com"); err != nil || got[0].State != core.InboxOpen {
+		t.Fatalf("restore: %+v %v", got, err)
+	}
+}
