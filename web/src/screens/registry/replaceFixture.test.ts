@@ -109,7 +109,10 @@ describe('POST /admin/v1/models/replace (demo fixture)', () => {
     await api.send('PUT', '/admin/v1/objects/operation/search.rerank',
       { spec: { group: 'search', type: 'rerank', settings: { model: 'small-2', vendors: ['fake-b'] } }, expected_version: op.version }, { reason: 'pin a vendor' });
     const dry = await replace({ from: ['small-2'], to: 'embed-1' }, { dryRun: true });
+    // The demo's judges helpful and helpful-pair grade on small-2 too: a replace lists them, as where used does.
     expect(dry.refs.map((r) => [r.id, r.action, r.problem])).toEqual([
+      ['judge/helpful#/model', 'swap', undefined],
+      ['judge/helpful-pair#/model', 'swap', undefined],
       ['operation/search.rerank#/settings/model', 'swap', 'embed-1 is routed to none of the vendors this setting orders: fake-b'],
       ['operation/support.classify#/variants/1/settings/model', 'swap', undefined],
       ['operation/support.reply#/settings/picks/models/0/model', 'add', undefined],
@@ -175,5 +178,13 @@ describe('POST /admin/v1/models/replace (demo fixture)', () => {
     expect(done.changes.find((c) => c.kind === 'family' && c.name === 'swift')?.after).toMatchObject({ current: 'small-2' });
     expect(new Set(done.changes.map((c) => c.change_set))).toEqual(new Set([done.change_set!.id]));
     expect(setKindObject('family', 'swift')?.spec).toMatchObject({ current: 'small-2' });
+  });
+
+  it("moves a judge through the judges' own store", async () => {
+    const before = setKindObject('judge', 'tone')!;
+    expect(before.spec).toMatchObject({ model: 'mid-1' });
+    const res = await replace({ from: ['mid-1'], to: 'large-1', refs: ['judge/tone#/model'] }, { reason: 'grade on large-1' });
+    expect(res.changes.map((c) => `${c.kind} ${c.name}`)).toEqual(['judge tone']);
+    expect(setKindObject('judge', 'tone')).toMatchObject({ version: before.version + 1, spec: { model: 'large-1' } });
   });
 });
