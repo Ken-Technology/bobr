@@ -11,6 +11,7 @@ import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { href } from '../../shell/route';
 import { Button, Card, CardHeader, EmptyState, ErrorState, Field, Panel, Pill, Segmented } from '../../ui/kit';
+import { NoteField } from '../../ui/NoteField';
 import { headerProblem, NAME } from '../registry/registry';
 
 type SkillList = components['schemas']['SkillList'];
@@ -211,13 +212,12 @@ function KeyCard({ onCreated }: { onCreated(): void }) {
     if (!NAME.test(n)) {
       found.name = 'Use 1 to 128 lowercase letters, digits, dots, dashes or underscores, starting with a letter or digit.';
     }
-    if (!why) found.reason = 'Say why you create this key.';
-    else found.reason = headerProblem(why);
+    if (why) found.reason = headerProblem(why);
     setProblems(found);
     if (found.name || found.reason) return;
     setBusy(true);
     try {
-      const made = await api.send<CreateKeyResponse>('POST', '/admin/v1/keys', { name: n, role: 'change' }, { reason: why });
+      const made = await api.send<CreateKeyResponse>('POST', '/admin/v1/keys', { name: n, role: 'change' }, { reason: why || undefined });
       // The table lists the key even when the panel closed while it was made.
       onCreated();
       if (!live.current) return;
@@ -253,9 +253,7 @@ function KeyCard({ onCreated }: { onCreated(): void }) {
           <Field label="Name" error={problems.name} hint="Like ci-agent or release-bot.">
             <input className="input mono" value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" spellCheck={false} />
           </Field>
-          <Field label="Reason" error={problems.reason}>
-            <input className="input" value={reason} onChange={(e) => setReason(e.target.value)} autoComplete="off" />
-          </Field>
+          <NoteField value={reason} onChange={setReason} error={problems.reason} />
           {problems.form && <p className="ag-err" role="alert">{problems.form}</p>}
           <div className="ag-acts">
             <Button type="submit" variant="primary" disabled={busy}>{busy ? 'Creating...' : 'Create key'}</Button>

@@ -13,7 +13,7 @@ import { CATALOG_TABS, catalogFamilyHref, familyPath, familySpec } from './famil
 import { FollowPanel, FollowSwitch } from './Forms';
 import type { ApiObject, FamilyStatus, Follow } from './types';
 
-const CREATE = `bobr set family <name> --spec '{"catalog_family": "<lab>/<line>", "current": "<model>", "follow": "latest"}' --reason "..."`;
+const CREATE = `bobr set family <name> --spec '{"catalog_family": "<lab>/<line>", "current": "<model>", "follow": "latest"}' --note "..."`;
 
 // Next is what comes next for a family: why a newer member waits, else its newest served member.
 function Next({ name }: { name: string }) {
