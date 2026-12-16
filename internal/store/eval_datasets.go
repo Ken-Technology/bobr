@@ -66,10 +66,8 @@ func checkDataset(d core.Dataset) error {
 	if !core.ValidName(d.Name) {
 		return invalidName("dataset", d.Name)
 	}
-	if !utf8.ValidString(d.Description) || strings.ContainsFunc(d.Description, func(r rune) bool {
-		return unicode.IsControl(r) && r != '\n' && r != '\t'
-	}) {
-		return core.Errorf(core.ErrInvalid, "description must be text with no control characters but newline and tab")
+	if err := checkDescription(d.Description); err != nil {
+		return err
 	}
 	subject := cmp.Or(d.Subject, core.SubjectCall)
 	if !slices.Contains(core.EvalSubjects, subject) {
@@ -92,6 +90,16 @@ func checkDataset(d core.Dataset) error {
 		}
 	default:
 		return core.Errorf(core.ErrInvalid, "dataset kind must be cases or labels")
+	}
+	return nil
+}
+
+// checkDescription refuses a description that is not text, or that holds a control character but newline and tab.
+func checkDescription(s string) error {
+	if !utf8.ValidString(s) || strings.ContainsFunc(s, func(r rune) bool {
+		return unicode.IsControl(r) && r != '\n' && r != '\t'
+	}) {
+		return core.Errorf(core.ErrInvalid, "description must be text with no control characters but newline and tab")
 	}
 	return nil
 }
@@ -215,26 +223,8 @@ func (s *PG) DeleteDataset(ctx context.Context, project, name string, a core.Aud
 	}
 	var ch *core.Change
 	err := s.writeTx(ctx, []string{project}, func(tx pgx.Tx) error {
-		before, err := snapshotDataset(ctx, tx, project, name)
-		if err != nil {
-			return err
-		}
-		if before == nil {
-			return datasetNotFound(name)
-		}
-		now, err := txNow(ctx, tx)
-		if err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `UPDATE eval_cases SET valid_to = $3
-			WHERE project = $1 AND dataset = $2 AND valid_to IS NULL`, project, name, now); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `UPDATE eval_datasets SET deleted = true WHERE project = $1 AND name = $2`, project, name); err != nil {
-			return err
-		}
-		ch, err = evalChange(ctx, tx, project, core.KindDataset, name, before, nil, a)
-		if err != nil {
+		var err error
+		if ch, err = deleteDatasetTx(ctx, tx, project, name, a); err != nil {
 			return err
 		}
 		if dryRun {
@@ -247,6 +237,30 @@ func (s *PG) DeleteDataset(ctx context.Context, project, name string, a core.Aud
 		return nil, err
 	}
 	return ch, nil
+}
+
+// deleteDatasetTx closes every live case of the dataset and marks it deleted, in tx, and answers its change: the
+// write DeleteDataset and DeleteDatasets share.
+func deleteDatasetTx(ctx context.Context, tx pgx.Tx, project, name string, a core.Audit) (*core.Change, error) {
+	before, err := snapshotDataset(ctx, tx, project, name)
+	if err != nil {
+		return nil, err
+	}
+	if before == nil {
+		return nil, datasetNotFound(name)
+	}
+	now, err := txNow(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE eval_cases SET valid_to = $3
+		WHERE project = $1 AND dataset = $2 AND valid_to IS NULL`, project, name, now); err != nil {
+		return nil, err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE eval_datasets SET deleted = true WHERE project = $1 AND name = $2`, project, name); err != nil {
+		return nil, err
+	}
+	return evalChange(ctx, tx, project, core.KindDataset, name, before, nil, a)
 }
 
 // preparedCase is one case of a PutCases batch as it is fingerprinted and stored.
