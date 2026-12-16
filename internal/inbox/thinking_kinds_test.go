@@ -136,6 +136,42 @@ func tlProject(t *testing.T) *store.PG {
 	return st
 }
 
+// An item about a level the setting only takes from above it says where the level comes from; a setting's own level
+// is one it asks for.
+func TestThinkingLevelSaysAnInheritedLevel(t *testing.T) {
+	st := tlProject(t)
+	ctx := context.Background()
+	tlPut(t, st, core.KindModel, "small-1", `{"types":["chat"],"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"small-1"}]}]}`)
+	tlPut(t, st, core.KindSettings, "project", `{"defaults":{"thinking":"low"}}`)
+	tlPut(t, st, core.KindGroup, "support", `{"settings":{"model":"small-1"}}`)
+	tlPut(t, st, core.KindGroup, "agents", `{}`)
+	tlPut(t, st, core.KindOperation, "support.classify", `{"group":"support","type":"chat"}`)
+	tlPut(t, st, core.KindOperation, "agents.plan", `{"group":"agents","type":"chat","settings":{"thinking":"high"}}`)
+	tlPut(t, st, core.KindOverride, "pin-t1", `{"tenant":"t-1","operation":"agents.plan","settings":{"model":"small-1"}}`)
+
+	items, err := thinkingLevelCollector(Deps{Store: st})(ctx, "demo", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	byID := map[string]core.InboxItem{}
+	for _, it := range items {
+		byID[it.ID] = it
+	}
+	for id, want := range map[string]string{
+		"thinking_level:support.classify:small-1:low": "support.classify takes thinking level low from the project defaults, which small-1 does not take. " +
+			"Calls are sent no thinking level instead.",
+		"thinking_level:override/pin-t1:small-1:high": "The override pin-t1 takes thinking level high from operation agents.plan, " +
+			"which small-1 does not take. Calls are sent no thinking level instead.",
+	} {
+		if got := byID[id].Title; got != want {
+			t.Errorf("%s: title %q, want %q", id, got, want)
+		}
+	}
+	if len(items) != 2 {
+		t.Fatalf("items %+v, want two", items)
+	}
+}
+
 // The variants of one operation fold into one item, and the item still tells all of them: each level their calls
 // are sent, and the family one of them names.
 func TestThinkingLevelFoldTellsEveryVariant(t *testing.T) {

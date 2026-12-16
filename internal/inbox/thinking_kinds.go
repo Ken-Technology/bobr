@@ -14,8 +14,9 @@ import (
 	"github.com/Ken-Technology/bobr/internal/thinking"
 )
 
-// The thinking_level kind: a stored setting that asks for a thinking level its model does not take. The list is
-// thinking.Mismatches, the read behind GET /admin/v1/thinking/mismatches; this file only turns its rows into items.
+// The thinking_level kind: a stored setting that asks for, or takes from above, a thinking level its model does not
+// take. The list is thinking.Mismatches, the read behind GET /admin/v1/thinking/mismatches; this file only turns its
+// rows into items.
 
 func init() {
 	addCollector(core.InboxThinkingLevel, thinkingLevelCollector)
@@ -54,7 +55,13 @@ func thinkingLevelCollector(d Deps) Collector {
 			i, ok := at[id]
 			if !ok {
 				i, at[id] = len(out), len(out)
-				asks[id] = fmt.Sprintf("%s asks for thinking level %s, which %s does not take.", who, m.Level, m.Resolved)
+				// A level the setting takes from above it says where it comes from, as thinking.Mismatch words it. A
+				// variant taking its operation's level is the operation asking: that level is the operation's own.
+				if !m.OwnLevel && m.LevelFrom != "" {
+					asks[id] = fmt.Sprintf("%s takes thinking level %s from %s, which %s does not take.", who, m.Level, m.LevelFrom, m.Resolved)
+				} else {
+					asks[id] = fmt.Sprintf("%s asks for thinking level %s, which %s does not take.", who, m.Level, m.Resolved)
+				}
 				subject := core.InboxRef{Kind: string(m.Kind), Name: m.Name}
 				out = append(out, core.InboxItem{ID: id, Kind: core.InboxThinkingLevel, Subject: subject,
 					Touches: []core.InboxRef{subject, {Kind: string(core.KindModel), Name: m.Resolved}},
