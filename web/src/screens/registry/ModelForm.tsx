@@ -211,7 +211,7 @@ export function CapabilitiesFields({ value, onChange, stored, at, errorFor, disa
 
   return (
     <>
-      <Field label="Thinking levels it accepts" hint="The levels it accepts. None means it has no thinking control." data-field={`${at}.thinking_levels`}
+      <Field label="Thinking levels it accepts" hint="The levels it accepts. Leave it empty when the model has no thinking control." data-field={`${at}.thinking_levels`}
         error={errorFor(`${at}.thinking_levels`)}>
         <MultiSelect value={levels} options={LEVELS} placeholder="No thinking control" disabled={disabled} onChange={pickLevels} />
       </Field>

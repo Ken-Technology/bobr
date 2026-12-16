@@ -4,7 +4,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
-import type { ApiRequest } from '../../api/client';
+import { api, type ApiRequest, ApiError } from '../../api/client';
 import { thinkingFixtures } from '../../fixtures/thinking';
 import type { FixtureReply, FixtureRoute } from '../../fixtures/transport';
 import { describeChange } from '../../lib/describeChange';
@@ -240,6 +240,21 @@ describe('operation form', () => {
     await user.click(within(drawer).getByRole('button', { name: 'Clear Thinking' }));
     expect(await review(user, drawer)).toEqual(said('operation', tag, { ...tag, settings: { model: 'small-1' } }));
     expect(bodyOf(puts(calls)[0]).spec.settings).toEqual({ model: 'small-1' });
+  });
+
+  it('saves another change to an operation whose stored level its model lacks, and keeps the level', async () => {
+    // The server knows a mismatch already stored, so it never holds an unrelated write: nor does the form.
+    const store = objects();
+    const tag = { group: 'support', type: 'chat', settings: { model: 'small-1', thinking: 'low' } };
+    store.operation.push(obj('operation', 'support.tag', tag));
+    const { user, calls } = renderWithApp({ routes: serve(store), hash: '#/operations/support.tag' });
+    const drawer = await openEdit(user, 'support.tag');
+    const thinking = drawer.querySelector('[data-field="settings.thinking"]') as HTMLElement;
+    await waitFor(() => expect(thinking.querySelector('.sf-src')!.textContent).toBe('Set here: Low, but this model ignores it'));
+    await setNumber(user, within(drawer).getByLabelText('Max tokens'), '2048');
+    await review(user, drawer);
+    expect(within(thinking).queryByText(/to save/)).toBeNull();
+    expect(bodyOf(puts(calls)[0]).spec.settings).toEqual({ model: 'small-1', thinking: 'low', max_tokens: 2048 });
   });
 
   it('adds a variant to an empty table as default and a new row at weight 1 each, half the calls each, and writes both', async () => {
@@ -612,6 +627,54 @@ describe('operation page in words', () => {
     expect(card.querySelector('.ladder')).toBeNull();
   });
 
+  it('says on the Thinking card that an inherited level on a model with no thinking control is not sent', async () => {
+    // agents.plan sets no level of its own: the project defaults' low reaches it.
+    const store = objects();
+    store.model.push(obj('model', 'mid-1', { types: ['chat'], route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'a-mid' }] }] }));
+    store.operation.push(obj('operation', 'agents.plan', { group: 'support', type: 'chat', settings: { model: 'mid-1' } }));
+    await renderSettled({ routes: [levelsRoute(), ...serve(store)], hash: '#/operations/agents.plan' });
+    const card = (await screen.findByText('Thinking', { selector: 'h2' })).closest('.card') as HTMLElement;
+    await within(card).findByText('This model has no thinking control. The level it inherits is not sent.');
+  });
+
+  it('says on the Thinking card that the level its only variant sets is set here, not inherited', async () => {
+    // One variant: every call runs it, so the card reads its settings, and its level is the operation's own.
+    const store = objects();
+    store.model.push(obj('model', 'mid-1', { types: ['chat'], route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'a-mid' }] }] }));
+    store.operation.push(obj('operation', 'agents.plan', {
+      group: 'support', type: 'chat', settings: { model: 'mid-1' }, variants: [{ name: 'only', weight: 1, settings: { thinking: 'low' } }],
+    }));
+    await renderSettled({ routes: [levelsRoute(), ...serve(store)], hash: '#/operations/agents.plan' });
+    const card = (await screen.findByText('Thinking', { selector: 'h2' })).closest('.card') as HTMLElement;
+    await within(card).findByText('This model has no thinking control. The level set here is not sent.');
+  });
+
+  it("draws the Thinking card in the operation's vendor order: the first vendor's words, and only the vendors it calls", async () => {
+    // fake-b first: its word for max is Max, where fake-a's is Xhigh.
+    const store = objects();
+    store.model[0] = obj('model', 'large-1', {
+      types: ['chat'], capabilities: { thinking_levels: ['low', 'medium', 'high', 'max'] },
+      route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'a-large' }, { vendor: 'fake-b', vendor_model: 'b-large' }] }],
+    });
+    store.operation.push(obj('operation', 'agents.plan', {
+      group: 'support', type: 'chat', settings: { model: 'large-1', vendors: ['fake-b', 'fake-a'], thinking: 'max' },
+    }));
+    await renderSettled({ routes: [levelsRoute(), ...serve(store)], hash: '#/operations/agents.plan' });
+    const card = (await screen.findByText('Thinking', { selector: 'h2' })).closest('.card') as HTMLElement;
+    await waitFor(() => expect(steps(card)).toEqual(['Low', 'Medium', 'High', 'Max']));
+    expect(card.querySelector('.rg-level')?.textContent).toBe('Max');
+    expect(within(card).getByText('fake-b gets Max, fake-a gets Xhigh')).toBeTruthy();
+  });
+
+  it("names on the demo's agents.plan Thinking card only the vendors its order calls", async () => {
+    // agents.plan sets fake-c, then fake-a: fake-c words medium and high both High, and both are sent High.
+    await renderSettled({ routes: [...fixtures, ...thinkingFixtures()], hash: '#/operations/agents.plan' });
+    const card = (await screen.findByText('Thinking', { selector: 'h2' })).closest('.card') as HTMLElement;
+    await waitFor(() => expect(steps(card)).toEqual(['Low', 'High (medium)', 'High (high)']));
+    expect(within(card).getByText('Sent as High')).toBeTruthy();
+    expect(card.textContent).not.toContain('fake-b');
+  });
+
   it("keeps bobr's six levels on the Thinking card while the levels cannot be read", async () => {
     const { card, asked } = await thinkingCard('large-1', 'high', levelsRoute(500));
     // The levels were asked for and refused before the card is read.
@@ -734,5 +797,78 @@ describe('operation page in words', () => {
     expect(within(drawer).queryByLabelText('Spec')).toBeNull();
     expect((within(drawer).getByRole('combobox', { name: 'Thinking' }) as HTMLSelectElement).value).toBe('low');
     expect(screen.queryByRole('dialog', { name: 'operation support.reply' })).toBeNull();
+  });
+});
+
+describe('operation form: a thinking level the server would refuse', () => {
+  const SMALL2 = obj('model', 'small-2', {
+    types: ['chat'], capabilities: { thinking_levels: ['none', 'low'] }, route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'a-small-2' }] }],
+  });
+  const pickModel = async (user: UserEvent, drawer: HTMLElement, model: string) => {
+    await user.click(within(drawer).getByRole('combobox', { name: 'Model' }));
+    await user.click(await screen.findByRole('option', { name: new RegExp(`^${model}`) }));
+  };
+  const thinkingOf = (drawer: HTMLElement) => drawer.querySelector('[data-field="settings.thinking"]') as HTMLElement;
+
+  it('holds the review on a level the new model lacks, says what to pick, and saves once a level it has is picked', async () => {
+    const store = objects();
+    store.model.push(SMALL2);
+    const { user, calls } = renderWithApp({ routes: [...serve(store), ...thinkingFixtures()], hash: '#/operations/support.reply' });
+    const drawer = await openEdit(user, 'support.reply');
+    await pickModel(user, drawer, 'small-2');
+    expect(await within(thinkingOf(drawer)).findByText(/does not have Medium: pick a level it has to save\./)).toBeTruthy();
+    expect(thinkingOf(drawer).querySelector('.sf-src')!.textContent).toBe('Set here: Medium, which small-2 does not take');
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
+    expect(await within(thinkingOf(drawer)).findByText('small-2 does not have Medium. Pick None or Low, or clear the level.')).toBeTruthy();
+    expect(puts(calls)).toHaveLength(0);
+    await user.click(within(thinkingOf(drawer)).getByRole('button', { name: 'Use Low' }));
+    await review(user, drawer);
+    expect(bodyOf(puts(calls)[0]).spec.settings).toMatchObject({ model: 'small-2', thinking: 'low' });
+  });
+
+  it('holds a variant\'s own level too, and shows it in the variants table before the review', async () => {
+    const { user, calls } = renderWithApp({ routes: serve(objects()), hash: '#/operations/support.reply' });
+    const drawer = await openEdit(user, 'support.reply');
+    await pickModel(user, drawer, 'small-1');
+    const cell = rowOf(drawer, 2).querySelector('[data-k="Own settings"]') as HTMLElement;
+    expect(await within(cell).findByText('Variant low-thinking: small-1 has no thinking control. Clear the thinking level to save.')).toBeTruthy();
+    // The stored level is changed by the model, so the form no longer calls it ignored.
+    expect(thinkingOf(drawer).querySelector('.sf-src')!.textContent).toBe('Set here: Medium, which small-1 does not take');
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
+    expect(await within(thinkingOf(drawer)).findByText('small-1 has no thinking control. Clear the thinking level to save.')).toBeTruthy();
+    expect(puts(calls)).toHaveLength(0);
+    // The variant's own form says the same: its level will not save, and its select stays on to clear it.
+    await user.click(within(drawer).getByRole('button', { name: 'Settings of variant 2' }));
+    const own = within(drawer).getByRole('group', { name: 'Settings of variant low-thinking' });
+    const field = own.querySelector('[data-field="variants.1.settings.thinking"]') as HTMLElement;
+    expect(field.querySelector('.sf-src')!.textContent).toBe('Set here: Low, which small-1 does not take');
+    expect((within(field).getByRole('combobox', { name: 'Thinking' }) as HTMLSelectElement).disabled).toBe(false);
+  });
+
+  it('says a refused operation level once, however many variants take it', async () => {
+    // Two variants that set no level of their own both run the operation's Medium on small-2.
+    const store = objects();
+    store.model.push(SMALL2);
+    store.operation.push(obj('operation', 'support.ab', {
+      group: 'support', type: 'chat', settings: { model: 'large-1', thinking: 'medium' }, variants: [{ name: 'a', weight: 1 }, { name: 'b', weight: 1 }],
+    }));
+    const { user, calls } = renderWithApp({ routes: [...serve(store), ...thinkingFixtures()], hash: '#/operations/support.ab' });
+    const drawer = await openEdit(user, 'support.ab');
+    await pickModel(user, drawer, 'small-2');
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
+    await waitFor(() => expect(within(footOf(drawer)).getByRole('alert').textContent).toBe('small-2 does not have Medium. Pick None or Low, or clear the level.'));
+    expect(within(thinkingOf(drawer)).getAllByText('small-2 does not have Medium. Pick None or Low, or clear the level.')).toHaveLength(1);
+    expect(puts(calls)).toHaveLength(0);
+  });
+
+  it('refuses the same write on the demo, in the server\'s words', async () => {
+    renderWithApp({ routes: fixtures, hash: '#/operations/support.reply' });
+    const o = await api.get<{ version: number; spec: Record<string, unknown> }>('/admin/v1/objects/operation/support.reply');
+    const spec = { ...o.spec, settings: { ...(o.spec.settings as object), model: 'small-2' } };
+    const err = await api.send('PUT', '/admin/v1/objects/operation/support.reply', { spec, expected_version: o.version }, { dryRun: true })
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ApiError);
+    expect((err as ApiError).status).toBe(400);
+    expect((err as ApiError).message).toBe('operation support.reply variant default asks for thinking medium, but model small-2 has only none and low');
   });
 });
