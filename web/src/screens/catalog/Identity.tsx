@@ -5,7 +5,7 @@
 // order, and the project's models that are it.
 import { type ReactNode, useState } from 'react';
 import { tokens } from '../../lib/format';
-import { editRole } from '../../lib/objects';
+import { editRole, useObjects } from '../../lib/objects';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { href } from '../../shell/route';
@@ -118,12 +118,9 @@ function Timeline({ id, members }: { id: string; members: CatalogModel[] }) {
 }
 
 // InProject is the project's models that are this identity and, for someone who may change models, the
-// button that adds it. The vendors offered are the project's vendors whose own list has it now.
+// button that adds it.
 function InProject({ id, names }: { id: string; names: string[] }) {
   const mayAdd = can(useSession(), editRole('model'));
-  const listings = useApi<ListingList>(mayAdd ? '/admin/v1/catalog/listings' : null, { matched: 'true' });
-  const [adding, setAdding] = useState(false);
-  const vendors = (listings.data?.listings ?? []).filter((l) => l.model_id === id && !l.gone_since);
   return (
     <div className="ct-note">
       {names.length ? (
@@ -133,15 +130,31 @@ function InProject({ id, names }: { id: string; names: string[] }) {
       ) : (
         <p>None of this project's models is this identity.</p>
       )}
-      {mayAdd && (
-        <div className="ct-add">
-          <Button size="sm" icon="plus" disabled={!vendors.length} onClick={() => setAdding(true)}>Add to project</Button>
-          {listings.data && !vendors.length && <span>No vendor in this project lists <span className="mono">{id}</span>.</span>}
-          {listings.error !== undefined && <span className="ct-err">The vendors' lists could not be read. Reload the page to try again.</span>}
-        </div>
-      )}
-      {adding && <AddModelDialog id={id} vendors={vendors} onClose={() => setAdding(false)} />}
+      {mayAdd && <AddToProject id={id} />}
     </div>
+  );
+}
+
+// AddToProject is the button that adds the identity id. The vendors offered are the project's vendors whose
+// own list has it now: a deleted vendor's listings stay on the server, so a listing counts only while its
+// vendor is still one of the project's.
+function AddToProject({ id }: { id: string }) {
+  const listings = useApi<ListingList>('/admin/v1/catalog/listings', { matched: 'true' });
+  const objects = useObjects('vendor');
+  const [adding, setAdding] = useState(false);
+  const project = new Set((objects.data ?? []).map((o) => o.name));
+  const vendors = (listings.data?.listings ?? []).filter((l) => l.model_id === id && !l.gone_since && project.has(l.vendor));
+  const read = listings.data !== undefined && objects.data !== undefined;
+  const failed = listings.error !== undefined || objects.error !== undefined;
+  return (
+    <>
+      <div className="ct-add">
+        <Button size="sm" icon="plus" disabled={!vendors.length} onClick={() => setAdding(true)}>Add to project</Button>
+        {read && !failed && !vendors.length && <span>No vendor in this project lists <span className="mono">{id}</span>.</span>}
+        {failed && <span className="ct-err">The vendors' lists could not be read. Reload the page to try again.</span>}
+      </div>
+      {adding && <AddModelDialog id={id} vendors={vendors} onClose={() => setAdding(false)} />}
+    </>
   );
 }
 

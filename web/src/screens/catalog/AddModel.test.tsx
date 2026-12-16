@@ -139,6 +139,29 @@ describe('add a catalog model to the project', () => {
     expect(screen.queryByText(/bobr model import/)).toBeNull();
   });
 
+  // The project's vendors as the registry fixtures answer them, less fake-a: a deleted vendor's listings stay
+  // on the server.
+  const withoutA: FixtureRoute = {
+    method: 'GET', path: '/admin/v1/objects/vendor',
+    reply: async (req) => {
+      const list = registry.find((r) => r.method === 'GET' && r.path instanceof RegExp && r.path.test(req.path))!;
+      const out = await list.reply(req, req.path.match(list.path));
+      return { body: (out.body as { name: string }[]).filter((o) => o.name !== 'fake-a') };
+    },
+  };
+
+  it('does not offer a vendor the project no longer has', async () => {
+    const { dialog } = await open('#/catalog/acme/swift-3', [withoutA, ...all]);
+    expect(within(dialog).getAllByRole('combobox').map((c) => c.getAttribute('aria-label'))).toEqual(['Use of fake-b', 'Use of fake-c']);
+    expect((within(dialog).getByRole('combobox', { name: 'Use of fake-b' }) as HTMLSelectElement).value).toBe('first');
+  });
+
+  it('cannot add a model only a deleted vendor lists', async () => {
+    await renderSettled({ routes: [withoutA, ...all], hash: '#/catalog/acme/swift-4' });
+    expect((screen.getByRole('button', { name: 'Add to project' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(line('No vendor in this project lists acme/swift-4.')).toBeTruthy();
+  });
+
   it("says so when the vendors' lists cannot be read", async () => {
     const down: FixtureRoute = {
       method: 'GET', path: '/admin/v1/catalog/listings', reply: () => ({ status: 500, body: { error: { code: 'internal', message: 'down' } } }),
