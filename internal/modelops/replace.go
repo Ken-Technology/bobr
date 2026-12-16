@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -39,11 +40,13 @@ type CreateOptions struct {
 type ModelFacts struct {
 	Name           string               `json:"name"`
 	Exists         bool                 `json:"exists"`         // false: the replace adds it
-	PriceInput     float64              `json:"price_input"`    // USD per million input tokens
-	PriceOutput    float64              `json:"price_output"`   // USD per million output tokens
-	ContextWindow  int                  `json:"context_window"` // 0: unknown
+	PriceInput     float64              `json:"price_input"`    // the lowest input rate among Prices, USD per million tokens; 0: none
+	PriceOutput    float64              `json:"price_output"`   // the lowest output rate among Prices; 0: none
+	Prices         []core.Price         `json:"prices"`         // each price the sync route bills, once, in route order
+	ContextWindow  int                  `json:"context_window"` // 0: unknown (the API fills the catalog identity's)
 	ThinkingLevels []core.ThinkingLevel `json:"thinking_levels"`
 	Vendors        []string             `json:"vendors"` // the route's vendors, in route order
+	Tiers          [][]string           `json:"tiers"`   // the sync route's vendors by tier, each once in its tier
 }
 
 // Compare holds the facts of each model replaced and of the model that takes their place.
@@ -654,9 +657,76 @@ func takesThinking(r ReplaceRef) bool {
 }
 
 func facts(name string, exists bool, m core.ModelSpec) ModelFacts {
-	return ModelFacts{Name: name, Exists: exists, PriceInput: m.Price.Input, PriceOutput: m.Price.Output,
+	f := ModelFacts{Name: name, Exists: exists, Prices: billedPrices(m), Tiers: routeTiers(m),
 		ContextWindow: m.Capabilities.ContextWindow, Vendors: routeVendors(m),
 		ThinkingLevels: append([]core.ThinkingLevel{}, thinking.LevelsOf(m)...)}
+	f.PriceInput, f.PriceOutput = lowest(f.Prices)
+	return f
+}
+
+// billedPrices are the prices a call on m's sync route bills, each once, in route order: an entry's own price, else
+// the model's. A model with no sync entry bills its own. A price that bills nothing is left out, as the models list
+// leaves it out.
+func billedPrices(m core.ModelSpec) []core.Price {
+	out := []core.Price{}
+	add := func(p core.Price) {
+		if bills(p) && !slices.ContainsFunc(out, func(q core.Price) bool { return reflect.DeepEqual(p, q) }) {
+			out = append(out, p)
+		}
+	}
+	sync := false
+	for _, tier := range m.Route {
+		for _, rv := range tier.Vendors {
+			if rv.LaneOf() == core.LaneSync {
+				sync = true
+				add(rv.PriceOf(m.Price))
+			}
+		}
+	}
+	if !sync {
+		add(m.Price)
+	}
+	return out
+}
+
+// bills reports whether a call at p costs something or is included: a token or unit rate above 0, a unit rule's, or
+// Included.
+func bills(p core.Price) bool {
+	if p.Included || p.PerUnit > 0 || slices.ContainsFunc(p.UnitRules, func(r core.UnitRule) bool { return r.PerUnit > 0 }) {
+		return true
+	}
+	return slices.ContainsFunc([]float64{p.Input, p.CacheRead, p.CacheWrite, p.CacheWriteLong, p.Reasoning, p.Output,
+		p.AudioInput, p.ImageInput, p.AudioOutput, p.ImageOutput}, func(v float64) bool { return v > 0 })
+}
+
+// lowest is the lowest input and output rate among prices that set one; 0 when none does.
+func lowest(prices []core.Price) (in, out float64) {
+	for _, p := range prices {
+		if p.Input > 0 && (in == 0 || p.Input < in) {
+			in = p.Input
+		}
+		if p.Output > 0 && (out == 0 || p.Output < out) {
+			out = p.Output
+		}
+	}
+	return in, out
+}
+
+// routeTiers are the vendors of m's sync route by tier, each once in its tier; a tier with no sync entry is left out.
+func routeTiers(m core.ModelSpec) [][]string {
+	out := [][]string{}
+	for _, tier := range m.Route {
+		var vs []string
+		for _, rv := range tier.Vendors {
+			if rv.LaneOf() == core.LaneSync && !slices.Contains(vs, rv.Vendor) {
+				vs = append(vs, rv.Vendor)
+			}
+		}
+		if len(vs) > 0 {
+			out = append(out, vs)
+		}
+	}
+	return out
 }
 
 // routeVendors are the vendors of m's route, each once, in route order.

@@ -245,8 +245,12 @@ func (m Mismatch) Warning() string {
 	return m.asks() + " has only " + levelWords(m.Levels) + ": " + m.sentWords()
 }
 
-// asks is the sentences' common start: "operation support.reply asks for thinking max, but model small-1".
+// asks is the sentences' common start: "operation support.reply asks for thinking max, but model small-1", or, for a
+// level the run takes from above, "operation agents.plan takes thinking low from the project defaults, but model mid-1".
 func (m Mismatch) asks() string {
+	if !m.OwnLevel && m.LevelFrom != "" {
+		return m.Subject() + " takes thinking " + string(m.Level) + " from " + m.LevelFrom + ", but " + m.modelWords()
+	}
 	return m.Subject() + " asks for thinking " + string(m.Level) + ", but " + m.modelWords()
 }
 

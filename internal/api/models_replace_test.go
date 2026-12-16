@@ -28,6 +28,7 @@ type replaceAnswer struct {
 	Changes   []core.Change         `json:"changes"`
 	Refusal   string                `json:"refusal"`
 	Warnings  []core.CheckResult    `json:"warnings"`
+	Digest    string                `json:"digest"`
 }
 
 func TestReplaceModelOneSetOneUndo(t *testing.T) {
@@ -87,7 +88,7 @@ func TestReplaceModelOneSetOneUndo(t *testing.T) {
 	lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
 	wantOut := []string{
 		"dry run: replacing small-1 with large-1 would change 2 objects; nothing was written",
-		"small-1: 1/2 USD per million tokens in/out; context unknown; thinking low, medium, high; vendors fake-a, fake-b",
+		"small-1: 1/2 USD per million tokens in/out; context unknown; thinking low, medium, high; vendors fake-a -> fake-b",
 		"large-1: 3/15 USD per million tokens in/out; context 200000; thinking medium, high; vendors fake-a",
 		"PLACE FIELD CHANGE THINKING",
 		"budget/team-cap#/match/model/0 match models add",
@@ -518,5 +519,53 @@ func TestReplaceModelBelowAdminApplyStillRefuses(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || json.Unmarshal(raw, &ans) != nil || ans.Refusal != "" || len(ans.Changes) != 1 ||
 		strings.Contains(string(raw), `"refusal"`) {
 		t.Fatalf("apply below admin: %d %s", resp.StatusCode, raw)
+	}
+}
+
+// TestReplaceModelAppliesThePreview: an apply that sends the preview's digest writes what the preview showed; one
+// sent after another edit added a place answers 409 conflict and writes nothing; previewed again, it applies.
+func TestReplaceModelAppliesThePreview(t *testing.T) {
+	srv := servertest.Start(t)
+	srv.RegisterSlice(t, fakevendor.Start(t), nil)
+	put(t, srv, "model", "large-1", `{"types":["chat"],"price":{"input":3,"output":15},"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"large-1"}]}]}`)
+	replace := func(query, body string) (*http.Response, []byte) {
+		return srv.Do(t, "POST", "/admin/v1/models/replace"+query, body, core.HeaderReason, "move to large-1")
+	}
+	preview := func() string {
+		t.Helper()
+		resp, body := replace("?dry_run=true", `{"from":["small-1"],"to":"large-1"}`)
+		var ans replaceAnswer
+		if resp.StatusCode != http.StatusOK || json.Unmarshal(body, &ans) != nil || ans.Digest == "" {
+			t.Fatalf("preview: %d %s, want a digest", resp.StatusCode, body)
+		}
+		return ans.Digest
+	}
+	seen := preview()
+	put(t, srv, "budget", "late-cap", `{"match":{"model":["small-1"]},"limit":3}`)
+	resp, body := replace("", `{"from":["small-1"],"to":"large-1","expect":"`+seen+`"}`)
+	wantError(t, resp, body, http.StatusConflict, "conflict", "the places changed after the preview: preview again, then apply")
+	if b, err := srv.Store.GetObject(context.Background(), srv.Project, core.KindBudget, "late-cap"); err != nil || b.Version != 1 {
+		t.Fatalf("late-cap after the refused apply: %+v %v, want it unwritten", b, err)
+	}
+	if resp, body := replace("", `{"from":["small-1"],"to":"large-1","expect":"`+preview()+`"}`); resp.StatusCode != http.StatusOK {
+		t.Fatalf("apply after a new preview: %d %s", resp.StatusCode, body)
+	}
+}
+
+// TestReplaceModelContextFromCatalog: a model that sets no context window compares at its catalog identity's.
+func TestReplaceModelContextFromCatalog(t *testing.T) {
+	srv := servertest.Start(t)
+	srv.RegisterSlice(t, fakevendor.Start(t), nil)
+	if _, err := srv.Store.Pool().Exec(context.Background(), `INSERT INTO catalog_models (id, lab, name, status, context_window, source, first_seen_run, last_seen_run, updated_run)
+		VALUES ('acme/large-1', 'acme', 'large-1', 'ga', 200000, 'test', 0, 0, 0)
+		ON CONFLICT (id) DO UPDATE SET context_window = 200000`); err != nil {
+		t.Fatal(err)
+	}
+	put(t, srv, "model", "large-1", `{"catalog":"acme/large-1","types":["chat"],"price":{"input":3,"output":15},`+
+		`"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"large-1"}]}]}`)
+	resp, body := srv.Do(t, "POST", "/admin/v1/models/replace?dry_run=true", `{"from":["small-1"],"to":"large-1"}`, core.HeaderReason, "test")
+	var ans replaceAnswer
+	if resp.StatusCode != http.StatusOK || json.Unmarshal(body, &ans) != nil || ans.Compare.To.ContextWindow != 200000 {
+		t.Fatalf("replace: %d %s, want large-1 at its catalog's 200000", resp.StatusCode, body)
 	}
 }

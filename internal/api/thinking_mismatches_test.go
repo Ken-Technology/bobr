@@ -72,7 +72,7 @@ func TestThinkingMismatchesRoute(t *testing.T) {
 		t.Fatalf("mismatches: %s", body)
 	}
 	m := ans.Mismatches[0]
-	const msg = "operation support.plain asks for thinking max, but model small-1 has only low, medium and high: it is sent high"
+	const msg = "operation support.plain takes thinking max from group plain, but model small-1 has only low, medium and high: it is sent high"
 	if m.Kind != core.KindOperation || m.Name != "support.plain" || m.Variant != "" || m.Level != core.ThinkingMax ||
 		m.LevelFrom != "group plain" || m.Model != "small-1" || m.Family != "" || m.ModelFrom != "operation support.plain" ||
 		m.OwnLevel || !m.OwnModel || len(m.Levels) != 3 || m.Nearest != "high" || m.Message != msg {
@@ -112,7 +112,7 @@ func TestThinkingMismatchesNoControl(t *testing.T) {
 	if len(ans.Mismatches) != 1 {
 		t.Fatalf("mismatches: %s", body)
 	}
-	const msg = "override t0 asks for thinking high, but model large-1 has no thinking control: no level is sent"
+	const msg = "override t0 takes thinking high from group plain, but model large-1 has no thinking control: no level is sent"
 	want := map[string]string{"kind": `"override"`, "name": `"t0"`, "variant": `""`, "level": `"high"`,
 		"level_from": `"group plain"`, "model": `"large-1"`, "family": `""`, "model_from": `"override t0"`,
 		"own_level": `false`, "own_model": `true`, "levels": `[]`, "nearest": `""`,

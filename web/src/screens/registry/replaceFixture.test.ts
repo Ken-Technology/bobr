@@ -4,7 +4,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { api, ApiError, setTransport } from '../../api/client';
 import type { ApiObject } from '../../api/types';
-import { changeSetFixtures, sets } from '../../fixtures/changeSets';
+import { changeSetFixtures, sets, setKindObject } from '../../fixtures/changeSets';
 import { fixtureTransport } from '../../fixtures/transport';
 import type { ReplaceResult } from '../replace/replace';
 import { fixtures } from './fixtures';
@@ -19,17 +19,22 @@ describe('POST /admin/v1/models/replace (demo fixture)', () => {
   it('lists each place, maps thinking levels, drops a vendor the new model lacks, and writes nothing on a dry run', async () => {
     const res = await replace({ from: ['large-1'], to: 'small-2' }, { dryRun: true });
     expect(res.refs.map((r) => [r.id, r.ticked])).toEqual([
+      ['budget/new-one#/match/model/0', true],
+      ['family/locked-swift#/current', true],
+      ['family/swift#/current', true],
       ['operation/agents.plan#/settings/model', true],
       ['operation/support.reply#/settings/model', true],
     ]);
-    const [plan, reply] = res.refs;
+    const plan = res.refs.find((r) => r.name === 'agents.plan')!;
+    const reply = res.refs.find((r) => r.name === 'support.reply')!;
     expect([reply.thinking, reply.new_thinking, reply.thinking_note]).toEqual(['medium', 'low', 'medium is not a level of small-2: it will use low']);
     expect([plan.thinking, plan.new_thinking, plan.dropped_vendors]).toEqual(['high', 'low', ['fake-c']]);
     expect(res.warnings).toContainEqual({ name: 'replace', ok: false, advisory: true,
       message: 'operation/agents.plan#/settings/model: small-2 is not routed to fake-c: the vendor order here is now fake-a' });
-    expect(res.compare.to).toEqual({ name: 'small-2', exists: true, price_input: 0.4, price_output: 1.6, context_window: 0, thinking_levels: ['none', 'low'], vendors: ['fake-a', 'fake-b'] });
-    expect(res.change_set).toMatchObject({ id: 0, size: 2, title: 'Replace large-1 with small-2' });
-    expect(res.changes.map((c) => [c.name, (c.after as unknown as { settings: { model: string } }).settings.model])).toEqual([
+    expect(res.compare.to).toEqual({ name: 'small-2', exists: true, price_input: 0.4, price_output: 1.6, prices: [{ input: 0.4, output: 1.6, reasoning: 2 }],
+      context_window: 0, thinking_levels: ['none', 'low'], vendors: ['fake-a', 'fake-b'], tiers: [['fake-a', 'fake-b']] });
+    expect(res.change_set).toMatchObject({ id: 0, size: 5, title: 'Replace large-1 with small-2' });
+    expect(res.changes.filter((c) => c.kind === 'operation').map((c) => [c.name, (c.after as unknown as { settings: { model: string } }).settings.model])).toEqual([
       ['agents.plan', 'small-2'], ['support.reply', 'small-2'],
     ]);
     expect((await spec('operation', 'support.reply')).settings).toMatchObject({ model: 'large-1', thinking: 'medium' });
@@ -45,15 +50,17 @@ describe('POST /admin/v1/models/replace (demo fixture)', () => {
   it('lists the operations that follow a group default, unticked', async () => {
     const res = await replace({ from: ['small-1'], to: 'mid-1' }, { dryRun: true });
     expect(res.refs.map((r) => [r.id, r.role, r.ticked])).toEqual([
+      ['budget/tenant-cap#/switch_to', 'budget_switch_to', true],
       ['group/support#/settings/model', 'model', true],
       ['operation/lead.fit#/settings/model', 'follows', false],
       ['operation/support.classify#/settings/model', 'follows', false],
     ]);
-    expect(res.refs[0].follows).toEqual(['operation/lead.fit', 'operation/support.classify']);
-    expect(res.refs[0].thinking_note).toBe('mid-1 takes no thinking level: thinking is left out here');
-    expect(res.refs[1].field).toBe('model, from group support');
-    expect(res.changes.map((c) => `${c.kind} ${c.name}`)).toEqual(['group support']);
-    expect(res.change_set).toBeNull();
+    const [, group, fit] = res.refs;
+    expect(group.follows).toEqual(['operation/lead.fit', 'operation/support.classify']);
+    expect(group.thinking_note).toBe('mid-1 takes no thinking level: thinking is left out here');
+    expect(fit.field).toBe('model, from group support');
+    expect(res.changes.map((c) => `${c.kind} ${c.name}`)).toEqual(['budget tenant-cap', 'group support']);
+    expect(res.change_set).toMatchObject({ id: 0, size: 2 });
   });
 
   it('refuses for an operation left out that a moved group would break, and says why on the dry run', async () => {
@@ -102,7 +109,10 @@ describe('POST /admin/v1/models/replace (demo fixture)', () => {
     await api.send('PUT', '/admin/v1/objects/operation/search.rerank',
       { spec: { group: 'search', type: 'rerank', settings: { model: 'small-2', vendors: ['fake-b'] } }, expected_version: op.version }, { reason: 'pin a vendor' });
     const dry = await replace({ from: ['small-2'], to: 'embed-1' }, { dryRun: true });
+    // The demo's judges helpful and helpful-pair grade on small-2 too: a replace lists them, as where used does.
     expect(dry.refs.map((r) => [r.id, r.action, r.problem])).toEqual([
+      ['judge/helpful#/model', 'swap', undefined],
+      ['judge/helpful-pair#/model', 'swap', undefined],
       ['operation/search.rerank#/settings/model', 'swap', 'embed-1 is routed to none of the vendors this setting orders: fake-b'],
       ['operation/support.classify#/variants/1/settings/model', 'swap', undefined],
       ['operation/support.reply#/settings/picks/models/0/model', 'add', undefined],
@@ -120,10 +130,61 @@ describe('POST /admin/v1/models/replace (demo fixture)', () => {
     const res = await replace({ from: ['small-1'], to: 'small-1-1214', create: { vendor_models: { 'fake-b': 'small-1-1214' } } }, { reason: 'newer version' });
     expect(res.created?.name).toBe('small-1-1214');
     expect(res.compare.to.exists).toBe(false);
-    expect(res.change_set).toMatchObject({ size: 2, title: 'Replace small-1 with small-1-1214', note: 'newer version' });
+    expect(res.change_set).toMatchObject({ size: 3, title: 'Replace small-1 with small-1-1214', note: 'newer version' });
     expect(res.change_set!.id).toBeGreaterThan(0);
-    expect(sets.get(res.change_set!.id)!.changes.map((c) => `${c.kind} ${c.name}`)).toEqual(['model small-1-1214', 'group support']);
+    expect(sets.get(res.change_set!.id)!.changes.map((c) => `${c.kind} ${c.name}`)).toEqual(['model small-1-1214', 'budget tenant-cap', 'group support']);
     expect(JSON.stringify(await spec('model', 'small-1-1214'))).toContain('"vendor_model":"small-1-1214"');
     expect((await spec('group', 'support')).settings).toMatchObject({ model: 'small-1-1214' });
+  });
+
+  it('compares the prices a route bills, the catalog identity\'s context, and the vendors by tier', async () => {
+    const res = await replace({ from: ['large-1'], to: 'mid-1', refs: [] }, { dryRun: true });
+    const [large] = res.compare.from;
+    expect([large.prices, large.price_input, large.price_output, large.context_window, large.tiers]).toEqual([
+      [{ input: 3, output: 15, cache_write: 3.75, cache_write_long: 6 }], 3, 15, 200000, [['fake-a', 'fake-b'], ['fake-c']],
+    ]);
+    const mid = res.compare.to;
+    expect([mid.prices.map((p) => [p.input, p.output]), mid.price_input, mid.price_output, mid.context_window, mid.tiers]).toEqual([
+      [[0.1113, 0.4451], [0.2, 0.8]], 0.1113, 0.4451, 0, [['fake-a', 'fake-b'], ['fake-c']],
+    ]);
+  });
+
+  it('refuses an operation on a model that does not serve its type, as the server', async () => {
+    const op = await api.get<ApiObject>('/admin/v1/objects/operation/search.embed');
+    const err = await api.send('POST', '/admin/v1/change-sets', { writes: [{ kind: 'operation', name: 'search.embed',
+      spec: { ...(op.spec as object), settings: { model: 'mid-1' } }, expected_version: op.version }] }, { dryRun: true })
+      .catch((e: ApiError) => e);
+    expect([(err as ApiError).status, (err as ApiError).message]).toEqual([400, 'operation search.embed: model mid-1 does not serve embedding calls']);
+  });
+
+  it('searches every place where used finds, budgets and families too, and applies only the preview it was shown', async () => {
+    const ROLES = ['model', 'budget_model', 'budget_switch_to', 'family_current', 'judge_model', 'budget_match', 'budget_exclude',
+      'budget_exempt', 'rate_limit_match', 'rate_limit_exclude', 'pick'];
+    const used = await api.get<{ references: { id: string; role: string }[] }>('/admin/v1/objects/model/large-1/references');
+    const want = used.references.filter((r) => ROLES.includes(r.role)).map((r) => r.id).sort();
+    expect(want.some((id) => id.startsWith('budget/new-one#'))).toBe(true);
+    expect(want).toEqual(expect.arrayContaining(['family/locked-swift#/current', 'family/swift#/current']));
+    const dry = await replace({ from: ['large-1'], to: 'small-2' }, { dryRun: true });
+    expect(dry.refs.filter((r) => r.role !== 'follows').map((r) => r.id)).toEqual(want);
+    expect(dry.warnings).toContainEqual({ name: 'replace', ok: false, advisory: true,
+      message: 'family swift follows acme/swift: the catalog may move its current model again' });
+    expect(dry.digest).toBeTruthy();
+    const stale = await replace({ from: ['large-1'], to: 'small-2', expect: 'not-the-preview' }).catch((e: ApiError) => e);
+    expect([(stale as ApiError).status, (stale as ApiError).code, (stale as ApiError).message])
+      .toEqual([409, 'conflict', 'the places changed after the preview: preview again, then apply']);
+    expect((await spec('operation', 'support.reply')).settings).toMatchObject({ model: 'large-1' });
+    const done = await replace({ from: ['large-1'], to: 'small-2', expect: dry.digest });
+    expect(done.changes.map((c) => `${c.kind} ${c.name}`)).toEqual(expect.arrayContaining(['budget new-one', 'family swift', 'family locked-swift']));
+    expect(done.changes.find((c) => c.kind === 'family' && c.name === 'swift')?.after).toMatchObject({ current: 'small-2' });
+    expect(new Set(done.changes.map((c) => c.change_set))).toEqual(new Set([done.change_set!.id]));
+    expect(setKindObject('family', 'swift')?.spec).toMatchObject({ current: 'small-2' });
+  });
+
+  it("moves a judge through the judges' own store", async () => {
+    const before = setKindObject('judge', 'tone')!;
+    expect(before.spec).toMatchObject({ model: 'mid-1' });
+    const res = await replace({ from: ['mid-1'], to: 'large-1', refs: ['judge/tone#/model'] }, { reason: 'grade on large-1' });
+    expect(res.changes.map((c) => `${c.kind} ${c.name}`)).toEqual(['judge tone']);
+    expect(setKindObject('judge', 'tone')).toMatchObject({ version: before.version + 1, spec: { model: 'large-1' } });
   });
 });

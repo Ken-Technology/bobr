@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
-import { api, setTransport } from '../../api/client';
+import { api, ApiError, setTransport } from '../../api/client';
 import type { ChangeSetResult } from '../../api/types';
 import { changeSetFixtures, sets } from '../../fixtures/changeSets';
 import { thinkingFixtures } from '../../fixtures/thinking';
@@ -42,14 +42,24 @@ async function pickModel(user: UserEvent, dialog: HTMLElement, name: string) {
 describe('the demo thinking warning', () => {
   it('warns as the server does: a level a model lacks, never none on a model with no thinking control', async () => {
     setTransport(fixtureTransport(ROUTES));
+    // Two chat operations on mid-1, a chat model with no thinking control: one asks for none, the other takes low
+    // from the project defaults.
     const res = await api.send<ChangeSetResult>('POST', '/admin/v1/change-sets', { writes: [
-      { kind: 'operation', name: 'search.rerank', patch: { settings: { model: 'mid-1', thinking: 'none' } } },
-      { kind: 'operation', name: 'lead.fit', patch: { settings: { model: 'mid-1' } } },
+      { kind: 'operation', name: 'support.reply', patch: { settings: { model: 'mid-1', thinking: 'none' } } },
+      { kind: 'operation', name: 'support.classify', patch: { settings: { model: 'mid-1' } } },
     ] }, { dryRun: true });
-    expect(res.changes.map((c) => c.name).sort()).toEqual(['lead.fit', 'search.rerank']);
+    expect(res.changes.map((c) => c.name).sort()).toEqual(['support.classify', 'support.reply']);
     expect((res.warnings ?? []).map((w) => w.message)).toEqual([
-      'operation lead.fit asks for thinking low, but model mid-1 has no thinking control: no level is sent',
+      'operation support.classify takes thinking low from the project defaults, but model mid-1 has no thinking control: no level is sent',
     ]);
+  });
+
+  it('refuses an operation on a model that does not serve its type, as the server', async () => {
+    setTransport(fixtureTransport(ROUTES));
+    const err = await api.send('POST', '/admin/v1/change-sets', { writes: [
+      { kind: 'operation', name: 'lead.fit', patch: { settings: { model: 'mid-1' } } },
+    ] }, { dryRun: true }).catch((e: ApiError) => e);
+    expect([(err as ApiError).status, (err as ApiError).message]).toEqual([400, 'operation lead.fit: model mid-1 does not serve evaluation calls']);
   });
 });
 
@@ -84,6 +94,17 @@ describe('operations: set thinking, more', () => {
 });
 
 describe('operations: change model, more', () => {
+  it('still offers every model that serves the one type the ticked operations share', async () => {
+    const { user } = renderWithApp({ routes: ROUTES, hash: '#/operations' });
+    const dialog = await open(user, ['agents.plan', 'support.classify'], 'Change model', 'Change model · 2 operations');
+    expect(dialog.textContent).toContain('Lists the models that serve chat calls.');
+    await user.click(within(dialog).getByRole('combobox', { name: 'Model' }));
+    // An option reads the model's name, then its types.
+    const names = (await screen.findAllByRole('option')).map((o) => o.textContent ?? '');
+    expect(names).toEqual(expect.arrayContaining(['large-1chat', 'mid-1chat', 'small-1chat', 'small-2chat, rerank']));
+    expect(names.filter((n) => n.startsWith('embed-1'))).toEqual([]);
+  });
+
   it('leaves a level the model has and an order its route has, and names the model in mono in the banner', async () => {
     const { user } = renderWithApp({ routes: ROUTES, hash: '#/operations' });
     const dialog = await open(user, ['agents.plan', 'support.classify'], 'Change model', 'Change model · 2 operations');
@@ -104,20 +125,21 @@ describe('operations: change model, more', () => {
   });
 
   it('sets one level on every ticked operation', async () => {
+    // A rerank and a chat operation: small-2 serves both. search.rerank runs it already, and takes the level.
     const { user } = renderWithApp({ routes: ROUTES, hash: '#/operations' });
-    const dialog = await open(user, ['lead.fit', 'support.classify'], 'Change model', 'Change model · 2 operations');
-    await pickModel(user, dialog, 'large-1');
+    const dialog = await open(user, ['search.rerank', 'support.classify'], 'Change model', 'Change model · 2 operations');
+    await pickModel(user, dialog, 'small-2');
     const thinking = await within(dialog).findByRole('group', { name: 'Thinking' });
-    expect(within(thinking).getAllByRole('button').map((b) => b.textContent)).toEqual(["Keep each one's level", 'Low', 'Medium', 'High']);
-    await user.click(within(thinking).getByRole('button', { name: 'High' }));
-    expect(pressed(thinking)).toBe('High');
+    expect(within(thinking).getAllByRole('button').map((b) => b.textContent)).toEqual(["Keep each one's level", 'None', 'Low']);
+    await user.click(within(thinking).getByRole('button', { name: 'Low' }));
+    expect(pressed(thinking)).toBe('Low');
     await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
     await within(dialog).findByRole('list', { name: 'What changes' });
     await user.click(within(dialog).getByRole('button', { name: 'Apply 2 changes' }));
-    expect(await banner(/^Changed the model of 2 operations to large-1\. One entry in history\.$/)).toBeTruthy();
-    expect(lastSet().set.title).toBe('Change the model of 2 operations to large-1');
-    expect(afterOf('lead.fit').settings).toMatchObject({ model: 'large-1', thinking: 'high' });
-    expect(afterOf('support.classify').settings).toMatchObject({ model: 'large-1', thinking: 'high' });
+    expect(await banner(/^Changed the model of 2 operations to small-2\. One entry in history\.$/)).toBeTruthy();
+    expect(lastSet().set.title).toBe('Change the model of 2 operations to small-2');
+    expect(afterOf('search.rerank').settings).toMatchObject({ model: 'small-2', thinking: 'low' });
+    expect(afterOf('support.classify').settings).toMatchObject({ model: 'small-2', thinking: 'low' });
   });
 
   it("clears each own level, a variant's too, on a model with no thinking control, and keeps an order its route has", async () => {

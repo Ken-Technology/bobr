@@ -100,7 +100,7 @@ func TestThinkingWriteRefusedEverywhere(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := core.CheckResult{Name: "thinking_level", OK: false, Advisory: true,
-		Message: "operation support.plain asks for thinking max, but model small-1 has only low, medium and high: it is sent high"}
+		Message: "operation support.plain takes thinking max from group support, but model small-1 has only low, medium and high: it is sent high"}
 	if len(dry.Warnings) != 1 || dry.Warnings[0] != want {
 		t.Fatalf("group dry run warnings %+v, want %+v", dry.Warnings, want)
 	}
@@ -131,7 +131,7 @@ func TestThinkingWriteRefusedEverywhere(t *testing.T) {
 	// The CLI prints each warning once, after the write's line.
 	stdout, stderr, code := srv.CLI(t, "set", "group", "support", "--spec", `{"settings":{"thinking":"minimal","max_tokens":700}}`)
 	if code != 0 || strings.Count(stdout, "warn: thinking_level: ") != 1 ||
-		!strings.Contains(stdout, "warn: thinking_level: operation support.plain asks for thinking minimal, but model small-1 has only low, medium and high") {
+		!strings.Contains(stdout, "warn: thinking_level: operation support.plain takes thinking minimal from group support, but model small-1 has only low, medium and high") {
 		t.Fatalf("group write: exit %d, stdout %s, stderr %s", code, stdout, stderr)
 	}
 

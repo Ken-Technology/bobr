@@ -11,6 +11,7 @@ import type { Change } from '../api/types';
 import type { BulkResult, SendOptions } from '../lib/changeSets';
 import { describeChange } from '../lib/describeChange';
 import { count } from '../lib/format';
+import { mismatchText } from '../lib/mismatchText';
 import { headerProblem } from '../lib/objects';
 import { renameLine } from '../lib/renames';
 import { ChangeLine } from './ChangeLine';
@@ -120,7 +121,7 @@ function Warnings({ warnings }: { warnings: ApiCheck[] }) {
       {groups.filter(([, ws]) => ws.length > 0).map(([title, ws]) => (
         <section key={title} className="bulk-warn">
           <h3>{title}</h3>
-          <ul>{ws.map((w, i) => <li key={i}><ChangeLine text={checkText(w)} /></li>)}</ul>
+          <ul>{ws.map((w, i) => <li key={i}><ChangeLine text={w.name === 'thinking_level' ? mismatchText(checkText(w)) : checkText(w)} /></li>)}</ul>
         </section>
       ))}
     </>
@@ -168,7 +169,7 @@ export function BulkDrawer(p: BulkDrawerProps): ReactElement {
   const n = review?.changes.length ?? 0;
   const ready = !busy && n > 0 && noteProblem === undefined;
   function apply() {
-    if (ready) void run({ dryRun: false, reason: note.trim() || undefined }, p.onApplied);
+    if (ready) void run({ dryRun: false, reason: note.trim() || undefined, changes: n }, p.onApplied);
   }
 
   // The fields stay mounted under the review, hidden, so a field that keeps its own state has it after Back.

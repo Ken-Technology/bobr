@@ -7,6 +7,8 @@
 // swift-2, acme/swift-2, which retires. Every name is invented. A test builds its own copy with
 // familyData() and familyRoutes(), and puts a route of its own first to change one answer.
 import type { ApiRequest } from '../../api/client';
+import type { Change } from '../../api/types';
+import { registerSetKind } from '../../fixtures/changeSets';
 import type { FixtureRoute } from '../../fixtures/transport';
 import type { ApiObject, CheckResult, Estimate, FamilySpec, FamilyStatus, Move, Notice } from './types';
 
@@ -256,4 +258,25 @@ export function familyRoutes(data: FamilyData = familyData(), writes: ApiRequest
   ];
 }
 
-export const fixtures: FixtureRoute[] = familyRoutes();
+// demoFamilies is the demo's own family data; a change set (a replace that moves a family's current model) writes
+// it through the store below, so the families' pages show the write.
+const demoFamilies = familyData();
+export const fixtures: FixtureRoute[] = familyRoutes(demoFamilies);
+registerSetKind('family', {
+  get: (name) => {
+    const o = demoFamilies.objects.find((x) => x.name === name);
+    return o && { version: o.version, spec: o.spec };
+  },
+  write: (name, spec, meta) => {
+    const i = demoFamilies.objects.findIndex((x) => x.name === name);
+    if (spec === null) {
+      const gone = demoFamilies.objects.splice(i, 1)[0];
+      return { id: 900 + gone.version, project: 'demo', kind: 'family', name, version: gone.version + 1, before: gone.spec, after: null,
+        reason: meta.reason, actor: PERSON, actor_kind: 'user', created_at: new Date().toISOString(),
+        ...(meta.changeSet ? { change_set: meta.changeSet } : {}) } as Change;
+    }
+    if (i < 0) demoFamilies.objects.push(familyObject(name, spec as FamilySpec, 0));
+    const { change } = write(demoFamilies, name, spec as FamilySpec, meta.reason);
+    return { ...change, ...(meta.changeSet ? { change_set: meta.changeSet } : {}), ...(meta.revertOf ? { revert_of: meta.revertOf } : {}) } as Change;
+  },
+});

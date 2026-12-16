@@ -76,6 +76,8 @@ A level already stored is never refused, so an unrelated change to its setting s
 operation support.plain asks for thinking max, but model small-1 has only low, medium and high: it is sent high
 ```
 
+A setting that takes its level from its group or the project defaults says so: `operation support.classify takes thinking low from group support, but model mid-1 has no thinking control: no level is sent`. Change the level where it is set, or give the setting a level of its own.
+
 `GET /admin/v1/thinking/mismatches` (and the MCP tool `thinking_mismatches`) answers the same list with each row's parts: where the level and the model are set (`level_from`, `model_from`), whether the object sets them itself (`own_level`, `own_model`), the model's `levels`, the `nearest` level a form proposes, and what each route entry is `sent`. Each call row's `thinking_asked` and `thinking_sent` show the same rounding on a real call.
 
 The [inbox](../inbox.md) shows the same list as `thinking_level` items under `config`: one per operation or override, model and level, so the variants of one operation that ask for the same level fold into one item. A dismissed item stays hidden until the setting asks for another level or runs another model.

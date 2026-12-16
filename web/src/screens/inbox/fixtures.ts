@@ -426,7 +426,7 @@ export function mismatches(): unknown[] {
       kind: 'operation', name: 'support.classify', variant: '', level: 'low', level_from: 'project defaults', model: 'small-1',
       family: '', model_from: 'group support', own_level: false, own_model: false, levels: [], nearest: '',
       sent: [{ vendor: 'fake-b', vendor_model: 'small-1-b', tier: 0, level: '' }, { vendor: 'fake-a', vendor_model: 'fake-a/small-1', tier: 1, level: '' }],
-      message: 'operation support.classify asks for thinking low, but model small-1 has no thinking control: it is sent none',
+      message: 'operation support.classify takes thinking low from the project defaults, but model small-1 has no thinking control: it is sent none',
     },
     {
       kind: 'operation', name: 'agents.plan', variant: '', level: 'max', level_from: 'operation agents.plan', model: 'large-1',
