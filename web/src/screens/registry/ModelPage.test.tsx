@@ -3,6 +3,8 @@
 
 import { describe, expect, it } from 'vitest';
 import { screen, within } from '@testing-library/react';
+import type { ModelThinking } from '../../api/types';
+import { thinkingFixtures } from '../../fixtures/thinking';
 import { renderSettled } from '../../test/render';
 import { fixtures as capacity } from '../capacity/fixtures';
 import { fixtures as catalog, identityAnswer } from '../catalog/fixtures';
@@ -23,6 +25,26 @@ const operations = (list: [string, Record<string, unknown>][]) => ({
     body: list.map(([name, spec]) => ({ project: 'demo', kind: 'operation', name, version: 1, spec, updated_at: '2026-12-01T00:00:00Z', updated_by: 'ana@example.com' })),
   }),
 });
+
+// thinkingOf answers GET /admin/v1/thinking/levels with m alone.
+const thinkingOf = (m: ModelThinking) => ({ method: 'GET', path: '/admin/v1/thinking/levels', reply: () => ({ body: { models: [m] } }) });
+// sends is a route entry's six rows: none and minimal round up to low, low, medium and high go as they are, and max
+// goes under the vendor's own word for it.
+const sends = (max: string): ModelThinking['vendors'][number]['sends'] => [
+  ...(['none', 'minimal', 'low'] as const).map((level) => ({ level, sent: 'low', word: 'Low', wire: '' })),
+  { level: 'medium', sent: 'medium', word: 'Medium', wire: '' },
+  { level: 'high', sent: 'high', word: 'High', wire: '' },
+  { level: 'max', sent: 'max', word: max, wire: '' },
+];
+// LARGE is large-1 on a route that takes max: fake-a first, sent OpenAI's words (Xhigh), then fake-b, sent
+// Anthropic's (Max).
+const LARGE: ModelThinking = {
+  name: 'large-1', model: 'large-1', levels: ['low', 'medium', 'high', 'max'],
+  vendors: [
+    { vendor: 'fake-a', vendor_model: 'fake-a/large-1', tier: 1, lane: 'sync', sends: sends('Xhigh') },
+    { vendor: 'fake-b', vendor_model: 'large-1-b', tier: 1, lane: 'sync', sends: sends('Max') },
+  ],
+};
 
 describe('model page', () => {
   it('shows the catalog facts and a week of use in its props', async () => {
@@ -51,6 +73,32 @@ describe('model page', () => {
     expect(rows[2]).toMatch(/^High.*1 operation$/);
     const thinking = within(card('Thinking'));
     expect(thinking.getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual(Array(3).fill('#/operations?model=large-1'));
+  });
+
+  it("lists the model's thinking levels in its vendors' words", async () => {
+    await renderSettled({ routes: [thinkingOf(LARGE), ...all], hash: '#/models/large-1' });
+    const thinking = card('Thinking');
+    // The route takes max, which large-1's own capabilities lack; its first vendor, fake-a, is sent Xhigh for it.
+    // Only max reaches the two vendors under different words, so only its row says what each gets.
+    expect(levels()).toEqual(['Low1 operation', 'Medium1 operation', 'High1 operation', 'Xhighfake-a gets Xhigh, fake-b gets MaxNone']);
+    expect(within(thinking).getByText('fake-a gets Xhigh, fake-b gets Max').className).toContain('muted');
+    const hint = thinking.querySelector('.card-h .rg-hint') as HTMLElement;
+    expect(hint.textContent).toBe("in fake-a's words");
+    expect(within(hint).getByText('fake-a').className).toContain('mono');
+  });
+
+  it("adds no hint when the vendors' words are bobr's, and says what each vendor gets where they differ", async () => {
+    // The demo's rows: fake-a and fake-b are sent Low, Medium and High as they are; fake-c is sent High for medium.
+    await renderSettled({ routes: [...thinkingFixtures(), ...all], hash: '#/models/large-1' });
+    expect(levels()).toEqual(['Low1 operation', 'Mediumfake-a gets Medium, fake-b gets Medium, fake-c gets High1 operation', 'High1 operation']);
+    expect(card('Thinking').querySelector('.card-h .rg-hint')).toBeNull();
+  });
+
+  it("lists the model's own levels in bobr's words when its route's levels cannot be read", async () => {
+    const down = { method: 'GET', path: '/admin/v1/thinking/levels', reply: () => ({ status: 500, body: { error: { code: 'internal', message: 'down' } } }) };
+    await renderSettled({ routes: [down, ...all], hash: '#/models/large-1' });
+    expect(levels()).toEqual(['Low1 operation', 'Medium1 operation', 'High1 operation']);
+    expect(card('Thinking').querySelector('.card-h .rg-hint')).toBeNull();
   });
 
   it('counts an A/B arm that runs the model at the level that arm asks for', async () => {
