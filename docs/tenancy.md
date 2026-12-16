@@ -159,6 +159,8 @@ bobr: the request writes providerOptions.openai.outputFormat, which a privacy cl
 
 On `openai`, an image call's optional fields, `output_compression`, `moderation` and `style` (or `providerOptions.<maker>.outputCompression`, `.moderation` and `.style`) and `user`, are the exception: when a claim sets one, the claim's value is sent and the caller's is left out, so the call is neither refused nor sent the caller's value ([Images](adapters/types.md#image-output-options)). That rule is `openai`'s alone: `mapped` compares those fields as it does every other, so a mapping that writes `req.user` to a `user` the claim sets to another value is refused. Every other call type compares a top-level field whole.
 
+A route entry's own `body` fields merge with a claim's in the same way, key by key, before the request is built: a value both set differently refuses the attempt with kind `privacy`, and nothing is sent ([Send a host's own options at one entry](concepts/models-vendors-and-routes.md#send-a-hosts-own-options-at-one-entry)).
+
 On a [realtime socket](realtime.md#privacy), bobr sends a `request` claim's body fields as query parameters, or at the top level of the voice agent's first message, its `Settings`, and refuses or closes the socket rather than relay it without them.
 
 A `request` claim on a vendor of another adapter is refused when it is written:

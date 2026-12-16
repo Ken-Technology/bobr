@@ -114,6 +114,8 @@ function entryNotes(v: RouteVendor): string[] {
   if (v.rate_limit) out.push(`Each try counts toward the rate limit ${code(v.rate_limit)}: when its minute is full, the call skips it.`);
   if (v.reasoning) out.push(`It gets thinking level ${v.reasoning}, whatever the call asks for.`);
   if (v.max_tokens) out.push(`It gets at most ${count(v.max_tokens)} max tokens.`);
+  const body = Object.keys(v.body ?? {}).sort();
+  if (body.length) out.push(`Each request to it sends the body ${body.length === 1 ? 'field' : 'fields'} ${body.map(code).join(', ')} as set here.`);
   const by = new Map<string, string[]>();
   for (const [k, a] of ownRules(v)) by.set(a, [...(by.get(a) ?? []), FAILURE_WORDS[k] ?? code(k)]);
   for (const [a, kinds] of by) out.push(`On ${orList(kinds)}, ${actionWords(a, v)}.`);
