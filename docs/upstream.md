@@ -64,6 +64,8 @@ A `-` takes the project's rule. `default` removes a setting: `bobr upstream set 
 
 Each `upstream set` is one audited merge patch of the settings object or the vendor, so it needs `admin`, takes `--note` (optional), `--on-behalf-of` and `--dry-run`, and shows in the change history. [Upstream rules](catalog.md#upstream-rules) lists which rules the catalog reads today.
 
+In the web app, Settings > Upstream changes (`#/upstream`) shows the same rules: the project's rule for each kind, and each vendor's own rules next to the project's it follows. An admin changes the project's rule there, which asks first and takes an optional note, and sets a vendor's own rules with Edit on its row. The inbox links to it from its header.
+
 ## Each model's state
 
 This section says how to see which models are behind.

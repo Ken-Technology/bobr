@@ -641,7 +641,47 @@ func TestChangehookKeyBatches(t *testing.T) {
 	}
 }
 
-// keyBatchStore answers both key batches with the changes it is given.
+// TestChangehookKeyRename: a key rename sends its change under the new name, with the old one in renamed_from, and
+// a dry run sends nothing.
+func TestChangehookKeyRename(t *testing.T) {
+	ctx := context.Background()
+	st, _ := hookStore(t, &http.Client{}, nil)
+	hooks := newHookReceiver(t)
+	hookPut(t, st, core.KindSettings, "project", hookURL(hooks.URL))
+	st.Wait()
+
+	audit := core.Audit{Reason: "test", Actor: "admin", ActorKind: "key"}
+	key := core.APIKey{ID: core.NewID(), Project: "demo", Name: "bot-1", Role: core.RoleCall, Prefix: "bobr_bot-1"}
+	if _, err := st.CreateKey(ctx, key, fmt.Sprintf("%064x", 30), audit); err != nil {
+		t.Fatal(err)
+	}
+	st.Wait()
+	if _, _, changes, err := st.RenameKey(ctx, "demo", key.ID, "bot-2", audit, true); err != nil || len(changes) != 1 || changes[0].ID != 0 {
+		t.Fatalf("dry run: %+v %v", changes, err)
+	}
+	st.Wait()
+	if _, _, _, err := st.RenameKey(ctx, "demo", key.ID, "bot-2", audit, false); err != nil {
+		t.Fatal(err)
+	}
+	st.Wait()
+
+	bodies, _, _ := hooks.got()
+	want := []string{"settings project ", "key bot-1 ", "key bot-2 bot-1"}
+	if len(bodies) != len(want) {
+		t.Fatalf("%d deliveries, want %d", len(bodies), len(want))
+	}
+	for i, b := range bodies {
+		var ch core.Change
+		if err := json.Unmarshal(b, &ch); err != nil {
+			t.Fatal(err)
+		}
+		if got := string(ch.Kind) + " " + ch.Name + " " + ch.RenamedFrom; got != want[i] {
+			t.Fatalf("delivery %d is %q, want %q", i, got, want[i])
+		}
+	}
+}
+
+// keyBatchStore answers both key batches and a key rename with the changes it is given.
 type keyBatchStore struct {
 	core.Store
 	changes []core.Change
@@ -655,8 +695,12 @@ func (k keyBatchStore) UpdateKeyRoles(context.Context, string, []string, core.Ro
 	return nil, nil, k.changes, nil
 }
 
-// TestKeyBatchesWakeDelivery: a key batch that wrote a change wakes the delivery right away; a dry run, whose
-// changes have ID 0, and a batch that changed nothing do not.
+func (k keyBatchStore) RenameKey(context.Context, string, string, string, core.Audit, bool) (*core.ChangeSet, *core.APIKey, []core.Change, error) {
+	return nil, nil, k.changes, nil
+}
+
+// TestKeyBatchesWakeDelivery: a key batch or a key rename that wrote a change wakes the delivery right away; a dry
+// run, whose changes have ID 0, and a batch that changed nothing do not.
 func TestKeyBatchesWakeDelivery(t *testing.T) {
 	audit := core.Audit{Reason: "test", Actor: "admin", ActorKind: "key"}
 	for _, c := range []struct {
@@ -676,6 +720,10 @@ func TestKeyBatchesWakeDelivery(t *testing.T) {
 			},
 			"set role": func() error {
 				_, _, _, err := st.UpdateKeyRoles(context.Background(), "demo", []string{"k1", "k2"}, core.RoleRead, audit, false)
+				return err
+			},
+			"rename": func() error {
+				_, _, _, err := st.RenameKey(context.Background(), "demo", "k1", "bot-3", audit, false)
 				return err
 			},
 		} {

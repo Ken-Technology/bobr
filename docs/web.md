@@ -105,6 +105,7 @@ On a phone, the sections with `bar: true` sit on the bottom bar, in order, follo
 | Calls | Cache | Responses at `#/cache` and `#/cache/<operation>`, Prompt cache at `#/prompt-cache` |
 | Settings | Project | `#/settings` |
 | Settings | Access | `#/access` |
+| Settings | Upstream changes | `#/upstream` |
 | Settings | Notifications | Alert rules at `#/alerts` and `#/alerts/<name>`, Channels at `#/channels` |
 | Settings | Integrations | Exporters at `#/observability` and `#/observability/exporters`, Ingest at `#/observability/ingest` |
 | Settings | Export | `#/export` |

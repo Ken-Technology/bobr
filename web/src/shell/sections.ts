@@ -80,6 +80,7 @@ export const SETTINGS: Section = {
   tabs: [
     { path: 'settings', label: 'Project' },
     { path: 'access', label: 'Access' },
+    { path: 'upstream', label: 'Upstream changes' },
     { path: 'alerts', label: 'Notifications' },
     { path: 'observability', label: 'Integrations' },
     { path: 'export', label: 'Export' }, // last
