@@ -988,11 +988,11 @@ describe('registry: editing', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
-  // The JSON editor stays on the model page until the model has its form.
+  // The JSON editor stays on the model page, behind Edit as JSON, until every route-entry field has a form.
   it('refuses JSON that does not parse without sending anything', async () => {
     const writes: ApiRequest[] = [];
     const { user } = renderWithApp({ routes: routes(writes), hash: '#/models/large-1' });
-    await user.click(await screen.findByRole('button', { name: 'Edit' }));
+    await user.click(await screen.findByRole('button', { name: 'Edit as JSON' }));
     await user.clear(screen.getByLabelText('Spec'));
     await user.type(screen.getByLabelText('Spec'), 'nope');
     await user.click(screen.getByRole('button', { name: 'Check' }));
@@ -1016,7 +1016,7 @@ describe('registry: editing', () => {
       reply: () => ({ status: 403, body: { error: { code: 'forbidden', message: 'changing sensitive needs the admin role' } } }),
     };
     const { user } = renderWithApp({ routes: [forbidden, ...routes([])], hash: '#/models/large-1' });
-    await user.click(await screen.findByRole('button', { name: 'Edit' }));
+    await user.click(await screen.findByRole('button', { name: 'Edit as JSON' }));
     await user.click(screen.getByRole('button', { name: 'Check' }));
     expect(await screen.findByText('changing sensitive needs the admin role')).toBeTruthy();
   });
@@ -1028,7 +1028,7 @@ describe('registry: editing', () => {
       reply: () => ({ status: 409, body: { error: { code: 'conflict', message: 'version 4 is stored' } } }),
     };
     const { user } = renderWithApp({ routes: [conflict, ...routes([])], hash: '#/models/large-1' });
-    await user.click(await screen.findByRole('button', { name: 'Edit' }));
+    await user.click(await screen.findByRole('button', { name: 'Edit as JSON' }));
     await user.click(screen.getByRole('button', { name: 'Check' }));
     expect(await screen.findByText('This object changed since you opened it. Close the editor and open it again to see the new version.')).toBeTruthy();
   });
@@ -1040,7 +1040,7 @@ describe('registry: editing', () => {
       reply: () => ({ body: { changed: false, error: { code: 'no_change', message: 'the spec is the same' }, object: OBJECTS.model[0] } }),
     };
     const { user } = renderWithApp({ routes: [same, ...routes([])], hash: '#/models/large-1' });
-    await user.click(await screen.findByRole('button', { name: 'Edit' }));
+    await user.click(await screen.findByRole('button', { name: 'Edit as JSON' }));
     await user.click(screen.getByRole('button', { name: 'Check' }));
     expect(await screen.findByText('Nothing to change: the spec is the same.')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Save' }).hasAttribute('disabled')).toBe(true);
@@ -1049,7 +1049,7 @@ describe('registry: editing', () => {
   it('turns Save off again when the text changes after a check', async () => {
     const writes: ApiRequest[] = [];
     const { user } = renderWithApp({ routes: routes(writes), hash: '#/models/large-1' });
-    await user.click(await screen.findByRole('button', { name: 'Edit' }));
+    await user.click(await screen.findByRole('button', { name: 'Edit as JSON' }));
     await user.click(screen.getByRole('button', { name: 'Check' }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Save' }).hasAttribute('disabled')).toBe(false));
     await user.type(screen.getByLabelText('Note (optional)'), 'y');
@@ -1076,7 +1076,7 @@ describe('registry: editing', () => {
   it('closes the editor on Escape without saving', async () => {
     const writes: ApiRequest[] = [];
     const { user } = renderWithApp({ routes: routes(writes), hash: '#/models/large-1' });
-    await user.click(await screen.findByRole('button', { name: 'Edit' }));
+    await user.click(await screen.findByRole('button', { name: 'Edit as JSON' }));
     expect(screen.getByLabelText('Spec')).toBeTruthy();
     await user.keyboard('{Escape}');
     expect(screen.queryByLabelText('Spec')).toBeNull();
@@ -1098,7 +1098,7 @@ describe('registry: editing', () => {
       },
     };
     const { user } = renderWithApp({ routes: [slow, ...routes(writes)], hash: '#/models/large-1' });
-    await user.click(await screen.findByRole('button', { name: 'Edit' }));
+    await user.click(await screen.findByRole('button', { name: 'Edit as JSON' }));
     await user.click(screen.getByRole('button', { name: 'Check' }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Save' }).hasAttribute('disabled')).toBe(false));
     await user.click(screen.getByRole('button', { name: 'Save' }));
