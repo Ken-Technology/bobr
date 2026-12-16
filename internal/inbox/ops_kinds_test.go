@@ -163,6 +163,40 @@ func TestBudgetKind(t *testing.T) {
 	}
 }
 
+// TestBudgetKindSince: a budget's item is dated when bobr first alerted on it in its window, not at the window's
+// start; an alert of another window or of an older definition does not count.
+func TestBudgetKindSince(t *testing.T) {
+	st := newOpsStore(t)
+	ctx := context.Background()
+	hash := opsBudget(t, st, "tiny", `{"limit":0.0001}`, map[string]float64{"": 0.000088})
+	start := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	fired := opsNow.Add(-30 * time.Minute)
+	for _, a := range []core.BudgetAlert{
+		{Project: "demo", Budget: "tiny", DefHash: hash, WindowStart: start, Kind: core.BudgetAlertThreshold, Fraction: 0.8, FiredAt: fired},
+		{Project: "demo", Budget: "tiny", DefHash: hash, WindowStart: start.AddDate(0, -1, 0), Kind: core.BudgetAlertThreshold, Fraction: 0.8,
+			FiredAt: start.Add(-time.Hour)},
+		{Project: "demo", Budget: "tiny", DefHash: "older", WindowStart: start, Kind: core.BudgetAlertThreshold, Fraction: 0.8, FiredAt: start.Add(time.Hour)},
+	} {
+		if _, _, err := st.ClaimAlert(ctx, a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := opsCollect(t, st, budgetCollector, opsNow)
+	it, ok := got[fmt.Sprintf("budget:tiny:%s:%d", hash, start.Unix())]
+	if !ok || !it.CreatedAt.Equal(fired) || it.Title != "The budget tiny has used 88% of $0.00010 this month." {
+		t.Fatalf("tiny: %+v, want it dated %s", it, fired)
+	}
+}
+
+// TestOpsAmountBelowACent: a dollar amount below a cent keeps two significant digits, so a small limit never reads $0.00.
+func TestOpsAmountBelowACent(t *testing.T) {
+	for x, want := range map[float64]string{0: "$0.00", 0.0001: "$0.00010", 0.000088: "$0.000088", 0.005: "$0.0050", 0.01: "$0.01", 12: "$12.00", 1500.5: "$1500.50"} {
+		if got := opsAmount(core.BudgetUSD, x); got != want {
+			t.Errorf("opsAmount(%v) = %q, want %q", x, got, want)
+		}
+	}
+}
+
 func TestVendorKeyKind(t *testing.T) {
 	st := newOpsStore(t)
 	ctx := context.Background()
