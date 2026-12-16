@@ -108,7 +108,7 @@ describe('Duplicate on the model page', () => {
   it("opens the copy's page when the registry cannot be read again, where Try again reads it", async () => {
     // The model list answers once; after the copy is made its reload fails.
     let failing = false;
-    const list = registry.find((f) => f.method === 'GET' && String(f.path).includes('objects\\/([a-z]+)$'))!;
+    const list = registry.find((f) => f.method === 'GET' && f.path instanceof RegExp && f.path.test('/admin/v1/objects/model'))!;
     const flaky: FixtureRoute = {
       method: 'GET', path: '/admin/v1/objects/model',
       reply: (req) => (failing ? { status: 500, body: { error: { code: 'internal', message: 'the store is not answering' } } } : list.reply(req, req.path.match(list.path as RegExp))),
