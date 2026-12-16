@@ -5,7 +5,8 @@
 // (src/screens/registry/fixtures.ts) and two billing holds, one on the operator's fake-c key and one on
 // tenant-b's fake-a key (src/screens/tenants/fixtures.ts). Times are set from the clock at each answer,
 // so the demo always reads "2 min ago".
-import type { FixtureRoute } from '../../fixtures/transport';
+import type { components } from '../../api/schema';
+import type { FixtureReply, FixtureRoute } from '../../fixtures/transport';
 import type { CapacityList, CapacityMember, VendorHold } from './capacity';
 
 const MIN = 60_000;
@@ -75,6 +76,41 @@ export function filterCapacity(list: CapacityList, query: URLSearchParams): Capa
   };
 }
 
+// released holds the holds a release took away this session, by vendor and key, so the demo and the tests
+// see a release take effect. resetReleased puts them back: the tests share this module.
+const released = new Set<string>();
+const holdKey = (vendor: string, key = '') => `${vendor}/${key}`;
+
+export function resetReleased(): void {
+  released.clear();
+}
+
+// release ends the hold on the vendor's operator key, or on key_id: a change of kind hold named for the
+// vendor, as the server writes. A hold that is not there, or was released already, answers not_found.
+function release(body: string | undefined, reason: string): FixtureReply {
+  const b = JSON.parse(body ?? '{}') as { vendor?: string; key_id?: string };
+  const vendor = b.vendor ?? '';
+  const k = holdKey(vendor, b.key_id);
+  const held = capacityAt(Date.now()).holds.some((h) => holdKey(h.vendor, h.key_id) === k);
+  if (!held || released.has(k)) return { status: 404, body: { error: { code: 'not_found', message: `No billing hold on ${vendor}.` } } };
+  released.add(k);
+  const result: components['schemas']['BudgetWriteResult'] = {
+    change: {
+      id: 1, project: 'demo', kind: 'hold', name: vendor, version: 1, before: null, after: null,
+      reason, actor: 'ana@example.com', actor_kind: 'user', created_at: new Date().toISOString(),
+    },
+  };
+  return { body: result };
+}
+
 export const fixtures: FixtureRoute[] = [
-  { method: 'GET', path: '/admin/v1/capacity', reply: (req) => ({ body: filterCapacity(capacityAt(Date.now()), req.query) }) },
+  {
+    method: 'GET', path: '/admin/v1/capacity',
+    reply: (req) => {
+      const list = capacityAt(Date.now());
+      const holds = list.holds.filter((h) => !released.has(holdKey(h.vendor, h.key_id)));
+      return { body: filterCapacity({ ...list, holds }, req.query) };
+    },
+  },
+  { method: 'POST', path: '/admin/v1/capacity/release', reply: (req) => release(req.body, req.headers['X-Bobr-Reason'] ?? '') },
 ];
