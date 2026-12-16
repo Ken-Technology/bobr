@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // A key's grants in words. A grant lets a key do one thing beyond its role (docs/concepts/projects-and-keys.md):
-// tenant_keys, budget-limits:<budget>, rate-limits:<rate limit> and prompts:<entry>, an entry that ends in "/"
-// covering the prompts under it.
+// tenant_keys, tenant_data, budget-limits:<budget>, rate-limits:<rate limit> and prompts:<entry>, an entry that ends
+// in "/" covering the prompts under it.
 import type { ReactNode } from 'react';
 import { Pill } from '../../ui/kit';
 
@@ -11,6 +11,7 @@ import { Pill } from '../../ui/kit';
 // after its colon, reads as written.
 export function grantWords(grant: string): ReactNode {
   if (grant === 'tenant_keys') return 'sets tenant keys';
+  if (grant === 'tenant_data') return 'deletes tenant data';
   const i = grant.indexOf(':');
   const kind = grant.slice(0, i);
   const name = grant.slice(i + 1);

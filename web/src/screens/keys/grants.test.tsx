@@ -16,6 +16,7 @@ describe('a key\'s grants', () => {
 
   it('says what each grant lets the key do, its names in mono, the grant as written on hover', () => {
     expect(shown('tenant_keys')).toEqual({ text: 'sets tenant keys', title: "A grant beyond the key's role: tenant_keys", mono: [] });
+    expect(shown('tenant_data')).toEqual({ text: 'deletes tenant data', title: "A grant beyond the key's role: tenant_data", mono: [] });
     expect(shown('budget-limits:support')).toEqual({
       text: 'sets bucket limits of budget support', title: "A grant beyond the key's role: budget-limits:support", mono: ['support'],
     });
