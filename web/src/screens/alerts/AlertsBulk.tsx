@@ -49,9 +49,14 @@ function topPatch(before: object, after: object): Record<string, unknown> {
 }
 
 const LEAVE = 'Leave as is';
-const DAY = 86_400_000;
 // dayOf is a day in the person's time zone as YYYY-MM-DD, as a date input holds it.
 const dayOf = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+// dayAfter is the day after now's in the person's time zone: the next date on the calendar, which is not
+// always 24 hours away, as a day the clocks change has 23 or 25.
+export function dayAfter(now: Date): string {
+  return dayOf(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1));
+}
 
 function EditDrawer({ picked, onClose, onApplied }: ActionProps<AlertStatus>): ReactElement {
   const settings = useObjects('settings');
@@ -63,7 +68,7 @@ function EditDrawer({ picked, onClose, onApplied }: ActionProps<AlertStatus>): R
   const [why, setWhy] = useState('');
   const [on, setOn] = useState<'' | 'on' | 'off'>('');
   const now = new Date();
-  const tomorrow = dayOf(new Date(now.getTime() + DAY));
+  const tomorrow = dayAfter(now);
   const project = (settings.data ?? []).find((o) => o.name === 'project')?.spec as { observability?: { channels?: Record<string, unknown> } } | undefined;
   const channels = Object.keys(project?.observability?.channels ?? {}).sort();
   // While the settings are read the field waits; it says there are none only once they are read.

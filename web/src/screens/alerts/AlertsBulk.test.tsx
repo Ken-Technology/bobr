@@ -9,7 +9,7 @@ import { changeSetFixtures } from '../../fixtures/changeSets';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { renderWithApp } from '../../test/render';
 import { type AlertSpec, type AlertStatus, iso } from './alerts';
-import { alertActions, editAlert } from './AlertsBulk';
+import { alertActions, dayAfter, editAlert } from './AlertsBulk';
 import { fixtures } from './fixtures';
 
 const SETTINGS: FixtureRoute = {
@@ -239,5 +239,24 @@ describe('editAlert', () => {
     expect(editAlert(SPEC, { on: true }, NOW)).toEqual(SPEC);
     expect(editAlert(SPEC, { on: false }, NOW).disabled).toBe(true);
     expect(editAlert({ ...SPEC, disabled: true }, { on: true }, NOW).disabled).toBe(false);
+  });
+});
+
+describe('dayAfter', () => {
+  it('is the next day on the calendar, also on a day the clocks change', () => {
+    // The tests run on Node, which reads TZ again when it is set.
+    const env = (globalThis as unknown as { process: { env: Record<string, string | undefined> } }).process.env;
+    const tz = env.TZ;
+    env.TZ = 'Europe/Berlin';
+    try {
+      expect(dayAfter(new Date('2026-12-15T12:00:00Z'))).toBe('2026-12-16');
+      // 00:30 on 25 October 2026 in Berlin: the clocks go back at 03:00, so that day has 25 hours.
+      expect(dayAfter(new Date('2026-10-24T22:30:00Z'))).toBe('2026-10-26');
+      // 23:30 on 28 March 2026, the night the clocks go forward: 29 March has 23 hours.
+      expect(dayAfter(new Date('2026-03-28T22:30:00Z'))).toBe('2026-03-29');
+    } finally {
+      if (tz === undefined) delete env.TZ;
+      else env.TZ = tz;
+    }
   });
 });
