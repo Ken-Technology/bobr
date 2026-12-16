@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // A vendor's page, #/vendors/<name>: how bobr connects to it, its limits and load across the models that route
-// to it, the models it lists, how its prices are set, and its history. Limits are set on each model's route;
-// this page only shows them. An admin releases a billing hold here. A key's value is never shown, only the
-// secret it comes from.
+// to it, the models it lists, how its prices are set and what bobr does when it changes one, and its history.
+// Limits are set on each model's route; this page only shows them. An admin releases a billing hold here. A key's
+// value is never shown, only the secret it comes from.
 import { type ReactNode, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import type { ApiObject, ModelSpec, RouteVendor, VendorSpec } from '../../api/types';
@@ -25,6 +25,7 @@ import { type EditTarget, SpecEditor } from './SpecEditor';
 import { UnreadUseProp, useUsage } from './usage';
 import { VendorListings } from './VendorListings';
 import { VendorMappingPanel } from './VendorMapping';
+import { VendorPriceRule } from './VendorPriceRule';
 import { headersText, PrivacyBadges, VendorPrivacyForm, whereOf } from './Vendors';
 
 // Entry is one route entry of a project model on this vendor: the model, the entry's place in the model's live
@@ -85,11 +86,11 @@ function Connection({ v }: { v: VendorSpec }) {
 }
 
 // Prices says how the catalog may set the vendor's prices, in words. A catalog block with no prices setting lets
-// prices come from the catalog, as "catalog" does, and the project's price_change rule (ask unless set) says
-// whether a change is written or waits in the inbox, so the card says "may"; "manual" is never written; a
-// vendor with no block gets none from it.
-function Prices({ v }: { v: VendorSpec }) {
-  const c = v.catalog;
+// prices come from the catalog, as "catalog" does, and the price_change rule (the vendor's own, else the
+// project's, ask unless set) says whether a change is written or waits in the inbox, so the card says "may" and
+// ends with that rule; "manual" is never written; a vendor with no block gets none from it.
+function Prices({ r, o }: { r: Registry; o: ApiObject }) {
+  const c = specOf<VendorSpec>(o).catalog;
   let lines: ReactNode[] = [];
   if (c) {
     lines = [
@@ -107,6 +108,7 @@ function Prices({ v }: { v: VendorSpec }) {
         ) : (
           <p className="rg-plain muted">This vendor has no catalog settings.</p>
         )}
+        <VendorPriceRule r={r} vendor={o} />
       </div>
     </Card>
   );
@@ -237,7 +239,7 @@ export function VendorPage({ r, name }: { r: Registry; name: string }) {
           <VendorProps o={o} name={name} models={models} />
           <div className="two rg-top">
             <Connection v={v} />
-            <Prices v={v} />
+            <Prices r={r} o={o} />
           </div>
           <LimitsAndLoad r={r} name={name} />
           <VendorListings vendor={name} r={r} />
