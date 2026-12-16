@@ -65,7 +65,7 @@ func init() {
 			"the new name",
 		Args: []Arg{
 			{Name: "id", Kind: ArgString, Positional: true, Required: true, Help: "the key's id, from bobr key list"},
-			{Name: "to", Kind: ArgString, Positional: true, Required: true, Help: "its new name: 1 to 128 printable characters, no comma; never a name another key has or had"},
+			{Name: "to", Kind: ArgString, Positional: true, Required: true, Help: "its new name, like ci-runner: a-z, 0-9, '.', '_' and '-'; never a name another key has or had"},
 		},
 		Write: true,
 		Build: func(v Values) (Request, error) {

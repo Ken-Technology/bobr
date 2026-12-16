@@ -189,9 +189,9 @@ func TestRenameKeyRefusals(t *testing.T) {
 	}{
 		{"nope", "x", core.ErrNotFound, "key nope does not exist"},
 		{id, "ci-bot", core.ErrInvalid, "key ci-bot is already named ci-bot"},
-		{id, "a,b", core.ErrInvalid, "key names must be 1 to 128 printable characters with no comma"},
-		{id, "", core.ErrInvalid, "key names must be 1 to 128 printable characters with no comma"},
-		{id, strings.Repeat("x", 129), core.ErrInvalid, "key names must be 1 to 128 printable characters with no comma"},
+		{id, "a,b", core.ErrInvalid, core.KeyNameRule},
+		{id, "", core.ErrInvalid, core.KeyNameRule},
+		{id, strings.Repeat("x", 129), core.ErrInvalid, core.KeyNameRule},
 		{id, "ops-runner", core.ErrConflict, "key ops-runner already exists"},
 	} {
 		if _, _, _, err := st.RenameKey(ctx, "demo", tc.id, tc.to, renameKeyAudit, false); !errors.Is(err, tc.is) || !strings.Contains(err.Error(), tc.want) {
@@ -431,5 +431,24 @@ func TestRenameKeyBudgetsItNames(t *testing.T) {
 	if b, a := string(changes[0].Before), string(changes[0].After); b != `{"name":"tenant-bot","role":"call","tenant":"t1","grants":["tenant_keys"]}` ||
 		a != `{"name":"tenant-runner","role":"call","tenant":"t1","grants":["tenant_keys"]}` {
 		t.Fatalf("the bound key's change: before %s after %s", b, a)
+	}
+}
+
+// TestRenameKeyNameRule: a new name follows the rule a created key's name follows, so a rename never gives a key a
+// name no key could be created with, such as a person's email: that person's calls carry it as their caller, and
+// the two would share budgets, quotas and spend.
+func TestRenameKeyNameRule(t *testing.T) {
+	ctx := context.Background()
+	st, id := keyRenameStore(t)
+	for _, to := range []string{"ops@acme.example", "CI-Runner", "ci runner", ".ci", "a,b", "", strings.Repeat("x", 129)} {
+		if _, _, _, err := st.RenameKey(ctx, "demo", id, to, renameKeyAudit, true); !errors.Is(err, core.ErrInvalid) ||
+			err.Error() != core.KeyNameRule {
+			t.Errorf("%q: %v", to, err)
+		}
+	}
+	for _, to := range []string{"ci.runner_2", strings.Repeat("x", 128)} {
+		if _, _, _, err := st.RenameKey(ctx, "demo", id, to, renameKeyAudit, true); err != nil {
+			t.Errorf("%q: %v", to, err)
+		}
 	}
 }

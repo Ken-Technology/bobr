@@ -10425,7 +10425,7 @@ export interface components {
         };
         /** @description The new name of what a rename renames. */
         RenameRequest: {
-            /** @description The new name. A key's name is 1 to 128 printable characters with no comma, the rule of a caller value. */
+            /** @description The new name. A key's name is 1 to 128 characters of `a-z`, `0-9`, `.`, `_` and `-`, starting with a letter or digit, as on a create. */
             to: string;
         };
         /** @description The answer of a key rename. */
@@ -17655,9 +17655,11 @@ export interface operations {
                 };
             };
             /**
-             * @description The new name is the key's own name, or is not 1 to 128 printable
-             *     characters with no comma, or the key is revoked (a revoked key
-             *     keeps its name). Code `invalid`. Nothing was written.
+             * @description The new name is the key's own name, or breaks the rule of a key
+             *     name (1 to 128 characters of `a-z`, `0-9`, `.`, `_` and `-`,
+             *     starting with a letter or digit, as on a create), or the key is
+             *     revoked (a revoked key keeps its name). Code `invalid`. Nothing
+             *     was written.
              */
             400: {
                 headers: {

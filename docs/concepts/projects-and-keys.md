@@ -159,7 +159,7 @@ dry run: renaming key ci-bot to ci-runner would write 3 changes; nothing was wri
 renamed key ci-bot to ci-runner (change set <any>, 3 changes)
 ```
 
-The three changes are the key's, the delete of the quota budget `quota.caller.ci-bot`, and the same quota written again as `quota.caller.ci-runner`. A new name is 1 to 128 printable characters with no comma, the rule of a caller value. The old name cannot be given to another key while the renamed key exists, since its calls count there:
+The three changes are the key's, the delete of the quota budget `quota.caller.ci-bot`, and the same quota written again as `quota.caller.ci-runner`. A new name follows the rule a new key's name does: 1 to 128 characters of `a-z`, `0-9`, `.`, `_` and `-`, starting with a letter or digit. The old name cannot be given to another key while the renamed key exists, since its calls count there:
 
 ```sh test exit=5
 bobr key create ci-bot --role call --reason "docs: the old name again" 2>&1

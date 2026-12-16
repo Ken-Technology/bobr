@@ -43,8 +43,7 @@ func (a *API) createKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !core.ValidName(body.Name) {
-		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid",
-			"a key name is 1-128 characters of a-z, 0-9, '.', '_' and '-', starting with a letter or digit")
+		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", core.KeyNameRule)
 		return
 	}
 	if roleRank(body.Role) == 0 {

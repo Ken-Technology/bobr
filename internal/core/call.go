@@ -274,6 +274,10 @@ type APIKey struct {
 	Grants []string `json:"grants,omitempty"`
 }
 
+// KeyNameRule is what a key's name must be (ValidName), on a create and on a rename. A name in the rule is a caller
+// value too, and never an email, so a key's calls are never counted as a person's.
+const KeyNameRule = "a key name is 1-128 characters of a-z, 0-9, '.', '_' and '-', starting with a letter or digit"
+
 // FormerKeyNameError refuses name for a key: it is a former name of key current, whose budgets count the calls made
 // under it. ErrConflict.
 func FormerKeyNameError(name, current string) error {

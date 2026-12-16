@@ -118,8 +118,11 @@ func TestKeyRenameRefusals(t *testing.T) {
 	wantError(t, resp, body, http.StatusNotFound, "not_found", "key nope does not exist")
 	resp, body = rename(bot.ID, `{"to":"ci-bot"}`)
 	wantError(t, resp, body, http.StatusBadRequest, "invalid", "key ci-bot is already named ci-bot")
-	resp, body = rename(bot.ID, `{"to":"a,b"}`)
-	wantError(t, resp, body, http.StatusBadRequest, "invalid", "key names must be 1 to 128 printable characters with no comma")
+	// The rule key create follows: a person's email is that person's caller, never a key's name.
+	for _, to := range []string{"a,b", "ops@acme.example", "CI-Runner"} {
+		resp, body = rename(bot.ID, `{"to":"`+to+`"}`)
+		wantError(t, resp, body, http.StatusBadRequest, "invalid", core.KeyNameRule)
+	}
 	resp, body = rename(bot.ID, `{"name":"ci-runner"}`)
 	wantError(t, resp, body, http.StatusBadRequest, "invalid", "")
 	resp, body = rename(bot.ID, `{"to":"ops-runner"}`)

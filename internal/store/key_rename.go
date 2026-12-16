@@ -47,8 +47,10 @@ func (s *PG) RenameKey(ctx context.Context, project, id, to string, a core.Audit
 	if err := checkAudit(a); err != nil {
 		return nil, nil, nil, err
 	}
-	if to == "" || !core.ValidBucketValue(to) {
-		return nil, nil, nil, core.Errorf(core.ErrInvalid, "key names must be 1 to %d printable characters with no comma", core.MaxBucketValue)
+	// The rule key create follows: a renamed key never takes a name no key could be created with, such as a
+	// person's email, which is that person's caller.
+	if !core.ValidName(to) {
+		return nil, nil, nil, core.Errorf(core.ErrInvalid, "%s", core.KeyNameRule)
 	}
 	var set *core.ChangeSet
 	var key core.APIKey

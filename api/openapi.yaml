@@ -1176,9 +1176,11 @@ paths:
                 $ref: "#/components/schemas/KeyRenameResult"
         "400":
           description: |
-            The new name is the key's own name, or is not 1 to 128 printable
-            characters with no comma, or the key is revoked (a revoked key
-            keeps its name). Code `invalid`. Nothing was written.
+            The new name is the key's own name, or breaks the rule of a key
+            name (1 to 128 characters of `a-z`, `0-9`, `.`, `_` and `-`,
+            starting with a letter or digit, as on a create), or the key is
+            revoked (a revoked key keeps its name). Code `invalid`. Nothing
+            was written.
           content:
             application/json:
               schema:
@@ -19902,7 +19904,7 @@ components:
           type: string
           minLength: 1
           maxLength: 128
-          description: The new name. A key's name is 1 to 128 printable characters with no comma, the rule of a caller value.
+          description: The new name. A key's name is 1 to 128 characters of `a-z`, `0-9`, `.`, `_` and `-`, starting with a letter or digit, as on a create.
     KeyRenameResult:
       type: object
       description: The answer of a key rename.
