@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { api, setTransport } from '../../api/client';
+import { api, ApiError, setTransport } from '../../api/client';
+import type { WriteResult } from '../../api/types';
 import { changeSetFixtures } from '../../fixtures/changeSets';
 import { fixtureTransport } from '../../fixtures/transport';
 import type { BulkResult } from '../../lib/changeSets';
@@ -65,5 +66,47 @@ describe('judge fixtures', () => {
     await expect(rename('helpful', 'tone')).rejects.toMatchObject({ status: 409, message: 'judge tone already exists' });
     await expect(rename('helpful', 'helpful')).rejects.toMatchObject({ status: 400 });
     await expect(rename('helpful', 'Bad Name')).rejects.toMatchObject({ status: 400 });
+  });
+});
+
+const put = (name: string, spec: unknown, expected: number, dryRun = false) =>
+  api.send<WriteResult>('PUT', `/admin/v1/objects/judge/${name}`, { spec, expected_version: expected }, { dryRun });
+const del = (name: string, expected: number) =>
+  api.send<WriteResult>('DELETE', `/admin/v1/objects/judge/${name}`, undefined, { query: { expected_version: expected } });
+
+describe('one judge', () => {
+  it('writes a judge as a new uncalibrated version, and refuses a stale version', async () => {
+    const spec = { ...judgeObjects[0].spec, temperature: 0 };
+    const dry = await put('helpful', spec, 2, true);
+    expect(dry.change.id).toBe(0);
+    expect(judgeObjects[0].version).toBe(2);
+    const res = await put('helpful', spec, 2);
+    expect(res.object.version).toBe(3);
+    expect(judgeObjects.find((j) => j.name === 'helpful')!.version).toBe(3);
+    expect((await cal('helpful')).status).toBe('uncalibrated');
+    await expect(put('helpful', spec, 2)).rejects.toMatchObject({ status: 409 });
+  });
+
+  it('creates a judge at version 1 and opens an overview for it', async () => {
+    const res = await put('reply-check', { rubric: 'tone', kind: 'classify', model: 'large-1' }, 0);
+    expect(res.object.version).toBe(1);
+    const o = await api.get<{ version: number; trust: { status: string }; what: { model?: string } }>('/admin/v1/eval/judges/reply-check');
+    expect(o).toMatchObject({ version: 1, trust: { status: 'uncalibrated' }, what: { model: 'large-1' } });
+  });
+
+  it('answers no verdicts and no disagreements for a new judge, and 404 for a judge that does not exist', async () => {
+    await put('reply-check', { rubric: 'tone', kind: 'classify', model: 'large-1' }, 0);
+    expect(await api.get('/admin/v1/eval/judges/reply-check/verdicts')).toMatchObject({ judge: 'reply-check', version: 1, verdicts: [] });
+    expect(await api.get('/admin/v1/eval/judges/reply-check/disagreements')).toMatchObject({ version: 1, compared: 0, examples: [] });
+    await expect(api.get('/admin/v1/eval/judges/nope/verdicts')).rejects.toMatchObject({ status: 404 });
+    await expect(api.get('/admin/v1/eval/judges/nope')).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('refuses to delete a judge a suite names, and deletes one no suite names', async () => {
+    const refused = await del('helpful', 2).catch((e: unknown) => e);
+    expect(refused).toBeInstanceOf(ApiError);
+    expect((refused as ApiError).message).toContain('judge helpful is still used by suite support-quality');
+    await del('tone', 1);
+    expect(judgeObjects.some((j) => j.name === 'tone')).toBe(false);
   });
 });

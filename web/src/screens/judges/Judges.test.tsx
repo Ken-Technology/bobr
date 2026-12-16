@@ -143,8 +143,21 @@ describe('judges list', () => {
   it('shows the empty state', async () => {
     renderWithApp({ routes: [{ method: 'GET', path: '/admin/v1/objects/judge', reply: () => ({ body: [] }) }, ...fixtures], hash: '#/judges' });
     expect(await screen.findByText('No judges yet')).toBeTruthy();
-    expect(screen.getByText('bobr apply <file>')).toBeTruthy();
-    expect(screen.getByText('kind: judge, spec: {rubric, kind: classify, model}')).toBeTruthy();
+    expect(screen.getByText('A judge grades answers with a rubric. Create one with New judge.')).toBeTruthy();
+    expect(screen.queryByText(/kind: judge/)).toBeNull();
+  });
+
+  it('tells a reader who may create a judge', async () => {
+    renderWithApp({
+      routes: [
+        { method: 'GET', path: '/admin/v1/objects/judge', reply: () => ({ body: [] }) },
+        { method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role: 'read' } }) },
+        ...fixtures,
+      ],
+      hash: '#/judges',
+    });
+    expect(await screen.findByText('A judge grades answers with a rubric. Someone with the change role creates one here.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'New judge' })).toBeNull();
   });
 
   it('names what a judge runs, with the whole name on hover', async () => {

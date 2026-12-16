@@ -7,7 +7,7 @@
 // compared 19 + 15 and agreed on 19 + 14. helpful-pair has no calibration.
 import type { components } from '../../api/schema';
 import type { FixtureRoute } from '../../fixtures/transport';
-import { calibrations, nameOf, notFound } from './fixtures.data';
+import { calibrations, judgeObjects, nameOf, notFound } from './fixtures.data';
 
 type DisagreementsAnswer = components['schemas']['JudgeDisagreements'];
 type Disagreement = components['schemas']['Disagreement'];
@@ -44,14 +44,19 @@ export const disagreements: Record<string, DisagreementsAnswer> = {
   'helpful-pair': { judge: 'helpful-pair', version: 1, current_version: 1, compared: 0, agreed: 0, hidden: 0, examples: [] },
 };
 
-// disagreementFixtures answers each judge above, keeping at most ?limit= examples, and 404 for any other.
+// disagreementFixtures answers each judge above, keeping at most ?limit= examples, none for a judge of
+// judgeObjects it does not hold (a new one), and 404 for any other.
 export const disagreementFixtures: FixtureRoute[] = [
   {
     method: 'GET',
     path: /^\/admin\/v1\/eval\/judges\/([^/]+)\/disagreements$/,
     reply: (req, m) => {
-      const d = disagreements[nameOf(m)];
-      if (!d) return notFound(`judge ${nameOf(m)}`);
+      const name = nameOf(m);
+      const stored = judgeObjects.find((o) => o.name === name);
+      const d = disagreements[name] ?? (stored && {
+        judge: name, version: stored.version, current_version: stored.version, compared: 0, agreed: 0, hidden: 0, examples: [],
+      });
+      if (!d) return notFound(`judge ${name}`);
       const limit = Number(req.query.get('limit') ?? 20);
       return { body: { ...d, examples: d.examples.slice(0, limit) } };
     },
