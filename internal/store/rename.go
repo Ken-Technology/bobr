@@ -26,13 +26,49 @@ import (
 // sideColumn is a column of a live table that holds an object's name.
 type sideColumn struct{ Table, Column string }
 
-// renameSideState is the live state that moves with a renamed object, by kind. Historical tables (calls, spans,
-// captures, eval runs, cache entries) keep the name each row was written with. Table and column names come only
-// from this list, never from a request.
+// renameSideState is the live state that moves with a renamed object, by kind: for a vendor its learned capacity,
+// billing holds, imported bills, catalog listings, tenant keys, batch chunks and cache calibrations; for a budget
+// its counters, leases and fired alerts; for an alert its state and events. A batch chunk in flight carries its
+// model to the ledger rows it writes when it ends, so it follows a model rename too. History keeps the name each
+// row was written with: calls, calls_hourly, call_verdicts, verdict_daily, response_cache, cache_predictions,
+// cache_alerts, review_items and notices, as do spans, captures and eval runs. A budget's budget_defs rows are
+// dropped before they move (resetBudgetDefs reads the rename as a delete of the old name), so the recount job
+// counts the budget once more from the ledger. Table and column names come only from this list, never from a
+// request.
 var renameSideState = map[core.Kind][]sideColumn{
 	core.KindOperation: {{"picks", "operation"}, {"cache_plans", "operation"}},
-	core.KindModel:     {{"picks", "model"}},
+	core.KindModel:     {{"picks", "model"}, {"batch_chunks", "model"}},
 	core.KindGroup:     {{"picks", "group_name"}},
+	core.KindVendor: {{"vendor_capacity", "vendor"}, {"vendor_holds", "vendor"}, {"vendor_bills", "vendor"},
+		{"vendor_listings", "vendor"}, {"tenant_keys", "vendor"}, {"batch_chunks", "vendor"}, {"cache_calibrations", "vendor"}},
+	core.KindBudget: {{"budget_defs", "budget"}, {"budget_spend", "budget"}, {"budget_leases", "budget"}, {"budget_alerts", "budget"}},
+	core.KindAlert:  {{"alert_states", "alert"}, {"alert_events", "alert"}},
+}
+
+// renameGuards refuse a rename whose live state cannot follow it, by kind. They run in checkRename, so a dry run
+// reports them too.
+var renameGuards = map[core.Kind]func(ctx context.Context, tx pgx.Tx, project, from string) error{
+	core.KindVendor: vendorRenameGuard,
+}
+
+// vendorRenameGuard refuses a vendor with tenant keys that are not revoked: each is sealed with its vendor's name
+// (secretbox.TenantKeyAAD), and the store holds no box to seal it again under the new one. A revoked key holds
+// nothing sealed, so its row moves.
+func vendorRenameGuard(ctx context.Context, tx pgx.Tx, project, from string) error {
+	var n int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM tenant_keys WHERE project = $1 AND vendor = $2 AND sealed IS NOT NULL`,
+		project, from).Scan(&n); err != nil {
+		return err
+	}
+	if n == 0 {
+		return nil
+	}
+	keys := "tenant keys"
+	if n == 1 {
+		keys = "tenant key"
+	}
+	return core.Errorf(core.ErrConflict, "vendor %s holds %d %s, each sealed to the vendor's name; revoke them, rename the vendor, "+
+		"then add them again under the new name", from, n, keys)
 }
 
 // withRenameDeletes is puts with, after each rename, a delete of the name it leaves: what every batch check reads
@@ -166,6 +202,11 @@ func (s *PG) checkRename(ctx context.Context, tx pgx.Tx, in core.PutObject, cano
 		return nil, err
 	} else if ok && (ownerKind != in.Kind || owner != from) {
 		return nil, formerNameTaken(ownerKind, to, owner)
+	}
+	if guard := renameGuards[in.Kind]; guard != nil {
+		if err := guard(ctx, tx, in.Project, from); err != nil {
+			return nil, err
+		}
 	}
 	now := time.Now().UTC()
 	return &planned{exists: true, dryRun: in.DryRun, renameFrom: from,

@@ -312,3 +312,148 @@ func TestRenameModelMovesPicks(t *testing.T) {
 		t.Fatalf("picks after the rename: %v", got)
 	}
 }
+
+// TestRenameMovesVendorBudgetAlertState: a vendor, a budget and an alert each take their live state to the new name.
+// A budget's spend moves, and its budget_defs rows are dropped, so the recount job counts it once from the ledger.
+func TestRenameMovesVendorBudgetAlertState(t *testing.T) {
+	ctx := context.Background()
+	st := renameStore(t)
+	const vendorSpec = `{"adapter":"openai","base_url":"http://127.0.0.1:9/v1"}`
+	const budgetSpec = `{"limit":100}`
+	const alertSpec = `{"measure":"errors","window":"5m","condition":{"op":">=","value":3}}`
+	for _, p := range []core.PutObject{objPut(core.KindVendor, "fake-a", vendorSpec), objPut(core.KindBudget, "support-month", budgetSpec),
+		objPut(core.KindAlert, "errors", alertSpec)} {
+		if _, _, err := st.Put(ctx, p); err != nil {
+			t.Fatalf("put %s %s: %v", p.Kind, p.Name, err)
+		}
+	}
+	for _, q := range []string{
+		`INSERT INTO vendor_capacity (credential, vendor_model, node, project, vendor) VALUES ('c1', 'a-1', 'n1', 'demo', 'fake-a')`,
+		`INSERT INTO vendor_holds (project, vendor, key_id, reason, held_until) VALUES ('demo', 'fake-a', '', 'test', now() + interval '1 hour')`,
+		`INSERT INTO vendor_bills (project, vendor, day, amount_usd) VALUES ('demo', 'fake-a', current_date, 3)`,
+		`INSERT INTO vendor_listings (project, vendor, vendor_model, first_seen, last_seen) VALUES ('demo', 'fake-a', 'a-1', now(), now())`,
+		`INSERT INTO tenant_keys (id, project, tenant, vendor, hint, verified, created_by) VALUES ('tk1', 'demo', 't-acme', 'fake-a', 'sk-...a', 'ok', 'admin')`,
+		`INSERT INTO cache_calibrations (project, vendor, vendor_model, replicas, stickiness, error, calls, window_start, window_end, computed_at)
+			VALUES ('demo', 'fake-a', 'a-1', 2, 0.5, 0.1, 10, now() - interval '1 hour', now(), now())`,
+		`INSERT INTO budget_defs (project, budget, def_hash) VALUES ('demo', 'support-month', 'h1')`,
+		`INSERT INTO budget_spend (project, budget, def_hash, window_start, bucket, spent) VALUES ('demo', 'support-month', 'h1', date_trunc('month', now()), '', 5)`,
+		`INSERT INTO budget_leases (project, budget, def_hash, window_start, bucket, node, expires_at)
+			VALUES ('demo', 'support-month', 'h1', date_trunc('month', now()), '', 'n1', now() + interval '1 minute')`,
+		`INSERT INTO budget_alerts (project, budget, def_hash, window_start, kind, payload) VALUES ('demo', 'support-month', 'h1', date_trunc('month', now()), 'threshold', '{}')`,
+		`INSERT INTO alert_states (project, alert, series, state, since) VALUES ('demo', 'errors', '', 'firing', now())`,
+		`INSERT INTO alert_events (project, alert, series, from_state, to_state, at) VALUES ('demo', 'errors', '', 'ok', 'firing', now())`,
+	} {
+		if _, err := st.Pool().Exec(ctx, q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	for _, p := range []core.PutObject{renamePut(core.KindVendor, "fake-a", "fake-c", vendorSpec),
+		renamePut(core.KindBudget, "support-month", "help-month", budgetSpec), renamePut(core.KindAlert, "errors", "support-errors", alertSpec)} {
+		if _, _, err := st.PutMany(ctx, []core.PutObject{p}); err != nil {
+			t.Fatalf("rename %s %s: %v", p.Kind, p.RenameFrom, err)
+		}
+	}
+	count := func(q string) int {
+		t.Helper()
+		var n int
+		if err := st.Pool().QueryRow(ctx, q).Scan(&n); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+		return n
+	}
+	for q, want := range map[string]int{
+		`SELECT count(*) FROM vendor_capacity WHERE project = 'demo' AND vendor = 'fake-c'`:                     1,
+		`SELECT count(*) FROM vendor_holds WHERE project = 'demo' AND vendor = 'fake-c'`:                        1,
+		`SELECT count(*) FROM vendor_bills WHERE project = 'demo' AND vendor = 'fake-c'`:                        1,
+		`SELECT count(*) FROM vendor_listings WHERE project = 'demo' AND vendor = 'fake-c'`:                     1,
+		`SELECT count(*) FROM tenant_keys WHERE project = 'demo' AND vendor = 'fake-c'`:                         1,
+		`SELECT count(*) FROM cache_calibrations WHERE project = 'demo' AND vendor = 'fake-c'`:                  1,
+		`SELECT count(*) FROM vendor_holds WHERE project = 'demo' AND vendor = 'fake-a'`:                        0,
+		`SELECT count(*) FROM budget_spend WHERE project = 'demo' AND budget = 'help-month' AND spent = 5`:      1,
+		`SELECT count(*) FROM budget_spend WHERE project = 'demo' AND budget = 'support-month'`:                 0,
+		`SELECT count(*) FROM budget_leases WHERE project = 'demo' AND budget = 'help-month'`:                   1,
+		`SELECT count(*) FROM budget_alerts WHERE project = 'demo' AND budget = 'help-month'`:                   1,
+		`SELECT count(*) FROM budget_defs WHERE project = 'demo' AND budget IN ('support-month', 'help-month')`: 0,
+		`SELECT count(*) FROM alert_states WHERE project = 'demo' AND alert = 'support-errors'`:                 1,
+		`SELECT count(*) FROM alert_events WHERE project = 'demo' AND alert = 'support-errors'`:                 1,
+		`SELECT count(*) FROM alert_events WHERE project = 'demo' AND alert = 'errors'`:                         0,
+	} {
+		if got := count(q); got != want {
+			t.Errorf("%s = %d, want %d", q, got, want)
+		}
+	}
+}
+
+// TestRenameVendorWithTenantKeys: a tenant key is sealed to its vendor's name, so a vendor that holds one that is not
+// revoked is not renamed, dry run or not. Once the key is revoked it holds nothing sealed, and the vendor renames.
+func TestRenameVendorWithTenantKeys(t *testing.T) {
+	ctx := context.Background()
+	st := renameStore(t)
+	const vendorSpec = `{"adapter":"openai","base_url":"http://127.0.0.1:9/v1"}`
+	if _, _, err := st.Put(ctx, objPut(core.KindVendor, "fake-a", vendorSpec)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Pool().Exec(ctx, `INSERT INTO tenant_keys (id, project, tenant, vendor, sealed, hint, verified, created_by)
+		VALUES ('tk1', 'demo', 't-acme', 'fake-a', '\x01'::bytea, 'sk-...a', 'ok', 'admin')`); err != nil {
+		t.Fatal(err)
+	}
+	dry := renamePut(core.KindVendor, "fake-a", "fake-c", vendorSpec)
+	dry.DryRun = true
+	for _, p := range []core.PutObject{dry, renamePut(core.KindVendor, "fake-a", "fake-c", vendorSpec)} {
+		_, _, err := st.PutMany(ctx, []core.PutObject{p})
+		if !errors.Is(err, core.ErrConflict) || !strings.Contains(err.Error(),
+			"vendor fake-a holds 1 tenant key, each sealed to the vendor's name; revoke them, rename the vendor, then add them again under the new name") {
+			t.Fatalf("dry run %v: %v", p.DryRun, err)
+		}
+	}
+	// Two keys say so.
+	if _, err := st.Pool().Exec(ctx, `INSERT INTO tenant_keys (id, project, tenant, vendor, sealed, hint, verified, created_by)
+		VALUES ('tk2', 'demo', 't-nimbus', 'fake-a', '\x01'::bytea, 'sk-...b', 'ok', 'admin')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := st.PutMany(ctx, []core.PutObject{renamePut(core.KindVendor, "fake-a", "fake-c", vendorSpec)}); !errors.Is(err, core.ErrConflict) ||
+		!strings.Contains(err.Error(), "vendor fake-a holds 2 tenant keys, each sealed") {
+		t.Fatalf("two keys: %v", err)
+	}
+	if _, err := st.GetObject(ctx, "demo", core.KindVendor, "fake-a"); err != nil {
+		t.Fatalf("the refused rename moved the vendor: %v", err)
+	}
+	// Once revoked, the keys hold nothing sealed and the vendor renames, their rows with it.
+	if _, err := st.Pool().Exec(ctx, `UPDATE tenant_keys SET sealed = NULL, revoked_at = now(), revoked_by = 'admin'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := st.PutMany(ctx, []core.PutObject{renamePut(core.KindVendor, "fake-a", "fake-c", vendorSpec)}); err != nil {
+		t.Fatalf("rename after the revoke: %v", err)
+	}
+	var n int
+	if err := st.Pool().QueryRow(ctx, `SELECT count(*) FROM tenant_keys WHERE project = 'demo' AND vendor = 'fake-c'`).Scan(&n); err != nil || n != 2 {
+		t.Fatalf("revoked keys under the new name: %d %v", n, err)
+	}
+}
+
+// TestRenameModelMovesBatchChunks: a batch chunk names the model its ledger rows will carry, so it follows a rename.
+func TestRenameModelMovesBatchChunks(t *testing.T) {
+	ctx := context.Background()
+	st := refsStore(t)
+	const spec = `{"types":["chat"],"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"a-1"}]}]}`
+	if _, _, err := st.Put(ctx, objPut(core.KindModel, "solo-1", spec)); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`INSERT INTO batch_jobs (id, project, operation, state, spec, created_by, created_by_kind)
+			VALUES ('00000000-0000-0000-0000-000000000001', 'demo', 'support.reply', 'running', '{}', 'admin', 'key')`,
+		`INSERT INTO batch_chunks (id, job_id, project, lane, model, vendor, vendor_model, state)
+			VALUES ('00000000-0000-0000-0000-000000000002', '00000000-0000-0000-0000-000000000001', 'demo', 'batch', 'solo-1', 'fake-a', 'a-1', 'running')`,
+	} {
+		if _, err := st.Pool().Exec(ctx, q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	if _, _, err := st.PutMany(ctx, []core.PutObject{renamePut(core.KindModel, "solo-1", "solo-2", spec)}); err != nil {
+		t.Fatal(err)
+	}
+	var model string
+	if err := st.Pool().QueryRow(ctx, `SELECT model FROM batch_chunks WHERE project = 'demo'`).Scan(&model); err != nil || model != "solo-2" {
+		t.Fatalf("the chunk's model after the rename: %q %v", model, err)
+	}
+}
