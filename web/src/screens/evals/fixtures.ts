@@ -9,6 +9,7 @@ import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
 import type { EvalRun, EvalRunDetail, ResultList, RunDiff, RunList } from './evals';
 import { actionFixtures } from './fixtures.actions';
+import { suiteBulkFixtures } from './fixtures.bulk';
 import { caseFixtures } from './fixtures.cases';
 import { checkFixtures } from './fixtures.checks';
 import { calibrations, diffs, explains, gates, notFound, results, RUN_ORDER, runs, suiteObjects } from './fixtures.data';
@@ -68,6 +69,7 @@ const RUN = '^/admin/v1/eval/runs/([^/]+)';
 const known = (m: RegExpMatchArray | null) => runs[decodeURIComponent(m![1])];
 
 export const fixtures: FixtureRoute[] = [
+  ...suiteBulkFixtures(suiteObjects, runs),
   ...checkFixtures,
   ...caseFixtures,
   ...actionFixtures,
