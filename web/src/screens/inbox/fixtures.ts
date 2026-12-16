@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Invented inbox items for `pnpm demo` and the tests: twelve that need a decision (at least one of most
-// kinds), three bobr applied by itself and one dismissed. Names are the demo registry's. Next to them, what
-// each demo vendor lists, which the vendor page reads and adds models from, and each demo model's upstream state.
+// kinds), three bobr applied by itself and two dismissed: one by a person, one by bobr (a price change a newer one
+// replaced). Names are the demo registry's. Next to them, what each demo vendor lists, which the vendor page reads
+// and adds models from, and each demo model's upstream state.
 import type { ApiRequest } from '../../api/client';
 import type { components } from '../../api/schema';
 import type { Change, ChangeSet } from '../../api/types';
@@ -36,8 +37,8 @@ export function inboxItems(now: Date): InboxItem[] {
       title: 'fake-b lists small-1-1214, which looks like a newer version of small-1 (a guess from its name).',
       subject: { kind: 'model', name: 'small-1' }, touches: [op('support.classify'), op('lead.fit'), { kind: 'group', name: 'support' }],
       actions: ['review_switch', 'add_model', 'dismiss'], guess: true, vendor: 'fake-b', model: 'small-1', vendor_model: 'small-1-1214',
-      price_confirmed: false, price_after: { input: 0.2, output: 0.8 },
-      impact: { operations: 2, calls_7d: 1840, cost_usd_7d: 3.12, new_cost_usd_7d: 3.12 },
+      price_confirmed: false,
+      impact: { operations: 2, calls_7d: 1840, cost_usd_7d: 3.12, new_cost_usd_7d: null },
     }),
     item(now, {
       id: 'price_change:large-1:fake-a:3f9a0c1b2d4e', kind: 'price_change', hours: 5,
@@ -87,7 +88,7 @@ export function inboxItems(now: Date): InboxItem[] {
     }),
     item(now, {
       id: 'alert:support-errors:all:1765810000', kind: 'alert', hours: 1.5,
-      title: 'The alert support-errors is firing since 14:05 UTC: error_rate for operation support.reply is 18%, above 5%.',
+      title: 'The alert support-errors is firing since 14:05 UTC: error rate for operation support.reply is 18% over 5 minutes, above 5%.',
       subject: { kind: 'alert', name: 'support-errors' }, touches: [op('support.reply')], actions: ['open', 'dismiss'],
     }),
     item(now, {
@@ -122,11 +123,19 @@ export function inboxItems(now: Date): InboxItem[] {
       title: "fake-a reports charging 14% more than bobr's price for mid-1 over the last 7 days.",
       subject: { kind: 'model', name: 'mid-1' }, actions: [],
     }),
+    // No resolved_by: bobr dismissed it when a newer price replaced it.
+    item(now, {
+      id: 'price_change:small-1:fake-a:1a2b3c4d5e6f', kind: 'price_change', hours: 30, state: 'dismissed',
+      title: 'fake-a lowered the price of small-1: input $1 -> $0.9 per million tokens.',
+      subject: { kind: 'model', name: 'small-1' }, actions: [], vendor: 'fake-a', model: 'small-1', vendor_model: 'fake-a/small-1',
+      price_before: { input: 1, output: 4 }, price_after: { input: 0.9, output: 4, source: 'catalog' },
+    }),
   ];
 }
 
 const err = (status: number, code: string, message: string) => ({ status, body: { error: { code, message } } });
 const WEEK = 7 * 24 * H;
+const STORED = new Set(['price_change', 'new_version', 'new_model', 'limits_change']); // the kinds the server stores
 const BULK = ['apply_price', 'follow_price', 'add_model', 'apply_limits'];
 
 // specs sketch the model a bulk action writes, before and after, as far as the review reads them: a price at the
@@ -196,6 +205,9 @@ export function inboxRoutes(seed?: InboxItem[]): FixtureRoute[] {
           const it = store.items.find((i) => i.id === id);
           if (!it) return err(404, 'not_found', `no inbox item "${id}"`);
           if (it.state !== from) return err(409, 'conflict', `inbox item "${id}" is ${it.state}, not ${from}`);
+          if (undo && !it.resolved_by && STORED.has(it.kind)) {
+            return err(409, 'conflict', `inbox item "${id}" was dismissed by bobr, not a person: it no longer applies, such as a price change a newer one replaced, so it cannot be restored`);
+          }
         }
         const now = new Date().toISOString();
         const items = ids.map((id) => {
@@ -366,6 +378,10 @@ const NOT_LISTED: Record<string, string> = {
   'fake-j': "this vendor's adapter cannot list models; set catalog.list to a lister it serves, such as openai, to list it",
 };
 
+// LISTED_HOURS is how long ago a demo vendor's list last worked when that is not minutes ago: fake-c's checks fail
+// (web/src/screens/upstream/fixtures.ts, last good 26 hours ago), so its ids were last seen then.
+const LISTED_HOURS: Record<string, number> = { 'fake-c': 26 };
+
 // vendorModelRoutes answers GET and POST /admin/v1/upstream/vendors/<name>/models from one store of its own: a
 // real add turns each id "in_use" by its new model, as the server's next list would, and takes its name.
 export function vendorModelRoutes(now = new Date()): FixtureRoute[] {
@@ -379,7 +395,7 @@ export function vendorModelRoutes(now = new Date()): FixtureRoute[] {
         const vendor = decodeURIComponent(m![1]);
         const models = store[vendor] ?? [];
         const why = NOT_LISTED[vendor];
-        return { body: { vendor, listed_at: models.length ? ago(now, 0.2) : null, models, ...(why ? { not_listed: why } : {}) } };
+        return { body: { vendor, listed_at: models.length ? ago(now, LISTED_HOURS[vendor] ?? 0.2) : null, models, ...(why ? { not_listed: why } : {}) } };
       },
     },
     {
@@ -424,7 +440,7 @@ export function mismatches(): unknown[] {
       kind: 'operation', name: 'support.classify', variant: '', level: 'low', level_from: 'project defaults', model: 'small-1',
       family: '', model_from: 'group support', own_level: false, own_model: false, levels: [], nearest: '',
       sent: [{ vendor: 'fake-b', vendor_model: 'small-1-b', tier: 0, level: '' }, { vendor: 'fake-a', vendor_model: 'fake-a/small-1', tier: 1, level: '' }],
-      message: 'operation support.classify asks for thinking low, but model small-1 has no thinking control: it is sent none',
+      message: 'operation support.classify takes thinking low from the project defaults, but model small-1 has no thinking control: it is sent none',
     },
     {
       kind: 'operation', name: 'agents.plan', variant: '', level: 'max', level_from: 'operation agents.plan', model: 'large-1',

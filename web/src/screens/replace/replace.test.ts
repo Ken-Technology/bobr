@@ -134,13 +134,39 @@ describe('noteText', () => {
 describe('factRows', () => {
   it('compares price, context, thinking and vendors, and marks what is the same', () => {
     expect(factRows({
-      from: [{ name: 'small-1', exists: true, price_input: 0.2, price_output: 0.8, context_window: 128000, thinking_levels: ['low', 'medium'], vendors: ['fake-b', 'fake-a'] }],
-      to: { name: 'small-1-1214', exists: false, price_input: 0.2, price_output: 0.8, context_window: 0, thinking_levels: ['low', 'medium'], vendors: ['fake-b', 'fake-a'] },
+      from: [{ name: 'small-1', exists: true, price_input: 0.2, price_output: 0.8, prices: [{ input: 0.2, output: 0.8 }], context_window: 128000,
+        thinking_levels: ['low', 'medium'], vendors: ['fake-b', 'fake-a'], tiers: [['fake-b'], ['fake-a']] }],
+      to: { name: 'small-1-1214', exists: false, price_input: 0.2, price_output: 0.8, prices: [{ input: 0.2, output: 0.8 }], context_window: 0,
+        thinking_levels: ['low', 'medium'], vendors: ['fake-b', 'fake-a'], tiers: [['fake-b'], ['fake-a']] },
     })).toEqual([
       { label: 'Price per 1M tokens', values: ['$0.20 in, $0.80 out', '$0.20 in, $0.80 out'], same: true },
       { label: 'Context', values: ['128k tokens', 'Unknown'], same: false },
       { label: 'Thinking', values: ['Low, Medium', 'Low, Medium'], same: true },
       { label: 'Vendors', values: ['`fake-b` → `fake-a`', '`fake-b` → `fake-a`'], same: true },
+    ]);
+  });
+
+  it('reads the route prices as a range, vendors by tier, and never marks two unknowns the same', () => {
+    expect(factRows({
+      from: [{ name: 'large-1', exists: true, price_input: 3, price_output: 15, prices: [{ input: 3, output: 15 }], context_window: 0,
+        thinking_levels: [], vendors: ['fake-a', 'fake-b', 'fake-c'], tiers: [['fake-a', 'fake-b'], ['fake-c']] }],
+      to: { name: 'mid-1', exists: true, price_input: 0.1113, price_output: 0.4451, context_window: 0, thinking_levels: [],
+        prices: [{ input: 0.1113, output: 0.4451 }, { input: 0.2, output: 0.8 }], vendors: ['fake-a', 'fake-b', 'fake-c'], tiers: [['fake-a', 'fake-b'], ['fake-c']] },
+    })).toEqual([
+      // priceText, the models list's wording, keeps a price's four decimals: $0.1113, not $0.11.
+      { label: 'Price per 1M tokens', values: ['$3.00 in, $15.00 out', '$0.1113 to $0.20 in, $0.4451 to $0.80 out'], same: false },
+      { label: 'Context', values: ['Unknown', 'Unknown'], same: false },
+      { label: 'Thinking', values: ['No thinking control', 'No thinking control'], same: true },
+      { label: 'Vendors', values: ['`fake-a`, `fake-b` → `fake-c`', '`fake-a`, `fake-b` → `fake-c`'], same: true },
+    ]);
+  });
+
+  it('marks two models with no price or no route as unknown, not the same', () => {
+    const none = (name: string) => ({ name, exists: true, price_input: 0, price_output: 0, prices: [], context_window: 0,
+      thinking_levels: [], vendors: [], tiers: [] });
+    const rows = factRows({ from: [none('small-1')], to: none('small-2') });
+    expect(rows.map((r) => [r.label, r.values[0], r.same])).toEqual([
+      ['Price per 1M tokens', 'No price', false], ['Context', 'Unknown', false], ['Thinking', 'No thinking control', true], ['Vendors', 'No route', false],
     ]);
   });
 });

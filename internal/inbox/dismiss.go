@@ -12,8 +12,8 @@ import (
 )
 
 // storedKinds are the kinds the catalog stores when it detects them. Restoring a dismissed one opens its row
-// again. Every other kind's dismissed row is a frozen copy of a derived item: restoring it deletes the row, so the
-// item shows again while its collector still finds it.
+// again; one bobr dismissed itself is refused. Every other kind's dismissed row is a frozen copy of a derived item:
+// restoring it deletes the row, so the item shows again while its collector still finds it.
 var storedKinds = []string{core.InboxPriceChange, core.InboxNewVersion, core.InboxNewModel, core.InboxLimitsChange}
 
 const maxDismiss = 200
@@ -22,8 +22,8 @@ const maxDismiss = 200
 // open item moves to dismissed; a derived open item is stored dismissed, a frozen copy that keeps its own
 // created_at and hides it while its key lasts. Either way the dismissed item's updated_at is now and its
 // resolved_by is by. Every id is checked before anything is written: an unknown id is core.ErrNotFound and an item
-// in the wrong state core.ErrConflict, each naming the id, and then nothing changes. A restored item has no
-// resolver.
+// in the wrong state core.ErrConflict, and so is restoring a stored item bobr dismissed itself (no resolver), which
+// no longer applies, each naming the id, and then nothing changes. A restored item has no resolver.
 //
 // It holds the project's inbox lock, and writes in one transaction: a database error leaves every id as it was.
 func (s *Service) Dismiss(ctx context.Context, project string, ids []string, undo bool, by string) ([]core.InboxItem, error) {
@@ -74,6 +74,9 @@ func (s *Service) Dismiss(ctx context.Context, project string, ids []string, und
 		}
 		if st := cmp.Or(it.State, core.InboxOpen); st != from {
 			return nil, core.Errorf(core.ErrConflict, "inbox item %q is %s, not %s", id, st, from)
+		}
+		if undo && it.ResolvedBy == "" && slices.Contains(storedKinds, it.Kind) {
+			return nil, core.Errorf(core.ErrConflict, "inbox item %q was dismissed by bobr, not a person: it no longer applies, such as a price change a newer one replaced, so it cannot be restored", id)
 		}
 	}
 

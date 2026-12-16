@@ -76,6 +76,7 @@ func TestDuplicateWarnsOncePerVendorAndID(t *testing.T) {
 	want := []string{
 		"fake-c keeps vendor model c-small-1 from small-1: give its id for large-1 in vendor_models",
 		"fake-b keeps vendor model b-small-1 from small-1: give its id for large-1 in vendor_models",
+		"fake-a is asked for large-1, the new name, in place of small-1: give its id for large-1 in vendor_models if fake-a calls it something else",
 	}
 	if !slices.Equal(warnings, want) {
 		t.Fatalf("warnings %q, want %q", warnings, want)
@@ -94,7 +95,7 @@ func TestDuplicateWarnsOncePerVendorAndID(t *testing.T) {
 	// A given id applies to every entry of its vendor, batch lane included.
 	got, warnings = modelops.Duplicate(richSource(t), modelops.DuplicateOptions{From: "small-1", Name: "large-1",
 		VendorModels: map[string]string{"fake-b": "b-large-1"}})
-	if !slices.Equal(warnings, want[:1]) || got.Route[1].Vendors[0].VendorModel != "b-large-1" ||
+	if !slices.Equal(warnings, []string{want[0], want[2]}) || got.Route[1].Vendors[0].VendorModel != "b-large-1" ||
 		got.Route[1].Vendors[1].VendorModel != "b-large-1" {
 		t.Fatalf("warnings %q, route %+v", warnings, got.Route[1].Vendors)
 	}

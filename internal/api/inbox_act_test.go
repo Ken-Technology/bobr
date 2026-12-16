@@ -232,6 +232,84 @@ func TestInboxActUndoShared(t *testing.T) {
 	}
 }
 
+// An undo refuses when something changed the object after the item's change and was not put back: writing back what
+// the change replaced would undo that too. Undoing the later item first, then the earlier one, works. An item that
+// created a model a person deleted since undoes with nothing to write.
+func TestInboxActUndoRefusesALaterChange(t *testing.T) {
+	srv := servertest.Start(t)
+	srv.RegisterSlice(t, fakevendor.Start(t), nil)
+	ctx := context.Background()
+	put := func(name, reason string, edit func(*core.ModelSpec)) *core.Change {
+		t.Helper()
+		obj, spec := modelObject(t, srv, name)
+		edit(&spec)
+		raw, _ := json.Marshal(spec)
+		v := obj.Version
+		_, ch, err := srv.Store.Put(ctx, core.PutObject{Project: srv.Project, Kind: core.KindModel, Name: name, Spec: raw,
+			Reason: reason, Actor: "catalog", ActorKind: "system", ExpectedVersion: &v})
+		if err != nil || ch == nil {
+			t.Fatalf("put %s: %v", reason, err)
+		}
+		return ch
+	}
+	original, _ := modelObject(t, srv, "small-1")
+	first := put("small-1", "follow the fake-a price of small-1", func(s *core.ModelSpec) {
+		*s, _ = modelcat.WithPrice(*s, "fake-a", core.Price{Input: 0.5, Output: 1.5, Source: "catalog"})
+	})
+	second := put("small-1", "apply the new limits of small-1", func(s *core.ModelSpec) { s.Capabilities.ContextWindow = 1_000_000 })
+	const day1, day2 = "price_change:small-1:fake-a:0000000000d1", "limits_change:small-1:0000000000d2"
+	auto := priceItem(day1, core.Price{Input: 0.5, Output: 1.5}, core.InboxActUndo)
+	auto.State, auto.ChangeIDs = core.InboxAutoApplied, []int64{first.ID}
+	storeItem(t, srv, auto)
+	limits := core.InboxItem{ID: day2, Kind: core.InboxLimitsChange, Title: "The catalog raised small-1's context window.",
+		Subject: core.InboxRef{Kind: "model", Name: "small-1"}, Actions: []string{core.InboxActUndo}, Model: "small-1",
+		State: core.InboxAutoApplied, ChangeIDs: []int64{second.ID}}
+	storeItem(t, srv, limits)
+
+	// Undoing day 1 would drop day 2's context window too: refused, nothing written, the item stays applied.
+	before, _ := modelObject(t, srv, "small-1")
+	resp, body := inboxAct(t, srv, "", day1, "undo")
+	wantError(t, resp, body, http.StatusConflict, "conflict", fmt.Sprintf(
+		`model small-1 changed after change %d (change %d is newer): undoing inbox item "%s" would undo that too; revert change %d from History to undo both`,
+		first.ID, second.ID, day1, first.ID))
+	if after, _ := modelObject(t, srv, "small-1"); after.Version != before.Version {
+		t.Fatalf("the refused undo wrote: version %d, then %d", before.Version, after.Version)
+	}
+	if p := inboxList(t, srv, "?state=auto_applied&kind=price_change"); !slices.Equal(inboxIDs(p.Items), []string{day1}) {
+		t.Fatalf("auto_applied: %v", inboxIDs(p.Items))
+	}
+
+	// Day 2 first, then day 1: each puts back only what it replaced, and the model is as it was.
+	actOK(t, srv, "", day2, "undo")
+	actOK(t, srv, "", day1, "undo")
+	if got, _ := modelObject(t, srv, "small-1"); !sameJSON(t, decodeAny(t, got.Spec), string(original.Spec)) {
+		t.Fatalf("after both undos: %s", got.Spec)
+	}
+
+	// An item that created a model a person deleted since: nothing to put back, and the undo goes through.
+	_, spec := modelObject(t, srv, "small-1")
+	raw, _ := json.Marshal(spec)
+	zero := int64(0)
+	_, created, err := srv.Store.Put(ctx, core.PutObject{Project: srv.Project, Kind: core.KindModel, Name: "small-1-copy", Spec: raw,
+		Reason: "add small-1-copy", Actor: "catalog", ActorKind: "system", ExpectedVersion: &zero})
+	if err != nil {
+		t.Fatal(err)
+	}
+	copyObj, _ := modelObject(t, srv, "small-1-copy")
+	v := copyObj.Version
+	if _, _, err := srv.Store.Put(ctx, core.PutObject{Project: srv.Project, Kind: core.KindModel, Name: "small-1-copy", Delete: true,
+		Reason: "not needed", Actor: "ana@example.com", ActorKind: "user", ExpectedVersion: &v}); err != nil {
+		t.Fatal(err)
+	}
+	added := core.InboxItem{ID: "new_model:fake-a/small-1-copy", Kind: core.InboxNewModel, Title: "fake-a lists small-1-copy.",
+		Subject: core.InboxRef{Kind: "vendor", Name: "fake-a"}, Actions: []string{core.InboxActUndo}, Vendor: "fake-a",
+		VendorModel: "small-1-copy", State: core.InboxAutoApplied, ChangeIDs: []int64{created.ID}}
+	storeItem(t, srv, added)
+	if a := actOK(t, srv, "", added.ID, "undo"); a.Item.State != core.InboxUndone || len(a.Changes) != 0 {
+		t.Fatalf("undo of a deleted create: %+v", a)
+	}
+}
+
 func TestInboxActAddModel(t *testing.T) {
 	srv := servertest.Start(t)
 	srv.RegisterSlice(t, fakevendor.Start(t), nil)

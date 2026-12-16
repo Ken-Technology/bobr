@@ -541,6 +541,21 @@ func TestBuildSpecPrices(t *testing.T) {
 	}
 }
 
+// TestBuildPriceCarriesAFastPrice: the catalog's one standard price is not a fast rate, so a fast entry with a price
+// of its own carries it, as a batch or flex entry does.
+func TestBuildPriceCarriesAFastPrice(t *testing.T) {
+	vc := &core.VendorCatalog{Provider: "fake-a"}
+	offer := core.Offer{Price: core.Price{Input: 0.8, Output: 3.2}}
+	fast := core.RouteVendor{Vendor: "fake-a", VendorModel: "small-1", Speed: core.SpeedFast, Price: &core.Price{Input: 3, Output: 12}}
+	if p := buildPrice(vc, offer, true, core.Listing{}, core.ModelSpec{}, fast); p.Source != "carried" || p.Input != 3 {
+		t.Errorf("fast entry: %+v, want its own price carried", p)
+	}
+	std := core.RouteVendor{Vendor: "fake-a", VendorModel: "small-1"}
+	if p := buildPrice(vc, offer, true, core.Listing{}, core.ModelSpec{}, std); p.Source != "catalog" || p.Input != 0.8 {
+		t.Errorf("standard entry: %+v, want the offer's price", p)
+	}
+}
+
 // A built entry drops the old entry's no_temperature with its capabilities: the new model's capabilities, from the
 // catalog, decide whether a call at it sends a temperature.
 func TestBuildSpecDropsEntryNoTemperature(t *testing.T) {

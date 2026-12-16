@@ -169,10 +169,19 @@ func routedAt(snap *core.Snapshot, vendor, id string) string {
 	return ""
 }
 
+// OwnRate reports whether rv bills a rate of its own that the catalog's one standard price does not give: an entry
+// with a price of its own on the batch or flex lane, at a service tier, or at a speed. A build carries such a price
+// (buildPrice), the catalog's automatic write never moves it, and Apply price leaves it as it is (WithPrice).
+func OwnRate(rv core.RouteVendor) bool {
+	return rv.Price != nil && (rv.LaneOf() != core.LaneSync || rv.ServiceTier != "" || rv.Speed != "")
+}
+
 // WithPrice answers spec with p as what calls at vendor bill, and whether anything changed. Each route entry at
-// vendor with a price of its own takes p. The model's own price takes p when an entry at vendor bills at it and no
-// entry at another vendor does; when one does, each entry at vendor that bills at the model's price takes p as its
-// own. Other vendors' bills never change. spec is not changed: the answer has its own route.
+// vendor with a price of its own takes p, except one with a rate of its own (OwnRate: the batch or flex lane, a
+// service tier, a speed), which keeps it: p is the vendor's standard price. The model's own price takes p when an
+// entry at vendor bills at it and no entry at another vendor does; when one does, each entry at vendor that bills at
+// the model's price takes p as its own. Other vendors' bills never change. spec is not changed: the answer has its
+// own route.
 func WithPrice(spec core.ModelSpec, vendor string, p core.Price) (core.ModelSpec, bool) {
 	p.UnitRules = slices.Clone(p.UnitRules)
 	shared, atVendor := false, false // an entry at another vendor, and one at vendor, bills at the model's price
@@ -190,7 +199,7 @@ func WithPrice(spec core.ModelSpec, vendor string, p core.Price) (core.ModelSpec
 		tier.Vendors = slices.Clone(tier.Vendors)
 		for j := range tier.Vendors {
 			rv := &tier.Vendors[j]
-			if rv.Vendor == vendor && (rv.Price != nil || shared) && !reflect.DeepEqual(rv.PriceOf(spec.Price), p) {
+			if rv.Vendor == vendor && !OwnRate(*rv) && (rv.Price != nil || shared) && !reflect.DeepEqual(rv.PriceOf(spec.Price), p) {
 				own := p
 				rv.Price, changed = &own, true
 			}

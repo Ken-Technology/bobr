@@ -14,7 +14,7 @@ import { useBulk } from '../../ui/BulkBar';
 import { type Column, DataTable } from '../../ui/DataTable';
 import { FilterBar } from '../../ui/FilterBar';
 import { type Facet, filterHref, type Filters, filtersFrom, formatFilter } from '../../ui/filter';
-import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader } from '../../ui/kit';
+import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader, Pill } from '../../ui/kit';
 import { RenameDrawer } from '../../ui/RenameDrawer';
 import { RouteLanes } from '../../ui/RouteView';
 import type { BulkResult } from '../../lib/changeSets';
@@ -27,7 +27,7 @@ import { Changes } from './Changes';
 import { DuplicateModelDialog } from './DuplicateModel';
 import { RouteLoad } from './Load';
 import { CatalogFactsCard, ModelUsedBy, ThinkingCard, useCatalogIdentity } from './ModelCards';
-import { KEEPING_WORDS, modelActions, priceKeeping } from './ModelsBulk';
+import { KEEPING_WORDS, modelActions, priceKeeping, UNCONFIRMED_TEXT } from './ModelsBulk';
 import { ModelEditor } from './ModelForm';
 import { billsTokens, included, listPrices, type Price, priceSource, priceText, sourceText, span, unitRates } from './price';
 import { byName, editRole, priceUsd, type Registry, routeText, specOf } from './registry';
@@ -53,14 +53,17 @@ function matches(o: ApiObject, f: Filters, q: string): boolean {
   return !text || [o.name, m.catalog ?? '', ...(m.aliases ?? [])].some((s) => s.toLowerCase().includes(text));
 }
 
-// PriceCell is the price the list shows (the model's own, else what its route vendors bill), with how it is kept under it.
+// PriceCell is the price the list shows (the model's own, else what its route vendors bill), with how it is kept
+// under it: a pill when it was copied and no catalog has confirmed it.
 function PriceCell({ m }: { m: ModelSpec }) {
   const { prices, note } = listPrices(m);
   const keep = priceKeeping(m);
   return (
     <span className="mb-price">
       <span title={note}>{priceText(prices)}</span>
-      {keep !== 'none' && <small>{KEEPING_WORDS[keep]}</small>}
+      {keep === 'unconfirmed'
+        ? <Pill tone="amber" title={UNCONFIRMED_TEXT}>Price not confirmed</Pill>
+        : keep !== 'none' && <small>{KEEPING_WORDS[keep]}</small>}
     </span>
   );
 }
@@ -271,6 +274,7 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
   const m = specOf<ModelSpec>(o);
   const source = priceSource(m);
   const price = source.from === 'none' ? undefined : source.price;
+  const unconfirmed = priceKeeping(m) === 'unconfirmed';
   const caps = m.capabilities ?? {};
   const known = facts.data?.model;
   const week = use.of(name);
@@ -299,6 +303,7 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
           <div className="two rg-top">
             <Card>
               <CardHeader title="Price">
+                {unconfirmed && <Pill tone="amber">Price not confirmed</Pill>}
                 {price && !included(price) && <span className="muted rg-hint">{billsTokens(price) ? 'USD per 1M tokens' : `USD per ${price.unit_kind ?? 'unit'}`}</span>}
               </CardHeader>
               <div className="cb">
@@ -313,6 +318,7 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
                   <PriceRows p={price} />
                 )}
                 <p className="foot rg-source">{sourceText(source)}</p>
+                {unconfirmed && <p className="foot rg-warn">{UNCONFIRMED_TEXT}</p>}
               </div>
             </Card>
             <ThinkingCard r={r} name={name} levels={caps.thinking_levels} />

@@ -27,11 +27,13 @@ describe('inbox actions', () => {
       'Calls to large-1 at fake-a bill $2.40 in, $12.00 out per 1M tokens from now on, in place of $3.00 in, $15.00 out per 1M tokens. The price stays yours: the catalog does not change it later.');
     expect(actSentence({ ...price, set_by_hand: false }, 'apply_price')).toMatch(/per 1M tokens\. Later changes follow your rule for price changes\.$/);
     expect(actSentence(price, 'follow_price')).toBe(
-      "Calls to large-1 at fake-a bill $2.40 in, $12.00 out per 1M tokens from now on, in place of $3.00 in, $15.00 out per 1M tokens, and the price follows fake-a's list from then on, as your rule for price changes says.");
+      'Calls to large-1 at fake-a bill $2.40 in, $12.00 out per 1M tokens from now on, in place of $3.00 in, $15.00 out per 1M tokens, and the catalog keeps the price current from then on, as your rule for price changes says.');
     const version = byId('new_version:fake-b/small-1-1214:small-1');
     expect(actSentence(version, 'add_model')).toBe(
       'bobr adds small-1-1214 as a model, a copy of small-1 that sends small-1-1214 to fake-b. Nothing switches to it. Its price is copied until a catalog lists one: price not confirmed.');
     expect(actSentence(byId('new_model:fake-a/nimbus-2'), 'add_model')).toBe('bobr adds nimbus-2 as a model, routed to fake-a. Nothing uses it yet.');
+    expect(actSentence({ ...byId('new_model:fake-a/nimbus-2'), price_confirmed: false }, 'add_model')).toBe(
+      'bobr adds nimbus-2 as a model, routed to fake-a. Nothing uses it yet. No catalog lists a price for it yet, so its calls are recorded at no cost until one does.');
     const limits = byId('limits_change:large-1:9b1c2d3e4f5a');
     expect(actSentence(limits, 'apply_limits')).toBe('large-1 gets max output 32,000 -> 64,000 tokens.');
     expect(actSentence(one({ changes: [
@@ -39,7 +41,7 @@ describe('inbox actions', () => {
       { field: 'json_schema', before: 'true', after: 'false' }, { field: 'vision', before: 'no', after: 'yes' },
     ] }), 'apply_limits')).toBe('large-1 gets context window 128,000 -> 200,000 tokens, tools off -> on, JSON schema on -> off and vision no -> yes.');
     expect(actSentence(one({ model: undefined, price_before: undefined }), 'apply_price')).toMatch(/^Calls to large-1 at fake-a bill .* in place of no price\./);
-    expect(actSentence(price, 'undo')).toBe('bobr puts back what this change replaced, as one change in history. This item will not open again.');
+    expect(actSentence(price, 'undo')).toBe('bobr puts back what this change replaced, as one change in history. This item will not open again. If something changed the same object since, bobr changes nothing and says what changed.');
   });
 
   it('applies a price after asking, then undoes it from the status line', async () => {
@@ -54,6 +56,7 @@ describe('inbox actions', () => {
     await user.type(within(dialog).getByRole('textbox', { name: 'Note (optional)' }), 'cheaper now');
     await user.click(within(dialog).getByRole('button', { name: 'Apply price' }));
     expect(await screen.findByText('Applied the new price to large-1.')).toBeTruthy();
+    expect(within(screen.getByText('Applied the new price to large-1.').closest('.ib-notice') as HTMLElement).queryByRole('link')).toBeNull();
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(JSON.parse(acts(calls)[0].body!)).toEqual({ id: 'price_change:large-1:fake-a:3f9a0c1b2d4e', action: 'apply_price' });
     expect(acts(calls)[0].headers['X-Bobr-Reason']).toBe('cheaper now');
@@ -72,7 +75,26 @@ describe('inbox actions', () => {
     await user.click(within(rowOf(VERSION)).getByRole('button', { name: 'Add model only' }));
     await user.click(within(screen.getByRole('dialog', { name: 'Add small-1-1214' })).getByRole('button', { name: 'Add model only' }));
     expect(await screen.findByText('Added small-1-1214. Nothing uses it yet.')).toBeTruthy();
+    const line = screen.getByText('Added small-1-1214. Nothing uses it yet.').closest('.ib-notice') as HTMLElement;
+    expect(within(line).getByRole('link', { name: 'Review switch' }).getAttribute('href')).toBe('#/replace?from=small-1&to=small-1-1214');
     expect(acts(calls)[0].headers['X-Bobr-Reason']).toBeUndefined();
+  });
+
+  it('drops Review switch from the line once the add is undone, and never offers it after a plain Add model', async () => {
+    const { user } = renderWithApp({ hash: '#/inbox', routes: inboxRoutes() });
+    await screen.findByText(VERSION);
+    await user.click(within(rowOf(VERSION)).getByRole('button', { name: 'Add model only' }));
+    await user.click(within(screen.getByRole('dialog', { name: 'Add small-1-1214' })).getByRole('button', { name: 'Add model only' }));
+    await screen.findByText('Added small-1-1214. Nothing uses it yet.');
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    const undone = (await screen.findByText('Undone. bobr put back what the change replaced.')).closest('.ib-notice') as HTMLElement;
+    expect(within(undone).queryByRole('link')).toBeNull();
+    const MODEL = 'fake-a lists nimbus-2, a model this project does not use yet.';
+    await user.click(within(rowOf(MODEL)).getByRole('button', { name: 'Add model' }));
+    await user.click(within(screen.getByRole('dialog', { name: 'Add nimbus-2' })).getByRole('button', { name: 'Add model' }));
+    const added = (await screen.findByText(/^Added nimbus-2\./)).closest('.ib-notice') as HTMLElement;
+    expect(within(added).getByRole('button', { name: 'Undo' })).toBeTruthy();
+    expect(within(added).queryByRole('link')).toBeNull();
   });
 
   it('follows a price and applies limits, each with its own words', async () => {
@@ -96,7 +118,7 @@ describe('inbox actions', () => {
     expect(undo.classList.contains('gh')).toBe(true);
     await user.click(undo);
     const dialog = screen.getByRole('dialog', { name: 'Undo: swift moved from swift-2 to large-1 on its own' });
-    expect(within(dialog).getByText('bobr puts back what this change replaced, as one change in history. This item will not open again.')).toBeTruthy();
+    expect(within(dialog).getByText('bobr puts back what this change replaced, as one change in history. This item will not open again. If something changed the same object since, bobr changes nothing and says what changed.')).toBeTruthy();
     await user.click(within(dialog).getByRole('button', { name: 'Undo' }));
     expect(await screen.findByText('Undone. bobr put back what the change replaced.')).toBeTruthy();
     expect(JSON.parse(acts(calls)[0].body!)).toEqual({ id: 'family_move:4', action: 'undo' });

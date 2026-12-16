@@ -8,7 +8,7 @@ import type { ApiRequest } from '../../api/client';
 import type { ModelSpec } from '../../api/types';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { renderWithApp } from '../../test/render';
-import { priceKeeping, withPriceSource } from './ModelsBulk';
+import { priceKeeping, UNCONFIRMED_TEXT, withPriceSource } from './ModelsBulk';
 
 const model = (name: string, version: number, spec: ModelSpec) => ({
   project: 'demo', kind: 'model', name, version, spec, updated_at: '2026-12-01T10:00:00Z', updated_by: 'ana@example.com',
@@ -28,6 +28,11 @@ const MID: ModelSpec = {
   ],
 };
 const EMBED: ModelSpec = { types: ['embedding'], route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'a-embed' }] }] };
+// small-1-1214: added as a copy of small-1, so its price was carried and no catalog has confirmed it.
+const COPIED: ModelSpec = {
+  types: ['chat'], price: { input: 0.2, output: 0.8, source: 'carried' },
+  route: [{ vendors: [{ vendor: 'fake-b', vendor_model: 'small-1-1214' }] }],
+};
 const MODELS = [model('embed-1', 7, EMBED), model('large-1', 4, LARGE), model('mid-1', 2, MID)];
 
 interface Refusal { status: number; code: string; message: string }
@@ -76,6 +81,8 @@ describe('priceKeeping and withPriceSource', () => {
     expect(priceKeeping(MID)).toBe('mixed');
     expect(priceKeeping(EMBED)).toBe('none');
     expect(priceKeeping(withPriceSource(MID, 'catalog'))).toBe('follow');
+    expect(priceKeeping(COPIED)).toBe('unconfirmed');
+    expect(priceKeeping({ ...MID, route: [...MID.route!, { vendors: [{ vendor: 'fake-b', vendor_model: 'b-mid', price: { input: 1, output: 2, source: 'carried' } }] }] })).toBe('unconfirmed');
   });
 
   it('to the catalog: a price set by hand turns to the catalog, one that follows stays, and no price is added', () => {
@@ -89,6 +96,8 @@ describe('priceKeeping and withPriceSource', () => {
     expect(withPriceSource(LARGE, 'catalog').price).toEqual({ input: 3, output: 15, source: 'catalog' });
     expect(withPriceSource(LARGE, 'catalog').route).toEqual(LARGE.route);
     expect(withPriceSource(EMBED, 'catalog')).toEqual(EMBED);
+    // A copied price is one the price pass keeps current already: Follow vendor prices leaves it as it is.
+    expect(withPriceSource(COPIED, 'catalog')).toEqual(COPIED);
   });
 
   it("by hand: each price that follows turns manual, and one with no source is a person's already", () => {
@@ -124,6 +133,19 @@ describe('models list', () => {
     expect(keep('large-1')).toBe('set by hand');
     expect(keep('mid-1')).toBe('partly set by hand');
     expect(keep('embed-1')).toBeUndefined();
+  });
+
+  it('marks a copied price as not confirmed, on the list and in the bulk price drawer', async () => {
+    const withCopied: FixtureRoute = { method: 'GET', path: '/admin/v1/objects/model', reply: () => ({ body: [...MODELS, model('small-1-1214', 1, COPIED)] }) };
+    const { user } = renderWithApp({ routes: [withCopied, ...routes([])], hash: '#/models' });
+    await screen.findByRole('table', { name: 'Models' });
+    const cell = screen.getByRole('link', { name: 'small-1-1214' }).closest('tr')!.querySelector('.mb-price') as HTMLElement;
+    expect(within(cell).getByText('Price not confirmed').getAttribute('title')).toBe(UNCONFIRMED_TEXT);
+    expect(cell.querySelector('small')).toBeNull();
+    await tick(user, 'large-1', 'small-1-1214');
+    await user.click(within(bar()).getByRole('button', { name: 'Follow vendor prices' }));
+    const dialog = screen.getByRole('dialog', { name: 'Follow vendor prices · 2 models' });
+    expect(within(dialog).getByText('Now 1 is set by hand and 1 has a copied price not yet confirmed.')).toBeTruthy();
   });
 
   it("ticks rows, and the bar offers the list's actions", async () => {

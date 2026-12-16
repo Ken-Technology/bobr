@@ -26,18 +26,22 @@ const LINKS: Partial<Record<string, EntityKind>> = {
 };
 const GUESS_TIP = 'bobr matched the id by its name and a later stamp; no catalog names it the successor';
 const PRICE_TIP = 'Copied from the model it replaces until a catalog lists a price';
+const NO_PRICE_TIP = 'No catalog lists a price for it yet, so its calls would be recorded at no cost';
 
 const upper = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-// impactText is what last week's calls would have cost at the new price, as a sentence: "2 operations use
-// it: last week's 2,904 calls would have cost $48.96 in place of $61.20, $12.24 less."
-export function impactText(i: NonNullable<InboxItem['impact']>): string {
+// impactText is the week's use as a sentence. For a price change (newPrice) it says what those calls would have
+// cost at the new price: "2 operations use it: last week's 2,904 calls would have cost $48.96 in place of $61.20,
+// $12.24 less." No other kind has a new price, so it says what they cost: "2 operations use it: last week's 1,840
+// calls cost $3.12."
+export function impactText(i: NonNullable<InboxItem['impact']>, newPrice = true): string {
   const parts: string[] = [];
   if (i.operations > 0) parts.push(i.operations === 1 ? '1 operation uses it' : `${count(i.operations)} operations use it`);
   const calls = `last week's ${count(i.calls_7d)} calls`;
   const old = i.cost_usd_7d;
   const now = i.new_cost_usd_7d;
   if (i.calls_7d === 0) parts.push('no calls in the last 7 days');
+  else if (!newPrice) parts.push(old === null ? `${count(i.calls_7d)} calls last week` : `${calls} cost ${money(old)}`);
   else if (old === null || now === null) parts.push(`${calls}; what they would cost at the new price is unknown`);
   else if (Math.abs(now - old) < 0.005) parts.push(`${calls} would have cost the same, ${money(old)}`);
   else parts.push(`${calls} would have cost ${money(now)} in place of ${money(old)}, ${money(Math.abs(now - old))} ${now < old ? 'less' : 'more'}`);
@@ -92,7 +96,9 @@ export function ItemDetails({ item }: { item: InboxItem }): ReactNode {
   const marks = [
     due && <Pill key="due" tone={due.soon ? 'amber' : 'neutral'}>{due.text}</Pill>,
     item.guess && <Pill key="guess" title={GUESS_TIP}>A guess from its name</Pill>,
-    item.price_confirmed === false && <Pill key="price" tone="amber" title={PRICE_TIP}>Price not confirmed</Pill>,
+    item.price_confirmed === false && (item.kind === 'new_model'
+      ? <Pill key="price" tone="amber" title={NO_PRICE_TIP}>No price yet</Pill>
+      : <Pill key="price" tone="amber" title={PRICE_TIP}>Price not confirmed</Pill>),
     item.set_by_hand && <Pill key="hand">Price set by hand</Pill>,
   ].filter(Boolean);
   const groups = touchGroups(item.touches);
@@ -112,7 +118,7 @@ export function ItemDetails({ item }: { item: InboxItem }): ReactNode {
           ))}
         </div>
       )}
-      {item.impact && <div className="ib-meta">{impactText(item.impact)}</div>}
+      {item.impact && <div className="ib-meta">{impactText(item.impact, item.kind === 'price_change')}</div>}
     </>
   );
 }

@@ -3950,9 +3950,11 @@ export interface paths {
          * Dismiss inbox items, or restore them
          * @description Needs the `change` role. All or none: an unknown id answers `not_found` and an item in the wrong state
          *     (dismissing an item that is not open, restoring one that is not dismissed) answers `conflict`, each naming
-         *     the id, and then nothing changes. A dismissed item does not come back while its key lasts; a new episode of
-         *     the same cause has a new key and shows. Restoring a derived item deletes its dismissal, so it shows again
-         *     while its cause lasts. A dismissal changes no config: it takes no `X-Bobr-Reason` and writes no change.
+         *     the id, and then nothing changes. Restoring a stored item that bobr dismissed itself (no `resolved_by`), such
+         *     as a price change a newer one replaced, answers `conflict` too: it no longer applies. A dismissed item does
+         *     not come back while its key lasts; a new episode of the same cause has a new key and shows. Restoring a
+         *     derived item deletes its dismissal, so it shows again while its cause lasts. A dismissal changes no config: it
+         *     takes no `X-Bobr-Reason` and writes no change.
          */
         post: operations["dismissInbox"];
         delete?: never;
@@ -3974,16 +3976,18 @@ export interface paths {
          * Carry out one action on an inbox item
          * @description Needs the `change` role, and the admin role for a write the object routes keep for admins, like a locked
          *     family. `apply_price` writes an open `price_change` item's new price as what calls at its vendor bill on its
-         *     model, keeping the source the price has, so a price a person set stays theirs; other vendors' bills never
-         *     change. `follow_price` does the same and marks the price `catalog`, so the catalog keeps it current.
-         *     `add_model` creates the model an open `new_version` or `new_model` item names, create only. `apply_limits`
-         *     writes an open `limits_change` item's `changes` (`context_window`, `max_output_tokens`, `tools`, `json_schema`)
-         *     onto its model's capabilities in one write; another field, or a value that does not parse, answers `invalid`
-         *     and writes nothing. `undo` reverts what an `applied` or `auto_applied` item changed, newest change first, and
-         *     every other item that holds a change it reverts reads `undone` too; an undone item never opens again. A
-         *     `family_move` item undoes through the family's revert. An action the item does not offer, an item in a state
-         *     the action does not take, a change already reverted, or a listing or model to copy that is gone answers
-         *     `conflict`. `X-Bobr-Reason` is optional: with none, the change says what the action did, like
+         *     model, keeping the source the price has, so a price a person set stays theirs; an entry there with a rate of
+         *     its own (the batch or flex lane, a service tier, fast speed) keeps it; other vendors' bills never change.
+         *     `follow_price` does the same and marks the price `catalog`, so the catalog keeps it current. `add_model`
+         *     creates the model an open `new_version` or `new_model` item names, create only. `apply_limits` writes an open
+         *     `limits_change` item's `changes` (`context_window`, `max_output_tokens`, `tools`, `json_schema`) onto its
+         *     model's capabilities in one write; another field, or a value that does not parse, answers `invalid` and writes
+         *     nothing. `undo` reverts what an `applied` or `auto_applied` item changed, newest change first, and refuses
+         *     (`conflict`) when something changed the object after the item's last change to it and was not put back,
+         *     naming the newer change; every other item that holds a change it reverts reads `undone` too; an undone
+         *     item never opens again. A `family_move` item undoes through the family's revert. An action the item does not
+         *     offer, an item in a state the action does not take, a change already reverted, or a listing or model to copy
+         *     that is gone answers `conflict`. `X-Bobr-Reason` is optional: with none, the change says what the action did, like
          *     `apply the new fake-a price to small-1 (from the inbox)`. A dry run writes nothing and moves no item.
          */
         post: operations["actInbox"];
@@ -6963,21 +6967,34 @@ export interface components {
                     [key: string]: string;
                 };
             };
+            /**
+             * @description The `digest` of the preview this apply follows. When the plan made now differs (a place was added,
+             *     changed or removed since), the apply answers 409 `conflict` and writes nothing. Left out, the apply
+             *     writes the plan it makes now.
+             */
+            expect?: string;
         };
         /** @description What a person compares before a replace. */
         ModelFacts: {
             name: string;
             /** @description False when the replace adds the model. */
             exists: boolean;
-            /** @description USD per million input tokens. */
+            /** @description The lowest input rate among `prices`, USD per million tokens; 0 when none sets one. */
             price_input: number;
-            /** @description USD per million output tokens. */
+            /** @description The lowest output rate among `prices`, USD per million tokens; 0 when none sets one. */
             price_output: number;
-            /** @description 0 means unknown. */
+            /**
+             * @description Each price a call on the model's sync route bills, once, in route order: an entry's own price, else the
+             *     model's. A model with no sync route entry shows its own. A price that bills nothing is left out.
+             */
+            prices: components["schemas"]["Price"][];
+            /** @description 0 means unknown. A model that sets none shows its catalog identity's. */
             context_window: number;
             thinking_levels: components["schemas"]["ThinkingLevel"][];
             /** @description The route's vendors, in route order. */
             vendors: string[];
+            /** @description The vendors of the sync route by tier, each once in its tier, in route order. */
+            tiers: string[][];
         };
         /** @description One place a `from` model is named, and what the replace does there. */
         ReplaceRef: {
@@ -7036,6 +7053,11 @@ export interface components {
              *     would go through.
              */
             refusal?: string;
+            /**
+             * @description Names exactly the writes this plan makes, on the versions it read. Send it back as `expect` to apply what
+             *     the preview showed. Left out when the plan makes no writes, or a place refuses it before they are made.
+             */
+            digest?: string;
             /**
              * @description The plan's notes, each named `replace` and advisory, then the
              *     store's warnings and `registry_reload` (see `ReloadWarnings`).
@@ -12631,7 +12653,8 @@ export interface components {
         InboxKind: "price_change" | "new_version" | "new_model" | "limits_change" | "retiring" | "gone" | "catalog_review" | "family_move" | "source_failing" | "vendor_key" | "price_drift" | "budget" | "alert" | "eval_gate" | "judge_labels" | "thinking_level";
         /**
          * @description `open` needs a person. `auto_applied` bobr applied on its own. `applied` a person applied from the inbox.
-         *     `dismissed` a person dismissed. `undone` an applied item a person undid.
+         *     `dismissed` a person dismissed, or bobr did (no `resolved_by`) because it no longer applies, such as a price
+         *     change a newer one replaced. `undone` an applied item a person undid.
          * @enum {string}
          */
         InboxState: "open" | "auto_applied" | "applied" | "dismissed" | "undone";

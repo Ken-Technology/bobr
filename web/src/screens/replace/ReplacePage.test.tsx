@@ -3,6 +3,7 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
+import type { ThinkingLevel } from '../../api/types';
 import type { FixtureRoute } from '../../fixtures/transport';
 import type { BulkResult } from '../../lib/changeSets';
 import { renderSettled } from '../../test/render';
@@ -39,9 +40,12 @@ const FOLLOWER = at('operation/agents.plan#/settings/model', { role: 'follows', 
 const LEFT_OUT = 'it takes its model from group agents, which moves to small-2, and its vendor order names fake-c, which small-2 is not ' +
   'routed to; change it too, so it keeps only the vendors small-2 is routed to, or leave group agents out';
 
-const facts = (name: string, more: Partial<ModelFacts> = {}): ModelFacts => ({
-  name, exists: true, price_input: 3, price_output: 15, context_window: 0, thinking_levels: ['low', 'medium', 'high'], vendors: ['fake-a', 'fake-b', 'fake-c'], ...more,
-});
+// facts fills prices and tiers from the price and vendors given, so a row reads as before: one price, one vendor a tier.
+const facts = (name: string, more: Partial<ModelFacts> = {}): ModelFacts => {
+  const f = { name, exists: true, price_input: 3, price_output: 15, context_window: 0, thinking_levels: ['low', 'medium', 'high'] as ThinkingLevel[],
+    vendors: ['fake-a', 'fake-b', 'fake-c'], ...more };
+  return { ...f, prices: more.prices ?? [{ input: f.price_input, output: f.price_output }], tiers: more.tiers ?? f.vendors.map((v) => [v]) };
+};
 const SMALL_2 = facts('small-2', { price_input: 0.4, price_output: 1.6, thinking_levels: ['none', 'low'], vendors: ['fake-a', 'fake-b'] });
 
 interface Sent { body: ReplaceRequest; dry: boolean; reason?: string }
@@ -89,7 +93,7 @@ function server(places: Place[], o: {
         .concat((o.notes ?? []).map((message) => ({ name: 'replace', ok: false, advisory: true, message })));
       return { body: {
         compare: { from: body.from.map((f) => facts(f)), to }, refs, created: null, change_set: set, changes,
-        ...(refusal ? { refusal } : {}), ...(warnings.length ? { warnings } : {}),
+        ...(refusal ? { refusal } : { digest: 'digest-1' }), ...(warnings.length ? { warnings } : {}),
       } };
     },
   };
@@ -126,7 +130,8 @@ describe('Replace page', () => {
     expect(((await screen.findByRole('button', { name: 'Apply 4 changes' })) as HTMLButtonElement).disabled).toBe(false);
 
     const compare = screen.getByRole('table', { name: 'Old and new model' });
-    expect(within(compare).getByRole('row', { name: /Context/ }).textContent).toContain('Same');
+    // Neither side knows its context: two unknowns are not the same fact.
+    expect(within(compare).getByRole('row', { name: /Context/ }).textContent).toBe('ContextUnknownUnknown');
     expect(within(compare).getByRole('row', { name: /Thinking/ }).textContent).toContain('None, Low');
     expect(screen.getByText(/change their thinking level or vendor order/)).toBeTruthy();
 
@@ -240,11 +245,33 @@ describe('Replace page', () => {
       to: facts('small-1-1214', { exists: false, price_input: 0.2, price_output: 0.8, thinking_levels: [], vendors: ['fake-b', 'fake-a'] }),
     });
     expect((screen.getByRole('combobox', { name: 'New model' }) as HTMLInputElement).value).toBe('small-1-1214');
-    expect(screen.getByText(/does not exist yet: bobr adds it with the same route, limits and price settings as/).textContent)
+    expect(screen.getByText(/does not exist yet: bobr adds it with the route, limits and price settings of/).textContent)
       .toContain('and calls it small-1-1214 at fake-b');
     expect(sent[0].body).toEqual({ from: ['small-1'], to: 'small-1-1214', refs: [], create: { vendor_models: { 'fake-b': 'small-1-1214' } } });
     expect(screen.getByText(/^Adds/).textContent).toBe("Adds small-1-1214 with small-1's route, limits and price settings");
     expect(await screen.findByRole('button', { name: 'Apply 2 changes' })).toBeTruthy();
+  });
+
+  it('names the vendors the new model is asked for under its own name, less the one the address gives an id', async () => {
+    // small-1 as bobr model add writes it: each vendor's id is the model's own name, so a copy asks them for the new one.
+    const models: FixtureRoute = { method: 'GET', path: '/admin/v1/objects/model', reply: () => ({ body: [{
+      project: 'demo', kind: 'model', name: 'small-1', version: 1, updated_at: '2026-12-15T10:00:00Z', updated_by: 'ana@example.com',
+      spec: { types: ['chat'], route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'small-1' }] }, { vendors: [{ vendor: 'fake-b', vendor_model: 'small-1' }] }] },
+    }] }) };
+    await open('#/replace?from=small-1&to=small-9', [{ ...GROUP, model: 'small-1' }], { to: facts('small-9', { exists: false }) }, [models]);
+    expect(screen.getByText(/does not exist yet/).textContent).toBe(
+      'small-9 does not exist yet: bobr adds it with the route, limits and price settings of small-1, and asks fake-a and fake-b for small-9, its new name.');
+  });
+
+  it('leaves out of that sentence the vendor the address names an id for', async () => {
+    const models: FixtureRoute = { method: 'GET', path: '/admin/v1/objects/model', reply: () => ({ body: [{
+      project: 'demo', kind: 'model', name: 'small-1', version: 1, updated_at: '2026-12-15T10:00:00Z', updated_by: 'ana@example.com',
+      spec: { types: ['chat'], route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'small-1' }] }, { vendors: [{ vendor: 'fake-b', vendor_model: 'small-1' }] }] },
+    }] }) };
+    await open('#/replace?from=small-1&vendor=fake-b&vendor_model=small-1-1214', [{ ...GROUP, model: 'small-1' }],
+      { to: facts('small-1-1214', { exists: false }) }, [models]);
+    expect(screen.getByText(/does not exist yet/).textContent).toBe('small-1-1214 does not exist yet: bobr adds it with the route, limits and ' +
+      'price settings of small-1, and asks fake-a for small-1-1214, its new name, and calls it small-1-1214 at fake-b.');
   });
 
   it('waits for a new model when the vendor id is no valid name, then sends no create for a model that exists', async () => {
@@ -260,7 +287,7 @@ describe('Replace page', () => {
     const { sent, last, user } = await open('#/replace?from=large-1&to=small-2', [REPLY, PLAN]);
     await user.type(screen.getByLabelText('Note (optional)'), 'cheaper model');
     await user.click(await screen.findByRole('button', { name: 'Apply 2 changes' }));
-    expect(last()).toEqual({ body: { from: ['large-1'], to: 'small-2', refs: [PLAN.id, REPLY.id] }, dry: false, reason: 'cheaper model' });
+    expect(last()).toEqual({ body: { from: ['large-1'], to: 'small-2', refs: [PLAN.id, REPLY.id], expect: 'digest-1' }, dry: false, reason: 'cheaper model' });
     const done = await screen.findByRole('status', { name: '2 changes applied' });
     expect(done.textContent).toContain('small-2 takes the place of large-1 in 2 operations. large-1 stays in the project');
     expect(within(done).getByRole('link', { name: 'See calls on the new model' }).getAttribute('href')).toBe('#/calls?model=small-2');

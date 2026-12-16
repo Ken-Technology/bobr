@@ -190,6 +190,7 @@ export function UpstreamPage() {
           onClose={close}
         >
           <p>{ruleSentence(pending.kind, pending.rule)}</p>
+          {pending.kind === 'price_change' && <p className="muted">A price set by hand still asks.</p>}
           <p className="muted">Today: {RULE_WORDS[ruleOf(rules, pending.kind)]}. This is the project's rule; a vendor's own rule still wins.</p>
         </ConfirmDialog>
       )}

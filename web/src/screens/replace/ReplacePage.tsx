@@ -11,6 +11,7 @@ import type { ModelSpec, ThinkingLevel } from '../../api/types';
 import { historyHref, howMany, undoable } from '../../lib/changeSets';
 import { andList } from '../../lib/describeChange';
 import { count } from '../../lib/format';
+import { mismatchText } from '../../lib/mismatchText';
 import { editRole, headerProblem, NAME } from '../../lib/objects';
 import { can, useSession } from '../../session/session';
 import { href } from '../../shell/route';
@@ -24,6 +25,7 @@ import { Button, Card, EmptyState, ErrorState, Field, Icon, PageHeader } from '.
 import { NoteField } from '../../ui/NoteField';
 import { LEVEL_WORDS } from '../../ui/ThinkingSelect';
 import { UndoSetDialog } from '../../ui/UndoSet';
+import { renamedVendors } from '../registry/DuplicateModel';
 import { byName, specOf, useRegistry } from '../registry/registry';
 import { useUsage } from '../registry/usage';
 import {
@@ -106,6 +108,11 @@ export function ReplacePage({ address }: { address: ReplaceAddress }): ReactElem
   if (!can(session, editRole('model'))) return page(<EmptyState title="Replacing a model needs the change role." />);
 
   const exists = to !== null && byName(r.models, to) !== undefined;
+  // The vendors the copy asks for its new name, as the server's Duplicate does: each whose id for from[0] is that
+  // name, less the vendor the address gives an id for.
+  const source = byName(r.models, from[0]);
+  const given = address.vendor && address.vendorModel ? address.vendor : undefined;
+  const renamed = source ? renamedVendors(specOf<ModelSpec>(source), from[0]).filter((v) => v !== given) : [];
   const problem = to === null ? undefined
     : from.includes(to) ? 'Pick a model other than the one it replaces.'
     : !exists && !NAME.test(to) ? 'A model name is lowercase letters, digits, dots, dashes and underscores, and starts with a letter or digit.'
@@ -118,7 +125,8 @@ export function ReplacePage({ address }: { address: ReplaceAddress }): ReactElem
       </Field>
       {to !== null && !exists && !problem && (
         <p className="rp-new">
-          <ChangeLine text={`${mono(to)} does not exist yet: bobr adds it with the same route, limits and price settings as ${mono(from[0])}${
+          <ChangeLine text={`${mono(to)} does not exist yet: bobr adds it with the route, limits and price settings of ${mono(from[0])}${
+            renamed.length ? `, and asks ${names(renamed)} for ${mono(to)}, its new name` : ''}${
             address.vendor && address.vendorModel ? `, and calls it ${mono(address.vendorModel)} at ${mono(address.vendor)}` : ''}.`} />
         </p>
       )}
@@ -196,7 +204,8 @@ function Warnings({ result }: { result?: ReplaceResult }) {
         return list.length > 0 && (
           <section key={title} className="rp-warns">
             <h3>{title}</h3>
-            <ul>{list.map((w, j) => <li key={j}><ChangeLine text={w.message ? placeNote(w.message, result!.refs) : w.name.replace(/_/g, ' ')} /></li>)}</ul>
+            <ul>{list.map((w, j) => <li key={j}><ChangeLine text={!w.message ? w.name.replace(/_/g, ' ')
+              : i === 0 ? mismatchText(w.message) : placeNote(w.message, result!.refs)} /></li>)}</ul>
           </section>
         );
       })}
@@ -314,7 +323,9 @@ function ReplaceFlow({ from, to, exists, vendor, vendorModel, picker, onWritten 
     setBusy(true);
     setError(undefined);
     try {
-      const res = await replaceModel(replaceBody({ ...choice, ticked }), { dryRun: false, reason: note.trim() || undefined });
+      // The preview's digest: the server writes only the plan the person saw, and answers 409 when it changed.
+      const body = { ...replaceBody({ ...choice, ticked }), ...(result?.digest ? { expect: result.digest } : {}) };
+      const res = await replaceModel(body, { dryRun: false, reason: note.trim() || undefined });
       setUndone(undefined);
       setDone({ result: res, places: placesText(groups, ticked) });
       onWritten();

@@ -42,6 +42,7 @@ func TestDuplicate(t *testing.T) {
 	want := []string{
 		"the prices and capabilities are small-1's: check them for acme/large-1",
 		"fake-b keeps vendor model b-small-1 from small-1: give its id for large-1 in vendor_models",
+		"fake-a is asked for large-1, the new name, in place of small-1: give its id for large-1 in vendor_models if fake-a calls it something else",
 	}
 	if !slices.Equal(warnings, want) {
 		t.Fatalf("warnings %q, want %q", warnings, want)
@@ -60,5 +61,19 @@ func TestDuplicate(t *testing.T) {
 	if len(warnings) != 0 || got.Catalog != "acme/small-1" || got.Route[0].Vendors[0].VendorModel != "a-large-1" ||
 		got.Route[1].Vendors[0].VendorModel != "b-large-1" {
 		t.Fatalf("%+v %q", got.Route, warnings)
+	}
+}
+
+// TestDuplicateNamesTheVendorsItRenames: every vendor asked for the new name is named, in route order, in one warning.
+func TestDuplicateNamesTheVendorsItRenames(t *testing.T) {
+	var src core.ModelSpec
+	if err := json.Unmarshal([]byte(`{"types":["chat"],"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"small-1"}]},`+
+		`{"vendors":[{"vendor":"fake-b","vendor_model":"small-1"},{"vendor":"fake-c","vendor_model":"c-small-1"}]}]}`), &src); err != nil {
+		t.Fatal(err)
+	}
+	_, warnings := modelops.Duplicate(src, modelops.DuplicateOptions{From: "small-1", Name: "large-2", VendorModels: map[string]string{"fake-c": "c-large-2"}})
+	want := []string{"fake-a and fake-b are asked for large-2, the new name, in place of small-1: give their ids for large-2 in vendor_models if they call it something else"}
+	if !slices.Equal(warnings, want) {
+		t.Fatalf("warnings %q, want %q", warnings, want)
 	}
 }

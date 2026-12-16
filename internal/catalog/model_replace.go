@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"text/tabwriter"
+
+	"github.com/Ken-Technology/bobr/internal/core"
 )
 
 func init() {
@@ -84,13 +86,15 @@ func buildReplace(v Values) (Request, error) {
 
 // replaceFacts are one model's facts in a replace answer.
 type replaceFacts struct {
-	Name           string   `json:"name"`
-	Exists         bool     `json:"exists"`
-	PriceInput     float64  `json:"price_input"`
-	PriceOutput    float64  `json:"price_output"`
-	ContextWindow  int      `json:"context_window"`
-	ThinkingLevels []string `json:"thinking_levels"`
-	Vendors        []string `json:"vendors"`
+	Name           string       `json:"name"`
+	Exists         bool         `json:"exists"`
+	PriceInput     float64      `json:"price_input"`
+	PriceOutput    float64      `json:"price_output"`
+	Prices         []core.Price `json:"prices"`
+	ContextWindow  int          `json:"context_window"`
+	ThinkingLevels []string     `json:"thinking_levels"`
+	Vendors        []string     `json:"vendors"`
+	Tiers          [][]string   `json:"tiers"`
 }
 
 // printReplace prints what a replace did or would do, each model's facts, a table of places, then each problem,
@@ -159,8 +163,21 @@ func printReplace(w io.Writer, body []byte) error {
 		if f.ContextWindow > 0 {
 			window = strconv.Itoa(f.ContextWindow)
 		}
-		line := fmt.Sprintf("%s: %g/%g USD per million tokens in/out; context %s; thinking %s; vendors %s",
-			f.Name, f.PriceInput, f.PriceOutput, window, listOr(f.ThinkingLevels, "none"), listOr(f.Vendors, "none"))
+		price := fmt.Sprintf("%g/%g", f.PriceInput, f.PriceOutput)
+		if len(f.Prices) > 1 {
+			price = rateRange(f.Prices, func(p core.Price) float64 { return p.Input }) + "/" +
+				rateRange(f.Prices, func(p core.Price) float64 { return p.Output })
+		}
+		vendors := listOr(f.Vendors, "none")
+		if len(f.Tiers) > 0 {
+			var ts []string
+			for _, t := range f.Tiers {
+				ts = append(ts, strings.Join(t, ", "))
+			}
+			vendors = strings.Join(ts, " -> ")
+		}
+		line := fmt.Sprintf("%s: %s USD per million tokens in/out; context %s; thinking %s; vendors %s",
+			f.Name, price, window, listOr(f.ThinkingLevels, "none"), vendors)
 		if !f.Exists && len(from) > 0 {
 			line += "; added as a copy of " + from[0]
 		}
@@ -205,6 +222,23 @@ func countObjects(n int) string {
 		return "1 object"
 	}
 	return fmt.Sprintf("%d objects", n)
+}
+
+// rateRange is one rate across prices: "0.2", or "0.11-0.2" when they differ; rates of 0 are left out.
+func rateRange(prices []core.Price, rate func(core.Price) float64) string {
+	lo, hi := 0.0, 0.0
+	for _, p := range prices {
+		if v := rate(p); v > 0 {
+			if lo == 0 || v < lo {
+				lo = v
+			}
+			hi = max(hi, v)
+		}
+	}
+	if lo == hi {
+		return fmt.Sprintf("%g", lo)
+	}
+	return fmt.Sprintf("%g-%g", lo, hi)
 }
 
 // listOr is list joined by ", ", or none when it is empty.

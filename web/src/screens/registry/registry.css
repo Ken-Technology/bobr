@@ -11,6 +11,7 @@
 .rg .rg-plain{margin:0;font-weight:inherit}
 .rg .rg-note{margin:0;padding:4px 16px 16px;font-size:13.5px;color:var(--muted)}
 .rg .rg-warn{color:var(--amber)}
+.rg .rg-listfail{margin:16px 0 0;font-size:13.5px}
 .rg .rg-err{font-size:12.5px;color:var(--red)}
 .rg .rg-ell{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .rg .rg-url{word-break:break-all}

@@ -118,6 +118,17 @@ func TestPrintReplace(t *testing.T) {
 		"PLACE FIELD CHANGE THINKING",
 		"operation/support.reply#/settings/model model swap",
 	})
+	// A model priced on its route reads each rate as a range across the route's prices, and its vendors by tier.
+	wantLines(t, `{"compare":{"from":[{"name":"small-1","exists":true,"price_input":1,"price_output":2,"prices":[{"input":1,"output":2}],
+		"vendors":["fake-a"],"tiers":[["fake-a"]]}],
+	  "to":{"name":"mid-1","exists":true,"price_input":0.1113,"price_output":0.4451,
+		"prices":[{"input":0.1113,"output":0.4451},{"input":0.2,"output":0.8}],"vendors":["fake-a","fake-b","fake-c"],"tiers":[["fake-a","fake-b"],["fake-c"]]}},
+	 "refs":[],"created":null,"change_set":null,"changes":[]}`, []string{
+		"replacing small-1 with mid-1 changes nothing",
+		"small-1: 1/2 USD per million tokens in/out; context unknown; thinking none; vendors fake-a",
+		"mid-1: 0.1113-0.2/0.4451-0.8 USD per million tokens in/out; context unknown; thinking none; vendors fake-a, fake-b -> fake-c",
+		"PLACE FIELD CHANGE THINKING",
+	})
 }
 
 // wantLines prints body with printReplace and compares each line's words with want's: columns are padded.

@@ -3,7 +3,8 @@
 
 // The inbox's server actions: apply a price, follow it, add a model, apply limits, undo. Each asks first in
 // one sentence, with an optional note, then sends POST /admin/v1/inbox/act and offers an undo. This file
-// takes only types from ./actions, which imports it: a value import would make the two a load cycle.
+// takes only types from ./actions, which imports it: a value import would make the two a load cycle. It takes
+// replaceHref from ./links, which imports neither.
 import { useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import { count } from '../../lib/format';
@@ -12,6 +13,7 @@ import { ConfirmDialog } from '../../ui/form';
 import { Button } from '../../ui/kit';
 import { type Price, priceText } from '../registry/price';
 import type { ActionButton, ActionProps } from './actions';
+import { replaceHref } from './links';
 import { andList, type InboxItem } from './types';
 
 export type ActName = 'apply_price' | 'follow_price' | 'add_model' | 'apply_limits' | 'undo';
@@ -21,7 +23,7 @@ export function actOn(id: string, action: ActName, note?: string): Promise<{ ite
   return api.send<{ item: InboxItem }>('POST', '/admin/v1/inbox/act', { id, action }, { reason: note || undefined });
 }
 
-const UNDO = 'bobr puts back what this change replaced, as one change in history. This item will not open again.';
+const UNDO = 'bobr puts back what this change replaced, as one change in history. This item will not open again. If something changed the same object since, bobr changes nothing and says what changed.';
 const UNDONE = 'Undone. bobr put back what the change replaced.';
 
 const price = (p?: Price) => (p ? priceText([p]) : 'no price');
@@ -53,7 +55,7 @@ function parts(it: InboxItem, action: ActName): Part[] {
     case 'apply_price':
       return [...bills, it.set_by_hand ? '. The price stays yours: the catalog does not change it later.' : '. Later changes follow your rule for price changes.'];
     case 'follow_price':
-      return [...bills, ', and the price follows ', vendor, "'s list from then on, as your rule for price changes says."];
+      return [...bills, ', and the catalog keeps the price current from then on, as your rule for price changes says.'];
     case 'add_model': {
       const added = { name: addedOf(it) };
       return [
@@ -61,7 +63,9 @@ function parts(it: InboxItem, action: ActName): Part[] {
         ...(it.kind === 'new_version'
           ? [' as a model, a copy of ', model, ' that sends ', added, ' to ', vendor, '. Nothing switches to it.']
           : [' as a model, routed to ', vendor, '. Nothing uses it yet.']),
-        it.price_confirmed === false ? ' Its price is copied until a catalog lists one: price not confirmed.' : '',
+        it.price_confirmed !== false ? '' : it.kind === 'new_version'
+          ? ' Its price is copied until a catalog lists one: price not confirmed.'
+          : ' No catalog lists a price for it yet, so its calls are recorded at no cost until one does.',
       ];
     }
     case 'apply_limits': {
@@ -144,11 +148,14 @@ function Act({ action, item, canChange, notify, done }: ActionProps & { action: 
       setBusy(false);
     }
     close();
-    // The server lists undo on an applied item that has changes to put back; an undone item lists nothing.
+    // The server lists undo on an applied item that has changes to put back; an undone item lists nothing. After
+    // Add model only, the line leads on to Replace with the old model and the one just added.
+    const next = action === 'add_model' && after.actions.includes('review_switch')
+      ? { href: replaceHref(after), label: 'Review switch' } : undefined;
     notify(doneText(item, after, action), after.actions.includes('undo') ? async () => {
       await actOn(item.id, 'undo');
       notify(UNDONE);
-    } : undefined);
+    } : undefined, next);
     done();
   };
   // Opening clears the error of a request the dialog was closed during: it answered a question no longer asked.

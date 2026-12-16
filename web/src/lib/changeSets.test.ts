@@ -35,6 +35,19 @@ describe('change-set client', () => {
     expect(JSON.parse(seen[0].body!)).toEqual({ title: 'Move 1 operation to search', writes: [{ kind: 'operation', name: 'support.reply', patch: { group: 'search' }, expected_version: 4 }] });
   });
 
+  it('counts a title that is a function by the dry run\'s changes on an apply, else by the writes', async () => {
+    setTransport(fixtureTransport([{ method: 'POST', path: '/admin/v1/change-sets', reply: (req) => {
+      seen.push(req);
+      return { body: { change_set: null, changes: [], unchanged: [], warnings: [] } };
+    } }]));
+    const send = sendWrites([patchWrite(OP, { group: 'search' }), deleteWrite({ ...OP, name: 'support.classify' })],
+      (n) => `Move ${howMany(n, 'operation')} to search`);
+    await send({ dryRun: true });
+    await send({ dryRun: false, changes: 1 });
+    expect(seen.map((r) => (JSON.parse(r.body!) as { title: string }).title)).toEqual(['Move 2 operations to search', 'Move 1 operation to search']);
+    expect(seen[1].query.get('changes')).toBeNull();
+  });
+
   it('leaves the title out when none is given', async () => {
     setTransport(fixtureTransport([{ method: 'POST', path: '/admin/v1/change-sets', reply: (req) => {
       seen.push(req);

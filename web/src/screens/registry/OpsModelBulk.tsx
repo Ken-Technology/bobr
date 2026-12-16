@@ -4,10 +4,10 @@
 // Change model and Set thinking for many operations. Each writes the operations' own setting; every own thinking
 // level the model has stays, and each one it lacks gets a row that names it and proposes the nearest. The review is
 // the server's dry run, where a level an operation only inherits shows as a warning.
-import { type ReactElement, useState } from 'react';
-import type { ThinkingLevels } from '../../api/types';
+import { type ReactElement, useCallback, useState } from 'react';
+import type { ApiObject, ModelSpec, ThinkingLevels } from '../../api/types';
 import { howMany, sendWrites } from '../../lib/changeSets';
-import { code } from '../../lib/describeChange';
+import { andList, code } from '../../lib/describeChange';
 import { levelLabels, nearestLevel, useModelThinking } from '../../lib/thinking';
 import { useApi } from '../../lib/useApi';
 import type { ActionProps } from '../../ui/BulkBar';
@@ -20,7 +20,7 @@ import { LEVEL_WORDS, ThinkingSelect } from '../../ui/ThinkingSelect';
 import { namesText } from './OpsBulk';
 import { asked, type Lack, lacking, lackText, levelWrite, modelWrite, runModel, runsText } from './opsThinking';
 import { listPrices, priceText } from './price';
-import { byName, effectiveRoute, type OpView, type Registry, routeText, served } from './registry';
+import { byName, effectiveRoute, type OpView, type Registry, routeText, served, specOf } from './registry';
 import './ops-model.css';
 
 // KEEP is the Thinking choice that leaves each operation its own level.
@@ -72,13 +72,21 @@ export function ChangeModelDrawer({ picked, onClose, onApplied, r }: ActionProps
     setLevel(KEEP);
     setPicks({});
   };
+  // A model serves an operation when its types hold the operation's type, as the server checks it ("operation x:
+  // model y does not serve z calls"); an operation with no type takes any model.
+  const needs: string[] = [...new Set(picked.flatMap((v) => (v.spec.type ? [v.spec.type] : [])))].sort();
+  const key = needs.join(',');
+  const serves = useCallback((o: ApiObject) => {
+    const types: readonly string[] = specOf<ModelSpec>(o).types ?? [];
+    return key.split(',').filter(Boolean).every((t) => types.includes(t));
+  }, [key]);
   const one = follow.length === 1;
   return (
     <BulkDrawer title="Change model" noun={noun} problem={problem} onClose={onClose}
-      send={sendWrites(writes, `Change the model of ${noun} to ${model}`)}
+      send={sendWrites(writes, (n) => `Change the model of ${howMany(n, 'operation')} to ${model}`)}
       onApplied={(res) => onApplied(res, `Changed the model of ${howMany(res.changes.length, 'operation')} to ${code(model ?? '')}.`)}>
-      <Field label="Model">
-        <ModelPicker value={model} onChange={choose} placeholder="Pick a model" />
+      <Field label="Model" hint={needs.length ? `Lists the models that serve ${andList(needs)} calls.` : undefined}>
+        <ModelPicker value={model} onChange={choose} placeholder="Pick a model" filter={serves} />
       </Field>
       {facts && <p className="om-facts muted">{facts}</p>}
       {model && levels && (levels.length > 0 ? (
@@ -152,7 +160,8 @@ export function SetThinkingDrawer({ picked, onClose, onApplied }: ActionProps<Op
     else if (all.loading) problem = "Reading each model's thinking levels.";
   }
   const word = level ? (LEVEL_WORDS[level] ?? level) : '';
-  const title = mode === 'clear' ? `Clear the thinking level of ${noun}` : `Set thinking to ${word} on ${noun}`;
+  // The history title counts the changes the apply makes, not the rows ticked.
+  const title = (n: number) => mode === 'clear' ? `Clear the thinking level of ${howMany(n, 'operation')}` : `Set thinking to ${word} on ${howMany(n, 'operation')}`;
   const done = (n: number) => {
     const ops = howMany(n, 'operation');
     if (mode === 'clear') return `Cleared the thinking level of ${ops}.`;

@@ -45,9 +45,15 @@ const cutText = (kind?: string) => (kind
   : `The list holds the newest ${count(STORED_CAP)} stored items, so older ones are left out. Pick a kind to list more of one kind.`);
 
 const LEDE: Record<Exclude<InboxState, 'open'>, string> = {
-  auto_applied: 'What bobr applied by itself under your rules, newest first. Each one can be undone.',
+  auto_applied: 'What bobr applied by itself under your rules, newest first. Each one can be undone. The number on the tab counts the last 7 days.',
   dismissed: 'Restore an item to see it under Needs you again while its cause lasts.',
 };
+
+// STORED are the kinds bobr stores when it detects them. One bobr dismissed itself (no resolved_by), such as a price
+// change a newer one replaced, no longer applies, and the server refuses to restore it.
+const STORED = new Set<string>(['price_change', 'new_version', 'new_model', 'limits_change']);
+const byBobr = (it: InboxItem) => it.state === 'dismissed' && !it.resolved_by && STORED.has(it.kind);
+const canPick = (it: InboxItem) => !byBobr(it);
 
 function Empty({ state }: { state: InboxState }) {
   if (state === 'auto_applied') return <EmptyState title="bobr has applied nothing by itself" />;
@@ -55,7 +61,7 @@ function Empty({ state }: { state: InboxState }) {
   return <EmptyState title="Nothing needs you">bobr lists here what changed outside it and what needs a decision.</EmptyState>;
 }
 
-interface Notice { text: string; undo?: () => Promise<void> }
+interface Notice { text: string; undo?: () => Promise<void>; link?: { href: string; label: string } }
 // More is the pages Show more appended to the first one, of the answer they follow.
 interface More { of: InboxList; items: InboxItem[]; cursor: string }
 
@@ -89,7 +95,7 @@ export function Inbox({ query }: { query: URLSearchParams }) {
     reload();
     reloadCount();
   }, [reload, reloadCount]);
-  const notify = useCallback((text: string, undo?: () => Promise<void>) => setNotice({ text, undo }), []);
+  const notify = useCallback((text: string, undo?: () => Promise<void>, link?: Notice['link']) => setNotice({ text, undo, link }), []);
   const hide = (ids: string[]) => setGone((g) => new Set([...g, ...ids]));
 
   // held is the last list read in this state. While another kind's list is read the page keeps showing it, so the
@@ -187,7 +193,11 @@ export function Inbox({ query }: { query: URLSearchParams }) {
         const to = openHref(it);
         return (
           <div className="ib-acts">
-            {canChange && <Button size="sm" disabled={busy} onClick={() => void change([it.id], true)}>Restore</Button>}
+            {byBobr(it) ? (
+              <span className="ib-by" title="bobr dismissed it: it no longer applies, such as a price change a newer one replaced. It cannot be restored.">
+                Dismissed by bobr
+              </span>
+            ) : canChange && <Button size="sm" disabled={busy} onClick={() => void change([it.id], true)}>Restore</Button>}
             {to && <a className="btn out sm" href={to}>{openLabel(it)}</a>}
           </div>
         );
@@ -243,6 +253,7 @@ export function Inbox({ query }: { query: URLSearchParams }) {
                 <>
                   <span>{notice.text}</span>
                   {notice.undo && <Button size="sm" variant="ghost" onClick={() => void undoNotice(notice.undo!)}>Undo</Button>}
+                  {notice.link && <a className="btn out sm" href={notice.link.href}>{notice.link.label}</a>}
                 </>
               )}
             </div>
@@ -263,7 +274,7 @@ export function Inbox({ query }: { query: URLSearchParams }) {
             )}
             <Card className="ib-card">
               <DataTable label="Inbox" rows={rows} columns={columns} rowKey={(it) => it.id}
-                selected={selectable ? selected : undefined} onSelect={selectable ? setSelected : undefined}
+                selected={selectable ? selected : undefined} onSelect={selectable ? setSelected : undefined} canSelect={canPick}
                 empty={kind && listed.length === 0 ? <EmptyState title="Nothing of this kind" />
                   : listed.length ? <EmptyState title="Nothing in this group" /> : <Empty state={state} />} />
             </Card>
