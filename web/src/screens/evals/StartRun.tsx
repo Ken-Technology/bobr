@@ -70,7 +70,7 @@ function rowProblem(c: CandidateDraft): Problem | undefined {
   if (c.kind === 'variant' && !c.variant) return { field: 'variant', message: 'Pick a variant.' };
   if (c.kind === 'model') {
     if (!c.model) return { field: 'model', message: 'Pick a model.' };
-    if (c.maxTokens !== undefined && !(Number.isInteger(c.maxTokens) && c.maxTokens >= 1)) {
+    if (c.maxTokens !== undefined && !(Number.isSafeInteger(c.maxTokens) && c.maxTokens >= 1)) {
       return { field: 'max_tokens', message: 'Longest reply takes a whole number of tokens, at least 1.' };
     }
     if (c.temperature !== undefined && !(c.temperature >= 0 && c.temperature <= 2)) {

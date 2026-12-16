@@ -418,6 +418,13 @@ describe('Start a run: dataset, seed and a model options', () => {
     expect(await within(dialog).findByText('Longest reply takes a whole number of tokens, at least 1.')).toBeTruthy();
     expect(document.activeElement).toBe(within(row).getByLabelText('Longest reply'));
     expect(starts(calls)).toHaveLength(0);
+
+    // One too long to be a whole number the server reads is refused the same way.
+    await user.clear(within(row).getByLabelText('Longest reply'));
+    await user.type(within(row).getByLabelText('Longest reply'), '1000000000000000000000');
+    await user.click(button(dialog, 'Preview'));
+    expect(await within(dialog).findByText('Longest reply takes a whole number of tokens, at least 1.')).toBeTruthy();
+    expect(starts(calls)).toHaveLength(0);
   });
 
   it("goes back to the suite's dataset on a suite of another operation, and a trace suite has no Cases from", async () => {
