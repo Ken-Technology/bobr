@@ -160,7 +160,9 @@ func (a *API) revertObject(w http.ResponseWriter, r *http.Request) {
 	a.revertTo(w, r, in, &newest[0])
 }
 
-// revertTo writes ch's before back, or deletes the object when before is null.
+// revertTo writes ch's before back, or deletes the object when before is null. A rename change made alone is
+// reverted by renaming the object back, with its spec from before; one in a change set is refused, naming the set,
+// since the set's undo also puts back every reference it rewrote.
 // in arrives with the project, kind, name, reason, actor and dry run filled.
 // There is no version check against the reverted change: a revert writes the old state whatever happened since.
 // Below admin, the write is pinned to the version the role check read, so a write in between answers conflict.
@@ -171,6 +173,17 @@ func (a *API) revertTo(w http.ResponseWriter, r *http.Request, in core.PutObject
 	}
 	id := ch.ID
 	in.RevertOf = &id
+	if ch.RenamedFrom != "" {
+		// A rename rewrote every place that named the object, in its set: only the set's undo puts them all back.
+		if ch.ChangeSet != nil {
+			writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", fmt.Sprintf(
+				"change %d renamed %s %s; undo its change set %d to rename it back", ch.ID, ch.Kind, ch.RenamedFrom, *ch.ChangeSet))
+			return
+		}
+		in.Name, in.RenameFrom, in.Spec = ch.RenamedFrom, ch.Name, ch.Before
+		a.writeObject(w, r, in)
+		return
+	}
 	live, err := a.p.Store.GetObject(r.Context(), in.Project, in.Kind, in.Name)
 	if err != nil && !errors.Is(err, core.ErrNotFound) {
 		a.writeStoreError(w, FormatAdmin, err)

@@ -44,9 +44,10 @@ func (b *batch) rules() error {
 	return nil
 }
 
-// lockRule refuses a write below admin that changes a locked prompt or its labels. CheckMove's write skips it, and
-// so does a write that is neither a delete nor a revert by a key whose prompts grant covers the prompt
-// (core.PromptsGrantCovers on the put's ActorGrants, which only the routes a prompts grant opens set).
+// lockRule refuses a write below admin that changes a locked prompt or its labels; a rename when its old or its new
+// name is locked. CheckMove's write skips it, and so does a write that is neither a delete nor a revert by a key
+// whose prompts grant covers the prompt (core.PromptsGrantCovers on the put's ActorGrants, which only the routes a
+// prompts grant opens set).
 func (b *batch) lockRule() error {
 	if b.marked {
 		return nil
@@ -59,8 +60,12 @@ func (b *batch) lockRule() error {
 		if !p.Delete && p.RevertOf == nil && core.PromptsGrantCovers(p.ActorGrants, p.Name) {
 			continue // prompts: a prompts:<entry> grant writes the prompts it covers, locked or not
 		}
-		if locked(b.after.settings, p.Name) {
-			msgs = append(msgs, fmt.Sprintf("prompt %s is locked; only an admin may change it or its labels", p.Name))
+		// A rename moves the prompt out of its old name, so a lock on either name holds it.
+		for _, name := range []string{p.RenameFrom, p.Name} {
+			if name != "" && locked(b.after.settings, name) {
+				msgs = append(msgs, fmt.Sprintf("prompt %s is locked; only an admin may change it or its labels", name))
+				break
+			}
 		}
 	}
 	return refusal(core.ErrForbidden, msgs)
@@ -159,12 +164,17 @@ func (b *batch) includerRule() error {
 	return checkIncluders(b.after, names)
 }
 
-// deleteRule refuses deleting a prompt that still has labels, or that a held version of a live prompt includes.
-// It reads the includes once, however many prompts the batch deletes.
+// deleteRule refuses deleting a prompt that still has labels, or that a held version of a live prompt includes. A
+// rename ends its old name, so an include of that name refuses it too. It reads the includes once, however many
+// prompts the batch deletes.
 func (b *batch) deleteRule() error {
 	var msgs []string
 	deleted := map[string]bool{}
 	for _, c := range b.changed(core.KindPrompt) {
+		if c.RenamedFrom != "" {
+			deleted[c.RenamedFrom] = true // a rename ends its old name, which an include may still use
+			continue
+		}
 		if !absent(c.After) {
 			continue
 		}
@@ -268,8 +278,12 @@ func (b *batch) put(kind core.Kind, name string) core.PutObject {
 	return core.PutObject{}
 }
 
-// labelsBefore returns the labels of prompt name before the batch; nil when it had none.
+// labelsBefore returns the labels of prompt name before the batch; nil when it had none. Labels the batch renames
+// were the old name's: a rename moves them as they were.
 func (b *batch) labelsBefore(name string) map[string]int64 {
+	if c := b.change(core.KindPromptLabels, name); c != nil && c.RenamedFrom != "" {
+		name = c.RenamedFrom
+	}
 	if obj, ok := b.before[core.KindPromptLabels][name]; ok {
 		return labelsOf(obj.Spec)
 	}
