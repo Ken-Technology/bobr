@@ -18,19 +18,33 @@ A model declares the levels it takes in `capabilities.thinking_levels`; a route 
 
 Each route entry is sent the level in the form its adapter writes. A route entry's own `reasoning` replaces the level asked at that entry ([Cap max tokens and reasoning per entry](models-vendors-and-routes.md#cap-max-tokens-and-reasoning-per-entry)). "With budgets" means the capabilities the entry runs by declare `thinking_budgets`.
 
-| Adapter | How the level is sent |
-| -- | -- |
-| `openai`, dialect `thinking: reasoning_effort` (the default) | `reasoning_effort: <level>`, with `max` as `xhigh` |
-| `openai`, dialect `thinking: reasoning` | `reasoning: {effort: <level>}`, the level written as for `reasoning_effort` |
-| `openai`, dialect `thinking: thinking_type` | `thinking: {type: enabled}`, or `disabled` for `none` |
-| `openai`, dialect `thinking: enable_thinking` | `enable_thinking: true`, or `false` for `none` |
-| `openai`, dialect `thinking: chat_template_kwargs` | `chat_template_kwargs: {enable_thinking: true}`, or `false` for `none` |
-| `openai`, dialect `thinking: none` | no thinking field |
-| `anthropic` | `none` is `thinking: {type: disabled}`; `minimal` and `low` are `thinking: {type: adaptive}` with `output_config: {effort: low}`; `medium`, `high` and `max` are that effort |
-| `gemini`, without budgets | `thinkingConfig: {thinkingLevel: <level>}`, with `max` as `high`; `none` is `thinkingBudget: 0` |
-| `gemini`, with budgets | `thinkingConfig: {thinkingBudget: <the level's budget>}`; `none` with no budget of its own is 0 |
-| `bedrock`, without budgets | `reasoning_effort` in `additionalModelRequestFields`: `low` for `minimal` and `low`, `medium` for `medium`, `high` for `high` and `max`; nothing for `none` |
-| `bedrock`, with budgets | `thinking: {type: enabled, budget_tokens: <the level's budget>}`; `none` is `thinking: {type: disabled}` |
+| Adapter | How the level is sent | Word |
+| -- | -- | -- |
+| `openai`, dialect `thinking: reasoning_effort` (the default) | `reasoning_effort: <level>`, with `max` as `xhigh` | the effort: `Xhigh` for `max`, `None` for `none` |
+| `openai`, dialect `thinking: reasoning` | `reasoning: {effort: <level>}`, the level written as for `reasoning_effort` | the effort, as for `reasoning_effort` |
+| `openai`, dialect `thinking: thinking_type` | `thinking: {type: enabled}`, or `disabled` for `none` | `Off` for `none`, `On` for any other level |
+| `openai`, dialect `thinking: enable_thinking` | `enable_thinking: true`, or `false` for `none` | `Off` for `none`, `On` for any other level |
+| `openai`, dialect `thinking: chat_template_kwargs` | `chat_template_kwargs: {enable_thinking: true}`, or `false` for `none` | `Off` for `none`, `On` for any other level |
+| `openai`, dialect `thinking: none` | no thinking field | none |
+| `anthropic` | `none` is `thinking: {type: disabled}`; `minimal` and `low` are `thinking: {type: adaptive}` with `output_config: {effort: low}`; `medium`, `high` and `max` are that effort | `Off` for `none`, `Low` for `minimal` and `low`, then `Medium`, `High` and `Max` |
+| `gemini`, without budgets | `thinkingConfig: {thinkingLevel: <level>}`, with `max` as `high`; `none` is `thinkingBudget: 0` | `Off` for `none`, `High` for `max`, else the level |
+| `gemini`, with budgets | `thinkingConfig: {thinkingBudget: <the level's budget>}`; `none` with no budget of its own is 0 | the budget, like `1024 tokens`; `Off` for a budget of 0 |
+| `bedrock`, without budgets | `reasoning_effort` in `additionalModelRequestFields`: `low` for `minimal` and `low`, `medium` for `medium`, `high` for `high` and `max`; nothing for `none` | `Low`, `Medium` or `High`, as sent; none for `none` |
+| `bedrock`, with budgets | `thinking: {type: enabled, budget_tokens: <the level's budget>}`; `none` is `thinking: {type: disabled}` | the budget, like `1024 tokens`; `Off` for `none` |
+| `wire` | `thinking: <level>` in bobr's own request, as it is | the level: `Max` for `max` |
+| `mapped` | what the vendor's mapping writes | the level |
+
+The word is the vendor's name for the level an entry is sent, after rounding to the levels it takes, so the top level reads `Xhigh` on an OpenAI-compatible vendor and `Max` on an Anthropic one. It is a word only: bobr still has the six levels, and each vendor is sent the same fields as before. A level that sends nothing has no word.
+
+`bobr thinking levels` shows, for each chat model and family, the levels its model has and the word each entry of its route is sent for each level asked. Here `large-1` has every level but `minimal` (which rounds up to `low`) on `fake-a`, an OpenAI-compatible vendor, and then `fake-b`, an Anthropic one:
+
+```text
+model large-1: none, low, medium, high and max
+  fake-a, tier 1: none -> None, minimal -> Low, low -> Low, medium -> Medium, high -> High, max -> Xhigh
+  fake-b, tier 2: none -> Off, minimal -> Low, low -> Low, medium -> Medium, high -> High, max -> Max
+```
+
+The same answer is `GET /admin/v1/thinking/levels` (`?model=` for one model or family), which also gives the request fields of each level as `path: value` pairs, like `reasoning_effort: xhigh`, and the MCP tool `thinking_levels`. What is sent is worked out with no max tokens: a call whose level has a thinking budget at or above the max tokens it sends steps down, and its attempt's `thinking_sent` shows the level it was sent.
 
 The dialects of the `openai` adapter, and the rule that keeps a toggle to two levels, are in [Dialects, auth modes and presets](../adapters/dialects-and-presets.md).
 
