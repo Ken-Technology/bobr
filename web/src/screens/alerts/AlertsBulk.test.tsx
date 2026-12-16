@@ -83,6 +83,47 @@ describe('alerts bulk', () => {
     ]);
   });
 
+  it('unmutes only the muted alert, and removing its last channel sends null', async () => {
+    const { user, seen } = open();
+    await tick(user, 'cost-spike', 'shop-latency');
+    await user.click(within(bar()).getByRole('button', { name: 'Edit' }));
+    const drawer = screen.getByRole('dialog', { name: 'Edit · 2 alerts' });
+    await user.selectOptions(within(drawer).getByLabelText('Mute'), 'off');
+    await user.selectOptions(within(drawer).getByLabelText('Remove a channel'), 'team-slack');
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
+    await within(drawer).findByRole('list', { name: 'What changes' });
+    // null removes the key on the server (RFC 7396): cost-spike is no longer muted and sends to no channel.
+    expect(byName(JSON.parse(seen[0].body!).writes).map((w) => [w.name, w.patch])).toEqual([
+      ['cost-spike', { notify: null, muted_until: null, mute_reason: '' }],
+      ['shop-latency', {}], // not muted and not sending to team-slack: left as is
+    ]);
+    expect(within(drawer).getByText(/Already as asked, left as is/).textContent).toContain('shop-latency');
+    expect(within(drawer).getByRole('button', { name: 'Apply 1 change' })).toBeTruthy();
+  });
+
+  it('a click on a checkbox only ticks; a click on the row still opens its panel', async () => {
+    const { user } = open();
+    await tick(user, 'shop-latency');
+    expect(window.location.hash).toBe('#/alerts');
+    expect(within(bar()).getByText('1 selected')).toBeTruthy();
+    expect(screen.queryByRole('complementary', { name: 'shop-latency' })).toBeNull();
+    await user.click(screen.getByText('latency p95 above 4.0 s over 10 minutes'));
+    expect(window.location.hash).toBe('#/alerts/shop-latency');
+    expect(await screen.findByRole('complementary', { name: 'shop-latency' })).toBeTruthy();
+  });
+
+  it('refuses a rename to a name in use, in words', async () => {
+    const { user } = open();
+    await tick(user, 'shop-latency');
+    await user.click(within(bar()).getByRole('button', { name: 'Rename' }));
+    const drawer = await screen.findByRole('dialog');
+    const box = within(drawer).getAllByRole('textbox')[0];
+    await user.clear(box);
+    await user.type(box, 'support-errors');
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
+    expect((await within(drawer).findByRole('alert')).textContent).toContain('alert support-errors already exists');
+  });
+
   it('adds a channel and sets the severity on two alerts, as one change set', async () => {
     const { user, seen } = open();
     await tick(user, 'support-errors', 'shop-latency');
