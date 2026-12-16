@@ -30,7 +30,7 @@ describe('route load', () => {
     expect(rows[1]).toMatch(/600 rpm, 90,000 tpm.*38 min ago/);
     expect(rows[2]).toMatch(/fake-c.*Fallback 1.*None in the last hour.*held, 8 min left/);
     expect(within(table).getByRole('link', { name: 'fake-b' }).getAttribute('href')).toBe('#/vendors/fake-b');
-    // The meter is the one the Capacity screen draws, under the same name.
+    // The meter is named for its vendor.
     expect(within(table).getByRole('meter', { name: 'fake-a learned limit' }).getAttribute('aria-valuenow')).toBe('24');
   });
 

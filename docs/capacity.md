@@ -211,7 +211,7 @@ chat-1  fake-b  m-1           8                 8        0          600  100000 
 }
 ```
 
-The app's Capacity screen (`#/capacity`) shows the same, by model or by vendor, with the holds in force, and reads it again every 30 seconds. A model's page (`#/models/<name>`) shows its route's part of it under the route: each vendor's load now next to the limits the route sets for it. A vendor's page (`#/vendors/<name>`) shows its part across models: one row for each route entry that names it, with the limits that entry sets and the load now, then the vendor's holds. All three are read-only: limits are set on each model's route.
+The app shows the same on two pages, and reads it again every 30 seconds. A model's page (`#/models/<name>`) shows its route's part of it in the Load now table under the route: each vendor's load now next to the limits the route sets for it. A vendor's page (`#/vendors/<name>`) shows its part across models in its Limits and load card: one row for each route entry that names it, with the limits that entry sets and the load now, then the vendor's holds. Neither edits a limit: limits are set on each model's route. An admin releases a hold from the vendor's page, as below. The old address `#/capacity` opens the models list, or the model's or vendor's page when it names one.
 
 When a vendor raises your limits, forget what bobr learned so it learns again from the pool's `initial`. It needs the `admin` role, is audited as kind `capacity`, and applies in every process:
 
@@ -283,7 +283,7 @@ no pool members
 vendor fake-c held until 2026-11-26T13:48:38Z: billing
 ```
 
-Once the account is paid, end the hold early. It needs the `admin` role and is audited as kind `hold`; add `--key-id <id>` for a tenant's key:
+Once the account is paid, end the hold early. It needs the `admin` role and is audited as kind `hold`; add `--key-id <id>` for a tenant's key. In the app, an admin clicks Release hold next to the hold on the vendor's page, with an optional note:
 
 ```sh
 bobr capacity release --vendor fake-c --note "topped up"

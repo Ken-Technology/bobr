@@ -353,8 +353,8 @@ func TestVendorBillingChannels(t *testing.T) {
 	var channels []string
 	for _, s := range sent {
 		channels = append(channels, s.channel)
-		if s.note.Link != "#/capacity" || s.note.Severity != "critical" || s.note.Title != "Vendor fake-d is out of money" {
-			t.Errorf("sent %+v, want critical with link #/capacity", s)
+		if s.note.Link != "#/vendors/fake-d" || s.note.Severity != "critical" || s.note.Title != "Vendor fake-d is out of money" {
+			t.Errorf("sent %+v, want critical with link #/vendors/fake-d", s)
 		}
 	}
 	if !slices.Equal(channels, []string{"a", "b", "c"}) {

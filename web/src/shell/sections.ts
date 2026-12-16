@@ -50,7 +50,6 @@ export const SECTIONS: Section[] = [
       { path: 'models', label: 'Models' },
       { path: 'vendors', label: 'Vendors' },
       { path: 'catalog', label: 'Catalog' },
-      { path: 'capacity', label: 'Capacity' }, // until the model and vendor pages show load
     ],
   },
   {

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -282,7 +283,7 @@ func notification(a core.BudgetAlert, spec core.BudgetSpec) core.Notification {
 			text = fmt.Sprintf("At the rate of the last days, %s reaches its limit of %s before the window ends.", bucket, amount(a.Metric, a.Limit))
 		}
 	case core.BudgetAlertVendorBilling:
-		severity, link = "critical", "#/capacity"
+		severity, link = "critical", "#/vendors/"+url.PathEscape(a.Vendor)
 		key := a.KeyID
 		if key == "" {
 			key = "the operator's key"
