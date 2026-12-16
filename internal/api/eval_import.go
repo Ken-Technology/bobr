@@ -396,6 +396,8 @@ func checkImportedRun(r importers.Run) error {
 			return bad("its case id " + badImportID)
 		case !importID(res.Candidate):
 			return bad("its candidate " + badImportID)
+		case !plainText(res.SessionID, maxCallField):
+			return bad("its " + msgSessionID)
 		case res.Repeat < 0 || res.Repeat > maxImportRepeat:
 			return bad(fmt.Sprintf("repeat must be 0 to %d", maxImportRepeat))
 		case res.Status != "" && !slices.Contains(resultStatuses, res.Status):
@@ -492,7 +494,7 @@ func (a *API) writeImportedRun(ctx context.Context, p core.Principal, format str
 		candidate(in.Candidate)
 		run.Repeats = max(run.Repeats, in.Repeat+1)
 		res := core.EvalResult{
-			ID: id, RunID: run.ID, Project: p.Project, CaseID: in.CaseID, Candidate: in.Candidate, Repeat: in.Repeat,
+			ID: id, RunID: run.ID, Project: p.Project, CaseID: in.CaseID, SessionID: in.SessionID, Candidate: in.Candidate, Repeat: in.Repeat,
 			Split: core.CaseSplit(in.CaseID), Status: cmp.Or(in.Status, core.ResultOK), ErrorKind: in.ErrorKind, Score: in.Score,
 			State: in.State, DecidedBy: cmp.Or(in.DecidedBy, "imported"), CostUSD: in.CostUSD, LatencyMS: in.LatencyMS, Output: in.Output,
 		}

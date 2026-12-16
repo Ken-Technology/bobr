@@ -60,9 +60,12 @@ func (t *TenantDeletion) Add(d TenantDeletion) {
 	t.CacheEntries += d.CacheEntries
 }
 
-// SessionScoreDeletion counts what a session scores delete removed, or on a dry run would remove.
+// SessionScoreDeletion counts what a session scores delete removed, or on a dry run would remove. Every count is
+// present, 0 included.
 type SessionScoreDeletion struct {
-	Scores int64 `json:"scores"`
+	Scores      int64 `json:"scores"`       // scores on the session, its calls, traces and spans, and its imported results
+	EvalResults int64 `json:"eval_results"` // results of the session in the tenant's imported runs, and the runs made from them
+	LabelItems  int64 `json:"label_items"`  // label queue items on those results
 }
 
 // TenantDeleteResult is what a tenant data delete answers. ForgottenKeys are the ids of the live tenant keys it
@@ -95,7 +98,8 @@ type TenantDataStore interface {
 	// unless dryRun.
 	DeleteTenantData(ctx context.Context, project, tenant string, dryRun bool, a Audit) (TenantDeleteResult, error)
 	// DeleteSessionScores deletes the scores of one session of the tenant: those on the session itself when no other
-	// tenant's call, trace or span carries it, and those on the tenant's calls and traces in it. It writes one
-	// tenant_deletion change with the count; a dry run only reads, counts and writes nothing.
+	// tenant's call, trace or span carries it, those on the tenant's calls and traces in it, and the results of the
+	// session in the runs an import tagged with the tenant (and the runs made from them), with their scores and label
+	// items. It writes one tenant_deletion change with the counts; a dry run only reads, counts and writes nothing.
 	DeleteSessionScores(ctx context.Context, project, tenant, session string, dryRun bool, a Audit) (SessionScoreDeleteResult, error)
 }

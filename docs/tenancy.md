@@ -1001,7 +1001,7 @@ It runs in batches, each its own short transaction: a large tenant cannot time i
 
 Each delete writes `tenant_deletion` changes named by the tenant, with who ran it, for whom and why: one with `"stage": "started"` before anything is deleted, and one with `"stage": "done"`, `"complete": true` and the counts at the end. A delete that stops on an error writes one with `"stage": "stopped"`, `"complete": false` and what it deleted. A started change with neither after it means the process stopped mid-run: run the delete again. `bobr audit list --kind tenant_deletion` lists them. The cache purge also writes a `cache` change named `tenant:<tenant>`. None can be reverted.
 
-To delete only the feedback of one conversation, delete a session's scores. It deletes the scores on the session itself (when no other tenant's call, trace or span carries it), on the tenant's calls in the session, and on the session's traces that are the tenant's alone. Calls and traces stay:
+To delete only the feedback of one conversation, delete a session's scores. It deletes the scores on the session itself (when no other tenant's call, trace or span carries it), on the tenant's calls in the session, and on the session's traces that are the tenant's alone. It also deletes the session's results in the runs an import tagged with the tenant, and in the runs made from them, with their scores and label items: a result's output is the conversation's text. Calls and traces stay:
 
 ```sh
 bobr tenant delete-session-scores acme chat-42 --note "acme user asked to remove their ratings"
@@ -1011,7 +1011,7 @@ bobr tenant delete-session-scores acme chat-42 --note "acme user asked to remove
 Deleted 2 scores of session chat-42 of tenant acme (change 53).
 ```
 
-It is `DELETE /admin/v1/tenants/{tenant}/sessions/{session}/scores`, in one transaction, and writes a `tenant_deletion` change that names the session. Its dry run only reads. Scores an import brought in carry no session, so they go only with the whole tenant.
+It is `DELETE /admin/v1/tenants/{tenant}/sessions/{session}/scores`, in one transaction, and writes a `tenant_deletion` change that names the session. Its dry run only reads. An import names each result's session with a json mapping's `session_id` ([Evals](evals.md)); the results of an import without one carry no session, so they go only with the whole tenant.
 
 Both need an `admin` key and a note, unless `--dry-run`. A key bound to a tenant is never `admin`, so a tenant cannot delete its own or another tenant's data. Both are CLI only, never MCP tools: deleting a customer's data cannot be undone, so it is a step a person takes.
 

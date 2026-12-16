@@ -40,8 +40,9 @@ func init() {
 		Print: printTenantDelete,
 	})
 	register(Command{
-		Path:    []string{"tenant", "delete-session-scores"},
-		Summary: "Delete the scores of one of a tenant's sessions: on the session itself, and on the tenant's calls and traces in it",
+		Path: []string{"tenant", "delete-session-scores"},
+		Summary: "Delete the scores of one of a tenant's sessions: on the session itself, on the tenant's calls and traces in it, " +
+			"and its results in the tenant's imported runs",
 		Args: []Arg{
 			{Name: "tenant", Kind: ArgString, Positional: true, Required: true, Help: "the tenant, as calls send it in X-Bobr-Tenant"},
 			{Name: "session", Kind: ArgString, Positional: true, Required: true, Help: "the session, as calls send it in X-Bobr-Session"},
@@ -111,18 +112,22 @@ func printTenantDelete(w io.Writer, body []byte) error {
 	return nil
 }
 
-// printSessionScoresDelete prints one line: how many scores of the session went, or would go.
+// printSessionScoresDelete prints one line: how many scores of the session went, or would go, and how many imported
+// results when any.
 func printSessionScoresDelete(w io.Writer, body []byte) error {
 	var res core.SessionScoreDeleteResult
 	if err := json.Unmarshal(body, &res); err != nil {
 		return err
 	}
+	what := fmt.Sprintf("%d scores", res.Counts.Scores)
+	if res.Counts.EvalResults > 0 {
+		what += fmt.Sprintf(" and %d imported results", res.Counts.EvalResults)
+	}
 	var err error
 	if res.DryRun {
-		_, err = fmt.Fprintf(w, "Would delete %d scores of session %s of tenant %s.\n", res.Counts.Scores, res.Session, res.Tenant)
+		_, err = fmt.Fprintf(w, "Would delete %s of session %s of tenant %s.\n", what, res.Session, res.Tenant)
 	} else {
-		_, err = fmt.Fprintf(w, "Deleted %d scores of session %s of tenant %s (change %d).\n", res.Counts.Scores, res.Session,
-			res.Tenant, res.ChangeID)
+		_, err = fmt.Fprintf(w, "Deleted %s of session %s of tenant %s (change %d).\n", what, res.Session, res.Tenant, res.ChangeID)
 	}
 	return err
 }

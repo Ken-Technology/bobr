@@ -245,13 +245,8 @@ func (r *tenantRun) writeChange(ctx context.Context, tx pgx.Tx, counts core.Tena
 // plan reads the run's plan through q.
 func (r *tenantRun) plan(ctx context.Context, q querier) (tenantPlan, error) {
 	var p tenantPlan
-	rows, _ := q.Query(ctx, `
-		WITH RECURSIVE runs(id, depth) AS (
-			SELECT id, 0 FROM eval_runs WHERE project = $1 AND tenant = $2
-			UNION SELECT e.id, runs.depth + 1 FROM eval_runs e JOIN runs ON e.parent_run = runs.id WHERE e.project = $1)
-		SELECT id::text FROM runs GROUP BY id ORDER BY max(depth) DESC, id`, r.project, r.tenant)
 	var err error
-	if p.runs, err = pgx.CollectRows(rows, pgx.RowTo[string]); err != nil {
+	if p.runs, err = r.evalRuns(ctx, q); err != nil {
 		return p, err
 	}
 	if p.sessions, err = r.ownSessions(ctx, q); err != nil {
@@ -259,6 +254,17 @@ func (r *tenantRun) plan(ctx context.Context, q querier) (tenantPlan, error) {
 	}
 	p.traces, err = r.candidateTraces(ctx, q)
 	return p, err
+}
+
+// evalRuns answers the eval runs that name the tenant (only an import names one) and every run made from one of them
+// (parent_run, at any depth, such as a rescore), the deepest first, reading through q.
+func (r *tenantRun) evalRuns(ctx context.Context, q querier) ([]string, error) {
+	rows, _ := q.Query(ctx, `
+		WITH RECURSIVE runs(id, depth) AS (
+			SELECT id, 0 FROM eval_runs WHERE project = $1 AND tenant = $2
+			UNION SELECT e.id, runs.depth + 1 FROM eval_runs e JOIN runs ON e.parent_run = runs.id WHERE e.project = $1)
+		SELECT id::text FROM runs GROUP BY id ORDER BY max(depth) DESC, id`, r.project, r.tenant)
+	return pgx.CollectRows(rows, pgx.RowTo[string])
 }
 
 // otherTenantInSession is the condition that a call, trace summary or span of a tenant other than $2 in project $1
@@ -765,9 +771,10 @@ func (r *tenantRun) count(ctx context.Context, q pgx.Tx) (core.TenantDeletion, e
 
 // sessionScoresWhere selects, as e in eval_scores, the scores DeleteSessionScores deletes: the scores on session $3
 // itself when the session is the tenant's (one of its calls or traces carries it, and no call, trace or span of another
-// tenant does: ownSessions' rule), the scores on the tenant's calls that carry the session, and those on the traces
-// (and their spans) of the session that are the tenant's alone, as deleteTraces decides: its summary or one of its
-// calls names the tenant, and nothing in it names another.
+// tenant does: ownSessions' rule), the scores on the tenant's calls that carry the session, those on the traces (and
+// their spans) of the session that are the tenant's alone, as deleteTraces decides (its summary or one of its calls
+// names the tenant, and nothing in it names another), and those of the session in the tenant's eval runs ($4) or on
+// their results of the session ($5).
 var sessionScoresWhere = `e.project = $1 AND (
 	(e.session_id = $3 AND e.call_id IS NULL AND e.trace_id IS NULL AND e.result_id IS NULL
 		AND (EXISTS (SELECT 1 FROM calls c WHERE c.project = $1 AND c.session_id = $3 AND c.tenant = $2)
@@ -778,11 +785,15 @@ var sessionScoresWhere = `e.project = $1 AND (
 	OR e.trace_id IN (SELECT tid FROM (
 		SELECT t.trace_id AS tid FROM traces t WHERE t.project = $1 AND t.session_id = $3 AND t.tenant = $2
 		UNION SELECT c.trace_id FROM calls c WHERE c.project = $1 AND c.session_id = $3 AND c.tenant = $2 AND c.trace_id <> ''
-		) AS mine WHERE NOT ` + otherTenantIn + `))`
+		) AS mine WHERE NOT ` + otherTenantIn + `)
+	OR (e.session_id = $3 AND e.run_id = ANY($4::uuid[]))
+	OR e.result_id = ANY($5::uuid[]))`
 
-// DeleteSessionScores deletes the scores of one session of the tenant (sessionScoresWhere), in one transaction: a
-// session's scores are few. It writes one tenant_deletion change named by the tenant, with the session and the count.
-// A dry run counts them with the same condition and writes nothing.
+// DeleteSessionScores deletes the scores of one session of the tenant (sessionScoresWhere), and the session's results in
+// the tenant's eval runs (evalRuns: an import tagged with the tenant, and the runs made from it), whose output holds the
+// session's text, with the label items on them. All of it goes in one transaction: a session's rows are few. It writes
+// one tenant_deletion change named by the tenant, with the session and the counts. A dry run counts them, with the same
+// conditions, and only reads.
 func (s *PG) DeleteSessionScores(ctx context.Context, project, tenant, session string, dryRun bool, a core.Audit) (core.SessionScoreDeleteResult, error) {
 	res := core.SessionScoreDeleteResult{Tenant: tenant, Session: session, DryRun: dryRun}
 	if err := checkTenantTarget(tenant); err != nil {
@@ -794,19 +805,56 @@ func (s *PG) DeleteSessionScores(ctx context.Context, project, tenant, session s
 	if err := checkDeleteAudit(a, dryRun); err != nil {
 		return res, err
 	}
+	r := &tenantRun{s: s, project: project, tenant: tenant}
+	// targets reads the tenant's runs and the session's results in them.
+	targets := func(tx pgx.Tx) (runs, results []string, err error) {
+		if runs, err = r.evalRuns(ctx, tx); err != nil || len(runs) == 0 {
+			return []string{}, []string{}, err
+		}
+		rows, _ := tx.Query(ctx, `SELECT id::text FROM eval_results WHERE project = $1 AND session_id = $2 AND run_id = ANY($3::uuid[])`,
+			project, session, runs)
+		results, err = pgx.CollectRows(rows, pgx.RowTo[string])
+		if results == nil {
+			results = []string{}
+		}
+		return runs, results, err
+	}
+	const labelItems = `eval_label_items WHERE project = $1 AND result_id = ANY($2::uuid[])`
 	if dryRun {
 		err := s.readOnly(ctx, func(tx pgx.Tx) error {
-			return tx.QueryRow(ctx, `SELECT count(*) FROM eval_scores e WHERE `+sessionScoresWhere, project, tenant, session).
-				Scan(&res.Counts.Scores)
+			runs, results, err := targets(tx)
+			if err != nil {
+				return err
+			}
+			res.Counts.EvalResults = int64(len(results))
+			if err := tx.QueryRow(ctx, `SELECT count(*) FROM eval_scores e WHERE `+sessionScoresWhere, project, tenant, session, runs,
+				results).Scan(&res.Counts.Scores); err != nil {
+				return err
+			}
+			return tx.QueryRow(ctx, `SELECT count(*) FROM `+labelItems, project, results).Scan(&res.Counts.LabelItems)
 		})
 		return res, err
 	}
 	err := s.writeTx(ctx, []string{project}, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `DELETE FROM eval_scores e WHERE `+sessionScoresWhere, project, tenant, session)
+		runs, results, err := targets(tx)
 		if err != nil {
 			return err
 		}
-		res.Counts.Scores = tag.RowsAffected()
+		for _, c := range []struct {
+			n    *int64
+			sql  string
+			args []any
+		}{
+			{&res.Counts.Scores, `DELETE FROM eval_scores e WHERE ` + sessionScoresWhere, []any{project, tenant, session, runs, results}},
+			{&res.Counts.LabelItems, `DELETE FROM ` + labelItems, []any{project, results}},
+			{&res.Counts.EvalResults, `DELETE FROM eval_results WHERE project = $1 AND id = ANY($2::uuid[])`, []any{project, results}},
+		} {
+			tag, err := tx.Exec(ctx, c.sql, c.args...)
+			if err != nil {
+				return err
+			}
+			*c.n = tag.RowsAffected()
+		}
 		after, err := json.Marshal(map[string]any{"tenant": tenant, "scope": core.TenantDeleteSessionScores, "session": session,
 			"complete": true, "counts": res.Counts})
 		if err != nil {

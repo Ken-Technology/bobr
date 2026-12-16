@@ -772,3 +772,74 @@ func TestDeleteSessionScores(t *testing.T) {
 		}
 	}
 }
+
+// tdImported writes a run an import tagged with tenant (parent "" for none), with one result in each of sessions and
+// a score on each that names the run and the session, as an import stores them, and answers the run's id and the
+// results' ids.
+func tdImported(t *testing.T, st *store.PG, project, tenant, parent string, sessions ...string) (string, []string) {
+	t.Helper()
+	run := core.NewID()
+	var p any
+	if parent != "" {
+		p = parent
+	}
+	tdExec(t, st, `INSERT INTO eval_runs (id, project, kind, specs, candidates, executor, status, cap_usd, created_by, created_by_kind,
+		tenant, parent_run) VALUES ($1, $2, 'import', '{}', '[]', 'client', 'done', 0, 'admin', 'key', $3, $4)`, run, project, tenant, p)
+	var results []string
+	for i, session := range sessions {
+		result := core.NewID()
+		tdExec(t, st, `INSERT INTO eval_results (id, run_id, project, case_id, session_id, candidate, split, status, state, output)
+			VALUES ($1, $2, $3, $4, $5, 'imported', 'dev', 'ok', 'scored', '\x01')`, result, run, project, fmt.Sprintf("case-%d", i), session)
+		tdExec(t, st, `INSERT INTO eval_scores (id, project, result_id, run_id, session_id, name, source, state, value)
+			VALUES ($1, $2, $3, $4, $5, 'rating', 'imported', 'scored', 1)`, core.NewID(), project, result, run, session)
+		results = append(results, result)
+	}
+	return run, results
+}
+
+// The session scores delete reaches imported ratings: of session chat-1 it deletes the results of acme's imported run
+// and of the rescore made from it, with their scores and label items. It leaves their results of chat-2, beta's run
+// and a run that names no tenant, both with results of chat-1, and the runs themselves. The dry run counts the same,
+// and a second run counts 0.
+func TestDeleteSessionScoresImported(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	newProject(t, st, "demo")
+	run, results := tdImported(t, st, "demo", "acme", "", "chat-1", "chat-1", "chat-2")
+	tdImported(t, st, "demo", "", run, "chat-1") // a rescore: it names no tenant
+	tdImported(t, st, "demo", "beta", "", "chat-1")
+	tdImported(t, st, "demo", "", "", "chat-1")
+	tdExec(t, st, `INSERT INTO eval_label_items (id, project, rubric, subject_key, result_id, reason, status)
+		VALUES ($1, 'demo', 'tone', $2, $3, 'sampled', 'pending')`, core.NewID(), "result:"+results[0], results[0])
+
+	want := core.SessionScoreDeletion{Scores: 3, EvalResults: 3, LabelItems: 1}
+	dry, err := st.DeleteSessionScores(ctx, "demo", "acme", "chat-1", true, tdAudit)
+	if err != nil || dry.Counts != want {
+		t.Fatalf("dry run %+v %v, want %+v", dry.Counts, err, want)
+	}
+	res, err := st.DeleteSessionScores(ctx, "demo", "acme", "chat-1", false, tdAudit)
+	if err != nil || res.Counts != want {
+		t.Fatalf("delete %+v %v, want %+v", res.Counts, err, want)
+	}
+	for q, n := range map[string]int{
+		`eval_results r JOIN eval_runs u ON u.id = r.run_id WHERE r.session_id = 'chat-1' AND (u.tenant = 'acme' OR u.parent_run IS NOT NULL)`: 0,
+		`eval_results WHERE session_id = 'chat-1'`: 2, // beta's and the untagged run's
+		`eval_scores WHERE session_id = 'chat-1'`:  2,
+		`eval_results WHERE session_id = 'chat-2'`: 1,
+		`eval_scores WHERE session_id = 'chat-2'`:  1,
+		`eval_label_items`:                         0,
+		`eval_runs`:                                4,
+	} {
+		if got := delCount(t, st, q); got != n {
+			t.Errorf("%s: %d, want %d", q, got, n)
+		}
+	}
+	if ch := tdChanges(t, st, "demo"); len(ch) != 1 {
+		t.Errorf("changes %v, want one", ch)
+	} else if counts, _ := ch[0]["counts"].(map[string]any); counts["eval_results"] != 3.0 || counts["label_items"] != 1.0 {
+		t.Errorf("the change's counts %v", counts)
+	}
+	if again, err := st.DeleteSessionScores(ctx, "demo", "acme", "chat-1", false, tdAudit); err != nil || again.Counts != (core.SessionScoreDeletion{}) {
+		t.Errorf("second run %+v %v, want nothing", again.Counts, err)
+	}
+}

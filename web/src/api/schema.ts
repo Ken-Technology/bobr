@@ -3327,11 +3327,15 @@ export interface paths {
          * @description Deletes, in one transaction, the scores on the session itself when
          *     no other tenant's call, trace or span carries it, the scores on the
          *     tenant's calls that carry the session, and those on the session's
-         *     traces (and their spans) that are the tenant's alone. Calls and
-         *     traces stay. Running it again counts 0. It writes one change of
-         *     kind `tenant_deletion`, named by the tenant, with the session, the
-         *     reason and the count. A reason (`X-Bobr-Reason`) is required unless
-         *     `dry_run=true`; a dry run only reads, counts and writes nothing.
+         *     traces (and their spans) that are the tenant's alone. It also
+         *     deletes the results of the session in the runs an import tagged
+         *     with the tenant, and the runs made from them, with their scores
+         *     and label items: an import names a result's session with a json
+         *     mapping's `session_id`. Calls and traces stay. Running it again
+         *     counts 0. It writes one change of kind `tenant_deletion`, named by
+         *     the tenant, with the session, the reason and the counts. A reason
+         *     (`X-Bobr-Reason`) is required unless `dry_run=true`; a dry run only
+         *     reads, counts and writes nothing.
          */
         delete: operations["deleteSessionScores"];
         options?: never;
@@ -12078,8 +12082,21 @@ export interface components {
             session: string;
             dry_run: boolean;
             counts: {
-                /** Format: int64 */
+                /**
+                 * Format: int64
+                 * @description Scores on the session, the tenant's calls and traces in it, and its imported results.
+                 */
                 scores: number;
+                /**
+                 * Format: int64
+                 * @description Results of the session in the runs an import tagged with the tenant, and the runs made from them.
+                 */
+                eval_results: number;
+                /**
+                 * Format: int64
+                 * @description Label queue items on those results.
+                 */
+                label_items: number;
             };
             /**
              * Format: int64
