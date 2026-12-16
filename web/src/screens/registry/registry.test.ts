@@ -7,6 +7,7 @@ import {
   changedPaths, changeLines, editRole, effectiveRoute, effectiveSettings, headerProblem, NAME, needWords, opView, priceUsd, type Registry, routeText,
 } from './registry';
 import * as exported from './registry';
+import * as objects from '../../lib/objects';
 
 const model: ModelSpec = {
   types: ['chat'],
@@ -211,6 +212,13 @@ describe('editing rules', () => {
 
   it('keeps no starting spec for a JSON editor', () => {
     expect(Object.keys(exported)).not.toContain('TEMPLATES');
+  });
+
+  it('still hands on the change helpers of lib/objects, and keeps the thinking ladder', () => {
+    for (const n of ['changedPaths', 'changeLines', 'editRole', 'headerProblem', 'NAME', 'priceUsd', 'SETTING_KEYS', 'valueText'] as const) {
+      expect(exported[n], n).toBe(objects[n]);
+    }
+    expect(exported.THINKING_LADDER).toEqual(['none', 'minimal', 'low', 'medium', 'high', 'max']);
   });
 
   it('checks names', () => {

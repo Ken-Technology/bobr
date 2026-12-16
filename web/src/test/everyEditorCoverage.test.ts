@@ -36,6 +36,12 @@ function openingTag(source: string, at: number): string {
   return out;
 }
 
+// namesJsonEditor says a source still opens a spec as JSON: it names the old editor, its marker or its
+// tab. The More menu's read-only "Copy as JSON" is not an editor and passes.
+function namesJsonEditor(source: string): boolean {
+  return /\bSpecEditor\b|data-json-editor|Edit as JSON/.test(source);
+}
+
 // screensInTable is every screen a row of the table names.
 function screensInTable(text: string): Set<string> {
   return new Set([...text.matchAll(/\bscreen: '([^']+)'/g)].map((m) => m[1]));
@@ -55,7 +61,7 @@ describe('the editor table', () => {
 
   it('finds no JSON spec editor in any screen', () => {
     const left = Object.entries(sources)
-      .filter(([path, source]) => !/\.test\.tsx$/.test(path) && /\bSpecEditor\b|data-json-editor|Edit as JSON/.test(source))
+      .filter(([path, source]) => !/\.test\.tsx$/.test(path) && namesJsonEditor(source))
       .map(([path]) => path.slice(3));
     expect(left, `These screens still open a spec as JSON: ${left.join(', ')}`).toEqual([]);
   });
@@ -69,5 +75,18 @@ describe('the editor table', () => {
     expect(drawsEditor('<Panel onClose={() => close()} className={modal ? "a" : "b"}>')).toBe(false);
     expect(drawsEditor('<Panel onClose={() => close()} modal>')).toBe(true);
     expect(screensInTable("{ screen: 'budgets', name: 'new budget' }, { screen: 'registry', name: 'x' }")).toEqual(new Set(['budgets', 'registry']));
+  });
+
+  it('finds a JSON spec editor by its name, its marker or its tab, and lets the read-only copy through', () => {
+    expect(namesJsonEditor("import { type EditTarget } from './SpecEditor';")).toBe(true);
+    expect(namesJsonEditor('<SpecEditor target={editing} onClose={close} />')).toBe(true);
+    expect(namesJsonEditor('<div data-json-editor>')).toBe(true);
+    expect(namesJsonEditor('<Tab>Edit as JSON</Tab>')).toBe(true);
+    // What must keep passing: the More menu's copy, a status that names it, a code field and an editor of
+    // another name.
+    expect(namesJsonEditor("{ label: 'Copy as JSON', hint: 'A read-only copy, for the API' }")).toBe(false);
+    expect(namesJsonEditor('Copied the budget as JSON.')).toBe(false);
+    expect(namesJsonEditor('<CodeField label="JSON Schema" value={text} />')).toBe(false);
+    expect(namesJsonEditor('<SuiteEditor object={object} />')).toBe(false);
   });
 });
