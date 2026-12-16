@@ -62,7 +62,7 @@ describe('evals list', () => {
     const { calls } = at('#/evals');
     await runRow('run-q2');
     expect(runHeaders()).toEqual(['Run', 'Suite', 'Operation', 'Kind', 'Result', 'Cost', 'Started', 'Status']);
-    expect(runIds()).toEqual(['run-q3', 'run-q2', 'run-imp-1', 'run-pair-1', 'run-q1', 'run-smoke-1', 'run-q0']);
+    expect(runIds()).toEqual(['run-q3', 'run-q2', 'run-imp-1', 'run-pair-1', 'run-q1', 'run-smoke-1', 'run-q0', 'run-cal-t4', 'run-cal-h3']);
     expect(listCalls(calls)[0].query.get('limit')).toBe('50');
     expect(screen.queryByRole('button', { name: 'Show older runs' })).toBeNull();
   });
@@ -148,7 +148,7 @@ describe('evals list', () => {
     await waitFor(() => expect(runIds()).toEqual(['run-smoke-1']));
     act(() => history.back());
     await waitFor(() => expect(window.location.hash).toBe('#/evals'));
-    await waitFor(() => expect(runIds()).toHaveLength(7));
+    await waitFor(() => expect(runIds()).toHaveLength(9));
     expect((screen.getByRole('textbox', { name: 'Filter runs' }) as HTMLInputElement).value).toBe('');
   });
 
@@ -306,6 +306,15 @@ describe('a run', () => {
     await screen.findByRole('table', { name: 'Cases' });
     expect(screen.queryByRole('heading', { name: 'Gate' })).toBeNull();
     expect(calls.some((c) => c.path.endsWith('/gate'))).toBe(false);
+  });
+
+  it("opens a judge's calibration run and its cases, which the judges' pages link", async () => {
+    at('#/evals/runs/run-cal-t4?case=x-t02');
+    const panel = await screen.findByRole('region', { name: 'Case x-t02' });
+    expect(await within(panel).findByText('Short and factual, with nothing unkind in it.')).toBeTruthy();
+    expect(within(panel).getByText('Can I pay by bank transfer?')).toBeTruthy();
+    expect(within(panel).getByText('Bank transfer is not offered.')).toBeTruthy();
+    expect(within(panel).getAllByText('neutral').length).toBeGreaterThan(0);
   });
 
   it('marks an imported run', async () => {
