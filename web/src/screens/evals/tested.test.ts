@@ -26,6 +26,11 @@ describe('splitWords and casesWords', () => {
     expect(casesWords({ cases: 20, dataset_cases: 1200, sample_n: 20, split: 'holdout', repeats: 3 }))
       .toBe('20 of 1,200 cases, a sample of 20, the held-out split, each run 3 times');
   });
+
+  it('counts the cases so far while the run has not ended', () => {
+    expect(casesWords({ cases: 9, dataset_cases: 40, split: 'dev', repeats: 1 }, true)).toBe('9 of 40 cases so far, the dev split');
+    expect(casesWords({ cases: 3, split: 'all', repeats: 1 }, true)).toBe('3 cases so far, every split');
+  });
 });
 
 describe('sideRows and sideNote', () => {

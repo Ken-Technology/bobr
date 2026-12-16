@@ -12,7 +12,7 @@ import { judgePatch, judgeProblem, type JudgeEdit } from './JudgesBulk';
 import type { JudgeObject } from './judges';
 
 const model = (name: string) => ({ project: 'demo', kind: 'model', name, version: 1, spec: { type: 'chat' }, updated_at: '2026-11-20T09:00:00Z', updated_by: 'ana@example.com' });
-const models: FixtureRoute = { method: 'GET', path: '/admin/v1/objects/model', reply: () => ({ body: [model('judge-1'), model('mid-1')] }) };
+const models: FixtureRoute = { method: 'GET', path: '/admin/v1/objects/model', reply: () => ({ body: [model('small-2'), model('mid-1'), model('large-1')] }) };
 const routes: FixtureRoute[] = [...changeSetFixtures, ...fixtures, models];
 
 const signedInAs = (role: 'read' | 'change' | 'admin'): FixtureRoute => ({
@@ -44,8 +44,8 @@ describe('judges bulk edits', () => {
     const dialog = screen.getByRole('dialog', { name: 'Edit settings · 2 judges' });
     expect(within(dialog).getByText('Change at least one field.')).toBeTruthy();
     expect(dialog.textContent).toContain('starts uncalibrated');
-    expect(within(dialog).getByText('helpful').closest('li')!.textContent).toContain('judge-1, 300 max tokens');
-    expect(within(within(dialog).getByText('helpful').closest('li')!).getByText('judge-1').tagName).toBe('CODE');
+    expect(within(dialog).getByText('helpful').closest('li')!.textContent).toContain('small-2, 300 max tokens');
+    expect(within(within(dialog).getByText('helpful').closest('li')!).getByText('small-2').tagName).toBe('CODE');
 
     await user.type(within(dialog).getByLabelText('Max tokens'), '400');
     await user.selectOptions(within(dialog).getByLabelText('Temperature'), 'set');
@@ -59,7 +59,7 @@ describe('judges bulk edits', () => {
     const status = await screen.findByRole('status');
     expect(status.textContent).toContain('Set max tokens to 400 and temperature to 0 on 2 judges.');
     expect(status.textContent).toContain('One entry in history.');
-    expect(judge('helpful')).toMatchObject({ version: 3, spec: { model: 'judge-1', max_tokens: 400, temperature: 0 } });
+    expect(judge('helpful')).toMatchObject({ version: 3, spec: { model: 'small-2', max_tokens: 400, temperature: 0 } });
     expect(judge('tone')).toMatchObject({ version: 2, spec: { max_tokens: 400, temperature: 0 } });
     expect([...sets.values()].at(-1)!.set.title).toBe('Set max tokens to 400 and temperature to 0 on 2 judges');
     // The list reads the new versions: uncalibrated until calibrated again.
@@ -68,7 +68,7 @@ describe('judges bulk edits', () => {
 
   it('sets a model only on a judge that runs one model', async () => {
     const panel: JudgeObject = { project: 'demo', kind: 'judge', name: 'jury', version: 1, updated_at: '2026-11-20T09:00:00Z', updated_by: 'ana@example.com',
-      spec: { rubric: 'helpful', kind: 'classify', panel: ['judge-1', 'mid-1'] } };
+      spec: { rubric: 'helpful', kind: 'classify', panel: ['small-2', 'mid-1'] } };
     (judgeObjects as JudgeObject[]).push(panel);
     (calibrations as Record<string, unknown>).jury = { judge: 'jury', version: 1, status: 'uncalibrated', reason: '', calibration: null, history: [] };
     const { user } = renderWithApp({ routes, hash: '#/judges' });
@@ -77,16 +77,16 @@ describe('judges bulk edits', () => {
     await user.click(within(bar()).getByRole('button', { name: 'Edit settings' }));
     const dialog = screen.getByRole('dialog', { name: 'Edit settings · 2 judges' });
     await user.click(within(dialog).getByRole('combobox', { name: 'Model' }));
-    await user.click(await screen.findByRole('option', { name: /mid-1/ }));
+    await user.click(await screen.findByRole('option', { name: /large-1/ }));
     expect(dialog.textContent).toContain('A judge that runs a panel or a runner takes no model. Left as is: jury');
     await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
     const list = await within(dialog).findByRole('list', { name: 'What changes' });
     expect(within(list).queryByText('jury')).toBeNull();
     await user.click(within(dialog).getByRole('button', { name: 'Apply 1 change' }));
     const status = await screen.findByRole('status');
-    expect(status.textContent).toContain('Set the model to mid-1 on 1 judge.');
-    expect(within(status).getByText('mid-1').className).toContain('mono');
-    expect(judge('tone')!.spec.model).toBe('mid-1');
+    expect(status.textContent).toContain('Set the model to large-1 on 1 judge.');
+    expect(within(status).getByText('large-1').className).toContain('mono');
+    expect(judge('tone')!.spec.model).toBe('large-1');
     expect(judge('jury')!.spec).not.toHaveProperty('model');
   });
 
@@ -184,7 +184,7 @@ describe('judges bulk edits', () => {
     await user.click(await screen.findByRole('button', { name: 'Undo all 2' }));
     const undo = await screen.findByRole('dialog', { name: 'Undo · Set max tokens to 400 on 2 judges' });
     await user.click(await within(undo).findByRole('button', { name: 'Undo 2 changes' }));
-    await waitFor(() => expect(judge('helpful')).toMatchObject({ version: 4, spec: { model: 'judge-1', max_tokens: 300 } }));
+    await waitFor(() => expect(judge('helpful')).toMatchObject({ version: 4, spec: { model: 'small-2', max_tokens: 300 } }));
     expect(judge('tone')).toMatchObject({ version: 3 });
     expect(judge('tone')!.spec).not.toHaveProperty('max_tokens');
     expect(await within((await screen.findByRole('link', { name: 'tone' })).closest('tr')!).findByText('v3')).toBeTruthy();
@@ -230,8 +230,8 @@ describe('judges bulk edits', () => {
 
 describe('judgePatch and judgeProblem', () => {
   const none: JudgeEdit = { model: null, maxTokens: null, tempMode: 'leave', temp: null };
-  const one = judgeObjects[0] as JudgeObject;                       // helpful, runs judge-1
-  const jury = { ...one, spec: { rubric: 'helpful', kind: 'classify', panel: ['judge-1', 'mid-1'] } } as JudgeObject;
+  const one = judgeObjects[0] as JudgeObject;                       // helpful, runs small-2
+  const jury = { ...one, spec: { rubric: 'helpful', kind: 'classify', panel: ['small-2', 'mid-1'] } } as JudgeObject;
 
   it('sends only what changes, a model only to a one-model judge, and null for the default temperature', () => {
     expect(judgePatch(one, none)).toEqual({});

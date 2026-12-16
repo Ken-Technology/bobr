@@ -5,7 +5,8 @@
 // entry answers none. run-q3 ran two variants on different models, thinking levels and prompt versions;
 // run-q2 started before runs kept what each side ran; run-pair-1 compares two answers with a pairwise
 // judge; run-imp-1 was imported, with no suite and, as every import, no `ran` on its sides (an import
-// never starts). run-q1, run-q0 and run-smoke-1 answer no `tested`, so their page keeps the facts line.
+// never starts). run-q1, run-q0 and run-smoke-1 each ran variant:default alone, before runs kept what each side
+// ran. Every run has an entry, as the server always answers `tested`.
 import type { RunCheck, RunSide, RunTested } from './evals';
 import { runs } from './fixtures.data';
 
@@ -17,16 +18,17 @@ const FORMAT: RunCheck = {
 };
 const HELPFUL: RunCheck = {
   name: 'helpful', type: 'judge', kind: 'judge', says: 'judge helpful asks: Does the reply answer what the customer asked?',
-  required: false, sufficient: false, judge: 'helpful', judge_version: 2, judge_status: 'advisory', judge_models: ['judge-1'], counts: false,
+  required: false, sufficient: false, judge: 'helpful', judge_version: 2, judge_status: 'advisory', judge_models: ['small-2'], counts: false,
   criteria: [{ name: 'answers', question: 'Does the reply answer what the customer asked?', choices: [{ key: 'yes', score: 1 }, { key: 'no', score: 0 }] }],
 };
 const PREFER: RunCheck = {
   name: 'prefer', type: 'pairwise', kind: 'judge',
   says: "judge helpful-pair compares the answer with the baseline's, asking: Does the reply answer what the customer asked?",
-  required: false, sufficient: false, judge: 'helpful-pair', judge_version: 1, judge_status: 'uncalibrated', judge_models: ['judge-pair'], counts: false,
+  required: false, sufficient: false, judge: 'helpful-pair', judge_version: 1, judge_status: 'uncalibrated', judge_models: ['small-2'], counts: false,
 };
 
-// support-quality's gate (split dev, max_drop 0.02) and support-pairwise's (none set), their defaults filled.
+// support-quality's gate (split dev, max_drop 0.02) and support-pairwise's and support-smoke's (none set), their
+// defaults filled.
 const QUALITY_GATE: Gate = { split: 'dev', max_drop: 0.02, min_n: 20, max_grader_errors: 0.1, max_errors: 0.1 };
 const DEFAULT_GATE: Gate = { split: 'holdout', min_n: 20, max_grader_errors: 0.1, max_errors: 0.1 };
 
@@ -68,6 +70,21 @@ export const runTested: Record<string, RunTested> = {
       { candidate: 'variant:default', role: 'baseline', kind: 'variant', ran: DEFAULT_RAN },
       { candidate: 'model:small-2', role: 'candidate', kind: 'settings', ran: { ...DEFAULT_RAN, model: 'small-2', model_version: 1, config_hash: '5c71e0aa' } },
     ],
+  },
+  'run-q1': {
+    operation: 'support.reply', ...gold('run-q1'), split: 'dev', cases: 34, repeats: 1, item_pass: 0.5, suite_version: 1,
+    gate: QUALITY_GATE, checks: [FORMAT, HELPFUL],
+    sides: [{ candidate: 'variant:default', role: 'candidate', kind: 'variant' }],
+  },
+  'run-q0': {
+    operation: 'support.reply', ...gold('run-q0'), split: 'dev', cases: 34, repeats: 1, item_pass: 0.5, suite_version: 1,
+    gate: QUALITY_GATE, checks: [FORMAT, HELPFUL],
+    sides: [{ candidate: 'variant:default', role: 'candidate', kind: 'variant' }],
+  },
+  'run-smoke-1': {
+    operation: 'support.reply', ...gold('run-smoke-1'), split: 'dev', cases: 34, repeats: 1, item_pass: 0.5, suite_version: 1,
+    gate: DEFAULT_GATE, checks: [FORMAT],
+    sides: [{ candidate: 'variant:default', role: 'candidate', kind: 'variant' }],
   },
   'run-imp-1': {
     split: 'dev', cases: 5, repeats: 1, item_pass: 0.5, checks: [],

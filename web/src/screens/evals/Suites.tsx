@@ -201,11 +201,19 @@ function SuiteTrend({ suite }: { suite: string }) {
   return data ? <Trend points={trendPoints(data.runs)} /> : null;
 }
 
-// NoSuites is the tab with no suite: how to apply one and run it.
+// NoSuites is the tab with no suite: for a person who may write suites, New suite in the header; for one who may
+// only read, how to apply one and run it from the CLI.
 function NoSuites() {
+  if (can(useSession(), 'change')) {
+    return (
+      <EmptyState title="No suites yet">
+        <p>A suite says what good means for an operation: the cases it runs and the checks each answer must pass. Add one with New suite, then start a run on it from its row.</p>
+      </EmptyState>
+    );
+  }
   return (
     <EmptyState title="No suites yet">
-      <p>A suite says what good means for an operation. Apply one, then run it:</p>
+      <p>A suite says what good means for an operation. A person with the change role adds one with New suite. From the CLI:</p>
       <div className="ev-cmd">
         <code>bobr apply &lt;file&gt;</code> <span className="muted">with</span>{' '}
         <code>{'kind: suite, spec: {operation, dataset, scorers: [{name, type: regex, pattern}]}'}</code>

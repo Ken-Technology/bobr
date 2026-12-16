@@ -117,12 +117,18 @@ describe('the run fixtures', () => {
     });
   });
 
-  it('leaves both out when the parts have no entry for the run', async () => {
+  it('leaves the verdicts out when the part has no entry for the run, and says what it tested as the server does with no suite', async () => {
     setTransport(fixtureTransport(fixtures));
     await withParts('run-q2', undefined, undefined, async () => {
       const got = await api.get<EvalRunDetail>('/admin/v1/eval/runs/run-q2');
       expect('verdicts' in got).toBe(false);
-      expect('tested' in got).toBe(false);
+      expect(got.tested).toEqual({
+        dataset: 'support-gold', dataset_as_of: runs['run-q2'].dataset_as_of, split: 'dev', repeats: 1, cases: 34, item_pass: 0.5, checks: [],
+        sides: [
+          { candidate: 'variant:default', role: 'baseline', kind: 'variant' },
+          { candidate: 'variant:concise', role: 'candidate', kind: 'variant' },
+        ],
+      });
     });
   });
 });
