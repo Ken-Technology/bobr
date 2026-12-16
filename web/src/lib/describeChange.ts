@@ -65,7 +65,8 @@ interface Field {
 }
 type Table = [pattern: string, field: Field][];
 
-const spaced = (s: string) => s.replace(/_/g, ' ');
+// spaced writes a key as words; a backtick in it becomes a quote, so ChangeLine draws no stray mono.
+const spaced = (s: string) => s.replace(/_/g, ' ').replace(/`/g, "'");
 const quote = (s: string) => `"${(s.length > 60 ? `${s.slice(0, 60)}...` : s).replace(/`/g, "'")}"`;
 
 // plain says a string as a name when it is one, else quoted; a number with commas; a list of either joined.
@@ -144,7 +145,7 @@ const SETTINGS: Table = [
 function under(prefix: string, table: Table, relabel: (l: string) => string = (l) => l): Table {
   return table.map(([p, f]) => {
     const label = relabel(f.label);
-    const to = f.to && Object.fromEntries(Object.entries(f.to).map(([k, t]) => [k, t.replace(f.label, label)]));
+    const to = f.to && Object.fromEntries(Object.entries(f.to).map(([k, t]) => [k, t.replace(f.label, () => label)]));
     return [`${prefix}.${p}`, { ...f, label, to }];
   });
 }
@@ -402,7 +403,8 @@ function tableLines(table: Table, b: Obj, a: Obj, vars: Record<string, string> =
   said.sort((x, y) => x.rank - y.rank || (x.l.path.join('.') < y.l.path.join('.') ? -1 : 1));
   return said.flatMap(({ l, field, key }) => {
     const f = field ?? { label: `the ${l.path.map(spaced).join(' ')}${vars.who ? ' at {who}' : ''}` };
-    const fill = (s: string) => s.replace('{*}', key === undefined ? '' : (f.key ?? code)(key)).replace('{who}', vars.who ?? '').replace('{tier}', vars.tier ?? '');
+    // Each name goes in as a function's result, so a $ in it is never read as a replacement pattern.
+    const fill = (s: string) => s.replace('{*}', () => (key === undefined ? '' : (f.key ?? code)(key))).replace('{who}', () => vars.who ?? '').replace('{tier}', () => vars.tier ?? '');
     return line(f, l, [b, a], fill) ?? [];
   });
 }

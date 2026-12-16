@@ -296,3 +296,14 @@ describe('describeChange on a route', () => {
     ]);
   });
 });
+
+describe('describeChange on names from the spec', () => {
+  it('writes a key as it is: no replacement pattern, no stray backtick', () => {
+    expect(describeChange('vendor', { headers: { 'X-$&': 'v' } }, { headers: { 'X-$&': 'w' } })).toEqual(['Changed the header `X-$&` to `w` (was `v`).']);
+    expect(describeChange('settings', {}, { members: { "o'$&n@example.com": 'read' } })).toEqual(["Set the role of `o'$&n@example.com` to read."]);
+    expect(describeChange('operation', { variants: [{ name: 'v$&' }] }, { variants: [{ name: 'v$&', settings: { capture: true } }] })).toEqual([
+      'Turned on the capture of request and response text of variant `v$&`.',
+    ]);
+    expect(describeChange('judge', { 'a`b': 1 }, { 'a`b': 2 })).toEqual(["Raised the a'b to 2 (was 1)."]);
+  });
+});
