@@ -532,8 +532,8 @@ describe('ObjectEditor', () => {
       put: () => ({
         status: 409,
         body: { error: { code: 'check_failed', message: 'the eval gate of support.reply refused the change', checks: [
-          { name: 'support.reply/default: accuracy', ok: false, message: '0.62 is under 0.80' },
-          { name: 'support.reply/default: latency', ok: true },
+          { name: 'eval_gate', ok: false, message: 'variant default of support.reply: accuracy 0.62 is under 0.80' },
+          { name: 'eval_gate', ok: true, message: 'variant default of support.reply: latency 900 ms is under 2,000 ms' },
         ] } },
       }),
     });
@@ -542,7 +542,8 @@ describe('ObjectEditor', () => {
     const alert = await screen.findByRole('alert');
     expect(footer().contains(alert)).toBe(true);
     expect(alert.textContent).toContain('the eval gate of support.reply refused the change');
-    expect(alert.textContent).toContain('support.reply/default: accuracy: 0.62 is under 0.80');
+    expect(alert.textContent).toContain('variant default of support.reply: accuracy 0.62 is under 0.80');
+    expect(alert.textContent).not.toContain('eval_gate');
     expect(alert.textContent).not.toContain('latency');
     expect(alert.textContent).not.toMatch(/since you opened it/);
     expect(within(footer()).queryByRole('button', { name: 'Load the latest version' })).toBeNull();
@@ -552,13 +553,17 @@ describe('ObjectEditor', () => {
     const { user } = await setup({
       put: (req, m) => {
         const res = echo(req, m) as { body: Record<string, unknown> };
-        return { body: { ...res.body, warnings: [{ name: 'support.reply/b: accuracy', ok: false, advisory: true, message: '0.70 is under 0.80' }] } };
+        return { body: { ...res.body, warnings: [{
+          name: 'thinking_level', ok: false, advisory: true,
+          message: 'operation support.reply asks for thinking max, but model small-1 has no thinking control: no level is sent',
+        }] } };
       },
     });
     await setLimit(user, '150');
     await review(user);
     const warn = await screen.findByText(/bobr warns/);
-    expect(warn.closest('.oe-warn')!.textContent).toContain('support.reply/b: accuracy: 0.70 is under 0.80');
+    expect(warn.closest('.oe-warn')!.textContent).toContain('operation support.reply asks for thinking max');
+    expect(warn.closest('.oe-warn')!.textContent).not.toContain('thinking_level');
     expect(warn.compareDocumentPosition(screen.getByLabelText('Note (optional)')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
