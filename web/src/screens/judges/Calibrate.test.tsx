@@ -40,7 +40,7 @@ const tick = () => act(async () => {
 // never is helpful before its first calibration, with labelled answers to calibrate on.
 const never = {
   ...overviews.helpful,
-  trust: { ...overviews.helpful.trust, status: 'uncalibrated', labels: 0, agreed: 0, kappa: null, to_go: 30, calibrated_at: undefined, run: undefined },
+  trust: { ...overviews.helpful.trust, status: 'uncalibrated', labels: 0, agreed: 0, kappa: null, kappa_estimate: null, to_go: 30, calibrated_at: undefined, run: undefined },
   calibration: { ...overviews.helpful.calibration, status: 'uncalibrated', calibration: null, history: [] },
 };
 

@@ -100,7 +100,7 @@ export function inboxItems(now: Date): InboxItem[] {
     }),
     item(now, {
       id: 'judge_labels:tone:3', kind: 'judge_labels', hours: 50,
-      title: 'The judge tone needs 6 more labels before it can gate.',
+      title: 'The judge tone needs 18 more labels before it can gate.',
       subject: { kind: 'judge', name: 'tone' }, touches: [{ kind: 'judge', name: 'tone' }], actions: ['open', 'dismiss'],
     }),
     item(now, {

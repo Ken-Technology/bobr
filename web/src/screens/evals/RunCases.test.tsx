@@ -65,6 +65,12 @@ describe('a run: cases', () => {
     expect(screen.queryByText(/^Showing /)).toBeNull();
   });
 
+  it('keeps a long case id in its column, whole in its title', async () => {
+    at('#/evals/runs/run-q2', [judged('run-q2')]);
+    await waitFor(() => expect(ids()).toHaveLength(34));
+    expect(row('c01').querySelector('.cs-id')!.getAttribute('title')).toBe('c01');
+  });
+
   it('keeps the cases that changed, failed or errored, with a count for each, and leaves the address alone', async () => {
     const { calls, user } = at('#/evals/runs/run-q2', [judged('run-q2')]);
     await waitFor(() => expect(ids()).toHaveLength(34));
