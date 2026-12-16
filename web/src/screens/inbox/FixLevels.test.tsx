@@ -11,7 +11,7 @@ import { plain, problemParts, rowParts, rowsFor, type ThinkingMismatch, withLeve
 import type { InboxItem } from './types';
 
 const PLAN = 'agents.plan asks for thinking level max, which large-1 does not take. Calls are sent high instead.';
-const CLASSIFY = 'support.classify asks for thinking level low, which small-1 does not take. Calls are sent no thinking level instead.';
+const CLASSIFY = 'support.classify takes thinking level low from the project defaults, which small-1 does not take. Calls are sent no thinking level instead.';
 const rowOf = (title: string) => screen.getByText(title).closest('tr') as HTMLElement;
 const puts = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'PUT');
 // line matches a row of the dialog's list by its whole text, names in mono spans included.
@@ -209,7 +209,7 @@ describe('fix levels', () => {
     await user.click(within(rowOf(CLASSIFY)).getByRole('button', { name: 'Fix levels' }));
     const dialog = screen.getByRole('dialog', { name: 'Fix thinking levels' });
     expect(await within(dialog).findByText(line('support.classify: thinking low -> none (set on the operation, in place of the level it takes '
-      + 'from project defaults). small-1 has no thinking control, so its calls get no thinking either way.'))).toBeTruthy();
+      + 'from the project defaults). small-1 has no thinking control, so its calls get no thinking either way.'))).toBeTruthy();
     await user.click(within(dialog).getByRole('button', { name: 'Fix levels' }));
     expect(await screen.findByText('Fixed the thinking level of support.classify.')).toBeTruthy();
     expect(JSON.parse(puts(calls)[0].body!)).toEqual({ spec: { group: 'support', type: 'chat', settings: { thinking: 'none' } }, expected_version: 3 });
