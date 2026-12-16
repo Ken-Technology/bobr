@@ -433,7 +433,7 @@ A judge that fails, times out or answers outside the rubric's choices gives a **
 
 ## In the app
 
-The app's Evals section has the tabs Runs, Suites, Judges, Labels and Datasets. Every screen reads with the role `read`. Starting and stopping a run, creating and editing a suite or a rubric and calibrating a judge need `change`, as the same commands do, and the app draws none of those buttons for a lower role. Each action calls the same admin API as the CLI, with the same checks.
+The app's Evals section has the tabs Runs, Suites, Judges, Labels and Datasets. Every screen reads with the role `read`. Starting and stopping a run, creating and editing a suite, a judge or a rubric and calibrating a judge need `change`, as the same commands do, and the app draws none of those buttons for a lower role. Each action calls the same admin API as the CLI, with the same checks.
 
 ### The runs list
 
@@ -506,6 +506,16 @@ Evals > Judges lists the judges with their kind, rubric and status, and how far 
 3. **Where it disagreed with people**: up to 10 answers of its newest calibration where its choice and people's differ, with what was asked, both choices, its reason and a link to the case. A held-out answer is listed for a person signed in with single sign-on and for an `admin` key; a `read` or `change` key sees it only counted as left out ([Where it disagreed with people](#where-it-disagreed-with-people)).
 4. **Recent verdicts**: its current version's newest verdicts across every run, 20 at a time ([Recent verdicts](#recent-verdicts)).
 5. **The numbers**: its versions, its agreement by criterion with the kappa's interval against the bar, the confusion matrix, the bias checks, people's agreement, the dev labels and drift.
+
+### Create and edit a judge
+
+New judge, in the Judges tab's header, and Edit judge, in a judge's page header, open the judge form. Both need `change`.
+
+- **Rubric**: the rubric the judge answers. The rubric must exist; the list shows each rubric's questions and codes.
+- **Grades with**: whether it classifies one answer or compares two, and one model or a panel of 2 to 5 models whose majority counts. Only chat models are offered. A runner judge shows its runner and keeps it until you pick Use a model instead: the form never writes a runner.
+- **How it is asked**: thinking, temperature, the longest reply, whether it explains each choice, and the built-in or a custom prompt template, with a button per variable the template can use. Thinking offers the levels of the model it runs on, in its vendor's words; with a panel it offers the levels every model of the panel has. A level a model lacks is not refused: each model is sent its nearest level.
+
+Review changes says in sentences what will change, then Create judge or Save judge writes it with an optional note. Every save is a new version, and a new version starts uncalibrated: its scores count in a gate again only after it is calibrated. The write is audited like `bobr apply`, and `bobr revert judge` undoes it. Delete judge, in the form's More menu, is refused for a judge a suite uses.
 
 ## Whole traces and sessions
 

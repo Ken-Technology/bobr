@@ -279,7 +279,9 @@ function ReplaceFlow({ from, to, exists, vendor, vendorModel, picker, onWritten 
   const result = preview.loading || preview.error !== undefined ? undefined : preview.data;
   const n = result?.changes.length ?? 0;
   const toLevels = base?.compare.to.thinking_levels ?? [];
-  const blocked = refs.filter((x) => on.has(x.id) && x.problem);
+  // A follows row's problem from a preview that left it out is about being left out, so ticking it holds nothing:
+  // the next preview says whether it can take the model.
+  const blocked = refs.filter((x) => on.has(x.id) && x.problem && (x.role !== 'follows' || x.ticked));
   const cannot = refs.filter((x) => x.problem);
   const remapped = refs.filter((x) => on.has(x.id) && (x.thinking_note || x.dropped_vendors?.length));
   const noteProblem = note.trim() ? headerProblem(note.trim()) : undefined;
@@ -287,6 +289,9 @@ function ReplaceFlow({ from, to, exists, vendor, vendorModel, picker, onWritten 
     : on.size === 0 ? 'Tick at least one place.'
     : blocked.length ? `Untick the places ${mono(to)} cannot take: ${names(blocked.map((x) => x.name))}.`
     : undefined;
+  // refusal is what the apply would refuse with when no hold explains it: an operation left out that would break,
+  // or the server's own check.
+  const refusal = hold === undefined ? result?.refusal : undefined;
   const alert = error ?? (preview.error !== undefined ? refusalText(preview.error) : undefined);
   const tone = cannot.length ? 'bad' : remapped.length ? 'warn' : 'ok';
   const sum = cannot.length
@@ -396,10 +401,12 @@ function ReplaceFlow({ from, to, exists, vendor, vendorModel, picker, onWritten 
           <div className="rp-go">
             <NoteField value={note} onChange={setNote} error={noteProblem} />
             {hold && <p className="rp-hold"><ChangeLine text={hold} /></p>}
+            {refusal && !alert && <p className="rp-err" role="alert"><ChangeLine text={`Cannot apply: ${refusal}`} /></p>}
             {alert && <p className="rp-err" role="alert">{alert}</p>}
             <div className="rp-act">
-              <Button variant="primary" disabled={busy || !result || n === 0 || hold !== undefined || noteProblem !== undefined} onClick={() => void apply()}>
-                {!result ? 'Apply' : n === 0 ? 'Nothing to apply' : n === 1 ? 'Apply 1 change' : `Apply ${count(n)} changes`}
+              <Button variant="primary" disabled={busy || !result || n === 0 || hold !== undefined || refusal !== undefined || noteProblem !== undefined}
+                onClick={() => void apply()}>
+                {!result || refusal ? 'Apply' : n === 0 ? 'Nothing to apply' : n === 1 ? 'Apply 1 change' : `Apply ${count(n)} changes`}
               </Button>
               <a className="btn gh" href={from.length === 1 ? href('models', from[0]) : href('models')}>Cancel</a>
             </div>

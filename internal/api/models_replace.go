@@ -5,6 +5,7 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -23,12 +24,13 @@ type replaceAnswer struct {
 	Created   *core.Object          `json:"created"`
 	ChangeSet *core.ChangeSet       `json:"change_set"`
 	Changes   []core.Change         `json:"changes"`
+	Refusal   string                `json:"refusal,omitempty"` // on a dry run: the sentence the apply would refuse with
 	Warnings  []core.CheckResult    `json:"warnings,omitempty"`
 }
 
 // replaceModel replaces models with another wherever they are named: POST /admin/v1/models/replace. The writes land
 // in one change set, so one undo takes them all back. A dry run is the preview: each place, what changes there, and
-// each place that cannot take the model.
+// each place that cannot take the model, and the refusal the apply would answer when it would refuse.
 func (a *API) replaceModel(w http.ResponseWriter, r *http.Request) {
 	invalid := func(msg string) { writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", msg) }
 	reason, onBehalfOf, dryRun, err := audited(r)
@@ -78,6 +80,7 @@ func (a *API) replaceModel(w http.ResponseWriter, r *http.Request) {
 			a.writeStoreError(w, FormatAdmin, err)
 			return
 		}
+		ans.Refusal = err.Error()
 		writeJSON(w, http.StatusOK, ans) // the preview names each place that cannot take the model
 		return
 	}
@@ -110,6 +113,12 @@ func (a *API) replaceModel(w http.ResponseWriter, r *http.Request) {
 			check[i].DryRun = true
 		}
 		if set, written, changes, err = core.PutSet(ab.CollectWarnings(r.Context(), &collected), a.p.Store, in, check); err != nil {
+			if msg := invalidText(err); dryRun && msg != "" {
+				ans.Refusal = msg
+				ans.Warnings = append(ans.Warnings, collected...)
+				writeJSON(w, http.StatusOK, ans) // the preview says what the apply would refuse
+				return
+			}
 			a.writeStoreError(w, FormatAdmin, err)
 			return
 		}
@@ -138,6 +147,19 @@ func (a *API) replaceModel(w http.ResponseWriter, r *http.Request) {
 	}
 	ans.Warnings = append(ans.Warnings, collected...)
 	writeJSON(w, http.StatusOK, ans)
+}
+
+// invalidText is the sentence a write refused as invalid answers 400 with (in writeStoreError's order), which a dry
+// run carries in refusal instead; "" for any other error (a failed check, a conflict, a missing object), which a dry
+// run answers as the write does.
+func invalidText(err error) string {
+	var ce *core.CheckError
+	switch {
+	case errors.As(err, &ce), errors.Is(err, core.ErrCheckFailed), errors.Is(err, core.ErrForbidden), errors.Is(err, core.ErrNotFound),
+		!errors.Is(err, core.ErrInvalid):
+		return ""
+	}
+	return err.Error()
 }
 
 // replaceNotes are the plan's notes as the advisory warnings every write answer carries.
