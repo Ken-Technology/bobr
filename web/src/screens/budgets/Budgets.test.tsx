@@ -175,6 +175,43 @@ describe('budgets screen', () => {
     expect(asked).toEqual([1000, 5]);
   });
 
+  it('drops the preview when the text changes, and asks none for a spec the dry run refuses', async () => {
+    const msg = 'limit must be at least 10';
+    const routes = budgetFixtures();
+    const refuses = override(routes, 'PUT', (req, m) => {
+      const { spec } = JSON.parse(req.body!) as { spec: { limit: number } };
+      return spec.limit < 10 ? { status: 400, body: { error: { code: 'invalid', message: msg } } } : routes.find((r) => r.method === 'PUT')!.reply(req, m);
+    });
+    const { user, calls } = renderWithApp({ hash: '#/budgets', routes: [refuses, ...routes] });
+    const drawer = await openFakeA(user);
+    await user.click(button(drawer, 'Check'));
+    expect(await within(drawer).findByLabelText('Preview')).toBeTruthy();
+
+    const box = within(drawer).getByLabelText('Spec') as HTMLTextAreaElement;
+    await setSpec(user, drawer, box.value.replace('"limit": 1000', '"limit": 7'));
+    expect(within(drawer).getByText('The text changed since this check. Check again.')).toBeTruthy();
+    expect(within(drawer).queryByLabelText('Preview')).toBeNull();
+
+    await user.click(button(drawer, 'Check'));
+    expect(await within(drawer).findByText(msg)).toBeTruthy();
+    expect(within(drawer).queryByLabelText('Preview')).toBeNull();
+    expect(within(drawer).queryByText('Loading what it would have done')).toBeNull();
+    const asked = calls.filter((c) => c.method === 'POST' && c.path === '/admin/v1/budget-preview').map((c) => JSON.parse(c.body!).limit);
+    expect(asked).toEqual([1000, 5]);
+  });
+
+  it('still previews a check that finds nothing to change, asking once', async () => {
+    const { user, calls } = renderWithApp({ hash: '#/budgets', routes: budgetFixtures() });
+    await user.click(await screen.findByRole('button', { name: 'Edit fake-a-monthly' }));
+    const drawer = await drawerOf('Edit budget fake-a-monthly');
+    await within(drawer).findByLabelText('Spec');
+    await user.click(button(drawer, 'Check'));
+    expect(await within(drawer).findByText('Nothing to change: the spec is the same.')).toBeTruthy();
+    expect(await within(drawer).findByLabelText('Preview')).toBeTruthy();
+    expect(within(drawer).queryByRole('table', { name: /as it is and after the change/i })).toBeNull();
+    expect(calls.filter((c) => c.method === 'POST' && c.path === '/admin/v1/budget-preview')).toHaveLength(1);
+  });
+
   it('checks and saves a budget with no note, and sends no note header', async () => {
     const { user, calls } = renderWithApp({ hash: '#/budgets', routes: budgetFixtures() });
     await user.click(await screen.findByRole('button', { name: 'Edit fake-a-monthly' }));
