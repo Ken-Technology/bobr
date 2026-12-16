@@ -19,7 +19,7 @@ const signedInAs = (role: 'read' | 'change' | 'admin'): FixtureRoute => ({
 });
 const table = () => screen.getByRole('table', { name: 'Inbox' });
 const rowOf = (title: string) => screen.getByText(title).closest('tr') as HTMLElement;
-const BOBR = 'fake-a lowered the price of small-1: input $1 -> $0.9 per million tokens.';
+const BOBR = 'fake-a lowered the price of small-1: input $1.00 -> $0.90 per 1M tokens.';
 const dismissCalls = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'POST' && c.path === '/admin/v1/inbox/dismiss');
 const one = (over: Partial<InboxItem>) => ({ ...inboxItems(new Date())[0], ...over }) as InboxItem;
 // holdList is the fixture routes with each list read that matches held until the test calls the release it is given.
@@ -137,7 +137,7 @@ describe('inbox', () => {
     await user.selectOptions(menu, 'price_change');
     await waitFor(() => expect(location.hash).toBe('#/inbox?kind=price_change'));
     await waitFor(() => expect(within(table()).getAllByRole('row')).toHaveLength(2));
-    expect(rowOf('fake-a lowered the price of large-1: input $3 -> $2.4 per million tokens. You set this price by hand.')).toBeTruthy();
+    expect(rowOf('fake-a lowered the price of large-1: input $3.00 -> $2.40 per 1M tokens. You set this price by hand.')).toBeTruthy();
     expect(calls.filter((c) => c.path === '/admin/v1/inbox' && c.query.get('limit') === '200').at(-1)?.query.get('kind')).toBe('price_change');
     // The state tabs keep the kind; a group the kind is not in drops it.
     const tabs = screen.getByRole('navigation', { name: 'Inbox states' });
@@ -208,9 +208,9 @@ describe('inbox', () => {
     expect(within(version).getByRole('link', { name: 'Review switch' }).getAttribute('href'))
       .toBe(replacePage({ from: ['small-1'], vendor: 'fake-b', vendorModel: 'small-1-1214' }));
     expect(within(version).getByRole('button', { name: 'Add model only' })).toBeTruthy();
-    // An item whose own actions lead somewhere gets no Open: Apply price leads, then Dismiss and Follow price.
-    const price = rowOf('fake-a lowered the price of large-1: input $3 -> $2.4 per million tokens. You set this price by hand.');
-    expect(within(price).getAllByRole('button').map((b) => b.textContent)).toEqual(['Apply price', 'Dismiss', 'Follow price']);
+    // An item whose own actions lead somewhere gets no Open: Apply price leads, then Follow price; Dismiss comes last.
+    const price = rowOf('fake-a lowered the price of large-1: input $3.00 -> $2.40 per 1M tokens. You set this price by hand.');
+    expect(within(price).getAllByRole('button').map((b) => b.textContent)).toEqual(['Apply price', 'Follow price', 'Dismiss']);
     expect(within(price).queryByRole('link', { name: 'Open model' })).toBeNull();
     expect(within(rowOf('fake-b lists mid-1-b, and no catalog model matches it.')).getByRole('link', { name: 'Open the review queue' })
       .getAttribute('href')).toBe('#/review');
@@ -285,7 +285,7 @@ describe('inbox', () => {
     expect(screen.getByText('1 selected')).toBeTruthy();
   });
 
-  const PRICE = 'fake-a lowered the price of large-1: input $3 -> $2.4 per million tokens. You set this price by hand.';
+  const PRICE = 'fake-a lowered the price of large-1: input $3.00 -> $2.40 per 1M tokens. You set this price by hand.';
   const NEW_MODEL = 'fake-a lists nimbus-2, a model this project does not use yet.';
   const BUDGET = 'The budget fake-a-monthly is at 82% of its limit with 16 days left.';
   const LIMITS = "The catalog raised large-1's max output from 32,000 to 64,000 tokens.";
@@ -342,6 +342,47 @@ describe('inbox', () => {
     expect((screen.getByRole('button', { name: 'Apply 1' }) as HTMLButtonElement).disabled).toBe(true);
     await user.click(within(rowOf(NEW_MODEL)).getByRole('checkbox'));
     expect((screen.getByRole('button', { name: 'Apply 2' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('says why a greyed Apply takes nothing, and gives the hint back once a ticked item has an action it carries out', async () => {
+    const VERSION = 'fake-b lists small-1-1214, which looks like a newer version of small-1 (a guess from its name).';
+    const NO_APPLY = 'None of the selected items has an action Apply can take here: open each one, or dismiss them.';
+    const { user } = renderWithApp({ hash: '#/inbox', routes: inboxRoutes() });
+    await screen.findByRole('table', { name: 'Inbox' });
+    await user.click(within(rowOf(VERSION)).getByRole('checkbox')); // its first action, Review switch, opens a page
+    const apply = screen.getByRole('button', { name: 'Apply 1' }) as HTMLButtonElement;
+    expect(apply.disabled).toBe(true);
+    expect(apply.getAttribute('title')).toBe(NO_APPLY);
+    expect(screen.getByText(NO_APPLY)).toBeTruthy();
+    expect(screen.queryByText("Apply takes each item's first action")).toBeNull();
+    await user.click(within(rowOf(PRICE)).getByRole('checkbox'));
+    const two = screen.getByRole('button', { name: 'Apply 2' }) as HTMLButtonElement;
+    expect(two.disabled).toBe(false);
+    expect(two.getAttribute('title')).toBeNull();
+    expect(screen.getByText("Apply takes each item's first action")).toBeTruthy();
+    expect(screen.queryByText(NO_APPLY)).toBeNull();
+  });
+
+  it('counts what the list shows on the All chip, the kind\'s group chip and the heading when a kind is chosen', async () => {
+    const open = inboxItems(new Date()).filter((i) => i.state === 'open');
+    const n = open.filter((i) => i.kind === 'price_change').length;
+    const quality = open.filter((i) => i.group === 'quality').length;
+    renderWithApp({ hash: '#/inbox?kind=price_change', routes: inboxRoutes() });
+    await screen.findByRole('table', { name: 'Inbox' });
+    const show = screen.getByRole('group', { name: 'Show' });
+    const chipText = (name: RegExp) => within(show).getByRole('button', { name }).textContent;
+    expect(chipText(/^All/)).toBe(`All${n}`);
+    expect(chipText(/^Models/)).toBe(`Models${n}`);
+    expect(chipText(/^Quality/)).toBe(`Quality${quality}`); // a group the kind is not in keeps its own count
+    expect(screen.getByText(`${n === 1 ? '1 thing needs' : `${n} things need`} a decision, newest first. Nothing changes until you pick an action.`))
+      .toBeTruthy();
+  });
+
+  it('counts a chosen group\'s open items in the heading', async () => {
+    const models = inboxItems(new Date()).filter((i) => i.state === 'open' && i.group === 'models').length;
+    renderWithApp({ hash: '#/inbox?group=models', routes: inboxRoutes() });
+    await screen.findByRole('table', { name: 'Inbox' });
+    expect(screen.getByText(`${models} things need a decision, newest first. Nothing changes until you pick an action.`)).toBeTruthy();
   });
 
   it('offers no Apply on Dismissed, where the bar restores', async () => {
@@ -498,7 +539,8 @@ describe('inbox', () => {
     const seed = inboxItems(new Date()).filter((it) => it.group !== 'config');
     renderWithApp({ hash: '#/inbox?group=config', routes: inboxRoutes(seed) });
     expect(await screen.findByText('Nothing in this group')).toBeTruthy();
-    expect(screen.getByText('11 things need a decision, newest first. Nothing changes until you pick an action.')).toBeTruthy();
+    // The heading counts the group, which holds nothing: the empty list says so, and there is no heading.
+    expect(screen.queryByText(/a decision, newest first/)).toBeNull();
   });
 
   it('counts the listed rows on the chips off Needs you, and says when a group there holds nothing', async () => {

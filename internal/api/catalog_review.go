@@ -14,6 +14,7 @@ import (
 	"strconv"
 
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/inbox"
 	"github.com/Ken-Technology/bobr/internal/modelcat"
 )
 
@@ -61,6 +62,11 @@ func (a *API) catalogReview(w http.ResponseWriter, r *http.Request) {
 		a.writeStoreError(w, FormatAdmin, err)
 		return
 	}
+	snap, ok := a.readSnapshot(project)
+	if !ok {
+		snap = nil // the routes are not known: routed stays unset
+	}
+	inbox.DescribeReview(items, snap)
 	writeJSON(w, http.StatusOK, struct {
 		Items []core.ReviewItem `json:"items"`
 	}{items})

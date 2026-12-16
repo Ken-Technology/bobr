@@ -61,11 +61,26 @@ function useNotices(): { pages: Pages | null; busy: boolean; more(): void; reloa
   return { pages, busy, more: () => void more(), reload };
 }
 
-// Message is one notice: its type, when, and its plain text as it was sent.
+// FAMILY_EVENTS names each notice type the server sends of a family (internal/modelcat, addText("family.")) in words.
+const FAMILY_EVENTS: Record<string, string> = {
+  'family.moved': 'Moved to another model',
+  'family.measured': 'Measured after the move',
+  'family.reverted': 'Moved back',
+  'family.waiting': 'Waiting to move',
+  'family.held': 'Held back by a check',
+  'family.eval_reported': 'Eval finished',
+};
+
+// Message is one notice: what it is, when, and its plain text as it was sent. A type this build does not know
+// shows as written, in mono.
 function Message({ n }: { n: Notice }) {
+  const known = Object.hasOwn(FAMILY_EVENTS, n.type);
   return (
     <div className="fm-m">
-      <div className="fm-meta"><span className="mono">{n.type}</span><span>{ago(n.created_at)}</span></div>
+      <div className="fm-meta">
+        {known ? <span title={n.type}>{FAMILY_EVENTS[n.type]}</span> : <span className="mono">{n.type}</span>}
+        <span>{ago(n.created_at)}</span>
+      </div>
       <pre className="fm-msg">{n.text}</pre>
     </div>
   );

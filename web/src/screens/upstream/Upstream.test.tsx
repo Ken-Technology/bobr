@@ -139,7 +139,7 @@ describe('upstream rules', () => {
     const { user } = renderWithApp({ hash: '#/upstream', routes: routes(writes) });
     const table = await screen.findByRole('table', { name: 'Vendor rules' });
     const b = within(table).getByText('fake-b').closest('tr') as HTMLElement;
-    expect(within(b).getByText('Automatic')).toBeTruthy();
+    expect(within(b).getByText('Apply automatically')).toBeTruthy();
     const a = within(table).getByText('fake-a').closest('tr') as HTMLElement;
     expect(within(a).getByText("Project's: Ignore")).toBeTruthy(); // new models: the project ignores them
     await user.click(within(b).getByRole('button', { name: 'Edit rules for fake-b' }));

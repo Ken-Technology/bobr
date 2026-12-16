@@ -148,9 +148,63 @@ describe('registry', () => {
     const row = (name: string) => screen.getByRole('link', { name }).closest('tr') as HTMLElement;
     await screen.findByRole('link', { name: 'support.reply' });
     expect(within(row('support.reply')).getByText('chat')).toBeTruthy();
-    expect(within(row('support.reply')).getByText('medium')).toBeTruthy();
+    expect(within(row('support.reply')).getByText('Medium')).toBeTruthy();
     expect(within(row('support.classify')).getByText('small-1')).toBeTruthy();
     expect(within(row('support.classify')).getByText('from group')).toBeTruthy();
+  });
+
+  it('words each thinking level, and says when the model in force does not take it', async () => {
+    const levels: Objects = {
+      ...OBJECTS,
+      operation: [
+        ...OBJECTS.operation,
+        obj('operation', 'support.wide', { group: 'support', type: 'chat', settings: { model: 'large-1', thinking: 'max' } }),
+        obj('operation', 'support.own', { group: 'support', type: 'chat', settings: { thinking: 'high' } }),
+      ],
+      group: [obj('group', 'support', { settings: { model: 'small-1', thinking: 'low' } })],
+    };
+    renderWithApp({ routes: routes([], levels), hash: '#/operations' });
+    await screen.findByRole('link', { name: 'support.reply' });
+    const row = (name: string) => within(screen.getByRole('link', { name }).closest('tr') as HTMLElement);
+    const titleOf = (el: HTMLElement) => el.closest('[title]')?.getAttribute('title');
+    // small-1 has no thinking control: the group's low is not sent, nor support.own's own high.
+    expect(row('support.classify').getByText('not sent')).toBeTruthy();
+    expect(titleOf(row('support.classify').getByText('Low'))).toBe('small-1 has no thinking control. The level it inherits is not sent.');
+    expect(titleOf(row('support.own').getByText('High'))).toBe('small-1 has no thinking control. The level set here is not sent.');
+    // large-1 has low, medium and high: max is sent as high.
+    expect(row('support.wide').getByText('sent as High')).toBeTruthy();
+    expect(titleOf(row('support.wide').getByText('Max'))).toBe('large-1 does not have Max. Calls send High.');
+    expect(row('support.reply').getByText('Medium')).toBeTruthy();
+    expect(row('support.reply').queryByText(/sent/)).toBeNull();
+  });
+
+  it("reads a level against the model an only variant runs, and says nothing of one in group unsorted", async () => {
+    const levels: Objects = {
+      ...OBJECTS,
+      operation: [
+        ...OBJECTS.operation,
+        // Every call runs the only variant, on large-1: the group's low is sent as it is.
+        obj('operation', 'support.solo', { group: 'support', type: 'chat', variants: [{ name: 'big', weight: 1, settings: { model: 'large-1' } }] }),
+        // The only variant asks max of the group's small-1: set there, so not inherited, and not sent.
+        obj('operation', 'support.tuned', { group: 'support', type: 'chat', variants: [{ name: 'deep', weight: 1, settings: { thinking: 'max' } }] }),
+        // In group unsorted a call names its own model, so the group's small-1 is not what calls run.
+        obj('operation', 'misc.first', { group: 'unsorted', type: 'chat', settings: { thinking: 'high' } }),
+      ],
+      group: [
+        obj('group', 'support', { settings: { model: 'small-1', thinking: 'low' } }),
+        obj('group', 'unsorted', { settings: { model: 'small-1' } }),
+      ],
+    };
+    renderWithApp({ routes: routes([], levels), hash: '#/operations' });
+    await screen.findByRole('link', { name: 'support.solo' });
+    const row = (name: string) => within(screen.getByRole('link', { name }).closest('tr') as HTMLElement);
+    const titleOf = (el: HTMLElement) => el.closest('[title]')?.getAttribute('title');
+    expect(row('support.solo').getByText('Low')).toBeTruthy();
+    expect(row('support.solo').queryByText(/sent/)).toBeNull();
+    expect(titleOf(row('support.tuned').getByText('Max'))).toBe('small-1 has no thinking control. The level set here is not sent.');
+    expect(row('misc.first').getByText('High')).toBeTruthy();
+    expect(row('misc.first').queryByText(/sent/)).toBeNull();
+    expect(row('support.classify').getByText('not sent')).toBeTruthy();
   });
 
   it('filters the operations by the model they run, and by name', async () => {
@@ -235,12 +289,12 @@ describe('registry: screens', () => {
     }
   });
 
-  it('vendors: the Vendors header links to drift for every role', async () => {
+  it('vendors: the Vendors header has no drift link (Evals has it)', async () => {
     for (const role of ['read', 'admin'] as const) {
       renderWithApp({ routes: [signedInAs(role), ...routes([], vendors)], hash: '#/vendors' });
       expect(await screen.findByText('fake-a')).toBeTruthy();
       const header = screen.getByRole('heading', { name: 'Models' }).closest('header') as HTMLElement;
-      expect(within(header).getByRole('link', { name: 'Verdict drift' }).getAttribute('href')).toBe('#/drift');
+      expect(within(header).queryByRole('link', { name: 'Verdict drift' })).toBeNull();
       cleanup();
     }
   });

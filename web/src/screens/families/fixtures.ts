@@ -148,6 +148,25 @@ function write(data: FamilyData, name: string, spec: FamilySpec, reason: string,
   return { object, change };
 }
 
+// create adds the family object name at version 1, with a status that waits for nothing and no moves, as the server's
+// first write does. A dry run stores nothing and answers the change it would make, id 0.
+function create(data: FamilyData, name: string, spec: FamilySpec, reason: string, dry: boolean) {
+  const object = familyObject(name, spec, 1);
+  if (!dry) {
+    data.objects.push(object);
+    data.objects.sort((a, b) => (a.name < b.name ? -1 : 1));
+    data.statuses[name] = {
+      name, catalog_family: spec.catalog_family, follow: spec.follow ?? '', current: spec.current, newest_served: '', waiting: null, skipped: [],
+    };
+    data.moves[name] = [];
+  }
+  const change = {
+    id: dry ? 0 : 90 + data.objects.length, project: 'demo', kind: 'family', name, version: 1, before: null, after: object.spec,
+    reason, actor: PERSON, actor_kind: 'user', created_at: new Date().toISOString(),
+  };
+  return { object, change };
+}
+
 // addNotice puts a notice about the family name first.
 function addNotice(data: FamilyData, type: string, name: string, text: string): Notice {
   const n = notice(Math.max(0, ...data.notices.map((x) => x.id)) + 1, type, `family:${name}`, new Date().toISOString(), text);
@@ -176,13 +195,15 @@ export function familyRoutes(data: FamilyData = familyData(), writes: ApiRequest
         writes.push(req);
         const name = m![1];
         const body = JSON.parse(req.body ?? '{}') as { spec: FamilySpec; expected_version: number };
+        const dry = req.query.get('dry_run') === 'true';
+        const reason = req.headers['X-Bobr-Reason'] ?? '';
         const o = find(name);
-        if (!o) return unknown(name);
+        if (!o) return body.expected_version === 0 ? { body: create(data, name, body.spec, reason, dry) } : unknown(name);
         if (body.expected_version !== o.version) return error(409, 'conflict', `family ${name} is at version ${o.version}, not ${body.expected_version}`);
         if (JSON.stringify(body.spec) === JSON.stringify(o.spec)) {
           return { body: { changed: false, object: o, error: { code: 'no_change', message: 'the spec is the same' } } };
         }
-        return { body: write(data, name, body.spec, req.headers['X-Bobr-Reason'] ?? '') };
+        return { body: write(data, name, body.spec, reason, dry) };
       },
     },
     {

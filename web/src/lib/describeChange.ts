@@ -227,6 +227,10 @@ const ENTRY: Table = [
   ...under('price', PRICE, at),
   ...under('capabilities', CAPABILITIES, at),
   ...under('privacy', PRIVACY, at),
+  // readable_at would read "the prompt cache readable at at": it says when instead. Empty means end.
+  ['prompt_cache_rules.readable_at', {
+    label: 'when the prompt cache can be read at {who}', dflt: 'end', say: words({ end: 'once the answer ends', first_byte: 'from the first byte' }),
+  }],
   ['prompt_cache_rules.*', { label: 'the prompt cache {*} at {who}', key: spaced }],
   ['dialect.*', { label: 'the {*} dialect at {who}', key: spaced }],
 ];
@@ -367,9 +371,22 @@ const SUITE: Table = [
   ['cap_usd', { label: 'the spend cap', zero: true, say: num(money) }],
 ];
 
+// FAMILY names a family's fields as the family form does. follow "" is off on the server, as "off" is, so a write
+// between the two says nothing.
+const FAMILY: Table = [
+  ['catalog_family', { label: 'the catalog family' }],
+  ['current', { label: 'the model it runs' }],
+  ['follow', {
+    label: 'following', dflt: 'off',
+    to: { latest: 'Now follows each new release that passes the checks.', off: 'Does not follow new releases: it moves only when someone moves it.' },
+  }],
+  ['locked', { label: 'the lock', dflt: false, to: { true: 'Locked it: only an admin changes, moves or reverts it now.', false: 'Unlocked it.' } }],
+];
+
 const TABLES: Record<string, Table> = {
   operation: OPERATION, group: GROUP, override: OVERRIDE, settings: PROJECT, model: MODEL, vendor: VENDOR,
   budget: BUDGET, alert: ALERT, rate_limit: RATE_LIMIT, suite: SUITE,
+  family: FAMILY,
 };
 
 const NOUNS: Record<string, string> = { settings: 'project settings', rate_limit: 'rate limit', prompt_labels: 'prompt labels', catalog_source: 'catalog source' };
@@ -486,7 +503,8 @@ function routeLines(before: unknown, after: unknown): string[] {
   }
   for (const [k, { tier, e }] of was) if (!now.has(k)) lines.push(`Removed ${who(e)} from ${tierAt(tier)}.`);
   // A reorder is an entry that stays in its tier changing places there; a route that differs in no way a line
-  // says (a lane written "sync", an empty tier) is left to describeChange's "Changed the model.".
+  // says (a lane written "sync", an empty tier) is left to describeChange's "Saved the model with no change in
+  // effect.".
   if (!same(kept(before, now), kept(after, was))) lines.push('Reordered the vendors inside a tier.');
   const tb = tiersOf(before);
   tiersOf(after).forEach((t, i) => {
@@ -542,7 +560,7 @@ function variantLines(before: unknown, after: unknown): string[] {
 // describeChange is what a change of an object of kind did, a sentence a line. before null or undefined is a
 // new object ("Created the operation.", then each field it sets); after null or undefined a deleted one
 // ("Deleted the operation."). It never returns JSON, and never an empty list for a change of the spec: a change
-// it cannot say otherwise is "Changed the {kind}.".
+// it cannot say otherwise is "Saved the {kind} with no change in effect.".
 export function describeChange(kind: string, before: unknown, after: unknown): string[] {
   const noun = NOUNS[kind] ?? spaced(kind);
   const created = before === null || before === undefined;
@@ -556,5 +574,7 @@ export function describeChange(kind: string, before: unknown, after: unknown): s
   else if (kind === 'alert') lines = alertLines(b, a);
   else lines = tableLines(TABLES[kind] ?? [], b, a);
   if (created) return [`Created the ${noun}.`, ...lines];
-  return lines.length || same(b, a) ? lines : [`Changed the ${noun}.`];
+  // Nothing to say but not the same: a value moved to or from what its absence means, so the save changed nothing
+  // in effect.
+  return lines.length || same(b, a) ? lines : [`Saved the ${noun} with no change in effect.`];
 }

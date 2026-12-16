@@ -55,7 +55,7 @@ func TestSentencesOfRuns(t *testing.T) {
 		{"cheaper", cheaper, 1, "model:small-2 passed: as good as variant:default (1.000 vs 1.000, +0.000; a drop of at most 0.050 is allowed). It costs 8% less per item."},
 		{"pricier", pricier, 1, "model:small-2 passed: as good as variant:default (1.000 vs 1.000, +0.000; a drop of at most 0.050 is allowed). It costs 20% more per item."},
 		{"under 1%", even, 1, "model:small-2 passed: as good as variant:default (1.000 vs 1.000, +0.000; a drop of at most 0.050 is allowed)."},
-		{"lone, no min", lone(nil), 0, "variant:default has no result: the run has no other candidate and the suite sets no min."},
+		{"lone, no min", lone(nil), 0, "variant:default has no result: the run has no other candidate to compare it with, and the suite sets no minimum score."},
 		{"lone, min 0.8", lone(p(0.8)), 0, "variant:default is undecided: its score 1.000 [0.610, 1.000] could still be below the suite's min 0.800."},
 		{"baseline, no min", noMin, 0, "variant:default is the baseline the other candidates are compared with."},
 	} {
@@ -188,7 +188,7 @@ func TestSentencesOfGateShapes(t *testing.T) {
 			"model:small-2 is undecided: the run is imported, and imported scores never decide a result.",
 		}},
 		{"lone and running, no min", loneRunning, []string{
-			"variant:default has no result: the run has no other candidate and the suite sets no min.",
+			"variant:default has no result: the run has no other candidate to compare it with, and the suite sets no minimum score.",
 		}},
 		{"no drop allowed, passed", noDrop, []string{
 			"variant:default passed: its score 1.000 [0.610, 1.000] clears the suite's min 0.500.",

@@ -60,9 +60,11 @@ Where a setting names its model, a level that model does not have is refused whe
 error: invalid: operation support.triage asks for thinking max, but model small-1 has only low and high
 ```
 
-A model with no thinking control takes no level: switching an operation to one clears its level in the same write (`bobr op set <operation> --model <model> --thinking ''`).
+A model with no thinking control takes no level: switching an operation to one clears its level in the same write (`bobr op set <operation> --model <model> --thinking ''`). Change model on the Operations list and `bobr model replace` do this for you, with one difference: an operation that would then take a level from its group or the project gets `none`, which is what its calls get, so it is not left asking for a level the model lacks. A variant with a model of its own, other than the new one, keeps the level it ran. Set thinking does the same for an operation whose model has no thinking control. Replace leaves a group's and the project defaults' level out, as those reach other models.
 
 In the web app, the operation and override forms apply the same rule before they send anything: **Review changes** waits, with a line under the field that names the levels the model has, until the level is one of them or cleared. A level the setting already had on that model is not held.
+
+Every place the app shows a level says what is sent. A form's select, and a playground column's, offer the levels of the model the setting runs on, each in its first vendor's word when that vendor sends the level as it is, else in bobr's word, so two choices never read the same. The Operations list, and a run's What was tested, add `not sent` after a level the model in force takes none of, and `sent as High` after one it rounds.
 
 Where a setting reaches several models, nothing is refused: the project defaults, a group, an override that sets no model of its own, an override or a variant that names only its model and takes the operation's level, and a change to a model or a family. The write's answer lists each setting it leaves asking for a level its model lacks under `warnings`, each named `thinking_level`, with what is sent instead. A dry run shows the same list before anything is written.
 
@@ -80,6 +82,6 @@ A setting that takes its level from its group or the project defaults says so: `
 
 `GET /admin/v1/thinking/mismatches` (and the MCP tool `thinking_mismatches`) answers the same list with each row's parts: where the level and the model are set (`level_from`, `model_from`), whether the object sets them itself (`own_level`, `own_model`), the model's `levels`, the `nearest` level a form proposes, and what each route entry is `sent`. Each call row's `thinking_asked` and `thinking_sent` show the same rounding on a real call.
 
-The [inbox](../inbox.md) shows the same list as `thinking_level` items under `config`: one per operation or override, model and level, so the variants of one operation that ask for the same level fold into one item. A dismissed item stays hidden until the setting asks for another level or runs another model.
+The [inbox](../inbox.md) shows the same list as `thinking_level` items under `config`: one per operation or override, model and level, so the variants of one operation that ask for the same level fold into one item. An item about a level the setting only inherits says where it comes from, as in `support.classify takes thinking level low from the project defaults, which small-1 does not take.` A dismissed item stays hidden until the setting asks for another level or runs another model.
 
 In the web app's inbox, **Fix levels** on a `thinking_level` item lists the rows of its setting, such as `agents.plan: thinking max -> high`, and writes each row's `nearest` where the level goes: the operation's `settings.thinking`, a variant's, or the override's, one write per object, with an optional note. A row whose model has no thinking control gets `none`, which is what its calls get anyway, so the setting stops asking for a level the model cannot take. Once written, the item leaves the inbox by itself.

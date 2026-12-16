@@ -507,7 +507,7 @@ var contractCases = []contractCase{
 		keys:   "project vendor vendor_model base_id model_id matched_by facts first_seen last_seen missed gone_since gone_reason",
 		always: "project vendor vendor_model model_id first_seen last_seen missed"},
 	{name: "ReviewItem", value: review,
-		keys:   "id project kind subject details status opened_at resolved_at resolved_by reason",
+		keys:   "id project kind subject details status opened_at resolved_at resolved_by reason sentence routed",
 		always: "id project kind subject status opened_at"},
 	{name: "Move",
 		value: Move{ID: 1, Project: "p", Family: "swift", ChangeID: 9, FromModel: "swift-2", ToModel: "swift-3", ToCatalog: "acme/swift-3",
@@ -921,7 +921,7 @@ var (
 		Counts: map[string]int{"models": 2}, Error: "x"}
 	catChange = CatalogChange{RunID: 41, Subject: "offer:demo-a/swift-3", Field: "price.input", Before: json.RawMessage(`3`), After: json.RawMessage(`2.4`)}
 	review    = ReviewItem{ID: 1, Project: "p", Kind: "unmatched", Subject: "vendor:v1/swift-x", Details: raw, Status: "accepted",
-		OpenedAt: t0, ResolvedAt: t1, ResolvedBy: "ana@example.com", Reason: "r"}
+		OpenedAt: t0, ResolvedAt: t1, ResolvedBy: "ana@example.com", Reason: "r", Sentence: "s", Routed: new(true)}
 	estimate = Estimate{From: "swift-2", To: "swift-3", DeltaMonthlyUSD: f(12.5), DeltaPercent: f(25), OldMonthlyUSD: 50, NewMonthlyUSD: 62.5,
 		Calls: 20, Days: 1, Operations: 1, TenantCalls: 3, Basis: "20 calls over 1 day on 1 operation", Unknown: "u", Notes: []string{"n"}}
 	compare = CompareResult{ID: "run-1", Operation: "support.reply", Cases: 10, CapUSD: 5, Done: true, Error: "e",

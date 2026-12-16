@@ -18,6 +18,29 @@ function withTZ<T>(tz: string, f: () => T): T {
 }
 
 describe('describeChange', () => {
+  it('says a family', () => {
+    expect(describeChange('family', null, { catalog_family: 'acme/swift', current: 'small-1', follow: 'latest' })).toEqual([
+      'Created the family.',
+      'Set the catalog family to `acme/swift`.',
+      'Set the model it runs to `small-1`.',
+      'Now follows each new release that passes the checks.',
+    ]);
+    const before = { catalog_family: 'acme/swift', current: 'small-1', follow: 'latest' };
+    expect(describeChange('family', before, { ...before, follow: 'off', locked: true })).toEqual([
+      'Does not follow new releases: it moves only when someone moves it.',
+      'Locked it: only an admin changes, moves or reverts it now.',
+    ]);
+    expect(describeChange('family', before, { ...before, current: 'large-1' })).toEqual(['Changed the model it runs to `large-1` (was `small-1`).']);
+  });
+
+  it('does not say following changed when a family goes between an empty follow and off', () => {
+    const base = { catalog_family: 'acme/swift', current: 'small-1' };
+    expect(describeChange('family', { ...base, follow: '' }, { ...base, follow: 'off' })).toEqual(['Saved the family with no change in effect.']);
+    expect(describeChange('family', { ...base, follow: 'off' }, { ...base, follow: '' })).toEqual(['Saved the family with no change in effect.']);
+    expect(describeChange('family', { ...base, follow: '' }, { ...base, follow: 'latest' })).toEqual(['Now follows each new release that passes the checks.']);
+    expect(describeChange('family', { ...base, locked: true }, base)).toEqual(['Unlocked it.']);
+  });
+
   it('says an operation that was created', () => {
     expect(describeChange('operation', null, {group: 'support', type: 'chat'})).toEqual([
       'Created the operation.',
@@ -261,7 +284,7 @@ describe('describeChange', () => {
 
   it('says a spec that changed only in how it is stored', () => {
     expect(describeChange('operation', {group: 'g', type: 'chat', settings: {capture: false}}, {group: 'g', type: 'chat'})).toEqual([
-      'Changed the operation.',
+      'Saved the operation with no change in effect.',
     ]);
   });
 
@@ -319,8 +342,9 @@ describe('describeChange on a route', () => {
 
   it('says a reorder only when vendors changed places in a tier', () => {
     // No lane and "sync" are the same lane: the spec is stored another way and nothing moved.
-    expect(describeChange('model', two({}), two({ lane: 'sync' }))).toEqual(['Changed the model.']);
-    expect(describeChange('model', { route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'x' }] }, { vendors: [] }] }, { route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'x' }] }] })).toEqual(['Changed the model.']);
+    expect(describeChange('model', two({}), two({ lane: 'sync' }))).toEqual(['Saved the model with no change in effect.']);
+    expect(describeChange('model', { route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'x' }] }, { vendors: [] }] }, { route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'x' }] }] }))
+      .toEqual(['Saved the model with no change in effect.']);
   });
 
   it('says a reorder next to the other lines of the change', () => {
@@ -342,14 +366,28 @@ describe('describeChange on names from the spec', () => {
   });
 });
 
+describe('describeChange on the prompt cache rules of a route entry', () => {
+  it('says when the prompt cache can be read, in words, with no "at at"', () => {
+    const r = (at: string) => ({ types: ['chat'], route: [{ vendors: [{ vendor: 'fake-c', vendor_model: 'x', prompt_cache_rules: { readable_at: at } }] }] });
+    const lines = describeChange('model', r('end'), r('first_byte'));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain('when the prompt cache can be read');
+    expect(lines[0]).toContain('from the first byte');
+    expect(lines[0]).toContain('once the answer ends');
+    expect(lines[0]).not.toMatch(/\bat at\b/);
+  });
+});
+
 describe('describeChange on a value written as its default', () => {
   it('says nothing for a field moved to or from what its absence means', () => {
     const r = (w?: number) => ({ types: ['chat'], route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'x', ...(w === undefined ? {} : { weight: w }) }] }] });
-    expect(describeChange('model', r(), r(1))).toEqual(['Changed the model.']);
-    expect(describeChange('model', r(1), r())).toEqual(['Changed the model.']);
-    expect(describeChange('model', r(0), r(1))).toEqual(['Changed the model.']);
-    expect(describeChange('alert', { measure: 'm' }, { measure: 'm', severity: 'warning' })).toEqual(['Changed the alert.']);
-    expect(describeChange('budget', { limit: 1, metric: 'usd' }, { limit: 1 })).toEqual(['Changed the budget.']);
+    expect(describeChange('model', r(), r(1))).toEqual(['Saved the model with no change in effect.']);
+    expect(describeChange('model', r(1), r())).toEqual(['Saved the model with no change in effect.']);
+    expect(describeChange('model', r(0), r(1))).toEqual(['Saved the model with no change in effect.']);
+    expect(describeChange('alert', { measure: 'm' }, { measure: 'm', severity: 'warning' })).toEqual(['Saved the alert with no change in effect.']);
+    expect(describeChange('budget', { limit: 1, metric: 'usd' }, { limit: 1 })).toEqual(['Saved the budget with no change in effect.']);
+    expect(describeChange('settings', { members: {} }, { members: {}, defaults: { cache: {} } }))
+      .toEqual(['Saved the project settings with no change in effect.']);
   });
 
   it('still says a field that left its default', () => {

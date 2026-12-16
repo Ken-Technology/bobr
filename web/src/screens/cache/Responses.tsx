@@ -10,7 +10,7 @@ import { useApi } from '../../lib/useApi';
 import { href, navigate } from '../../shell/route';
 import { SectionHeader, SubTabs } from '../../shell/SectionHeader';
 import { Card, CardHeader, EmptyState, ErrorState, Segmented } from '../../ui/kit';
-import { type CrRow, type CrWindowName, crBytes, crHours, crRow, crRows, crTotals, crWindow, notBuilt, WINDOWS, windowOf } from './data';
+import { type CrRow, type CrWindowName, crBytes, crHours, crRow, crRows, crTotals, crWindow, notBuilt, reasonWords, WINDOWS, windowOf } from './data';
 import { Drawer } from './Drawer';
 import type { CacheStats } from './types';
 
@@ -113,7 +113,7 @@ const partShare = (r: CrRow) => (r.partials > 0 && r.calls > 0 ? percent(r.parti
 
 // summary is what a screen reader says for a row, since the column names are not read with its cells.
 function summary(r: CrRow): string {
-  const bypass = r.topReason ? `${count(r.bypasses)} bypasses, most for ${r.topReason}` : `${count(r.bypasses)} bypasses`;
+  const bypass = r.topReason ? `${count(r.bypasses)} bypasses, most for ${reasonWords(r.topReason)}` : `${count(r.bypasses)} bypasses`;
   return `${r.operation}: ${count(r.calls)} calls, ${count(r.hits)} hits, ${count(r.misses)} misses, ${bypass}, `
     + `${count(r.refreshes)} refreshes, ${count(r.partials)} partial${partShare(r) && ` (${partShare(r)})`}, hit rate ${rate(r.hitRate)}, saved ${money(r.savedUSD)}`;
 }
@@ -146,9 +146,9 @@ function Table({ rows, open, onOpen }: { rows: CrRow[]; open?: string; onOpen(op
               <span data-k="Calls">{count(r.calls)}</span>
               <span data-k="Hits">{count(r.hits)}</span>
               <span data-k="Misses">{count(r.misses)}</span>
-              <span data-k="Bypasses">
+              <span className="cr-by" data-k="Bypasses">
                 {count(r.bypasses)}
-                {r.topReason && <small className="cr-note"> · {r.topReason}</small>}
+                {r.topReason && <small className="cr-note cr-why" title={r.topReason}>{reasonWords(r.topReason)}</small>}
               </span>
               <span data-k="Refreshes">{count(r.refreshes)}</span>
               <span data-k="Partial">

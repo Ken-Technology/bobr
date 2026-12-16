@@ -5,6 +5,8 @@
 import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
+import { api } from '../../api/client';
+import type { ApiObject, OperationSpec } from '../../api/types';
 import { changeSetFixtures, sets } from '../../fixtures/changeSets';
 import { thinkingFixtures } from '../../fixtures/thinking';
 import type { FixtureRoute } from '../../fixtures/transport';
@@ -108,22 +110,30 @@ describe('operations: change model', () => {
     expect(afterOf('agents.plan').settings.vendors).toBeUndefined();
   });
 
-  it('says that operations following their group will keep their own model, and warns of a level they only inherit', async () => {
+  it('says that operations following their group will keep their own model, and sets none where they would take a level the model lacks', async () => {
     const { user } = renderWithApp({ routes: ROUTES, hash: '#/operations' });
     const dialog = await open(user, ['support.classify'], 'Change model', 'Change model · 1 operation');
     await pickModel(user, dialog, 'mid-1');
     await waitFor(() => expect(dialog.textContent).toContain('mid-1 has no thinking control.'));
     expect(within(dialog).queryByRole('group', { name: 'Thinking' })).toBeNull();
+    // support.classify sets no level, and group support sets none: it would take the project defaults' low.
+    expect(dialog.textContent).toContain('support.classify takes a thinking level from its group or the project, which mid-1 cannot take: '
+      + 'its level is set to None, which is what its calls get.');
+    // Its variant small runs small-2 and set no level: it ran low from the project, and keeps it.
+    expect(dialog.textContent).toContain('Variant small of support.classify runs its own model, small-2, and keeps it, and its thinking level, Low.');
     expect(dialog.textContent).toContain('support.classify takes its model from its group or the project today. After this it keeps its own, so a later change there skips it.');
     expect(within(dialog).getByRole('link', { name: 'support' }).getAttribute('href')).toBe('#/operations?group=support');
     await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
-    const heading = await within(dialog).findByRole('heading', { name: 'Thinking levels the model lacks' });
-    // support.classify sets no level, and group support sets none: its low is the project defaults'.
-    expect(heading.parentElement!.textContent).toContain('operation support.classify takes thinking low from the project defaults, but model mid-1 has no thinking control: no level is sent');
-    expect([...heading.parentElement!.querySelectorAll('.mono')].map((e) => e.textContent)).toEqual(['support.classify', 'mid-1']);
+    await within(dialog).findByRole('list', { name: 'What changes' });
+    // None asks for nothing mid-1 lacks: the review has no thinking warning.
+    expect(within(dialog).queryByRole('heading', { name: 'Thinking levels the model lacks' })).toBeNull();
     await user.click(within(dialog).getByRole('button', { name: 'Apply 1 change' }));
     expect(await banner(/Changed the model of 1 operation to mid-1\./)).toBeTruthy();
     await waitFor(() => expect(within(screen.getByRole('link', { name: 'support.classify' }).closest('tr')!).getByText('mid-1')).toBeTruthy());
+    // One change is no set: read the operation back.
+    const after = (await api.get<ApiObject>('/admin/v1/objects/operation/support.classify')).spec as unknown as OperationSpec;
+    expect(after.settings).toMatchObject({ model: 'mid-1', thinking: 'none' });
+    expect(after.variants?.find((x) => x.name === 'small')?.settings).toEqual({ model: 'small-2', max_tokens: 64, thinking: 'low' });
   });
 
   it('offers only the models every ticked operation can run', async () => {

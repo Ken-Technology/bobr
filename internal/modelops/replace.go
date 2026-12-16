@@ -67,7 +67,7 @@ type ReplaceRef struct {
 	Ticked         bool               `json:"ticked"`                    // whether this replace changes it
 	Thinking       core.ThinkingLevel `json:"thinking,omitempty"`        // the level the block runs now
 	NewThinking    core.ThinkingLevel `json:"new_thinking,omitempty"`    // the level it runs on To
-	ThinkingNote   string             `json:"thinking_note,omitempty"`   // why the level changes
+	ThinkingNote   string             `json:"thinking_note,omitempty"`   // why the level changes, or why it is set to none or left out
 	DroppedVendors []string           `json:"dropped_vendors,omitempty"` // vendors of its order To is not routed to
 	Problem        string             `json:"problem,omitempty"`         // why it cannot take To; ticked, it refuses the replace
 	Follows        []string           `json:"follows,omitempty"`         // "operation/<name>": operations that take their model from here
@@ -158,6 +158,9 @@ func PlanReplace(objs refs.Objects, snap *core.Snapshot, req ReplaceRequest) (*R
 		if err := pl.plan(&p.Refs[i], req.Thinking[p.Refs[i].ID]); err != nil {
 			return nil, err
 		}
+	}
+	if err := pl.keepVariantLevels(); err != nil {
+		return nil, err
 	}
 	pl.inheritedLevels()
 	pl.followers()
@@ -363,7 +366,8 @@ func (pl *planner) vendors(r *ReplaceRef, k objKey, base string) error {
 
 // thinking proposes the level the block at base runs on To: the one asked for, else the level it runs now as To's
 // levels map it, the rule a call uses. The block holds it as its own level when what it would otherwise run
-// differs, so it is always a level To declares. When To has no level to send, the block's own level is removed.
+// differs, so it is always a level To declares. When To has no level to send, an operation's block that would still
+// take a level other than none from above gets none, what its calls get; any other block's own level is removed.
 func (pl *planner) thinking(r *ReplaceRef, k objKey, base string, asked core.ThinkingLevel) error {
 	own := level(at(pl.objs[k.kind][k.name], base+"/thinking"))
 	now := own
@@ -379,7 +383,15 @@ func (pl *planner) thinking(r *ReplaceRef, k objKey, base string, asked core.Thi
 		// To's levels are its route entries' (thinking.LevelsOf), as the store's refusal counts them.
 		switch r.NewThinking = core.MapThinking(core.Capabilities{ThinkingLevels: thinking.LevelsOf(pl.model)}, now); r.NewThinking {
 		case "":
-			r.ThinkingNote = fmt.Sprintf("%s takes no thinking level: thinking is left out here", pl.p.to)
+			// An operation's block that would still take a level from above (as the plan leaves the blocks above) is set
+			// to none, what its calls get, so nothing is left asking for a level To lacks. A group and the project defaults
+			// reach other models, and an override and a judge inherit nothing here: those lose their level.
+			if up := level(pl.inherit(k, base, "thinking", true)); k.kind == core.KindOperation && up != "" && up != core.ThinkingNone {
+				r.NewThinking = core.ThinkingNone
+				r.ThinkingNote = fmt.Sprintf("%s takes no thinking level: thinking is set to none here, where it would take %s from above", pl.p.to, up)
+			} else {
+				r.ThinkingNote = fmt.Sprintf("%s takes no thinking level: thinking is left out here", pl.p.to)
+			}
 		case now:
 		default:
 			r.ThinkingNote = fmt.Sprintf("%s is not a level of %s: it will use %s", now, pl.p.to, r.NewThinking)
@@ -402,6 +414,35 @@ func (pl *planner) thinking(r *ReplaceRef, k objKey, base string, asked core.Thi
 		return nil
 	}
 	return pl.put(k, base+"/thinking", string(r.NewThinking))
+}
+
+// keepVariantLevels gives each variant of an operation the plan changes that runs a model of its own other than To and
+// sets no thinking level the level it took from above before the plan, when the plan changes it: the variant keeps its
+// model, and the level it ran with it. A variant on To is left out, as inheritedLevels leaves it out: its level is the
+// one To maps the level above to.
+func (pl *planner) keepVariantLevels() error {
+	for _, name := range slices.Sorted(maps.Keys(pl.objs[core.KindOperation])) {
+		k := objKey{core.KindOperation, name}
+		if _, changed := pl.p.specs[k]; !changed {
+			continue
+		}
+		variants, _ := at(pl.spec(k), "/variants").([]any)
+		for i := range variants {
+			base := fmt.Sprintf("/variants/%d/settings", i)
+			model, _ := at(pl.spec(k), base+"/model").(string)
+			if model == "" || model == pl.p.to || present(at(pl.spec(k), base+"/thinking")) {
+				continue
+			}
+			was, now := level(pl.inherit(k, base, "thinking", false)), level(pl.inherit(k, base, "thinking", true))
+			if was == "" || was == now {
+				continue
+			}
+			if err := pl.put(k, base+"/thinking", string(was)); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // block is one settings block: the object that holds it and its pointer there.

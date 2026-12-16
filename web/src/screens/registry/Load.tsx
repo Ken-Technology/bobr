@@ -39,9 +39,9 @@ export function useCapacity(filter: { model?: string; vendor?: string }): { data
   return { data, error: r.error, reload };
 }
 
-// tierName is a route tier's place in words: tier 0 is "First choice", tier 1 "Fallback 1".
+// tierName is a route tier's place in words, as the route view and Used by count it: "Tier 0, first choice", "Tier 1, fallback".
 export function tierName(i: number): string {
-  return i === 0 ? 'First choice' : `Fallback ${i}`;
+  return i === 0 ? 'Tier 0, first choice' : `Tier ${i}, fallback`;
 }
 
 // loadText is the calls in flight against the learned limit: "9 of 24 learned".
@@ -120,10 +120,15 @@ export function last429Text(m: Pick<CapacityMember, 'last_rate_limit_at' | 'rate
 }
 
 // LOAD_NOTE says what the columns of the model page's Load now table and the vendor page's Limits and load
-// table are.
+// table are, and what the words a Load now or Hold cell can show mean: a circuit (lib/breaker.ts), a billing hold
+// (VendorHold) and an entry with no reading.
 export const LOAD_NOTE =
   "Route limits are set on each model's route. Load now is the calls in flight against how many at once bobr has learned " +
-  'the vendor takes. Limit a minute is the requests and tokens a minute bobr holds the vendor to, and where that number came from.';
+  'the vendor takes. Limit a minute is the requests and tokens a minute bobr holds the vendor to, and where that number came from. ' +
+  "Stopped means bobr sends the vendor none of this model's calls, or none of any model's, until the time shown, after it " +
+  'kept failing or asked bobr to wait; Trying again means the next call tests it. Held means the key bobr uses for the vendor ' +
+  'ran out of money, so bobr skips it and calls go to the next vendor until the time shown. Not measured means bobr has no ' +
+  'live reading for the vendor yet, such as before its first call.';
 
 interface Row { tier: number; v: RouteVendor; m?: CapacityMember; hold?: VendorHold; c?: OpenCircuit }
 
