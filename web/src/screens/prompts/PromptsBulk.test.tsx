@@ -36,7 +36,12 @@ describe('prompts bulk', () => {
     await user.selectOptions(within(drawer).getByLabelText('Label'), 'staging');
     expect(within(drawer).getByRole('button', { name: "Point it at each prompt's newest version" }).getAttribute('aria-pressed')).toBe('true');
     await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
-    await within(drawer).findByRole('list', { name: 'What changes' });
+    const review = await within(drawer).findByRole('list', { name: 'What changes' });
+    expect([...review.querySelectorAll(':scope > li')].map((li) => li.textContent)).toEqual([
+      'support/reply-systemPointed staging at v3 (was v2).',
+      'support/tonePointed staging at v1.',
+    ]);
+    expect(within(review).getAllByText('staging').every((s) => s.className === 'mono')).toBe(true);
     expect(JSON.parse(seen[0].body!)).toEqual({
       title: 'Point staging at the newest version of 2 prompts',
       writes: [
@@ -59,7 +64,11 @@ describe('prompts bulk', () => {
     await user.selectOptions(within(drawer).getByLabelText('Label'), 'staging');
     await user.click(within(drawer).getByRole('button', { name: 'Remove it' }));
     await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
-    await within(drawer).findByRole('list', { name: 'What changes' });
+    const review = await within(drawer).findByRole('list', { name: 'What changes' });
+    expect([...review.querySelectorAll(':scope > li')].map((li) => li.textContent)).toEqual([
+      'onboarding/welcomeRemoved staging (was v3).',
+      'support/reply-systemRemoved staging (was v2).',
+    ]);
     expect(JSON.parse(seen[0].body!).writes).toEqual([
       { kind: 'prompt_labels', name: 'onboarding/welcome', patch: { labels: { staging: null } } },
       { kind: 'prompt_labels', name: 'support/reply-system', patch: { labels: { staging: null } } },
@@ -161,6 +170,11 @@ describe('prompts bulk', () => {
     await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
     const apply = await within(drawer).findByRole('button', { name: 'Delete 2 prompts' });
     expect(apply.className).toContain('danger');
+    expect([...within(drawer).getByRole('list', { name: 'What changes' }).querySelectorAll(':scope > li')].map((li) => li.textContent)).toEqual([
+      'notes/oldpromptDeleted the prompt.',
+      'onboarding/welcomepromptDeleted the prompt.',
+      'onboarding/welcomeprompt labelsRemoved staging (was v3).',
+    ]);
     expect(JSON.parse(seen[0].body!).writes).toEqual([
       { kind: 'prompt', name: 'notes/old', delete: true, expected_version: 1 },
       { kind: 'prompt', name: 'onboarding/welcome', delete: true, expected_version: 3 },

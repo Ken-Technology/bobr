@@ -7,8 +7,9 @@
 // rest (an include that still uses a prompt or a label, a protected label's checks) is the server's
 // refusal, which the drawer shows.
 import { type ReactElement, useState } from 'react';
-import type { ChangeSetWriteItem } from '../../api/types';
+import type { Change, ChangeSetWriteItem } from '../../api/types';
 import { howMany, sendWrites } from '../../lib/changeSets';
+import { code } from '../../lib/describeChange';
 import type { ActionProps, ListAction } from '../../ui/BulkBar';
 import { BulkDrawer } from '../../ui/BulkDrawer';
 import { Select } from '../../ui/form';
@@ -30,6 +31,20 @@ export function labelWrites(picked: PromptSummary[], label: string, move: Move):
   }) as ChangeSetWriteItem[];
 }
 
+// describeLabels words a change of a prompt's labels in the review label by label, as the pills read them:
+// "Pointed `staging` at v3 (was v2).", "Pointed `staging` at v1.", "Removed `staging` (was v2).".
+export function describeLabels(c: Change): string[] | undefined {
+  if (c.kind !== 'prompt_labels') return undefined;
+  const of = (spec: unknown) => (spec as { labels?: Record<string, number> } | null | undefined)?.labels ?? {};
+  const before = of(c.before);
+  const after = of(c.after);
+  return [...new Set([...Object.keys(before), ...Object.keys(after)])].sort().flatMap((l) => {
+    if (before[l] === after[l]) return [];
+    if (after[l] === undefined) return [`Removed ${code(l)} (was v${before[l]}).`];
+    return [before[l] === undefined ? `Pointed ${code(l)} at v${after[l]}.` : `Pointed ${code(l)} at v${after[l]} (was v${before[l]}).`];
+  });
+}
+
 // usesLabel says whether a binding follows label: it names it, or names neither a label nor a version and
 // so follows production.
 const usesLabel = (b: PromptBinding, label: string) => b.label === label || (!b.label && !b.version && label === 'production');
@@ -49,7 +64,7 @@ function LabelDrawer({ picked, onClose, onApplied, known }: ActionProps<PromptSu
   const n = howMany(picked.length, 'prompt');
   const title = move === 'point' ? `Point ${label} at the newest version of ${n}` : `Remove label ${label} from ${n}`;
   return (
-    <BulkDrawer title="Move a label" noun={n} problem={problem} send={sendWrites(writes, title)} onClose={onClose}
+    <BulkDrawer title="Move a label" noun={n} problem={problem} send={sendWrites(writes, title)} describe={describeLabels} onClose={onClose}
       onApplied={(res) => {
         const k = howMany(res.changes.length, 'prompt');
         onApplied(res, move === 'point' ? `Pointed ${label} at the newest version of ${k}.` : `Removed label ${label} from ${k}.`);
@@ -78,7 +93,7 @@ function DeleteDrawer({ picked, onClose, onApplied }: ActionProps<PromptSummary>
   ]) as ChangeSetWriteItem[];
   // The review counts a prompt and its labels apart, so the button names the prompts ticked instead.
   return (
-    <BulkDrawer title="Delete" noun={n} danger problem={problem} send={sendWrites(writes, `Delete ${n}`)} onClose={onClose}
+    <BulkDrawer title="Delete" noun={n} danger problem={problem} send={sendWrites(writes, `Delete ${n}`)} describe={describeLabels} onClose={onClose}
       applyLabel={() => `Delete ${n}`}
       onApplied={(res) => onApplied(res, `Deleted ${howMany(res.changes.filter((c) => c.kind === 'prompt').length, 'prompt')}.`)}>
       <p className="pr-plain">Each prompt goes with its labels. Its versions stay in its history.</p>
