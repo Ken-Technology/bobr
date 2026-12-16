@@ -529,6 +529,59 @@ func TestRenameBackOverStaleRows(t *testing.T) {
 	}
 }
 
+// TestRenameBackOverStaleCachePlan: a planner that has not read an operation's rename yet can still activate a plan
+// under the old name. Renaming the operation back to it, as an undo does, keeps the operation's own active plan of
+// each variant and ends the stale one as replaced, instead of failing on cache_plans_one_active. A stale plan of a
+// variant the operation has no active plan for collides with nothing and stays.
+func TestRenameBackOverStaleCachePlan(t *testing.T) {
+	ctx := context.Background()
+	st := renameStore(t)
+	const opSpec = `{"group":"support","type":"chat"}`
+	if _, _, err := st.Put(ctx, objPut(core.KindOperation, "support.reply", opSpec)); err != nil {
+		t.Fatal(err)
+	}
+	plan := func(variant, reason string) {
+		t.Helper()
+		if _, err := st.Pool().Exec(ctx, `INSERT INTO cache_plans (project, operation, variant, plan, expected_read_share, saving_usd_day, reason, active, created_at)
+			VALUES ('demo', 'support.reply', $1, '{}', 0.5, 1, $2, true, now())`, variant, reason); err != nil {
+			t.Fatalf("plan %s %s: %v", variant, reason, err)
+		}
+	}
+	plan("default", "own")
+	plan("short", "own")
+	if _, _, err := st.PutMany(ctx, []core.PutObject{renamePut(core.KindOperation, "support.reply", "support.answer", opSpec)}); err != nil {
+		t.Fatal(err)
+	}
+	// A planner still on the old snapshot activates plans under the old name: one for a variant the operation has an
+	// active plan for, one for a variant it has none for.
+	plan("default", "stale")
+	plan("long", "stale")
+	if _, _, err := st.PutMany(ctx, []core.PutObject{renamePut(core.KindOperation, "support.answer", "support.reply", opSpec)}); err != nil {
+		t.Fatalf("rename back: %v", err)
+	}
+	count := func(q string) int {
+		t.Helper()
+		var n int
+		if err := st.Pool().QueryRow(ctx, q).Scan(&n); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+		return n
+	}
+	const plans = `SELECT count(*) FROM cache_plans WHERE project = 'demo' AND `
+	for q, want := range map[string]int{
+		plans + `operation = 'support.reply' AND variant = 'default' AND active AND reason = 'own'`:                                                            1,
+		plans + `operation = 'support.reply' AND variant = 'default' AND NOT active AND reason = 'stale' AND end_reason = 'replaced' AND ended_at IS NOT NULL`: 1,
+		plans + `operation = 'support.reply' AND variant = 'short' AND active AND reason = 'own'`:                                                              1,
+		plans + `operation = 'support.reply' AND variant = 'long' AND active AND reason = 'stale'`:                                                             1,
+		plans + `operation = 'support.answer'`: 0,
+		plans + `true`:                         4,
+	} {
+		if got := count(q); got != want {
+			t.Errorf("%s = %d, want %d", q, got, want)
+		}
+	}
+}
+
 // TestRenameLeavesOtherProjects: a vendor rename moves only its own project's rows. Another project's vendor of the
 // same name keeps its state, and that project's live tenant keys do not hold the rename back.
 func TestRenameLeavesOtherProjects(t *testing.T) {
