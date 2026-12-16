@@ -8,6 +8,7 @@ import type { components } from '../../api/schema';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { renderWithApp } from '../../test/render';
 import { fixtures as registryFixtures } from '../registry/fixtures';
+import { fixtures } from './fixtures';
 import { listFixtures } from './fixtures.list';
 
 type S = components['schemas'];
@@ -157,13 +158,32 @@ describe('experiment list', () => {
     expect(listCalls(calls).filter((c) => c.query.has('state'))).toEqual([]);
   });
 
-  it('shows the empty state, with no JSON to type', async () => {
+  it('shows the empty state, with New experiment for the change role and no CLI line', async () => {
     renderWithApp({ routes: [answer({ experiments: [] })], hash: '#/experiments' });
-    expect(await screen.findByText('No experiments yet')).toBeTruthy();
-    expect(screen.getByText('bobr set experiment')).toBeTruthy();
-    expect(screen.getByText('bobr apply')).toBeTruthy();
-    expect(screen.getByText('bobr ab start <name>')).toBeTruthy();
-    expect(screen.queryByText(/json/i)).toBeNull();
+    expect(await screen.findByText('An experiment compares the variants of one operation on live calls. Create one with New experiment.')).toBeTruthy();
+    expect(screen.getByText('No experiments yet')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'New experiment' })).toBeTruthy();
+    expect(screen.queryByText(/bobr |json/i)).toBeNull();
+  });
+
+  it('tells a reader who may create an experiment', async () => {
+    renderWithApp({
+      routes: [
+        answer({ experiments: [] }),
+        { method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role: 'read' } }) },
+      ],
+      hash: '#/experiments',
+    });
+    expect(await screen.findByText('An experiment compares the variants of one operation on live calls. Someone with the change role creates one here.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'New experiment' })).toBeNull();
+  });
+
+  it('starts a new experiment on the operation the list is filtered by', async () => {
+    const { user } = renderWithApp({ routes: [...fixtures, ...registryFixtures], hash: '#/experiments?operation=support.reply' });
+    await user.click(await screen.findByRole('button', { name: 'New experiment' }));
+    const drawer = await screen.findByRole('dialog', { name: 'New experiment' });
+    expect((within(drawer).getByRole('combobox', { name: 'Operation' }) as HTMLInputElement).value).toBe('support.reply');
+    expect(await within(drawer).findByRole('radiogroup', { name: 'Control' })).toBeTruthy();
   });
 
   it('shows a failed request with a retry', async () => {

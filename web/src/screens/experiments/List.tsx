@@ -3,16 +3,20 @@
 
 // The experiment list: every experiment of the project, newest started first and drafts last, with
 // its current phase and the summary of its newest stored report. Filters by state and operation sit
-// in the hash query and go to the API as the same queries.
+// in the hash query and go to the API as the same queries. New experiment, for the change role, opens
+// the experiment form (ExperimentForm.tsx) over the list, on the operation the list is filtered by; a
+// created draft opens its page.
 import { Fragment, useEffect, useState } from 'react';
 import type { components } from '../../api/schema';
 import { delta, sig4 } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
+import { can, useSession } from '../../session/session';
 import { href, navigate } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
 import { FilterBar } from '../../ui/FilterBar';
 import { type Facet, filterHref, type Filters, filtersFrom } from '../../ui/filter';
-import { Card, EmptyState, ErrorState, Pill } from '../../ui/kit';
+import { Button, Card, EmptyState, ErrorState, Pill } from '../../ui/kit';
+import { ExperimentForm } from './ExperimentForm';
 import './list.css';
 
 type S = components['schemas'];
@@ -181,6 +185,9 @@ export function List({ query }: { query: URLSearchParams }) {
   ];
   const rows = [...(list.data?.experiments ?? [])].sort(newestFirst);
   const now = Date.now();
+  // New experiment is for the change role and up; the form opens over the list, and a created draft opens its page.
+  const creator = can(useSession(), 'change');
+  const [creating, setCreating] = useState(false);
 
   // Free text is an operation's name, as on the calls screen.
   const onFilter = (typed: Filters, free: string) => {
@@ -199,9 +206,9 @@ export function List({ query }: { query: URLSearchParams }) {
   } else if (!rows.length && !filtered) {
     body = (
       <EmptyState title="No experiments yet">
-        Experiments are written with <code className="mono">bobr set experiment</code> or a registry file
-        through <code className="mono">bobr apply</code>, then started with <code className="mono">bobr ab start &lt;name&gt;</code>.
-        The A/B tests page of the docs walks through one.
+        {creator
+          ? 'An experiment compares the variants of one operation on live calls. Create one with New experiment.'
+          : 'An experiment compares the variants of one operation on live calls. Someone with the change role creates one here.'}
       </EmptyState>
     );
   } else if (!rows.length) {
@@ -220,13 +227,21 @@ export function List({ query }: { query: URLSearchParams }) {
   const empty = list.data && !rows.length && !filtered;
   return (
     <div className="exl">
-      <SectionHeader tab="experiments" />
+      <SectionHeader tab="experiments"
+        actions={creator ? <Button variant="primary" icon="plus" onClick={() => setCreating(true)}>New experiment</Button> : undefined} />
       <div className="scroll">
         <div className="content exl-stack">
           {!empty && <FilterBar facets={facets} value={filters} placeholder="Filter experiments" onChange={onFilter} />}
           {body}
         </div>
       </div>
+      {creating && (
+        <ExperimentForm operation={filters.operation} onClose={() => setCreating(false)}
+          onSaved={(o) => {
+            setCreating(false);
+            navigate(href('experiments', o.name));
+          }} />
+      )}
     </div>
   );
 }

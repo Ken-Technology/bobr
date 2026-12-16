@@ -3,8 +3,9 @@
 
 // One experiment: its header, its result in one sentence and what each variant ran (Result.tsx), a phase picker,
 // and two tabs. Results reads the report of one phase (the split check, the metrics with their intervals, the
-// guardrails and the newest replay); History is task 15's. A person with the change role can ramp, stop or
-// conclude it, each time with a reason.
+// guardrails and the newest replay); History is task 15's. A person with the change role can edit a draft or a
+// running experiment in the experiment form (ExperimentForm.tsx), and ramp, stop or conclude it, each time with a
+// reason.
 import './page.css';
 import { type HTMLAttributes, useState } from 'react';
 import { api, ApiError } from '../../api/client';
@@ -16,6 +17,7 @@ import { href, navigate, useRoute } from '../../shell/route';
 import { Button, Card, CardHeader, EmptyState, ErrorState, Field, PageHeader, Panel, Pill, Segmented, Tabs } from '../../ui/kit';
 import { NoteField } from '../../ui/NoteField';
 import { headerProblem } from '../registry/registry';
+import { EditExperiment } from './ExperimentForm';
 import { History } from './History';
 import { places } from './places';
 import { change, value } from './units';
@@ -72,6 +74,8 @@ const diffNum = (v: number | null | undefined) => (fin(v) ? diffFmt.format(v) : 
 const VERB = { ramp: 'Ramp', stop: 'Stop', conclude: 'Conclude' } as const;
 type Action = keyof typeof VERB;
 const ALLOWED: Record<string, Action[]> = { running: ['ramp', 'stop', 'conclude'], stopped: ['conclude'] };
+// EDITABLE are the states the experiment form edits; while it runs, operation, control and split are read only there.
+const EDITABLE = new Set(['draft', 'running']);
 
 // The page itself, keyed by name so another experiment starts with its forms closed.
 export function Page({ name, query }: { name: string; query: URLSearchParams }) {
@@ -90,16 +94,20 @@ function ExperimentPage({ name, query }: { name: string; query: URLSearchParams 
   // A draft has no report: it waits for the experiment before asking.
   const report = useApi<Report>(d && !draft ? `${path}/report` : null, asked ? { phase: asked } : undefined);
   const [action, setAction] = useState<Action | null>(null);
+  const [editing, setEditing] = useState(false);
   const reload = () => {
     exp.reload();
     report.reload();
   };
 
-  // The actions the state allows, for the change role and up. None leaves the header without a box.
-  const offered = d && can(session, 'change') ? (ALLOWED[state] ?? []) : [];
-  const actions = offered.length
-    ? offered.map((a) => <Button key={a} size="sm" onClick={() => setAction(a)}>{VERB[a]}</Button>)
-    : null;
+  // Edit, then the moves the state allows, for the change role and up. None leaves the header without a box.
+  const changer = d !== undefined && can(session, 'change');
+  const offered = changer ? (ALLOWED[state] ?? []) : [];
+  const buttons = [
+    ...(changer && EDITABLE.has(state) ? [<Button key="edit" size="sm" onClick={() => setEditing(true)}>Edit</Button>] : []),
+    ...offered.map((a) => <Button key={a} size="sm" onClick={() => setAction(a)}>{VERB[a]}</Button>),
+  ];
+  const actions = buttons.length ? buttons : null;
   const header = (
     <PageHeader
       icon="flask"
@@ -170,6 +178,13 @@ function ExperimentPage({ name, query }: { name: string; query: URLSearchParams 
             reload();
           }}
         />
+      )}
+      {editing && (
+        <EditExperiment name={name} onClose={() => setEditing(false)}
+          onSaved={() => {
+            setEditing(false);
+            reload();
+          }} />
       )}
     </div>
   );
