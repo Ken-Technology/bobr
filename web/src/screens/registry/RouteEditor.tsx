@@ -492,8 +492,9 @@ function RouteForm({ name, draft, set, ctx }: { name: string; draft: ModelSpec; 
   return (
     <div className="rf">
       <p className="rf-lede">
-        Every operation that runs <span className="mono">{name}</span> calls this route. Saving writes the whole model: its price and
-        capabilities stay as they are.
+        Every operation that runs <span className="mono">{name}</span> calls this route. An operation with its own vendor order calls
+        only those vendors, one tier each in that order, with no pool. Saving writes the whole model: its price and capabilities stay
+        as they are.
       </p>
       <Section title="Tiers" data-field="route"
         hint="Tiers are tried in order: when every vendor of a tier fails, the next tier takes the call. Inside a tier, vendors share the calls by weight.">

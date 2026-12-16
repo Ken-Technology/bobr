@@ -611,6 +611,10 @@ describe('route editor drawer', () => {
     const { user } = renderWithApp({ routes: appRoutes(writes, seed(BARE)), hash: '#/operations/agents.plan/route' });
     const drawer = await openRoute(user, 'Edit the route on the model');
     expect(within(drawer).getByText(/Every operation that runs/)).toBeTruthy();
+    // An operation's vendor order makes its Route tab draw those vendors one per tier: the drawer says why the
+    // model's route it opens can read otherwise.
+    expect(within(drawer).getByText(/An operation with its own vendor order calls only those vendors, one tier each in that order, with no pool\./))
+      .toBeTruthy();
     await user.type(spin(entry(0, 2, drawer), 'Weight'), '2');
     await review(user, drawer);
     expect(bodyOf(puts(writes)[0]).spec).toEqual(heavier(BARE));
