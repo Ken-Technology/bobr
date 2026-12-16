@@ -92,7 +92,7 @@ describe('operations: selecting rows', () => {
     await user.click(box('support.reply'));
     await user.click(within(bar()!).getByRole('button', { name: 'Delete' }));
     const dialog = screen.getByRole('dialog', { name: 'Delete · 1 operation' });
-    expect(dialog.textContent).toContain('Deletes support.reply with their settings and variants.');
+    expect(dialog.textContent).toContain('Deletes support.reply with its settings and variants. Its history stays.');
     await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
     expect((await within(dialog).findByRole('alert')).textContent).toContain(
       'operation support.reply is still used by override tenant-7.support.reply, override tenant-ap.support.reply',

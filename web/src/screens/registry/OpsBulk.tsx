@@ -55,12 +55,13 @@ export function MoveDrawer({ picked, onClose, onApplied, r }: ActionProps<OpView
 // what uses it; the kit shows that refusal as it is.
 export function DeleteDrawer({ picked, onClose, onApplied }: ActionProps<OpView>): ReactElement {
   const noun = howMany(picked.length, 'operation');
+  const kept = picked.length === 1 ? 'its settings and variants. Its history stays.' : 'their settings and variants. Their history stays.';
   return (
     <BulkDrawer title="Delete" noun={noun} danger onClose={onClose}
       send={sendWrites(picked.map((v) => deleteWrite(v.object)), `Delete ${noun}`)}
       applyLabel={(n) => `Delete ${howMany(n, 'operation')}`}
       onApplied={(res) => onApplied(res, `Deleted ${howMany(res.changes.length, 'operation')}.`)}>
-      <p className="rg-say"><ChangeLine text={`Deletes ${namesText(picked.map((v) => v.name))} with their settings and variants. Their history stays.`} /></p>
+      <p className="rg-say"><ChangeLine text={`Deletes ${namesText(picked.map((v) => v.name))} with ${kept}`} /></p>
       <p className="rg-say muted">bobr refuses to delete an operation an override or an experiment still uses, and names what uses it.</p>
     </BulkDrawer>
   );
