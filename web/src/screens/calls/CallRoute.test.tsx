@@ -40,6 +40,46 @@ describe('CallRoute', () => {
     expect(rows[2].querySelector('.st')?.textContent).toBe('Answered');
   });
 
+  it('draws the vendors a call went to, in its order, when a vendor order sent it off the model\'s route', async () => {
+    setTransport(fixtureTransport([{ method: 'GET', path: '/admin/v1/objects/model/large-1', reply: () => ({ body: LARGE }) }]));
+    render(
+      <CallRoute
+        attempts={[
+          row({ vendor: 'fake-c', vendor_model: 'c-large', tier: 0, status: 'error', error_kind: 'empty_output' }),
+          row({ vendor: 'fake-a', vendor_model: 'a-large', tier: 1, status: 'ok' }),
+        ]}
+      />,
+    );
+    await screen.findByRole('heading', { name: 'Route' });
+    expect(document.querySelector('.cr-now')?.textContent).toBe(
+      'This call went to fake-c, then fake-a. That is not the route of large-1 as it is now: a vendor order sent it there, '
+      + 'or the route has changed since. Those vendors are drawn as large-1 has them now.',
+    );
+    const tiers = [...document.querySelectorAll('.tier')];
+    expect(tiers.map((t) => [...t.querySelectorAll('.vrow .n')].map((n) => n.textContent))).toEqual([['fake-c'], ['fake-a']]);
+    expect(tiers[0].querySelector('.st')?.textContent).toBe('Failed: Empty answer');
+    expect(tiers[1].querySelector('.st')?.textContent).toBe('Answered');
+    expect(document.querySelector('.rv-untried')).toBeNull();
+  });
+
+  it("draws the model's route when a call tried two vendors of one tier, and names a vendor the route has lost", async () => {
+    setTransport(fixtureTransport([{ method: 'GET', path: '/admin/v1/objects/model/large-1', reply: () => ({ body: LARGE }) }]));
+    render(
+      <CallRoute
+        attempts={[
+          row({ vendor: 'fake-a', vendor_model: 'a-large', tier: 0, status: 'error', error_kind: 'timeout' }),
+          row({ vendor: 'fake-b', vendor_model: 'b-large', tier: 0, status: 'error', error_kind: 'timeout' }),
+          row({ vendor: 'fake-d', vendor_model: 'd-large', tier: 1, status: 'ok' }),
+        ]}
+      />,
+    );
+    await screen.findByRole('heading', { name: 'Route' });
+    expect(document.querySelector('.cr-now')?.textContent).toBe('The route of large-1 as it is now: it may have changed since this call ran.');
+    const tiers = [...document.querySelectorAll('.tier')];
+    expect(tiers.map((t) => [...t.querySelectorAll('.vrow .n')].map((n) => n.textContent))).toEqual([['fake-a', 'fake-b'], ['fake-c']]);
+    expect(document.querySelector('.rv-gone')?.textContent).toBe('This call also tried fake-d, which is not in this route now.');
+  });
+
   it('marks a vendor bobr refused to send to as refused, as the attempts below say, not as failed', async () => {
     setTransport(fixtureTransport([{ method: 'GET', path: '/admin/v1/objects/model/large-1', reply: () => ({ body: LARGE }) }]));
     render(

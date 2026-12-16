@@ -8,7 +8,7 @@ test: none
 
 ```sh
 export LANGFUSE_SECRET_KEY=sk-lf-...
-bobr prompt import langfuse --url https://langfuse.example.com --public-key pk-lf-... --reason "move prompts to bobr"
+bobr prompt import langfuse --url https://langfuse.example.com --public-key pk-lf-... --note "move prompts to bobr"
 ```
 
 ```text
@@ -23,7 +23,7 @@ renamed Onboarding/Welcome to onboarding/welcome
 | `--url` | The address of Langfuse, `http://` or `https://`. Required. |
 | `--public-key` | The Langfuse project's public key. Required. |
 | `--rename old=new` | The bobr name of one Langfuse prompt. Give it once per prompt. |
-| `--reason` | Why the import is made. It is added to the note of every change. This command has no `--note`. |
+| `--note` | Why the import is made. It is added to the note of every change. `--reason` is its older name. |
 | `--on-behalf-of` | The issue or person the import is made for. |
 | `--dry-run` | Read Langfuse and print what would be written, without writing anything. |
 | `--json` | Print the summary as JSON. |
@@ -67,7 +67,7 @@ bobr numbers a prompt's versions from 1, whatever Langfuse's numbers were. A Lan
 
 ## Running it again
 
-Every version's note starts with a marker: `langfuse import <Langfuse name> v<N>`, then the commit message and your `--reason`, like `langfuse import Onboarding/Welcome v1: first draft (move prompts to bobr)`. A second run reads the notes of each prompt's changes, finds every version it wrote, and writes nothing again:
+Every version's note starts with a marker: `langfuse import <Langfuse name> v<N>`, then the commit message and your `--note`, like `langfuse import Onboarding/Welcome v1: first draft (move prompts to bobr)`. A second run reads the notes of each prompt's changes, finds every version it wrote, and writes nothing again:
 
 ```text
 3 prompts read, 0 versions imported, 0 labels moved, 0 origins stamped
@@ -102,7 +102,7 @@ go run ./internal/fakelangfuse/cmd/fakelangfuse --addr 127.0.0.1:3100
 In another terminal:
 
 ```sh
-LANGFUSE_SECRET_KEY=sk-test bobr prompt import langfuse --url http://127.0.0.1:3100 --public-key pk-test --reason "import"
+LANGFUSE_SECRET_KEY=sk-test bobr prompt import langfuse --url http://127.0.0.1:3100 --public-key pk-test --note "import"
 bobr prompt show onboarding/welcome --label production
 ```
 
