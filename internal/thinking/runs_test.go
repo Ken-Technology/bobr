@@ -190,7 +190,7 @@ func TestSentAtStepsDown(t *testing.T) {
 	c := core.Capabilities{ThinkingLevels: []core.ThinkingLevel{low, high}, ThinkingBudgets: map[core.ThinkingLevel]int{low: 500, high: 2000}}
 	m := core.ModelSpec{Capabilities: c, Route: []core.Tier{{Vendors: []core.RouteVendor{{Vendor: "fake-a", VendorModel: "a", MaxTokens: 1000}}}}}
 	got := thinking.SentAt(m, high, 0)
-	if len(got) != 1 || got[0].Level != low || got[0].Tier != 1 || got[0].Lane != core.LaneSync {
+	if len(got) != 1 || got[0].Level != low || got[0].Tier != 0 || got[0].Lane != core.LaneSync {
 		t.Fatalf("%+v", got)
 	}
 }
@@ -353,7 +353,7 @@ func TestMismatchSentWords(t *testing.T) {
 	if m := got["operation support.both"]; m.Family != "" || m.Resolved != "budget-1" {
 		t.Errorf("a model of the name wins over a family of it: %+v", m)
 	}
-	if m := got["operation support.many"]; len(m.Sent) != 4 || m.Sent[2].Tier != 2 || m.Sent[2].VendorModel != "m2" || m.Sent[2].Level != "" {
+	if m := got["operation support.many"]; len(m.Sent) != 4 || m.Sent[2].Tier != 1 || m.Sent[2].VendorModel != "m2" || m.Sent[2].Level != "" {
 		t.Errorf("support.many sent: %+v", m.Sent)
 	}
 }

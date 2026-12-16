@@ -605,7 +605,7 @@ describe('call panel', () => {
     const T = '0193a1b2-0000-7000-8000-0000000000d1';
     const T1 = row({ id: T, call_id: T, operation: 'agents.plan', thinking_asked: 'max', thinking_sent: 'high', started_at: '2026-11-23T11:20:00Z' });
     const levels = { models: [{ name: 'large-1', model: 'large-1', levels: ['low', 'medium', 'high'], vendors: [
-      { vendor: 'fake-a', vendor_model: 'a-large', tier: 1, lane: 'sync', sends: [{ level: 'max', sent: 'high', word: 'High', wire: 'reasoning_effort: high' }] },
+      { vendor: 'fake-a', vendor_model: 'a-large', tier: 0, lane: 'sync', sends: [{ level: 'max', sent: 'high', word: 'High', wire: 'reasoning_effort: high' }] },
     ] }] };
     renderWithApp({
       routes: [

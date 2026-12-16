@@ -235,15 +235,15 @@ func TestFindEveryRole(t *testing.T) {
 		}},
 		{core.KindVendor, "fake-b", []string{
 			"budget/vendor-cap#/exclude/vendor/0 budget_exclude exclude vendors",
-			"model/small-1#/route/1/vendors/0/vendor route route tier 2",
+			"model/small-1#/route/1/vendors/0/vendor route route tier 1",
 			"settings/project#/defaults/vendors/0 vendor_order default vendor order",
 		}},
 		{core.KindVendor, "fake-a", []string{
 			"budget/vendor-cap#/match/vendor/0 budget_match match vendors",
-			"model/small-1#/route/0/vendors/0/vendor route route tier 1",
+			"model/small-1#/route/0/vendors/0/vendor route route tier 0",
 			"operation/support.reply#/variants/0/settings/vendors/0 vendor_order variant b vendor order",
 		}},
-		{core.KindRateLimit, "entry-cap", []string{"model/small-1#/route/1/vendors/0/rate_limit route_rate_limit rate limit at fake-b, tier 2"}},
+		{core.KindRateLimit, "entry-cap", []string{"model/small-1#/route/1/vendors/0/rate_limit route_rate_limit rate limit at fake-b, tier 1"}},
 		{core.KindGroup, "support", []string{
 			"budget/team-cap#/match/group/0 budget_match match groups",
 			"operation/support.reply#/group group group",

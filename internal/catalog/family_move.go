@@ -56,7 +56,8 @@ type manualAnswer struct {
 	WouldHold []string     `json:"would_hold"`
 }
 
-// manualPrintMove prints the move, or what a dry run would do, then each reason the catalog would have held it for.
+// manualPrintMove prints the move, or what a dry run would do, then each reason the catalog would have held it for,
+// then a warn: line for each setting it leaves asking for a thinking level the new model lacks.
 func manualPrintMove(w io.Writer, body []byte) error {
 	var ans manualAnswer
 	if err := json.Unmarshal(body, &ans); err != nil {
@@ -74,10 +75,11 @@ func manualPrintMove(w io.Writer, body []byte) error {
 			fmt.Fprintf(w, "  %s\n", reason)
 		}
 	}
-	return nil
+	return printWarnings(w, body)
 }
 
-// manualPrintRevert prints the reverted move, or what a dry run would do.
+// manualPrintRevert prints the reverted move, or what a dry run would do, then a warn: line for each setting it
+// leaves asking for a thinking level the new model lacks.
 func manualPrintRevert(w io.Writer, body []byte) error {
 	var ans manualAnswer
 	if err := json.Unmarshal(body, &ans); err != nil {
@@ -90,5 +92,8 @@ func manualPrintRevert(w io.Writer, body []byte) error {
 	} else {
 		_, err = fmt.Fprintf(w, "%s moved back from %s to %s (move %d reverted).\n", m.Family, m.ToModel, m.FromModel, m.ID)
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	return printWarnings(w, body)
 }

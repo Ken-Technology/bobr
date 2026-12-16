@@ -208,33 +208,92 @@ describe('families', () => {
     const moves = gets(calls, '/admin/v1/families/swift/moves');
     await user.click(within(panel).getByRole('button', { name: 'Revert' }));
     await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Revert the last move of swift' })).toBeNull());
-    expect(writes).toHaveLength(1);
-    expect([writes[0].method, writes[0].path, writes[0].body]).toEqual(['POST', '/admin/v1/families/swift/revert', '{"expected_move":3}']);
-    expect(writes[0].headers['X-Bobr-Reason']).toBe('swift-3 answers refunds worse');
+    // The panel sent the revert as a dry run when it opened, then the revert itself.
+    const real = () => writes.filter((w) => w.query.get('dry_run') !== 'true');
+    expect(writes[0].query.get('dry_run')).toBe('true');
+    expect(real()).toHaveLength(1);
+    expect([real()[0].method, real()[0].path, real()[0].body]).toEqual(['POST', '/admin/v1/families/swift/revert', '{"expected_move":3}']);
+    expect(real()[0].headers['X-Bobr-Reason']).toBe('swift-3 answers refunds worse');
     // The panel reads the moves once before it reverts, and the page reads them again after.
     await waitFor(() => expect(gets(calls, '/admin/v1/families/swift/moves')).toBe(moves + 2));
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Revert' })).toBeNull());
   });
 
-  it('moves by hand', async () => {
+  it('lists what a revert leaves asking for a thinking level when the panel opens', async () => {
+    const data = familyData();
+    data.moves.swift[0].from_model = 'small-1';
+    const writes: ApiRequest[] = [];
+    const { user } = renderWithApp({ routes: [signedInAs('change'), ...familyRoutes(data, writes)], hash: '#/families/swift' });
+    await user.click(await screen.findByRole('button', { name: 'Revert' }));
+    const panel = panelOf('Revert the last move of swift');
+    expect(await within(panel).findByText(
+      'operation support.reply asks for thinking medium, but family swift (now model small-1) has no thinking control: no level is sent')).toBeTruthy();
+    expect(writes.map((w) => [w.path, w.query.get('dry_run')])).toEqual([['/admin/v1/families/swift/revert', 'true']]);
+    expect(data.moves.swift[0].status).toBe('moved');
+  });
+
+  it('moves by hand, after a review', async () => {
     const writes: ApiRequest[] = [];
     const { user } = renderWithApp({ routes: [signedInAs('change'), ...familyRoutes(familyData(), writes)], hash: '#/families/swift' });
     await user.click(await screen.findByRole('button', { name: 'Move' }));
     const panel = panelOf('Move swift');
     await user.type(within(panel).getByLabelText('Note (optional)'), 'try swift-3 again');
-    await user.click(within(panel).getByRole('button', { name: 'Move' }));
+    await user.click(within(panel).getByRole('button', { name: 'Review move' }));
     expect(within(panel).getByText('Name the model to move to.')).toBeTruthy();
     expect(writes).toHaveLength(0);
 
     await user.type(within(panel).getByLabelText('To'), 'swift-3');
     await user.type(within(panel).getByLabelText('On behalf of'), 'TICKET-12');
+    await user.click(within(panel).getByRole('button', { name: 'Review move' }));
+    expect(await within(panel).findByText('Checked: no setting asks swift-3 for a thinking level it lacks. Press Move to move swift.')).toBeTruthy();
+    expect(writes).toHaveLength(1);
+    expect(writes[0].query.get('dry_run')).toBe('true');
     await user.click(within(panel).getByRole('button', { name: 'Move' }));
     await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Move swift' })).toBeNull());
-    expect(writes).toHaveLength(1);
-    expect([writes[0].method, writes[0].path]).toEqual(['POST', '/admin/v1/families/swift/move']);
-    expect(JSON.parse(writes[0].body!)).toEqual({ to: 'swift-3' });
-    expect(writes[0].headers['X-Bobr-Reason']).toBe('try swift-3 again');
-    expect(writes[0].headers['X-Bobr-On-Behalf-Of']).toBe('TICKET-12');
+    expect(writes).toHaveLength(2);
+    expect([writes[1].method, writes[1].path, writes[1].query.has('dry_run')]).toEqual(['POST', '/admin/v1/families/swift/move', false]);
+    expect(JSON.parse(writes[1].body!)).toEqual({ to: 'swift-3' });
+    expect(writes[1].headers['X-Bobr-Reason']).toBe('try swift-3 again');
+    expect(writes[1].headers['X-Bobr-On-Behalf-Of']).toBe('TICKET-12');
+  });
+
+  it('lists the settings a move leaves asking for a thinking level the new model lacks, and asks again when To changes', async () => {
+    const writes: ApiRequest[] = [];
+    const data = familyData();
+    const { user } = renderWithApp({ routes: [signedInAs('change'), ...familyRoutes(data, writes)], hash: '#/families/swift' });
+    await user.click(await screen.findByRole('button', { name: 'Move' }));
+    const panel = panelOf('Move swift');
+    await user.type(within(panel).getByLabelText('To'), 'small-1');
+    await user.click(within(panel).getByRole('button', { name: 'Review move' }));
+    expect(await within(panel).findByText(
+      'operation support.reply asks for thinking medium, but family swift (now model small-1) has no thinking control: no level is sent')).toBeTruthy();
+    expect(within(panel).getByText('Checked: the settings above ask for a thinking level small-1 lacks. Press Move to move swift anyway.')).toBeTruthy();
+    expect(within(panel).getByRole('button', { name: 'Move' })).toBeTruthy();
+    // The dry run wrote nothing.
+    expect(data.objects.find((o) => o.name === 'swift')?.version).toBe(4);
+    expect(data.moves.swift).toHaveLength(2);
+
+    await user.type(within(panel).getByLabelText('To'), '0');
+    expect(within(panel).getByRole('button', { name: 'Review move' })).toBeTruthy();
+    expect(within(panel).queryByText(/support\.reply asks for thinking medium/)).toBeNull();
+    expect(within(panel).queryByText(/^Checked:/)).toBeNull();
+  });
+
+  it('moves to a model the move must build, which cannot be previewed', async () => {
+    const built: FixtureRoute = {
+      method: 'POST', path: '/admin/v1/families/swift/move',
+      reply: (req) => (req.query.get('dry_run') === 'true'
+        ? { status: 409, body: { error: { code: 'conflict', message: 'a dry run cannot show a move to acme/swift-3 before its model is built; run it without --dry-run' } } }
+        : { body: { move: { id: 9, family: 'swift', from_model: 'large-1', to_model: 'swift-3', to_catalog: 'acme/swift-3' }, change: { id: 99 }, notice: null, would_hold: [], warnings: [] } }),
+    };
+    const { user } = renderWithApp({ routes: [signedInAs('change'), built, ...familyRoutes()], hash: '#/families/swift' });
+    await user.click(await screen.findByRole('button', { name: 'Move' }));
+    const panel = panelOf('Move swift');
+    await user.type(within(panel).getByLabelText('To'), 'acme/swift-3');
+    await user.click(within(panel).getByRole('button', { name: 'Review move' }));
+    expect(await within(panel).findByText('acme/swift-3 is built by the move itself, so it cannot be checked first. Press Move to build it and move swift.')).toBeTruthy();
+    await user.click(within(panel).getByRole('button', { name: 'Move' }));
+    await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Move swift' })).toBeNull());
   });
 
   it("shows the server's answer while moves are not built", async () => {
@@ -244,7 +303,7 @@ describe('families', () => {
     const panel = panelOf('Move swift');
     await user.type(within(panel).getByLabelText('To'), 'acme/swift-3');
     await user.type(within(panel).getByLabelText('Note (optional)'), 'try swift-3 again');
-    await user.click(within(panel).getByRole('button', { name: 'Move' }));
+    await user.click(within(panel).getByRole('button', { name: 'Review move' }));
     expect(await within(panel).findByText('POST /admin/v1/families/{name}/move is not built yet')).toBeTruthy();
     expect(panelOf('Move swift')).toBeTruthy();
   });
@@ -320,10 +379,11 @@ describe('families', () => {
     const panel = panelOf('Move swift');
     await user.type(within(panel).getByLabelText('To'), 'swift-2');
     await user.type(within(panel).getByLabelText('Note (optional)'), 'back to swift-2');
-    const button = within(panel).getByRole('button', { name: 'Move' }) as HTMLButtonElement;
+    const button = within(panel).getByRole('button', { name: 'Review move' }) as HTMLButtonElement;
     await user.click(button);
     await waitFor(() => expect(button.disabled).toBe(true));
     release();
+    await user.click(await within(panel).findByRole('button', { name: 'Move' }));
     await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Move swift' })).toBeNull());
   });
 
@@ -367,7 +427,8 @@ describe('families', () => {
     const panel = panelOf('Move swift');
     await user.type(within(panel).getByLabelText('To'), 'swift-2');
     await user.type(within(panel).getByLabelText('Note (optional)'), 'back to swift-2');
-    await user.click(within(panel).getByRole('button', { name: 'Move' }));
+    await user.click(within(panel).getByRole('button', { name: 'Review move' }));
+    await user.click(await within(panel).findByRole('button', { name: 'Move' }));
     expect(await screen.findByText('swift moved from large-1 to swift-2 (acme/swift-2).')).toBeTruthy();
     release();
 
@@ -394,7 +455,8 @@ describe('families', () => {
     await user.type(within(panel).getByLabelText('Note (optional)'), 'go back');
     await user.click(within(panel).getByRole('button', { name: 'Revert' }));
     expect(await within(panel).findByText('This family moved since you opened this. Close this and open Revert again to see its last move.')).toBeTruthy();
-    expect(writes).toHaveLength(0);
+    // Only the dry run the panel sent when it opened.
+    expect(writes.map((w) => w.query.get('dry_run'))).toEqual(['true']);
     expect(await screen.findByText('large-1 -> swift-4')).toBeTruthy();
   });
 
@@ -407,7 +469,9 @@ describe('families', () => {
     const racing: FixtureRoute = {
       ...revert,
       reply: (req, m) => {
-        data.moves.swift.unshift(move({ id: 4, from_model: 'swift-3', to_model: 'swift-4', to_catalog: 'acme/swift-4', created_at: '2026-11-25T09:00:00Z' }));
+        if (req.query.get('dry_run') !== 'true') {
+          data.moves.swift.unshift(move({ id: 4, from_model: 'swift-3', to_model: 'swift-4', to_catalog: 'acme/swift-4', created_at: '2026-11-25T09:00:00Z' }));
+        }
         return revert.reply(req, m);
       },
     };
@@ -417,7 +481,7 @@ describe('families', () => {
     await user.type(within(panel).getByLabelText('Note (optional)'), 'go back');
     await user.click(within(panel).getByRole('button', { name: 'Revert' }));
     expect(await within(panel).findByText("family swift's last move to revert is move 4, not move 3; read its moves again")).toBeTruthy();
-    expect(writes.map((w) => w.body)).toEqual(['{"expected_move":3}']);
+    expect(writes.filter((w) => w.query.get('dry_run') !== 'true').map((w) => w.body)).toEqual(['{"expected_move":3}']);
     expect(data.moves.swift.map((m) => [m.id, m.status])).toEqual([[4, 'moved'], [3, 'moved'], [2, 'reverted']]);
   });
 

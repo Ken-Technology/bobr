@@ -36,6 +36,9 @@ type MoveResult struct {
 	Change    *core.Change `json:"change"`     // the family write (a dry run's unsaved change)
 	Notice    *core.Notice `json:"notice"`     // null on a dry run
 	WouldHold []string     `json:"would_hold"` // [] when none; always [] for a revert
+	// Warnings are the store's advisory checks of the family write: a thinking_level for each setting the move
+	// leaves asking for a level the new model lacks. The routes fill it, [] when none.
+	Warnings []core.CheckResult `json:"warnings"`
 }
 
 // RevertRequest is a revert of family Family's last move.
