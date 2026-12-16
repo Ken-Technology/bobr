@@ -458,7 +458,7 @@ Evals > Suites (`#/suites`) lists every suite with the operation it tests, its d
 New suite, in the tab's header, and Edit, on a suite's row, open the suite form:
 
 - **What it tests**: what it scores (calls, agent traces or sessions), the operation or which traces, the dataset, the cases the gate counts and how many times each case runs.
-- **Checks**: one card per check, in the order they run. Add a check adds one of any type, Run earlier and Run later move a card, and Remove drops it. A schema check takes its JSON Schema in a code field labelled JSON Schema, the one value of a suite written as JSON; a judge check names its judge.
+- **Checks**: one card per check, in the order they run. Add a check adds one of any type; on a suite of calls, the types that need agent traces or sessions are off. Run earlier and Run later move a card, and Remove drops it. A schema check takes its JSON Schema in a code field labelled JSON Schema, the one value of a suite written as JSON; a judge check names its judge.
 - **Passing**, **Gate**, **What it guards** (on a suite of calls) and **Scoring live traffic**: the bar. Each section starts with its bar in sentences, which follow the numbers as you change them.
 
 Review changes says in sentences what will change, then Save suite (Create suite for a new one) writes it with an optional note. The write is audited like `bobr apply`, and `bobr revert suite` undoes it. Delete suite is in the form's More menu ([Suites and scorers](#suites-and-scorers)).
