@@ -129,6 +129,12 @@ func (s *Store) RevokeKey(ctx context.Context, project, id string, a core.Audit)
 	return key, ch, err
 }
 
+func (s *Store) RenameKey(ctx context.Context, project, id, to string, a core.Audit, dryRun bool) (*core.ChangeSet, *core.APIKey, []core.Change, error) {
+	set, key, changes, err := s.Store.RenameKey(ctx, project, id, to, a, dryRun)
+	s.wroteAll(changes, err)
+	return set, key, changes, err
+}
+
 func (s *Store) RevokeKeys(ctx context.Context, project string, ids []string, a core.Audit, dryRun bool) (*core.ChangeSet, []core.APIKey, []core.Change, error) {
 	set, keys, changes, err := s.Store.RevokeKeys(ctx, project, ids, a, dryRun)
 	s.wroteAll(changes, err)

@@ -1,0 +1,51 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* object editor (ui/ObjectEditor.tsx): the drawer's body scrolls, its footer stays. The drawer box never scrolls,
+   so the title and the footer stay put: clip, not hidden, as a script or a focus can still scroll a hidden box.
+   A clipped box is no scroll box, so its flex min-height would be its whole form: min-height:0 keeps it the
+   drawer's height */
+.panel.oe{overflow:clip}
+.panel.oe .pbody{display:flex;flex-direction:column;min-height:0;padding:0;overflow:clip}
+.oe-title{display:flex;align-items:baseline;gap:8px;min-width:0}
+.oe-title:has(.oe-back){align-items:center;gap:4px}
+.oe-title .mono{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.oe-kind{flex:none;font-size:12px;font-weight:500;color:var(--muted)}
+.oe-scroll{display:flex;flex:1;flex-direction:column;gap:16px;min-height:0;padding:12px 18px 24px;overflow:auto}
+/* The body scrolls, so nothing in it shrinks to fit (a box with its own overflow would, to nothing). */
+.oe-scroll > *{flex-shrink:0}
+/* The form stays drawn (hidden) under the review, so going back finds it as it was. */
+.oe-form{display:flex;flex-direction:column;gap:16px;min-width:0}
+.oe-form[hidden]{display:none}
+.oe-form > *{flex-shrink:0}
+.oe-meta{margin-bottom:-6px;font-size:12.5px;color:var(--muted)}
+.oe-back{margin-left:-8px}
+.oe-back svg{transform:rotate(180deg)}
+.oe-warn{padding:10px 12px;border-radius:8px;background:var(--amber-bg);color:var(--amber);font-size:13px;line-height:1.45;overflow-wrap:anywhere}
+.oe-warn ul,.oe-checks{margin:4px 0 0;padding-left:18px}
+.oe-fields{display:flex;flex-direction:column;gap:16px;min-width:0;min-inline-size:0;margin:0;padding:0;border:0}
+.oe-review{display:flex;flex-direction:column;gap:16px;min-width:0}
+.oe-notice{padding:10px 12px;border-radius:8px;background:var(--amber-bg);color:var(--amber);font-size:13px;line-height:1.45}
+.oe-notice p{margin:0}
+.oe-dry{display:flex;align-items:center;gap:8px;margin:0;font-size:13px;color:var(--muted)}
+.oe-dry svg{flex:none;color:var(--green)}
+.oe-h{margin:4px 0 -6px;font-size:13px;font-weight:600}
+.oe-lines{display:flex;flex-direction:column;gap:6px;margin:0;padding:10px 12px;border-radius:8px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);list-style:none;font-size:13px;line-height:1.45;overflow-wrap:anywhere}
+.oe-extra{display:flex;flex-direction:column;gap:10px;min-width:0}
+.oe-note{margin:0;padding:10px 12px;border-radius:8px;font-size:13px;line-height:1.45;overflow-wrap:anywhere}
+.oe-note.err{background:var(--red-bg);color:var(--red)}
+.oe-note.muted{background:var(--well);color:var(--muted)}
+.oe-add{align-self:flex-start}
+.oe-foot{display:flex;flex:none;align-items:center;gap:8px;padding:12px 18px;border-top:1px solid var(--line)}
+.oe-status{flex:1;min-width:0;max-height:30vh;overflow:auto;font-size:12.5px;color:var(--muted);line-height:1.35;overflow-wrap:anywhere}
+/* An error or a server answer in the footer, always in view. */
+.oe-status.err{color:var(--red);font-weight:500}
+.oe-status.muted{color:var(--text-2)}
+.oe-checks{font-weight:400}
+
+@media (max-width:767px){
+  .oe-foot{flex-wrap:wrap;justify-content:flex-end}
+  .oe-foot .more{margin-right:auto}
+  .oe-foot .oe-status{flex-basis:100%;order:-1}
+  .oe-foot .oe-status:empty{display:none}
+}
