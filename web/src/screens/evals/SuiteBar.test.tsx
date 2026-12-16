@@ -423,3 +423,27 @@ describe('the gate bar on a suite with no code check', () => {
     expect(gateWords(withPairwise).at(-1)).toMatch(/Until then the gate answers undecided: this suite has no code check to decide on\.$/);
   });
 });
+
+describe('the bar follows each field', () => {
+  it('follows the share, how often and the labels in the live bar', async () => {
+    const { user } = show({ scorers: JUDGED, online: { share: 0.05, every: '1h' } });
+    const live = section('Scoring live traffic');
+    await retype(user, num(live, 'Share of calls'), '20');
+    await user.selectOptions(within(live).getByRole('combobox', { name: 'How often' }), 'Every 15 minutes');
+    expect(bar(live)).toEqual(['Scores 20% of live calls every 15 minutes.']);
+    await retype(user, num(live, 'Send to people to label'), '3');
+    expect(bar(live)).toEqual(['Scores 20% of live calls every 15 minutes.', 'Sends up to 3 of them a day to people to label, for the rubric of each judge check.']);
+    await retype(user, num(live, 'Send to people to label'), '');
+    expect(bar(live)).toEqual(['Scores 20% of live calls every 15 minutes.']);
+  });
+
+  it('removes an error share when its field empties, and the bar goes back to the default', async () => {
+    const { user, spec } = show({ gate: { max_drop: 0.02, max_errors: 0.05, max_grader_errors: 0.2 } });
+    const g = section('Gate');
+    await retype(user, num(g, 'Failed calls'), '');
+    await retype(user, num(g, 'Checks that could not score'), '');
+    expect(spec().gate).toEqual({ max_drop: 0.02 });
+    expect(bar(g).at(-2)).toMatch(/more than 10% of either side's calls fail\.$/);
+    expect(bar(g).at(-1)).toBe("More than 10% of either side's cases that a check could not score also makes it undecided.");
+  });
+});

@@ -697,6 +697,22 @@ describe('suite editor', () => {
     });
   });
 
+  it('draws no What it guards on a stored trace suite, and saves a gate limit with what it guards as it was', async () => {
+    const TRACED = obj('suite', 'agent-guarded', {
+      subject: 'trace', scorers: [{ name: 'valid-json', type: 'json_valid' }],
+      default: true, promotes: ['support/reply-system'], floor: 0.5, gate: { min_n: 30 },
+    }, 3);
+    suiteObjects.push(TRACED);
+    const { user, drawer, calls } = await openSuite('agent-guarded');
+    expect([...drawer.querySelectorAll('.se-form h3')].map((h) => h.textContent))
+      .toEqual(['What it tests', 'Checks', 'Passing', 'Gate', 'Scoring live traffic']);
+    await typeNumber(user, within(drawer).getByRole('region', { name: 'Gate' }), 'Largest drop allowed', '0.05');
+    await review(user, drawer);
+    await save(user, drawer, 'Save suite');
+    await waitFor(() => expect(saved(calls)).toHaveLength(1));
+    expect(bodyOf(saved(calls)[0])).toEqual({ spec: { ...TRACED.spec, gate: { min_n: 30, max_drop: 0.05 } }, expected_version: 3 });
+  });
+
   it('refuses a save over a newer version and offers the latest', async () => {
     const { user, drawer, calls } = await openSuite('support-smoke');
     const i = suiteObjects.findIndex((o) => o.name === 'support-smoke');
