@@ -19,9 +19,11 @@
 .tn .tn-name{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tn a.tn-name:hover{color:var(--violet)}
 .tn .tn-flags{display:flex;align-items:center;gap:6px;justify-content:flex-end;flex-wrap:wrap}
-/* the list: the bar sits flush in the card's top, and a tenant's privacy pill follows its name */
+/* the list: the bar sits flush in the card's top, and a tenant's privacy pill follows its name. The name
+   stops at a width, so a long one ends in an ellipsis and the other columns stay in the card; the pill
+   drops under a name it would otherwise cut, as on a phone card's title line. */
 .tn .tn-list > .bulk-bar{border-radius:10px 10px 0 0}
-.tn .tn-tname{display:flex;align-items:center;gap:6px;min-width:0}
+.tn .tn-tname{display:flex;flex-wrap:wrap;align-items:center;gap:2px 6px;min-width:0;max-width:220px}
 .tn .tn-claims{display:flex;flex-wrap:wrap;gap:4px}
 .tn .tn-created{display:flex;flex-direction:column}
 .tn .tn-ell{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

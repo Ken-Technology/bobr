@@ -174,6 +174,25 @@ describe('tenants', () => {
     expect(within(listRow('beta')).getAllByText(/failing/)).toHaveLength(1);
   });
 
+  it('keeps a long tenant name to its column, and puts the privacy pill under a name it would cut', async () => {
+    // jsdom draws no layout, so this reads the stylesheet: the name cell has a width it stops at (a long name
+    // ends in an ellipsis rather than pushing Quota, Keys and Picks out of the card), and it wraps, so on a
+    // phone card's title line the pill drops under the name instead of cutting it to "tena…".
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
+    const css = fs.readFileSync(`${dir}/tenants.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const tname = [...css.matchAll(/\.tn \.tn-tname\{([^}]*)\}/g)].map((m) => m[1]).join(';');
+    expect(tname).toMatch(/max-width:\d+px/);
+    expect(tname).toMatch(/flex-wrap:wrap/);
+    const name = [...css.matchAll(/\.tn \.tn-name\{([^}]*)\}/g)].map((m) => m[1]).join(';');
+    expect(name).toMatch(/text-overflow:ellipsis/);
+
+    renderWithApp({ routes: routes(), hash: '#/tenants' });
+    await waitFor(() => expect(listCell('beta', 'Keys')).toBe('1 · 1 failing'));
+    expect(within(listRow('beta')).getByRole('link', { name: 'beta' }).parentElement!.classList.contains('tn-tname')).toBe(true);
+  });
+
   it('opens a tenant from anywhere on its row', async () => {
     const { user } = renderWithApp({ routes: routes(), hash: '#/tenants' });
     await waitFor(() => expect(listCell('beta', 'Keys')).toBe('1 · 1 failing'));
