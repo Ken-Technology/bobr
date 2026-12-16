@@ -339,6 +339,29 @@ describe('alert panel', () => {
     expect(body.spec).not.toHaveProperty('mute_reason');
   });
 
+  it('a note of only spaces is sent as none, and is no mute reason', async () => {
+    const { calls, user } = renderWithApp({ routes: routes(), hash: '#/alerts/support-errors' });
+    const p = await panel();
+    await user.click(p.getByRole('button', { name: 'Mute 1 h' }));
+    await user.type(p.getByLabelText('Note (optional)'), '   ');
+    await user.click(p.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(puts(calls)).toHaveLength(1));
+    expect(puts(calls)[0].headers).not.toHaveProperty('X-Bobr-Reason');
+    expect((JSON.parse(puts(calls)[0].body!) as { spec: AlertSpec }).spec).not.toHaveProperty('mute_reason');
+  });
+
+  it('unmute with an empty note still clears the mute reason', async () => {
+    const { calls, user } = renderWithApp({ routes: routes(), hash: '#/alerts/cost-spike' });
+    const p = await panel('cost-spike');
+    await user.click(p.getByRole('button', { name: 'Unmute' }));
+    await user.click(p.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(puts(calls)).toHaveLength(1));
+    expect(puts(calls)[0].headers).not.toHaveProperty('X-Bobr-Reason');
+    const body = JSON.parse(puts(calls)[0].body!) as { spec: AlertSpec };
+    expect(body.spec.muted_until).toBeNull();
+    expect(body.spec.mute_reason).toBe('');
+  });
+
   it('a 409 reloads and says so', async () => {
     const conflict = () => ({ status: 409, body: { error: { code: 'conflict', message: 'alert support-errors is at version 8, not 7' } } });
     const { calls, user } = renderWithApp({ routes: routes({ put: conflict }), hash: '#/alerts/support-errors' });

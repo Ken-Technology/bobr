@@ -210,6 +210,20 @@ describe('cache: responses', () => {
     }
   });
 
+  it('purges with the note left empty, sent as no header', async () => {
+    const writes: ApiRequest[] = [];
+    const { user } = renderWithApp({ routes: [signedInAs('change'), stats(), resolve('tenant'), purge(writes)], hash: '#/cache/support.reply?window=7d' });
+    const panel = await drawer('support.reply');
+    await user.click(await within(panel).findByRole('button', { name: 'Check' }));
+    const purgeButton = await within(panel).findByRole('button', { name: 'Purge 3 entries' });
+    expect(purgeButton.hasAttribute('disabled')).toBe(false);
+    await user.click(purgeButton);
+    expect(await within(panel).findByText(/Deleted 3 entries/)).toBeTruthy();
+    expect(writes).toHaveLength(2);
+    expect(writes[1].query.has('dry_run')).toBe(false);
+    expect(writes[1].headers).not.toHaveProperty('X-Bobr-Reason');
+  });
+
   it('purges after a dry run, with an optional note', async () => {
     const writes: ApiRequest[] = [];
     const { calls, user } = renderWithApp({

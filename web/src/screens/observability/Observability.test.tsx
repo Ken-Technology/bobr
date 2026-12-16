@@ -253,6 +253,19 @@ describe('observability', () => {
     expect(putBody(s, 1).expected_version).toBe(5);
   });
 
+  it('saves the trace link with an empty note, sent as no header', async () => {
+    const s = server();
+    const { user } = renderWithApp({ routes: routes(s), hash: '#/observability' });
+    const link = await screen.findByLabelText('Trace link');
+    await waitFor(() => expect((link as HTMLInputElement).value).toBe('http://localhost:16686/trace/{trace_id}'));
+    const card = link.closest('form')!;
+    await user.clear(link);
+    await user.click(within(card).getByRole('button', { name: 'Save link' }));
+    await waitFor(() => expect(s.puts).toHaveLength(1));
+    expect(s.puts[0].headers).not.toHaveProperty('X-Bobr-Reason');
+    expect('trace_url' in putBody(s).spec.observability).toBe(false);
+  });
+
   it('a second save before the reload is back builds on the first', async () => {
     const s = server();
     const { user } = renderWithApp({ routes: routes(s), hash: '#/observability' });
