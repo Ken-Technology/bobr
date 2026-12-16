@@ -14,7 +14,7 @@ import (
 )
 
 // The family_move kind: a family set to follow the latest version that the catalog moved on its own in the last
-// 30 days, and that nobody reverted. It shows as applied automatically, with undo.
+// 30 days, while that move can still be undone. It shows as applied automatically, with undo.
 func init() { addCollector(core.InboxFamilyMove, familyCollector) }
 
 const moveWindow = 30 * 24 * time.Hour
@@ -33,13 +33,25 @@ func familyCollector(d Deps) Collector {
 	}
 }
 
-// familyMoveItems are the items of moves: each the catalog made in the 30 days before now and nobody reverted.
-// Key family_move:<move id>.
+// familyMoveItems are the items of moves (newest first, as ListMoves answers): each catalog move of the 30 days before
+// now that can still be undone, that is the newest move of its family with status moved, with the family still on
+// the model it set when snap has the family. A move a newer one replaced, or one put back elsewhere, is left out:
+// the family's revert would refuse it. Key family_move:<move id>.
 func familyMoveItems(moves []core.Move, snap *core.Snapshot, now time.Time) []core.InboxItem {
 	items := []core.InboxItem{}
+	newest := map[string]bool{} // the families whose newest live move was met
 	for _, m := range moves {
-		if m.Status != "moved" || m.Trigger != "catalog" || m.CreatedAt.Before(now.Add(-moveWindow)) {
+		if m.Status != "moved" || newest[m.Family] {
 			continue
+		}
+		newest[m.Family] = true
+		if m.Trigger != "catalog" || m.CreatedAt.Before(now.Add(-moveWindow)) {
+			continue
+		}
+		if snap != nil {
+			if f, ok := snap.Families[m.Family]; !ok || f.Current != m.ToModel {
+				continue
+			}
 		}
 		it := core.InboxItem{ID: fmt.Sprintf("%s:%d", core.InboxFamilyMove, m.ID), Kind: core.InboxFamilyMove, State: core.InboxAutoApplied,
 			Title:   fmt.Sprintf("%s moved from %s to %s on its own.", m.Family, m.FromModel, m.ToModel),

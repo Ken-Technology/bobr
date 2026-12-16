@@ -4,6 +4,7 @@
 package inbox
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -16,7 +17,7 @@ func TestFamilyMoveItems(t *testing.T) {
 		"support.reply":    {Settings: core.Settings{Model: "small"}},
 		"support.classify": {Settings: core.Settings{Model: "small-1"}},
 		"agents.plan":      {Settings: core.Settings{Model: "small"}},
-	}}
+	}, Families: map[string]core.FamilySpec{"small": {Current: "small-1-1214"}}}
 	moves := []core.Move{
 		{ID: 4, Family: "small", ChangeID: 40, FromModel: "small-1", ToModel: "small-1-1214", Trigger: "catalog", Status: "moved", CreatedAt: now.Add(-time.Hour)},
 		{ID: 3, Family: "small", ChangeID: 30, FromModel: "small-0", ToModel: "small-1", Trigger: "person", Status: "moved", CreatedAt: now.Add(-2 * time.Hour)},
@@ -36,5 +37,38 @@ func TestFamilyMoveItems(t *testing.T) {
 	}
 	if got := familyMoveItems(moves[:1], nil, now); len(got) != 1 || len(got[0].Touches) != 0 {
 		t.Fatalf("no snapshot: %+v", got)
+	}
+}
+
+// A move is listed only while it can be undone: the newest live move of its family, with the family still on it.
+func TestFamilyMoveItemsOnlyUndoable(t *testing.T) {
+	now := time.Date(2026, 12, 14, 9, 0, 0, 0, time.UTC)
+	on := func(current string) *core.Snapshot {
+		return &core.Snapshot{Families: map[string]core.FamilySpec{"small": {Current: current}}}
+	}
+	catalog := core.Move{ID: 4, Family: "small", ChangeID: 40, FromModel: "small-1", ToModel: "small-1-1214", Trigger: "catalog", Status: "moved", CreatedAt: now.Add(-2 * time.Hour)}
+	for _, tc := range []struct {
+		name  string
+		moves []core.Move
+		snap  *core.Snapshot
+		want  []string
+	}{
+		{"live", []core.Move{catalog}, on("small-1-1214"), []string{"family_move:4"}},
+		{"put back elsewhere", []core.Move{catalog}, on("small-1"), nil},
+		{"family deleted", []core.Move{catalog}, &core.Snapshot{}, nil},
+		{"replaced by a newer move", []core.Move{
+			{ID: 5, Family: "small", FromModel: "small-1-1214", ToModel: "small-2", Trigger: "person", Status: "moved", CreatedAt: now.Add(-time.Hour)},
+			catalog}, on("small-2"), nil},
+		{"live again after the newer move was reverted", []core.Move{
+			{ID: 5, Family: "small", FromModel: "small-1-1214", ToModel: "small-2", Trigger: "catalog", Status: "reverted", CreatedAt: now.Add(-time.Hour)},
+			catalog}, on("small-1-1214"), []string{"family_move:4"}},
+		{"another family's newer move", []core.Move{
+			{ID: 5, Family: "large", FromModel: "large-1", ToModel: "large-2", Trigger: "person", Status: "moved", CreatedAt: now.Add(-time.Hour)},
+			catalog}, on("small-1-1214"), []string{"family_move:4"}},
+		{"no snapshot", []core.Move{catalog}, nil, []string{"family_move:4"}},
+	} {
+		if got := itemIDs(familyMoveItems(tc.moves, tc.snap, now)); !slices.Equal(got, tc.want) {
+			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
+		}
 	}
 }
