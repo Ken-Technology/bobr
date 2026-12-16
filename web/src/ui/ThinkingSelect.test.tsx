@@ -162,4 +162,37 @@ describe('ThinkingSelect for a model', () => {
     expect(document.querySelector('label')!.htmlFor).toBe('th');
     expect(screen.queryByText(/takes no thinking level/)).toBeNull();
   });
+
+  it('says so and proposes the nearest level when the model changes under a level it lacks', async () => {
+    const onChange = vi.fn();
+    const { rerender } = render(<Field label="Thinking"><ThinkingSelect model="large-1" value="max" onChange={onChange} /></Field>);
+    expect(await screen.findByText('Sent as Xhigh')).toBeTruthy();
+    expect(screen.queryByText(/does not have/)).toBeNull();
+    rerender(<Field label="Thinking"><ThinkingSelect model="small-1" value="max" onChange={onChange} /></Field>);
+    const note = await screen.findByText(/does not have Max\. Calls send High\./);
+    expect(note.textContent).toBe('small-1 does not have Max. Calls send High.');
+    expect(screen.queryByText(/^Sent as/)).toBeNull();
+    const select = screen.getByRole('combobox', { name: 'Thinking' }) as HTMLSelectElement;
+    expect(select.value).toBe('max');
+    expect([...select.options].map((o) => o.text)).toEqual(['Not set', 'Low', 'High', 'Max (not on small-1)']);
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Use High' }));
+    expect(onChange).toHaveBeenCalledWith('high');
+  });
+});
+
+describe('ThinkingSelect with no model', () => {
+  it('asks for no model\'s levels and offers the six, as before', async () => {
+    const asked: string[] = [];
+    setTransport(async (req) => {
+      asked.push(req.path);
+      return { status: 404, body: '{}' };
+    });
+    render(<Field label="Thinking"><ThinkingSelect value="medium" onChange={() => undefined} /></Field>);
+    const select = screen.getByRole('combobox', { name: 'Thinking' }) as HTMLSelectElement;
+    await new Promise((done) => setTimeout(done, 20));
+    expect(asked).toEqual([]);
+    expect([...select.options].map((o) => o.text)).toEqual(['Not set', 'None', 'Minimal', 'Low', 'Medium', 'High', 'Max']);
+    expect(select.value).toBe('medium');
+    expect(document.querySelector('.field-hint, .th-note')).toBeNull();
+  });
 });
