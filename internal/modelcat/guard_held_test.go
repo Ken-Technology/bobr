@@ -9,6 +9,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -446,5 +448,182 @@ func TestHeldPriceStoredMoved(t *testing.T) {
 	if rr.Run.Status != "failed" || rr.Run.Error != "the stored price of offer demo-a/swift-h3 changed while the run read it; the next run reads it again" ||
 		heldPriceOf(t, e, "swift-h3").Input != 2 || heldPriceOf(t, e, "swift-h5").Input != 1 || len(heldItems(t, e, "open")) != 0 {
 		t.Fatalf("run %+v; swift-h3 %+v, swift-h5 %+v", rr.Run, heldPriceOf(t, e, "swift-h3"), heldPriceOf(t, e, "swift-h5"))
+	}
+}
+
+// heldGuardItem opens a server guard item with details.
+func heldGuardItem(t *testing.T, e *dbEnv, subject, details string) core.ReviewItem {
+	t.Helper()
+	it, _, err := e.st.AddReview(context.Background(), core.ReviewItem{Kind: "guard", Subject: subject, Details: json.RawMessage(details),
+		OpenedAt: e.clock.Now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return it
+}
+
+// An ok run with its guards on closes every open guard item of its source it no longer finds: an earlier guarded
+// run's, and one stored before items had a scope. A run that skips its guards closes none, and another source's
+// items stay open.
+func TestGuardItemsCloseWhenNoLongerFound(t *testing.T) {
+	e := heldDemo(t)
+	ctx := context.Background()
+	other := heldGuardItem(t, e, "mirror:size",
+		`{"run_id":1,"source":"mirror","guard":"shrink","scope":"run","text":"the batch is empty: it has no models and no offers"}`)
+	old := heldGuardItem(t, e, "demo:offer:demo-a/swift-h9 price.input",
+		`{"run_id":1,"source":"demo","guard":"price","text":"offer demo-a/swift-h9 price.input would change from 1 to 10: more than 3x"}`)
+	heldFile(t, e, "", heldURL, 10, nil) // half the offers of the last good run
+	if rr := heldRun(t, e, "demo", RunOptions{}); rr.Run.Status != "guarded" {
+		t.Fatalf("shrunk run %+v, want guarded", rr.Run)
+	}
+	size, ok := heldItems(t, e, "open")["demo:size"]
+	if !ok {
+		t.Fatal("no open demo:size item")
+	}
+	status := func(id int64) core.ReviewItem {
+		t.Helper()
+		it, err := e.s.Item(ctx, "", id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return it
+	}
+	if rr := heldRun(t, e, "demo", RunOptions{SkipGuards: true}); rr.Run.Status != "ok" {
+		t.Fatalf("a run that skips its guards: %+v", rr.Run)
+	}
+	for _, id := range []int64{size.ID, old.ID, other.ID} {
+		if it := status(id); it.Status != "open" {
+			t.Errorf("after a run that skips its guards: item %s is %s, want open", it.Subject, it.Status)
+		}
+	}
+	heldFile(t, e, "", heldURL, 10, map[int][2]float64{5: {1.5, 4}}) // another file, so the source reads it
+	rr := heldRun(t, e, "demo", RunOptions{})
+	if rr.Run.Status != "ok" {
+		t.Fatalf("the good run %+v", rr.Run)
+	}
+	reason := fmt.Sprintf("run %d of source demo no longer finds it", rr.Run.ID)
+	for _, id := range []int64{size.ID, old.ID} {
+		if it := status(id); it.Status != "closed" || it.ResolvedBy != "catalog" || it.Reason != reason {
+			t.Errorf("item %s: %s by %q (%q), want closed by catalog: %s", it.Subject, it.Status, it.ResolvedBy, it.Reason, reason)
+		}
+	}
+	if it := status(other.ID); it.Status != "open" {
+		t.Errorf("another source's item is %s, want open", it.Status)
+	}
+}
+
+// A guard item stored before items had a scope holds a run, not a price: accepting it runs its source again with the
+// guards skipped, as before.
+func TestGuardItemWithoutScopeRunsItsSource(t *testing.T) {
+	e := heldDemo(t)
+	it := heldGuardItem(t, e, "demo:offer:demo-a/swift-h3 price.input",
+		`{"run_id":1,"source":"demo","guard":"price","text":"offer demo-a/swift-h3 price.input would change from 1 to 10: more than 3x"}`)
+	heldFile(t, e, "", heldURL, 20, map[int][2]float64{3: {10, 4}})
+	e.clock.Add(time.Minute)
+	act := ReviewAction{Project: "demo", Role: core.RoleAdmin, ID: it.ID, Actor: "ana@example.com", ActorKind: "user", Reason: "the new price is right"}
+	run, got, err := e.s.AcceptGuard(context.Background(), act, it)
+	if err != nil || run.ID == 0 || run.Status != "ok" || got.Status != "accepted" || heldPriceOf(t, e, "swift-h3").Input != 10 {
+		t.Fatalf("accept: run %+v, item %+v, %v; swift-h3 %+v", run, got, err, heldPriceOf(t, e, "swift-h3"))
+	}
+}
+
+// A gateway's list prices its own provider's offers in an attach-only batch: a price the guards refuse there is held
+// as any other, the item holds it marked source listing as the write would mark it, and accepting it writes it so.
+func TestHeldPriceAttachOnlyPricing(t *testing.T) {
+	e := newDBEnv(t, config.Config{})
+	ctx := context.Background()
+	run, err := e.st.StartRun(ctx, "modelsdev", "", e.clock.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var batch core.SourceBatch
+	for i := range 12 {
+		id := fmt.Sprintf("acme/swift-h%d", i)
+		batch.Models = append(batch.Models, core.CatalogModel{ID: id, Lab: "acme", Name: fmt.Sprintf("swift-h%d", i), Status: "ga", Source: "modelsdev"})
+		batch.Offers = append(batch.Offers, core.Offer{Provider: "openrouter", ProviderModel: id, ModelID: id, LinkedBy: "modelsdev",
+			Price: core.Price{Input: 1, Output: 4, SourceURL: "https://example.com/models.json"}})
+	}
+	if _, err := e.st.ApplyBatch(ctx, run, batch, nil); err != nil {
+		t.Fatal(err)
+	}
+	var list strings.Builder
+	list.WriteString(`{"data": [`)
+	for i := range 12 {
+		in, out := "0.0000012", "0.0000048" // 20% over models.dev's: within 25%
+		if i == 3 {
+			in, out = "0.000005", "0.00002" // 5x models.dev's
+		}
+		if i > 0 {
+			list.WriteString(", ")
+		}
+		fmt.Fprintf(&list, `{"id": "acme/swift-h%d", "pricing": {"prompt": "%s", "completion": "%s"}}`, i, in, out)
+	}
+	list.WriteString("]}")
+	body := list.String()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(body)) }))
+	t.Cleanup(srv.Close)
+	e.put(t, "demo", "openrouter", `{"kind": "openrouter", "enabled": true, "location": "`+srv.URL+`/models"}`)
+
+	price := func(model string) core.Price {
+		t.Helper()
+		offers, err := e.st.OffersFor(ctx, "openrouter", model)
+		if err != nil || len(offers) != 1 {
+			t.Fatalf("openrouter offers of %s: %+v %v", model, offers, err)
+		}
+		return offers[0].Price
+	}
+	rr := heldRun(t, e, "openrouter", RunOptions{})
+	if rr.Run.Status != "ok" || rr.Run.Counts["prices_held"] != 1 {
+		t.Fatalf("run %+v, want ok with 1 price held", rr.Run)
+	}
+	if p := price("acme/swift-h3"); p.Input != 1 || p.Source != "" {
+		t.Errorf("swift-h3 price %+v, want models.dev's 1 kept", p)
+	}
+	if p := price("acme/swift-h4"); p.Input != 1.2 || p.Source != "listing" {
+		t.Errorf("swift-h4 price %+v, want the list's 1.2, source listing", p)
+	}
+	it, ok := heldItems(t, e, "open")["openrouter:offer:openrouter/acme/swift-h3 price"]
+	var d struct {
+		Guard  string     `json:"guard"`
+		Offer  string     `json:"offer"`
+		Stored core.Price `json:"stored"`
+		Price  core.Price `json:"price"`
+	}
+	if !ok || json.Unmarshal(it.Details, &d) != nil || d.Guard != "disagree" || d.Offer != "openrouter/acme/swift-h3" ||
+		d.Stored.Input != 1 || d.Price.Input != 5 || d.Price.Output != 20 || d.Price.Source != "listing" {
+		t.Fatalf("held item %+v: %+v", it, d)
+	}
+	act := ReviewAction{Project: "demo", Role: core.RoleAdmin, ID: it.ID, Actor: "ana@example.com", ActorKind: "user", Reason: "the list is right"}
+	if run, got, err := e.s.AcceptGuard(ctx, act, it); err != nil || run.ID != 0 || got.Status != "accepted" {
+		t.Fatalf("accept: %+v %+v %v", run, got, err)
+	}
+	if p := price("acme/swift-h3"); p.Input != 5 || p.Output != 20 || p.Source != "listing" {
+		t.Errorf("swift-h3 price after the accept %+v, want the list's 5 / 20, source listing", p)
+	}
+}
+
+// Accepting a held price waits for no run: while its source runs, it answers conflict, writes nothing and leaves the
+// item open.
+func TestHeldPriceAcceptWhileTheSourceRuns(t *testing.T) {
+	e := heldDemo(t)
+	ctx := context.Background()
+	heldFile(t, e, "", heldURL, 20, map[int][2]float64{3: {10, 4}})
+	heldRun(t, e, "demo", RunOptions{})
+	it := heldItems(t, e, "open")["demo:offer:demo-a/swift-h3 price"]
+	unlock, free, err := e.st.TryLock(ctx, "catalog.source:demo")
+	if err != nil || !free {
+		t.Fatalf("lock: %v %v", free, err)
+	}
+	act := ReviewAction{Project: "demo", Role: core.RoleAdmin, ID: it.ID, Actor: "ana@example.com", ActorKind: "user", Reason: "the new price is right"}
+	_, _, err = e.s.AcceptGuard(ctx, act, it)
+	unlock()
+	if !errors.Is(err, core.ErrConflict) || err.Error() != "source demo is running; try again when its run ends" {
+		t.Fatalf("accept while demo runs: %v, want a conflict", err)
+	}
+	if p := heldPriceOf(t, e, "swift-h3"); p.Input != 1 {
+		t.Errorf("swift-h3 price %+v, want 1 kept", p)
+	}
+	if got, err := e.s.Item(ctx, "", it.ID); err != nil || got.Status != "open" {
+		t.Errorf("the item is %s (%v), want open", got.Status, err)
 	}
 }

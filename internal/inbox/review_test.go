@@ -502,3 +502,50 @@ func TestReviewHeldPrices(t *testing.T) {
 		t.Fatalf("page: prices %d, ids %d, %v; want 1 and 0", page.ReviewUnroutedPrices, page.ReviewUnrouted, err)
 	}
 }
+
+// A held price's offer is the one the route entry's live listing names by its base id, as the catalog's price pass
+// reads it, not the entry's vendor model; a guard item stored before items had a scope is listed as before and
+// counted nowhere.
+func TestReviewHeldPriceByBaseID(t *testing.T) {
+	ctx := context.Background()
+	e := newCatEnv(t)
+	e.put(t, core.KindVendor, "fake-a", `{"adapter":"openai","base_url":"http://127.0.0.1:9/v1","catalog":{"provider":"demo-a"}}`)
+	e.put(t, core.KindModel, "small-1", `{"types":["chat"],"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"swift-h3-0611"}]}]}`)
+	if _, err := e.st.PutListings(ctx, "demo", "fake-a", []core.Listing{{Project: "demo", Vendor: "fake-a", VendorModel: "swift-h3-0611",
+		BaseID: "swift-h3"}}, time.Date(2026, 11, 20, 8, 0, 0, 0, time.UTC)); err != nil {
+		t.Fatal(err)
+	}
+	used := addHeldPrice(t, e.st, "demo-a/swift-h3")
+	addHeldPrice(t, e.st, "demo-a/swift-h3-0611") // the entry's vendor model: the listing's base id names the offer
+	details, _ := json.Marshal(map[string]any{"run_id": 7, "source": "demo", "guard": "price",
+		"text": "offer demo-a/swift-h7 price.input would change from 1 to 10: more than 3x"})
+	old, _, err := e.st.AddReview(ctx, core.ReviewItem{Kind: "guard", Subject: "demo:offer:demo-a/swift-h7 price.input", Details: details,
+		OpenedAt: time.Date(2026, 11, 19, 9, 0, 0, 0, time.UTC)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	items, left, err := reviewSplitLeft(ctx, e.d, "demo")
+	if err != nil || left != (reviewLeft{Prices: 1}) {
+		t.Fatalf("left %+v %v, want 1 price", left, err)
+	}
+	ids := catIDs(items)
+	slices.Sort(ids)
+	want := []string{fmt.Sprintf("catalog_review:%d", used.ID), fmt.Sprintf("catalog_review:%d", old.ID)}
+	slices.Sort(want)
+	if !slices.Equal(ids, want) {
+		t.Fatalf("items %v, want %v", ids, want)
+	}
+	for _, it := range items {
+		switch it.ID {
+		case fmt.Sprintf("catalog_review:%d", used.ID):
+			if !slices.Equal(it.Touches, []core.InboxRef{{Kind: "model", Name: "small-1"}}) {
+				t.Errorf("held item touches %v, want small-1", it.Touches)
+			}
+		case fmt.Sprintf("catalog_review:%d", old.ID):
+			if len(it.Touches) != 0 || it.Title != "The catalog source demo needs a check: offer demo-a/swift-h7 input price would change from $1.00 to $10.00: more than 3x." {
+				t.Errorf("a guard item with no scope: %+v, want it as before", it)
+			}
+		}
+	}
+}
