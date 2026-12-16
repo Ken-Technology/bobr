@@ -10,7 +10,6 @@
 .fm .fm-note.fm-bad{color:var(--red)}
 .fm .fm-ell{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .fm .fm-plain{margin:0}
-.fm .fm-cmd{font-size:12.5px;overflow-wrap:anywhere;color:var(--text-2)}
 .fm a.fm-a:hover,.fm a.fm-name:hover{color:var(--violet)}
 /* on a family's page its links read as links at rest, as the kit's .link */
 .fm .fm-kv a.fm-a,.fm .fm-move a.fm-a{color:var(--violet)}
