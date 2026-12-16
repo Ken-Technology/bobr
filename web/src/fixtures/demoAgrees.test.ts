@@ -185,6 +185,13 @@ describe('the demo reads the same on every page', () => {
     ]);
   });
 
+  it("keeps large-1's and small-2's own prices until a person applies a change", async () => {
+    const large1 = await spec<{ price: { input: number; output: number }; route: Route }>('model', 'large-1');
+    expect(large1.price).toMatchObject({ input: 3, output: 15 });
+    expect(entry(large1.route, 'fake-a').price).toBeUndefined();
+    expect((await spec<{ price: { output: number } }>('model', 'small-2')).price.output).toBe(1.6);
+  });
+
   it('sends traces to a label queue', async () => {
     const r = await api.send('POST', '/admin/v1/eval/labels/enqueue', { rubric: 'helpful', traces: { trace_ids: ['t-1', 't-2'] } });
     expect(r).toEqual({ added: 2, duplicates: 0, skipped: 0 });
@@ -212,6 +219,16 @@ describe('what the demo writes can be undone', () => {
     expect(await small3()).toMatchObject({ model: res.created[0].name, status: 'in_use' });
     await api.send('POST', `/admin/v1/change-sets/${res.change_set!.id}/revert`, {});
     expect(await small3()).toMatchObject({ model: '', status: 'available' });
+  });
+
+  it('applies one inbox item to its model, and its Undo writes the model back', async () => {
+    const limits = (await items('open')).find((i) => i.kind === 'limits_change' && i.model === 'large-1')!;
+    const before = await spec('model', 'large-1');
+    const done = await api.send<{ item: Item; changes: { id: number }[] }>('POST', '/admin/v1/inbox/act', { id: limits.id, action: 'apply_limits' });
+    expect((await spec<{ capabilities: { max_output_tokens: number } }>('model', 'large-1')).capabilities.max_output_tokens).toBe(64000);
+    expect(done.item.change_ids).toEqual(done.changes.map((c) => c.id));
+    await api.send('POST', '/admin/v1/inbox/act', { id: limits.id, action: 'undo' });
+    expect(await spec('model', 'large-1')).toEqual(before);
   });
 
   it('applies two inbox items as one set, and Undo puts both back', async () => {
