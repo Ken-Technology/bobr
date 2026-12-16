@@ -137,6 +137,7 @@ describe('model form', () => {
     const drawer = await openEdit(user, 'large-1');
     expectFormFirst(drawer);
     expect(drawer.querySelector('textarea')).toBeNull();
+    expect(within(drawer).getByText('The levels it accepts. Leave it empty when the model has no thinking control.')).toBeTruthy();
     expect(spin(drawer, 'Cache write, 5 minutes').value).toBe('3.75');
     const output = spin(drawer, 'Output');
     expect(output.value).toBe('15');
