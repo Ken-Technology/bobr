@@ -17,10 +17,16 @@ const maxRescoreBody = 1 << 10
 
 // rescoreRun answers POST /admin/v1/eval/runs/{id}/rescore, body {"fresh": false, "cap_usd": 0}, both
 // optional: it starts the rescore of the run as the caller, on the run's suite name, split, sample,
-// repeats, candidates and baseline, and answers the new run as startRun does.
+// repeats, candidates and baseline, and answers the new run as startRun does. With dry_run=true it answers
+// the rescore's preview (previewRun) and starts nothing.
 func (a *API) rescoreRun(w http.ResponseWriter, r *http.Request) {
 	if a.p.Evals == nil {
 		a.notBuilt(w, r)
+		return
+	}
+	dryRun, err := queryBool(r, "dry_run")
+	if err != nil {
+		adminBadRequest(w, err.Error())
 		return
 	}
 	var in struct {
@@ -59,6 +65,10 @@ func (a *API) rescoreRun(w http.ResponseWriter, r *http.Request) {
 			}
 			start.Files[c.File] = string(text)
 		}
+	}
+	if dryRun {
+		a.previewRun(w, r, p, start)
+		return
 	}
 	run, err := a.p.Evals.Start(r.Context(), p, start)
 	if err != nil {
