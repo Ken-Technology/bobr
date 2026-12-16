@@ -21,6 +21,11 @@ func init() {
 // RoutedAt is the first model of snap, by name, whose route sends id at vendor; "" when none.
 func RoutedAt(snap *core.Snapshot, vendor, id string) string { return routedAt(snap, vendor, id) }
 
+// RoutedAtOther is the first model of snap other than except, by name, whose route sends id at vendor; "" when none.
+func RoutedAtOther(snap *core.Snapshot, vendor, id, except string) string {
+	return routedAtOther(snap, vendor, id, except)
+}
+
 // CloseRoutedItems dismisses, as bobr (no resolved_by), each open new_version and new_model item of project whose
 // vendor id a model already sends at its vendor: the id got a model another way (a vendor's page, Replace, an edit),
 // so the item asks nothing any more, and its Add model would make a second model sending the same id. It answers the
