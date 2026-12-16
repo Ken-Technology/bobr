@@ -157,6 +157,29 @@ describe('quotas on keys and agents', () => {
     expect(value('support-bot', 'Quota')).toMatch(/ of \$3,000 a month$/);
   });
 
+  it('removes the quota of each ticked caller that has one, and asks a person on no one\'s behalf', async () => {
+    const { calls, user } = await renderSettled({ routes: [...changeSetFixtures, ...routes()], hash: '#/keys' });
+    await tick(user, 'support-bot');
+    await tick(user, 'ci-deploy');
+    await user.click(within(bar()).getByRole('button', { name: 'Remove quota' }));
+    // ci-deploy has no quota: only support-bot's goes.
+    const dialog = screen.getByRole('dialog', { name: 'Remove quota · 1 caller' });
+    expect(within(dialog).queryByLabelText('On behalf of')).toBeNull();
+    await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
+    const changes = await within(dialog).findByRole('list', { name: 'What changes' });
+    expect(within(changes).getByText('support-bot').closest('li')!.textContent).toContain('Quota: $3,000 a month → none.');
+    await user.click(within(dialog).getByRole('button', { name: 'Remove 1 quota' }));
+    await waitFor(() => expect(value('support-bot', 'Quota')).toBe('No quota'));
+    expect(value('checkout-web', 'Quota')).toMatch(/ of \$8,000 a month$/);
+    const posts = calls.filter((c) => c.method === 'POST' && c.path === '/admin/v1/change-sets');
+    expect(posts.map((c) => c.query.get('dry_run'))).toEqual(['true', null]);
+    // A person acts for themselves: neither the dry run nor the write says on whose behalf.
+    expect(posts.map((c) => c.headers['X-Bobr-On-Behalf-Of'])).toEqual([undefined, undefined]);
+    expect(JSON.parse(posts[1].body!)).toEqual({
+      title: 'Remove the quota of 1 caller', writes: [{ kind: 'budget', name: 'quota.caller.support-bot', delete: true }],
+    });
+  });
+
   it('shows someone who is not an admin each caller its quota, with nothing to tick', async () => {
     const reader: FixtureRoute = { method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role: 'read' } }) };
     const { calls } = await renderSettled({ routes: [reader, ...routes()], hash: '#/keys' });
