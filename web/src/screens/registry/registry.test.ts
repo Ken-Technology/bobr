@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ApiObject, GroupSpec, ModelSpec, OperationSpec, SettingsSpec, Variant } from '../../api/types';
 import {
-  changedPaths, changeLines, editRole, effectiveRoute, effectiveSettings, headerProblem, NAME, opView, priceUsd, type Registry, routeText,
+  changedPaths, changeLines, editRole, effectiveRoute, effectiveSettings, headerProblem, NAME, needWords, opView, priceUsd, type Registry, routeText,
   TEMPLATES,
 } from './registry';
 
@@ -236,5 +236,14 @@ describe('editing rules', () => {
     // 334 Japanese characters are 1,002 bytes: three each.
     expect(headerProblem('語'.repeat(333))).toBeUndefined();
     expect(headerProblem('語'.repeat(334))).toContain('this is 1,002');
+  });
+});
+
+describe('needWords', () => {
+  it('says a requirement in words, as the privacy block shows it', () => {
+    expect(needWords('zdr, no-training, region=eu')).toBe('zero data retention, no training, region eu');
+    expect(needWords('zdr')).toBe('zero data retention');
+    expect(needWords('')).toBe('');
+    expect(needWords('region=eu-west-1, something-new')).toBe('region eu-west-1, something-new');
   });
 });

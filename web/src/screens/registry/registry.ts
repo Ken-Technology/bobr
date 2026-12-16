@@ -287,6 +287,17 @@ export function privacyText(n: PrivacyNeed | undefined): string {
   return items.join(', ');
 }
 
+// needWords is a requirement in the X-Bobr-Privacy form ("zdr, no-training, region=eu"), as the server and
+// privacyText write it, in words: "zero data retention, no training, region eu".
+export function needWords(need: string): string {
+  return need.split(',').map((x) => x.trim()).filter(Boolean).map((x) => {
+    if (x === 'zdr') return 'zero data retention';
+    if (x === 'no-training') return 'no training';
+    if (x.startsWith('region=')) return `region ${x.slice(7)}`;
+    return x;
+  }).join(', ');
+}
+
 // levelsOf are the settings of each level an operation (or one variant) reads, widest first.
 function levelsOf(v: OpView, variant?: Variant): [Source, Settings | undefined][] {
   return [['project', v.project?.defaults], ['group', v.group?.settings], ['operation', v.spec.settings], ['variant', variant?.settings]];

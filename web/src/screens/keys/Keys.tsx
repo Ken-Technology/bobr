@@ -1,24 +1,38 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// Spend > Keys and agents: the sub-tabs, and the table of everything that can spend (KeysTable.tsx),
-// which also holds the revoke panel.
-import { href } from '../../shell/route';
-import { SectionHeader, SubTabs } from '../../shell/SectionHeader';
+// Spend > Keys and agents: the table of everything that can spend (KeysTable.tsx, with the revoke panel),
+// and the header's two ways to add a caller: Connect an agent, a panel over the table at #/keys/connect,
+// and New key, a dialog for an admin (NewKey.tsx).
+import { useState } from 'react';
+import { can, useSession } from '../../session/session';
+import { href, navigate } from '../../shell/route';
+import { SectionHeader } from '../../shell/SectionHeader';
+import { Button } from '../../ui/kit';
+import { ConnectPanel } from '../agents/Agents';
 import { KeysTable } from './KeysTable';
+import { NewKeyDialog } from './NewKey';
 
-// KEYS_TABS are the parts of Spend > Keys and agents.
-export const KEYS_TABS: { value: 'keys' | 'connect'; label: string; href: string }[] = [
-  { value: 'keys', label: 'API keys', href: href('keys') },
-  { value: 'connect', label: 'Connect an agent', href: href('keys', 'connect') },
-];
-
-export function Keys() {
+export function Keys({ connect }: { connect: boolean }) {
+  const admin = can(useSession(), 'admin');
+  const [newKey, setNewKey] = useState(false);
+  // round counts the keys made here; each one reads the table again.
+  const [round, setRound] = useState(0);
+  const made = () => setRound((n) => n + 1);
   return (
     <div className="ky">
-      <SectionHeader tab="keys" />
-      <SubTabs label="Keys and agents" value="keys" tabs={KEYS_TABS} />
-      <KeysTable />
+      <SectionHeader
+        tab="keys"
+        actions={(
+          <>
+            <a className="btn out sm" href={href('keys', 'connect')}>Connect an agent</a>
+            {admin && <Button size="sm" variant="primary" onClick={() => setNewKey(true)}>New key</Button>}
+          </>
+        )}
+      />
+      <KeysTable round={round} />
+      {newKey && <NewKeyDialog onClose={() => setNewKey(false)} onCreated={made} />}
+      {connect && <ConnectPanel onClose={() => navigate(href('keys'))} onCreated={made} />}
     </div>
   );
 }
