@@ -109,6 +109,7 @@ On a phone, the sections with `bar: true` sit on the bottom bar, in order, follo
 | Settings | Notifications | Alert rules at `#/alerts` and `#/alerts/<name>`, Channels at `#/channels` |
 | Settings | Integrations | Exporters at `#/observability` and `#/observability/exporters`, Ingest at `#/observability/ingest` |
 | Settings | Export | `#/export` |
+| Settings | History | `#/history`; one change set at `#/history?set=<id>`, the changes bobr made itself at `#/history?actor=upstream` |
 
 Three addresses moved and redirect: `#/agents` opens `#/keys/connect`, `#/observability/channels` opens `#/channels`, and `#/capacity` opens the page that shows its load: `?model=<name>` opens `#/models/<name>` (a model wins over a vendor), `?vendor=<name>` opens `#/vendors/<name>`, `?view=vendor` opens `#/vendors`, and anything else `#/models`.
 

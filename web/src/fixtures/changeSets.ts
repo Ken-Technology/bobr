@@ -4,9 +4,11 @@
 // The demo's change sets. POST /admin/v1/change-sets writes through each kind's own fixture store, which
 // the screen's fixtures register, so a bulk edit in `pnpm demo` shows up on that screen and in each
 // object's history. All or none: every write is checked before any is made. The titles and refusals are
-// the server's (internal/api/change_sets.go). Only fixtures mode and tests import this file.
+// the server's (internal/api/change_sets.go). POST /admin/v1/change-sets/{id}/revert undoes a set the same
+// way (internal/api/change_sets_undo.go). Only fixtures mode and tests import this file.
 import type { ApiCheck, ApiRequest } from '../api/client';
 import type { Change, ChangeSet, ChangeSetDetail, ChangeSetResult, ChangeSetWrite } from '../api/types';
+import { NO_UNDO_KINDS } from '../lib/changeSets';
 import type { FixtureRoute } from './transport';
 
 export interface SetWriteMeta { reason: string; changeSet?: number; revertOf?: number }
@@ -146,6 +148,66 @@ function writeSet(req: ApiRequest) {
   return { body: { change_set: id ? set(id) : null, changes, unchanged, warnings } satisfies ChangeSetResult };
 }
 
+// aKindChange names a change of kind with its article, as the server's AKindChange: "a key change", "an origin change".
+const aKindChange = (kind: string) => `${/^[aeiou]/.test(kind) ? 'an' : 'a'} ${kind} change`;
+
+interface Undo { kind: string; name: string; store: SetKindStore; before?: { version: number; spec: unknown }; after: unknown; of: number }
+
+// undoSet answers POST /admin/v1/change-sets/{id}/revert as the server does: each object of the set goes
+// back to its state before the set (deleted when the set created it), all or none, as one new set titled
+// "Undo: <title>" whose revert_of is the set. An object changed after the set refuses the whole undo
+// unless force=true. A set that holds a change the server never reverts, or a rename, is refused.
+function undoSet(req: ApiRequest, m: RegExpMatchArray | null) {
+  const id = Number(m![1]);
+  const s = sets.get(id);
+  if (!s) return refuse(404, 'not_found', `change set ${id} does not exist`);
+  const blocked = s.changes.find((c) => NO_UNDO_KINDS.has(c.kind) || !kinds.has(c.kind));
+  if (blocked) return refuse(400, 'invalid', `change set ${id} cannot be undone: it holds ${aKindChange(blocked.kind)}, which cannot be reverted`);
+  if (s.changes.some((c) => c.renamed_from)) return refuse(400, 'invalid', `change set ${id} renames an object, and undoing a rename is not supported yet`);
+  const dry = req.query.get('dry_run') === 'true';
+  const force = req.query.get('force') === 'true';
+  const reason = req.headers['X-Bobr-Reason'] ?? '';
+  const since: string[] = [];
+  const unchanged: string[] = [];
+  const plan: Undo[] = [];
+  for (const c of s.changes) {
+    const store = kinds.get(c.kind)!;
+    const live = store.get(c.name);
+    // Each write adds a version, so an object is at the set's change while its version is the change's.
+    const moved = c.after === null ? live !== undefined : live?.version !== c.version;
+    if (moved && !force) {
+      since.push(live ? `${c.kind} ${c.name} changed after it (now version ${live.version})` : `${c.kind} ${c.name} was deleted after it`);
+      continue;
+    }
+    const after = c.before ?? null;
+    if (after === null ? live === undefined : live !== undefined && stable(live.spec) === stable(after)) {
+      unchanged.push(`${c.kind} ${c.name}`);
+      continue;
+    }
+    plan.push({ kind: c.kind, name: c.name, store, before: live, after, of: c.id });
+  }
+  if (since.length) {
+    return refuse(409, 'conflict', `change set ${id} cannot be undone as it is: ${since.join(', ')}. Undo with force=true to write their state from before the set anyway.`);
+  }
+  const now = new Date().toISOString();
+  const set = (sid: number): ChangeSet => ({
+    id: sid, project: 'demo', title: `Undo: ${s.set.title}`, note: reason,
+    actor: 'ana@example.com', actor_kind: 'user', revert_of: id, size: plan.length, created_at: now,
+  });
+  if (dry) {
+    const preview = plan.map((x): Change => ({
+      id: 0, project: 'demo', kind: x.kind as Change['kind'], name: x.name, version: (x.before?.version ?? 0) + 1,
+      before: (x.before?.spec ?? null) as Change['before'], after: x.after as Change['after'], reason,
+      actor: 'ana@example.com', actor_kind: 'user', revert_of: x.of, created_at: now,
+    }));
+    return { body: { change_set: plan.length >= 2 ? set(0) : null, changes: preview, unchanged, warnings: [] } satisfies ChangeSetResult };
+  }
+  const sid = plan.length >= 2 ? nextSet++ : undefined;
+  const changes = plan.map((x) => x.store.write(x.name, x.after, { reason, changeSet: sid, revertOf: x.of }));
+  if (sid) sets.set(sid, { set: set(sid), changes });
+  return { body: { change_set: sid ? set(sid) : null, changes, unchanged, warnings: [] } satisfies ChangeSetResult };
+}
+
 export const changeSetFixtures: FixtureRoute[] = [
   { method: 'POST', path: '/admin/v1/change-sets', reply: writeSet },
   {
@@ -156,4 +218,5 @@ export const changeSetFixtures: FixtureRoute[] = [
       return s ? { body: { change_set: s.set, changes: s.changes } satisfies ChangeSetDetail } : refuse(404, 'not_found', `change set ${m![1]} does not exist`);
     },
   },
+  { method: 'POST', path: /^\/admin\/v1\/change-sets\/(\d+)\/revert$/, reply: undoSet },
 ];
