@@ -5,12 +5,14 @@
 // else kept it from passing, its numbers beside the baseline's, then one line for each other candidate.
 // The sentence is the server's, so the page, the CLI and the MCP say the same; the lines under it are
 // worded here from their codes. A run with no verdicts (an older server) draws nothing; a calibration
-// run, which has none, says what it measures.
+// run, which has none, says what it measures. A passed candidate that can be shipped gets Make it the
+// default (MakeDefault.tsx).
 import { Fragment, type ReactElement } from 'react';
 import { count, duration, money, NONE } from '../../lib/format';
 import { href } from '../../shell/route';
 import { Icon, type IconName, Status } from '../../ui/kit';
 import { type EvalRunDetail, fmtDiff, fmtInterval, fmtScore, type RunVerdict } from './evals';
+import { canMakeDefault, MakeDefaultButton } from './MakeDefault';
 import { headlineVerdict, reasonWords, RESULT_TONE, RESULT_WORDS, sentenceReason } from './verdicts';
 import './run-result.css';
 
@@ -125,6 +127,7 @@ export function RunResult({ run }: { run: EvalRunDetail }): ReactElement | null 
           <h2 className="rr-title"><Sentence text={said(head)} names={names} /></h2>
           {why.length > 0 && <ul className="rr-why">{why.map((w, i) => <li key={i}><Sentence text={w} names={names} /></li>)}</ul>}
           {info.length > 0 && <ul className="rr-info">{info.map((w, i) => <li key={i}><Sentence text={w} names={names} /></li>)}</ul>}
+          {canMakeDefault(run, head) && <MakeDefaultButton run={run} candidate={head.candidate} lead />}
         </div>
       </div>
       {numbers.length > 0 && (
@@ -150,6 +153,7 @@ export function RunResult({ run }: { run: EvalRunDetail }): ReactElement | null 
               <li key={v.candidate}>
                 <ResultPill verdict={v} />
                 <span className="rr-line"><Sentence text={said(v)} names={names} /></span>
+                {canMakeDefault(run, v) && <MakeDefaultButton run={run} candidate={v.candidate} />}
               </li>
             ),
           )}
