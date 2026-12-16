@@ -14,10 +14,10 @@ import (
 func init() {
 	register(Command{
 		Path: []string{"rename"},
-		Summary: "Rename an operation, a model, a prompt or a group, and every place that names it, in one change set; " +
-			"the old name keeps answering calls",
+		Summary: "Rename an object, with its live state, and every place that names it, in one change set; " +
+			"the old name of an operation, a model or a prompt keeps answering calls",
 		Args: []Arg{
-			{Name: "kind", Kind: ArgString, Positional: true, Required: true, Help: "the object kind: operation, model, prompt or group"},
+			{Name: "kind", Kind: ArgString, Positional: true, Required: true, Help: "the object kind: operation, model, prompt, group, vendor, budget, alert or rate_limit"},
 			{Name: "name", Kind: ArgString, Positional: true, Required: true, Help: "the object's name now"},
 			{Name: "to", Kind: ArgString, Positional: true, Required: true, Help: "the object's new name"},
 		},
