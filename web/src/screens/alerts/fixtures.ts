@@ -6,8 +6,12 @@
 // copy of the evaluator's state machine (internal/alerts/state.go) runs over it once a minute, so its
 // states, its events and its chart come from the same numbers. A chart query of an alert is answered
 // here; any other query goes to the analytics screen's fixture. A PUT of an object checks
-// expected_version, bumps the version and changes what the list answers. Only fixtures mode loads this file.
+// expected_version, bumps the version and changes what the list answers; a change set and a rename write
+// the same alerts. Only fixtures mode and tests load this file.
+import type { Change } from '../../api/types';
+import { registerSetKind } from '../../fixtures/changeSets';
 import type { FixtureRoute } from '../../fixtures/transport';
+import { NAME } from '../../lib/objects';
 import { fixtures as analytics, parseWhere } from '../analytics/fixtures';
 import { type AlertEvent, type AlertSpec, type AlertState, type AlertStatus, iso, type QueryResult, type QuerySpec, unitOf } from './alerts';
 
@@ -224,6 +228,31 @@ const invalid = (message: string) => ({ status: 400, body: { error: { code: 'inv
 const find = (m: RegExpMatchArray | null) => ALERTS.find((a) => a.name === decodeURIComponent(m![1]));
 const objectOf = (a: Stored) => ({ project: 'demo', kind: 'alert', name: a.name, version: a.version, spec: clone(a.spec), updated_at: a.updated_at, updated_by: a.updated_by });
 
+// The demo's change sets write alerts here, so a bulk edit shows in the list and the panel. A new name
+// is a new alert with no states yet; null deletes.
+registerSetKind('alert', {
+  get: (name) => {
+    const a = ALERTS.find((x) => x.name === name);
+    return a && { version: a.version, spec: clone(a.spec) };
+  },
+  write: (name, spec, meta) => {
+    const i = ALERTS.findIndex((x) => x.name === name);
+    const was = i >= 0 ? ALERTS[i] : undefined;
+    const now = new Date().toISOString();
+    const version = (was?.version ?? 0) + 1;
+    if (spec === null) ALERTS.splice(i, 1);
+    else if (was) ALERTS[i] = { ...was, version, spec: clone(spec as AlertSpec), updated_at: now, updated_by: 'ana@example.com' };
+    else ALERTS.push({ name, version, spec: clone(spec as AlertSpec), states: [], updated_at: now, updated_by: 'ana@example.com' });
+    return {
+      id: nextChange++, project: 'demo', kind: 'alert', name, version,
+      before: (was ? clone(was.spec) : null) as Change['before'], after: (spec === null ? null : clone(spec)) as Change['after'],
+      reason: meta.reason, actor: 'ana@example.com', actor_kind: 'user', created_at: now,
+      ...(meta.changeSet ? { change_set: meta.changeSet } : {}),
+      ...(meta.revertOf ? { revert_of: meta.revertOf } : {}),
+    };
+  },
+});
+
 export const fixtures: FixtureRoute[] = [
   {
     method: 'POST',
@@ -317,6 +346,38 @@ export const fixtures: FixtureRoute[] = [
       };
       if (req.query.get('dry_run') !== 'true') ALERTS.splice(ALERTS.indexOf(a), 1);
       return { body: { object: objectOf(a), change } };
+    },
+  },
+  {
+    // A rename as the server answers it (internal/api/rename.go): the alert keeps its spec, its states
+    // and its events, and nothing else names an alert, so it is one change and no change set.
+    method: 'POST',
+    path: /^\/admin\/v1\/objects\/alert\/([^/]+)\/rename$/,
+    reply: (req, m) => {
+      const a = find(m);
+      const to = String((JSON.parse(req.body ?? '{}') as { to?: unknown }).to ?? '');
+      if (!to) return invalid("to is required: the object's new name");
+      if (!NAME.test(to)) return invalid(`alert name "${to}" must be 1-128 characters of a-z, 0-9, '.', '_' and '-', starting with a letter or digit`);
+      if (a && to === a.name) return invalid(`alert ${a.name} is already named ${a.name}`);
+      if (!a) return notFound(decodeURIComponent(m![1]));
+      if (ALERTS.some((x) => x.name === to)) return { status: 409, body: { error: { code: 'conflict', message: `alert ${to} already exists` } } };
+      const dry = req.query.get('dry_run') === 'true';
+      const now = new Date().toISOString();
+      const next: Stored = {
+        ...a, name: to, version: a.version + 1, states: a.states?.map((s) => ({ ...s, alert: to })) ?? a.states, updated_at: now, updated_by: 'ana@example.com',
+      };
+      const change: Change = {
+        id: dry ? 0 : nextChange++, project: 'demo', kind: 'alert', name: to, version: next.version, renamed_from: a.name,
+        before: clone(a.spec) as unknown as Change['before'], after: clone(a.spec) as unknown as Change['after'],
+        reason: req.headers['X-Bobr-Reason'] ?? '', actor: 'ana@example.com', actor_kind: 'user', created_at: now,
+      };
+      if (!dry) {
+        ALERTS[ALERTS.indexOf(a)] = next;
+        const events = EVENTS.get(a.name);
+        EVENTS.delete(a.name);
+        if (events) EVENTS.set(to, events.map((e) => ({ ...e, alert: to })));
+      }
+      return { body: { change_set: null, changes: [change], warnings: [] } };
     },
   },
 ];
