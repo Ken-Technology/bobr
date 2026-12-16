@@ -65,7 +65,8 @@ func insertChangeSet(ctx context.Context, tx pgx.Tx, project string, in core.Cha
 		return nil, core.Errorf(core.ErrInvalid, "actor kind must be key, user or system, not %q", in.ActorKind)
 	}
 	cs := &core.ChangeSet{Project: project, Title: in.Title, Note: in.Note, Actor: in.Actor, ActorKind: in.ActorKind,
-		OnBehalfOf: in.OnBehalfOf, RevertOf: in.RevertOf, Size: len(changes), CreatedAt: time.Now().UTC()}
+		OnBehalfOf: in.OnBehalfOf, RevertOf: in.RevertOf, Size: len(changes), CreatedAt: time.Now().UTC(),
+		NoUndo: core.UndoRefused(changes)}
 	if cs.Title == "" {
 		cs.Title = core.DefaultChangeSetTitle(changes)
 	}
@@ -109,7 +110,11 @@ func (s *PG) GetChangeSet(ctx context.Context, project string, id int64) (*core.
 	if changes == nil {
 		changes = []core.Change{}
 	}
-	return &cs, changes, nil
+	one := []core.ChangeSet{cs}
+	if err := s.markChangeSets(ctx, project, one); err != nil {
+		return nil, nil, err
+	}
+	return &one[0], changes, nil
 }
 
 // ListChangeSets returns change sets newest first, a page at a time.
@@ -122,7 +127,14 @@ func (s *PG) ListChangeSets(ctx context.Context, project string, f core.ChangeSe
 	rows, _ := s.pool.Query(ctx, `SELECT `+changeSetColumns+` FROM registry_change_sets
 		WHERE project = $1 AND ($2::text = '' OR actor = $2) AND ($3::bigint = 0 OR id < $3)
 		ORDER BY id DESC LIMIT $4`, project, f.Actor, f.BeforeID, limit)
-	return collectChangeSets(rows)
+	sets, err := collectChangeSets(rows)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.markChangeSets(ctx, project, sets); err != nil {
+		return nil, err
+	}
+	return sets, nil
 }
 
 // GetChangeSets returns the sets of ids that exist in project, in id order.
@@ -132,7 +144,14 @@ func (s *PG) GetChangeSets(ctx context.Context, project string, ids []int64) ([]
 	}
 	rows, _ := s.pool.Query(ctx, `SELECT `+changeSetColumns+` FROM registry_change_sets
 		WHERE project = $1 AND id = ANY($2) ORDER BY id`, project, ids)
-	return collectChangeSets(rows)
+	sets, err := collectChangeSets(rows)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.markChangeSets(ctx, project, sets); err != nil {
+		return nil, err
+	}
+	return sets, nil
 }
 
 // collectChangeSets reads every row of rows as a change set; an empty list, never nil.
@@ -145,6 +164,41 @@ func collectChangeSets(rows pgx.Rows) ([]core.ChangeSet, error) {
 		sets = []core.ChangeSet{}
 	}
 	return sets, nil
+}
+
+// markChangeSets fills in what a set's row does not hold, on every read: NoUndo when the set holds a change only the
+// change log has (core.ChangeOnlyKinds), whose undo the server refuses, and UndoneBy, the newest set that undoes it.
+func (s *PG) markChangeSets(ctx context.Context, project string, sets []core.ChangeSet) error {
+	if len(sets) == 0 {
+		return nil
+	}
+	ids := make([]int64, len(sets))
+	byID := make(map[int64]*core.ChangeSet, len(sets))
+	for i := range sets {
+		ids[i] = sets[i].ID
+		byID[sets[i].ID] = &sets[i]
+	}
+	kinds := make([]string, len(core.ChangeOnlyKinds))
+	for i, k := range core.ChangeOnlyKinds {
+		kinds[i] = string(k)
+	}
+	var id, by int64
+	rows, _ := s.pool.Query(ctx, `SELECT DISTINCT change_set FROM registry_changes
+		WHERE project = $1 AND change_set = ANY($2) AND kind = ANY($3)`, project, ids, kinds)
+	if _, err := pgx.ForEachRow(rows, []any{&id}, func() error {
+		byID[id].NoUndo = true
+		return nil
+	}); err != nil {
+		return err
+	}
+	rows, _ = s.pool.Query(ctx, `SELECT revert_of, max(id) FROM registry_change_sets
+		WHERE project = $1 AND revert_of = ANY($2) GROUP BY revert_of`, project, ids)
+	_, err := pgx.ForEachRow(rows, []any{&id, &by}, func() error {
+		undone := by
+		byID[id].UndoneBy = &undone
+		return nil
+	})
+	return err
 }
 
 // RecordRename records that the object of kind once called from is now called to, in its own transaction. Renames

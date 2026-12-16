@@ -30,6 +30,11 @@ import {
 } from './registry';
 import { RouteEditorDrawer } from './RouteEditor';
 import { FROM_LABEL, SETTING_LABEL, settingWords } from './Settings';
+import type { BulkResult } from '../../lib/changeSets';
+import {
+  backWords, FORMER_TITLE, formerOwner, formerWords, leaveNotice, NO_RESULT, renamedBack, renamedWords, usePageNotice,
+} from '../../lib/renames';
+import { SetApplied } from '../../ui/SetApplied';
 
 export type OpTab = 'overview' | 'route' | 'changes';
 
@@ -405,14 +410,35 @@ export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab
   };
   const o = byName(r.operations, name);
   const [renaming, setRenaming] = useState(false);
-  // movedTo is the name a rename, or the revert of one, gave the operation. The page waits until the list
-  // holds it, then opens it there, on this tab, in place of this address, which names nothing now. A failed
+  // movedTo is the name a rename, or a revert or an undo of one, gave the operation. The page waits until the
+  // list holds it, then opens it there, on this tab, in place of this address, which names nothing now. A failed
   // reload opens it too: that page offers Try again.
   const [movedTo, setMovedTo] = useState<string>();
   const arrived = movedTo !== undefined && (byName(r.operations, movedTo) !== undefined || r.error !== undefined);
   useEffect(() => {
     if (arrived && movedTo) replaceHash(tab === 'overview' ? href('operations', movedTo) : href('operations', movedTo, tab));
   }, [arrived, movedTo, tab]);
+  // notice is the line a page left for this one: what a rename did, with Undo all for its set.
+  const [notice, setNotice] = usePageNotice('operation', name);
+  // follow opens the operation under to once the list holds it, with message over it.
+  const follow = (to: string, message: string, result: BulkResult = NO_RESULT) => {
+    leaveNotice('operation', to, { message, result });
+    setMovedTo(to);
+    r.reload();
+  };
+  // undone follows the name an undo gave back, else reads the lists again.
+  const undone = (res: BulkResult) => {
+    const back = renamedBack(res, 'operation', name);
+    if (back) follow(back, backWords('operation', name, back), res);
+    else r.reload();
+  };
+  // nowNamed is the operation's name now when this address names a former name of it: the page opens there.
+  const nowNamed = !r.loading && r.error === undefined && !o && movedTo === undefined ? formerOwner(r.operations, name)?.name : undefined;
+  useEffect(() => {
+    if (!nowNamed) return;
+    leaveNotice('operation', nowNamed, { message: formerWords('operation', name, nowNamed), result: NO_RESULT });
+    replaceHash(tab === 'overview' ? href('operations', nowNamed) : href('operations', nowNamed, tab));
+  }, [nowNamed, name, tab]);
   const tabs = [
     { value: 'overview' as const, label: 'Overview', href: href('operations', name) },
     { value: 'route' as const, label: 'Route', href: href('operations', name, 'route') },
@@ -436,7 +462,7 @@ export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab
     />
   );
   if (r.error) return <>{header}<ErrorState error={r.error} onRetry={r.reload} /></>;
-  if (r.loading || movedTo !== undefined) return header;
+  if (r.loading || movedTo !== undefined || nowNamed !== undefined) return header;
   if (!o) {
     return (
       <>
@@ -453,9 +479,11 @@ export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab
       <div className="scroll">
         <div className="content">
           <p className="rg-done" role="status">{said}</p>
+          {notice && <SetApplied message={notice.message} result={notice.result} onClose={() => setNotice(undefined)} onUndone={undone} />}
           <dl className="props">
             <div><dt>Group</dt><dd className="mono">{v.spec.group}</dd></div>
             <div><dt>Type</dt><dd>{TYPE_LABEL[v.spec.type] ?? v.spec.type}</dd></div>
+            {o.former_names?.length ? <div><dt>Formerly</dt><dd className="mono" title={FORMER_TITLE}>{o.former_names.join(', ')}</dd></div> : null}
             <div><dt>Sensitive</dt><dd className="rg-flags">{v.spec.sensitive ? <><Sensitive />Yes, never stored</> : 'No'}</dd></div>
             <div><dt>Version</dt><dd>v{o.version}</dd></div>
             <div><dt>Updated</dt><dd>{o.updated_by}, {ago(o.updated_at)}</dd></div>
@@ -474,10 +502,7 @@ export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab
           {tab === 'route' && <Route r={r} v={v} />}
           {tab === 'changes' && (
             <Changes kind="operation" name={name} version={o.version}
-              onReverted={(renamedTo) => {
-                if (renamedTo) setMovedTo(renamedTo);
-                r.reload();
-              }} />
+              onReverted={(renamedTo) => (renamedTo ? follow(renamedTo, backWords('operation', name, renamedTo)) : r.reload())} />
           )}
         </div>
       </div>
@@ -501,10 +526,9 @@ export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab
       )}
       {renaming && (
         <RenameDrawer target={{ kind: 'operation', name }} onClose={() => setRenaming(false)}
-          onRenamed={(to) => {
+          onRenamed={(to, res) => {
             setRenaming(false);
-            setMovedTo(to);
-            r.reload();
+            follow(to, renamedWords('operation', name, to, res, 'on the Changes tab'), res);
           }} />
       )}
     </>

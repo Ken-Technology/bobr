@@ -8,6 +8,7 @@ import { type FormEvent, useId, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import type { WriteResult } from '../../api/types';
 import { headerProblem, NAME } from '../../lib/objects';
+import { formerNameProblem } from '../../lib/renames';
 import { href, navigate } from '../../shell/route';
 import { Dialog, Select } from '../../ui/form';
 import { Button, Field } from '../../ui/kit';
@@ -82,7 +83,7 @@ export function AddModelDialog({ id, vendors, onClose }: { id: string; vendors: 
       // message for a family starts "a family is named"; a model's starts with "model", and its name may
       // hold the word family too.
       if (err instanceof ApiError && err.code === 'conflict') {
-        setProblems({ name: `${/^a family is named /.test(err.message) ? 'A family' : 'A model'} named ${n} already exists. Choose another name.` });
+        setProblems({ name: formerNameProblem(err) ?? `${/^a family is named /.test(err.message) ? 'A family' : 'A model'} named ${n} already exists. Choose another name.` });
       } else {
         // No answer does not mean no write: the model may exist, and a second try then says its name is taken.
         setProblems({ form: err instanceof ApiError ? err.message : 'bobr did not answer. Try again.' });

@@ -7,10 +7,11 @@
 import { useEffect, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import type { Change, ChangeList, ChangeSet, ModelSpec, ObjectKind } from '../../api/types';
-import { changeSetSummary, historyHref, howMany } from '../../lib/changeSets';
+import { changeSetSummary, historyHref, howMany, setUndoable } from '../../lib/changeSets';
 import { code, describeChange } from '../../lib/describeChange';
 import { ago, count } from '../../lib/format';
 import { specKey } from '../../lib/objects';
+import { renamedBack, renameLine, renames } from '../../lib/renames';
 import { can, useSession } from '../../session/session';
 import { ChangeLine } from '../../ui/ChangeLine';
 import { Button, Card, CardHeader, ErrorState, Field, Icon, Mark, Pill } from '../../ui/kit';
@@ -37,10 +38,6 @@ export function Avatar({ c }: { c: Pick<Change, 'actor' | 'actor_kind'> }) {
 function refusal(e: unknown): string {
   return e instanceof ApiError ? e.message : 'Something went wrong.';
 }
-
-// renames is whether c renamed its object, as the server's Change.Renames: once the object is renamed back,
-// its history takes the old name again, and that change names the object it was renamed from.
-const renames = (c: Change) => Boolean(c.renamed_from) && c.renamed_from !== c.name;
 
 // RevertPreview says what reverting c does to the object as it is now (now: the newest change's after).
 // The server writes c's before, so every change after c is undone with it: later says how many there are.
@@ -135,17 +132,18 @@ export function changeWords(c: Change): string[] {
   return c.revert_of ? [`Reverted change ${c.revert_of}.`, ...lines] : lines;
 }
 
-// entryWords are changeWords for a change listed on its own, which also says the name a rename moved it from
-// (a change set's review, ReviewList, says that itself).
+// entryWords are changeWords for a change listed on its own, led by what a rename did (renameLine; a change set's
+// review, ReviewList, says that itself).
 export function entryWords(c: Change): string[] {
   const lines = changeWords(c);
-  return c.renamed_from ? [`Renamed from ${code(c.renamed_from)}.`, ...lines] : lines;
+  const renamed = renameLine(c);
+  return renamed ? [renamed, ...lines] : lines;
 }
 
 // Entry is one change. set is the change set it was made in, once read: the change names it, and Undo all
 // undoes the whole set beside Revert, which reverts this change alone. A rename made in a set has no Revert:
-// the server undoes it only with its set, which also puts back every object it rewrote. onReverted gets the
-// name a reverted rename gave the object back.
+// the server undoes it only with its set, which also puts back every object it rewrote. A set the server never
+// undoes, or one already undone, has no Undo all. onReverted gets the name a reverted rename gave the object back.
 function Entry({ c, now, later, canRevert, set, onUndoSet, onReverted }: {
   c: Change; now: unknown; later: number; canRevert: boolean; set?: ChangeSet; onUndoSet(s: ChangeSet): void; onReverted(renamedTo?: string): void;
 }) {
@@ -165,6 +163,7 @@ function Entry({ c, now, later, canRevert, set, onUndoSet, onReverted }: {
         {set && (
           <div className="rg-set">
             Part of <a className="link" href={historyHref({ set: set.id })}>{set.title}</a>, {howMany(set.size, 'change')}
+            {set.undone_by ? <>, undone by <a className="link" href={historyHref({ set: set.undone_by })}>change set {set.undone_by}</a></> : null}
           </div>
         )}
         {c.reason && <div className="why"><span>Note: </span>{c.reason}</div>}
@@ -187,7 +186,7 @@ function Entry({ c, now, later, canRevert, set, onUndoSet, onReverted }: {
             ? <Button size="xs" variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
             : (
               <>
-                {set && <Button size="xs" icon="undo" onClick={() => onUndoSet(set)}>Undo all {count(set.size)}</Button>}
+                {set && setUndoable(set) && <Button size="xs" icon="undo" onClick={() => onUndoSet(set)}>Undo all {count(set.size)}</Button>}
                 {!(renames(c) && c.change_set) && <Button size="xs" icon="undo" onClick={() => setOpen(true)}>Revert</Button>}
               </>
             )}
@@ -202,7 +201,7 @@ interface Pages { key: string; changes: Change[]; next: string; error?: unknown;
 // Changes lists GET /admin/v1/changes for one object, with Load more while there is a next page.
 // An editor can revert each change, and undo the change set a change was made in. version is the
 // object's: a new one loads the list again. A titled card links to all of the project's changes.
-// onReverted gets the object's name after a revert that renamed it back, so its page can follow it.
+// onReverted gets the object's name after a revert or an undo that renamed it back, so its page can follow it.
 export function Changes({ kind, name, title, version, onReverted }: {
   kind: ObjectKind;
   name: string;
@@ -232,7 +231,8 @@ export function Changes({ kind, name, title, version, onReverted }: {
 
   const current = pages?.key === key ? pages : null;
   // The change sets the loaded changes were made in, read for their titles and sizes: one small read
-  // each, never collapse=sets, which collapses the whole set and would hide this object's other changes.
+  // each, never collapse=sets, which collapses the whole set and would hide this object's other changes,
+  // and again after every reload, so an undo marks its set at once.
   const setIds = [...new Set((current?.changes ?? []).flatMap((c) => (c.change_set ? [c.change_set] : [])))].join(',');
   useEffect(() => {
     if (!setIds) return;
@@ -243,7 +243,7 @@ export function Changes({ kind, name, title, version, onReverted }: {
     return () => {
       live = false;
     };
-  }, [setIds]);
+  }, [setIds, tick, version]);
   // more adds the next page to the pages it was asked from. A reload while it loads (a revert, a
   // save) puts a new first page in place, which the answer does not follow, so it is dropped.
   const more = async () => {
@@ -299,10 +299,10 @@ export function Changes({ kind, name, title, version, onReverted }: {
       </Card>
       {undoing && (
         <UndoSetDialog id={undoing.id} title={undoing.title} onClose={() => setUndoing(undefined)}
-          onUndone={() => {
+          onUndone={(res) => {
             setUndoing(undefined);
             setTick((t) => t + 1);
-            onReverted?.();
+            onReverted?.(renamedBack(res, kind, name));
           }} />
       )}
     </>

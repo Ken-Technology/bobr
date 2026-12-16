@@ -7136,6 +7136,17 @@ export interface components {
             size: number;
             /** Format: date-time */
             created_at: string;
+            /**
+             * @description True when the set holds a change bobr records but never reverts (a key's,
+             *     a secret's, a dataset's and the other kinds only the change log keeps),
+             *     so its undo is refused. Left out when false.
+             */
+            no_undo?: boolean;
+            /**
+             * Format: int64
+             * @description The newest change set that undoes this one; left out while none does.
+             */
+            undone_by?: number;
         };
         ChangeSetWrite: {
             /** @description What the set does, shown in history. Without it the title is made from the changes, like "Edit 5 operations". */
