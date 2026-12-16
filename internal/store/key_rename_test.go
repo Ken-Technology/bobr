@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -363,5 +364,72 @@ func TestSpendByCallerFormerNames(t *testing.T) {
 	}
 	if !spec.MatchesRow(rows[0]) || !spec.MatchesRow(rows[1]) || spec.MatchesRow(rows[2]) {
 		t.Fatal("MatchesRow disagrees with the ledger SQL")
+	}
+}
+
+// TestRenameKeyBudgetsItNames: a budget that only excludes the key is rewritten too, and a key's tenant and grants
+// stay and show in its change. Budgets that do not name the key as a caller are left as they are: a tenant's quota
+// of the same name, a caller whose name only starts with the key's, and another caller's quota.
+func TestRenameKeyBudgetsItNames(t *testing.T) {
+	ctx := context.Background()
+	st, id := keyRenameStore(t)
+	other := core.QuotaBudgetName("caller", "ops@acme.example")
+	untouched := []string{"bot-2-month", core.QuotaBudgetName("tenant", "ci-bot"), other}
+	for name, spec := range map[string]string{
+		"not-bot":    `{"limit":50,"exclude":{"caller":["ci-bot"]}}`,
+		untouched[0]: `{"limit":50,"match":{"caller":["ci-bot-2"]}}`,
+		untouched[1]: `{"limit":5,"match":{"tenant":["ci-bot"]},"hard":true}`,
+		untouched[2]: `{"limit":5,"match":{"caller":["ops@acme.example"]},"hard":true}`,
+	} {
+		p := core.PutObject{Project: "demo", Kind: core.KindBudget, Name: name, Spec: json.RawMessage(spec), Reason: "test", Actor: "admin", ActorKind: "key"}
+		if _, _, err := st.Put(ctx, p); err != nil {
+			t.Fatalf("budget %s: %v", name, err)
+		}
+	}
+
+	_, _, changes, err := st.RenameKey(ctx, "demo", id, "ci-runner", renameKeyAudit, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, ch := range changes {
+		names = append(names, string(ch.Kind)+" "+ch.Name)
+	}
+	if want := []string{"key ci-runner", "budget bot-month", "budget not-bot", "budget quota.caller.ci-bot", "budget quota.caller.ci-runner"}; !slices.Equal(names, want) {
+		t.Fatalf("changes %v, want %v", names, want)
+	}
+	obj, err := st.GetObject(ctx, "demo", core.KindBudget, "not-bot")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var spec core.BudgetSpec
+	if err := json.Unmarshal(obj.Spec, &spec); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(spec.Exclude.Caller, []string{"ci-runner"}) || spec.FormerNames["caller"]["ci-bot"] != "ci-runner" {
+		t.Fatalf("not-bot after the rename: %s", obj.Spec)
+	}
+	if spec.MatchesRow(core.CallRow{Trusted: true, Caller: "ci-bot"}) || !spec.MatchesRow(core.CallRow{Trusted: true, Caller: "nightly-job"}) {
+		t.Fatalf("not-bot counts the wrong rows: %s", obj.Spec)
+	}
+	for _, name := range untouched {
+		if o, err := st.GetObject(ctx, "demo", core.KindBudget, name); err != nil || o.Version != 1 || strings.Contains(string(o.Spec), "former_names") {
+			t.Errorf("%s changed: %+v %v", name, o, err)
+		}
+	}
+
+	// A key bound to a tenant, with grants, keeps both, and its change shows them before and after.
+	bound := core.APIKey{ID: core.NewID(), Project: "demo", Name: "tenant-bot", Role: core.RoleCall, Prefix: "bobr_tenant",
+		Tenant: "t1", Grants: []string{core.GrantTenantKeys}}
+	if _, err := st.CreateKey(ctx, bound, fmt.Sprintf("%064x", 298), renameKeyAudit); err != nil {
+		t.Fatal(err)
+	}
+	_, key, changes, err := st.RenameKey(ctx, "demo", bound.ID, "tenant-runner", renameKeyAudit, false)
+	if err != nil || key.Tenant != "t1" || !slices.Equal(key.Grants, []string{core.GrantTenantKeys}) || len(changes) != 1 {
+		t.Fatalf("rename of a bound key: %+v %d %v", key, len(changes), err)
+	}
+	if b, a := string(changes[0].Before), string(changes[0].After); b != `{"name":"tenant-bot","role":"call","tenant":"t1","grants":["tenant_keys"]}` ||
+		a != `{"name":"tenant-runner","role":"call","tenant":"t1","grants":["tenant_keys"]}` {
+		t.Fatalf("the bound key's change: before %s after %s", b, a)
 	}
 }
