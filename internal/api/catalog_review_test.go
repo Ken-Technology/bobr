@@ -199,6 +199,34 @@ func TestReviewListSaysEachItem(t *testing.T) {
 	}
 }
 
+// A price guard's sentence says dollars, and the inbox says the same sentence, but the stored text does not change:
+// the list's details and the CLI's table still read the guard's own words.
+func TestReviewListKeepsTheGuardText(t *testing.T) {
+	srv, _ := vendorSlice(t)
+	text := "offer fake-a/swift-3 price.input would change from 3 to 3000: more than 3x"
+	raw, _ := json.Marshal(map[string]any{"run_id": 7, "source": "demo", "guard": "price", "text": text})
+	if _, _, err := srv.Store.AddReview(context.Background(), core.ReviewItem{Project: "demo", Kind: "guard",
+		Subject: "demo:offer:fake-a/swift-3 price.input", Details: raw, OpenedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	it := bySubject(t, reviewList(t, srv, "?status=open", ""), "demo:offer:fake-a/swift-3 price.input")
+	want := "The catalog source demo needs a check: offer fake-a/swift-3 input price would change from $3.00 to $3000.00: more than 3x."
+	if it.Sentence != want || it.Routed != nil {
+		t.Errorf("list: %q routed %v, want %q and no routed", it.Sentence, it.Routed, want)
+	}
+	if got := details(t, it)["text"]; got != text {
+		t.Errorf("details text %q, want %q", got, text)
+	}
+	if out := srv.MustCLI(t, "catalog", "review", "list"); !strings.Contains(out, text) || strings.Contains(out, "$") {
+		t.Errorf("the CLI's table changed:\n%s", out)
+	}
+	p := inboxList(t, srv.Server, "?kind=catalog_review")
+	if i := slices.IndexFunc(p.Items, func(x core.InboxItem) bool { return x.ID == fmt.Sprintf("catalog_review:%d", it.ID) }); i < 0 ||
+		p.Items[i].Title != want {
+		t.Errorf("the inbox does not say %q: %+v", want, p.Items)
+	}
+}
+
 func TestReviewAcceptUnmatchedWritesTheMap(t *testing.T) {
 	srv, _, items := step3(t)
 	it := bySubject(t, items, "fake-a/Swift-2")

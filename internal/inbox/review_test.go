@@ -111,6 +111,40 @@ func TestDescribeReview(t *testing.T) {
 	}
 }
 
+// routed keys on the vendor and the id a route sends: the same id at another vendor is not routed, and a decided item
+// is answered like an open one. An unmatched item whose details lack the id has no unmatched sentence, so routed
+// stays unset.
+func TestDescribeReviewRoutedIsPerVendor(t *testing.T) {
+	e := newCatEnv(t)
+	e.put(t, core.KindVendor, "fake-a", catVendor)
+	e.put(t, core.KindModel, "plain-1", `{"types":["chat"],"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"plain-1"}]}]}`)
+	snap, err := e.reg.Snapshot("demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	items := []core.ReviewItem{
+		{ID: 1, Kind: "unmatched", Subject: "fake-a/plain-1", Details: []byte(`{"vendor":"fake-a","id":"plain-1"}`)},
+		{ID: 2, Kind: "unmatched", Subject: "fake-b/plain-1", Details: []byte(`{"vendor":"fake-b","id":"plain-1"}`)},
+		{ID: 3, Kind: "unmatched", Subject: "fake-a/plain-1", Status: "rejected", Details: []byte(`{"vendor":"fake-a","id":"plain-1"}`)},
+		{ID: 4, Kind: "unmatched", Subject: "fake-a/plain-1", Details: []byte(`{"vendor":"fake-a"}`)},
+	}
+	DescribeReview(items, snap)
+	routed := func(b *bool) string {
+		if b == nil {
+			return "unset"
+		}
+		return fmt.Sprint(*b)
+	}
+	for i, want := range []string{"true", "false", "true", "unset"} {
+		if got := routed(items[i].Routed); got != want {
+			t.Errorf("item %d (%s): routed %s, want %s", items[i].ID, items[i].Details, got, want)
+		}
+	}
+	if want := "The catalog review queue has a unmatched item about fake-a/plain-1."; items[3].Sentence != want {
+		t.Errorf("item 4: %q, want %q", items[3].Sentence, want)
+	}
+}
+
 // An unmatched id that a new_model or new_version item already names, in any state, stays out of the inbox: one id
 // is one item, the one with the action. It is not counted as unrouted either. The review queue keeps the review item
 // open.
