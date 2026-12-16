@@ -85,7 +85,7 @@ The buttons on a row are its actions:
 
 - **Apply price**, **Follow price**, **Add model**, **Apply limits** and **Undo** carry out the server's actions, after a dialog that says what changes and takes an optional note. Next to Review switch, Add model reads **Add model only**. The line that confirms an action has **Undo** when the action wrote a change.
 - **Review switch** opens Replace with the item's model as the one to replace. A newer version comes chosen: the model bobr added, else its id at the vendor, which Replace adds as a model when you apply. A retirement's successor comes chosen when the project has it as a model; otherwise, as for a vendor that no longer lists an id, you pick the new model there. Nothing moves until you apply it.
-- **Fix levels** sets each setting that asks for a thinking level its model lacks to the nearest level the model takes, one change per object, after a dialog that lists them and takes an optional note.
+- **Fix levels** sets each setting that asks for a thinking level its model lacks to the nearest level the model takes (`none` for a model with no thinking control), one change per object, after a dialog that lists them and takes an optional note.
 - **Open model**, **Open vendor** and the other Open buttons open the item's subject: the model, the vendor, the operation, the family, the budget, the alert, the judge, the eval run, the review queue, or Settings > Upstream changes for a failing source. A row with no other button that leads anywhere gets one.
 - **Dismiss** hides the row. Tick several rows to dismiss them at once; the line that confirms it has **Undo**, and the Dismissed tab has **Restore**, for one row or the ones ticked.
 
