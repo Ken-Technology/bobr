@@ -91,3 +91,54 @@ func TestFamilyMoveAndRevertInput(t *testing.T) {
 		t.Errorf("after the revert family swift is on %s, want swift-2", got)
 	}
 }
+
+// A move and a revert answer, a dry run too, each setting they leave asking for a thinking level the family's new
+// model lacks, as any write's warnings. support.reply asks max of family swift: swift-2 (patched here) has max, the
+// swift-3 the catalog builds has low, medium and high.
+func TestFamilyMoveWarnsThinkingLevels(t *testing.T) {
+	m := startMove(t, "off", nil)
+	setList(m.a, "swift-2", "swift-3")
+	m.vendorsRun(t)
+	m.MustCLI(t, "set", "model", "swift-2", "--patch", `{"capabilities": {"thinking_levels": ["low", "medium", "high", "max"]}}`, "--reason", "r")
+	m.MustCLI(t, "set", "operation", "support.reply", "--spec",
+		`{"group": "support", "type": "chat", "settings": {"model": "swift", "thinking": "max"}}`, "--reason", "r")
+	post := func(path, body string) []any {
+		t.Helper()
+		resp, out := m.Do(t, "POST", path, body, core.HeaderReason, "test")
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("%s: %d %s", path, resp.StatusCode, out)
+		}
+		w, ok := at(decode(t, out), "warnings").([]any)
+		if !ok {
+			t.Fatalf("%s: no warnings list in %s", path, out)
+		}
+		return w
+	}
+	const lacks = "operation support.reply asks for thinking max, but family swift (now model swift-3) has only low, medium and high"
+	isLevelWarning := func(w []any) bool {
+		if len(w) != 1 {
+			return false
+		}
+		name, _ := at(w[0], "name").(string)
+		msg, _ := at(w[0], "message").(string)
+		return name == "thinking_level" && strings.HasPrefix(msg, lacks)
+	}
+
+	if w := post("/admin/v1/families/swift/move", `{"to": "acme/swift-3"}`); !isLevelWarning(w) {
+		t.Fatalf("move: warnings %v, want one thinking_level for support.reply", w)
+	}
+	// Back on swift-2, which has max: nothing lacks its level, and the list is empty, not null.
+	if w := post("/admin/v1/families/swift/revert?dry_run=true", `{}`); len(w) != 0 {
+		t.Fatalf("revert dry run: warnings %v, want none", w)
+	}
+	if w := post("/admin/v1/families/swift/revert", `{}`); len(w) != 0 {
+		t.Fatalf("revert: warnings %v, want none", w)
+	}
+	// swift-3 is built now, so a dry run of the move shows the same warning and writes nothing.
+	if w := post("/admin/v1/families/swift/move?dry_run=true", `{"to": "swift-3"}`); !isLevelWarning(w) {
+		t.Fatalf("move dry run: warnings %v, want one thinking_level for support.reply", w)
+	}
+	if got := m.snapshot(t).Families["swift"].Current; got != "swift-2" {
+		t.Fatalf("after a dry run family swift is on %s, want swift-2", got)
+	}
+}

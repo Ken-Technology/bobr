@@ -10,12 +10,14 @@ import (
 	"io"
 	"net/http"
 
+	"github.com/Ken-Technology/bobr/internal/ab"
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/modelcat"
 )
 
 // Family move and revert: a person moves a family now, or moves it back from its last move. Each needs the change
-// role, or admin on a locked family, and a reason, and is one audited write of the family with the caller as actor.
+// role, or admin on a locked family, and a reason, and is one audited write of the family with the caller as actor,
+// whose answer lists the store's warnings.
 
 // moveFamily answers POST /admin/v1/families/{name}/move with {"to": "<model or identity>"}.
 func (a *API) moveFamily(w http.ResponseWriter, r *http.Request) {
@@ -34,13 +36,16 @@ func (a *API) moveFamily(w http.ResponseWriter, r *http.Request) {
 		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", err.Error())
 		return
 	}
-	res, err := cat.MoveTo(r.Context(), modelcat.MoveRequest{Project: in.Project, Family: in.Name, To: body.To, Version: obj.Version,
-		Reason: in.Reason, Actor: in.Actor, ActorKind: in.ActorKind, ActorRole: in.ActorRole, OnBehalfOf: in.OnBehalfOf, DryRun: in.DryRun,
-		Prober: a})
+	// The store's warnings of the family write (a setting left asking for a level the new model lacks) go in the answer.
+	var warnings []core.CheckResult
+	res, err := cat.MoveTo(ab.CollectWarnings(r.Context(), &warnings), modelcat.MoveRequest{Project: in.Project, Family: in.Name, To: body.To,
+		Version: obj.Version, Reason: in.Reason, Actor: in.Actor, ActorKind: in.ActorKind, ActorRole: in.ActorRole, OnBehalfOf: in.OnBehalfOf,
+		DryRun: in.DryRun, Prober: a})
 	if err != nil {
 		a.writeStoreError(w, FormatAdmin, err)
 		return
 	}
+	res.Warnings = append([]core.CheckResult{}, warnings...)
 	writeJSON(w, http.StatusOK, res)
 }
 
@@ -74,13 +79,15 @@ func (a *API) revertFamily(w http.ResponseWriter, r *http.Request) {
 		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", `revert takes no body, {} or {"expected_move": <move id>}: `+err.Error())
 		return
 	}
-	res, err := cat.Revert(r.Context(), modelcat.RevertRequest{Project: in.Project, Family: in.Name, Version: obj.Version,
-		ExpectedMove: expected, Reason: in.Reason, Actor: in.Actor, ActorKind: in.ActorKind, ActorRole: in.ActorRole,
+	var warnings []core.CheckResult
+	res, err := cat.Revert(ab.CollectWarnings(r.Context(), &warnings), modelcat.RevertRequest{Project: in.Project, Family: in.Name,
+		Version: obj.Version, ExpectedMove: expected, Reason: in.Reason, Actor: in.Actor, ActorKind: in.ActorKind, ActorRole: in.ActorRole,
 		OnBehalfOf: in.OnBehalfOf, DryRun: in.DryRun})
 	if err != nil {
 		a.writeStoreError(w, FormatAdmin, err)
 		return
 	}
+	res.Warnings = append([]core.CheckResult{}, warnings...)
 	writeJSON(w, http.StatusOK, res)
 }
 
