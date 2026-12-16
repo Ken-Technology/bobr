@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, within } from '@testing-library/react';
 import type { FixtureRoute } from '../../fixtures/transport';
-import { money } from '../../lib/format';
+import { money, NONE } from '../../lib/format';
 import { renderSettled } from '../../test/render';
 import { fixtures as spendFixtures } from '../spend/fixtures';
 import { keyFixtures } from './fixtures';
@@ -76,6 +76,75 @@ describe('keys and agents', () => {
     expect(screen.queryByText(/top 1,000/)).toBeNull();
     // Never a whole key: "bobr_" and 40 base62 characters.
     expect(document.body.textContent).not.toMatch(/bobr_[A-Za-z0-9]{40}/);
+  });
+
+  it('says when each key was last used, and sorts by it', async () => {
+    // The fixture's keys: admin used 3 minutes ago, support-bot an hour ago, checkout-web 5 hours ago,
+    // dashboard-reader 12 days ago, ci-deploy never.
+    const { user } = await renderSettled({ routes: routes(), hash: '#/keys' });
+    const header = within(table()).getByRole('columnheader', { name: /Last used/ });
+    expect(header.querySelector('[title]')?.getAttribute('title')).toBe(
+      'The last request the key authenticated, to about a minute. People signed in to the app are not keys.',
+    );
+    // Right after Created.
+    const headers = within(table()).getAllByRole('columnheader').map((h) => h.textContent);
+    expect(headers.indexOf('Last used')).toBe(headers.indexOf('Created') + 1);
+
+    expect(value('support-bot', 'Last used')).toBe('1 h ago');
+    expect(cell('support-bot', 'Last used').querySelector('.dtbl-v [title]')?.getAttribute('title')).toBe('Dec 15, 11:00 UTC');
+    expect(value('admin', 'Last used')).toBe('3 min ago');
+    expect(value('dashboard-reader', 'Last used')).toBe('Dec 3');
+    expect(value('ci-deploy', 'Last used')).toBe(NONE);
+    // A person is not a key.
+    expect(value('ana@example.com', 'Last used')).toBe(NONE);
+
+    // Newest first puts the keys never used last.
+    const head = within(within(table()).getByRole('columnheader', { name: /Last used/ })).getByRole('button');
+    await user.click(head);
+    await user.click(head);
+    expect(names().slice(0, 4)).toEqual(['admin', 'support-bot', 'checkout-web', 'dashboard-reader']);
+    expect(names().slice(4).sort()).toEqual(['ana@example.com', 'ci-deploy']);
+  });
+
+  it('gives the year of a last use in another year', async () => {
+    // A key nothing has sent for over a year must not read as a date of this year: "Nov 20" on Dec 15
+    // reads as last month. Created beside it already gives the year.
+    const used: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/keys',
+      reply: () => ({ body: [
+        { id: 'k1', project: 'demo', name: 'old-cron', role: 'call', prefix: 'bobr_aaaaaaa', created_at: '2025-01-10T09:00:00Z', last_used_at: '2025-11-20T09:00:00Z' },
+        { id: 'k2', project: 'demo', name: 'nightly', role: 'call', prefix: 'bobr_bbbbbbb', created_at: '2025-01-10T09:00:00Z', last_used_at: '2026-01-05T09:00:00Z' },
+      ] }),
+    };
+    await renderSettled({ routes: [used, ...routes()], hash: '#/keys' });
+    expect(value('old-cron', 'Last used')).toBe('Nov 20, 2025');
+    expect(value('nightly', 'Last used')).toBe('Jan 5');
+  });
+
+  it('leaves Last used out on a phone', async () => {
+    await renderSettled({ routes: routes(), hash: '#/keys' });
+    expect(within(table()).getByRole('columnheader', { name: /Last used/ }).classList.contains('hide-phone')).toBe(true);
+    expect(cell('support-bot', 'Last used').classList.contains('hide-phone')).toBe(true);
+    expect(within(table()).getByRole('columnheader', { name: /Created/ }).classList.contains('hide-phone')).toBe(false);
+  });
+
+  it('lets the created date and who made the key wrap on a phone', async () => {
+    // Created draws the date and who made the key as two lines, each kept to one line with an ellipsis at
+    // 1280 px, where the hover has them in full. A phone has no hover: there both lines wrap instead.
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
+    const css = fs.readFileSync(`${dir}/keys.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const phone = css.slice(css.indexOf('@media (max-width:767px)'));
+    const lines = [...phone.matchAll(/\.ky \.ky-when > \.ky-ell\{([^}]*)\}/g)].map((m) => m[1]).join(';');
+    expect(lines).toMatch(/white-space:normal/);
+    expect(lines).toMatch(/overflow-wrap:anywhere/);
+  });
+
+  it('keeps Last used for someone who is not an admin, with no value', async () => {
+    await renderSettled({ routes: [me('read'), ...routes()], hash: '#/keys' });
+    expect(within(table()).getByRole('columnheader', { name: /Last used/ })).toBeTruthy();
+    expect(names().map((n) => value(n!, 'Last used'))).toEqual([NONE, NONE, NONE]);
   });
 
   it('narrows to one kind', async () => {
