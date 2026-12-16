@@ -141,13 +141,16 @@ describe('inbox', () => {
     expect(await screen.findByText('Nothing of this kind')).toBeTruthy();
   });
 
-  it('says when the list was cut at the stored items it reads', async () => {
+  it.each([
+    ['#/inbox', 'The list holds the newest 1,000 stored items, so older ones are left out. Pick a kind to list more of one kind.'],
+    ['#/inbox?kind=alert', 'The list holds the newest 1,000 stored items of this kind, so older ones are left out.'],
+  ])('says when the list at %s was cut at the stored items it reads', async (hash, text) => {
     const cut: FixtureRoute = {
       method: 'GET', path: '/admin/v1/inbox',
       reply: () => ({ body: { items: [], counts: { open: 0, auto_applied: 0, dismissed: 0, by_kind: {}, by_group: {} }, next_cursor: '', unavailable: [], truncated: true } }),
     };
-    renderWithApp({ hash: '#/inbox', routes: [cut] });
-    expect(await screen.findByText('The list holds the newest 1,000 stored items, so older ones are left out. Pick a kind to list more of one kind.')).toBeTruthy();
+    renderWithApp({ hash, routes: [cut] });
+    expect(await screen.findByText(text)).toBeTruthy();
   });
 
   it('draws each row its actions in its order, with Open where nothing else leads', async () => {
