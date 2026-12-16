@@ -9,7 +9,7 @@
 import type { ApiRequest } from '../../api/client';
 import type { components } from '../../api/schema';
 import type { Quota, QuotaRequest } from '../../api/types';
-import { registerSetKind, sets } from '../../fixtures/changeSets';
+import { registerSetKind, type SetKindStore, sets } from '../../fixtures/changeSets';
 import type { FixtureRoute } from '../../fixtures/transport';
 import type { BudgetSpec } from '../budgets/budgets';
 import { operatorSpend } from '../spend/fixtures';
@@ -123,16 +123,25 @@ let nextChange = 9500;
 
 // live is the store the latest quota routes answer from: the demo builds one, a test one per keyFixtures.
 let live: QuotaStore = new Map();
+// budgets is the store the budget kind had before the quotas took it: the Budgets screen's.
+let budgets: SetKindStore | undefined;
 
-// The undo of a set of quotas writes each budget back through live. Budgets keep their own store and write
-// no change sets, so the budget kind is the quotas' here: a change that lets Budgets edit in bulk must hand
-// the quota names to this store.
-registerSetKind('budget', {
+// A budget whose name starts with quota. is a quota's, as on the server, where no other budget may take such a name.
+const isQuota = (name: string) => name.startsWith('quota.');
+
+// QUOTA_SETS writes a change set's budgets, an undo of a set of quotas among them: a quota's through live,
+// any other through the Budgets screen's store.
+const QUOTA_SETS: SetKindStore = {
   get: (name) => {
+    if (!isQuota(name)) return budgets?.get(name);
     const b = live.get(name);
     return b && { version: b.version, spec: JSON.parse(JSON.stringify(b.spec)) as BudgetSpec };
   },
   write: (name, spec, meta) => {
+    if (!isQuota(name)) {
+      if (!budgets) throw new Error(`the demo has no budget store to write budget ${name} to`);
+      return budgets.write(name, spec, meta);
+    }
     const before = live.get(name);
     const version = (before?.version ?? 0) + 1;
     if (spec === null) live.delete(name);
@@ -143,13 +152,15 @@ registerSetKind('budget', {
       created_at: new Date().toISOString(), ...(meta.changeSet ? { change_set: meta.changeSet } : {}), ...(meta.revertOf ? { revert_of: meta.revertOf } : {}),
     };
   },
-});
+};
 
 // quotaRoutes answers the quota routes from store. A write puts one budget per caller and tenant named, a
 // set for two or more changed, and leaves a quota already as asked; a dry run answers the same and keeps
 // nothing.
 export function quotaRoutes(store: QuotaStore): FixtureRoute[] {
   live = store;
+  const was = registerSetKind('budget', QUOTA_SETS);
+  if (was && was !== QUOTA_SETS) budgets = was;
   const put = (req: ApiRequest) => {
     let r: QuotaRequest;
     try {

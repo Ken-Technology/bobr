@@ -6,6 +6,7 @@ import { type ApiError, api, setTransport } from '../../api/client';
 import type { APIKey, ChangeSetResult, QuotaList, QuotaSetResult } from '../../api/types';
 import { changeSetFixtures } from '../../fixtures/changeSets';
 import { fixtureTransport } from '../../fixtures/transport';
+import { budgetFixtures } from '../budgets/fixtures';
 import { operatorSpend } from '../spend/fixtures';
 import { keyFixtures } from './fixtures';
 import { quotaBudgetName, quotaFixtures } from './quotaFixtures';
@@ -69,6 +70,19 @@ describe('the demo quota routes', () => {
     const qs = await list();
     expect(qs.find((q) => q.caller === 'checkout-web')).toMatchObject({ limit_usd: 8000, window: 'month' });
     expect(qs.find((q) => q.caller === 'ana@example.com')).toBeUndefined();
+  });
+
+  it('leave every other budget of a change set to the Budgets screen', async () => {
+    // The Budgets screen's store takes the budget kind first, as in the demo, then the quotas wrap it.
+    const budgets = budgetFixtures();
+    setTransport(fixtureTransport([...changeSetFixtures, ...quotaFixtures(), ...budgets]));
+    const res = await api.send<ChangeSetResult>('POST', '/admin/v1/change-sets', {
+      writes: [{ kind: 'budget', name: 'fake-a-monthly', expected_version: 3, patch: { limit: 7 } }],
+    }, { reason: 'r' });
+    expect(res.changes.map((c) => [c.name, c.version])).toEqual([['fake-a-monthly', 4]]);
+    const object = await api.get<{ version: number; spec: { limit: number } }>('/admin/v1/objects/budget/fake-a-monthly');
+    expect(object).toMatchObject({ version: 4, spec: { limit: 7 } });
+    expect((await list()).map((q) => q.budget)).not.toContain('fake-a-monthly');
   });
 
   it('refuse what the server refuses', async () => {
