@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -470,5 +471,44 @@ func TestRenameMovesBucketLimits(t *testing.T) {
 		t.Fatalf("rate limit after the undo: %+v", rl)
 	} else if _, ok := rl.BucketLimits["support.reply"]; !ok {
 		t.Fatalf("rate limit after the undo: %+v", rl)
+	}
+}
+
+// TestRenamePromptKeepsItsLock: a lock on a prompt by its exact name follows it to the new name; a prefix lock stays.
+func TestRenamePromptKeepsItsLock(t *testing.T) {
+	srv := renameSlice(t)
+	promptWrite(t, srv, "PUT", "/admin/v1/objects/prompt/support%2Fgreeting", `{"spec":{"type":"text","text":"Hello."}}`)
+	promptWrite(t, srv, "PUT", "/admin/v1/objects/settings/project", `{"spec":{"prompts":{"locked":["support/greeting","drafts/"]}}}`)
+	code, ans, raw := rename(t, srv, "prompt", "support/greeting", "support/welcome", "")
+	if code != http.StatusOK || len(ans.Changes) != 2 {
+		t.Fatalf("rename: %d %s", code, raw)
+	}
+	var s core.SettingsSpec
+	if specOf(t, srv, core.KindSettings, "project", &s); s.Prompts == nil ||
+		!slices.Equal(s.Prompts.Locked, []string{"support/welcome", "drafts/"}) {
+		t.Fatalf("settings after the rename: %+v", s.Prompts)
+	}
+}
+
+// TestRenameRevertedTwice: a lone rename reverted renames the object back, and its change then reads the object's
+// own name; reverting that change again is a plain revert, not a rename to the same name.
+func TestRenameRevertedTwice(t *testing.T) {
+	srv := renameSlice(t)
+	code, ans, raw := rename(t, srv, "operation", "support.classify", "support.sort", "")
+	if code != http.StatusOK || ans.ChangeSet != nil || len(ans.Changes) != 1 {
+		t.Fatalf("rename: %d %s", code, raw)
+	}
+	first := ans.Changes[0].ID
+	for i := range 2 {
+		resp, body := srv.Do(t, "POST", fmt.Sprintf("/admin/v1/changes/%d/revert", first), "", core.HeaderReason, "undo")
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("revert %d of the rename: %d %s", i+1, resp.StatusCode, body)
+		}
+		if _, err := srv.Store.GetObject(context.Background(), "demo", core.KindOperation, "support.classify"); err != nil {
+			t.Fatalf("after revert %d: %v", i+1, err)
+		}
+	}
+	if resp, _ := srv.Do(t, "GET", "/admin/v1/objects/operation/support.sort", ""); resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("support.sort after the reverts: %d", resp.StatusCode)
 	}
 }

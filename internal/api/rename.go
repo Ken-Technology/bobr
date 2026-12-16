@@ -11,6 +11,7 @@ import (
 	"maps"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/Ken-Technology/bobr/internal/ab"
@@ -142,7 +143,8 @@ type objectKey struct {
 // planRename plans the writes of renaming the object of kind called from to to, each from base: the rename itself
 // (and, for a prompt, the rename of its labels), then one write per object whose spec names from, every such field
 // rewritten to to (refs.Find), every budget that counts the renamed field by to given the former name, and every
-// bucket_limits entry of a budget or rate limit split by that field moved to to. Each write
+// bucket_limits entry of a budget or rate limit split by that field moved to to; for a prompt, its exact entry in
+// the settings' prompts.locked too. Each write
 // expects the version it was planned on. The rename writes come first, the rest by kind, then name.
 func (a *API) planRename(ctx context.Context, project string, kind core.Kind, from, to string, base core.PutObject) ([]core.PutObject, error) {
 	objs, versions, err := a.loadObjects(ctx, project)
@@ -167,6 +169,18 @@ func (a *API) planRename(ctx context.Context, project string, kind core.Kind, fr
 			return nil, fmt.Errorf("rewrite %s %s at %s: %w", ref.Kind, ref.Name, ref.Path, err)
 		}
 		specs[k] = spec
+	}
+	if kind == core.KindPrompt { // a lock on the prompt by its exact name holds it under the new name too
+		for name := range objs[core.KindSettings] {
+			k := objectKey{core.KindSettings, name}
+			spec, err := settingsWithLock(specOf(k), from, to)
+			if err != nil {
+				return nil, err
+			}
+			if spec != nil {
+				specs[k] = spec
+			}
+		}
 	}
 	if field, ok := budgetFieldOfKind[kind]; ok {
 		for _, name := range slices.Sorted(maps.Keys(objs[core.KindBudget])) {
@@ -254,6 +268,24 @@ func budgetWithFormerName(spec json.RawMessage, field, from, to string) (json.Ra
 		return nil, false, err
 	}
 	return out, true, nil
+}
+
+// settingsWithLock is a settings spec whose prompts.locked entry from, an exact prompt name, reads to; nil when it
+// has no such entry, or already locks to. A prefix entry, ending in "/", names no one prompt and stays as it is.
+func settingsWithLock(spec json.RawMessage, from, to string) (json.RawMessage, error) {
+	var s struct {
+		Prompts struct {
+			Locked []string `json:"locked"`
+		} `json:"prompts"`
+	}
+	if json.Unmarshal(spec, &s) != nil || slices.Contains(s.Prompts.Locked, to) {
+		return nil, nil
+	}
+	i := slices.Index(s.Prompts.Locked, from)
+	if i < 0 {
+		return nil, nil
+	}
+	return refs.Rewrite(spec, "/prompts/locked/"+strconv.Itoa(i), to)
 }
 
 // rateLimitWithBucket is a rate limit spec with its bucket_limits entry for from moved to to, when it splits by

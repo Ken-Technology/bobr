@@ -26,8 +26,9 @@ updated budget triage-month to version 2 (change <any>)
 
 - **The object and its history.** Its versions continue under the new name: a rename of `support.triage` at version 3 makes `support.sort` version 4, every earlier change is listed under `support.sort`, and a prompt's pinned versions (`support/greeting@v2` renamed to `support/welcome@v2`) keep working. A prompt's labels move with it.
 - **Every place that names it.** Each setting, override, budget, rate limit, family, judge, suite, experiment and pick list that named the old name is rewritten to the new one, each as its own change in the set. `bobr refs <kind> <name>` lists those places before you rename.
-- **Budgets keep counting.** A budget that counts the renamed operation, model or group remembers the old name in its `former_names`, so the calls made before the rename still count toward it. Spend and the calls list follow the rename too.
-- **Live state keyed by the name.** Model picks and the operation's active cache plan move to the new name. The call log, spans, captures, eval runs and cached responses keep the name each was written with.
+- **Budgets keep counting.** A budget that counts the renamed operation, model or group remembers the old name in its `former_names`, so the calls made before the rename still count toward it. A `bucket_limits` entry for the old name, on a budget or rate limit split by that field, moves to the new name. Spend and the calls list follow the rename too.
+- **A prompt's lock.** An exact entry for the prompt in the settings' `prompts.locked` moves to the new name. A prefix entry such as `drafts/` stays as it is, so a prompt renamed out of a locked prefix is no longer locked by it.
+- **Live state keyed by the name.** Model picks and the operation's active cache plan move to the new name. The call log, spans, captures, eval runs and cached responses keep the name each was written with, and an alert's `where` filter is text that is not rewritten: edit an alert that filters on the old name.
 
 ## What answers to the old name
 
@@ -45,7 +46,7 @@ curl -sS -D - -o /dev/null "$BOBR_URL/v1/chat/completions" \
 X-Bobr-Renamed: operation support.triage is now support.sort
 ```
 
-The call is recorded under `support.sort`. The old name is never registered again, and no new object may take it while the renamed one exists: calls to it run there. To use it for something else, rename the object back, or delete it first.
+The call is recorded under `support.sort`. The old name is never registered again, and no new object may take it while the renamed one exists, not even a family under a model's old name: calls to it run there. To use it for something else, rename the object back, or delete it first.
 
 A rename is refused when the new name is taken: by a live object, by one that was deleted (its history keeps the name), or as a former name of another live object. Renaming an object back to one of its own former names is allowed. The operation a running experiment tests keeps its name until the experiment stops, and a prompt another prompt includes keeps its name until the include changes.
 

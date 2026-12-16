@@ -127,13 +127,13 @@ func (a *API) undoPuts(ctx context.Context, set *core.ChangeSet, changes []core.
 	// budget the set rewrote keeps counting the calls made under the name it is renamed back from.
 	backFields := map[string][2]string{} // budget field -> the name renamed back from, and the name it takes again
 	for _, c := range changes {
-		if field, ok := budgetFieldOfKind[c.Kind]; ok && c.RenamedFrom != "" {
+		if field, ok := budgetFieldOfKind[c.Kind]; ok && c.Renames() {
 			backFields[field] = [2]string{c.Name, c.RenamedFrom}
 		}
 	}
 	var renames, rest []core.Change
 	for _, c := range changes {
-		if c.RenamedFrom != "" {
+		if c.Renames() {
 			renames = append(renames, c)
 		} else {
 			rest = append(rest, c)
@@ -168,7 +168,7 @@ func (a *API) undoPuts(ctx context.Context, set *core.ChangeSet, changes []core.
 		}
 		in.ExpectedVersion = &version
 		switch {
-		case c.RenamedFrom != "":
+		case c.Renames():
 			in.Name, in.RenameFrom, in.Spec = c.RenamedFrom, c.Name, c.Before
 		case isJSONNull(c.Before):
 			// The set created the object: the undo deletes it, unless it is gone already.

@@ -173,7 +173,7 @@ func (a *API) revertTo(w http.ResponseWriter, r *http.Request, in core.PutObject
 	}
 	id := ch.ID
 	in.RevertOf = &id
-	if ch.RenamedFrom != "" {
+	if ch.Renames() {
 		// A rename rewrote every place that named the object, in its set: only the set's undo puts them all back.
 		if ch.ChangeSet != nil {
 			writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", fmt.Sprintf(
