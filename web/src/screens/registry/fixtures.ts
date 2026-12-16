@@ -8,6 +8,7 @@ import type { components } from '../../api/schema';
 import type { ApiObject, Change, ChangeList, NoChange, ObjectKind, ReferenceList, WriteResult } from '../../api/types';
 import { type FixtureObjects, findReferences } from '../../fixtures/references';
 import type { FixtureRoute } from '../../fixtures/transport';
+import { NAME } from '../../lib/objects';
 import { storedBudgets } from '../budgets/fixtures';
 import { listingsAt, OFFERS } from '../catalog/fixtures';
 import { suiteObjects } from '../evals/fixtures.data';
@@ -353,6 +354,41 @@ export const fixtures: FixtureRoute[] = [
         if (own && !same(own, price)) rv.price = own;
       }
       return write(req, 'model', name, { catalog: id, types: ['chat'], ...(price ? { price } : {}), route });
+    },
+  },
+  {
+    // As the server's duplicateModel: the source's spec copied under `to`, aliases dropped, never over an
+    // existing model. The app sends only `to`, so catalog and vendor_models are not read here.
+    method: 'POST',
+    path: /^\/admin\/v1\/models\/([^/]+)\/duplicate$/,
+    reply: (req, m) => {
+      const from = decodeURIComponent(m![1]);
+      const to = (JSON.parse(req.body || '{}') as { to?: string }).to ?? '';
+      if (!to) return invalid("to is required: the new model's name");
+      if (to === from) return invalid(`to must differ from ${from}`);
+      const src = store.get(keyOf('model', from));
+      if (!src) return notFound(`model ${from}`);
+      if (!NAME.test(to)) return invalid(`model name "${to}" must be 1-128 characters of a-z, 0-9, '.', '_' and '-', starting with a letter or digit`);
+      const taken = store.get(keyOf('model', to));
+      if (taken) {
+        return { status: 409, body: { error: { code: 'conflict', message: `model ${to} already exists, at version ${taken.version}; the write expected version 0` } } };
+      }
+      const spec = clone(src.spec) as { aliases?: unknown; route?: { vendors?: { vendor: string; vendor_model: string }[] }[] };
+      delete spec.aliases;
+      const warnings: S['CheckResult'][] = [];
+      const warned = new Set<string>();
+      for (const v of (spec.route ?? []).flatMap((t) => t.vendors ?? [])) {
+        if (v.vendor_model === from) v.vendor_model = to;
+        else if (!warned.has(`${v.vendor} ${v.vendor_model}`)) {
+          warned.add(`${v.vendor} ${v.vendor_model}`);
+          warnings.push({
+            name: 'duplicate', ok: false, advisory: true,
+            message: `${v.vendor} keeps vendor model ${v.vendor_model} from ${from}: give its id for ${to} in vendor_models`,
+          });
+        }
+      }
+      const out = write(req, 'model', to, spec);
+      return warnings.length ? { body: { ...out.body, warnings } } : out;
     },
   },
   {

@@ -2,9 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The budgets screen's types and pure rules: a budget's scope and window in words, its amounts in
-// its metric, its badge, the alert ticks on its bar, and the order of the list.
+// its metric, its badge, the alert ticks on its bar, the order of the list, the form's check and what it
+// writes for When it is spent, what starts a recount, and the whole budget in words.
 import type { components } from '../../api/schema';
+import { sameMoment, zoneOf } from '../../lib/days';
 import { count, dateShort, money, timeOfDay, tokens } from '../../lib/format';
+import { patch, specKey } from '../../lib/objects';
 
 type S = components['schemas'];
 export type BudgetSpec = S['BudgetSpec'];
@@ -16,6 +19,8 @@ export type BudgetList = S['BudgetList'];
 export type BudgetPreview = S['BudgetPreview'];
 export type BudgetPreviewWindow = S['BudgetPreviewWindow'];
 export type BudgetPreviewBucket = S['BudgetPreviewBucket'];
+export type BudgetExemption = S['BudgetExemption'];
+export type BudgetRecountResult = S['BudgetRecountResult'];
 
 const SCOPE_FIELDS: (keyof BudgetScope)[] = ['vendor', 'model', 'group', 'operation', 'tenant', 'caller', 'payer'];
 
@@ -45,6 +50,9 @@ export function dayIn(iso: string, timeZone: string | undefined): string {
     return new Intl.DateTimeFormat('en-US', { ...opts, timeZone: 'UTC' }).format(new Date(iso));
   }
 }
+
+// The day helpers live in lib/days, for every form that picks a day; budgets re-exports them.
+export { dayKeyIn, sameMoment, zoneMidnight } from '../../lib/days';
 
 // windowWords is "day", "week", "month" or "total since Nov 1", with the time zone when it is not UTC.
 export function windowWords(spec: BudgetSpec): string {
@@ -152,4 +160,223 @@ export function dateTime(iso: string): string {
 export function dateTimeYear(iso: string, now: Date): string {
   const year = new Date(iso).getFullYear();
   return year === now.getFullYear() ? dateTime(iso) : `${dateShort(iso)}, ${year}, ${timeOfDay(iso).slice(0, 5)}`;
+}
+
+// SCOPE_ORDER is the order the form and its check name a scope's fields in.
+export const SCOPE_ORDER: (keyof BudgetScope)[] = ['operation', 'group', 'model', 'vendor', 'tenant', 'caller', 'payer'];
+
+// PAYER_WORDS says who paid for a call, for the payer values operator and tenant.
+export const PAYER_WORDS: Record<string, string> = { operator: 'your own vendor keys', tenant: "a tenant's own key" };
+const payerWords = (v: string[], join: string) => v.map((p) => PAYER_WORDS[p] ?? p).join(join);
+
+// soFar is what a recount counts again: "today so far", "this week so far", "this month so far" or
+// "everything since Nov 1".
+export function soFar(spec: BudgetSpec): string {
+  switch (spec.window || 'month') {
+    case 'day':
+      return 'today so far';
+    case 'week':
+      return 'this week so far';
+    case 'total':
+      return spec.starts_at ? `everything since ${dayIn(spec.starts_at, spec.timezone)}` : 'everything so far';
+    default:
+      return 'this month so far';
+  }
+}
+
+// RECOUNT_WORDS are the fields whose change starts a recount (docs/budgets.md, "Write a budget"), with
+// what a change to them is called.
+const RECOUNT_WORDS: [(keyof BudgetSpec)[], string][] = [
+  [['match', 'exclude', 'split_by'], 'what it counts'],
+  [['metric'], 'what it counts in'],
+  [['window'], 'the window'],
+  [['starts_at'], 'the start date'],
+  [['timezone'], 'the time zone'],
+  [['exempt'], 'the exemptions'],
+  [['former_names'], 'the former names'],
+];
+
+// recountWhy names what changed from before to after that starts a recount, "The window and the time
+// zone changed", or is undefined when nothing did. starts_at compares as a moment.
+export function recountWhy(before: BudgetSpec | undefined, after: BudgetSpec): string | undefined {
+  if (!before) return undefined;
+  const same = (k: keyof BudgetSpec) => (k === 'starts_at' ? sameMoment(before[k], after[k]) : specKey(before[k] ?? null) === specKey(after[k] ?? null));
+  const parts = RECOUNT_WORDS.filter(([keys]) => !keys.every(same)).map(([, w]) => w);
+  if (!parts.length) return undefined;
+  const text = parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`;
+  return `${text[0].toUpperCase()}${text.slice(1)} changed`;
+}
+
+// recounts says whether saving after over before starts a recount. A new budget counts from the log too.
+export function recounts(before: BudgetSpec | undefined, after: BudgetSpec): boolean {
+  return !before || recountWhy(before, after) !== undefined;
+}
+
+// share is an alert share as a percent with no needless decimals: 0.8 is "80%", 0.075 "7.5%".
+export function share(f: number): string {
+  return `${Number((f * 100).toFixed(1))}%`;
+}
+
+// BudgetProblem is one problem the form's check finds: its message, and the data-field of the form's
+// field it is about. It is the shape the object editor's Problem takes for a field.
+export interface BudgetProblem { field: string; message: string }
+
+// budgetProblem is the form's own check before the dry run, the first problem it finds, with the
+// data-field of the form's field it is about: limit, match, exclude, starts_at, bucket_limits, notify, switch (the
+// cheaper model's switch), switch_to (its model) or exempt. stored is the saved spec: an exemption it holds may have ended, as the server allows.
+// channels are the names of the settings' notification channels, undefined until they are read: a name in
+// notify that is none of them is refused, as the alert form refuses it, since the server takes any name and
+// the budget's alerts would go nowhere.
+export function budgetProblem(spec: BudgetSpec, stored?: BudgetSpec, now = new Date(), channels?: string[]): BudgetProblem | undefined {
+  if (!(typeof spec.limit === 'number' && spec.limit > 0)) return { field: 'limit', message: 'Enter a limit above 0.' };
+  for (const [field, scope] of [['match', spec.match], ['exclude', spec.exclude]] as const) {
+    for (const f of SCOPE_ORDER) {
+      const v = scope?.[f];
+      if (v && !v.length) {
+        return { field, message: `Pick at least one ${f === 'payer' ? 'payer' : f} on each line, or remove the line.` };
+      }
+    }
+  }
+  for (const f of SCOPE_ORDER) {
+    const out = new Set<string>(spec.exclude?.[f] ?? []);
+    const both = (spec.match?.[f] ?? []).find((v: string) => out.has(v));
+    if (both !== undefined) {
+      const name = f === 'payer' ? `Paid with ${PAYER_WORDS[both] ?? both}` : both;
+      return { field: 'exclude', message: `${name} is both counted and left out. Remove it from one of the two.` };
+    }
+  }
+  if (spec.window === 'total' && !spec.starts_at) return { field: 'starts_at', message: 'Pick the day it starts counting from.' };
+  const own = Object.values(spec.bucket_limits ?? {});
+  if (own.length && spec.split_by?.length !== 1) {
+    return { field: 'bucket_limits', message: 'Own limits need the budget to count separately for exactly one thing.' };
+  }
+  if (own.some((n) => !(n > 0))) return { field: 'bucket_limits', message: 'Each own limit needs an amount above 0.' };
+  const missing = channels && (spec.notify ?? []).find((n) => !channels.includes(n));
+  if (missing !== undefined) return { field: 'notify', message: `No channel named ${missing}. Add it on Observability first.` };
+  if (spec.switch_to !== undefined) {
+    // A cheaper model the budget cannot have comes first: picking one would not help.
+    const sw = switchAllowed(spec);
+    if (!sw.ok) {
+      const message = spec.mode === 'observe'
+        ? 'Watch only never changes a call, so it runs none on a cheaper model.'
+        : "A budget that counts by vendor or payer can't run calls on a cheaper model.";
+      return { field: 'switch', message: `${message} Turn it off under When it is spent.` };
+    }
+    if (spec.switch_to === '') return { field: 'switch_to', message: 'Pick the model calls run on.' };
+  }
+  // An entry of an odd shape (written through the API) reads as one with no model or no date. The field is the
+  // row's models or its day, exempt.<i>.models or exempt.<i>.until, so the form focuses that row.
+  const exempt = Array.isArray(spec.exempt) ? spec.exempt : [];
+  const needs = 'Each exemption needs at least one model and a date.';
+  for (const [i, e] of exempt.entries()) {
+    if (!Array.isArray(e?.models) || !e.models.length) return { field: `exempt.${i}.models`, message: needs };
+    if (typeof e.until !== 'string' || Number.isNaN(Date.parse(e.until))) return { field: `exempt.${i}.until`, message: needs };
+  }
+  // The server takes an entry that has begun only when the stored budget holds the same one.
+  const begun = exempt.findIndex((e) => Date.parse(e.until) <= now.getTime() && !holdsExemption(stored, e));
+  if (begun >= 0) return { field: `exempt.${begun}.until`, message: "An exemption's date must be after today." };
+  return undefined;
+}
+
+// sameExemption says whether a and b list the same models, in any order, until the same moment, as the
+// server compares them.
+export function sameExemption(a: BudgetExemption, b: BudgetExemption): boolean {
+  const sorted = (e: BudgetExemption) => specKey([...(e.models ?? [])].sort());
+  return sameMoment(a.until, b.until) && !Number.isNaN(Date.parse(a.until)) && sorted(a) === sorted(b);
+}
+
+// holdsExemption is the stored spec's entry equal to e, if it holds one.
+export function holdsExemption(stored: BudgetSpec | undefined, e: BudgetExemption): BudgetExemption | undefined {
+  return stored?.exempt?.find((x) => sameExemption(x, e));
+}
+
+// exemptState says whether an exemption still keeps its models out: Active until its moment, Ended from it.
+export function exemptState(entry: BudgetExemption, now: Date): 'Active' | 'Ended' {
+  return Date.parse(entry.until) > now.getTime() ? 'Active' : 'Ended';
+}
+
+// setWhenSpent is spec with what it does when spent set to choice, changing only what it must. Watch only
+// (observe) drops hard and switch_to, which the server refuses with it. Reroute (soft) and Block (hard)
+// drop mode only when it is observe, so a spec that names enforce keeps it; Reroute drops a hard that is true.
+// Back on the stored budget's choice, mode and hard read as stored, so a round trip through another choice
+// writes nothing: a stored enforce or hard: false comes back.
+export function setWhenSpent(spec: BudgetSpec, choice: Badge, stored?: BudgetSpec): BudgetSpec {
+  if (stored && badge(stored) === choice) {
+    return patch(spec, { mode: stored.mode, hard: stored.hard, ...(choice === 'observe' ? { switch_to: undefined } : {}) });
+  }
+  if (choice === 'observe') return patch(spec, { mode: 'observe', hard: undefined, switch_to: undefined });
+  const mode = spec.mode === 'observe' ? undefined : spec.mode;
+  if (choice === 'hard') return patch(spec, { mode, hard: true });
+  return patch(spec, { mode, hard: spec.hard ? undefined : spec.hard });
+}
+
+const NOT_WATCHING = 'Not with Watch only: it never changes a call.';
+const NOT_VENDOR = 'Not when the budget counts by vendor or payer: the cheaper model could run on any vendor.';
+
+// switchAllowed says whether the budget may run calls on a cheaper model (switch_to), and why not, as the
+// server rules: never in observe mode, nor on a budget that names a vendor or a payer or splits by vendor.
+export function switchAllowed(spec: BudgetSpec): { ok: true } | { ok: false; why: string } {
+  if (spec.mode === 'observe') return { ok: false, why: NOT_WATCHING };
+  const names = (s: BudgetScope | undefined) => !!(s?.vendor?.length || s?.payer?.length);
+  if (names(spec.match) || names(spec.exclude) || spec.split_by?.includes('vendor')) return { ok: false, why: NOT_VENDOR };
+  return { ok: true };
+}
+
+// list joins words as a sentence does: "a", "a and b", "a, b and c".
+function list(words: string[]): string {
+  return words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`;
+}
+
+// dayWords is the day iso falls on in timeZone, "Nov 1", with the year when it is not now's there: "Jan 1, 2099".
+function dayWords(iso: string, timeZone: string | undefined, now: Date): string {
+  const tz = zoneOf(timeZone);
+  const year = (d: Date) => new Intl.DateTimeFormat('en-US', { year: 'numeric', timeZone: tz }).format(d);
+  const at = new Date(iso);
+  const opts: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric', timeZone: tz, ...(year(at) === year(now) ? {} : { year: 'numeric' }) };
+  return new Intl.DateTimeFormat('en-US', opts).format(at);
+}
+
+// scopeSentence is one scope in words, its lines joined with "and": "operation support.reply and calls paid with a tenant's own key".
+function scopeSentence(scope: BudgetScope | undefined): string {
+  return SCOPE_ORDER.flatMap((f) => {
+    const v = scope?.[f];
+    if (!v?.length) return [];
+    return f === 'payer' ? [`calls paid with ${payerWords(v, ' or ')}`] : [`${f} ${v.join(' or ')}`];
+  }).join(' and ');
+}
+
+const METRIC_NOUN: Record<string, string> = { usd: 'spend', tokens: 'tokens', calls: 'calls' };
+const PER_WINDOW: Record<string, string> = { day: 'a day', week: 'a week', month: 'a month' };
+
+// inWords is the whole budget in a few sentences, as the form's In words box says it: what it caps and at
+// what, its own limits, the time zone its windows start in, its alerts, what it does when spent and when
+// bobr can't read it, and the exemptions still active. now dates the exemptions.
+export function inWords(spec: BudgetSpec, now = new Date()): string {
+  const out: string[] = [];
+  const m = spec.metric ?? 'usd';
+  const w = spec.window ?? 'month';
+  const amt = (n: number) => `${amount(m, n)}${unit(m)}`;
+  const counts = scopeSentence(spec.match) || 'every call in the project';
+  const leaves = scopeSentence(spec.exclude);
+  const per = w === 'total' ? `in total${spec.starts_at && !Number.isNaN(Date.parse(spec.starts_at)) ? ` from ${dayWords(spec.starts_at, spec.timezone, now)}` : ''}` : PER_WINDOW[w] ?? w;
+  const at = typeof spec.limit === 'number' && spec.limit > 0 ? ` at ${amt(spec.limit)} ${per}` : ' (no limit yet)';
+  const split = spec.split_by?.length ? `, for each ${spec.split_by.join(' and ')} on its own` : '';
+  out.push(`Caps ${METRIC_NOUN[m] ?? m} on ${counts}${leaves ? `, leaving out ${leaves}` : ''}${at}${split}.`);
+  const own = spec.split_by?.length === 1 ? Object.entries(spec.bucket_limits ?? {}).filter(([, n]) => n > 0) : [];
+  if (own.length) out.push(`${own.map(([v, n]) => `${v} gets ${amt(n)}`).join(', ')}.`);
+  if (w !== 'total' && spec.timezone && spec.timezone !== 'UTC') out.push(`Each ${w} starts at 00:00 ${spec.timezone} time.`);
+  const to = spec.notify?.length ? `on ${list(spec.notify)}` : 'in bobr only';
+  out.push(`Alerts at ${list([...ticks(spec)].sort((a, b) => a - b).map(share))}, ${to}.`);
+  const model = spec.switch_to;
+  if (spec.mode === 'observe') out.push('Only watches: it never changes a call.');
+  else if (spec.hard) out.push(model ? `When spent, runs calls on ${model} instead of blocking them.` : 'Blocks calls when spent.');
+  else out.push(model ? `When spent, moves calls to another vendor, then runs them on ${model}.` : 'When spent, moves calls to another vendor, or lets them through with an alert.');
+  if (spec.mode !== 'observe' && (spec.fail === 'open' || spec.fail === 'closed')) {
+    out.push(spec.fail === 'open' ? "If bobr can't read it, calls go through." : "If bobr can't read it, calls are refused.");
+  }
+  for (const e of spec.exempt ?? []) {
+    if (!e.models?.length || Number.isNaN(Date.parse(e.until)) || exemptState(e, now) === 'Ended') continue;
+    out.push(`${list(e.models)} ${e.models.length > 1 ? "don't" : "doesn't"} count until ${dayWords(e.until, spec.timezone, now)}.`);
+  }
+  return out.join(' ');
 }
