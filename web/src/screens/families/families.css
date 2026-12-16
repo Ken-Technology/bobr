@@ -59,6 +59,9 @@
 .fm .fm-form{display:flex;flex-direction:column;gap:14px}
 .fm .fm-lead{margin:0;font-size:13.5px}
 .fm .fm-lead.muted{font-size:12.5px}
+.fm .fm-warn{margin:0;padding:10px 12px;border-radius:8px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);font-size:13px}
+.fm .fm-warn p{margin:0}
+.fm .fm-warn ul{margin:6px 0 0;padding-left:18px}
 .fm .fm-acts{display:flex;align-items:center;gap:8px}
 .fm .fm-answer{margin:0;padding:10px 12px;border-radius:8px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);font-size:13px}
 .fm .fm-answer.fm-bad{background:var(--red-bg);box-shadow:none}

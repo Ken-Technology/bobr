@@ -8,7 +8,7 @@
 // familyData() and familyRoutes(), and puts a route of its own first to change one answer.
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
-import type { ApiObject, Estimate, FamilySpec, FamilyStatus, Move, Notice } from './types';
+import type { ApiObject, CheckResult, Estimate, FamilySpec, FamilyStatus, Move, Notice } from './types';
 
 const NAME = '([a-z0-9][a-z0-9._-]*)';
 const PERSON = 'ana@example.com';
@@ -119,16 +119,28 @@ export function familyData(): FamilyData {
 const error = (status: number, code: string, message: string) => ({ status, body: { error: { code, message } } });
 const unknown = (name: string) => error(404, 'not_found', `family ${name} does not exist`);
 
-// write changes the family object name to spec and answers what the server does.
-function write(data: FamilyData, name: string, spec: FamilySpec, reason: string) {
+// LEVEL_WARNINGS are the demo's stand-in for the store's thinking check of a family move, by the model
+// it moves to: support.reply follows swift at medium, and small-1 has no thinking control.
+const LEVEL_WARNINGS: Record<string, CheckResult[]> = {
+  'small-1': [{
+    name: 'thinking_level', ok: false, advisory: true,
+    message: 'operation support.reply asks for thinking medium, but family swift (now model small-1) has no thinking control: no level is sent',
+  }],
+};
+
+// write changes the family object name to spec and answers what the server does. A dry run
+// writes nothing and answers the unsaved change, id 0.
+function write(data: FamilyData, name: string, spec: FamilySpec, reason: string, dry = false) {
   const i = data.objects.findIndex((o) => o.name === name);
   const before = data.objects[i];
   const object = familyObject(name, spec, before.version + 1);
-  data.objects[i] = object;
-  const status = data.statuses[name];
-  if (status) data.statuses[name] = { ...status, current: spec.current, follow: spec.follow ?? '' };
+  if (!dry) {
+    data.objects[i] = object;
+    const status = data.statuses[name];
+    if (status) data.statuses[name] = { ...status, current: spec.current, follow: spec.follow ?? '' };
+  }
   const change = {
-    id: 90 + object.version, project: 'demo', kind: 'family', name, version: object.version, before: before.spec, after: object.spec,
+    id: dry ? 0 : 90 + object.version, project: 'demo', kind: 'family', name, version: object.version, before: before.spec, after: object.spec,
     reason, actor: PERSON, actor_kind: 'user', created_at: new Date().toISOString(),
   };
   return { object, change };
@@ -200,18 +212,21 @@ export function familyRoutes(data: FamilyData = familyData(), writes: ApiRequest
         const o = find(name);
         if (!o) return unknown(name);
         const to = String((JSON.parse(req.body ?? '{}') as { to?: unknown }).to ?? '');
+        const dry = req.query.get('dry_run') === 'true';
         const spec = specOf(o);
         const model = to.includes('/') ? to.slice(to.indexOf('/') + 1) : to;
-        const { change } = write(data, name, { ...spec, current: model }, req.headers['X-Bobr-Reason'] ?? '');
+        const { change } = write(data, name, { ...spec, current: model }, req.headers['X-Bobr-Reason'] ?? '', dry);
         const list = data.moves[name] ?? [];
         const made = move({
-          id: Math.max(0, ...Object.values(data.moves).flat().map((x) => x.id)) + 1, family: name, change_id: change.id,
+          id: dry ? 0 : Math.max(0, ...Object.values(data.moves).flat().map((x) => x.id)) + 1, family: name, change_id: change.id,
           from_model: spec.current, to_model: model, to_catalog: to.includes('/') ? to : `${spec.catalog_family.split('/')[0]}/${model}`,
           trigger: 'person', predicted: estimate(null, spec.current, model), created_at: change.created_at,
         });
+        const warnings = LEVEL_WARNINGS[model] ?? [];
+        if (dry) return { body: { move: made, change, notice: null, would_hold: [], warnings } };
         data.moves[name] = [made, ...list];
         const n = addNotice(data, 'family.moved', name, `${name} moved from ${spec.current} to ${model} (${made.to_catalog}).`);
-        return { body: { move: made, change, notice: n, would_hold: [] } };
+        return { body: { move: made, change, notice: n, would_hold: [], warnings } };
       },
     },
     {
@@ -228,11 +243,14 @@ export function familyRoutes(data: FamilyData = familyData(), writes: ApiRequest
         if (expected !== undefined && expected !== last.id) {
           return error(409, 'conflict', `family ${name}'s last move to revert is move ${last.id}, not move ${expected}; read its moves again`);
         }
-        const { change } = write(data, name, { ...specOf(o), current: last.from_model }, req.headers['X-Bobr-Reason'] ?? '');
+        const dry = req.query.get('dry_run') === 'true';
+        const { change } = write(data, name, { ...specOf(o), current: last.from_model }, req.headers['X-Bobr-Reason'] ?? '', dry);
+        const warnings = LEVEL_WARNINGS[last.from_model] ?? [];
+        if (dry) return { body: { move: last, change, notice: null, would_hold: [], warnings } };
         const reverted: Move = { ...last, status: 'reverted' };
         data.moves[name] = [reverted, ...data.moves[name].slice(1)];
         const n = addNotice(data, 'family.reverted', name, `${name} moved back from ${last.to_model} to ${last.from_model}.`);
-        return { body: { move: reverted, change, notice: n, would_hold: [] } };
+        return { body: { move: reverted, change, notice: n, would_hold: [], warnings } };
       },
     },
   ];
