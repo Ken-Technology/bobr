@@ -6,6 +6,7 @@
 import type { ApiRequest } from '../../api/client';
 import type { components } from '../../api/schema';
 import type { ApiObject, Change, ChangeList, NoChange, ObjectKind, ReferenceList, WriteResult } from '../../api/types';
+import { registerSetKind, type SetWriteMeta } from '../../fixtures/changeSets';
 import { type FixtureObjects, findReferences } from '../../fixtures/references';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { NAME } from '../../lib/objects';
@@ -252,34 +253,63 @@ const PRIVACY_CHECK: PrivacyCheck = {
   }],
 };
 
+// draft is what a write of spec would do to the stored object, before its change gets an id: the change's
+// fields and the object it stores. spec null deletes.
+function draft(kind: ObjectKind, name: string, spec: unknown, meta: SetWriteMeta & { onBehalfOf?: string }) {
+  const current = store.get(keyOf(kind, name));
+  const version = (current?.version ?? 0) + 1;
+  const now = new Date().toISOString();
+  const next: Stored = { kind, name, version, spec: clone(spec), updated_at: now, updated_by: 'ana@example.com' };
+  const fields = {
+    kind, name, version, before: (current?.spec ?? null) as never, after: (spec ?? null) as never, reason: meta.reason,
+    actor: 'ana@example.com', actor_kind: 'user' as const, created_at: now,
+    ...(meta.onBehalfOf ? { on_behalf_of: meta.onBehalfOf } : {}),
+    ...(meta.revertOf ? { revert_of: meta.revertOf } : {}),
+    ...(meta.changeSet ? { change_set: meta.changeSet } : {}),
+  };
+  return { fields, next };
+}
+
+// record makes one change, adds it to the object's history and stores its result: spec null deletes. The
+// PUT route, the revert route and the demo's change sets all write through it.
+function record(kind: ObjectKind, name: string, spec: unknown, meta: SetWriteMeta & { onBehalfOf?: string }): Change {
+  const { fields, next } = draft(kind, name, spec, meta);
+  const c = change(fields);
+  logOf(kind, name).unshift(c);
+  if (spec === null) store.delete(keyOf(kind, name));
+  else store.set(keyOf(kind, name), next);
+  return c;
+}
+
 // write answers a PUT or a revert as the server would: a dry run writes nothing and its change
 // has id 0; a real write stores the new version and adds the change to the object's history. The
 // note is optional: a write with none stores an empty reason.
 function write(req: ApiRequest, kind: ObjectKind, name: string, spec: unknown, revertOf?: number) {
-  const reason = req.headers['X-Bobr-Reason'] ?? '';
-  const k = keyOf(kind, name);
-  const current = store.get(k);
+  const meta = { reason: req.headers['X-Bobr-Reason'] ?? '', revertOf, onBehalfOf: req.headers['X-Bobr-On-Behalf-Of'] };
+  const current = store.get(keyOf(kind, name));
   if (current && same(current.spec, spec)) {
     return { body: { changed: false, error: { code: 'no_change', message: 'the spec is the same' }, object: asObject(current) } satisfies NoChange };
   }
-  const version = (current?.version ?? 0) + 1;
-  const dry = req.query.get('dry_run') === 'true';
-  const now = new Date().toISOString();
-  const next: Stored = { kind, name, version, spec: clone(spec), updated_at: now, updated_by: 'ana@example.com' };
-  const fields = {
-    kind, name, version, before: (current?.spec ?? null) as never, after: (spec ?? null) as never, reason,
-    actor: 'ana@example.com', actor_kind: 'user' as const, created_at: now,
-    ...(req.headers['X-Bobr-On-Behalf-Of'] ? { on_behalf_of: req.headers['X-Bobr-On-Behalf-Of'] } : {}),
-    ...(revertOf ? { revert_of: revertOf } : {}),
-  };
-  if (dry) {
-    return { body: { object: asObject(spec === null ? { ...current!, version } : next), change: { id: 0, project: 'demo', ...fields } } satisfies WriteResult };
+  if (req.query.get('dry_run') === 'true') {
+    const { fields, next } = draft(kind, name, spec, meta);
+    return { body: { object: asObject(spec === null ? { ...current!, version: next.version } : next), change: { id: 0, project: 'demo', ...fields } } satisfies WriteResult };
   }
-  const c = change(fields);
-  logOf(kind, name).unshift(c);
-  if (spec === null) store.delete(k);
-  else store.set(k, next);
-  return { body: { object: asObject(spec === null ? { ...current!, version } : next), change: c } satisfies WriteResult };
+  const c = record(kind, name, spec, meta);
+  return { body: { object: asObject(spec === null ? { ...current!, version: c.version } : store.get(keyOf(kind, name))!), change: c } satisfies WriteResult };
+}
+
+// The registry kinds this store holds write through record in a change set too. The settings object is left
+// out: in the demo the observability fixtures answer its routes first, so a set written here would not show
+// there. Settings, families, budgets, prompts and the rest keep their own screens' stores, and the change
+// that lets a list edit them in bulk registers their kind.
+for (const kind of ['vendor', 'model', 'group', 'operation', 'override'] as const) {
+  registerSetKind(kind, {
+    get: (name) => {
+      const s = store.get(keyOf(kind, name));
+      return s && { version: s.version, spec: clone(s.spec) };
+    },
+    write: (name, spec, meta) => record(kind, name, spec, meta),
+  });
 }
 
 // EXPERIMENT_OPERATIONS are the experiments the experiments fixtures hold, by the operation each runs on,

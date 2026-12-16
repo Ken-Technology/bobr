@@ -1,0 +1,75 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// The demo's sources, its 30 days of upstream counts and its sync: two vendors that list, one whose key is
+// refused, the public catalogs (one off) and a file source whose last check failed.
+import type { FixtureRoute } from '../../fixtures/transport';
+import type { Source, Stats, SyncResult } from './sources';
+
+const MIN = 60e3;
+const before = (min: number) => new Date(Date.now() - min * MIN).toISOString();
+
+const source = (name: string, kind: string, over: Partial<Source> = {}): Source => ({
+  name, kind, location: '', enabled: true, every_seconds: 21600, built_in: true, version: 0,
+  state: { name, failures: 0, last_ok_at: before(120) }, last_status: 'ok', skipped: '', ...over,
+});
+
+export function sources(): Source[] {
+  return [
+    source('seed', 'seed', { every_seconds: 3600, state: { name: 'seed', failures: 0, last_ok_at: before(60 * 24 * 9) } }),
+    source('modelsdev', 'modelsdev'),
+    source('litellm', 'litellm', { last_status: 'not_modified', state: { name: 'litellm', failures: 0, last_ok_at: before(125) } }),
+    source('openrouter', 'openrouter', { enabled: false, skipped: 'disabled', last_status: '', state: { name: 'openrouter', failures: 0 } }),
+    source('demo', 'file', {
+      location: 'demo.yaml', built_in: false, version: 2, last_status: 'failed',
+      state: { name: 'demo', failures: 2, last_error: 'demo.yaml: models[3].price.input: must be a number', last_ok_at: before(60 * 30) },
+    }),
+    source('vendors', 'vendors', {
+      every_seconds: 3600, state: { name: 'vendors', failures: 0, last_ok_at: before(12) },
+      vendors: [
+        { vendor: 'fake-a', last_run: before(12), last_ok_at: before(12), failures: 0, last_error: '', listed: 41 },
+        { vendor: 'fake-b', last_run: before(12), last_ok_at: before(12), failures: 0, last_error: '', listed: 9 },
+        { vendor: 'fake-c', last_run: before(12), last_ok_at: before(60 * 26), failures: 3, last_error: 'the vendor refused the key (401)', listed: 14 },
+      ],
+    }),
+  ];
+}
+
+export function upstreamStats(): Stats {
+  return {
+    days: 30,
+    kinds: [
+      { kind: 'price_change', seen: 6, applied: 2, auto_applied: 1, dismissed: 1 },
+      { kind: 'new_version', seen: 2, applied: 0, auto_applied: 0, dismissed: 1 },
+      { kind: 'new_model', seen: 38, applied: 3, auto_applied: 0, dismissed: 30 },
+      { kind: 'limits_change', seen: 0, applied: 0, auto_applied: 0, dismissed: 0 },
+    ],
+  };
+}
+
+// sourceRoutes answers the sources, the stats and the sync. limited: every sync answers 429, as when a source
+// ran less than a minute ago.
+export function sourceRoutes(o: { limited?: boolean } = {}): FixtureRoute[] {
+  return [
+    { method: 'GET', path: '/admin/v1/catalog/sources', reply: () => ({ body: { sources: sources() } }) },
+    { method: 'GET', path: '/admin/v1/upstream/stats', reply: () => ({ body: upstreamStats() }) },
+    {
+      method: 'POST', path: '/admin/v1/catalog/sync',
+      reply: (req) => {
+        const names = req.query.getAll('source');
+        if (o.limited) {
+          return { status: 429, body: { error: { code: 'limited', message: `catalog source ${names[0] ?? 'modelsdev'} ran less than a minute ago; try again in 54s` } } };
+        }
+        const now = new Date().toISOString();
+        const runs = (names.length ? names : ['modelsdev', 'litellm', 'demo', 'vendors']).map((name, i) => ({
+          id: 300 + i, source: name, project: name === 'vendors' ? 'demo' : '', started_at: now, finished_at: now,
+          status: name === 'litellm' ? 'not_modified' as const : name === 'demo' ? 'failed' as const : 'ok' as const,
+          ...(name === 'demo' ? { error: 'demo.yaml: models[3].price.input: must be a number' } : {}),
+        }));
+        return { body: { runs, moves: [], notices: [], running: [] } satisfies SyncResult };
+      },
+    },
+  ];
+}
+
+export const fixtures: FixtureRoute[] = sourceRoutes();
