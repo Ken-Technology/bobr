@@ -261,6 +261,49 @@ describe('group form', () => {
     await waitFor(() => expect(cardOf('spare')).toBeNull());
   });
 
+  it('gives a change user New group, New operation and the gear, and creates a group as them', async () => {
+    const store = objects();
+    const { user, calls } = renderWithApp({ routes: [signedInAs('change'), ...serve(store)], hash: '#/operations' });
+    await screen.findByRole('link', { name: 'support.reply' });
+    expect(screen.getByRole('button', { name: 'New operation' })).toBeTruthy();
+    expect(within(cardOf('support')!).getByRole('button', { name: 'Edit group' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'New group' }));
+    const drawer = await screen.findByRole('dialog', { name: 'New group' });
+    await user.type(within(drawer).getByLabelText('Name'), 'billing');
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
+    const review = await screen.findByRole('dialog', { name: 'Review changes' });
+    await within(review).findByText(/dry run/);
+    await user.click(within(review).getByRole('button', { name: 'Create group' }));
+    await waitFor(() => expect(cardOf('billing')).not.toBeNull());
+    const real = puts(calls).at(-1)!;
+    expect(real.path).toBe('/admin/v1/objects/group/billing');
+    expect(bodyOf(real)).toEqual({ spec: {}, expected_version: 0 });
+  });
+
+  it('writes back a key the form does not draw when only the owners change', async () => {
+    const store = objects();
+    store.group[0] = obj('group', 'support', { owners: ['ana@example.com'], future_top: { tier: 'gold' } }, 2);
+    const { user, calls } = renderWithApp({ routes: serve(store), hash: '#/operations' });
+    const drawer = await editGroup(user, 'support');
+    await user.type(within(drawer).getByRole('combobox', { name: 'Owners' }), 'team-billing{Enter}');
+    await review(user, drawer);
+    await user.click(screen.getByRole('button', { name: 'Save group' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Review changes' })).toBeNull());
+    expect(bodyOf(puts(calls).at(-1)!)).toEqual({
+      spec: { owners: ['ana@example.com', 'team-billing'], future_top: { tier: 'gold' } },
+      expected_version: 2,
+    });
+  });
+
+  it('adds no owners key to a group that had none when an owner is added and taken away again', async () => {
+    const { user, calls } = renderWithApp({ routes: serve(objects()), hash: '#/operations' });
+    const drawer = await editGroup(user, 'spare');
+    await user.type(within(drawer).getByRole('combobox', { name: 'Owners' }), 'team-billing{Enter}');
+    await user.click(within(drawer).getByRole('button', { name: 'Remove team-billing' }));
+    await review(user, drawer);
+    expect(puts(calls).map((c) => [c.query.get('dry_run'), bodyOf(c)])).toEqual([['true', { spec: {}, expected_version: 3 }]]);
+  });
+
   it('shows a reader no New group button and no gear', async () => {
     renderWithApp({ routes: [signedInAs('read'), ...serve(objects())], hash: '#/operations' });
     await screen.findByRole('link', { name: 'support.reply' });
