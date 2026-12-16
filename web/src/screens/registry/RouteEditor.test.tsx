@@ -598,6 +598,14 @@ describe('route editor drawer', () => {
     expect(bodyOf(puts(writes)[0]).spec).toEqual(stored);
   });
 
+  it('says how to add an alias when its list is opened empty', async () => {
+    const { user } = renderWithApp({ routes: appRoutes([], seed()), hash: '#/models/large-1' });
+    const drawer = await openRoute(user);
+    await user.click(within(drawer).getByRole('combobox', { name: 'Aliases' }));
+    expect(await screen.findByText('Type a name and press Enter.')).toBeTruthy();
+    expect(screen.queryByText('No matches.')).toBeNull();
+  });
+
   it("opens on the stored model an operation's family runs, and saves it with no family key added", async () => {
     const writes: ApiRequest[] = [];
     const { user } = renderWithApp({ routes: appRoutes(writes, seed(BARE)), hash: '#/operations/agents.plan/route' });

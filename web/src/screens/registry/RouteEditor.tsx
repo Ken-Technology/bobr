@@ -514,7 +514,8 @@ function RouteForm({ name, draft, set, ctx }: { name: string; draft: ModelSpec; 
       <Section title="Other names">
         <Field label="Aliases" data-field="aliases" error={ctx.errorFor('aliases')}
           hint="Names a caller may use for this model, matched in any case. A caller may add @ and a thinking level, such as @low.">
-          <MultiSelect value={draft.aliases ?? []} options={NO_OPTIONS} allowCustom max={MAX_ALIASES} placeholder="Add a name" disabled={ctx.readOnly}
+          <MultiSelect value={draft.aliases ?? []} options={NO_OPTIONS} allowCustom max={MAX_ALIASES} placeholder="Add a name"
+            emptyText="Type a name and press Enter." disabled={ctx.readOnly}
             onChange={(next) => set(patch(draft, { aliases: next.length ? next : unlessDefault(ctx.stored, 'aliases', [] as string[], []) }))} />
         </Field>
       </Section>
