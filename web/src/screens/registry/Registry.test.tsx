@@ -130,18 +130,20 @@ describe('registry', () => {
 
   it('labels the columns of each group, so a thinking level reads as one', async () => {
     renderWithApp({ routes: routes([]), hash: '#/operations' });
-    const card = (await screen.findByRole('link', { name: 'support.reply' })).closest('.card') as HTMLElement;
-    const head = card.querySelector('.rg-tr.th') as HTMLElement;
-    expect([...head.children].map((c) => c.textContent)).toEqual(['Operation', 'Type', 'Model', 'Thinking', '']);
-    expect(head.nextElementSibling?.textContent).toContain('support.classify');
+    const table = await screen.findByRole('table', { name: 'Operations in support' });
+    const heads = within(table).getAllByRole('columnheader').map((c) => c.textContent);
+    expect(heads.slice(-5)).toEqual(['Operation', 'Type', 'Model', 'Thinking', '']);
+    expect(within(table).getAllByRole('row')[1].textContent).toContain('support.classify');
   });
 
-  it("puts each operation's type and thinking level on the line a phone shows under its name", async () => {
+  it('gives each operation its type, its model with where it comes from, and its thinking level', async () => {
     renderWithApp({ routes: routes([]), hash: '#/operations' });
-    const sub = (name: string) => rowOf(name).querySelector('.rg-sub')?.textContent;
+    const row = (name: string) => screen.getByRole('link', { name }).closest('tr') as HTMLElement;
     await screen.findByRole('link', { name: 'support.reply' });
-    expect(sub('support.reply')).toBe('chat · thinking medium');
-    expect(sub('support.classify')).toBe('chat');
+    expect(within(row('support.reply')).getByText('chat')).toBeTruthy();
+    expect(within(row('support.reply')).getByText('medium')).toBeTruthy();
+    expect(within(row('support.classify')).getByText('small-1')).toBeTruthy();
+    expect(within(row('support.classify')).getByText('from group')).toBeTruthy();
   });
 
   it('filters the operations by the model they run, and by name', async () => {
