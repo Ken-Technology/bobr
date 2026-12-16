@@ -17,6 +17,7 @@ import { RouteLoad } from './Load';
 import { CatalogFactsCard, ModelUsedBy, ThinkingCard, useCatalogIdentity } from './ModelCards';
 import { billsTokens, included, listPrices, type Price, priceSource, priceText, sourceText, span, unitRates } from './price';
 import { byName, editRole, priceUsd, type Registry, routeText, specOf } from './registry';
+import { RouteEditorDrawer } from './RouteEditor';
 import { SpecEditor } from './SpecEditor';
 import { needsLook, stateText, UpstreamRow, UpstreamState, useUpstreamStates } from './upstream';
 import { UnreadUseProp, useUsage } from './usage';
@@ -124,6 +125,7 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
   const session = useSession();
   const [editing, setEditing] = useState(false);
   const [duplicating, setDuplicating] = useState(false);
+  const [routeOpen, setRouteOpen] = useState(false);
   const o = byName(r.models, name);
   const facts = useCatalogIdentity(specOf<ModelSpec>(o).catalog);
   const use = useUsage('model');
@@ -204,7 +206,9 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
             <ThinkingCard r={r} name={name} levels={caps.thinking_levels} />
           </div>
           <Card className="rg-gap">
-            <CardHeader title="Route" />
+            <CardHeader title="Route">
+              {can(session, editRole('model')) && <Button size="sm" variant="ghost" onClick={() => setRouteOpen(true)}>Edit route</Button>}
+            </CardHeader>
             <RouteLanes route={m.route ?? []} model={name} modelPrice={m.price} />
             <RouteLoad model={name} spec={m} />
           </Card>
@@ -230,6 +234,13 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
         </div>
       </div>
       {editing && <SpecEditor kind="model" object={o} onClose={() => setEditing(false)} onSaved={r.reload} />}
+      {routeOpen && (
+        <RouteEditorDrawer model={o} onClose={() => setRouteOpen(false)}
+          onSaved={() => {
+            setRouteOpen(false);
+            r.reload();
+          }} />
+      )}
     </>
   );
 }

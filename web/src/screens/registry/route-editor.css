@@ -1,0 +1,43 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* The route editor (RouteEditor.tsx): a tier is a card, a vendor a well in it. Each one's Up, Down and
+   Remove sit in its top right corner, beside its title, so the fields keep the full width on a phone. */
+.re > .rowlist-row{position:relative;display:block;padding:12px 14px 14px;border-radius:10px;box-shadow:inset 0 0 0 1px var(--line)}
+.re-vendors > .rowlist-row{position:relative;display:block;padding:10px 12px 14px;border-radius:8px;background:var(--well)}
+.re > .rowlist-row > .rowlist-acts,.re-vendors > .rowlist-row > .rowlist-acts{position:absolute;top:8px;right:8px}
+.re-tier,.re-vendor,.re-more,.re-limits{display:flex;flex-direction:column;gap:12px;min-width:0}
+.re-limits{gap:8px}
+.re-tier-t,.re-vendor-t{display:flex;align-items:center;min-height:30px;margin:0;padding-right:100px}
+.re-tier-t{font-size:13.5px;font-weight:600}
+.re-vendor-t{font-size:12.5px;font-weight:600;color:var(--text-2)}
+.re-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 16px;align-items:start}
+.re-three{grid-template-columns:repeat(3,minmax(0,1fr))}
+.re-rule{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:8px;align-items:center}
+.re-then{font-size:12.5px;color:var(--muted)}
+.re-note{margin:0;font-size:12.5px;color:var(--muted)}
+.re-note a{color:inherit;text-decoration:underline;text-decoration-color:color-mix(in srgb,currentColor 35%,transparent);text-underline-offset:3px}
+.re-warn{padding:8px 10px;border-radius:8px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line);color:var(--text-2)}
+/* A question an entry asks when its vendor changed: keep or remove what it held for the old vendor. */
+.re-ask{display:flex;flex-direction:column;align-items:flex-start;gap:6px;min-width:0}
+.re-ask .seg{flex-wrap:wrap;max-width:100%}
+.re-ask .seg button{white-space:normal;text-align:left}
+/* A group's label (Limits, When an attempt fails), an entry's More fold and the group it opens. */
+.re-label{font-size:13px;font-weight:500;color:var(--text-2)}
+.re-fold{align-self:flex-start}
+.re-fold svg{transition:transform .15s}
+.re-fold[aria-expanded="true"] svg{transform:rotate(180deg)}
+.re-group{display:flex;flex-direction:column;gap:8px;min-width:0}
+/* A pool's three settings, in one row. */
+.re-pool{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px 16px;align-items:start}
+
+/* The route drawer's form (RouteEditorDrawer): its line on what the route is for, then its sections. */
+.rf{display:flex;flex-direction:column;gap:16px;min-width:0}
+.rf-lede{margin:0;font-size:13.5px;color:var(--muted)}
+
+@media (max-width:767px){
+  .re-grid,.re-three,.re-pool,.re-rule{grid-template-columns:minmax(0,1fr)}
+  .re-then{display:none}
+  .re > .rowlist-row{padding:10px 10px 12px}
+  .re-vendors > .rowlist-row{padding:8px 10px 12px}
+}

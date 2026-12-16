@@ -92,7 +92,7 @@ Budgets act on a pool like on any tier: a spent budget on one vendor takes that 
 
 ## How to set one
 
-There is no pool command: the pool is part of the model object. Read the route with `bobr get model`, then write it back with a `pool` block on the tier. A merge patch replaces the route whole, so the patch carries every tier. Changing a model's route needs the `change` role, and so does its pool:
+There is no pool command: the pool is part of the model object. In the web app, Edit route on a model's page turns a tier into a pool and sets its three numbers. Read the route with `bobr get model`, then write it back with a `pool` block on the tier. A merge patch replaces the route whole, so the patch carries every tier. Changing a model's route needs the `change` role, and so does its pool:
 
 ```sh
 bobr get model chat-1 --json | jq -c .spec.route
