@@ -5,9 +5,9 @@
 // in each suite's row; both need the role a suite write needs and draw nothing without it. SuiteEditor is the
 // suite's form in ObjectEditor's wide drawer: what it tests (calls, agent traces or sessions; the operation,
 // the dataset, the trace filter, the cases the gate counts and how many times each case runs), then its checks
-// as cards (SuiteChecks.tsx). Every change goes through patch, so a field the form does not show (the pass mark,
-// the gate's limits, what the suite guards, live scoring, or a key the form does not know) is written back as
-// it was, and a new suite leaves them to the server's defaults. A trace filter is checked as the Traces page
+// as cards (SuiteChecks.tsx), where a case passes, the gate, what it guards and live scoring (SuiteBar.tsx).
+// Every change goes through patch, so a field the form does not show (a key it does not know, or what it guards
+// on a stored trace or session suite) is written back as it was. A trace filter is checked as the Traces page
 // checks its own: the server's trace list reads it, and a filter it refuses shows its message under the field
 // and holds the review. Styled by suite-editor.css.
 import { type ReactElement, useEffect, useMemo, useState } from 'react';
@@ -27,6 +27,7 @@ import { OperationPicker } from '../../ui/pickers';
 import type { SuiteSpec } from './evals';
 import { OptionalField } from './OptionalField';
 import { type EvalSplit, type EvalSubject, type GateSpec, scorersChanged, SPLITS, SUBJECTS, subjectOf, suiteProblems } from './suite';
+import { GateSection, GuardSection, LiveSection, PassingSection } from './SuiteBar';
 import { Checks } from './SuiteChecks';
 import './suite-editor.css';
 
@@ -168,10 +169,10 @@ function SuiteForm({ draft, set, ctx }: { draft: SuiteSpec; set(next: SuiteSpec)
         <Checks scorers={scorers} subject={subject} errorFor={ctx.errorFor} onChange={(next) => set(patch(draft, { scorers: next }))} />
       </Section>
 
-      <p className="se-rest">
-        This form does not show the pass mark, the gate's limits, what the suite guards or live scoring yet. Saving keeps what the suite has for
-        them, and a new suite starts on bobr's defaults.
-      </p>
+      <PassingSection spec={draft} set={set} errorFor={ctx.errorFor} />
+      <GateSection spec={draft} set={set} errorFor={ctx.errorFor} />
+      {subject === 'call' && <GuardSection spec={draft} set={set} stored={ctx.stored} errorFor={ctx.errorFor} />}
+      <LiveSection spec={draft} set={set} errorFor={ctx.errorFor} />
     </div>
   );
 }

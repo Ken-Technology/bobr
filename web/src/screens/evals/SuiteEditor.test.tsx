@@ -595,7 +595,7 @@ describe('suite editor', () => {
     expect(within(drawer).queryByText(warning)).toBeNull();
   });
 
-  it('keeps every field the form does not show, and a split the stored suite named', async () => {
+  it('keeps every field it does not change, and a split the stored suite named', async () => {
     const GUARDED = obj('suite', 'support-guarded', {
       operation: 'support.reply', dataset: 'support-gold', scorers: [FORMAT],
       item_pass: 0.7, repeats: 2, cap_usd: 12,
@@ -674,11 +674,27 @@ describe('suite editor', () => {
     expect(bodyOf(puts(calls).at(-1)!).spec.online).toEqual({ share: 1, every: '5m' });
   });
 
-  it('says which parts of a suite this form does not show yet', async () => {
-    const { drawer } = await openNew();
-    expect(drawer.querySelector('.se-rest')?.textContent).toBe(
-      "This form does not show the pass mark, the gate's limits, what the suite guards or live scoring yet. Saving keeps what the suite has for them, and a new suite starts on bobr's defaults.",
-    );
+  it('draws the bar sections after the checks, with the stored gate in its fields', async () => {
+    const { drawer } = await openSuite('support-quality');
+    expect([...drawer.querySelectorAll('.se-form h3')].map((h) => h.textContent))
+      .toEqual(['What it tests', 'Checks', 'Passing', 'Gate', 'What it guards', 'Scoring live traffic']);
+    const gate = within(drawer).getByRole('region', { name: 'Gate' });
+    expect((within(gate).getByRole('spinbutton', { name: 'Largest drop allowed' }) as HTMLInputElement).value).toBe('0.02');
+    expect(gate.querySelector('.sb-bar')?.textContent).toContain('at most 0.02 below the baseline');
+    expect(drawer.querySelector('.se-rest')).toBeNull();
+  });
+
+  it('saves a gate limit with the rest of the suite as it was', async () => {
+    const { user, drawer, calls } = await openSuite('support-quality');
+    await typeNumber(user, within(drawer).getByRole('region', { name: 'Gate' }), 'Lowest score', '0.6');
+    await review(user, drawer);
+    await save(user, drawer, 'Save suite');
+    await waitFor(() => expect(saved(calls)).toHaveLength(1));
+    const stored = SEED.find((o) => o.name === 'support-quality')!;
+    expect(bodyOf(saved(calls)[0])).toEqual({
+      spec: { ...stored.spec, gate: { split: 'dev', max_drop: 0.02, min: 0.6 } },
+      expected_version: 2,
+    });
   });
 
   it('refuses a save over a newer version and offers the latest', async () => {
