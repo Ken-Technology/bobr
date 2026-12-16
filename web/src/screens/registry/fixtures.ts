@@ -295,7 +295,7 @@ const RENAMES: Partial<Record<ObjectKind, { field: string; in: ObjectKind[] }>> 
 };
 
 // vendorRenameRefusal is the server's refusal to rename a vendor that holds tenant keys: each is sealed to the
-// vendor's name. Dry runs get it too.
+// vendor's name. Dry runs get it too. The server checks it after the new name is found free.
 export function vendorRenameRefusal(name: string): { status: number; body: unknown } | undefined {
   const n = liveTenantKeys(name);
   if (!n) return undefined;
@@ -360,9 +360,9 @@ function rename(req: ApiRequest, kind: ObjectKind, name: string) {
   if (to === name) return invalid(`${kind} ${name} is already named ${name}`);
   const current = store.get(keyOf(kind, name));
   if (!current) return notFound(`${kind} ${name}`);
+  if (store.has(keyOf(kind, to))) return { status: 409, body: { error: { code: 'conflict', message: `${kind} ${to} already exists` } } };
   const refusal = kind === 'vendor' ? vendorRenameRefusal(name) : undefined;
   if (refusal) return refusal;
-  if (store.has(keyOf(kind, to))) return { status: 409, body: { error: { code: 'conflict', message: `${kind} ${to} already exists` } } };
   const holders = plan
     ? [...store.values()].filter((s) => plan.in.includes(s.kind))
       .map((s) => ({ s, spec: swap(s.spec, plan.field, name, to) })).filter((h) => !same(h.s.spec, h.spec))
