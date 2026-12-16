@@ -32,8 +32,8 @@ const SHOWN = 12; // the drawers name this many datasets, then "and N more"
 // sendDatasetDelete is the delete drawer's send: one DELETE, its one change in the kit's shape. A dataset
 // delete is never a change set.
 export function sendDatasetDelete(name: string): (o: SendOptions) => Promise<BulkResult> {
-  return async ({ dryRun, reason }) => {
-    const res = await api.send<ChangeResult>('DELETE', `/admin/v1/eval/datasets/${encodeURIComponent(name)}`, undefined, { dryRun, reason });
+  return async ({ dryRun, reason, onBehalfOf }) => {
+    const res = await api.send<ChangeResult>('DELETE', `/admin/v1/eval/datasets/${encodeURIComponent(name)}`, undefined, { dryRun, reason, onBehalfOf });
     return { change_set: null, changes: res.change ? [res.change] : [] };
   };
 }

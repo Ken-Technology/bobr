@@ -50,6 +50,12 @@ func TestQuotaNamesKeepAQuotaShape(t *testing.T) {
 			t.Errorf("%s: %v, want the quota shape refusal", tc.what, err)
 		}
 	}
+	// A budget not in the project yet, such as one in a file applied to a new project, is told how to come in.
+	_, _, err := st.Put(ctx, objPut(core.KindBudget, "quota.team-y", `{"match":{"operation":["support.reply"]},"limit":5}`))
+	if err == nil || !strings.Contains(err.Error(), "budget quota.team-y is named as a quota") ||
+		!strings.Contains(err.Error(), `To bring it in, rename it to a name that does not start with "quota."`) {
+		t.Errorf("a new budget out of shape: %v", err)
+	}
 	// Written before the rule, out of shape: it may still be written as it is, and changed in ways that keep it so.
 	if _, err := st.Pool().Exec(ctx, `INSERT INTO registry_objects (project, kind, name, version, spec, updated_by)
 		VALUES ('demo', 'budget', 'quota.caller.nightly-job', 1, '{"match":{"caller":["nightly-job"]},"split_by":["model"],"limit":5,"hard":true}', 'admin')`); err != nil {

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import type { ApiObject, OperationSpec, Settings } from '../../api/types';
+import type { ApiObject, GroupSpec, OperationSpec, Settings, SettingsSpec } from '../../api/types';
 import { type Candidate, type DefaultPlan, defaultWrite, promotable, variantOf } from './makeDefault';
 
 const op = (spec: Partial<OperationSpec>): ApiObject => ({
@@ -164,5 +164,27 @@ describe('promotable', () => {
     expect(promotable({ kind: 'recorded_run', raw: 'recorded:run-q2/variant:default', recorded_run: 'run-q2', recorded_candidate: 'variant:default' })).toBe(false);
     expect(promotable({ kind: 'file', raw: 'file:p.yaml#support.reply', file: 'p.yaml', operation: 'support.reply' })).toBe(false);
     expect(promotable({ kind: 'runner', raw: 'runner:claude/large-1', runner: 'claude', model: 'large-1' })).toBe(false);
+  });
+});
+
+describe('defaultWrite: the model in force', () => {
+  const group: GroupSpec = { settings: { model: 'small-1' } } as GroupSpec;
+
+  it("keeps the operation's vendors when the candidate's model is the one it inherits", () => {
+    const inherits = op({ settings: { vendors: ['fake-b'] } });
+    expect(settingsOf(defaultWrite(inherits, settings('model:small-1,temperature:0', { model: 'small-1', temperature: 0 }), [], { group })))
+      .toEqual({ vendors: ['fake-b'], model: 'small-1', temperature: 0 });
+  });
+
+  it('drops them for another model, as a call would', () => {
+    const inherits = op({ settings: { vendors: ['fake-b'] } });
+    expect(settingsOf(defaultWrite(inherits, settings('model:large-1', { model: 'large-1' }), [], { group }))).toEqual({ model: 'large-1' });
+  });
+
+  it('reads the project default when the group sets no model', () => {
+    const project: SettingsSpec = { defaults: { model: 'small-1' } } as SettingsSpec;
+    const inherits = op({ settings: { vendors: ['fake-b'] } });
+    expect(settingsOf(defaultWrite(inherits, settings('model:small-1,temperature:0', { model: 'small-1', temperature: 0 }), [], { project })))
+      .toEqual({ vendors: ['fake-b'], model: 'small-1', temperature: 0 });
   });
 });

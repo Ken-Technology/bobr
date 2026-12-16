@@ -83,7 +83,7 @@ echo "$row" | jq -c '{actor, actor_kind, reason, on_behalf_of, before: .before.s
 
 ## Change sets
 
-A write that changes two or more objects together, such as `bobr apply` or `bobr audit write-set`, keeps them as one change set: all of them or none. Each of its changes carries `change_set`, the set's id, and history can show the set as one entry. A write that changes only one object makes a plain change and no set.
+A write that changes two or more objects together, such as `bobr apply` or `bobr audit write-set`, keeps them as one change set: all of them or none. Each of its changes carries `change_set`, the set's id, and history can show the set as one entry. A write that changes only one object makes a plain change and no set. An undo of a set is the exception: it is always a set, even when it puts back one object, so the set it undid is marked as undone.
 
 `bobr audit write-set` takes a JSON file (or `-` for standard input) with an optional `title` and a list of `writes`. Each write names a `kind` and a `name` and gives one of `spec` (the whole new spec), `patch` (a JSON merge patch over the live spec) or `"delete": true`, and may give `expected_version`. A set holds at most 1,000 writes. When one write is refused, nothing is written: a `change` key's set is refused whole when one of its writes needs the `admin` role.
 

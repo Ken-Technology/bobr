@@ -13,13 +13,15 @@ import { ChangeLine } from '../../ui/ChangeLine';
 import { Dialog } from '../../ui/form';
 import { Button, Field } from '../../ui/kit';
 import { NoteField } from '../../ui/NoteField';
+import { useBehalf } from '../../ui/ObjectEditor';
 import { byName, type Registry, specOf } from './registry';
 
 const BAD_NAME = 'A name is 1 to 128 characters of a-z, 0-9, dot, dash and underscore, and starts with a letter or digit.';
 
-// duplicateModel copies from as a new model named to. An empty note sends no note.
-export function duplicateModel(from: string, to: string, note: string): Promise<WriteResult> {
-  return api.send<WriteResult>('POST', `/admin/v1/models/${encodeURIComponent(from)}/duplicate`, { to }, { reason: note || undefined });
+// duplicateModel copies from as a new model named to. An empty note sends no note; onBehalfOf is the person or issue
+// a change key copies it for.
+export function duplicateModel(from: string, to: string, note: string, onBehalfOf?: string): Promise<WriteResult> {
+  return api.send<WriteResult>('POST', `/admin/v1/models/${encodeURIComponent(from)}/duplicate`, { to }, { reason: note || undefined, onBehalfOf });
 }
 
 // nameProblem says why to cannot name the copy of from, or undefined when it can.
@@ -56,6 +58,7 @@ export function DuplicateModelDialog({ r, from, onClose }: { r: Registry; from: 
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [opening, setOpening] = useState<string>();
+  const behalf = useBehalf();
   const name = to.trim();
   const problem = name ? nameProblem(r, from, name) : undefined;
   const source = byName(r.models, from);
@@ -73,15 +76,15 @@ export function DuplicateModelDialog({ r, from, onClose }: { r: Registry; from: 
     if (busy || !name || problem) return;
     const bad = note.trim() ? headerProblem(note) : undefined;
     setNoteError(bad);
-    if (bad) return;
+    if (bad || !behalf.check()) return;
     setBusy(true);
     setError(undefined);
     try {
-      await duplicateModel(from, name, note.trim());
+      await duplicateModel(from, name, note.trim(), behalf.value);
       setOpening(name);
       r.reload();
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : 'The model was not duplicated. Try again.');
+      if (!behalf.failed(e)) setError(e instanceof ApiError ? e.message : 'The model was not duplicated. Try again.');
       setBusy(false);
     }
   };
@@ -118,6 +121,7 @@ export function DuplicateModelDialog({ r, from, onClose }: { r: Registry; from: 
         setNote(v);
         setNoteError(undefined);
       }} error={noteError} onEnter={() => void submit()} />
+      {behalf.field}
       {error && <div className="dlg-err" role="alert">{error}</div>}
     </Dialog>
   );

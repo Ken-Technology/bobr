@@ -207,7 +207,7 @@ export function RotateKeyDrawer({ vendor, secret, onClose, onDone }: {
   async function send(o: SendOptions): Promise<BulkResult> {
     try {
       const a = await api.send<VendorKeyResult>('POST', `/admin/v1/vendors/${encodeURIComponent(vendor)}/key`, { value, check },
-        { dryRun: o.dryRun, reason: o.reason });
+        { dryRun: o.dryRun, reason: o.reason, onBehalfOf: o.onBehalfOf });
       last.current = a;
       return { change_set: null, changes: [a.change], warnings: a.warnings };
     } catch (e) {

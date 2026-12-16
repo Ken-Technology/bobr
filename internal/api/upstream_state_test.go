@@ -143,6 +143,44 @@ func TestUpstreamModelStates(t *testing.T) {
 	}
 }
 
+// TestUpstreamNewerVersionNotByNameOrder: a model that sends the newer id itself, on a later tier, still shows the newer
+// version a model of its own sends. tiny-1 sorts before tiny-1-1214, so reading the first model by name found tiny-1
+// itself and called it up to date.
+func TestUpstreamNewerVersionNotByNameOrder(t *testing.T) {
+	ctx := context.Background()
+	m := startMove(t, "off", nil)
+	m.MustCLI(t, "set", "model", "tiny-1", "--spec", `{"types": ["chat"], "route": [
+		{"vendors": [{"vendor": "fake-b", "vendor_model": "tiny-1"}]},
+		{"vendors": [{"vendor": "fake-a", "vendor_model": "tiny-1-1214"}]}]}`, "--reason", "t")
+	m.MustCLI(t, "set", "model", "tiny-1-1214", "--spec",
+		`{"types": ["chat"], "route": [{"vendors": [{"vendor": "fake-a", "vendor_model": "tiny-1-1214"}]}]}`, "--reason", "t")
+	m.MustCLI(t, "set", "operation", "support.tiny", "--spec",
+		`{"group": "support", "type": "chat", "settings": {"model": "tiny-1"}}`, "--reason", "t")
+	if _, _, err := m.Store.AddInboxItem(ctx, "demo", core.InboxItem{ID: "new_version:fake-a/tiny-1-1214:tiny-1", Kind: core.InboxNewVersion,
+		State: core.InboxAutoApplied, Title: "an upstream change", Vendor: "fake-a", Model: "tiny-1", VendorModel: "tiny-1-1214",
+		CreatedAt: time.Now().UTC()}); err != nil {
+		t.Fatal(err)
+	}
+	resp, body := m.Do(t, "GET", "/admin/v1/upstream/models", "")
+	var ans api.ModelUpstreamStateList
+	if err := json.Unmarshal(body, &ans); err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("upstream models: %d %s", resp.StatusCode, body)
+	}
+	found := false
+	for _, s := range ans.Models {
+		if s.Model != "tiny-1" {
+			continue
+		}
+		found = true
+		if s.State != "newer_version" || s.Newer != "tiny-1-1214" || s.NewModel != "tiny-1-1214" {
+			t.Errorf("tiny-1 = %+v, want newer_version, switching to tiny-1-1214", s)
+		}
+	}
+	if !found {
+		t.Fatalf("no tiny-1 in %s", body)
+	}
+}
+
 // A model shows as retiring only as the inbox lists it: within 90 days, and while something names it.
 func TestUpstreamModelStatesRetiringAsTheInbox(t *testing.T) {
 	ctx := context.Background()
