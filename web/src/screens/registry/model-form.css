@@ -1,0 +1,24 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* The model form in its drawer (ModelForm.tsx). Under .mf, the form's root. */
+.mf{display:flex;flex-direction:column}
+.mf .mf-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 16px;align-items:start}
+.mf .mf-three{grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1fr)}
+.mf .mf-group{display:flex;flex-direction:column;gap:8px;min-width:0}
+.mf .mf-label{font-size:13px;font-weight:500;color:var(--text-2)}
+.mf .mf-h{margin:4px 0 0;font-size:13px;font-weight:600}
+.mf .mf-budgets{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.mf .mf-panel{display:flex;flex-direction:column;gap:14px}
+.mf .mf-note{margin:0;font-size:12.5px;color:var(--muted)}
+.mf .mf-warn{padding:10px 12px;border-radius:8px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);color:var(--text-2)}
+.mf .mf-warn a,.mf .mf-note a{color:inherit;text-decoration:underline;text-decoration-color:color-mix(in srgb,currentColor 35%,transparent);text-underline-offset:3px}
+.mf .mf-more{align-self:flex-start}
+.mf .mf-more svg{transition:transform .15s}
+.mf .mf-more[aria-expanded="true"] svg{transform:rotate(180deg)}
+.mf .mf-rule{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,200px);gap:12px;align-items:start}
+.mf .mf-rule-err{grid-column:1/-1;margin:0}
+@media (max-width:767px){
+  .mf .mf-grid,.mf .mf-three,.mf .mf-rule{grid-template-columns:minmax(0,1fr)}
+  .mf .mf-budgets{grid-template-columns:repeat(2,minmax(0,1fr))}
+}

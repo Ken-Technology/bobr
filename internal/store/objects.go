@@ -115,11 +115,18 @@ func (s *PG) PutMany(ctx context.Context, puts []core.PutObject) ([]core.Object,
 		if p.DryRun != puts[0].DryRun {
 			return nil, nil, core.Errorf(core.ErrInvalid, "every write of a batch must be a dry run, or none")
 		}
-		k := id{p.Project, p.Kind, p.Name}
-		if seen[k] {
-			return nil, nil, core.Errorf(core.ErrInvalid, "%s %s is written twice in one batch", p.Kind, p.Name)
+		// A rename writes two names: the one it leaves and the one it takes.
+		names := []string{p.Name}
+		if p.RenameFrom != "" && p.RenameFrom != p.Name {
+			names = append(names, p.RenameFrom)
 		}
-		seen[k] = true
+		for _, name := range names {
+			k := id{p.Project, p.Kind, name}
+			if seen[k] {
+				return nil, nil, core.Errorf(core.ErrInvalid, "%s %s is written twice in one batch", p.Kind, name)
+			}
+			seen[k] = true
+		}
 	}
 
 	// A change set is one bulk edit of one project, bounded so its transaction holds the project's lock briefly.
@@ -139,6 +146,8 @@ func (s *PG) PutMany(ctx context.Context, puts []core.PutObject) ([]core.Object,
 	for i, p := range puts {
 		projects[i] = p.Project
 	}
+	// The batch as every batch check reads it: a rename also ends its old name.
+	ended := withRenameDeletes(puts)
 	err := s.writeTx(ctx, projects, func(tx pgx.Tx) error {
 		// Each put is about its own object, so checking them all first sees what
 		// running them one after the other would see.
@@ -150,28 +159,28 @@ func (s *PG) PutMany(ctx context.Context, puts []core.PutObject) ([]core.Object,
 				continue
 			}
 			if err == nil {
-				err = s.checkVendors(ctx, tx, p, puts)
+				err = s.checkVendors(ctx, tx, p, ended)
 			}
 			if err == nil {
-				err = s.checkNameShared(ctx, tx, p, puts)
+				err = s.checkNameShared(ctx, tx, p, ended)
 			}
 			if err != nil {
-				return named(p.Kind, p.Name, err)
+				return namedPut(p, err)
 			}
 			plans = append(plans, pl)
 			changed = append(changed, p)
 		}
 		// The names the whole batch leaves: an operation may come before its group. Its error names its own objects.
-		if err := s.checkRefs(ctx, tx, changed); err != nil {
+		if err := s.checkRefs(ctx, tx, withRenameDeletes(changed)); err != nil {
 			return err
 		}
-		if err := s.checkBudgetCap(ctx, tx, puts); err != nil {
+		if err := s.checkBudgetCap(ctx, tx, ended); err != nil {
 			return err
 		}
-		if err := s.checkRateLimitCap(ctx, tx, puts); err != nil {
+		if err := s.checkRateLimitCap(ctx, tx, ended); err != nil {
 			return err
 		}
-		if err := s.checkTenancy(ctx, tx, changed); err != nil {
+		if err := s.checkTenancy(ctx, tx, withRenameDeletes(changed)); err != nil {
 			return err
 		}
 		if inSet {
@@ -216,25 +225,41 @@ func (s *PG) put(ctx context.Context, tx pgx.Tx, in core.PutObject) (*core.Objec
 		}
 		return nil, nil, err
 	}
-	if err := s.checkVendors(ctx, tx, in, nil); err != nil {
+	// A rename is read as two writes by the checks that take a batch: the new name, and the end of the old one.
+	batch := withRenameDeletes([]core.PutObject{in})
+	var others []core.PutObject // nil unless a rename: the per-put checks then read the table, as before
+	if in.RenameFrom != "" {
+		others = batch
+	}
+	if err := s.checkVendors(ctx, tx, in, others); err != nil {
 		return nil, nil, err
 	}
-	if err := s.checkNameShared(ctx, tx, in, nil); err != nil {
+	if err := s.checkNameShared(ctx, tx, in, others); err != nil {
 		return nil, nil, err
 	}
-	if err := s.checkRefs(ctx, tx, []core.PutObject{in}); err != nil {
+	if err := s.checkRefs(ctx, tx, batch); err != nil {
 		return nil, nil, err
 	}
-	if err := s.checkBudgetCap(ctx, tx, []core.PutObject{in}); err != nil {
+	if err := s.checkBudgetCap(ctx, tx, batch); err != nil {
 		return nil, nil, err
 	}
-	if err := s.checkRateLimitCap(ctx, tx, []core.PutObject{in}); err != nil {
+	if err := s.checkRateLimitCap(ctx, tx, batch); err != nil {
 		return nil, nil, err
 	}
-	if err := s.checkTenancy(ctx, tx, []core.PutObject{in}); err != nil {
+	if err := s.checkTenancy(ctx, tx, batch); err != nil {
 		return nil, nil, err
 	}
 	return s.write(ctx, tx, pl)
+}
+
+// namedPut is named for one put of a batch. A rename's error may name the object it moves, by its old name; that
+// error is already named.
+func namedPut(p core.PutObject, err error) error {
+	if old := string(p.Kind) + " " + p.RenameFrom; p.RenameFrom != "" &&
+		(strings.HasPrefix(err.Error(), old+" ") || strings.HasPrefix(err.Error(), old+":")) {
+		return err
+	}
+	return named(p.Kind, p.Name, err)
 }
 
 // checkNameShared refuses a write that would leave a model and a family with one live name in a project.
@@ -261,10 +286,11 @@ func (s *PG) checkNameShared(ctx context.Context, tx pgx.Tx, in core.PutObject, 
 
 // planned is a checked write: the object and change it makes.
 type planned struct {
-	exists bool // a row exists, live or deleted
-	dryRun bool
-	obj    core.Object
-	change core.Change
+	exists     bool // a row exists, live or deleted
+	dryRun     bool
+	renameFrom string // a rename: the name the object leaves (moveObject)
+	obj        core.Object
+	change     core.Change
 }
 
 // check validates one put and reads its object row FOR UPDATE. It writes
@@ -289,6 +315,9 @@ func (s *PG) check(ctx context.Context, tx pgx.Tx, in core.PutObject) (*planned,
 		if canon, err = canonical(in.Kind, in.Spec); err != nil {
 			return nil, core.Errorf(core.ErrInvalid, "%s", err.Error())
 		}
+	}
+	if in.RenameFrom != "" {
+		return s.checkRename(ctx, tx, in, canon)
 	}
 
 	var (
@@ -328,6 +357,14 @@ func (s *PG) check(ctx context.Context, tx pgx.Tx, in core.PutObject) (*planned,
 	}
 	if in.Delete && !live {
 		return nil, core.Errorf(core.ErrNotFound, "%s %s does not exist", in.Kind, in.Name)
+	}
+	if !in.Delete && !live {
+		// A create under a former name of a live object would take the calls that name it from that object.
+		if ownerKind, owner, ok, err := formerOwner(ctx, tx, in.Project, in.Kind, in.Name); err != nil {
+			return nil, err
+		} else if ok {
+			return nil, formerNameTaken(ownerKind, in.Name, owner)
+		}
 	}
 	if !in.Delete && live && sameJSON(canon, stored) {
 		return &planned{obj: core.Object{Project: in.Project, Kind: in.Kind, Name: in.Name, Version: cur, Spec: canon,
@@ -376,11 +413,14 @@ func (s *PG) write(ctx context.Context, tx pgx.Tx, pl *planned) (*core.Object, *
 		return &obj, &ch, nil
 	}
 	var err error
-	if pl.exists {
+	switch {
+	case pl.renameFrom != "":
+		err = s.moveObject(ctx, tx, pl, &obj.UpdatedAt)
+	case pl.exists:
 		err = tx.QueryRow(ctx, `UPDATE registry_objects SET version = $4, spec = $5, deleted = $6, updated_at = now(), updated_by = $7
 			WHERE project = $1 AND kind = $2 AND name = $3 RETURNING updated_at`,
 			obj.Project, string(obj.Kind), obj.Name, obj.Version, []byte(obj.Spec), obj.Deleted, obj.UpdatedBy).Scan(&obj.UpdatedAt)
-	} else {
+	default:
 		// A plain insert: when another writer created the object first, the
 		// unique violation is a version conflict, never an overwrite.
 		err = tx.QueryRow(ctx, `INSERT INTO registry_objects (project, kind, name, version, spec, deleted, updated_by)
