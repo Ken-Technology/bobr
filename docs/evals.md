@@ -91,6 +91,15 @@ bobr dataset rename support-gold support-gold-v2 --note "split by product"
 
 Suites and judges rename with `bobr rename suite <name> <to>` and `bobr rename judge <name> <to>`. A suite keeps its runs, its online runs and its gate's baseline. A judge keeps its scores, its calibrations and its status, so a calibrated judge stays calibrated and its stored verdicts are still reused, and every suite scorer that names it follows. A run made before a judge rename keeps the judge's old name in its copy of the suite. Once it has finished, it still reads the calibration it ran with, under the judge's new name, so its result does not change; a run still going when its judge is renamed reads that judge as uncalibrated until it ends.
 
+### Delete or describe many
+
+On Evals > Datasets, tick datasets and choose Delete or Edit description. Each is one write: every dataset changes or none does, and two or more changes share one change set in History. No dataset change is undone from History, so the drawer says how to go back before you apply.
+
+- **Delete** closes each dataset's cases for good, as `bobr dataset rm` does: a new dataset of one of those names starts empty. A suite that names a deleted dataset has its runs refused until it names another one. A labels dataset needs an `admin` key.
+- **Edit description** gives every ticked dataset one description; an empty one clears it, and a dataset that already has it is left as is. A labels dataset's description is the label queue's, so it is refused. To put a description back, edit it again. Once a description changes, `bobr dataset create` with the old one answers `conflict`.
+
+The API routes are `POST /admin/v1/eval/datasets/delete`, which takes `{"names": [...]}`, and `POST /admin/v1/eval/datasets/update`, which takes `{"names": [...], "description": "..."}`; both take a dry run. The CLI deletes one dataset at a time, with `bobr dataset rm`.
+
 ## Suites and scorers
 
 A suite is a registry object of kind `suite`: one operation's dataset, the scorers that score each answer, and the gate's rule. Like every registry object it is written with `bobr apply`, `bobr set suite`, read with `bobr get suite` and `bobr list suite`, undone with `bobr revert suite`, and included in `bobr export`.
@@ -202,7 +211,7 @@ bobr eval run --suite support-quality --candidate variant:concise --candidate mo
 
 **What each side ran.** When a run starts, bobr resolves each candidate once, as the first call of a case would, and keeps what it found on the run, in `candidates[].ran` of `GET /admin/v1/eval/runs/{id}`: the model and its version, the vendor order, the thinking level asked (`thinking`) and the level the route's first entry sends (`thinking_sent`, before an attempt steps it down to fit its max tokens), max tokens, temperature, the prompt with its version and label, and the config hash its results carry. A `recorded` candidate keeps `source: recorded` (and `recorded_run` for `recorded:<run>/<candidate>`), and a `runner:` candidate its runner and model. It is resolved for a case with no tenant, so a case whose tenant has its own settings may run differently; that result's `config_hash` then differs from `ran.config_hash`. A candidate that does not resolve, such as an unknown variant, still starts, and `ran.error` says why. A rescore generates nothing, so each of its candidates keeps the `ran` of the same candidate in the run it re-scores, whatever the settings say now; when that run kept none, it says `source: recorded` with `recorded_run` that run. A run started before bobr kept this has no `ran`.
 
-**Preview a run.** `bobr eval start --dry-run` (`POST /admin/v1/eval/runs?dry_run=true`, the MCP tool `eval_start` with `dry-run`) answers what the run would be and starts nothing: how many cases, candidates, repeats and items, the cap, whether the day's test cap would pause it, what each side would run and every check with its bar. It refuses what a start refuses, with the same errors, and writes no run and no spend. A backfill or online run reads calls, so its preview counts no cases. Its `notes` (`note:` lines in the CLI) say when the run's split is not the one the gate reads (`this run is on the all split, and the result reads the holdout split: the run will read undecided`), and when a run that names no split is on `all` because the dataset has no case on the gate's split.
+**Preview a run.** `bobr eval start --dry-run` (`POST /admin/v1/eval/runs?dry_run=true`, the MCP tool `eval_start` with `dry-run`) answers what the run would be and starts nothing: how many cases, candidates, repeats and items, the cap, whether the day's test cap would pause it, what each side would run and every check with its bar. It refuses what a start refuses, with the same errors, and writes no run and no spend. A backfill or online run reads calls, so its preview counts no cases. Its `notes` (`note:` lines in the CLI) say when the run's split is not the one the gate reads (`this run is on the all split, and the result reads the holdout split: the run will read undecided`), and when a run that names no split is on `all` because the dataset has no case on the gate's split, when it scores fewer cases than the gate's `min_n` (`this run scores 6 cases, fewer than the 20 its gate needs (min_n): the run will read undecided`), and when no check counts, with no code check and no judge at status `gate`.
 
 ```sh
 bobr eval start --suite support-quality --candidate variant:concise --baseline stable --split dev --dry-run
@@ -225,7 +234,7 @@ A run reuses what earlier runs already paid for: when a candidate's answer to a 
 - A candidate that is not the baseline is held to the gate's bar against the baseline (`against: baseline`). The same checks decide [the gate](#the-gate-and-its-exits), so the two never disagree.
 - The baseline, and a run with one candidate, is held to the suite's `gate.min` when it sets one (`against: min`): passed when its interval's low is at least `min`, failed when its high is below, else undecided, and `min_n` applies to its cases. With no `min` it has no bar (`against: none`) and stays undecided.
 
-Each verdict carries the numbers it read: `score`, `low` and `high` on the score that counts (`measure`), the baseline's score, `diff` with `diff_low` and `diff_high`, `max_drop`, `min`, `min_n`, `need_more`, and the cost per item and p95 latency of both sides. `n` is the cases the reading is over: against the baseline, the cases both sides scored; otherwise the side's scored items over the run's `repeats`. Its `reasons` are the gate's lines, each with a stable `code`, its `effect` (`blocks`, `fails` or `info`) and the gate's own `text`. What holds the gate back holds the verdicts back too: a run that is still running or on another split is undecided for every candidate, and a side with errors above `max_errors` holds back every verdict that reads it.
+Each verdict carries the numbers it read: `score`, `low` and `high` on the score that counts (`measure`), the baseline's score, `diff` with `diff_low` and `diff_high`, `max_drop`, `min`, `min_n`, `need_more`, and the cost per item and p95 latency of both sides. `n` is the cases the reading is over: against the baseline, the cases both sides scored; otherwise the side's scored items over the run's `repeats`. Its `reasons` are the gate's lines, each with a stable `code`, its `effect` (`blocks`, `fails` or `info`) and the gate's own `text`. What holds the gate back holds the verdicts back too: a run that is still running or on another split is undecided for every candidate, and a side with errors above `max_errors` holds back every verdict that reads it. `need_more` is left out when there is nothing to estimate: no case yet, or more than 1,000,000 cases, which a reading that close to its line would need.
 
 Each verdict also says itself in one `sentence`. `bobr eval show <run>` prints the sentences first, one `result:` line per candidate, each followed by the `why:` lines that kept it from passing:
 
@@ -274,7 +283,7 @@ bar: a case passes at 0.500; the gate reads split holdout, at least 20 cases, a 
 - **checks** are the suite's scorers in order, each in words, with its kind and whether its scores count: a code check always counts; a judge counts only while every judge of the suite is at status `gate` (see [Which score counts](#which-score-counts)); a pairwise judge never does.
 - **bar** is what a case needs to pass (`item_pass`) and what the gate reads, its defaults filled. A gate with `max_drop` 0 reads `no drop allowed`.
 
-`GET /admin/v1/eval/runs/{id}` answers the same as `tested`, with `cases` and `dataset_cases`.
+`GET /admin/v1/eval/runs/{id}` answers the same as `tested`, with `cases` and `dataset_cases`, and `operation_now`, the operation's name now when it was renamed since the run (`operation` stays the name the run ran under).
 
 ### Explain
 
@@ -285,6 +294,8 @@ bobr eval explain <run> c12
 ```
 
 `bobr eval cases <run>` lists the run's cases, a block each: the first line of the case's question and of its expected answer, then each candidate's result - pass or fail, its score, the first line of its answer, the checks it failed and the checks that could not grade it (`could not grade`); while the code score counts, a judge's checks are listed in neither - and under it each judge's reason, labelled as the judge's. A case's score on a candidate is the mean of its scored repeats, and it passes at the suite's `item_pass`. It is the score the run's result reads: while a judge does not count, the code score, and the first line ends `on the code checks` (`measure: code_score` in the answer; the run page's Cases heading says "Pass and fail on the code checks"). `--show changed` keeps the cases whose pass or fail differs from the baseline's, `--show failed` the cases a candidate failed, and `--show errors` those with a generation error or a grader error; the first line counts each kind over every case. A caller that may not see held-out detail sees no held-out case, only how many are hidden. A run over calls, traces or sessions has no dataset, so its cases show no question or expected answer. The route is `GET /admin/v1/eval/runs/{id}/cases`, a page of 50 cases at a time by default.
+
+While the code score counts, a judge that could not grade a case is shown on it but not counted, so `--show errors` and the Errors count keep the cases with a generation error or a code check that could not grade.
 
 `bobr eval explain` shows one case: its input, each candidate's answer, every scorer's score and reason, and which scorer decided it. Start here when a number surprises you.
 
@@ -452,16 +463,16 @@ A run's page (`#/evals/runs/<id>`) has the run's status and its actions in its h
 2. **What was tested**: the operation, the dataset and its cases, who started the run and what it cost, what each side ran, the checks on every case and the bar to pass ([What was tested](#what-was-tested)).
 3. **Results by check**: how many cases each candidate passed on each check, side by side, with the difference when the run has two ([Results by check](#results-by-check)).
 4. **Cases**: one row per case with its input, the expected answer and the first line of each answer with its score, 50 at a time. The choices beside its heading, All, Changed, Failed and Errors, each with its count, pick which cases it shows. While a judge does not count, a case passes or fails on the code checks, as the result does, and the heading says Pass and fail on the code checks. A row opens in place with the case's input, the expected answer, each candidate's answer with its checks marked passed or failed, and why the judge scored it the way it did. `?case=<case id>` in the address opens that case's row, so a link to a flipped case keeps working.
-5. **The numbers**: each candidate's score with its interval, and the paired diff with its flips ([Reading the summary](#reading-the-summary)).
+5. **The numbers**: each candidate's score with its interval, and the paired diff with its flips ([Reading the summary](#reading-the-summary)). While the result reads the code checks, the diff on the code checks comes first, marked as what the result reads, and the diff on every check follows, marked not counted.
 
-While the run is running, the page reads it again every 3 seconds, with its results by check and its cases, so a run started from the app fills in as it goes; What was tested counts the cases so far. On a phone, Results by check shows one card per check, each side and the difference on a labelled line.
+While the run is running, the page reads it again every 3 seconds, with its results by check and its cases, so a run started from the app fills in as it goes; What was tested counts the cases so far. A read that fails keeps the page as it read it last and says so above the result, and the next one reads again; the cases a person loaded with Show more stay loaded. On a phone, Results by check shows one card per check, each side and the difference on a labelled line.
 
 ### Ticked cases
 
 With the `change` role, on a run of a suite of calls, each row of **Cases** has a checkbox, and the header's ticks every case shown. A new choice of All, Changed, Failed or Errors clears the ticks. With cases ticked, the bar above the table offers:
 
 - **Ask people to label**: pick a call rubric, then Queue for labels puts every candidate's answer to the ticked cases into its queue, as `bobr label enqueue --from-run <run> --case <id>` does. An answer already queued, or with no stored output, is left out, and the line after it says how many were queued.
-- **Add to a dataset**: pick another cases dataset of the run's operation (or of none). Review reads the ticked cases as the run read them and shows what the dataset's own dry run says: how many it adds, how many it replaces because it holds a case with the same id, and how many are already there. Each copy keeps its id and its split, so a held-out case stays held out. The write is audited like `bobr dataset add`, with an optional note.
+- **Add to a dataset**: pick another cases dataset of the run's operation, under its name now when it was renamed since the run, or of none. Review reads the ticked cases as the run read them and shows what the dataset's own dry run says: how many it adds, how many it replaces because it holds a case with the same id, and how many are already there. Each copy keeps its id and its split, so a held-out case stays held out. The write is audited like `bobr dataset add`, with an optional note.
 
 Add to a dataset stays off on a run that read no dataset, such as an import, and Ask people to label on more than 1,000 ticked cases.
 
@@ -483,12 +494,12 @@ A `settings:`, `file:` or `runner:` candidate, `--precision` and `--fresh` stay 
 
 ### Make it the default
 
-When a run says a candidate passed, Make it the default, under the result's sentence (and at the end of every other passed candidate's line), makes that candidate what every call of the suite's operation runs. It needs the `change` role, a run of kind `run` or `rescore` of a suite of calls, and a `variant:` or `settings` candidate (`model:`, `settings:{...}` or `settings:<file>`):
+When a run says a candidate passed, Make it the default, under the result's sentence (and at the end of every other passed candidate's line), makes that candidate what every call of the suite's operation runs, under the operation's name now when it was renamed since the run. It needs the `change` role, a run of kind `run` or `rescore` of a suite of calls, and a `variant:` or `settings` candidate (`model:`, `settings:{...}` or `settings:<file>`):
 
 - A variant gets every call: its weight becomes 100 and every other variant's 0.
 - A settings candidate's settings are laid over the operation's, a field at a time, as a narrower level replaces a wider one; another model with no vendors of its own drops the operation's vendors. Its `eval_gate` is left out: a call never uses it, so the run did not test it.
 
-It refuses while an experiment runs on the operation (its split is the variants' weights: conclude or stop it first), and for a settings candidate when a variant that serves calls sets the same field (or its own `vendors`, under another model), since the variant's would win. It also refuses a `privacy` other than the operation's own: privacy only narrows, so the run tested both together. Review changes shows the server's dry run, with any check it runs, such as the operation's eval gate; the write is one entry in the operation's history, and Revert on its Changes tab undoes it.
+It refuses while an experiment runs on the operation (its split is the variants' weights: conclude or stop it first; the drawer links that experiment), and for a settings candidate when a variant that serves calls sets the same field (or its own `vendors`, under another model), since the variant's would win. It also refuses a `privacy` other than the operation's own: privacy only narrows, so the run tested both together. Review changes shows the server's dry run, with any check it runs, such as the operation's eval gate; the write is one entry in the operation's history, and Revert on its Changes tab undoes it.
 
 ### Suites in the app
 

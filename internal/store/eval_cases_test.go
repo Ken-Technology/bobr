@@ -238,3 +238,68 @@ func TestRunCaseStatesOnTheCodeScore(t *testing.T) {
 		t.Errorf("c03 on the code score %+v, want the mean of the one code score, 1, and the grader error kept", c03)
 	}
 }
+
+// TestRunCaseErrorsOnTheCodeScore: while the code score counts, a case errs only on a generation error or a code check
+// that could not grade, as its answer lists them: a judge that could not grade is shown on the case, not counted.
+// On the full score it counts.
+func TestRunCaseErrorsOnTheCodeScore(t *testing.T) {
+	ctx := context.Background()
+	st, keys := dsSetup(t)
+	r := runFixture(t, st)
+	one := 1.0
+	v := "variant:default"
+	// c01: the code check scored 1 and the judge could not grade, so the cascade's state is a grader error.
+	judged := rcResult(r, "c01", v, 0, core.ResultOK, &one)
+	judged.State, judged.Score, judged.CodeScore = core.StateGraderError, nil, &one
+	judged.Scores = append(judged.Scores, core.Score{Name: "helpful", Source: core.ScoreSourceJudge, Judge: "helpful",
+		State: core.StateGraderError, Reason: "the judge answered text that is not JSON"})
+	// c02: the code check could not grade.
+	results := []core.EvalResult{
+		rcResult(r, "c01", "stable", 0, core.ResultOK, &one), rcResult(r, "c02", "stable", 0, core.ResultOK, &one),
+		judged, rcResult(r, "c02", v, 0, core.ResultOK, nil),
+	}
+	if _, err := st.PutResults(ctx, keys, results); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		measure string
+		errors  []string
+	}{
+		{core.MeasureCodeScore, []string{"c02"}},
+		{core.MeasureScore, []string{"c01", "c02"}},
+	} {
+		page, err := st.RunCaseStates(ctx, "demo", r.ID, core.RunCaseQuery{ItemPass: 0.5, Measure: tc.measure, Baseline: "stable",
+			Holdout: true, Show: core.RunCasesErrors})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if page.Counts.Errors != len(tc.errors) || !slices.Equal(rcIDs(page), tc.errors) {
+			t.Errorf("on %s: %d errors %v, want %v", tc.measure, page.Counts.Errors, rcIDs(page), tc.errors)
+		}
+	}
+}
+
+// TestRunCaseErrorsOnTheCodeScoreKeepGenerationErrors: while the code score counts, a generation error is still an
+// error case, as it was before a judge's grader error stopped counting there.
+func TestRunCaseErrorsOnTheCodeScoreKeepGenerationErrors(t *testing.T) {
+	ctx := context.Background()
+	st, keys := dsSetup(t)
+	r := runFixture(t, st)
+	one := 1.0
+	v := "variant:default"
+	results := []core.EvalResult{
+		rcResult(r, "c01", "stable", 0, core.ResultOK, &one), rcResult(r, "c02", "stable", 0, core.ResultOK, &one),
+		rcResult(r, "c01", v, 0, core.ResultError, nil), rcResult(r, "c02", v, 0, core.ResultOK, &one),
+	}
+	if _, err := st.PutResults(ctx, keys, results); err != nil {
+		t.Fatal(err)
+	}
+	page, err := st.RunCaseStates(ctx, "demo", r.ID, core.RunCaseQuery{ItemPass: 0.5, Measure: core.MeasureCodeScore, Baseline: "stable",
+		Holdout: true, Show: core.RunCasesErrors})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page.Counts.Errors != 1 || !slices.Equal(rcIDs(page), []string{"c01"}) {
+		t.Errorf("on the code score: %d errors %v, want the generation error c01 alone", page.Counts.Errors, rcIDs(page))
+	}
+}

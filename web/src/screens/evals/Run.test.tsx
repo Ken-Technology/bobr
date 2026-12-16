@@ -16,34 +16,58 @@ const at = (hash: string, routes: FixtureRoute[] = []) => renderWithApp({ hash, 
 const diffAnswer = (body: RunDiff): FixtureRoute => ({ method: 'GET', path: '/admin/v1/eval/runs/run-q2/diff', reply: () => ({ body }) });
 
 describe('a run: the code diff', () => {
-  // The gate reads the code score while a judge is below gate. The diff answer holds the code diff with the
-  // held-out flips a person may see, which the stored summary never lists.
-  it('shows the code diff of the diff answer with its flips', async () => {
-    const d = runs['run-q2'].summary!.diffs![0];
-    const code: PairedDiff = {
-      ...d, diff: -0.1, low: -0.2, high: 0, holdout_flips: 3,
-      flips: [
-        { case_id: 'c05', split: 'dev', passes: 'variant:default' },
-        { case_id: 'c09', split: 'holdout', passes: 'variant:default' },
-      ],
-    };
+  const d = runs['run-q2'].summary!.diffs![0];
+  const code: PairedDiff = {
+    ...d, diff: -0.1, low: -0.2, high: 0, holdout_flips: 3,
+    flips: [
+      { case_id: 'c05', split: 'dev', passes: 'variant:default' },
+      { case_id: 'c09', split: 'holdout', passes: 'variant:default' },
+    ],
+  };
+
+  // run-q2's result reads the code checks: their diff leads, with its flips, and the diff on every check follows,
+  // not counted. The diff answer holds the held-out flips a person may see, which the stored summary never lists.
+  it('leads with the code diff the result reads, then the diff on all checks', async () => {
     at('#/evals/runs/run-q2', [diffAnswer({ diffs: [d], code_diffs: [code], pairwise: [] })]);
+    const lead = (await screen.findByText('code checks, which the result reads')).closest('.ev-dl') as HTMLElement;
+    expect(within(lead).getByText('variant:concise vs variant:default')).toBeTruthy();
+    expect(within(lead).getByText('-0.100')).toBeTruthy();
+    expect(within(lead).getByText('[-0.200, 0.000]')).toBeTruthy();
+    const card = lead.closest('.card') as HTMLElement;
+    const flips = within(card).getByText('Flips').closest('.ev-flips') as HTMLElement;
+    for (const c of ['c05', 'c09']) {
+      expect(within(flips).getByRole('link', { name: c }).getAttribute('href')).toBe(`#/evals/runs/run-q2?case=${c}`);
+    }
+    expect(within(flips).getAllByText('variant:default passes')).toHaveLength(2);
+    expect(within(card).getByText('3 held-out flips')).toBeTruthy();
+    expect(within(card).getByText(/^All checks, not counted: /)).toBeTruthy();
+    expect(within(card).queryByText(/^Code score /)).toBeNull();
+    expect(within(card).queryByText('Code flips')).toBeNull();
+  });
+
+  // A result on every check keeps the full diff first and the code diff after it.
+  it('leads with the full diff when the result reads every check', async () => {
+    const onScore: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/eval/runs/run-q2',
+      reply: () => ({ body: { ...runs['run-q2'], tested: runTested['run-q2'], verdicts: runVerdicts['run-q2'].map((v) => ({ ...v, measure: 'score' as const })) } }),
+    };
+    at('#/evals/runs/run-q2', [onScore, diffAnswer({ diffs: [d], code_diffs: [code], pairwise: [] })]);
     const line = await screen.findByText('Code score -0.100 [-0.200, 0.000] on 33 cases');
     const card = line.closest('.card') as HTMLElement;
     const codeFlips = within(card).getByText('Code flips').closest('.ev-flips') as HTMLElement;
     for (const c of ['c05', 'c09']) {
       expect(within(codeFlips).getByRole('link', { name: c }).getAttribute('href')).toBe(`#/evals/runs/run-q2?case=${c}`);
     }
-    expect(within(codeFlips).getAllByText('variant:default passes')).toHaveLength(2);
     expect(within(card).getByText('3 held-out code flips')).toBeTruthy();
+    expect(within(card).queryByText('code checks, which the result reads')).toBeNull();
   });
 
   it('shows no code diff when the answer has none', async () => {
-    const d = runs['run-q2'].summary!.diffs![0];
     at('#/evals/runs/run-q2', [diffAnswer({ diffs: [d], code_diffs: [], pairwise: [] })]);
     await screen.findByText('variant:concise vs variant:default');
     expect(screen.queryByText(/^Code score /)).toBeNull();
     expect(screen.queryByText('Code flips')).toBeNull();
+    expect(screen.getByText('all checks, not counted')).toBeTruthy();
   });
 });
 

@@ -1,11 +1,11 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// The datasets list's writes in `pnpm demo` and the tests: DELETE and rename of one dataset, as the server answers
-// them (internal/store/eval_datasets.go, eval_dataset_rename.go), writing into the stores fixtures.ts passes in:
-// its datasets and cases, and the evals fixtures' suites. A rename that rewrites suites is one change set. The demo
-// answers every role alike; the real server asks an admin key to delete a labels dataset. Only fixtures mode and
-// tests import this file.
+// The datasets list's writes in `pnpm demo` and the tests: DELETE and rename of one dataset, and the batches that
+// delete many or give many one description, as the server answers them (internal/store/eval_datasets.go,
+// eval_dataset_rename.go, eval_datasets_bulk.go), writing into the stores fixtures.ts passes in: its datasets and
+// cases, and the evals fixtures' suites. A rename that rewrites suites is one change set. The demo answers every role
+// alike; the real server asks an admin key to delete a labels dataset. Only fixtures mode and tests import this file.
 import type { ApiRequest } from '../../api/client';
 import type { components } from '../../api/schema';
 import type { ApiObject, Change, ChangeSet } from '../../api/types';
@@ -93,9 +93,63 @@ export function datasetBulkFixtures(s: DatasetStores): FixtureRoute[] {
     return { body: { change_set: set, changes, warnings: [] } };
   }
 
+  // batch answers POST /admin/v1/eval/datasets/delete and /update as the server does: it checks every name first, so
+  // one refused name writes nothing; then one change per dataset that changes, and a set for two or more, which no
+  // undo reverts.
+  function batch(req: ApiRequest, route: 'delete' | 'update') {
+    const body = JSON.parse(req.body ?? '{}') as { names?: string[]; description?: string };
+    const names = body.names ?? [];
+    if (route === 'update' && typeof body.description !== 'string') return refuse(400, 'invalid', 'description is required; an empty one clears it');
+    if (names.length === 0 || names.length > 1000) return refuse(400, 'invalid', 'names must name 1 to 1000 datasets');
+    const twice = names.find((n, i) => names.indexOf(n) !== i);
+    if (twice) return refuse(400, 'invalid', `dataset ${twice} is named twice`);
+    for (const n of names) {
+      const d = s.datasets[at(n)];
+      if (!d) return refuse(404, 'not_found', `dataset ${n} not found`);
+      if (route === 'update' && d.kind === 'labels') return refuse(400, 'invalid', `dataset ${n} is written only by the label queue and label import`);
+    }
+    const dry = req.query.get('dry_run') === 'true';
+    const reason = req.headers['X-Bobr-Reason'] ?? '';
+    const description = body.description || undefined;
+    const changes: Change[] = [];
+    const unchanged: string[] = [];
+    for (const n of names) {
+      const d = s.datasets[at(n)];
+      const before = snapshot(d);
+      const version = (versions.get(n) ?? 1) + 1;
+      if (route === 'delete') changes.push(change('dataset', n, version, before, null, reason));
+      else if (d.description === description) unchanged.push(`dataset ${n}`);
+      else changes.push(change('dataset', n, version, before, { ...before, description }, reason));
+    }
+    const k = changes.length;
+    // Above the ids the change-set route counts up from, so the two never meet.
+    const id = k < 2 ? undefined : dry ? 0 : Math.max(999, ...sets.keys()) + 1;
+    const set: ChangeSet | null = id === undefined ? null : {
+      id, project: 'demo', title: route === 'delete' ? `Delete ${k} datasets` : `${description ? 'Set' : 'Clear'} the description of ${k} datasets`,
+      note: reason, actor: 'ana@example.com', actor_kind: 'user', size: k, created_at: now(), no_undo: true,
+    };
+    if (dry) return { body: { change_set: set, changes: changes.map((c) => ({ ...c, id: 0 })), unchanged } };
+    for (const c of changes) {
+      if (set) c.change_set = set.id;
+      versions.set(c.name, c.version);
+      const i = at(c.name);
+      if (route === 'delete') {
+        s.datasets.splice(i, 1);
+        s.cases.delete(c.name);
+        deleted.add(c.name);
+      } else {
+        s.datasets[i] = { ...s.datasets[i], description };
+      }
+    }
+    if (set) sets.set(set.id, { set, changes });
+    return { body: { change_set: set, changes, unchanged } };
+  }
+
   const nameOf = (m: RegExpMatchArray | null) => decodeURIComponent(m![1]);
   return [
     { method: 'DELETE', path: /^\/admin\/v1\/eval\/datasets\/([^/]+)$/, reply: (req, m) => remove(req, nameOf(m)) },
     { method: 'POST', path: /^\/admin\/v1\/eval\/datasets\/([^/]+)\/rename$/, reply: (req, m) => rename(req, nameOf(m)) },
+    { method: 'POST', path: '/admin/v1/eval/datasets/delete', reply: (req) => batch(req, 'delete') },
+    { method: 'POST', path: '/admin/v1/eval/datasets/update', reply: (req) => batch(req, 'update') },
   ];
 }

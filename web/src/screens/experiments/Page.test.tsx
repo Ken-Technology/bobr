@@ -502,12 +502,25 @@ describe('experiment page', () => {
   });
 
   it('shows the report state lines', async () => {
-    const odd = patched<S['Report']>('GET', '/admin/v1/experiments/reply-thinking/report', (r) => ({ ...r, stale: true, no_control: true, not_in_force: true }));
+    const odd = patched<S['Report']>('GET', '/admin/v1/experiments/reply-thinking/report', (r) => ({
+      ...r, stale: true, no_control: true, not_in_force: true, arms: r.arms.map((a) => (a.control ? { ...a, weight: 0 } : a)),
+    }));
     open('#/experiments/reply-thinking', [odd]);
     expect(await screen.findByText(/^Computed /)).toBeTruthy();
     expect(screen.getByText('This report is stale: the last two runs did not finish.')).toBeTruthy();
-    expect(screen.getByText('No control: the control has weight 0 or no units in this phase.')).toBeTruthy();
+    expect(screen.getByText('No control: the control has weight 0 in this phase, so no arm is compared with it.')).toBeTruthy();
     expect(screen.getByText('Not in force: another experiment runs on this operation.')).toBeTruthy();
+  });
+
+  // Right after a start no call has come yet: the control has a weight and no units, which is no result yet, not a fault.
+  it('says a phase whose control has had no units has no result yet, with no warning', async () => {
+    const waiting = patched<S['Report']>('GET', '/admin/v1/experiments/reply-thinking/report', (r) => ({
+      ...r, no_control: true, verdict: { status: 'no_control', decided: false }, result: undefined,
+    }));
+    open('#/experiments/reply-thinking', [waiting]);
+    expect((await screen.findByText(/^Phase \d+, /)).textContent).toMatch(/ No result yet: the control has had no units\.$/);
+    expect(screen.queryByText(/Verdict: no_control/)).toBeNull();
+    expect(screen.queryByText(/^No control:/)).toBeNull();
   });
 
   it('hides actions below change', async () => {

@@ -94,6 +94,10 @@ function preview(body: StartBody): { status?: number; body?: unknown } {
     checks: spec.scorers.map(checkOf), sides,
     ...(body.sample !== undefined && { sample_n: body.sample }),
   };
+  // As the server's previewNotes: a run on fewer cases than the gate's min_n, or with no check that counts, reads undecided.
+  const minN = tested.gate?.min_n ?? 20;
+  if (cases > 0 && cases < minN) notes.push(`this run scores ${cases} ${cases === 1 ? 'case' : 'cases'}, fewer than the ${minN} its gate needs (min_n): the run will read undecided`);
+  if (cases > 0 && !tested.checks.some((c) => c.counts)) notes.push('no score counts: no judge is trusted yet and the suite has no code check, so the run will read undecided');
   const run: EvalRun = {
     ...runs['run-q3'], id: '', suite: body.suite, dataset: body.dataset ?? spec.dataset, split, repeats, sample_n: body.sample, baseline: body.baseline,
     candidates: sides.map((s) => ({ kind: s.kind, raw: s.candidate, ran: s.ran })),

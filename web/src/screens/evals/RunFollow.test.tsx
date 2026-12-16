@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, screen, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { renderWithApp } from '../../test/render';
 import type { EvalRunDetail } from './evals';
@@ -88,6 +88,113 @@ describe('a running run', () => {
     expect(n).toBe(3);
     expect(tested.isConnected).toBe(true);
     expect(calls.filter((c) => c.method === 'GET' && c.path === `${PATH}/cases`).length).toBeGreaterThan(cases);
+  });
+
+  it('says a read of the run failed while it keeps the page, until a read succeeds', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let n = 0;
+    const flaky: FixtureRoute = {
+      method: 'GET', path: PATH,
+      reply: async (req) => {
+        n++;
+        if (n === 2) return { status: 503, body: { error: { code: 'unavailable', message: 'the server is restarting' } } };
+        return detail.reply(req, PATH.match(detail.path as RegExp));
+      },
+    };
+    renderWithApp({ hash: '#/evals/runs/run-q3', routes: [flaky, ...fixtures, calibrationRoute] });
+    await screen.findByRole('region', { name: 'What was tested' });
+    expect(screen.queryByText(/^Could not refresh this run/)).toBeNull();
+    await act(() => vi.advanceTimersByTimeAsync(RUN_POLL));
+    expect(n).toBe(2);
+    const stale = screen.getByText('Could not refresh this run: the server is restarting. The page shows what it read last, and tries again in a few seconds.');
+    expect(stale.getAttribute('role')).toBe('status');
+    await act(() => vi.advanceTimersByTimeAsync(RUN_POLL));
+    expect(n).toBe(3);
+    expect(screen.queryByText(/^Could not refresh this run/)).toBeNull();
+  });
+
+  // A read again starts with no error: the line stays while it is in flight, so it does not blink off on each tick
+  // while the server is down, and goes only once a read answers.
+  it('keeps saying the read failed while the next read is in flight', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let n = 0;
+    let release: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const flaky: FixtureRoute = {
+      method: 'GET', path: PATH,
+      reply: async (req) => {
+        n++;
+        if (n === 2) return { status: 503, body: { error: { code: 'unavailable', message: 'the server is restarting' } } };
+        if (n === 3) await held;
+        return detail.reply(req, PATH.match(detail.path as RegExp));
+      },
+    };
+    renderWithApp({ hash: '#/evals/runs/run-q3', routes: [flaky, ...fixtures, calibrationRoute] });
+    await screen.findByRole('region', { name: 'What was tested' });
+    await act(() => vi.advanceTimersByTimeAsync(RUN_POLL));
+    expect(screen.getByText(/^Could not refresh this run: the server is restarting\./)).toBeTruthy();
+    await act(() => vi.advanceTimersByTimeAsync(RUN_POLL));
+    expect(n).toBe(3);
+    expect(screen.getByText(/^Could not refresh this run: the server is restarting\./)).toBeTruthy();
+    await act(async () => {
+      release();
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    await waitFor(() => expect(screen.queryByText(/^Could not refresh this run/)).toBeNull());
+  });
+
+  it('keeps the diff and the results by check when a read of them fails while it follows the run', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const run = ending(99);
+    const down = { status: 503, body: { error: { code: 'unavailable', message: 'the server is restarting' } } };
+    const reads = { diff: 0, checks: 0 };
+    const demoChecks = fixtures.find((r) => r.method === 'GET' && r.path instanceof RegExp && r.path.test(`${PATH}/checks`))!;
+    const diff: FixtureRoute = {
+      method: 'GET', path: `${PATH}/diff`,
+      reply: () => (++reads.diff > 1 ? down : { body: {
+        diffs: [{ candidate: 'variant:concise', baseline: 'variant:default', n: 9, diff: 0.02, low: -0.1, high: 0.14, flips: [] }],
+        code_diffs: [], pairwise: [] } }),
+    };
+    const checks: FixtureRoute = {
+      method: 'GET', path: `${PATH}/checks`,
+      reply: (req) => (++reads.checks > 1 ? down : demoChecks.reply(req, `${PATH}/checks`.match(demoChecks.path as RegExp))),
+    };
+    renderWithApp({ hash: '#/evals/runs/run-q3', routes: [run.route, diff, checks, ...fixtures, calibrationRoute] });
+    expect(await screen.findByText('variant:concise vs variant:default')).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Results by check' })).toBeTruthy();
+    await act(() => vi.advanceTimersByTimeAsync(RUN_POLL));
+    await act(() => vi.advanceTimersByTimeAsync(RUN_POLL));
+    expect(reads.diff).toBeGreaterThanOrEqual(3);
+    expect(reads.checks).toBeGreaterThanOrEqual(3);
+    expect(screen.getByText('variant:concise vs variant:default')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Results by check' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  });
+
+  // The cases route answers 4 a page here, whatever the limit: a refresh reads PAGE (50) of them, at least as many
+  // as show, and keeps the rows after the last one it read.
+  it('keeps the cases a person loaded with Show more while it follows the run', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const run = ending(99);
+    expect(casePage('run-q3').counts.all).toBe(9); // 4 a page: 4, then 8, then 9
+    const cases: FixtureRoute = {
+      method: 'GET', path: `${PATH}/cases`,
+      reply: (req) => ({ body: casePage('run-q3', { cursor: req.query.get('cursor') ?? undefined, limit: 4 }) }),
+    };
+    const { calls, user } = renderWithApp({ hash: '#/evals/runs/run-q3', routes: [run.route, cases, ...fixtures, calibrationRoute] });
+    const rows = () => document.querySelectorAll('.cs-table tbody tr.dtbl-row').length;
+    await user.click(await screen.findByRole('button', { name: 'Show 5 more' }));
+    await user.click(await screen.findByRole('button', { name: 'Show 1 more' }));
+    await waitFor(() => expect(rows()).toBe(9));
+    await act(() => vi.advanceTimersByTimeAsync(RUN_POLL));
+    await act(() => vi.advanceTimersByTimeAsync(RUN_POLL));
+    const reads = calls.filter((c) => c.method === 'GET' && c.path === `${PATH}/cases`);
+    expect(reads.at(-1)!.query.get('cursor')).toBeNull();
+    expect(reads.at(-1)!.query.get('limit')).toBe('50');
+    expect(rows()).toBe(9);
+    expect(screen.queryByRole('button', { name: /^Show \d+ more$/ })).toBeNull();
   });
 
   it('still shows the error when the first read fails, and no page', async () => {
