@@ -14424,6 +14424,10 @@ export interface components {
             latency_p95_ms?: number;
             /** Format: int64 */
             baseline_latency_p95_ms?: number;
+            /**
+             * @description About how many more scored cases would settle an undecided verdict. Absent when nothing is estimated:
+             *     no case yet, or an estimate past 1,000,000 cases (the reading sits too close to its line to settle).
+             */
             need_more?: number;
             sentence: string;
             reasons: components["schemas"]["VerdictReason"][];
@@ -14698,7 +14702,7 @@ export interface components {
         GateDecision: {
             answer: components["schemas"]["GateAnswer"];
             reasons?: string[];
-            /** @description About how many more scored cases would settle it. */
+            /** @description About how many more scored cases would settle it. Absent when nothing is estimated - no case yet, or an estimate past 1,000,000 cases. */
             need_more?: number;
         };
         /** @description One output waiting for people's labels on one rubric. */

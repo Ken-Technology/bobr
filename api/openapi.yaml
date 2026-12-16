@@ -26892,6 +26892,9 @@ components:
           format: int64
         need_more:
           type: integer
+          description: |
+            About how many more scored cases would settle an undecided verdict. Absent when nothing is estimated:
+            no case yet, or an estimate past 1,000,000 cases (the reading sits too close to its line to settle).
         sentence:
           type: string
         reasons:
@@ -27404,7 +27407,7 @@ components:
             type: string
         need_more:
           type: integer
-          description: About how many more scored cases would settle it.
+          description: About how many more scored cases would settle it. Absent when nothing is estimated - no case yet, or an estimate past 1,000,000 cases.
     LabelItem:
       type: object
       description: One output waiting for people's labels on one rubric.
