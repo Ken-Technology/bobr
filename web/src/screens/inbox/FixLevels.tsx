@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Fix levels: an inbox item about a setting whose model does not take its thinking level. The dialog reads
-// the mismatches, lists each with the nearest level the model takes, and writes that level where it lives.
+// the mismatches, lists each with the nearest level the model takes, and writes that level where it lives; for a
+// model with no thinking control it writes none.
 // Which level is nearest is the mismatches route's to say: the dialog writes nearest as it is. This file takes
 // only types from ./actions, which imports it: a value import would make the two a load cycle.
 import { type ReactNode, useState } from 'react';
@@ -40,12 +41,17 @@ export function withLevel(spec: unknown, kind: 'operation' | 'override', variant
 
 export interface Written { written: string[]; failed?: { name: string; message: string } }
 
-// writeLevels writes each row's nearest level, one write per object (an operation's own row and its variants'
+// levelFor is the level Fix levels writes for a row: the nearest level the model takes, else none, which is what
+// calls get on a model with no thinking control (the server takes it there: thinking.Mismatches skips it) or with
+// none as its only level (no level rounds to none).
+export const levelFor = (m: ThinkingMismatch): string => m.nearest || (m.levels.every((l) => l === 'none') ? 'none' : '');
+
+// writeLevels writes each row's level (levelFor), one write per object (an operation's own row and its variants'
 // together), in turn, each on the object as it is now. A write the server answers "no change" counts as
 // written. It stops at the first error: the objects written before it stay written.
 export async function writeLevels(rows: ThinkingMismatch[], note: string): Promise<Written> {
   const objects = new Map<string, ThinkingMismatch[]>();
-  for (const m of rows.filter((r) => r.nearest)) {
+  for (const m of rows.filter((r) => levelFor(r))) {
     const key = `${m.kind}/${m.name}`;
     objects.set(key, [...(objects.get(key) ?? []), m]);
   }
@@ -54,7 +60,7 @@ export async function writeLevels(rows: ThinkingMismatch[], note: string): Promi
     const { kind, name } = first;
     try {
       const o = await getObject(kind, name);
-      const spec = [first, ...rest].reduce<unknown>((s, m) => withLevel(s, kind, m.variant, m.nearest), o.spec);
+      const spec = [first, ...rest].reduce<unknown>((s, m) => withLevel(s, kind, m.variant, levelFor(m)), o.spec);
       await writeObject(kind, name, spec, { expectedVersion: o.version, reason: note || undefined });
     } catch (e) {
       return { written, failed: { name, message: e instanceof Error ? e.message : 'Something went wrong.' } };
@@ -76,17 +82,14 @@ function Words({ parts }: { parts: Part[] }) {
 const names = (list: string[]): Part[] => list.flatMap((n, i) => [...(i ? [i === list.length - 1 ? ' and ' : ', '] : []), { name: n }]);
 
 // rowParts is one row's line: "support.reply, variant b: thinking max -> high", with where the level goes when
-// the setting takes it from elsewhere now, or why no level can be set.
+// the setting takes it from elsewhere now, and, for a model with no thinking control, that its calls get none anyway.
 export function rowParts(m: ThinkingMismatch): Part[] {
   const who: Part[] = m.variant ? [{ name: m.name }, ', variant ', { name: m.variant }] : [{ name: m.name }];
-  if (!m.nearest) {
-    return [...who, ': ', { name: m.model },
-      ` has no thinking control, so no level can be set here. Change its model, or the thinking level it takes from ${m.level_from}.`];
-  }
   const place = m.variant ? 'variant' : m.kind;
   const elsewhere = !m.own_level || (m.variant !== '' && m.level_from !== `variant ${m.variant}`);
-  return [...who, `: thinking ${m.level} -> ${m.nearest}`,
-    elsewhere ? ` (set on the ${place}, in place of the level it takes from ${m.level_from})` : ''];
+  const none: Part[] = m.levels.length === 0 ? ['. ', { name: m.model }, ' has no thinking control, so its calls get no thinking either way.'] : [];
+  return [...who, `: thinking ${m.level} -> ${levelFor(m)}`,
+    elsewhere ? ` (set on the ${place}, in place of the level it takes from ${m.level_from})` : '', ...none];
 }
 
 // problemParts says what a write that failed left: the message alone, or which objects were written first.
@@ -103,7 +106,7 @@ function FixDialog({ item, notify, done, onClose }: ActionProps & { onClose(): v
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<Written>();
   const rows = read.data ? rowsFor(item, read.data.mismatches) : [];
-  const writable = rows.filter((m) => m.nearest);
+  const writable = rows.filter((m) => levelFor(m));
   const close = () => {
     onClose();
     if (problem?.written.length) done();
