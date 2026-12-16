@@ -86,7 +86,7 @@ On a phone, the sections with `bar: true` sit on the bottom bar, in order, follo
 | Spend | Overview | `#/spend` |
 | Spend | Budgets | `#/budgets`; one budget at `#/budget/<name>` |
 | Spend | Keys and agents | API keys at `#/keys`, Connect an agent at `#/keys/connect` |
-| Spend | Tenants | `#/tenants`, `#/tenants/<name>` |
+| Spend | Tenants | `#/tenants`, filtered `#/tenants?q=<text>`, `#/tenants/<name>` |
 | Operations | Operations | `#/operations`, `#/operations/<name>`, with `/route` and `/changes` |
 | Operations | Prompts | Prompts at `#/prompts...`, Variables at `#/prompt-variables`; the editor at `#/prompt-edit...` and the playground at `#/playground` |
 | Operations | Experiments | `#/experiments...` |
@@ -94,18 +94,18 @@ On a phone, the sections with `bar: true` sit on the bottom bar, in order, follo
 | Models | Vendors | `#/vendors`, `#/vendors/<name>` |
 | Models | Catalog | Identities at `#/catalog` and `#/catalog/<lab>/<model>`, Families at `#/families...`, Review at `#/review` |
 | Evals | Runs | `#/evals`, filtered `#/evals?suite=<s>&operation=<op>&kind=<k>&status=<st>`, `#/evals/runs/<id>`; verdict drift at `#/drift` |
-| Evals | Suites | `#/suites`; a suite's name opens its runs at `#/evals?suite=<name>` |
-| Evals | Judges | `#/judges...` |
+| Evals | Suites | `#/suites`, filtered `#/suites?operation=<op>&dataset=<d>&q=<text>`; a suite's name opens its runs at `#/evals?suite=<name>` |
+| Evals | Judges | `#/judges...`, filtered `#/judges?kind=<k>&status=<st>&rubric=<r>&q=<text>` |
 | Evals | Labels | `#/labels...` |
-| Evals | Datasets | `#/datasets...` |
+| Evals | Datasets | `#/datasets...`, filtered `#/datasets?kind=<k>&operation=<op>&q=<text>` |
 | Calls | Calls | `#/calls`, `#/calls/<id>` |
 | Calls | Traces | All at `#/traces` and `#/traces/t/<id>`, Sessions at `#/traces/sessions...`, Users at `#/traces/users...` |
 | Calls | Analytics | `#/analytics` |
 | Calls | Batch | Jobs at `#/batch` and `#/batch/<id>`, Targets at `#/batch-targets` |
 | Calls | Cache | Responses at `#/cache` and `#/cache/<operation>`, Prompt cache at `#/prompt-cache` |
 | Settings | Project | `#/settings` |
-| Settings | Access | `#/access` |
 | Settings | Upstream changes | `#/upstream` |
+| Settings | Access | `#/access` |
 | Settings | Notifications | Alert rules at `#/alerts` and `#/alerts/<name>`, Channels at `#/channels` |
 | Settings | Integrations | Exporters at `#/observability` and `#/observability/exporters`, Ingest at `#/observability/ingest` |
 | Settings | Export | `#/export` |

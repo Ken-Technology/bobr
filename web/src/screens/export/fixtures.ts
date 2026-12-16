@@ -1,22 +1,45 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// GET /admin/v1/export for `pnpm demo`, read from the registry fixture's live objects so the counts and
-// the file match the demo's other pages. The kinds that fixture does not hold are absent. Only fixtures
-// mode imports this file; the production bundle leaves it out.
+// GET /admin/v1/export for `pnpm demo`, read from the demo's fixtures (the registry's, and the prompts',
+// rubrics', judges', suites' and budgets') so the counts and the file match the demo's other pages. Only
+// fixtures mode imports this file; the production bundle leaves it out.
 import type { ApiRequest } from '../../api/client';
 import type { ApiObject, ExportDocument, ObjectKind } from '../../api/types';
 import type { FixtureRoute } from '../../fixtures/transport';
+import { storedBudgets } from '../budgets/fixtures';
+import { suiteObjects } from '../evals/fixtures.data';
+import { judgeObjects, rubricObjects } from '../judges/fixtures.data';
+import { promptDocuments } from '../prompts/fixtures';
 import { fixtures as registry } from '../registry/fixtures';
 import { KIND_WORDS } from './Export';
 
 // list is the registry fixture's GET /admin/v1/objects/<kind>.
 const list = registry.find((r) => r.method === 'GET' && r.path instanceof RegExp && '/admin/v1/objects/model'.match(r.path) !== null)!;
 
-// exportDocuments are the registry fixture's objects as the server exports them: by kind in its order, then by name.
+// OTHERS are the kinds the registry fixture does not hold, from the fixtures of the pages that show them, read at
+// each request so a demo edit shows.
+const OTHERS: Partial<Record<ObjectKind, () => { name: string; spec: unknown }[]>> = {
+  prompt: () => promptDocuments().prompts,
+  prompt_labels: () => promptDocuments().labels,
+  rubric: () => rubricObjects,
+  judge: () => judgeObjects,
+  suite: () => suiteObjects,
+  budget: () => Object.entries(storedBudgets()).map(([name, b]) => ({ name, spec: b.spec })),
+};
+
+const byName = (a: { name: string }, b: { name: string }) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+
+// exportDocuments are the demo's objects as the server exports them: by kind in its order, then by name. The
+// registry fixture holds most kinds; OTHERS the rest.
 export async function exportDocuments(req: ApiRequest): Promise<ExportDocument[]> {
   const docs: ExportDocument[] = [];
   for (const kind of Object.keys(KIND_WORDS) as ObjectKind[]) {
+    const other = OTHERS[kind];
+    if (other) {
+      for (const o of [...other()].sort(byName)) docs.push({ kind, name: o.name, spec: o.spec as ExportDocument['spec'] });
+      continue;
+    }
     const path = `/admin/v1/objects/${kind}`;
     const m = path.match(list.path as RegExp);
     if (!m) continue; // a kind the fixture's route does not answer

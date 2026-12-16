@@ -408,6 +408,18 @@ describe('tenancy: the operation form', () => {
   const puts = (writes: ApiRequest[]) => writes.filter((w) => w.method === 'PUT');
   const bodyOf = (w: ApiRequest) => JSON.parse(w.body!) as { spec: { settings?: Record<string, unknown> }; expected_version: number };
 
+  it('reads no thinking levels: it draws no thinking field', async () => {
+    const { user, calls } = renderWithApp({ routes: routes([]), hash: '#/operations/support.private' });
+    await card();
+    const levels = () => calls.filter((c) => c.path === '/admin/v1/thinking/levels').length;
+    await waitFor(() => expect(levels()).toBeGreaterThan(0)); // the page's Thinking card reads them
+    const before = levels();
+    const drawer = await open(user);
+    expect(within(drawer).queryByRole('combobox', { name: 'Thinking' })).toBeNull();
+    await new Promise((done) => setTimeout(done, 50));
+    expect(levels()).toBe(before);
+  });
+
   it('a change user tightens, and saves through a dry run with no note', async () => {
     const writes: ApiRequest[] = [];
     const { user } = renderWithApp({ routes: [signedInAs('change'), ...routes(writes)], hash: '#/operations/support.private' });

@@ -238,4 +238,14 @@ describe('Prompts > Variables', () => {
     expect(cellsOf('topic')[3]).toBe('support/survey v1');
     expect(cellsOf('customer_name')[3]).toBe('support/reply-system v3, support/survey v1');
   });
+
+  it('keeps Used by on a phone, and leaves Description out there', async () => {
+    renderWithApp({ routes: promptFixtures(), hash: '#/prompt-variables' });
+    await screen.findByText('invoice_id');
+    const header = (name: RegExp) => screen.getByRole('columnheader', { name });
+    expect(header(/Used by/).classList.contains('hide-phone')).toBe(false);
+    expect(header(/Description/).classList.contains('hide-phone')).toBe(true);
+    const product = screen.getByText('product', { selector: 'th' }).closest('tr') as HTMLElement;
+    expect(within(product).getByRole('link', { name: 'onboarding/welcome v3' }).closest('td')!.classList.contains('hide-phone')).toBe(false);
+  });
 });

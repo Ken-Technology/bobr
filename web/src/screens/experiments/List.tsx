@@ -199,8 +199,9 @@ export function List({ query }: { query: URLSearchParams }) {
   } else if (!rows.length && !filtered) {
     body = (
       <EmptyState title="No experiments yet">
-        Create one with <code className="mono">bobr set experiment &lt;name&gt; --spec &lt;json&gt;</code>, then start it
-        with <code className="mono">bobr ab start &lt;name&gt;</code>.
+        Experiments are written with <code className="mono">bobr set experiment</code> or a registry file
+        through <code className="mono">bobr apply</code>, then started with <code className="mono">bobr ab start &lt;name&gt;</code>.
+        The A/B tests page of the docs walks through one.
       </EmptyState>
     );
   } else if (!rows.length) {
