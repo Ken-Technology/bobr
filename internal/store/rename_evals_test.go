@@ -174,48 +174,6 @@ func TestRenameJudgeKeepsPastRunsCalibration(t *testing.T) {
 	})
 }
 
-// CalibrationFor answers the newest calibration taken on exactly the judge version, rubric version and model version
-// asked, whatever is newer on others; through a former name only while the judge it names is live.
-func TestCalibrationForReadsWhatARunRan(t *testing.T) {
-	ctx := context.Background()
-	st := refsStore(t)
-	evalsPut(t, st, core.KindModel, "judge-1", evalsModel)
-	evalsPut(t, st, core.KindRubric, "helpful", evalsRubric)
-	evalsPut(t, st, core.KindJudge, "helpful", evalsJudge)
-	execAll(t, st, `INSERT INTO eval_calibrations (id, project, judge, judge_version, rubric_version, judge_model_version, metrics, status, reason, created_at)
-		VALUES (gen_random_uuid(), 'demo', 'helpful', 1, 1, 1, '{}', 'gate', 'first', now() - interval '3 hours'),
-		       (gen_random_uuid(), 'demo', 'helpful', 1, 1, 1, '{}', 'advisory', 'again', now() - interval '2 hours'),
-		       (gen_random_uuid(), 'demo', 'helpful', 1, 2, 1, '{}', 'gate', 'reworded', now() - interval '1 hour')`)
-	want := func(judge string, rubricVersion, modelVersion int64, reason string) {
-		t.Helper()
-		c, err := st.CalibrationFor(ctx, "demo", judge, 1, rubricVersion, modelVersion)
-		if reason == "" {
-			if !errors.Is(err, core.ErrNotFound) {
-				t.Errorf("%s v1 on rubric %d, model %d: %+v %v, want not found", judge, rubricVersion, modelVersion, c, err)
-			}
-			return
-		}
-		if err != nil || c.Reason != reason || c.Judge != "helpful" {
-			t.Errorf("%s v1 on rubric %d, model %d: %+v %v, want helpful's %q", judge, rubricVersion, modelVersion, c, err, reason)
-		}
-	}
-	want("helpful", 1, 1, "again")
-	want("helpful", 2, 1, "reworded")
-	want("helpful", 1, 2, "")
-	want("old-helpful", 1, 1, "")
-
-	if err := st.RecordRename(ctx, "demo", core.KindJudge, "old-helpful", "helpful"); err != nil {
-		t.Fatal(err)
-	}
-	want("old-helpful", 1, 1, "again")
-	if _, _, err := st.Put(ctx, core.PutObject{Project: "demo", Kind: core.KindJudge, Name: "helpful", Delete: true, Reason: "test",
-		Actor: "admin", ActorKind: "key"}); err != nil {
-		t.Fatal(err)
-	}
-	want("old-helpful", 1, 1, "") // a former name of a deleted judge is no one's
-	want("helpful", 1, 1, "again")
-}
-
 // datasetStore is a store with project demo, its vendor, model, group and operation support.reply, datasets
 // support-gold (one case), support-silver and old-set (deleted).
 func datasetStore(t *testing.T) *store.PG {

@@ -177,8 +177,10 @@ func caseAnswer(side core.RunCaseSide, res *core.EvalResult, itemPass float64, m
 			if !slices.Contains(a.GraderErrors, name) {
 				a.GraderErrors = append(a.GraderErrors, name)
 			}
-		case sc.State == core.StateScored && sc.Value != nil && *sc.Value < itemPass && !slices.Contains(a.Failed, name):
-			a.Failed = append(a.Failed, name)
+		case sc.State == core.StateScored && sc.Value != nil && *sc.Value < itemPass:
+			if !slices.Contains(a.Failed, name) {
+				a.Failed = append(a.Failed, name)
+			}
 		}
 		if sc.Source == core.ScoreSourceJudge && sc.Reason != "" && !expired {
 			a.Reasons = append(a.Reasons, core.JudgeReason{Judge: sc.Judge, Criterion: sc.Criterion, Choice: sc.Choice, Reason: sc.Reason})
