@@ -30,7 +30,7 @@ describe('route load', () => {
     expect(rows[1]).toMatch(/600 rpm, 90,000 tpm.*38 min ago/);
     expect(rows[2]).toMatch(/fake-c.*Fallback 1.*None in the last hour.*held, 8 min left/);
     expect(within(table).getByRole('link', { name: 'fake-b' }).getAttribute('href')).toBe('#/vendors/fake-b');
-    // The meter is the one the Capacity screen draws, under the same name.
+    // The meter is named for its vendor.
     expect(within(table).getByRole('meter', { name: 'fake-a learned limit' }).getAttribute('aria-valuenow')).toBe('24');
   });
 
@@ -39,6 +39,15 @@ describe('route load', () => {
     const asked = calls.filter((c) => c.path === '/admin/v1/capacity');
     expect(asked.length).toBeGreaterThan(0);
     expect(asked.every((c) => c.query.get('model') === 'large-1')).toBe(true);
+  });
+
+  it('opens from an old Capacity link that names the model, and shows holds without a release', async () => {
+    await renderSettled({ routes: [...registry, ...capacity, ...spend], hash: '#/capacity?model=large-1&vendor=fake-a' });
+    await waitFor(() => expect(location.hash).toBe('#/models/large-1'));
+    const table = await screen.findByRole('table', { name: 'Load now' });
+    expect(rowsOf(table)[2]).toMatch(/fake-c.*held, 8 min left/);
+    // Holds are released on the vendor's page only, so the model page stays read-only.
+    expect(screen.queryByRole('button', { name: 'Release hold' })).toBeNull();
   });
 
   it('reads the load again every 30 seconds', async () => {

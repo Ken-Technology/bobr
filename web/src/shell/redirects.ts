@@ -4,7 +4,7 @@
 // Addresses the app used to have, and where each opens now. The shell sends an old address to its
 // new place in place of the history entry, so links in mail, chat and notices keep working and Back
 // does not bounce. A task that retires an address adds a Move here.
-import type { Route } from './route';
+import { href, type Route } from './route';
 
 export interface Move {
   path: string; // the old address's first segment
@@ -21,6 +21,17 @@ export function withQuery(to: string, q: URLSearchParams): string {
 export const MOVES: Move[] = [
   { path: 'agents', to: (r) => withQuery('#/keys/connect', r.query) },
   { path: 'observability', rest: 'channels', to: (r) => withQuery('#/channels', r.query) },
+  // Capacity's load is on the model and vendor pages now. A model wins over a vendor.
+  {
+    path: 'capacity',
+    to: (r) => {
+      const model = r.query.get('model');
+      const vendor = r.query.get('vendor');
+      if (model) return href('models', model);
+      if (vendor) return href('vendors', vendor);
+      return r.query.get('view') === 'vendor' ? href('vendors') : href('models');
+    },
+  },
 ];
 
 // redirectFor is where an old address opens now, or undefined for an address that has not moved.
