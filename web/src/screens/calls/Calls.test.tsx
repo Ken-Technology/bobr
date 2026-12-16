@@ -739,11 +739,50 @@ describe('call panel details', () => {
     expect(screen.getByText('tenant-a')).toBeTruthy();
     expect(screen.getByText('Cache writes')).toBeTruthy();
     expect(screen.getByText('1.5k')).toBeTruthy();
-    expect(screen.getByText("Vendor's usage").closest('details')?.open).toBe(false);
-    expect(screen.getByText('Tool result')).toBeTruthy();
+    const usage = screen.getByText("Vendor's usage").closest('details')!;
+    expect(usage.open).toBe(false);
+    // The vendor's usage reads as rows of its keys and values, never as JSON.
+    expect(within(usage).getByText('prompt_tokens', { selector: 'dt' }).nextElementSibling!.textContent).toBe('2,400');
+    expect(usage.textContent).not.toMatch(/[{}]|":/);
+    // A tool call's arguments read as rows too; a tool result stays exactly as it was sent.
+    const call = screen.getByText('lookup_order').closest('.tool')!;
+    expect(within(call as HTMLElement).getByText('id', { selector: 'dt' }).nextElementSibling!.textContent).toBe('7');
+    expect(call.querySelector('pre')).toBeNull();
+    expect(screen.getByText('Tool result').closest('.tool')!.querySelector('pre')!.textContent).toBe('{"status":"lost"}');
     expect(screen.getByText('Cut at 20,000 characters.')).toBeTruthy();
     expect(screen.queryByText('Cut to the capture size limit: the start was kept.')).toBeNull();
     expect(screen.queryByText('Left out')).toBeNull();
+  });
+
+  // withCapture is the detail routes with another capture of call D.
+  const withCapture = (c: typeof capture): FixtureRoute[] =>
+    detail.map((r) => (r.path === `/admin/v1/calls/${D}/capture` ? { ...r, reply: () => ({ body: c }) } : r));
+
+  it("keeps a tool call's arguments as sent when they are not a JSON object or list", async () => {
+    const request = JSON.stringify({
+      messages: [{ role: 'assistant', tool_calls: [
+        { id: 't1', name: 'lookup_order', arguments: 'order 7, please' },
+        { id: 't2', name: 'count_orders', arguments: '42' },
+      ] }],
+    });
+    renderWithApp({ routes: withCapture({ ...capture, request }), hash: `#/calls/${D}` });
+    const text = (await screen.findByText('lookup_order')).closest('.tool')!;
+    expect(text.querySelector('pre')!.textContent).toBe('order 7, please');
+    expect(text.querySelector('.vrows')).toBeNull();
+    const scalar = screen.getByText('count_orders').closest('.tool')!;
+    expect(scalar.querySelector('pre')!.textContent).toBe('42');
+    expect(scalar.querySelector('.vrows')).toBeNull();
+  });
+
+  it('shows a captured request it cannot read as messages exactly as it was sent, not as rows', async () => {
+    const request = '{"input":["a","b"],"dimensions":256}';
+    renderWithApp({ routes: withCapture({ ...capture, request }), hash: `#/calls/${D}` });
+    const raw = await waitFor(() => {
+      const pre = [...document.querySelectorAll('.panel pre.raw')].find((p) => p.textContent === request);
+      expect(pre).toBeTruthy();
+      return pre!;
+    });
+    expect(raw.closest('.txt')!.querySelector('.vrows')).toBeNull();
   });
 
   it('renders captured text as text, never as markup or a link', async () => {
