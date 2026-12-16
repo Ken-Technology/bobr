@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
 import { api, type ApiRequest, setTransport } from '../../api/client';
 import type { Change, ChangeSetWrite, ModelSpec, VendorSpec } from '../../api/types';
@@ -215,5 +215,64 @@ describe('vendor page', () => {
     const b = screen.getByRole('button', { name: 'Rotate key' }) as HTMLButtonElement;
     expect(b.disabled).toBe(true);
     expect(b.title).toBe('fake-j has no key secret. Set one under Edit first.');
+  });
+});
+
+// These run last: the page's rename renames fake-c in the shared fixture store.
+describe('vendor list: what the table keeps', () => {
+  const box = (name: string) => screen.getByRole('checkbox', { name: `Select ${name}` }) as HTMLInputElement;
+
+  it('ticks only the shown rows from the header, and starts from nothing ticked when the filter changes', async () => {
+    const { user } = await renderSettled({ routes: all, hash: '#/vendors?adapter=openai' });
+    await user.click(screen.getByRole('checkbox', { name: 'Select all shown rows' }));
+    expect(within(bar()).getByText('2 selected')).toBeTruthy();
+    expect([box('fake-a').checked, box('fake-b').checked]).toEqual([true, true]);
+    await act(async () => {
+      location.hash = '#/vendors?adapter=openai&q=fake-a';
+    });
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'fake-b' })).toBeNull());
+    expect(screen.queryByRole('group', { name: 'Selected vendors' })).toBeNull();
+    expect(box('fake-a').checked).toBe(false);
+  });
+
+  it('ticks a range with Shift+click', async () => {
+    const { user } = await renderSettled({ routes: all, hash: '#/vendors' });
+    await tick(user, 'fake-a');
+    await user.keyboard('{Shift>}');
+    await tick(user, 'fake-c');
+    await user.keyboard('{/Shift}');
+    expect(within(bar()).getByText('3 selected')).toBeTruthy();
+    expect([box('fake-a').checked, box('fake-b').checked, box('fake-c').checked, box('fake-j').checked]).toEqual([true, true, true, false]);
+  });
+
+  it("keeps the row buttons: Edit opens its vendor's form and ticks no row", async () => {
+    const { user } = await renderSettled({ routes: all, hash: '#/vendors' });
+    await user.click(screen.getByRole('button', { name: 'Edit vendor fake-b' }));
+    expect(await screen.findByRole('dialog', { name: 'vendor fake-b' })).toBeTruthy();
+    expect(screen.queryByRole('group', { name: 'Selected vendors' })).toBeNull();
+    expect(box('fake-b').checked).toBe(false);
+  });
+
+  it('shows a change person no Rotate key or Rename on the page', async () => {
+    await renderSettled({ routes: [signedInAs('change'), ...all], hash: '#/vendors/fake-a' });
+    expect(screen.getByRole('heading', { level: 1, name: 'fake-a' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Rotate key' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Rename' })).toBeNull();
+  });
+
+  it("renames a vendor from its page and opens the page under the new name", async () => {
+    const { user } = await renderSettled({ routes: all, hash: '#/vendors/fake-c' });
+    await user.click(screen.getByRole('button', { name: 'Rename' }));
+    const dialog = await screen.findByRole('dialog');
+    const field = within(dialog).getByLabelText('New name');
+    await user.clear(field);
+    await user.type(field, 'fake-z');
+    await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
+    const list = await within(dialog).findByRole('list', { name: 'What changes' });
+    expect(list.textContent).toContain('large-1');
+    await user.click(within(dialog).getByRole('button', { name: /^Apply \d+ changes$/ }));
+    await waitFor(() => expect(location.hash).toBe('#/vendors/fake-z'));
+    expect(await screen.findByRole('heading', { level: 1, name: 'fake-z' })).toBeTruthy();
+    expect(screen.queryByText(/No vendor named/)).toBeNull();
   });
 });
