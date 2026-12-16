@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import type { ApiRequest } from '../../api/client';
 import type { ApiObject, Principal } from '../../api/types';
+import { changeSetFixtures } from '../../fixtures/changeSets';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { NONE } from '../../lib/format';
 import { renderWithApp } from '../../test/render';
@@ -226,6 +227,43 @@ describe('tenants', () => {
     expect(await screen.findByText('Quotas could not be read: the budgets cannot be read')).toBeTruthy();
     await waitFor(() => expect(listCell('acme', 'Spend, 30 days')).toBe('$3.50'));
     expect(listCell('acme', 'Quota')).toBe(NONE);
+  });
+
+  it('shows each tenant its own quota, never a caller quota of the same name', async () => {
+    const quotas: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/quotas',
+      reply: () => ({
+        body: {
+          quotas: [
+            { budget: 'quota.caller.acme', caller: 'acme', limit_usd: 50, window: 'month', alert_at: 0.8, at_limit: 'block', spent_usd: 4, share: 0.08 },
+            { budget: 'quota.tenant.beta', tenant: 'beta', limit_usd: 10, window: 'day', alert_at: 0.8, at_limit: 'alert', spent_usd: 1.5, share: 0.15 },
+          ],
+        },
+      }),
+    };
+    renderWithApp({ routes: [quotas, ...routes()], hash: '#/tenants' });
+    await waitFor(() => expect(listCell('beta', 'Quota')).toBe('$1.50 of $10 a day'));
+    expect(listCell('acme', 'Quota')).toBe('No quota');
+    expect(listCell('t2', 'Quota')).toBe('No quota');
+  });
+
+  it('undoes the set from the banner, and the tenants show no quota again', async () => {
+    const { user } = renderWithApp({ routes: [...changeSetFixtures, ...routes()], hash: '#/tenants' });
+    await waitFor(() => expect(listCell('t2', 'Picks')).toBe('2 · 1 stale'));
+    await user.click(within(listRow('acme')).getByRole('checkbox'));
+    await user.click(within(listRow('beta')).getByRole('checkbox'));
+    await user.click(within(screen.getByRole('group', { name: 'Selected tenants' })).getByRole('button', { name: 'Set quota' }));
+    const dialog = screen.getByRole('dialog', { name: 'Set quota · 2 tenants' });
+    await user.type(within(dialog).getByLabelText('Quota'), '100');
+    await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
+    await user.click(await within(dialog).findByRole('button', { name: 'Apply 2 changes' }));
+    await waitFor(() => expect(listCell('beta', 'Quota')).toBe('$0.00 of $100 a month'));
+
+    await user.click(screen.getByRole('button', { name: 'Undo all 2' }));
+    const undo = await screen.findByRole('dialog', { name: 'Undo · Set quota for 2 tenants' });
+    await user.click(await within(undo).findByRole('button', { name: 'Undo 2 changes' }));
+    await waitFor(() => expect(listCell('acme', 'Quota')).toBe('No quota'));
+    expect(listCell('beta', 'Quota')).toBe('No quota');
   });
 
   it('opens a tenant', async () => {
