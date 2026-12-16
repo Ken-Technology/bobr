@@ -88,6 +88,9 @@ describe('where bobr looks', () => {
     expect(within(md).getByRole('button', { name: 'Check models.dev now' })).toBeTruthy();
     expect(within(within(catalogs).getByText('OpenRouter').closest('tr') as HTMLElement).queryByRole('button')).toBeNull();
     expect(within(within(catalogs).getByText('Built-in snapshot').closest('tr') as HTMLElement).queryByRole('button')).toBeNull();
+    // A file source goes by its catalog_source object's name, in mono like every object's name; a built-in one by its label.
+    expect(within(catalogs).getByText('demo').classList.contains('mono')).toBe(true);
+    expect(md.querySelector('.mono')).toBeNull();
   });
 
   it('checks one source, every vendor, or everything, with no note', async () => {

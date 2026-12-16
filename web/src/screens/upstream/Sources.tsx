@@ -60,7 +60,10 @@ export function SourcesCard({ canCheck }: { canCheck: boolean }): ReactElement {
   const sourceCols: Column<Source>[] = [
     {
       key: 'source', header: 'Source',
-      cell: (s) => <>{sourceLabel(s)}{s.kind === 'file' && s.location && <div className="mono muted up-note">{s.location}</div>}</>,
+      // A file source's name is its catalog_source object's, so it is mono; a built-in source shows its label.
+      cell: (s) => s.kind === 'file'
+        ? <><span className="mono">{s.name}</span>{s.location && <div className="mono muted up-note">{s.location}</div>}</>
+        : sourceLabel(s),
     },
     { key: 'gives', header: 'What it gives', hidePhone: true, cell: (s) => sourceGives(s) },
     { key: 'every', header: 'How often', hidePhone: true, cell: (s) => <span className="up-nw">{s.kind === 'seed' ? 'Once' : every(s.every_seconds)}</span> },
