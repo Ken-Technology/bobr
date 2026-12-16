@@ -13,6 +13,13 @@
 .ds .ds-ell{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ds .ds-r{text-align:right;justify-self:end}
 
+/* narrower, beside the sidebar: six columns wrap the counts onto two or three lines, so the list drops Kind (the
+   Operation column already says operation or rubric) and Cases (dev plus held out). Counted from the row's end,
+   so it holds with the checkbox column and without it. */
+@media (min-width:768px) and (max-width:959px){
+  .ds .ds-list .dtbl tr > :nth-last-child(5),.ds .ds-list .dtbl tr > :nth-last-child(3){display:none}
+}
+
 /* a phone: the counts by side go to a muted second line under the name, and the cases beside it already say
    "cases", so the table's label for them is left out */
 @media (max-width:767px){
