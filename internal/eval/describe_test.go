@@ -218,3 +218,74 @@ func TestDescribeLeavesTheCandidatesAsTheyRun(t *testing.T) {
 		t.Fatalf("a settings file the request did not send: %d %s, want 400", resp.StatusCode, body)
 	}
 }
+
+// TestRescoreKeepsWhatTheParentRan: a rescore scores its parent's answers, so each candidate keeps what the parent
+// ran, even after the variant moved to another model and prompt version, and with no error once the variant is gone.
+// A parent that recorded nothing gives the answers recorded in it, with no model.
+func TestRescoreKeepsWhatTheParentRan(t *testing.T) {
+	e := smokeEnv(t, 2, fakevendor.Rule{Model: "large-1", Reply: fakevendor.Reply{Text: "GOOD reply"}})
+	e.Model(t, "large-1", 1, 2, core.Capabilities{})
+	putPrompt(t, e, pinnedPrompt, "PROMPT ONE")
+	putPrompt(t, e, pinnedPrompt, "PROMPT TWO")
+	variant := func(settings map[string]any) {
+		op := map[string]any{"group": "support", "type": "chat", "settings": map[string]any{"model": "small-1"}}
+		if settings != nil {
+			op["variants"] = []map[string]any{{"name": "control", "weight": 90}, {"name": "concise", "weight": 10, "settings": settings}}
+		}
+		e.Put(t, core.KindOperation, "support.reply", op)
+	}
+	variant(map[string]any{"model": "small-1", "prompt": map[string]any{"name": pinnedPrompt, "version": 1}})
+	parent := e.Run(t, core.StartRun{Suite: "smoke", Candidates: []string{"variant:concise"}})
+	was := parent.Candidates[0].Ran
+	if was == nil || was.Model != "small-1" || was.PromptVersion != 1 || was.ConfigHash == "" || was.Error != "" {
+		t.Fatalf("the parent's ran %+v, want small-1 with prompt v1", was)
+	}
+	rescore := func(id string) *core.EvalRun {
+		t.Helper()
+		resp, body := e.Srv.Do(t, "POST", "/admin/v1/eval/runs/"+id+"/rescore", "")
+		if resp.StatusCode != http.StatusCreated {
+			t.Fatalf("rescore %s: %d %s", id, resp.StatusCode, body)
+		}
+		var run core.EvalRun
+		if err := json.Unmarshal(body, &run); err != nil {
+			t.Fatal(err)
+		}
+		e.Wait(t, run.ID)
+		return &run
+	}
+
+	variant(map[string]any{"model": "large-1", "prompt": map[string]any{"name": pinnedPrompt, "version": 2}})
+	moved := rescore(parent.ID)
+	variant(nil)
+	gone := rescore(parent.ID)
+	for name, run := range map[string]*core.EvalRun{"variant moved": moved, "variant gone": gone} {
+		ran := run.Candidates[0].Ran
+		if ran == nil || ran.Model != "small-1" || ran.ModelVersion != was.ModelVersion || ran.Prompt != pinnedPrompt ||
+			ran.PromptVersion != 1 || ran.ConfigHash != was.ConfigHash || ran.Error != "" || ran.Source != core.RanGateway {
+			t.Errorf("%s: the rescore's ran %+v, want the parent's %+v", name, ran, was)
+		}
+		resp, body := e.Srv.Do(t, "GET", "/admin/v1/eval/runs/"+run.ID, "")
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("%s: get %d %s", name, resp.StatusCode, body)
+		}
+		var d core.EvalRunDetail
+		if err := json.Unmarshal(body, &d); err != nil {
+			t.Fatal(err)
+		}
+		if d.Tested == nil || len(d.Tested.Sides) != 1 || d.Tested.Sides[0].Ran == nil || d.Tested.Sides[0].Ran.ConfigHash != was.ConfigHash ||
+			d.Tested.Sides[0].Ran.Model != "small-1" {
+			t.Errorf("%s: tested %+v, want the side to say the parent's small-1", name, d.Tested)
+		}
+	}
+
+	// A parent from before runs kept what ran: the rescore says its answers are the ones recorded in it.
+	if _, err := e.Srv.Store.Pool().Exec(t.Context(), `UPDATE eval_runs SET candidates =
+		(SELECT jsonb_agg(c - 'ran' ORDER BY n) FROM jsonb_array_elements(candidates) WITH ORDINALITY AS x(c, n)) WHERE id = $1`,
+		parent.ID); err != nil {
+		t.Fatal(err)
+	}
+	old := rescore(parent.ID).Candidates[0].Ran
+	if old == nil || old.Source != core.RanRecorded || old.RecordedRun != parent.ID || old.Model != "" || old.ConfigHash != "" || old.Error != "" {
+		t.Errorf("a rescore of a parent that recorded nothing: ran %+v, want the answers recorded in %s and no model", old, parent.ID)
+	}
+}

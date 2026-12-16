@@ -8,6 +8,7 @@
 import { type ReactNode, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import type { ApiObject, ModelSpec, RouteVendor, VendorSpec } from '../../api/types';
+import type { BulkResult } from '../../lib/changeSets';
 import { ago, count, money } from '../../lib/format';
 import { can, useSession } from '../../session/session';
 import { href, navigate } from '../../shell/route';
@@ -15,6 +16,8 @@ import { type Column, DataTable } from '../../ui/DataTable';
 import { callsHref } from '../../ui/EntityLink';
 import { ConfirmDialog } from '../../ui/form';
 import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader } from '../../ui/kit';
+import { RenameDrawer } from '../../ui/RenameDrawer';
+import { SetApplied } from '../../ui/SetApplied';
 import { WhereUsed } from '../../ui/WhereUsed';
 import { type CapacityMember, isNotBuilt, type VendorHold } from '../capacity/capacity';
 import { Changes } from './Changes';
@@ -27,6 +30,7 @@ import { VendorEditor } from './VendorForm';
 import { MappingEditor } from './VendorMapping';
 import { VendorPriceRule } from './VendorPriceRule';
 import { headersText, PrivacyBadges, whereOf } from './Vendors';
+import { noKeyWhy, RotateKeyDrawer } from './VendorsBulk';
 
 // Entry is one route entry of a project model on this vendor: the model, the entry's place in the model's live
 // route, and the entry.
@@ -206,11 +210,16 @@ function LimitsAndLoad({ r, name }: { r: Registry; name: string }) {
 
 // VendorPage is one vendor. A person who may edit vendors gets the vendor list's buttons: Edit and Privacy open
 // the vendor form (VendorForm.tsx), Privacy on its Privacy section. A vendor deleted from the form leaves the
-// page for the list.
+// page for the list. Rotate key and Rename are the list's bulk actions for this one vendor (VendorsBulk.tsx); a
+// renamed vendor's page opens under its new name.
 export function VendorPage({ r, name }: { r: Registry; name: string }) {
   const session = useSession();
   const [edit, setEdit] = useState<{ object: ApiObject; focus?: 'privacy' } | null>(null);
   const [mappingOf, setMappingOf] = useState<ApiObject | null>(null);
+  const [rotating, setRotating] = useState(false);
+  const [renaming, setRenaming] = useState(false);
+  // done is the line the page shows after a key was stored.
+  const [done, setDone] = useState<{ message: string; result: BulkResult }>();
   const o = byName(r.vendors, name);
   const v = specOf<VendorSpec>(o);
   const actions = o && can(session, editRole('vendor')) ? (
@@ -218,6 +227,11 @@ export function VendorPage({ r, name }: { r: Registry; name: string }) {
       <Button size="sm" aria-label={`Edit privacy of vendor ${name}`} onClick={() => setEdit({ object: o, focus: 'privacy' })}>Privacy</Button>
       <Button size="sm" aria-label={`Edit vendor ${name}`} onClick={() => setEdit({ object: o })}>Edit</Button>
       {v.adapter === 'mapped' && <Button size="sm" aria-label={`Mapping of vendor ${name}`} onClick={() => setMappingOf(o)}>Mapping</Button>}
+      <Button size="sm" icon="key" disabled={noKeyWhy(o) !== undefined} title={noKeyWhy(o)} onClick={() => {
+        setDone(undefined);
+        setRotating(true);
+      }}>Rotate key</Button>
+      <Button size="sm" onClick={() => setRenaming(true)}>Rename</Button>
     </>
   ) : undefined;
   const header = <PageHeader icon="vendor" crumbs={[{ label: 'Vendors', href: href('vendors') }]} title={<span className="mono">{name}</span>} actions={actions} />;
@@ -238,6 +252,7 @@ export function VendorPage({ r, name }: { r: Registry; name: string }) {
       <div className="scroll">
         <div className="content">
           <VendorProps o={o} name={name} models={models} />
+          {done && <SetApplied message={done.message} result={done.result} onClose={() => setDone(undefined)} />}
           <div className="two rg-top">
             <Connection v={v} />
             <Prices r={r} o={o} />
@@ -260,6 +275,21 @@ export function VendorPage({ r, name }: { r: Registry; name: string }) {
           }} />
       )}
       {mappingOf && <MappingEditor key={mappingOf.name} object={mappingOf} onClose={() => setMappingOf(null)} onSaved={() => r.reload()} />}
+      {rotating && (
+        <RotateKeyDrawer vendor={o.name} secret={v.key_ref ?? ''} onClose={() => setRotating(false)}
+          onDone={(result, message) => {
+            setRotating(false);
+            setDone({ result, message });
+          }} />
+      )}
+      {renaming && (
+        <RenameDrawer target={{ kind: 'vendor', name }} onClose={() => setRenaming(false)}
+          onRenamed={(to) => {
+            setRenaming(false);
+            r.reload();
+            navigate(href('vendors', to));
+          }} />
+      )}
     </>
   );
 }

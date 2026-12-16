@@ -17,6 +17,7 @@ import { suiteObjects } from '../evals/fixtures.data';
 import { experiments } from '../experiments/fixtures.page';
 import { familyData } from '../families/fixtures';
 import { judgeObjects } from '../judges/fixtures';
+import { liveTenantKeys } from '../tenants/fixtures';
 import type { PrivacyCheck } from './registry';
 
 const HOUR = 3600e3;
@@ -293,6 +294,50 @@ const RENAMES: Partial<Record<ObjectKind, { field: string; in: ObjectKind[] }>> 
   group: { field: 'group', in: ['operation'] },
 };
 
+// vendorRenameRefusal is the server's refusal to rename a vendor that holds tenant keys: each is sealed to the
+// vendor's name. Dry runs get it too. The server checks it after the new name is found free.
+export function vendorRenameRefusal(name: string): { status: number; body: unknown } | undefined {
+  const n = liveTenantKeys(name);
+  if (!n) return undefined;
+  const keys = n === 1 ? '1 tenant key' : `${n} tenant keys`;
+  return { status: 409, body: { error: { code: 'conflict', message: `vendor ${name} holds ${keys}, each sealed to the vendor's name; revoke them, rename the vendor, then add them again under the new name` } } };
+}
+
+type Obj = Record<string, unknown>;
+const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+// renamedVendorRefs is spec with every place it names vendor from renamed to `to`: a model's route entries,
+// and the vendor lists of an operation's, a variant's, a group's and an override's settings and of the
+// project's defaults. undefined when spec names from nowhere.
+export function renamedVendorRefs(kind: string, spec: unknown, from: string, to: string): unknown | undefined {
+  const s = clone(spec);
+  if (!isObj(s)) return undefined;
+  let hit = false;
+  const retarget = (o: unknown, key: string) => {
+    if (!isObj(o)) return;
+    const v = o[key];
+    if (v === from) {
+      o[key] = to;
+      hit = true;
+    } else if (Array.isArray(v) && v.includes(from)) {
+      o[key] = v.map((x) => (x === from ? to : x));
+      hit = true;
+    }
+  };
+  if (kind === 'model') {
+    for (const t of Array.isArray(s.route) ? s.route : []) {
+      for (const e of isObj(t) && Array.isArray(t.vendors) ? t.vendors : []) retarget(e, 'vendor');
+    }
+  }
+  retarget(s.settings, 'vendors');
+  retarget(s.defaults, 'vendors');
+  for (const v of Array.isArray(s.variants) ? s.variants : []) retarget(isObj(v) ? v.settings : undefined, 'vendors');
+  return hit ? s : undefined;
+}
+
+// VENDOR_HOLDERS are the kinds of this store that can name a vendor.
+const VENDOR_HOLDERS: ObjectKind[] = ['model', 'operation', 'group', 'override', 'settings'];
+
 function swap(v: unknown, field: string, from: string, to: string): unknown {
   if (Array.isArray(v)) return v.map((x) => swap(x, field, from, to));
   if (v === null || typeof v !== 'object') return v;
@@ -301,13 +346,14 @@ function swap(v: unknown, field: string, from: string, to: string): unknown {
 
 let nextRenameSet = 900; // the demo's rename sets; the change-set fixtures number theirs from 10
 
-// rename answers POST /admin/v1/objects/{kind}/{name}/rename as the server does for operations, models
-// and groups, refusing in its order (internal/api/rename.go): the object takes the new name with its
+// rename answers POST /admin/v1/objects/{kind}/{name}/rename as the server does for operations, models,
+// groups and vendors, refusing in its order (internal/api/rename.go): the object takes the new name with its
 // history (versions go on), every object that named it is rewritten, and two or more changes are one
-// change set. A dry run answers the same with ids 0 and writes nothing.
+// change set. A vendor that holds tenant keys is refused. A dry run answers the same with ids 0 and writes
+// nothing.
 function rename(req: ApiRequest, kind: ObjectKind, name: string) {
   const plan = RENAMES[kind];
-  if (!plan) return invalid(`${/^[aeiou]/.test(kind) ? 'an' : 'a'} ${kind.replace(/_/g, ' ')} cannot be renamed yet`);
+  if (!plan && kind !== 'vendor') return invalid(`${/^[aeiou]/.test(kind) ? 'an' : 'a'} ${kind.replace(/_/g, ' ')} cannot be renamed yet`);
   const to = String((JSON.parse(req.body || '{}') as { to?: unknown }).to ?? '');
   if (!to) return invalid("to is required: the object's new name");
   if (!NAME.test(to)) return invalid(`${kind} name "${to}" must be 1-128 characters of a-z, 0-9, '.', '_' and '-', starting with a letter or digit`);
@@ -315,8 +361,16 @@ function rename(req: ApiRequest, kind: ObjectKind, name: string) {
   const current = store.get(keyOf(kind, name));
   if (!current) return notFound(`${kind} ${name}`);
   if (store.has(keyOf(kind, to))) return { status: 409, body: { error: { code: 'conflict', message: `${kind} ${to} already exists` } } };
-  const holders = [...store.values()].filter((s) => plan.in.includes(s.kind))
-    .map((s) => ({ s, spec: swap(s.spec, plan.field, name, to) })).filter((h) => !same(h.s.spec, h.spec));
+  const refusal = kind === 'vendor' ? vendorRenameRefusal(name) : undefined;
+  if (refusal) return refusal;
+  const holders = plan
+    ? [...store.values()].filter((s) => plan.in.includes(s.kind))
+      .map((s) => ({ s, spec: swap(s.spec, plan.field, name, to) })).filter((h) => !same(h.s.spec, h.spec))
+    : [...store.values()].filter((s) => VENDOR_HOLDERS.includes(s.kind))
+      .flatMap((s) => {
+        const spec = renamedVendorRefs(s.kind, s.spec, name, to);
+        return spec === undefined ? [] : [{ s, spec }];
+      });
   const reason = req.headers['X-Bobr-Reason'] ?? '';
   const now = new Date().toISOString();
   const size = 1 + holders.length;
@@ -441,6 +495,38 @@ registerSetGuard((plan) => {
   return used.length ? { status: 409, code: 'conflict', message: used.sort().join('; ') } : undefined;
 });
 
+// modelsNamed is every model a spec names: a settings block's, a variant's or a pick's model, and a family's
+// current model. The demo's stand-in for the server's reference rules.
+function modelsNamed(v: unknown, out: string[] = []): string[] {
+  if (Array.isArray(v)) v.forEach((x) => modelsNamed(x, out));
+  else if (v !== null && typeof v === 'object') {
+    for (const [k, x] of Object.entries(v)) {
+      if ((k === 'model' || k === 'current') && typeof x === 'string') out.push(x);
+      else modelsNamed(x, out);
+    }
+  }
+  return out;
+}
+
+// The server refuses to delete a model something still names, reading the registry as the set leaves it: 409
+// conflict, "model large-1 is still used by operation agents.plan, operation support.reply". So does the demo.
+registerSetGuard((plan) => {
+  const gone = new Set(plan.filter((p) => p.kind === 'model' && p.after === null).map((p) => p.name));
+  if (!gone.size) return undefined;
+  const after = new Map([...store.values()].map((s) => [`${s.kind} ${s.name}`, s.spec as unknown]));
+  for (const p of plan) {
+    if (p.after === null) after.delete(`${p.kind} ${p.name}`);
+    else after.set(`${p.kind} ${p.name}`, p.after);
+  }
+  const users = new Map<string, Set<string>>();
+  for (const [who, spec] of after) {
+    for (const m of modelsNamed(spec)) if (gone.has(m)) users.set(m, (users.get(m) ?? new Set<string>()).add(who));
+  }
+  if (!users.size) return undefined;
+  const used = [...users].map(([m, who]) => `model ${m} is still used by ${[...who].sort().join(', ')}`).sort();
+  return { status: 409, code: 'conflict', message: used.join('; ') };
+});
+
 // EXPERIMENT_OPERATIONS are the experiments the experiments fixtures hold, by the operation each runs on,
 // drafts or running: the server refuses to delete an operation one of them names.
 const EXPERIMENT_OPERATIONS: Record<string, string> = { 'reply-thinking': 'support.reply', 'classify-small': 'support.classify' };
@@ -451,6 +537,39 @@ function operationUsers(name: string): string[] {
     .map((s) => `override ${s.name}`);
   const experiments = Object.entries(EXPERIMENT_OPERATIONS).filter(([, op]) => op === name).map(([e]) => `experiment ${e}`);
   return [...experiments, ...overrides].sort();
+}
+
+// secretVersions is each demo secret's version: the seeds' secrets exist, at version 1.
+const secretVersions = new Map<string, number>();
+
+// vendorKey answers POST /admin/v1/vendors/{name}/key as the server does, with no vendor to ask: a key that
+// starts with sk-wrong is refused by the vendor, one that starts with sk-down finds the vendor not answering,
+// any other is taken. A dry run stores nothing; no answer holds the key.
+function vendorKey(req: ApiRequest, name: string) {
+  const v = store.get(keyOf('vendor', name));
+  if (!v) return notFound(`vendor ${name}`);
+  const spec = v.spec as { base_url?: string; key_ref?: string };
+  if (!spec.key_ref) return invalid(`vendor ${name} has no key_ref: set one first, like bobr set vendor ${name} --patch '{"key_ref":"${name}"}'`);
+  const body = JSON.parse(req.body ?? '{}') as { value?: string; check?: boolean };
+  if (!body.value) return invalid('value is required');
+  const check = body.check !== false;
+  if (check && body.value.startsWith('sk-wrong')) return invalid(`${name} refused the key: GET ${spec.base_url}/models: HTTP 401`);
+  if (check && body.value.startsWith('sk-down')) {
+    return invalid(`could not check the key with ${name}: GET ${spec.base_url}/models: connection refused; send "check": false to store it unchecked`);
+  }
+  const secret = spec.key_ref;
+  const also = [...store.values()]
+    .filter((s) => s.kind === 'vendor' && s.name !== name && (s.spec as { key_ref?: string }).key_ref === secret)
+    .map((s) => s.name)
+    .sort();
+  const version = (secretVersions.get(secret) ?? 1) + 1;
+  const fields = {
+    kind: 'secret', name: secret, version, before: { name: secret } as never, after: { name: secret } as never,
+    reason: req.headers['X-Bobr-Reason'] ?? '', actor: 'ana@example.com', actor_kind: 'user', created_at: new Date().toISOString(),
+  } as Omit<Change, 'id' | 'project'>;
+  if (req.query.get('dry_run') === 'true') return { body: { change: { id: 0, project: 'demo', ...fields }, checked: check, also_used_by: also } };
+  secretVersions.set(secret, version);
+  return { body: { change: change(fields), checked: check, also_used_by: also } };
 }
 
 export const fixtures: FixtureRoute[] = [
@@ -489,6 +608,7 @@ export const fixtures: FixtureRoute[] = [
     path: /^\/admin\/v1\/objects\/([a-z_]+)\/([^/]+)\/rename$/,
     reply: (req, m) => rename(req, m![1] as ObjectKind, decodeURIComponent(m![2])),
   },
+  { method: 'POST', path: /^\/admin\/v1\/vendors\/([^/]+)\/key$/, reply: (req, m) => vendorKey(req, decodeURIComponent(m![1])) },
   {
     // A delete keeps the deleted version in the history, as a write of null. A group an operation still uses
     // is refused, as the server refuses it, naming the operations.

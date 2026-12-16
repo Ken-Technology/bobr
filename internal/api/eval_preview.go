@@ -5,9 +5,11 @@ package api
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/eval/evalgate"
 )
 
 // runPreviewer is the eval service's preview of a start.
@@ -16,7 +18,7 @@ type runPreviewer interface {
 }
 
 // previewRun answers POST /admin/v1/eval/runs?dry_run=true: the run as it would start (id ""), what it would test,
-// with the cases it would score, and its items. It writes nothing.
+// with the cases it would score, its items and its notes. It writes nothing.
 func (a *API) previewRun(w http.ResponseWriter, r *http.Request, p core.Principal, in core.StartRun) {
 	pv, ok := a.p.Evals.(runPreviewer)
 	if !ok {
@@ -46,7 +48,25 @@ func (a *API) previewRun(w http.ResponseWriter, r *http.Request, p core.Principa
 	}
 	run.ID = ""
 	writeJSON(w, http.StatusOK, core.EvalRunPreview{Run: *redactRun(run, p), Tested: tested,
-		Items: tested.Cases * len(run.Candidates) * run.Repeats})
+		Items: tested.Cases * len(run.Candidates) * run.Repeats, Notes: previewNotes(in, run)})
+}
+
+// previewNotes are what a person should know before starting run, which in asked for: that a run that named no
+// split runs on all because its dataset has no case on the split its gate reads, and that a run whose split is not
+// the gate's will read undecided. A run with no suite has no gate, and none.
+func previewNotes(in core.StartRun, run *core.EvalRun) []string {
+	if run.Specs.Suite == nil {
+		return nil
+	}
+	var notes []string
+	gate := evalgate.GateOf(run.Specs.Suite.Gate).Split
+	if in.Split == "" && run.Kind == core.RunKindRun && run.Split == core.SplitAll && gate != core.SplitAll {
+		notes = append(notes, fmt.Sprintf("dataset %s has no case on the %s split, so this run is on the all split", run.Dataset, gate))
+	}
+	if run.Split != gate {
+		notes = append(notes, fmt.Sprintf("this run is on the %s split, and the result reads the %s split: the run will read undecided", run.Split, gate))
+	}
+	return notes
 }
 
 // plannedCases answers how many cases run would score: its dataset's cases on its split at its dataset_as_of, at

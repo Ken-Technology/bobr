@@ -12,10 +12,12 @@ import (
 	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/eval/evalgate"
 )
 
 // A run's cases, one row each, for the cases table: GET /admin/v1/eval/runs/{id}/cases. Held-out cases are for
-// callers that core.SeesHoldout only; the others get how many are hidden.
+// callers that core.SeesHoldout only; the others get how many are hidden. Pass and fail read the score the run's
+// verdicts read (measure): the code score while a judge does not count.
 
 const (
 	defaultRunCases = 50
@@ -51,8 +53,13 @@ func (a *API) listRunCases(w http.ResponseWriter, r *http.Request) {
 	if len(run.Candidates) > 0 {
 		base = cmp.Or(run.Baseline, run.Candidates[0].Raw)
 	}
-	page, err := a.p.Store.RunCaseStates(ctx, p.Project, id, core.RunCaseQuery{ItemPass: itemPass, Baseline: base, Show: show,
-		Holdout: core.SeesHoldout(p), Cursor: r.URL.Query().Get("cursor"), Limit: limit})
+	measure, err := caseMeasure(ctx, a.p.Store, run)
+	if err != nil {
+		a.writeEvalError(w, err)
+		return
+	}
+	page, err := a.p.Store.RunCaseStates(ctx, p.Project, id, core.RunCaseQuery{ItemPass: itemPass, Measure: measure, Baseline: base,
+		Show: show, Holdout: core.SeesHoldout(p), Cursor: r.URL.Query().Get("cursor"), Limit: limit})
 	if err != nil {
 		a.writeEvalError(w, err)
 		return
@@ -71,7 +78,22 @@ func (a *API) listRunCases(w http.ResponseWriter, r *http.Request) {
 		a.writeEvalError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, runCasePage(run, page, results, cases, itemPass, a.p.Clock.Now()))
+	out := runCasePage(run, page, results, cases, itemPass, a.p.Clock.Now())
+	out.Measure = measure
+	writeJSON(w, http.StatusOK, out)
+}
+
+// caseMeasure is the score a run's cases pass or fail on, as its verdicts read it: the code score while a judge
+// does not count and the suite has a code check, else the full score.
+func caseMeasure(ctx context.Context, st core.Store, run *core.EvalRun) (string, error) {
+	if run.Specs.Suite == nil || !evalgate.HasCodeScorer(*run.Specs.Suite) {
+		return core.MeasureScore, nil
+	}
+	count, _, err := evalgate.JudgesCount(ctx, st, run)
+	if err != nil || count {
+		return core.MeasureScore, err
+	}
+	return core.MeasureCodeScore, nil
 }
 
 // runCaseInputs answers the cases ids as the run's dataset held them at the run's dataset time, by id; none for

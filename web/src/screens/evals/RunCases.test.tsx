@@ -71,6 +71,19 @@ describe('a run: cases', () => {
     expect(window.location.hash).toBe('#/evals/runs/run-q2');
   });
 
+  // While a judge does not count, the result reads the code checks, and the cases answer says it read them too.
+  it('says in its heading when pass and fail read the code checks', async () => {
+    at('#/evals/runs/run-q2', [answer('GET', '/admin/v1/eval/runs/run-q2/cases', { ...casePage('run-q2'), measure: 'code_score' })]);
+    const heading = await screen.findByRole('heading', { name: 'Cases' });
+    expect(await within(heading.parentElement!).findByText('Pass and fail on the code checks')).toBeTruthy();
+  });
+
+  it('says nothing of the score it read when it is the full score', async () => {
+    at('#/evals/runs/run-q2');
+    await waitFor(() => expect(ids()).toHaveLength(34));
+    expect(screen.queryByText('Pass and fail on the code checks')).toBeNull();
+  });
+
   it('says when no case is left by the filter', async () => {
     const { user } = at('#/evals/runs/run-q3');
     await waitFor(() => expect(ids()).toHaveLength(9));

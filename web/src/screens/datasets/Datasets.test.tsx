@@ -19,13 +19,13 @@ describe('datasets', () => {
   it('lists the datasets with their counts by side', async () => {
     const { calls } = renderWithApp({ routes: fixtures, hash: '#/datasets' });
 
-    const gold = (await screen.findByText('support-gold')).closest('.ds-tr')!;
+    const gold = (await screen.findByText('support-gold')).closest('tr')!;
     expect(gold.textContent).toContain('support.reply');
     expect(gold.textContent).toContain('40 cases');
     expect(gold.textContent).toContain('34 dev');
     expect(gold.textContent).toContain('6 held out');
 
-    const labels = screen.getByText('labels.helpful').closest('.ds-tr')!;
+    const labels = screen.getByText('labels.helpful').closest('tr')!;
     expect(labels.textContent).toContain('labels');
     expect(labels.textContent).toContain('15 dev');
     expect(labels.textContent).toContain('19 held out');
