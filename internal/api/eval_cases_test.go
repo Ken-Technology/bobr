@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -19,8 +20,8 @@ import (
 
 // rcEnv runs variant:default (small-1: BAD reply on [q02], else "GOOD reply" and a second line) against
 // model:large-1 (BAD reply on [q03] and [q04], else GOOD reply) over gold c01..c10, c01 expecting
-// {"intent":"refund"}, with suite smoke (regex good, ^GOOD). Then large-1's c05 is made a generation error.
-// Only c09 is held out.
+// {"intent":"refund"}, with suite smoke (regex good, ^GOOD), on split all. Then large-1's c05 is made a generation
+// error. Only c09 is held out.
 func rcEnv(t *testing.T) (*evaltest.Env, *core.EvalRun) {
 	t.Helper()
 	e := evaltest.Start(t)
@@ -36,7 +37,7 @@ func rcEnv(t *testing.T) (*evaltest.Env, *core.EvalRun) {
 	cases[0].Expected = json.RawMessage(`{"intent":"refund"}`)
 	e.Dataset(t, "gold", "support.reply", cases...)
 	e.Suite(t, "smoke", "gold", core.ScorerSpec{Name: "good", Type: core.ScorerRegex, Pattern: "^GOOD"})
-	run := e.Run(t, core.StartRun{Suite: "smoke", Candidates: []string{"variant:default", "model:large-1"}})
+	run := e.Run(t, core.StartRun{Suite: "smoke", Candidates: []string{"variant:default", "model:large-1"}, Split: core.SplitAll})
 	ctx, id := context.Background(), core.ResultID(run.ID, "c05", "model:large-1", 0)
 	if _, err := e.Srv.Store.Pool().Exec(ctx, `DELETE FROM eval_scores WHERE result_id = $1`, id); err != nil {
 		t.Fatal(err)
@@ -62,8 +63,9 @@ func TestRunCases(t *testing.T) {
 	resp, body := e.Srv.Do(t, "GET", path, "")
 	dsWant(t, "cases", resp, body, http.StatusOK)
 	page := dsDecode[core.RunCasePage](t, body)
-	if want := (core.RunCaseCounts{All: 10, Changed: 3, Failed: 3, Errors: 1}); page.Counts != want || len(page.Cases) != 10 || page.NextCursor != "" {
-		t.Fatalf("cases: %s, want ten rows and counts %+v", body, want)
+	if want := (core.RunCaseCounts{All: 10, Changed: 3, Failed: 3, Errors: 1}); page.Counts != want || len(page.Cases) != 10 || page.NextCursor != "" ||
+		page.Measure != core.MeasureScore {
+		t.Fatalf("cases: %s, want ten rows, counts %+v and measure score", body, want)
 	}
 	c01 := page.Cases[0]
 	if c01.Case != "c01" || c01.Split != core.SplitDev || c01.Input != "[q01] question 01" || c01.Expected != "intent: refund" ||
@@ -176,6 +178,57 @@ func TestRunCasesJudgeReasons(t *testing.T) {
 	want := []core.JudgeReason{{Judge: "helpful", Criterion: "helpful", Choice: "no", Reason: "does not answer"}}
 	if a.FirstLine != "BAD reply" || !slices.Equal(a.Failed, []string{"helpful/helpful"}) || !reflect.DeepEqual(a.Reasons, want) {
 		t.Errorf("c02: %+v, want BAD reply, failed helpful/helpful and the judge's reason %+v", a, want)
+	}
+}
+
+// While the suite's judge does not count, the run's result reads the code checks, and so do the cases: a case whose
+// judge pulls the full score under item_pass while its code check passes is a pass, and the page says it read
+// code_score.
+func TestRunCasesOnTheCodeChecks(t *testing.T) {
+	e := evaltest.Start(t)
+	e.Model(t, "judge-1", 3, 6, core.Capabilities{JSONSchema: true})
+	e.Rules(
+		fakevendor.Rule{Model: "judge-1", Contains: "[q02]", Reply: fakevendor.Reply{Text: `{"helpful": {"reason": "does not answer", "choice": "no"}}`}},
+		fakevendor.Rule{Model: "judge-1", Reply: fakevendor.Reply{Text: `{"helpful": {"reason": "answers it", "choice": "yes"}}`}},
+		fakevendor.Rule{Model: "small-1", Reply: fakevendor.Reply{Text: "GOOD reply"}},
+	)
+	e.Dataset(t, "gold", "support.reply", evaltest.Cases(3)...)
+	e.Put(t, core.KindRubric, "helpful", core.RubricSpec{Criteria: []core.Criterion{{Name: "helpful",
+		Question: "Does the reply answer what the customer asked?", Choices: []core.Choice{{Key: "yes", Score: 1}, {Key: "no", Score: 0}}}}})
+	e.Put(t, core.KindJudge, "helpful", core.JudgeSpec{Rubric: "helpful", Kind: core.JudgeClassify, Model: "judge-1", Reasoning: true})
+	e.Put(t, core.KindSuite, "mixed", core.SuiteSpec{Operation: "support.reply", Dataset: "gold", ItemPass: 0.8,
+		Scorers: []core.ScorerSpec{{Name: "good", Type: core.ScorerRegex, Pattern: "^GOOD"}, {Name: "helpful", Type: core.ScorerJudge, Judge: "helpful"}}})
+	run := e.Run(t, core.StartRun{Suite: "mixed", Candidates: []string{"stable", "variant:default"}})
+	for _, r := range e.Results(t, run.ID) {
+		if r.CaseID == "c02" && (r.Score == nil || *r.Score >= 0.8 || r.CodeScore == nil || *r.CodeScore != 1) {
+			t.Fatalf("c02 of %s: score %v code score %v, want the judge to pull the score under 0.8 and the code score 1", r.Candidate, r.Score, r.CodeScore)
+		}
+	}
+	resp, body := e.Srv.Do(t, "GET", "/admin/v1/eval/runs/"+run.ID, "")
+	dsWant(t, "the run", resp, body, http.StatusOK)
+	if d := dsDecode[core.EvalRunDetail](t, body); len(d.Verdicts) != 2 || d.Verdicts[1].Measure != core.MeasureCodeScore {
+		t.Fatalf("verdicts %+v, want the result read on the code score", d.Verdicts)
+	}
+
+	path := "/admin/v1/eval/runs/" + run.ID + "/cases"
+	resp, body = e.Srv.Do(t, "GET", path, "")
+	dsWant(t, "cases", resp, body, http.StatusOK, `"measure":"code_score"`)
+	page := dsDecode[core.RunCasePage](t, body)
+	if want := (core.RunCaseCounts{All: 3}); page.Counts != want || page.Measure != core.MeasureCodeScore || len(page.Cases) != 3 {
+		t.Fatalf("cases: %s, want three, none failed, on code_score", body)
+	}
+	for _, a := range page.Cases[1].Answers {
+		if a.Score == nil || *a.Score != 1 || a.Passed == nil || !*a.Passed || !slices.Equal(a.Failed, []string{"helpful/helpful"}) {
+			t.Errorf("c02 of %s: %+v, want a pass at 1 on the code check, with the judge it did not pass named", a.Candidate, a)
+		}
+	}
+	resp, body = e.Srv.Do(t, "GET", path+"?show=failed", "")
+	dsWant(t, "failed cases", resp, body, http.StatusOK)
+	if got := dsDecode[core.RunCasePage](t, body); len(got.Cases) != 0 {
+		t.Errorf("show=failed: %v, want none", rcCaseIDs(got))
+	}
+	if out := e.Srv.MustCLI(t, "eval", "cases", run.ID); !strings.HasPrefix(out, "all 3  changed 0  failed 0  errors 0  on the code checks\n") {
+		t.Errorf("bobr eval cases printed %q, want its counts on the code checks", out)
 	}
 }
 

@@ -22,11 +22,13 @@ const runCaseCursor = "case|"
 // errored or was a grader error, and repeat 0's status; per case whether it changed against the baseline $4,
 // failed on a side or had an error. A case is held out when any of its results is. $5 is whether held-out cases
 // are seen; $6 the show filter; $7 the last case id of the page before ("" for the first); $8 the page size plus
-// one (NULL for every case). Every row carries the counts; with an empty page, one row carries them alone.
+// one (NULL for every case). $9 reads the code score in place of the score: the mean of the repeats that have one,
+// as the summary's code score is. Every row carries the counts; with an empty page, one row carries them alone.
 const runCaseStatesSQL = `
 WITH items AS (
   SELECT case_id, candidate, max(split) AS split,
-         avg(score) FILTER (WHERE status NOT IN ('error', 'skipped') AND state = 'scored' AND score IS NOT NULL) AS mean,
+         avg(CASE WHEN $9::boolean THEN code_score ELSE score END) FILTER (WHERE status NOT IN ('error', 'skipped') AND
+           CASE WHEN $9::boolean THEN code_score IS NOT NULL ELSE state = 'scored' AND score IS NOT NULL END) AS mean,
          bool_or(status = 'error') AS errored,
          bool_or(state = 'grader_error') AS grader_error,
          coalesce(min(status) FILTER (WHERE repeat = 0), min(status)) AS first_status
@@ -78,7 +80,8 @@ func (s *PG) RunCaseStates(ctx context.Context, project, runID string, q core.Ru
 		n := q.Limit + 1
 		limit = &n
 	}
-	rows, _ := s.pool.Query(ctx, runCaseStatesSQL, project, runID, q.ItemPass, q.Baseline, q.Holdout, q.Show, after, limit)
+	rows, _ := s.pool.Query(ctx, runCaseStatesSQL, project, runID, q.ItemPass, q.Baseline, q.Holdout, q.Show, after, limit,
+		q.Measure == core.MeasureCodeScore)
 	got, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (core.RunCaseState, error) {
 		var c core.RunCaseState
 		var caseID, split *string

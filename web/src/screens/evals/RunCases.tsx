@@ -3,8 +3,9 @@
 
 // A run's cases as a table: each case's question and expected answer on one line, and for each candidate the
 // first line of its answer, its score and the checks it did not pass. A filter keeps the cases that changed,
-// failed or errored; the table reads 50 cases at a time. A row opens in place to the whole case (CaseDetail);
-// ?case=<id> is the open row, and a case the list does not hold opens pinned above the table.
+// failed or errored; the table reads 50 cases at a time. Pass and fail read the score the result read: while a
+// judge does not count, the code checks alone, which the heading says. A row opens in place to the whole case
+// (CaseDetail); ?case=<id> is the open row, and a case the list does not hold opens pinned above the table.
 import { type CSSProperties, Fragment, type ReactElement, useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../api/client';
 import { count, NONE } from '../../lib/format';
@@ -26,7 +27,7 @@ const SHOWS: { value: Show; label: string; none: string }[] = [
   { value: 'errors', label: 'Errors', none: 'No case had an error.' },
 ];
 
-interface Pages { counts?: RunCaseCounts; cases: RunCaseRow[]; next?: string; loading: boolean; error?: unknown }
+interface Pages { counts?: RunCaseCounts; measure?: RunCasePage['measure']; cases: RunCaseRow[]; next?: string; loading: boolean; error?: unknown }
 
 // useCasePages reads a run's cases for one filter, a page at a time; more() adds the next page. A new filter
 // reads the first page again; an answer to an older read is dropped; the counts stay while it reads.
@@ -39,7 +40,7 @@ function useCasePages(runId: string, show: Show) {
     try {
       const page = await api.get<RunCasePage>(`/admin/v1/eval/runs/${encodeURIComponent(runId)}/cases`, { show, limit: PAGE, cursor });
       if (mine !== seq.current) return;
-      setState({ counts: page.counts, cases: [...before, ...page.cases], next: page.next_cursor || undefined, loading: false });
+      setState({ counts: page.counts, measure: page.measure, cases: [...before, ...page.cases], next: page.next_cursor || undefined, loading: false });
     } catch (error) {
       if (mine === seq.current) setState((s) => ({ ...s, loading: false, error }));
     }
@@ -94,7 +95,7 @@ export function RunCases({ run, gate, openCase }: { run: EvalRunDetail; diffs: P
   // shown is the case last scrolled to, or opened or closed here: an address that names another case (on load,
   // or from a flip's link) scrolls to it once, and a person's own open or close scrolls nowhere.
   const shown = useRef<string | undefined>(undefined);
-  const { counts, cases } = pages;
+  const { counts, cases, measure } = pages;
   const onPage = !!openCase && cases.some((c) => c.case === openCase);
   // A case the loaded rows do not hold opens above the table once an answer is in and no new filter is being read.
   const pinned = !!openCase && !onPage && (counts !== undefined || pages.error !== undefined) && !(pages.loading && cases.length === 0);
@@ -193,6 +194,7 @@ export function RunCases({ run, gate, openCase }: { run: EvalRunDetail; diffs: P
     <>
       <div className="cs-head">
         <h2 className="ev-h2">Cases</h2>
+        {measure === 'code_score' && <span className="cs-measure muted">Pass and fail on the code checks</span>}
         {counts && counts.all > 0 && (
           <Segmented<Show>
             label="Show cases"

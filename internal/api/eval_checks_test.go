@@ -135,7 +135,7 @@ func TestRunChecksHoldout(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &created); err != nil || created.Key == "" {
 		t.Fatalf("key create: %v: %s", err, out)
 	}
-	run := e.Run(t, core.StartRun{Suite: "smoke", Candidates: []string{"variant:default"}})
+	run := e.Run(t, core.StartRun{Suite: "smoke", Candidates: []string{"variant:default"}, Split: core.SplitAll})
 	resp, body := e.Srv.Do(t, "GET", "/admin/v1/eval/runs/"+run.ID+"/checks", "", "Authorization", "Bearer "+created.Key)
 	dsWant(t, "a read key's checks", resp, body, http.StatusOK)
 	got := dsDecode[core.RunCheckResults](t, body)

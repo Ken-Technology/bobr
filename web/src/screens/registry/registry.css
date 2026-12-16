@@ -34,7 +34,6 @@
 .rg .rg-stack > .bulk-bar{position:sticky;top:0;z-index:3;border:1px solid var(--line);border-radius:10px}
 .rg .rg-gm{font-size:12.5px}
 .rg .rg-say{margin:0;font-size:13.5px;line-height:1.5}
-.rg .rg-model{grid-template-columns:minmax(0,1fr) 110px minmax(0,1.3fr) minmax(0,1fr) 132px}
 /* The model page's Upstream property: the state, and Open in inbox beside it. */
 .rg .rg-up{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 /* Each row is its own grid, so every width is fixed or a share, never the content's, and the header lines up.
@@ -43,7 +42,6 @@
 .rg .rg-vendor{grid-template-columns:minmax(0,104px) 80px minmax(0,1.4fr) minmax(136px,1fr) 112px minmax(0,1.4fr)}
 .rg .rg-vendor.ed{grid-template-columns:minmax(0,104px) 80px minmax(0,1.4fr) minmax(136px,1fr) 112px minmax(0,1.4fr) 128px}
 .rg .rg-vendor.ed.ed3{grid-template-columns:minmax(0,104px) 80px minmax(0,1.4fr) minmax(136px,1fr) 112px minmax(0,1.4fr) 192px}
-.rg .rg-sub{display:none}
 .rg .rg-badges{display:flex;flex-wrap:wrap;gap:4px;padding:4px 0;min-width:0}
 .rg .rg-member{grid-template-columns:minmax(0,1fr) auto}
 .rg .rg-ov{grid-template-columns:minmax(0,1fr) minmax(0,1.2fr) auto}
@@ -174,12 +172,6 @@
   .rg .chg{padding:14px;grid-template-columns:28px minmax(0,1fr)}
   .rg .chg .btn,.rg .chg .rg-chg-acts{grid-column:2;justify-self:start}
   .rg .rg-tr{padding:0 14px}
-  /* A model row is two lines: the name, and a muted line under it with what the desktop columns show. */
-  .rg .rg-model:not(.th){row-gap:2px;padding-top:8px;padding-bottom:8px}
-  .rg .rg-sub{display:block;grid-column:1;grid-row:2;min-width:0;font-size:12.5px;overflow-wrap:anywhere}
-  .rg .rg-model.th{display:none}
-  .rg .rg-model{grid-template-columns:minmax(0,1fr)}
-  .rg .rg-model > :not(.rg-name):not(.rg-sub){display:none}
   .rg .rg-vendor,.rg .rg-vendor.ed{grid-template-columns:minmax(0,1fr) minmax(0,1.4fr)}
   .rg .rg-vendor.ed,.rg .rg-vendor.ed.ed3{grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) auto}
   .rg .rg-vendor > :nth-child(2),.rg .rg-vendor > :nth-child(4),.rg .rg-vendor > :nth-child(5){display:none}

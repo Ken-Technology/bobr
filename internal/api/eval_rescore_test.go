@@ -65,7 +65,7 @@ func taggedRows(t *testing.T, e *evaltest.Env, runID string) int {
 
 func TestRescoreUsesParentOutputs(t *testing.T) {
 	e := rescoreEnv(t, 10)
-	parent := e.Run(t, core.StartRun{Suite: "smoke", Candidates: []string{"variant:default"}})
+	parent := e.Run(t, core.StartRun{Suite: "smoke", Candidates: []string{"variant:default"}, Split: core.SplitAll})
 	if parent.Status != core.RunDone {
 		t.Fatalf("the parent run ended %s (%s)", parent.Status, parent.StopReason)
 	}

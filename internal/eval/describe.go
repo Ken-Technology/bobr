@@ -15,11 +15,29 @@ import (
 // without reading a call. A run started before this has none.
 
 // describeCandidates sets each candidate's Ran on x's run. It never fails the start: a candidate that does not
-// resolve gets Ran.Error.
+// resolve gets Ran.Error. A rescore generates nothing: every answer it scores is its parent's, so each candidate
+// keeps what the parent recorded for it (parentRan).
 func (s *Service) describeCandidates(ctx context.Context, x *Exec) {
 	for i := range x.Run.Candidates {
+		if x.parent != nil {
+			x.Run.Candidates[i].Ran = parentRan(x.parent, x.Run.Candidates[i].Raw)
+			continue
+		}
 		x.Run.Candidates[i].Ran = describe(ctx, x, x.Run.Candidates[i])
 	}
+}
+
+// parentRan answers what parent recorded for its candidate raw, copied; when it recorded none (a run started before
+// runs kept it), the answers recorded in parent, with no claim about the model or prompt that made them.
+func parentRan(parent *core.EvalRun, raw string) *core.CandidateRan {
+	for _, c := range parent.Candidates {
+		if c.Raw == raw && c.Ran != nil {
+			ran := *c.Ran
+			ran.Vendors = slices.Clone(c.Ran.Vendors)
+			return &ran
+		}
+	}
+	return &core.CandidateRan{Source: core.RanRecorded, RecordedRun: parent.ID}
 }
 
 // describe answers what candidate c of x's run runs; nil for a kind it does not know. A gateway candidate resolves

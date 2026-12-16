@@ -197,7 +197,7 @@ func TestListResultsHoldout(t *testing.T) {
 	if holdout == 0 {
 		t.Fatal("no held-out case among c01..c20")
 	}
-	run := e.Run(t, core.StartRun{Suite: "smoke", Candidates: []string{"variant:default"}})
+	run := e.Run(t, core.StartRun{Suite: "smoke", Candidates: []string{"variant:default"}, Split: core.SplitAll})
 	path := "/admin/v1/eval/runs/" + run.ID + "/results"
 	change := []string{"Authorization", "Bearer " + created.Key}
 

@@ -23,8 +23,8 @@ var evCasesContractCases = []contractCase{
 		keys:   "candidate result status first_line score passed failed error reasons",
 		always: "candidate status first_line score passed"},
 	{name: "RunCaseRow", value: evCaseRow, keys: "case split input expected changed answers", always: "case split input changed answers"},
-	{name: "RunCasePage", value: RunCasePage{Counts: evCaseCounts, Cases: []RunCaseRow{evCaseRow}, NextCursor: "Y2FzZXxjMDM"},
-		keys: "counts cases next_cursor", always: "counts cases"},
+	{name: "RunCasePage", value: RunCasePage{Measure: MeasureCodeScore, Counts: evCaseCounts, Cases: []RunCaseRow{evCaseRow}, NextCursor: "Y2FzZXxjMDM"},
+		keys: "measure counts cases next_cursor", always: "measure counts cases"},
 	{name: "RunCaseSide", value: RunCaseSide{Candidate: "stable", Score: f(1), Errored: true, GraderError: true, Status: ResultError},
 		keys: "candidate score errored grader_error status", always: "candidate score errored grader_error status"},
 }

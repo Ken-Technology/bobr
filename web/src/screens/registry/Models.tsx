@@ -3,12 +3,17 @@
 
 // The models: a list, and one model's page: its price, thinking levels, route, capabilities, the catalog's
 // facts, the operations that run it, its week of use and its history.
-import { useEffect, useState } from 'react';
-import type { ModelSpec } from '../../api/types';
+import { useEffect, useMemo, useState } from 'react';
+import type { ApiObject, ModelSpec } from '../../api/types';
 import { can, useSession } from '../../session/session';
-import { href, replaceHash } from '../../shell/route';
+import { href, navigate, replaceHash } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
 import { ago, count, money } from '../../lib/format';
+import { useSelection } from '../../lib/selection';
+import { useBulk } from '../../ui/BulkBar';
+import { type Column, DataTable } from '../../ui/DataTable';
+import { FilterBar } from '../../ui/FilterBar';
+import { type Facet, filterHref, type Filters, filtersFrom, formatFilter } from '../../ui/filter';
 import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader } from '../../ui/kit';
 import { RenameDrawer } from '../../ui/RenameDrawer';
 import { RouteLanes } from '../../ui/RouteView';
@@ -16,50 +21,101 @@ import { Changes } from './Changes';
 import { DuplicateModelDialog } from './DuplicateModel';
 import { RouteLoad } from './Load';
 import { CatalogFactsCard, ModelUsedBy, ThinkingCard, useCatalogIdentity } from './ModelCards';
+import { KEEPING_WORDS, modelActions, priceKeeping } from './ModelsBulk';
 import { ModelEditor } from './ModelForm';
 import { billsTokens, included, listPrices, type Price, priceSource, priceText, sourceText, span, unitRates } from './price';
 import { byName, editRole, priceUsd, type Registry, routeText, specOf } from './registry';
 import { RouteEditorDrawer } from './RouteEditor';
-import { needsLook, stateText, UpstreamRow, UpstreamState, useUpstreamStates } from './upstream';
+import { UpstreamRow, UpstreamState, useUpstreamStates } from './upstream';
 import { UnreadUseProp, useUsage } from './usage';
+import './models-bulk.css';
 
-export function ModelList({ r }: { r: Registry }) {
+const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+const typesOf = (m: ModelSpec): string[] => m.types ?? [];
+const typeWord = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+
+// vendorsOf is every vendor a model's route names, in route order, once.
+const vendorsOf = (m: ModelSpec) => [...new Set((m.route ?? []).flatMap((t) => (t.vendors ?? []).map((v) => v.vendor)))];
+
+// matches reports whether the filter shows a model: its type, a vendor of its route, and free text found in its
+// name, its catalog id or one of its aliases.
+function matches(o: ApiObject, f: Filters, q: string): boolean {
+  const m = specOf<ModelSpec>(o);
+  if (f.type && !typesOf(m).includes(f.type)) return false;
+  if (f.vendor && !vendorsOf(m).includes(f.vendor)) return false;
+  const text = q.trim().toLowerCase();
+  return !text || [o.name, m.catalog ?? '', ...(m.aliases ?? [])].some((s) => s.toLowerCase().includes(text));
+}
+
+// PriceCell is the price the list shows (the model's own, else what its route vendors bill), with how it is kept under it.
+function PriceCell({ m }: { m: ModelSpec }) {
+  const { prices, note } = listPrices(m);
+  const keep = priceKeeping(m);
+  return (
+    <span className="mb-price">
+      <span title={note}>{priceText(prices)}</span>
+      {keep !== 'none' && <small>{KEEPING_WORDS[keep]}</small>}
+    </span>
+  );
+}
+
+const COLUMNS: Column<ApiObject>[] = [
+  { key: 'name', header: 'Model', cell: (o) => <a className="mono rg-name" href={href('models', o.name)}>{o.name}</a>, sort: (a, b) => byText(a.name, b.name) },
+  { key: 'types', header: 'Types', width: '120px', cell: (o) => <span className="muted">{typesOf(specOf<ModelSpec>(o)).join(', ')}</span> },
+  { key: 'price', header: 'Price', width: '32%', cell: (o) => <PriceCell m={specOf<ModelSpec>(o)} /> },
+  { key: 'route', header: 'Route', cell: (o) => routeText(specOf<ModelSpec>(o).route) || <span className="faint">No route</span> },
+];
+
+// ModelList is every model in the shared table, with type chips and a filter kept in the hash query. Someone who
+// may write models ticks rows, and the bar above the table acts on them; a new filter starts from nothing ticked.
+export function ModelList({ r, query }: { r: Registry; query: URLSearchParams }) {
+  const session = useSession();
+  const canEdit = can(session, editRole('model'));
   const states = useUpstreamStates();
+  const columns = useMemo<Column<ApiObject>[]>(
+    // A model the upstream pass has no state for (or a read that failed) shows the empty cell.
+    () => [...COLUMNS, { key: 'upstream', header: 'Upstream', width: '140px', cell: (o) => (states?.has(o.name) ? <UpstreamState s={states.get(o.name)} /> : undefined) }],
+    [states],
+  );
+  const types = [...new Set(r.models.flatMap((o) => typesOf(specOf<ModelSpec>(o))))].sort(byText);
+  const vendors = [...new Set([...r.vendors.map((v) => v.name), ...r.models.flatMap((o) => vendorsOf(specOf<ModelSpec>(o)))])].sort(byText);
+  const facets: Facet[] = [{ key: 'type', label: 'type', values: types }, { key: 'vendor', label: 'vendor', values: vendors }];
+  const filters = filtersFrom(query, facets);
+  const q = query.get('q') ?? '';
+  const rows = r.models.filter((o) => matches(o, filters, q)).sort((a, b) => byText(a.name, b.name));
+  const sel = useSelection(formatFilter(filters, q), rows.map((o) => o.name));
+  const picked = rows.filter((o) => sel.selected.has(o.name));
+  const bulk = useBulk({ noun: 'models', actions: canEdit ? modelActions(r) : [], picked, onClear: sel.clear, reload: r.reload });
+
   let body;
   if (r.error) body = <ErrorState error={r.error} onRetry={r.reload} />;
   else if (r.loading) body = null;
   else if (!r.models.length) body = <EmptyState title="No models yet." />;
   else {
+    const chip = (type: string | undefined, label: string, n: number) => (
+      <a key={label} className="mb-chip" aria-current={filters.type === type ? 'true' : undefined}
+        href={filterHref('models', { ...filters, type: type ?? '', q })}>
+        {label} <span className="n">{count(n)}</span>
+      </a>
+    );
     body = (
       <div className="scroll">
-        <div className="content">
-          <Card className="rg-list">
-            <div className="rg-tr rg-model th">
-              <span>Model</span>
-              <span>Types</span>
-              <span>Price</span>
-              <span>Route</span>
-              <span>Upstream</span>
-            </div>
-            {r.models.map((o) => {
-              const m = specOf<ModelSpec>(o);
-              const types = (m.types ?? []).join(', ');
-              const route = routeText(m.route);
-              const { prices, note } = listPrices(m);
-              const st = states?.get(o.name);
-              return (
-                <div key={o.name} className="rg-tr rg-model">
-                  <a className="mono rg-name" href={href('models', o.name)}>{o.name}</a>
-                  <span className="muted">{types}</span>
-                  <span title={note}>{priceText(prices)}</span>
-                  <span className="rg-ell" title={route || undefined}>{route || <span className="faint">No route</span>}</span>
-                  <span><UpstreamState s={st} /></span>
-                  <span className="muted rg-sub">
-                    {[types, route, priceText(prices, false), needsLook(st) ? stateText(st) : ''].filter(Boolean).join(' · ')}
-                  </span>
-                </div>
-              );
-            })}
+        <div className="content rg-stack">
+          <div className="mb-tb">
+            <FilterBar facets={facets} value={filters} free={q} placeholder="Filter models"
+              onChange={(f, free) => navigate(filterHref('models', { ...f, q: free }))} />
+            <nav className="mb-chips" aria-label="Types">
+              {chip(undefined, 'All', r.models.length)}
+              {types.map((t) => chip(t, typeWord(t), r.models.filter((o) => typesOf(specOf<ModelSpec>(o)).includes(t)).length))}
+            </nav>
+          </div>
+          {bulk.banner}
+          {bulk.bar}
+          <Card>
+            <DataTable label="Models" rows={rows} columns={columns} rowKey={(o) => o.name} sort={{ key: 'name', dir: 'asc' }}
+              selected={canEdit ? sel.selected : undefined} onSelect={canEdit ? sel.onSelect : undefined}
+              onRowClick={(o) => navigate(href('models', o.name))}
+              empty={<EmptyState title="No models match." action={<a className="link" href={href('models')}>Clear the filter</a>} />} />
           </Card>
         </div>
       </div>
@@ -69,6 +125,7 @@ export function ModelList({ r }: { r: Registry }) {
     <>
       <SectionHeader tab="models" />
       {body}
+      {bulk.drawer}
     </>
   );
 }
