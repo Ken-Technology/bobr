@@ -3,7 +3,8 @@
 
 // Every operation, in one card per group, with a filter kept in the hash query. Each card is a table; a person
 // who may edit operations ticks rows in any of them, one selection for the page: a card's header box ticks its
-// group, and a new filter starts from nothing. The bar above the cards holds the actions (OpsBulk.tsx).
+// group, Shift+click ticks a run of rows across the cards, and a new filter starts from nothing. The bar above the
+// cards holds the actions (OpsBulk.tsx).
 // A group is added, edited and deleted in GroupEditor, and New operation opens OperationEditor. A group is renamed
 // from its card with Rename (RenameDrawer).
 import { useState } from 'react';
@@ -110,6 +111,7 @@ export function OperationList({ r, query }: { r: Registry; query: URLSearchParam
   const cards = groups
     .map((g) => ({ name: g, object: byName(r.groups, g), ops: shown.filter((v) => v.spec.group === g) }))
     .filter((c) => c.ops.length > 0 || !filtering);
+  const order = cards.flatMap((c) => c.ops.map(nameOf)); // every card's rows, as drawn, for Shift+click
   // One selection for every card, scoped by the filter: a new filter starts from nothing, and a row the filter
   // hides or a reload drops leaves it.
   const sel = useSelection(JSON.stringify([filters, q]), shown.map(nameOf));
@@ -169,7 +171,8 @@ export function OperationList({ r, query }: { r: Registry; query: URLSearchParam
                   </CardHeader>
                   {c.ops.length ? (
                     <DataTable rows={c.ops} columns={COLUMNS} rowKey={nameOf} label={`Operations in ${c.name}`}
-                      selected={canEdit ? sel.selected : undefined} onSelect={canEdit ? sel.onSelect : undefined} />
+                      selected={canEdit ? sel.selected : undefined} onSelect={canEdit ? sel.onSelect : undefined}
+                      range={canEdit ? { keys: order, anchor: sel.anchor } : undefined} />
                   ) : (
                     <p className="rg-note">No operations in this group yet.</p>
                   )}
