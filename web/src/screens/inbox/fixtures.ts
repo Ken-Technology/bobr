@@ -344,13 +344,13 @@ export function mismatches(): unknown[] {
     {
       kind: 'operation', name: 'support.classify', variant: '', level: 'low', level_from: 'project defaults', model: 'small-1',
       family: '', model_from: 'group support', own_level: false, own_model: false, levels: [], nearest: '',
-      sent: [{ vendor: 'fake-b', vendor_model: 'small-1-b', tier: 1, level: '' }, { vendor: 'fake-a', vendor_model: 'fake-a/small-1', tier: 2, level: '' }],
+      sent: [{ vendor: 'fake-b', vendor_model: 'small-1-b', tier: 0, level: '' }, { vendor: 'fake-a', vendor_model: 'fake-a/small-1', tier: 1, level: '' }],
       message: 'operation support.classify asks for thinking low, but model small-1 has no thinking control: it is sent none',
     },
     {
       kind: 'operation', name: 'agents.plan', variant: '', level: 'max', level_from: 'operation agents.plan', model: 'large-1',
       family: '', model_from: 'operation agents.plan', own_level: true, own_model: true, levels: ['low', 'medium', 'high'], nearest: 'high',
-      sent: [{ vendor: 'fake-c', vendor_model: 'c-large-1', tier: 1, level: 'high' }],
+      sent: [{ vendor: 'fake-c', vendor_model: 'c-large-1', tier: 0, level: 'high' }],
       message: 'operation agents.plan asks for thinking max, but model large-1 has only low, medium and high: it is sent high',
     },
   ];

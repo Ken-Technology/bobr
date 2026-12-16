@@ -557,19 +557,19 @@ const LEVELS = {
   models: [
     {
       name: 'large-1', model: 'large-1', levels: ['low', 'medium', 'high', 'max'], vendors: [
-        { vendor: 'fake-a', vendor_model: 'a-large', tier: 1, lane: 'sync', sends: send({ low: 'Low', medium: 'Medium', high: 'High', max: 'Xhigh' }) },
-        { vendor: 'fake-b', vendor_model: 'b-large', tier: 1, lane: 'sync', sends: send({ low: 'Low', medium: 'Medium', high: 'High', max: 'Max' }) },
+        { vendor: 'fake-a', vendor_model: 'a-large', tier: 0, lane: 'sync', sends: send({ low: 'Low', medium: 'Medium', high: 'High', max: 'Xhigh' }) },
+        { vendor: 'fake-b', vendor_model: 'b-large', tier: 0, lane: 'sync', sends: send({ low: 'Low', medium: 'Medium', high: 'High', max: 'Max' }) },
       ],
     },
     {
       name: 'small-1', model: 'small-1', levels: ['low', 'high'], vendors: [
-        { vendor: 'fake-c', vendor_model: 'c-small', tier: 1, lane: 'sync', sends: send({ low: 'Low', high: 'High' }) },
+        { vendor: 'fake-c', vendor_model: 'c-small', tier: 0, lane: 'sync', sends: send({ low: 'Low', high: 'High' }) },
       ],
     },
-    { name: 'mid-1', model: 'mid-1', levels: [], vendors: [{ vendor: 'fake-a', vendor_model: 'a-mid', tier: 1, lane: 'sync', sends: send({}) }] },
+    { name: 'mid-1', model: 'mid-1', levels: [], vendors: [{ vendor: 'fake-a', vendor_model: 'a-mid', tier: 0, lane: 'sync', sends: send({}) }] },
     {
       name: 'off-1', model: 'off-1', levels: ['none'], vendors: [{
-        vendor: 'fake-a', vendor_model: 'a-off', tier: 1, lane: 'sync',
+        vendor: 'fake-a', vendor_model: 'a-off', tier: 0, lane: 'sync',
         sends: LADDER.map((level) => (level === 'none'
           ? { level, sent: 'none', word: 'None', wire: '' } : { level, sent: '', word: '', wire: '' })),
       }],

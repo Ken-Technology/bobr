@@ -16,7 +16,7 @@ const NOTHING = six({ none: ['', ''], minimal: ['', ''], low: ['', ''], medium: 
 
 const model = (vendors: { vendor: string; sends: ReturnType<typeof six> }[], levels: string[]): ModelThinking => ({
   name: 'large-1', model: 'large-1', levels,
-  vendors: vendors.map((v, i) => ({ vendor: v.vendor, vendor_model: `${v.vendor}/large-1`, tier: i + 1, lane: 'sync', sends: v.sends })),
+  vendors: vendors.map((v, i) => ({ vendor: v.vendor, vendor_model: `${v.vendor}/large-1`, tier: i, lane: 'sync', sends: v.sends })),
 } as ModelThinking);
 
 describe('nearestLevel', () => {

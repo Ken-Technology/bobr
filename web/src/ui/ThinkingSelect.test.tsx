@@ -58,14 +58,14 @@ describe('ThinkingSelect', () => {
 const LEVELS = {
   models: [
     { name: 'large-1', model: 'large-1', levels: ['low', 'medium', 'high', 'max'], vendors: [
-      { vendor: 'fake-a', vendor_model: 'fake-a/large-1', tier: 1, lane: 'sync', sends: [
+      { vendor: 'fake-a', vendor_model: 'fake-a/large-1', tier: 0, lane: 'sync', sends: [
         { level: 'none', sent: 'low', word: 'Low', wire: '' }, { level: 'minimal', sent: 'low', word: 'Low', wire: '' },
         { level: 'low', sent: 'low', word: 'Low', wire: '' }, { level: 'medium', sent: 'medium', word: 'Medium', wire: '' },
         { level: 'high', sent: 'high', word: 'High', wire: '' }, { level: 'max', sent: 'max', word: 'Xhigh', wire: '' },
       ] },
     ] },
     { name: 'small-1', model: 'small-1', levels: ['low', 'high'], vendors: [
-      { vendor: 'fake-a', vendor_model: 'fake-a/small-1', tier: 1, lane: 'sync', sends: [
+      { vendor: 'fake-a', vendor_model: 'fake-a/small-1', tier: 0, lane: 'sync', sends: [
         { level: 'none', sent: 'low', word: 'Low', wire: '' }, { level: 'minimal', sent: 'low', word: 'Low', wire: '' },
         { level: 'low', sent: 'low', word: 'Low', wire: '' }, { level: 'medium', sent: 'high', word: 'High', wire: '' },
         { level: 'high', sent: 'high', word: 'High', wire: '' }, { level: 'max', sent: 'high', word: 'High', wire: '' },

@@ -661,3 +661,68 @@ func TestPlanReplaceFollowerOfTheProjectDefault(t *testing.T) {
 		t.Fatalf("own order: err %v, want %q", err, want)
 	}
 }
+
+// TestPlanReplaceLevelsOfTheRoute: To's levels are those its route entries take (thinking.LevelsOf), as the store's
+// refusal, the levels route and the model page count them, not its own capabilities alone.
+func TestPlanReplaceLevelsOfTheRoute(t *testing.T) {
+	reply := "operation/support.reply#/settings/model"
+	objs := fixture()
+	// large-2 declares no level itself; its one entry's own capabilities have minimal and high.
+	objs[core.KindModel]["large-2"] = json.RawMessage(`{"types":["chat"],"price":{"input":3,"output":15},` +
+		`"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"large-2","capabilities":{"thinking_levels":["minimal","high"]}}]}]}`)
+	p := plan(t, objs, modelops.ReplaceRequest{From: []string{"small-1"}, To: "large-2", Refs: []string{reply}})
+	if got := p.Compare.To.ThinkingLevels; !slices.Equal(got, []core.ThinkingLevel{"minimal", "high"}) {
+		t.Fatalf("to levels %v", got)
+	}
+	for _, r := range p.Refs {
+		if r.ID == reply && (r.NewThinking != "minimal" || r.ThinkingNote != "") {
+			t.Fatalf("support.reply keeps minimal, which large-2's entry takes: %+v", r)
+		}
+	}
+	if _, err := modelops.PlanReplace(objs, snapOf(t, objs), modelops.ReplaceRequest{From: []string{"small-1"}, To: "large-2",
+		Thinking: map[string]core.ThinkingLevel{reply: "high"}}); err != nil {
+		t.Fatalf("high is a level of large-2's entry: %v", err)
+	}
+
+	// The reverse: large-3 declares max, but its only entry's own capabilities lack it, so max is no level of it.
+	objs[core.KindModel]["large-3"] = json.RawMessage(`{"types":["chat"],"capabilities":{"thinking_levels":["low","max"]},` +
+		`"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"large-3","capabilities":{"thinking_levels":["low"]}}]}]}`)
+	_, err := modelops.PlanReplace(objs, snapOf(t, objs), modelops.ReplaceRequest{From: []string{"small-1"}, To: "large-3",
+		Thinking: map[string]core.ThinkingLevel{reply: "max"}})
+	if want := "thinking for " + reply + ": large-3 has no level max; it has low"; err == nil || err.Error() != want {
+		t.Fatalf("err %v, want %q", err, want)
+	}
+}
+
+// TestPlanReplaceRoundsToTheRouteLevels: a level To declares but no route entry takes is no level of To, so a block
+// that runs it rounds to the nearest level an entry takes, and the write pins that level, instead of keeping a level
+// the store then refuses.
+func TestPlanReplaceRoundsToTheRouteLevels(t *testing.T) {
+	variant := "operation/agents.plan#/variants/1/settings/model"
+	objs := fixture()
+	// large-3 declares low and high, but its only entry's own capabilities have low alone.
+	objs[core.KindModel]["large-3"] = json.RawMessage(`{"types":["chat"],"capabilities":{"thinking_levels":["low","high"]},` +
+		`"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"large-3","capabilities":{"thinking_levels":["low"]}}]}]}`)
+	p := plan(t, objs, modelops.ReplaceRequest{From: []string{"small-1"}, To: "large-3", Refs: []string{variant}})
+	if err := p.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if got := p.Compare.To.ThinkingLevels; !slices.Equal(got, []core.ThinkingLevel{"low"}) {
+		t.Fatalf("to levels %v, want [low]", got)
+	}
+	found := false
+	for _, r := range p.Refs {
+		if r.ID == variant {
+			found = true
+			if r.Thinking != "high" || r.NewThinking != "low" || r.ThinkingNote != "high is not a level of large-3: it will use low" {
+				t.Fatalf("variant b runs high, which no entry of large-3 takes: %+v", r)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("no ref %s in %+v", variant, p.Refs)
+	}
+	specs, _ := written(p.Puts(core.PutObject{}))
+	sameJSON(t, "agents.plan", specs["operation/agents.plan"], `{"group":"billing","type":"chat","budget_model":"small-1","settings":{"model":"large-1"},`+
+		`"variants":[{"name":"a","weight":50},{"name":"b","weight":50,"settings":{"model":"large-3","thinking":"low"}}]}`)
+}

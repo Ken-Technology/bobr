@@ -93,7 +93,7 @@ describe('findReferences for the other kinds', () => {
     expect(findReferences(MORE, 'vendor', 'fake-a').map(line)).toEqual([
       'budget/cap#/match/vendor/0 budget_match match vendors',
       'group/support#/settings/vendors/0 vendor_order vendor order',
-      'model/large-1#/route/1/vendors/1/vendor route route tier 2',
+      'model/large-1#/route/1/vendors/1/vendor route route tier 1',
       'operation/support.reply#/settings/vendors/1 vendor_order vendor order',
     ]);
   });
@@ -169,12 +169,12 @@ describe('findReferences as the server answers', () => {
     ]],
     ['vendor', 'fake-a', [
       'budget/vendor-cap#/match/vendor/0 budget_match match vendors',
-      'model/small-1#/route/0/vendors/0/vendor route route tier 1',
+      'model/small-1#/route/0/vendors/0/vendor route route tier 0',
       'operation/support.reply#/variants/0/settings/vendors/0 vendor_order variant b vendor order',
     ]],
     ['vendor', 'fake-b', [
       'budget/vendor-cap#/exclude/vendor/0 budget_exclude exclude vendors',
-      'model/small-1#/route/1/vendors/0/vendor route route tier 2',
+      'model/small-1#/route/1/vendors/0/vendor route route tier 1',
       'settings/project#/defaults/vendors/0 vendor_order default vendor order',
     ]],
     ['prompt', 'support/reply', [
