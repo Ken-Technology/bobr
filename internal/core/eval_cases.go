@@ -56,6 +56,7 @@ type RunCaseRow struct {
 
 // RunCasePage is one page of a run's cases, by case id.
 type RunCasePage struct {
+	Measure    string        `json:"measure"` // the score pass and fail read: MeasureScore, or MeasureCodeScore while a judge does not count
 	Counts     RunCaseCounts `json:"counts"`
 	Cases      []RunCaseRow  `json:"cases"`
 	NextCursor string        `json:"next_cursor,omitempty"`
@@ -64,6 +65,7 @@ type RunCasePage struct {
 // RunCaseQuery picks a page of a run's cases for RunCaseStates.
 type RunCaseQuery struct {
 	ItemPass float64 // a side passes a case when the mean of its scored repeats is at least this
+	Measure  string  // the score read: MeasureCodeScore reads the code score, anything else the full score
 	Baseline string  // the side Changed compares the others with; "" compares none
 	Show     string  // RunCasesAll or "", RunCasesChanged, RunCasesFailed or RunCasesErrors
 	Holdout  bool    // the caller sees held-out cases; false leaves them out and counts them in Hidden
