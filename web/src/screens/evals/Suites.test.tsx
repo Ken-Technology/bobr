@@ -219,12 +219,12 @@ describe('suites tab', () => {
     await waitFor(() => expect(runReads()).toHaveLength(205));
   });
 
-  it('draws Start a run and Edit in a row, and no New suite until its form can add checks', async () => {
+  it('draws Start a run and Edit in a row, and New suite in the header', async () => {
     at('#/suites');
     const quality = await findSuite('support-quality');
     expect(within(quality).getAllByRole('button').map((b) => b.textContent)).toEqual(['Start a run', 'Edit']);
     const header = screen.getByRole('navigation', { name: 'Evals' }).closest('header') ?? document.body;
-    expect(within(header as HTMLElement).queryByRole('button', { name: /suite/i })).toBeNull();
+    expect(within(header as HTMLElement).getByRole('button', { name: 'New suite' })).toBeTruthy();
   });
 
   it('shows the empty state', async () => {

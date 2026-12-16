@@ -21,6 +21,7 @@ export type ChangeSetWrite = S['ChangeSetWrite'];
 export type ChangeSetWriteItem = S['ChangeSetWriteItem'];
 export type ChangeSetResult = S['ChangeSetResult'];
 export type ChangeSetDetail = S['ChangeSetDetail'];
+export type ChangeSetList = S['ChangeSetList'];
 export type CallRow = S['CallRow'];
 export type CallList = S['CallList'];
 export type CallDetail = S['CallDetail'];

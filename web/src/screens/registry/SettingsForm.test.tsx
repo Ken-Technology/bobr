@@ -129,7 +129,7 @@ describe('SettingsForm', () => {
     const fields = () => [...document.querySelectorAll<HTMLElement>('[data-field]')].map((el) => el.dataset.field);
     expect(fields()).toEqual([
       'settings.model', 'settings.vendors', 'settings.thinking', 'settings.max_tokens', 'settings.temperature', 'settings.prompt',
-      'settings.capture', 'settings.eval_gate',
+      'settings.cache', 'settings.capture', 'settings.eval_gate',
       'settings.privacy.zdr', 'settings.privacy.no_training', 'settings.privacy.regions', 'settings.picks', 'settings.tenant_keys', 'settings.flex',
     ]);
     cleanup();
@@ -247,12 +247,13 @@ describe('SettingsForm', () => {
     }
   });
 
-  it('keeps a stored cache when the last field it draws is cleared, and draws no cache block', async () => {
+  it('keeps a stored cache when the last other field is cleared, and draws the cache block set here', async () => {
     const user = userEvent.setup();
     const seen: (Settings | undefined)[] = [];
     const cache: Settings['cache'] = { ttl_seconds: 60, buckets: 3 };
     render(<Harness start={{ cache, thinking: 'high' }} seen={seen} level="group" inherited={{}} admin />);
-    expect(screen.queryByRole('heading', { name: 'Cache' })).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Cache' })).toBeTruthy();
+    expect((screen.getByRole('combobox', { name: 'Cache settings' }) as HTMLSelectElement).value).toBe('set');
     await user.click(screen.getByRole('button', { name: 'Clear Thinking' }));
     expect(seen.at(-1)).toEqual({ cache: { ttl_seconds: 60, buckets: 3 } });
   });

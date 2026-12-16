@@ -1568,6 +1568,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/thinking/levels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Each chat model's thinking levels, and what each vendor is sent for each level
+         * @description For each chat model and family of the project: the levels its model
+         *     has and, for each entry of its route and each of the six levels
+         *     asked, the level the entry is sent after rounding, the vendor's own
+         *     word for it (OpenAI's `max` is `Xhigh`) and the request fields that
+         *     carry it. What is sent is worked out with no max tokens of a call's
+         *     own: an entry's own `max_tokens` steps down a level whose thinking
+         *     budget is at or above it, as it does for every call there, and a
+         *     call with a small max tokens of its own may still step down.
+         */
+        get: operations["listThinkingLevels"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/presets": {
         parameters: {
             query?: never;
@@ -7993,6 +8020,55 @@ export interface components {
             /** @description Whether the adapter reads a vendor's `dialect`. */
             dialects: boolean;
         };
+        /** @description The answer of `GET /admin/v1/thinking/levels`. */
+        ThinkingLevels: {
+            /** @description Every chat model and family of the project, sorted by name. */
+            models: components["schemas"]["ModelThinking"][];
+        };
+        /** @description One chat model or family, with the levels its model has and what each route entry is sent. */
+        ModelThinking: {
+            /** @description The model's name, or a family's. */
+            name: string;
+            /** @description The model it runs; a family's current model. */
+            model: string;
+            /** @description The levels the model has, lowest first; empty when it has no thinking control. */
+            levels: components["schemas"]["ThinkingLevel"][];
+            /** @description Each entry of the model's route, in route order. */
+            vendors: components["schemas"]["VendorThinking"][];
+        };
+        /** @description One entry of a model's route, with what it is sent for each of the six levels. */
+        VendorThinking: {
+            /** @description The entry's vendor. */
+            vendor: string;
+            /** @description The model's name at the vendor. */
+            vendor_model: string;
+            /** @description The entry's tier, 1 for the route's first. */
+            tier: number;
+            /** @description The entry's lane, such as `sync`. */
+            lane: string;
+            /** @description What the entry is sent for each of the six levels, in ladder order. */
+            sends: components["schemas"]["LevelSend"][];
+        };
+        /** @description What one route entry is sent for one level asked. */
+        LevelSend: {
+            level: components["schemas"]["ThinkingLevel"];
+            /**
+             * @description The level sent after rounding to the levels the entry takes; empty
+             *     when no thinking control is sent.
+             */
+            sent: string;
+            /**
+             * @description The vendor's word for what is sent, like `Xhigh`, `Off` or `1024
+             *     tokens`; empty when nothing is sent.
+             */
+            word: string;
+            /**
+             * @description The request fields that carry it, as `path: value` pairs joined by
+             *     `, `, like `reasoning_effort: xhigh`; empty when none, or when the
+             *     vendor's mapping decides them.
+             */
+            wire: string;
+        };
         /**
          * @description Where a vendor's API is and how bobr talks to it, shipped in the
          *     binary. `bobr vendor add <name> --preset <preset>` starts a vendor from
@@ -11559,7 +11635,7 @@ export interface components {
         VendorCatalog: {
             /** @description The catalog provider whose offers this vendor serves, such as `demo-a`. */
             provider?: string;
-            /** @description The lister. Absent means the one named like the adapter; `off` means none. */
+            /** @description The lister. Absent means the one named like the adapter, and none when no lister has that name; `off` means none. Any other value names a lister (`openai` and `anthropic` ship), and a write that names one that does not exist is refused. */
             list?: string;
             /**
              * @description Absent or `catalog` lets prices come from the catalog; `manual` never writes them.
@@ -20329,6 +20405,32 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AdapterInfo"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listThinkingLevels: {
+        parameters: {
+            query?: {
+                /** @description A model's or a family's name; answer that one alone. */
+                model?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every chat model and family, or the one asked for. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ThinkingLevels"];
                 };
             };
             401: components["responses"]["Unauthorized"];
