@@ -231,7 +231,7 @@ const draftPhase3 = {
   verdict: { status: 'guardrail', decided: true, arms: { concise: 'better' } },
   result: {
     status: 'guardrail', control: 'default', arm: 'concise', metric: 'error_rate', change: 0.25, low: 0.13, high: 0.37,
-    sentence: 'Guardrail broken: concise made error_rate worse than control default by more than its guardrail allows: +0.25, limit +0.02.',
+    sentence: 'Guardrail broken: concise made error_rate worse than control default by more than its guardrail allows: +25.0%, limit +2.0%.',
   },
   events: draftDetail.events,
   alerts: [{ type: 'ab.guardrail', at: STOPPED, channels: [{ channel: 'ops-hook', sent: true }] }],

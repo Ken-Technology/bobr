@@ -4,6 +4,7 @@
 package report
 
 import (
+	"math"
 	"strings"
 	"testing"
 
@@ -90,7 +91,7 @@ func TestResultSentences(t *testing.T) {
 		{"no metric", redecide(&core.Report{Control: "ctl", SplitCheck: core.SplitCheck{Status: core.SplitOK}}), "Undecided: the report has no metric yet."},
 		{"mismatch", redecide(mismatch), "Untrustworthy: the arms did not get the shares of units their weights ask for, so no number on this report counts until the callers are checked."},
 		{"leak", redecide(leak), "Untrustworthy: 3 units reached an arm of weight 0, so no number on this report counts until the callers are checked."},
-		{"guardrail", redecide(guard), "Guardrail broken: b made error_rate worse than control ctl by more than its guardrail allows: +0.25, limit +0.02."},
+		{"guardrail", redecide(guard), "Guardrail broken: b made error_rate worse than control ctl by more than its guardrail allows: +25.0%, limit +2.0%."},
 		{"relative guardrail", redecide(relGuard), "Guardrail broken: b made reply_rate worse than control ctl by more than its guardrail allows: -30.0%, limit -25.0%."},
 		{"no control", redecide(noControl), "No result: control ctl has no units in this phase."},
 	} {
@@ -160,7 +161,7 @@ func TestResultArm(t *testing.T) {
 		{"equivalent second, no winner", "c", resultReport(worse, equivalent),
 			"No arm beats control ctl: c is equivalent on reply_rate but not shown to be cheaper per call. Other arms: b worse."},
 		{"first broken guardrail", "c", redecide(guard),
-			"Guardrail broken: c made latency_ms worse than control ctl by more than its guardrail allows: +40, limit +25."},
+			"Guardrail broken: c made latency_ms worse than control ctl by more than its guardrail allows: +40 ms, limit +25 ms."},
 	} {
 		res := Result(c.r)
 		if res.Sentence != c.want || res.Arm != c.arm {
@@ -229,6 +230,24 @@ func TestIntervalName(t *testing.T) {
 	for v, want := range map[float64]string{0.041: "+4.1%", -0.0001: "+0.0%", -0.03: "-3.0%", 0: "+0.0%"} {
 		if got := pct(v); got != want {
 			t.Errorf("pct(%v) = %q, want %q", v, got, want)
+		}
+	}
+}
+
+// TestResultInUnits: an absolute change reads in its metric's unit, as the report's tables do.
+func TestResultInUnits(t *testing.T) {
+	for _, c := range []struct {
+		metric string
+		v      float64
+		want   string
+	}{
+		{"cost_per_call", 0.0123, "+$0.0123"}, {"cost_per_call", -0.00041, "-$0.00041"}, {"cost_per_call", 0, "$0"},
+		{"latency_ms", -60.4, "-60 ms"}, {"ttft_p95", 2240, "+2.2 s"}, {"latency_ms", 0.2, "0 ms"}, {"latency_p95", 12400, "+12 s"},
+		{"error_rate", 0.25, "+25.0%"}, {"outcome:resolved", -0.031, "-3.1%"},
+		{"output_tokens", 1234.4, "+1,234"}, {"reply_rate", 0.25, "+0.25"}, {"latency_ms", math.NaN(), "-"},
+	} {
+		if got := inUnit(c.metric)(c.v); got != c.want {
+			t.Errorf("%s %v: %q, want %q", c.metric, c.v, got, c.want)
 		}
 	}
 }

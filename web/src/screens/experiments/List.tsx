@@ -34,7 +34,7 @@ const SPLIT: Record<string, { tone: Tone; word: string; title: string }> = {
   leak: { tone: 'red', word: 'split leak', title: 'Some units reached more than one arm' },
 };
 const VERDICT_TONE: Record<string, Tone> = {
-  better: 'green', worse: 'red', equivalent: 'violet', undecided: 'neutral', untrustworthy: 'red', guardrail: 'amber',
+  better: 'green', worse: 'red', equivalent: 'violet', undecided: 'neutral', untrustworthy: 'red', guardrail: 'red',
 };
 const VERDICT_TITLE: Record<string, string> = {
   untrustworthy: 'The split check failed, so no result is trusted',

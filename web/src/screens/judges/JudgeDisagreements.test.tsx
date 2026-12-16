@@ -25,7 +25,7 @@ describe('where a judge disagreed with people', () => {
   it('lists each disagreement with both choices, the reason and a link to the case', async () => {
     const { calls } = renderWithApp({ routes: fixtures, hash: '#/judges/tone' });
     const card = await section();
-    expect(card.textContent).toContain('Compared on 22 labelled answers, it agreed on 16.');
+    expect(card.textContent).toContain('Compared on 22 labelled answers, dev and held out, it agreed on 16.');
     within(card).getByRole('table', { name: 'Where it disagreed with people' });
     const all = rows(card);
     expect(all).toHaveLength(6);
@@ -85,7 +85,7 @@ describe('where a judge disagreed with people', () => {
   it('says when it agreed with people on every labelled answer, with no table', async () => {
     renderWithApp({ routes: [route('helpful', { body: { ...disagreements.helpful, agreed: 34, examples: [] } }), ...fixtures], hash: '#/judges/helpful' });
     const card = await section();
-    expect(card.textContent).toContain('It agreed with people on every labelled answer.');
+    expect(card.textContent).toContain('It agreed with people on every labelled answer, dev and held out.');
     expect(card.textContent).not.toContain('Compared on');
     expect(within(card).queryByRole('table')).toBeNull();
   });
@@ -122,7 +122,7 @@ describe('where a judge disagreed with people', () => {
     await screen.findByRole('heading', { name: 'The numbers' });
     expect(screen.queryByRole('heading', { name: 'Where it disagreed with people' })).toBeNull();
     answer({ body: disagreements.tone });
-    expect((await section()).textContent).toContain('Compared on 22 labelled answers, it agreed on 16.');
+    expect((await section()).textContent).toContain('Compared on 22 labelled answers, dev and held out, it agreed on 16.');
   });
 
   it('keeps the rest of the page when its read fails', async () => {
@@ -153,7 +153,7 @@ describe('where a judge disagreed with people', () => {
     expect(await within(card).findByText('the store is down')).toBeTruthy();
     fail = false;
     await user.click(within(card).getByRole('button', { name: 'Try again' }));
-    expect(await screen.findByText('Compared on 22 labelled answers, it agreed on 16.')).toBeTruthy();
+    expect(await screen.findByText('Compared on 22 labelled answers, dev and held out, it agreed on 16.')).toBeTruthy();
     expect(screen.queryByText('the store is down')).toBeNull();
   });
 });
@@ -162,13 +162,13 @@ describe('the words around the table', () => {
   const base = disagreements.tone;
 
   it('writes the compared line and the older version note', () => {
-    expect(disagreementLines(base, 1)).toEqual(['Compared on 22 labelled answers, it agreed on 16.']);
-    expect(disagreementLines({ ...base, compared: 1, agreed: 0 }, 1)).toEqual(['Compared on 1 labelled answer, it agreed on 0.']);
-    expect(disagreementLines({ ...base, compared: 5, agreed: 5 }, 1)).toEqual(['It agreed with people on every labelled answer.']);
-    expect(disagreementLines({ ...base, compared: 0, agreed: 0 }, 1)).toEqual(['Compared on 0 labelled answers, it agreed on 0.']);
-    expect(disagreementLines({ ...base, compared: 1234, agreed: 1200 }, 1)).toEqual(['Compared on 1,234 labelled answers, it agreed on 1,200.']);
+    expect(disagreementLines(base, 1)).toEqual(['Compared on 22 labelled answers, dev and held out, it agreed on 16.']);
+    expect(disagreementLines({ ...base, compared: 1, agreed: 0 }, 1)).toEqual(['Compared on 1 labelled answer, dev and held out, it agreed on 0.']);
+    expect(disagreementLines({ ...base, compared: 5, agreed: 5 }, 1)).toEqual(['It agreed with people on every labelled answer, dev and held out.']);
+    expect(disagreementLines({ ...base, compared: 0, agreed: 0 }, 1)).toEqual(['Compared on 0 labelled answers, dev and held out, it agreed on 0.']);
+    expect(disagreementLines({ ...base, compared: 1234, agreed: 1200 }, 1)).toEqual(['Compared on 1,234 labelled answers, dev and held out, it agreed on 1,200.']);
     expect(disagreementLines(base, 2)).toEqual([
-      'Compared on 22 labelled answers, it agreed on 16.',
+      'Compared on 22 labelled answers, dev and held out, it agreed on 16.',
       'These are from version 1, its newest calibration: version 2 has not been calibrated yet.',
     ]);
   });
