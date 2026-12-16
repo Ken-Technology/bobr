@@ -3,8 +3,11 @@
 
 // The judges screen's routes for `pnpm demo` and the tests: each page part's routes first, so a part's
 // route answers before an older, wider one, then the list, one judge, a calibration and a rubric. The
-// data lives in fixtures.data.ts.
+// data lives in fixtures.data.ts; the list's bulk writes (fixtures.bulk.ts) write into it and into the
+// evals screen's suites.
 import type { FixtureRoute } from '../../fixtures/transport';
+import { suiteObjects } from '../evals/fixtures';
+import { judgeBulkFixtures } from './fixtures.bulk';
 import { calibrateFixtures } from './fixtures.calibrate';
 import { calibrations, judgeObjects, nameOf, notFound, rubricNames, rubricObjects } from './fixtures.data';
 import { disagreementFixtures } from './fixtures.disagreements';
@@ -16,6 +19,7 @@ export { calibrations, judgeObjects, rubricObjects } from './fixtures.data';
 export { overviews } from './fixtures.overview';
 
 export const fixtures: FixtureRoute[] = [
+  ...judgeBulkFixtures(judgeObjects, calibrations, suiteObjects),
   ...overviewFixtures,
   ...disagreementFixtures,
   ...verdictFixtures,
