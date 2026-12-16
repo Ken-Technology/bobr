@@ -5,7 +5,8 @@
 // then what it judges, where it disagreed with people and its recent verdicts; under "The numbers" it
 // shows the status of each version and, for its newest calibration, kappa per criterion against the bar,
 // the confusion matrix, the bias checks, the people's own agreement and the drift. The list edits many judges
-// at once (JudgesBulk.tsx); one judge's write is Calibrate on its page (Calibrate.tsx).
+// at once (JudgesBulk.tsx) and creates one with New judge; a judge's page edits it with Edit judge
+// (JudgeEditor.tsx) and calibrates it with Calibrate (Calibrate.tsx).
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import { count, dateShort, percent } from '../../lib/format';
@@ -19,6 +20,7 @@ import { type Column, DataTable } from '../../ui/DataTable';
 import { Card, CardHeader, EmptyState, ErrorState, PageHeader, Pill, Status } from '../../ui/kit';
 import { WhereUsed } from '../../ui/WhereUsed';
 import { JudgeDisagreements } from './JudgeDisagreements';
+import { EditJudgeButton, NewJudgeButton } from './JudgeEditor';
 import { judgeActions } from './JudgesBulk';
 import { JudgeTrustCard } from './JudgeTrust';
 import { JudgeRecentVerdicts } from './JudgeVerdicts';
@@ -165,8 +167,9 @@ export function JudgeList() {
   const banner = changer ? bulk.banner : null;
   const empty = (
     <EmptyState title="No judges yet">
-      Write a judge in a file and run <code className="mono">bobr apply &lt;file&gt;</code>. Its shape:{' '}
-      <code className="mono jg-shape">{'kind: judge, spec: {rubric, kind: classify, model}'}</code>
+      {changer
+        ? 'A judge grades answers with a rubric. Create one with New judge.'
+        : 'A judge grades answers with a rubric. Someone with the change role creates one here.'}
     </EmptyState>
   );
   let body;
@@ -195,7 +198,7 @@ export function JudgeList() {
   }
   return (
     <>
-      <SectionHeader tab="judges" />
+      <SectionHeader tab="judges" actions={<NewJudgeButton />} />
       {body}
     </>
   );
@@ -516,8 +519,10 @@ function NotCalibrated({ overview }: { overview: JudgeOverview }) {
       <CardHeader title="Calibration" />
       {what.runner ? (
         <EmptyState title="Not run">
-          This version runs no runner judge: a run or calibration that uses it is refused. Name a <code className="mono">model</code> or
-          a <code className="mono">panel</code> to calibrate it.
+          This version runs no runner judge: a run or calibration that uses it is refused.{' '}
+          {mayCalibrate ? 'Pick a model or a panel with Edit judge to calibrate it.' : (
+            <>Name a <code className="mono">model</code> or a <code className="mono">panel</code> to calibrate it.</>
+          )}
         </EmptyState>
       ) : what.kind === 'pairwise' ? (
         <EmptyState title="No numbers">A judge that compares two answers is not calibrated yet, so it has no numbers to show.</EmptyState>
@@ -588,6 +593,7 @@ export function JudgePage({ name }: { name: string }) {
         actions={o && !error && (
           <span className="jg-hs">
             <span className="mono muted">v{o.version}</span>
+            <EditJudgeButton name={name} onSaved={reload} />
           </span>
         )}
       />

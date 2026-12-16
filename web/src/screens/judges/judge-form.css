@@ -1,0 +1,29 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* The judge form in its drawer. Every rule of the form sits under .jf-form, so nothing reaches the rest of the screen;
+   the two after it style the drawer's host and its loading line. */
+.jf-form .jf-l{font-size:13px;font-weight:500;color:var(--text-2)}
+.jf-form .jf-seg{align-self:flex-start;max-width:100%}
+
+/* thinking, temperature and the longest reply side by side; one under the other on a phone */
+.jf-form .jf-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+
+/* a runner judge's line and its button */
+.jf-form .jf-runner{display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:10px 12px;border-radius:8px;
+  box-shadow:inset 0 0 0 1px var(--line);background:var(--well)}
+.jf-form .jf-runner p{margin:0;font-size:13px;color:var(--text-2);line-height:1.45}
+
+/* the custom template and its Insert buttons */
+.jf-form .jf-tmpl{display:flex;flex-direction:column;gap:8px;min-width:0}
+.jf-form .jf-ins{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.jf-form .jf-ins-l{font-size:12.5px;color:var(--muted);margin-right:2px}
+
+/* the drawer opened from the page header (Panel has no portal): the page's alignment and text size again */
+.jf-host{display:contents;text-align:left;font-size:14px}
+.oe .jf-quiet{margin:0;color:var(--muted);font-size:13px}
+
+@media (max-width:767px){
+  .jf-form .jf-row{grid-template-columns:minmax(0,1fr)}
+  .jf-form .jf-seg{flex-wrap:wrap;height:auto;border-radius:12px}
+}
