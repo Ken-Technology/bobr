@@ -1,0 +1,8 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* The undo of a change set (ui/UndoSet.tsx). Its review, note, refusals, footnote and buttons use bulk.css. */
+.undo-wait,.undo-lead{margin:0;font-size:13px;color:var(--text-2)}
+.undo-wait{color:var(--muted)}
+.undo-force{margin:0;padding:8px 12px;border-radius:6px;background:var(--amber-bg);color:var(--amber);font-size:13px}
+.bulk-err p + p{margin-top:6px}

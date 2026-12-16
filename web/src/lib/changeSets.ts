@@ -5,7 +5,7 @@
 // drawer builds the writes from the objects it was opened on, each pinned to the version it read, and
 // sends them twice: a dry run for the review, then the real write with the person's note.
 import { api, type ApiCheck } from '../api/client';
-import type { ApiObject, Change, ChangeSet, ChangeSetDetail, ChangeSetResult, ChangeSetWrite, ChangeSetWriteItem } from '../api/types';
+import type { ApiObject, Change, ChangeList, ChangeSet, ChangeSetDetail, ChangeSetResult, ChangeSetWrite, ChangeSetWriteItem } from '../api/types';
 import { count } from './format';
 import { reloadKinds } from './objects';
 
@@ -54,4 +54,40 @@ export function sendWrites(writes: ChangeSetWriteItem[], title?: string): (o: Se
 // howMany is a count and its noun: "1 operation", "1,204 operations", "2 families" with more given.
 export function howMany(n: number, one: string, more = `${one}s`): string {
   return `${count(n)} ${n === 1 ? one : more}`;
+}
+
+// NO_UNDO_KINDS are the kinds the server records but never reverts (ChangeOnlyKinds in
+// internal/core/registry.go): a change set that holds one cannot be undone, so no Undo is offered for it.
+export const NO_UNDO_KINDS: ReadonlySet<string> = new Set([
+  'key', 'secret', 'cache', 'origin', 'capacity', 'hold', 'bills', 'dataset', 'judge_status', 'trace_deletion', 'pick', 'tenant_key',
+]);
+
+// undoable is whether a change set with these changes can be undone in one step.
+export function undoable(changes: readonly { kind: string }[]): boolean {
+  return changes.length > 0 && !changes.some((c) => NO_UNDO_KINDS.has(c.kind));
+}
+
+// revertChangeSet undoes change set id: each object goes back to how it was before the set, as one new
+// set titled "Undo: <title>". force writes that over changes made after the set. A real undo reads again
+// every shared list of a kind it wrote.
+export async function revertChangeSet(id: number, o: SendOptions & { force?: boolean }): Promise<ChangeSetResult> {
+  const res = await api.send<ChangeSetResult>('POST', `/admin/v1/change-sets/${id}/revert`, undefined,
+    { dryRun: o.dryRun, reason: o.reason, query: o.force ? { force: true } : undefined });
+  if (!o.dryRun) reloadKinds(res.changes.map((c) => c.kind));
+  return res;
+}
+
+// changeSetSummary reads a change set's title and size without its changes: the set's newest change,
+// which the change list answers together with its set. A set holds up to 1,000 changes, and a card
+// that marks a change of a set needs only the set's title and size.
+export async function changeSetSummary(id: number): Promise<ChangeSet | undefined> {
+  const l = await api.get<ChangeList>('/admin/v1/changes', { change_set: id, limit: 1 });
+  return l.change_sets?.find((s) => s.id === id);
+}
+
+// historyHref is the link to Settings > History: "#/history", one change set opened ("#/history?set=12"),
+// or the changes bobr made itself ("#/history?actor=upstream").
+export function historyHref(o: { set?: number; actor?: 'upstream' } = {}): string {
+  if (o.set) return `#/history?set=${o.set}`;
+  return o.actor ? `#/history?actor=${o.actor}` : '#/history';
 }
