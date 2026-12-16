@@ -81,6 +81,18 @@ func TestQuotaBlocksCaller(t *testing.T) {
 // TestQuotaPreviewAndSet: a dry run answers the spend so far and writes nothing; the write is one change set; bad
 // requests are refused with their sentence; a second write changes the action in place and keeps a note set by
 // hand; only an admin writes quotas.
+// TestQuotaSetAgainChangesNothing: a quota set with no alert, set again from the drawer (which sends the 0.8 it reads),
+// changes nothing.
+func TestQuotaSetAgainChangesNothing(t *testing.T) {
+	srv, _, _ := budgetSlice(t)
+	newCallKey(t, srv, "ci-bot")
+	putQuotas(t, srv, "", `{"callers":["ci-bot"],"limit_usd":5,"window":"month","at_limit":"block"}`, http.StatusOK)
+	ans, raw := putQuotas(t, srv, "", `{"callers":["ci-bot"],"limit_usd":5,"window":"month","alert_at":0.8,"at_limit":"block"}`, http.StatusOK)
+	if len(ans.Changes) != 0 || ans.ChangeSet != nil {
+		t.Fatalf("set again: %s, want no change", raw)
+	}
+}
+
 func TestQuotaPreviewAndSet(t *testing.T) {
 	srv, _, _ := budgetSlice(t)
 	bot := newCallKey(t, srv, "ci-bot")
