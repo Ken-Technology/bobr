@@ -142,7 +142,8 @@ func TestEvalStartDryRunCommand(t *testing.T) {
 	}
 	// c01 to c03 are all dev: with no split named, the run is on all, and the preview says what that means.
 	for _, want := range []string{"\nnote: dataset gold has no case on the holdout split, so this run is on the all split\n",
-		"\nnote: this run is on the all split, and the result reads the holdout split: the run will read undecided\n"} {
+		"\nnote: this run is on the all split, and the result reads the holdout split: the run will read undecided\n",
+		"\nnote: this run scores 3 cases, fewer than the 20 its gate needs (min_n): the run will read undecided\n"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("eval start --dry-run printed %q, want %q", out, want)
 		}

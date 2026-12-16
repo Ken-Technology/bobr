@@ -14220,8 +14220,9 @@ export interface components {
             items: number;
             /**
              * @description Lines in plain words, absent when there is none: that the dataset has no case on the split the
-             *     suite's gate reads, so a run that named no split runs on `all`, and that the run's split is not
-             *     the gate's, so its result will read undecided.
+             *     suite's gate reads, so a run that named no split runs on `all`, and that its result will read
+             *     undecided because the run's split is not the gate's, because it scores fewer cases than the gate's
+             *     `min_n`, or because no check of the suite counts.
              */
             notes?: string[];
         };
