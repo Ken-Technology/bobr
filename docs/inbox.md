@@ -55,7 +55,7 @@ The counts cover the whole project, whatever `state` and `kind` a list asks for.
 
 ## Where items come from
 
-Items of `price_change`, `new_version`, `new_model` and `limits_change` are stored when bobr detects them. Every other kind is derived: bobr computes it when the inbox is read, from the table that holds its cause (the review queue, the alerts, the budgets, the eval runs and the rest), at most every 20 seconds per project. A derived item shows while its cause lasts and leaves on its own when the cause ends: an alert that stops firing leaves the inbox. When one kind cannot be read, the list names it in `unavailable` and still answers every other kind.
+Items of `price_change`, `new_version`, `new_model` and `limits_change` are stored when bobr detects them. Every other kind is derived: bobr computes it when the inbox is read, from the table that holds its cause (the review queue, the alerts, the budgets, the eval runs and the rest), at most every 20 seconds per project. A derived item shows while its cause lasts and leaves on its own when the cause ends: an alert that stops firing leaves the inbox. When one kind cannot be read, the list names it in `unavailable` and still answers every other kind. A list reads at most the newest 1,000 stored items of the state and kinds it asks for; `truncated` is true when it reached that. Asking for one `kind` lists more of that kind. Derived items are never cut.
 
 ## Dismiss and undo
 
@@ -73,7 +73,7 @@ Acting on an item writes through the audited path, as any change to the registry
 
 This section says what the web app shows of the inbox and what each button does.
 
-The Inbox is the first entry of the sidebar, with the number of items that need you, and the page the app opens on. Its tabs are **Needs you** (`open`), **Applied automatically** (counted over the last 7 days) and **Dismissed**. The chips under them show every item or one group at a time (Models, Vendors, Spend, Quality, Config), with a count each. **Rules** in the header opens Settings > Upstream changes. When a kind cannot be read, a line under the chips names it, and the rest still list.
+The Inbox is the first entry of the sidebar, with the number of items that need you, and the page the app opens on. Its tabs are **Needs you** (`open`), **Applied automatically** (counted over the last 7 days) and **Dismissed**. The chips under them show every item or one group at a time (Models, Vendors, Spend, Quality, Config), with a count each. A **Kind** menu next to them shows one kind of item; the address keeps it, such as `#/inbox?kind=price_change`, and the model and vendor pages link to the inbox that way. When the list holds the newest 1,000 stored items, a line under the chips says older ones are left out. **Rules** in the header opens Settings > Upstream changes. When a kind cannot be read, a line under the chips names it, and the rest still list.
 
 Each row says what changed, when, and what acting on it touches, such as the operations and groups that use the model. An item about a model also says how many operations run it and how many calls they made last week, and for a price change what those calls would have cost at the new price. A row also says when a retirement lands, when a newer version is only a guess from its name, when a price is not confirmed, and when a price was set by hand.
 
@@ -91,7 +91,7 @@ The buttons that write need the `change` role. Someone with only `read` sees the
 
 | Command | MCP tool | What it does |
 | -- | -- | -- |
-| `bobr inbox list` | `inbox_list` | the counts, then one line per item, newest first; `--state`, `--kind` (repeat for more), `--limit`, `--cursor` |
+| `bobr inbox list` | `inbox_list` | the counts, then one line per item, newest first; `--state`, `--kind` (repeat for more), `--limit`, `--cursor`; prints a `cut:` line when the list holds the newest 1,000 stored items |
 | `bobr inbox dismiss` | `inbox_dismiss` | dismiss items, all or none; `--id` (repeat for more) and `--undo` to restore |
 | `bobr inbox apply <id>` | `inbox_apply` | apply a `price_change` item's new price |
 | `bobr inbox follow-price <id>` | `inbox_follow_price` | apply a `price_change` item's new price and let the catalog keep it current; offered when a person set the price |

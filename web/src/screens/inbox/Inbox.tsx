@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The inbox, #/inbox: what needs a decision (open), what bobr applied by itself (auto_applied) and what a
-// person dismissed, each a sub-tab; chips filter by group; rows select and dismiss in bulk.
+// person dismissed, each a sub-tab; chips filter by group and a menu by kind, both kept in the address; rows select
+// and dismiss in bulk.
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../api/client';
 import { ago, count } from '../../lib/format';
@@ -11,27 +12,33 @@ import { can, useSession } from '../../session/session';
 import { href, navigate } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
 import { type Column, DataTable } from '../../ui/DataTable';
+import { Select } from '../../ui/form';
 import { Button, Card, EmptyState, ErrorState, Segmented, Tabs } from '../../ui/kit';
 import { dismissItems, failed, ItemActions } from './actions';
 import { INBOX, useReloadInbox } from './count';
 import { ItemDetails } from './ItemDetails';
-import { openHref, openLabel } from './links';
-import { andList, GROUP_LABEL, GROUPS, type InboxGroup, type InboxItem, type InboxList, type InboxState, KIND_WORDS, STATES } from './types';
+import { inboxHref, openHref, openLabel } from './links';
+import {
+  andList, GROUP_LABEL, GROUPS, type InboxGroup, type InboxItem, type InboxList, type InboxState, KIND_GROUP, KIND_WORDS, KINDS, STATES,
+} from './types';
 
 const LIMIT = 200;
 const stateOf = (v: string | null): InboxState => (v === 'auto_applied' || v === 'dismissed' ? v : 'open');
 const groupOf = (v: string | null): InboxGroup | undefined => GROUPS.find((g) => g === v);
+// kindOf is the address's kind when the app knows it and it belongs to the group shown (Select would otherwise
+// add a "(not in this list)" option for it).
+const kindOf = (v: string | null, g?: InboxGroup): string | undefined =>
+  (v && KINDS.includes(v) && (!g || KIND_GROUP[v] === g) ? v : undefined);
 const things = (n: number) => (n === 1 ? '1 thing needs' : `${count(n)} things need`);
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const NO_IDS = new Set<string>();
 
-// address is #/inbox with the state and group that are not the defaults.
-function address(state: InboxState, group?: InboxGroup): string {
-  const q = new URLSearchParams();
-  if (state !== 'open') q.set('state', state);
-  if (group) q.set('group', group);
-  const s = q.toString();
-  return s ? `${href('inbox')}?${s}` : href('inbox');
-}
+// STORED_CAP is the most stored items one list reads (storedCap in internal/inbox/list.go).
+const STORED_CAP = 1000;
+// cutText says the list's stored read stopped at its cap.
+const cutText = (kind?: string) => (kind
+  ? `The list holds the newest ${count(STORED_CAP)} stored items of this kind, so older ones are left out.`
+  : `The list holds the newest ${count(STORED_CAP)} stored items, so older ones are left out. Pick a kind to list more of one kind.`);
 
 const LEDE: Record<Exclude<InboxState, 'open'>, string> = {
   auto_applied: 'What bobr applied by itself under your rules, newest first. Each one can be undone.',
@@ -51,8 +58,9 @@ interface More { of: InboxList; items: InboxItem[]; cursor: string }
 export function Inbox({ query }: { query: URLSearchParams }) {
   const state = stateOf(query.get('state'));
   const group = groupOf(query.get('group'));
+  const kind = kindOf(query.get('kind'), group);
   const canChange = can(useSession(), 'change');
-  const page = useApi<InboxList>(INBOX, { state, limit: LIMIT });
+  const page = useApi<InboxList>(INBOX, { state, limit: LIMIT, kind });
   const reloadCount = useReloadInbox();
   const [more, setMore] = useState<More>();
   const [selected, setSelected] = useState<Set<string>>(NO_IDS);
@@ -62,7 +70,7 @@ export function Inbox({ query }: { query: URLSearchParams }) {
   // gone are the items a change here took out of this tab, hidden until the list is read again.
   const [gone, setGone] = useState<Set<string>>(NO_IDS);
 
-  useEffect(() => setSelected(NO_IDS), [state, group]);
+  useEffect(() => setSelected(NO_IDS), [state, group, kind]);
   useEffect(() => setNotice(undefined), [state]);
   useEffect(() => setGone(NO_IDS), [page.data]);
   // The sub-tabs keep the counts they have while another tab's list is read.
@@ -122,7 +130,7 @@ export function Inbox({ query }: { query: URLSearchParams }) {
     if (!data || !cursor) return;
     setReading(true);
     try {
-      const next = await api.get<InboxList>(INBOX, { state, limit: LIMIT, cursor });
+      const next = await api.get<InboxList>(INBOX, { state, limit: LIMIT, cursor, kind });
       setMore((m) => ({ of: data, items: [...(m && m.of === data ? m.items : []), ...next.items], cursor: next.next_cursor }));
     } catch (e) {
       notify(failed(e));
@@ -167,7 +175,7 @@ export function Inbox({ query }: { query: URLSearchParams }) {
     <div className="ib">
       <SectionHeader tab="inbox" actions={<a className="btn out sm" href={href('upstream')}>Rules</a>} />
       <Tabs className="subnav" role="navigation" aria-label="Inbox states" value={state}
-        tabs={STATES.map((s) => ({ value: s.value, href: address(s.value, group),
+        tabs={STATES.map((s) => ({ value: s.value, href: inboxHref({ state: s.value, group, kind }),
           label: <>{s.label}{counts && <span className="ib-n">{count(counts[s.value])}</span>}</> }))} />
       {page.error ? (
         <ErrorState error={page.error} onRetry={page.reload} />
@@ -177,7 +185,14 @@ export function Inbox({ query }: { query: URLSearchParams }) {
             <div className="ib-top">
               <Segmented label="Show" value={group ?? 'all'}
                 options={[{ value: 'all', label: chip('All', chipCount()) }, ...GROUPS.map((g) => ({ value: g, label: chip(GROUP_LABEL[g], chipCount(g)) }))]}
-                onChange={(v) => navigate(address(state, v === 'all' ? undefined : v))} />
+                onChange={(v) => {
+                  const g = v === 'all' ? undefined : v;
+                  navigate(inboxHref({ state, group: g, kind: kind && (!g || KIND_GROUP[kind] === g) ? kind : undefined }));
+                }} />
+              <Select aria-label="Kind" className="ib-kind" value={kind ?? ''}
+                options={[{ value: '', label: 'Every kind' },
+                  ...KINDS.filter((k) => !group || KIND_GROUP[k] === group).map((k) => ({ value: k, label: cap(KIND_WORDS[k]) }))]}
+                onChange={(v) => navigate(inboxHref({ state, group, kind: v || undefined }))} />
             </div>
             {listed.length > 0 && (
               <p className="ib-lede">
@@ -189,6 +204,7 @@ export function Inbox({ query }: { query: URLSearchParams }) {
                 Some kinds could not be read just now: {andList(unavailable.map((k) => KIND_WORDS[k] ?? k))}. The rest are listed.
               </p>
             )}
+            {data.truncated && <p className="ib-warn">{cutText(kind)}</p>}
             <div className="ib-notice" role="status">
               {notice && (
                 <>
@@ -210,7 +226,8 @@ export function Inbox({ query }: { query: URLSearchParams }) {
             <Card className="ib-card">
               <DataTable label="Inbox" rows={rows} columns={columns} rowKey={(it) => it.id}
                 selected={selectable ? selected : undefined} onSelect={selectable ? setSelected : undefined}
-                empty={listed.length ? <EmptyState title="Nothing in this group" /> : <Empty state={state} />} />
+                empty={kind && listed.length === 0 ? <EmptyState title="Nothing of this kind" />
+                  : listed.length ? <EmptyState title="Nothing in this group" /> : <Empty state={state} />} />
             </Card>
             {cursor && (
               <div className="ib-more">

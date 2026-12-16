@@ -9,7 +9,7 @@ import { parseHash } from '../../shell/route';
 import { SECTIONS } from '../../shell/sections';
 import { renderWithApp } from '../../test/render';
 import { inboxItems, inboxRoutes } from './fixtures';
-import { openHref, replaceHref } from './links';
+import { inboxHref, openHref, replaceHref } from './links';
 import type { InboxItem } from './types';
 
 const signedInAs = (role: 'read' | 'change' | 'admin'): FixtureRoute => ({
@@ -38,7 +38,7 @@ describe('inbox', () => {
       let open = 3; // what needs a decision grows by one between reads, as when bobr notices something new
       const count: FixtureRoute = {
         method: 'GET', path: '/admin/v1/inbox',
-        reply: () => ({ body: { items: [], counts: { open: open++, auto_applied: 0, dismissed: 0, by_kind: {}, by_group: {} }, next_cursor: '', unavailable: [] } }),
+        reply: () => ({ body: { items: [], counts: { open: open++, auto_applied: 0, dismissed: 0, by_kind: {}, by_group: {} }, next_cursor: '', unavailable: [], truncated: false } }),
       };
       const { calls } = renderWithApp({ hash: '#/nothing', routes: [count] });
       const nav = await screen.findByRole('navigation', { name: 'Sections' });
@@ -100,6 +100,54 @@ describe('inbox', () => {
     await user.click(within(chips).getByRole('button', { name: /Quality/ }));
     await waitFor(() => expect(location.hash).toBe('#/inbox?group=quality'));
     expect(within(table()).getAllByRole('row')).toHaveLength(4);
+  });
+
+  it('builds the inbox address with the state, group and kind that are not the defaults', () => {
+    expect(inboxHref({})).toBe('#/inbox');
+    expect(inboxHref({ state: 'open' })).toBe('#/inbox');
+    expect(inboxHref({ group: 'models', kind: 'price_change' })).toBe('#/inbox?group=models&kind=price_change');
+    expect(inboxHref({ state: 'dismissed', kind: 'alert' })).toBe('#/inbox?state=dismissed&kind=alert');
+  });
+
+  it('filters by kind, keeping the kind in the address and sending it to the server', async () => {
+    const { user, calls } = renderWithApp({ hash: '#/inbox', routes: inboxRoutes() });
+    await screen.findByRole('table', { name: 'Inbox' });
+    const menu = screen.getByRole('combobox', { name: 'Kind' });
+    expect((menu as HTMLSelectElement).value).toBe('');
+    await user.selectOptions(menu, 'price_change');
+    await waitFor(() => expect(location.hash).toBe('#/inbox?kind=price_change'));
+    await waitFor(() => expect(within(table()).getAllByRole('row')).toHaveLength(2));
+    expect(rowOf('fake-a lowered the price of large-1: input $3 -> $2.4 per million tokens. You set this price by hand.')).toBeTruthy();
+    expect(calls.filter((c) => c.path === '/admin/v1/inbox' && c.query.get('limit') === '200').at(-1)?.query.get('kind')).toBe('price_change');
+    // The state tabs keep the kind; a group the kind is not in drops it.
+    const tabs = screen.getByRole('navigation', { name: 'Inbox states' });
+    expect(within(tabs).getByRole('link', { name: /Dismissed/ }).getAttribute('href')).toBe('#/inbox?state=dismissed&kind=price_change');
+    await user.click(within(screen.getByRole('group', { name: 'Show' })).getByRole('button', { name: /Models/ }));
+    await waitFor(() => expect(location.hash).toBe('#/inbox?group=models&kind=price_change'));
+    await user.click(within(screen.getByRole('group', { name: 'Show' })).getByRole('button', { name: /Quality/ }));
+    await waitFor(() => expect(location.hash).toBe('#/inbox?group=quality'));
+  });
+
+  it.each(['nope', 'alert'])('offers the kinds of the group shown, and ignores the kind %s, which is not one of them', async (k) => {
+    const { calls } = renderWithApp({ hash: `#/inbox?group=spend&kind=${k}`, routes: inboxRoutes() });
+    await screen.findByRole('table', { name: 'Inbox' });
+    const menu = screen.getByRole('combobox', { name: 'Kind' });
+    expect(within(menu).getAllByRole('option').map((o) => o.textContent)).toEqual(['Every kind', 'Price drift', 'Budgets']);
+    expect(calls.filter((c) => c.path === '/admin/v1/inbox').every((c) => !c.query.has('kind'))).toBe(true);
+  });
+
+  it('says when a kind has nothing', async () => {
+    renderWithApp({ hash: '#/inbox?kind=gone', routes: inboxRoutes() });
+    expect(await screen.findByText('Nothing of this kind')).toBeTruthy();
+  });
+
+  it('says when the list was cut at the stored items it reads', async () => {
+    const cut: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/inbox',
+      reply: () => ({ body: { items: [], counts: { open: 0, auto_applied: 0, dismissed: 0, by_kind: {}, by_group: {} }, next_cursor: '', unavailable: [], truncated: true } }),
+    };
+    renderWithApp({ hash: '#/inbox', routes: [cut] });
+    expect(await screen.findByText('The list holds the newest 1,000 stored items, so older ones are left out. Pick a kind to list more of one kind.')).toBeTruthy();
   });
 
   it('draws each row its actions in its order, with Open where nothing else leads', async () => {

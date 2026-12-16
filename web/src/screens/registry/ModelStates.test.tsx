@@ -53,7 +53,7 @@ describe('model upstream states', () => {
     const pill = await screen.findByText('Newer version');
     const row = pill.closest('div') as HTMLElement;
     expect(within(row).getByText('Upstream')).toBeTruthy();
-    expect(within(row).getByRole('link', { name: 'Open in inbox' }).getAttribute('href')).toBe('#/inbox?group=models');
+    expect(within(row).getByRole('link', { name: 'Open in inbox' }).getAttribute('href')).toBe('#/inbox?group=models&kind=new_version');
   });
 
   it('leaves the column empty when the route fails', async () => {
