@@ -39,7 +39,7 @@ Each item has:
 
 The actions above are an open item's. An item bobr applied on its own, or a person applied, offers `undo` in their place when it wrote a change, and keeps `review_switch` when it had it. A dismissed or undone item offers nothing.
 
-The server carries out `apply_price`, `follow_price`, `add_model`, `apply_limits` and `undo` (`POST /admin/v1/inbox/act`) and `dismiss` (`POST /admin/v1/inbox/dismiss`). The other three are the web app's: `open` opens the item's subject, `review_switch` opens Replace with the new version chosen, and `fix_levels` writes the nearest level the model takes in place of the one it lacks (see [Settings whose model lacks their level](concepts/thinking-levels.md#settings-whose-model-lacks-their-level)).
+The server carries out `apply_price`, `follow_price`, `add_model`, `apply_limits` and `undo` (`POST /admin/v1/inbox/act`) and `dismiss` (`POST /admin/v1/inbox/dismiss`). The other three are the web app's: `open` opens the item's subject, `review_switch` opens the model's page, and `fix_levels` writes the nearest level the model takes in place of the one it lacks (see [Settings whose model lacks their level](concepts/thinking-levels.md#settings-whose-model-lacks-their-level)).
 
 ## States
 
@@ -68,6 +68,24 @@ Acting on an item writes through the audited path, as any change to the registry
 - `apply_limits` writes the item's new context window, max output, tool use or structured output onto its model, in one change, such as `apply the new limits of small-1 (from the inbox)`.
 - `add_model` adds the model the vendor lists. A newer version copies the model it replaces; its price is marked as copied until a catalog lists one.
 - `undo` reverts what an applied item changed, newest change first, each as a change marked as a revert. For a `family_move`, it moves the family back. An undone item never opens again. One change can apply several items (an automatic price change of one model at two vendors is one change): undoing one of them marks all of them undone. An item whose change was already reverted elsewhere, such as with `POST /admin/v1/changes/{id}/revert`, answers `conflict`: there is nothing to undo.
+
+## In the web app
+
+This section says what the web app shows of the inbox and what each button does.
+
+The Inbox is the first entry of the sidebar, with the number of items that need you, and the page the app opens on. Its tabs are **Needs you** (`open`), **Applied automatically** (counted over the last 7 days) and **Dismissed**. The chips under them show every item or one group at a time (Models, Vendors, Spend, Quality, Config), with a count each. **Rules** in the header opens Settings > Upstream changes. When a kind cannot be read, a line under the chips names it, and the rest still list.
+
+Each row says what changed, when, and what acting on it touches, such as the operations and groups that use the model. An item about a model also says how many operations run it and how many calls they made last week, and for a price change what those calls would have cost at the new price. A row also says when a retirement lands, when a newer version is only a guess from its name, when a price is not confirmed, and when a price was set by hand.
+
+The buttons on a row are its actions:
+
+- **Apply price**, **Follow price**, **Add model**, **Apply limits** and **Undo** carry out the server's actions, after a dialog that says what changes and takes an optional note. Next to Review switch, Add model reads **Add model only**. The line that confirms an action has **Undo** when the action wrote a change.
+- **Review switch** opens the model's page. Nothing moves on its own: moving what uses the model to the new version is a person's change, such as [`bobr model replace`](concepts/models-vendors-and-routes.md#replace-a-model-everywhere).
+- **Fix levels** sets each setting that asks for a thinking level its model lacks to the nearest level the model takes, one change per object, after a dialog that lists them and takes an optional note.
+- **Open model**, **Open vendor** and the other Open buttons open the item's subject: the model, the vendor, the family, the budget, the alert, the judge, the eval run, the review queue, or Settings > Upstream changes for a failing source. A row with no other button that leads anywhere gets one.
+- **Dismiss** hides the row. Tick several rows to dismiss them at once; the line that confirms it has **Undo**, and the Dismissed tab has **Restore**, for one row or the ones ticked.
+
+The buttons that write need the `change` role. Someone with only `read` sees the inbox, the Open buttons and Review switch.
 
 ## The CLI and the MCP tools
 
