@@ -316,7 +316,8 @@ export function OperationEditor(p: {
                   </Field>
                   {missing && (
                     <div className="of-note">
-                      There is no group {draft.group} yet, and bobr refuses an operation in a group that does not exist. Add the group first.
+                      There is no group {draft.group} yet, and bobr refuses an operation in a group that does not exist. Add the group
+                      first, with New group on the Operations screen.
                     </div>
                   )}
                 </div>

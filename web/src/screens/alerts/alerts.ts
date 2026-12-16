@@ -71,7 +71,8 @@ export function measureWords(measure: string): string {
   return measure.replace(/_(usd|ms)$/, '').replace(/_/g, ' ');
 }
 
-const OPS: Record<string, string> = { '>': 'above', '>=': 'at or above', '<': 'below', '<=': 'at or below' };
+// OPS words each comparison an alert's condition takes.
+export const OPS: Record<string, string> = { '>': 'above', '>=': 'at or above', '<': 'below', '<=': 'at or below' };
 const UNITS: Record<string, string> = { s: 'second', m: 'minute', h: 'hour' };
 
 // windowWords is a window in words: "30 seconds", "5 minutes", "1 hour". Anything else stays as written.

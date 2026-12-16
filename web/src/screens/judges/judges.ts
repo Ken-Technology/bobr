@@ -65,7 +65,7 @@ const firstUpper = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 //  1. a runner judge: the server never runs it, so it is never calibrated here;
 //  2. a pairwise judge: the server does not calibrate one yet;
 //  3. status gate: its scores count;
-//  4. no calibration of this version yet;
+//  4. no calibration of this version yet: label answers, or calibrate once to_go is 0;
 //  5. status uncalibrated with a calibration: its model or its rubric's choices changed since;
 //  6. too few held-out labels (to_go > 0), the status rule's first check;
 //  7. a kappa lower bound missing or under the bar, the rule's second check;
@@ -95,7 +95,11 @@ export function trustWords(t: JudgeTrust, what: JudgeWhat): TrustWords {
     };
   }
   if (!t.calibrated_at) {
-    return { title: 'Not trusted yet: it has not been calibrated', detail: 'Label answers, then calibrate it against them.', tone: 'warn' };
+    // to_go counts the held-out labels people already gave: at 0, they are enough to calibrate on.
+    const detail = t.to_go === 0 && t.labels_now > 0
+      ? 'It has the held-out labels it needs. Calibrate it against them.'
+      : 'Label answers, then calibrate it against them.';
+    return { title: 'Not trusted yet: it has not been calibrated', detail, tone: 'warn' };
   }
   if (t.status === 'uncalibrated') {
     return {

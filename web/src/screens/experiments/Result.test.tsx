@@ -106,26 +106,41 @@ describe('experiment result', () => {
   });
 
   it('says a group sent no level, a draft prompt, no prompt, and a sliver of the calls', async () => {
+    // The groups as the server sends them: a group with no prompt has no prompt_version, a draft's is 0.
     const odd = patchedReport('reply-thinking', (r) => ({
       ...r,
       arms: r.arms.map((a) => (a.variant === 'low-thinking'
         ? {
           ...a,
           calls: 1000,
-          sent: [
-            { model: 'small-1', calls: 999 },
-            { model: 'large-1', thinking: 'high', prompt: 'support/reply-system', prompt_version: 0, calls: 1 },
-          ],
+          sent: JSON.parse(`[
+            {"model":"small-1","calls":998},
+            {"model":"large-1","thinking":"high","prompt":"support/reply-system","prompt_version":0,"calls":1},
+            {"model":"small-1","prompt":"support/reply-system","prompt_version":4,"calls":1}
+          ]`) as typeof a.sent,
         }
         : a)),
     }));
     open('#/experiments/reply-thinking', [odd]);
     await result();
     expect(rows('low-thinking')).toEqual([
-      ['small-1', 'Not sent', 'No prompt', '100% of calls 999 calls'],
+      ['small-1', 'Not sent', 'No prompt', '100% of calls 998 calls'],
       ['large-1', 'High', 'support/reply-system draft', 'Under 1% of calls 1 call'],
+      ['small-1', 'Not sent', 'support/reply-system v4', 'Under 1% of calls 1 call'],
     ]);
     expect(within(arm('low-thinking')).getByText('1,000 calls')).toBeTruthy();
+  });
+
+  it('reads a prompt with no version as a draft, as a report an older server stored writes one', async () => {
+    const stored = patchedReport('reply-thinking', (r) => ({
+      ...r,
+      arms: r.arms.map((a) => (a.variant === 'low-thinking'
+        ? { ...a, calls: 842, sent: [{ model: 'small-1', thinking: 'low', prompt: 'support/reply-system', calls: 842 }] }
+        : a)),
+    }));
+    open('#/experiments/reply-thinking', [stored]);
+    await result();
+    expect(rows('low-thinking')).toEqual([['small-1', 'Low', 'support/reply-system draft', '100% of calls 842 calls']]);
   });
 
   it('reads an equivalent result with a winner as good and names the winner', async () => {

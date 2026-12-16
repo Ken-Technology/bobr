@@ -11,7 +11,7 @@ import (
 	"github.com/Ken-Technology/bobr/internal/core"
 )
 
-// Where a judge disagreed with people: the labelled examples of its newest calibration where its choice
+// Where a judge disagreed with people: the labelled examples of its newest calibration run where its choice
 // differs from people's. The eval service reads them from the calibration run.
 
 // The examples one disagreements read lists, when the caller sets no limit, and at most.
@@ -20,16 +20,17 @@ const (
 	maxDisagreements     = 200
 )
 
-// JudgeDisagreements is where a judge chose differently from people on its newest calibration.
+// JudgeDisagreements is where a judge chose differently from people on its newest calibration that has a run.
 type JudgeDisagreements struct {
-	Judge        string         `json:"judge"`
-	Version      int64          `json:"version"`       // the judge version the calibration measured; the current one when there is none
-	Run          string         `json:"run,omitempty"` // the calibration run read; "" when there is none
-	CalibratedAt *time.Time     `json:"calibrated_at,omitempty"`
-	Compared     int            `json:"compared"` // (example, criterion) pairs with both people's and the judge's choice
-	Agreed       int            `json:"agreed"`
-	Hidden       int            `json:"hidden"` // held-out disagreements this caller may not see
-	Examples     []Disagreement `json:"examples"`
+	Judge          string         `json:"judge"`
+	Version        int64          `json:"version"`                 // the judge version the calibration measured; the current one when there is none
+	CurrentVersion int64          `json:"current_version"`         // the judge's current version: Version is older when that one has no calibration run
+	Run            string         `json:"run,omitempty"`           // the calibration run read; "" when there is none, or it or its labelled examples are gone
+	CalibratedAt   *time.Time     `json:"calibrated_at,omitempty"` // when that calibration was measured; nil only when the judge was never calibrated
+	Compared       int            `json:"compared"`                // (example, criterion) pairs with both people's and the judge's choice
+	Agreed         int            `json:"agreed"`
+	Hidden         int            `json:"hidden"` // held-out disagreements this caller may not see
+	Examples       []Disagreement `json:"examples"`
 }
 
 // Disagreement is one labelled example and criterion where the judge chose differently from people.

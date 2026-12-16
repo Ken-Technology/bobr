@@ -1,16 +1,17 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// The project's settings: defaults, capture and the change webhook (the members are on Access). Also
-// the rows that show a Settings object, which the operation page uses too.
+// The project's settings: defaults, capture and the change webhook (the members are on Access), with Edit,
+// which opens the project settings form (ProjectForm.tsx). Also the rows that show a Settings object, which
+// the operation page uses too.
 import { useState } from 'react';
 import type { Settings as SettingsT, SettingsSpec } from '../../api/types';
 import { count } from '../../lib/format';
 import { can, useSession } from '../../session/session';
 import { SectionHeader } from '../../shell/SectionHeader';
 import { Button, Card, CardHeader, ErrorState } from '../../ui/kit';
+import { ProjectEditor } from './ProjectForm';
 import { editRole, type Effective, type Registry, type SettingKey, SETTING_KEYS, specOf } from './registry';
-import { SpecEditor } from './SpecEditor';
 
 type PromptRef = NonNullable<SettingsT['prompt']>;
 
@@ -108,15 +109,7 @@ export function SettingsPage({ r }: { r: Registry }) {
         actions={admin && !r.loading && !r.error && <Button size="sm" onClick={() => setEditing(true)}>Edit</Button>}
       />
       {body}
-      {editing && (
-        <SpecEditor
-          kind="settings"
-          object={r.settings}
-          name={r.settings ? undefined : 'project'}
-          onClose={() => setEditing(false)}
-          onSaved={r.reload}
-        />
-      )}
+      {editing && <ProjectEditor object={r.settings} onClose={() => setEditing(false)} onSaved={() => r.reload()} />}
     </>
   );
 }
