@@ -32,7 +32,8 @@ func TestJudgeOverview(t *testing.T) {
 	ov := get()
 	tr, w := ov.Trust, ov.What
 	if ov.Judge != "helpful" || ov.Version == 0 || tr.Counts || tr.Status != core.JudgeUncalibrated || tr.Labels != 0 ||
-		tr.Agreed != 0 || tr.MinLabels != 30 || tr.ToGo != 30 || tr.LabelsNow != 0 || tr.Kappa != nil || tr.Run != "" {
+		tr.Agreed != 0 || tr.MinLabels != 30 || tr.ToGo != 30 || tr.LabelsNow != 0 || tr.Kappa != nil || tr.KappaEstimate != nil ||
+		tr.Run != "" {
 		t.Fatalf("before any label: %+v", ov)
 	}
 	if w.Rubric != "helpful" || w.RubricVersion == 0 || len(w.Criteria) != 1 ||
@@ -55,6 +56,9 @@ func TestJudgeOverview(t *testing.T) {
 		tr.Labels != 19 || tr.Agreed != 19 || tr.ToGo != 11 || tr.LabelsNow != 34 || tr.Kappa == nil || *tr.Kappa != 1 ||
 		tr.MinKappa != 0.6 || tr.Run != cal.RunID || tr.CalibratedAt == nil || !tr.CalibratedAt.Equal(cal.CreatedAt) {
 		t.Fatalf("after a calibration short of labels: %+v", tr)
+	}
+	if tr.KappaEstimate == nil || *tr.KappaEstimate != 1 {
+		t.Errorf("kappa estimate %v, want 1: every held-out answer agreed", tr.KappaEstimate)
 	}
 	if ov.Calibration.Calibration == nil || ov.Calibration.Calibration.ID != cal.ID || len(ov.Calibration.History) != 1 {
 		t.Errorf("the calibration answer: %+v, want the calibration just made", ov.Calibration)

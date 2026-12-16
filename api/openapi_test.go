@@ -449,7 +449,7 @@ var coreSchemas = map[string]any{
 	"RunCasePage": core.RunCasePage{}, "RunCaseCounts": core.RunCaseCounts{}, "RunCaseRow": core.RunCaseRow{},
 	"CaseAnswer": core.CaseAnswer{}, "JudgeReason": core.JudgeReason{},
 	"GateDecision": core.GateDecision{}, "LabelItem": core.LabelItem{}, "LabelQueue": core.LabelQueue{},
-	"LabelTask": core.LabelTask{}, "Calibration": core.Calibration{}, "CalibrationMetrics": core.CalibrationMetrics{},
+	"LabelQueueJudge": core.LabelQueueJudge{}, "LabelTask": core.LabelTask{}, "Calibration": core.Calibration{}, "CalibrationMetrics": core.CalibrationMetrics{},
 	"CriterionMetrics": core.CriterionMetrics{}, "CalibrationBias": core.CalibrationBias{},
 	"CalibrationDev": core.CalibrationDev{},
 	"JudgeVerdicts":  core.JudgeVerdicts{}, "JudgeVerdict": core.JudgeVerdict{},
