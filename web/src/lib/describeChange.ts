@@ -210,6 +210,7 @@ const ENTRY: Table = [
   ['service_tier', { label: 'the service tier asked of {who}' }],
   ['speed', { label: 'the speed asked of {who}', say: words({ fast: 'fast' }) }],
   ['via', { label: 'the call type {who} serves through', say: words({ chat: 'chat' }) }],
+  ['body', { label: 'the body fields sent to {who}', whole: true, say: () => undefined }],
   ...under('price', PRICE, at),
   ...under('capabilities', CAPABILITIES, at),
   ...under('privacy', PRIVACY, at),

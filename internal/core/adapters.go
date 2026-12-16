@@ -31,6 +31,9 @@ type AdapterInfo struct {
 	// never does. The store refuses a fast entry on a vendor that cannot, so no call asks a host for a speed it
 	// would not serve.
 	FastMode func(v VendorSpec, d Dialect) (whyNot string)
+	// BodyFields tells whether the adapter adds Target.ExtraBody to the JSON body it sends, so that a route entry's
+	// body (RouteVendor.Body) reaches the vendor. The store refuses an entry's body on a vendor whose adapter does not.
+	BodyFields bool
 	// Check, when set, runs on a vendor spec of this adapter after the shared checks pass.
 	// Its error text is one or more problems, each "field: what is wrong", joined by "; ".
 	// DecodeSpec calls it, so it runs on every registry write and on every snapshot load in every process, not
@@ -287,9 +290,10 @@ func AnthropicAPI(base string) bool {
 // register from their own packages.
 func init() {
 	RegisterAdapter(AdapterInfo{
-		Name:     "openai",
-		Types:    []OperationType{TypeChat, TypeEmbedding, TypeRerank},
-		Dialects: true,
+		Name:       "openai",
+		Types:      []OperationType{TypeChat, TypeEmbedding, TypeRerank},
+		Dialects:   true,
+		BodyFields: true,
 		// OpenAI has no fast mode; a host that has one says how it takes it in its dialect.
 		FastMode: func(_ VendorSpec, d Dialect) string {
 			if d.Speed == DialectProviderOptions {
@@ -310,9 +314,10 @@ func init() {
 		},
 	})
 	RegisterAdapter(AdapterInfo{
-		Name:      "anthropic",
-		Types:     []OperationType{TypeChat},
-		KeyHeader: "x-api-key",
+		Name:       "anthropic",
+		Types:      []OperationType{TypeChat},
+		KeyHeader:  "x-api-key",
+		BodyFields: true,
 		// The Messages API's top-level speed, on Anthropic's own API only. Vertex has no fast mode, and another host
 		// that speaks the Messages API, such as an AI-SDK gateway's, takes fast mode in another form or not at all:
 		// it would answer at the standard speed.

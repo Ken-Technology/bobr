@@ -128,7 +128,7 @@ The API route is `POST /admin/v1/models/replace`, and the MCP tool is `model_rep
 
 ## Routes
 
-A route is a list of tiers, and each tier a list of vendors. Each route vendor names the `vendor` and its own id for the model, `vendor_model`, since two vendors rarely call one model by the same name. A route vendor can also carry its own `price` (which replaces the model's), `speed` ([fast mode](#fast-mode)), `limits` (concurrency, requests and tokens per minute), `timeout_ms` for one attempt, `first_token_ms` and `idle_ms`, which bound a streamed attempt ([below](#bound-a-slow-stream)), a `weight` that shares a tier's traffic, `on`, its own rule for each failure kind, `retry_ms`, how long its retries may wait in all ([below](#retry-a-vendor-through-a-short-outage)), and `no_temperature`, which drops the call's temperature at this entry (`true`) or keeps it (`false`) whatever the capabilities say. Unset, the entry's `capabilities.no_temperature` decides when the entry sets `capabilities`, else the model's. `max_tokens` and `reasoning` cap what a call asks for at the entry ([below](#cap-max-tokens-and-reasoning-per-entry)). `max_input_tokens` is the most input the entry's vendor takes: a call with more leaves the entry out ([below](#leave-out-a-vendor-that-cannot-take-the-input)). `rate_limit` names a [rate limit](../rate-limits.md) that counts each tenant's tries at the entry: a call whose minute there is full leaves the entry out ([below](#cap-a-tenants-requests-a-minute-at-one-entry)).
+A route is a list of tiers, and each tier a list of vendors. Each route vendor names the `vendor` and its own id for the model, `vendor_model`, since two vendors rarely call one model by the same name. A route vendor can also carry its own `price` (which replaces the model's), `speed` ([fast mode](#fast-mode)), `limits` (concurrency, requests and tokens per minute), `timeout_ms` for one attempt, `first_token_ms` and `idle_ms`, which bound a streamed attempt ([below](#bound-a-slow-stream)), a `weight` that shares a tier's traffic, `on`, its own rule for each failure kind, `retry_ms`, how long its retries may wait in all ([below](#retry-a-vendor-through-a-short-outage)), and `no_temperature`, which drops the call's temperature at this entry (`true`) or keeps it (`false`) whatever the capabilities say. Unset, the entry's `capabilities.no_temperature` decides when the entry sets `capabilities`, else the model's. `max_tokens` and `reasoning` cap what a call asks for at the entry ([below](#cap-max-tokens-and-reasoning-per-entry)). `max_input_tokens` is the most input the entry's vendor takes: a call with more leaves the entry out ([below](#leave-out-a-vendor-that-cannot-take-the-input)). `rate_limit` names a [rate limit](../rate-limits.md) that counts each tenant's tries at the entry: a call whose minute there is full leaves the entry out ([below](#cap-a-tenants-requests-a-minute-at-one-entry)). `body` holds fields of the host's own that every request at the entry sends, such as a router's provider options ([below](#send-a-hosts-own-options-at-one-entry)).
 
 A model on two vendors, with a second tier to fall back to, could look like this:
 
@@ -297,6 +297,30 @@ Each tenant gets 600 tries a minute at `fake-a` (1,200 for `acme`, and every one
 A route entry's `rate_limit` must name a rate limit with `at: entry` that exists: a write that names a missing one, or one at `call`, answers 400 `invalid`, and so does a write that turns a limit an entry names back to `at: call`. Deleting a limit an entry names answers 409, still used. Only chat and evaluation calls count it, so a model whose `types` include neither refuses the field, and so does a `lane: batch` entry, since a vendor batch line is never counted. The rate limit's own checks hold: `rpm` and each `bucket_limits` value are whole numbers, `rpm` above 0 and each `bucket_limits` value 0 or more. A catalog build or catch-up keeps the field on the new model's entries. A model that names no limit at entry is stored and served exactly as before.
 
 Per-tenant rates live in the rate limit's `bucket_limits`, not on the route entry, so an app sets them as it sets any rate limit's: with a key that holds the grant `rate-limits:<name>` and a merge patch of `bucket_limits` ([Setting limits from your app](../rate-limits.md#setting-limits-from-your-app)). Such a write changes the rate limit only, never the model, and every entry that names the limit picks it up.
+
+### Send a host's own options at one entry
+
+Some hosts take options of their own in the request body. A router that serves one model from many providers, for example, takes which providers to skip and the most to pay. A route entry's `body` holds such fields, and every request at the entry sends them as they are:
+
+```yaml
+kind: model
+name: open-1
+spec:
+  types: [chat]
+  route:
+    - vendors:
+        - vendor: router
+          vendor_model: lab/open-1
+          body:
+            provider:
+              ignore: [host-x, host-y]
+              max_price: {prompt: 0.15, completion: 0.5}
+```
+
+- **A privacy claim.** When the call relies on a `request` [privacy claim](../tenancy.md#privacy-claims-on-vendors) of the entry or its vendor, the claim's body fields merge with the entry's: two objects key by key, recursively. A vendor `router` whose claim sends `provider: {data_collection: deny}` gets, on a call that needs it, `"provider": {"data_collection": "deny", "ignore": ["host-x", "host-y"], "max_price": {"completion": 0.5, "prompt": 0.15}}`, and on any other call the entry's `provider` alone. Any other value both set must be the same JSON, and an array is compared whole. A value they set differently refuses the attempt with kind `privacy` before anything is sent, and the route moves on: a claim never goes out changed.
+- **Fields bobr writes.** A field the request already holds, such as `model`, `messages`, `max_tokens` or the thinking field, must have the same value in `body`; else the attempt is refused the same way, and its message names the field. A caller's own field of a name `body` sets, in an OpenAI-format request, is not sent.
+- **Where it applies.** Every call type the entry serves, on a vendor of the `openai`, `anthropic` or `mapped` adapter, and on a tenant's own key at the entry too. A write that sets it on a vendor of another adapter, or on a `lane: batch` entry, whose vendor batch lines carry no such fields, answers 400 `invalid`. A model with no `body` sends exactly what it sent before.
+- **Keeping a prompt on one provider.** `body` holds fixed values only. A session's prompt-cache key is bobr's to send: with the model's `capabilities.prompt_cache` on, a call with a session that is not sensitive sends it to an `openai` vendor as `prompt_cache_key`, which a router that keeps the calls of one key on one provider can read.
 
 ### Keep time for the last tier
 

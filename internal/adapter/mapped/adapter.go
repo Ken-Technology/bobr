@@ -63,9 +63,10 @@ func init() {
 		Served: served,
 		// The modes auth.Apply signs today. The aws_sigv4 and google_service_account modes add themselves to the
 		// adapters that take them with core.AddAdapterAuth when they are built.
-		Auth:      []string{core.AuthHeader},
-		KeyHeader: "Authorization",
-		Check:     check,
+		Auth:       []string{core.AuthHeader},
+		KeyHeader:  "Authorization",
+		BodyFields: true,
+		Check:      check,
 	})
 }
 
