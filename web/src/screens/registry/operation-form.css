@@ -2,7 +2,7 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 
 /* The operation form (OperationForm.tsx). Every rule sits under .of, the form's root, or names an of- class, so
-   nothing reaches another screen. */
+   nothing reaches another screen; the operation page's status line (.rg-done) is the one rule at the end. */
 .of{display:flex;flex-direction:column;min-width:0}
 .of .of-g2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start}
 .of .of-cell{display:flex;flex-direction:column;gap:6px;min-width:0}
