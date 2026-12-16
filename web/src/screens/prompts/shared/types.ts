@@ -19,6 +19,8 @@ export type PromptSummary = S['PromptSummary'];
 export type PromptBinding = S['PromptBinding'];
 export type PromptVersionEntry = S['PromptVersionEntry'];
 export type PromptVersionStats = S['PromptVersionStats'];
+export type PromptVariableUse = S['PromptVariableUse']; // a variable with each prompt that uses it
+export type PromptVariableIn = S['PromptVariableIn'];
 
 // The answers of the prompt routes.
 export type Summaries = Json<'/admin/v1/prompts', 'get'>;
@@ -27,6 +29,7 @@ export type PromptVersions = Json<'/admin/v1/prompts/{name}/versions', 'get'>;
 export type PromptDiff = Json<'/admin/v1/prompts/{name}/diff', 'get'>;
 export type PromptStats = Json<'/admin/v1/prompts/{name}/stats', 'get'>;
 export type PromptCheck = Json<'/admin/v1/prompts/{name}/check', 'post'>;
+export type PromptVariableList = Json<'/admin/v1/prompt-variables', 'get'>; // every variable across prompts
 export type LabelMove = Json<'/admin/v1/prompts/{name}/labels/{label}', 'put'>; // the move, or no_change
 export type LabelRemove = Json<'/admin/v1/prompts/{name}/labels/{label}', 'delete'>;
 export type ObjectWrite = Json<'/admin/v1/objects/{kind}/{name}', 'put'>; // the write, or no_change

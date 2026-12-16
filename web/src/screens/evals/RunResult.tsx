@@ -1,11 +1,159 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// A run's result, the page's lead: one sentence for each candidate. A later change fills it; until
-// then it draws nothing.
-import type { ReactElement } from 'react';
-import type { EvalRunDetail } from './evals';
+// A run's result, the page's lead: the lead verdict's sentence as a banner in its result's tone, what
+// else kept it from passing, its numbers beside the baseline's, then one line for each other candidate.
+// The sentence is the server's, so the page, the CLI and the MCP say the same; the lines under it are
+// worded here from their codes. A run with no verdicts (an older server) draws nothing; a calibration
+// run, which has none, says what it measures.
+import { Fragment, type ReactElement } from 'react';
+import { count, duration, money, NONE } from '../../lib/format';
+import { href } from '../../shell/route';
+import { Icon, type IconName, Status } from '../../ui/kit';
+import { type EvalRunDetail, fmtDiff, fmtInterval, fmtScore, type RunVerdict } from './evals';
+import { headlineVerdict, reasonWords, RESULT_TONE, RESULT_WORDS, sentenceReason } from './verdicts';
+import './run-result.css';
 
-export function RunResult(_props: { run: EvalRunDetail }): ReactElement | null {
-  return null;
+const ICON: Record<RunVerdict['result'], IconName> = { passed: 'check', failed: 'x', undecided: 'info' };
+
+// ResultPill is a verdict's result in a word and its tone: Passed green, Failed red, Undecided amber, and
+// the faint dash of an empty cell with no verdict. It is a Status (a dot and a word): the kit's Pill has
+// no red, and a failed run's status is a Status too.
+export function ResultPill({ verdict }: { verdict?: RunVerdict | null }): ReactElement {
+  if (!verdict) return <span className="faint">{NONE}</span>;
+  return <Status tone={RESULT_TONE[verdict.result]}>{RESULT_WORDS[verdict.result]}</Status>;
+}
+
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+// sentenceParts splits a line into text and names: a name in backticks, and each of names where it
+// stands on its own (the server's sentence names the candidate and the baseline bare).
+function sentenceParts(text: string, names: string[]): { text: string; mono: boolean }[] {
+  const known = [...new Set(names.filter(Boolean))].sort((a, b) => b.length - a.length).map(escapeRe);
+  const re = known.length ? new RegExp(`(?<![\\w:./-])(${known.join('|')})(?![\\w/-]|:\\w)`) : null;
+  return text
+    .split('`')
+    .flatMap((seg, i) => {
+      if (i % 2 === 1) return [{ text: seg, mono: true }];
+      if (!re) return [{ text: seg, mono: false }];
+      return seg.split(re).map((p, j) => ({ text: p, mono: j % 2 === 1 }));
+    })
+    .filter((p) => p.text !== '');
+}
+
+// Sentence draws a line with each name in mono.
+function Sentence({ text, names }: { text: string; names: string[] }) {
+  return (
+    <>
+      {sentenceParts(text, names).map((p, i) => (p.mono ? <span key={i} className="mono">{p.text}</span> : <Fragment key={i}>{p.text}</Fragment>))}
+    </>
+  );
+}
+
+// said is a verdict's sentence, or its result in words from a server that writes none.
+const said = (v: RunVerdict) => v.sentence || `${v.candidate}: ${RESULT_WORDS[v.result].toLowerCase()}.`;
+
+interface Tile { label: string; value: string; versus?: string; sub?: string }
+
+// costChange is how much less or more an answer costs than the baseline's, to a whole percent, as the
+// result's sentence says it: under 1% either way is about the same, as the sentence then leaves it out.
+function costChange(c: number, b: number, base: string | undefined): string {
+  const d = (c / b - 1) * 100;
+  const of = base ? `\`${base}\`` : 'the baseline';
+  if (Math.abs(d) < 1) return `about the same as ${of}`;
+  return `${count(Math.round(Math.abs(d)))}% ${d < 0 ? 'less' : 'more'} than ${of}`;
+}
+
+// tiles are the lead verdict's numbers: its score against its bar, the cases it read, its cost and
+// latency, each beside the baseline's when it is judged against one. A number not measured is left out.
+function tiles(v: RunVerdict): Tile[] {
+  const out: Tile[] = [];
+  const what = v.measure === 'code_score' ? 'Code checks score' : 'Score';
+  const vsBase = v.against === 'baseline';
+  if (vsBase && v.baseline_score !== undefined) {
+    out.push({
+      label: `${what}, against the baseline`, value: fmtScore(v.score), versus: fmtScore(v.baseline_score),
+      sub: v.diff === undefined ? undefined : `${fmtDiff(v.diff)} ${fmtInterval(v.diff_low, v.diff_high)}, a drop of at most ${fmtScore(v.max_drop)} allowed`,
+    });
+  } else if (v.against === 'min' && v.min !== undefined) {
+    out.push({ label: `${what}, against the suite's minimum`, value: fmtScore(v.score), versus: fmtScore(v.min), sub: fmtInterval(v.low, v.high) });
+  } else {
+    out.push({ label: what, value: fmtScore(v.score), sub: fmtInterval(v.low, v.high) });
+  }
+  if (v.n > 0) out.push({ label: 'Cases scored', value: count(v.n), sub: vsBase ? 'on both sides' : undefined });
+  if (v.cost_per_item_usd !== undefined) {
+    const b = vsBase ? v.baseline_cost_per_item_usd : undefined;
+    out.push({
+      label: 'Cost per answer', value: money(v.cost_per_item_usd), versus: b === undefined ? undefined : money(b),
+      sub: b ? costChange(v.cost_per_item_usd, b, v.baseline) : undefined,
+    });
+  }
+  if (v.latency_p95_ms !== undefined) {
+    const b = vsBase ? v.baseline_latency_p95_ms : undefined;
+    out.push({ label: 'Latency, p95', value: duration(v.latency_p95_ms), versus: b === undefined ? undefined : duration(b) });
+  }
+  return out;
+}
+
+export function RunResult({ run }: { run: EvalRunDetail }): ReactElement | null {
+  if (run.kind === 'calibration') {
+    return (
+      <p className="rr-cal muted">
+        {"A calibration run measures a judge against people's labels. "}
+        <a className="link" href={href('judges')}>See the judges</a>
+      </p>
+    );
+  }
+  const head = headlineVerdict(run.verdicts);
+  if (!head) return null;
+  const all = run.verdicts ?? [];
+  const others = all.filter((v) => v !== head);
+  const names = [...all.map((v) => v.candidate), head.baseline ?? ''];
+  // The server's sentence already says one line (the first that kept the verdict from passing, or that
+  // it has no bar); the lists under it say the rest. A verdict with no sentence lists every line.
+  const told = head.sentence ? sentenceReason(head) : undefined;
+  const rest = head.reasons.filter((r) => r !== told);
+  const why = rest.filter((r) => r.effect !== 'info').map(reasonWords);
+  const info = rest.filter((r) => r.effect === 'info').map(reasonWords);
+  const numbers = head.score === null ? [] : tiles(head);
+  return (
+    <section className="card rr-ban" aria-label="Result">
+      <div className={`rr-hl ${RESULT_TONE[head.result]}`}>
+        <span className="rr-ic" aria-hidden="true"><Icon name={ICON[head.result]} size={18} /></span>
+        <div className="rr-tx">
+          <h2 className="rr-title"><Sentence text={said(head)} names={names} /></h2>
+          {why.length > 0 && <ul className="rr-why">{why.map((w, i) => <li key={i}><Sentence text={w} names={names} /></li>)}</ul>}
+          {info.length > 0 && <ul className="rr-info">{info.map((w, i) => <li key={i}><Sentence text={w} names={names} /></li>)}</ul>}
+        </div>
+      </div>
+      {numbers.length > 0 && (
+        <div className="rr-nums">
+          {numbers.map((t) => (
+            <div key={t.label} className="rr-num">
+              <span className="k">{t.label}</span>
+              <span className="v">
+                {t.value}
+                {t.versus !== undefined && <>{' '}<span className="rr-vs">vs</span>{' '}{t.versus}</>}
+              </span>
+              {t.sub && <span className="s"><Sentence text={t.sub} names={names} /></span>}
+            </div>
+          ))}
+        </div>
+      )}
+      {others.length > 0 && (
+        <ul className="rr-others">
+          {others.map((v) =>
+            v.role === 'baseline' && v.against === 'none' ? (
+              <li key={v.candidate} className="rr-base"><span className="mono">{v.candidate}</span> is the baseline</li>
+            ) : (
+              <li key={v.candidate}>
+                <ResultPill verdict={v} />
+                <span className="rr-line"><Sentence text={said(v)} names={names} /></span>
+              </li>
+            ),
+          )}
+        </ul>
+      )}
+    </section>
+  );
 }
