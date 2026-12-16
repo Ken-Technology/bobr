@@ -8,7 +8,7 @@
 import { type ReactElement, useEffect, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import type { Change, ChangeList, ChangeSet, ChangeSetDetail } from '../../api/types';
-import { type BulkResult, getChangeSet, historyHref, howMany, undoable } from '../../lib/changeSets';
+import { type BulkResult, getChangeSet, historyHref, howMany, NO_UNDO_KINDS, undoable } from '../../lib/changeSets';
 import { ago, count } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
@@ -64,9 +64,9 @@ function OneChange({ c }: { c: Change }) {
 
 // SetEntry is one change set: its title, who and when, how many changes, its note. Show changes reads
 // the set and lists each object's change; Undo opens the undo's review. detail is the set when the
-// caller has read it already.
-function SetEntry({ set, detail: read, open: opened = false, onUndone }: {
-  set: ChangeSet; detail?: ChangeSetDetail; open?: boolean; onUndone(res: BulkResult): void;
+// caller has read it already; kind is the kind of the set's change the list shows.
+function SetEntry({ set, kind, detail: read, open: opened = false, onUndone }: {
+  set: ChangeSet; kind?: string; detail?: ChangeSetDetail; open?: boolean; onUndone(res: BulkResult): void;
 }) {
   const session = useSession();
   const [open, setOpen] = useState(opened);
@@ -81,9 +81,10 @@ function SetEntry({ set, detail: read, open: opened = false, onUndone }: {
       live = false;
     };
   }, [open, detail, error, set.id]);
-  // A set that holds a key change cannot be undone; the list does not know that until the set is read,
-  // and the undo's review then says so.
-  const canUndo = can(session, 'change') && (!detail || undoable(detail.changes));
+  // A set that holds a key change cannot be undone. Until the set is read, the list knows the kind of one
+  // change of it: a set of key changes (revoking keys) shows no Undo; a mixed one is refused by the undo's
+  // review, which then says why.
+  const canUndo = can(session, 'change') && (detail ? undoable(detail.changes) : !NO_UNDO_KINDS.has(kind ?? ''));
   return (
     <>
       <div className="chg hs-set">
@@ -173,7 +174,7 @@ function AllChanges({ upstream }: { upstream: boolean }) {
         {shown.map((c) => {
           const set = setOf(c);
           return set
-            ? <SetEntry key={`set-${set.id}`} set={set} onUndone={() => setTick((t) => t + 1)} />
+            ? <SetEntry key={`set-${set.id}`} set={set} kind={c.kind} onUndone={() => setTick((t) => t + 1)} />
             : <OneChange key={c.id} c={c} />;
         })}
         {pages.next && (

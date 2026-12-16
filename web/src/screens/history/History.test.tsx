@@ -132,3 +132,20 @@ describe('Settings > History', () => {
     expect(screen.getAllByRole('button', { name: 'Show changes' })).toHaveLength(2);
   });
 });
+
+// pageOf answers GET /admin/v1/changes with page, and the next page from the cursor when one is given.
+function pageOf(first: object, next?: object): FixtureRoute {
+  return { method: 'GET', path: '/admin/v1/changes', reply: (req) => ({ body: req.query.get('cursor') && next ? next : first }) };
+}
+
+describe('Settings > History: the rest of what it says', () => {
+  it('offers no Undo for a set of key changes, which the server never undoes', async () => {
+    const KEYS: ChangeSet = { ...MOVE, id: 16, title: 'Revoke 2 keys', note: '' };
+    const revoked = change(310, 'key', 'ci-bot', {}, null, { change_set: 16 });
+    const { calls } = await renderSettled({ routes: [pageOf({ changes: [revoked, PAGE.changes[1]], next_cursor: '', change_sets: [KEYS, MOVE] })], hash: '#/history' });
+    expect(within(entry('Revoke 2 keys')).queryByRole('button', { name: 'Undo' })).toBeNull();
+    expect(within(entry('Revoke 2 keys')).getByRole('button', { name: 'Show changes' })).toBeTruthy();
+    expect(within(entry('Move 2 operations to search')).getByRole('button', { name: 'Undo' })).toBeTruthy();
+    expect(calls.some((c) => c.path.includes('/revert'))).toBe(false);
+  });
+});
