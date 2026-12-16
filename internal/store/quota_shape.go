@@ -17,10 +17,16 @@ import (
 
 // budgets: a budget named as a quota keeps a quota's shape.
 
-// quotaShapeRule is why a budget named as a quota is refused, after its name.
-const quotaShapeRule = "is named as a quota, so it keeps a quota's shape: one caller or tenant, a limit in USD per day " +
-	"or month, at most one alert point, and at the limit it blocks, switches to a cheaper model or only alerts. " +
-	"Change it with Set quota on Keys or Tenants (PUT /admin/v1/quotas), or delete it"
+// quotaShape is why a budget named as a quota is refused, after its name.
+const quotaShape = "is named as a quota, so it keeps a quota's shape: one caller or tenant, a limit in USD per day " +
+	"or month, at most one alert point, and at the limit it blocks, switches to a cheaper model or only alerts."
+
+// quotaShapeStored ends the refusal of a budget the project has; quotaShapeNew of one it does not have yet, such as
+// one in an exported file applied to a new project.
+const (
+	quotaShapeStored = " Change it with Set quota on Keys or Tenants (PUT /admin/v1/quotas), or delete it"
+	quotaShapeNew    = ` To bring it in, rename it to a name that does not start with "quota.", or give it a quota's shape`
+)
 
 // checkQuotaShape refuses a budget put whose name starts with core.QuotaPrefix and whose spec is not a quota's
 // (core.QuotaOf): the quota routes and the Keys and Tenants screens would stop showing it while it still counted
@@ -45,8 +51,10 @@ func checkQuotaShape(ctx context.Context, tx pgx.Tx, puts []core.PutObject) erro
 		var raw []byte
 		err = tx.QueryRow(ctx, `SELECT spec FROM registry_objects WHERE project = $1 AND kind = $2 AND name = $3 AND NOT deleted`,
 			p.Project, string(core.KindBudget), p.Name).Scan(&raw)
+		tail := quotaShapeStored
 		switch {
 		case errors.Is(err, pgx.ErrNoRows):
+			tail = quotaShapeNew
 		case err != nil:
 			return fmt.Errorf("read budget %s: %w", p.Name, err)
 		default:
@@ -57,7 +65,7 @@ func checkQuotaShape(ctx context.Context, tx pgx.Tx, puts []core.PutObject) erro
 				}
 			}
 		}
-		return core.Errorf(core.ErrInvalid, "budget %s %s", p.Name, quotaShapeRule)
+		return core.Errorf(core.ErrInvalid, "budget %s %s%s", p.Name, quotaShape, tail)
 	}
 	return nil
 }
