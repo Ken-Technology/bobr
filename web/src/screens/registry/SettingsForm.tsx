@@ -385,9 +385,9 @@ export function SettingsForm({
     : level === 'override' ? ownModel : undefined;
   // levels is the levels of the model in force, by the server's rule (internal/thinking LevelsOf): the levels route's
   // answer for thinkingModel, read once here and handed to the select; while it loads, and where a level reaches
-  // several models, the model's route as the registry holds it (levelsOf). noThinking: that model lists none, so bobr
-  // sends it none, whatever a level sets.
-  const think = useModelThinking(thinkingModel);
+  // several models, the model's route as the registry holds it (levelsOf). A form without the thinking field (the
+  // privacy drawer) reads none. noThinking: that model lists none, so bobr sends it none, whatever a level sets.
+  const think = useModelThinking(sections.includes('model') ? thinkingModel : undefined);
   const levels = think.data?.levels ?? (run.spec ? levelsOf(run.spec) : undefined);
   const noThinking = !!levels && levels.length === 0;
   // refused: the level set here is one the model lacks, and the model or the level is not what is stored, so the
