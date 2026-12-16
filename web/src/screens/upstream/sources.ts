@@ -1,0 +1,96 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// Where bobr looks for upstream changes, in words: each source's name, what it gives, how often it runs and how
+// its last check went, and what a sync did. docs/catalog.md ("Sources") describes the sources.
+import type { components } from '../../api/schema';
+import { ago, count, NONE } from '../../lib/format';
+
+type S = components['schemas'];
+export type Source = S['CatalogSourceInfo'];
+export type VendorList = S['CatalogVendorListState'];
+export type SyncResult = S['CatalogSyncResult'];
+export type Stats = S['UpstreamStats'];
+export interface Shown { text: string; tone: 'ok' | 'fail' | 'warn' | 'none' }
+
+export const SOURCES = '/admin/v1/catalog/sources';
+export const SYNC = '/admin/v1/catalog/sync';
+export const STATS = '/admin/v1/upstream/stats';
+
+// KINDS names each kind of source and what it gives. A built-in source's name is its kind.
+const KINDS: Record<string, [label: string, gives: string]> = {
+  seed: ['Built-in snapshot', 'Models, prices and limits, loaded once into an empty catalog'],
+  modelsdev: ['models.dev', 'Models, prices, limits and release dates'],
+  litellm: ['LiteLLM', 'Prices, limits and retirement dates'],
+  openrouter: ['OpenRouter', 'Prices across vendors'],
+  vercel: ['Vercel AI Gateway', 'A cross-check of prices'],
+  vendors: ["Your vendors' lists", 'The ids each vendor serves today'],
+  file: ['', 'Models and prices from your own file'],
+};
+
+// nameLabel is a source's words by its name: a built-in source's label, else the name itself (a file source).
+const nameLabel = (name: string) => (name !== 'file' && KINDS[name]?.[0]) || name;
+export const sourceLabel = (s: { name: string; kind: string }) => (s.kind === 'file' ? s.name : nameLabel(s.kind));
+export const sourceGives = (s: { kind: string }) => KINDS[s.kind]?.[1] ?? '';
+
+export function every(seconds: number): string {
+  if (seconds % 3600 === 0) return seconds === 3600 ? 'Every hour' : `Every ${seconds / 3600} hours`;
+  if (seconds % 60 === 0) return seconds === 60 ? 'Every minute' : `Every ${seconds / 60} minutes`;
+  return `Every ${seconds} seconds`;
+}
+
+const reason = (e: string | undefined) => (e || 'no reason given').replace(/\.$/, '');
+
+export function sourceState(s: Source, now = new Date()): Shown {
+  if (!s.enabled || s.skipped === 'disabled') return { text: 'Off', tone: 'none' };
+  if (s.skipped === 'offline') return { text: 'Off: this server fetches nothing (offline)', tone: 'none' };
+  if (s.skipped) return { text: `Not run: ${s.skipped}`, tone: 'none' };
+  const good = s.state.last_ok_at ? ` Last good check ${ago(s.state.last_ok_at, now)}.` : '';
+  switch (s.last_status) {
+    case '': return { text: 'Never checked', tone: 'none' };
+    case 'running': return { text: 'Checking now', tone: 'none' };
+    case 'failed': return { text: `Failed: ${reason(s.state.last_error)}.${good}`, tone: 'fail' };
+    case 'guarded': return { text: `Held back: the data looked wrong, so nothing was written.${good}`, tone: 'warn' };
+    default: return { text: s.state.last_ok_at ? `Checked ${ago(s.state.last_ok_at, now)}` : 'Checked', tone: 'ok' };
+  }
+}
+
+export function vendorState(v: VendorList, now = new Date()): Shown {
+  if (v.failures > 0) {
+    return { text: `Failed: ${reason(v.last_error)}.${v.last_ok_at ? ` Last listed ${ago(v.last_ok_at, now)}.` : ''}`, tone: 'fail' };
+  }
+  return v.last_ok_at ? { text: `Checked ${ago(v.last_ok_at, now)}`, tone: 'ok' } : { text: 'Never listed', tone: 'none' };
+}
+
+// checkable: a sync runs it. Not one that is off or skipped, not the snapshot (a sync never runs it), not one running.
+export function checkable(s: Source): boolean {
+  return s.enabled && !s.skipped && s.kind !== 'seed' && s.last_status !== 'running';
+}
+
+const RUN_WORDS: Record<S['CatalogRun']['status'], string> = {
+  ok: 'checked', not_modified: 'no change since the last check', failed: 'failed', guarded: 'held back, the data looked wrong',
+  dry_run: 'checked without writing', running: 'still running',
+};
+
+export function syncText(res: SyncResult): string {
+  const parts = res.runs.map((r) => `${nameLabel(r.source)}: ${r.status === 'failed' && r.error ? `failed, ${reason(r.error)}` : RUN_WORDS[r.status]}.`);
+  parts.push(...res.running.map((n) => `${nameLabel(n)}: already running.`));
+  if (res.moves.length) parts.push(`${count(res.moves.length)} family ${res.moves.length === 1 ? 'move' : 'moves'}.`);
+  return parts.join(' ') || 'Nothing to check: every source is off.';
+}
+
+// KindStats is one kind's counts; kind is a string so a caller can ask about any row of the rules table.
+type KindStats = Omit<S['UpstreamKindStats'], 'kind'> & { kind: string };
+
+// statText is a rule row's last 30 days: the faint dash while the counts load or for a kind they leave out.
+export function statText(stats: { kinds: KindStats[] } | undefined, kind: string): string {
+  const s = stats?.kinds.find((k) => k.kind === kind);
+  if (!s) return NONE;
+  if (!s.seen) return 'None';
+  return [
+    `${count(s.seen)} seen`,
+    s.applied ? `${count(s.applied)} applied` : '',
+    s.auto_applied ? `${count(s.auto_applied)} applied automatically` : '',
+    s.dismissed ? `${count(s.dismissed)} dismissed` : '',
+  ].filter(Boolean).join(', ');
+}

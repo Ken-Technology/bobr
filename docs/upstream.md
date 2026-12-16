@@ -24,6 +24,8 @@ bobr lists the models of every vendor on the `openai` adapter whose key goes in 
 
 **Check now.** `bobr catalog sync --source vendors` lists every vendor of the project at once; `bobr catalog sync` runs every source that is on. A source runs at most once a minute: a sync sooner answers `limited`.
 
+In the web app, Settings > Upstream changes (`#/upstream`) shows the same under **Where bobr looks**: each vendor's list with how many ids it lists and its last check, and each catalog or file with what it gives, how often it runs and its last check. A failed check reads red, with its reason. Anyone with the `change` role runs Check now there on one source, on every vendor's list, or on everything; it asks no note, since a sync changes no config. An inbox item about a failing source opens this page. Turning a source on or off stays `bobr catalog source enable` and `disable` ([The model catalog](catalog.md#sources)).
+
 ## Rules
 
 This section says what bobr does with each kind of change, and where you set it.
@@ -64,7 +66,7 @@ A `-` takes the project's rule. `default` removes a setting: `bobr upstream set 
 
 Each `upstream set` is one audited merge patch of the settings object or the vendor, so it needs `admin`, takes `--note` (optional), `--on-behalf-of` and `--dry-run`, and shows in the change history. [Upstream rules](catalog.md#upstream-rules) lists which rules the catalog reads today.
 
-In the web app, Settings > Upstream changes (`#/upstream`) shows the same rules: the project's rule for each kind, and each vendor's own rules next to the project's it follows. An admin changes the project's rule there, which asks first and takes an optional note, and sets a vendor's own rules with Edit on its row. The inbox links to it from its header.
+In the web app, Settings > Upstream changes (`#/upstream`) shows the same rules: the project's rule for each kind, and each vendor's own rules next to the project's it follows. An admin changes the project's rule there, which asks first and takes an optional note, and sets a vendor's own rules with Edit on its row. Each kind's row also shows how many changes of that kind bobr saw in the last 30 days, how many were applied, applied automatically and dismissed, as `bobr upstream stats` does. The inbox links to it from its header.
 
 ## Each model's state
 
