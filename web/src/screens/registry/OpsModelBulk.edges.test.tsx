@@ -142,23 +142,25 @@ describe('operations: change model, more', () => {
     expect(afterOf('support.classify').settings).toMatchObject({ model: 'small-2', thinking: 'low' });
   });
 
-  it("clears each own level, a variant's too, on a model with no thinking control, and keeps an order its route has", async () => {
+  it("sets none on a model with no thinking control where a level would come from the project, clears a variant's own level, and keeps an order its route has", async () => {
     const { user } = renderWithApp({ routes: ROUTES, hash: '#/operations' });
     const dialog = await open(user, ['support.reply', 'agents.plan'], 'Change model', 'Change model · 2 operations');
     await pickModel(user, dialog, 'mid-1');
     await waitFor(() => expect(dialog.textContent).toContain('mid-1 has no thinking control.'));
-    expect(dialog.textContent).toContain('agents.plan asks for Low: mid-1 has no thinking control, so the level is cleared.');
-    expect(dialog.textContent).toContain('support.reply asks for Low: mid-1 has no thinking control, so the level is cleared.');
+    // The project defaults set low: cleared, each would take it again, so each gets none.
+    expect(dialog.textContent).toContain('agents.plan asks for Low: mid-1 has no thinking control, so its level is set to None, which is what its calls get.');
+    expect(dialog.textContent).toContain('support.reply asks for Low: mid-1 has no thinking control, so its level is set to None, which is what its calls get.');
     expect(dialog.textContent).toContain('Variant low-thinking of support.reply asks for Low: mid-1 has no thinking control, so the level is cleared.');
+    // Both set a level of their own: the paragraph for operations that set none is not drawn.
+    expect(dialog.textContent).not.toContain('take a thinking level from');
     expect(within(dialog).queryAllByRole('group', { name: /^Level for/ })).toHaveLength(0);
     expect(dialog.textContent).not.toContain('vendor order');
     await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
     await within(dialog).findByRole('list', { name: 'What changes' });
     await user.click(within(dialog).getByRole('button', { name: 'Apply 2 changes' }));
     await banner(/^Changed the model of 2 operations to mid-1\./);
-    expect(afterOf('agents.plan').settings).toMatchObject({ model: 'mid-1', vendors: ['fake-c', 'fake-a'] });
-    expect(afterOf('agents.plan').settings.thinking).toBeUndefined();
-    expect(afterOf('support.reply').settings.thinking).toBeUndefined();
+    expect(afterOf('agents.plan').settings).toMatchObject({ model: 'mid-1', vendors: ['fake-c', 'fake-a'], thinking: 'none' });
+    expect(afterOf('support.reply').settings.thinking).toBe('none');
     expect(afterOf('support.reply').variants?.find((x) => x.name === 'low-thinking')?.settings?.thinking).toBeUndefined();
   });
 });

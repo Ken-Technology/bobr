@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import type { ApiObject, GroupSpec, ModelSpec, OperationSpec, SettingsSpec } from '../../api/types';
-import { asked, lacking, lackText, levelWrite, modelWrite, runModel, runsText } from './opsThinking';
+import { asked, blankLevel, keptLevels, lacking, lackText, levelWrite, modelWrite, runModel, runsText } from './opsThinking';
 import { effectiveSettings, type OpView } from './registry';
 
 function view(name: string, spec: OperationSpec, group?: GroupSpec, project?: SettingsSpec): OpView {
@@ -21,6 +21,18 @@ const REPLY = view('support.reply', {
   ],
 } as OperationSpec);
 
+// INHERITS is support.reply in a group that sets low, with a variant on a model of its own that sets no level.
+const INHERITS = view('support.reply', {
+  group: 'support', type: 'chat',
+  settings: { model: 'large-1', thinking: 'medium' },
+  variants: [
+    { name: 'default', weight: 60 },
+    { name: 'low-thinking', weight: 20, settings: { thinking: 'low' } },
+    { name: 'own', weight: 20, settings: { model: 'small-1' } },
+  ],
+} as OperationSpec, { settings: { thinking: 'low' } } as GroupSpec);
+const CLASSIFY = view('support.classify', { group: 'support', type: 'chat' } as OperationSpec, undefined, { defaults: { thinking: 'low' } } as SettingsSpec);
+
 const route = (...vendors: string[]) => [{ vendors: vendors.map((vendor) => ({ vendor, vendor_model: `${vendor}/m` })) }];
 const SMALL2 = { types: ['chat'], route: route('fake-a', 'fake-b') } as ModelSpec;
 const MID1 = { types: ['chat'], route: route('fake-a', 'fake-b', 'fake-c') } as ModelSpec;
@@ -36,6 +48,8 @@ describe('asked and lacking', () => {
   it('keeps the levels the model has and proposes the nearest for the rest', () => {
     expect(lacking(asked(REPLY), ['none', 'low'])).toEqual([{ key: 'support.reply', op: 'support.reply', level: 'medium', nearest: 'low' }]);
     expect(lacking(asked(REPLY), []).map((l) => [l.key, l.nearest])).toEqual([['support.reply', undefined], ['support.reply/low-thinking', undefined]]);
+    // None on a model with no thinking control is what its calls get: not lacked.
+    expect(lacking([{ key: 'x', op: 'x', level: 'none' }], [])).toEqual([]);
   });
 });
 
@@ -75,6 +89,55 @@ describe('modelWrite', () => {
   });
 });
 
+describe('a model with no thinking control', () => {
+  it('sets none where the operation would take a level from its group or the project, and keeps a variant on its own model at its level', () => {
+    expect(blankLevel(INHERITS)).toBe('none');
+    expect(blankLevel(REPLY)).toBeNull();
+    expect(modelWrite(INHERITS, { model: 'mid-1', spec: MID1, levels: [], picks: {} }).patch).toEqual({
+      settings: { model: 'mid-1', thinking: 'none' },
+      variants: [
+        { name: 'default', weight: 60 },
+        { name: 'low-thinking', weight: 20, settings: {} },
+        // It ran medium from the operation; the operation now passes none down, so it keeps medium as its own.
+        { name: 'own', weight: 20, settings: { model: 'small-1', thinking: 'medium' } },
+      ],
+    });
+  });
+
+  it('sets none on an operation that sets no level and takes one from the project', () => {
+    expect(modelWrite(CLASSIFY, { model: 'mid-1', spec: MID1, levels: [], picks: {} }).patch).toEqual({ settings: { model: 'mid-1', thinking: 'none' } });
+  });
+
+  it('keeps an own none, which is what the model takes', () => {
+    const none = view('support.reply', { group: 'support', type: 'chat', settings: { model: 'large-1', thinking: 'none' } } as OperationSpec);
+    expect(lacking(asked(none), [])).toEqual([]);
+    expect(modelWrite(none, { model: 'mid-1', spec: MID1, levels: [], picks: {} }).patch).toEqual({ settings: { model: 'mid-1' } });
+  });
+
+  it('pins no variant for a level the person picked for every operation', () => {
+    const all = modelWrite(INHERITS, { model: 'small-2', spec: SMALL2, level: 'low', levels: ['none', 'low'], picks: {} });
+    expect(all.patch).toEqual({ settings: { model: 'small-2', thinking: 'low' } });
+  });
+
+  it('keeps a variant on its own model at its level when a row moves the operation to the nearest', () => {
+    expect(modelWrite(INHERITS, { model: 'small-2', spec: SMALL2, levels: ['none', 'low'], picks: {} }).patch).toEqual({
+      settings: { model: 'small-2', thinking: 'low' },
+      variants: [
+        { name: 'default', weight: 60 },
+        { name: 'low-thinking', weight: 20, settings: { thinking: 'low' } },
+        { name: 'own', weight: 20, settings: { model: 'small-1', thinking: 'medium' } },
+      ],
+    });
+  });
+
+  it('keptLevels: the level each variant on a model of its own ran, when the next level differs', () => {
+    expect(keptLevels(INHERITS, 'none')).toEqual({ own: 'medium' });
+    expect(keptLevels(INHERITS, 'medium')).toEqual({});
+    expect(keptLevels(INHERITS, undefined)).toEqual({});
+    expect(keptLevels(INHERITS, null)).toEqual({ own: 'medium' }); // cleared: it would take the group's low
+  });
+});
+
 describe('levelWrite', () => {
   const LARGE = ['low', 'medium', 'high'];
   it('sends a level the model has, the pick or the nearest for one it lacks, and null to clear', () => {
@@ -84,6 +147,13 @@ describe('levelWrite', () => {
     expect(levelWrite(REPLY, 'high', []).patch).toEqual({ settings: { thinking: null } });
     expect(levelWrite(REPLY, 'max', undefined).patch).toEqual({ settings: { thinking: 'max' } });
     expect(levelWrite(REPLY, null, undefined)).toEqual({ kind: 'operation', name: 'support.reply', expected_version: 3, patch: { settings: { thinking: null } } });
+  });
+
+  it('writes none on a model with no thinking control where the operation would take a level from above, and keeps an asked none', () => {
+    expect(levelWrite(CLASSIFY, 'high', []).patch).toEqual({ settings: { thinking: 'none' } });
+    expect(levelWrite(REPLY, 'high', []).patch).toEqual({ settings: { thinking: null } }); // nothing above: cleared
+    expect(levelWrite(REPLY, 'none', []).patch).toEqual({ settings: { thinking: 'none' } });
+    expect(levelWrite(CLASSIFY, null, []).patch).toEqual({ settings: { thinking: null } }); // Clear stays a clear
   });
 });
 
@@ -106,5 +176,15 @@ describe('the sentences of a row', () => {
     expect(runsText('agents.plan', 'large-1', { low: 'Low', medium: 'Medium', high: 'High' }, ['low', 'medium', 'high']))
       .toBe('`agents.plan` runs `large-1`, which has only Low, Medium and High.');
     expect(runsText('support.classify', 'small-1', {}, [])).toBe('`support.classify` runs `small-1`, which has no thinking control: its level is cleared.');
+  });
+
+  it('says none is set where the operation would take a level from above', () => {
+    expect(lackText({ key: 'support.reply', op: 'support.reply', level: 'medium' }, 'mid-1', {}, [], 'none'))
+      .toBe('`support.reply` asks for Medium: `mid-1` has no thinking control, so its level is set to None, which is what its calls get.');
+    // A variant's level is cleared: it takes the operation's.
+    expect(lackText({ key: 'support.reply/low-thinking', op: 'support.reply', variant: 'low-thinking', level: 'low' }, 'mid-1', {}, [], 'none'))
+      .toBe('Variant `low-thinking` of `support.reply` asks for Low: `mid-1` has no thinking control, so the level is cleared.');
+    expect(runsText('support.classify', 'small-1', {}, [], 'none'))
+      .toBe('`support.classify` runs `small-1`, which has no thinking control: its level is set to None, which is what its calls get.');
   });
 });
