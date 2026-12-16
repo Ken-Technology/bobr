@@ -189,8 +189,8 @@ function leastHold(spec: ModelSpec): number {
   return holds.length ? Math.min(...holds) : 0;
 }
 
-// holdWarning says when a hard quota of limitUsd refuses calls while bobr has seen fewer than SEEN similar ones: the models whose least hold is
-// more than the limit, or undefined when none is.
+// holdWarning says when a hard quota of limitUsd refuses calls while bobr has seen fewer than SEEN similar ones: the
+// models whose least hold is more than the limit, or undefined when none is.
 export function holdWarning(models: ApiObject[], limitUsd: number): string | undefined {
   const withPrice = models.filter((o) => leastHold(specOf(o)) > 0);
   const over = withPrice.filter((o) => leastHold(specOf(o)) > limitUsd).map((o) => o.name);
