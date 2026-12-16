@@ -260,12 +260,35 @@ describe('registry: screens', () => {
     expect(screen.queryByText('Members')).toBeNull(); // they are on Settings > Access
     const defaults = screen.getByText('Defaults').closest('.card') as HTMLElement;
     expect(within(defaults).getByText('Eval gate', { selector: 'dt' }).parentElement?.textContent).toBe('Eval gateNot set (off)');
-    expect(within(defaults).getByText('Thinking', { selector: 'dt' }).parentElement?.textContent).toBe('Thinkinglow');
+    expect(within(defaults).getByText('Thinking', { selector: 'dt' }).parentElement?.textContent).toBe('ThinkingLow');
     await user.click(screen.getByRole('button', { name: 'Edit' }));
     const drawer = await screen.findByRole('dialog', { name: 'Project settings' });
     expectFormFirst(drawer);
     expect([...drawer.querySelectorAll<HTMLInputElement>('[aria-label^="Email or domain"]')].map((i) => i.value))
       .toEqual(['bo@example.com', 'ana@example.com', '@example.com']);
+  });
+
+  it("says the project's defaults in words, names in mono", async () => {
+    const settings: Objects = {
+      ...OBJECTS,
+      settings: [obj('settings', 'project', {
+        defaults: {
+          model: 'small-1', vendors: ['fake-a', 'fake-b'], thinking: 'high', max_tokens: 1024, cache: {}, capture: true, eval_gate: 'required',
+        },
+      })],
+    };
+    renderWithApp({ routes: routes([], settings), hash: '#/settings' });
+    const defaults = (await screen.findByText('Defaults')).closest('.card') as HTMLElement;
+    const row = (label: string) => within(defaults).getByText(label, { selector: 'dt' }).parentElement as HTMLElement;
+    expect(row('Thinking').textContent).toBe('ThinkingHigh');
+    expect(row('Cache').textContent).toBe('CacheNo response cache');
+    expect(row('Capture').textContent).toBe('CaptureOn');
+    expect(row('Eval gate').textContent).toBe('Eval gateRequired');
+    expect(row('Max tokens').textContent).toBe('Max tokens1,024');
+    expect(row('Temperature').textContent).toBe('TemperatureNot set');
+    expect(row('Model').querySelector('.mono')?.textContent).toBe('small-1');
+    expect(row('Vendors').querySelector('.mono')?.textContent).toBe('fake-a, fake-b');
+    expect(defaults.querySelectorAll('dd.mono')).toHaveLength(0);
   });
 
   it('lists the members on Settings > Access, with a way to the keys', async () => {

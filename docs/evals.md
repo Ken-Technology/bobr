@@ -84,7 +84,7 @@ bobr dataset revert support-gold --to 24h --note "undo the bad import"
 ### Rename
 
 ```sh
-bobr dataset rename support-gold support-gold-v2 --reason "split by product"
+bobr dataset rename support-gold support-gold-v2 --note "split by product"
 ```
 
 `bobr dataset rename <name> <to>` renames a dataset. Its cases, the runs and A/B replays that read it, and its history move to the new name, and every suite that names it follows, in one change set titled `Rename dataset support-gold to support-gold-v2`. The old name answers nothing afterwards, as any unknown dataset does; eval results keep the name they were written with. A new name that a dataset holds, live or deleted, is refused. A labels dataset keeps its name, `labels.<rubric>`, which is how its rubric finds it. To undo a dataset rename, rename it back: undoing its change set is refused, as for every set that holds a dataset change.
@@ -788,7 +788,7 @@ The `eval_gate` setting decides:
 | `advisory` | runs, and a failure is shown in the move's checks while the move goes through |
 | `required` | runs, and a failure refuses the move |
 
-Since `off` is the default, nothing is checked until someone sets it. Under `required` a prompt that no suite names is refused too, and the message names the two ways on: add the prompt to a suite's `promotes`, or an admin moves the label with `--force` and a reason. Under `advisory` that failure is only shown.
+Since `off` is the default, nothing is checked until someone sets it. Under `required` a prompt that no suite names is refused too, and the message names the two ways on: add the prompt to a suite's `promotes`, or an admin moves the label with `--force` and a `--note` saying why. Under `advisory` that failure is only shown.
 
 The setting that counts is the strictest (`required` over `advisory` over `off`) of the operations that use the prompt at that label, each read as [The eval_gate setting](#the-eval_gate-setting) says. A prompt that no operation binds, such as one apps fetch, reads the project defaults'. To ask for evidence on every prompt the support operations use:
 
