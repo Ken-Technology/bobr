@@ -100,7 +100,9 @@ describe('inbox actions', () => {
     await user.click(within(screen.getByRole('dialog', { name: 'Add small-1-1214' })).getByRole('button', { name: 'Add model only' }));
     expect(await screen.findByText('Added small-1-1214. Nothing uses it yet.')).toBeTruthy();
     const line = screen.getByText('Added small-1-1214. Nothing uses it yet.').closest('.ib-notice') as HTMLElement;
-    expect(within(line).getByRole('link', { name: 'Review switch' }).getAttribute('href')).toBe('#/replace?from=small-1&to=small-1-1214');
+    // Replace switches to the model just added, and keeps the vendor's id should that model be gone by then.
+    expect(within(line).getByRole('link', { name: 'Review switch' }).getAttribute('href'))
+      .toBe('#/replace?from=small-1&to=small-1-1214&vendor=fake-b&vendor_model=small-1-1214');
     expect(acts(calls)[0].headers['X-Bobr-Reason']).toBeUndefined();
   });
 
