@@ -73,3 +73,48 @@ func TestLatestVendorChanges(t *testing.T) {
 		t.Errorf("no kinds: %+v %v", none, err)
 	}
 }
+
+// "Newest" is by when bobr saw the item, not when it last moved: an older item applied later does not win. Two items
+// seen at the same moment go to the one stored last, the higher row id, whatever their keys or kinds.
+func TestLatestVendorChangesNewestByCreated(t *testing.T) {
+	st := catalogTestStore(t)
+	ctx := context.Background()
+	at := time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)
+	kinds := []string{core.InboxPriceChange, core.InboxNewVersion, core.InboxNewModel, core.InboxLimitsChange}
+
+	for _, it := range []core.InboxItem{
+		{ID: "price_change:small-1:fake-a:a1", Kind: core.InboxPriceChange, Title: "fake-a lowered the price of small-1.",
+			Vendor: "fake-a", CreatedAt: at},
+		{ID: "new_version:fake-a/small-1-1214:small-1", Kind: core.InboxNewVersion,
+			Title: "fake-a lists small-1-1214, a newer version of small-1.", Vendor: "fake-a", CreatedAt: at.Add(time.Hour)},
+		// Same moment at fake-b: the second stored wins, though its key and kind sort first.
+		{ID: "price_change:large-1:fake-b:b1", Kind: core.InboxPriceChange, Title: "fake-b raised the price of large-1.",
+			Vendor: "fake-b", CreatedAt: at},
+		{ID: "limits_change:large-1:fake-b", Kind: core.InboxLimitsChange, Title: "fake-b raised the context window of large-1.",
+			Vendor: "fake-b", CreatedAt: at},
+	} {
+		if _, _, err := st.AddInboxItem(ctx, "demo", it); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The older fake-a item moves last, so its updated_at is the newest of all.
+	if _, err := st.MoveInboxItems(ctx, core.InboxMove{Project: "demo", Keys: []string{"price_change:small-1:fake-a:a1"},
+		To: core.InboxApplied, By: "ana@example.com", At: at.Add(5 * time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := st.LatestVendorChanges(ctx, "demo", kinds)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("got %+v, want fake-a and fake-b", got)
+	}
+	if a := got[0]; a.Vendor != "fake-a" || a.LastChangeKind != core.InboxNewVersion || a.LastChangeState != core.InboxOpen ||
+		!a.LastChangeAt.Equal(at.Add(time.Hour)) {
+		t.Errorf("fake-a: %+v, want its new version, seen an hour later and still open", a)
+	}
+	if b := got[1]; b.Vendor != "fake-b" || b.LastChangeKind != core.InboxLimitsChange || !b.LastChangeAt.Equal(at) {
+		t.Errorf("fake-b: %+v, want the limit change stored second", b)
+	}
+}

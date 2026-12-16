@@ -294,3 +294,27 @@ func TestUpstreamVendors(t *testing.T) {
 		t.Errorf("the read changed the inbox: %+v, was %+v (%v)", after, before, err)
 	}
 }
+
+// A project with no vendors answers an empty list, not null, and the route beside it, a vendor's listed models under
+// /admin/v1/upstream/vendors/{name}/models, still answers its own shape.
+func TestUpstreamVendorsEmptyAndNeighbour(t *testing.T) {
+	srv := servertest.Start(t)
+	resp, body := srv.Do(t, "GET", "/admin/v1/upstream/vendors", "")
+	var empty map[string]json.RawMessage
+	if err := json.Unmarshal(body, &empty); err != nil || resp.StatusCode != http.StatusOK || string(empty["vendors"]) != "[]" {
+		t.Errorf("no vendors: %d %s", resp.StatusCode, body)
+	}
+
+	srv.RegisterSlice(t, fakevendor.Start(t), nil) // vendors fake-a and fake-b
+	resp, body = srv.Do(t, "GET", "/admin/v1/upstream/vendors/fake-a/models", "")
+	var listed modelcat.VendorListedModelList
+	if err := json.Unmarshal(body, &listed); err != nil || resp.StatusCode != http.StatusOK || listed.Vendor != "fake-a" {
+		t.Errorf("fake-a's listed models: %d %s", resp.StatusCode, body)
+	}
+	resp, body = srv.Do(t, "GET", "/admin/v1/upstream/vendors", "")
+	var ans api.UpstreamVendorList
+	if err := json.Unmarshal(body, &ans); err != nil || resp.StatusCode != http.StatusOK ||
+		!reflect.DeepEqual(ans, api.UpstreamVendorList{Vendors: []core.UpstreamVendorSeen{{Vendor: "fake-a"}, {Vendor: "fake-b"}}}) {
+		t.Errorf("two vendors, nothing seen: %d %s", resp.StatusCode, body)
+	}
+}
