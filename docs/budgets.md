@@ -480,7 +480,7 @@ ID  FIRED                 BUDGET           BUCKET          KIND       FRACTION  
 1   2026-11-26T13:36:57Z  trial-calls      tenant=trial-1  threshold  0.8       2026-11-26T13:36:57Z
 ```
 
-`bobr budget alerts --budget <budget> --kind <kind>` narrows the list. **The payload.** A channel gets a notification with `kind` `budget`, a one-line `title`, a plain `text`, `severity`, `at`, `link` (`#/budget/<name>`, or `#/capacity` for `vendor_billing`) and `data`, the alert as JSON. This is the `blocked` alert the hooks fake vendor got:
+`bobr budget alerts --budget <budget> --kind <kind>` narrows the list. **The payload.** A channel gets a notification with `kind` `budget`, a one-line `title`, a plain `text`, `severity`, `at`, `link` (`#/budget/<name>`, or `#/vendors/<vendor>` for `vendor_billing`) and `data`, the alert as JSON. This is the `blocked` alert the hooks fake vendor got:
 
 ```sh
 curl -s "$HOOKS/_fake/requests?path=/hook/ops-hook" | jq '.requests[].body | select(.data.kind == "blocked")'
@@ -645,4 +645,4 @@ Here the row the other app posted is in `LEDGER` but not in `LEDGER (TRUSTED)`. 
 
 ## In the app
 
-Budgets (`#/budgets`) lists every budget with its state, spend and buckets. Each budget's page (`#/budget/<name>`) shows what it counts, its burn chart, its buckets, its alerts, the explain against the ledger, a hard budget's bounds and the spend that bypassed it. Only admins see the controls to create and edit a budget. The Capacity screen (`#/capacity`) is described in [Capacity](capacity.md).
+Budgets (`#/budgets`) lists every budget with its state, spend and buckets. Each budget's page (`#/budget/<name>`) shows what it counts, its burn chart, its buckets, its alerts, the explain against the ledger, a hard budget's bounds and the spend that bypassed it. Only admins see the controls to create and edit a budget. A vendor's holds, and the button that releases one, are on the vendor's page (`#/vendors/<vendor>`), described in [Capacity](capacity.md).

@@ -17,13 +17,13 @@ import {
 } from '../capacity/capacity';
 import './load.css';
 import { syncRoute } from './registry';
-import { limitsText } from './RouteTiers';
+import { limitsText } from '../../ui/RouteView';
 
 const RELOAD_MS = 30_000;
 
 // useCapacity reads the pool members and holds for a model or a vendor, and reads them again every 30 seconds
 // while the caller is on screen. A refresh that fails keeps the last answer for the same filter in data, with
-// the error beside it, as the Capacity screen does: one failed read does not empty the screen.
+// the error beside it: one failed read does not empty the screen.
 export function useCapacity(filter: { model?: string; vendor?: string }): { data?: CapacityList; error?: unknown; reload(): void } {
   const r = useApi<CapacityList>('/admin/v1/capacity', filter);
   const { reload } = r;

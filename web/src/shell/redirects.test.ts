@@ -21,8 +21,16 @@ describe('redirects', () => {
     expect(to('#/observability/exporters')).toBeUndefined();
   });
 
+  it('send Capacity to the model or vendor page that shows the load', () => {
+    expect(to('#/capacity')).toBe('#/models');
+    expect(to('#/capacity?model=large-1')).toBe('#/models/large-1');
+    expect(to('#/capacity?vendor=fake-a')).toBe('#/vendors/fake-a');
+    expect(to('#/capacity?model=large-1&vendor=fake-a')).toBe('#/models/large-1');
+    expect(to('#/capacity?view=vendor')).toBe('#/vendors');
+  });
+
   it('leave every other address alone', () => {
-    for (const h of ['#/spend', '#/keys', '#/keys/connect', '#/alerts/spend-high', '#/catalog/acme/swift-3', '#/capacity']) expect(to(h)).toBeUndefined();
+    for (const h of ['#/spend', '#/keys', '#/keys/connect', '#/alerts/spend-high', '#/catalog/acme/swift-3']) expect(to(h)).toBeUndefined();
   });
 
   // An old address is the app's move, not the person's: it replaces the entry the tab is on, and asks no
