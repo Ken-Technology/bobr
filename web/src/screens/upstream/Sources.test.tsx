@@ -12,7 +12,7 @@ import { openHref, openLabel } from '../inbox/links';
 import type { InboxItem } from '../inbox/types';
 import { fixtures as registry } from '../registry/fixtures';
 import { sourceRoutes, sources } from './fixtures';
-import { every, sourceState, statText, switchedText, switchSentence, syncText, vendorState } from './sources';
+import { errorWords, every, sourceState, statText, switchedText, switchSentence, syncText, vendorState } from './sources';
 
 const signedInAs = (role: 'read' | 'change' | 'admin'): FixtureRoute => ({
   method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role } }),
@@ -37,8 +37,22 @@ describe('sources in words', () => {
     expect(sourceState(named('openrouter'), NOW)).toEqual({ text: 'Off', tone: 'none' });
     expect(sourceState({ ...named('modelsdev'), skipped: 'offline' }, NOW)).toEqual({ text: 'Off: this server fetches nothing (offline)', tone: 'none' });
     expect(sourceState({ ...named('modelsdev'), last_status: '' }, NOW)).toEqual({ text: 'Never checked', tone: 'none' });
-    expect(vendorState({ vendor: 'fake-c', failures: 3, last_error: 'the vendor refused the key (401)', listed: 14, last_ok_at: at(60 * 3) }, NOW))
-      .toEqual({ text: 'Failed: the vendor refused the key (401). Last listed 3 h ago.', tone: 'fail' });
+    expect(vendorState({ vendor: 'fake-c', failures: 3, last_error: 'GET https://fake-c.example.com/v1/models: HTTP 401', listed: 14, last_ok_at: at(60 * 3) }, NOW))
+      .toEqual({ text: 'Failed: the key was refused (HTTP 401). Last listed 3 h ago.', tone: 'fail' });
+    expect(sourceState({ ...named('modelsdev'), last_status: 'failed', state: { name: 'modelsdev', failures: 3, last_error: 'GET https://models.dev/api.json: HTTP 401' } }, NOW))
+      .toEqual({ text: 'Failed: access was refused (HTTP 401).', tone: 'fail' });
+    expect(sourceState({ ...named('vendors'), last_status: 'failed', state: { name: 'vendors', failures: 3,
+      last_error: 'fake-b: GET https://fake-b.example.com/v1/models: HTTP 503; fake-c: dial tcp: connection refused' } }, NOW))
+      .toEqual({ text: 'Failed: fake-b: could not be read (HTTP 503); fake-c: dial tcp: connection refused.', tone: 'fail' });
+  });
+
+  it('puts an HTTP answer into words, as the inbox titles do', () => {
+    expect(errorWords('fake-b: GET https://fake-b.example.com/v1/models: HTTP 403; fake-c: dial tcp: connection refused', true))
+      .toBe('fake-b: the key was refused (HTTP 403); fake-c: dial tcp: connection refused');
+    expect(errorWords('GET https://models.dev/api.json: HTTP 403', false)).toBe('access was refused (HTTP 403)');
+    expect(errorWords('GET https://models.dev/api.json: HTTP 503', false)).toBe('could not be read (HTTP 503)');
+    expect(errorWords('demo.yaml: bad price', false)).toBe('demo.yaml: bad price');
+    expect(errorWords(undefined, true)).toBeUndefined();
   });
 
   it('says how a sync went', () => {
@@ -50,6 +64,10 @@ describe('sources in words', () => {
       ],
       moves: [], notices: [], running: ['vendors'],
     })).toBe("models.dev: checked. LiteLLM: no change since the last check. demo: failed, demo.yaml: bad price. Your vendors' lists: already running.");
+    expect(syncText({
+      runs: [{ id: 4, source: 'litellm', project: '', started_at: at(0), status: 'failed', error: 'GET https://litellm.example.com/prices.json: HTTP 502' }],
+      moves: [], notices: [], running: [],
+    })).toBe('LiteLLM: failed, could not be read (HTTP 502).');
   });
 
   it('says what turning a source on or off does', () => {
@@ -94,7 +112,7 @@ describe('where bobr looks', () => {
     renderWithApp({ hash: '#/upstream', routes: [...sourceRoutes(), ...registry] });
     const lists = await screen.findByRole('table', { name: 'Vendor lists' });
     const c = within(lists).getByText('fake-c').closest('tr') as HTMLElement;
-    expect(within(c).getByText(/^Failed: the vendor refused the key \(401\)/)).toBeTruthy();
+    expect(within(c).getByText(/^Failed: the key was refused \(HTTP 401\)/)).toBeTruthy();
     expect(within(within(lists).getByText('fake-a').closest('tr') as HTMLElement).getByText('41')).toBeTruthy();
     const catalogs = screen.getByRole('table', { name: 'Catalog sources' });
     const md = within(catalogs).getByText('models.dev').closest('tr') as HTMLElement;

@@ -37,8 +37,8 @@ export function inboxItems(now: Date): InboxItem[] {
       title: 'fake-b lists small-1-1214, which looks like a newer version of small-1 (a guess from its name).',
       subject: { kind: 'model', name: 'small-1' }, touches: [op('support.classify'), op('lead.fit'), { kind: 'group', name: 'support' }],
       actions: ['review_switch', 'add_model', 'dismiss'], guess: true, vendor: 'fake-b', model: 'small-1', vendor_model: 'small-1-1214',
-      price_confirmed: false, price_after: { input: 0.2, output: 0.8 },
-      impact: { operations: 2, calls_7d: 1840, cost_usd_7d: 3.12, new_cost_usd_7d: 3.12 },
+      price_confirmed: false,
+      impact: { operations: 2, calls_7d: 1840, cost_usd_7d: 3.12, new_cost_usd_7d: null },
     }),
     item(now, {
       id: 'price_change:large-1:fake-a:3f9a0c1b2d4e', kind: 'price_change', hours: 5,
@@ -88,7 +88,7 @@ export function inboxItems(now: Date): InboxItem[] {
     }),
     item(now, {
       id: 'alert:support-errors:all:1765810000', kind: 'alert', hours: 1.5,
-      title: 'The alert support-errors is firing since 14:05 UTC: error_rate for operation support.reply is 18%, above 5%.',
+      title: 'The alert support-errors is firing since 14:05 UTC: error rate for operation support.reply is 18% over 5 minutes, above 5%.',
       subject: { kind: 'alert', name: 'support-errors' }, touches: [op('support.reply')], actions: ['open', 'dismiss'],
     }),
     item(now, {
@@ -377,6 +377,10 @@ const NOT_LISTED: Record<string, string> = {
   'fake-j': "this vendor's adapter cannot list models; set catalog.list to a lister it serves, such as openai, to list it",
 };
 
+// LISTED_HOURS is how long ago a demo vendor's list last worked when that is not minutes ago: fake-c's checks fail
+// (web/src/screens/upstream/fixtures.ts, last good 26 hours ago), so its ids were last seen then.
+const LISTED_HOURS: Record<string, number> = { 'fake-c': 26 };
+
 // vendorModelRoutes answers GET and POST /admin/v1/upstream/vendors/<name>/models from one store of its own: a
 // real add turns each id "in_use" by its new model, as the server's next list would, and takes its name.
 export function vendorModelRoutes(now = new Date()): FixtureRoute[] {
@@ -390,7 +394,7 @@ export function vendorModelRoutes(now = new Date()): FixtureRoute[] {
         const vendor = decodeURIComponent(m![1]);
         const models = store[vendor] ?? [];
         const why = NOT_LISTED[vendor];
-        return { body: { vendor, listed_at: models.length ? ago(now, 0.2) : null, models, ...(why ? { not_listed: why } : {}) } };
+        return { body: { vendor, listed_at: models.length ? ago(now, LISTED_HOURS[vendor] ?? 0.2) : null, models, ...(why ? { not_listed: why } : {}) } };
       },
     },
     {

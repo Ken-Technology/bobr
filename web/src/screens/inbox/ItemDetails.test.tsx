@@ -23,6 +23,10 @@ describe('item details', () => {
       .toBe("1 operation uses it: last week's 10 calls; what they would cost at the new price is unknown.");
     expect(impactText({ operations: 0, calls_7d: 5, cost_usd_7d: 1, new_cost_usd_7d: 1.5 }))
       .toBe("Last week's 5 calls would have cost $1.50 in place of $1.00, $0.5000 more.");
+    expect(impactText({ operations: 2, calls_7d: 1840, cost_usd_7d: 3.12, new_cost_usd_7d: null }, false))
+      .toBe("2 operations use it: last week's 1,840 calls cost $3.12.");
+    expect(impactText({ operations: 1, calls_7d: 10, cost_usd_7d: null, new_cost_usd_7d: null }, false)).toBe('1 operation uses it: 10 calls last week.');
+    expect(impactText({ operations: 1, calls_7d: 0, cost_usd_7d: 0, new_cost_usd_7d: null }, false)).toBe('1 operation uses it: no calls in the last 7 days.');
   });
 
   it('counts days to a date', () => {
@@ -55,8 +59,14 @@ describe('item details', () => {
     expect(screen.getByText('A guess from its name').getAttribute('title'))
       .toBe('bobr matched the id by its name and a later stamp; no catalog names it the successor');
     expect(screen.getByText('Price not confirmed').getAttribute('title')).toBe('Copied from the model it replaces until a catalog lists a price');
-    expect(screen.getByText("2 operations use it: last week's 1,840 calls would have cost the same, $3.12.")).toBeTruthy();
+    expect(screen.getByText("2 operations use it: last week's 1,840 calls cost $3.12.")).toBeTruthy();
     expect(screen.queryByText('Price set by hand')).toBeNull();
+  });
+
+  it('marks a new model with no price as having none, not as copied', () => {
+    render(<ItemDetails item={{ ...byId('new_model:fake-a/nimbus-2'), price_confirmed: false }} />);
+    expect(screen.getByText('No price yet').getAttribute('title')).toBe('No catalog lists a price for it yet, so its calls would be recorded at no cost');
+    expect(screen.queryByText('Price not confirmed')).toBeNull();
   });
 
   it('names project settings without a name, and kinds with no page as text', () => {

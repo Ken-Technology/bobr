@@ -161,7 +161,7 @@ describe('inbox', () => {
     expect((menu as HTMLSelectElement).value).toBe('alert');
     release();
     await waitFor(() => expect(within(table()).getAllByRole('row')).toHaveLength(2));
-    expect(rowOf('The alert support-errors is firing since 14:05 UTC: error_rate for operation support.reply is 18%, above 5%.')).toBeTruthy();
+    expect(rowOf('The alert support-errors is firing since 14:05 UTC: error rate for operation support.reply is 18% over 5 minutes, above 5%.')).toBeTruthy();
     expect(document.activeElement).toBe(menu);
   });
 
@@ -482,7 +482,7 @@ describe('inbox', () => {
     expect(await screen.findByText('1 restored.')).toBeTruthy();
     location.hash = '#/inbox?state=auto_applied';
     expect(await screen.findByText('swift moved from swift-2 to large-1 on its own.')).toBeTruthy();
-    expect(screen.getByText('What bobr applied by itself under your rules, newest first. Each one can be undone.')).toBeTruthy();
+    expect(screen.getByText('What bobr applied by itself under your rules, newest first. Each one can be undone. The number on the tab counts the last 7 days.')).toBeTruthy();
     expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
   });
 

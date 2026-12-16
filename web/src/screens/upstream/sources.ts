@@ -22,7 +22,7 @@ const KINDS: Record<string, [label: string, gives: string]> = {
   seed: ['Built-in snapshot', 'Models, prices and limits, loaded once into an empty catalog'],
   modelsdev: ['models.dev', 'Models, prices, limits and release dates'],
   litellm: ['LiteLLM', 'Prices, limits and retirement dates'],
-  openrouter: ['OpenRouter', 'Prices across vendors'],
+  openrouter: ['OpenRouter', 'Prices of calls sent through OpenRouter, and expiry dates'],
   vercel: ['Vercel AI Gateway', 'A cross-check of prices'],
   vendors: ["Your vendors' lists", 'The ids each vendor serves today'],
   file: ['', 'Models and prices from your own file'],
@@ -76,7 +76,7 @@ export function sourceState(s: Source, now = new Date()): Shown {
   switch (s.last_status) {
     case '': return { text: 'Never checked', tone: 'none' };
     case 'running': return { text: 'Checking now', tone: 'none' };
-    case 'failed': return { text: `Failed: ${reason(s.state.last_error)}.${good}`, tone: 'fail' };
+    case 'failed': return { text: `Failed: ${reason(errorWords(s.state.last_error, s.kind === 'vendors'))}.${good}`, tone: 'fail' };
     case 'guarded': return { text: `Held back: the data looked wrong, so nothing was written.${good}`, tone: 'warn' };
     default: return { text: s.state.last_ok_at ? `Checked ${ago(s.state.last_ok_at, now)}` : 'Checked', tone: 'ok' };
   }
@@ -84,9 +84,18 @@ export function sourceState(s: Source, now = new Date()): Shown {
 
 export function vendorState(v: VendorList, now = new Date()): Shown {
   if (v.failures > 0) {
-    return { text: `Failed: ${reason(v.last_error)}.${v.last_ok_at ? ` Last listed ${ago(v.last_ok_at, now)}.` : ''}`, tone: 'fail' };
+    return { text: `Failed: ${reason(errorWords(v.last_error, true))}.${v.last_ok_at ? ` Last listed ${ago(v.last_ok_at, now)}.` : ''}`, tone: 'fail' };
   }
   return v.last_ok_at ? { text: `Checked ${ago(v.last_ok_at, now)}`, tone: 'ok' } : { text: 'Never listed', tone: 'none' };
+}
+
+// errorWords puts each HTTP answer in an error into words, as the inbox titles do (catErrorWords in
+// internal/inbox/catalog_kinds.go): "GET <url>: HTTP 401" is "the key was refused (HTTP 401)" for a vendor's list
+// (key), else "access was refused (HTTP 401)"; 403 the same; any other code is "could not be read (HTTP 503)".
+// Other text stays as written.
+export function errorWords(e: string | undefined, key: boolean): string | undefined {
+  return e?.replace(/GET \S+: HTTP (\d{3})/g, (_m, code: string) =>
+    code === '401' || code === '403' ? `${key ? 'the key was refused' : 'access was refused'} (HTTP ${code})` : `could not be read (HTTP ${code})`);
 }
 
 // checkable: a sync runs it. Not one that is off or skipped, not the snapshot (a sync never runs it), not one running.
@@ -100,7 +109,7 @@ const RUN_WORDS: Record<S['CatalogRun']['status'], string> = {
 };
 
 export function syncText(res: SyncResult): string {
-  const parts = res.runs.map((r) => `${nameLabel(r.source)}: ${r.status === 'failed' && r.error ? `failed, ${reason(r.error)}` : RUN_WORDS[r.status]}.`);
+  const parts = res.runs.map((r) => `${nameLabel(r.source)}: ${r.status === 'failed' && r.error ? `failed, ${reason(errorWords(r.error, r.source === 'vendors'))}` : RUN_WORDS[r.status]}.`);
   parts.push(...res.running.map((n) => `${nameLabel(n)}: already running.`));
   if (res.moves.length) parts.push(`${count(res.moves.length)} family ${res.moves.length === 1 ? 'move' : 'moves'}.`);
   return parts.join(' ') || 'Nothing to check: every source is off.';
