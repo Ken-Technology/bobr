@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Settings > Upstream changes: what bobr does with each kind of change it finds upstream, for the project and
-// per vendor. The project's rules live on the settings object (catalog.upstream), a vendor's on the vendor.
+// per vendor, and says when no vendor follows catalog prices. The project's rules live on the settings object
+// (catalog.upstream), a vendor's on the vendor.
 import { useState } from 'react';
 import { ApiError } from '../../api/client';
 import type { ApiObject, SettingsSpec, VendorSpec } from '../../api/types';
@@ -17,6 +18,7 @@ import { EntityLink } from '../../ui/EntityLink';
 import { ConfirmDialog } from '../../ui/form';
 import { Button, Card, CardHeader, ErrorState, Segmented } from '../../ui/kit';
 import { specOf } from '../registry/registry';
+import { followsCatalogPrices } from '../registry/VendorsBulk';
 import { type Rule, type RuleKind, RULE_KINDS, RULE_SHORT, RULE_WORDS, RULES, ruleOf, ruleSentence, withProjectRule } from './rules';
 import { SourcesCard } from './Sources';
 import { STATS, type Stats, statText } from './sources';
@@ -42,6 +44,10 @@ export function UpstreamPage() {
   const project = settings.data?.find((o) => o.name === 'project');
   const spec = specOf<SettingsSpec>(project);
   const rules = spec.catalog?.upstream;
+  // noneFollows: the project has vendors and no catalog price can reach any of them, whatever the rules say.
+  const vendorSpecs = (vendors.data ?? []).map((v) => specOf<VendorSpec>(v));
+  const noneFollows = vendorSpecs.length > 0 && !vendorSpecs.some((v) => followsCatalogPrices(v, ruleOf(rules, 'price_change')));
+  const anyBound = vendorSpecs.some((v) => v.catalog);
   const [pending, setPending] = useState<{ kind: RuleKind; rule: Rule }>();
   // editing is the vendor's name, so the dialog gets the vendor as the list reads it now: after a reload, its
   // latest version.
@@ -139,6 +145,21 @@ export function UpstreamPage() {
                 </tbody>
               </table>
             </div>
+            {noneFollows && (
+              <div className="up-foot" role="note">
+                {anyBound ? (
+                  <>
+                    No vendor follows catalog prices: each vendor bound to the catalog has its prices set by hand or ignores price
+                    changes. To follow them, tick vendors on <a href={href('vendors')}>Vendors</a> and pick Price setting.
+                  </>
+                ) : (
+                  <>
+                    No vendor follows catalog prices: none is bound to the catalog. To follow them, give a vendor a catalog provider
+                    in its form on <a href={href('vendors')}>Vendors</a>.
+                  </>
+                )}
+              </div>
+            )}
             <div className="up-foot">
               Everything bobr applies by itself is listed in the inbox under{' '}
               <a href={`${href('inbox')}?state=auto_applied`}>Applied automatically</a>, with an undo.

@@ -19,8 +19,9 @@ import (
 
 // The impact of an item about a model: the operations that run the model now, its calls and spend over the last 7
 // days, and for a price change what those calls would have cost at the new price. Read once per model per page.
-// The same enricher sets the touches of an item about a model or a vendor from where-used (internal/refs), so the
-// inbox names what the replace and rename flows would rewrite.
+// The same enricher sets the touches of an item about a model or a vendor from where-used (internal/refs), each object
+// decoded once per page, so the inbox names what the replace and rename flows would rewrite. A new model touches
+// nothing.
 
 func init() {
 	addEnricher("impact", impactEnricher)
@@ -49,18 +50,31 @@ func impactEnricher(d Deps) Enricher {
 		var snapErr error
 		var running map[string][]string
 		models := map[string]*impactModel{}
-		var objs refs.Objects
+		var index *refs.Index
 		loaded := false
-		uses := func() refs.Objects { // where-used, read once per page and only when an item needs it
+		found := map[string][]core.Reference{} // "<kind> <name>": where-used, asked once per page
+		// uses answers where-used for kind/name: the objects are read and the index built once per page, and only when
+		// an item needs them; nil when they could not be read.
+		uses := func(kind core.Kind, name string) []core.Reference {
 			if !loaded {
 				loaded = true
-				o, err := refs.Load(ctx, d.Store, project)
+				objs, err := refs.Load(ctx, d.Store, project)
 				if err != nil {
 					log.Warn("inbox impact: where-used", "project", project, "err", err)
+				} else {
+					index = refs.NewIndex(objs)
 				}
-				objs = o
 			}
-			return objs
+			if index == nil {
+				return nil
+			}
+			key := string(kind) + " " + name
+			got, ok := found[key]
+			if !ok {
+				got = index.Find(kind, name)
+				found[key] = got
+			}
+			return got
 		}
 		for i := range items {
 			it := &items[i]
@@ -83,9 +97,10 @@ func impactEnricher(d Deps) Enricher {
 						impactFill(it, m, snap)
 					}
 				}
-				it.Touches = impactTouches(it.Touches, running[it.Model], uses(), core.KindModel, it.Model)
-			case it.Subject.Kind == "vendor":
-				it.Touches = impactTouches(it.Touches, nil, uses(), core.KindVendor, it.Subject.Name)
+				it.Touches = impactTouches(it.Touches, running[it.Model], uses(core.KindModel, it.Model))
+			// A new model is one the project does not use yet: adding it changes no object that exists.
+			case it.Subject.Kind == "vendor" && it.Kind != core.InboxNewModel:
+				it.Touches = impactTouches(it.Touches, nil, uses(core.KindVendor, it.Subject.Name))
 			}
 		}
 	}
@@ -154,18 +169,16 @@ func impactNewCost(spec core.ModelSpec, vendor string, after core.Price, sums []
 	return &total
 }
 
-// impactTouches is own, the operations that run the item's model, and the holder of every reference to kind/name
-// in objs (nil objs: none), each {kind, name} once, sorted by kind then name. Never nil. A new slice: own may be
-// shared with the service's cached items.
-func impactTouches(own []core.InboxRef, ops []string, objs refs.Objects, kind core.Kind, name string) []core.InboxRef {
+// impactTouches is own, the operations that run the item's model, and the holder of every reference in found, each
+// {kind, name} once, sorted by kind then name. Never nil. A new slice: own may be shared with the service's cached
+// items.
+func impactTouches(own []core.InboxRef, ops []string, found []core.Reference) []core.InboxRef {
 	out := append([]core.InboxRef{}, own...)
 	for _, op := range ops {
 		out = append(out, core.InboxRef{Kind: "operation", Name: op})
 	}
-	if objs != nil {
-		for _, ref := range refs.Find(objs, kind, name) {
-			out = append(out, core.InboxRef{Kind: string(ref.Kind), Name: ref.Name})
-		}
+	for _, ref := range found {
+		out = append(out, core.InboxRef{Kind: string(ref.Kind), Name: ref.Name})
 	}
 	slices.SortFunc(out, func(a, b core.InboxRef) int { return cmp.Or(cmp.Compare(a.Kind, b.Kind), cmp.Compare(a.Name, b.Name)) })
 	return slices.Compact(out)
