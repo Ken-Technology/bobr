@@ -178,7 +178,8 @@ function LimitsAndLoad({ r, name }: { r: Registry; name: string }) {
   );
   const columns: Column<LoadRow>[] = [
     { key: 'model', header: 'Model', cell: (e) => modelLink(e.model) },
-    { key: 'id', header: 'Vendor id', mono: true, cell: (e) => e.v.vendor_model },
+    // A vendor id is a name: it keeps to one line (ld-nw) while the limits, rates and times wrap.
+    { key: 'id', header: 'Vendor id', mono: true, cell: (e) => <span className="ld-nw">{e.v.vendor_model}</span> },
     { key: 'place', header: 'Place', cell: (e) => <span className="ld-nw">{tierName(e.tier)}</span> },
     { key: 'limits', header: 'Route limits', cell: (e) => limitsText(e.v.limits) },
     {

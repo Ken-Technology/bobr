@@ -100,6 +100,10 @@ describe('vendor page', () => {
     // A phone leaves Limit a minute out, as the model page does.
     expect(within(screen.getByRole('table', { name: 'Limits and load' })).getAllByRole('columnheader')
       .filter((h) => h.classList.contains('hide-phone')).map((h) => h.textContent)).toEqual(['Limit a minute']);
+    // With Limit a minute beside it, a vendor id such as fake-a/embed-1 broke at its hyphen: it keeps to one line.
+    const ids = within(screen.getByRole('table', { name: 'Limits and load' })).getAllByText(/^fake-a\//);
+    expect(ids.map((s) => s.textContent)).toEqual(['fake-a/embed-1', 'fake-a/large-1', 'fake-a/mid-1', 'fake-a/small-1', 'fake-a/small-2']);
+    expect(ids.every((s) => s.classList.contains('ld-nw') && s.closest('.ld') !== null)).toBe(true);
     expect(rows.find((r) => r.startsWith('large-1'))).toMatch(/500 rpm, 200,000 tpm, from the vendor's headers.*None recorded/);
     expect(rows.map((r) => r.split('Vendor id')[0])).toEqual(['embed-1', 'large-1', 'mid-1', 'small-1', 'small-2']);
     expect(rows.find((r) => r.startsWith('large-1'))).toMatch(/fake-a\/large-1.*First choice.*No limits.*9 of 24 learned/);
