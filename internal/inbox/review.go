@@ -21,8 +21,8 @@ import (
 
 // The catalog_review kind: each open item of the catalog's review queue the project sees (its own and the
 // server's) is one inbox item, except an unmatched id (reviewSplit has the rule). Dismissing it hides it from the
-// inbox only; the review queue keeps it open.
-func init() { addCollector(core.InboxCatalogReview, reviewCollector) }
+// inbox only; the review queue keeps it open. A held catalog source is one item in place of its guard items (held.go).
+func init() { addCollector(core.InboxCatalogReview, heldFold(reviewCollector)) }
 
 func reviewCollector(d Deps) Collector {
 	return func(ctx context.Context, project string, _ time.Time) ([]core.InboxItem, error) {

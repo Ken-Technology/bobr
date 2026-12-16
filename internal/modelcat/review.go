@@ -115,7 +115,7 @@ func (s *Service) AcceptGuard(ctx context.Context, act ReviewAction, item core.R
 			run.ID, source, run.Status, run.Error)
 	}
 	// A dry run resolves nothing: Resolve writes nothing on one.
-	open, err := s.store.ListReview(ctx, core.ReviewQuery{Project: item.Project, Status: "open", Kind: "guard"})
+	open, err := s.store.ListReview(ctx, core.ReviewQuery{Project: item.Project, Status: "open", Kind: "guard", All: true})
 	if err != nil {
 		return run, core.ReviewItem{}, err
 	}

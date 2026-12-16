@@ -77,6 +77,7 @@ func TestInboxCommands(t *testing.T) {
 		{"add-model", "add_model", "inbox_add_model"},
 		{"apply-limits", "apply_limits", "inbox_apply_limits"},
 		{"undo", "undo", "inbox_undo"},
+		{"release", "release_source", "inbox_release"},
 	} {
 		c, req := build("inbox", tc.word, "price_change:small-1:fake-a:3f9a0c1b2d4e")
 		want := `{"action":"` + tc.action + `","id":"price_change:small-1:fake-a:3f9a0c1b2d4e"}`
@@ -183,5 +184,34 @@ func TestInboxPrint(t *testing.T) {
 	if got := render(func(w *bytes.Buffer) error { return printInboxAct(w, Values{"dry-run": true}, []byte(dry)) }); got !=
 		"dry run: inbox item price_change:small-1:fake-a:3f9a0c1b2d4e would be applied; nothing was written\nwould write model small-1\n" {
 		t.Errorf("dry run printed %q", got)
+	}
+}
+
+// A held source's item prints its lines after its title, and a release says what it did.
+func TestInboxPrintHeld(t *testing.T) {
+	list := `{"items": [{"id": "catalog_review:source:demo:1795507200", "kind": "catalog_review", "group": "models", "state": "open",
+		"title": "The demo source has written nothing since 2026-11-24 because 1 problem holds it: the batch is empty: it has no models and no offers.",
+		"lines": ["Its run 7 would have changed nothing.", "Release runs it once without its guards, writes what it reads then, and accepts the one open guard item of this source."],
+		"subject": {"kind": "source", "name": "demo"}, "touches": [{"kind": "source", "name": "demo"}], "actions": ["release_source", "open", "dismiss"],
+		"created_at": "2026-11-24T09:00:00Z", "updated_at": "2026-11-24T09:00:00Z"}],
+		"counts": {"open": 1, "auto_applied": 0, "dismissed": 0, "by_kind": {}, "by_group": {}}, "next_cursor": "", "unavailable": []}`
+	var b bytes.Buffer
+	if err := printInboxList(&b, []byte(list)); err != nil {
+		t.Fatal(err)
+	}
+	row := strings.Split(b.String(), "\n")[2]
+	if want := "  The demo source has written nothing since 2026-11-24 because 1 problem holds it: the batch is empty: it has no models and no offers. " +
+		"Its run 7 would have changed nothing. Release runs it once without its guards, writes what it reads then, and accepts the one open " +
+		"guard item of this source.  release_source, open, dismiss  "; !strings.Contains(row, want) {
+		t.Errorf("row %q, want it to hold %q", row, want)
+	}
+	released := `{"item": {"id": "catalog_review:source:demo:1795507200", "kind": "catalog_review", "state": "applied",
+		"subject": {"kind": "source", "name": "demo"}}, "changes": [], "warnings": []}`
+	b.Reset()
+	if err := printInboxAct(&b, Values{}, []byte(released)); err != nil {
+		t.Fatal(err)
+	}
+	if got := b.String(); got != "inbox item catalog_review:source:demo:1795507200 is applied\nreleased catalog source demo; its open guard items are accepted\n" {
+		t.Errorf("release printed %q", got)
 	}
 }

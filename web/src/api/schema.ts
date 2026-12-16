@@ -3713,7 +3713,7 @@ export interface paths {
         };
         /**
          * What bobr would not decide alone
-         * @description Needs the `read` role. Lists the project's items and the server's. Each item carries `sentence`, and an unmatched item `routed`.
+         * @description Needs the `read` role. Lists the project's items and the server's. Each item carries `sentence`, and an unmatched item `routed`. `source` lists one catalog source's guard items, as a held source's inbox item opens it.
          */
         get: operations["catalogReview"];
         put?: never;
@@ -4059,7 +4059,11 @@ export interface paths {
          *     creates the model an open `new_version` or `new_model` item names, create only. `apply_limits` writes an open
          *     `limits_change` item's `changes` (`context_window`, `max_output_tokens`, `tools`, `json_schema`) onto its
          *     model's capabilities in one write; another field, or a value that does not parse, answers `invalid` and writes
-         *     nothing. `undo` reverts what an `applied` or `auto_applied` item changed, newest change first, and refuses
+         *     nothing. `release_source` runs a held catalog source once without its guards and accepts every open guard item
+         *     of it, as accepting one in the review queue does; it needs the admin role in the catalog admin project (else
+         *     `forbidden`; an item in any other project does not offer it), writes no registry change (the item then offers
+         *     no `undo`), and answers `conflict` when the source is running or its run does not end `ok` or `not_modified`.
+         *     `undo` reverts what an `applied` or `auto_applied` item changed, newest change first, and refuses
          *     (`conflict`) when something changed the object after the item's last change to it and was not put back,
          *     naming the newer change; every other item that holds a change it reverts reads `undone` too; an undone
          *     item never opens again. A `family_move` item undoes through the family's revert. An action the item does not
@@ -12789,11 +12793,13 @@ export interface components {
             state: components["schemas"]["InboxState"];
             /** @description One plain sentence. */
             title: string;
+            /** @description More sentences under the title, one line each. A held catalog source's item says what its last run would have written and what releasing it does. */
+            lines?: string[];
             subject: components["schemas"]["InboxRef"];
             /** @description What acting on the item would change. */
             touches: components["schemas"]["InboxRef"][];
             /** @description The first is the main one. An applied item offers `undo` when it has changes to undo; a dismissed or undone item offers none. */
-            actions: ("apply_price" | "follow_price" | "add_model" | "apply_limits" | "undo" | "dismiss" | "review_switch" | "open" | "fix_levels")[];
+            actions: ("apply_price" | "follow_price" | "add_model" | "apply_limits" | "undo" | "dismiss" | "review_switch" | "open" | "fix_levels" | "release_source")[];
             /** @description bobr guessed, like a newer version found by its name. */
             guess?: boolean;
             vendor?: string;
@@ -12887,10 +12893,11 @@ export interface components {
             /**
              * @description `apply_price` and `follow_price` take an open `price_change` item; `add_model` an open `new_version` or
              *     `new_model` item; `undo` an `applied` or `auto_applied` item that lists it; `apply_limits` an open
-             *     `limits_change` item.
+             *     `limits_change` item; `release_source` an open `catalog_review` item of a held catalog source, in the
+             *     catalog admin project.
              * @enum {string}
              */
-            action: "apply_price" | "follow_price" | "add_model" | "apply_limits" | "undo";
+            action: "apply_price" | "follow_price" | "add_model" | "apply_limits" | "undo" | "release_source";
         };
         InboxActResult: {
             item: components["schemas"]["InboxItem"];
@@ -24365,6 +24372,8 @@ export interface operations {
                 /** @description Absent means all. */
                 status?: "open" | "accepted" | "rejected" | "closed" | "all";
                 kind?: "unmatched" | "conflict" | "tie" | "hold" | "probe" | "guard";
+                /** @description Only the `guard` items of this catalog source, every one (no cap of 500). An item of another kind names no source, so it is never listed. */
+                source?: string;
             };
             header?: never;
             path?: never;

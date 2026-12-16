@@ -104,6 +104,7 @@ export function ItemDetails({ item }: { item: InboxItem }): ReactNode {
   const groups = touchGroups(item.touches);
   return (
     <>
+      {item.lines?.map((line) => <div key={line} className="ib-meta">{line}</div>)}
       {marks.length > 0 && <div className="ib-marks">{marks}</div>}
       {groups.length > 0 && (
         <div className="ib-meta">

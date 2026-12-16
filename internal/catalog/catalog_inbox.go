@@ -15,9 +15,9 @@ import (
 	"github.com/Ken-Technology/bobr/internal/core"
 )
 
-// The inbox commands: bobr inbox list, dismiss, apply, follow-price, add-model, apply-limits and undo. Each is an MCP
-// tool too: inbox_list, inbox_dismiss, inbox_apply, inbox_follow_price, inbox_add_model, inbox_apply_limits and
-// inbox_undo.
+// The inbox commands: bobr inbox list, dismiss, apply, follow-price, add-model, apply-limits, release and undo. Each is
+// an MCP tool too: inbox_list, inbox_dismiss, inbox_apply, inbox_follow_price, inbox_add_model, inbox_apply_limits,
+// inbox_release and inbox_undo.
 func init() {
 	register(Command{
 		Path:    []string{"inbox", "list"},
@@ -66,6 +66,7 @@ func init() {
 		{"follow-price", core.InboxActFollowPrice, "Apply an inbox item's new price and let the catalog keep it current"},
 		{"add-model", core.InboxActAddModel, "Add the model an inbox item names, as the vendor lists it"},
 		{"apply-limits", core.InboxActApplyLimits, "Apply an inbox item's new limits to its model"},
+		{"release", core.InboxActReleaseSource, "Release a held catalog source: run it once without its guards and accept its guard items"},
 		{"undo", core.InboxActUndo, "Undo what an applied inbox item changed"},
 	} {
 		register(Command{
@@ -96,9 +97,9 @@ type inboxPage struct {
 	ReviewUnroutedPrices int `json:"review_unrouted_prices"`
 }
 
-// printInboxList prints the counts, then one line per item: kind, title, actions and id (last, as it is long), then
-// how many unmatched ids and held prices wait in the review queue, the kinds that could not be read, a cut line when
-// the stored read reached its cap, and the next page's cursor.
+// printInboxList prints the counts, then one line per item: kind, title (and its lines), actions and id (last, as it
+// is long), then how many unmatched ids and held prices wait in the review queue, the kinds that could not be read, a
+// cut line when the stored read reached its cap, and the next page's cursor.
 func printInboxList(w io.Writer, body []byte) error {
 	var ans inboxPage
 	if err := json.Unmarshal(body, &ans); err != nil {
@@ -119,7 +120,8 @@ func printInboxList(w io.Writer, body []byte) error {
 		tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 		fmt.Fprintln(tw, "KIND\tTITLE\tACTIONS\tID")
 		for _, it := range ans.Items {
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", it.Kind, it.Title, dash(strings.Join(it.Actions, ", ")), it.ID)
+			title := strings.Join(append([]string{it.Title}, it.Lines...), " ") // a held source's item says more after its title
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", it.Kind, title, dash(strings.Join(it.Actions, ", ")), it.ID)
 		}
 		if err := tw.Flush(); err != nil {
 			return err
@@ -210,6 +212,9 @@ func printInboxAct(w io.Writer, v Values, body []byte) error {
 			line += "; its price was copied and no catalog lists it yet"
 		}
 		fmt.Fprintln(w, line)
+	}
+	if !dry && ans.Item.State == core.InboxApplied && ans.Item.Kind == core.InboxCatalogReview && ans.Item.Subject.Kind == "source" {
+		fmt.Fprintf(w, "released catalog source %s; its open guard items are accepted\n", ans.Item.Subject.Name)
 	}
 	for _, c := range ans.Warnings {
 		if !c.OK {
