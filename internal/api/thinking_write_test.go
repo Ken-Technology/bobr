@@ -160,3 +160,35 @@ func TestThinkingWriteRefusedEverywhere(t *testing.T) {
 		t.Fatalf("variant c is gone: %s", cleared.Objects[0].Spec)
 	}
 }
+
+// TestThinkingRenameKeepsStoredLevel: bobr rename moves an operation, or the model its operations name, with a level
+// the model lacks already stored: the rename saves and warns nothing, as the mismatch is the same one under its new
+// name.
+func TestThinkingRenameKeepsStoredLevel(t *testing.T) {
+	srv := servertest.Start(t)
+	fakeA := fakevendor.Start(t)
+	srv.RegisterSlice(t, fakeA, nil) // small-1: low, medium and high
+	// The stored mismatch, made the way one comes to exist: small-1 has max while support.pin is added with it.
+	srv.MustCLI(t, "set", "model", "small-1", "--patch", `{"capabilities":{"thinking_levels":["low","medium","high","max"]}}`, "--reason", "r")
+	srv.MustCLI(t, "op", "add", "support.pin", "--group", "support", "--model", "small-1", "--thinking", "max")
+	srv.MustCLI(t, "set", "model", "small-1", "--patch", `{"capabilities":{"thinking_levels":["low","medium","high"]}}`, "--reason", "r")
+
+	for _, args := range [][]string{
+		{"rename", "operation", "support.pin", "support.pinned", "--dry-run"},
+		{"rename", "operation", "support.pin", "support.pinned"},
+		{"rename", "model", "small-1", "small-9", "--dry-run"},
+		{"rename", "model", "small-1", "small-9"},
+	} {
+		stdout, stderr, code := srv.CLI(t, append(args, "--json")...)
+		var ans struct {
+			Warnings []core.CheckResult `json:"warnings"`
+		}
+		if code != 0 || json.Unmarshal([]byte(stdout), &ans) != nil || len(thinkingWarnings(ans.Warnings)) != 0 {
+			t.Fatalf("%v: exit %d, stdout %s, stderr %s", args, code, stdout, stderr)
+		}
+	}
+	obj, err := srv.Store.GetObject(context.Background(), srv.Project, core.KindOperation, "support.pinned")
+	if err != nil || !strings.Contains(string(obj.Spec), `"small-9"`) || !strings.Contains(string(obj.Spec), `"max"`) {
+		t.Fatalf("support.pinned after the renames: %s (%v)", obj.Spec, err)
+	}
+}

@@ -26,7 +26,9 @@ var levelKinds = []core.Kind{core.KindSettings, core.KindGroup, core.KindOperati
 // never blocks a write and is never warned about again. A new one is refused when the write puts its object (not
 // a revert, not bobr's own write) and the object sets the level where it names the model (refusable); every other
 // new one is a thinking_level warning on the write's answer. The refusal names every refused setting, in
-// Mismatches order, and one refused put refuses the whole write. puts holds only the puts that change something.
+// Mismatches order, and one refused put refuses the whole write. puts holds only the puts that change something,
+// with the end of each rename's old name (withRenameDeletes): a rename moves its object's stored mismatches, and
+// those of every object that follows it to its new name, to the new name (movedBefore), so they stay known.
 func (s *PG) checkThinking(ctx context.Context, tx pgx.Tx, puts []core.PutObject) error {
 	var projects []string
 	for _, p := range puts {
@@ -42,10 +44,12 @@ func (s *PG) checkThinking(ctx context.Context, tx pgx.Tx, puts []core.PutObject
 		}
 		after := maps.Clone(before)
 		written := map[objKey]core.PutObject{}
+		var mine []core.PutObject
 		for _, p := range puts {
 			if p.Project != project {
 				continue
 			}
+			mine = append(mine, p)
 			k := objKey{p.Kind, p.Name}
 			if p.Delete {
 				delete(after, k)
@@ -57,6 +61,11 @@ func (s *PG) checkThinking(ctx context.Context, tx pgx.Tx, puts []core.PutObject
 		known := map[string]bool{}
 		for _, m := range thinking.Mismatches(thinking.FromObjects(levelObjects(before))) {
 			known[m.Key()] = true
+		}
+		if slices.ContainsFunc(mine, func(p core.PutObject) bool { return p.RenameFrom != "" }) {
+			for _, m := range thinking.Mismatches(thinking.FromObjects(levelObjects(movedBefore(before, mine)))) {
+				known[m.Key()] = true
+			}
 		}
 		reg := thinking.FromObjects(levelObjects(after))
 		var refused []string

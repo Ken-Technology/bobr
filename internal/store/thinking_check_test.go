@@ -254,3 +254,55 @@ func TestThinkingBatch(t *testing.T) {
 		t.Fatalf("batch warnings %+v, want %+v", warnings, want)
 	}
 }
+
+// TestThinkingRenameCarriesMismatch: a rename moves an object with its stored mismatch, so the mismatch under the new
+// name is known: renaming the operation, or the model its references follow, saves without a word. A rename that also
+// asks for a new level the model lacks is still refused.
+func TestThinkingRenameCarriesMismatch(t *testing.T) {
+	ctx := context.Background()
+	st := thinkingStore(t)
+	if _, err := st.Pool().Exec(ctx, `UPDATE registry_objects SET spec = '{"group":"support","type":"chat","settings":{"model":"small-1","thinking":"max"}}'
+		WHERE project = 'demo' AND kind = 'operation' AND name = 'support.reply'`); err != nil {
+		t.Fatal(err)
+	}
+	rename := func(kind core.Kind, from, to, spec string) core.PutObject {
+		p := putSpec(kind, to, spec)
+		p.RenameFrom = from
+		return p
+	}
+	var warnings []core.CheckResult
+	wctx := core.CollectWarnings(ctx, &warnings)
+
+	// The operation, alone (Put) and in a batch (PutMany), dry run first.
+	for _, dry := range []bool{true, false} {
+		in := rename(core.KindOperation, "support.reply", "support.answer", `{"group":"support","type":"chat","settings":{"model":"small-1","thinking":"max"}}`)
+		in.DryRun = dry
+		if _, _, err := st.Put(wctx, in); err != nil {
+			t.Fatalf("rename support.reply (dry run %v): %v", dry, err)
+		}
+	}
+	if _, _, err := st.PutMany(wctx, []core.PutObject{
+		rename(core.KindOperation, "support.answer", "support.respond", `{"group":"support","type":"chat","settings":{"model":"small-1","thinking":"max"}}`),
+	}); err != nil {
+		t.Fatalf("rename support.answer: %v", err)
+	}
+
+	// The model, with each operation that names it moved to the new name in the same batch.
+	if _, _, err := st.PutMany(wctx, []core.PutObject{
+		rename(core.KindModel, "small-1", "small-9", `{"types":["chat"],"capabilities":{"thinking_levels":["low","high"]},"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"a-1"}]}]}`),
+		putSpec(core.KindOperation, "support.respond", `{"group":"support","type":"chat","settings":{"model":"small-9","thinking":"max"}}`),
+		putSpec(core.KindOperation, "support.plain", `{"group":"support","type":"chat","settings":{"model":"small-9"}}`),
+	}); err != nil {
+		t.Fatalf("rename small-1: %v", err)
+	}
+	if len(warnings) != 0 {
+		t.Fatalf("warnings %+v, want none", warnings)
+	}
+
+	// A rename that asks for a level anew is refused like any other write.
+	_, _, err := st.Put(ctx, rename(core.KindOperation, "support.respond", "support.reply",
+		`{"group":"support","type":"chat","settings":{"model":"small-9","thinking":"medium"}}`))
+	if want := "operation support.reply asks for thinking medium, but model small-9 has only low and high"; !errors.Is(err, core.ErrInvalid) || err.Error() != want {
+		t.Fatalf("a rename with a new level: got %v, want invalid %q", err, want)
+	}
+}
