@@ -40,7 +40,8 @@ describe('where used in the demo', () => {
   it('names the judges that run a model', async () => {
     expect((await refs('model', 'mid-1')).map((r) => r.id)).toEqual(['judge/tone#/model']);
     expect((await refs('model', 'small-2')).map((r) => r.id)).toEqual([
-      'judge/helpful#/model', 'judge/helpful-pair#/model', 'operation/search.rerank#/settings/model', 'operation/support.reply#/settings/picks/models/0/model',
+      'judge/helpful#/model', 'judge/helpful-pair#/model', 'operation/search.rerank#/settings/model',
+      'operation/support.classify#/variants/1/settings/model', 'operation/support.reply#/settings/picks/models/0/model',
     ]);
   });
 
