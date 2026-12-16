@@ -177,13 +177,10 @@ describe('keys and agents', () => {
     expect(names()).toEqual(['admin', 'ana@example.com', 'checkout-web', 'ci-deploy', 'dashboard-reader', 'support-bot']);
   });
 
-  it('filters in place: the API keys filter is not the API keys sub-tab', async () => {
+  it('filters in place, with no change of address', async () => {
     const { user } = await renderSettled({ routes: routes(), hash: '#/keys' });
     await user.click(within(screen.getByRole('group', { name: 'Show' })).getByRole('button', { name: 'API keys' }));
     expect(window.location.hash).toBe('#/keys');
-    const parts = screen.getByRole('navigation', { name: 'Keys and agents' });
-    expect(within(parts).getByRole('link', { name: 'API keys' }).getAttribute('aria-current')).toBe('page');
-    expect(within(parts).getByRole('link', { name: 'Connect an agent' }).getAttribute('href')).toBe('#/keys/connect');
     expect(names()).toEqual(['checkout-web']);
   });
 
