@@ -124,8 +124,6 @@ func TestKeyRenameRefusals(t *testing.T) {
 	wantError(t, resp, body, http.StatusBadRequest, "invalid", "")
 	resp, body = rename(bot.ID, `{"to":"ops-runner"}`)
 	wantError(t, resp, body, http.StatusConflict, "conflict", "key ops-runner already exists")
-	resp, body = srv.Do(t, "POST", "/admin/v1/keys/"+bot.ID+"/rename", `{"to":"ci-runner"}`)
-	wantError(t, resp, body, http.StatusBadRequest, "invalid", "")
 
 	if resp, body := rename(bot.ID, `{"to":"ci-runner"}`); resp.StatusCode != http.StatusOK || at(decode(t, body), "change_set") != nil {
 		t.Fatalf("rename: %d %s", resp.StatusCode, body)

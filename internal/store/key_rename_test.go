@@ -197,8 +197,8 @@ func TestRenameKeyRefusals(t *testing.T) {
 			t.Errorf("%s -> %s: %v, want %q", tc.id, tc.to, err, tc.want)
 		}
 	}
-	if _, _, _, err := st.RenameKey(ctx, "demo", id, "ci-runner", core.Audit{Actor: "admin", ActorKind: "key"}, false); !errors.Is(err, core.ErrInvalid) {
-		t.Errorf("a rename with no reason: %v", err)
+	if _, _, _, err := st.RenameKey(ctx, "demo", id, "ci-runner", core.Audit{Reason: "test", ActorKind: "key"}, false); !errors.Is(err, core.ErrInvalid) {
+		t.Errorf("a rename with no actor: %v", err)
 	}
 	// A key of another project is not found.
 	newProject(t, st, "other")
