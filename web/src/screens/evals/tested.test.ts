@@ -55,6 +55,11 @@ describe('sideRows and sideNote', () => {
     expect(rows[4].cells[0]).toEqual({ value: 'fake-a, then fake-b', mono: true });
   });
 
+  it('says a level that was not sent: the model has no thinking control', () => {
+    const none = side('model:small-2', 'candidate', gw({ variant: 'default', model: 'small-2', thinking: 'low' }));
+    expect(sideRows([a, none]).find((r) => r.label === 'Thinking')?.cells[1]).toEqual({ value: 'Low', note: 'not sent' });
+  });
+
   it('counts an unset value against a set one as a difference, and keeps a temperature of 0', () => {
     const warm = side('variant:warm', 'candidate', gw({ ...a.ran, temperature: 0 }));
     expect(sideRows([a, warm]).find((r) => r.key === 'temperature'))

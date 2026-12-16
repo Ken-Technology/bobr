@@ -89,3 +89,22 @@ func TestEvalShowSaysAGateThatAllowsNoDrop(t *testing.T) {
 		t.Errorf("eval show printed\n%s\nwant it to hold %q", out.String(), want)
 	}
 }
+
+// TestEvalShowSaysALevelIsNotSent: a side whose model has no thinking control asked a level and was sent none; its
+// line says so.
+func TestEvalShowSaysALevelIsNotSent(t *testing.T) {
+	show, _, ok := catalog.Find([]string{"eval", "show"})
+	if !ok {
+		t.Fatal("no command eval show")
+	}
+	body := `{"id":"r1","kind":"run","suite":"smoke","status":"done","spent_usd":0,"cap_usd":1,"tested":{
+		"operation":"support.reply","dataset":"gold","split":"dev","cases":3,"repeats":1,"checks":[],
+		"sides":[{"candidate":"stable","role":"baseline","kind":"stable","ran":{"source":"gateway","variant":"default","model":"small-2","thinking":"low"}}]}}`
+	var out bytes.Buffer
+	if err := show.Print(&out, []byte(body)); err != nil {
+		t.Fatal(err)
+	}
+	if want := "  baseline stable: variant default, small-2, thinking low (not sent)\n"; !strings.Contains(out.String(), want) {
+		t.Errorf("no line %q in:\n%s", want, out.String())
+	}
+}

@@ -104,6 +104,8 @@ func testedRan(r *core.CandidateRan) string {
 	switch {
 	case r.Thinking != "" && r.ThinkingSent != "" && r.ThinkingSent != r.Thinking:
 		parts = append(parts, fmt.Sprintf("thinking %s (sent %s)", r.Thinking, r.ThinkingSent))
+	case r.Thinking != "" && r.ThinkingSent == "": // the model has no thinking control: nothing was sent
+		parts = append(parts, fmt.Sprintf("thinking %s (not sent)", r.Thinking))
 	case r.Thinking != "":
 		parts = append(parts, "thinking "+string(r.Thinking))
 	case r.ThinkingSent != "":
