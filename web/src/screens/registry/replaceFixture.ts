@@ -236,16 +236,17 @@ export async function replaceReply(req: ApiRequest, objects: () => FixtureObject
   // An operation left out that takes its model from a default this replace moves (ticked, with no problem) and
   // orders, itself, a vendor to is not routed to: the write would leave it on to with that order, which the server
   // refuses, so it blocks the replace until it is ticked too or its default is left out. One in group unsorted is
-  // left alone, as the server leaves it.
+  // left alone, as the server leaves it, and so is one that orders no vendor itself: the order it takes is its
+  // group's, which ticking it would not mend.
   const moves = new Set(refs.filter((r) => r.ticked && !r.problem).flatMap((r) => (r.follows ?? []).map((op) => `${op}/${r.model}`)));
   const blocks = new Set<string>();
   for (const r of refs) {
     const own = spec(`operation/${r.name}`);
-    if (r.role !== 'follows' || r.ticked || !moves.has(`operation/${r.name}/${r.model}`) || at(own, '/group') === 'unsorted') continue;
+    const order = strs(at(own, '/settings/vendors'));
+    if (r.role !== 'follows' || r.ticked || !moves.has(`operation/${r.name}/${r.model}`) || at(own, '/group') === 'unsorted' || !order.length) continue;
     const words = r.field.replace(/^model, from /, '');
     if (r.problem) {
-      const order = strs(at(own, '/settings/vendors')).join(', ') || r.problem.slice(r.problem.indexOf('orders: ') + 'orders: '.length);
-      r.problem = `it takes its model from ${words}, which moves to ${to}, and ${to} is routed to none of the vendors it orders: ${order}; ` +
+      r.problem = `it takes its model from ${words}, which moves to ${to}, and ${to} is routed to none of the vendors it orders: ${order.join(', ')}; ` +
         `leave ${words} out, or change its vendor order first`;
     } else if (r.dropped_vendors?.length) {
       r.problem = `it takes its model from ${words}, which moves to ${to}, and its vendor order names ${r.dropped_vendors.join(', ')}, ` +

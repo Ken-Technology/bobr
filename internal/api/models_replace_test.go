@@ -450,3 +450,31 @@ func TestReplaceModelPreviewCarriesTheStoreRefusal(t *testing.T) {
 	resp, raw = srv.Do(t, "POST", "/admin/v1/models/replace", body, core.HeaderReason, "move")
 	wantError(t, resp, raw, http.StatusBadRequest, "invalid", want)
 }
+
+// An operation that takes its vendor order from a group with no model, while the project default moves, is not
+// blamed: the preview carries the store's refusal, which names the group, and ticking the operation would not mend
+// it.
+func TestReplaceModelPreviewNamesTheGroupWhoseOrderBreaks(t *testing.T) {
+	srv := servertest.Start(t)
+	srv.RegisterSlice(t, fakevendor.Start(t), nil)
+	put(t, srv, "model", "large-1", `{"types":["chat"],"capabilities":{"thinking_levels":["low","medium","high"]},`+
+		`"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"large-1"}]}]}`)
+	put(t, srv, "settings", "project", `{"defaults":{"model":"small-1"}}`)
+	put(t, srv, "group", "agents", `{"settings":{"vendors":["fake-a","fake-b"]}}`)
+	put(t, srv, "operation", "agents.plan", `{"group":"agents","type":"chat"}`)
+	follower := "operation/agents.plan#/settings/model"
+	want := "group agents: vendors names fake-b, which is not in the route of model large-1"
+	body := `{"from":["small-1"],"to":"large-1","refs":["settings/project#/defaults/model"]}`
+
+	resp, raw := srv.Do(t, "POST", "/admin/v1/models/replace?dry_run=true", body, core.HeaderReason, "move")
+	var ans replaceAnswer
+	if resp.StatusCode != http.StatusOK || json.Unmarshal(raw, &ans) != nil || ans.Refusal != want {
+		t.Fatalf("dry run: %d %s, want refusal %q", resp.StatusCode, raw, want)
+	}
+	if i := slices.IndexFunc(ans.Refs, func(r modelops.ReplaceRef) bool { return r.ID == follower }); i < 0 || ans.Refs[i].Problem != "" {
+		t.Fatalf("follower %+v", ans.Refs)
+	}
+	resp, raw = srv.Do(t, "POST", "/admin/v1/models/replace", body, core.HeaderReason, "move")
+	wantError(t, resp, raw, http.StatusBadRequest, "invalid", want)
+}
+

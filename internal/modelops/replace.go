@@ -502,6 +502,8 @@ func (pl *planner) inheritedLevels() {
 // problem) and orders, itself, a vendor To is not routed to: the write leaves it on To with that order, which the
 // store refuses. It gets a problem that says what to do, and blocks the plan until it is ticked too or its default
 // is left out. An operation in group unsorted is left alone, as the store leaves it: a call there names its model.
+// So is one that orders no vendor itself: the order it takes is its group's, which the store's check names, and
+// ticking the operation would not mend it.
 func (pl *planner) followers() {
 	moves := map[string]bool{} // "operation/<name>/<model>" of each operation a ticked default moves
 	for _, r := range pl.p.Refs {
@@ -517,18 +519,15 @@ func (pl *planner) followers() {
 			continue
 		}
 		spec := pl.spec(objKey{r.Kind, r.Name})
-		if group, _ := at(spec, "/group").(string); group == core.UnsortedGroup {
+		order := strs(at(spec, "/settings/vendors"))
+		if group, _ := at(spec, "/group").(string); group == core.UnsortedGroup || len(order) == 0 {
 			continue
 		}
 		words, to := strings.TrimPrefix(r.Field, "model, from "), pl.p.to
 		switch {
 		case r.Problem != "": // no vendor of its order fits
-			order := strings.Join(strs(at(spec, "/settings/vendors")), ", ")
-			if order == "" { // an inherited order: the vendors the problem names
-				_, order, _ = strings.Cut(r.Problem, "orders: ")
-			}
 			r.Problem = fmt.Sprintf("it takes its model from %s, which moves to %s, and %s is routed to none of the vendors it orders: %s; "+
-				"leave %s out, or change its vendor order first", words, to, to, order, words)
+				"leave %s out, or change its vendor order first", words, to, to, strings.Join(order, ", "), words)
 		case len(r.DroppedVendors) > 0:
 			r.Problem = fmt.Sprintf("it takes its model from %s, which moves to %s, and its vendor order names %s, which %s is not routed to; "+
 				"change it too, so it keeps only the vendors %s is routed to, or leave %s out",

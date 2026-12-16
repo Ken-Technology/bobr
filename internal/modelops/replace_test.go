@@ -631,3 +631,33 @@ func TestPlanReplaceFollowerThatBlocks(t *testing.T) {
 		t.Fatalf("unsorted: %+v, err %v", p.Refs, p.Err())
 	}
 }
+
+// An operation that follows the project default through a group with no model of its own, and takes its vendor
+// order from that group, does not block: the order the moved default breaks is the group's, which the store names.
+// One that orders vendors itself does, in the project default's words.
+func TestPlanReplaceFollowerOfTheProjectDefault(t *testing.T) {
+	objs := fixture()
+	objs[core.KindGroup]["billing"] = json.RawMessage(`{"settings":{"vendors":["fake-a","fake-b"]}}`)
+	project, embed := "settings/project#/defaults/model", "operation/search.embed#/settings/model"
+	req := modelops.ReplaceRequest{From: []string{"small-1"}, To: "large-1", Refs: []string{project}}
+
+	p := plan(t, objs, req)
+	i := slices.IndexFunc(p.Refs, func(r modelops.ReplaceRef) bool { return r.ID == embed })
+	if i < 0 || p.Refs[i].Role != "follows" || p.Refs[i].Problem != "" || p.Err() != nil {
+		t.Fatalf("inherited order: %+v, err %v", p.Refs, p.Err())
+	}
+
+	objs[core.KindGroup]["billing"] = json.RawMessage(`{"settings":{"vendors":["fake-b"]}}`)
+	p = plan(t, objs, req)
+	if p.Err() != nil {
+		t.Fatalf("inherited order, no vendor fits: err %v", p.Err())
+	}
+
+	objs[core.KindGroup]["billing"] = json.RawMessage(`{}`)
+	objs[core.KindOperation]["search.embed"] = json.RawMessage(`{"group":"billing","type":"chat","settings":{"vendors":["fake-b","fake-a"]}}`)
+	want := embed + ": it takes its model from the project default, which moves to large-1, and its vendor order names fake-b, " +
+		"which large-1 is not routed to; change it too, so it keeps only the vendors large-1 is routed to, or leave the project default out"
+	if err := plan(t, objs, req).Err(); err == nil || err.Error() != want {
+		t.Fatalf("own order: err %v, want %q", err, want)
+	}
+}
