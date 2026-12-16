@@ -279,9 +279,9 @@ describe('route editor', () => {
   });
 
   it("keeps an entry's keys it does not draw, names them, and writes them back with a change", async () => {
-    const kept = { vendor: 'fake-a', vendor_model: 'a-large', price: { input: 2 }, capabilities: { tools: true }, privacy: { regions: ['eu-west-1'] } };
+    const kept = { vendor: 'fake-a', vendor_model: 'a-large', price: { input: 2 }, body: { provider: { order: ['fake-a'] } } };
     const { user, last } = draw([{ vendors: [kept] }]);
-    expect(within(entry(0, 1)).getByText('Also set on this entry, kept as they are: own price, own capabilities, privacy claim.')).toBeTruthy();
+    expect(within(entry(0, 1)).getByText('Also set on this entry, kept as they are: body fields.')).toBeTruthy();
     await user.type(spin(entry(0, 1), 'Weight'), '2');
     expect(last()).toEqual([{ vendors: [{ ...kept, weight: 2 }] }]);
   });
@@ -440,10 +440,10 @@ describe('route editor drawer', () => {
     const { user } = renderWithApp({ routes: appRoutes(writes, seed()), hash: '#/models/large-1' });
     const drawer = await openRoute(user);
     expectFormFirst(drawer);
-    expect(drawer.querySelector('textarea')).toBeNull();
-    expect(within(entry(0, 1, drawer)).getByText(
-      'Also set on this entry, kept as they are: own price, own capabilities, prompt cache rules, dialect, body fields, privacy claim.',
-    )).toBeTruthy();
+    // No JSON on screen: the one text box is the own privacy claim's evidence, and its request body field is not drawn.
+    expect(drawer.querySelector('[data-code-field]')).toBeNull();
+    expect([...drawer.querySelectorAll('textarea')]).toEqual([within(entry(0, 1, drawer)).getByRole('textbox', { name: 'Evidence' })]);
+    expect(within(entry(0, 1, drawer)).getByText('Also set on this entry, kept as they are: body fields.')).toBeTruthy();
     await user.type(spin(entry(0, 2, drawer), 'Weight'), '2');
     await review(user, drawer);
     const after = heavier(STORED);
@@ -558,7 +558,7 @@ describe('route editor drawer', () => {
 
   it("holds the review after a vendor change until the person says what happens to the old vendor's claim and price", async () => {
     const writes: ApiRequest[] = [];
-    const own = { vendor: 'fake-a', vendor_model: 'a-large', price: { input: 2 }, privacy: { zdr: 'account' as const } };
+    const own = { vendor: 'fake-a', vendor_model: 'a-large', price: { input: 2 }, privacy: { zdr: 'account' as const, evidence: 'fake-a contract 4.2' } };
     const { user } = renderWithApp({ routes: appRoutes(writes, seed({ ...MODEL, route: [{ vendors: [own] }], reserve_ms: undefined })), hash: '#/models/large-1' });
     const drawer = await openRoute(user);
     const row = entry(0, 1, drawer);
@@ -578,7 +578,7 @@ describe('route editor drawer', () => {
     expect(puts(writes)).toHaveLength(0);
     await user.click(within(within(row).getByRole('group', { name: 'Price set for fake-a' })).getByRole('button', { name: "Remove it (use the model's price)" }));
     await review(user, drawer);
-    expect(bodyOf(puts(writes)[0]).spec.route).toEqual([{ vendors: [{ vendor: 'fake-b', vendor_model: 'a-large', privacy: { zdr: 'account' } }] }]);
+    expect(bodyOf(puts(writes)[0]).spec.route).toEqual([{ vendors: [{ vendor: 'fake-b', vendor_model: 'a-large', privacy: own.privacy }] }]);
   });
 
   it('sends the stored model as it is when nothing was edited: an empty pool, a Live lane and empty blocks stay', async () => {
@@ -627,13 +627,13 @@ describe('route editor drawer', () => {
     const full = entry(0, 1, drawer);
     expect(within(full).getByRole('button', { name: 'More' }).getAttribute('aria-expanded')).toBe('true');
     expect(['First token wait', 'First answer wait', 'Idle wait', 'Retry time'].map((n) => spin(full, n).value)).toEqual(['3', '6', '10', '20']);
-    expect(['Max output tokens', 'Max input tokens'].map((n) => spin(full, n).value)).toEqual(['4096', '120000']);
+    expect(['Max output tokens', 'Max input tokens'].map((n) => spin(group('Call options', full), n).value)).toEqual(['4096', '120000']);
     expect((within(full).getByRole('combobox', { name: 'Thinking level' }) as HTMLSelectElement).value).toBe('low');
     expect((within(full).getByRole('combobox', { name: 'Temperature' }) as HTMLSelectElement).value).toBe('never');
     expect(within(full).getByRole('switch', { name: 'Fast mode' }).getAttribute('aria-checked')).toBe('true');
     expect(within(full).getByRole('switch', { name: 'Serve through chat' }).getAttribute('aria-checked')).toBe('true');
     await waitFor(() => expect((within(full).getByRole('combobox', { name: 'Rate limit' }) as HTMLInputElement).value).toBe('per-tenant-entry'));
-    expect(within(full).getByText('Also set on this entry, kept as they are: own price, own capabilities, prompt cache rules, dialect, body fields, privacy claim.')).toBeTruthy();
+    expect(within(full).getByText('Also set on this entry, kept as they are: body fields.')).toBeTruthy();
     await setNumber(user, spin(full, 'First answer wait'), '7');
     await review(user, drawer);
     expect(bodyOf(puts(writes)[0]).spec).toEqual({ ...STORED, route: [{ vendors: [{ ...FULL, first_answer_ms: 7000 }, B_LARGE] }, TIER1] });
@@ -711,6 +711,35 @@ describe('route editor drawer', () => {
     await review(user, drawer);
     const { rate_limit: _, ...cleared } = FULL;
     expect(bodyOf(puts(writes)[0]).spec.route[0]).toEqual({ vendors: [cleared, B_LARGE], pool: {} });
+  });
+
+  it('holds the review on a dialect the adapter does not read and on a problem in an own price, with More folded too', async () => {
+    const writes: ApiRequest[] = [];
+    const held = { vendor: 'fake-c', vendor_model: 'c-large', dialect: { thinking: 'none' }, price: { input: 2 } };
+    const { user } = renderWithApp({ routes: appRoutes(writes, seed({ ...MODEL, reserve_ms: undefined, route: [{ vendors: [held] }] })), hash: '#/models/large-1' });
+    const drawer = await openRoute(user);
+    const more = () => within(entry(0, 1, drawer)).getByRole('button', { name: 'More' });
+    const dialect = 'Tier 0, vendor 1: the anthropic adapter reads no dialect. Set each dialect field to Same as the vendor.';
+    expect(more().getAttribute('aria-expanded')).toBe('true');
+    expect(await within(entry(0, 1, drawer)).findByText(dialect)).toBeTruthy();
+    await user.click(more());
+    await user.click(button(drawer, 'Review changes'));
+    expect(alertOf(drawer).textContent).toBe(dialect);
+    expect(more().getAttribute('aria-expanded')).toBe('true');
+    const thinking = select(group('Dialect', entry(0, 1, drawer)), 'Thinking field');
+    await user.selectOptions(thinking, thinking.options[0].value);
+    expect(within(drawer).queryByText(dialect)).toBeNull();
+    // A price below 0 inside the own price: the fold opens on it and marks the field.
+    await setNumber(user, spin(group('Own price', entry(0, 1, drawer)), 'Input'), '-1');
+    await user.click(more());
+    await user.click(button(drawer, 'Review changes'));
+    expect(alertOf(drawer).textContent).toBe('Tier 0, vendor 1: A price cannot be below 0.');
+    expect(more().getAttribute('aria-expanded')).toBe('true');
+    expect(spin(group('Own price', entry(0, 1, drawer)), 'Input').getAttribute('aria-invalid')).toBe('true');
+    expect(puts(writes)).toHaveLength(0);
+    await setNumber(user, spin(group('Own price', entry(0, 1, drawer)), 'Input'), '3');
+    await review(user, drawer);
+    expect(bodyOf(puts(writes)[0]).spec.route).toEqual([{ vendors: [{ vendor: 'fake-c', vendor_model: 'c-large', price: { input: 3 } }] }]);
   });
 
   it('shows a reader neither Edit route nor Edit the route on the model', async () => {
