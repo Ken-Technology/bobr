@@ -359,6 +359,37 @@ func TestFactsSettleWaitsForTheInbox(t *testing.T) {
 	}
 }
 
+// The inbox lock holds back only the dismissal of stale price items: a run while an inbox write holds it still
+// stores each new price item it finds, open, and leaves the older one open beside it.
+func TestFactsStoresItemsWhileTheInboxIsBusy(t *testing.T) {
+	e := factsEnv(t)
+	factsRule(t, e, "ask")
+	factsPut(t, e, core.KindModel, "swift-3", factsSwift3(factsCatalogPrice))
+	unlock, ok, err := e.st.TryLock(context.Background(), core.InboxLock("demo"))
+	if err != nil || !ok {
+		t.Fatalf("lock: %v %v", ok, err)
+	}
+	defer unlock()
+	factsFile(t, e, "demo-v4.yaml")
+	factsRunOK(t, e)
+	first := factsItems(t, e)
+	if len(first) != 1 || first[0].State != core.InboxOpen {
+		t.Fatalf("items after demo-v4 under the inbox lock %+v, want one open", first)
+	}
+	v4 := string(demoFile(t, "demo-v4.yaml"))
+	factsWriteFile(t, e, []byte(strings.Replace(v4, "price: {input: 2.4, output: 12}", "price: {input: 2, output: 12}", 1)))
+	factsRunOK(t, e)
+	items := factsItems(t, e)
+	if len(items) != 2 {
+		t.Fatalf("items after a newer price under the inbox lock %+v, want two", items)
+	}
+	for _, it := range items {
+		if it.State != core.InboxOpen {
+			t.Errorf("item %s is %s under the inbox lock, want open", it.ID, it.State)
+		}
+	}
+}
+
 // A price a person set asks when its offer's price changes even under ignore, and is still never written.
 func TestFactsPriceSetByHandIgnore(t *testing.T) {
 	e := factsEnv(t)
