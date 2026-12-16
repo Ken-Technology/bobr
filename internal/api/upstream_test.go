@@ -231,6 +231,26 @@ func TestAddVendorModelsRefusesAnIDInUse(t *testing.T) {
 	}
 }
 
+// The refusal is per vendor, as RoutedAt is: an id a model sends only at another vendor is still added here.
+func TestAddVendorModelsIDSentElsewhere(t *testing.T) {
+	srv, v := vendorSlice(t)
+	setList(v, "small-1", "swift-1")
+	if res := srv.syncCLI(t, "vendors"); len(res.Runs) != 1 || res.Runs[0].Status != "ok" {
+		t.Fatalf("vendors run %+v", res.Runs)
+	}
+	resp, body := srv.Do(t, "PUT", "/admin/v1/objects/model/swift-b", `{"spec":{"types":["chat"],"price":{"input":1,"output":2},`+
+		`"route":[{"vendors":[{"vendor":"fake-b","vendor_model":"swift-1"}]}]}}`, core.HeaderReason, "swift-1 at fake-b")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("put swift-b: %d %s", resp.StatusCode, body)
+	}
+	if resp, body := srv.Do(t, "POST", upstreamPath, `{"models":[{"id":"swift-1"}]}`); resp.StatusCode != http.StatusOK {
+		t.Errorf("swift-1 at fake-a, sent only at fake-b: %d %s, want 200", resp.StatusCode, body)
+	}
+	if resp, _ := srv.Do(t, "GET", "/admin/v1/objects/model/swift-1", ""); resp.StatusCode != http.StatusOK {
+		t.Errorf("swift-1 was not written: %d", resp.StatusCode)
+	}
+}
+
 // TestUpstreamVendorModelsCaller pins the audited write around the optional note: a change key still names who the
 // change is for, the caller is the actor, a sent note is checked, dry_run is read, every entry needs an id, the
 // model copied from does not move, and the other audited routes still require a note.
