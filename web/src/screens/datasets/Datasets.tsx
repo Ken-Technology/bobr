@@ -3,8 +3,8 @@
 
 // The datasets list: every dataset of the project with its counts of live cases by side. Counts are
 // aggregates, so every reader sees them; case text is never shown here. A person with the change role
-// ticks one dataset to rename or delete it (DatasetsBulk.tsx). A filter in the address narrows it by kind,
-// operation or text.
+// ticks datasets to give them one description or delete them, or one to rename it (DatasetsBulk.tsx). A
+// filter in the address narrows it by kind, operation or text.
 import type { components } from '../../api/schema';
 import { count } from '../../lib/format';
 import { useSelection } from '../../lib/selection';

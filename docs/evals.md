@@ -91,6 +91,15 @@ bobr dataset rename support-gold support-gold-v2 --note "split by product"
 
 Suites and judges rename with `bobr rename suite <name> <to>` and `bobr rename judge <name> <to>`. A suite keeps its runs, its online runs and its gate's baseline. A judge keeps its scores, its calibrations and its status, so a calibrated judge stays calibrated and its stored verdicts are still reused, and every suite scorer that names it follows. A run made before a judge rename keeps the judge's old name in its copy of the suite. Once it has finished, it still reads the calibration it ran with, under the judge's new name, so its result does not change; a run still going when its judge is renamed reads that judge as uncalibrated until it ends.
 
+### Delete or describe many
+
+On Evals > Datasets, tick datasets and choose Delete or Edit description. Each is one write: every dataset changes or none does, and two or more changes share one change set in History. No dataset change is undone from History, so the drawer says how to go back before you apply.
+
+- **Delete** closes each dataset's cases for good, as `bobr dataset rm` does: a new dataset of one of those names starts empty. A suite that names a deleted dataset has its runs refused until it names another one. A labels dataset needs an `admin` key.
+- **Edit description** gives every ticked dataset one description; an empty one clears it, and a dataset that already has it is left as is. A labels dataset's description is the label queue's, so it is refused. To put a description back, edit it again. Once a description changes, `bobr dataset create` with the old one answers `conflict`.
+
+The API routes are `POST /admin/v1/eval/datasets/delete`, which takes `{"names": [...]}`, and `POST /admin/v1/eval/datasets/update`, which takes `{"names": [...], "description": "..."}`; both take a dry run. The CLI deletes one dataset at a time, with `bobr dataset rm`.
+
 ## Suites and scorers
 
 A suite is a registry object of kind `suite`: one operation's dataset, the scorers that score each answer, and the gate's rule. Like every registry object it is written with `bobr apply`, `bobr set suite`, read with `bobr get suite` and `bobr list suite`, undone with `bobr revert suite`, and included in `bobr export`.
