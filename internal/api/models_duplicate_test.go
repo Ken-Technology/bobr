@@ -51,8 +51,10 @@ func TestDuplicateModel(t *testing.T) {
 		!slices.Equal(spec.Capabilities.ThinkingLevels, []core.ThinkingLevel{"low", "medium", "high"}) {
 		t.Fatalf("copy %s", ans.Object.Spec)
 	}
-	if len(ans.Warnings) != 1 || ans.Warnings[0].Name != "duplicate" || !ans.Warnings[0].Advisory ||
-		ans.Warnings[0].Message != "the prices and capabilities are small-1's: check them for acme/large-1" {
+	if len(ans.Warnings) != 2 || ans.Warnings[0].Name != "duplicate" || !ans.Warnings[0].Advisory ||
+		ans.Warnings[0].Message != "the prices and capabilities are small-1's: check them for acme/large-1" ||
+		ans.Warnings[1].Name != "duplicate" || !ans.Warnings[1].Advisory || ans.Warnings[1].Message !=
+		"fake-a is asked for large-1, the new name, in place of small-1: give its id for large-1 in vendor_models if fake-a calls it something else" {
 		t.Fatalf("warnings %+v", ans.Warnings)
 	}
 

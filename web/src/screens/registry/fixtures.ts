@@ -22,7 +22,7 @@ import { familyData } from '../families/fixtures';
 import { judgeObjects } from '../judges/fixtures';
 import { liveTenantKeys } from '../tenants/fixtures';
 import type { PrivacyCheck } from './registry';
-import { type FixtureObject, replaceReply } from './replaceFixture';
+import { type FixtureObject, renamedNote, replaceReply } from './replaceFixture';
 
 const HOUR = 3600e3;
 const LOADED = Date.now();
@@ -765,9 +765,12 @@ export const fixtures: FixtureRoute[] = [
       delete spec.aliases;
       const warnings: S['CheckResult'][] = [];
       const warned = new Set<string>();
+      const renamed: string[] = [];
       for (const v of (spec.route ?? []).flatMap((t) => t.vendors ?? [])) {
-        if (v.vendor_model === from) v.vendor_model = to;
-        else if (!warned.has(`${v.vendor} ${v.vendor_model}`)) {
+        if (v.vendor_model === from) {
+          v.vendor_model = to;
+          if (!renamed.includes(v.vendor)) renamed.push(v.vendor);
+        } else if (!warned.has(`${v.vendor} ${v.vendor_model}`)) {
           warned.add(`${v.vendor} ${v.vendor_model}`);
           warnings.push({
             name: 'duplicate', ok: false, advisory: true,
@@ -775,6 +778,7 @@ export const fixtures: FixtureRoute[] = [
           });
         }
       }
+      if (renamed.length) warnings.push({ name: 'duplicate', ok: false, advisory: true, message: renamedNote(renamed, from, to) });
       const out = write(req, 'model', to, spec);
       return warnings.length ? { body: { ...out.body, warnings } } : out;
     },

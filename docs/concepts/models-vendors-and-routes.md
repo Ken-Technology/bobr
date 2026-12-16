@@ -110,7 +110,7 @@ A stored pick (`PUT /admin/v1/picks`) takes an alias too and stores the model, w
 
 ### Duplicate a model
 
-`bobr model duplicate small-1 --to large-1` adds `large-1` with small-1's route, limits, prices, capabilities, types and family. Aliases are not copied, since an alias names one model. `--catalog acme/large-1` sets the new catalog identity. `--vendor-model fake-b=b-large-1` sets the new model's id at a vendor; an entry whose id was the old model's name gets the new name, and any other keeps its id with a warning. A duplicate never overwrites a model: an existing name is refused 409 `conflict`. The API route is `POST /admin/v1/models/{name}/duplicate`, and the MCP tool is `model_duplicate`.
+`bobr model duplicate small-1 --to large-1` adds `large-1` with small-1's route, limits, prices, capabilities, types and family. Aliases are not copied, since an alias names one model. `--catalog acme/large-1` sets the new catalog identity. `--vendor-model fake-b=b-large-1` sets the new model's id at a vendor; an entry whose id was the old model's name gets the new name, with one warning that names those vendors (`fake-a is asked for large-1, the new name, in place of small-1: ...`), and any other keeps its id with a warning. The app's Duplicate dialog names those vendors before you press Duplicate. A duplicate never overwrites a model: an existing name is refused 409 `conflict`. The API route is `POST /admin/v1/models/{name}/duplicate`, and the MCP tool is `model_duplicate`.
 
 ### Replace a model everywhere
 

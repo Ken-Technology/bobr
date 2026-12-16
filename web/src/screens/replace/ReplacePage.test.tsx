@@ -245,11 +245,33 @@ describe('Replace page', () => {
       to: facts('small-1-1214', { exists: false, price_input: 0.2, price_output: 0.8, thinking_levels: [], vendors: ['fake-b', 'fake-a'] }),
     });
     expect((screen.getByRole('combobox', { name: 'New model' }) as HTMLInputElement).value).toBe('small-1-1214');
-    expect(screen.getByText(/does not exist yet: bobr adds it with the same route, limits and price settings as/).textContent)
+    expect(screen.getByText(/does not exist yet: bobr adds it with the route, limits and price settings of/).textContent)
       .toContain('and calls it small-1-1214 at fake-b');
     expect(sent[0].body).toEqual({ from: ['small-1'], to: 'small-1-1214', refs: [], create: { vendor_models: { 'fake-b': 'small-1-1214' } } });
     expect(screen.getByText(/^Adds/).textContent).toBe("Adds small-1-1214 with small-1's route, limits and price settings");
     expect(await screen.findByRole('button', { name: 'Apply 2 changes' })).toBeTruthy();
+  });
+
+  it('names the vendors the new model is asked for under its own name, less the one the address gives an id', async () => {
+    // small-1 as bobr model add writes it: each vendor's id is the model's own name, so a copy asks them for the new one.
+    const models: FixtureRoute = { method: 'GET', path: '/admin/v1/objects/model', reply: () => ({ body: [{
+      project: 'demo', kind: 'model', name: 'small-1', version: 1, updated_at: '2026-12-15T10:00:00Z', updated_by: 'ana@example.com',
+      spec: { types: ['chat'], route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'small-1' }] }, { vendors: [{ vendor: 'fake-b', vendor_model: 'small-1' }] }] },
+    }] }) };
+    await open('#/replace?from=small-1&to=small-9', [{ ...GROUP, model: 'small-1' }], { to: facts('small-9', { exists: false }) }, [models]);
+    expect(screen.getByText(/does not exist yet/).textContent).toBe(
+      'small-9 does not exist yet: bobr adds it with the route, limits and price settings of small-1, and asks fake-a and fake-b for small-9, its new name.');
+  });
+
+  it('leaves out of that sentence the vendor the address names an id for', async () => {
+    const models: FixtureRoute = { method: 'GET', path: '/admin/v1/objects/model', reply: () => ({ body: [{
+      project: 'demo', kind: 'model', name: 'small-1', version: 1, updated_at: '2026-12-15T10:00:00Z', updated_by: 'ana@example.com',
+      spec: { types: ['chat'], route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'small-1' }] }, { vendors: [{ vendor: 'fake-b', vendor_model: 'small-1' }] }] },
+    }] }) };
+    await open('#/replace?from=small-1&vendor=fake-b&vendor_model=small-1-1214', [{ ...GROUP, model: 'small-1' }],
+      { to: facts('small-1-1214', { exists: false }) }, [models]);
+    expect(screen.getByText(/does not exist yet/).textContent).toBe('small-1-1214 does not exist yet: bobr adds it with the route, limits and ' +
+      'price settings of small-1, and asks fake-a for small-1-1214, its new name, and calls it small-1-1214 at fake-b.');
   });
 
   it('waits for a new model when the vendor id is no valid name, then sends no create for a model that exists', async () => {

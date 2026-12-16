@@ -24,6 +24,7 @@ import { Button, Card, EmptyState, ErrorState, Field, Icon, PageHeader } from '.
 import { NoteField } from '../../ui/NoteField';
 import { LEVEL_WORDS } from '../../ui/ThinkingSelect';
 import { UndoSetDialog } from '../../ui/UndoSet';
+import { renamedVendors } from '../registry/DuplicateModel';
 import { byName, specOf, useRegistry } from '../registry/registry';
 import { useUsage } from '../registry/usage';
 import {
@@ -106,6 +107,11 @@ export function ReplacePage({ address }: { address: ReplaceAddress }): ReactElem
   if (!can(session, editRole('model'))) return page(<EmptyState title="Replacing a model needs the change role." />);
 
   const exists = to !== null && byName(r.models, to) !== undefined;
+  // The vendors the copy asks for its new name, as the server's Duplicate does: each whose id for from[0] is that
+  // name, less the vendor the address gives an id for.
+  const source = byName(r.models, from[0]);
+  const given = address.vendor && address.vendorModel ? address.vendor : undefined;
+  const renamed = source ? renamedVendors(specOf<ModelSpec>(source), from[0]).filter((v) => v !== given) : [];
   const problem = to === null ? undefined
     : from.includes(to) ? 'Pick a model other than the one it replaces.'
     : !exists && !NAME.test(to) ? 'A model name is lowercase letters, digits, dots, dashes and underscores, and starts with a letter or digit.'
@@ -118,7 +124,8 @@ export function ReplacePage({ address }: { address: ReplaceAddress }): ReactElem
       </Field>
       {to !== null && !exists && !problem && (
         <p className="rp-new">
-          <ChangeLine text={`${mono(to)} does not exist yet: bobr adds it with the same route, limits and price settings as ${mono(from[0])}${
+          <ChangeLine text={`${mono(to)} does not exist yet: bobr adds it with the route, limits and price settings of ${mono(from[0])}${
+            renamed.length ? `, and asks ${names(renamed)} for ${mono(to)}, its new name` : ''}${
             address.vendor && address.vendorModel ? `, and calls it ${mono(address.vendorModel)} at ${mono(address.vendor)}` : ''}.`} />
         </p>
       )}

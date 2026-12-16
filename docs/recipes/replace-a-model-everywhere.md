@@ -47,7 +47,7 @@ Replace is a page of its own (`#/replace`), and it needs the role `change`. Four
 
 ## 3. Pick the new model
 
-The first card, Replace with, picks the new model: one in the project, or a new name. It then compares the old and the new on price per 1M tokens (every price its route bills, as a range when they differ), context (its catalog identity's when the model sets none), thinking levels and vendors by tier, and marks what is the same; a fact neither side knows is never marked the same. When the new model is not in the project yet, bobr adds it with the old one's route, limits and price settings. `Duplicate` on a model's page makes such a copy on its own, under the name you give it.
+The first card, Replace with, picks the new model: one in the project, or a new name. It then compares the old and the new on price per 1M tokens (every price its route bills, as a range when they differ), context (its catalog identity's when the model sets none), thinking levels and vendors by tier, and marks what is the same; a fact neither side knows is never marked the same. When the new model is not in the project yet, bobr adds it with the old one's route, limits and price settings, and asks each vendor whose id for the old model was the old model's own name for the new name: give another id on the model's page if a vendor calls it something else. The card says which vendors before anything is written. `Duplicate` on a model's page makes such a copy on its own, under the name you give it.
 
 ## 4. Choose the places
 
@@ -92,6 +92,7 @@ small-1: 1/2 USD per million tokens in/out; context unknown; thinking low, high;
 small-3: 1/2 USD per million tokens in/out; context unknown; thinking low, high; vendors fake-a; added as a copy of small-1
 PLACE                                     FIELD  CHANGE  THINKING
 operation/support.triage#/settings/model  model  swap    low
+warn: fake-a is asked for small-3, the new name, in place of small-1: give its id for small-3 in vendor_models if fake-a calls it something else
 ```
 
 `bobr model duplicate small-1 --to small-3` makes the same copy on its own. Without `--dry-run`, `bobr model replace` writes the changes all at once: two or more as one change set, which `bobr audit undo-set` undoes, and a single one, as on the demo, as a plain change, which `bobr audit revert` undoes.
