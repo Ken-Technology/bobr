@@ -29,14 +29,14 @@ function refusal(e: unknown): string {
   return e instanceof ApiError ? e.message : 'Something went wrong.';
 }
 
-// Revert asks for a reason, then posts the revert; the server writes the change's before, or
+// Revert takes an optional note, then posts the revert; the server writes the change's before, or
 // deletes the object when the change created it.
 function Revert({ c, onDone }: { c: Change; onDone(): void }) {
   const [reason, setReason] = useState('');
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const go = async () => {
-    const why = reason.trim() ? headerProblem(reason) : 'Say why you revert this change.';
+    const why = reason.trim() ? headerProblem(reason) : undefined;
     if (why) {
       setError(why);
       return;
@@ -44,7 +44,7 @@ function Revert({ c, onDone }: { c: Change; onDone(): void }) {
     setBusy(true);
     setError(undefined);
     try {
-      await api.send('POST', `/admin/v1/changes/${c.id}/revert`, undefined, { reason: reason.trim() });
+      await api.send('POST', `/admin/v1/changes/${c.id}/revert`, undefined, { reason: reason.trim() || undefined });
       onDone();
     } catch (e) {
       setError(refusal(e));
@@ -62,8 +62,9 @@ function Revert({ c, onDone }: { c: Change; onDone(): void }) {
       {(c.before === null || c.before === undefined) && (
         <p className="rg-plain rg-warn">This change created {c.kind} {c.name}, so reverting it deletes the {c.kind}.</p>
       )}
-      <Field label="Reason">
-        <input className="input" value={reason} autoComplete="off" autoFocus onChange={(e) => setReason(e.target.value)} />
+      <Field label="Note (optional)">
+        <input className="input" value={reason} autoComplete="off" autoFocus placeholder="Why, for whoever reads the history"
+          onChange={(e) => setReason(e.target.value)} />
       </Field>
       <div className="rg-acts">
         <Button type="submit" variant="primary" size="sm" disabled={busy}>Revert</Button>
@@ -87,7 +88,7 @@ function Entry({ c, canRevert, onReverted }: { c: Change; canRevert: boolean; on
           <span>{ago(c.created_at)}</span>
           <span>v{c.version}</span>
         </div>
-        {c.reason && <div className="why"><span>Reason: </span>{c.reason}</div>}
+        {c.reason && <div className="why"><span>Note: </span>{c.reason}</div>}
         {open && (
           <Revert
             c={c}

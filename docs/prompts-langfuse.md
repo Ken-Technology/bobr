@@ -77,7 +77,7 @@ With no `label` and no `version`, the route answers the version the `production`
 
 Version numbers are bobr's: 1, 2, 3 and so on, one per write of new content. A delete also uses a number, so the list can skip one. A prompt brought over from Langfuse by bobr's import starts again at v1 in bobr, so a number an app pinned in Langfuse can name other content in bobr. Pin by label, or check the numbers after the import.
 
-`commitMessage` is the reason of the change that wrote the version (its `X-Bobr-Reason`).
+`commitMessage` is the note of the change that wrote the version (its `X-Bobr-Reason`).
 
 ## Includes and resolve=false
 

@@ -99,8 +99,8 @@ func TestRevokeKeys(t *testing.T) {
 	if _, _, _, err := st.RevokeKeys(ctx, "other", []string{ids["ops"]}, keyAudit, false); !errors.Is(err, core.ErrNotFound) {
 		t.Fatalf("a key of another project: %v", err)
 	}
-	if _, _, _, err := st.RevokeKeys(ctx, "demo", []string{ids["ops"]}, core.Audit{Actor: "admin", ActorKind: "key"}, false); !errors.Is(err, core.ErrInvalid) {
-		t.Fatalf("no reason: %v", err)
+	if _, _, _, err := st.RevokeKeys(ctx, "demo", []string{ids["ops"]}, core.Audit{Reason: "test", ActorKind: "key"}, false); !errors.Is(err, core.ErrInvalid) {
+		t.Fatalf("no actor: %v", err)
 	}
 }
 

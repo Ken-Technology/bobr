@@ -4,7 +4,7 @@ test: demo
 
 # Switch a model safely
 
-Move an operation to another model with a dry run first, a reason on the change, a check that calls really moved, and a one-line way back. Your app does not change and does not redeploy.
+Move an operation to another model with a dry run first, a note on the change, a check that calls really moved, and a one-line way back. Your app does not change and does not redeploy.
 
 ## You need
 
@@ -52,10 +52,10 @@ With `required`, switch only after an eval of the new model passes ([Run an eval
 
 ## 2. Dry run
 
-`--dry-run` checks the change and shows what it would write, and writes nothing. The change id is 0 because no change was stored. `--reason` says why, and `--on-behalf-of` names the issue or person you do it for; both go on the change:
+`--dry-run` checks the change and shows what it would write, and writes nothing. The change id is 0 because no change was stored. `--note` says why (it is optional), and `--on-behalf-of` names the issue or person you do it for; both go on the change:
 
 ```sh test
-bobr op set support.triage --model small-2 --reason "try small-2 on triage" --on-behalf-of OPS-1 --dry-run --json |
+bobr op set support.triage --model small-2 --note "try small-2 on triage" --on-behalf-of OPS-1 --dry-run --json |
   jq -r '"change \(.change.id): \(.change.before.settings.model) -> \(.object.spec.settings.model)"'
 bobr op show support.triage --json | jq -r .spec.settings.model
 ```
@@ -70,7 +70,7 @@ small-1
 The same command without `--dry-run` writes it. Keep the change's id, to find it in the audit trail:
 
 ```sh test
-change=$(bobr op set support.triage --model small-2 --reason "try small-2 on triage" --on-behalf-of OPS-1 --json | jq -r .change.id)
+change=$(bobr op set support.triage --model small-2 --note "try small-2 on triage" --on-behalf-of OPS-1 --json | jq -r .change.id)
 echo "change $change"
 ```
 
@@ -103,7 +103,7 @@ bobr audit list --kind operation --name support.triage
 ```
 
 ```text output
-ID<any>REASON
+ID<any>NOTE
 <any>try small-2 on triage
 <any>demo setup
 ...
@@ -111,10 +111,10 @@ ID<any>REASON
 
 ## 6. Revert
 
-When the new model does worse, undo the operation's newest change, with a reason too. The operation is back on `small-1` for the next call:
+When the new model does worse, undo the operation's newest change, with a note too. The operation is back on `small-1` for the next call:
 
 ```sh test
-bobr op revert support.triage --reason "small-2 costs too much for triage" --on-behalf-of OPS-1
+bobr op revert support.triage --note "small-2 costs too much for triage" --on-behalf-of OPS-1
 bobr op show support.triage --json | jq -r .spec.settings.model
 ```
 
@@ -123,7 +123,7 @@ operation support.triage is now version <any> (change <any>)
 small-1
 ```
 
-To undo one change by its id, even when it is not the newest, run `bobr audit revert "$change" --reason "<why>"` with the id step 3 kept: it writes the object back as it was before that change.
+To undo one change by its id, even when it is not the newest, run `bobr audit revert "$change" --note "<why>"` with the id step 3 kept: it writes the object back as it was before that change.
 
 ## Undo
 

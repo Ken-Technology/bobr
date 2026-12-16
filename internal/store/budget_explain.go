@@ -243,16 +243,17 @@ func (s *PG) PreviewBudget(ctx context.Context, project string, spec core.Budget
 // previewWindow replays spec over the rows started in [from, until), per bucket, sorted by bucket name.
 func previewWindow(ctx context.Context, tx pgx.Tx, project string, spec core.BudgetSpec, from, until time.Time, loc *time.Location) ([]core.BudgetPreviewBucket, error) {
 	q := newBudgetQuery(project, spec, from, until, true)
-	dims := ""
+	dims, inner := "", ""
 	partition := ""
 	if len(q.dims) > 0 {
 		dims = strings.Join(q.dims, ", ") + ", "
+		inner = strings.Join(q.dimSelect(), ", ") + ", " // a mapped column under its own name
 		partition = "PARTITION BY " + strings.Join(q.dims, ", ") + " "
 	}
 	// running is the bucket's spend up to and with the row, before the spend up to the row; both summed as
 	// numeric, so a limit is reached exactly when the counter would reach it.
 	sql := "SELECT " + dims + "started_at, (sum(a) OVER w)::float8 AS running, (sum(a) OVER w - a)::float8 AS before\n" +
-		"FROM (SELECT " + dims + "started_at, id, " + q.amount + " AS a FROM calls WHERE " + q.whereSQL() + ") c\n" +
+		"FROM (SELECT " + inner + "started_at, id, " + q.amount + " AS a FROM calls WHERE " + q.whereSQL() + ") c\n" +
 		"WINDOW w AS (" + partition + "ORDER BY started_at, id)\n" +
 		"ORDER BY " + dims + "started_at, id\n" +
 		fmt.Sprintf("LIMIT %d", previewMaxRows+1)

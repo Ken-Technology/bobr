@@ -153,7 +153,6 @@ describe('vendors: the mapping editor', () => {
     expect(field('Sample 1 request').getAttribute('aria-invalid')).toBe('true');
     await user.click(screen.getByRole('button', { name: 'Run samples' }));
     expect(await screen.findByText(/Sample 1 \(evaluation\) has a field that does not parse/)).toBeTruthy();
-    await user.type(screen.getByLabelText('Reason'), 'x');
     await user.click(screen.getByRole('button', { name: 'Check' }));
     expect(screen.getAllByText(/Sample 1 \(evaluation\) has a field that does not parse/)).toHaveLength(2);
     expect(tests).toHaveLength(0);
@@ -172,31 +171,38 @@ describe('vendors: the mapping editor', () => {
     expect(field('Sample 1 request').value).toBe('{}');
   });
 
-  it('saving a mapping edit asks for a reason and writes once', async () => {
+  it('saving a mapping edit takes an optional note and writes once', async () => {
     const { user, writes, calls } = await open();
     await user.clear(field('Path'));
     await user.type(field('Path'), '/score2');
+    // An empty note blocks nothing: the check goes out with no note header.
     await user.click(screen.getByRole('button', { name: 'Check' }));
-    expect(await screen.findByText('Say why you make this change.')).toBeTruthy();
-    expect(writes).toHaveLength(0);
-
-    await user.type(screen.getByLabelText('Reason'), 'the judge moved');
-    await user.type(screen.getByLabelText('On behalf of'), 'TICKET-12');
-    await user.click(screen.getByRole('button', { name: 'Check' }));
-    expect(await screen.findByText('mapping.evaluation.path: /score to /score2')).toBeTruthy();
-    // The samples did not change: their keys are in another order than the stored ones, which is no change.
-    expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual(['mapping.evaluation.path: /score to /score2']);
+    expect(await screen.findByText('Save makes this change')).toBeTruthy();
+    expect(screen.queryByText(/Say why/)).toBeNull();
     expect(writes).toHaveLength(1);
     expect(writes[0].query.get('dry_run')).toBe('true');
-    expect(writes[0].headers['X-Bobr-On-Behalf-Of']).toBe('TICKET-12');
+    expect(writes[0].headers['X-Bobr-Reason']).toBeUndefined();
+
+    // A note given after the check makes it stale, so Save waits for the next one.
+    await user.type(screen.getByLabelText('Note (optional)'), 'the judge moved');
+    await user.type(screen.getByLabelText('On behalf of'), 'TICKET-12');
+    expect(screen.getByRole('button', { name: 'Save' }).hasAttribute('disabled')).toBe(true);
+    await user.click(screen.getByRole('button', { name: 'Check' }));
+    await waitFor(() => expect(writes).toHaveLength(2));
+    expect(await screen.findByText('Save makes this change')).toBeTruthy();
+    // The samples did not change: their keys are in another order than the stored ones, which is no change.
+    expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual(['mapping.evaluation.path: /score to /score2']);
+    expect(writes[1].query.get('dry_run')).toBe('true');
+    expect(writes[1].headers['X-Bobr-Reason']).toBe('the judge moved');
+    expect(writes[1].headers['X-Bobr-On-Behalf-Of']).toBe('TICKET-12');
 
     const lists = calls.filter((c) => c.method === 'GET' && c.path === '/admin/v1/objects/vendor').length;
     await user.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(writes).toHaveLength(2));
-    expect(writes[1].query.get('dry_run')).toBeNull();
-    expect(writes[1].headers['X-Bobr-Reason']).toBe('the judge moved');
-    expect(writes[1].headers['X-Bobr-On-Behalf-Of']).toBe('TICKET-12');
-    const body = JSON.parse(writes[1].body!);
+    await waitFor(() => expect(writes).toHaveLength(3));
+    expect(writes[2].query.get('dry_run')).toBeNull();
+    expect(writes[2].headers['X-Bobr-Reason']).toBe('the judge moved');
+    expect(writes[2].headers['X-Bobr-On-Behalf-Of']).toBe('TICKET-12');
+    const body = JSON.parse(writes[2].body!);
     expect(body.expected_version).toBe(3);
     expect(body.spec).toEqual({ ...FAKE_J, mapping: { evaluation: { ...evaluation, path: '/score2' } } });
     await waitFor(() => expect(screen.queryByLabelText('Path')).toBeNull());
@@ -212,7 +218,7 @@ describe('vendors: the mapping editor', () => {
     await user.click(await screen.findByRole('button', { name: 'Mapping of vendor fake-j' }));
     expect(field('Refuse').value).toBe('"x"');
 
-    await user.type(screen.getByLabelText('Reason'), 'no change');
+    await user.type(screen.getByLabelText('Note (optional)'), 'no change');
     await user.click(screen.getByRole('button', { name: 'Check' }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Save' }).hasAttribute('disabled')).toBe(false));
     await user.click(screen.getByRole('button', { name: 'Save' }));
@@ -226,7 +232,6 @@ describe('vendors: the mapping editor', () => {
   it("a refused mapping shows the server's message", async () => {
     const message = 'mapping.evaluation.response: sample 1: no such key: result';
     const { user } = await open(PASSED, () => ({ status: 400, body: { error: { code: 'invalid', message } } }));
-    await user.type(screen.getByLabelText('Reason'), 'try it');
     await user.click(screen.getByRole('button', { name: 'Check' }));
     expect((await screen.findByRole('alert')).textContent).toBe(message);
     expect(screen.getByLabelText('Path')).toBeTruthy();
@@ -245,7 +250,7 @@ describe('vendors: the mapping editor', () => {
       ? { body: { object: obj(m![1], JSON.parse(req.body!).spec, 4), change: { id: 0, project: 'demo', kind: 'vendor', name: m![1], version: 4, before: FAKE_J, after: JSON.parse(req.body!).spec, reason: 'x', actor: 'ana@example.com', actor_kind: 'user', created_at: '2026-11-23T12:00:00Z' } } }
       : { status: 400, body: { error: { code: 'invalid', message } } }));
     await user.type(field('Path'), '2');
-    await user.type(screen.getByLabelText('Reason'), 'the judge moved');
+    await user.type(screen.getByLabelText('Note (optional)'), 'the judge moved');
     await user.click(screen.getByRole('button', { name: 'Check' }));
     expect(await screen.findByText('mapping.evaluation.path: /score to /score2')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Save' }));
@@ -269,7 +274,7 @@ describe('vendors: the mapping editor', () => {
     const { user } = await open();
     const parse = vi.spyOn(JSON, 'parse');
     try {
-      await user.type(screen.getByLabelText('Reason'), 'the judge moved');
+      await user.type(screen.getByLabelText('Note (optional)'), 'the judge moved');
       expect(parse).not.toHaveBeenCalled();
     } finally {
       parse.mockRestore();
@@ -278,7 +283,6 @@ describe('vendors: the mapping editor', () => {
 
   it('tells the person to reopen the editor on a conflict', async () => {
     const { user } = await open(PASSED, () => ({ status: 409, body: { error: { code: 'conflict', message: 'vendor fake-j is at version 4' } } }));
-    await user.type(screen.getByLabelText('Reason'), 'x');
     await user.click(screen.getByRole('button', { name: 'Check' }));
     expect(await screen.findByText('This object changed since you opened it. Close the editor and open it again to see the new version.')).toBeTruthy();
   });

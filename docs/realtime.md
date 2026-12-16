@@ -160,26 +160,26 @@ A `deepgram` vendor relays all three kinds:
 An operation of type `realtime` is written like any other, on a model whose `types` include `realtime`. Two Deepgram vendors, one per host, each with a no-training claim, and one operation per kind:
 
 ```sh
-bobr group add voice --reason "live voice"
-bobr vendor add dg --preset deepgram --reason "live speech"
+bobr group add voice --note "live voice"
+bobr vendor add dg --preset deepgram --note "live speech"
 printf '%s' "$DEEPGRAM_API_KEY" | bobr vendor key set dg --value -
-bobr vendor add dg-agent --preset deepgram --base-url https://agent.deepgram.com --reason "voice agents"
+bobr vendor add dg-agent --preset deepgram --base-url https://agent.deepgram.com --note "voice agents"
 printf '%s' "$DEEPGRAM_API_KEY" | bobr vendor key set dg-agent --value -
 
 # Only with your own evidence that Deepgram keeps a request with mip_opt_out=true out of its model training:
-bobr set vendor dg --patch '{"privacy":{"no_training":"request","request":{"body":{"mip_opt_out":true}}}}' --reason "mip_opt_out on request"
-bobr set vendor dg-agent --patch '{"privacy":{"no_training":"request","request":{"body":{"mip_opt_out":true}}}}' --reason "mip_opt_out on request"
+bobr set vendor dg --patch '{"privacy":{"no_training":"request","request":{"body":{"mip_opt_out":true}}}}' --note "mip_opt_out on request"
+bobr set vendor dg-agent --patch '{"privacy":{"no_training":"request","request":{"body":{"mip_opt_out":true}}}}' --note "mip_opt_out on request"
 
 bobr model add nova-live --type realtime --tier dg=nova-3
-bobr price set nova-live --per-unit 0.0001 --unit-kind second --reason "example rate"
+bobr price set nova-live --per-unit 0.0001 --unit-kind second --note "example rate"
 bobr op add calls.listen --group voice --type realtime --model nova-live
 
 bobr model add aura-live --type realtime --tier dg=aura-2-thalia-en
-bobr price set aura-live --per-unit 0.00003 --unit-kind character --reason "example rate"
+bobr price set aura-live --per-unit 0.00003 --unit-kind character --note "example rate"
 bobr op add calls.speak --group voice --type realtime --model aura-live
 
 bobr model add agent-live --type realtime --tier dg-agent=voice-agent
-bobr price set agent-live --per-unit 0.002 --unit-kind second --rule 'agent_think=open_ai/gpt-4o-mini:0.001' --reason "example rates"
+bobr price set agent-live --per-unit 0.002 --unit-kind second --rule 'agent_think=open_ai/gpt-4o-mini:0.001' --note "example rates"
 bobr op add calls.agent --group voice --type realtime --model agent-live
 ```
 

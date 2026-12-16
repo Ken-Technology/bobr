@@ -42,10 +42,10 @@ The server checks the role on every request, so the CLI, the MCP server and the 
 
 ## Keys
 
-Create a key for an agent that may change operations but not vendors or keys. The answer holds the key this once: bobr stores only its SHA-256.
+Create a key for an agent that may change operations but not vendors or keys. The answer holds the key this once: bobr stores only its SHA-256. In the app, an admin makes a key of any role with New key on Spend > Keys and agents, or an agent's `change` key with Connect an agent there; the app also shows the key only once.
 
 ```sh test
-out=$(bobr key create agent-1 --role change --reason "docs: a key for an agent" --json)
+out=$(bobr key create agent-1 --role change --note "docs: a key for an agent" --json)
 agent_key=$(echo "$out" | jq -r .key)
 agent_id=$(echo "$out" | jq -r .api_key.id)
 echo "$out" | jq -r '.api_key.name, .api_key.role, (.key | startswith("bobr_"))'
@@ -84,7 +84,7 @@ ID<any>NAME<any>ROLE<any>PREFIX<any>
 A key name is never reused in the project, not even after its key is revoked, so a name in the audit trail always means one key:
 
 ```sh test exit=5
-bobr key create agent-1 --role read --reason "docs: the same name again" --json
+bobr key create agent-1 --role read --note "docs: the same name again" --json
 ```
 
 ```text output
@@ -96,7 +96,7 @@ bobr key create agent-1 --role read --reason "docs: the same name again" --json
 `bobr key revoke <id>` stops a key at once, as does Revoke on the key's row of the app's [Keys and agents](../surfaces/app.md) table, under Spend, which lists the same keys for an admin, each with its spend this month. Revoke the agent's key, with the id the create printed:
 
 ```sh test
-bobr key revoke "$agent_id" --reason "docs: the agent is done"
+bobr key revoke "$agent_id" --note "docs: the agent is done"
 ```
 
 ```text output
@@ -116,9 +116,9 @@ BOBR_KEY="$agent_key" bobr whoami
 `bobr key set-role` gives several keys one role, and `bobr key revoke-many` revokes several keys. Each runs as one write: every key changes, or none does, and when two or more keys change, their changes share one change set in the audit trail, whose note is the reason. Give each key's id with its own `--id`:
 
 ```sh test
-build_1=$(bobr key create build-1 --role change --reason "docs: a build bot" --json | jq -r .api_key.id)
-build_2=$(bobr key create build-2 --role change --reason "docs: a build bot" --json | jq -r .api_key.id)
-bobr key set-role --id "$build_1" --id "$build_2" --role read --reason "docs: read only from now"
+build_1=$(bobr key create build-1 --role change --note "docs: a build bot" --json | jq -r .api_key.id)
+build_2=$(bobr key create build-2 --role change --note "docs: a build bot" --json | jq -r .api_key.id)
+bobr key set-role --id "$build_1" --id "$build_2" --role read --note "docs: read only from now"
 ```
 
 ```text output
@@ -131,7 +131,7 @@ With `--dry-run`, either command checks the batch and says what it would change,
 
 ```sh test
 bobr key revoke-many --id "$build_1" --id "$build_2" --dry-run
-bobr key revoke-many --id "$build_1" --id "$build_2" --reason "docs: rotating the build bots"
+bobr key revoke-many --id "$build_1" --id "$build_2" --note "docs: rotating the build bots"
 ```
 
 ```text output
@@ -148,8 +148,8 @@ A key already revoked, or already at the role, is left as it is. A revoked key k
 People sign in to the web app with the admin key or, once OpenID Connect is set up, as members. A member is an email or a whole email domain with a role in the project, `read`, `change` or `admin`; an email's own entry wins over its domain's. Members live in the project settings, so only an admin sets them:
 
 ```sh
-bobr member set ana@example.com --role change --reason "joins the support team"
-bobr member set @example.com --role read --reason "everyone at example.com may look"
+bobr member set ana@example.com --role change --note "joins the support team"
+bobr member set @example.com --role read --note "everyone at example.com may look"
 ```
 
 Someone no entry matches cannot sign in to the project. [Security](../run/security.md) shows how to set up the sign-in.

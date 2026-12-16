@@ -33,7 +33,7 @@ Give each app its own `call` key, each coding agent a `change` key, and keep `ad
 `bobr key create` makes a key. It prints the key once: bobr stores only its SHA-256, so nobody can show it again. Create a `call` key for an app:
 
 ```sh test
-out=$(bobr key create app-1 --role call --reason "docs: a key for app 1" --json)
+out=$(bobr key create app-1 --role call --note "docs: a key for app 1" --json)
 CALL_KEY=$(echo "$out" | jq -r .key)
 echo "$out" | jq -r '.api_key.name, .api_key.role'
 ```
@@ -113,7 +113,7 @@ bobr can keep the request and response text of a call, its capture, so you can r
 Any `read` key can read a call's capture. Only an `admin` may change `sensitive` or a capture setting, in either direction. To keep no text of an operation, turn its capture off, with an `admin` key:
 
 ```sh test
-bobr set operation support.triage --patch '{"settings": {"capture": false}}' --reason "docs: keep no text of triage"
+bobr set operation support.triage --patch '{"settings": {"capture": false}}' --note "docs: keep no text of triage"
 ```
 
 ```text output
@@ -136,7 +136,7 @@ Without OpenID Connect, the app signs in with a key of role `read` or higher, pa
 Then the app signs in only that way. Nobody can sign in until the project's members name them: a lowercase email, or `@` and a domain for everyone at that domain, each with a role. An email's own entry wins over its domain's, and someone no entry matches cannot sign in. Before the first sign-in, name yourself with an admin key:
 
 ```sh
-bobr member set <email|@domain> --role read|change|admin --reason "first admin"
+bobr member set <email|@domain> --role read|change|admin --note "first admin"
 ```
 
 `bobr member list` shows the members and `bobr member delete` removes one. When sign-in is on and no project has members, `bobr serve` logs a warning when it starts.

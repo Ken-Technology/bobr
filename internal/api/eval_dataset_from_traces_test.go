@@ -224,8 +224,8 @@ func TestFromTracesChecks(t *testing.T) {
 		resp, body := from(c.name, c.body)
 		dsWant(t, c.body, resp, body, http.StatusBadRequest, `"invalid"`, c.want)
 	}
-	resp, body := srv.Do(t, "POST", "/admin/v1/eval/datasets/tr/from-traces", `{"trace_ids":["`+agentTrace+`"]}`)
-	dsWant(t, "no reason", resp, body, http.StatusBadRequest, `"invalid"`)
+	resp, body := srv.Do(t, "POST", "/admin/v1/eval/datasets/tr/from-traces", `{"trace_ids":["`+agentTrace+`"]}`, core.HeaderReason, longNote)
+	dsWant(t, "a long note", resp, body, http.StatusBadRequest, `"invalid"`, tooLongNote)
 	resp, body = from("nope", `{"trace_ids":["`+agentTrace+`"]}`)
 	dsWant(t, "no such dataset", resp, body, http.StatusNotFound)
 	resp, body = from("tr", `{"trace_ids":["`+agentTrace+`"]}`, "Authorization", "Bearer "+rolesKeys(t, srv)[core.RoleRead])

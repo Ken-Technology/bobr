@@ -55,7 +55,7 @@ func TestTenantKeyCommands(t *testing.T) {
 	}
 	body, _ := json.Marshal(req.Body)
 	if req.Method != "PATCH" || req.Path != "/admin/v1/tenants/acme/keys/fake-a" || string(body) != `{"mode":"fallback"}` ||
-		req.Header[core.HeaderReason] != "bobr tenant-key mode acme fake-a fallback" {
+		req.Header[core.HeaderReason] != "" {
 		t.Errorf("mode request: %s %s %s %v", req.Method, req.Path, body, req.Header)
 	}
 

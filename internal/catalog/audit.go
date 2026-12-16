@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/url"
 	"strconv"
+	"strings"
 	"text/tabwriter"
 	"time"
 
@@ -114,12 +115,16 @@ type changePage struct {
 	ChangeSets []core.ChangeSet `json:"change_sets"` // with collapse or change_set only
 }
 
-// changeReason is a change's reason, with "(revert of <id>)" on a revert.
-func changeReason(c core.Change) string {
+// changeNote is a change's note for a table cell: "-" when none; a revert names the change it reverts after it.
+func changeNote(c core.Change) string {
+	note := c.Reason
 	if c.RevertOf != nil {
-		return c.Reason + fmt.Sprintf(" (revert of %d)", *c.RevertOf)
+		note = strings.TrimSpace(note + fmt.Sprintf(" (revert of %d)", *c.RevertOf))
 	}
-	return c.Reason
+	if note == "" {
+		note = "-"
+	}
+	return note
 }
 
 // printChanges prints one line per change, then how to get the next page when there is one. A page of one change
@@ -135,10 +140,10 @@ func printChanges(w io.Writer, body []byte) error {
 		}
 	}
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "ID\tWHEN\tKIND\tNAME\tVERSION\tACTOR\tREASON")
+	fmt.Fprintln(tw, "ID\tWHEN\tKIND\tNAME\tVERSION\tACTOR\tNOTE")
 	for _, c := range ans.Changes {
 		fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%d\t%s\t%s\n", c.ID, c.CreatedAt.UTC().Format(time.RFC3339), c.Kind, c.Name,
-			c.Version, c.Actor, changeReason(c))
+			c.Version, c.Actor, changeNote(c))
 	}
 	if err := tw.Flush(); err != nil {
 		return err
@@ -158,7 +163,7 @@ func printChangesBySet(w io.Writer, body []byte) error {
 		sets[cs.ID] = cs
 	}
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "ID\tWHEN\tOBJECT\tVERSION\tACTOR\tREASON")
+	fmt.Fprintln(tw, "ID\tWHEN\tOBJECT\tVERSION\tACTOR\tNOTE")
 	for _, c := range ans.Changes {
 		object, version := fmt.Sprintf("%s %s", c.Kind, c.Name), strconv.FormatInt(c.Version, 10)
 		if c.ChangeSet != nil {
@@ -167,7 +172,7 @@ func printChangesBySet(w io.Writer, body []byte) error {
 			}
 		}
 		fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\t%s\n", c.ID, c.CreatedAt.UTC().Format(time.RFC3339), object, version, c.Actor,
-			changeReason(c))
+			changeNote(c))
 	}
 	if err := tw.Flush(); err != nil {
 		return err

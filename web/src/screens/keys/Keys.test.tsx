@@ -37,18 +37,17 @@ const noCalls: FixtureRoute = { method: 'GET', path: '/admin/v1/spend', reply: (
 const WHOLE_KEY = /bobr_[A-Za-z0-9]{40}/;
 
 describe('keys', () => {
-  it('opens under Spend > Keys and agents > API keys', async () => {
+  it('opens under Spend > Keys and agents, with Connect an agent and New key in the header', async () => {
     renderWithApp({ routes: keyFixtures(), hash: '#/keys' });
     const side = await screen.findByRole('navigation', { name: 'Sections' });
     expect(within(side).getByRole('link', { name: 'Spend' }).getAttribute('aria-current')).toBe('page');
     expect(screen.getByRole('heading', { level: 1, name: 'Spend' })).toBeTruthy();
     const header = document.querySelector('header.hdr') as HTMLElement;
     expect(within(header).getByRole('link', { name: 'Keys and agents' }).getAttribute('aria-current')).toBe('page');
-    const parts = screen.getByRole('navigation', { name: 'Keys and agents' });
-    expect(within(parts).getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href'), a.getAttribute('aria-current')])).toEqual([
-      ['API keys', '#/keys', 'page'],
-      ['Connect an agent', '#/keys/connect', null],
-    ]);
+    expect(within(header).getByRole('link', { name: 'Connect an agent' }).getAttribute('href')).toBe('#/keys/connect');
+    expect(within(header).getByRole('button', { name: 'New key' })).toBeTruthy();
+    // No sub-tabs: the table is the whole page.
+    expect(screen.queryByRole('navigation', { name: 'Keys and agents' })).toBeNull();
   });
 
   for (const role of ['read', 'change']) {
@@ -58,8 +57,8 @@ describe('keys', () => {
       expect(screen.getByRole('table', { name: 'Keys and agents' })).toBeTruthy();
       const header = document.querySelector('header.hdr') as HTMLElement;
       expect(within(header).getByRole('link', { name: 'Keys and agents' }).getAttribute('aria-current')).toBe('page');
-      const parts = screen.getByRole('navigation', { name: 'Keys and agents' });
-      expect(within(parts).getByRole('link', { name: 'Connect an agent' }).getAttribute('href')).toBe('#/keys/connect');
+      expect(within(header).getByRole('link', { name: 'Connect an agent' }).getAttribute('href')).toBe('#/keys/connect');
+      expect(within(header).queryByRole('button', { name: 'New key' })).toBeNull();
       expect(reads(calls, '/admin/v1/keys')).toHaveLength(0);
       expect(reads(calls, '/admin/v1/changes')).toHaveLength(0);
     });
@@ -77,7 +76,7 @@ describe('keys', () => {
     const { calls, user } = renderWithApp({ routes: keyFixtures(), hash: '#/keys' });
     await shown();
     expect([...names()].sort()).toEqual(['admin', 'checkout-web', 'ci-deploy', 'dashboard-reader', 'support-bot']);
-    expect(await within(row('ci-deploy')).findByText(/by ana@example\.com$/, { selector: '.ky-when' })).toBeTruthy();
+    expect(await within(row('ci-deploy')).findByText('by ana@example.com', { selector: '.ky-by' })).toBeTruthy();
 
     const ci = row('ci-deploy');
     // The key's first 12 characters are on the name's hover.
@@ -85,7 +84,7 @@ describe('keys', () => {
     expect(within(ci).getByText('change')).toBeTruthy();
     expect(within(ci).getByText('Agent')).toBeTruthy();
     expect(within(ci).getByRole('button', { name: 'Revoke key ci-deploy' })).toBeTruthy();
-    expect(within(row('admin')).getByText(/by bootstrap$/, { selector: '.ky-when' })).toBeTruthy();
+    expect(within(row('admin')).getByText('by bootstrap', { selector: '.ky-by' })).toBeTruthy();
     // What a key is bound to: its tenant and its grants, beside its role.
     expect(within(row('checkout-web')).getByText('tenant tenant-a')).toBeTruthy();
     expect(within(row('checkout-web')).getByText('API key')).toBeTruthy();
@@ -95,7 +94,7 @@ describe('keys', () => {
     expect(screen.getByText('2 revoked keys are under Revoked.')).toBeTruthy();
 
     // A key from another year shows the year; the hover has the full date and time.
-    expect(within(ci).getByText(/by ana@example\.com$/, { selector: '.ky-when' }).getAttribute('title')).toMatch(/, \d{4}, \d{2}:\d{2} by ana@example\.com$/);
+    expect(within(ci).getByText('by ana@example.com', { selector: '.ky-by' }).closest('.ky-when')!.getAttribute('title')).toMatch(/, \d{4}, \d{2}:\d{2} by ana@example\.com$/);
 
     await filter(user, 'Revoked');
     expect(names()).toEqual(expect.arrayContaining(['triage-agent', 'old-ingest']));
@@ -105,7 +104,9 @@ describe('keys', () => {
     expect(within(triage).getByText(/^Revoked .+ by bo@example\.com$/, { selector: '.ky-when' })).toBeTruthy();
     expect(within(triage).queryByRole('button')).toBeNull();
     const old = row('old-ingest');
-    const made = within(old).getByText(/, \d{4} by admin$/, { selector: '.ky-when' });
+    // The date over who made the key.
+    const made = within(old).getByText('by admin', { selector: '.ky-by' }).closest('.ky-when')!;
+    expect(made.textContent).toMatch(/^[A-Z][a-z]{2} \d{1,2}, \d{4} by admin$/);
     expect(made.getAttribute('title')).toMatch(/^[A-Z][a-z]{2} \d{1,2}, \d{4}, \d{2}:\d{2} by admin$/);
 
     expect(document.body.textContent).not.toMatch(WHOLE_KEY);
@@ -177,11 +178,14 @@ describe('keys', () => {
     await user.type(screen.getByLabelText('Reason'), 'for the release agent');
     await user.click(screen.getByRole('button', { name: 'Create key' }));
     expect(await screen.findByText(DEMO_KEY)).toBeTruthy();
-    // No link leaves the shown-once key: the hint to Keys is back with the form after Done.
+    // The table under the panel reads the keys again at once.
+    await waitFor(() => expect(names()).toContain('release-bot'));
+    // No link leaves the shown-once key: the hint to the table is back with the form after Done.
     expect(screen.queryByText(/when its agent is done\.$/)).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Done' }));
-    await user.click(within(screen.getByText(/when its agent is done\.$/)).getByRole('link', { name: 'API keys' }));
-    await shown();
+    await user.click(within(screen.getByText(/when its agent is done\.$/)).getByRole('link', { name: 'Keys and agents' }));
+    expect(window.location.hash).toBe('#/keys');
+    await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Connect an agent' })).toBeNull());
     expect(names()).toContain('release-bot');
     expect(within(row('release-bot')).getByText('release-bot').getAttribute('title')).toBe('release-bot, bobr_DEMOdem…');
     // Leaving Connect an agent dropped the key: Keys shows its first 12 characters only.

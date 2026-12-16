@@ -323,8 +323,8 @@ func TestPushPrune(t *testing.T) {
 func TestPushErrors(t *testing.T) {
 	srv := servertest.Start(t)
 	readKey, _ := rolesNewKey(t, srv, "reader", core.RoleRead)
-	resp, body := srv.Do(t, "POST", "/admin/v1/prompts/push", pushTwo)
-	wantError(t, resp, body, http.StatusBadRequest, "invalid", core.HeaderReason+" is required")
+	resp, body := srv.Do(t, "POST", "/admin/v1/prompts/push", pushTwo, core.HeaderReason, longNote)
+	wantError(t, resp, body, http.StatusBadRequest, "invalid", tooLongNote)
 
 	for _, c := range []struct{ body, message string }{
 		{`{"prompts":[{"name":"App/A","spec":{"type":"text","text":"x"}}]}`, `prompt name "App/A" must be`},

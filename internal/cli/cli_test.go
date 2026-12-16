@@ -18,6 +18,7 @@ import (
 	"testing"
 
 	"github.com/Ken-Technology/bobr/internal/api"
+	"github.com/Ken-Technology/bobr/internal/catalog"
 	"github.com/Ken-Technology/bobr/internal/cli"
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/secretbox"
@@ -58,8 +59,9 @@ func TestUsageAndLocalCommands(t *testing.T) {
 		{[]string{"vendor", "add", "fake-a", "--adapter", "openai", "--base-url", "x", "extra"}, 2, "", "unexpected"},
 		{[]string{"vendor", "add", "fake-a", "--nope"}, 2, "", "nope"},
 		{[]string{"group", "add", "support", "--max-tokens", "many"}, 2, "", "max-tokens"},
-		// The default reason repeats the name, so a name of two lines fails as a header: the message says where to look.
-		{[]string{"group", "add", "sup\nport"}, 2, "", "check --reason"},
+		// A note of two lines fails as a header: the message says where to look.
+		{[]string{"group", "add", "support", "--note", "a\nb"}, 2, "", "check --note"},
+		{[]string{"group", "add", "support", "--reason", "a\nb"}, 2, "", "check --note"},
 		{[]string{"op", "show"}, 2, "", "<name> is required"},
 		{[]string{"init"}, 2, "", "--project is required"},
 		{[]string{"serve", "now"}, 2, "", "unexpected"},
@@ -212,7 +214,7 @@ func TestWrites(t *testing.T) {
 		t.Fatalf("group add twice: exit %d, %q", code, stderr)
 	}
 
-	// vendor key set reads the key from stdin; its reason defaults to the command line.
+	// vendor key set reads the key from stdin; with no --note its change has no note.
 	if _, stderr, code := run(srv.Env, "  sk-from-stdin\n", "vendor", "key", "set", "fake-a", "--value", "-"); code != 0 {
 		t.Fatalf("vendor key set: exit %d, %q", code, stderr)
 	}
@@ -224,7 +226,7 @@ func TestWrites(t *testing.T) {
 		t.Fatalf("stored key: %q %v", plain, err)
 	}
 	changes, _ = srv.Store.ListChanges(ctx, "demo", core.KindSecret, "fake-a", 0, 0)
-	if len(changes) != 1 || changes[0].Reason != "bobr vendor key set fake-a" {
+	if len(changes) != 1 || changes[0].Reason != "" {
 		t.Fatalf("secret change: %+v", changes)
 	}
 
@@ -330,17 +332,17 @@ func TestInitKeepsTheSavedURL(t *testing.T) {
 	}
 }
 
-// TestHelpReadsTheSame checks that help says one thing about --reason, and that a local command's
-// help writes its flags the way a catalog command's does: two dashes, the kind, the help, the default.
+// TestHelpReadsTheSame checks that help says one thing about --note and --reason on every write, and that a
+// local command's help writes its flags the way a catalog command's does: two dashes, the kind, the help, the default.
 func TestHelpReadsTheSame(t *testing.T) {
 	env := map[string]string{"HOME": t.TempDir()}
-	out, _, code := run(env, "", "op", "set", "--help")
-	if code != cli.ExitOK || strings.Contains(out, "default: the command line") || !strings.Contains(out, "it is stored on the change (required)") {
-		t.Errorf("op set --help: exit %d\n%s", code, out)
-	}
-	// A write whose reason is optional still names the default.
-	if out, _, _ = run(env, "", "group", "add", "--help"); !strings.Contains(out, "(default: the command line)") {
-		t.Errorf("group add --help:\n%s", out)
+	for _, args := range [][]string{{"op", "set", "--help"}, {"group", "add", "--help"}, {"price", "set", "--help"}, {"model", "cache", "set", "--help"}} {
+		out, _, code := run(env, "", args...)
+		if code != cli.ExitOK || strings.Contains(out, "default: the command line") || strings.Contains(out, "stored on the change (required)") ||
+			!strings.Contains(out, "\n  --note string ") || !strings.Contains(out, catalog.NoteHelp) ||
+			!strings.Contains(out, "\n  --reason string ") || !strings.Contains(out, "the older name of --note") {
+			t.Errorf("bobr %q: exit %d\n%s", args, code, out)
+		}
 	}
 	for _, c := range []struct {
 		args []string

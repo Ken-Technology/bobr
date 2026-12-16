@@ -108,7 +108,7 @@ func TestPrepareWrite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if req.Method != "PUT" || req.Path != "/admin/v1/objects/vendor/fake-a" || req.Header[core.HeaderReason] != "bobr vendor add fake-a" ||
+	if req.Method != "PUT" || req.Path != "/admin/v1/objects/vendor/fake-a" || req.Header[core.HeaderReason] != "" ||
 		req.Query.Get("dry_run") != "" || req.Header[core.HeaderOnBehalf] != "" {
 		t.Fatalf("request: %+v", req)
 	}
@@ -131,10 +131,10 @@ func TestPrepareWrite(t *testing.T) {
 		t.Fatalf("missing name: %v", err)
 	}
 
-	needs := add
-	needs.NeedsReason = true
-	if _, err := needs.Prepare(Values{"name": "fake-a", "adapter": "openai", "base-url": "x"}); err == nil || !strings.Contains(err.Error(), "reason") {
-		t.Fatalf("NeedsReason with no reason: %v", err)
+	v["adapter"], v["note"] = "openai", "a note"
+	req, err = add.Prepare(v)
+	if err != nil || req.Header[core.HeaderReason] != "a note" {
+		t.Fatalf("--note beside --reason: %+v %v; want --note sent", req, err)
 	}
 
 	if _, err := add.Prepare(Values{"name": "fake-a", "adapter": "openai", "base-url": "x", "header": []string{"nope"}}); err == nil {
@@ -147,13 +147,13 @@ func TestAllArgsOfAWrite(t *testing.T) {
 	for _, a := range mustFind(t, "vendor", "key", "set").AllArgs() {
 		names = append(names, a.Name)
 	}
-	for _, want := range []string{"vendor", "value", "reason", "on-behalf-of", "dry-run"} {
+	for _, want := range []string{"vendor", "value", "note", "reason", "on-behalf-of", "dry-run"} {
 		if !slices.Contains(names, want) {
 			t.Errorf("AllArgs of vendor key set has no %s: %v", want, names)
 		}
 	}
 	for _, a := range mustFind(t, "op", "show").AllArgs() {
-		if a.Name == "reason" || a.Name == "dry-run" {
+		if a.Name == "note" || a.Name == "reason" || a.Name == "dry-run" {
 			t.Errorf("op show, a read, has %s", a.Name)
 		}
 	}

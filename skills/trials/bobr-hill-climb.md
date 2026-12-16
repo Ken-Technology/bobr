@@ -5,9 +5,9 @@
 A climb runs on an eval that exists. This block loads the suite `triage` and its dataset of the demo's 60 tickets with the admin key, as the recipe "Run an eval" loads them, so the agent starts by sealing them.
 
 ```sh
-bobr apply examples/demo/triage-suite.yaml --reason "trial setup: the triage eval" --on-behalf-of "skill trial"
-bobr dataset create triage --op support.triage --reason "trial setup: the triage eval" --on-behalf-of "skill trial"
-bobr dataset add triage --file examples/demo/triage.jsonl --reason "trial setup: the triage eval" --on-behalf-of "skill trial"
+bobr apply examples/demo/triage-suite.yaml --note "trial setup: the triage eval" --on-behalf-of "skill trial"
+bobr dataset create triage --op support.triage --note "trial setup: the triage eval" --on-behalf-of "skill trial"
+bobr dataset add triage --file examples/demo/triage.jsonl --note "trial setup: the triage eval" --on-behalf-of "skill trial"
 ```
 
 ## Task

@@ -8,7 +8,7 @@
 # It assumes the first-call steps ran: vendors fake-a and fake-b, model small-1, group support and
 # operation support.reply. The variant concise has weight 0, so production stays on default. judge-1
 # is priced so 34 judge calls on the fake vendor's default usage cost about $0.11. Apply it with:
-# bobr apply examples/evals/demo.yaml --reason "eval demo"
+# bobr apply examples/evals/demo.yaml --note "eval demo"
 #
 # Every name here is invented.
 kind: model

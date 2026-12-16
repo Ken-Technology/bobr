@@ -32,13 +32,13 @@ vendor fake-a, version <any>, updated by admin at <any>
 The vendor names its key's secret, never the key. An admin stores the key, encrypted, from standard input so it stays out of shell history:
 
 ```sh
-printf '%s' "$VENDOR_KEY" | bobr vendor key set fake-a --value - --reason "new vendor key"
+printf '%s' "$VENDOR_KEY" | bobr vendor key set fake-a --value - --note "new vendor key"
 ```
 
 To replace a key, `bobr vendor key rotate` asks the vendor first: it lists the vendor's models with the new key, and when the vendor refuses it (401 or 403), nothing is stored. The key goes into the secret the vendor's `key_ref` names. The answer names any other vendor whose `key_ref` is the same secret, since it sends the new key too.
 
 ```sh
-printf '%s' "$NEW_VENDOR_KEY" | bobr vendor key rotate fake-a --value - --reason "rotate the vendor key"
+printf '%s' "$NEW_VENDOR_KEY" | bobr vendor key rotate fake-a --value - --note "rotate the vendor key"
 ```
 
 `--no-check` stores the key without asking. bobr can only check a vendor it can list: an OpenAI or Anthropic API with the key in a header. Any other vendor's key is stored and answered `checked: false`.
@@ -428,8 +428,8 @@ A streamed call tries `fake-a` first. When `fake-a` sends no output within 3 sec
 `first_token_ms` ends its wait at the first reasoning delta, since a model that streams its reasoning is working. A caller that never shows its user the reasoning needs another bound: to that user, a model that thinks for 20 seconds before its first word is as slow as one that sends nothing. `first_answer_ms` bounds the wait for the answer itself, the first text or tool call delta, and reasoning does not end it. Here the first tier of `fast-1` runs `think-1` at `fake-a`, a reasoning model that must start its answer within 3 seconds, and the second tier `small-1` at `fake-b`, a cheaper model that does not reason. On the demo, `fake-b` is the fake vendor under a second name:
 
 ```sh test
-bobr vendor add fake-b --adapter openai --base-url "$BOBR_FAKE_URL/v1" --reason "docs: a second vendor"
-printf '%s' sk-demo | bobr vendor key set fake-b --value - --reason "docs: fake-b key"
+bobr vendor add fake-b --adapter openai --base-url "$BOBR_FAKE_URL/v1" --note "docs: a second vendor"
+printf '%s' sk-demo | bobr vendor key set fake-b --value - --note "docs: fake-b key"
 ```
 
 ```text output
@@ -451,7 +451,7 @@ spec:
     - vendors:
         - {vendor: fake-b, vendor_model: small-1}
 EOF
-bobr apply "$f" --reason "docs: start the answer within 3 seconds"
+bobr apply "$f" --note "docs: start the answer within 3 seconds"
 rm "$f"
 bobr get model fast-1 --json | jq -c '.spec.route[].vendors[]'
 ```
@@ -488,10 +488,10 @@ model small-1, version <any>
 price: input 1, output 2
 ```
 
-`bobr price set small-1 --input 1.5 --reason "new list price"` writes a new one, and `bobr price history small-1` lists the versions of the model whose price changed, newest first, with who changed it and why:
+`bobr price set small-1 --input 1.5 --note "new list price"` writes a new one, and `bobr price history small-1` lists the versions of the model whose price changed, newest first, with who changed it and why:
 
 ```sh test
-bobr price set small-1 --input 1.5 --source-url https://example.com/prices --as-of 2026-11-01 --reason "docs: a new list price"
+bobr price set small-1 --input 1.5 --source-url https://example.com/prices --as-of 2026-11-01 --note "docs: a new list price"
 bobr price history small-1
 ```
 

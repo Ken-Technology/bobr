@@ -399,8 +399,9 @@ func TestApplyBadBodies(t *testing.T) {
 		resp, body := registryfileApply(t, srv, c.contentType, "", c.body)
 		registryfileError(t, resp, body, http.StatusBadRequest, "invalid", c.want)
 	}
-	resp, body := srv.Do(t, "POST", "/admin/v1/apply", "kind: group\nname: a\nspec: {}\n", "Content-Type", "application/yaml")
-	registryfileError(t, resp, body, http.StatusBadRequest, "invalid", core.HeaderReason)
+	resp, body := srv.Do(t, "POST", "/admin/v1/apply", "kind: group\nname: a\nspec: {}\n", "Content-Type", "application/yaml",
+		core.HeaderReason, longNote)
+	registryfileError(t, resp, body, http.StatusBadRequest, "invalid", tooLongNote)
 	resp, body = registryfileApply(t, srv, "application/yaml", "prune=maybe", "kind: group\nname: a\nspec: {}\n")
 	registryfileError(t, resp, body, http.StatusBadRequest, "invalid", "prune must be true or false")
 	resp, body = registryfileApply(t, srv, "application/yaml", "", strings.Repeat("#", 8<<20+1))
@@ -607,7 +608,7 @@ func TestExportApplyEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c := newest[0]; c.Kind != core.KindModel || c.Name != "small-1" || c.Reason != "bobr apply" || c.Actor != "admin" {
+	if c := newest[0]; c.Kind != core.KindModel || c.Name != "small-1" || c.Reason != "" || c.Actor != "admin" {
 		t.Fatalf("the change = %+v", c)
 	}
 	obj, err := srv.Store.GetObject(ctx, "demo", core.KindModel, "small-1")

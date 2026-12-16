@@ -100,11 +100,11 @@ With `--json` it prints `base_url`, `.passed` (the cases that passed), `.total` 
 ## Add the vendor
 
 ```sh
-bobr vendor add fake-w --adapter wire --base-url http://127.0.0.1:9901/wire --reason "a wire vendor"
-printf k-j | bobr vendor key set fake-w --value - --reason "the fake-w key"
-bobr model add judge-w --tier fake-w --type evaluation --reason "a judge on the wire vendor"
-bobr price set judge-w --per-unit 0.0001 --unit-kind vendor_unit --reason "fake-w bills vendor units"
-bobr op add lead.tier --group leads --type evaluation --model judge-w --reason "tier leads on fake-w"
+bobr vendor add fake-w --adapter wire --base-url http://127.0.0.1:9901/wire --note "a wire vendor"
+printf k-j | bobr vendor key set fake-w --value - --note "the fake-w key"
+bobr model add judge-w --tier fake-w --type evaluation --note "a judge on the wire vendor"
+bobr price set judge-w --per-unit 0.0001 --unit-kind vendor_unit --note "fake-w bills vendor units"
+bobr op add lead.tier --group leads --type evaluation --model judge-w --note "tier leads on fake-w"
 ```
 
 A call of `lead.tier` then goes to `POST http://127.0.0.1:9901/wire/evaluate`. The fake answers a choice with its first option at 0.7 and a score with its middle level, and bills 100 units per pair:
@@ -199,7 +199,7 @@ PASS  usage_form  0 ms
 4 of 6 cases passed
 ```
 
-It exits 7. The server answers every call bobr makes; the two cases it fails test how it answers the test header. To pass them, read that header and answer `rate_limit` and `slow` as api/wire.yaml says. Then add it as a vendor with `--adapter wire --base-url http://127.0.0.1:9000`, and store the same key with `printenv JUDGE_KEY | bobr vendor key set <name> --value - --reason "the judge key"`.
+It exits 7. The server answers every call bobr makes; the two cases it fails test how it answers the test header. To pass them, read that header and answer `rate_limit` and `slow` as api/wire.yaml says. Then add it as a vendor with `--adapter wire --base-url http://127.0.0.1:9000`, and store the same key with `printenv JUDGE_KEY | bobr vendor key set <name> --value - --note "the judge key"`.
 
 ## Next
 

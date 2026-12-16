@@ -7,10 +7,10 @@
 // admin role on the server (GET and DELETE /admin/v1/keys), so only an admin reads them: anyone else sees
 // the callers and their spend, of no known kind. The API answers a key's first 12 characters, never the
 // key: a key is shown once, where it is made.
-import { type ReactNode, useMemo, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { api } from '../../api/client';
 import type { APIKey, Change, Role4Key, SpendReport } from '../../api/types';
-import { ago, count, dateShort, money, timeOfDay } from '../../lib/format';
+import { ago, count, dateShort, money, timeOfDay, utcStamp } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { href } from '../../shell/route';
@@ -111,11 +111,15 @@ export function Revoke({ k, mine, onClose, onDone }: { k: APIKey; mine: boolean;
 
 const KIND_WORD: Record<SpenderKind, string> = { key: 'API key', agent: 'Agent', person: 'Person' };
 
+// USED_HINT is the Last used header's hover.
+const USED_HINT = 'The last request the key authenticated, to about a minute. People signed in to the app are not keys.';
+
 // A value not known (undefined) sorts under every known one.
 const num = (v: number | undefined) => v ?? -1;
 
 // SPENDER_COLUMNS are the table's columns, in order. The quota track adds its column after "Spend this
-// month". who names who created and revoked each key; mine marks the key you are signed in with. Only an
+// month". Last used stays for someone who is not an admin, who sees no keys, so the table is the same for
+// everyone. who names who created and revoked each key; mine marks the key you are signed in with. Only an
 // admin has the last column: Revoke on a live key, and when a revoked key was revoked.
 export const SPENDER_COLUMNS = (opts: { admin: boolean; who: Map<string, Authors>; onRevoke(k: APIKey): void; mine?(k: APIKey): boolean }): Column<Spender>[] => {
   const cols: Column<Spender>[] = [
@@ -148,12 +152,25 @@ export const SPENDER_COLUMNS = (opts: { admin: boolean; who: Map<string, Authors
     },
     {
       key: 'created', header: 'Created',
+      // The date, and who under it, so the table keeps to its card at 1280 px with Last used beside it.
       cell: (r) => {
         if (!r.key) return '-';
-        const c = when(r.key.created_at, opts.who.get(r.name)?.created);
-        return <span className="ky-ell ky-when" title={c.title}>{c.text}</span>;
+        const by = opts.who.get(r.name)?.created;
+        return (
+          <span className="ky-when" title={when(r.key.created_at, by).title}>
+            <span className="ky-ell">{stamp(r.key.created_at)}</span>
+            {by && <> <span className="ky-ell ky-by">by {by}</span></>}
+          </span>
+        );
       },
       sort: (a, b) => (a.key?.created_at ?? '').localeCompare(b.key?.created_at ?? ''),
+    },
+    {
+      // A key not used since the server started recording, and a person, have no last use: newest first
+      // lists them last. stamp, as Created: a last use in another year gives its year.
+      key: 'used', header: <span title={USED_HINT}>Last used</span>, hidePhone: true,
+      cell: (r) => (r.key?.last_used_at ? <span className="ky-nw" title={`${utcStamp(r.key.last_used_at)} UTC`}>{stamp(r.key.last_used_at)}</span> : '-'),
+      sort: (a, b) => (a.key?.last_used_at ?? '').localeCompare(b.key?.last_used_at ?? ''),
     },
   ];
   if (opts.admin) {
@@ -245,12 +262,20 @@ function Table({ admin, keys, who, month, week, onRevoke, mine }: {
   );
 }
 
-// AdminTable reads the keys and who made them, and opens the revoke panel from a row.
-function AdminTable({ month, week }: { month: Spend; week: Spend }) {
+// AdminTable reads the keys and who made them, and opens the revoke panel from a row. A new round reads
+// both again, keeping the rows it has until they answer.
+function AdminTable({ month, week, round }: { month: Spend; week: Spend; round: number }) {
   const me = useSession().principal;
   const keys = useApi<APIKey[]>('/admin/v1/keys');
   // Who created and revoked each key comes from the change log; without it the rows only lose their "by".
   const changes = useAll<Change>('/admin/v1/changes', 'changes', { kind: 'key' });
+  const { reload: reloadKeys } = keys;
+  const { reload: reloadChanges } = changes;
+  useEffect(() => {
+    if (!round) return;
+    reloadKeys();
+    reloadChanges();
+  }, [round, reloadKeys, reloadChanges]);
   const [open, setOpen] = useState<APIKey | null>(null);
   const who = useMemo(() => authors(changes.items), [changes.items]);
   const mine = useMemo(() => (k: APIKey) => me?.kind === 'key' && me.name === k.name, [me]);
@@ -261,8 +286,8 @@ function AdminTable({ month, week }: { month: Spend; week: Spend }) {
     <>
       <Table admin keys={Array.isArray(keys.data) ? keys.data : []} who={who} month={month} week={week} onRevoke={setOpen} mine={mine} />
       <p className="ky-hint">
-        Create a <span className="mono">change</span> key for an agent under <a className="link" href={href('keys', 'connect')}>Connect an agent</a>,
-        and any other key with <span className="mono">bobr key create</span>.
+        Create a <span className="mono">change</span> key for an agent on <a className="link" href={href('keys', 'connect')}>Connect an agent</a>,
+        and a key of any role with New key.
       </p>
       {open && (
         <Revoke
@@ -285,7 +310,8 @@ const NO_AUTHORS = new Map<string, Authors>();
 const noRevoke = () => {};
 
 // KeysTable is the Keys and agents table: for an admin every key and person, else the callers and their spend.
-export function KeysTable() {
+// round counts the keys made since the page opened: each new one reads the keys again.
+export function KeysTable({ round = 0 }: { round?: number }) {
   const admin = can(useSession(), 'admin');
   // The month and the week start where the page opened, so the two reads stay the same.
   const [since] = useState(() => {
@@ -297,7 +323,7 @@ export function KeysTable() {
   return (
     <div className="scroll">
       <div className="content">
-        {admin ? <AdminTable month={month} week={week} /> : <Table admin={false} who={NO_AUTHORS} month={month} week={week} onRevoke={noRevoke} />}
+        {admin ? <AdminTable month={month} week={week} round={round} /> : <Table admin={false} who={NO_AUTHORS} month={month} week={week} onRevoke={noRevoke} />}
       </div>
     </div>
   );

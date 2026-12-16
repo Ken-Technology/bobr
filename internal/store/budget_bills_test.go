@@ -212,7 +212,7 @@ func TestPutBillsRefuses(t *testing.T) {
 		{"too large", with(func(b *core.VendorBill) { b.Day, b.AmountUSD = "2026-11-02", 1e12 }), billsAudit, "bill 2: amount_usd must be 0 or more"},
 		{"bad source", with(func(b *core.VendorBill) { b.Day, b.Source = "2026-11-02", "an invoice" }), billsAudit, `bill 2: source "an invoice"`},
 		{"duplicate", with(func(b *core.VendorBill) { b.AmountUSD = 2 }), billsAudit, "bill 2: vendor fake-a, day 2026-11-01 appears twice"},
-		{"no reason", []core.VendorBill{ok}, core.Audit{Actor: "admin", ActorKind: "key"}, "a write needs a reason"},
+		{"no actor", []core.VendorBill{ok}, core.Audit{Reason: "test", ActorKind: "key"}, "a write needs an actor"},
 	} {
 		_, err := st.PutBills(ctx, "bills-p1", c.bills, c.audit, false)
 		if !errors.Is(err, core.ErrInvalid) || !strings.Contains(err.Error(), c.msg) {

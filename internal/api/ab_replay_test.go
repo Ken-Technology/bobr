@@ -171,11 +171,11 @@ func TestReplayNeedsChange(t *testing.T) {
 	wantError(t, resp, body, http.StatusForbidden, "forbidden", "")
 }
 
-func TestReplayNeedsAReason(t *testing.T) {
+func TestReplayChecksTheNote(t *testing.T) {
 	srv, _ := replaySlice(t)
 	reportCalls(t, srv, 4)
-	resp, body := postReplay(t, srv, replayPath, `{"suite":"draft-quality"}`)
-	wantError(t, resp, body, http.StatusBadRequest, "invalid", "X-Bobr-Reason is required")
+	resp, body := postReplay(t, srv, replayPath, `{"suite":"draft-quality"}`, core.HeaderReason, longNote)
+	wantError(t, resp, body, http.StatusBadRequest, "invalid", tooLongNote)
 }
 
 func TestReplayRefuses(t *testing.T) {

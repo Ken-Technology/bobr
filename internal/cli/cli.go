@@ -192,7 +192,7 @@ func runCommand(ctx context.Context, env Env, cmd catalog.Command, args []string
 	}
 	// A request HTTP cannot carry is the command's fault or the config's, never a reason to retry.
 	if p := headerProblem(req.Header); p != "" {
-		return usageError(env, asJSON, cmd, fmt.Errorf("%s: check --reason, --on-behalf-of, and the name, which a write's default reason repeats", p))
+		return usageError(env, asJSON, cmd, fmt.Errorf("%s: check --note, --on-behalf-of and the name", p))
 	}
 
 	c, err := connection(env.Getenv)
@@ -286,10 +286,10 @@ func answerError(env Env, jsonOut bool, status int, body []byte) int {
 }
 
 // flagHeaders are the headers the CLI sends from one of its flags, by header. The CLI sends none of them from
-// anything else a refusal could be about (a write's default reason is the command line), so an error answer
-// that names one is about its flag.
+// anything else a refusal could be about, so an error answer that names one is about its flag. X-Bobr-Reason comes
+// from --note or its older name --reason, and is named as --note.
 var flagHeaders = map[string]string{
-	core.HeaderReason:         "--reason",
+	core.HeaderReason:         "--note",
 	core.HeaderOnBehalf:       "--on-behalf-of",
 	core.HeaderIdempotencyKey: "--idempotency-key",
 }
