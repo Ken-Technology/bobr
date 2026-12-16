@@ -82,7 +82,8 @@ export function actSentence(it: InboxItem, action: ActName): string {
   return parts(it, action).map((p) => (typeof p === 'string' ? p : p.name)).join('');
 }
 
-function ActText({ item, action }: { item: InboxItem; action: ActName }) {
+// ActText is the dialog's sentence, each name in mono.
+export function ActText({ item, action }: { item: InboxItem; action: ActName }) {
   return <>{parts(item, action).map((p, i) => (typeof p === 'string' ? p : <span key={i} className="mono">{p.name}</span>))}</>;
 }
 

@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The inbox, #/inbox: what needs a decision (open), what bobr applied by itself (auto_applied) and what a
-// person dismissed, each a sub-tab; chips filter by group and a menu by kind, both kept in the address; rows select
-// and dismiss in bulk.
+// person dismissed, each a sub-tab; chips filter by group and a menu by kind, both kept in the address; rows select,
+// then apply or dismiss in bulk.
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../api/client';
+import { revertChangeSet } from '../../lib/changeSets';
 import { ago, count } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
@@ -14,12 +15,15 @@ import { SectionHeader } from '../../shell/SectionHeader';
 import { type Column, DataTable } from '../../ui/DataTable';
 import { Select } from '../../ui/form';
 import { Button, Card, EmptyState, ErrorState, Segmented, Tabs } from '../../ui/kit';
-import { dismissItems, failed, ItemActions } from './actions';
+import { actOn } from './ActAction';
+import { dismissItems, failed, firstWrite, ItemActions } from './actions';
+import { ApplyDrawer } from './BulkApply';
 import { INBOX, useReloadInbox } from './count';
 import { ItemDetails } from './ItemDetails';
 import { inboxHref, openHref, openLabel } from './links';
 import {
-  andList, GROUP_LABEL, GROUPS, type InboxGroup, type InboxItem, type InboxList, type InboxState, KIND_GROUP, KIND_WORDS, KINDS, STATES,
+  andList, GROUP_LABEL, GROUPS, type InboxActManyResult, type InboxGroup, type InboxItem, type InboxList, type InboxState, KIND_GROUP,
+  KIND_WORDS, KINDS, STATES,
 } from './types';
 
 const LIMIT = 200;
@@ -67,6 +71,7 @@ export function Inbox({ query }: { query: URLSearchParams }) {
   const [notice, setNotice] = useState<Notice>();
   const [busy, setBusy] = useState(false);
   const [reading, setReading] = useState(false); // Show more's request runs
+  const [applying, setApplying] = useState<InboxItem[]>(); // the ticked items the Apply drawer is open on
   // gone are the items a change here took out of this tab, hidden until the list is read again.
   const [gone, setGone] = useState<Set<string>>(NO_IDS);
 
@@ -100,7 +105,8 @@ export function Inbox({ query }: { query: URLSearchParams }) {
   const rows = group ? listed.filter((it) => it.group === group) : listed;
   const cursor = extra ? extra.cursor : data?.next_cursor;
   const selectable = canChange && state !== 'auto_applied';
-  const picked = rows.filter((it) => selected.has(it.id)).map((it) => it.id);
+  const pickedItems = rows.filter((it) => selected.has(it.id));
+  const picked = pickedItems.map((it) => it.id);
 
   // change dismisses ids, or restores them with undo; all or none. An error says so and changes nothing.
   async function change(ids: string[], undo: boolean) {
@@ -119,6 +125,26 @@ export function Inbox({ query }: { query: URLSearchParams }) {
     if (undo) notify(`${count(n)} restored.`);
     else notify(n === 1 ? '1 dismissed. It is under Dismissed.' : `${count(n)} dismissed. They are under Dismissed.`,
       () => dismissItems(ids, true).then(() => undefined));
+    done();
+  }
+
+  // applied takes a bulk Apply's items out of the list and says so. Its Undo reverts the change set, which puts
+  // the objects back and leaves the items applied; with one change and no set, it is that item's own undo.
+  function applied(res: InboxActManyResult) {
+    setApplying(undefined);
+    hide(res.items.map((it) => it.id));
+    setSelected(NO_IDS);
+    const what = res.items.length === 1 ? '1 item applied' : `${count(res.items.length)} items applied`;
+    const set = res.change_set;
+    const holder = res.changes.length === 1 ? res.items.find((it) => it.change_ids?.includes(res.changes[0].id)) : undefined;
+    if (set) {
+      notify(`${what}, as one change in history.`, () => revertChangeSet(set.id, { dryRun: false })
+        .then(() => notify('Undone. bobr put back what the changes replaced. The items do not come back to Needs you.')));
+    } else if (holder) {
+      notify(`${what}.`, () => actOn(holder.id, 'undo').then(() => notify('Undone. bobr put back what the change replaced.')));
+    } else {
+      notify(`${what}.`);
+    }
     done();
   }
 
@@ -221,12 +247,17 @@ export function Inbox({ query }: { query: URLSearchParams }) {
                 </>
               )}
             </div>
-            {/* The bar stays at the top of the page while it scrolls, so Dismiss is in view from any ticked row. */}
+            {/* The bar stays at the top of the page while it scrolls, so Apply and Dismiss are in view from any ticked row. */}
             {selectable && picked.length > 0 && (
               <div className="ib-bulk">
                 <b>{count(picked.length)} selected</b>
+                {state === 'open' && (
+                  <Button size="sm" icon="check" disabled={busy || !pickedItems.some((it) => firstWrite(it))}
+                    aria-label={`Apply ${count(picked.length)}`} onClick={() => setApplying(pickedItems)}>Apply</Button>
+                )}
                 <Button size="sm" disabled={busy} aria-label={`${verb} ${count(picked.length)}`}
                   onClick={() => void change(picked, state === 'dismissed')}>{verb}</Button>
+                {state === 'open' && <span className="ib-bh">Apply takes each item's first action</span>}
                 <span className="sp" />
                 <Button size="sm" variant="ghost" onClick={() => setSelected(NO_IDS)}>Clear</Button>
               </div>
@@ -242,6 +273,7 @@ export function Inbox({ query }: { query: URLSearchParams }) {
                 <Button size="sm" disabled={reading} onClick={() => void showMore()}>Show more</Button>
               </div>
             )}
+            {applying && <ApplyDrawer items={applying} onClose={() => setApplying(undefined)} onApplied={applied} />}
           </div>
         </div>
       )}

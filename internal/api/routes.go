@@ -492,6 +492,8 @@ func (a *API) Routes() []Route {
 
 		{"POST /admin/v1/inbox/act", core.RoleChange, FormatAdmin, a.actInbox},
 
+		{"POST /admin/v1/inbox/act-many", core.RoleChange, FormatAdmin, a.actInboxMany},
+
 		// thinking: the settings whose model lacks their thinking level; the handler is in
 		// internal/api/thinking_mismatches.go.
 		{"GET /admin/v1/thinking/mismatches", core.RoleRead, FormatAdmin, a.listThinkingMismatches},

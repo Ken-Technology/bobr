@@ -7856,6 +7856,56 @@ paths:
         "409":
           $ref: "#/components/responses/Conflict"
 
+  /admin/v1/inbox/act-many:
+    post:
+      operationId: actInboxMany
+      tags: [admin]
+      summary: Carry out many inbox items' actions as one change set
+      description: |
+        Needs the `change` role, and the admin role for a write the object routes keep for admins. Takes 1 to 200
+        open items, each with one of `apply_price`, `follow_price`, `add_model` or `apply_limits`, which do what they
+        do on `POST /admin/v1/inbox/act`. Every item is checked and every write planned before anything is written;
+        the writes then land as one change set, all or none, and each item moves to `applied` with its own change.
+        Two items that change the same object refuse the whole request (`invalid`), naming both. A set is made when
+        two or more objects change: `change_set` is null with one, and that item's own `undo` reverts it. Undoing
+        the set (`POST /admin/v1/change-sets/{id}/revert`) puts the objects back and leaves the items `applied`.
+        `X-Bobr-Reason` is optional: when given, it is the set's note and each change's reason; with none, each
+        change says what its action did. One inbox write runs at a time per project: a request waits up to 2
+        seconds for the one before it, then answers `conflict`. A dry run writes nothing and moves no item.
+      x-bobr-role: change
+      parameters:
+        - name: X-Bobr-Reason
+          in: header
+          description: Why. Optional; at most 1,000 bytes of valid UTF-8, with no control characters.
+          schema:
+            type: string
+            maxLength: 1000
+        - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InboxActManyRequest"
+      responses:
+        "200":
+          description: The items after their actions, in the order asked, the changes, the set and the registry's warnings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InboxActManyResult"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
   /admin/v1/thinking/mismatches:
     get:
       operationId: listThinkingMismatches
@@ -23881,6 +23931,56 @@ components:
           description: The audited changes the action wrote, in the order it wrote them; a dry run's are unsaved. Empty when it changed nothing.
           items:
             $ref: "#/components/schemas/Change"
+        warnings:
+          type: array
+          items:
+            $ref: "#/components/schemas/CheckResult"
+    InboxActManyRequest:
+      type: object
+      required: [acts]
+      additionalProperties: false
+      properties:
+        acts:
+          type: array
+          minItems: 1
+          maxItems: 200
+          items:
+            $ref: "#/components/schemas/InboxActPick"
+    InboxActPick:
+      type: object
+      required: [id, action]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          minLength: 1
+        action:
+          type: string
+          description: The action to carry out on the item; it must be one the item offers.
+          enum:
+            - apply_price
+            - follow_price
+            - add_model
+            - apply_limits
+    InboxActManyResult:
+      type: object
+      required: [items, changes, change_set, warnings]
+      properties:
+        items:
+          type: array
+          description: Each item after its action, in the order asked.
+          items:
+            $ref: "#/components/schemas/InboxItem"
+        changes:
+          type: array
+          description: The audited changes, in the order asked; a dry run's are unsaved. An item whose action changed nothing has none.
+          items:
+            $ref: "#/components/schemas/Change"
+        change_set:
+          description: The set written, or on a dry run the set it would write (id 0). Null when fewer than two objects changed.
+          anyOf:
+            - $ref: "#/components/schemas/ChangeSet"
+            - type: "null"
         warnings:
           type: array
           items:
