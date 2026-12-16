@@ -270,9 +270,9 @@ bar: a case passes at 0.500; the gate reads split holdout, at least 20 cases, a 
 ```
 
 - **tested** names the operation, the dataset with the cases that have a result in this run out of the dataset's cases at the run's start (every split), the split, the sample and the repeats.
-- **sides** say what each candidate ran, resolved when the run started: the variant, the model and its version, the thinking level asked (and the level sent, when the model maps it to another), the prompt and its version, max tokens, temperature and the vendor order. A run started before bobr kept this says `not recorded`.
+- **sides** say what each candidate ran, resolved when the run started: the variant, the model and its version, the thinking level asked (and the level sent, when the model maps it to another), the prompt and its version, max tokens, temperature and the vendor order. A rescore keeps what its parent run recorded. A run started before bobr kept this says `not recorded`.
 - **checks** are the suite's scorers in order, each in words, with its kind and whether its scores count: a code check always counts; a judge counts only while every judge of the suite is at status `gate` (see [Which score counts](#which-score-counts)); a pairwise judge never does.
-- **bar** is what a case needs to pass (`item_pass`) and what the gate reads, its defaults filled.
+- **bar** is what a case needs to pass (`item_pass`) and what the gate reads, its defaults filled. A gate with `max_drop` 0 reads `no drop allowed`.
 
 `GET /admin/v1/eval/runs/{id}` answers the same as `tested`, with `cases` and `dataset_cases`.
 
@@ -488,7 +488,7 @@ It refuses while an experiment runs on the operation (its split is the variants'
 
 ### Suites in the app
 
-Evals > Suites (`#/suites`) lists every suite with the operation it tests, its dataset, its checks, its last result (passed, failed or undecided, with its score), the trend of its runs and its judges with their status. A suite's name opens the runs list filtered to it.
+Evals > Suites (`#/suites`) lists every suite with the operation it tests, its dataset, its checks, its last result (passed, failed or undecided, with its score), the trend of its runs on the same score as the last result (the code checks' while no judge counts, and both say so) and its judges with their status. A suite's name opens the runs list filtered to it.
 
 New suite, in the tab's header, and Edit, on a suite's row, open the suite form:
 
@@ -516,7 +516,7 @@ Evals > Judges lists the judges with their kind, rubric and status, and how far 
 1. Whether its scores count, with no heading of its own: one sentence, such as Trusted: its scores count, or Not trusted yet: it has not been calibrated, then why and the next step, over a bar of its held-out labels against the rubric's bar. Label answers (Label N more after a calibration that had too few) opens the rubric's label queue (`#/labels/<rubric>`), and is the next step while the judge has fewer held-out labels than the bar, before its first calibration too. Once the rubric has labelled answers, Calibrate does what `bobr judge calibrate` does: it first says how many labelled answers the judge runs on and about how many judge calls that makes, then the page follows the calibration until it ends. A pairwise or runner judge has neither button: the server does not calibrate it.
 2. **What it judges**: its rubric's questions and choices with each choice's score, the model or panel it runs on, the suites that use it and its version. Edit rubric, in its header, opens its rubric's form ([Rubrics in the app](#rubrics-in-the-app)).
 3. **Where it disagreed with people**: up to 10 answers of its newest calibration where its choice and people's differ, with what was asked, both choices, its reason and a link to the case. A held-out answer is listed for a person signed in with single sign-on and for an `admin` key; a `read` or `change` key sees it only counted as left out ([Where it disagreed with people](#where-it-disagreed-with-people)).
-4. **Recent verdicts**: its current version's newest verdicts across every run, 20 at a time ([Recent verdicts](#recent-verdicts)).
+4. **Recent verdicts**: its current version's newest verdicts across every run, 20 at a time, each led by its case, with the candidate it judged under it when there are several, and when it was given ([Recent verdicts](#recent-verdicts)).
 5. **The numbers**: its versions, its agreement by criterion with the kappa's interval against the bar, the confusion matrix, the bias checks, people's agreement, the dev labels and drift.
 
 ### Create and edit a judge
@@ -704,6 +704,8 @@ bobr eval gate --suite support-quality --candidate model:small-2 --baseline vari
 | 0 | pass | the candidate is not worse than the baseline by more than `max_drop`, it scores at least `min`, and it is within the cost and latency limits |
 | 7 | regression | the candidate scores worse than the baseline by more than `max_drop`, below `min`, or over `max_cost_usd` (cost per generated item) or `max_latency_ms` (p95 latency) |
 | 8 | undecided | more grader errors than `max_grader_errors` or generation errors than `max_errors` (shares, default 0.1); fewer than `min_n` scored cases (default 20); the run's cap reached first, or a daily-cap pause; an imported baseline; or no score that counts |
+
+`max_drop` is 0 when the gate sets none, and a gate with `max_drop` 0 allows no drop: a candidate that scores the same as its baseline passes only when it scores the same on every case, since otherwise its interval reaches below 0. Its sentence says "this suite's gate allows no drop", and a tie that more cases cannot settle says so and asks for a small drop: set `max_drop`, such as 0.02, in the suite's gate.
 
 Exits 1 to 6 keep their meaning for every command: 1 a local error, 2 a usage error, 3 no config or a rejected key, 4 bobr could not be reached, 5 a 4xx answer other than 401 and 429, 6 a 429 or 5xx answer.
 
