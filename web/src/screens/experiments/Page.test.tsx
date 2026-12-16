@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { ApiRequest } from '../../api/client';
 import type { components } from '../../api/schema';
 import type { FixtureRoute } from '../../fixtures/transport';
@@ -387,6 +387,29 @@ describe('experiment page', () => {
     for (const name of ['Ramp', 'Stop', 'Conclude']) expect(screen.queryByRole('button', { name })).toBeNull();
   });
 
+  it('offers Edit on a draft and a running experiment, to the change role only', async () => {
+    open('#/experiments/reply-thinking', [signedInAs('change')]);
+    const header = (await screen.findByRole('heading', { level: 1, name: 'reply-thinking' })).closest('header') as HTMLElement;
+    await within(header).findByRole('button', { name: 'Edit' });
+    expect(within(header).getAllByRole('button').map((b) => b.textContent)).toEqual(['Edit', 'Ramp', 'Stop', 'Conclude']);
+    cleanup();
+
+    open('#/experiments/classify-small', [signedInAs('change')]);
+    expect(await screen.findByRole('button', { name: 'Edit' })).toBeTruthy();
+    cleanup();
+
+    // A concluded experiment is not edited.
+    open('#/experiments/draft-concise', [signedInAs('change')]);
+    expect(await screen.findByText('shipped default')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+  });
+
+  it('offers no Edit to a reader', async () => {
+    open('#/experiments/classify-small', [signedInAs('read')]);
+    expect(await screen.findByText('Not started yet')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+  });
+
   it('offers only conclude on a stopped experiment, and nothing on a concluded one', async () => {
     const stopped = patched<S['ExperimentDetail']>('GET', '/admin/v1/experiments/reply-thinking', (d) => ({
       ...d, spec: { ...d.spec, state: 'stopped', ended_at: '2026-11-24T10:00:00Z', end_reason: 'stopped by bo@example.com' },
@@ -395,6 +418,8 @@ describe('experiment page', () => {
     expect(await screen.findByRole('button', { name: 'Conclude' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Ramp' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
+    // A stopped experiment is not edited: Conclude is all its header offers.
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
     expect(screen.getByText('stopped').className).toContain('am');
   });
 
