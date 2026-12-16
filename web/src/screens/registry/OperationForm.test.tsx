@@ -235,7 +235,7 @@ describe('operation form', () => {
     await waitFor(() => expect(select.disabled).toBe(true));
     expect(select.value).toBe('low');
     const thinking = drawer.querySelector('[data-field="settings.thinking"]') as HTMLElement;
-    expect(within(thinking).getByText(/^small-1 has no thinking control/)).toBeTruthy();
+    expect(within(thinking).getByText('bobr sends small-1 no thinking level. Pick a model that lists thinking levels to set one.')).toBeTruthy();
     expect(thinking.querySelector('.sf-src')!.textContent).toBe('Set here: Low, but this model ignores it');
     await user.click(within(drawer).getByRole('button', { name: 'Clear Thinking' }));
     expect(await review(user, drawer)).toEqual(said('operation', tag, { ...tag, settings: { model: 'small-1' } }));

@@ -3,7 +3,8 @@
 
 // The models a vendor lists, from GET /admin/v1/upstream/vendors/{name}/models: each id with where the project
 // stands with it (new, in use, available, price changed, retiring, gone), its price and context at the vendor,
-// and Add, which makes models of the ids picked in one all-or-none write, after a dry run shows what it makes.
+// and Add, which makes models of the ids picked in one all-or-none write, after a dry run shows what it makes. For a
+// vendor bobr does not list (not_listed), the card says why.
 import { type ReactElement, type ReactNode, useState } from 'react';
 import { api } from '../../api/client';
 import type { components } from '../../api/schema';
@@ -111,7 +112,8 @@ function Listings({ vendor, r }: { vendor: string; r?: Registry }): ReactElement
     body = (
       <>
         <p className="rg-note">
-          {at ? `Listed ${ago(at)}, ${fresh ? `${count(fresh)} new` : 'nothing new'} this week.` : 'bobr has not read a model list from this vendor yet.'}
+          {list.data.not_listed ? `bobr does not list this vendor's models: ${list.data.not_listed}.`
+            : at ? `Listed ${ago(at)}, ${fresh ? `${count(fresh)} new` : 'nothing new'} this week.` : 'bobr has not read a model list from this vendor yet.'}
         </p>
         {said && <p role="status" className="rg-said">{said}</p>}
         {all.length > 0 && (

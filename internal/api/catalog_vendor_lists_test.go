@@ -108,7 +108,7 @@ func TestCatalogSourcesVendorNeverListed(t *testing.T) {
 
 // A vendor on an adapter no lister serves (mistral), with a catalog block that sets only prices, is not listed: a
 // vendors sync never tries it and counts no failure, the sources route leaves it out, and its models route answers
-// no ids. A write whose catalog.list names no lister is refused 400 invalid with the listers' names, on the route and
+// no ids and says why. A write whose catalog.list names no lister is refused 400 invalid with the listers' names, on the route and
 // in the CLI, and changes nothing.
 func TestCatalogVendorNoLister(t *testing.T) {
 	srv := startCatalog(t, config.Config{})
@@ -134,8 +134,9 @@ func TestCatalogVendorNoLister(t *testing.T) {
 		t.Fatalf("sources: %d %s, want fake-a's list and not fake-c's", resp.StatusCode, body)
 	}
 	resp, body = srv.Do(t, "GET", "/admin/v1/upstream/vendors/fake-c/models", "")
-	if resp.StatusCode != http.StatusOK || string(body) != `{"vendor":"fake-c","listed_at":null,"models":[]}`+"\n" {
-		t.Fatalf("fake-c's models: %d %q, want none and never listed", resp.StatusCode, body)
+	if resp.StatusCode != http.StatusOK || string(body) != `{"vendor":"fake-c","listed_at":null,"models":[],`+
+		`"not_listed":"this vendor's adapter cannot list models; set catalog.list to a lister it serves, such as openai, to list it"}`+"\n" {
+		t.Fatalf("fake-c's models: %d %q, want none, never listed, and why", resp.StatusCode, body)
 	}
 
 	const want = "catalog.list names opnai, which is not a lister; the listers are anthropic, openai, or off"

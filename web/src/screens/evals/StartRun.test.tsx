@@ -258,6 +258,7 @@ describe('Start a run: what the form sends', () => {
     await user.type(model, 'large-1');
     await user.keyboard('{Enter}');
     expect(await within(row).findByText('model:large-1')).toBeTruthy();
+    expect(row.querySelector('.sr-sent')!.textContent).toBe('The run names it model:large-1.');
     await user.click(button(dialog, 'Preview'));
     await within(dialog).findByText('What will be tested');
     expect(JSON.parse(starts(calls)[0].body!).candidates).toEqual(['model:large-1']);

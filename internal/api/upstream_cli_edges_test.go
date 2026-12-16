@@ -96,8 +96,9 @@ func TestUpstreamCLIEdges(t *testing.T) {
 		t.Error("upstream set --vendor fake-z made a vendor fake-z")
 	}
 
-	// fake-b, on the anthropic adapter with no catalog block, is never listed; a vendor the project lacks is a 404.
-	if out := srv.MustCLI(t, "vendor", "models", "fake-b"); out != "fake-b has not been listed yet.\n" {
+	// fake-b, on the anthropic adapter with no catalog block, is never listed, and the CLI says why: a catalog
+	// block would list it. A vendor the project lacks is a 404.
+	if out := srv.MustCLI(t, "vendor", "models", "fake-b"); out != "bobr does not list fake-b: it has no catalog block; add one to list it.\n" {
 		t.Errorf("vendor models fake-b printed %q", out)
 	}
 	if _, errOut, code := srv.CLI(t, "vendor", "models", "fake-z"); code == 0 || !strings.Contains(errOut, "vendor fake-z does not exist") {

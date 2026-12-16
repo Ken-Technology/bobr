@@ -23,6 +23,17 @@ const pick = (id: string) => within(table()).getByRole('checkbox', { name: `Sele
 const posts = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'POST' && c.path === '/admin/v1/upstream/vendors/fake-a/models');
 
 describe('models a vendor lists', () => {
+  it("says why bobr does not list a vendor's models", async () => {
+    const why = "this vendor's adapter cannot list models; set catalog.list to a lister it serves, such as openai, to list it";
+    const notListed: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/upstream/vendors/fake-a/models',
+      reply: () => ({ body: { vendor: 'fake-a', listed_at: null, models: [], not_listed: why } }),
+    };
+    renderWithApp({ hash: '#/vendors/fake-a', routes: [notListed, ...routes()] });
+    expect(await screen.findByText(`bobr does not list this vendor's models: ${why}.`)).toBeTruthy();
+    expect(screen.queryByText('bobr has not read a model list from this vendor yet.')).toBeNull();
+  });
+
   it('says what Add made', () => {
     expect(addedText({ created: [{ name: 'fake-a-nimbus-2', vendor_model: 'fake-a/nimbus-2', price_confirmed: true }], changes: [] }))
       .toBe('Added fake-a-nimbus-2. Nothing uses it yet.');

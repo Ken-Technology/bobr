@@ -269,9 +269,11 @@ describe('vendor page', () => {
     expect(calls.some((c) => c.path === '/admin/v1/catalog/listings')).toBe(false);
   });
 
-  it('says so when bobr has read no model list from the vendor', async () => {
+  it('says why bobr does not list a vendor on an adapter no lister serves', async () => {
     await renderSettled({ routes: all, hash: '#/vendors/fake-j' });
-    expect(within(card('Models fake-j lists')).getByText('bobr has not read a model list from this vendor yet.')).toBeTruthy();
+    expect(within(card('Models fake-j lists')).getByText(
+      "bobr does not list this vendor's models: this vendor's adapter cannot list models; set catalog.list to a lister it serves, such as openai, to list it.",
+    )).toBeTruthy();
     expect(screen.queryByRole('table', { name: 'Models fake-j lists' })).toBeNull();
   });
 
