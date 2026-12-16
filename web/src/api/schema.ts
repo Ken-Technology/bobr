@@ -9166,7 +9166,8 @@ export interface components {
             prompt?: string;
             /**
              * Format: int64
-             * @description 0 for a draft.
+             * @description The prompt version the calls sent, 0 for a draft. Absent when they sent no prompt. A report stored by an
+             *     older server leaves it out for a draft too, so a `prompt` with no `prompt_version` is a draft.
              */
             prompt_version?: number;
             /** Format: int64 */
@@ -14431,7 +14432,11 @@ export interface components {
             /** Format: date-time */
             created_at: string;
         };
-        /** @description Where a judge chose differently from people on its newest calibration. */
+        /**
+         * @description Where a judge chose differently from people on its newest calibration that has a run: of its current version,
+         *     else of an older version. A demotion's advisory copy has no run, so a judge demoted since keeps the list of the
+         *     calibration run the copy came from.
+         */
         JudgeDisagreements: {
             judge: string;
             /**
@@ -14439,9 +14444,17 @@ export interface components {
              * @description The judge version the calibration measured; the current version when there is no calibration.
              */
             version: number;
-            /** @description The calibration run read. Absent when the judge has no calibration. */
+            /**
+             * Format: int64
+             * @description The judge's current version. `version` is older when the current version has no calibration run yet.
+             */
+            current_version: number;
+            /** @description The calibration run read. Absent when the judge has no calibration, or when that run or its labelled examples are gone. */
             run?: string;
-            /** Format: date-time */
+            /**
+             * Format: date-time
+             * @description When that calibration was measured. Absent only when the judge was never calibrated.
+             */
             calibrated_at?: string;
             /** @description The (example, criterion) pairs with both people's consensus and the judge's choice. */
             compared: number;
@@ -14643,7 +14656,7 @@ export interface components {
             choice?: string;
             value?: number;
             state: components["schemas"]["ScoreState"];
-            /** @description The judge's reason. */
+            /** @description The judge's reason; absent once the judged result's output expired, as on a run's cases. */
             reason?: string;
             /** @description The first line of the answer it judged; absent once the output expired. */
             answer?: string;
@@ -14902,7 +14915,10 @@ export interface components {
             status: components["schemas"]["JudgeStatus"];
             /** @description Why the status is what it is, as the calibration says it. */
             reason?: string;
-            /** @description The held-out labels the status rule compares with `min_labels` - the fewest of any criterion. 0 with no calibration. */
+            /**
+             * @description The held-out labels the status rule compares with `min_labels` - the fewest of any criterion. With no
+             *     calibration of this version, the held-out labels people gave so far, as a calibration would count them.
+             */
             labels: number;
             /** @description Of `labels`, the ones where the judge chose what people chose, on that same criterion. */
             agreed: number;
@@ -14914,14 +14930,19 @@ export interface components {
             min_kappa: number;
             /** @description The labelled examples in `labels.<rubric>` now, both label splits. */
             labels_now: number;
-            /** @description The held-out labels still needed - `min_labels` minus `labels`, at least 0. */
+            /**
+             * @description The held-out labels still needed - `min_labels` minus `labels`, at least 0. 0 with no `calibrated_at`
+             *     means the judge has the labels it needs and calibrating is the next step.
+             */
             to_go: number;
             /**
              * Format: date-time
-             * @description When the newest calibration was taken.
+             * @description When the version's newest calibration that has a run was measured. A demotion's advisory copy has no run,
+             *     so a judge demoted since keeps the time of the calibration the copy came from. Absent when the version
+             *     was never calibrated.
              */
             calibrated_at?: string;
-            /** @description The newest calibration's run. */
+            /** @description That calibration's run. */
             run?: string;
         };
         /** @description What a judge judges, and the model, panel or runner that answers for it. */

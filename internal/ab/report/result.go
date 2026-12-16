@@ -19,8 +19,9 @@ import (
 //
 // The arm it is about: with status guardrail, the first broken guardrail's arm, on that guardrail's metric; with
 // untrustworthy and no_control, none; else, on the primary metric (the first of r.Metrics, as Decide reads it),
-// the winner, or with status equivalent and no winner the first treatment equivalent there, else the first
-// treatment there.
+// the winner, or with status equivalent and no winner the first treatment equivalent there, or with status
+// undecided the first treatment still undecided there (a settled treatment never leads an undecided result), else
+// the first treatment there.
 func Result(r *core.Report) *core.ExperimentResult {
 	res := &core.ExperimentResult{Status: r.Verdict.Status, Winner: r.Verdict.Winner, Control: r.Control}
 	switch r.Verdict.Status {
@@ -52,8 +53,14 @@ func Result(r *core.Report) *core.ExperimentResult {
 		return res
 	}
 	i := slices.IndexFunc(primary.Comparisons, func(c core.Comparison) bool { return c.Variant == r.Verdict.Winner })
-	if i < 0 && r.Verdict.Status == core.StatusEquivalent {
+	switch {
+	case i >= 0:
+	case r.Verdict.Status == core.StatusEquivalent:
 		i = slices.IndexFunc(primary.Comparisons, func(c core.Comparison) bool { return c.Verdict == core.VerdictEquivalent })
+	case r.Verdict.Status == core.StatusUndecided:
+		i = slices.IndexFunc(primary.Comparisons, func(c core.Comparison) bool {
+			return cmp.Or(c.Verdict, core.VerdictUndecided) == core.VerdictUndecided
+		})
 	}
 	c := primary.Comparisons[max(i, 0)]
 	res.Arm, res.Change, res.Low, res.High = c.Variant, c.Change, c.Low, c.High

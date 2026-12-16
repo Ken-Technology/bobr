@@ -470,6 +470,17 @@ function routeLines(before: unknown, after: unknown): string[] {
   return lines;
 }
 
+// vendorLines says a vendor's change, and its batch block turned on or off: the block's presence is what takes
+// batch jobs, and an empty block has no field to say it by. A block turned off says so once, not field by field.
+function vendorLines(b: Obj, a: Obj): string[] {
+  const was = isObj(b.batch);
+  const now = isObj(a.batch);
+  if (was === now) return tableLines(VENDOR, b, a);
+  const lines = tableLines(VENDOR, without(b, ['batch']), without(a, ['batch']));
+  if (!now) return [...lines, turned('batch jobs').false];
+  return [...lines, turned('batch jobs').true, ...tableLines(VENDOR, { batch: {} }, { batch: a.batch })];
+}
+
 // variantLines says an operation's A/B variants by name: added, removed, reordered, and each one's weight and settings.
 function variantLines(before: unknown, after: unknown): string[] {
   const list = (v: unknown) => (Array.isArray(v) ? v.filter(isObj) : []);
@@ -502,6 +513,7 @@ export function describeChange(kind: string, before: unknown, after: unknown): s
   let lines: string[];
   if (kind === 'model') lines = [...routeLines(b.route, a.route), ...tableLines(MODEL, without(b, ['route']), without(a, ['route']))];
   else if (kind === 'operation') lines = [...tableLines(OPERATION, without(b, ['variants']), without(a, ['variants'])), ...variantLines(b.variants, a.variants)];
+  else if (kind === 'vendor') lines = vendorLines(b, a);
   else lines = tableLines(TABLES[kind] ?? [], b, a);
   if (created) return [`Created the ${noun}.`, ...lines];
   return lines.length || same(b, a) ? lines : [`Changed the ${noun}.`];

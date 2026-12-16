@@ -10,7 +10,7 @@ import { api, ApiError } from '../../api/client';
 import type { ApiObject, ModelSpec, RouteVendor, VendorSpec } from '../../api/types';
 import { ago, count, money } from '../../lib/format';
 import { can, useSession } from '../../session/session';
-import { href } from '../../shell/route';
+import { href, navigate } from '../../shell/route';
 import { type Column, DataTable } from '../../ui/DataTable';
 import { callsHref } from '../../ui/EntityLink';
 import { ConfirmDialog } from '../../ui/form';
@@ -21,12 +21,12 @@ import { Changes } from './Changes';
 import { HoldList, LoadMeter, tierName, useCapacity } from './Load';
 import { byName, editRole, headerProblem, type Registry, specOf, syncRoute } from './registry';
 import { limitsText } from '../../ui/RouteView';
-import { type EditTarget, SpecEditor } from './SpecEditor';
 import { UnreadUseProp, useUsage } from './usage';
 import { VendorListings } from './VendorListings';
+import { VendorEditor } from './VendorForm';
 import { VendorMappingPanel } from './VendorMapping';
 import { VendorPriceRule } from './VendorPriceRule';
-import { headersText, PrivacyBadges, VendorPrivacyForm, whereOf } from './Vendors';
+import { headersText, PrivacyBadges, whereOf } from './Vendors';
 
 // Entry is one route entry of a project model on this vendor: the model, the entry's place in the model's live
 // route, and the entry.
@@ -204,18 +204,19 @@ function LimitsAndLoad({ r, name }: { r: Registry; name: string }) {
   );
 }
 
-// VendorPage is one vendor. A person who may edit vendors gets the vendor list's buttons, opening its editors.
+// VendorPage is one vendor. A person who may edit vendors gets the vendor list's buttons: Edit and Privacy open
+// the vendor form (VendorForm.tsx), Privacy on its Privacy section. A vendor deleted from the form leaves the
+// page for the list.
 export function VendorPage({ r, name }: { r: Registry; name: string }) {
   const session = useSession();
-  const [edit, setEdit] = useState<EditTarget | null>(null);
-  const [privacyOf, setPrivacyOf] = useState<ApiObject | null>(null);
+  const [edit, setEdit] = useState<{ object: ApiObject; focus?: 'privacy' } | null>(null);
   const [mappingOf, setMappingOf] = useState<ApiObject | null>(null);
   const o = byName(r.vendors, name);
   const v = specOf<VendorSpec>(o);
   const actions = o && can(session, editRole('vendor')) ? (
     <>
-      <Button size="sm" aria-label={`Edit privacy of vendor ${name}`} onClick={() => setPrivacyOf(o)}>Privacy</Button>
-      <Button size="sm" aria-label={`Edit vendor ${name}`} onClick={() => setEdit({ kind: 'vendor', object: o })}>Edit</Button>
+      <Button size="sm" aria-label={`Edit privacy of vendor ${name}`} onClick={() => setEdit({ object: o, focus: 'privacy' })}>Privacy</Button>
+      <Button size="sm" aria-label={`Edit vendor ${name}`} onClick={() => setEdit({ object: o })}>Edit</Button>
       {v.adapter === 'mapped' && <Button size="sm" aria-label={`Mapping of vendor ${name}`} onClick={() => setMappingOf(o)}>Mapping</Button>}
     </>
   ) : undefined;
@@ -251,8 +252,13 @@ export function VendorPage({ r, name }: { r: Registry; name: string }) {
           </div>
         </div>
       </div>
-      {privacyOf && <VendorPrivacyForm object={privacyOf} onClose={() => setPrivacyOf(null)} onNext={setEdit} />}
-      {edit && <SpecEditor {...edit} onClose={() => setEdit(null)} onSaved={r.reload} />}
+      {edit && (
+        <VendorEditor key={edit.object.name} object={edit.object} focus={edit.focus} onClose={() => setEdit(null)} onSaved={() => r.reload()}
+          onDeleted={() => {
+            r.reload();
+            navigate(href('vendors'));
+          }} />
+      )}
       {mappingOf && <VendorMappingPanel key={mappingOf.name} object={mappingOf} onClose={() => setMappingOf(null)} onSaved={r.reload} />}
     </>
   );

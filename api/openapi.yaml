@@ -17768,7 +17768,9 @@ components:
         prompt_version:
           type: integer
           format: int64
-          description: 0 for a draft.
+          description: |
+            The prompt version the calls sent, 0 for a draft. Absent when they sent no prompt. A report stored by an
+            older server leaves it out for a draft too, so a `prompt` with no `prompt_version` is a draft.
         calls:
           type: integer
           format: int64
@@ -27041,8 +27043,11 @@ components:
           format: date-time
     JudgeDisagreements:
       type: object
-      description: Where a judge chose differently from people on its newest calibration.
-      required: [judge, version, compared, agreed, hidden, examples]
+      description: |
+        Where a judge chose differently from people on its newest calibration that has a run: of its current version,
+        else of an older version. A demotion's advisory copy has no run, so a judge demoted since keeps the list of the
+        calibration run the copy came from.
+      required: [judge, version, current_version, compared, agreed, hidden, examples]
       properties:
         judge:
           type: string
@@ -27050,12 +27055,17 @@ components:
           type: integer
           format: int64
           description: The judge version the calibration measured; the current version when there is no calibration.
+        current_version:
+          type: integer
+          format: int64
+          description: The judge's current version. `version` is older when the current version has no calibration run yet.
         run:
           type: string
-          description: The calibration run read. Absent when the judge has no calibration.
+          description: The calibration run read. Absent when the judge has no calibration, or when that run or its labelled examples are gone.
         calibrated_at:
           type: string
           format: date-time
+          description: When that calibration was measured. Absent only when the judge was never calibrated.
         compared:
           type: integer
           description: The (example, criterion) pairs with both people's consensus and the judge's choice.
@@ -27397,7 +27407,7 @@ components:
           $ref: "#/components/schemas/ScoreState"
         reason:
           type: string
-          description: The judge's reason.
+          description: The judge's reason; absent once the judged result's output expired, as on a run's cases.
         answer:
           type: string
           description: The first line of the answer it judged; absent once the output expired.
@@ -27838,7 +27848,9 @@ components:
           description: Why the status is what it is, as the calibration says it.
         labels:
           type: integer
-          description: The held-out labels the status rule compares with `min_labels` - the fewest of any criterion. 0 with no calibration.
+          description: |
+            The held-out labels the status rule compares with `min_labels` - the fewest of any criterion. With no
+            calibration of this version, the held-out labels people gave so far, as a calibration would count them.
         agreed:
           type: integer
           description: Of `labels`, the ones where the judge chose what people chose, on that same criterion.
@@ -27856,14 +27868,19 @@ components:
           description: The labelled examples in `labels.<rubric>` now, both label splits.
         to_go:
           type: integer
-          description: The held-out labels still needed - `min_labels` minus `labels`, at least 0.
+          description: |
+            The held-out labels still needed - `min_labels` minus `labels`, at least 0. 0 with no `calibrated_at`
+            means the judge has the labels it needs and calibrating is the next step.
         calibrated_at:
           type: string
           format: date-time
-          description: When the newest calibration was taken.
+          description: |
+            When the version's newest calibration that has a run was measured. A demotion's advisory copy has no run,
+            so a judge demoted since keeps the time of the calibration the copy came from. Absent when the version
+            was never calibrated.
         run:
           type: string
-          description: The newest calibration's run.
+          description: That calibration's run.
     JudgeWhat:
       type: object
       description: What a judge judges, and the model, panel or runner that answers for it.

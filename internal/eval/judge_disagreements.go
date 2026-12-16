@@ -13,37 +13,30 @@ import (
 	"github.com/Ken-Technology/bobr/internal/core"
 )
 
-// JudgeDisagreements answers where a judge chose differently from people on its newest calibration: that of its
-// current version, else its newest of any version. An example and criterion is compared exactly when the
-// calibration's metrics count it (answerPair), so the counts agree with the judge's status. Examples come in case
-// id order, criteria in rubric order, at most limit; Compared, Agreed and Hidden count every pair. A caller that may
-// not see held-out detail gets no held-out example: Hidden counts them. With no calibration, or one whose run or
-// labelled examples are gone, the answer holds the judge's current version and zeros. A result past its output
-// expiry gives no reason, as the run's result page gives none before the expire loop deletes it. A missing judge
-// wraps core.ErrNotFound.
+// JudgeDisagreements answers where a judge chose differently from people on its newest calibration that has a run
+// (runCalibration): that of its current version, else of an older version, which Version then names. A demotion's
+// advisory copy has no run, so the list stays that of the run it copied. An example and criterion is compared
+// exactly when the calibration's metrics count it (answerPair), so the counts agree with the judge's status.
+// Examples come in case id order, criteria in rubric order, at most limit; Compared, Agreed and Hidden count every
+// pair. A caller that may not see held-out detail gets no held-out example: Hidden counts them. With no calibration
+// the answer holds the judge's current version and zeros; with one whose run or labelled examples are gone, that
+// calibration's version and time, no run and zeros. A result past its output expiry gives no reason, as the run's
+// result page gives none before the expire loop deletes it. A missing judge wraps core.ErrNotFound.
 func (s *Service) JudgeDisagreements(ctx context.Context, p core.Principal, judge string, limit int) (*api.JudgeDisagreements, error) {
 	version, _, _, err := judgeNow(ctx, s, p.Project, judge)
 	if err != nil {
 		return nil, err
 	}
-	out := &api.JudgeDisagreements{Judge: judge, Version: version, Examples: []api.Disagreement{}}
-	cal, err := s.store.LatestCalibration(ctx, p.Project, judge, version)
-	if errors.Is(err, core.ErrNotFound) {
-		list, lerr := s.store.ListCalibrations(ctx, p.Project, judge, 1)
-		if lerr != nil {
-			return nil, lerr
-		}
-		cal, err = nil, nil
-		if len(list) > 0 {
-			cal = &list[0]
-		}
-	}
+	out := &api.JudgeDisagreements{Judge: judge, Version: version, CurrentVersion: version, Examples: []api.Disagreement{}}
+	cal, err := runCalibration(ctx, s, p.Project, judge, version)
 	if err != nil {
 		return nil, err
 	}
-	if cal == nil || cal.RunID == "" {
+	if cal == nil {
 		return out, nil
 	}
+	at := cal.CreatedAt
+	out.Version, out.CalibratedAt = cal.JudgeVersion, &at
 	run, err := s.store.GetEvalRun(ctx, p.Project, cal.RunID)
 	if errors.Is(err, core.ErrNotFound) {
 		return out, nil
@@ -89,8 +82,7 @@ func (s *Service) JudgeDisagreements(ctx context.Context, p core.Principal, judg
 		byResult[sc.ResultID] = append(byResult[sc.ResultID], sc)
 	}
 
-	at := cal.CreatedAt
-	out.Version, out.Run, out.CalibratedAt = cal.JudgeVersion, run.ID, &at
+	out.Run = run.ID
 	seesHeld, now := core.SeesHoldout(p), s.clock.Now()
 	for _, r := range results {
 		c, ok := cases[r.CaseID]
@@ -125,6 +117,32 @@ func (s *Service) JudgeDisagreements(ctx context.Context, p core.Principal, judg
 		}
 	}
 	return out, nil
+}
+
+// runCalibrations is how many of a judge's newest calibrations runCalibration looks through: the most the store
+// lists. Only a demotion writes a calibration with no run, so the newest with one is among the first few.
+const runCalibrations = 200
+
+// runCalibration answers the judge's newest calibration that has a run, of version when it has one, else of an
+// older version; nil when there is none among its runCalibrations newest. A demotion's advisory copy has no run:
+// it is passed over for the calibration it copied, whose run holds the examples and whose time is when the judge
+// was last measured.
+func runCalibration(ctx context.Context, s *Service, project, judge string, version int64) (*core.Calibration, error) {
+	list, err := s.store.ListCalibrations(ctx, project, judge, runCalibrations)
+	if err != nil {
+		return nil, err
+	}
+	var older *core.Calibration
+	for i := range list {
+		switch c := &list[i]; {
+		case c.RunID == "":
+		case c.JudgeVersion == version:
+			return c, nil
+		case older == nil && c.JudgeVersion < version:
+			older = c
+		}
+	}
+	return older, nil
 }
 
 // judgeReason answers the reason of the score judgeChoice reads for criterion: the judge's scored score of it;

@@ -4,7 +4,8 @@
 // The judges' overviews, GET /admin/v1/eval/judges/{name}, for `pnpm demo` and the tests. Each trust is
 // what the server works out from the judge's calibration in fixtures.data.ts: labels is the fewest
 // held-out labels of any criterion, agreed the diagonal of that criterion's confusion matrix, kappa the
-// lowest kappa lower bound, to_go min_labels minus labels. labels_now counts held-out and dev labels.
+// lowest kappa lower bound, to_go min_labels minus labels. With no calibration, labels is the held-out
+// labels people gave so far. labels_now counts held-out and dev labels.
 import type { FixtureRoute } from '../../fixtures/transport';
 import { calibrations, nameOf, notFound, rubricObjects } from './fixtures.data';
 import type { JudgeOverview } from './judges';
@@ -32,12 +33,13 @@ export const overviews = {
     what: { rubric: 'tone', rubric_version: 1, criteria: criteriaOf('tone'), kind: 'classify', model: 'judge-2', reasoning: false },
     calibration: calibrations.tone,
   },
-  // helpful-pair v1: compares two answers, never calibrated.
+  // helpful-pair v1: compares two answers, never calibrated. Its rubric helpful has the 19 held-out labels
+  // helpful's calibration counted, so 11 to go.
   'helpful-pair': {
     judge: 'helpful-pair', version: 1, used_by: ['support-pairwise'],
     trust: {
-      counts: false, status: 'uncalibrated', reason: '', labels: 0, agreed: 0, min_labels: 30,
-      kappa: null, min_kappa: 0.6, labels_now: 34, to_go: 30,
+      counts: false, status: 'uncalibrated', reason: '', labels: 19, agreed: 0, min_labels: 30,
+      kappa: null, min_kappa: 0.6, labels_now: 34, to_go: 11,
     },
     what: { rubric: 'helpful', rubric_version: 1, criteria: criteriaOf('helpful'), kind: 'pairwise', model: 'judge-pair', reasoning: false },
     calibration: calibrations['helpful-pair'],

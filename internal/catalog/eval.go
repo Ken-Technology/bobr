@@ -144,27 +144,33 @@ func init() {
 	})
 	register(Command{
 		Path:    []string{"eval", "list"},
-		Summary: "List eval runs, newest first",
+		Summary: "List eval runs, newest first, a page at a time",
 		Args: []Arg{
 			{Name: "suite", Kind: ArgString, Help: "only runs of this suite"},
 			{Name: "operation", Kind: ArgString, Help: "only runs whose suite tests this operation"},
 			{Name: "kind", Kind: ArgString, Help: "only runs of this kind: run, calibration, backfill, online, rescore, import, trace_backfill or trace_online"},
 			{Name: "status", Kind: ArgString, Help: "only runs with this status: running, paused, done, stopped or failed"},
 			{Name: "tenant", Kind: ArgString, Help: "only runs of this tenant"},
+			{Name: "limit", Kind: ArgInt, Help: "runs per page, 1 to 200 (default 50)"},
+			{Name: "cursor", Kind: ArgString, Help: "the next page: the cursor the page before printed"},
 		},
 		Build: func(v Values) (Request, error) {
 			q := url.Values{}
-			for _, k := range []string{"suite", "operation", "kind", "status", "tenant"} {
+			for _, k := range []string{"suite", "operation", "kind", "status", "tenant", "cursor"} {
 				if s := v.String(k); s != "" {
 					q.Set(k, s)
 				}
+			}
+			if v.Has("limit") {
+				q.Set("limit", strconv.Itoa(v.Int("limit")))
 			}
 			return Request{Method: "GET", Path: evalRunsPath(), Query: q}, nil
 		},
 		Check: checkEvalList,
 		Print: func(w io.Writer, body []byte) error {
 			var ans struct {
-				Runs []core.RunListItem `json:"runs"`
+				Runs       []core.RunListItem `json:"runs"`
+				NextCursor string             `json:"next_cursor"`
 			}
 			if err := json.Unmarshal(body, &ans); err != nil {
 				return err
@@ -179,7 +185,14 @@ func init() {
 				fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", r.ID, r.Kind, dash(r.Suite), dash(r.Operation), r.Status, result,
 					usd(r.SpentUSD), r.CreatedAt.UTC().Format(time.RFC3339))
 			}
-			return tw.Flush()
+			if err := tw.Flush(); err != nil {
+				return err
+			}
+			if ans.NextCursor != "" {
+				_, err := fmt.Fprintf(w, "more: --cursor %s\n", ans.NextCursor)
+				return err
+			}
+			return nil
 		},
 	})
 	register(Command{
