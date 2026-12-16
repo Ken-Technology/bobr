@@ -455,6 +455,37 @@ func TestImageDeclinedField(t *testing.T) {
 	}
 }
 
+// A vendor's moderation refuses an image call, so the route stops rather than send the prompt to the next vendor:
+// xAI's plain-string error, read as its message, and OpenRouter's 403 with moderation metadata. A 401 stays auth.
+func TestImageModerationRefused(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		status int
+		body   string
+		kind   core.ErrorKind
+		msg    string
+	}{
+		{"a plain-string error", 400, `{"code":"Client specified an invalid argument","error":"Generated image rejected by content moderation."}`,
+			core.ErrRefused, "Generated image rejected by content moderation."},
+		{"a 403 with moderation metadata", 403, `{"error":{"code":403,"message":"Input flagged","metadata":{"reasons":["violence"]}}}`,
+			core.ErrRefused, "Input flagged"},
+		{"a 401", 401, `{"error":"Generated image rejected by content moderation."}`, core.ErrAuth,
+			"Generated image rejected by content moderation."},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			srv, got := imageServer(t, c.status, nil, []byte(c.body))
+			out, err := New(srv.Client()).Image(context.Background(), imageTarget(srv, "m"), &core.ImageRequest{Prompt: "p"})
+			ve, ok := errors.AsType[*core.VendorError](err)
+			if out != nil || !ok || ve.Kind != c.kind || ve.HTTPStatus != c.status || ve.Message != c.msg || ve.NotSent {
+				t.Fatalf("got %+v, %v; want %s %q", out, err, c.kind, c.msg)
+			}
+			if r := <-got; r.Path != "/v1/images/generations" || len(got) != 0 {
+				t.Fatalf("posted to %s, %d more", r.Path, len(got))
+			}
+		})
+	}
+}
+
 func TestNamesWord(t *testing.T) {
 	for _, c := range []struct {
 		s    string
