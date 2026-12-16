@@ -1,0 +1,16 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* The route drawers of the Models list: what each model has now, the id fields, and the limits fields. */
+.rb-now{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
+.rb-now li{display:grid;grid-template-columns:minmax(0,180px) minmax(0,1fr);gap:12px;font-size:13px}
+.rb-now li > span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rb-ids{display:flex;flex-direction:column;gap:10px}
+.lf{display:flex;flex-direction:column;gap:10px}
+.lf-row{display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap}
+.lf-row .field{flex:0 0 200px}
+.lf-row .numf{flex:0 1 220px}
+@media (max-width: 640px){
+  .rb-now li{grid-template-columns:minmax(0,1fr);gap:0}
+  .lf-row .field,.lf-row .numf{flex:1 1 100%}
+}
