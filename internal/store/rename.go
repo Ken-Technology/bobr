@@ -8,11 +8,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/refs"
 )
 
 // Renames. A put with RenameFrom moves the object called RenameFrom to Name: the object row takes the new name at
@@ -43,6 +45,43 @@ func withRenameDeletes(puts []core.PutObject) []core.PutObject {
 			d := p
 			d.Name, d.RenameFrom, d.Delete, d.Spec = p.RenameFrom, "", true, nil
 			out = append(out, d)
+		}
+	}
+	return out
+}
+
+// movedBefore is before with each rename of puts applied as a pure move: the object under its new name, and every
+// field of an object that named the old name (refs.Find) naming the new one. A check that compares the state before
+// a batch with the state after it by name then reads a renamed object as the same object, not as a delete and a
+// create: a rename loosens no privacy, lowers no eval gate and adds no problem the object already had. It returns
+// before itself when puts hold no rename, and never changes before.
+func movedBefore(before map[objKey]json.RawMessage, puts []core.PutObject) map[objKey]json.RawMessage {
+	if !slices.ContainsFunc(puts, func(p core.PutObject) bool { return p.RenameFrom != "" }) {
+		return before
+	}
+	objs := refs.Objects{}
+	for k, spec := range before {
+		if objs[k.Kind] == nil {
+			objs[k.Kind] = map[string]json.RawMessage{}
+		}
+		objs[k.Kind][k.Name] = spec
+	}
+	for _, p := range puts {
+		if _, ok := objs[p.Kind][p.RenameFrom]; !ok || p.RenameFrom == "" {
+			continue
+		}
+		for _, ref := range refs.Find(objs, p.Kind, p.RenameFrom) {
+			if spec, err := refs.Rewrite(objs[ref.Kind][ref.Name], ref.Path, p.Name); err == nil {
+				objs[ref.Kind][ref.Name] = spec
+			}
+		}
+		objs[p.Kind][p.Name] = objs[p.Kind][p.RenameFrom]
+		delete(objs[p.Kind], p.RenameFrom)
+	}
+	out := make(map[objKey]json.RawMessage, len(before))
+	for kind, m := range objs {
+		for name, spec := range m {
+			out[objKey{kind, name}] = spec
 		}
 	}
 	return out

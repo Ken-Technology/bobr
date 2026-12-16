@@ -370,9 +370,15 @@ func (s *PG) checkRefs(ctx context.Context, tx pgx.Tx, puts []core.PutObject) er
 			}
 		}
 
+		// A problem the batch did not make is known: one of before, or one a renamed object had under its old name.
 		known := map[string]bool{}
 		for _, p := range refProblems(before) {
 			known[p.Text] = true
+		}
+		if slices.ContainsFunc(puts, func(p core.PutObject) bool { return p.RenameFrom != "" }) {
+			for _, p := range refProblems(movedBefore(before, puts)) {
+				known[p.Text] = true
+			}
 		}
 		var missing, order []string
 		users := map[objKey][]string{}

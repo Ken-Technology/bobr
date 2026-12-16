@@ -198,3 +198,39 @@ func TestRenameMovesSideState(t *testing.T) {
 		t.Fatalf("the group's pick did not move: %d %v", n, err)
 	}
 }
+
+// TestRenameIsNoLoosening: the checks that compare a batch's state before and after by name read a rename as the
+// same object under a new name, so a change key may rename an operation that requires zdr, and a model keeps a
+// stored value its checks only let a write carry over.
+func TestRenameIsNoLoosening(t *testing.T) {
+	ctx := context.Background()
+	st := privStore(t)
+	asChange := func(p core.PutObject) core.PutObject {
+		p.ActorRole = core.RoleChange
+		return p
+	}
+	op := renamePut(core.KindOperation, "support.private", "support.secret",
+		`{"group":"support","type":"chat","settings":{"model":"private-1","privacy":{"zdr":true}}}`)
+	if _, _, err := st.PutMany(ctx, []core.PutObject{asChange(op)}); err != nil {
+		t.Fatalf("a change key renames an operation that requires zdr: %v", err)
+	}
+	// Deleting it still loosens: the rename did not open a way around the rule.
+	del := privPut(core.KindOperation, "support.secret", ``)
+	del.Delete = true
+	if _, _, err := st.Put(ctx, asChange(del)); !errors.Is(err, core.ErrForbidden) {
+		t.Fatalf("a change key deletes the renamed operation: %v, want forbidden", err)
+	}
+
+	// A first_token_ms above timeout_ms that the model already holds, as a catalog pass may leave it.
+	spec := `{"types":["chat"],"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"fake-a-m","timeout_ms":1000,"first_token_ms":2000}]}]}`
+	if _, err := st.Pool().Exec(ctx, `UPDATE registry_objects SET spec = $1 WHERE project = 'demo' AND kind = 'model' AND name = 'alt-1'`,
+		spec); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := st.Put(ctx, privPut(core.KindModel, "alt-2", spec)); !errors.Is(err, core.ErrInvalid) {
+		t.Fatalf("a new model with first_token_ms above timeout_ms: %v, want invalid", err)
+	}
+	if _, _, err := st.PutMany(ctx, []core.PutObject{renamePut(core.KindModel, "alt-1", "alt-2", spec)}); err != nil {
+		t.Fatalf("rename a model that keeps its stored timeouts: %v", err)
+	}
+}
