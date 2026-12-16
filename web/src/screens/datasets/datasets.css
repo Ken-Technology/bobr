@@ -6,32 +6,18 @@
 .ds{display:flex;flex:1;min-height:0;flex-direction:column}
 .ds .content{max-width:1240px}
 
-/* list rows, edge to edge, as the registry's */
-.ds .ds-tr{display:grid;grid-template-columns:minmax(0,1.3fr) 72px minmax(0,1.2fr) 96px 88px 104px;align-items:center;gap:12px;min-height:40px;padding:0 16px;border-top:1px solid var(--line);font-size:13.5px;transition:background-color 150ms var(--ease)}
-.ds .ds-tr:not(.th):hover{background:var(--hover)}
-.ds .ds-tr.th{min-height:34px;font-size:12px;color:var(--muted);border-top:0}
-.ds .ds-list > .ds-tr:last-child{border-radius:0 0 10px 10px}
-.ds .ds-tr > *{min-width:0}
+/* the list's name cell (a DataTable), and the names on a dataset's page */
 .ds .ds-name{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ds .ds-first{display:flex;flex-direction:column}
 .ds .ds-sub{display:none}
 .ds .ds-ell{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ds .ds-r{text-align:right;justify-self:end}
 
-/* narrower, beside the sidebar: six columns squeeze Dataset and Operation to a few pixels, so the row
-   drops Kind (the Operation column already says operation or rubric) and Cases (dev plus held out) */
-@media (max-width:959px){
-  .ds .ds-tr{grid-template-columns:minmax(0,1.3fr) minmax(0,1.2fr) 88px 104px}
-  .ds .ds-tr > :nth-child(2),.ds .ds-tr > :nth-child(4){display:none}
-}
-
-/* a phone: the name takes the whole first line, and the counts by side go to a muted second one */
+/* a phone: the counts by side go to a muted second line under the name, and the cases beside it already say
+   "cases", so the table's label for them is left out */
 @media (max-width:767px){
-  .ds .ds-tr{grid-template-columns:minmax(0,1fr);padding:8px 16px}
-  .ds .ds-tr > :not(:first-child){display:none}
-  .ds .ds-tr.th{display:none}
-  .ds .ds-tr.th + .ds-tr{border-top:0}
   .ds .ds-sub{display:block;margin-top:2px;font-size:12.5px;font-variant-numeric:tabular-nums}
+  .ds .ds-list .dtbl-aside .dtbl-lbl{display:none}
 }
 
 /* a dataset's page: its facts and counts, the add form, and the cases */
