@@ -3,8 +3,9 @@
 
 // The vendors: where each one is reached, which secret holds its key and what bobr does with its price changes,
 // in a table that selects rows. Header values are never shown; the screen has no need for them. A vendor's
-// name opens its page (VendorPage.tsx). New vendor, Edit and Privacy open the vendor form (VendorForm.tsx);
-// Add from preset and Mapping open their own drawers. Ticked rows get the bulk actions of VendorsBulk.tsx.
+// name opens its page (VendorPage.tsx). New vendor, Edit and Privacy open the vendor form (VendorForm.tsx); Add
+// from preset fills it; Mapping opens the Mapping drawer (VendorMapping.tsx). Ticked rows get the bulk actions
+// of VendorsBulk.tsx.
 import { useState } from 'react';
 import type { ApiObject, VendorSpec } from '../../api/types';
 import { count } from '../../lib/format';
@@ -19,7 +20,7 @@ import { type Facet, filterHref, type Filters, filtersFrom } from '../../ui/filt
 import { Button, Card, EmptyState, ErrorState, Pill } from '../../ui/kit';
 import { claimBadges, editRole, type Registry, specOf, type VendorPrivacy } from './registry';
 import { VendorEditor } from './VendorForm';
-import { VendorMappingPanel } from './VendorMapping';
+import { MappingEditor } from './VendorMapping';
 import { VendorPresetPanel } from './VendorPreset';
 import { priceRule, projectPriceRule, RULE_SHORT, RULE_WORDS, vendorActions } from './VendorsBulk';
 
@@ -44,8 +45,9 @@ function matches(o: ApiObject, f: Filters, q: string): boolean {
 export function VendorList({ r, query }: { r: Registry; query: URLSearchParams }) {
   const session = useSession();
   const admin = can(session, editRole('vendor'));
-  // edit is the vendor the form is open on ({} for a new one), and the section it opens on.
-  const [edit, setEdit] = useState<{ object?: ApiObject; focus?: 'privacy' } | null>(null);
+  // edit is the vendor the form is open on ({} for a new one, a name and a starting spec from a preset), and
+  // the section it opens on.
+  const [edit, setEdit] = useState<{ object?: ApiObject; name?: string; initial?: VendorSpec; focus?: 'privacy' } | null>(null);
   const [fromPreset, setFromPreset] = useState(false);
   const [mappingOf, setMappingOf] = useState<ApiObject | null>(null);
   const facets: Facet[] = [{ key: 'adapter', label: 'adapter', values: [...new Set(r.vendors.map((o) => specOf<VendorSpec>(o).adapter))].sort() }];
@@ -155,11 +157,16 @@ export function VendorList({ r, query }: { r: Registry; query: URLSearchParams }
       {body}
       {bulk.drawer}
       {edit && (
-        <VendorEditor key={edit.object?.name ?? ''} object={edit.object} focus={edit.focus} onClose={() => setEdit(null)}
-          onSaved={() => r.reload()} onDeleted={() => r.reload()} />
+        <VendorEditor key={edit.object?.name ?? edit.name ?? ''} object={edit.object} name={edit.name} initial={edit.initial} focus={edit.focus}
+          onClose={() => setEdit(null)} onSaved={() => r.reload()} onDeleted={() => r.reload()} />
       )}
-      {fromPreset && <VendorPresetPanel onClose={() => setFromPreset(false)} onSaved={r.reload} />}
-      {mappingOf && <VendorMappingPanel key={mappingOf.name} object={mappingOf} onClose={() => setMappingOf(null)} onSaved={r.reload} />}
+      {fromPreset && (
+        <VendorPresetPanel onClose={() => setFromPreset(false)} onContinue={(name, spec) => {
+          setFromPreset(false);
+          setEdit({ name, initial: spec });
+        }} />
+      )}
+      {mappingOf && <MappingEditor key={mappingOf.name} object={mappingOf} onClose={() => setMappingOf(null)} onSaved={() => r.reload()} />}
     </>
   );
 }

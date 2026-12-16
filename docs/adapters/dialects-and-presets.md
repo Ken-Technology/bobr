@@ -184,7 +184,7 @@ An unknown preset is a usage error (exit 2) that lists the presets:
 bobr vendor add: unknown preset "nosuch"; the presets are: anthropic, azure-openai, bedrock, cerebras, deepgram, deepinfra, deepseek, elevenlabs, fireworks, gemini, groq, lmstudio, mistral, ollama, openai, openrouter, together, vertex-anthropic, vertex-gemini, vllm, xai
 ```
 
-In the app, the Vendors screen has **Add from preset**, which fills the vendor form from a preset and shows the preset's API docs link.
+In the app, the Vendors screen has **Add from preset**: pick a preset, name the vendor and adjust its fields, and **Continue** opens the vendor form filled from the preset, where you review and create it. The preset panel shows the preset's API docs link.
 
 A preset is added only for a vendor with public API docs. To add one, add an entry to `internal/adapter/presets/presets.yaml`, sorted by name, with its `docs_url`.
 
