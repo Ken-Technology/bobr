@@ -349,3 +349,35 @@ func TestFormatTokens(t *testing.T) {
 		}
 	}
 }
+
+// factsSwift3Offer is demo-v3 with old replaced by new once in demo-a's swift-3 offer, the first offer after
+// acme/swift-3's id.
+func factsSwift3Offer(t *testing.T, old, new string) []byte {
+	t.Helper()
+	const id = "  - id: acme/swift-3"
+	head, rest, ok := strings.Cut(string(demoFile(t, "demo-v3.yaml")), id)
+	if !ok {
+		t.Fatal("demo-v3.yaml has no acme/swift-3")
+	}
+	return []byte(head + id + strings.Replace(rest, old, new, 1))
+}
+
+// A feature item names only the features the run changed: a model a person keeps without tool use, whose offers
+// list it, is not asked about tool use when the run changes structured output.
+func TestFactsFeatureNamesOnlyWhatChanged(t *testing.T) {
+	e := factsEnv(t)
+	factsPut(t, e, core.KindModel, "swift-3",
+		strings.Replace(factsSwift3(factsCatalogPrice), `"capabilities":{`, `"capabilities":{"json_schema":true,`, 1))
+	factsRunOK(t, e)
+	factsWriteFile(t, e, factsSwift3Offer(t, "json_schema: true", "json_schema: false"))
+	factsRunOK(t, e)
+	items := factsLimitsItems(t, e)
+	if len(items) != 1 {
+		t.Fatalf("limits items %+v, want one", items)
+	}
+	if it := items[0]; it.Title != "fake-a no longer lists structured output for swift-3." ||
+		!reflect.DeepEqual(it.Changes, []core.InboxChange{{Field: "json_schema", Before: "true", After: "false"}}) {
+		t.Errorf("item %+v, want structured output alone", it)
+	}
+}
+

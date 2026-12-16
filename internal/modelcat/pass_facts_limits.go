@@ -203,22 +203,28 @@ func (f *factsRun) limits(ctx context.Context, model string, old core.ModelSpec,
 
 // features opens an item when this run changed a watched feature on one of the route's offers and the route's
 // offers together, as a built model takes them (buildCapabilities: true only when every offer that lists
-// capabilities says so), now differ from the model. The vendor is the first in route order whose offer changed. It
-// writes nothing, whatever the rule; ignore opens nothing.
+// capabilities says so), now differ from the model in that feature. A feature the run did not change is not named,
+// even when the model differs from its offers in it (a person's choice). The vendor is the first in route order
+// whose offer changed. It writes nothing, whatever the rule; ignore opens nothing.
 func (f *factsRun) features(ctx context.Context, model string, old core.ModelSpec, identity core.CatalogModel,
 	found []core.Offer, foundAt []string) error {
-	vendor, moved := "", false
+	vendor := ""
+	var moved []string // the fields of the features the run changed on the route's offers
 	for i, o := range found {
-		m, err := f.offerFeaturesMoved(ctx, o)
+		fields, err := f.offerFeaturesMoved(ctx, o)
 		if err != nil {
 			return err
 		}
-		if m {
-			vendor, moved = foundAt[i], true
-			break
+		if len(fields) > 0 && len(moved) == 0 {
+			vendor = foundAt[i]
+		}
+		for _, field := range fields {
+			if !slices.Contains(moved, field) {
+				moved = append(moved, field)
+			}
 		}
 	}
-	if !moved || core.UpstreamRule(f.snap, core.InboxLimitsChange, vendor) == core.UpstreamIgnore {
+	if len(moved) == 0 || core.UpstreamRule(f.snap, core.InboxLimitsChange, vendor) == core.UpstreamIgnore {
 		return nil
 	}
 	now := buildCapabilities(old, identity, found)
@@ -226,7 +232,7 @@ func (f *factsRun) features(ctx context.Context, model string, old core.ModelSpe
 	var gone, added []string
 	for _, ft := range factsFeaturesOf {
 		before, after := ft.get(old.Capabilities), ft.get(now)
-		if before == after {
+		if before == after || !slices.Contains(moved, ft.field) {
 			continue
 		}
 		changes = append(changes, core.InboxChange{Field: ft.field, Before: strconv.FormatBool(before), After: strconv.FormatBool(after)})
@@ -247,16 +253,16 @@ func (f *factsRun) features(ctx context.Context, model string, old core.ModelSpe
 	return err
 }
 
-// offerFeaturesMoved reports whether this run changed a watched feature of the offer, from the run's catalog history
-// (field capabilities), read once per pass. A side with no capabilities is unknown, not a change. A pass with no run
-// id (one called by hand) sees no change.
-func (f *factsRun) offerFeaturesMoved(ctx context.Context, o core.Offer) (bool, error) {
+// offerFeaturesMoved is the watched features (their fields) this run changed on the offer, from the run's catalog
+// history (field capabilities), read once per pass. A side with no capabilities is unknown, not a change. A pass with
+// no run id (one called by hand) sees no change.
+func (f *factsRun) offerFeaturesMoved(ctx context.Context, o core.Offer) ([]string, error) {
 	if f.featured == nil {
-		featured := map[string]bool{}
+		featured := map[string][]string{}
 		if f.rr.Run.ID != 0 {
 			changes, err := f.s.store.History(ctx, core.HistoryQuery{RunID: f.rr.Run.ID, Limit: factsHistoryMax})
 			if err != nil {
-				return false, err
+				return nil, err
 			}
 			if len(changes) == factsHistoryMax {
 				f.s.log.Warn("catalog facts read only the first changes of a run: a feature change may not be asked about",
@@ -268,8 +274,10 @@ func (f *factsRun) offerFeaturesMoved(ctx context.Context, o core.Offer) (bool, 
 					reflect.ValueOf(before).IsZero() || reflect.ValueOf(after).IsZero() {
 					continue
 				}
-				if slices.ContainsFunc(factsFeaturesOf, func(ft factsFeature) bool { return ft.get(before) != ft.get(after) }) {
-					featured[c.Subject] = true
+				for _, ft := range factsFeaturesOf {
+					if ft.get(before) != ft.get(after) && !slices.Contains(featured[c.Subject], ft.field) {
+						featured[c.Subject] = append(featured[c.Subject], ft.field)
+					}
 				}
 			}
 		}

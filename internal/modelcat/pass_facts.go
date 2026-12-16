@@ -145,7 +145,7 @@ type factsRun struct {
 	identities map[string]core.CatalogModel // GetCatalogModel, by identity, read once; zero when the catalog has none
 	moved      map[string]bool              // the offers whose price this run changed, by subject; read once (offerPriceMoved)
 	open       map[[2]string][]string       // the project's open price items, by model and vendor; read once (settle)
-	featured   map[string]bool              // the offers whose tool use or structured output this run changed, by subject; read once (offerFeaturesMoved)
+	featured   map[string][]string          // the watched features this run changed on each offer, by subject; read once (offerFeaturesMoved)
 }
 
 // factsPrice is a route entry's new price.
