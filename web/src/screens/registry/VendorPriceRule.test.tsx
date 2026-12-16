@@ -6,7 +6,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { renderSettled } from '../../test/render';
-import { inboxRoutes } from '../inbox/fixtures';
+import { inboxItems, inboxRoutes } from '../inbox/fixtures';
 import { ruleSentence } from '../upstream/rules';
 
 const signedInAs = (role: 'read' | 'change' | 'admin'): FixtureRoute => ({
@@ -104,6 +104,98 @@ describe('a vendor price setting', () => {
     await user.selectOptions(within(dialog).getByLabelText('When fake-a changes a price'), 'auto');
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
     expect((await within(dialog).findByRole('alert')).textContent).toMatch(/^Someone else changed this vendor/);
+  });
+
+  it('after a conflict, a second Save writes on the latest version and keeps the other change', async () => {
+    const writes: ApiRequest[] = [];
+    let version = 3;
+    let spec: Record<string, unknown> = { adapter: 'openai', base_url: 'https://fake-a.example.com/v1', upstream: { new_model: 'ignore' } };
+    const { user } = await renderSettled({
+      hash: '#/vendors/fake-a',
+      routes: [
+        { method: 'GET', path: '/admin/v1/objects/vendor', reply: () => ({ body: [obj('vendor', 'fake-a', spec, version)] }) },
+        {
+          method: 'PUT', path: '/admin/v1/objects/vendor/fake-a',
+          reply: (req) => {
+            writes.push(req);
+            const body = JSON.parse(req.body!) as { spec: Record<string, unknown>; expected_version: number };
+            if (writes.length === 1) {
+              // Someone else saved fake-a meanwhile: a new header, version 4.
+              spec = { ...spec, headers: { 'X-Region': 'two' } };
+              version = 4;
+            }
+            if (body.expected_version !== version) {
+              return { status: 409, body: { error: { code: 'conflict', message: `vendor fake-a is at version ${version}` } } };
+            }
+            spec = body.spec;
+            version++;
+            return { body: { object: obj('vendor', 'fake-a', spec, version), change: { id: 9 } } };
+          },
+        },
+        ...routes([]),
+      ],
+    });
+    await user.click(within(block()).getByRole('button', { name: 'Change' }));
+    const dialog = screen.getByRole('dialog', { name: 'Price changes at fake-a' });
+    await user.selectOptions(within(dialog).getByLabelText('When fake-a changes a price'), 'auto');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await within(dialog).findByRole('alert');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(writes).toHaveLength(2));
+    expect(JSON.parse(writes[1].body!)).toEqual({
+      expected_version: 4,
+      spec: { adapter: 'openai', base_url: 'https://fake-a.example.com/v1', headers: { 'X-Region': 'two' }, upstream: { new_model: 'ignore', price_change: 'auto' } },
+    });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(block().textContent).toContain('Apply automatically'));
+    expect(block().textContent).not.toContain("the project's rule");
+  });
+
+  it("counts only this vendor's open price changes", async () => {
+    const now = new Date();
+    const base = inboxItems(now).find((i) => i.kind === 'price_change' && i.vendor === 'fake-a')!;
+    const seed = [
+      ...inboxItems(now),
+      { ...base, id: 'price_change:mid-1:fake-a:1', model: 'mid-1' },
+      { ...base, id: 'price_change:mid-1:fake-c:1', vendor: 'fake-c', model: 'mid-1' },
+      { ...base, id: 'price_change:small-1:fake-a:1', model: 'small-1', state: 'dismissed' as const },
+    ];
+    await renderSettled({ hash: '#/vendors/fake-a', routes: [...inboxRoutes(seed), ...routes([])] });
+    expect(within(block()).getByRole('link', { name: '2 price changes wait in the inbox' }).getAttribute('href')).toBe('#/inbox?group=models');
+  });
+
+  it('keeps every other field of the vendor and writes nothing but the vendor', async () => {
+    const writes: ApiRequest[] = [];
+    const rich = {
+      adapter: 'openai', base_url: 'https://fake-a.example.com/v1', headers: { 'X-Region': 'one' },
+      catalog: { provider: 'fake-a', prices: 'catalog' }, upstream: { new_model: 'ignore', limits_change: 'auto' },
+    };
+    const { user, calls } = await renderSettled({
+      hash: '#/vendors/fake-a',
+      routes: [
+        { method: 'GET', path: '/admin/v1/objects/vendor', reply: () => ({ body: [obj('vendor', 'fake-a', rich, 3)] }) },
+        ...routes(writes),
+      ],
+    });
+    await user.click(within(block()).getByRole('button', { name: 'Change' }));
+    const dialog = screen.getByRole('dialog', { name: 'Price changes at fake-a' });
+    // It opens on the project's rule, named with what that rule is.
+    expect((within(dialog).getByLabelText('When fake-a changes a price') as HTMLSelectElement).value).toBe('');
+    expect(within(dialog).getByRole('option', { name: "Project's rule (Ask me in the inbox)" })).toBeTruthy();
+    await user.selectOptions(within(dialog).getByLabelText('When fake-a changes a price'), 'ignore');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(calls.filter((c) => c.method !== 'GET').map((c) => `${c.method} ${c.path}`)).toEqual(['PUT /admin/v1/objects/vendor/fake-a']);
+    expect(JSON.parse(writes[0].body!).spec).toEqual({ ...rich, upstream: { new_model: 'ignore', limits_change: 'auto', price_change: 'ignore' } });
+  });
+
+  it('shows the rule without a count when the inbox cannot be read', async () => {
+    const refused: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/inbox', reply: () => ({ status: 403, body: { error: { code: 'forbidden', message: 'no' } } }),
+    };
+    await renderSettled({ hash: '#/vendors/fake-a', routes: [refused, ...routes([])] });
+    expect(block().textContent).toContain("Ask me in the inbox (the project's rule)");
+    expect(within(block()).queryByRole('link', { name: /in the inbox/ })).toBeNull();
   });
 
   it('has no Change for someone who may not edit vendors', async () => {
