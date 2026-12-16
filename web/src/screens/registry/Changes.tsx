@@ -1,14 +1,17 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// An object's change history, newest first, twenty at a time.
+// An object's change history, newest first, twenty at a time. Each change reads as sentences
+// (describeChange), and Revert first says what reverting would change.
 import { useEffect, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import type { Change, ChangeList, ObjectKind } from '../../api/types';
-import { ago } from '../../lib/format';
+import { code, describeChange } from '../../lib/describeChange';
+import { ago, count } from '../../lib/format';
 import { can, useSession } from '../../session/session';
+import { ChangeLine } from '../../ui/ChangeLine';
 import { Button, Card, CardHeader, ErrorState, Field, Icon, Mark, Pill } from '../../ui/kit';
-import { changeLines, editRole, headerProblem, initials } from './registry';
+import { editRole, headerProblem, initials } from './registry';
 
 const PAGE = 20;
 
@@ -29,9 +32,32 @@ function refusal(e: unknown): string {
   return e instanceof ApiError ? e.message : 'Something went wrong.';
 }
 
+// RevertPreview says what reverting c does to the object as it is now (now: the newest change's after).
+// The server writes c's before, so every change after c is undone with it: later says how many there are.
+function RevertPreview({ c, now, later }: { c: Change; now: unknown; later: number }) {
+  const lines = describeChange(c.kind, now, c.before);
+  return (
+    <>
+      {later > 0 && (
+        <p className="rg-plain rg-warn">
+          This is not the newest change: reverting it also undoes {later === 1 ? 'the later change above' : `the ${count(later)} later changes above`}.
+        </p>
+      )}
+      {lines.length ? (
+        <>
+          <p className="rg-plain">Reverting makes these changes:</p>
+          <ul className="rg-rv">{lines.map((l, i) => <li key={i}><ChangeLine text={l} /></li>)}</ul>
+        </>
+      ) : (
+        <p className="rg-plain"><ChangeLine text={`Nothing to change: ${c.kind} ${code(c.name)} already holds the state before this change.`} /></p>
+      )}
+    </>
+  );
+}
+
 // Revert takes an optional note, then posts the revert; the server writes the change's before, or
 // deletes the object when the change created it.
-function Revert({ c, onDone }: { c: Change; onDone(): void }) {
+function Revert({ c, now, later, onDone }: { c: Change; now: unknown; later: number; onDone(): void }) {
   const [reason, setReason] = useState('');
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -59,9 +85,9 @@ function Revert({ c, onDone }: { c: Change; onDone(): void }) {
         void go();
       }}
     >
-      {(c.before === null || c.before === undefined) && (
-        <p className="rg-plain rg-warn">This change created {c.kind} {c.name}, so reverting it deletes the {c.kind}.</p>
-      )}
+      {c.before === null || c.before === undefined
+        ? <p className="rg-plain rg-warn">This change created {c.kind} {c.name}, so reverting it deletes the {c.kind}.</p>
+        : <RevertPreview c={c} now={now} later={later} />}
       <Field label="Note (optional)">
         <input className="input" value={reason} autoComplete="off" autoFocus placeholder="Why, for whoever reads the history"
           onChange={(e) => setReason(e.target.value)} />
@@ -74,14 +100,20 @@ function Revert({ c, onDone }: { c: Change; onDone(): void }) {
   );
 }
 
-function Entry({ c, canRevert, onReverted }: { c: Change; canRevert: boolean; onReverted(): void }) {
-  const lines = changeLines(c.before, c.after, c.revert_of);
+// changeWords are the sentences of one change in the history: a revert first names the change it reverts.
+function changeWords(c: Change): string[] {
+  const lines = describeChange(c.kind, c.before, c.after);
+  return c.revert_of ? [`Reverted change ${c.revert_of}.`, ...lines] : lines;
+}
+
+function Entry({ c, now, later, canRevert, onReverted }: { c: Change; now: unknown; later: number; canRevert: boolean; onReverted(): void }) {
+  const lines = changeWords(c);
   const [open, setOpen] = useState(false);
   return (
     <div className="chg">
       <Avatar c={c} />
       <div>
-        {lines.length ? lines.map((l, i) => <div key={i} className="what">{l}</div>) : <div className="what">No change to the spec</div>}
+        {(lines.length ? lines : ['No change to the spec.']).map((l, i) => <div key={i} className="what"><ChangeLine text={l} /></div>)}
         <div className="meta">
           <span>{c.actor}</span>
           {c.on_behalf_of && <Pill title={`On behalf of ${c.on_behalf_of}`}>{c.on_behalf_of}</Pill>}
@@ -92,6 +124,8 @@ function Entry({ c, canRevert, onReverted }: { c: Change; canRevert: boolean; on
         {open && (
           <Revert
             c={c}
+            now={now}
+            later={later}
             onDone={() => {
               setOpen(false);
               onReverted();
@@ -159,10 +193,12 @@ export function Changes({ kind, name, title, version, onReverted }: {
   else {
     body = (
       <>
-        {current.changes.map((c) => (
+        {current.changes.map((c, i) => (
           <Entry
             key={c.id}
             c={c}
+            now={current.changes[0].after}
+            later={i}
             canRevert={canRevert}
             onReverted={() => {
               setTick((t) => t + 1);
