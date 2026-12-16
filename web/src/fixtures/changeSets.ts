@@ -34,6 +34,11 @@ export function registerSetKind(kind: string, store: SetKindStore): SetKindStore
   return was;
 }
 
+// setKindObject is an object of kind as the store registered for it holds it now; undefined when none holds it.
+export function setKindObject(kind: string, name: string): { version: number; spec: unknown } | undefined {
+  return kinds.get(kind)?.get(name);
+}
+
 // registerSetCheck adds warnings the demo's server would give, such as a thinking level a model lacks.
 export function registerSetCheck(check: (changes: Change[]) => ApiCheck[]): void {
   checks.push(check);

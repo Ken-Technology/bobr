@@ -4,6 +4,9 @@
 package api
 
 import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -25,6 +28,7 @@ type replaceAnswer struct {
 	ChangeSet *core.ChangeSet       `json:"change_set"`
 	Changes   []core.Change         `json:"changes"`
 	Refusal   string                `json:"refusal,omitempty"` // on a dry run: the sentence the apply would refuse with
+	Digest    string                `json:"digest,omitempty"`  // names the plan's writes; an apply sends it back as expect
 	Warnings  []core.CheckResult    `json:"warnings,omitempty"`
 }
 
@@ -44,6 +48,7 @@ func (a *API) replaceModel(w http.ResponseWriter, r *http.Request) {
 		Refs     []string                      `json:"refs"`
 		Thinking map[string]core.ThinkingLevel `json:"thinking"`
 		Create   *modelops.CreateOptions       `json:"create"`
+		Expect   string                        `json:"expect"` // the preview's digest: the apply writes only that plan
 	}
 	if err := readJSON(w, r, 1<<20, &body); err != nil {
 		invalid(err.Error())
@@ -74,6 +79,7 @@ func (a *API) replaceModel(w http.ResponseWriter, r *http.Request) {
 		a.writeStoreError(w, FormatAdmin, err)
 		return
 	}
+	a.catalogContext(r.Context(), snap, plan)
 	ans := replaceAnswer{Compare: plan.Compare, Refs: plan.Refs, Changes: []core.Change{}, Warnings: replaceNotes(plan.Warnings)}
 	if err := plan.Err(); err != nil {
 		if !dryRun {
@@ -91,6 +97,15 @@ func (a *API) replaceModel(w http.ResponseWriter, r *http.Request) {
 			v := versions[string(puts[i].Kind)+"/"+puts[i].Name]
 			puts[i].ExpectedVersion = &v
 		}
+	}
+	// The digest names exactly the writes this plan makes, on the versions it read: an apply that sends its preview's
+	// digest is refused when the plan made now differs, so it never writes what the person did not see.
+	if len(puts) > 0 {
+		ans.Digest = replaceDigest(puts)
+	}
+	if !dryRun && body.Expect != "" && body.Expect != ans.Digest {
+		writeError(w, FormatAdmin, http.StatusConflict, "conflict", "the places changed after the preview: preview again, then apply")
+		return
 	}
 	var from []string // the planner's From, a name given twice once
 	for _, f := range plan.Compare.From {
@@ -147,6 +162,42 @@ func (a *API) replaceModel(w http.ResponseWriter, r *http.Request) {
 	}
 	ans.Warnings = append(ans.Warnings, collected...)
 	writeJSON(w, http.StatusOK, ans)
+}
+
+// catalogContext gives each compared model that sets no context window its catalog identity's, as the model's page
+// shows it. A model added by the replace reads the copy's identity. A catalog the store cannot read leaves it 0.
+func (a *API) catalogContext(ctx context.Context, snap *core.Snapshot, plan *modelops.ReplacePlan) {
+	fill := func(f *modelops.ModelFacts, spec core.ModelSpec) {
+		if f.ContextWindow > 0 || spec.Catalog == "" {
+			return
+		}
+		if m, err := a.p.Store.GetCatalogModel(ctx, spec.Catalog); err == nil {
+			f.ContextWindow = m.ContextWindow
+		}
+	}
+	for i := range plan.Compare.From {
+		fill(&plan.Compare.From[i], snap.Models[plan.Compare.From[i].Name])
+	}
+	to := snap.Models[plan.Compare.To.Name]
+	if plan.Create != nil {
+		to = *plan.Create
+	}
+	fill(&plan.Compare.To, to)
+}
+
+// replaceDigest is the SHA-256, in hex, of puts in order: each one's kind, name, former name, expected version and spec.
+func replaceDigest(puts []core.PutObject) string {
+	h := sha256.New()
+	for _, p := range puts {
+		v := int64(-1)
+		if p.ExpectedVersion != nil {
+			v = *p.ExpectedVersion
+		}
+		fmt.Fprintf(h, "%s\x00%s\x00%s\x00%d\x00", p.Kind, p.Name, p.RenameFrom, v)
+		h.Write(p.Spec)
+		h.Write([]byte{0})
+	}
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 // invalidText is the sentence a write refused as invalid answers 400 with (in writeStoreError's order), which a dry

@@ -10,8 +10,9 @@ import type { ModelSpec, ThinkingLevel } from '../../api/types';
 import { howMany, type SendOptions } from '../../lib/changeSets';
 import { andList } from '../../lib/describeChange';
 import { tokens } from '../../lib/format';
-import { NAME, priceUsd, reloadKinds } from '../../lib/objects';
+import { NAME, reloadKinds } from '../../lib/objects';
 import { LEVEL_WORDS } from '../../ui/ThinkingSelect';
+import { priceText } from '../registry/price';
 
 type S = components['schemas'];
 export type ReplaceRequest = S['ModelReplaceRequest'];
@@ -153,18 +154,22 @@ export function noteText(s: string): string {
 
 export interface FactRow { label: string; values: string[]; same: boolean }
 
-// factRows compare the old models and the new one: price, context, thinking levels and route vendors, in words.
+// UNKNOWN are the values that say a fact is not known: two of them are not the same fact.
+const UNKNOWN: ReadonlySet<string> = new Set(['Unknown', 'No price', 'No route']);
+
+// factRows compare the old models and the new one: the prices their routes bill, context, thinking levels and route
+// vendors by tier, in words. Two values the server does not know are never marked the same.
 export function factRows(c: ReplaceResult['compare']): FactRow[] {
   const all = [...c.from, c.to];
   const row = (label: string, say: (m: ModelFacts) => string): FactRow => {
     const values = all.map(say);
-    return { label, values, same: values.every((v) => v === values[0]) };
+    return { label, values, same: values.every((v) => v === values[0]) && !UNKNOWN.has(values[0]) };
   };
   return [
-    row('Price per 1M tokens', (m) => `${priceUsd(m.price_input)} in, ${priceUsd(m.price_output)} out`),
+    row('Price per 1M tokens', (m) => priceText(m.prices, false)),
     row('Context', (m) => (m.context_window > 0 ? `${tokens(m.context_window)} tokens` : 'Unknown')),
     row('Thinking', (m) => (m.thinking_levels.length ? m.thinking_levels.map((l) => LEVEL_WORDS[l] ?? l).join(', ') : 'No thinking control')),
-    row('Vendors', (m) => (m.vendors.length ? m.vendors.map((v) => `\`${v}\``).join(' → ') : 'No route')),
+    row('Vendors', (m) => (m.tiers.length ? m.tiers.map((t) => t.map((v) => `\`${v}\``).join(', ')).join(' → ') : 'No route')),
   ];
 }
 

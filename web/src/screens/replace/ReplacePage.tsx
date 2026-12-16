@@ -314,7 +314,9 @@ function ReplaceFlow({ from, to, exists, vendor, vendorModel, picker, onWritten 
     setBusy(true);
     setError(undefined);
     try {
-      const res = await replaceModel(replaceBody({ ...choice, ticked }), { dryRun: false, reason: note.trim() || undefined });
+      // The preview's digest: the server writes only the plan the person saw, and answers 409 when it changed.
+      const body = { ...replaceBody({ ...choice, ticked }), ...(result?.digest ? { expect: result.digest } : {}) };
+      const res = await replaceModel(body, { dryRun: false, reason: note.trim() || undefined });
       setUndone(undefined);
       setDone({ result: res, places: placesText(groups, ticked) });
       onWritten();

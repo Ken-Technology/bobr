@@ -8,7 +8,7 @@ import type { components } from '../../api/schema';
 import type {
   ApiObject, Change, ChangeList, ChangeSet, GroupSpec, ModelSpec, NoChange, ObjectKind, OperationSpec, ReferenceList, SettingsSpec, WriteResult,
 } from '../../api/types';
-import { registerSetCheck, registerSetGuard, registerSetKind, sets, type SetWriteMeta } from '../../fixtures/changeSets';
+import { registerSetCheck, registerSetGuard, registerSetKind, sets, setKindObject, type SetWriteMeta } from '../../fixtures/changeSets';
 import { type FixtureObjects, findReferences } from '../../fixtures/references';
 import type { FixtureRoute } from '../../fixtures/transport';
 import type { BulkResult } from '../../lib/changeSets';
@@ -709,8 +709,9 @@ export const fixtures: FixtureRoute[] = [
       return write(req, c.kind as ObjectKind, c.name, c.before ?? null, c.id);
     },
   },
-  // Replace a model everywhere: the demo's planner over this store, writing one change set through the change-set fixture.
-  { method: 'POST', path: '/admin/v1/models/replace', reply: (req) => replaceReply(req, (): FixtureObject[] => [...store.values()]) },
+  // Replace a model everywhere: the demo's planner over every object where used searches (this store's, and the
+  // budgets, families and judges as their change-set stores hold them), writing one change set.
+  { method: 'POST', path: '/admin/v1/models/replace', reply: (req) => replaceReply(req, replaceObjects) },
   // Import a catalog model: each vendor needs a current listing of the identity, and the model's route is
   // the tiers, each vendor at its own id for the model. As on the server, a taken name is a conflict, the
   // model's price is the first priced vendor's offer, and a vendor whose offer differs keeps its own.
@@ -925,6 +926,20 @@ fixtures.push(
     },
   },
 );
+
+// replaceObjects are the objects a demo replace plans over: this store's, then each budget, family and judge where
+// used names, at the version and spec its change-set store holds now.
+function replaceObjects(): FixtureObject[] {
+  const out: FixtureObject[] = [...store.values()];
+  for (const [kind, names] of referenceObjects()) {
+    if (!['budget', 'family', 'judge'].includes(kind)) continue;
+    for (const name of names.keys()) {
+      const o = setKindObject(kind, name);
+      if (o) out.push({ kind, name, version: o.version, spec: o.spec });
+    }
+  }
+  return out;
+}
 
 // ---- Where used. referenceObjects are the objects the demo's where-used reads: the registry store as it is now,
 // and the budgets, families, judges, suites and experiments of their own screens' fixtures as seeded.

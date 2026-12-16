@@ -109,10 +109,12 @@ func TestPlanReplaceAllPlaces(t *testing.T) {
 		t.Fatalf("err %v, create %v", err, p.Create)
 	}
 	wantCompare := modelops.Compare{
-		From: []modelops.ModelFacts{{Name: "small-1", Exists: true, PriceInput: 1, PriceOutput: 2, ContextWindow: 128000,
-			ThinkingLevels: []core.ThinkingLevel{"minimal", "low", "high"}, Vendors: []string{"fake-a", "fake-b"}}},
-		To: modelops.ModelFacts{Name: "large-1", Exists: true, PriceInput: 3, PriceOutput: 15, ContextWindow: 200000,
-			ThinkingLevels: []core.ThinkingLevel{"low", "medium", "high"}, Vendors: []string{"fake-a", "fake-c"}},
+		From: []modelops.ModelFacts{{Name: "small-1", Exists: true, PriceInput: 1, PriceOutput: 2, Prices: []core.Price{{Input: 1, Output: 2}},
+			ContextWindow: 128000, ThinkingLevels: []core.ThinkingLevel{"minimal", "low", "high"}, Vendors: []string{"fake-a", "fake-b"},
+			Tiers: [][]string{{"fake-a"}, {"fake-b"}}}},
+		To: modelops.ModelFacts{Name: "large-1", Exists: true, PriceInput: 3, PriceOutput: 15, Prices: []core.Price{{Input: 3, Output: 15}},
+			ContextWindow: 200000, ThinkingLevels: []core.ThinkingLevel{"low", "medium", "high"}, Vendors: []string{"fake-a", "fake-c"},
+			Tiers: [][]string{{"fake-a"}, {"fake-c"}}},
 	}
 	if !reflect.DeepEqual(p.Compare, wantCompare) {
 		t.Fatalf("compare %+v", p.Compare)
@@ -196,6 +198,27 @@ func TestPlanReplaceAllPlaces(t *testing.T) {
 	sameJSON(t, "swift", specs["family/swift"], `{"catalog_family":"acme/swift","current":"large-1","follow":"latest"}`)
 	sameJSON(t, "t0", specs["override/t0"], `{"tenant":"t0","operation":"support.reply","settings":{"model":"large-1"}}`)
 	sameJSON(t, "project", specs["settings/project"], `{"defaults":{"model":"large-1"}}`)
+}
+
+// TestReplaceFactsReadTheRoute: a model priced only on its route entries shows each price its sync route bills, the
+// lowest in price_input and price_output, and its sync vendors by tier; a batch entry is not compared.
+func TestReplaceFactsReadTheRoute(t *testing.T) {
+	objs := fixture()
+	objs[core.KindModel]["mid-1"] = json.RawMessage(`{"types":["chat"],"route":[` +
+		`{"vendors":[{"vendor":"fake-a","vendor_model":"mid-1","price":{"input":0.1113,"output":0.4451}},` +
+		`{"vendor":"fake-b","vendor_model":"mid-1","price":{"input":0.1113,"output":0.4451}}]},` +
+		`{"vendors":[{"vendor":"fake-c","vendor_model":"mid-1","price":{"input":0.2,"output":0.8}},` +
+		`{"vendor":"fake-c","vendor_model":"mid-1-b","lane":"batch","price":{"input":0.05,"output":0.2}}]}]}`)
+	p := plan(t, objs, modelops.ReplaceRequest{From: []string{"small-1"}, To: "mid-1", Refs: []string{}})
+	to := p.Compare.To
+	if !reflect.DeepEqual(to.Prices, []core.Price{{Input: 0.1113, Output: 0.4451}, {Input: 0.2, Output: 0.8}}) ||
+		to.PriceInput != 0.1113 || to.PriceOutput != 0.4451 || !reflect.DeepEqual(to.Tiers, [][]string{{"fake-a", "fake-b"}, {"fake-c"}}) {
+		t.Fatalf("mid-1's facts: %+v", to)
+	}
+	if from := p.Compare.From[0]; !reflect.DeepEqual(from.Prices, []core.Price{{Input: 1, Output: 2}}) ||
+		!reflect.DeepEqual(from.Tiers, [][]string{{"fake-a"}, {"fake-b"}}) {
+		t.Fatalf("small-1's facts: %+v", from)
+	}
 }
 
 func TestPlanReplaceTicked(t *testing.T) {
