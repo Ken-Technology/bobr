@@ -86,21 +86,25 @@ func init() {
 	})
 }
 
-// printKeys prints the keys as a table; REVOKED is "-" for a live key, TENANT and GRANTS "-" for a key with none.
+// printKeys prints the keys as a table; REVOKED is "-" for a live key, TENANT and GRANTS "-" for a key with none,
+// LAST USED "-" for a key with no last use.
 func printKeys(w io.Writer, body []byte) error {
 	var keys []core.APIKey
 	if err := json.Unmarshal(body, &keys); err != nil {
 		return err
 	}
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "ID\tNAME\tROLE\tPREFIX\tCREATED\tREVOKED\tTENANT\tGRANTS")
+	fmt.Fprintln(tw, "ID\tNAME\tROLE\tPREFIX\tCREATED\tREVOKED\tTENANT\tGRANTS\tLAST USED")
 	for _, k := range keys {
-		revoked := "-"
+		revoked, used := "-", "-"
 		if k.RevokedAt != nil {
 			revoked = k.RevokedAt.UTC().Format(time.RFC3339)
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", k.ID, k.Name, k.Role, k.Prefix, k.CreatedAt.UTC().Format(time.RFC3339), revoked,
-			cmp.Or(k.Tenant, "-"), cmp.Or(strings.Join(k.Grants, ","), "-"))
+		if k.LastUsedAt != nil {
+			used = k.LastUsedAt.UTC().Format(time.RFC3339)
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", k.ID, k.Name, k.Role, k.Prefix, k.CreatedAt.UTC().Format(time.RFC3339), revoked,
+			cmp.Or(k.Tenant, "-"), cmp.Or(strings.Join(k.Grants, ","), "-"), used)
 	}
 	return tw.Flush()
 }
