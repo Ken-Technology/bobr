@@ -6,8 +6,10 @@
 // run in order: a later one sees what an earlier one wrote.
 import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
+import { api, setTransport } from '../../api/client';
+import type { ChangeSetResult } from '../../api/types';
 import { changeSetFixtures, sets } from '../../fixtures/changeSets';
-import type { FixtureRoute } from '../../fixtures/transport';
+import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
 import { renderWithApp } from '../../test/render';
 import { fixtures } from './fixtures';
 import { namesText } from './OpsBulk';
@@ -70,6 +72,18 @@ describe('operations: selecting rows', () => {
     window.location.hash = '#/operations?group=search';
     await waitFor(() => expect(screen.queryByRole('link', { name: 'support.reply' })).toBeNull());
     expect(bar()).toBeNull();
+  });
+
+  it("ticks only the rows a filter shows from a card's header, and acts on those alone", async () => {
+    const { user } = renderWithApp({ routes: ROUTES, hash: '#/operations?type=chat' });
+    await screen.findByRole('link', { name: 'support.reply' });
+    expect(screen.queryByRole('link', { name: 'lead.fit' })).toBeNull();
+    await user.click(within(cardOf('support')).getByRole('checkbox', { name: 'Select all shown rows' }));
+    expect(within(bar()!).getByText('2 selected')).toBeTruthy();
+    await user.click(within(bar()!).getByRole('button', { name: 'Delete' }));
+    const dialog = screen.getByRole('dialog', { name: 'Delete · 2 operations' });
+    expect(dialog.textContent).toContain('Deletes support.classify and support.reply with their settings and variants. Their history stays.');
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
   });
 
   it('shows the server refusing to delete an operation still used, and deletes nothing', async () => {
@@ -151,5 +165,30 @@ describe('operations: selecting rows', () => {
     const done = (await screen.findByText(/Moved 1 operation to no group\./)).closest('[role="status"]') as HTMLElement;
     expect(done.textContent).not.toContain('One entry in history.');
     await waitFor(() => expect(within(cardOf('unsorted')).getByRole('link', { name: 'lead.fit' })).toBeTruthy());
+  });
+});
+
+// The demo's guard, as the server's reference check: a set may delete an operation when the same set deletes or
+// repoints every override that names it. Each case is a dry run, so the store the tests above share is left as is.
+describe('the demo refusing to delete an operation still used', () => {
+  const dryRun = (writes: unknown[]) => api.send<ChangeSetResult>('POST', '/admin/v1/change-sets', { writes }, { dryRun: true });
+  const gone = (kind: string, name: string) => ({ kind, name, delete: true });
+
+  it('lets one set delete an operation with every override that names it, or point them elsewhere', async () => {
+    setTransport(fixtureTransport(ROUTES));
+    const all = await dryRun([gone('operation', 'support.reply'), gone('override', 'tenant-7.support.reply'), gone('override', 'tenant-ap.support.reply')]);
+    expect(all.changes.map((c) => c.name).sort()).toEqual(['support.reply', 'tenant-7.support.reply', 'tenant-ap.support.reply']);
+    const moved = await dryRun([
+      gone('operation', 'support.reply'),
+      { kind: 'override', name: 'tenant-7.support.reply', patch: { operation: 'support.classify' } },
+      gone('override', 'tenant-ap.support.reply'),
+    ]);
+    expect(moved.changes).toHaveLength(3);
+  });
+
+  it('names only the overrides the set leaves pointing at it', async () => {
+    setTransport(fixtureTransport(ROUTES));
+    const err = await dryRun([gone('operation', 'support.reply'), gone('override', 'tenant-7.support.reply')]).catch((e: unknown) => e);
+    expect(err).toMatchObject({ status: 409, code: 'conflict', message: 'operation support.reply is still used by override tenant-ap.support.reply' });
   });
 });

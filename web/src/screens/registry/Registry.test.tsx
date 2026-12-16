@@ -703,6 +703,18 @@ describe('registry: screens', () => {
     expect(screen.getByRole('link', { name: 'Clear the filter' }).getAttribute('href')).toBe('#/operations');
   });
 
+  it('moves operations only to a group that has a group object, as the server refuses any other', async () => {
+    const searchOps: Objects = {
+      ...OBJECTS,
+      operation: [...OBJECTS.operation, obj('operation', 'search.embed', { group: 'search', type: 'embedding' })],
+    };
+    const { user } = renderWithApp({ routes: routes([], searchOps), hash: '#/operations' });
+    await user.click(await screen.findByRole('checkbox', { name: 'Select search.embed' }));
+    await user.click(within(screen.getByRole('group', { name: 'Selected operations' })).getByRole('button', { name: 'Move to group' }));
+    const group = within(screen.getByRole('dialog', { name: 'Move to group · 1 operation' })).getByLabelText('Group') as HTMLSelectElement;
+    expect([...group.options].filter((o) => !o.hidden).map((o) => o.text)).toEqual(['support', 'No group']);
+  });
+
   it('warns in amber when a vendor of the order is not in the route, and names the group the order is from', async () => {
     const order: Objects = {
       ...OBJECTS,
