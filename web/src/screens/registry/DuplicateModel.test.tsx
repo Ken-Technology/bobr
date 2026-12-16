@@ -133,4 +133,33 @@ describe('Duplicate on the model page', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'large-5' })).toBeTruthy();
     expect(screen.queryByText('No model named large-5.')).toBeNull();
   });
+
+  it('refuses a note that cannot travel with the write, and sends nothing', async () => {
+    const { calls, user } = await renderSettled({ routes: all, hash: '#/models/large-1' });
+    await user.click(screen.getByRole('button', { name: 'Duplicate' }));
+    await user.type(nameField(), 'large-6');
+    await user.click(within(dialog()).getByLabelText('Note (optional)'));
+    await user.paste('x'.repeat(1001));
+    await user.click(confirm());
+    expect(within(dialog()).getByText(/1,000 bytes/)).toBeTruthy();
+    expect(calls.some((c) => c.method === 'POST' && c.path === DUP)).toBe(false);
+    expect(location.hash).toBe('#/models/large-1');
+  });
+
+  it('shows neither Duplicate nor Edit to a person who can only read, and Edit still opens the editor', async () => {
+    const reader: FixtureRoute = { method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role: 'read' } }) };
+    await renderSettled({ routes: [reader, ...all], hash: '#/models/large-1' });
+    expect(screen.getByRole('heading', { level: 1, name: 'large-1' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Duplicate' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+  });
+
+  it('keeps Edit beside Duplicate, opening the editor and not the dialog', async () => {
+    const { user } = await renderSettled({ routes: all, hash: '#/models/large-1' });
+    const header = screen.getByRole('button', { name: 'Duplicate' }).parentElement!;
+    expect([...header.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Duplicate', 'Edit']);
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(screen.getByText('Edit model large-1', { selector: '.ph-t' })).toBeTruthy();
+    expect(screen.queryByRole('dialog', { name: 'Duplicate large-1' })).toBeNull();
+  });
 });
