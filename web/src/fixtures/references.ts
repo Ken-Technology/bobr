@@ -103,7 +103,7 @@ export function findReferences(objs: FixtureObjects, kind: string, name: string)
   });
   // Each route entry's vendor.
   each('model', (n, s) => ((s.route ?? []) as { vendors?: { vendor?: string }[] }[]).forEach((tier, i) => (tier.vendors ?? []).forEach((rv, j) => {
-    if (is('vendor', rv.vendor)) add('model', n, `/route/${i}/vendors/${j}/vendor`, `route tier ${i + 1}`, 'route');
+    if (is('vendor', rv.vendor)) add('model', n, `/route/${i}/vendors/${j}/vendor`, `route tier ${i}`, 'route');
   })));
   each('budget', (n, s) => {
     scope('budget', n, '/match', 'match', 'budget_match', s.match);

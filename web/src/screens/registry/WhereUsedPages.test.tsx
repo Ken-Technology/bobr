@@ -67,7 +67,7 @@ describe('the Used by card on each page', () => {
     expect(groups(card)).toEqual(['Operations', 'Budgets', 'Models']);
     const models = within(card).getByRole('list', { name: 'Models' });
     expect(within(models).getByRole('link', { name: 'small-1' }).getAttribute('href')).toBe('#/models/small-1');
-    expect(within(models).getAllByText('Route tier 1')).toHaveLength(4);
+    expect(within(models).getAllByText('Route tier 0')).toHaveLength(4);
     expect(within(within(card).getByRole('list', { name: 'Operations' })).getByText('Vendor order')).toBeTruthy();
     // After the vendor's models card, before its history.
     const titles = [...document.querySelectorAll('.card-h h2')].map((h) => h.textContent);

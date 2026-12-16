@@ -16156,8 +16156,8 @@ components:
           description: The model's name at the vendor.
         tier:
           type: integer
-          minimum: 1
-          description: The entry's tier, 1 for the route's first.
+          minimum: 0
+          description: The entry's tier, 0 for the route's first, as call rows count it.
         lane:
           type: string
           description: The entry's lane, such as `sync`.
@@ -23887,7 +23887,7 @@ components:
           type: string
         tier:
           type: integer
-          description: The entry's tier, 1 for the route's first.
+          description: The entry's tier, 0 for the route's first, as call rows count it.
         level:
           type: string
           description: The level sent; empty when no thinking control is sent.

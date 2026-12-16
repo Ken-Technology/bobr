@@ -41,8 +41,8 @@ const sends = (max: string): ModelThinking['vendors'][number]['sends'] => [
 const LARGE: ModelThinking = {
   name: 'large-1', model: 'large-1', levels: ['low', 'medium', 'high', 'max'],
   vendors: [
-    { vendor: 'fake-a', vendor_model: 'fake-a/large-1', tier: 1, lane: 'sync', sends: sends('Xhigh') },
-    { vendor: 'fake-b', vendor_model: 'large-1-b', tier: 1, lane: 'sync', sends: sends('Max') },
+    { vendor: 'fake-a', vendor_model: 'fake-a/large-1', tier: 0, lane: 'sync', sends: sends('Xhigh') },
+    { vendor: 'fake-b', vendor_model: 'large-1-b', tier: 0, lane: 'sync', sends: sends('Max') },
   ],
 };
 
@@ -109,7 +109,7 @@ describe('model page', () => {
     const narrow: ModelThinking = {
       name: 'large-1', model: 'large-1', levels: ['low', 'high'],
       vendors: [{
-        vendor: 'fake-c', vendor_model: 'c-large-1', tier: 1, lane: 'sync',
+        vendor: 'fake-c', vendor_model: 'c-large-1', tier: 0, lane: 'sync',
         sends: (['none', 'minimal', 'low', 'medium', 'high', 'max'] as const).map((level, i) => (
           i < 3 ? { level, sent: 'low', word: 'Low', wire: '' } : { level, sent: 'high', word: 'High', wire: '' })),
       }],

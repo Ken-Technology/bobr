@@ -55,13 +55,13 @@ func TestPrintThinkingLevels(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := `family large (now model large-1): none, low, medium, high and max
-  fake-a, tier 1: none -> None, minimal -> Low, low -> Low, medium -> Medium, high -> High, max -> Xhigh
-  fake-b, tier 2: none -> Off, minimal -> Low, low -> Low, medium -> Medium, high -> High, max -> Max
+  fake-a, tier 0: none -> None, minimal -> Low, low -> Low, medium -> Medium, high -> High, max -> Xhigh
+  fake-b, tier 1: none -> Off, minimal -> Low, low -> Low, medium -> Medium, high -> High, max -> Max
 model large-1: none, low, medium, high and max
-  fake-a, tier 1: none -> None, minimal -> Low, low -> Low, medium -> Medium, high -> High, max -> Xhigh
-  fake-b, tier 2: none -> Off, minimal -> Low, low -> Low, medium -> Medium, high -> High, max -> Max
+  fake-a, tier 0: none -> None, minimal -> Low, low -> Low, medium -> Medium, high -> High, max -> Xhigh
+  fake-b, tier 1: none -> Off, minimal -> Low, low -> Low, medium -> Medium, high -> High, max -> Max
 model plain-1: no thinking control
-  fake-a, tier 1: none -> nothing, minimal -> nothing, low -> nothing, medium -> nothing, high -> nothing, max -> nothing
+  fake-a, tier 0: none -> nothing, minimal -> nothing, low -> nothing, medium -> nothing, high -> nothing, max -> nothing
 `
 	if out.String() != want {
 		t.Errorf("got\n%s\nwant\n%s", out.String(), want)

@@ -8212,7 +8212,7 @@ export interface components {
             vendor: string;
             /** @description The model's name at the vendor. */
             vendor_model: string;
-            /** @description The entry's tier, 1 for the route's first. */
+            /** @description The entry's tier, 0 for the route's first, as call rows count it. */
             tier: number;
             /** @description The entry's lane, such as `sync`. */
             lane: string;
@@ -12698,7 +12698,7 @@ export interface components {
         ThinkingSent: {
             vendor: string;
             vendor_model: string;
-            /** @description The entry's tier, 1 for the route's first. */
+            /** @description The entry's tier, 0 for the route's first, as call rows count it. */
             tier: number;
             /** @description The level sent; empty when no thinking control is sent. */
             level: string;
