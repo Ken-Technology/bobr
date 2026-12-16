@@ -5,7 +5,7 @@
 // (Changes).
 import { type CSSProperties, type ReactNode, useState } from 'react';
 import type { components } from '../../api/schema';
-import type { ModelSpec, OverrideSpec, ThinkingLevel } from '../../api/types';
+import type { ModelSpec, ThinkingLevel } from '../../api/types';
 import { can, useSession } from '../../session/session';
 import { href, navigate } from '../../shell/route';
 import { ago, percent } from '../../lib/format';
@@ -17,16 +17,16 @@ import { type CachePolicy, cacheText } from './CacheFields';
 import { Changes } from './Changes';
 import { Sensitive } from './Operations';
 import { OperationEditor, ownText, PrivacyEditor, TYPE_LABEL } from './OperationForm';
+import { OverridesCard } from './OverridesCard';
 import {
-  byName, editRole, type Effective, effectiveRoute, opView, type OpView, ownSettings, type Registry, type Served, served, SETTING_KEYS,
-  type SettingKey, specOf, THINKING_LADDER,
+  byName, editRole, type Effective, effectiveRoute, opView, type OpView, type Registry, type Served, served, SETTING_KEYS,
+  type SettingKey, THINKING_LADDER,
 } from './registry';
 import {
   effectivePicks, effectivePrivacy, effectiveUse, isNotBuilt, type PickPolicy, type PrivacyCheck, privacyText, type Source,
 } from './registry';
 import { RouteEditorDrawer } from './RouteEditor';
-import { FROM_LABEL, SETTING_LABEL, settingText, specValue } from './Settings';
-import { type EditTarget, SpecEditor } from './SpecEditor';
+import { FROM_LABEL, SETTING_LABEL, settingText } from './Settings';
 
 export type OpTab = 'overview' | 'route' | 'changes';
 
@@ -134,48 +134,6 @@ function ThinkingCard({ v, model, onChange }: { v: OpView; model?: ModelSpec; on
         </div>
         {accepted !== undefined && accepted.length === 0 && <div className="foot">This model has no thinking control.</div>}
       </div>
-    </Card>
-  );
-}
-
-// TENANCY_KEYS are the settings an override row also lists, after ownSettings.
-const TENANCY_KEYS = ['privacy', 'picks', 'tenant_keys'] as const;
-
-function Overrides({ r, v, onEdit }: { r: Registry; v: OpView; onEdit?: (t: EditTarget) => void }) {
-  const list = r.overrides.filter((o) => {
-    const s = specOf<OverrideSpec>(o);
-    return s.operation === v.name || (!!s.group && s.group === v.spec.group) || (!s.operation && !s.group);
-  });
-  return (
-    <Card className="rg-gap">
-      <CardHeader title="Overrides" />
-      {list.length ? (
-        list.map((o) => {
-          const s = specOf<OverrideSpec>(o);
-          const own = ownSettings(s.settings);
-          const tenancy = TENANCY_KEYS.filter((k) => s.settings?.[k] !== undefined && s.settings?.[k] !== '');
-          const parts = [...own.map(([k, val]) => `${k}: ${specValue(val)}`), ...tenancy.map((k) => `${k}: ${specValue(s.settings![k])}`)];
-          return (
-            <div key={o.name} className="rg-tr rg-ov">
-              <span>
-                {s.tenant && <>Tenant <span className="mono">{s.tenant}</span></>}
-                {s.tenant && s.entity && ', '}
-                {s.entity && <>entity <span className="mono">{s.entity}</span></>}
-                {s.group && <span className="muted">{` for group ${s.group}`}</span>}
-                {!s.operation && !s.group && <span className="muted">{' for every operation'}</span>}
-              </span>
-              <span className="mono rg-ell">{parts.length ? parts.join(', ') : 'Sets nothing'}</span>
-              <span>
-                {onEdit && (
-                  <Button size="xs" aria-label={`Edit override ${o.name}`} onClick={() => onEdit({ kind: 'override', object: o })}>Edit</Button>
-                )}
-              </span>
-            </div>
-          );
-        })
-      ) : (
-        <p className="rg-note">No overrides.</p>
-      )}
     </Card>
   );
 }
@@ -314,10 +272,9 @@ function OperationSettings({ effective }: { effective: Partial<Record<SettingKey
 // runOf is what the operation's model setting runs: a family name runs the family's current model.
 const runOf = (r: Registry, v: OpView) => served(r, v.settings.model?.value as string | undefined);
 
-function Overview({ r, v, onEdit, onTenancy, onOperation }: {
+function Overview({ r, v, onTenancy, onOperation }: {
   r: Registry;
   v: OpView;
-  onEdit?: (t: EditTarget) => void; // an override's editor
   onTenancy?: () => void;
   onOperation?: (focus: 'model' | 'thinking' | 'variants') => void; // the operation's drawer, at that field
 }) {
@@ -341,7 +298,7 @@ function Overview({ r, v, onEdit, onTenancy, onOperation }: {
         </div>
       </Card>
       <TenancyCard v={v} onEdit={onTenancy} />
-      <Overrides r={r} v={v} onEdit={onEdit} />
+      <OverridesCard r={r} v={v} />
       <div className="rg-gap">
         <WhereUsed kind="operation" name={v.name} />
       </div>
@@ -392,7 +349,6 @@ function Route({ r, v }: { r: Registry; v: OpView }) {
 
 export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab: OpTab }) {
   const session = useSession();
-  const [edit, setEdit] = useState<EditTarget | null>(null);
   // editor is the operation's drawer, opened at the top, the model, the thinking level or the variants.
   const [editor, setEditor] = useState<{ focus?: 'model' | 'thinking' | 'variants' } | null>(null);
   const [tenancy, setTenancy] = useState(false);
@@ -447,7 +403,6 @@ export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab
             <Overview
               r={r}
               v={v}
-              onEdit={can(session, editRole('override')) ? setEdit : undefined}
               onOperation={canEdit ? openEditor : undefined}
               onTenancy={canEdit ? () => {
                 setSaid('');
@@ -477,7 +432,6 @@ export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab
             navigate(href('operations'));
           }} />
       )}
-      {edit && <SpecEditor {...edit} onClose={() => setEdit(null)} onSaved={r.reload} />}
     </>
   );
 }

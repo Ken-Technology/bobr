@@ -49,14 +49,15 @@ func (s *PG) checkTenancy(ctx context.Context, tx pgx.Tx, puts []core.PutObject)
 				after[k] = p.Spec
 			}
 		}
-		if err := checkPrivacyWrite(before, after, changed); err != nil {
+		was := movedBefore(before, changed) // a rename is the same object under a new name, not a delete and a create
+		if err := checkPrivacyWrite(was, after, changed); err != nil {
 			return err
 		}
 		if err := checkPickList(after, changed); err != nil {
 			return err
 		}
 		// evals: an operation's eval_gate lowered through its group or the project defaults
-		if err := checkEvalGateWrite(before, after, changed); err != nil {
+		if err := checkEvalGateWrite(was, after, changed); err != nil {
 			return err
 		}
 	}
