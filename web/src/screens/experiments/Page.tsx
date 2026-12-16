@@ -4,8 +4,8 @@
 // One experiment: its header, its result in one sentence and what each variant ran (Result.tsx), a phase picker,
 // and two tabs. Results reads the report of one phase (the split check, the metrics with their intervals, the
 // guardrails and the newest replay); History is task 15's. A person with the change role can edit a draft or a
-// running experiment in the experiment form (ExperimentForm.tsx), start a draft (Start.tsx), and ramp, stop or
-// conclude it, each time with a reason.
+// running experiment in the experiment form (ExperimentForm.tsx), start a draft (Start.tsx), replay a phase on an
+// eval suite (Replay.tsx), and ramp, stop or conclude it, each time with a reason.
 import './page.css';
 import { type HTMLAttributes, useState } from 'react';
 import { api, ApiError } from '../../api/client';
@@ -21,6 +21,7 @@ import { EditExperiment } from './ExperimentForm';
 import { History } from './History';
 import { places } from './places';
 import { change, value } from './units';
+import { ReplayPanel } from './Replay';
 import { ArmsSentCard, ExperimentResultCard } from './Result';
 import { StartExperiment } from './Start';
 
@@ -54,6 +55,19 @@ const STATE_TONE: Record<string, Tone> = { running: 'green', draft: 'neutral', s
 const SPLIT_TONE: Record<string, Tone> = { ok: 'green', too_few: 'neutral', mismatch: 'red', leak: 'red' };
 const VERDICT_TONE: Record<string, Tone> = { better: 'green', worse: 'red' };
 const GATE_TONE: Record<string, Tone> = { pass: 'green', regression: 'red' };
+// SPLIT_WORDS say the split check's status on its chip, with a title that says what it means (internal/ab/stats/srm.go).
+const SPLIT_WORDS: Record<string, { word: string; title: string }> = {
+  ok: { word: 'Split as planned', title: 'Units per arm match the weights' },
+  too_few: { word: 'Too few units yet', title: 'Under 100 units: too few to check the split' },
+  mismatch: { word: 'Shares off plan', title: 'Units per arm do not match the weights' },
+  leak: { word: 'Units leaked', title: 'Units reached an arm of weight 0, or more than 1 in 100 units reached more than one arm' },
+};
+// UNTRUSTED says why a failed split check makes the report untrustworthy, as the server's result sentence does.
+const UNTRUSTED: Record<string, string> = {
+  mismatch: 'the arms did not get the shares of units their weights ask for',
+  leak: 'units reached an arm of weight 0, or more than one arm',
+};
+const GATE_WORDS: Record<string, string> = { pass: 'Passed', regression: 'Got worse', undecided: 'Undecided' };
 
 // Values: their units are units.ts's.
 const sig3 = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 3 });
@@ -97,6 +111,8 @@ function ExperimentPage({ name, query }: { name: string; query: URLSearchParams 
   const [action, setAction] = useState<Action | null>(null);
   const [editing, setEditing] = useState(false);
   const [starting, setStarting] = useState(false);
+  // replaying is the phase the replay panel replays, kept while the page reads another phase.
+  const [replaying, setReplaying] = useState<number | null>(null);
   const reload = () => {
     exp.reload();
     report.reload();
@@ -172,7 +188,7 @@ function ExperimentPage({ name, query }: { name: string; query: URLSearchParams 
               ) : report.error ? (
                 <ErrorState error={report.error} onRetry={report.reload} />
               ) : (
-                r && <Results r={r} name={name} />
+                r && <Results r={r} onReplay={changer ? () => setReplaying(r.phase) : undefined} />
               )}
             </>
           )}
@@ -203,6 +219,9 @@ function ExperimentPage({ name, query }: { name: string; query: URLSearchParams 
             reload();
           }} />
       )}
+      {replaying !== null && (
+        <ReplayPanel name={name} phase={replaying} operation={d.spec.operation} onClose={() => setReplaying(null)} onStarted={report.reload} />
+      )}
     </div>
   );
 }
@@ -232,7 +251,7 @@ function Banner({ r }: { r: Report }) {
   if (r.verdict.status === 'untrustworthy') {
     return (
       <div className="exp-banner exp-bad" role="status">
-        {`Untrustworthy: the split check says ${r.split_check.status}. Do not read the metrics until the cause is found.`}
+        {`Untrustworthy: ${UNTRUSTED[r.split_check.status] ?? 'the split check failed'}. Do not read the metrics until the cause is found.`}
       </div>
     );
   }
@@ -263,7 +282,7 @@ function StateLines({ r }: { r: Report }) {
   );
 }
 
-function Results({ r, name }: { r: Report; name: string }) {
+function Results({ r, onReplay }: { r: Report; onReplay?: () => void }) {
   // The arms in the report's order, control first when the report lists it so.
   const arms = r.arms.length ? r.arms.map((a) => a.variant) : Object.keys(r.split_check.units);
   return (
@@ -271,7 +290,7 @@ function Results({ r, name }: { r: Report; name: string }) {
       <SplitCard r={r} arms={arms} />
       <MetricsCard r={r} arms={arms} />
       <GuardrailsCard r={r} />
-      <ReplayCard r={r} name={name} />
+      <ReplayCard r={r} onReplay={onReplay} />
     </>
   );
 }
@@ -282,7 +301,7 @@ function SplitCard({ r, arms }: { r: Report; arms: string[] }) {
   return (
     <Card className="exp-card">
       <CardHeader title="Split check">
-        <Chip tone={SPLIT_TONE[sc.status] ?? 'neutral'}>{sc.status}</Chip>
+        <Chip tone={SPLIT_TONE[sc.status] ?? 'neutral'} title={SPLIT_WORDS[sc.status]?.title}>{SPLIT_WORDS[sc.status]?.word ?? sc.status}</Chip>
       </CardHeader>
       <table className="exp-table">
         <thead>
@@ -306,7 +325,9 @@ function SplitCard({ r, arms }: { r: Report; arms: string[] }) {
           <dt>Calls without a unit key</dt><dd>{count(sc.no_unit_calls)}</dd>
         </dl>
         <p className="exp-foot">
-          {fin(sc.evidence) ? `evidence ${sig3.format(sc.evidence)}; mismatch at 1,000 or more` : 'No evidence under 100 units.'}
+          {fin(sc.evidence)
+            ? `Evidence against the planned shares: ${sig3.format(sc.evidence)}. At 1,000 or more the shares count as off plan.`
+            : 'Under 100 units: too few to check the split.'}
         </p>
       </div>
     </Card>
@@ -464,14 +485,19 @@ function GuardrailsCard({ r }: { r: Report }) {
   );
 }
 
-function ReplayCard({ r, name }: { r: Report; name: string }) {
+// ReplayCard is the phase's newest replay, its gate's answer in words; onReplay, for the change role, opens the
+// replay panel from Replay in its header.
+function ReplayCard({ r, onReplay }: { r: Report; onReplay?: () => void }) {
+  const button = onReplay && <Button size="xs" onClick={onReplay}>Replay</Button>;
   const p = r.replay;
   if (!p) {
     return (
       <Card className="exp-card">
-        <CardHeader title="Replay" />
+        <CardHeader title="Replay">{button}</CardHeader>
         <p className="exp-note">
-          No replay of this phase yet. Run <code className="mono">{`bobr ab replay ${name} --phase ${r.phase} --suite <suite>`}</code>.
+          {onReplay
+            ? 'No replay of this phase yet. Replay runs a suite on calls captured in this phase, each arm as it is set up now, and compares the arms case by case.'
+            : 'No replay of this phase yet. A person with the change role starts one with Replay.'}
         </p>
       </Card>
     );
@@ -480,7 +506,8 @@ function ReplayCard({ r, name }: { r: Report; name: string }) {
   return (
     <Card className="exp-card">
       <CardHeader title="Replay">
-        {p.gate?.answer && <Chip tone={GATE_TONE[p.gate.answer] ?? 'neutral'}>{p.gate.answer}</Chip>}
+        {p.gate?.answer && <Chip tone={GATE_TONE[p.gate.answer] ?? 'neutral'}>{GATE_WORDS[p.gate.answer] ?? p.gate.answer}</Chip>}
+        {button}
       </CardHeader>
       <div className="exp-cb">
         <dl className="exp-kv">

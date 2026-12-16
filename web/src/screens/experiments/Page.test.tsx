@@ -7,6 +7,7 @@ import type { ApiRequest } from '../../api/client';
 import type { components } from '../../api/schema';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { renderWithApp } from '../../test/render';
+import { runHref } from '../evals/RunState';
 import { pageFixtures } from './fixtures.page';
 import type { Replay } from './Page';
 
@@ -53,6 +54,13 @@ const open = (hash: string, routes: FixtureRoute[] = []) => renderWithApp({ rout
 
 // panel is the open action form.
 const panel = (title: string) => screen.getByRole('complementary', { name: title });
+
+// suiteObject is a stored suite of operation.
+const suiteObject = (name: string, operation: string) => ({
+  project: 'demo', kind: 'suite', name, version: 1, spec: { operation, dataset: 'support-gold', scorers: [] }, updated_at: '2026-11-20T10:00:00Z', updated_by: 'ana@example.com',
+});
+const suitesOf = (...list: ReturnType<typeof suiteObject>[]): FixtureRoute => ({ method: 'GET', path: '/admin/v1/objects/suite', reply: () => ({ body: list }) });
+const replays = (calls: ApiRequest[]) => posts(calls).filter((c) => c.path.endsWith('/replay'));
 
 describe('experiment page', () => {
   it('shows the header', async () => {
@@ -113,7 +121,7 @@ describe('experiment page', () => {
   it('shows the untrustworthy banner', async () => {
     open('#/experiments/draft-concise?phase=2');
     const b = await banner(/^Untrustworthy:/);
-    expect(b.textContent).toContain('the split check says mismatch');
+    expect(b.textContent).toContain('the arms did not get the shares of units their weights ask for');
     expect(b.textContent).toContain('Do not read the metrics until the cause is found.');
   });
 
@@ -140,8 +148,10 @@ describe('experiment page', () => {
     expect(within(con).getByText('50%')).toBeTruthy();
     expect(within(split).getByText('Crossovers').nextElementSibling?.textContent).toBe('0');
     expect(within(split).getByText('Calls without a unit key').nextElementSibling?.textContent).toBe('4');
-    expect(within(split).getByText('mismatch').className).toContain('exp-red');
-    expect(within(split).getByText('evidence 1,920; mismatch at 1,000 or more')).toBeTruthy();
+    const chip = within(split).getByText('Shares off plan');
+    expect(chip.className).toContain('exp-red');
+    expect(chip.getAttribute('title')).toBe('Units per arm do not match the weights');
+    expect(within(split).getByText('Evidence against the planned shares: 1,920. At 1,000 or more the shares count as off plan.')).toBeTruthy();
   });
 
   it('shows each metric with values, change, bar and verdict', async () => {
@@ -349,7 +359,7 @@ describe('experiment page', () => {
     const diff = within(replay).getByText('-1.0').closest('tr') as HTMLElement;
     expect(within(diff).getByText('concise')).toBeTruthy();
     expect(within(diff).getByText('[-1.4, -0.60]')).toBeTruthy();
-    expect(within(replay).getByText('regression').className).toContain('exp-red');
+    expect(within(replay).getByText('Got worse').className).toContain('exp-red');
     expect(within(replay).getByText('helpful: concise -1.0 [-1.4, -0.6] below default')).toBeTruthy();
     expect(within(replay).getByText("concise's settings changed since this phase; the replay ran its current settings.")).toBeTruthy();
   });
@@ -367,10 +377,53 @@ describe('experiment page', () => {
     expect(within(replay).getByText('Run')).toBeTruthy();
   });
 
-  it('says when there is no replay', async () => {
+  it('says when there is no replay, and offers Replay to the change role', async () => {
     open('#/experiments/draft-concise?phase=1');
     const replay = await card('Replay');
-    expect(replay.textContent).toContain('No replay of this phase yet. Run bobr ab replay draft-concise --phase 1 --suite <suite>.');
+    expect(replay.textContent).toContain(
+      'No replay of this phase yet. Replay runs a suite on calls captured in this phase, each arm as it is set up now, and compares the arms case by case.',
+    );
+    expect(within(replay).getByRole('button', { name: 'Replay' })).toBeTruthy();
+    expect(replay.textContent).not.toContain('bobr ab replay');
+    cleanup();
+    open('#/experiments/draft-concise?phase=1', [signedInAs('read')]);
+    const read = await card('Replay');
+    expect(read.textContent).toContain('No replay of this phase yet. A person with the change role starts one with Replay.');
+    expect(within(read).queryByRole('button', { name: 'Replay' })).toBeNull();
+  });
+
+  it('replays a phase on a suite of its operation: a dry run, then the run', async () => {
+    const suites = suitesOf(suiteObject('reply-quality', 'support.reply'), suiteObject('draft-smoke', 'support.draft'), suiteObject('draft-quality', 'support.draft'));
+    const { user, calls } = open('#/experiments/draft-concise?phase=1', [suites]);
+    await user.click(within(await card('Replay')).getByRole('button', { name: 'Replay' }));
+    const form = panel('Replay phase 1 of draft-concise');
+    const suite = within(form).getByLabelText('Suite') as HTMLSelectElement;
+    await waitFor(() => expect([...suite.options].map((o) => o.value)).toEqual(['draft-quality', 'draft-smoke']));
+    await user.clear(within(form).getByLabelText('Calls to replay'));
+    await user.type(within(form).getByLabelText('Calls to replay'), '20');
+    await user.click(within(form).getByRole('button', { name: 'Review' }));
+    expect(await within(form).findByText('Takes calls captured in phase 1: up to 10 for default and 10 for concise.')).toBeTruthy();
+    expect(within(form).getByText('Runs draft-quality on them, with default as the baseline. The run may spend up to $2.00.')).toBeTruthy();
+    expect(replays(calls).map((c) => [c.query.get('dry_run'), JSON.parse(c.body!)])).toEqual([['true', { suite: 'draft-quality', phase: 1, sample: 20 }]]);
+    expect(replays(calls)[0].headers['X-Bobr-Reason']).toBeUndefined();
+    const before = reports(calls).length;
+    await user.type(within(form).getByLabelText('Note (optional)'), 'quality check');
+    await user.click(within(form).getByRole('button', { name: 'Start replay' }));
+    const run = await within(form).findByRole('link', { name: 'run_demo_replay' });
+    expect(run.getAttribute('href')).toBe(runHref('run_demo_replay'));
+    expect(replays(calls)[1].query.get('dry_run')).toBeNull();
+    expect(replays(calls)[1].headers['X-Bobr-Reason']).toBe('quality check');
+    await waitFor(() => expect(reports(calls).length).toBeGreaterThan(before));
+  });
+
+  it('says when no suite tests the operation, and links to Suites', async () => {
+    const { user } = open('#/experiments/draft-concise?phase=1', [suitesOf(suiteObject('reply-quality', 'support.reply'))]);
+    await user.click(within(await card('Replay')).getByRole('button', { name: 'Replay' }));
+    const form = panel('Replay phase 1 of draft-concise');
+    const none = await within(form).findByText(/No suite tests/);
+    expect(none.textContent).toBe('No suite tests support.draft yet. A suite says what good means for an operation; add one under Suites, then replay.');
+    expect(within(form).getByRole('link', { name: 'Suites' }).getAttribute('href')).toBe('#/suites');
+    expect(within(form).queryByRole('button', { name: 'Review' })).toBeNull();
   });
 
   it('shows the report state lines', async () => {
