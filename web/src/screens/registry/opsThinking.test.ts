@@ -119,6 +119,20 @@ describe('a model with no thinking control', () => {
     expect(all.patch).toEqual({ settings: { model: 'small-2', thinking: 'low' } });
   });
 
+  it('pins no level on a variant that runs the new model itself: it takes the none passed down, as Replace leaves it', () => {
+    // Variant own runs small-1 already. Pinned at medium it would ask small-1, which has no thinking control, for medium.
+    expect(modelWrite(INHERITS, { model: 'small-1', spec: MID1, levels: [], picks: {} }).patch).toEqual({
+      settings: { model: 'small-1', thinking: 'none' },
+      variants: [
+        { name: 'default', weight: 60 },
+        { name: 'low-thinking', weight: 20, settings: {} },
+        { name: 'own', weight: 20, settings: { model: 'small-1' } },
+      ],
+    });
+    expect(keptLevels(INHERITS, 'none', 'small-1')).toEqual({});
+    expect(keptLevels(INHERITS, 'none', 'mid-1')).toEqual({ own: 'medium' });
+  });
+
   it('keeps a variant on its own model at its level when a row moves the operation to the nearest', () => {
     expect(modelWrite(INHERITS, { model: 'small-2', spec: SMALL2, levels: ['none', 'low'], picks: {} }).patch).toEqual({
       settings: { model: 'small-2', thinking: 'low' },

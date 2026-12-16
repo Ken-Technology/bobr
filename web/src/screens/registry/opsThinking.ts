@@ -53,14 +53,16 @@ export function blankLevel(v: OpView): 'none' | null {
 
 // keptLevels is the level each variant with a model of its own and no level of its own ran, by variant name, when the
 // operation's level becomes next (undefined: it stays; null: cleared) and so passes another level down: such a variant
-// keeps its model, and the level it ran with it.
-export function keptLevels(v: OpView, next: unknown): Record<string, string> {
+// keeps its model, and the level it ran with it. A variant on model, the operation's new one, is left out, as the
+// server's Replace leaves out a variant on To: the level passed down is the one written for that model.
+export function keptLevels(v: OpView, next: unknown, model?: string): Record<string, string> {
   if (next === undefined) return {};
   const up = inheritedLevel(v);
   const before = v.spec.settings?.thinking || up;
   const after = (typeof next === 'string' && next) || up;
   if (!before || before === after) return {};
-  return Object.fromEntries((v.spec.variants ?? []).filter((x) => x.settings?.model && !x.settings.thinking).map((x) => [x.name, before]));
+  const own = (v.spec.variants ?? []).filter((x) => x.settings?.model && x.settings.model !== model && !x.settings.thinking);
+  return Object.fromEntries(own.map((x) => [x.name, before]));
 }
 
 // ModelEdit is the Change model drawer's choice: the model and its spec, one level for every operation (level) or
@@ -84,7 +86,7 @@ export function modelWrite(v: OpView, e: ModelEdit): ChangeSetWriteItem {
   if (e.level) settings.thinking = e.level;
   else if (lacks.has(v.name)) settings.thinking = e.picks[v.name] ?? lacks.get(v.name)!.nearest ?? (off ? blankLevel(v) : null);
   else if (off && !v.spec.settings?.thinking && blankLevel(v)) settings.thinking = 'none';
-  const kept = e.level ? {} : keptLevels(v, settings.thinking);
+  const kept = e.level ? {} : keptLevels(v, settings.thinking, e.model);
   const patch: Record<string, unknown> = { settings };
   const variants = v.spec.variants ?? [];
   if (variants.some((x) => lacks.has(`${v.name}/${x.name}`) || kept[x.name])) {
