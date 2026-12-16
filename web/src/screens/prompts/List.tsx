@@ -1,7 +1,7 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// #/prompts: every prompt in folders by name, with its labels, newest version, last change, the
+// #/prompts: the Prompts part of Operations > Prompts, every prompt in folders by name, with its labels, newest version, last change, the
 // operations that bind it and its calls in the last 7 days. The search takes label:, type: and
 // tag: filters and free text. A row's calls come from its prompt's stats route, asked for once the
 // row comes into view.
@@ -10,12 +10,13 @@ import { api } from '../../api/client';
 import { ago, count } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { href, navigate } from '../../shell/route';
-import { SectionHeader } from '../../shell/SectionHeader';
+import { SectionHeader, SubTabs } from '../../shell/SectionHeader';
 import { FilterBar } from '../../ui/FilterBar';
 import { type Facet, filterHref, filtersFrom } from '../../ui/filter';
 import { Card, EmptyState, ErrorState, Icon } from '../../ui/kit';
 import { bindingText, LabelPills } from './Detail';
 import type { PromptStats, PromptSummary, Summaries } from './shared/types';
+import { PROMPT_TABS } from './tabs';
 
 interface Folder { name: string; path: string; folders: Folder[]; prompts: PromptSummary[] }
 
@@ -246,6 +247,7 @@ export function List({ query }: { query: URLSearchParams }) {
   return (
     <>
       <SectionHeader tab="prompts" />
+      <SubTabs label="Prompts" value="prompts" tabs={PROMPT_TABS} />
       {body}
     </>
   );
