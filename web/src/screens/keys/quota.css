@@ -11,5 +11,5 @@
 .qt .qt-t{font-size:12px;color:var(--muted)}
 .qt .qt-nw{white-space:nowrap}
 .qt.warn .qt-t{color:var(--amber)}
-.qt-none{font-size:12px;color:var(--faint)}
+.qt-none{font-size:12px;color:var(--faint);white-space:nowrap}
 .qt-intro{margin:0;font-size:13px;color:var(--muted)}
