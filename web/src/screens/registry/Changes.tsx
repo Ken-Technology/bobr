@@ -5,12 +5,14 @@
 // (describeChange), and Revert first says what reverting would change.
 import { useEffect, useState } from 'react';
 import { api, ApiError } from '../../api/client';
-import type { Change, ChangeList, ObjectKind } from '../../api/types';
+import type { Change, ChangeList, ModelSpec, ObjectKind } from '../../api/types';
 import { code, describeChange } from '../../lib/describeChange';
 import { ago, count } from '../../lib/format';
+import { specKey } from '../../lib/objects';
 import { can, useSession } from '../../session/session';
 import { ChangeLine } from '../../ui/ChangeLine';
 import { Button, Card, CardHeader, ErrorState, Field, Icon, Mark, Pill } from '../../ui/kit';
+import { RouteLanes } from '../../ui/RouteView';
 import { editRole, headerProblem, initials } from './registry';
 
 const PAGE = 20;
@@ -100,6 +102,21 @@ function Revert({ c, now, later, onDone }: { c: Change; now: unknown; later: num
   );
 }
 
+// RouteAfter offers the route a model change left, for a change that changed the route. The drawing is made
+// only when the person opens it.
+function RouteAfter({ c }: { c: Change }) {
+  const [open, setOpen] = useState(false);
+  const before = c.before as ModelSpec | null;
+  const after = c.after as ModelSpec | null;
+  if (c.kind !== 'model' || !after || specKey(before?.route ?? []) === specKey(after.route ?? [])) return null;
+  return (
+    <div className="rg-route-after">
+      <Button size="xs" variant="ghost" aria-expanded={open} onClick={() => setOpen(!open)}>Route after this change</Button>
+      {open && <RouteLanes route={after.route ?? []} model={c.name} modelPrice={after.price} />}
+    </div>
+  );
+}
+
 // changeWords are the sentences of one change in the history: a revert first names the change it reverts.
 function changeWords(c: Change): string[] {
   const lines = describeChange(c.kind, c.before, c.after);
@@ -121,6 +138,7 @@ function Entry({ c, now, later, canRevert, onReverted }: { c: Change; now: unkno
           <span>v{c.version}</span>
         </div>
         {c.reason && <div className="why"><span>Note: </span>{c.reason}</div>}
+        <RouteAfter c={c} />
         {open && (
           <Revert
             c={c}
