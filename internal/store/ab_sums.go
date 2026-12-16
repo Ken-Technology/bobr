@@ -255,11 +255,15 @@ ORDER BY 1, 6 DESC, 2, 3, 4, 5`
 		defer rows.Close()
 		for rows.Next() {
 			var variant, thinking string
+			var version int64
 			var g core.ArmSent
-			if err := rows.Scan(&variant, &g.Model, &thinking, &g.Prompt, &g.PromptVersion, &g.Calls); err != nil {
+			if err := rows.Scan(&variant, &g.Model, &thinking, &g.Prompt, &version, &g.Calls); err != nil {
 				return err
 			}
 			g.Thinking = core.ThinkingLevel(thinking)
+			if g.Prompt != "" {
+				g.PromptVersion = &version // 0 is a draft; with no prompt the row's 0 means nothing
+			}
 			out[variant] = append(out[variant], g)
 		}
 		return rows.Err()

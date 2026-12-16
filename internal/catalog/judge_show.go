@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 )
@@ -21,21 +22,23 @@ type judgeOverview struct {
 	Judge   string `json:"judge"`
 	Version int64  `json:"version"`
 	Trust   struct {
-		Counts    bool     `json:"counts"`
-		Status    string   `json:"status"`
-		Reason    string   `json:"reason"`
-		Labels    int      `json:"labels"`
-		Agreed    int      `json:"agreed"`
-		MinLabels int      `json:"min_labels"`
-		Kappa     *float64 `json:"kappa"`
-		MinKappa  float64  `json:"min_kappa"`
-		LabelsNow int      `json:"labels_now"`
-		ToGo      int      `json:"to_go"`
+		Counts       bool       `json:"counts"`
+		Status       string     `json:"status"`
+		Reason       string     `json:"reason"`
+		Labels       int        `json:"labels"`
+		Agreed       int        `json:"agreed"`
+		MinLabels    int        `json:"min_labels"`
+		Kappa        *float64   `json:"kappa"`
+		MinKappa     float64    `json:"min_kappa"`
+		LabelsNow    int        `json:"labels_now"`
+		ToGo         int        `json:"to_go"`
+		CalibratedAt *time.Time `json:"calibrated_at"`
 	} `json:"trust"`
 	What struct {
 		Rubric        string           `json:"rubric"`
 		RubricVersion int64            `json:"rubric_version"`
 		Criteria      []core.Criterion `json:"criteria"`
+		Kind          string           `json:"kind"`
 		Model         string           `json:"model"`
 		Panel         []string         `json:"panel"`
 		Runner        string           `json:"runner"`
@@ -73,8 +76,16 @@ func printJudgeShow(w io.Writer, body []byte) error {
 	default:
 		fmt.Fprintf(&b, "judge %s v%d: does not count yet (%s)\n", j.Judge, j.Version, t.Status)
 	}
-	fmt.Fprintf(&b, "labels: %d of %d held-out labels, %d agreed, %d to go (%d labelled in all)\n",
-		t.Labels, t.MinLabels, t.Agreed, t.ToGo, t.LabelsNow)
+	if t.CalibratedAt == nil {
+		// Never calibrated: the held-out labels people gave so far, and no agreement to show.
+		fmt.Fprintf(&b, "labels: %d of %d held-out labels, %d to go (%d labelled in all)\n", t.Labels, t.MinLabels, t.ToGo, t.LabelsNow)
+	} else {
+		fmt.Fprintf(&b, "labels: %d of %d held-out labels, %d agreed, %d to go (%d labelled in all)\n",
+			t.Labels, t.MinLabels, t.Agreed, t.ToGo, t.LabelsNow)
+	}
+	if !t.Counts && t.CalibratedAt == nil && t.LabelsNow > 0 && t.ToGo == 0 && wh.Runner == "" && wh.Kind != core.JudgePairwise {
+		fmt.Fprintf(&b, "next: it has enough labels to calibrate: bobr judge calibrate %s\n", j.Judge)
+	}
 	if t.Kappa != nil {
 		fmt.Fprintf(&b, "agreement: kappa lower bound %.2f, needs %.2f\n", *t.Kappa, t.MinKappa)
 	}

@@ -4,6 +4,7 @@
 package catalog
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -23,7 +24,8 @@ func TestJudgeShow(t *testing.T) {
 		Choices: []core.Choice{{Key: "yes", Score: 1}, {Key: "no", Score: 0}}}}
 	advisory := map[string]any{"judge": "helpful", "version": 2,
 		"trust": map[string]any{"counts": false, "status": "advisory", "reason": "criterion helpful: 19 of 30 held-out labels",
-			"labels": 19, "agreed": 19, "min_labels": 30, "kappa": 1.0, "min_kappa": 0.6, "labels_now": 34, "to_go": 11},
+			"labels": 19, "agreed": 19, "min_labels": 30, "kappa": 1.0, "min_kappa": 0.6, "labels_now": 34, "to_go": 11,
+			"calibrated_at": "2026-12-10T09:00:00Z", "run": "r1"},
 		"what": map[string]any{"rubric": "helpful", "rubric_version": 3, "criteria": criteria, "kind": "classify",
 			"model": "judge-1", "thinking": "low", "reasoning": true},
 		"used_by": []string{"judged", "support-quality"}}
@@ -40,7 +42,7 @@ func TestJudgeShow(t *testing.T) {
 
 	gate := map[string]any{"judge": "helpful", "version": 4,
 		"trust": map[string]any{"counts": true, "status": "gate", "labels": 31, "agreed": 30, "min_labels": 30,
-			"kappa": nil, "min_kappa": 0.6, "labels_now": 62, "to_go": 0},
+			"kappa": nil, "min_kappa": 0.6, "labels_now": 62, "to_go": 0, "calibrated_at": "2026-12-10T09:00:00Z", "run": "r2"},
 		"what": map[string]any{"rubric": "helpful", "rubric_version": 3, "criteria": criteria, "kind": "classify",
 			"panel": []string{"judge-1", "judge-2"}, "reasoning": false},
 		"used_by": []string{}}
@@ -52,5 +54,29 @@ func TestJudgeShow(t *testing.T) {
 		"numbers: bobr judge status helpful\n"
 	if got := printed(t, show, gate); got != want {
 		t.Errorf("gate printed\n%s\nwant\n%s", got, want)
+	}
+
+	// Never calibrated: the held-out labels given so far count toward to_go, with no agreement to show, and with
+	// enough of them the next step is to calibrate.
+	never := func(labels, toGo int) map[string]any {
+		return map[string]any{"judge": "helpful", "version": 1,
+			"trust": map[string]any{"counts": false, "status": "uncalibrated", "labels": labels, "agreed": 0, "min_labels": 10,
+				"kappa": nil, "min_kappa": 0.6, "labels_now": 34, "to_go": toGo},
+			"what": map[string]any{"rubric": "helpful", "rubric_version": 3, "criteria": criteria, "kind": "classify",
+				"model": "judge-1", "reasoning": false},
+			"used_by": []string{}}
+	}
+	want = "judge helpful v1: does not count yet (uncalibrated)\n" +
+		"labels: 19 of 10 held-out labels, 0 to go (34 labelled in all)\n" +
+		"next: it has enough labels to calibrate: bobr judge calibrate helpful\n" +
+		"judges: rubric helpful v3, model judge-1\n"
+	if got := printed(t, show, never(19, 0)); !strings.HasPrefix(got, want) {
+		t.Errorf("never calibrated, enough labels, printed\n%s\nwant it to start\n%s", got, want)
+	}
+	want = "judge helpful v1: does not count yet (uncalibrated)\n" +
+		"labels: 4 of 10 held-out labels, 6 to go (34 labelled in all)\n" +
+		"judges: rubric helpful v3, model judge-1\n"
+	if got := printed(t, show, never(4, 6)); !strings.HasPrefix(got, want) {
+		t.Errorf("never calibrated, short of labels, printed\n%s\nwant it to start\n%s", got, want)
 	}
 }

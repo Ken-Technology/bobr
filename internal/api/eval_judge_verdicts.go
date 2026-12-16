@@ -6,6 +6,7 @@ package api
 import (
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 )
@@ -52,21 +53,25 @@ func (a *API) listJudgeVerdicts(w http.ResponseWriter, r *http.Request) {
 		a.writeEvalError(w, err)
 		return
 	}
-	sees := core.SeesHoldout(p)
+	sees, now := core.SeesHoldout(p), a.p.Clock.Now()
 	out := core.JudgeVerdicts{Judge: judge, Version: version, Verdicts: make([]core.JudgeVerdict, 0, len(rows)), NextCursor: next}
 	for _, row := range rows {
-		out.Verdicts = append(out.Verdicts, judgeVerdict(row, sees))
+		out.Verdicts = append(out.Verdicts, judgeVerdict(row, sees, now))
 	}
 	writeJSON(w, http.StatusOK, out)
 }
 
 // judgeVerdict is one judge score as a verdict. A held-out verdict, for a caller that does not see held-out detail,
-// loses its case, call, reason and answer.
-func judgeVerdict(row core.JudgeScoreRow, sees bool) core.JudgeVerdict {
+// loses its case, call, reason and answer. Past its result's output expiry at now, the answer and the reason are left
+// out, as a run's cases leave them out (caseAnswer), before the expire loop deletes them.
+func judgeVerdict(row core.JudgeScoreRow, sees bool, now time.Time) core.JudgeVerdict {
 	sc := row.Score
 	v := core.JudgeVerdict{At: sc.CreatedAt, Version: sc.JudgeVersion, Run: sc.RunID, Case: row.CaseID,
 		Candidate: row.Candidate, Call: sc.CallID, Criterion: sc.Criterion, Choice: sc.Choice, Value: sc.Value,
 		State: sc.State, Reason: sc.Reason, Answer: core.ResponseLine(row.Output), HeldOut: row.Split == core.SplitHoldout}
+	if row.OutputExpiresAt != nil && !row.OutputExpiresAt.After(now) {
+		v.Reason, v.Answer = "", ""
+	}
 	if v.HeldOut && !sees {
 		v.Case, v.Call, v.Reason, v.Answer = "", "", "", ""
 	}

@@ -114,10 +114,10 @@ func printSent(w io.Writer, arms []core.ArmSummary) error {
 				g += " thinking " + string(s.Thinking)
 			}
 			switch {
-			case s.Prompt != "" && s.PromptVersion == 0:
-				g += ", prompt " + s.Prompt + " draft"
+			case s.Prompt != "" && (s.PromptVersion == nil || *s.PromptVersion == 0):
+				g += ", prompt " + s.Prompt + " draft" // an older server's stored report leaves a draft's 0 out
 			case s.Prompt != "":
-				g += fmt.Sprintf(", prompt %s v%d", s.Prompt, s.PromptVersion)
+				g += fmt.Sprintf(", prompt %s v%d", s.Prompt, *s.PromptVersion)
 			}
 			groups = append(groups, g+" - "+callCount(s.Calls))
 		}

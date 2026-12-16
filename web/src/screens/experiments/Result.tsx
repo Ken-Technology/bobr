@@ -150,14 +150,16 @@ export function shareWords(pct: number, calls: number): string {
 
 const callsWords = (n: number) => (n === 1 ? '1 call' : `${count(n)} calls`);
 
-// PromptSent is the prompt a group sent and its version: "v3", or "draft" for version 0.
+// PromptSent is the prompt a group sent and its version: "v3", or "draft" for version 0. The server sends a draft's
+// 0, and leaves the version out only with no prompt; a report an older server stored left a draft's 0 out too, so a
+// prompt with no version is a draft as well.
 function PromptSent({ s }: { s: Sent }) {
   if (!s.prompt) return <span className="muted">No prompt</span>;
-  const v = s.prompt_version === 0 ? 'draft' : s.prompt_version ? `v${s.prompt_version}` : '';
+  const v = s.prompt_version ? `v${s.prompt_version}` : 'draft';
   return (
     <>
       <EntityLink kind="prompt" name={s.prompt} />
-      {v && <span className="muted">{` ${v}`}</span>}
+      <span className="muted">{` ${v}`}</span>
     </>
   );
 }
