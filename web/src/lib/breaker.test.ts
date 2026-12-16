@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { breakerWords } from './breaker';
+import { breakerWords, circuitOf, circuitWords, type OpenCircuit } from './breaker';
 
 describe('breakerWords', () => {
   it("says the server's numbers", () => {
@@ -30,5 +30,33 @@ describe('breakerWords', () => {
     expect(s).toContain('never longer than 1.5 s.');
     expect(s).toContain('every model of that vendor for 90 minutes.');
     expect(s).toContain('has run 12 s,');
+  });
+});
+
+describe('circuits', () => {
+  const now = Date.parse('2026-11-24T10:00:00Z');
+  const at = (ms: number) => new Date(now + ms).toISOString();
+  const model: OpenCircuit = { model: 'small-1', vendor: 'fake-a', until: at(20_000), trial: false };
+  const vendor: OpenCircuit = { vendor: 'fake-a', until: at(4 * 60_000 - 500), trial: false };
+
+  it('says how long bobr stops sending, or that the next call tries again', () => {
+    expect(circuitWords(undefined, now)).toBe('');
+    expect(circuitWords(model, now)).toBe('Stopped, 20 s left');
+    expect(circuitWords({ ...model, until: at(19_200) }, now)).toBe('Stopped, 20 s left');
+    expect(circuitWords({ ...model, until: at(400) }, now)).toBe('Stopped, ending');
+    expect(circuitWords({ ...model, until: at(-400) }, now)).toBe('Stopped, ending');
+    expect(circuitWords({ ...model, until: at(59_500) }, now)).toBe('Stopped, 1 min left');
+    expect(circuitWords({ ...model, until: at(60_000) }, now)).toBe('Stopped, 1 min left');
+    expect(circuitWords({ ...model, until: 'not a time' }, now)).toBe('Stopped, ending');
+    expect(circuitWords(vendor, now)).toBe('Stopped for every model, 4 min left');
+    expect(circuitWords({ ...model, until: at(-5_000), trial: true }, now)).toBe('Trying again with the next call');
+  });
+
+  it("picks the vendor's own circuit first, else the row's model's", () => {
+    const other: OpenCircuit = { model: 'large-1', vendor: 'fake-a', until: at(1000), trial: false };
+    expect(circuitOf([other, model], 'small-1', 'fake-a')).toBe(model);
+    expect(circuitOf([model, vendor], 'small-1', 'fake-a')).toBe(vendor);
+    expect(circuitOf([model], 'small-1', 'fake-b')).toBeUndefined();
+    expect(circuitOf(undefined, 'small-1', 'fake-a')).toBeUndefined();
   });
 });

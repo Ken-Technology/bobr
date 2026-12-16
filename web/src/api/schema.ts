@@ -5851,7 +5851,10 @@ export interface paths {
         };
         /**
          * The pools' members and what bobr learned of their limits
-         * @description Needs the `read` role. Also lists the billing holds in force.
+         * @description Needs the `read` role. Also lists the billing holds in force, and
+         *     the circuits open in the process that answered: where it stops
+         *     sending a model's calls to a vendor that kept failing. Each process
+         *     keeps its own circuits, so another process may hold others.
          */
         get: operations["listCapacity"];
         put?: never;
@@ -13208,6 +13211,34 @@ export interface components {
         CapacityList: {
             members: components["schemas"]["CapacityMember"][];
             holds: components["schemas"]["VendorHold"][];
+            /**
+             * @description The circuits open on the operator's key in the process that
+             *     answered, by vendor, then model. Empty when none is open. A
+             *     tenant key's circuits are not listed.
+             */
+            circuits: components["schemas"]["OpenCircuit"][];
+        };
+        /**
+         * @description One open circuit: bobr sends no call of `model` to `vendor` until
+         *     `until`, then lets one call through to try the vendor again. With
+         *     no `model`, a billing or key failure stopped every model of the
+         *     vendor.
+         */
+        OpenCircuit: {
+            /** @description The model whose calls stop. Left out when every model of the vendor stops. */
+            model?: string;
+            vendor: string;
+            /**
+             * Format: date-time
+             * @description When the wait ends.
+             */
+            until: string;
+            /**
+             * @description The wait is over: the next call, or the one in flight, tries
+             *     the vendor again. A success closes the circuit; a failure opens
+             *     it again.
+             */
+            trial: boolean;
         };
         CapacityReset: {
             vendor: string;
@@ -27219,9 +27250,9 @@ export interface operations {
     listCapacity: {
         parameters: {
             query?: {
-                /** @description Only the members of this model's pools. */
+                /** @description Only the members of this model's pools, and the circuits that stop its calls. */
                 model?: string;
-                /** @description Only this vendor's members. */
+                /** @description Only this vendor's members, holds and circuits. */
                 vendor?: string;
             };
             header?: never;
@@ -27230,7 +27261,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The members and the holds. */
+            /** @description The members, the holds and the open circuits. */
             200: {
                 headers: {
                     [name: string]: unknown;

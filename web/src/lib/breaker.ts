@@ -1,8 +1,8 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// When bobr stops sending a model's calls to a vendor that keeps failing (internal/gate), as GET /admin/v1/status
-// gives it, in words.
+// When bobr stops sending a model's calls to a vendor that keeps failing (internal/gate), in words: the rules, as
+// GET /admin/v1/status gives them, and the circuits open now, as GET /admin/v1/capacity lists them.
 import type { components } from '../api/schema';
 import { count, duration } from './format';
 import { useSharedGet } from './objects';
@@ -35,4 +35,25 @@ export function breakerWords(b: BreakerRules): string {
     `A billing or key failure stops every model of that vendor for ${wait(b.vendor_cool_down_ms)}. ` +
     `A timeout counts as a failure only once the try has run ${duration(b.slow_timeout_ms)}, or the vendor's own timeout when that is shorter.`
   );
+}
+
+export type OpenCircuit = components['schemas']['OpenCircuit'];
+
+// circuitOf is the circuit a route entry of model at vendor shows: the vendor's own, which stops every model,
+// else the model's; undefined when neither is open.
+export function circuitOf(circuits: OpenCircuit[] | undefined, model: string, vendor: string): OpenCircuit | undefined {
+  const mine = (circuits ?? []).filter((c) => c.vendor === vendor);
+  return mine.find((c) => !c.model) ?? mine.find((c) => c.model === model);
+}
+
+// circuitWords is an open circuit in words: "Stopped, 20 s left", "Stopped for every model, 4 min left", or, once
+// its wait is over, "Trying again with the next call"; '' for none. Time left is rounded up: whole seconds under a
+// minute, whole minutes from there, "ending" under a second.
+export function circuitWords(c?: OpenCircuit, now: number = Date.now()): string {
+  if (!c) return '';
+  if (c.trial) return 'Trying again with the next call';
+  const ms = Date.parse(c.until) - now;
+  const s = Math.ceil(ms / 1000); // 59.5 s rounds up to a minute, never "60 s"
+  const left = !(ms >= 1000) ? 'ending' : s < 60 ? `${count(s)} s left` : `${count(Math.ceil(ms / MINUTE))} min left`;
+  return c.model ? `Stopped, ${left}` : `Stopped for every model, ${left}`;
 }
