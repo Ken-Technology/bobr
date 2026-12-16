@@ -64,6 +64,12 @@ describe('seenWords', () => {
       .toBe('Limit change, Dec 10');
   });
 
+  it('says bobr closed a change it dismissed itself, and a person dismissed one they did', () => {
+    const seen = { vendor: 'fake-a', last_change_at: '2026-12-16T11:22:00Z', last_change_kind: 'new_model' as const, last_change_state: 'dismissed' as const };
+    expect(seenWords(seen, NOW)?.state).toBe('Closed by bobr');
+    expect(seenWords({ ...seen, last_change_resolved_by: 'ana@example.com' }, NOW)?.state).toBe('Dismissed');
+  });
+
   it('is undefined for a vendor bobr saw nothing at', () => {
     expect(seenWords({ vendor: 'fake-c' }, NOW)).toBeUndefined();
     expect(seenWords(undefined, NOW)).toBeUndefined();

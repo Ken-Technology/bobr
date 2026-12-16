@@ -168,22 +168,22 @@ func TestUpstreamNewVersionAddedAutomaticallyStaysBehind(t *testing.T) {
 	}
 }
 
-// Undoing the add that closed an item opens it again at the next catalog run: the id is offered again, and small-1
-// reads behind with the item to open, as before the add.
+// Undoing the add that closed an item (reverting its one change) opens it again at the next catalog run: the id is
+// offered again, and small-1 reads behind with the item to open, as before the add.
 func TestUpstreamNewVersionOpensAgainAfterAnUndo(t *testing.T) {
 	srv, item := newVersionOpen(t)
 	if res := srv.syncCLI(t, "vendors"); len(res.Runs) != 1 || res.Runs[0].Status != "ok" {
 		t.Fatalf("second check %+v", res.Runs)
 	}
-	resp, body := srv.Do(t, "POST", upstreamPath, `{"models":[{"id":"small-1-1214","from":"small-1"},{"id":"small-1-1214","name":"small-1-b"}]}`)
+	resp, body := srv.Do(t, "POST", upstreamPath, `{"models":[{"id":"small-1-1214","from":"small-1"}]}`)
 	var added upstreamAdded
-	if resp.StatusCode != http.StatusOK || json.Unmarshal(body, &added) != nil || added.ChangeSet == nil || added.ChangeSet.ID == 0 {
+	if resp.StatusCode != http.StatusOK || json.Unmarshal(body, &added) != nil || len(added.Changes) != 1 || added.Changes[0].ID == 0 {
 		t.Fatalf("add: %d %s", resp.StatusCode, body)
 	}
 	if it := item(); it.State != core.InboxDismissed || it.ResolvedBy != "" {
 		t.Fatalf("after the add: %+v, want dismissed by bobr", it)
 	}
-	srv.MustCLI(t, "audit", "undo-set", strconv.FormatInt(added.ChangeSet.ID, 10), "--reason", "not yet")
+	srv.MustCLI(t, "audit", "revert", strconv.FormatInt(added.Changes[0].ID, 10))
 	srv.clock.Add(time.Minute)
 	if res := srv.syncCLI(t, "vendors"); len(res.Runs) != 1 || res.Runs[0].Status != "ok" {
 		t.Fatalf("third check %+v", res.Runs)
