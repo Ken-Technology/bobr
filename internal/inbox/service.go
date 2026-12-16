@@ -60,6 +60,7 @@ type derivedSet struct {
 	at          time.Time
 	items       []core.InboxItem
 	unavailable []string
+	unrouted    int // the review queue's unmatched ids no route sends (reviewUnrouted)
 }
 
 // Service lists the inbox and moves its items.
@@ -71,6 +72,9 @@ type Service struct {
 	collectors map[string]Collector
 	cache      map[string]derivedSet // by project; read-only once stored
 	forgets    uint64                // Forget and Register calls: a read that overlapped one keeps nothing
+	// unrouted counts the review queue's unmatched ids no route sends (reviewUnrouted); nil once Register replaced
+	// the catalog_review collector.
+	unrouted func(ctx context.Context, project string) (int, error)
 }
 
 type wallClock struct{}
@@ -85,7 +89,7 @@ func New(d Deps) *Service {
 	if d.Log == nil {
 		d.Log = slog.Default()
 	}
-	s := &Service{d: d, collectors: map[string]Collector{}, cache: map[string]derivedSet{}}
+	s := &Service{d: d, collectors: map[string]Collector{}, cache: map[string]derivedSet{}, unrouted: reviewUnrouted(d)}
 	for kind, build := range collectorBuilders {
 		s.collectors[kind] = build(d)
 	}
@@ -101,11 +105,15 @@ func New(d Deps) *Service {
 }
 
 // Register sets kind's collector in place of the one registered from init, and forgets every project's derived
-// items. Tests use it to plant items.
+// items. Tests use it to plant items. A planted catalog_review collector leaves nothing in the review queue: the
+// count of unrouted ids is 0 from then on.
 func (s *Service) Register(kind string, c Collector) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.collectors[kind] = c
+	if kind == core.InboxCatalogReview {
+		s.unrouted = nil
+	}
 	clear(s.cache)
 	s.forgets++
 }
@@ -118,15 +126,22 @@ func (s *Service) Forget(project string) {
 	s.forgets++
 }
 
-// derived answers the project's derived items and the kinds whose collector failed, from the cache when it is
-// younger than cacheTTL. A derived item's UpdatedAt is its CreatedAt. The answer is shared with other readers:
-// change a copy of an item, never the slice.
+// derived answers the project's derived items and the kinds whose collector failed (collect).
 func (s *Service) derived(ctx context.Context, project string) ([]core.InboxItem, []string) {
+	set := s.collect(ctx, project)
+	return set.items, set.unavailable
+}
+
+// collect answers the project's derived items, the kinds whose collector failed and the count of unrouted review
+// ids, from the cache when it is younger than cacheTTL, so the count and the items are read together. A derived
+// item's UpdatedAt is its CreatedAt. The answer is shared with other readers: change a copy of an item, never the
+// slice. A count that cannot be read is 0 (its reads are the catalog_review collector's, which then fails too).
+func (s *Service) collect(ctx context.Context, project string) derivedSet {
 	now := s.d.Clock.Now()
 	s.mu.Lock()
 	if c, ok := s.cache[project]; ok && now.Sub(c.at) < cacheTTL {
 		s.mu.Unlock()
-		return c.items, c.unavailable
+		return c
 	}
 	kinds := make([]string, 0, len(s.collectors))
 	for kind := range s.collectors {
@@ -137,6 +152,7 @@ func (s *Service) derived(ctx context.Context, project string) ([]core.InboxItem
 	for i, kind := range kinds {
 		run[i] = s.collectors[kind]
 	}
+	count := s.unrouted
 	forgets := s.forgets
 	s.mu.Unlock()
 
@@ -156,6 +172,14 @@ func (s *Service) derived(ctx context.Context, project string) ([]core.InboxItem
 			items = append(items, it)
 		}
 	}
+	set := derivedSet{at: now, items: items, unavailable: unavailable}
+	if count != nil {
+		n, err := count(ctx, project)
+		if err != nil {
+			s.d.Log.Warn("inbox: the unrouted ids of the review queue could not be counted", "project", project, "err", err)
+		}
+		set.unrouted = n
+	}
 	// A cancelled read keeps nothing: its collectors may have stopped part way. Nor does a read that a Forget or a
 	// Register overlapped: it may hold what an action just changed, and Forget promises the next read runs again.
 	s.mu.Lock()
@@ -165,10 +189,10 @@ func (s *Service) derived(ctx context.Context, project string) ([]core.InboxItem
 				delete(s.cache, p)
 			}
 		}
-		s.cache[project] = derivedSet{at: now, items: items, unavailable: unavailable}
+		s.cache[project] = set
 	}
 	s.mu.Unlock()
-	return items, unavailable
+	return set
 }
 
 // present fills what every answered item carries: its group, open for an empty state, empty lists for nil ones,

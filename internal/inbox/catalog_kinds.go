@@ -122,17 +122,7 @@ func goneCollector(d Deps) Collector {
 		if err != nil {
 			return nil, err
 		}
-		routed := map[[2]string][]string{} // vendor and vendor model to the models whose route sends to it
-		for name, m := range snap.Models {
-			for _, tier := range m.Route {
-				for _, rv := range tier.Vendors {
-					k := [2]string{rv.Vendor, rv.VendorModel}
-					if !slices.Contains(routed[k], name) {
-						routed[k] = append(routed[k], name)
-					}
-				}
-			}
-		}
+		routed := routedModels(snap)
 		if len(routed) == 0 {
 			return nil, nil
 		}
@@ -158,6 +148,23 @@ func goneCollector(d Deps) Collector {
 		}
 		return out, nil
 	}
+}
+
+// routedModels maps each vendor and vendor model id a route entry of snap sends to (core.RouteVendor.SentID, as a
+// call sends it) to the models whose route sends it, in no order.
+func routedModels(snap *core.Snapshot) map[[2]string][]string {
+	routed := map[[2]string][]string{}
+	for name, m := range snap.Models {
+		for _, tier := range m.Route {
+			for _, rv := range tier.Vendors {
+				k := [2]string{rv.Vendor, rv.SentID(name)}
+				if !slices.Contains(routed[k], name) {
+					routed[k] = append(routed[k], name)
+				}
+			}
+		}
+	}
+	return routed
 }
 
 // catGoneTitle: "fake-a no longer lists small-1-v, which the model small-1 routes to." A ledger mark says the vendor
