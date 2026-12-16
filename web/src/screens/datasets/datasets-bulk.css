@@ -1,7 +1,13 @@
 /* Copyright 2026 The bobr Authors */
 /* SPDX-License-Identifier: Apache-2.0 */
 
-/* The datasets list's delete drawer (DatasetsBulk.tsx): what it deletes, then the suites that still name the
-   dataset, in an amber note. The dsb- prefix is this drawer's alone. */
+/* The datasets list's drawers (DatasetsBulk.tsx): what a delete deletes (one dataset in a sentence, many in a list
+   with their cases), then the suites that still name one of them, in an amber note; and Edit description's Now block,
+   each ticked dataset with its description. The dsb- prefix is these drawers' alone. */
 .dsb-p{margin:0;font-size:13.5px;overflow-wrap:anywhere}
 .dsb-warn{margin:0;padding:10px 12px;border-radius:8px;background:var(--amber-bg);color:var(--text);font-size:13px;line-height:1.45;overflow-wrap:anywhere}
+.dsb-list{display:flex;flex-direction:column;gap:4px}
+.dsb-list p{margin:0}
+.dsb-list ul{display:flex;flex-direction:column;gap:2px;margin:0;padding:0;list-style:none;font-size:13px;overflow-wrap:anywhere}
+.dsb-list .mono{font-weight:500}
+.dsb-lbl{font-size:12px;color:var(--muted)}
