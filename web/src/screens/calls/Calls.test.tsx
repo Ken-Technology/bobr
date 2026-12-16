@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { renderWithApp } from '../../test/render';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
@@ -599,6 +599,55 @@ describe('call panel', () => {
     const { calls } = renderWithApp({ routes, hash: `#/calls/${C}` });
     expect(await screen.findByText('Not stored')).toBeTruthy();
     expect(calls.some((c) => c.path.endsWith('/capture'))).toBe(false);
+  });
+
+  it('shows the thinking level each attempt asked and what its vendor was sent', async () => {
+    const T = '0193a1b2-0000-7000-8000-0000000000d1';
+    const T1 = row({ id: T, call_id: T, operation: 'agents.plan', thinking_asked: 'max', thinking_sent: 'high', started_at: '2026-11-23T11:20:00Z' });
+    const levels = { models: [{ name: 'large-1', model: 'large-1', levels: ['low', 'medium', 'high'], vendors: [
+      { vendor: 'fake-a', vendor_model: 'a-large', tier: 1, lane: 'sync', sends: [{ level: 'max', sent: 'high', word: 'High', wire: 'reasoning_effort: high' }] },
+    ] }] };
+    renderWithApp({
+      routes: [
+        { method: 'GET', path: `/admin/v1/calls/${T}`, reply: () => ({ body: { call_id: T, attempts: [T1] } }) },
+        { method: 'GET', path: '/admin/v1/thinking/levels', reply: () => ({ body: levels }) },
+        ...routes,
+      ],
+      hash: `#/calls/${T}`,
+    });
+    // The wire comes with the levels, which can answer after the call: wait for it, then read the line.
+    expect(await screen.findByText('reasoning_effort: high')).toBeTruthy();
+    expect(screen.getByText('Thinking: asked Max, sent High')).toBeTruthy();
+  });
+
+  it("words the thinking level in bobr's words when the levels cannot be read", async () => {
+    const T = '0193a1b2-0000-7000-8000-0000000000d2';
+    const T1 = row({ id: T, call_id: T, operation: 'agents.plan', thinking_asked: 'max', thinking_sent: 'high', started_at: '2026-11-23T11:20:00Z' });
+    // The levels answer only when the test says, so the line is read after the failed read, not before it.
+    let answer!: () => void;
+    const held = new Promise<void>((resolve) => { answer = resolve; });
+    renderWithApp({
+      routes: [
+        { method: 'GET', path: `/admin/v1/calls/${T}`, reply: () => ({ body: { call_id: T, attempts: [T1] } }) },
+        {
+          method: 'GET', path: '/admin/v1/thinking/levels',
+          reply: async () => {
+            await held;
+            return { status: 500, body: { error: { code: 'internal', message: 'The store is not reachable.' } } };
+          },
+        },
+        ...routes,
+      ],
+      hash: `#/calls/${T}`,
+    });
+    expect(await screen.findByText('Thinking: asked Max, sent High')).toBeTruthy();
+    await act(async () => {
+      answer();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    const line = screen.getByText('Thinking: asked Max, sent High');
+    expect(line.querySelector('.mono')).toBeNull();                 // no request fields without the levels
+    expect(screen.queryByText('The store is not reachable.')).toBeNull(); // the failed read is not shown
   });
 });
 
