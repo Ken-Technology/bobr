@@ -157,3 +157,50 @@ func readGoTest(t *testing.T) string {
 	}
 	return string(b)
 }
+
+// Docker Hub at times refuses every hosted runner, so each step of ci.yml that pulls from it (the test
+// database, the compose stack) comes right after the step that points a hosted runner's daemon at a
+// mirror. A self-hosted runner keeps its own daemon settings.
+func TestCIWorkflowHubMirror(t *testing.T) {
+	b, err := os.ReadFile("../.github/workflows/ci.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wf struct {
+		Jobs map[string]struct {
+			Steps []struct {
+				Name string `yaml:"name"`
+				If   string `yaml:"if"`
+				Run  string `yaml:"run"`
+			} `yaml:"steps"`
+		} `yaml:"jobs"`
+	}
+	if err := yaml.Unmarshal(b, &wf); err != nil {
+		t.Fatal(err)
+	}
+	var pulls []string
+	for name, job := range wf.Jobs {
+		for i, step := range job.Steps {
+			if !strings.Contains(step.Run, "make test-db") && !strings.Contains(step.Run, "COMPOSE=1") {
+				continue
+			}
+			pulls = append(pulls, name)
+			if i == 0 {
+				t.Errorf("job %s: step %q pulls from Docker Hub with no mirror step before it", name, step.Name)
+				continue
+			}
+			prev := job.Steps[i-1]
+			if prev.Run != "scripts/ci-hub-mirror.sh" {
+				t.Errorf("job %s: the step before %q runs %q, want scripts/ci-hub-mirror.sh", name, step.Name, prev.Run)
+			}
+			if prev.If != "runner.environment == 'github-hosted'" {
+				t.Errorf("job %s: the mirror step runs if %q, want only on a hosted runner", name, prev.If)
+			}
+		}
+	}
+	slices.Sort(pulls)
+	want := []string{"docs", "docs-compose", "go-test", "python", "sdk-csharp", "sdk-typescript"}
+	if !slices.Equal(pulls, want) {
+		t.Errorf("jobs that pull from Docker Hub: %v, want %v", pulls, want)
+	}
+}
