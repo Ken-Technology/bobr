@@ -3726,9 +3726,9 @@ export interface paths {
          *     onto its model's capabilities in one write; another field, or a value that does not parse, answers `invalid`
          *     and writes nothing. `undo` reverts what an `applied` or `auto_applied` item changed, newest change first, and
          *     every other item that holds a change it reverts reads `undone` too; an undone item never opens again. A
-         *     `family_move` item undoes through the family's revert. An action the item does not offer, an item in a state the action does not take, a
-         *     change already reverted, or a listing or model to copy that is gone answers `conflict`. `X-Bobr-Reason` is
-         *     optional: with none, the change says what the action did, like
+         *     `family_move` item undoes through the family's revert. An action the item does not offer, an item in a state
+         *     the action does not take, a change already reverted, or a listing or model to copy that is gone answers
+         *     `conflict`. `X-Bobr-Reason` is optional: with none, the change says what the action did, like
          *     `apply the new fake-a price to small-1 (from the inbox)`. A dry run writes nothing and moves no item.
          */
         post: operations["actInbox"];
