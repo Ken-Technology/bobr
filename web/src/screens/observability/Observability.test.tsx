@@ -131,6 +131,7 @@ describe('observability', () => {
     renderWithApp({ routes: routes(server()), hash: '#/observability/channels' });
     await waitFor(() => expect(window.location.hash).toBe('#/channels'));
     expect((await row('ops-hook')).textContent).toContain('https://hooks.example.com/bobr');
+    expect(screen.getByText('Alerts and health notifications go to these. An alert rule picks its channels in its Notify field, a budget in its Send alerts to field.')).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Settings' })).toBeTruthy();
     expect(within(screen.getByRole('navigation', { name: 'Settings' })).getByRole('link', { name: 'Notifications' }).getAttribute('aria-current')).toBe('page');
     const parts = screen.getByRole('navigation', { name: 'Notifications' });

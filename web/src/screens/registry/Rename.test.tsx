@@ -116,7 +116,7 @@ describe('Rename from an object page', () => {
     await waitFor(() => expect(location.hash).toBe('#/operations/lead.score/changes'));
     const newest = (await screen.findAllByText((_, el) => el?.className === 'what' && el.textContent === 'Renamed from lead.fit.'));
     expect(newest).toHaveLength(1);
-    expect(screen.queryByText('No change to the spec.')).toBeNull();
+    expect(screen.queryByText('Saved again with no change to its settings.')).toBeNull();
     await act(async () => {
       location.hash = '#/history';
     });

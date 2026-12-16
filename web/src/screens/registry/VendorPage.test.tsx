@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { beforeEach, describe, expect, it } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { ApiObject } from '../../api/types';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { renderSettled } from '../../test/render';
@@ -272,9 +272,21 @@ describe('vendor page', () => {
   it('says why bobr does not list a vendor on an adapter no lister serves', async () => {
     await renderSettled({ routes: all, hash: '#/vendors/fake-j' });
     expect(within(card('Models fake-j lists')).getByText(
-      "bobr does not list this vendor's models: this vendor's adapter cannot list models; set catalog.list to a lister it serves, such as openai, to list it.",
+      "This vendor's adapter cannot list its models. To list them, set Lister under Catalog in its settings to an adapter it serves, such as openai.",
     )).toBeTruthy();
+    expect(card('Models fake-j lists').textContent).not.toContain('catalog.list');
     expect(screen.queryByRole('table', { name: 'Models fake-j lists' })).toBeNull();
+  });
+
+  it('names the Lister field for a vendor whose list is off, and says any other reason as the server does', async () => {
+    const said = (why: string): FixtureRoute => ({
+      method: 'GET', path: '/admin/v1/upstream/vendors/fake-a/models', reply: () => ({ body: { vendor: 'fake-a', listed_at: null, models: [], not_listed: why } }),
+    });
+    await renderSettled({ routes: [said('its catalog.list is off'), ...all], hash: '#/vendors/fake-a' });
+    expect(within(card('Models fake-a lists')).getByText("bobr does not list this vendor's models: Lister under Catalog in its settings is off.")).toBeTruthy();
+    cleanup();
+    await renderSettled({ routes: [said('it has no catalog block; add one to list it'), ...all], hash: '#/vendors/fake-a' });
+    expect(within(card('Models fake-a lists')).getByText("bobr does not list this vendor's models: it has no catalog block; add one to list it.")).toBeTruthy();
   });
 
   it('says how prices are set, and keeps the history', async () => {

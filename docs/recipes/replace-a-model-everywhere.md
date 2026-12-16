@@ -92,7 +92,7 @@ small-1: 1/2 USD per million tokens in/out; context unknown; thinking low, high;
 small-3: 1/2 USD per million tokens in/out; context unknown; thinking low, high; vendors fake-a; added as a copy of small-1
 PLACE                                     FIELD  CHANGE  THINKING
 operation/support.triage#/settings/model  model  swap    low
-warn: fake-a is asked for small-3, the new name, in place of small-1: give its id for small-3 in vendor_models if fake-a calls it something else
+warn: fake-a is asked for small-3, the new name, in place of small-1: give its id for small-3 as the vendor model if fake-a calls it something else
 ```
 
 `bobr model duplicate small-1 --to small-3` makes the same copy on its own. Without `--dry-run`, `bobr model replace` writes the changes all at once: two or more as one change set, which `bobr audit undo-set` undoes, and a single one, as on the demo, as a plain change, which `bobr audit revert` undoes.

@@ -188,6 +188,13 @@ describe('Settings > History: the rest of what it says', () => {
     expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
   });
 
+  it('says a save with no change to its settings in words', async () => {
+    const same = change(160, 'model', 'small-1', { price: { input: 0.25 } }, { price: { input: 0.25 } }, { actor: 'bo@example.com' });
+    await renderSettled({ routes: [pageOf({ changes: [same], next_cursor: '', change_sets: [] })], hash: '#/history' });
+    expect(screen.getByText('Saved again with no change to its settings.')).toBeTruthy();
+    expect(screen.queryByText(/No change to the spec/)).toBeNull();
+  });
+
   it('says when there is nothing to list', async () => {
     await renderSettled({ routes: [pageOf({ changes: [], next_cursor: '', change_sets: [] })], hash: '#/history' });
     expect(screen.getByText('No changes yet.')).toBeTruthy();

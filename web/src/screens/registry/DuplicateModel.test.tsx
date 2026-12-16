@@ -34,8 +34,8 @@ describe('the duplicate route in the demo', () => {
     expect(spec.aliases).toBeUndefined();
     expect(spec.route.map((t) => t.vendors.map((v) => `${v.vendor} ${v.vendor_model}`))).toEqual([['fake-b small-1-b'], ['fake-a fake-a/small-1']]);
     expect(out.warnings?.map((w) => w.message)).toEqual([
-      'fake-b keeps vendor model small-1-b from small-1: give its id for small-9 in vendor_models',
-      'fake-a keeps vendor model fake-a/small-1 from small-1: give its id for small-9 in vendor_models',
+      'fake-b keeps vendor model small-1-b from small-1: give its id for small-9 as the vendor model',
+      'fake-a keeps vendor model fake-a/small-1 from small-1: give its id for small-9 as the vendor model',
     ]);
     expect((await api.get<{ name: string }>('/admin/v1/objects/model/small-9')).name).toBe('small-9');
   });

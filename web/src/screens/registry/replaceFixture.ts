@@ -90,12 +90,12 @@ function facts(name: string, spec: unknown, exists: boolean): S['ModelFacts'] {
 }
 
 // renamedNote is the server's warning for a copy that asks vendors for its own name: "fake-a and fake-b are asked
-// for large-2, the new name, in place of small-1: give their ids for large-2 in vendor_models if they call it
+// for large-2, the new name, in place of small-1: give their ids for large-2 as the vendor model if they call it
 // something else".
 export function renamedNote(renamed: string[], from: string, to: string): string {
   const one = renamed.length === 1;
   return `${andList(renamed)} ${one ? 'is' : 'are'} asked for ${to}, the new name, in place of ${from}: give ${one ? 'its id' : 'their ids'} for ${to} ` +
-    `in vendor_models if ${one ? `${renamed[0]} calls` : 'they call'} it something else`;
+    `as the vendor model if ${one ? `${renamed[0]} calls` : 'they call'} it something else`;
 }
 
 // digestOf is a short hash of the writes, as the server's digest names its puts: the same plan, the same digest.
@@ -170,7 +170,7 @@ export async function replaceReply(req: ApiRequest, objects: () => FixtureObject
         if (!renamed.includes(v.vendor)) renamed.push(v.vendor);
       } else if (!warned.has(`${v.vendor} ${v.vendor_model}`)) {
         warned.add(`${v.vendor} ${v.vendor_model}`);
-        notes.push(`${v.vendor} keeps vendor model ${v.vendor_model} from ${from[0]}: give its id for ${to} in vendor_models`);
+        notes.push(`${v.vendor} keeps vendor model ${v.vendor_model} from ${from[0]}: give its id for ${to} as the vendor model`);
       }
     }
     if (renamed.length) notes.push(renamedNote(renamed, from[0], to));

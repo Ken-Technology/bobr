@@ -79,7 +79,7 @@ const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 
 function explainOf(status: BudgetStatus, counter: number, ledger: number): BudgetExplain {
   const s = status.spec;
   const start = new Date(status.window_start);
-  const words = [s.metric === 'tokens' ? 'tokens' : s.metric === 'calls' ? 'calls sent to a vendor' : 'dollars', 'of trusted attempts'];
+  const words = [s.metric === 'tokens' ? 'tokens of calls through bobr' : s.metric === 'calls' ? 'calls through bobr to a vendor' : 'dollars of calls through bobr'];
   const where = ["project = 'demo'", 'trusted'];
   for (const f of FIELDS) {
     const v = s.match?.[f];
