@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 
 	"github.com/jackc/pgx/v5"
 
@@ -15,8 +16,8 @@ import (
 
 // SetOfferPrice writes price to one offer, an accepted held price, and answers the changes it made, recorded under
 // run runID (the run that held it; the caller stores them with AddHistory). It holds the catalog's write lock, as a
-// run's write does. When the offer's price is no longer stored, field for field, it writes nothing: ErrConflict. A
-// missing offer is ErrNotFound.
+// run's write does. When the offer's price is no longer stored, field for field with the day it was read (as_of)
+// aside, it writes nothing: ErrConflict. A missing offer is ErrNotFound.
 func (s *PG) SetOfferPrice(ctx context.Context, runID int64, provider, providerModel string, stored, price core.Price) ([]core.CatalogChange, error) {
 	key := provider + "/" + providerModel
 	var changes []core.CatalogChange
@@ -45,7 +46,11 @@ func (s *PG) SetOfferPrice(ctx context.Context, runID int64, provider, providerM
 		if err != nil {
 			return err
 		}
-		if len(diffFields(nil, runID, "", "", unionKeys(before, want), before, want)) > 0 {
+		// A source that reads the same price each day moves its as_of alone: that is no change.
+		is, was := maps.Clone(before), maps.Clone(want)
+		delete(is, "as_of")
+		delete(was, "as_of")
+		if len(diffFields(nil, runID, "", "", unionKeys(is, was), is, was)) > 0 {
 			return core.Errorf(core.ErrConflict, "the price of offer %s changed since run %d held it; reject this item", key, runID)
 		}
 		after, err := jsonFields(price)

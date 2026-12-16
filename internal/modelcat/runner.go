@@ -306,7 +306,11 @@ func (s *Service) applyCatalog(ctx context.Context, rr *RunResult, st *core.Sour
 			write = keepHeld(batch, held)
 		}
 	}
+	var moved string
 	diff, err := s.store.ApplyBatch(ctx, rr.Run, write, func(d core.CatalogDiff) error {
+		if moved = heldMoved(d, held); moved != "" {
+			return errHeldMoved
+		}
 		if !opts.SkipGuards {
 			in := guardInput{Source: name, Kind: kind, Public: isPublic(kind), Batch: write, Diff: d, LastOK: lastOK, Stored: stored}
 			for _, g := range guards {
@@ -331,6 +335,11 @@ func (s *Service) applyCatalog(ctx context.Context, rr *RunResult, st *core.Sour
 		}
 		return nil
 	})
+	if errors.Is(err, errHeldMoved) {
+		// Rare: another source or a person wrote the offer's price meanwhile. The next run reads it again.
+		s.fail(rr, st, fmt.Errorf("the stored price of offer %s changed while the run read it; the next run reads it again", moved))
+		return nil
+	}
 	if err != nil && !errors.Is(err, errGuarded) && !errors.Is(err, errDryRun) {
 		return err
 	}

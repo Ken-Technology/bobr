@@ -40,8 +40,17 @@ type heldPrice struct {
 // holdPrices runs the price guards on the batch as read and answers the offers whose price they refuse, by key, and
 // how many offers' prices the run writes: offers with a token price whose write does not keep the stored price
 // (store.KeepsPrice) and, in an attach-only batch, that exist. A Warn problem (a disagreement on a price the run keeps)
-// holds nothing. These guards read the batch and the stored offers, never the diff, so in.Diff is empty here.
+// holds nothing. These guards read the batch and the stored offers, never the diff, so in.Diff is empty here. They
+// read the first offer of each key, the one the write keeps (store.ApplyBatch): a later offer of a key they refuse is
+// found again when the run's guards read the whole batch, and holds the whole run.
 func holdPrices(in guardInput) (map[string]*heldPrice, int) {
+	seen := map[string]bool{}
+	in.Batch.Offers = slices.DeleteFunc(slices.Clone(in.Batch.Offers), func(o core.Offer) bool {
+		key := o.Provider + "/" + o.ProviderModel
+		dup := seen[key]
+		seen[key] = true
+		return dup
+	})
 	held := map[string]*heldPrice{}
 	for _, g := range guards {
 		if !slices.Contains(heldGuards, g.name) {
@@ -53,25 +62,21 @@ func holdPrices(in guardInput) (map[string]*heldPrice, int) {
 				continue
 			}
 			if held[key] == nil {
-				held[key] = &heldPrice{Offer: key}
+				held[key] = &heldPrice{Offer: key, Stored: in.Stored[key].Price}
 			}
 			held[key].Problems = append(held[key].Problems, foundProblem{guard: g.name, guardProblem: p})
 		}
 	}
-	written, seen := 0, map[string]bool{}
+	written := 0
 	for _, o := range in.Batch.Offers {
 		key := o.Provider + "/" + o.ProviderModel
-		if seen[key] {
-			continue // the write keeps the first offer of a key
-		}
-		seen[key] = true
 		stored, has := in.Stored[key]
 		if has && store.KeepsPrice(in.Batch, stored, o) || !has && in.Batch.AttachOnly || !tokenPriced(o.Price) {
 			continue
 		}
 		written++
 		if h := held[key]; h != nil {
-			h.Stored, h.Price = stored.Price, o.Price
+			h.Price = o.Price
 			if in.Batch.AttachOnly {
 				h.Price.Source = "listing" // as the write marks it (store.ApplyBatch)
 			}
@@ -121,6 +126,22 @@ func keepHeld(b core.SourceBatch, held map[string]*heldPrice) core.SourceBatch {
 	return b
 }
 
+// errHeldMoved stops ApplyBatch when a held offer's stored price moved after the run read the stored offers.
+var errHeldMoved = errors.New("a held offer's stored price moved")
+
+// heldMoved is a held offer whose price the write would change, else "": another writer moved its stored price after
+// the run read it, and keeping the price the run read would write that one back. The day a price was read (as_of)
+// alone is no move.
+func heldMoved(d core.CatalogDiff, held map[string]*heldPrice) string {
+	for _, c := range d.Changes {
+		key, ok := strings.CutPrefix(c.Subject, "offer:")
+		if ok && held[key] != nil && strings.HasPrefix(c.Field, "price.") && c.Field != "price.as_of" {
+			return key
+		}
+	}
+	return ""
+}
+
 // heldList is held by offer key.
 func heldList(held map[string]*heldPrice) []*heldPrice {
 	out := make([]*heldPrice, 0, len(held))
@@ -160,7 +181,8 @@ func (s *Service) openHeldItems(ctx context.Context, runID int64, name string, h
 		}
 		if !created && !samePrices(got.Details, h) {
 			reason := fmt.Sprintf("run %d of source %s read another price", runID, name)
-			if _, err := s.store.ResolveReview(ctx, "", got.ID, "closed", "catalog", reason, s.clock.Now()); err != nil {
+			// An item a person resolved meanwhile is no longer open: a new one opens all the same.
+			if _, err := s.store.ResolveReview(ctx, "", got.ID, "closed", "catalog", reason, s.clock.Now()); err != nil && !errors.Is(err, core.ErrConflict) {
 				return false, err
 			}
 			if _, created, err = s.store.AddReview(ctx, item); err != nil {
@@ -173,20 +195,21 @@ func (s *Service) openHeldItems(ctx context.Context, runID int64, name string, h
 }
 
 // samePrices reports whether a held item's details hold h's stored price and the price h read, the day a source
-// stamps on a price (as_of) aside.
+// stamps on a price (as_of) aside: a source that reads the same price each day, such as models.dev, moves it.
 func samePrices(details json.RawMessage, h *heldPrice) bool {
 	var d struct {
 		Stored core.Price `json:"stored"`
 		Price  core.Price `json:"price"`
 	}
-	if json.Unmarshal(details, &d) != nil {
-		return false
-	}
-	read := h.Price
-	d.Price.AsOf, read.AsOf = "", ""
-	a, errA := json.Marshal([]core.Price{d.Stored, d.Price})
-	b, errB := json.Marshal([]core.Price{h.Stored, read})
-	return errA == nil && errB == nil && bytes.Equal(a, b)
+	return json.Unmarshal(details, &d) == nil && samePrice(d.Stored, h.Stored) && samePrice(d.Price, h.Price)
+}
+
+// samePrice reports whether two prices are the same, as_of aside.
+func samePrice(a, b core.Price) bool {
+	a.AsOf, b.AsOf = "", ""
+	x, errX := json.Marshal(a)
+	y, errY := json.Marshal(b)
+	return errX == nil && errY == nil && bytes.Equal(x, y)
 }
 
 // closeGuardItems closes, as bobr's, every open guard item of source name that run runID did not find: a problem of
@@ -247,9 +270,33 @@ func heldScope(item core.ReviewItem) bool {
 
 // acceptHeldPrice writes the price a run held to its offer, as one catalog change recorded under that run, then
 // accepts the item; a dry run writes nothing. It takes the source's run lock, so no run of the source reads the
-// stored prices while it writes; a stored price that moved since the run held it is ErrConflict, and the item stays
-// open. Models that follow the catalog's price take it after the next good catalog run.
+// stored prices or changes the item while it writes, and reads the item again under it; a stored price that moved
+// since the run held it (as_of aside) is ErrConflict, and the item stays open. Models that follow the catalog's price
+// take it after the next good catalog run.
 func (s *Service) acceptHeldPrice(ctx context.Context, act ReviewAction, item core.ReviewItem) (core.ReviewItem, error) {
+	source := guardSource(item)
+	if source == "" {
+		return core.ReviewItem{}, core.Errorf(core.ErrConflict, "review item %d names no held price; reject it instead", item.ID)
+	}
+	spec, _, err := s.sourceSpec(ctx, source)
+	if err != nil {
+		return core.ReviewItem{}, err
+	}
+	unlock, free, err := s.store.TryLock(ctx, "catalog.source:"+cmp.Or(sourceKinds[spec.Kind].Lock, stateName(source, spec, "")))
+	if err != nil {
+		return core.ReviewItem{}, err
+	}
+	if !free {
+		return core.ReviewItem{}, core.Errorf(core.ErrConflict, "source %s is running; try again when its run ends", source)
+	}
+	defer unlock()
+	// A run of the source may have closed or replaced the item since the caller read it.
+	if item, err = s.Item(ctx, item.Project, item.ID); err != nil {
+		return core.ReviewItem{}, err
+	}
+	if item.Status != "open" {
+		return core.ReviewItem{}, core.Errorf(core.ErrConflict, "review item %d is already %s", item.ID, item.Status)
+	}
 	var d struct {
 		RunID  int64      `json:"run_id"`
 		Source string     `json:"source"`
@@ -261,21 +308,9 @@ func (s *Service) acceptHeldPrice(ctx context.Context, act ReviewAction, item co
 	if json.Unmarshal(item.Details, &d) == nil {
 		provider, model, ok = strings.Cut(d.Offer, "/")
 	}
-	if !ok || d.Source == "" || d.RunID == 0 {
+	if !ok || d.RunID == 0 {
 		return core.ReviewItem{}, core.Errorf(core.ErrConflict, "review item %d names no held price; reject it instead", item.ID)
 	}
-	spec, _, err := s.sourceSpec(ctx, d.Source)
-	if err != nil {
-		return core.ReviewItem{}, err
-	}
-	unlock, free, err := s.store.TryLock(ctx, "catalog.source:"+cmp.Or(sourceKinds[spec.Kind].Lock, stateName(d.Source, spec, "")))
-	if err != nil {
-		return core.ReviewItem{}, err
-	}
-	if !free {
-		return core.ReviewItem{}, core.Errorf(core.ErrConflict, "source %s is running; try again when its run ends", d.Source)
-	}
-	defer unlock()
 	if act.DryRun {
 		// A dry run says what the accept would answer: a stored price that moved refuses it here too.
 		if err := s.heldStillStored(ctx, d.RunID, provider, model, d.Stored); err != nil {
@@ -296,7 +331,7 @@ func (s *Service) acceptHeldPrice(ctx context.Context, act ReviewAction, item co
 }
 
 // heldStillStored answers what SetOfferPrice would of an offer whose stored price is no longer stored, without
-// writing: ErrNotFound for a missing offer, ErrConflict for a price that moved.
+// writing: ErrNotFound for a missing offer, ErrConflict for a price that moved (as_of aside).
 func (s *Service) heldStillStored(ctx context.Context, runID int64, provider, model string, stored core.Price) error {
 	offers, err := s.store.OffersFor(ctx, provider, "")
 	if err != nil {
@@ -306,9 +341,7 @@ func (s *Service) heldStillStored(ctx context.Context, runID int64, provider, mo
 	if i < 0 {
 		return core.Errorf(core.ErrNotFound, "offer %s/%s does not exist", provider, model)
 	}
-	now, errNow := json.Marshal(offers[i].Price)
-	want, errWant := json.Marshal(stored)
-	if errNow != nil || errWant != nil || !bytes.Equal(now, want) {
+	if !samePrice(offers[i].Price, stored) {
 		return core.Errorf(core.ErrConflict, "the price of offer %s/%s changed since run %d held it; reject this item", provider, model, runID)
 	}
 	return nil

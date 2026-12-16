@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -179,6 +180,13 @@ func TestHeldPriceItemFollowsTheValue(t *testing.T) {
 	if err != nil || closed.Status != "closed" || closed.ResolvedBy != "catalog" ||
 		closed.Reason != fmt.Sprintf("run %d of source demo read another price", other.Run.ID) || now.ID == before.ID || len(heldNotices(other)) != 1 {
 		t.Fatalf("another value: closed %+v %v, open %+v, notices %v", closed, err, now, heldNotices(other))
+	}
+
+	// The caller read the item before the run closed it: accepting it now writes nothing.
+	act := ReviewAction{Project: "demo", Role: core.RoleAdmin, ID: before.ID, Actor: "ana@example.com", ActorKind: "user"}
+	if _, _, err := e.s.AcceptGuard(ctx, act, before); !errors.Is(err, core.ErrConflict) ||
+		err.Error() != fmt.Sprintf("review item %d is already closed", before.ID) || heldPriceOf(t, e, "swift-h3").Input != 1 {
+		t.Fatalf("accepting the closed item: %v, swift-h3 %+v", err, heldPriceOf(t, e, "swift-h3"))
 	}
 
 	heldFile(t, e, "", heldURL, 20, map[int][2]float64{5: {2, 4}})
@@ -369,6 +377,14 @@ func TestHoldPrices(t *testing.T) {
 		t.Errorf("keepHeld: %+v (the batch read: %+v)", kept.Offers, in.Batch.Offers)
 	}
 
+	// The write keeps the first offer of a key: a later one the guards refuse is not held, so the run's guards, which
+	// read the whole batch, hold the whole run.
+	dup := in
+	dup.Batch.Offers = append(slices.Clone(in.Batch.Offers), guardOffer("demo-a/swift-1", core.Price{Input: 100, Output: 4, SourceURL: heldURL}))
+	if held, written := holdPrices(dup); written != 5 || len(held) != 3 || held["demo-a/swift-1"] != nil {
+		t.Errorf("a refused later offer of a key: held %v of %d, want swift-1 not held", held, written)
+	}
+
 	// An attach-only batch writes no price of these: nothing is held, and a disagreement only warns.
 	in.Batch.AttachOnly = true
 	if held, written := holdPrices(in); len(held) != 0 || written != 0 {
@@ -384,5 +400,45 @@ func TestHeldShare(t *testing.T) {
 		if got := heldShare(c.held, c.written); got != c.whole {
 			t.Errorf("heldShare(%d, %d) = %v, want %v", c.held, c.written, got, c.whole)
 		}
+	}
+}
+
+// The prices a held item holds are the same when only the day they were read (as_of) differs.
+func TestSamePrices(t *testing.T) {
+	details, _ := json.Marshal(map[string]any{"stored": core.Price{Input: 1, AsOf: "2026-11-01"}, "price": core.Price{Input: 10, AsOf: "2026-11-01"}})
+	if !samePrices(details, &heldPrice{Stored: core.Price{Input: 1, AsOf: "2026-11-02"}, Price: core.Price{Input: 10, AsOf: "2026-11-02"}}) {
+		t.Error("as_of alone: not the same, want the same")
+	}
+	if samePrices(details, &heldPrice{Stored: core.Price{Input: 1}, Price: core.Price{Input: 20}}) ||
+		samePrices(details, &heldPrice{Stored: core.Price{Input: 2}, Price: core.Price{Input: 10}}) {
+		t.Error("another price read or stored: the same, want different")
+	}
+}
+
+// A held offer whose stored price another writer moves while the run reads its batch: the run fails and writes
+// nothing, so it never writes back the price it read before.
+func TestHeldPriceStoredMoved(t *testing.T) {
+	withSteps(t)
+	e := newDBEnv(t, config.Config{})
+	heldFile(t, e, "", heldURL, 20, nil)
+	heldRun(t, e, "demo", RunOptions{})
+	armed := true
+	registerGuard(30, "price", func(in guardInput) []guardProblem {
+		if armed && in.Diff.Changes == nil { // holdPrices' read, before the write
+			armed = false
+			was := in.Stored["demo-a/swift-h3"].Price
+			moved := was
+			moved.Input = 2
+			if _, err := e.st.SetOfferPrice(context.Background(), 1, "demo-a", "swift-h3", was, moved); err != nil {
+				t.Error(err)
+			}
+		}
+		return guardPrice(in)
+	})
+	heldFile(t, e, "", heldURL, 20, map[int][2]float64{3: {10, 4}, 5: {1.5, 4}})
+	rr := heldRun(t, e, "demo", RunOptions{})
+	if rr.Run.Status != "failed" || rr.Run.Error != "the stored price of offer demo-a/swift-h3 changed while the run read it; the next run reads it again" ||
+		heldPriceOf(t, e, "swift-h3").Input != 2 || heldPriceOf(t, e, "swift-h5").Input != 1 || len(heldItems(t, e, "open")) != 0 {
+		t.Fatalf("run %+v; swift-h3 %+v, swift-h5 %+v", rr.Run, heldPriceOf(t, e, "swift-h3"), heldPriceOf(t, e, "swift-h5"))
 	}
 }

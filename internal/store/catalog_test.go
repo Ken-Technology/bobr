@@ -499,6 +499,12 @@ func TestSetOfferPrice(t *testing.T) {
 	if _, err := st.SetOfferPrice(ctx, run.ID, "demo-a", "swift-1", stored, next); !errors.Is(err, core.ErrConflict) {
 		t.Errorf("a stored price that moved: %v, want a conflict", err)
 	}
+	// The day a price was read (as_of) alone is no move: a source that reads the same price each day stamps it.
+	dated := next
+	dated.AsOf = "2026-11-01"
+	if changes, err := st.SetOfferPrice(ctx, run.ID, "demo-a", "swift-1", dated, core.Price{Input: 11, Output: 4}); err != nil || len(changes) != 2 {
+		t.Errorf("a stored price whose as_of alone differs: %+v %v, want input and source_url written", changes, err)
+	}
 	if _, err := st.SetOfferPrice(ctx, run.ID, "demo-a", "swift-9", stored, next); !errors.Is(err, core.ErrNotFound) {
 		t.Errorf("no such offer: %v, want not found", err)
 	}
