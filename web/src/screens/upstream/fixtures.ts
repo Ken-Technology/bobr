@@ -1,9 +1,10 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// The demo's sources, its 30 days of upstream counts and its sync: two vendors that list, one whose key is
-// refused, the public catalogs (one off) and a file source whose last check failed.
+// The demo's sources, its 30 days of upstream counts, each vendor's last change seen and its sync: two vendors that
+// list, one whose key is refused, the public catalogs (one off) and a file source whose last check failed.
 import type { FixtureRoute } from '../../fixtures/transport';
+import type { VendorSeen } from '../registry/vendorSeen';
 import type { Source, Stats, SyncResult } from './sources';
 
 const MIN = 60e3;
@@ -92,4 +93,23 @@ export function sourceRoutes(o: { limited?: boolean; editable?: boolean } = {}):
   ];
 }
 
-export const fixtures: FixtureRoute[] = sourceRoutes();
+// vendorSeenRoutes answers each vendor's last change seen: fake-a's newer version waits in the inbox, fake-b's price
+// change was applied automatically, and bobr saw nothing at fake-c or fake-j.
+export function vendorSeenRoutes(): FixtureRoute[] {
+  return [{
+    method: 'GET', path: '/admin/v1/upstream/vendors',
+    reply: () => {
+      const vendors: VendorSeen[] = [
+        { vendor: 'fake-a', last_change_at: before(38), last_change_kind: 'new_version', last_change_state: 'open',
+          last_change_title: 'fake-a lists small-1-1214, a newer version of small-1.' },
+        { vendor: 'fake-b', last_change_at: before(60 * 5), last_change_kind: 'price_change', last_change_state: 'auto_applied',
+          last_change_title: 'fake-b lowered the price of small-1.' },
+        { vendor: 'fake-c' },
+        { vendor: 'fake-j' },
+      ];
+      return { body: { vendors } };
+    },
+  }];
+}
+
+export const fixtures: FixtureRoute[] = [...sourceRoutes(), ...vendorSeenRoutes()];
