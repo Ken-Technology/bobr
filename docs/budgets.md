@@ -252,7 +252,7 @@ Removing an entry, or clearing the list, recounts as well: the window's rows on 
 
 ## Renames
 
-When an operation, a model, a vendor or a group is renamed, each budget that counts it gets a `former_names` entry, so the calls made before the rename keep counting: `{"match": {"model": ["small-2"]}, "former_names": {"model": {"small-1": "small-2"}}}` counts the calls of `small-1` and `small-2`, and a budget split by model has one bucket, `model=small-2`. Adding the entry recounts the window once. Spend and the calls list follow renames the same way.
+When an operation, a model, a vendor or a group is renamed ([Renames](concepts/renames.md)), each budget that counts it gets a `former_names` entry, so the calls made before the rename keep counting: `{"match": {"model": ["small-2"]}, "former_names": {"model": {"small-1": "small-2"}}}` counts the calls of `small-1` and `small-2`, and a budget split by model has one bucket, `model=small-2`. Adding the entry recounts the window once. Spend and the calls list follow renames the same way.
 
 The ledger keeps the name each call was made with, and bobr never rewrites it: a row's vendor, model, group and operation are read as their current names before `match`, `exclude`, `exempt` and `split_by` see them. `former_names` maps a field (`vendor`, `model`, `group` or `operation`) to former name -> current name, at most 1,000 names in all. A former name need not exist any more. A name is either former or current within a field, never both: a second rename of `small-2` to `small-3` makes both `small-1` and `small-2` lead to `small-3`. A budget with no `former_names` counts as it always did.
 

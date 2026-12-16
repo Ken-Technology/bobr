@@ -26,6 +26,7 @@ pages:
   - {path: concepts/the-ledger.md, section: Concepts, title: The ledger, owner: surfaces 09}
   - {path: concepts/capture-and-sensitive-calls.md, section: Concepts, title: "Capture, sensitive and zero-retention calls", owner: surfaces 09}
   - {path: concepts/roles-and-the-audit-trail.md, section: Concepts, title: Roles and the audit trail, owner: surfaces 09}
+  - {path: concepts/renames.md, section: Concepts, title: Renames, owner: redesign 309}
   - {path: concepts/when-the-gateway-is-down.md, section: Concepts, title: When the gateway is down, owner: surfaces 09}
   - {path: adapters/README.md, section: Concepts, title: Adapters, owner: adapters 31}
   - {path: adapters/mapped.md, section: Concepts, title: mapped vendors, owner: adapters 31}
