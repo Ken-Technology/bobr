@@ -521,3 +521,27 @@ describe('playground', () => {
     expect((await screen.findByRole('alert')).textContent).toBe('column 1 names no operation and no model');
   });
 });
+
+describe("a column's thinking level", () => {
+  // GET /admin/v1/thinking/levels: large-1 takes low, medium and high; small-1 has no thinking control.
+  const levels: FixtureRoute = {
+    method: 'GET', path: '/admin/v1/thinking/levels',
+    reply: (req) => {
+      const name = req.query.get('model');
+      if (name === 'large-1') return { body: { models: [{ name, model: name, levels: ['low', 'medium', 'high'], vendors: [] }] } };
+      if (name === 'small-1') return { body: { models: [{ name, model: name, levels: [], vendors: [] }] } };
+      return { status: 404, body: { error: { code: 'not_found', message: `model ${name} does not exist` } } };
+    },
+  };
+
+  it("offers the column's model's levels in words, and says when the model has none", async () => {
+    const { user } = renderWithApp({ routes: [levels, ...playgroundFixtures()], hash: REPLY });
+    const col = await waitFor(() => column(1));
+    await within(col).findByRole('option', { name: 'large-1' }); // the models are read
+    await user.selectOptions(field<HTMLSelectElement>('Model', col), 'large-1');
+    await waitFor(() => expect([...field<HTMLSelectElement>('Thinking', col).options].map((o) => o.text))
+      .toEqual(["the operation's", 'Low', 'Medium', 'High']));
+    await user.selectOptions(field<HTMLSelectElement>('Model', col), 'small-1');
+    expect(await within(col).findByText(/has no thinking control\./)).toBeTruthy();
+  });
+});
