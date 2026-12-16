@@ -3,8 +3,10 @@
 
 import { describe, expect, it } from 'vitest';
 import {
-  afterLimitText, amount, badge, type BudgetStatus, dateTimeYear, fillTone, scopeWords, sortBudgets, ticks, usedText, windowTitle, windowWords,
+  afterLimitText, amount, badge, budgetProblem, type BudgetSpec, type BudgetStatus, dateTimeYear, dayKeyIn, exemptState, fillTone, inWords, recounts,
+  recountWhy, sameMoment, scopeWords, setWhenSpent, soFar, sortBudgets, switchAllowed, ticks, usedText, windowTitle, windowWords, zoneMidnight,
 } from './budgets';
+import * as days from '../../lib/days';
 import { budgetList } from './fixtures';
 
 // The tests run in Node; the app's types leave Node's out, so name the one global they read.
@@ -104,5 +106,257 @@ describe('budgets: words', () => {
     expect(afterLimitText({ limit: 1, hard: true }, 3)).toBe('3 calls would have been blocked');
     expect(afterLimitText({ limit: 1 }, 1)).toBe('1 call would have moved to another vendor or gone over');
     expect(afterLimitText({ limit: 1, mode: 'observe' }, 1200)).toBe('1,200 calls would have gone over');
+  });
+});
+
+describe('budgets: recounts and checks', () => {
+  it('says what a recount counts again, by window', () => {
+    expect(soFar({ limit: 1, window: 'day' })).toBe('today so far');
+    expect(soFar({ limit: 1, window: 'week' })).toBe('this week so far');
+    expect(soFar({ limit: 1 })).toBe('this month so far');
+    expect(soFar({ limit: 1, window: 'month' })).toBe('this month so far');
+    expect(soFar({ limit: 1, window: 'total', starts_at: '2026-11-01T00:00:00Z' })).toBe('everything since Nov 1');
+  });
+
+  it('names what changed when a change starts a recount', () => {
+    const before: BudgetSpec = { limit: 5, match: { vendor: ['fake-a'] } };
+    expect(recountWhy(before, { ...before, window: 'day' })).toBe('The window changed');
+    expect(recountWhy(before, { ...before, timezone: 'Europe/Berlin' })).toBe('The time zone changed');
+    expect(recountWhy(before, { ...before, metric: 'calls' })).toBe('What it counts in changed');
+    expect(recountWhy(before, { ...before, exclude: { tenant: ['t-1'] }, split_by: ['tenant'], window: 'week' }))
+      .toBe('What it counts and the window changed');
+    expect(recountWhy(before, { ...before, exempt: [{ models: ['promo-1'], until: '2099-01-01T00:00:00Z' }], timezone: 'Asia/Tokyo', window: 'day' }))
+      .toBe('The window, the time zone and the exemptions changed');
+    expect(recountWhy(before, { ...before, limit: 10 })).toBeUndefined();
+    expect(recountWhy(undefined, before)).toBeUndefined();
+    // A rename's former name counts the calls made under it: adding one recounts, as the server does.
+    expect(recountWhy(before, { ...before, former_names: { vendor: { 'fake-old': 'fake-a' } } })).toBe('The former names changed');
+    expect(recountWhy(before, { ...before, match: { vendor: ['fake-a'], caller: ['ci-bot'] } })).toBe('What it counts changed');
+  });
+
+  it('says which changes start a recount', () => {
+    const before: BudgetSpec = { limit: 5, match: { vendor: ['fake-a'] } };
+    expect(recounts(before, { ...before, window: 'day' })).toBe(true);
+    expect(recounts(before, { ...before, match: { vendor: ['fake-b'] } })).toBe(true);
+    expect(recounts(before, { ...before, exempt: [{ models: ['promo-1'], until: '2099-01-01T00:00:00Z' }] })).toBe(true);
+    expect(recounts(before, { ...before, limit: 10 })).toBe(false);
+    expect(recounts(before, { ...before, note: 'Who owns it' })).toBe(false);
+    expect(recounts(undefined, before)).toBe(true);
+  });
+
+  it('checks the form before the dry run, first problem first', () => {
+    const good: BudgetSpec = { limit: 5, match: { operation: ['support.reply'] }, exclude: { tenant: ['qa'] } };
+    const own = 'Own limits need the budget to count separately for exactly one thing.';
+    expect(budgetProblem(good)).toBeUndefined();
+    expect(budgetProblem({ ...good, limit: 0 })).toEqual({ field: 'limit', message: 'Enter a limit above 0.' });
+    expect(budgetProblem({ match: good.match } as BudgetSpec)).toEqual({ field: 'limit', message: 'Enter a limit above 0.' });
+    expect(budgetProblem({ ...good, match: { operation: ['support.reply'], model: [] } }))
+      .toEqual({ field: 'match', message: 'Pick at least one model on each line, or remove the line.' });
+    expect(budgetProblem({ ...good, exclude: { tenant: [] } }))
+      .toEqual({ field: 'exclude', message: 'Pick at least one tenant on each line, or remove the line.' });
+    expect(budgetProblem({ ...good, exclude: { operation: ['support.reply'] } }))
+      .toEqual({ field: 'exclude', message: 'support.reply is both counted and left out. Remove it from one of the two.' });
+    expect(budgetProblem({ ...good, window: 'total' })).toEqual({ field: 'starts_at', message: 'Pick the day it starts counting from.' });
+    expect(budgetProblem({ ...good, window: 'total', starts_at: '2026-11-01T00:00:00Z' })).toBeUndefined();
+    expect(budgetProblem({ ...good, bucket_limits: { 't-big': 2 } })).toEqual({ field: 'bucket_limits', message: own });
+    expect(budgetProblem({ ...good, split_by: ['tenant', 'model'], bucket_limits: { 't-big': 2 } })).toEqual({ field: 'bucket_limits', message: own });
+    expect(budgetProblem({ ...good, split_by: ['tenant'], bucket_limits: { 't-big': 0 } }))
+      .toEqual({ field: 'bucket_limits', message: 'Each own limit needs an amount above 0.' });
+    expect(budgetProblem({ ...good, split_by: ['tenant'], bucket_limits: { 't-big': 2 } })).toBeUndefined();
+    // A caller is a scope field as the others are.
+    expect(budgetProblem({ ...good, match: { operation: ['support.reply'], caller: [] } }))
+      .toEqual({ field: 'match', message: 'Pick at least one caller on each line, or remove the line.' });
+    expect(budgetProblem({ ...good, match: { caller: ['ci-bot'] }, exclude: { caller: ['ci-bot'] } }))
+      .toEqual({ field: 'exclude', message: 'ci-bot is both counted and left out. Remove it from one of the two.' });
+  });
+
+  it('refuses a channel that is not set up, as the alert form does, once the channels are read', () => {
+    const spec: BudgetSpec = { limit: 5, notify: ['ops-hook', 'slak-ops'] };
+    expect(budgetProblem(spec, undefined, undefined, ['ops-hook', 'slack-ops']))
+      .toEqual({ field: 'notify', message: 'No channel named slak-ops. Add it on Observability first.' });
+    expect(budgetProblem({ ...spec, notify: ['ops-hook', 'slack-ops'] }, undefined, undefined, ['ops-hook', 'slack-ops'])).toBeUndefined();
+    // Before the settings are read there is no list to check against: the server takes any name.
+    expect(budgetProblem(spec)).toBeUndefined();
+    // A limit comes first, as the form checks it first.
+    expect(budgetProblem({ ...spec, limit: 0 }, undefined, undefined, [])).toEqual({ field: 'limit', message: 'Enter a limit above 0.' });
+  });
+});
+
+describe('budgets: the day a budget counts from', () => {
+  it('uses the day helpers of lib/days', () => {
+    expect(zoneMidnight).toBe(days.zoneMidnight);
+    expect(dayKeyIn).toBe(days.dayKeyIn);
+    expect(sameMoment).toBe(days.sameMoment);
+  });
+});
+
+describe('budgets: when it is spent', () => {
+  it('changes only what each choice must, from watch only, reroute and block', () => {
+    const watch: BudgetSpec = { limit: 1, mode: 'observe', fail: 'open', note: 'x' };
+    expect(setWhenSpent(watch, 'observe')).toEqual(watch);
+    expect(setWhenSpent(watch, 'soft')).toEqual({ limit: 1, fail: 'open', note: 'x' });
+    expect(setWhenSpent(watch, 'hard')).toEqual({ limit: 1, fail: 'open', note: 'x', hard: true });
+
+    const soft: BudgetSpec = { limit: 1, match: { operation: ['support.reply'] }, switch_to: 'small-1' };
+    expect(setWhenSpent(soft, 'observe')).toEqual({ limit: 1, match: { operation: ['support.reply'] }, mode: 'observe' });
+    expect(setWhenSpent(soft, 'soft')).toEqual(soft);
+    expect(setWhenSpent(soft, 'hard')).toEqual({ ...soft, hard: true });
+
+    const hard: BudgetSpec = { limit: 1, hard: true, switch_to: 'small-1', mode: 'enforce', fail: 'open' };
+    expect(setWhenSpent(hard, 'observe')).toEqual({ limit: 1, mode: 'observe', fail: 'open' });
+    // Reroute keeps a mode the spec names as enforce, and only drops hard.
+    expect(setWhenSpent(hard, 'soft')).toEqual({ limit: 1, switch_to: 'small-1', mode: 'enforce', fail: 'open' });
+    expect(setWhenSpent(hard, 'hard')).toEqual(hard);
+    // A hard: false the spec holds stays for Reroute: it is no change.
+    expect(setWhenSpent({ limit: 1, hard: false }, 'soft')).toEqual({ limit: 1, hard: false });
+
+    for (const from of [watch, soft, hard]) {
+      for (const to of ['observe', 'soft', 'hard'] as const) expect(badge(setWhenSpent(from, to))).toBe(to);
+    }
+  });
+
+  it('puts mode and hard back as stored when the choice comes back to the stored one', () => {
+    const enforce: BudgetSpec = { limit: 1, mode: 'enforce', note: 'x' };
+    expect(setWhenSpent(setWhenSpent(enforce, 'observe', enforce), 'soft', enforce)).toEqual(enforce);
+    const notHard: BudgetSpec = { limit: 1, hard: false };
+    expect(setWhenSpent(setWhenSpent(notHard, 'hard', notHard), 'soft', notHard)).toEqual(notHard);
+    const block: BudgetSpec = { limit: 1, mode: 'enforce', hard: true, switch_to: 'small-1' };
+    // Through Watch only, the cheaper model stays off: only mode and hard come back.
+    expect(setWhenSpent(setWhenSpent(block, 'observe', block), 'hard', block)).toEqual({ limit: 1, mode: 'enforce', hard: true });
+    const watch: BudgetSpec = { limit: 1, mode: 'observe' };
+    expect(setWhenSpent({ limit: 1, switch_to: 'small-1' }, 'observe', watch)).toEqual(watch);
+  });
+
+  it('allows the cheaper model only where the server does, and says why not', () => {
+    const watch = 'Not with Watch only: it never changes a call.';
+    const vendor = 'Not when the budget counts by vendor or payer: the cheaper model could run on any vendor.';
+    expect(switchAllowed({ limit: 1 })).toEqual({ ok: true });
+    expect(switchAllowed({ limit: 1, match: { operation: ['support.reply'] }, split_by: ['tenant'] })).toEqual({ ok: true });
+    expect(switchAllowed({ limit: 1, mode: 'observe' })).toEqual({ ok: false, why: watch });
+    expect(switchAllowed({ limit: 1, match: { vendor: ['fake-a'] } })).toEqual({ ok: false, why: vendor });
+    expect(switchAllowed({ limit: 1, exclude: { payer: ['tenant'] } })).toEqual({ ok: false, why: vendor });
+    expect(switchAllowed({ limit: 1, split_by: ['tenant', 'vendor'] })).toEqual({ ok: false, why: vendor });
+    // A line still being filled in names no vendor yet.
+    expect(switchAllowed({ limit: 1, match: { vendor: [] } })).toEqual({ ok: true });
+  });
+
+  it('says whether an exemption is still active', () => {
+    const now = new Date('2026-12-11T12:00:00Z');
+    expect(exemptState({ models: ['promo-1'], until: '2020-01-01T00:00:00Z' }, now)).toBe('Ended');
+    expect(exemptState({ models: ['promo-1'], until: '2026-12-11T12:00:00Z' }, now)).toBe('Ended');
+    expect(exemptState({ models: ['promo-1'], until: '2026-12-12T00:00:00Z' }, now)).toBe('Active');
+  });
+});
+
+describe('budgets: the budget in words', () => {
+  const now = new Date('2026-12-11T12:00:00Z');
+
+  it('says a hard budget with a cheaper model', () => {
+    expect(inWords({
+      match: { operation: ['support.reply'] }, split_by: ['tenant'], limit: 3, hard: true, switch_to: 'small-1', notify: ['ops-hook'],
+    }, now)).toBe('Caps spend on operation support.reply at $3.00 a month, for each tenant on its own. Alerts at 80%, on ops-hook. '
+      + 'When spent, runs calls on small-1 instead of blocking them.');
+    expect(inWords({ limit: 3, hard: true, fail: 'open' }, now)).toBe('Caps spend on every call in the project at $3.00 a month. '
+      + "Alerts at 80%, in bobr only. Blocks calls when spent. If bobr can't read it, calls go through.");
+  });
+
+  it('says a watch only budget, and leaves its fail out', () => {
+    expect(inWords({ match: { group: ['search'] }, metric: 'tokens', limit: 2_000_000, window: 'week', mode: 'observe', fail: 'closed' }, now))
+      .toBe('Caps tokens on group search at 2M tokens a week. Alerts at 80%, in bobr only. Only watches: it never changes a call.');
+  });
+
+  it('says own limits, and reroute with and without a cheaper model', () => {
+    expect(inWords({ limit: 3, metric: 'calls', split_by: ['tenant'], bucket_limits: { 't-big': 2000, 't-small': 5 } }, now))
+      .toBe('Caps calls on every call in the project at 3 calls a month, for each tenant on its own. t-big gets 2,000 calls, t-small gets 5 calls. '
+        + 'Alerts at 80%, in bobr only. When spent, moves calls to another vendor, or lets them through with an alert.');
+    expect(inWords({ limit: 2, switch_to: 'small-1', alert_at: [0.5, 0.7, 0.9] }, now)).toBe('Caps spend on every call in the project at $2.00 a month. '
+      + 'Alerts at 50%, 70% and 90%, in bobr only. When spent, moves calls to another vendor, then runs them on small-1.');
+  });
+
+  it('says the time zone a window starts in, what it leaves out and who paid', () => {
+    expect(inWords({
+      match: { vendor: ['fake-a'], tenant: ['t-1', 't-2'] }, exclude: { model: ['large-1'], payer: ['tenant'] }, limit: 5, window: 'day',
+      timezone: 'Europe/Berlin', alert_at: [0.5, 0.8], notify: ['ops-hook', 'pager'], fail: 'closed',
+    }, now)).toBe("Caps spend on vendor fake-a and tenant t-1 or t-2, leaving out model large-1 and calls paid with a tenant's own key at $5.00 a day. "
+      + 'Each day starts at 00:00 Europe/Berlin time. Alerts at 50% and 80%, on ops-hook and pager. '
+      + "When spent, moves calls to another vendor, or lets them through with an alert. If bobr can't read it, calls are refused.");
+    // A window that never starts over has no time zone line, and counts from a day read in its zone.
+    expect(inWords({ limit: 500, window: 'total', timezone: 'Europe/Berlin', starts_at: '2026-10-31T23:00:00Z' }, now))
+      .toBe('Caps spend on every call in the project at $500.00 in total from Nov 1. Alerts at 80%, in bobr only. '
+        + 'When spent, moves calls to another vendor, or lets them through with an alert.');
+  });
+
+  it('names each exemption still active, and none that ended', () => {
+    const exempt = [
+      { models: ['promo-1'], until: '2020-01-01T00:00:00Z' },
+      { models: ['promo-2', 'promo-3'], until: '2099-01-01T00:00:00Z' },
+      { models: ['large-1'], until: '2027-01-15T00:00:00Z' },
+      { models: [], until: '' },
+    ];
+    expect(inWords({ limit: 5, mode: 'observe', exempt }, now)).toBe('Caps spend on every call in the project at $5.00 a month. '
+      + "Alerts at 80%, in bobr only. Only watches: it never changes a call. promo-2 and promo-3 don't count until Jan 1, 2099. "
+      + "large-1 doesn't count until Jan 15, 2027.");
+  });
+
+  it('names the callers it counts and leaves out', () => {
+    expect(inWords({ match: { operation: ['support.reply'], caller: ['ci-bot'] }, exclude: { caller: ['nightly-job'] }, limit: 5 }, now))
+      .toBe('Caps spend on operation support.reply and caller ci-bot, leaving out caller nightly-job at $5.00 a month. Alerts at 80%, in bobr only. '
+        + 'When spent, moves calls to another vendor, or lets them through with an alert.');
+  });
+
+  it('says when there is no limit yet', () => {
+    expect(inWords({} as BudgetSpec, now)).toBe('Caps spend on every call in the project (no limit yet). Alerts at 80%, in bobr only. '
+      + 'When spent, moves calls to another vendor, or lets them through with an alert.');
+    expect(inWords({ limit: 0, split_by: ['tenant'] }, now)).toBe('Caps spend on every call in the project (no limit yet), for each tenant on its own. '
+      + 'Alerts at 80%, in bobr only. When spent, moves calls to another vendor, or lets them through with an alert.');
+  });
+});
+
+describe('budgets: the checks of when it is spent and the exemptions', () => {
+  const now = new Date('2026-12-11T12:00:00Z');
+  const vendor = "A budget that counts by vendor or payer can't run calls on a cheaper model. Turn it off under When it is spent.";
+  const needs = 'Each exemption needs at least one model and a date.';
+  const missing = (field: string) => ({ field, message: needs });
+  const past = (field: string) => ({ field, message: "An exemption's date must be after today." });
+  const ended = { models: ['promo-1'], until: '2020-01-01T00:00:00Z' };
+
+  it('asks for the cheaper model, and refuses one the budget cannot have', () => {
+    expect(budgetProblem({ limit: 5, switch_to: '' })).toEqual({ field: 'switch_to', message: 'Pick the model calls run on.' });
+    expect(budgetProblem({ limit: 5, switch_to: 'small-1' })).toBeUndefined();
+    // Refused, the problem is on the switch, to turn it off; with no model, on the model.
+    expect(budgetProblem({ limit: 5, match: { vendor: ['fake-a'] }, switch_to: 'small-1' })).toEqual({ field: 'switch', message: vendor });
+    expect(budgetProblem({ limit: 5, split_by: ['vendor'], switch_to: '' })).toEqual({ field: 'switch', message: vendor });
+    expect(budgetProblem({ limit: 5, mode: 'observe', switch_to: 'small-1' }))
+      .toEqual({ field: 'switch', message: 'Watch only never changes a call, so it runs none on a cheaper model. Turn it off under When it is spent.' });
+    // 03's checks come first.
+    expect(budgetProblem({ limit: 0, switch_to: '' })).toEqual({ field: 'limit', message: 'Enter a limit above 0.' });
+  });
+
+  it('asks each exemption for a model and a date after today', () => {
+    expect(budgetProblem({ limit: 5, exempt: [{ models: [], until: '2099-01-01T00:00:00Z' }] }, undefined, now)).toEqual(missing('exempt.0.models'));
+    expect(budgetProblem({ limit: 5, exempt: [{ models: ['large-1'], until: '' }] }, undefined, now)).toEqual(missing('exempt.0.until'));
+    expect(budgetProblem({ limit: 5, exempt: [{ models: ['large-1'], until: '2026-12-11T00:00:00Z' }] }, undefined, now)).toEqual(past('exempt.0.until'));
+    expect(budgetProblem({ limit: 5, exempt: [{ models: ['large-1'], until: '2026-12-12T00:00:00Z' }] }, undefined, now)).toBeUndefined();
+    expect(budgetProblem({ limit: 5, exempt: [ended] }, undefined, now)).toEqual(past('exempt.0.until'));
+    // The problem names the row: a missing model or day anywhere comes before a day that has begun.
+    const fine = { models: ['large-1'], until: '2099-01-01T00:00:00Z' };
+    expect(budgetProblem({ limit: 5, exempt: [ended, fine, { models: [], until: '' }] }, undefined, now)).toEqual(missing('exempt.2.models'));
+    expect(budgetProblem({ limit: 5, exempt: [fine, fine, ended] }, undefined, now)).toEqual(past('exempt.2.until'));
+    // An entry of an odd shape, written through the API, is a problem, not an error.
+    expect(budgetProblem({ limit: 5, exempt: [null, { models: 'large-1', until: 5 }] } as unknown as BudgetSpec, undefined, now))
+      .toEqual(missing('exempt.0.models'));
+    expect(budgetProblem({ limit: 5, exempt: [{ models: ['large-1'], until: 5 }] } as unknown as BudgetSpec, undefined, now))
+      .toEqual(missing('exempt.0.until'));
+  });
+
+  it('lets an ended exemption the stored budget holds through, as the server does, and no changed one', () => {
+    const stored: BudgetSpec = { limit: 5, exempt: [ended] };
+    expect(budgetProblem({ limit: 6, exempt: [ended] }, stored, now)).toBeUndefined();
+    // The same entry with its models in another order, its time written another way.
+    const two = { models: ['promo-1', 'promo-2'], until: '2020-01-01T00:00:00Z' };
+    expect(budgetProblem({ limit: 6, exempt: [{ models: ['promo-2', 'promo-1'], until: '2020-01-01T00:00:00.000Z' }] }, { limit: 5, exempt: [two] }, now))
+      .toBeUndefined();
+    expect(budgetProblem({ limit: 6, exempt: [{ ...ended, models: ['promo-1', 'large-1'] }] }, stored, now)).toEqual(past('exempt.0.until'));
+    expect(budgetProblem({ limit: 0, exempt: [{ models: [], until: '' }] }, stored, now)).toEqual({ field: 'limit', message: 'Enter a limit above 0.' });
   });
 });
