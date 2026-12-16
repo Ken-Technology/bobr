@@ -187,39 +187,6 @@ export function routeText(route: Tier[] | undefined): string {
   return (route ?? []).map((t) => [...new Set((t.vendors ?? []).map((v) => v.vendor))].join(', ')).filter(Boolean).join(' → ');
 }
 
-// TEMPLATES are a new object's starting spec: the smallest the server accepts, to fill in.
-export const TEMPLATES: Record<ObjectKind, unknown> = {
-  operation: { group: '', type: 'chat' },
-  model: { types: ['chat'], route: [{ vendors: [{ vendor: '', vendor_model: '' }] }] },
-  vendor: { adapter: 'openai', base_url: 'https://' },
-  group: {},
-  override: { tenant: '', operation: '' },
-  experiment: { operation: '', primary: { metric: 'cost_per_call' } },
-  settings: {},
-
-  // evals: the rubric, judge and suite kinds.
-  rubric: { criteria: [{ name: '', question: '', choices: [{ key: 'yes', score: 1 }, { key: 'no', score: 0 }] }] },
-  judge: { rubric: '', kind: 'classify', model: '' },
-  suite: { operation: '', dataset: '', scorers: [] },
-
-  // catalog: the family and catalog_source kinds.
-  family: { catalog_family: '', current: '' },
-  catalog_source: { kind: 'file', location: '' },
-
-  // prompts: the prompt and prompt_labels kinds.
-  prompt: { type: 'text', text: '' },
-  prompt_labels: { labels: {} },
-
-  // budgets: the budget kind.
-  budget: { limit: 100 },
-
-  // observability: the alert kind.
-  alert: { measure: '', window: '5m', condition: { op: '>', value: 0 } },
-
-  // rate limits: the rate_limit kind.
-  rate_limit: { rpm: 60 },
-};
-
 // initials are two letters for an avatar: "ana@example.com" is AN, "Ana Moss" is AM.
 export function initials(name: string): string {
   const words = name.split('@')[0].split(/[^\p{L}\p{N}]+/u).filter(Boolean);

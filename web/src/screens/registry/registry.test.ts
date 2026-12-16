@@ -5,7 +5,6 @@ import { describe, expect, it } from 'vitest';
 import type { ApiObject, GroupSpec, ModelSpec, OperationSpec, SettingsSpec, Variant } from '../../api/types';
 import {
   changedPaths, changeLines, editRole, effectiveRoute, effectiveSettings, headerProblem, NAME, needWords, opView, priceUsd, type Registry, routeText,
-  TEMPLATES,
 } from './registry';
 import * as exported from './registry';
 
@@ -214,9 +213,7 @@ describe('editing rules', () => {
     expect(Object.keys(exported)).not.toContain('TEMPLATES');
   });
 
-  it('starts each kind from a template and checks names', () => {
-    expect(TEMPLATES.operation).toEqual({ group: '', type: 'chat' });
-    expect(TEMPLATES.settings).toEqual({});
+  it('checks names', () => {
     expect(NAME.test('support.reply')).toBe(true);
     expect(NAME.test('Support')).toBe(false);
     expect(NAME.test('.x')).toBe(false);

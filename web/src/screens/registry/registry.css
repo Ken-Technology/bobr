@@ -149,7 +149,6 @@
 .rg .rg-revert .rg-err{margin:0}
 .rg .rg-acts{display:flex;align-items:center;gap:8px}
 .rg .rg-rv{margin:-8px 0 0;padding-left:18px;font-size:13px;color:var(--text-2)}
-.rg textarea.rg-spec{min-height:280px;resize:vertical;font-size:12.5px;line-height:1.55;white-space:pre;tab-size:2}
 .rg .rg-answer{margin:0;padding:10px 12px;border-radius:8px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);font-size:13px}
 .rg .rg-answer.stale{opacity:.6}
 .rg .rg-answer-h{margin-bottom:6px;font-size:12.5px;color:var(--muted)}
