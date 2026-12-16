@@ -31,7 +31,7 @@ import (
 func init() {
 	contractNotAudited["eval start"] = "an eval run is not registry config: it writes no change row, takes no reason, and its own --dry-run previews the run"
 	contractNotAudited["eval stop"] = "stops an eval run; a run is not registry config and has no dry run"
-	contractNotAudited["eval rescore"] = "starts a rescore run; a run is not registry config and has no dry run"
+	contractNotAudited["eval rescore"] = "starts a rescore run; a run is not registry config: it writes no change row, takes no reason, and its own --dry-run previews the rescore"
 }
 
 // TestEvalRunCommand runs the evals demo on the foundation's acceptance setup: bobr eval run on the

@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The run actions' routes, for `pnpm demo` and the tests: POST /admin/v1/eval/runs answers a preview with
-// dry_run=true and a start without it, and POST .../stop a stop. Nothing is stored: a start answers the
-// fixture run run-q3 (running, on support-quality), so the page it opens exists, and a stop answers the run
-// as stopped and leaves it as it was. A preview on another dataset names it, and keeps support-gold's counts.
-// Every name is invented.
+// dry_run=true and a start without it, POST .../stop a stop, and POST .../rescore answers a rescore's preview
+// with dry_run=true, built from the run as the start's preview is, and a started rescore without it (the
+// fixture rescore run-q0). Nothing is stored: a start answers the fixture run run-q3 (running, on
+// support-quality), so the page it opens exists, and a stop answers the run as stopped and leaves it as it
+// was. A preview on another dataset names it, and keeps support-gold's counts. Every name is invented.
 import type { components } from '../../api/schema';
 import type { FixtureRoute } from '../../fixtures/transport';
 import type { CandidateRan, EvalRun, RunCheck, RunSide, RunTested, SuiteSpec } from './evals';
@@ -122,6 +123,37 @@ export const actionFixtures: FixtureRoute[] = [
       if (!run) return fail(404, 'not_found', `no run ${id}`);
       if (run.status !== 'running' && run.status !== 'paused') return fail(409, 'conflict', `run ${id} is already ${run.status}`);
       return { body: { ...run, status: 'stopped', stop_reason: 'requested', finished_at: new Date().toISOString() } };
+    },
+  },
+  {
+    method: 'POST',
+    path: /^\/admin\/v1\/eval\/runs\/([^/]+)\/rescore$/,
+    reply: (req, m) => {
+      const id = decodeURIComponent(m![1]);
+      const parent = runs[id];
+      if (!parent) return fail(404, 'not_found', `run ${id} does not exist`);
+      if (parent.kind !== 'run' && parent.kind !== 'rescore') return fail(400, 'invalid', 'only runs of kind run or rescore can be re-scored');
+      const body = JSON.parse(req.body || '{}') as { cap_usd?: number; fresh?: boolean };
+      if (req.query.get('dry_run') !== 'true') return { status: 201, body: runs['run-q0'] };
+      const out = preview({
+        suite: parent.suite, baseline: parent.baseline, split: parent.split, repeats: parent.repeats, cap_usd: body.cap_usd,
+        candidates: parent.candidates.map((c) => c.raw).filter((raw) => raw !== parent.baseline),
+        ...(parent.sample_n ? { sample: parent.sample_n } : {}),
+      });
+      if (!out.body) return out;
+      // A rescore generates nothing: each side keeps what the parent ran, or, when the parent kept none, the
+      // answers recorded in it, as the server says.
+      const ran = (raw: string): CandidateRan =>
+        parent.candidates.find((c) => c.raw === raw)?.ran ?? { source: 'recorded', recorded_run: parent.id };
+      const pv = out.body as EvalRunPreview;
+      return {
+        body: {
+          ...pv,
+          run: { ...pv.run, kind: 'rescore', parent_run: parent.id, fresh: body.fresh ?? false,
+            candidates: pv.run.candidates.map((c) => ({ ...c, ran: ran(c.raw) })) },
+          tested: { ...pv.tested, sides: pv.tested.sides.map((sd) => ({ ...sd, ran: ran(sd.candidate) })) },
+        },
+      };
     },
   },
 ];
