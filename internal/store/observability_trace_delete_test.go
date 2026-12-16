@@ -128,10 +128,10 @@ func TestDeleteTraceDryRunAndAudit(t *testing.T) {
 	if n := delCount(t, st, `spans WHERE project = 'demo'`); n != 4 || len(deletionChanges(t, st, "demo")) != 0 {
 		t.Fatalf("a dry run changed something: %d spans", n)
 	}
-	noReason := delAudit
-	noReason.Reason = ""
-	if _, err := st.DeleteTrace(ctx, "demo", traceT, false, noReason); !errors.Is(err, core.ErrInvalid) {
-		t.Errorf("no reason: %v", err)
+	noActor := delAudit
+	noActor.Actor = ""
+	if _, err := st.DeleteTrace(ctx, "demo", traceT, false, noActor); !errors.Is(err, core.ErrInvalid) {
+		t.Errorf("no actor: %v", err)
 	}
 	if _, err := st.DeleteTrace(ctx, "demo", "1af7651916cd43dd8448eb211c80319c", false, delAudit); !errors.Is(err, core.ErrNotFound) ||
 		err.Error() != "trace 1af7651916cd43dd8448eb211c80319c does not exist" {

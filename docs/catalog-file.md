@@ -8,7 +8,7 @@ A `file` catalog source reads one YAML file of models and the offers of each, in
 A `catalog_source` object of kind `file` names the file by `location`, a path relative to `BOBR_CATALOG_DIR`:
 
 ```sh
-bobr set catalog_source demo --spec '{"kind":"file","location":"demo.yaml"}' --reason "our own catalog"
+bobr set catalog_source demo --spec '{"kind":"file","location":"demo.yaml"}' --note "our own catalog"
 ```
 
 ## Where it may read

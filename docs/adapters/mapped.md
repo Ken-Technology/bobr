@@ -192,7 +192,7 @@ In `judge-x.yaml`, set `base_url: http://127.0.0.1:9901`. Then:
 **1. Apply the vendor.**
 
 ```sh
-bobr apply judge-x.yaml --reason "add the judge-x scoring vendor"
+bobr apply judge-x.yaml --note "add the judge-x scoring vendor"
 ```
 
 ```text
@@ -209,7 +209,7 @@ created vendor judge-x (change 2)
 **2. Store the key.** `--value -` reads it from standard input, so it stays out of shell history and the process list. `bobr vendor key set` is CLI-only: a key never passes through an MCP transcript.
 
 ```sh
-printf k-j | bobr vendor key set judge-x --value - --reason "the judge-x key"
+printf k-j | bobr vendor key set judge-x --value - --note "the judge-x key"
 ```
 
 ```text
@@ -236,10 +236,10 @@ With `--json` it prints `{"vendor": "judge-x", "passed": true, "samples": [...]}
 **4. Add a model, its price and an operation.**
 
 ```sh
-bobr model add judge-1 --tier judge-x --type evaluation --reason "a judge model on judge-x"
-bobr price set judge-1 --per-unit 0.01 --unit-kind vendor_unit --unit-name credits --reason "judge-x bills credits"
-bobr group add leads --reason "the leads group"
-bobr op add lead.fit --group leads --type evaluation --model judge-1 --reason "score leads with judge-x"
+bobr model add judge-1 --tier judge-x --type evaluation --note "a judge model on judge-x"
+bobr price set judge-1 --per-unit 0.01 --unit-kind vendor_unit --unit-name credits --note "judge-x bills credits"
+bobr group add leads --note "the leads group"
+bobr op add lead.fit --group leads --type evaluation --model judge-1 --note "score leads with judge-x"
 ```
 
 **5. Call it.**

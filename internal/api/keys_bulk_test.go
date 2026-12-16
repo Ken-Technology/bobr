@@ -96,8 +96,8 @@ func TestKeysRevokeMany(t *testing.T) {
 	wantError(t, resp, raw, http.StatusBadRequest, "invalid", "key "+row1.ID+" is named twice")
 	resp, raw = srv.Do(t, "POST", "/admin/v1/keys/revoke", `{"ids":["`+row1.ID+`"],"role":"read"}`, core.HeaderReason, "x")
 	wantError(t, resp, raw, http.StatusBadRequest, "invalid", "")
-	resp, raw = srv.Do(t, "POST", "/admin/v1/keys/revoke", body)
-	wantError(t, resp, raw, http.StatusBadRequest, "invalid", core.HeaderReason+" is required")
+	resp, raw = srv.Do(t, "POST", "/admin/v1/keys/revoke", body, core.HeaderReason, longNote)
+	wantError(t, resp, raw, http.StatusBadRequest, "invalid", tooLongNote)
 }
 
 func TestKeysUpdateRoles(t *testing.T) {

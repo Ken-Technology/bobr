@@ -15,8 +15,8 @@ func TestModelImportCommand(t *testing.T) {
 	if !ok || len(rest) != 0 {
 		t.Fatal("no command model import")
 	}
-	if !c.Write || !c.NeedsReason || ToolName(c) != "model_import" || c.Usage() != "model import <name> <identity>" {
-		t.Errorf("model import: write %v, needs reason %v, tool %s, usage %q", c.Write, c.NeedsReason, ToolName(c), c.Usage())
+	if !c.Write || ToolName(c) != "model_import" || c.Usage() != "model import <name> <identity>" {
+		t.Errorf("model import: write %v, tool %s, usage %q", c.Write, ToolName(c), c.Usage())
 	}
 
 	req, err := c.Prepare(Values{"name": "swift-1", "identity": "acme/swift-1", "tier": []string{"fake-a", " fake-b, fake-c"},
@@ -53,7 +53,6 @@ func TestModelImportCommand(t *testing.T) {
 			"the identity must be <lab>/<model>, like acme/swift-1"},
 		{Values{"name": "swift-1", "identity": "acme/swift-1", "tier": []string{"fake-a,"}, "reason": "demo"},
 			`--tier "fake-a,": a vendor name is empty`},
-		{Values{"name": "swift-1", "identity": "acme/swift-1", "tier": []string{"fake-a"}}, "--reason is required"},
 		{Values{"name": "swift-1", "identity": "acme/swift-1", "reason": "demo"}, "--tier is required"},
 	} {
 		if _, err := c.Prepare(tc.v); err == nil || err.Error() != tc.want {

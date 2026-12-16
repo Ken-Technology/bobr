@@ -113,7 +113,7 @@ The trace store has its own settings, `observability.traces`, and `bobr traces s
 | `keep_attributes` | `--keep-attribute <name>` (repeat it), `--no-keep-attributes` | none | attribute names that spans keep while capture is off, beside the [capture-off allowlist](#the-capture-off-allowlist). Each entry is an exact name, or a prefix that ends in `.`, at most 200 entries of 1 to 256 bytes, with no spaces and no `*`. `--keep-attribute` replaces the list. No effect while capture is on. |
 
 ```sh
-bobr traces settings --keep-days 30 --sample 0.5 --reason "smaller store"
+bobr traces settings --keep-days 30 --sample 0.5 --note "smaller store"
 ```
 
 A span the store does not keep is counted, in this order:
@@ -140,7 +140,7 @@ So with capture off, `bobr.metadata.<key>`, `langfuse.trace.metadata.<key>`, `tr
 To keep more, name the attributes you know hold no user text:
 
 ```sh
-bobr traces settings --keep-attribute app.step --keep-attribute langfuse.trace.metadata. --reason "keep the step and the metadata with capture off"
+bobr traces settings --keep-attribute app.step --keep-attribute langfuse.trace.metadata. --note "keep the step and the metadata with capture off"
 ```
 
 Set `keep_attributes` only once every bobr process on the database runs v0.2.10 or later, and remove it before you go back to an older version: an older process cannot read a settings object that holds it ([Upgrades and migrations](run/upgrades-and-migrations.md#keep_attributes-and-older-processes)).
@@ -188,7 +188,7 @@ The Langfuse read routes answer in Langfuse's shapes with the same key: `GET /ap
 
 ### Search the text
 
-`bobr traces settings --search-text on --reason <why>` turns on full-text search for the project. It is an admin write. A job then indexes the words of each span's and each call's text, the first 256 KiB of each side, and backfills the text already stored. `--search-text off` empties the index again. Read the warning under [Privacy](#privacy) before turning it on.
+`bobr traces settings --search-text on --note <why>` turns on full-text search for the project. It is an admin write. A job then indexes the words of each span's and each call's text, the first 256 KiB of each side, and backfills the text already stored. `--search-text off` empties the index again. Read the warning under [Privacy](#privacy) before turning it on.
 
 ```sh
 bobr traces list --where 'input:"refund policy" -output:sorry' --since 7d
@@ -223,7 +223,7 @@ Three presets read the trace store: `cost-per-trace-by-name`, `tool-errors-by-to
 An alert can watch a trace measure, with the [spec](observability.md#the-spec) of any alert. Its `where` is the grain's filter. Its `min_calls` counts traces at the `traces` grain and spans at the `spans` grain.
 
 ```sh
-bobr set alert refund-errors --spec '{"measure":"tool_error_rate","where":"tool:refund","window":"5m","condition":{"op":">","value":0.5},"min_calls":5,"notify":["ops"]}' --reason "refund tool"
+bobr set alert refund-errors --spec '{"measure":"tool_error_rate","where":"tool:refund","window":"5m","condition":{"op":">","value":0.5},"min_calls":5,"notify":["ops"]}' --note "refund tool"
 ```
 
 ## Scores, comments and datasets
@@ -270,7 +270,7 @@ bobr traces export --since 7d --where 'name:support-bot' --content none > traces
 
 `bobr traces send <exporter> --since <time>` sends stored traces again to one exporter, at most 100 a second. Use it after a trace backend was down, or to fill a new one. The window is at most 31 days, and `--where` filters it. bobr answers 202 and sends in the background. `--dry-run` counts the traces and spans and sends nothing. It is an admin command.
 
-`bobr traces delete <trace-id> --reason <why>` deletes one trace. `--where` with `--since` and `--until` deletes the traces a filter selects, at most 100,000. Deletion removes:
+`bobr traces delete <trace-id> --note <why>` deletes one trace. `--where` with `--since` and `--until` deletes the traces a filter selects, at most 100,000. Deletion removes:
 - the spans and the summary;
 - the comments and scores;
 - the text, including the captures of the trace's calls;
@@ -280,7 +280,7 @@ bobr traces export --since 7d --where 'name:support-bot' --content none > traces
 A deletion holds the lock of each trace it deletes, as a span write does, until it ends, so a span of the trace that comes in meanwhile waits and then decides capture again; retention deletes the same way. A trace never reads capture on while a span of it stored capture off is kept. The ledger rows and their costs stay. Each deletion writes an audit change of kind `trace_deletion`. It is an admin command, and `--dry-run` shows what it would delete.
 
 ```sh
-bobr traces delete --where 'user:user-7' --since 90d --reason "user asked for deletion"
+bobr traces delete --where 'user:user-7' --since 90d --note "user asked for deletion"
 ```
 
 ## The app
@@ -328,7 +328,7 @@ In the app, a trace's **Graph** tab draws the same graph, Aggregated or Expanded
 
 ## Full-text search
 
-Search over span and call text is off by default. `bobr traces settings --search-text on --reason <why>` turns it on for the project, and `--search-text off` turns it off. It is an admin write of the setting `observability.traces.search_text`. While it is off, `text`, `input` and `output` in a trace filter answer 400, `full-text search is off for project <project>`.
+Search over span and call text is off by default. `bobr traces settings --search-text on --note <why>` turns it on for the project, and `--search-text off` turns it off. It is an admin write of the setting `observability.traces.search_text`. While it is off, `text`, `input` and `output` in a trace filter answer 400, `full-text search is off for project <project>`.
 
 ### What is indexed, and when a row goes
 
@@ -358,7 +358,7 @@ A filter takes at most 5 text values, each 1 to 200 characters. A search that ta
 Each trace in the answer of `bobr traces list` lists its `matches`, at most 20: the step that matched (`span_id`, or `call_id` for a gateway call), its `name`, and the `side`. A match never holds text.
 
 ```sh
-bobr traces settings --search-text on --reason "find traces by their text"
+bobr traces settings --search-text on --note "find traces by their text"
 bobr traces list --where 'text:5678,1234 -output:shipped' --since 24h --json
 ```
 

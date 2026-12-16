@@ -12,8 +12,8 @@ import (
 
 func TestTracesSettingsBuild(t *testing.T) {
 	cmd := mustFind(t, "traces", "settings")
-	if !cmd.Write || !cmd.NeedsReason {
-		t.Fatalf("write %v, needs reason %v", cmd.Write, cmd.NeedsReason)
+	if !cmd.Write {
+		t.Fatalf("write %v", cmd.Write)
 	}
 	for _, c := range []struct {
 		v    Values
@@ -48,7 +48,6 @@ func TestTracesSettingsBuild(t *testing.T) {
 			"--keep-attribute and --no-keep-attributes cannot both be set"},
 		{Values{"disable": false, "reason": "r"}, "give at least one of"},
 		{Values{"disable": true, "enable": true, "reason": "r"}, "--disable and --enable cannot both be set"},
-		{Values{"sample": 0.5}, "--reason is required"},
 	} {
 		if _, err := cmd.Prepare(c.v); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%v: %v, want an error holding %q", c.v, err, c.want)

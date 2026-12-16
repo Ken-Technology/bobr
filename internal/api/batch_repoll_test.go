@@ -85,8 +85,9 @@ func TestRepollRoute(t *testing.T) {
 	changeKey := "Bearer " + tenancyKey(t, srv, "ops-1", core.RoleChange)
 	readKey := "Bearer " + tenancyKey(t, srv, "reader-1", core.RoleRead)
 
+	// The note is optional, but a change key still names who the repoll is for.
 	resp, body := srv.Do(t, "POST", path(abandoned), "", "Authorization", changeKey)
-	wantError(t, resp, body, http.StatusBadRequest, "invalid", core.HeaderReason+" is required")
+	wantError(t, resp, body, http.StatusBadRequest, "invalid", core.HeaderOnBehalf+" is required for a change key: name the person or issue the change is for")
 	resp, body = srv.Do(t, "POST", path(abandoned), "", "Authorization", readKey, core.HeaderReason, "late answers")
 	wantError(t, resp, body, http.StatusForbidden, "forbidden", "")
 	if st := chunkState(t, srv, abandoned); st != string(core.ChunkAbandoned) {
@@ -135,7 +136,7 @@ func TestRepollRoute(t *testing.T) {
 	wantError(t, resp, body, http.StatusNotFound, "not_found", "")
 }
 
-// bobr batch repoll CHUNK --reason R: exit 0 with the chunk's new state; no reason is a usage error; --dry-run
+// bobr batch repoll CHUNK --reason R: exit 0 with the chunk's new state; the note is optional; --dry-run
 // changes nothing.
 func TestRepollCommand(t *testing.T) {
 	srv := servertest.Start(t)
@@ -148,8 +149,8 @@ func TestRepollCommand(t *testing.T) {
 		t.Fatalf("the chunk is %s", st)
 	}
 
-	if _, _, code := srv.CLI(t, "batch", "repoll", chunks[1]); code != 2 {
-		t.Fatalf("repoll without --reason: exit %d, want 2", code)
+	if out, errOut, code := srv.CLI(t, "batch", "repoll", chunks[1], "--dry-run"); code != 0 || !strings.Contains(out, "(dry run)") {
+		t.Fatalf("repoll --dry-run with no note: exit %d, stdout %q, stderr %q", code, out, errOut)
 	}
 	out, errOut, code = srv.CLI(t, "batch", "repoll", chunks[1], "--reason", "test", "--dry-run")
 	if code != 0 || !strings.Contains(out, "chunk "+chunks[1]+": abandoned") || !strings.Contains(out, "(dry run)") {

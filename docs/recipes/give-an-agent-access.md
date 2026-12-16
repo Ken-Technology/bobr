@@ -4,7 +4,7 @@ test: demo
 
 # Give an agent access
 
-Let a coding agent tune bobr for you with a `change` key: it can switch models and settings with a reason on every change, and bobr refuses it everything an admin keeps for themselves. Then install bobr's skills for the agent, and revoke the key when it is done.
+Let a coding agent tune bobr for you with a `change` key: it can switch models and settings, with a note on each change that says why, and bobr refuses it everything an admin keeps for themselves. Then install bobr's skills for the agent, and revoke the key when it is done.
 
 ## You need
 
@@ -22,7 +22,7 @@ scripts/demo.sh up &&
 You, the admin, create the key. bobr shows it once, so read it from the answer, and keep its id to revoke it later:
 
 ```sh test
-created=$(bobr key create agent-1 --role change --reason "agent-1 tunes the support operations" --json)
+created=$(bobr key create agent-1 --role change --note "agent-1 tunes the support operations" --json)
 export AGENT_KEY=$(echo "$created" | jq -r .key) AGENT_KEY_ID=$(echo "$created" | jq -r .api_key.id)
 ```
 
@@ -38,10 +38,10 @@ agent-1 change
 
 ## 2. The agent changes a setting
 
-A `change` key may switch an operation's model, thinking level or other settings. Each change needs a reason, and `--on-behalf-of` to name the issue or person the agent acts for, so the audit trail says who asked; bobr refuses a `change` key's write without it:
+A `change` key may switch an operation's model, thinking level or other settings. Each change needs `--on-behalf-of` to name the issue or person the agent acts for, so the audit trail says who asked; bobr refuses a `change` key's write without it. `--note` says why; it is optional, but an agent should always give one:
 
 ```sh test
-BOBR_KEY="$AGENT_KEY" bobr op set support.triage --thinking high --reason "triage misses double charges" --on-behalf-of OPS-2
+BOBR_KEY="$AGENT_KEY" bobr op set support.triage --thinking high --note "triage misses double charges" --on-behalf-of OPS-2
 bobr audit list --kind operation --name support.triage --limit 1 --json |
   jq -r '.changes[0] | "actor=\(.actor) on_behalf_of=\(.on_behalf_of) reason=\(.reason)"'
 ```
@@ -56,7 +56,7 @@ actor=agent-1 on_behalf_of=OPS-2 reason=triage misses double charges
 Adding a vendor needs the `admin` role, so bobr answers `forbidden`, and the CLI exits 5:
 
 ```sh test exit=5
-BOBR_KEY="$AGENT_KEY" bobr vendor add fake-c --adapter openai --base-url "$BOBR_FAKE_URL/v1" --reason "try another vendor" --on-behalf-of OPS-2 --json
+BOBR_KEY="$AGENT_KEY" bobr vendor add fake-c --adapter openai --base-url "$BOBR_FAKE_URL/v1" --note "try another vendor" --on-behalf-of OPS-2 --json
 ```
 
 ```text output
@@ -95,7 +95,7 @@ In your own project, run it from the project's folder without `--dir`. For an ag
 When the agent is done, revoke its key by its id, or with Revoke on its row of the app's [Keys and agents](../surfaces/app.md) table, under Spend. It stops working at once:
 
 ```sh test
-bobr key revoke "$AGENT_KEY_ID" --reason "agent-1 is done"
+bobr key revoke "$AGENT_KEY_ID" --note "agent-1 is done"
 ```
 
 ```text output
@@ -120,7 +120,7 @@ BOBR_KEY="$AGENT_KEY" bobr whoami --json
 Put the operation back as it was before the agent's change, and remove the skills folder:
 
 ```sh test
-bobr op revert support.triage --reason "back to thinking low"
+bobr op revert support.triage --note "back to thinking low"
 rm -r "$tmp"
 ```
 

@@ -403,8 +403,8 @@ func TestVariantRoles(t *testing.T) {
 	} {
 		status, v := variantDo(t, srv, reader, tc.method, tc.path, tc.body)
 		wantPrefix(t, status, v, http.StatusForbidden, "forbidden", "")
-		status, v = variantDo(t, srv, change, tc.method, tc.path, tc.body, core.HeaderReason, "")
-		wantPrefix(t, status, v, http.StatusBadRequest, "invalid", core.HeaderReason+" is required")
+		status, v = variantDo(t, srv, change, tc.method, tc.path, tc.body, core.HeaderReason, longNote)
+		wantPrefix(t, status, v, http.StatusBadRequest, "invalid", tooLongNote)
 	}
 	if got := lastChange(t, srv); got != last {
 		t.Fatalf("a refused write wrote change %d", got)

@@ -10,7 +10,7 @@ A rate limit caps how many calls a minute one slice of your traffic makes: all o
 A rate limit is a registry object of kind `rate_limit`. Write it like any object, as admin:
 
 ```sh
-bobr set rate_limit per-tenant --spec '{"split_by": ["tenant"], "rpm": 60, "bucket_limits": {"acme": 600, "staff": 0}, "wait_ms": 30000}' --reason "a fair share per customer"
+bobr set rate_limit per-tenant --spec '{"split_by": ["tenant"], "rpm": 60, "bucket_limits": {"acme": 600, "staff": 0}, "wait_ms": 30000}' --note "a fair share per customer"
 bobr get rate_limit per-tenant
 ```
 
@@ -65,12 +65,12 @@ Each process keeps its buckets in memory and takes its share of each limit: with
 An app that sells AI to its own customers usually keeps one rate per plan and sets each customer's rate when the customer's plan changes. An admin writes the limit once and gives the app a key with the grant `rate-limits:<name>`. That key may set or clear that one limit's `bucket_limits`, and nothing else: any other field, any other limit, a write of the whole spec, a delete and a revert answer 403 `forbidden`, and a key bound to a tenant cannot use the grant.
 
 ```sh
-bobr set rate_limit per-tenant --spec '{"split_by": ["tenant"], "rpm": 60, "wait_ms": 30000}' --reason "a fair share per customer"
+bobr set rate_limit per-tenant --spec '{"split_by": ["tenant"], "rpm": 60, "wait_ms": 30000}' --note "a fair share per customer"
 PLAN_KEY=$(bobr key create plan-sync --role call --grant rate-limits:per-tenant --json | jq -r .key)
-BOBR_KEY=$PLAN_KEY bobr set rate_limit per-tenant --patch '{"bucket_limits": {"acme": 600, "globex": 180, "initech": null}}' --reason "plan sync"
+BOBR_KEY=$PLAN_KEY bobr set rate_limit per-tenant --patch '{"bucket_limits": {"acme": 600, "globex": 180, "initech": null}}' --note "plan sync"
 ```
 
-The patch is a JSON merge patch: a key with a number sets that tenant's rate, a key with `null` clears it back to `rpm`, and keys left out stay as they are. So one write pushes every change at once. Over HTTP it is `PATCH /admin/v1/objects/rate_limit/per-tenant` with the body `{"patch": {"bucket_limits": {...}}}` and an `X-Bobr-Reason` header. To exempt a tenant, set its rate to `0`.
+The patch is a JSON merge patch: a key with a number sets that tenant's rate, a key with `null` clears it back to `rpm`, and keys left out stay as they are. So one write pushes every change at once. Over HTTP it is `PATCH /admin/v1/objects/rate_limit/per-tenant` with the body `{"patch": {"bucket_limits": {...}}}` and, for a note, an `X-Bobr-Reason` header. To exempt a tenant, set its rate to `0`.
 
 ## At a route entry
 

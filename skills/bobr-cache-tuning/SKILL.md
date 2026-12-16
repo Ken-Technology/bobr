@@ -12,7 +12,7 @@ You work through the `bobr` CLI, or the same commands as MCP tools. Every comman
 ## Rules
 
 1. **Check the key first.** Run `bobr whoami --json` and read `role`. With `change`, go on. A `read` key only reads: stop before the first write and say so. An `admin` key is refused: stop, and ask the person for a `change` key.
-2. **Every write is traceable.** It carries a reason (`--reason`) and who it is for (`--on-behalf-of`, an issue or a person), and runs with `--dry-run` first. After it runs, write down its change id with the command that reverts it: `bobr audit revert <change-id>`.
+2. **Every write is traceable.** It carries a note that says why (`--note`; bobr does not require one, but always give it) and who it is for (`--on-behalf-of`, an issue or a person), and runs with `--dry-run` first. After it runs, write down its change id with the command that reverts it: `bobr audit revert <change-id>`.
 3. **Read failures from the JSON.** On a non-zero exit, read `error.code` in the `--json` output.
    - Exits 4 and 6 may be retried later. Exits 1, 2, 3 and 5 may not: fix the cause first. `bobr schema` lists every exit code.
    - A 403 (`forbidden`) means the server keeps that change for an admin, or the object is locked. Stop and report it. Never look for another way to make the same change.
@@ -155,8 +155,8 @@ bobr cache plan compute --op <op> --json > bobr-receipts/plan-compute.json
 Turning plans off or on for an operation, and warm first, are audited writes that change how production calls are sent. Ask for a written yes first (Rule 4), then dry run, then run:
 
 ```sh
-bobr op set <op> --cache-plan off --reason "<why>" --on-behalf-of "<issue or person>" --dry-run --json
-bobr op set <op> --cache-hold 500ms --reason "<why>" --on-behalf-of "<issue or person>" --dry-run --json
+bobr op set <op> --cache-plan off --note "<why>" --on-behalf-of "<issue or person>" --dry-run --json
+bobr op set <op> --cache-hold 500ms --note "<why>" --on-behalf-of "<issue or person>" --dry-run --json
 ```
 
 Read `change.before` and `change.after`: only `settings.cache` may differ. Run it without `--dry-run`, save the answer, and write down `change.id` with `bobr audit revert <change-id>`.

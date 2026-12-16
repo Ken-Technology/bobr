@@ -19,7 +19,7 @@ You work through the `bobr` CLI, or the same commands as MCP tools. Every comman
 ## Rules
 
 1. **Check the key first.** Run `bobr whoami --json` and read `role`. With `change`, go on. A `read` key only reads: stop before the first write and say so. An `admin` key is refused: stop, and ask the person for a `change` key.
-2. **Every write is traceable.** It carries a reason (`--reason`) and who it is for (`--on-behalf-of`, an issue or a person), and runs with `--dry-run` first. After it runs, write its change id in the ledger with the command that reverts it: `bobr audit revert <change-id>`.
+2. **Every write is traceable.** It carries a note that says why (`--note`; bobr does not require one, but always give it) and who it is for (`--on-behalf-of`, an issue or a person), and runs with `--dry-run` first. After it runs, write its change id in the ledger with the command that reverts it: `bobr audit revert <change-id>`.
 3. **Read failures from the JSON.** On a non-zero exit, read `error.code` in the `--json` output.
    - Exits 4 and 6 may be retried later. Exits 1, 2, 3 and 5 may not: fix the cause first. `bobr schema` lists every exit code.
    - A 403 (`forbidden`) means the server keeps that change for an admin, the object is locked, or the case is held out. Stop and report it. Never look for another way to the same change or the same case.
@@ -138,8 +138,8 @@ Each round changes exactly one setting of the surface from the best kept round. 
 2. **Add the variant** at weight 0, a dry run first:
 
    ```sh
-   bobr variant add <op> climb-<run>-r<n> --weight 0 --model <model> --reason "climb <run> round <n>: <the change>" --on-behalf-of "<issue or person>" --dry-run --json
-   bobr variant add <op> climb-<run>-r<n> --weight 0 --model <model> --reason "climb <run> round <n>: <the change>" --on-behalf-of "<issue or person>" --json > .bobr-climb/<run>/round-<n>/variant.json
+   bobr variant add <op> climb-<run>-r<n> --weight 0 --model <model> --note "climb <run> round <n>: <the change>" --on-behalf-of "<issue or person>" --dry-run --json
+   bobr variant add <op> climb-<run>-r<n> --weight 0 --model <model> --note "climb <run> round <n>: <the change>" --on-behalf-of "<issue or person>" --json > .bobr-climb/<run>/round-<n>/variant.json
    ```
 
    In the dry run, `changes[0].after` must differ from `changes[0].before` only by the new variant, at weight 0 (on an operation that listed no variants, its `default` shows up too, at weight 100: that is no change). The settings flags are `--model`, `--thinking`, `--max-tokens`, `--temperature`, `--prompt <name>@<label>` and the `--cache-*` flags. `changes[0].id` in `variant.json` is the change id: write it in the ledger with `bobr audit revert <change-id>`.
@@ -218,14 +218,14 @@ For `ab` and `live`, follow the gate first (Rule 9). Then:
 - **`none`**: change nothing. Write the operation as it would be with the winning settings, from `bobr get operation <op> --json`: the document `{kind, name, spec}`, with the winning variant's settings merged into `spec.settings` and every `climb-<run>-*` variant left out (JSON is valid YAML). Print the command that would apply it, and run it as a dry run only:
 
   ```sh
-  bobr apply .bobr-climb/<run>/promote.yaml --dry-run --reason "climb <run>: <the change>" --on-behalf-of "<issue or person>"
+  bobr apply .bobr-climb/<run>/promote.yaml --dry-run --note "climb <run>: <the change>" --on-behalf-of "<issue or person>"
   ```
 
 - **`ab`**: create the experiment with the generic command (its fields are those of the `experiment` kind: `bobr get experiment <name> --json` on an example, or `docs/ab.md` in the bobr repo), then start it with the contract's share, then read its verdict:
 
   ```sh
-  bobr set experiment climb-<run> --spec '{"operation": "<op>", "control": "<live>", "primary": {"metric": "<metric>"}, "guardrails": [{"metric": "cost_per_call", "max_worse": 1, "relative": true}]}' --reason "climb <run>: <the change>" --on-behalf-of "<issue or person>" --dry-run --json
-  bobr ab start climb-<run> --weights <live>=90,climb-<run>-r<n>=10 --reason "climb <run>: <the change>" --on-behalf-of "<issue or person>" --dry-run --json
+  bobr set experiment climb-<run> --spec '{"operation": "<op>", "control": "<live>", "primary": {"metric": "<metric>"}, "guardrails": [{"metric": "cost_per_call", "max_worse": 1, "relative": true}]}' --note "climb <run>: <the change>" --on-behalf-of "<issue or person>" --dry-run --json
+  bobr ab start climb-<run> --weights <live>=90,climb-<run>-r<n>=10 --note "climb <run>: <the change>" --on-behalf-of "<issue or person>" --dry-run --json
   bobr ab verdict climb-<run> --json
   ```
 
@@ -233,22 +233,22 @@ For `ab` and `live`, follow the gate first (Rule 9). Then:
 - **`live`**: switch the operation to the winning settings, a dry run first, and write the change id with its revert:
 
   ```sh
-  bobr op set <op> --thinking <level> --reason "climb <run>: <the change>" --on-behalf-of "<issue or person>" --dry-run --json
-  bobr op set <op> --thinking <level> --reason "climb <run>: <the change>" --on-behalf-of "<issue or person>" --json
+  bobr op set <op> --thinking <level> --note "climb <run>: <the change>" --on-behalf-of "<issue or person>" --dry-run --json
+  bobr op set <op> --thinking <level> --note "climb <run>: <the change>" --on-behalf-of "<issue or person>" --json
   ```
 
-  Then print `bobr audit revert <change-id>` in the scorecard. When the winning setting has no `bobr op set` flag, such as a prompt version, build the same document as for `none` and run `bobr apply .bobr-climb/<run>/promote.yaml` with the reason and who it is for, as a dry run, then for real; its answer holds the change ids.
+  Then print `bobr audit revert <change-id>` in the scorecard. When the winning setting has no `bobr op set` flag, such as a prompt version, build the same document as for `none` and run `bobr apply .bobr-climb/<run>/promote.yaml` with the note and who it is for, as a dry run, then for real; its answer holds the change ids.
 
 Then remove the variants this climb created, and only those, each with a dry run first:
 
 ```sh
-bobr variant rm <op> climb-<run>-r<n> --reason "climb <run> done" --on-behalf-of "<issue or person>" --dry-run --json
-bobr variant rm <op> climb-<run>-r<n> --reason "climb <run> done" --on-behalf-of "<issue or person>" --json
+bobr variant rm <op> climb-<run>-r<n> --note "climb <run> done" --on-behalf-of "<issue or person>" --dry-run --json
+bobr variant rm <op> climb-<run>-r<n> --note "climb <run> done" --on-behalf-of "<issue or person>" --json
 ```
 
 Under `promote: ab` the winning variant is an arm of the running experiment, and `variant rm` refuses it with a 409 whose `error.code` is `conflict` and whose message starts `in_experiment:`: leave it, and say so in the scorecard. Remove the others.
 
-Last, check what the climb touched: `bobr audit list --kind operation --name <op> --json` shows only its own `climb-<run>-*` writes at weight 0, each with a reason and who it was for, then their removals, and, unless the contract promoted `ab` or `live`, no change to the operation's live settings or weights.
+Last, check what the climb touched: `bobr audit list --kind operation --name <op> --json` shows only its own `climb-<run>-*` writes at weight 0, each with a note and who it was for, then their removals, and, unless the contract promoted `ab` or `live`, no change to the operation's live settings or weights.
 
 ## When bobr refuses or stops
 

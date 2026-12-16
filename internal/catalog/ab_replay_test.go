@@ -18,9 +18,9 @@ func TestABReplayBuild(t *testing.T) {
 	if !ok || len(rest) != 0 {
 		t.Fatal("ab replay: not found")
 	}
-	if catalog.ToolName(c) != "ab_replay" || !c.Write || c.NeedsReason || c.CLIOnly {
-		t.Fatalf("tool %s, write %v, needs reason %v, CLI only %v; want ab_replay, a write with a default reason, on MCP",
-			catalog.ToolName(c), c.Write, c.NeedsReason, c.CLIOnly)
+	if catalog.ToolName(c) != "ab_replay" || !c.Write || c.CLIOnly {
+		t.Fatalf("tool %s, write %v, CLI only %v; want ab_replay, a write, on MCP",
+			catalog.ToolName(c), c.Write, c.CLIOnly)
 	}
 	for _, tc := range []struct {
 		values catalog.Values
@@ -36,8 +36,8 @@ func TestABReplayBuild(t *testing.T) {
 		}
 		body, _ := json.Marshal(req.Body)
 		if req.Method != "POST" || req.Path != "/admin/v1/experiments/draft-concise/replay" || string(body) != tc.body ||
-			!strings.HasPrefix(req.Header[core.HeaderReason], "bobr ab replay draft-concise") {
-			t.Errorf("%v: %s %s %s %v, want POST .../replay %s with the command line as the reason", tc.values, req.Method, req.Path, body, req.Header, tc.body)
+			req.Header[core.HeaderReason] != "" {
+			t.Errorf("%v: %s %s %s %v, want POST .../replay %s with no note", tc.values, req.Method, req.Path, body, req.Header, tc.body)
 		}
 	}
 	if _, err := c.Prepare(catalog.Values{"name": "draft-concise"}); err == nil || !strings.Contains(err.Error(), "--suite") {

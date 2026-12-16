@@ -12,7 +12,7 @@ import (
 
 // POST /admin/v1/batch/chunks/{id}/repoll: an abandoned or canceling chunk of the caller's project with a vendor
 // batch moves to canceling, due for a poll now, so its billed answers are taken. It takes X-Bobr-Reason
-// (required), X-Bobr-On-Behalf-Of and ?dry_run=true; a dry run makes the same checks and changes nothing.
+// (an optional note), X-Bobr-On-Behalf-Of and ?dry_run=true; a dry run makes the same checks and changes nothing.
 
 // eventRepoll is the job event a repoll writes, with the actor, the reason and on whose behalf.
 const eventRepoll = "repoll"

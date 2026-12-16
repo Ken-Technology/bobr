@@ -203,9 +203,9 @@ func TestUpstreamVendorModelsCaller(t *testing.T) {
 		t.Errorf("small-1 moved:\n%s\n%s", before, after)
 	}
 
-	// The note stays required on every other audited route: this route wraps audited, it does not change it.
-	resp, raw = srv.Do(t, "POST", "/admin/v1/catalog/models/acme/swift-1/import", `{"name":"swift-x","tiers":[["fake-a"]]}`)
-	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(raw), core.HeaderReason+" is required") {
+	// The note is optional on every other audited route too: an import dry run with none is not refused.
+	resp, raw = srv.Do(t, "POST", "/admin/v1/catalog/models/acme/swift-1/import?dry_run=true", `{"name":"swift-x","tiers":[["fake-a"]]}`)
+	if resp.StatusCode != http.StatusOK {
 		t.Errorf("import with no note: %d %s", resp.StatusCode, raw)
 	}
 }

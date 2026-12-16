@@ -29,7 +29,7 @@ func init() {
 		usage: "price set <model> [--vendor V] [--lane L] [--input N] [--cache-read N] [--cache-write N] [--cache-write-long N] " +
 			"[--reasoning N] [--output N] [--audio-input N] [--image-input N] [--audio-output N] [--image-output N] " +
 			"[--per-unit N] [--unit-kind K] [--unit-name S] [--rule 'k=v,k=v:N']... [--included] [--source-url U] [--as-of D] [--clear] [--force] " +
-			"[--reason R] [--on-behalf-of X] [--dry-run] [--json]",
+			"[--note N] [--on-behalf-of X] [--dry-run] [--json]",
 		summary: "Change a model's price, or one route vendor's",
 		run:     runPriceSet,
 	})
@@ -164,13 +164,16 @@ func priceDecodeModel(body []byte) (int64, core.ModelSpec, error) {
 	return obj.Version, spec, nil
 }
 
-// pricePut writes a model's whole spec back with expected_version, as an audited change.
-func pricePut(ctx context.Context, env Env, model string, spec core.ModelSpec, version int64, reason, onBehalfOf string, dryRun bool) (int, []byte, error) {
+// pricePut writes a model's whole spec back with expected_version, as an audited change; note "" sends none.
+func pricePut(ctx context.Context, env Env, model string, spec core.ModelSpec, version int64, note, onBehalfOf string, dryRun bool) (int, []byte, error) {
 	body, err := json.Marshal(map[string]any{"spec": spec, "expected_version": version})
 	if err != nil {
 		return 0, nil, err
 	}
-	h := map[string]string{core.HeaderReason: reason}
+	h := map[string]string{}
+	if note != "" {
+		h[core.HeaderReason] = note
+	}
 	if onBehalfOf != "" {
 		h[core.HeaderOnBehalf] = onBehalfOf
 	}
@@ -235,7 +238,7 @@ func runPriceSet(ctx context.Context, env Env, args []string) int {
 	included := fs.Bool("included", false, "the operator's plan or allowance pays for these calls: they cost 0, as subscription; takes no rate (use --clear)")
 	clearPrice := fs.Bool("clear", false, "start from an empty price; with --vendor and no other price flag, remove the override")
 	force := fs.Bool("force", false, "accept a token rate above 1000 USD per million tokens")
-	reason := fs.String("reason", "", "why this change is made; it is stored on the change (default: bobr price set <model>)")
+	note := localNote(fs, catalog.NoteHelp)
 	onBehalfOf := fs.String("on-behalf-of", "", catalog.OnBehalfHelp)
 	dryRun := fs.Bool("dry-run", false, "check the change and show it, without writing anything")
 	jsonOut := fs.Bool("json", false, "print the answer as JSON")
@@ -375,11 +378,7 @@ func runPriceSet(ctx context.Context, env Env, args []string) int {
 		}
 	}
 
-	why := strings.TrimSpace(*reason)
-	if why == "" {
-		why = "bobr price set " + model
-	}
-	status, body, err = pricePut(ctx, env, model, spec, version, why, strings.TrimSpace(*onBehalfOf), *dryRun)
+	status, body, err = pricePut(ctx, env, model, spec, version, note(), strings.TrimSpace(*onBehalfOf), *dryRun)
 	if err != nil {
 		return localUnreachable(env, err)
 	}

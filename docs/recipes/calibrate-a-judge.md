@@ -23,7 +23,7 @@ The demo's admin key plays two parts on this page. It makes a `change` key for t
 
 ```sh test
 export ADMIN_KEY=$BOBR_KEY
-export BOBR_KEY=$(BOBR_KEY=$ADMIN_KEY bobr key create calibration-agent --role change --reason "calibration recipe" --json | jq -r .key)
+export BOBR_KEY=$(BOBR_KEY=$ADMIN_KEY bobr key create calibration-agent --role change --note "calibration recipe" --json | jq -r .key)
 bobr whoami --json | jq -r .role
 ```
 
@@ -35,10 +35,10 @@ The eval objects and the dataset, loaded as [Run an eval](run-an-eval.md) loads 
 
 ```sh test
 export R=$(mktemp -d)
-bobr apply examples/demo/triage-suite.yaml --reason "calibration recipe" --on-behalf-of "recipe reader" --json > "$R/apply.json"
+bobr apply examples/demo/triage-suite.yaml --note "calibration recipe" --on-behalf-of "recipe reader" --json > "$R/apply.json"
 jq -r '.[] | "\(.kind) \(.name): bobr audit revert \(.id)"' "$R/apply.json"
-bobr dataset create triage --op support.triage --reason "calibration recipe" --on-behalf-of "recipe reader" --json > "$R/dataset-create.json"
-bobr dataset add triage --file examples/demo/triage.jsonl --reason "calibration recipe" --on-behalf-of "recipe reader" --json | jq -c .
+bobr dataset create triage --op support.triage --note "calibration recipe" --on-behalf-of "recipe reader" --json > "$R/dataset-create.json"
+bobr dataset add triage --file examples/demo/triage.jsonl --note "calibration recipe" --on-behalf-of "recipe reader" --json | jq -c .
 ```
 
 ```text output
@@ -231,8 +231,8 @@ bobr eval explain <run> <case> --json
 When the rubric's question or choices are unclear, write a clearer version and apply it. A new rubric or judge version changes what every suite using the judge measures, so it waits for the person's yes, and it starts `uncalibrated`. Then calibrate again:
 
 ```sh
-bobr apply <file> --reason "<why>" --on-behalf-of "<issue or person>" --dry-run --json
-bobr apply <file> --reason "<why>" --on-behalf-of "<issue or person>" --json
+bobr apply <file> --note "<why>" --on-behalf-of "<issue or person>" --dry-run --json
+bobr apply <file> --note "<why>" --on-behalf-of "<issue or person>" --json
 bobr judge calibrate triage-label --json
 ```
 

@@ -24,7 +24,7 @@ var promptPush localCommand
 
 func init() {
 	promptPush = localCommand{path: []string{"prompt", "push"},
-		usage:   "prompt push (--file F | --dir D) [--prefix P] [--prune] [--force] [--reason R] [--on-behalf-of O] [--dry-run] [--json]",
+		usage:   "prompt push (--file F | --dir D) [--prefix P] [--prune] [--force] [--note N] [--on-behalf-of O] [--dry-run] [--json]",
 		summary: "Push prompt files to bobr in one transaction", run: runPromptPush}
 	registerLocal(promptPush)
 }
@@ -44,7 +44,7 @@ func runPromptPush(ctx context.Context, env Env, args []string) int {
 	prefix := fs.String("prefix", "", "put this before every name, like app/; with --prune, also the scope of the prune")
 	prune := fs.Bool("prune", false, "delete each prompt under --prefix that has no file")
 	force := fs.Bool("force", false, "write over prompts that changed in bobr since their file was pulled (admin)")
-	reason := fs.String("reason", "", "why: the audit reason (default: the command line)")
+	note := localNote(fs, catalog.NoteHelp)
 	onBehalf := fs.String("on-behalf-of", "", catalog.OnBehalfHelp)
 	dryRun := fs.Bool("dry-run", false, "print each prompt's diff and write nothing")
 	jsonOut := fs.Bool("json", false, "print the answer as JSON")
@@ -121,9 +121,9 @@ func runPromptPush(ctx context.Context, env Env, args []string) int {
 		return local(err.Error())
 	}
 
-	header := map[string]string{core.HeaderReason: *reason}
-	if *reason == "" {
-		header[core.HeaderReason] = "bobr " + strings.Join(env.Args, " ")
+	header := map[string]string{}
+	if n := note(); n != "" {
+		header[core.HeaderReason] = n
 	}
 	if *onBehalf != "" {
 		header[core.HeaderOnBehalf] = *onBehalf

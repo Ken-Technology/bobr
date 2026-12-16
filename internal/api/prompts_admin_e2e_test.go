@@ -287,10 +287,10 @@ func TestPromptLabelRoute(t *testing.T) {
 		t.Fatalf("after deleting the last label: %d %s", resp.StatusCode, body)
 	}
 
-	resp, body = srv.Do(t, "PUT", "/admin/v1/prompts/support%2Freply-system/labels/production", `{"version":1}`)
-	wantError(t, resp, body, http.StatusBadRequest, "invalid", core.HeaderReason+" is required")
-	resp, body = srv.Do(t, "DELETE", "/admin/v1/prompts/support%2Freply-system/labels/production", "")
-	wantError(t, resp, body, http.StatusBadRequest, "invalid", core.HeaderReason+" is required")
+	resp, body = srv.Do(t, "PUT", "/admin/v1/prompts/support%2Freply-system/labels/production", `{"version":1}`, core.HeaderReason, longNote)
+	wantError(t, resp, body, http.StatusBadRequest, "invalid", tooLongNote)
+	resp, body = srv.Do(t, "DELETE", "/admin/v1/prompts/support%2Freply-system/labels/production", "", core.HeaderReason, longNote)
+	wantError(t, resp, body, http.StatusBadRequest, "invalid", tooLongNote)
 	resp, body = put("production", `{"version":1}`, "Authorization", "Bearer "+rolesReadKey(t, srv))
 	wantError(t, resp, body, http.StatusForbidden, "forbidden", "")
 }
@@ -503,8 +503,8 @@ func TestPromptBindVariantAndType(t *testing.T) {
 		resp, body = srv.Do(t, "PUT", "/admin/v1/operations/support.reply/prompt", b, core.HeaderReason, "test")
 		wantError(t, resp, body, http.StatusBadRequest, "invalid", "")
 	}
-	resp, body = srv.Do(t, "PUT", "/admin/v1/operations/support.reply/prompt", `{"prompt":null}`)
-	wantError(t, resp, body, http.StatusBadRequest, "invalid", core.HeaderReason+" is required")
+	resp, body = srv.Do(t, "PUT", "/admin/v1/operations/support.reply/prompt", `{"prompt":null}`, core.HeaderReason, longNote)
+	wantError(t, resp, body, http.StatusBadRequest, "invalid", tooLongNote)
 
 	// A change key binds through the guard, with its role on the write.
 	changeKey, _ := rolesNewKey(t, srv, "agent", core.RoleChange)

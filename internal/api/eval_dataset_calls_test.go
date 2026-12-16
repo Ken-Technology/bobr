@@ -222,8 +222,8 @@ func TestFromCallsValidation(t *testing.T) {
 		resp, body := srv.Do(t, "POST", c.path+"/from-calls", c.body, dsReason, "test")
 		dsWant(t, c.body, resp, body, http.StatusBadRequest, `"invalid"`, c.want)
 	}
-	resp, body := srv.Do(t, "POST", fcPath+"/from-calls", fcBody(""))
-	dsWant(t, "no reason", resp, body, http.StatusBadRequest, "X-Bobr-Reason is required")
+	resp, body := srv.Do(t, "POST", fcPath+"/from-calls", fcBody(""), dsReason, longNote)
+	dsWant(t, "a long note", resp, body, http.StatusBadRequest, tooLongNote)
 	resp, body = srv.Do(t, "POST", "/admin/v1/eval/datasets/nope/from-calls", fcBody(""), dsReason, "test")
 	dsWant(t, "a missing dataset", resp, body, http.StatusNotFound, "dataset nope not found")
 	readKey := fcKey(t, srv, "fc-read", "read")

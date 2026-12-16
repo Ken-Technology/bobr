@@ -34,8 +34,8 @@ func (s *Service) move(ctx context.Context, p *famPlan, m core.CatalogModel, rr 
 	if err != nil {
 		return core.Move{}, nil, core.Notice{}, err
 	}
-	reason := p.Reason
-	if reason == "" {
+	reason := p.Reason // a person's move keeps the note they gave, "" when none
+	if reason == "" && !p.Manual {
 		reason = followReason(m.ID, p.Served)
 	}
 	version := p.Version

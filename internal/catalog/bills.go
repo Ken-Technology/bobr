@@ -26,8 +26,7 @@ func init() {
 			{Name: "file", Kind: ArgString, Positional: true, Required: true, File: true,
 				Help: "the CSV file: a header vendor,day,amount_usd, then one row per vendor and UTC day; on the CLI, - reads standard input"},
 		},
-		Write:       true,
-		NeedsReason: true,
+		Write: true,
 		Build: func(v Values) (Request, error) {
 			// The server parses and checks the file.
 			return Request{Method: "PUT", Path: "/admin/v1/bills", Body: core.BillsImport{CSV: v.String("file")}}, nil

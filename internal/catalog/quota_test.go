@@ -22,8 +22,9 @@ func TestQuotaCommands(t *testing.T) {
 	}
 	got, _ := json.Marshal(req.Body)
 	want := `{"alert_at":0.5,"at_limit":"switch","callers":["ci-bot","nightly-job"],"limit_usd":50,"switch_to":"small-1","window":"month"}`
-	if req.Method != "PUT" || req.Path != "/admin/v1/quotas" || string(got) != want || req.Header["X-Bobr-Reason"] == "" {
-		t.Fatalf("request %s %s %s %v, want body %s", req.Method, req.Path, got, req.Header, want)
+	// With no --note, the write sends no X-Bobr-Reason: its changes have no note.
+	if _, noted := req.Header["X-Bobr-Reason"]; req.Method != "PUT" || req.Path != "/admin/v1/quotas" || string(got) != want || noted {
+		t.Fatalf("request %s %s %s %v, want body %s and no note", req.Method, req.Path, got, req.Header, want)
 	}
 	req, err = c.Prepare(Values{"tenant": []string{"t-acme"}, "limit-usd": 9.0, "window": "day", "at-limit": "block"})
 	if err != nil {

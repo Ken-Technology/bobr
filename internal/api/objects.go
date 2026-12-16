@@ -29,16 +29,14 @@ func objectKind(r *http.Request) (core.Kind, error) {
 // maxAuditField is the most bytes X-Bobr-Reason and X-Bobr-On-Behalf-Of may have.
 const maxAuditField = 1000
 
-// audited reads what every audited write takes: X-Bobr-Reason (required), X-Bobr-On-Behalf-Of and ?dry_run.
+// audited reads what every audited write takes: X-Bobr-Reason (the change's optional note; "" when none),
+// X-Bobr-On-Behalf-Of and ?dry_run.
 // A write by the change role names who it is for: a key must send X-Bobr-On-Behalf-Of, and a signed-in person
 // who sends none acts for themselves. A call key's writes (picks, tenant keys, a budget or prompts grant) need
-// none. Each header must be at most 1,000 bytes of valid UTF-8 with no control characters.
+// none. Each header that is given must be at most 1,000 bytes of valid UTF-8 with no control characters.
 func audited(r *http.Request) (reason, onBehalfOf string, dryRun bool, err error) {
 	reason = strings.TrimSpace(r.Header.Get(core.HeaderReason))
 	onBehalfOf = strings.TrimSpace(r.Header.Get(core.HeaderOnBehalf))
-	if reason == "" {
-		return "", "", false, errors.New(core.HeaderReason + " is required")
-	}
 	if p, ok := PrincipalFrom(r.Context()); ok && onBehalfOf == "" && p.Role == core.RoleChange {
 		if p.Kind != "user" {
 			return "", "", false, errors.New(core.HeaderOnBehalf +

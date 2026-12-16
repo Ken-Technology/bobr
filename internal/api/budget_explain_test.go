@@ -212,8 +212,13 @@ func TestRecountRoute(t *testing.T) {
 	if got := decode(t, body); got["name"] != "b1" || got["def_hash"] != hash {
 		t.Errorf("recount answer %s", body)
 	}
-	resp, body := srv.Do(t, "POST", "/admin/v1/budgets/b1/recount", "")
-	wantError(t, resp, body, http.StatusBadRequest, "invalid", core.HeaderReason+" is required")
+	// A recount needs no note.
+	body = tbStatus(t, srv, http.StatusOK, "POST", "/admin/v1/budgets/b1/recount", "")
+	if got := decode(t, body); got["name"] != "b1" || got["def_hash"] != hash {
+		t.Errorf("recount with no note: answer %s", body)
+	}
+	resp, body := srv.Do(t, "POST", "/admin/v1/budgets/b1/recount", "", core.HeaderReason, longNote)
+	wantError(t, resp, body, http.StatusBadRequest, "invalid", tooLongNote)
 	resp, body = srv.Do(t, "POST", "/admin/v1/budgets/b1/recount?dry_run=true", "", core.HeaderReason, "try")
 	wantError(t, resp, body, http.StatusBadRequest, "invalid", "a recount has no dry run")
 	resp, body = srv.Do(t, "POST", "/admin/v1/budgets/nope/recount", "", core.HeaderReason, "try")

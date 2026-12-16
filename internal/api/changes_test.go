@@ -168,8 +168,8 @@ func TestChangesRevertByID(t *testing.T) {
 		t.Fatalf("the dry run deleted the object: %v", err)
 	}
 
-	resp, body = srv.Do(t, "POST", fmt.Sprintf("/admin/v1/changes/%d/revert", create.ID), "")
-	wantError(t, resp, body, http.StatusBadRequest, "invalid", core.HeaderReason+" is required")
+	resp, body = srv.Do(t, "POST", fmt.Sprintf("/admin/v1/changes/%d/revert", create.ID), "", core.HeaderReason, longNote)
+	wantError(t, resp, body, http.StatusBadRequest, "invalid", tooLongNote)
 	for _, id := range []string{"abc", "0", "-1", "+5", "%2B5"} {
 		resp, body = changesWrite(t, srv, "POST", "/admin/v1/changes/"+id+"/revert", "")
 		wantError(t, resp, body, http.StatusBadRequest, "invalid", "change id must be a positive number")
@@ -337,8 +337,8 @@ func TestChangesRevertObject(t *testing.T) {
 	wantError(t, resp, body, http.StatusNotFound, "not_found", "operation nope has no change to revert")
 	resp, body = changesWrite(t, srv, "POST", "/admin/v1/objects/key/admin/revert", "")
 	wantError(t, resp, body, http.StatusNotFound, "not_found", "")
-	resp, body = srv.Do(t, "POST", "/admin/v1/objects/group/support/revert", "")
-	wantError(t, resp, body, http.StatusBadRequest, "invalid", core.HeaderReason+" is required")
+	resp, body = srv.Do(t, "POST", "/admin/v1/objects/group/support/revert", "", core.HeaderReason, longNote)
+	wantError(t, resp, body, http.StatusBadRequest, "invalid", tooLongNote)
 
 	// Reverting twice undoes the first revert.
 	changesWritten(t)(changesWrite(t, srv, "PUT", "/admin/v1/objects/group/support", `{"spec":{}}`))
@@ -378,8 +378,8 @@ func TestChangesPatch(t *testing.T) {
 	wantError(t, resp, body, http.StatusNotFound, "not_found", "")
 	resp, body = changesWrite(t, srv, "PATCH", "/admin/v1/objects/key/admin", `{"patch":{}}`)
 	wantError(t, resp, body, http.StatusNotFound, "not_found", "")
-	resp, body = srv.Do(t, "PATCH", path, `{"patch":{}}`)
-	wantError(t, resp, body, http.StatusBadRequest, "invalid", core.HeaderReason+" is required")
+	resp, body = srv.Do(t, "PATCH", path, `{"patch":{}}`, core.HeaderReason, longNote)
+	wantError(t, resp, body, http.StatusBadRequest, "invalid", tooLongNote)
 	resp, body = changesWrite(t, srv, "PATCH", path, `{"patch":{"settings":{"max_tokens":100}},"expected_version":99}`)
 	wantError(t, resp, body, http.StatusConflict, "conflict", "")
 	resp, body = changesWrite(t, srv, "PATCH", path, `{"patch":{"group":null}}`)
@@ -402,9 +402,12 @@ func TestChangesPatch(t *testing.T) {
 	if code == 0 || !strings.Contains(stderr, "give at least one of --model, --thinking, --max-tokens, --temperature") {
 		t.Fatalf("op set with no setting: exit %d, %s", code, stderr)
 	}
-	_, stderr, code = srv.CLI(t, "op", "set", "support.reply", "--model", "small-2")
-	if code == 0 || !strings.Contains(stderr, "--reason") {
-		t.Fatalf("op set without --reason: exit %d, %s", code, stderr)
+	// With no --note the write is made, and its change has no note.
+	if _, stderr, code = srv.CLI(t, "op", "set", "support.reply", "--max-tokens", "300"); code != 0 {
+		t.Fatalf("op set with no note: exit %d, %s", code, stderr)
+	}
+	if chs, err := srv.Store.ListChanges(ctx, "demo", core.KindOperation, "support.reply", 0, 1); err != nil || len(chs) != 1 || chs[0].Reason != "" {
+		t.Fatalf("op set with no note: newest change %+v, %v; want no note", chs, err)
 	}
 }
 
@@ -422,8 +425,9 @@ func TestChangesAuditCLI(t *testing.T) {
 
 	out = srv.MustCLI(t, "audit", "list", "--limit", "1")
 	lines := strings.Split(strings.TrimSpace(out), "\n")
-	if len(lines) != 3 || !strings.HasPrefix(lines[0], "ID") || !strings.Contains(lines[0], "REASON") ||
-		!strings.Contains(lines[1], "group") || !strings.Contains(lines[1], fmt.Sprintf("bobr audit revert %d (revert of %d)", create.ID, create.ID)) ||
+	// The revert was given no note, so its NOTE column holds only the change it reverts.
+	if len(lines) != 3 || !strings.HasPrefix(lines[0], "ID") || !strings.HasSuffix(lines[0], "NOTE") ||
+		!strings.Contains(lines[1], "group") || !strings.HasSuffix(lines[1], fmt.Sprintf("admin  (revert of %d)", create.ID)) ||
 		!strings.HasPrefix(lines[2], "next page: --cursor ") {
 		t.Fatalf("audit list printed %q", out)
 	}
@@ -533,6 +537,10 @@ func TestAuditRevertWebhookEndToEnd(t *testing.T) {
 	}
 	if first.ID != set.ID || second.RevertOf == nil || *second.RevertOf != set.ID {
 		t.Fatalf("events: %+v then %+v", first, second)
+	}
+	// The revert was given no note: its event still carries reason, empty.
+	if first.Reason != "test" || second.Reason != "" || !strings.Contains(string(got[1]), `"reason":""`) {
+		t.Fatalf("the events' notes: %s then %s", got[0], got[1])
 	}
 	for i, b := range got {
 		if gotSigs[i] != changehook.Sign([]byte("s3cret"), b) {

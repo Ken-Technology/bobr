@@ -35,7 +35,7 @@ info:
     `{"error": {"code": string, "message": string}}`. The OpenAI-compatible and
     Anthropic-compatible routes answer errors in their own formats.
 
-    Admin writes are audited: each one needs a reason in `X-Bobr-Reason`.
+    Admin writes are audited: each one writes a change row, with an optional note in `X-Bobr-Reason`.
     A write by the `change` role also names who it is for in
     `X-Bobr-On-Behalf-Of`: a `change` key's write without it answers 400
     `invalid`, and a signed-in person who sends none acts for themselves.
@@ -5422,7 +5422,7 @@ paths:
         other arm as a candidate, each run as the registry holds it now. The
         run's cap is the smaller of the project's `ab.replay_cap_usd` and
         `tests.run_cap_usd`. The dataset is written with the request's
-        reason. With `dry_run=true`, nothing is written and the answer says
+        note. With `dry_run=true`, nothing is written and the answer says
         what the replay would do, with an empty `run_id`.
       x-bobr-role: change
       parameters:
@@ -10306,8 +10306,8 @@ paths:
       summary: Fit each vendor's cache to recorded calls now
       description: |
         Fits each vendor model's replica count and affinity stickiness to a
-        window of recorded calls, and stores the fits. The reason is required
-        like every audited write's, but it is stored on no change row, since a
+        window of recorded calls, and stores the fits. The note is optional,
+        as on every audited write, and is stored on no change row, since a
         fit is derived state. With `dry_run=true`, the fits are computed and
         answered, and nothing is stored.
       x-bobr-role: change
@@ -12777,11 +12777,12 @@ components:
     Reason:
       name: X-Bobr-Reason
       in: header
-      required: true
-      description: Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters.
+      required: false
+      description: |
+        An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+        empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
       schema:
         type: string
-        minLength: 1
         maxLength: 1000
     OnBehalfOf:
       name: X-Bobr-On-Behalf-Of
@@ -14047,6 +14048,7 @@ components:
           description: The spec after the change; null on delete.
         reason:
           type: string
+          description: The note given with the change; empty when none was given.
         actor:
           type: string
           description: Key name, user email, or "bootstrap".
@@ -29127,7 +29129,7 @@ components:
         reason:
           type: string
           maxLength: 1000
-          description: Stored on the `trace_deletion` change.
+          description: An optional note, stored on the `trace_deletion` change.
         dry_run:
           type: boolean
     SessionList:

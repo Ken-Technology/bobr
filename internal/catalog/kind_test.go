@@ -49,9 +49,9 @@ func TestKindCommands(t *testing.T) {
 		{[]string{"delete"}, Values{"kind": "group", "name": "billing", "reason": "r"}, "DELETE", "/admin/v1/objects/group/billing", "", "", "r"},
 		{[]string{"delete"}, Values{"kind": "group", "name": "billing", "expected-version": 3, "reason": "r"},
 			"DELETE", "/admin/v1/objects/group/billing", "expected_version=3", "", "r"},
-		{[]string{"revert"}, Values{"kind": "model", "name": "small-1"}, "POST", "/admin/v1/objects/model/small-1/revert", "", "",
-			"bobr revert model small-1"},
-		{[]string{"revert"}, Values{"kind": "settings"}, "POST", "/admin/v1/objects/settings/project/revert", "", "", "bobr revert settings"},
+		{[]string{"revert"}, Values{"kind": "model", "name": "small-1"}, "POST", "/admin/v1/objects/model/small-1/revert", "", "", ""},
+		{[]string{"revert"}, Values{"kind": "settings"}, "POST", "/admin/v1/objects/settings/project/revert", "", "", ""},
+		{[]string{"delete"}, Values{"kind": "group", "name": "billing"}, "DELETE", "/admin/v1/objects/group/billing", "", "", ""},
 	} {
 		req, err := mustFind(t, c.words...).Prepare(c.v)
 		if err != nil {
@@ -86,8 +86,6 @@ func TestKindCommandsRefuse(t *testing.T) {
 		{[]string{"set"}, Values{"kind": "model", "name": "m", "patch": `[1]`, "reason": "r"}, "--patch must be a JSON object"},
 		{[]string{"set"}, Values{"kind": "model", "name": "m", "spec": `nope`, "reason": "r"}, "--spec must be a JSON object"},
 		{[]string{"set"}, Values{"kind": "model", "name": "m", "patch": ``, "reason": "r"}, "--patch must be a JSON object"},
-		{[]string{"set"}, Values{"kind": "model", "name": "m", "patch": `{}`}, "--reason is required"},
-		{[]string{"delete"}, Values{"kind": "model", "name": "m"}, "--reason is required"},
 	} {
 		if _, err := mustFind(t, c.words...).Prepare(c.v); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%v %v: %v, want an error holding %q", c.words, c.v, err, c.want)
@@ -95,28 +93,25 @@ func TestKindCommandsRefuse(t *testing.T) {
 	}
 }
 
-// TestKindCommandsShape checks which generic commands are audited writes and which need a reason.
+// TestKindCommandsShape checks which generic commands are audited writes, and that a write's note is optional and
+// its help names no default.
 func TestKindCommandsShape(t *testing.T) {
 	for _, c := range []struct {
-		word               string
-		write, needsReason bool
+		word  string
+		write bool
 	}{
-		{"get", false, false}, {"list", false, false}, {"set", true, true}, {"delete", true, true}, {"revert", true, false},
+		{"get", false}, {"list", false}, {"set", true}, {"delete", true}, {"revert", true},
 	} {
 		cmd := mustFind(t, c.word)
-		if cmd.Write != c.write || cmd.NeedsReason != c.needsReason || ToolName(cmd) != c.word {
-			t.Errorf("%s: write %v, needs reason %v, tool %q", c.word, cmd.Write, cmd.NeedsReason, ToolName(cmd))
+		if cmd.Write != c.write || ToolName(cmd) != c.word {
+			t.Errorf("%s: write %v, tool %q", c.word, cmd.Write, ToolName(cmd))
 		}
 	}
-	// With NeedsReason the reason is required, so its help names no default (L5).
-	for _, a := range mustFind(t, "set").AllArgs() {
-		if a.Name == "reason" && (!a.Required || strings.Contains(a.Help, "default")) {
-			t.Errorf("set: reason %+v", a)
-		}
-	}
-	for _, a := range mustFind(t, "revert").AllArgs() {
-		if a.Name == "reason" && (a.Required || !strings.Contains(a.Help, "default: the command line")) {
-			t.Errorf("revert: reason %+v", a)
+	for _, word := range []string{"set", "delete", "revert"} {
+		for _, a := range mustFind(t, word).AllArgs() {
+			if (a.Name == "note" || a.Name == "reason") && (a.Required || strings.Contains(a.Help, "default")) {
+				t.Errorf("%s: %s %+v", word, a.Name, a)
+			}
 		}
 	}
 }
@@ -167,7 +162,7 @@ func TestMemberCommands(t *testing.T) {
 			t.Errorf("%v: %s %s %s", c.words, req.Method, req.Path, bodyOf(t, req))
 		}
 	}
-	for _, v := range []Values{{"who": "a@example.com", "role": "admin"}, {"who": "a@example.com", "reason": "r"}} {
+	for _, v := range []Values{{"who": "a@example.com", "reason": "r"}} {
 		if _, err := mustFind(t, "member", "set").Prepare(v); err == nil {
 			t.Errorf("member set %v was accepted", v)
 		}

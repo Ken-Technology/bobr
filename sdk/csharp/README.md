@@ -174,7 +174,7 @@ Console.WriteLine($"{res.Payer} {res.Privacy}"); // tenant zdr, no-training, reg
 
 While the gateway is down, a call with a pick or a privacy requirement falls back only on the config resolved for exactly that pick and requirement. bobr marks a config resolved with a requirement, or for a tenant with its own key, `no_direct_fallback`, so such a call fails with `gateway_unreachable` rather than go to a vendor on your key.
 
-`bobr.TenantKeys` and `bobr.Picks` manage tenants' own vendor keys and stored picks through bobr's admin API. Each sends one request with the client's key, never retries and never falls back. Every write takes an `Audit` with the reason it needs, and optionally `OnBehalfOf` and `DryRun`. A tenant key goes only in the body of the request that sets it: read it from your secret store, never write it in code.
+`bobr.TenantKeys` and `bobr.Picks` manage tenants' own vendor keys and stored picks through bobr's admin API. Each sends one request with the client's key, never retries and never falls back. Every write takes an `Audit` with an optional `Reason`, the change's note (sent as `X-Bobr-Reason`; with none the change has no note), and optionally `OnBehalfOf` and `DryRun`. A tenant key goes only in the body of the request that sets it: read it from your secret store, never write it in code.
 
 ```csharp
 await bobr.TenantKeys.SetAsync("acme", "fake-a", Environment.GetEnvironmentVariable("ACME_FAKE_A_KEY")!,

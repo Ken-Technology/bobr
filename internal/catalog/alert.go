@@ -68,8 +68,7 @@ func init() {
 			{Name: "name", Kind: ArgString, Positional: true, Required: true, Help: "alert name"},
 			{Name: "for", Kind: ArgString, Required: true, Help: "how long, from 1m to 30d, like 90m, 1h or 7d"},
 		},
-		Write:       true,
-		NeedsReason: true,
+		Write: true,
 		Build: func(v Values) (Request, error) {
 			d, err := muteFor(v.String("for"))
 			if err != nil {
@@ -77,7 +76,7 @@ func init() {
 			}
 			until := time.Now().UTC().Add(d).Format(time.RFC3339)
 			return Request{Method: "PATCH", Path: objectPath(core.KindAlert, v.String("name")),
-				Body: map[string]any{"patch": map[string]any{"muted_until": until, "mute_reason": strings.TrimSpace(v.String("reason"))}}}, nil
+				Body: map[string]any{"patch": map[string]any{"muted_until": until, "mute_reason": NoteOf(v)}}}, nil
 		},
 		Print: printWrite,
 	})

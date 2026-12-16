@@ -46,7 +46,7 @@ const notBuilt: FixtureRoute = {
   reply: () => ({ status: 404, body: { error: { code: 'not_found', message: 'POST /admin/v1/budget-preview is not built yet' } } }),
 };
 
-// openFakeA opens the drawer on fake-a-monthly and sets its limit to 1000, with a reason.
+// openFakeA opens the drawer on fake-a-monthly and sets its limit to 1000, with a note.
 async function openFakeA(user: UserEvent): Promise<HTMLElement> {
   await user.click(await screen.findByRole('button', { name: 'Edit fake-a-monthly' }));
   const drawer = await drawerOf('Edit budget fake-a-monthly');
@@ -54,7 +54,7 @@ async function openFakeA(user: UserEvent): Promise<HTMLElement> {
   const edited = box.value.replace('"limit": 5', '"limit": 1000');
   expect(edited).not.toBe(box.value);
   await setSpec(user, drawer, edited);
-  await user.type(within(drawer).getByLabelText('Reason'), 'Raise the cap for the launch');
+  await user.type(within(drawer).getByLabelText('Note (optional)'), 'Raise the cap for the launch');
   return drawer;
 }
 
@@ -126,7 +126,7 @@ describe('budgets screen', () => {
     expect(screen.getAllByRole('button', { name: 'New budget' })).toHaveLength(2);
   });
 
-  it('creates a budget after a check, with a reason', async () => {
+  it('creates a budget after a check, with a note', async () => {
     const spec = { match: { group: ['support'] }, limit: 50 };
     const { user, calls } = renderWithApp({ hash: '#/budgets', routes: budgetFixtures() });
     await user.click(await screen.findByRole('button', { name: 'New budget' }));
@@ -137,11 +137,7 @@ describe('budgets screen', () => {
     expect(button(drawer, 'Save').disabled).toBe(true);
     expect(within(drawer).queryByRole('table', { name: 'Exempt models' })).toBeNull(); // no entry, no table
 
-    await user.click(button(drawer, 'Check'));
-    expect(await within(drawer).findByText('Say why you make this change.')).toBeTruthy();
-    expect(writes(calls)).toHaveLength(0);
-
-    await user.type(within(drawer).getByLabelText('Reason'), 'Cap the support group');
+    await user.type(within(drawer).getByLabelText('Note (optional)'), 'Cap the support group');
     await user.click(button(drawer, 'Check'));
     expect(await within(drawer).findByText('Save makes this change')).toBeTruthy();
     expect(within(drawer).getByText('This month so far')).toBeTruthy();
@@ -166,6 +162,30 @@ describe('budgets screen', () => {
     expect(JSON.parse(save.body!)).toEqual({ spec, expected_version: 0 });
     await waitFor(() => expect(lists(calls)).toHaveLength(2));
     expect(await screen.findByRole('link', { name: 'support-cap' })).toBeTruthy();
+  });
+
+  it('checks and saves a budget with no note, and sends no note header', async () => {
+    const { user, calls } = renderWithApp({ hash: '#/budgets', routes: budgetFixtures() });
+    await user.click(await screen.findByRole('button', { name: 'Edit fake-a-monthly' }));
+    const drawer = await drawerOf('Edit budget fake-a-monthly');
+    const box = (await within(drawer).findByLabelText('Spec')) as HTMLTextAreaElement;
+    await setSpec(user, drawer, box.value.replace('"limit": 5', '"limit": 1000'));
+    expect((within(drawer).getByLabelText('Note (optional)') as HTMLInputElement).value).toBe('');
+
+    await user.click(button(drawer, 'Check'));
+    expect(await within(drawer).findByText('Save makes this change')).toBeTruthy();
+    expect(within(drawer).queryByText(/Say why/)).toBeNull();
+    const puts = () => writes(calls).filter((c) => c.method === 'PUT');
+    expect(puts()).toHaveLength(1);
+    expect(puts()[0].query.get('dry_run')).toBe('true');
+    expect(puts()[0].headers['X-Bobr-Reason']).toBeUndefined();
+
+    await user.click(button(drawer, 'Save'));
+    await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Edit budget fake-a-monthly' })).toBeNull());
+    expect(puts()).toHaveLength(2);
+    expect(puts()[1].query.get('dry_run')).toBeNull();
+    expect(puts()[1].headers['X-Bobr-Reason']).toBeUndefined();
+    expect(JSON.parse(puts()[1].body!).spec.limit).toBe(1000);
   });
 
   it('edits a limit, keeping the fields it does not show', async () => {
@@ -248,7 +268,7 @@ describe('budgets screen', () => {
     await user.click(await screen.findByRole('button', { name: 'New budget' }));
     const drawer = await drawerOf('New budget');
     await user.type(within(drawer).getByLabelText('Name'), 'reply-cap');
-    await user.type(within(drawer).getByLabelText('Reason'), 'Try a switch');
+    await user.type(within(drawer).getByLabelText('Note (optional)'), 'Try a switch');
     await setSpec(user, drawer, JSON.stringify({ match: { operation: ['support.reply'] }, limit: 10, switch_to: 'tiny-1' }));
     await user.click(button(drawer, 'Check'));
     expect(await within(drawer).findByText('3 calls would have run on tiny-1')).toBeTruthy();
@@ -269,7 +289,7 @@ describe('budgets screen', () => {
     const drawer = await drawerOf('New budget');
     await user.type(within(drawer).getByLabelText('Name'), 'nope');
     await setSpec(user, drawer, JSON.stringify({ match: { vendor: ['no-such-vendor'] }, limit: 5 }));
-    await user.type(within(drawer).getByLabelText('Reason'), 'Cap a vendor');
+    await user.type(within(drawer).getByLabelText('Note (optional)'), 'Cap a vendor');
     await user.click(button(drawer, 'Check'));
     const note = await within(drawer).findByText(msg);
     const box = within(drawer).getByLabelText('Spec');
@@ -283,7 +303,7 @@ describe('budgets screen', () => {
     await user.click(await screen.findByRole('button', { name: 'Edit fake-a-monthly' }));
     const drawer = await drawerOf('Edit budget fake-a-monthly');
     await within(drawer).findByLabelText('Spec');
-    await user.type(within(drawer).getByLabelText('Reason'), 'Look only');
+    await user.type(within(drawer).getByLabelText('Note (optional)'), 'Look only');
     await user.click(button(drawer, 'Check'));
     expect(await within(drawer).findByText('Nothing to change: the spec is the same.')).toBeTruthy();
     expect(within(drawer).queryByText('Save makes this change')).toBeNull();
@@ -309,7 +329,7 @@ describe('budgets screen', () => {
     await user.click(await screen.findByRole('button', { name: 'New budget' }));
     const drawer = await drawerOf('New budget');
     await user.type(within(drawer).getByLabelText('Name'), 'each-tenant');
-    await user.type(within(drawer).getByLabelText('Reason'), 'Cap each tenant');
+    await user.type(within(drawer).getByLabelText('Note (optional)'), 'Cap each tenant');
     await setSpec(user, drawer, JSON.stringify({ split_by: ['tenant'], limit: 20 }));
     await user.click(button(drawer, 'Check'));
     const shown = await within(drawer).findByLabelText('Preview');

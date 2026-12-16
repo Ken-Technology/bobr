@@ -12,10 +12,10 @@ import (
 )
 
 // actInbox carries out one action on one inbox item: POST /admin/v1/inbox/act. It takes the audit headers every
-// audited write takes, but never requires a note: with none, the action writes a sentence of its own. The service
+// audited write takes, the note optional as on every one: with none, the action writes a sentence of its own. The service
 // checks the action, the item's state and what the item offers, and applies the role rule of the object routes.
 func (a *API) actInbox(w http.ResponseWriter, r *http.Request) {
-	reason, onBehalfOf, dryRun, err := upstreamNote(r) // audited, with the note optional
+	reason, onBehalfOf, dryRun, err := audited(r) // the note is optional, as on every audited write
 	if err != nil {
 		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", err.Error())
 		return

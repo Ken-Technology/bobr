@@ -187,7 +187,8 @@ func printPriceHistory(w io.Writer, body []byte) error {
 			continue
 		}
 		printed++
-		fmt.Fprintf(&b, "version %d  %s  %s  %s\n", c.Version, c.CreatedAt.UTC().Format(time.RFC3339), c.Actor, c.Reason)
+		line := fmt.Sprintf("version %d  %s  %s  %s", c.Version, c.CreatedAt.UTC().Format(time.RFC3339), c.Actor, c.Reason)
+		b.WriteString(strings.TrimRight(line, " ") + "\n") // a change without a note ends at its actor
 		if s := bytes.TrimSpace(c.After); len(s) == 0 || string(s) == "null" {
 			b.WriteString("  deleted\n")
 			continue

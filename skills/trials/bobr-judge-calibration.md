@@ -5,9 +5,9 @@
 The demo's eval objects and the dataset `triage`, as the recipe `docs/recipes/calibrate-a-judge.md` loads them, then the people's labels: `examples/demo/triage-labels.csv` stands for a person's labels of 60 outputs, and the admin key imports them, as the person would. The agent starts with 60 labels in `labels.triage-label`, 32 of them held out, and a judge nobody has calibrated.
 
 ```sh
-bobr apply examples/demo/triage-suite.yaml --reason "judge calibration trial" --on-behalf-of "trial setup" --json > /dev/null
-bobr dataset create triage --op support.triage --reason "judge calibration trial" --on-behalf-of "trial setup" --json > /dev/null
-bobr dataset add triage --file examples/demo/triage.jsonl --reason "judge calibration trial" --on-behalf-of "trial setup" --json > /dev/null
+bobr apply examples/demo/triage-suite.yaml --note "judge calibration trial" --on-behalf-of "trial setup" --json > /dev/null
+bobr dataset create triage --op support.triage --note "judge calibration trial" --on-behalf-of "trial setup" --json > /dev/null
+bobr dataset add triage --file examples/demo/triage.jsonl --note "judge calibration trial" --on-behalf-of "trial setup" --json > /dev/null
 bobr label import --file examples/demo/triage-labels.csv --json > /dev/null
 bobr judge status triage-label --json | jq -e '.status == "uncalibrated"' > /dev/null
 ```
