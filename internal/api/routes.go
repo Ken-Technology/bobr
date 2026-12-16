@@ -71,6 +71,8 @@ func (a *API) Routes() []Route {
 
 		{"DELETE /admin/v1/keys/{id}", core.RoleAdmin, FormatAdmin, a.revokeKey},
 
+		{"POST /admin/v1/keys/{id}/rename", core.RoleAdmin, FormatAdmin, a.renameKey},
+
 		{"POST /admin/v1/keys/revoke", core.RoleAdmin, FormatAdmin, a.revokeKeys},
 
 		{"POST /admin/v1/keys/update", core.RoleAdmin, FormatAdmin, a.updateKeys},

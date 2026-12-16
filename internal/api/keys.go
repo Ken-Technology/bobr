@@ -43,8 +43,7 @@ func (a *API) createKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !core.ValidName(body.Name) {
-		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid",
-			"a key name is 1-128 characters of a-z, 0-9, '.', '_' and '-', starting with a letter or digit")
+		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", core.KeyNameRule)
 		return
 	}
 	if roleRank(body.Role) == 0 {
@@ -201,6 +200,12 @@ func (a *API) keyDryRun(r *http.Request, project string, key core.APIKey, create
 	if create {
 		if slices.ContainsFunc(keys, func(k core.APIKey) bool { return k.Name == name }) {
 			return nil, core.Errorf(core.ErrExists, "key %s already exists", name)
+		}
+		// The store refuses a renamed key's former name; this process's snapshot holds the former names.
+		if snap, err := a.p.Registry.Snapshot(project); err == nil {
+			if cur, renamed := snap.FormerNames.Current(core.KindKey, name); renamed {
+				return nil, core.FormerKeyNameError(name, cur)
+			}
 		}
 		ch.After = keyFields
 		return ch, nil
