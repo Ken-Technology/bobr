@@ -8,8 +8,10 @@
 // here; any other query goes to the analytics screen's fixture. A PUT of an object checks
 // expected_version, bumps the version and changes what the list answers; a change set and a rename write
 // the same alerts. Only fixtures mode and tests load this file.
+import type { ApiRequest } from '../../api/client';
 import type { Change } from '../../api/types';
 import { registerSetKind } from '../../fixtures/changeSets';
+import { registerRenamer } from '../../fixtures/renames';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { NAME } from '../../lib/objects';
 import { fixtures as analytics, parseWhere } from '../analytics/fixtures';
@@ -253,6 +255,37 @@ registerSetKind('alert', {
   },
 });
 
+// renameAlert answers a rename as the server does (internal/api/rename.go): the alert keeps its spec, its states and
+// its events, and nothing else names an alert, so it is one change and no change set. A bulk rename of alerts renames
+// each one here (registerRenamer).
+function renameAlert(req: ApiRequest, name: string) {
+  const a = ALERTS.find((x) => x.name === name);
+  const to = String((JSON.parse(req.body ?? '{}') as { to?: unknown }).to ?? '');
+  if (!to) return invalid("to is required: the object's new name");
+  if (!NAME.test(to)) return invalid(`alert name "${to}" must be 1-128 characters of a-z, 0-9, '.', '_' and '-', starting with a letter or digit`);
+  if (a && to === a.name) return invalid(`alert ${a.name} is already named ${a.name}`);
+  if (!a) return notFound(name);
+  if (ALERTS.some((x) => x.name === to)) return { status: 409, body: { error: { code: 'conflict', message: `alert ${to} already exists` } } };
+  const dry = req.query.get('dry_run') === 'true';
+  const now = new Date().toISOString();
+  const next: Stored = {
+    ...a, name: to, version: a.version + 1, states: a.states?.map((s) => ({ ...s, alert: to })) ?? a.states, updated_at: now, updated_by: 'ana@example.com',
+  };
+  const change: Change = {
+    id: dry ? 0 : nextChange++, project: 'demo', kind: 'alert', name: to, version: next.version, renamed_from: a.name,
+    before: clone(a.spec) as unknown as Change['before'], after: clone(a.spec) as unknown as Change['after'],
+    reason: req.headers['X-Bobr-Reason'] ?? '', actor: 'ana@example.com', actor_kind: 'user', created_at: now,
+  };
+  if (!dry) {
+    ALERTS[ALERTS.indexOf(a)] = next;
+    const events = EVENTS.get(a.name);
+    EVENTS.delete(a.name);
+    if (events) EVENTS.set(to, events.map((e) => ({ ...e, alert: to })));
+  }
+  return { body: { change_set: null, changes: [change], warnings: [] } };
+}
+registerRenamer('alert', renameAlert);
+
 export const fixtures: FixtureRoute[] = [
   {
     method: 'POST',
@@ -286,6 +319,8 @@ export const fixtures: FixtureRoute[] = [
       return { body: { events: (EVENTS.get(a.name) ?? []).filter((e) => e.id < before).slice(0, limit) } };
     },
   },
+  // The alerts as registry objects, by name: the bulk rename drawer reads them to mark a new name in use.
+  { method: 'GET', path: '/admin/v1/objects/alert', reply: () => ({ body: [...ALERTS].sort((a, b) => (a.name < b.name ? -1 : 1)).map(objectOf) }) },
   {
     method: 'GET',
     path: /^\/admin\/v1\/objects\/alert\/([^/]+)$/,
@@ -349,35 +384,9 @@ export const fixtures: FixtureRoute[] = [
     },
   },
   {
-    // A rename as the server answers it (internal/api/rename.go): the alert keeps its spec, its states
-    // and its events, and nothing else names an alert, so it is one change and no change set.
+    // A rename as the server answers it (renameAlert).
     method: 'POST',
     path: /^\/admin\/v1\/objects\/alert\/([^/]+)\/rename$/,
-    reply: (req, m) => {
-      const a = find(m);
-      const to = String((JSON.parse(req.body ?? '{}') as { to?: unknown }).to ?? '');
-      if (!to) return invalid("to is required: the object's new name");
-      if (!NAME.test(to)) return invalid(`alert name "${to}" must be 1-128 characters of a-z, 0-9, '.', '_' and '-', starting with a letter or digit`);
-      if (a && to === a.name) return invalid(`alert ${a.name} is already named ${a.name}`);
-      if (!a) return notFound(decodeURIComponent(m![1]));
-      if (ALERTS.some((x) => x.name === to)) return { status: 409, body: { error: { code: 'conflict', message: `alert ${to} already exists` } } };
-      const dry = req.query.get('dry_run') === 'true';
-      const now = new Date().toISOString();
-      const next: Stored = {
-        ...a, name: to, version: a.version + 1, states: a.states?.map((s) => ({ ...s, alert: to })) ?? a.states, updated_at: now, updated_by: 'ana@example.com',
-      };
-      const change: Change = {
-        id: dry ? 0 : nextChange++, project: 'demo', kind: 'alert', name: to, version: next.version, renamed_from: a.name,
-        before: clone(a.spec) as unknown as Change['before'], after: clone(a.spec) as unknown as Change['after'],
-        reason: req.headers['X-Bobr-Reason'] ?? '', actor: 'ana@example.com', actor_kind: 'user', created_at: now,
-      };
-      if (!dry) {
-        ALERTS[ALERTS.indexOf(a)] = next;
-        const events = EVENTS.get(a.name);
-        EVENTS.delete(a.name);
-        if (events) EVENTS.set(to, events.map((e) => ({ ...e, alert: to })));
-      }
-      return { body: { change_set: null, changes: [change], warnings: [] } };
-    },
+    reply: (req, m) => renameAlert(req, decodeURIComponent(m![1])),
   },
 ];

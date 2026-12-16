@@ -149,7 +149,7 @@ export function datasetActions({ admin }: { admin: boolean }): ListAction<Datase
       why: (picked) => (picked.some((d) => d.kind === 'labels') ? 'A labels dataset is written only by the label queue' : undefined),
     },
     {
-      ...renameAction<Dataset>({ target: (d) => ({ kind: 'dataset', name: d.name }) }),
+      ...renameAction<Dataset>({ target: (d) => ({ kind: 'dataset', name: d.name }), oneAtATime: true }),
       why: (picked) => one(picked) ?? (picked[0].kind === 'labels' ? 'A labels dataset keeps its name, which is how its rubric finds it' : undefined),
     },
     {

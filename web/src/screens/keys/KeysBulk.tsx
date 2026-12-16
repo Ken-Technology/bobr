@@ -99,9 +99,10 @@ function RevokeDrawer({ picked, onClose, onApplied }: ActionProps<Spender>) {
   );
 }
 
-// keyRename is the rename drawer for one key; a person's row has no key to rename.
+// keyRename is the rename drawer for one key; a person's row has no key to rename. A key renames on a route of its
+// own, so one at a time.
 function keyRename(): ListAction<Spender> {
-  const base = renameAction<Spender>({ target: (s) => ({ kind: 'key', id: s.key!.id, name: s.name }) });
+  const base = renameAction<Spender>({ target: (s) => ({ kind: 'key', id: s.key!.id, name: s.name }), oneAtATime: true });
   return { ...base, why: (picked) => base.why?.(picked) ?? onlyKeys('Only keys can be renamed')(picked) };
 }
 

@@ -88,6 +88,8 @@ var contractArgs = map[string][]string{
 	"traces delete": {"0af7651916cd43dd8448eb211c80319c", "--reason", "test"},
 
 	"cache simulate": {"--op", "support.reply", "--lever", "ttl=long"},
+	// rename-many needs a kind and OLD=NEW pairs.
+	"rename-many": {"operation", "--pair", "support.reply=support.answer", "--reason", "test"},
 }
 
 // contractFile is a registry file TestCLIContract writes, which contractLine passes for a File argument

@@ -112,10 +112,11 @@ describe('budgets bulk', () => {
     expect(within(drawer).getByText(why)).toBeTruthy();
   });
 
-  it('greys Rename for two budgets and for a quota', () => {
+  it('takes Rename for two budgets, and greys it when a quota is ticked', () => {
     const row = (name: string) => ({ name, spec: { limit: 1 } }) as BudgetStatus;
     const rename = budgetActions().find((a) => a.label === 'Rename')!;
-    expect(rename.why!([row('fake-a-monthly'), row('new-one')])).toBe('Rename one at a time');
+    expect(rename.why!([row('fake-a-monthly'), row('new-one')])).toBeUndefined();
+    expect(rename.why!([row('fake-a-monthly'), row('quota.caller.ci-bot')])).toBe('A quota keeps its name');
     expect(rename.why!([row('quota.caller.ci-bot')])).toBe('A quota keeps its name');
     expect(rename.why!([row('quota.tenant.tenant-7')])).toBe('A quota keeps its name');
     expect(rename.why!([row('fake-a-monthly')])).toBeUndefined();

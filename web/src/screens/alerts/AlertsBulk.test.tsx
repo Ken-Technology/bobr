@@ -37,10 +37,10 @@ const dayOf = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padSta
 // The alerts fixtures are module-level, so the tests here share them: the ones that write come last, and
 // each reads versions from the list it renders.
 describe('alerts bulk', () => {
-  it('greys Rename for two alerts', () => {
+  it('takes Rename for one alert or many', () => {
     const row = (name: string) => ({ name, version: 1, spec: {} }) as AlertStatus;
     const rename = alertActions().find((a) => a.label === 'Rename')!;
-    expect(rename.why!([row('support-errors'), row('shop-latency')])).toBe('Rename one at a time');
+    expect(rename.why!([row('support-errors'), row('shop-latency')])).toBeUndefined();
     expect(rename.why!([row('support-errors')])).toBeUndefined();
   });
 

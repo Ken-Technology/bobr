@@ -148,7 +148,7 @@ export function DeleteSuitesDrawer({ picked, onClose, onApplied }: ActionProps<A
   );
 }
 
-// suiteActions is the Suites tab's bar, in this order. Rename is 604's drawer: one suite at a time.
+// suiteActions is the Suites tab's bar, in this order. Rename is the shared rename drawer: one suite or many.
 export function suiteActions(): ListAction<ApiObject>[] {
   return [
     { key: 'edit', label: 'Edit settings', Drawer: EditSuitesDrawer },

@@ -34,8 +34,8 @@ var budgetFieldOfKind = map[core.Kind]string{core.KindOperation: "operation", co
 var whereKeyOfKind = map[core.Kind]string{core.KindOperation: "operation", core.KindModel: "model",
 	core.KindGroup: "group", core.KindVendor: "vendor", core.KindPrompt: "prompt"}
 
-// renameResult is the answer of POST /admin/v1/objects/{kind}/{name}/rename: the set (nil when only the object
-// itself changed), the changes, the rename's own first, and the write's warnings.
+// renameResult is the answer of POST /admin/v1/objects/{kind}/{name}/rename and POST /admin/v1/renames: the set
+// (nil when only the object itself changed), the changes, the renames' own first, and the write's warnings.
 type renameResult struct {
 	ChangeSet *core.ChangeSet    `json:"change_set"`
 	Changes   []core.Change      `json:"changes"`
@@ -43,8 +43,7 @@ type renameResult struct {
 }
 
 // renameObject renames an object and every reference to it, as one change set:
-// POST /admin/v1/objects/{kind}/{name}/rename. Each write is held to the rule of a single write (checkAdmin), the
-// rename's against the object it moves.
+// POST /admin/v1/objects/{kind}/{name}/rename. It writes as renameObjects does (applyRenames).
 func (a *API) renameObject(w http.ResponseWriter, r *http.Request) {
 	invalid := func(msg string) { writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", msg) }
 	kind, err := objectKind(r)
@@ -69,28 +68,49 @@ func (a *API) renameObject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	from, to := r.PathValue("name"), body.To
-	switch {
-	case to == "":
-		invalid("to is required: the object's new name")
-		return
-	case !core.ValidObjectName(kind, to):
-		invalid(objectNameRule(kind, to))
-		return
-	case from == to:
-		invalid(fmt.Sprintf("%s %s is already named %s", kind, from, to))
-		return
-	case kind == core.KindBudget && strings.HasPrefix(from, core.QuotaPrefix):
-		invalid(fmt.Sprintf("budget %s is a quota, named after its caller or tenant; it cannot be renamed", from))
-		return
-	case kind == core.KindBudget && strings.HasPrefix(to, core.QuotaPrefix):
-		invalid(`budget names that start with "quota." are kept for quotas; pick another name`)
+	if msg := renameRefusal(kind, from, to); msg != "" {
+		invalid(msg)
 		return
 	}
+	a.applyRenames(w, r, kind, []renamePair{{From: from, To: to}}, fmt.Sprintf("Rename %s %s to %s", kind, from, to),
+		reason, onBehalfOf, dryRun)
+}
 
+// renamePair is one rename: the object's name now, and its new name.
+type renamePair struct {
+	From string `json:"from"`
+	To   string `json:"to"`
+}
+
+// maxRenames is the most renames one call of POST /admin/v1/renames takes.
+const maxRenames = 200
+
+// renameRefusal is why renaming the object of kind called from to to is refused before anything is read, as both
+// rename routes say it; "" when it is not.
+func renameRefusal(kind core.Kind, from, to string) string {
+	switch {
+	case to == "":
+		return "to is required: the object's new name"
+	case !core.ValidObjectName(kind, to):
+		return objectNameRule(kind, to)
+	case from == to:
+		return fmt.Sprintf("%s %s is already named %s", kind, from, to)
+	case kind == core.KindBudget && strings.HasPrefix(from, core.QuotaPrefix):
+		return fmt.Sprintf("budget %s is a quota, named after its caller or tenant; it cannot be renamed", from)
+	case kind == core.KindBudget && strings.HasPrefix(to, core.QuotaPrefix):
+		return `budget names that start with "quota." are kept for quotas; pick another name`
+	}
+	return ""
+}
+
+// applyRenames plans the renames of kind, holds each write to the rule of a single write (checkAdmin), the renames'
+// against the objects they move, and writes them as one change set titled title: the tail both rename routes share.
+func (a *API) applyRenames(w http.ResponseWriter, r *http.Request, kind core.Kind, pairs []renamePair, title, reason,
+	onBehalfOf string, dryRun bool) {
 	p := principal(r)
 	base := core.PutObject{Project: p.Project, Reason: reason, Actor: p.Name, ActorKind: p.Kind, ActorRole: p.Role,
 		OnBehalfOf: onBehalfOf, DryRun: dryRun}
-	puts, err := a.planRename(r.Context(), p.Project, kind, from, to, base)
+	puts, err := a.planRenames(r.Context(), p.Project, kind, pairs, base)
 	if err != nil {
 		a.writeStoreError(w, FormatAdmin, err)
 		return
@@ -106,8 +126,7 @@ func (a *API) renameObject(w http.ResponseWriter, r *http.Request) {
 	}
 	var warnings []core.CheckResult
 	set, _, changes, err := core.PutSet(ab.CollectWarnings(r.Context(), &warnings), a.p.Store,
-		core.ChangeSetInput{Title: fmt.Sprintf("Rename %s %s to %s", kind, from, to), Note: reason, Actor: p.Name,
-			ActorKind: p.Kind, OnBehalfOf: onBehalfOf}, puts)
+		core.ChangeSetInput{Title: title, Note: reason, Actor: p.Name, ActorKind: p.Kind, OnBehalfOf: onBehalfOf}, puts)
 	if err != nil {
 		a.writeStoreError(w, FormatAdmin, err)
 		return
@@ -154,100 +173,104 @@ type objectKey struct {
 	Name string
 }
 
-// planRename plans the writes of renaming the object of kind called from to to, each from base: the rename itself
-// (and, for a prompt, the rename of its labels), then one write per object whose spec names from, every such field
-// rewritten to to (refs.Find), every budget that counts the renamed field by to given the former name, every
-// bucket_limits entry of a budget or rate limit split by that field moved to to, and every alert whose where names
-// from by the kind's filter key (whereKeyOfKind) naming to; for a prompt, its exact entry in the settings'
-// prompts.locked too. An object several of these change gets one write with all of them. Each write
-// expects the version it was planned on. The rename writes come first, the rest by kind, then name.
-func (a *API) planRename(ctx context.Context, project string, kind core.Kind, from, to string, base core.PutObject) ([]core.PutObject, error) {
+// planRenames plans the writes of renaming, for each pair, the object of kind called From to To, each from base: the
+// renames themselves (and, for a prompt, the rename of its labels), then one write per object whose spec names a
+// renamed name, every such field rewritten (refs.Find), every budget that counts the renamed field by the new name
+// given the former name, every bucket_limits entry of a budget or rate limit split by that field moved, and every alert
+// whose where names the old name by the kind's filter key (whereKeyOfKind) naming the new one; for a prompt, its exact
+// entry in the settings' prompts.locked too. Each rename is planned on the objects as the renames before it leave
+// them, so an object several renames change gets one write with all of them; the pairs name no object twice and no
+// new name another pair moves away from (the routes refuse both). Each write expects the version it was read at. The
+// renames come first, in the pairs' order, then the rest by kind, then name.
+func (a *API) planRenames(ctx context.Context, project string, kind core.Kind, pairs []renamePair, base core.PutObject) ([]core.PutObject, error) {
 	objs, versions, err := a.loadObjects(ctx, project)
 	if err != nil {
 		return nil, err
 	}
-	if _, ok := objs[kind][from]; !ok {
-		return nil, core.Errorf(core.ErrNotFound, "%s %s does not exist", kind, from)
-	}
-	self := objectKey{kind, from}
-	specs := map[objectKey]json.RawMessage{self: objs[kind][from]}
-	specOf := func(k objectKey) json.RawMessage {
-		if s, ok := specs[k]; ok {
-			return s
+	changed := map[objectKey]bool{}
+	set := func(k objectKey, spec json.RawMessage) { objs[k.Kind][k.Name], changed[k] = spec, true }
+	var moved []objectKey
+	newName := map[objectKey]string{}
+	for _, pr := range pairs {
+		from, to := pr.From, pr.To
+		if _, ok := objs[kind][from]; !ok {
+			return nil, core.Errorf(core.ErrNotFound, "%s %s does not exist", kind, from)
 		}
-		return objs[k.Kind][k.Name]
-	}
-	for _, ref := range refs.Find(objs, kind, from) {
-		k := objectKey{ref.Kind, ref.Name}
-		spec, err := refs.Rewrite(specOf(k), ref.Path, to)
-		if err != nil {
-			return nil, fmt.Errorf("rewrite %s %s at %s: %w", ref.Kind, ref.Name, ref.Path, err)
-		}
-		specs[k] = spec
-	}
-	if kind == core.KindPrompt { // a lock on the prompt by its exact name holds it under the new name too
-		for name := range objs[core.KindSettings] {
-			k := objectKey{core.KindSettings, name}
-			spec, err := settingsWithLock(specOf(k), from, to)
+		self := objectKey{kind, from}
+		changed[self] = true
+		for _, ref := range refs.Find(objs, kind, from) {
+			k := objectKey{ref.Kind, ref.Name}
+			spec, err := refs.Rewrite(objs[k.Kind][k.Name], ref.Path, to)
 			if err != nil {
-				return nil, err
+				return nil, fmt.Errorf("rewrite %s %s at %s: %w", ref.Kind, ref.Name, ref.Path, err)
 			}
-			if spec != nil {
-				specs[k] = spec
+			set(k, spec)
+		}
+		if kind == core.KindPrompt { // a lock on the prompt by its exact name holds it under the new name too
+			for name := range objs[core.KindSettings] {
+				k := objectKey{core.KindSettings, name}
+				spec, err := settingsWithLock(objs[k.Kind][k.Name], from, to)
+				if err != nil {
+					return nil, err
+				}
+				if spec != nil {
+					set(k, spec)
+				}
 			}
 		}
-	}
-	if field, ok := budgetFieldOfKind[kind]; ok {
-		for _, name := range slices.Sorted(maps.Keys(objs[core.KindBudget])) {
-			k := objectKey{core.KindBudget, name}
-			spec, counts, err := budgetWithFormerName(specOf(k), field, from, to)
-			if err != nil {
-				return nil, err
+		if field, ok := budgetFieldOfKind[kind]; ok {
+			for _, name := range slices.Sorted(maps.Keys(objs[core.KindBudget])) {
+				k := objectKey{core.KindBudget, name}
+				spec, counts, err := budgetWithFormerName(objs[k.Kind][k.Name], field, from, to)
+				if err != nil {
+					return nil, err
+				}
+				if counts {
+					set(k, spec)
+				}
 			}
-			if counts {
-				specs[k] = spec
+			for _, name := range slices.Sorted(maps.Keys(objs[core.KindRateLimit])) {
+				k := objectKey{core.KindRateLimit, name}
+				spec, bucket, err := rateLimitWithBucket(objs[k.Kind][k.Name], field, from, to)
+				if err != nil {
+					return nil, err
+				}
+				if bucket {
+					set(k, spec)
+				}
 			}
 		}
-		for _, name := range slices.Sorted(maps.Keys(objs[core.KindRateLimit])) {
-			k := objectKey{core.KindRateLimit, name}
-			spec, moved, err := rateLimitWithBucket(specOf(k), field, from, to)
-			if err != nil {
-				return nil, err
-			}
-			if moved {
-				specs[k] = spec
+		if key, ok := whereKeyOfKind[kind]; ok {
+			for _, name := range slices.Sorted(maps.Keys(objs[core.KindAlert])) {
+				k := objectKey{core.KindAlert, name}
+				spec, where, err := alertWithWhere(objs[k.Kind][k.Name], key, from, to)
+				if err != nil {
+					return nil, err
+				}
+				if where {
+					set(k, spec)
+				}
 			}
 		}
-	}
-	if key, ok := whereKeyOfKind[kind]; ok {
-		for _, name := range slices.Sorted(maps.Keys(objs[core.KindAlert])) {
-			k := objectKey{core.KindAlert, name}
-			spec, changed, err := alertWithWhere(specOf(k), key, from, to)
-			if err != nil {
-				return nil, err
-			}
-			if changed {
-				specs[k] = spec
-			}
+		moved, newName[self] = append(moved, self), to
+		if _, ok := objs[core.KindPromptLabels][from]; ok && kind == core.KindPrompt {
+			k := objectKey{core.KindPromptLabels, from} // a prompt's labels are an object of its name
+			moved, newName[k] = append(moved, k), to
 		}
 	}
 
 	put := func(k objectKey) core.PutObject {
 		in, v := base, versions[k]
-		in.Kind, in.Name, in.Spec, in.ExpectedVersion = k.Kind, k.Name, specOf(k), &v
+		in.Kind, in.Name, in.Spec, in.ExpectedVersion = k.Kind, k.Name, objs[k.Kind][k.Name], &v
 		return in
-	}
-	moved := []objectKey{self}
-	if _, ok := objs[core.KindPromptLabels][from]; ok && kind == core.KindPrompt {
-		moved = append(moved, objectKey{core.KindPromptLabels, from}) // a prompt's labels are an object of its name
 	}
 	var puts []core.PutObject
 	for _, k := range moved {
 		in := put(k)
-		in.Name, in.RenameFrom = to, from
+		in.Name, in.RenameFrom = newName[k], k.Name
 		puts = append(puts, in)
 	}
-	keys := slices.SortedFunc(maps.Keys(specs), func(x, y objectKey) int {
+	keys := slices.SortedFunc(maps.Keys(changed), func(x, y objectKey) int {
 		return cmp.Or(cmp.Compare(x.Kind, y.Kind), cmp.Compare(x.Name, y.Name))
 	})
 	for _, k := range keys {

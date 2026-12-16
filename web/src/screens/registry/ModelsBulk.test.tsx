@@ -154,8 +154,8 @@ describe('models list', () => {
     expect(within(bar()).getByText('2 selected')).toBeTruthy();
     expect(within(bar()).getAllByRole('button').map((b) => b.textContent)).toEqual(['Replace with...', 'Change vendors', 'Set limits', 'Follow vendor prices', 'Rename', 'Delete', 'Clear']);
     const rename = within(bar()).getByRole('button', { name: 'Rename' }) as HTMLButtonElement;
-    expect(rename.disabled).toBe(true);
-    expect(rename.title).toBe('Rename one at a time');
+    expect(rename.disabled).toBe(false);
+    expect(rename.title).toBe('');
     await user.click(within(bar()).getByRole('button', { name: 'Clear' }));
     expect(screen.queryByRole('group', { name: 'Selected models' })).toBeNull();
   });

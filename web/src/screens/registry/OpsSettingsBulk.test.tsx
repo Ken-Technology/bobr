@@ -44,15 +44,18 @@ describe('settingsPatch and settingsProblem', () => {
 });
 
 describe('operations: edit settings', () => {
-  it('puts Edit settings before Move to group and Rename before Delete, and greys Rename with two rows ticked', async () => {
+  it('puts Edit settings before Move to group and Rename before Delete, and takes Rename with two rows ticked', async () => {
     const { user } = renderWithApp({ routes: ROUTES, hash: '#/operations' });
     await tick(user, ['support.reply', 'agents.plan']);
     const names = within(bar()).getAllByRole('button').map((b) => b.textContent);
     expect(names.indexOf('Edit settings')).toBe(names.indexOf('Move to group') - 1);
     expect(names.indexOf('Rename')).toBe(names.indexOf('Delete') - 1);
     const rename = within(bar()).getByRole('button', { name: 'Rename' }) as HTMLButtonElement;
-    expect(rename.disabled).toBe(true);
-    expect(rename.title).toBe('Rename one at a time');
+    expect(rename.disabled).toBe(false);
+    expect(rename.title).toBe('');
+    await user.click(rename);
+    const dialog = await screen.findByRole('dialog', { name: 'Rename · 2 operations' });
+    expect(within(dialog).getByRole('table', { name: 'New names' })).toBeTruthy();
   });
 
   it('sets max tokens and temperature on two operations as one change set, and leaves every other setting', async () => {

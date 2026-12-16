@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The prompts list's bulk actions: Move a label (point one at each prompt's newest version, or remove it),
-// Rename (one at a time) and Delete (the prompt and its labels, in one change set). The drawers hold what
+// Rename (one, or many at once) and Delete (the prompt and its labels, in one change set). The drawers hold what
 // the server would refuse for a reason they can name: a label a binding uses, a prompt still bound. The
 // rest (an include that still uses a prompt or a label, a protected label's checks) is the server's
 // refusal, which the drawer shows.

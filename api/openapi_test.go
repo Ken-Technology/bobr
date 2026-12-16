@@ -37,6 +37,7 @@ var routes = []struct{ method, path, role string }{
 	{"POST", "/admin/v1/objects/{kind}/{name}/rename", "change"},
 	{"POST", "/admin/v1/models/{name}/duplicate", "change"},
 	{"POST", "/admin/v1/models/replace", "change"},
+	{"POST", "/admin/v1/renames", "change"},
 	{"GET", "/admin/v1/objects/{kind}/{name}/references", "read"},
 	{"GET", "/admin/v1/changes", "read"},
 	{"POST", "/admin/v1/changes/{id}/revert", "change"},
@@ -826,6 +827,7 @@ func TestOpenAPIRouteHeaders(t *testing.T) {
 		"POST /admin/v1/objects/{kind}/{name}/rename": {core.HeaderReason, core.HeaderOnBehalf},
 		"POST /admin/v1/models/{name}/duplicate":      {core.HeaderReason, core.HeaderOnBehalf},
 		"POST /admin/v1/models/replace":               {core.HeaderReason, core.HeaderOnBehalf},
+		"POST /admin/v1/renames":                      {core.HeaderReason, core.HeaderOnBehalf},
 		"POST /admin/v1/changes/{id}/revert":          {core.HeaderReason, core.HeaderOnBehalf},
 		"POST /admin/v1/change-sets/{id}/revert":      {core.HeaderReason, core.HeaderOnBehalf},
 		"POST /admin/v1/apply":                        {core.HeaderReason, core.HeaderOnBehalf},
@@ -935,7 +937,7 @@ func TestOpenAPIDryRun(t *testing.T) {
 			}
 		}
 	}
-	// Object put, patch, delete, revert and rename, model duplicate and replace, change revert, change set undo, apply, the
+	// Object put, patch, delete, revert and rename, the bulk rename, model duplicate and replace, change revert, change set undo, apply, the
 	// change set write, key create, revoke and rename, the key batches (revoke many, set the role of many), secret put
 	// and delete, and the vendor key rotate.
 	// The catalog's: sync, the source write, import, review accept and reject, family move and revert.
@@ -950,8 +952,8 @@ func TestOpenAPIDryRun(t *testing.T) {
 	// The observability workstream's: the trace delete, cases from traces.
 	// The upstream workstream's: models added from a vendor's list (its note is optional, but the header is listed).
 	// The inbox's: act and act-many (their note is optional, but the header is listed).
-	if audited != 65 {
-		t.Errorf("%d routes take %s, want 65", audited, core.HeaderReason)
+	if audited != 66 {
+		t.Errorf("%d routes take %s, want 66", audited, core.HeaderReason)
 	}
 	for _, key := range []string{"POST /admin/v1/projects", "POST /v1/ledger/calls", "POST /admin/v1/ledger/import",
 		"POST /admin/v1/budgets/{name}/recount"} {

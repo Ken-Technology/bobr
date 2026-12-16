@@ -9,6 +9,7 @@
 import type { ApiRequest } from '../../api/client';
 import type { ApiObject, Change, ChangeSet, WriteResult } from '../../api/types';
 import { registerSetGuard, registerSetKind, sets } from '../../fixtures/changeSets';
+import { registerRenamer } from '../../fixtures/renames';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { NAME } from '../../lib/objects';
 import type { CalibrationAnswer, JudgeObject, JudgeSpec } from './judges';
@@ -157,6 +158,7 @@ export function judgeBulkFixtures(judges: JudgeObject[], calibrations: Record<st
     return { body: written(object, c) };
   }
 
+  registerRenamer('judge', rename);
   return [
     { method: 'POST', path: /^\/admin\/v1\/objects\/judge\/([^/]+)\/rename$/, reply: (req, m) => rename(req, decodeURIComponent(m![1])) },
     { method: 'PUT', path: ONE, reply: (req, m) => put(req, decodeURIComponent(m![1])) },

@@ -3,7 +3,7 @@
 
 // The alert rules list's bulk actions: Edit (the fields alerts share: a channel to add, one to remove,
 // the severity, a mute until a day with a reason, on or off; each left as it is until changed), Rename
-// (one at a time) and Delete. Each write is a merge patch of only the top-level fields that change, pinned
+// (one, or many at once) and Delete. Each write is a merge patch of only the top-level fields that change, pinned
 // to the version the list read.
 import { type ReactElement, useState } from 'react';
 import type { Change, ChangeSetWriteItem } from '../../api/types';

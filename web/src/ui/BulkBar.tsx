@@ -40,7 +40,7 @@ export function BulkBar({ count: n, noun, actions, onClear }: { count: number; n
 export interface ActionProps<T> { picked: T[]; onClose(): void; onApplied(res: BulkResult, message: string): void }
 
 // A list's action: its button, and the drawer it opens. why greys the button with a reason, such as
-// "Rename one at a time" with two rows ticked.
+// "Only keys have a role" with a person ticked.
 export interface ListAction<T> {
   key: string; label: string; icon?: IconName; danger?: boolean;
   why?(picked: T[]): string | undefined;

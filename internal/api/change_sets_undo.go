@@ -124,11 +124,11 @@ func (a *API) undoPuts(ctx context.Context, set *core.ChangeSet, changes []core.
 		}
 	}
 	// A rename is undone by renaming the object back, first, so the other writes find it under its old name. Each
-	// budget the set rewrote keeps counting the calls made under the name it is renamed back from.
-	backFields := map[string][2]string{} // budget field -> the name renamed back from, and the name it takes again
+	// budget the set rewrote keeps counting the calls made under every name it is renamed back from.
+	backFields := map[string][][2]string{} // budget field -> each name renamed back from, and the name it takes again
 	for _, c := range changes {
 		if field, ok := budgetFieldOfKind[c.Kind]; ok && c.Renames() {
-			backFields[field] = [2]string{c.Name, c.RenamedFrom}
+			backFields[field] = append(backFields[field], [2]string{c.Name, c.RenamedFrom})
 		}
 	}
 	var renames, rest []core.Change
@@ -180,9 +180,10 @@ func (a *API) undoPuts(ctx context.Context, set *core.ChangeSet, changes []core.
 		case c.Kind == core.KindBudget:
 			in.Spec = c.Before
 			for _, field := range slices.Sorted(maps.Keys(backFields)) {
-				names := backFields[field]
-				if in.Spec, _, err = budgetWithFormerName(in.Spec, field, names[0], names[1]); err != nil {
-					return nil, nil, nil, err
+				for _, names := range backFields[field] {
+					if in.Spec, _, err = budgetWithFormerName(in.Spec, field, names[0], names[1]); err != nil {
+						return nil, nil, nil, err
+					}
 				}
 			}
 		default:

@@ -8,6 +8,7 @@
 import type { ApiRequest } from '../../api/client';
 import type { Change } from '../../api/types';
 import { registerSetKind } from '../../fixtures/changeSets';
+import { registerRenamer } from '../../fixtures/renames';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { NAME } from '../../lib/objects';
 import type { EvalRun, RegistryObject } from './evals';
@@ -74,5 +75,6 @@ export function suiteBulkFixtures(suites: RegistryObject[], runs: Record<string,
     return { body: { change_set: null, changes: [c], warnings: [] } };
   }
 
+  registerRenamer('suite', rename);
   return [{ method: 'POST', path: /^\/admin\/v1\/objects\/suite\/([^/]+)\/rename$/, reply: (req, m) => rename(req, decodeURIComponent(m![1])) }];
 }

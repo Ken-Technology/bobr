@@ -150,8 +150,8 @@ export function DeleteJudgesDrawer({ picked, onClose, onApplied }: ActionProps<J
   );
 }
 
-// judgeActions is the judges list's bar, in this order. Rename is the shared rename drawer: one judge at a time,
-// with every suite that names it.
+// judgeActions is the judges list's bar, in this order. Rename is the shared rename drawer: one judge or many,
+// with every suite that names them.
 export function judgeActions(): ListAction<JudgeObject>[] {
   return [
     { key: 'edit', label: 'Edit settings', Drawer: (p) => <EditJudgesDrawer {...p} /> },
