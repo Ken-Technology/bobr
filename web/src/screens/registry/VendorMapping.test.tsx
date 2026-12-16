@@ -296,6 +296,53 @@ describe('vendors: the Mapping drawer', () => {
     });
   });
 
+  it('drops an optional expression emptied, and keeps the keys the form does not draw', async () => {
+    const spec = {
+      ...FAKE_J,
+      mapping: { evaluation: { ...evaluation, error: '"rate_limit"', later_key: 'kept' } },
+      samples: [{ ...FAKE_J.samples![0], later_key: 1 }],
+      later_field: { kept: true },
+    };
+    const { user, drawer, group, writes } = await open(PASSED, undefined, [obj('fake-j', spec, 3)]);
+    const ev = group('Evaluation');
+    await user.clear(field(ev, 'Error expression'));
+    await user.clear(field(ev, 'Sample 1 status'));
+    await user.type(field(ev, 'Sample 1 status'), '201');
+    await review(user, drawer);
+    const written = JSON.parse(writes[0].body!).spec;
+    const { error: _error, ...kept } = spec.mapping.evaluation;
+    expect(written).toEqual({ ...spec, mapping: { evaluation: kept }, samples: [{ ...spec.samples[0], status: 201 }] });
+    expect('error' in written.mapping.evaluation).toBe(false);
+  });
+
+  it('a keystroke in the vendor form does not parse the sample bodies again', async () => {
+    const { user } = renderWithApp({ routes: routes({ writes: [], tests: [] }), hash: '#/vendors' });
+    await user.click(await screen.findByRole('button', { name: 'Edit vendor fake-j' }));
+    const drawer = await screen.findByRole('dialog', { name: 'vendor fake-j' });
+    await within(drawer).findByRole('region', { name: 'Call types' });
+    // The test pane is the Mapping drawer's only.
+    expect(within(drawer).queryByRole('region', { name: 'Test' })).toBeNull();
+    const parse = vi.spyOn(JSON, 'parse');
+    try {
+      await user.type(within(drawer).getByLabelText('Key header'), 'X');
+      expect(parse.mock.calls.filter(([text]) => String(text).includes('Is it a greeting?'))).toHaveLength(0);
+    } finally {
+      parse.mockRestore();
+    }
+  });
+
+  it('draws no call types for a vendor that is not mapped, and writes none', async () => {
+    const writes: ApiRequest[] = [];
+    const { user } = renderWithApp({ routes: routes({ writes, tests: [] }), hash: '#/vendors' });
+    await user.click(await screen.findByRole('button', { name: 'Edit vendor fake-a' }));
+    const drawer = await screen.findByRole('dialog', { name: 'vendor fake-a' });
+    await within(drawer).findByLabelText('Adapter');
+    expect(within(drawer).queryByRole('region', { name: 'Call types' })).toBeNull();
+    await user.type(within(drawer).getByLabelText('Key header'), 'X-Key');
+    await review(user, drawer);
+    expect(JSON.parse(writes[0].body!).spec).toEqual({ adapter: 'openai', base_url: 'https://fake-a.example.com/v1', key_header: 'X-Key' });
+  });
+
   it('with no object, opens New vendor with the mapped adapter picked and the name fixed', async () => {
     setTransport(fixtureTransport([...routes({ writes: [], tests: [] }), ...baseFixtures()]));
     render(<SessionProvider><MappingEditor name="judge-b" onClose={() => {}} onSaved={() => {}} /></SessionProvider>);
