@@ -136,7 +136,7 @@ func (a *API) upstreamModels(w http.ResponseWriter, r *http.Request) {
 			if _, ok := newer[it.Model]; ok || !inUse[it.Model] || (it.State == core.InboxDismissed && it.ResolvedBy != "") {
 				continue
 			}
-			if at := modelcat.RoutedAt(snap, it.Vendor, it.VendorModel); at != "" && at != it.Model {
+			if at := modelcat.RoutedAtOther(snap, it.Vendor, it.VendorModel, it.Model); at != "" {
 				newer[it.Model] = it
 			}
 		}
@@ -151,7 +151,7 @@ func (a *API) upstreamModels(w http.ResponseWriter, r *http.Request) {
 			if it.State == core.InboxOpen {
 				m.ItemID = it.ID
 			}
-			if at := modelcat.RoutedAt(snap, it.Vendor, it.VendorModel); at != name {
+			if at := modelcat.RoutedAtOther(snap, it.Vendor, it.VendorModel, name); at != "" {
 				m.NewModel = at
 			}
 		} else if it, ok := priced[name]; ok {

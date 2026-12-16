@@ -178,3 +178,24 @@ func TestPutSetBoundsAndPreview(t *testing.T) {
 		t.Fatalf("real write with no set: %+v %v", set, err)
 	}
 }
+
+// TestPutSetNoWritesAndUndoOfOne: a write of nothing (a Replace with no place ticked) answers no set and no error; a
+// guarded dry run of an undo of a set that puts back one object previews a set of one, and of any other write none.
+func TestPutSetNoWritesAndUndoOfOne(t *testing.T) {
+	ctx := context.Background()
+	in := ChangeSetInput{Actor: "admin", ActorKind: "key"}
+	if set, objs, changes, err := PutSet(ctx, &putManyStub{}, in, nil); err != nil || set != nil || len(objs) != 0 || len(changes) != 0 {
+		t.Fatalf("no writes: %+v %v %v %v", set, objs, changes, err)
+	}
+	one := &putManyStub{changes: []Change{{Kind: KindGroup, Name: "g0", After: json.RawMessage(`{}`)}}}
+	dry := []PutObject{{Project: "demo", Kind: KindGroup, Name: "g0", DryRun: true}}
+	if set, _, _, err := PutSet(ctx, one, in, dry); err != nil || set != nil {
+		t.Fatalf("a dry run of one change: %+v %v, want no set", set, err)
+	}
+	var undone int64 = 12
+	undo := in
+	undo.RevertOf = &undone
+	if set, _, _, err := PutSet(ctx, one, undo, dry); err != nil || set == nil || set.ID != 0 || set.Size != 1 || set.RevertOf == nil || *set.RevertOf != 12 {
+		t.Fatalf("a dry run of an undo of one change: %+v %v, want a preview set of one", set, err)
+	}
+}

@@ -20,7 +20,7 @@ import { FilterBar } from '../../ui/FilterBar';
 import { Card, EmptyState, ErrorState, Pill, Status } from '../../ui/kit';
 import { matchesText, useListFilter } from '../../ui/listFilter';
 import { type Quota, QuotaCell, useQuotas } from '../keys/quota';
-import { quotaAction } from '../keys/QuotaDrawer';
+import { quotaAction, removeQuotaAction } from '../keys/QuotaDrawer';
 import { isNotBuilt, type Pick, refusal, since30, summarize, type TenantKeyItem, type TenantRow, useAll, useStale } from './tenants';
 
 const usd = (n?: number) => (n === undefined ? '-' : money(n));
@@ -122,10 +122,13 @@ export function Tenants() {
   const ids = useMemo(() => shown.map(tenantOf), [shown]);
   const sel = useSelection(filter.scope, ids);
   const picked = shown.filter((r) => sel.selected.has(r.tenant));
-  // Set quota is a tenant's only action, and only an admin writes budgets.
+  // Set quota and Remove quota are a tenant's only actions, and only an admin writes budgets.
   const bulk = useBulk({
     noun: 'tenants',
-    actions: admin ? [quotaAction<TenantRow>({ field: 'tenant', nameOf: tenantOf, quotas: quotas.data ?? [] })] : [],
+    actions: admin ? [
+      quotaAction<TenantRow>({ field: 'tenant', nameOf: tenantOf, quotas: quotas.data ?? [] }),
+      removeQuotaAction<TenantRow>({ field: 'tenant', nameOf: tenantOf, quotas: quotas.data ?? [] }),
+    ] : [],
     picked, onClear: sel.clear, reload: quotas.reload,
   });
 

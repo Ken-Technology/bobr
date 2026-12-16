@@ -337,7 +337,7 @@ func TestUndoChangeSetAdminRule(t *testing.T) {
 
 // TestUndoChangeSetNamesEachAndForces: the 409 names every object that changed after the set, in the set's order, and
 // writes nothing; a forced undo writes the rest back, lists an object the set created that is gone as unchanged, and
-// answers no set when only one object changed.
+// answers a set of one when only one object changed, so the undone set says which set undid it.
 func TestUndoChangeSetNamesEachAndForces(t *testing.T) {
 	srv := undoSlice(t)
 	ctx := context.Background()
@@ -375,10 +375,22 @@ func TestUndoChangeSetNamesEachAndForces(t *testing.T) {
 		t.Fatalf("a refused undo wrote support.reply: version %d, want %d", after.Version, now.Version)
 	}
 
+	code, dry, raw := undo(t, srv, set.ID, "force=true&dry_run=true")
+	if code != http.StatusOK || dry.ChangeSet == nil || dry.ChangeSet.ID != 0 || dry.ChangeSet.Size != 1 {
+		t.Fatalf("forced undo, dry run: %d %s", code, raw)
+	}
 	code, ans, raw := undo(t, srv, set.ID, "force=true")
-	if code != http.StatusOK || ans.ChangeSet != nil || len(ans.Changes) != 1 || ans.Changes[0].Name != "support.reply" ||
-		ans.Changes[0].RevertOf == nil || len(ans.Unchanged) != 1 || ans.Unchanged[0] != "group billing" {
+	if code != http.StatusOK || ans.ChangeSet == nil || ans.ChangeSet.Size != 1 || ans.ChangeSet.RevertOf == nil || *ans.ChangeSet.RevertOf != set.ID ||
+		len(ans.Changes) != 1 || ans.Changes[0].Name != "support.reply" || ans.Changes[0].RevertOf == nil ||
+		ans.Changes[0].ChangeSet == nil || *ans.Changes[0].ChangeSet != ans.ChangeSet.ID || len(ans.Unchanged) != 1 || ans.Unchanged[0] != "group billing" {
 		t.Fatalf("forced undo: %d %s", code, raw)
+	}
+	resp, got := srv.Do(t, "GET", fmt.Sprintf("/admin/v1/change-sets/%d", set.ID), "")
+	var read struct {
+		ChangeSet setMarks `json:"change_set"`
+	}
+	if resp.StatusCode != http.StatusOK || json.Unmarshal(got, &read) != nil || undoneByOf(read.ChangeSet) != ans.ChangeSet.ID {
+		t.Fatalf("the undone set: %d %s, want undone_by %d", resp.StatusCode, got, ans.ChangeSet.ID)
 	}
 	back, err := srv.Store.GetObject(ctx, "demo", core.KindOperation, "support.reply")
 	if err != nil || !jsonEqual(t, back.Spec, reply.Spec) {
