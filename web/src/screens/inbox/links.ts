@@ -32,10 +32,13 @@ export function openLabel(it: InboxItem): string {
 }
 
 // replaceHref is the Replace page with the item's model as the one to replace and the new version as
-// the one to switch to: the model bobr added, else the vendor's id (Replace creates it), else none.
+// the one to switch to: the model bobr added, else a newer version's id at its vendor (Replace creates
+// it), else none. A gone item's vendor id is the one the vendor dropped, so it proposes nothing.
 export function replaceHref(it: InboxItem): string {
   const from = [it.model ?? it.subject.name];
   if (it.new_model) return replacePage({ from, to: it.new_model });
-  if (it.vendor && it.vendor_model) return replacePage({ from, vendor: it.vendor, vendorModel: it.vendor_model });
+  if (it.kind === 'new_version' && it.vendor && it.vendor_model) {
+    return replacePage({ from, vendor: it.vendor, vendorModel: it.vendor_model });
+  }
   return replacePage({ from });
 }
