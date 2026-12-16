@@ -7,6 +7,7 @@ import {
   changedPaths, changeLines, editRole, effectiveRoute, effectiveSettings, headerProblem, NAME, needWords, opView, priceUsd, type Registry, routeText,
   TEMPLATES,
 } from './registry';
+import * as exported from './registry';
 
 const model: ModelSpec = {
   types: ['chat'],
@@ -207,6 +208,10 @@ describe('editing rules', () => {
     expect(editRole('operation')).toBe('change');
     expect(editRole('model')).toBe('change');
     expect(editRole('family')).toBe('change');
+  });
+
+  it('keeps no starting spec for a JSON editor', () => {
+    expect(Object.keys(exported)).not.toContain('TEMPLATES');
   });
 
   it('starts each kind from a template and checks names', () => {
