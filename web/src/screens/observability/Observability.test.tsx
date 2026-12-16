@@ -676,4 +676,20 @@ describe('observability', () => {
     expect(putBody(s).spec.observability.ingest).toEqual({ gateway_hosts: ['old.example.com', 'bobr.example.com'] });
   });
 
+  it('saving the ingest settings keeps the rest of the settings, and the health channel too', async () => {
+    const s = server();
+    const { user } = renderWithApp({ routes: routes(s), hash: '#/observability/ingest' });
+    const card = (await screen.findByRole('heading', { name: 'Ingest settings' })).closest('.card') as HTMLElement;
+    await user.click(within(card).getByRole('button', { name: 'Edit' }));
+    const form = panel('Ingest settings');
+    await user.type(within(form).getByLabelText('Spans per minute, per process'), '500');
+    await user.click(within(form).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(s.puts).toHaveLength(1));
+    expect(putBody(s)).toEqual({ spec: { ...SEED, observability: { ...SEED.observability, ingest: { max_spans_per_minute: 500 } } }, expected_version: 4 });
+  });
+
+  it('keeps the channels card note as it is', async () => {
+    renderWithApp({ routes: routes(server()), hash: '#/channels' });
+    expect(await screen.findByText('Alerts and health notifications go to these. Alerts name them in notify.')).toBeTruthy();
+  });
 });

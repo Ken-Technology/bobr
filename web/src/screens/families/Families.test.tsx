@@ -128,6 +128,34 @@ describe('families', () => {
     expect(writes).toHaveLength(0);
   });
 
+  it('offers New family in the header to the change role only, beside the stored families', async () => {
+    renderWithApp({ routes: [signedInAs('change'), models, ...familyRoutes()], hash: '#/families' });
+    await screen.findByRole('link', { name: 'swift' });
+    expect(screen.getAllByRole('button', { name: 'New family' })).toHaveLength(1);
+    cleanup();
+    renderWithApp({ routes: [signedInAs('read'), ...familyRoutes()], hash: '#/families' });
+    await screen.findByRole('link', { name: 'swift' });
+    expect(screen.queryByRole('button', { name: 'New family' })).toBeNull();
+  });
+
+  it('a new family named as a stored one is refused and stores nothing', async () => {
+    const data = familyData();
+    const before = JSON.stringify(data.objects);
+    const writes: ApiRequest[] = [];
+    const { user } = renderWithApp({ routes: [signedInAs('change'), models, ...familyRoutes(data, writes)], hash: '#/families' });
+    await user.click(await screen.findByRole('button', { name: 'New family' }));
+    const drawer = await screen.findByRole('dialog', { name: 'New family' });
+    await user.type(within(drawer).getByLabelText('Name'), 'swift');
+    await user.type(within(drawer).getByLabelText('Catalog family'), 'acme/swift');
+    await user.click(within(drawer).getByRole('combobox', { name: 'Model it runs' }));
+    await user.click(await within(drawer).findByRole('option', { name: /^small-1/ }));
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect((await within(drawer).findAllByText('family swift is at version 4, not 0')).length).toBeGreaterThan(0);
+    expect(within(drawer).queryByRole('button', { name: 'Create family' })).toBeNull();
+    expect(JSON.stringify(data.objects)).toBe(before);
+  });
+
   it('turns following off with an empty note, sent as no header', async () => {
     const writes: ApiRequest[] = [];
     const { calls, user } = renderWithApp({ routes: [signedInAs('change'), ...familyRoutes(familyData(), writes)], hash: '#/families' });
