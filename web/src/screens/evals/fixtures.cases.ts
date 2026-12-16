@@ -40,7 +40,8 @@ function answerOf(candidate: string, rs: EvalResult[], itemPass: number, measure
   const scored = rs.filter((r) => r.status !== 'error' && r.status !== 'skipped' && typeof scoreOf(r) === 'number' &&
     (measure === 'code_score' || r.state === 'scored'));
   const score = scored.length ? scored.reduce((n, r) => n + (scoreOf(r) as number), 0) / scored.length : null;
-  const checks = (r0.scores ?? []).filter((s) => s.source === 'code' || s.source === 'judge');
+  // While the code score counts, a judge's check is shown, not counted: it is in neither list, as on the server.
+  const checks = (r0.scores ?? []).filter((s) => s.source === 'code' || (s.source === 'judge' && measure !== 'code_score'));
   const named = (s: (typeof checks)[number]) => (s.criterion ? `${s.name}/${s.criterion}` : s.name);
   const failed = [...new Set(checks.filter((s) => s.state === 'scored' && typeof s.value === 'number' && s.value < itemPass).map(named))];
   const graderErrors = [...new Set(checks.filter((s) => s.state === 'grader_error').map(named))];
