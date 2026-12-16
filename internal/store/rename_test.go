@@ -243,3 +243,40 @@ func TestRenameIsNoLoosening(t *testing.T) {
 		t.Fatalf("rename a model that keeps its stored timeouts: %v", err)
 	}
 }
+
+// TestRenameRefusesAliasClash: a model renamed onto a name another model holds as an alias is refused as a create of
+// that name is, since a call naming it would mean two models.
+func TestRenameRefusesAliasClash(t *testing.T) {
+	ctx := context.Background()
+	st := refsStore(t)
+	model := func(name, aliases string) core.PutObject {
+		return objPut(core.KindModel, name, `{"types":["chat"],"aliases":`+aliases+`,"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"a-1"}]}]}`)
+	}
+	for _, p := range []core.PutObject{model("swift-3", `["fast"]`), model("solo-1", `[]`)} {
+		if _, _, err := st.Put(ctx, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, _, err := st.Put(ctx, model("fast", `[]`))
+	if !errors.Is(err, core.ErrInvalid) || !strings.Contains(err.Error(), "alias fast is already model fast's name") {
+		t.Fatalf("a create onto an alias: %v, want invalid", err)
+	}
+	moved := renamePut(core.KindModel, "solo-1", "fast", `{"types":["chat"],"aliases":[],"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"a-1"}]}]}`)
+	if _, _, err := st.PutMany(ctx, []core.PutObject{moved}); !errors.Is(err, core.ErrInvalid) ||
+		!strings.Contains(err.Error(), "alias fast is already model fast's name") {
+		t.Fatalf("a rename onto another model's alias: %v, want invalid", err)
+	}
+	if _, err := st.GetObject(ctx, "demo", core.KindModel, "solo-1"); err != nil {
+		t.Fatalf("the refused rename moved solo-1: %v", err)
+	}
+	// A problem the model already had, a route to a vendor that is gone, is the same problem under the new name.
+	if _, err := st.Pool().Exec(ctx, `UPDATE registry_objects SET spec = jsonb_set(spec, '{route,0,vendors,0,vendor}', '"ghost"')
+		WHERE project = 'demo' AND kind = 'model' AND name = 'solo-1'`); err != nil {
+		t.Fatal(err)
+	}
+	ghost := renamePut(core.KindModel, "solo-1", "solo-2", `{"types":["chat"],"aliases":[],"route":[{"vendors":[{"vendor":"ghost","vendor_model":"a-1"}]}]}`)
+	if _, _, err := st.PutMany(ctx, []core.PutObject{ghost}); err != nil {
+		t.Fatalf("a rename of a model with a problem it already had: %v", err)
+	}
+}
+
