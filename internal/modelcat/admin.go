@@ -186,6 +186,7 @@ type SourceInfo struct {
 	State        core.SourceState  `json:"state"`
 	LastStatus   string            `json:"last_status"`       // the status of its last run (State.LastRun); "" when it never ran
 	Skipped      string            `json:"skipped"`           // "" when it runs; else offline, disabled or not built yet
+	Editable     bool              `json:"editable"`          // the caller may change it (PUT /admin/v1/catalog/sources/{name}); set by GET /admin/v1/catalog/sources only
 	Vendors      []VendorListState `json:"vendors,omitempty"` // the vendors source in GET /admin/v1/catalog/sources only: VendorStates
 }
 
