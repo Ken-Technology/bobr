@@ -93,7 +93,7 @@ func purgeTenant(e core.CacheEntry) string {
 // answer filled before it later (heldBack). With dryRun it only counts, and the change is nil.
 // A filter that is not exactly one of the three, or an audit with no reason or actor, is ErrInvalid.
 func (s *PG) PurgeCacheEntries(ctx context.Context, project string, f core.CachePurgeFilter, dryRun bool, a core.Audit) (deleted int64, change *core.Change, err error) {
-	name, where, args, err := purgeWhere(project, f)
+	_, where, args, err := purgeWhere(project, f)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -105,25 +105,35 @@ func (s *PG) PurgeCacheEntries(ctx context.Context, project string, f core.Cache
 		return deleted, nil, err
 	}
 	err = s.writeTx(ctx, []string{project}, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `DELETE FROM response_cache WHERE `+where, args...)
-		if err != nil {
-			return err
-		}
-		deleted = tag.RowsAffected()
-		after, err := json.Marshal(struct {
-			Filter  core.CachePurgeFilter `json:"filter"`
-			Deleted int64                 `json:"deleted"`
-		}{f, deleted})
-		if err != nil {
-			return err
-		}
-		change, err = auditedChange(ctx, tx, project, core.KindCache, name, nil, after, a)
+		deleted, change, err = purgeCacheTx(ctx, tx, project, f, a)
 		return err
 	})
 	if err != nil {
 		return 0, nil, err
 	}
 	return deleted, change, nil
+}
+
+// purgeCacheTx is PurgeCacheEntries' write, in tx, which holds the project's change lock: it deletes the entries f
+// selects and writes the cache change.
+func purgeCacheTx(ctx context.Context, tx pgx.Tx, project string, f core.CachePurgeFilter, a core.Audit) (int64, *core.Change, error) {
+	name, where, args, err := purgeWhere(project, f)
+	if err != nil {
+		return 0, nil, err
+	}
+	tag, err := tx.Exec(ctx, `DELETE FROM response_cache WHERE `+where, args...)
+	if err != nil {
+		return 0, nil, err
+	}
+	after, err := json.Marshal(struct {
+		Filter  core.CachePurgeFilter `json:"filter"`
+		Deleted int64                 `json:"deleted"`
+	}{f, tag.RowsAffected()})
+	if err != nil {
+		return 0, nil, err
+	}
+	change, err := auditedChange(ctx, tx, project, core.KindCache, name, nil, after, a)
+	return tag.RowsAffected(), change, err
 }
 
 // DeleteExpiredCacheEntries deletes every entry whose expires_at is before now, in batches of 10,000 so no

@@ -22,14 +22,14 @@ type TenantDeletion struct {
 	Captures       int64 `json:"captures"`        // the stored text of its calls and of its traces' spans
 	CallPrefixes   int64 `json:"call_prefixes"`   // the prompt-prefix records of its calls (cache planning)
 	CallVerdicts   int64 `json:"call_verdicts"`   // the per-item answers of its evaluation calls
-	Scores         int64 `json:"scores"`          // scores on its calls, traces, spans, sessions and imported runs
-	LabelItems     int64 `json:"label_items"`     // label queue items on its calls, traces, sessions and runs
+	Scores         int64 `json:"scores"`          // scores on its calls, traces, spans, sessions and eval results
+	LabelItems     int64 `json:"label_items"`     // label queue items on its calls, traces, sessions and eval results
 	Outcomes       int64 `json:"outcomes"`        // A/B outcomes that name the tenant
 	EvalRuns       int64 `json:"eval_runs"`       // imported eval runs that name the tenant, and the runs made from them
-	EvalResults    int64 `json:"eval_results"`    // the results of those runs
+	EvalResults    int64 `json:"eval_results"`    // the results of those runs, and results on its calls, traces and sessions
 	Traces         int64 `json:"traces"`          // whole traces
 	Spans          int64 `json:"spans"`           // their spans, and the tenant's spans in another tenant's trace
-	Comments       int64 `json:"comments"`        // comments on its traces and sessions
+	Comments       int64 `json:"comments"`        // comments on its traces, spans and sessions
 	Media          int64 `json:"media"`           // media of its traces
 	PromptVersions int64 `json:"prompt_versions"` // prompt archive versions that name the tenant
 	ABArchive      int64 `json:"ab_archive"`      // archived A/B experiments that name the tenant, with their readouts and assignments
@@ -65,8 +65,9 @@ type SessionScoreDeletion struct {
 	Scores int64 `json:"scores"`
 }
 
-// TenantDeleteResult is what a tenant data delete answers. ForgottenKeys are the ids of the tenant keys it
-// deleted, so the API can drop them from its own process at once; the JSON answer leaves them out.
+// TenantDeleteResult is what a tenant data delete answers. ForgottenKeys are the ids of the live tenant keys it
+// deleted, so the API can drop them from its own process; the JSON answer leaves them out. ChangeID is the run's last
+// tenant_deletion change: done, or stopped when an error ended the run.
 type TenantDeleteResult struct {
 	Tenant        string         `json:"tenant"`
 	DryRun        bool           `json:"dry_run"`
@@ -86,13 +87,15 @@ type SessionScoreDeleteResult struct {
 
 // TenantDataStore deletes what one tenant owns. Embedded in Store.
 type TenantDataStore interface {
-	// DeleteTenantData deletes every row the tenant owns in project, in batches of their own transactions, and
-	// writes one tenant_deletion change with the counts in the last one. Running it again deletes nothing and counts
-	// 0. A dry run makes the same deletes in one transaction and rolls it back, so it counts exactly what the delete
-	// would remove and writes nothing. tenant must be a valid, non-empty tenant, and a.Reason non-empty unless dryRun.
+	// DeleteTenantData deletes every row the tenant owns in project, in batches of their own transactions. The first
+	// writes a tenant_deletion change with stage started and deletes the tenant's keys and picks; the last writes one
+	// with stage done and the counts; a run an error stops writes one with stage stopped and the counts so far.
+	// Running it again deletes nothing and counts 0. A dry run only reads, takes no lock a delete takes, counts what
+	// the delete would remove and writes nothing. tenant must be a valid, non-empty tenant, and a.Reason non-empty
+	// unless dryRun.
 	DeleteTenantData(ctx context.Context, project, tenant string, dryRun bool, a Audit) (TenantDeleteResult, error)
 	// DeleteSessionScores deletes the scores of one session of the tenant: those on the session itself when no other
 	// tenant's call, trace or span carries it, and those on the tenant's calls and traces in it. It writes one
-	// tenant_deletion change with the count; a dry run counts and writes nothing.
+	// tenant_deletion change with the count; a dry run only reads, counts and writes nothing.
 	DeleteSessionScores(ctx context.Context, project, tenant, session string, dryRun bool, a Audit) (SessionScoreDeleteResult, error)
 }

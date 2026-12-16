@@ -308,14 +308,7 @@ func dropUntrustedTwins(ctx context.Context, tx pgx.Tx, rows []core.CallRow) err
 	for _, r := range rows {
 		hourProjects, hourTimes = append(hourProjects, cleanText(r.Project)), append(hourTimes, r.StartedAt)
 	}
-	const hours = `SELECT DISTINCT project COLLATE "C" AS project, date_trunc('hour', at, 'UTC') AS hour
-		FROM unnest($1::text[], $2::timestamptz[]) AS u(project, at)`
-	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock_shared(hashtext('bobr.rollup'), calls_hour_lock_key(h.project, h.hour))
-		FROM (`+hours+`) AS h`, hourProjects, hourTimes); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(ctx, `INSERT INTO calls_hourly_dirty (project, hour) `+hours+`
-		ORDER BY 1, 2 ON CONFLICT DO NOTHING`, hourProjects, hourTimes); err != nil {
+	if err := markHoursDirty(ctx, tx, hourProjects, hourTimes); err != nil {
 		return err
 	}
 	if len(traceIDs) == 0 {
@@ -324,6 +317,21 @@ func dropUntrustedTwins(ctx context.Context, tx pgx.Tx, rows []core.CallRow) err
 	_, err = tx.Exec(ctx, `INSERT INTO traces_dirty (project, trace_id)
 		SELECT DISTINCT project COLLATE "C", trace_id COLLATE "C" FROM unnest($1::text[], $2::text[]) AS u(project, trace_id)
 		ORDER BY 1, 2 ON CONFLICT DO NOTHING`, traceProjects, traceIDs)
+	return err
+}
+
+// markHoursDirty marks dirty the UTC hour of each time of ats, in the project at the same index of projects, for a
+// transaction that deleted ledger rows: it takes each hour's rollup lock shared first, as the insert trigger does,
+// then adds the marks in project and hour order.
+func markHoursDirty(ctx context.Context, tx pgx.Tx, projects []string, ats []time.Time) error {
+	const hours = `SELECT DISTINCT project COLLATE "C" AS project, date_trunc('hour', at, 'UTC') AS hour
+		FROM unnest($1::text[], $2::timestamptz[]) AS u(project, at)`
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock_shared(hashtext('bobr.rollup'), calls_hour_lock_key(h.project, h.hour))
+		FROM (`+hours+`) AS h`, projects, ats); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `INSERT INTO calls_hourly_dirty (project, hour) `+hours+`
+		ORDER BY 1, 2 ON CONFLICT DO NOTHING`, projects, ats)
 	return err
 }
 

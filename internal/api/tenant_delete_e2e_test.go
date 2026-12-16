@@ -172,6 +172,37 @@ func TestTenantDeleteOverHTTP(t *testing.T) {
 	}
 }
 
+// A delete that stops part way has already deleted the tenant's keys, in its first transaction: this process drops
+// them from memory too, so acme's next call runs on the operator's key while its data is still there.
+func TestTenantDeleteStoppedDropsKeys(t *testing.T) {
+	srv, a := tdStart(t)
+	ctx := context.Background()
+	for _, q := range []string{
+		`CREATE FUNCTION td_refuse() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'ledger rows are held'; END $$`,
+		`CREATE TRIGGER td_refuse BEFORE DELETE ON calls FOR EACH STATEMENT EXECUTE FUNCTION td_refuse()`,
+	} {
+		if _, err := srv.Store.Pool().Exec(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	resp, body := srv.Do(t, "DELETE", tdPath("acme", ""), "", core.HeaderReason, "acme closed its account")
+	if resp.StatusCode == http.StatusOK {
+		t.Fatalf("delete through a refused ledger delete: %d %s", resp.StatusCode, body)
+	}
+	if n := tdCount(t, srv, `calls WHERE tenant = 'acme'`); n != 2 {
+		t.Fatalf("%d of acme's 2 ledger rows left, want both", n)
+	}
+	snap, err := srv.Parts.Registry.Snapshot(srv.Project)
+	if err != nil || snap.TenantKeyIDs["acme\x00fake-a"] != "" || snap.TenantKeyIDs["beta\x00fake-a"] == "" {
+		t.Fatalf("snapshot keys %v (%v): want beta's only", snap.TenantKeyIDs, err)
+	}
+	resp, body = srv.Do(t, "POST", "/v1/chat/completions", rvChat, core.HeaderOperation, "support.reply", core.HeaderTenant, "acme")
+	if resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderPayer) != core.PayerOperator || lastAuth(t, a) != "Bearer sk-fake-a" {
+		t.Errorf("acme's call after the stopped delete: %d %s, payer %q, key %q", resp.StatusCode, body,
+			resp.Header.Get(core.HeaderPayer), lastAuth(t, a))
+	}
+}
+
 // The session scores delete over HTTP: the dry run counts, the delete removes beta's session score and writes its
 // change, a second run counts 0, and acme's session score stays.
 func TestSessionScoresDeleteOverHTTP(t *testing.T) {

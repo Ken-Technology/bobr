@@ -3275,28 +3275,31 @@ export interface paths {
          * Delete everything one tenant owns
          * @description Deletes every row of the tenant in the key's project: its ledger
          *     rows (every attempt) with their captures, prompt-prefix records,
-         *     verdicts, scores and label items; its traces, whole, with their
-         *     spans, comments, media, scores and text, when no other tenant's
-         *     span or call is in them (of a trace that holds another tenant's,
-         *     only the tenant's own spans go); the scores, comments and label
-         *     items on its sessions, when no other tenant's call or trace
-         *     carries the session; the imported eval runs that name it, the runs
-         *     made from them, and their results; and the A/B outcomes, prompt
-         *     archive versions, archived A/B experiments, stored picks, tenant
-         *     keys and response cache entries that name it. The tenant's keys
-         *     stop at once on every process.
+         *     verdicts, and the scores, label items and eval results on them;
+         *     its traces, whole, with their spans, comments, media, scores,
+         *     label items, eval results and text, when no other tenant's span or
+         *     call is in them (of a trace that holds another tenant's, only the
+         *     tenant's own spans go, with their text, scores and comments); the
+         *     scores, comments, label items and eval results on its sessions,
+         *     when no other tenant's call, trace or span carries the session;
+         *     the imported eval runs that name it, the runs made from them, and
+         *     their results; and the A/B outcomes, prompt archive versions,
+         *     archived A/B experiments, stored picks, tenant keys and response
+         *     cache entries that name it. The tenant's keys and picks go first,
+         *     so its keys stop on every process before any data goes.
          *
          *     It runs in batches of their own transactions, so a large tenant
          *     cannot time it out, and runs to its end once started. Running it
          *     again deletes nothing and counts 0; after an error it deletes what
-         *     is left. It writes one change of kind `tenant_deletion`, named by
-         *     the tenant, with the reason and the counts, and the cache purge
-         *     writes its own `cache` change named `tenant:<tenant>`. A reason
-         *     (`X-Bobr-Reason`) is required unless `dry_run=true`. A dry run
-         *     makes the same deletes in one transaction and rolls it back, so it
-         *     counts exactly what a delete would remove and writes nothing. Keys
-         *     bound to the tenant are not revoked: revoke them with
-         *     `DELETE /admin/v1/keys/{id}`.
+         *     is left. It writes changes of kind `tenant_deletion`, named by the
+         *     tenant, with the reason: one with stage `started` before anything
+         *     is deleted, and one with stage `done` and the counts at the end,
+         *     or `stopped` and the counts so far when an error ends it. The
+         *     cache purge writes its own `cache` change named `tenant:<tenant>`.
+         *     A reason (`X-Bobr-Reason`) is required unless `dry_run=true`. A
+         *     dry run only reads: it counts what a delete would remove, takes
+         *     none of its locks and writes nothing. Keys bound to the tenant are
+         *     not revoked: revoke them with `DELETE /admin/v1/keys/{id}`.
          */
         delete: operations["deleteTenantData"];
         options?: never;
@@ -3322,13 +3325,13 @@ export interface paths {
         /**
          * Delete the scores of one of a tenant's sessions
          * @description Deletes, in one transaction, the scores on the session itself when
-         *     no other tenant's call or trace carries it, the scores on the
+         *     no other tenant's call, trace or span carries it, the scores on the
          *     tenant's calls that carry the session, and those on the session's
          *     traces (and their spans) that are the tenant's alone. Calls and
          *     traces stay. Running it again counts 0. It writes one change of
          *     kind `tenant_deletion`, named by the tenant, with the session, the
          *     reason and the count. A reason (`X-Bobr-Reason`) is required unless
-         *     `dry_run=true`; a dry run counts and writes nothing.
+         *     `dry_run=true`; a dry run only reads, counts and writes nothing.
          */
         delete: operations["deleteSessionScores"];
         options?: never;
@@ -11990,7 +11993,7 @@ export interface components {
             call_verdicts: number;
             /**
              * Format: int64
-             * @description Scores on its calls, traces, spans, sessions and imported runs.
+             * @description Scores on its calls, traces, spans, sessions and eval results.
              */
             scores: number;
             /**
@@ -12010,7 +12013,7 @@ export interface components {
             eval_runs: number;
             /**
              * Format: int64
-             * @description The results of those runs.
+             * @description The results of those runs, and the results on its calls, traces and sessions.
              */
             eval_results: number;
             /**
@@ -12025,7 +12028,7 @@ export interface components {
             spans: number;
             /**
              * Format: int64
-             * @description Comments on its traces and sessions.
+             * @description Comments on its traces, spans and sessions.
              */
             comments: number;
             /**
@@ -12065,7 +12068,7 @@ export interface components {
             counts: components["schemas"]["TenantDeletion"];
             /**
              * Format: int64
-             * @description The `tenant_deletion` change the delete wrote; absent on a dry run.
+             * @description The run's last `tenant_deletion` change, with stage `done`; absent on a dry run.
              */
             change_id?: number;
             warnings?: components["schemas"]["ReloadWarnings"];

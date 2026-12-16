@@ -41,8 +41,9 @@ func tenantDeleteTarget(w http.ResponseWriter, r *http.Request) (tenant string, 
 
 // deleteTenantData answers DELETE /admin/v1/tenants/{tenant}/data: deletes every row the tenant owns and answers the
 // counts by kind. A real delete runs to its end even when the client goes away, so it never stops between batches
-// for that; running it again finishes what an error left. It then drops the tenant's keys from this process at once,
-// as a revoke does, and reloads the registry, which holds the tenant's keys and picks.
+// for that; running it again finishes what an error left. Its first transaction deletes the tenant's keys, which
+// every process's key check then reads as revoked; this process also drops them from memory, as a revoke does, even
+// when a later batch fails, and reloads the registry, which holds the tenant's keys and picks.
 func (a *API) deleteTenantData(w http.ResponseWriter, r *http.Request) {
 	tenant, audit, dryRun, ok := tenantDeleteTarget(w, r)
 	if !ok {
@@ -54,8 +55,17 @@ func (a *API) deleteTenantData(w http.ResponseWriter, r *http.Request) {
 		ctx = context.WithoutCancel(ctx)
 	}
 	res, err := a.p.Store.DeleteTenantData(ctx, project, tenant, dryRun, audit)
+	if !dryRun && len(res.ForgottenKeys) > 0 {
+		if snap, serr := a.p.Registry.Snapshot(project); serr == nil {
+			gone := make(map[string]*core.TenantKey, len(res.ForgottenKeys))
+			for _, id := range res.ForgottenKeys {
+				gone[id] = nil
+			}
+			a.p.Registry.ForgetTenantKeys(snap, gone)
+		}
+	}
 	if err != nil {
-		if res.Counts != (core.TenantDeletion{}) {
+		if res.ChangeID != 0 {
 			a.p.Log.Warn("tenant delete stopped part way; run it again to finish", "project", project, "tenant", tenant,
 				"change", res.ChangeID, "err", err)
 		}
@@ -64,15 +74,6 @@ func (a *API) deleteTenantData(w http.ResponseWriter, r *http.Request) {
 	}
 	ans := tenantDeleteAnswer{TenantDeleteResult: res}
 	if !dryRun {
-		if len(res.ForgottenKeys) > 0 {
-			if snap, err := a.p.Registry.Snapshot(project); err == nil {
-				gone := make(map[string]*core.TenantKey, len(res.ForgottenKeys))
-				for _, id := range res.ForgottenKeys {
-					gone[id] = nil
-				}
-				a.p.Registry.ForgetTenantKeys(snap, gone)
-			}
-		}
 		if len(res.ForgottenKeys) > 0 || res.Counts.Picks > 0 {
 			ans.Warnings = a.refresh(r, project)
 		}
