@@ -49,22 +49,23 @@ describe('Rename from an object page', () => {
     const { user } = await renderSettled({ routes: demo, hash: '#/models/small-2' });
     const d = await open(user, 'Rename · model small-2', 'small-3');
     const list = await within(d).findByRole('list', { name: 'What changes' });
-    expect(reviewed(list)).toEqual(['small-3', 'support.reply', 'search.rerank']);
+    // support.triage is support.classify, renamed by the test above: its variant small runs small-2.
+    expect(reviewed(list)).toEqual(['small-3', 'support.reply', 'search.rerank', 'support.triage']);
     expect(within(d).getByText('One entry in history, undone in one step')).toBeTruthy();
-    await user.click(within(d).getByRole('button', { name: 'Apply 3 changes' }));
+    await user.click(within(d).getByRole('button', { name: 'Apply 4 changes' }));
     await waitFor(() => expect(location.hash).toBe('#/models/small-3'));
     expect(await screen.findByRole('heading', { level: 1, name: 'small-3' })).toBeTruthy();
     expect(screen.queryByText(/No model named/)).toBeNull();
     // Only the set's undo renames it back, as it also puts back the operations: the entry offers no Revert.
     const entry = (await screen.findByText((_, el) => el?.className === 'what' && el.textContent === 'Renamed from small-2.')).closest('.chg') as HTMLElement;
-    expect(await within(entry).findByRole('button', { name: 'Undo all 3' })).toBeTruthy();
+    expect(await within(entry).findByRole('button', { name: 'Undo all 4' })).toBeTruthy();
     expect(within(entry).queryByRole('button', { name: 'Revert' })).toBeNull();
     // An operation the rename rewrote, in the same set, still reverts on its own.
     await act(async () => {
       location.hash = '#/operations/support.reply/changes';
     });
     const rewritten = (await screen.findByText((_, el) => el?.className === 'what' && /small-3/.test(el.textContent ?? ''))).closest('.chg') as HTMLElement;
-    expect(await within(rewritten).findByRole('button', { name: 'Undo all 3' })).toBeTruthy();
+    expect(await within(rewritten).findByRole('button', { name: 'Undo all 4' })).toBeTruthy();
     expect(within(rewritten).getByRole('button', { name: 'Revert' })).toBeTruthy();
   });
 
