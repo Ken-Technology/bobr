@@ -72,7 +72,7 @@ The web app sets the same rules in Settings > Upstream changes ([In the web app]
 
 This section says how to see which models are behind.
 
-`bobr upstream models` gives each model one state, the first that holds: `retiring` (with its retire date), `newer_version` (a vendor lists a newer version: its id), `price_changed` (a price change waits in the inbox), or `up_to_date`. PRICE says how the price billed for calls at the model's first route entry is kept: `follows` a vendor (the catalog's price, or the price the vendor's list gives), `not confirmed at` a vendor (copied from another model until a catalog lists one), `set by hand`, or `-` (none).
+`bobr upstream models` gives each model one state, the first that holds: `retiring` (with its retire date, within 90 days, while something names it, as the inbox lists retirements), `newer_version` (a vendor lists a newer version: its id. It stays after the newer version is added as a model, by bobr or a person, until nothing names this model any more: the operations moved), `price_changed` (a price change waits in the inbox), or `up_to_date`. PRICE says how the price billed for calls at the model's first route entry is kept: `follows` a vendor (the catalog's price, or the price the vendor's list gives), `not confirmed at` a vendor (copied from another model until a catalog lists one), `set by hand`, or `-` (none).
 
 ```text
 MODEL         STATE          PRICE                    NEWER/RETIRES
@@ -80,6 +80,8 @@ large-1       price_changed  follows fake-a           -
 small-1       up_to_date     set by hand              -
 small-1-1017  newer_version  not confirmed at fake-b  small-1-1214
 ```
+
+The JSON (`--json`, or `upstream_models`) also gives `vendor`, the vendor of the newer id, and `new_model`, the model that already sends it, if any. `item_id` is the inbox item that waits for a decision, empty once the newer version was added. The web app's model page opens Replace from them ([In the web app](#in-the-web-app)).
 
 `bobr upstream stats` counts, per kind, the inbox items opened or acted on in the last 30 days, whatever their state (SEEN), and of those how many a person applied, how many bobr applied by itself (AUTO), and how many were dismissed. An item opened earlier and dismissed in the window counts too.
 
@@ -110,14 +112,14 @@ A vendor bobr does not list prints why, before any id it listed earlier, and the
 bobr does not list fake-b: it has no catalog block; add one to list it.
 ```
 
-`bobr vendor add-models fake-a --id small-1-1214` adds a model for an id, built from the catalog: one route entry at the vendor, at the catalog's price, else the price the vendor's list gives. `--from small-1` copies that model instead (its types, capabilities and route), sending the new id at this vendor; another vendor of its route stays only when it lists the same id. `--id` repeats, for up to 50 ids, all added or none; `--name` names the model when there is one `--id`. A price copied from `--from` shows as not confirmed until a catalog lists one:
+`bobr vendor add-models fake-a --id small-1-1214` adds a model for an id, built from the catalog: one route entry at the vendor, at the catalog's price, else the price the vendor's list gives. `--from small-1` copies that model instead (its types, capabilities and route), sending the new id at this vendor; another vendor of its route stays only when it lists the same id. `--id` repeats, for up to 50 ids, all added or none; two or more are one change set, one entry in history, which `bobr audit undo-set` undoes in one step; `--name` names the model when there is one `--id`. A price copied from `--from` shows as not confirmed until a catalog lists one:
 
 ```text
 MODEL         ID            PRICE
 small-1-1214  small-1-1214  not confirmed
 ```
 
-Adding models needs `change`, and takes `--note`, `--on-behalf-of` and `--dry-run`.
+Adding models needs `change`, and takes `--note`, `--on-behalf-of` and `--dry-run`. Adding an id closes the inbox item that offered it.
 
 A vendor's page in the web app shows the same list and adds models from it ([In the web app](#in-the-web-app)).
 
@@ -135,11 +137,11 @@ On **Models > Vendors**, tick vendors and pick **Price setting** to give them on
 
 The inbox's **Rules** button opens this page, and so does an inbox item about a failing source.
 
-The **Models** list has an Upstream column with each model's state: Up to date, Newer version, Price changed, or Retiring with its date (Retired once the date has passed). A model's page shows the same state, with **Open in inbox** when there is something to decide; it opens the inbox on that kind of item.
+The **Models** list has an Upstream column with each model's state: Up to date, Newer version, Price changed, or Retiring with its date (Retired once the date has passed). A model's page shows the same state. On a newer version, someone with the `change` role gets **Review switch**: it opens Replace from that model to the model that already sends the newer id, or else to the vendor's id, which Replace adds. **Open in inbox** shows while an item waits for a decision, and for a retirement; it opens the inbox on that kind of item.
 
 The **Vendors** list (Models > Vendors) has two columns from the same data. **Your models** counts the project's models whose route names the vendor, in any tier and lane. **Last change seen** is the newest price change, newer version, new model or change of limits bobr saw at the vendor, with how long ago and what became of it: Needs you, Applied, Applied automatically, Dismissed or Undone. Hover it for the item's sentence. A vendor bobr saw nothing at reads Nothing seen yet. The list reads it from `GET /admin/v1/upstream/vendors` (`read`).
 
-A vendor's page (`#/vendors/<name>`) lists every id the vendor lists, under Models `<vendor>` lists, with the model that sends it, where the project stands with it (New, In use, Available, Price changed, Retiring, Gone), its price and context at the vendor, and when bobr first saw it. The chips filter it by All, New, Not in this project, In this project or Gone. Tick ids and **Add N to project** makes a model of each: you can name it (blank makes a name from the id) and copy an existing model's route, or copy none to build it from the catalog. **Review** lists what Add creates and marks each price that is not confirmed, then **Add model** (or **Add N models**) adds them all or none. Its **Prices** card ends with what bobr does when this vendor changes a price, its own rule or the project's, with **Change**, a link to all the rules, and how many of this vendor's price changes wait in the inbox, as a link to the inbox's price changes.
+A vendor's page (`#/vendors/<name>`) lists every id the vendor lists, under Models `<vendor>` lists, with the model that sends it, where the project stands with it (New, In use, Available, Price changed, Retiring, Gone), its price and context at the vendor, and when bobr first saw it. The chips filter it by All, New, Not in this project, In this project or Gone. Tick ids and **Add N to project** makes a model of each: you can name it (blank makes a name from the id) and copy an existing model's route, or copy none to build it from the catalog. **Review** lists what Add creates and marks each price that is not confirmed, then **Add model** (or **Add N models**) adds them all or none. The line after Add says what it made; two or more models are one entry in history, with **Undo all N**. Its **Prices** card ends with what bobr does when this vendor changes a price, its own rule or the project's, with **Change**, a link to all the rules, and how many of this vendor's price changes wait in the inbox, as a link to the inbox's price changes.
 
 Changing a rule needs the `admin` role. The three Check buttons and Add need `change`.
 

@@ -59,6 +59,8 @@ Items of `price_change`, `new_version`, `new_model` and `limits_change` are stor
 
 A `price_drift` item is dated by bobr's first `price.drift` notice about that vendor, model and version in the last 30 days, or 7 days back when there is none, so it keeps its place in the newest-first list.
 
+A `new_version` or `new_model` item closes once a model sends its id at its vendor: bobr dismisses it, as bobr, right after the vendor page, `bobr vendor add-models` or Replace adds that model, and at the next catalog run after any other edit. Until then, `add_model` on it answers `conflict` and names the model that sends the id. A `source_failing` item of a source or vendor list that never had a good run is dated by the first run of its failing streak.
+
 ## Dismiss and undo
 
 Dismissing hides an item, all or none for up to 200 ids. It changes no config, so it writes no change row and takes no note. A dismissed item does not come back while its id lasts; a new change of the same cause gets a new id and shows. Restoring a dismissed item (`undo: true`, or `bobr inbox dismiss --undo`) opens a stored item again, and lets a derived item show again while its cause lasts.
@@ -100,9 +102,10 @@ The buttons that write need the `change` role, and so does Review switch, as Rep
 | `bobr inbox apply <id>` | `inbox_apply` | apply a `price_change` item's new price |
 | `bobr inbox follow-price <id>` | `inbox_follow_price` | apply a `price_change` item's new price and let the catalog keep it current; offered when a person set the price |
 | `bobr inbox add-model <id>` | `inbox_add_model` | add the model a `new_version` or `new_model` item names |
+| `bobr inbox apply-limits <id>` | `inbox_apply_limits` | apply a `limits_change` item's new limits to its model |
 | `bobr inbox undo <id>` | `inbox_undo` | revert what an applied item changed |
 
-The four commands that act are audited writes: each takes the note flag every write takes, `--on-behalf-of` and `--dry-run`.
+The five commands that act are audited writes: each takes the note flag every write takes, `--on-behalf-of` and `--dry-run`.
 
 ```text
 $ bobr inbox list
