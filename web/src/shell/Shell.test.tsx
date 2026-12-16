@@ -217,6 +217,27 @@ describe('shell', () => {
     expect(within(sheet).getByRole('link', { name: 'Evals' }).querySelector('.count')).toBeNull();
   });
 
+  it('reads the Inbox count once a minute, however many places draw it', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { user, calls } = renderWithApp({ routes: [inboxOpen(13)] });
+      const bar = await screen.findByRole('navigation', { name: 'Sections on phone' });
+      const more = within(bar).getByRole('button', { name: 'More' });
+      await waitFor(() => expect(more.querySelector('.tb-dot')).not.toBeNull());
+      // The sidebar link, the dot on More and the sheet's row all draw it now.
+      await user.click(more);
+      expect(within(screen.getByRole('dialog', { name: 'More' })).getByRole('link', { name: /^Inbox/ }).querySelector('.count')).not.toBeNull();
+      const reads = () => calls.filter((c) => c.path === '/admin/v1/inbox').length;
+      expect(reads()).toBe(1);
+      await act(() => vi.advanceTimersByTimeAsync(60_000));
+      await waitFor(() => expect(reads()).toBe(2));
+      await act(() => vi.advanceTimersByTimeAsync(1_000));
+      expect(reads()).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('draws no dot on More while nothing in its sheet has a number', async () => {
     const { calls } = renderWithApp({ routes: [inboxOpen(0)] });
     const bar = await screen.findByRole('navigation', { name: 'Sections on phone' });
