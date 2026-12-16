@@ -60,6 +60,21 @@ func init() {
 		Print: printKeyWrite,
 	})
 	register(Command{
+		Path: []string{"key", "rename"},
+		Summary: "Rename an API key; it keeps working, and the budgets, the quota and the spend of its calls follow " +
+			"the new name",
+		Args: []Arg{
+			{Name: "id", Kind: ArgString, Positional: true, Required: true, Help: "the key's id, from bobr key list"},
+			{Name: "to", Kind: ArgString, Positional: true, Required: true, Help: "its new name: 1 to 128 printable characters, no comma; never a name another key has or had"},
+		},
+		Write: true,
+		Build: func(v Values) (Request, error) {
+			return Request{Method: "POST", Path: "/admin/v1/keys/" + url.PathEscape(v.String("id")) + "/rename",
+				Body: map[string]string{"to": v.String("to")}}, nil
+		},
+		Print: printKeyRename,
+	})
+	register(Command{
 		Path:    []string{"key", "revoke-many"},
 		Summary: "Revoke several API keys at once, in one change set; they stop working at once",
 		Args: []Arg{
@@ -200,5 +215,32 @@ func printKeyBatch(w io.Writer, v Values, body []byte) error {
 		fmt.Fprintf(&b, "change set %d\n", ans.ChangeSet.ID)
 	}
 	_, err := io.WriteString(w, b.String())
+	return err
+}
+
+// printKeyRename prints the answer of key rename: the rename and its change set, or its one change. A dry run, whose
+// changes have id 0, says what it would write.
+func printKeyRename(w io.Writer, body []byte) error {
+	var ans struct {
+		ChangeSet *core.ChangeSet `json:"change_set"`
+		Key       core.APIKey     `json:"key"`
+		Changes   []core.Change   `json:"changes"`
+	}
+	if err := json.Unmarshal(body, &ans); err != nil {
+		return err
+	}
+	if len(ans.Changes) == 0 {
+		return fmt.Errorf("the rename answered no change")
+	}
+	from, to := ans.Changes[0].RenamedFrom, ans.Key.Name
+	var err error
+	switch {
+	case ans.Changes[0].ID == 0:
+		_, err = fmt.Fprintf(w, "dry run: renaming key %s to %s would write %s; nothing was written\n", from, to, plural(len(ans.Changes), "change"))
+	case ans.ChangeSet != nil:
+		_, err = fmt.Fprintf(w, "renamed key %s to %s (change set %d, %s)\n", from, to, ans.ChangeSet.ID, plural(len(ans.Changes), "change"))
+	default:
+		_, err = fmt.Fprintf(w, "renamed key %s to %s (change %d)\n", from, to, ans.Changes[0].ID)
+	}
 	return err
 }

@@ -202,6 +202,12 @@ func (a *API) keyDryRun(r *http.Request, project string, key core.APIKey, create
 		if slices.ContainsFunc(keys, func(k core.APIKey) bool { return k.Name == name }) {
 			return nil, core.Errorf(core.ErrExists, "key %s already exists", name)
 		}
+		// The store refuses a renamed key's former name; this process's snapshot holds the former names.
+		if snap, err := a.p.Registry.Snapshot(project); err == nil {
+			if cur, renamed := snap.FormerNames.Current(core.KindKey, name); renamed {
+				return nil, core.FormerKeyNameError(name, cur)
+			}
+		}
 		ch.After = keyFields
 		return ch, nil
 	}

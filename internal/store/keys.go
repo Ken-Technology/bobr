@@ -140,7 +140,8 @@ func insertKey(ctx context.Context, tx pgx.Tx, key core.APIKey, sha256Hex string
 	return pgError(err, "", fmt.Sprintf("key %s already exists", key.Name))
 }
 
-// CreateKey stores a new key and its change row. It refuses a tenant or grants the key may not carry (checkKeyBinding).
+// CreateKey stores a new key and its change row. It refuses a tenant or grants the key may not carry (checkKeyBinding),
+// and a former name of a renamed key.
 func (s *PG) CreateKey(ctx context.Context, key core.APIKey, sha256Hex string, a core.Audit) (*core.Change, error) {
 	if err := checkAudit(a); err != nil {
 		return nil, err
@@ -156,6 +157,10 @@ func (s *PG) CreateKey(ctx context.Context, key core.APIKey, sha256Hex string, a
 	}
 	var ch *core.Change
 	err := s.writeTx(ctx, []string{key.Project}, func(tx pgx.Tx) error {
+		// A renamed key's budgets count the calls made under its former names, so no other key may take one.
+		if err := formerKeyName(ctx, tx, key.Project, key.Name, ""); err != nil {
+			return err
+		}
 		if err := insertKey(ctx, tx, key, sha256Hex); err != nil {
 			return err
 		}

@@ -67,7 +67,7 @@ A budget counts one **metric** over a **window**:
 
 It applies to any mix of vendor, model, group, operation, tenant, payer and caller. `match` selects rows: the values in one field are OR, the fields are AND, and a field left out matches everything. `exclude` takes rows back out, with the same fields.
 
-**Caller.** `caller` is the key or the person that made the call: an API key's name, or a person's email when they call from the app (the ledger's `caller`). bobr does not check that a caller exists. A budget cannot split by caller; give each caller its own budget, as a [quota](#quotas) does.
+**Caller.** `caller` is the key or the person that made the call: an API key's name, or a person's email when they call from the app (the ledger's `caller`). bobr does not check that a caller exists. A budget cannot split by caller; give each caller its own budget, as a [quota](#quotas) does. When a key is renamed, every budget that names it is rewritten and keeps counting its earlier calls; see [Renaming a key](concepts/projects-and-keys.md#renaming-a-key).
 
 **Buckets.** `split_by` names zero, one or two of `vendor`, `model`, `group`, `operation` and `tenant`. The budget then keeps one bucket per value, named like `tenant=t1`, or `tenant=t1,vendor=fake-a` with two dimensions. A call with no tenant falls in the bucket `tenant=`. With no `split_by` there is one bucket. `limit` is per bucket. `bucket_limits` gives some values their own limit: it needs exactly one `split_by` dimension and holds at most 1,000 values.
 
@@ -252,11 +252,11 @@ Removing an entry, or clearing the list, recounts as well: the window's rows on 
 
 ## Renames
 
-When an operation, a model, a vendor or a group is renamed, each budget that counts it gets a `former_names` entry, so the calls made before the rename keep counting: `{"match": {"model": ["small-2"]}, "former_names": {"model": {"small-1": "small-2"}}}` counts the calls of `small-1` and `small-2`, and a budget split by model has one bucket, `model=small-2`. Adding the entry recounts the window once. Spend and the calls list follow renames the same way.
+When an operation, a model, a vendor, a group or an API key is renamed, each budget that counts it gets a `former_names` entry (a key under `caller`), so the calls made before the rename keep counting: `{"match": {"model": ["small-2"]}, "former_names": {"model": {"small-1": "small-2"}}}` counts the calls of `small-1` and `small-2`, and a budget split by model has one bucket, `model=small-2`. Adding the entry recounts the window once. Spend and the calls list follow renames the same way.
 
-The ledger keeps the name each call was made with, and bobr never rewrites it: a row's vendor, model, group and operation are read as their current names before `match`, `exclude`, `exempt` and `split_by` see them. `former_names` maps a field (`vendor`, `model`, `group` or `operation`) to former name -> current name, at most 1,000 names in all. A former name need not exist any more. A name is either former or current within a field, never both: a second rename of `small-2` to `small-3` makes both `small-1` and `small-2` lead to `small-3`. A budget with no `former_names` counts as it always did.
+The ledger keeps the name each call was made with, and bobr never rewrites it: a row's vendor, model, group, operation and caller are read as their current names before `match`, `exclude`, `exempt` and `split_by` see them. `former_names` maps a field (`vendor`, `model`, `group`, `operation` or `caller`) to former name -> current name, at most 1,000 names in all. A former name need not exist any more. A name is either former or current within a field, never both: a second rename of `small-2` to `small-3` makes both `small-1` and `small-2` lead to `small-3`. A budget with no `former_names` counts as it always did.
 
-`GET /admin/v1/spend` sums a former name's rows into its current name's row when it groups by operation, model, vendor or group, and its `group` and `operation` filters match the former name's rows too. The calls list's `operation`, `group`, `model` and `vendor` filters do the same, and each row still shows the name it was written with. A former name that a live object of the same kind holds again belongs to that object, as a call to it does, so its rows stay its own. The Analytics screen keeps the names as written until its window passes.
+`GET /admin/v1/spend` sums a former name's rows into its current name's row when it groups by operation, model, vendor, group or caller, and its `group`, `operation` and `caller` filters match the former name's rows too. The calls list's `operation`, `group`, `model` and `vendor` filters do the same, and each row still shows the name it was written with. A former name that a live object of the same kind holds again belongs to that object, as a call to it does, so its rows stay its own. The Analytics screen keeps the names as written until its window passes.
 
 ## Pair a split budget with an unsplit one
 
@@ -442,6 +442,7 @@ Each quota's budget matches its one caller or tenant and nothing else, with no `
 - Setting a quota again rewrites its limit, window, alert and action, and keeps the budget's `notify`, `note`, `timezone`, `fail` and `exempt`.
 - A quota is a plain budget: `bobr budget show`, alerts, explain and the budget pages all work on it. A budget edited out of a quota's shape, such as one given a `split_by` or a second caller, is a plain budget again and leaves `bobr quota list`.
 - To remove a quota, delete its budget: `bobr delete budget quota.caller.ci-bot`. There is no quota delete.
+- Renaming a key moves its quota: `bobr key rename` deletes `quota.caller.ci-bot` and writes the same quota as `quota.caller.ci-runner`, which keeps counting the calls made as `ci-bot`.
 - Writing a quota needs the `admin` role, as every budget write does. The routes are `GET /admin/v1/quotas` and `PUT /admin/v1/quotas`, and the MCP tools `quota_list` and `quota_set`.
 
 ## Alerts
