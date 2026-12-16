@@ -381,3 +381,18 @@ func TestFactsFeatureNamesOnlyWhatChanged(t *testing.T) {
 	}
 }
 
+// A limit the model had none of reads as none, not 0: its before is empty.
+func TestFactsLimitsFromNone(t *testing.T) {
+	e := factsEnv(t)
+	factsLimitsRule(t, e, "ask")
+	factsPut(t, e, core.KindModel, "swift-3", strings.Replace(factsSwift3(factsCatalogPrice), `,"max_output_tokens":8192`, ``, 1))
+	factsRunOK(t, e)
+	items := factsLimitsItems(t, e)
+	if len(items) != 1 {
+		t.Fatalf("limits items %+v, want one", items)
+	}
+	if it := items[0]; it.Title != "fake-a set the max output of swift-3 to 8,192 tokens." ||
+		!reflect.DeepEqual(it.Changes, []core.InboxChange{{Field: "max_output_tokens", Before: "", After: "8192"}}) {
+		t.Errorf("item %+v", it)
+	}
+}

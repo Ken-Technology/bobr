@@ -182,7 +182,11 @@ func (f *factsRun) limits(ctx context.Context, model string, old core.ModelSpec,
 	}
 	changes := make([]core.InboxChange, len(changed))
 	for i, c := range changed {
-		changes[i] = core.InboxChange{Field: c.lim.field, Before: strconv.Itoa(c.before), After: strconv.Itoa(c.after)}
+		before := "" // a limit the model had none of reads as none, not 0
+		if c.before > 0 {
+			before = strconv.Itoa(c.before)
+		}
+		changes[i] = core.InboxChange{Field: c.lim.field, Before: before, After: strconv.Itoa(c.after)}
 	}
 	key, held, err := f.limitsKey(ctx, model, changes)
 	if err != nil || held {

@@ -25,7 +25,7 @@ func TestInboxApplyLimits(t *testing.T) {
 	if _, _, err := srv.Store.AddInboxItem(ctx, "demo", core.InboxItem{ID: id, Kind: core.InboxLimitsChange,
 		Title: "fake-a set the context window of small-1 to 200,000 tokens.", Subject: core.InboxRef{Kind: "model", Name: "small-1"},
 		Vendor: "fake-a", Model: "small-1", Actions: []string{core.InboxActApplyLimits, core.InboxActDismiss},
-		Changes: []core.InboxChange{{Field: "context_window", Before: "0", After: "200000"}, {Field: "tools", Before: "false", After: "true"}}}); err != nil {
+		Changes: []core.InboxChange{{Field: "context_window", Before: "", After: "200000"}, {Field: "tools", Before: "false", After: "true"}}}); err != nil {
 		t.Fatal(err)
 	}
 	body := `{"id":"` + id + `","action":"apply_limits"}`
