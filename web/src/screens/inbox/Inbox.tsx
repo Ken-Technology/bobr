@@ -41,7 +41,7 @@ const cutText = (kind?: string) => (kind
   : `The list holds the newest ${count(STORED_CAP)} stored items, so older ones are left out. Pick a kind to list more of one kind.`);
 
 const LEDE: Record<Exclude<InboxState, 'open'>, string> = {
-  auto_applied: 'What bobr applied by itself under your rules, newest first. Each one can be undone.',
+  auto_applied: 'What bobr applied by itself under your rules, newest first. Each one can be undone. The number on the tab counts the last 7 days.',
   dismissed: 'Restore an item to see it under Needs you again while its cause lasts.',
 };
 
@@ -51,7 +51,7 @@ function Empty({ state }: { state: InboxState }) {
   return <EmptyState title="Nothing needs you">bobr lists here what changed outside it and what needs a decision.</EmptyState>;
 }
 
-interface Notice { text: string; undo?: () => Promise<void> }
+interface Notice { text: string; undo?: () => Promise<void>; link?: { href: string; label: string } }
 // More is the pages Show more appended to the first one, of the answer they follow.
 interface More { of: InboxList; items: InboxItem[]; cursor: string }
 
@@ -84,7 +84,7 @@ export function Inbox({ query }: { query: URLSearchParams }) {
     reload();
     reloadCount();
   }, [reload, reloadCount]);
-  const notify = useCallback((text: string, undo?: () => Promise<void>) => setNotice({ text, undo }), []);
+  const notify = useCallback((text: string, undo?: () => Promise<void>, link?: Notice['link']) => setNotice({ text, undo, link }), []);
   const hide = (ids: string[]) => setGone((g) => new Set([...g, ...ids]));
 
   // held is the last list read in this state. While another kind's list is read the page keeps showing it, so the
@@ -217,6 +217,7 @@ export function Inbox({ query }: { query: URLSearchParams }) {
                 <>
                   <span>{notice.text}</span>
                   {notice.undo && <Button size="sm" variant="ghost" onClick={() => void undoNotice(notice.undo!)}>Undo</Button>}
+                  {notice.link && <a className="btn out sm" href={notice.link.href}>{notice.link.label}</a>}
                 </>
               )}
             </div>

@@ -15,7 +15,7 @@ import type { InboxItem } from './types';
 export interface ActionProps {
   item: InboxItem;
   canChange: boolean; // the person has the change role
-  notify(text: string, undo?: () => Promise<void>): void; // the status line over the table; its Undo runs undo, then reads again
+  notify(text: string, undo?: () => Promise<void>, link?: { href: string; label: string }): void; // the status line over the table; its Undo runs undo, then reads again; link is a button beside it
   done(): void; // the item moved on: read the list and the count again
 }
 export type ActionButton = (p: ActionProps) => ReactNode;

@@ -30,7 +30,7 @@ export function sources(): Source[] {
       vendors: [
         { vendor: 'fake-a', last_run: before(12), last_ok_at: before(12), failures: 0, last_error: '', listed: 41 },
         { vendor: 'fake-b', last_run: before(12), last_ok_at: before(12), failures: 0, last_error: '', listed: 9 },
-        { vendor: 'fake-c', last_run: before(12), last_ok_at: before(60 * 26), failures: 3, last_error: 'the vendor refused the key (401)', listed: 14 },
+        { vendor: 'fake-c', last_run: before(12), last_ok_at: before(60 * 26), failures: 3, last_error: 'GET https://fake-c.example.com/v1/models: HTTP 401', listed: 14 },
       ],
     }),
   ];

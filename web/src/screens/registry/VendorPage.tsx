@@ -26,6 +26,7 @@ import { CircuitText, HoldList, last429Text, LOAD_NOTE, LoadMeter, rateLimitText
 import { byName, editRole, headerProblem, type Registry, specOf, syncRoute } from './registry';
 import { limitsText } from '../../ui/RouteView';
 import { UnreadUseProp, useUsage } from './usage';
+import { VendorListFailing } from './VendorListFailing';
 import { VendorListings } from './VendorListings';
 import { VendorEditor } from './VendorForm';
 import { MappingEditor } from './VendorMapping';
@@ -266,6 +267,7 @@ export function VendorPage({ r, name }: { r: Registry; name: string }) {
             <Prices r={r} o={o} />
           </div>
           <LimitsAndLoad r={r} name={name} />
+          <VendorListFailing vendor={name} />
           <VendorListings vendor={name} r={r} />
           <div className="rg-gap">
             <WhereUsed kind="vendor" name={name} />

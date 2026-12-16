@@ -19,8 +19,9 @@ import { limitsAction, vendorsAction } from './ModelRouteBulk';
 import type { Price } from './price';
 import { type Registry, specOf } from './registry';
 
-// A price follows the vendor when the catalog, a vendor's list, or the model it was carried from set it: the
-// server's upstream pass keeps those current. No source, or manual, is a person's, which bobr never changes
+// A price follows the vendor when the catalog or a vendor's list set it: the server's upstream pass keeps those
+// current. A price carried from another model when this one was added is kept current too, but no catalog has
+// confirmed it yet: the list marks it (priceKeeping). No source, or manual, is a person's, which bobr never changes
 // without asking.
 const FOLLOWS = new Set(['catalog', 'listing', 'carried']);
 const follows = (p: Price) => FOLLOWS.has(p.source ?? '');
@@ -31,20 +32,25 @@ function pricesOf(m: ModelSpec): Price[] {
   return [...own, ...(m.route ?? []).flatMap((t) => (t.vendors ?? []).flatMap((rv) => (rv.price ? [rv.price] : [])))];
 }
 
-export type Keeping = 'follow' | 'hand' | 'mixed' | 'none';
+export type Keeping = 'follow' | 'hand' | 'mixed' | 'unconfirmed' | 'none';
 
-// priceKeeping is how a model's prices are kept: all follow the vendor, all set by hand, some of each, or no price.
+// priceKeeping is how a model's prices are kept: one of them copied from another model and not confirmed yet, all
+// follow the vendor, all set by hand, some of each, or no price.
 export function priceKeeping(m: ModelSpec): Keeping {
   const all = pricesOf(m);
   if (!all.length) return 'none';
+  if (all.some((p) => p.source === 'carried')) return 'unconfirmed';
   const n = all.filter(follows).length;
   return n === all.length ? 'follow' : n === 0 ? 'hand' : 'mixed';
 }
 
 // KEEPING_WORDS is the line the list shows under a price.
 export const KEEPING_WORDS: Record<Exclude<Keeping, 'none'>, string> = {
-  follow: 'follows vendor prices', hand: 'set by hand', mixed: 'partly set by hand',
+  follow: 'follows vendor prices', hand: 'set by hand', mixed: 'partly set by hand', unconfirmed: 'price not confirmed',
 };
+
+// UNCONFIRMED_TEXT says what a price not confirmed is: the list's pill tip and the line under the model's Price card.
+export const UNCONFIRMED_TEXT = 'Copied from another model when this one was added, and not confirmed: no catalog lists a price for it yet.';
 
 // Source is what a bulk edit sets a price's source to: the catalog's, or a person's.
 type Source = 'catalog' | 'manual';
@@ -69,6 +75,7 @@ function keepingLine(picked: ApiObject[]): string {
     ...say('follow', 'follows vendor prices', 'follow vendor prices'),
     ...say('hand', 'is set by hand', 'are set by hand'),
     ...say('mixed', 'is partly set by hand', 'are partly set by hand'),
+    ...say('unconfirmed', 'has a copied price not yet confirmed', 'have copied prices not yet confirmed'),
     ...say('none', 'has no price', 'have no price'),
   ])}.`;
 }

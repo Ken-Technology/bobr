@@ -16,6 +16,7 @@
 /* The price cell: the price, and how it is kept on a small line under it. */
 .rg .mb-price{display:flex;flex-direction:column;gap:2px;line-height:1.3}
 .rg .mb-price small{font-size:11.5px;color:var(--muted)}
+.rg .mb-price .pill{align-self:flex-start}
 
 /* One pick among a few, each a card; the picked one has a violet ring, as it is a selection. */
 .mb-choice{display:flex;flex-direction:column;gap:6px;margin:0;padding:0;border:0}

@@ -66,6 +66,21 @@ describe('upstream rules', () => {
     expect(ruleSentence('new_model', 'ignore')).toBe('When a vendor lists a model it did not list before, bobr does nothing and lists nothing.');
   });
 
+  it('says in the price change dialog that a price set by hand still asks', async () => {
+    const writes: ApiRequest[] = [];
+    const { user } = renderWithApp({ hash: '#/upstream', routes: routes(writes) });
+    const price = await screen.findByRole('group', { name: 'Price changes' });
+    await user.click(within(price).getByRole('button', { name: 'Ignore' }));
+    const dialog = screen.getByRole('dialog', { name: 'Change the rule for price changes' });
+    expect(within(dialog).getByText('When a vendor changes a price, bobr does nothing and lists nothing.')).toBeTruthy();
+    expect(within(dialog).getByText('A price set by hand still asks.')).toBeTruthy();
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    // Another kind's dialog has no such line: new models are on Ignore in routes(), so Ask me opens it.
+    await user.click(within(screen.getByRole('group', { name: 'New models' })).getByRole('button', { name: 'Ask me in the inbox' }));
+    expect(within(screen.getByRole('dialog', { name: 'Change the rule for new models' })).queryByText('A price set by hand still asks.')).toBeNull();
+    expect(writes).toHaveLength(0);
+  });
+
   it('is a Settings tab after Project', () => {
     expect(SETTINGS.tabs.map((t) => t.label).slice(0, 3)).toEqual(['Project', 'Upstream changes', 'Access']);
   });
