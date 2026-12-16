@@ -3,17 +3,28 @@
 
 // ThinkingSelect is where a form picks a thinking level: Not set, then the six levels lowest first, in
 // words. Not set is undefined: the setting is left to the level above it (the group, the project). A
-// stored level it does not list shows as itself, so the select never claims another. model is the model
-// the level is for; this version offers the same six levels for every model and does not read it.
-import type { ReactElement } from 'react';
+// stored level it does not list shows as itself, so the select never claims another. model is the one
+// model the level runs on, when the setting has one (an operation, a variant, an override with its own
+// model): the select then offers only that model's levels (GET /admin/v1/thinking/levels), each under the
+// word its route's first vendor is sent, with a line under it that says what each vendor gets. A model with
+// no thinking control gets no select, only a line that says so. A level the model lacks stays shown, with
+// the level calls send in its place and a button that picks it. With no model, while the levels load, and
+// for a name the server does not know (a model not saved yet), it offers the six levels: the server still
+// checks the write. Styled by styles/form.css.
+import { type ReactElement, useId, useRef } from 'react';
+import { flushSync } from 'react-dom';
 import type { ThinkingLevel } from '../api/types';
+import { levelLabels, nearestLevel, sentLine, useModelThinking } from '../lib/thinking';
 import { Select } from './form';
+import { Button } from './kit';
 
 // LEVEL_WORDS are the thinking levels as forms and sentences name them.
 export const LEVEL_WORDS: Record<string, string> = { none: 'None', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', max: 'Max' };
 
 const LEVELS: ThinkingLevel[] = ['none', 'minimal', 'low', 'medium', 'high', 'max'];
 const OPTIONS: { value: string; label: string }[] = [{ value: '', label: 'Not set' }, ...LEVELS.map((l) => ({ value: l, label: LEVEL_WORDS[l] }))];
+
+const word = (l: string) => LEVEL_WORDS[l] ?? l;
 
 export interface ThinkingSelectProps {
   model?: string;
@@ -23,6 +34,58 @@ export interface ThinkingSelectProps {
   disabled?: boolean;
 }
 
-export function ThinkingSelect({ value, onChange, id, disabled }: ThinkingSelectProps): ReactElement {
-  return <Select id={id} value={value ?? ''} options={OPTIONS} disabled={disabled} onChange={(v) => onChange(v === '' ? undefined : v)} />;
+export function ThinkingSelect({ model, value, onChange, id, disabled }: ThinkingSelectProps): ReactElement {
+  const { data } = useModelThinking(model);
+  const uid = useId();
+  const root = useRef<HTMLDivElement>(null);
+  const pick = (v: string) => onChange(v === '' ? undefined : v);
+
+  if (model && data && data.levels.length === 0) {
+    // With disabled the form around it says why (SettingsForm turns the field off for such a model), so only
+    // the line is drawn. It keeps the id, so a label's for= still points at something.
+    return (
+      <div className="th-pick">
+        <span id={id} className="th-none"><span className="mono">{model}</span> has no thinking control.</span>
+        {value && !disabled && (
+          <div className="th-note">
+            <span><span className="mono">{model}</span> takes no thinking level. Calls send none.</span>
+            <Button size="xs" onClick={() => onChange(undefined)}>Clear</Button>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // levels is undefined for the six: no model, levels loading, or a name the server does not know.
+  const levels: readonly string[] | undefined = model ? data?.levels : undefined;
+  const lacks = levels && value && !levels.includes(value) ? value : undefined;
+  const fix = levels && lacks ? nearestLevel(levels, lacks) : undefined;
+  const sent = data && levels && value && !lacks ? sentLine(data, value) : '';
+  let options = OPTIONS;
+  if (data && levels) {
+    const labels = levelLabels(data);
+    options = [{ value: '', label: 'Not set' }, ...levels.map((l) => ({ value: l, label: labels[l] }))];
+    if (lacks) options.push({ value: lacks, label: `${word(lacks)} (not on ${model})` });
+  }
+  const use = () => {
+    // The notice goes once the level is one the model has: the focus goes back to the select.
+    flushSync(() => onChange(fix));
+    root.current?.querySelector('select')?.focus();
+  };
+  const describedBy = [sent && `${uid}-sent`, lacks && `${uid}-note`].filter(Boolean).join(' ') || undefined;
+  // One element in every case, so the select a person is on stays the same one when the levels come.
+  return (
+    <div ref={root} className="th-pick">
+      <Select id={id} value={value ?? ''} options={options} disabled={disabled} onChange={pick} aria-describedby={describedBy} />
+      {sent && <div id={`${uid}-sent`} className="field-hint">{sent}</div>}
+      {lacks && (
+        <div id={`${uid}-note`} className="th-note">
+          <span>
+            <span className="mono">{model}</span> does not have {word(lacks)}.{fix ? ` Calls send ${word(fix)}.` : ''}
+          </span>
+          {fix && <Button size="xs" disabled={disabled} onClick={use}>Use {word(fix)}</Button>}
+        </div>
+      )}
+    </div>
+  );
 }
