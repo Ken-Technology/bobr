@@ -32,6 +32,7 @@ type RunResult struct {
 	Run     core.CatalogRun
 	Moves   []core.Move
 	Notices []core.Notice
+	prevOK  int64 // the source's last ok run before this one, read when the run started; 0: none
 }
 
 // ErrRunning is what Run answers when another process runs the source.
@@ -182,7 +183,7 @@ func (s *Service) Run(ctx context.Context, name, project string, opts RunOptions
 	}
 	// The run's end is written even when the caller has gone.
 	wctx := context.WithoutCancel(ctx)
-	rr := RunResult{Run: run}
+	rr := RunResult{Run: run, prevOK: prev.LastOKRun}
 	st := prev
 	st.LastRun = run.ID
 

@@ -13,6 +13,7 @@ import (
 
 	"github.com/Ken-Technology/bobr/internal/config"
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/fakevendor"
 )
 
 // newModelsLater is the time of the second vendors run in these tests.
@@ -242,5 +243,55 @@ func TestUpstreamModelsBackIsNotNew(t *testing.T) {
 	}
 	if l := old(); !l.GoneSince.IsZero() || !l.FirstSeen.Equal(now) {
 		t.Errorf("old-1 %+v, want back and first seen at now", l)
+	}
+}
+
+// An id fake-a first lists in a vendors run that fails is new at the next good run: the window starts at the last
+// good run, so a run whose steps never ran loses nothing.
+func TestUpstreamModelsAfterAFailedRun(t *testing.T) {
+	withSteps(t)
+	registerAfterRun(25, "upstream.models", upstreamModels)
+	e := newDBEnv(t, config.Config{})
+	ctx := context.Background()
+	a, b := fakevendor.Start(t), fakevendor.Start(t)
+	a.SetModels(fakevendor.Model{ID: "small-1"})
+	b.SetModels(fakevendor.Model{ID: "other-1"})
+	bound := `{"adapter":"openai","base_url":"` + b.URL + `/v1","catalog":{"provider":"acme"}}`
+	factsPut(t, e, core.KindVendor, "fake-a", `{"adapter":"openai","base_url":"`+a.URL+`/v1"}`)
+	factsPut(t, e, core.KindVendor, "fake-b", bound)
+	run := func(want string) {
+		t.Helper()
+		e.clock.Add(time.Hour)
+		rr, err := e.s.Run(ctx, "vendors", "demo", RunOptions{})
+		if err != nil || rr.Run.Status != want {
+			t.Fatalf("vendors run %+v %v, want %s", rr.Run, err, want)
+		}
+	}
+	items := func() []core.InboxItem {
+		t.Helper()
+		got, err := e.st.ListInboxItems(ctx, core.InboxQuery{Project: "demo", Kinds: []string{core.InboxNewModel}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+
+	run("ok") // each vendor's first list is its baseline
+	if got := items(); len(got) != 0 {
+		t.Fatalf("after the first lists: %+v, want none", got)
+	}
+	// fake-a lists large-1 in a run that fails: fake-b, the one bound vendor, cannot be reached.
+	a.SetModels(fakevendor.Model{ID: "small-1"}, fakevendor.Model{ID: "large-1"})
+	factsPut(t, e, core.KindVendor, "fake-b", `{"adapter":"openai","base_url":"http://127.0.0.1:9/v1","catalog":{"provider":"acme"}}`)
+	run("failed")
+	factsPut(t, e, core.KindVendor, "fake-b", bound)
+	run("ok")
+	got := items()
+	if len(got) != 1 || got[0].ID != "new_model:fake-a/large-1" || got[0].State != core.InboxOpen {
+		t.Fatalf("new_model items %+v, want one open item for fake-a/large-1", got)
+	}
+	run("ok") // a later good run stores nothing more
+	if again := items(); len(again) != 1 {
+		t.Errorf("after one more run: %+v", again)
 	}
 }

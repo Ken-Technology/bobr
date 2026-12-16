@@ -6,14 +6,16 @@ package modelcat
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 )
 
-// New models at a vendor: after a vendors run, each id a vendor listed for the first time opens an inbox item (rule
-// ask), or is added as a model (rule auto). A vendor's first list is its baseline: nothing on it is new, so adding
-// a vendor, or binding one to the catalog, floods nothing.
+// New models at a vendor: after a vendors run, each id a vendor listed for the first time since the last ok vendors
+// run opens an inbox item (rule ask), or is added as a model (rule auto). A vendor's first list is its baseline:
+// nothing on it is new, so adding a vendor, or binding one to the catalog, floods nothing.
 
 func init() { registerAfterRun(25, "upstream.models", upstreamModels) }
 
@@ -39,15 +41,18 @@ func upstreamModels(ctx context.Context, s *Service, project string, rr *RunResu
 	for _, it := range versions {
 		newer[it.Vendor+"/"+it.VendorModel] = true
 	}
-	since := rr.Run.StartedAt
-	baseline := map[string]bool{} // vendors with an id first listed before this run
+	since, err := s.newModelsSince(ctx, rr)
+	if err != nil {
+		return err
+	}
+	first := map[string]time.Time{} // when each vendor's first list was stored: its baseline
 	for _, l := range listings {
-		if l.FirstSeen.Before(since) {
-			baseline[l.Vendor] = true
+		if f, ok := first[l.Vendor]; !ok || l.FirstSeen.Before(f) {
+			first[l.Vendor] = l.FirstSeen
 		}
 	}
 	for _, l := range listings {
-		if !baseline[l.Vendor] || l.FirstSeen.Before(since) || !l.GoneSince.IsZero() || newer[l.Vendor+"/"+l.VendorModel] ||
+		if !l.FirstSeen.After(first[l.Vendor]) || l.FirstSeen.Before(since) || !l.GoneSince.IsZero() || newer[l.Vendor+"/"+l.VendorModel] ||
 			routedAt(snap, l.Vendor, l.VendorModel) != "" || core.UpstreamRule(snap, core.InboxNewModel, l.Vendor) == core.UpstreamIgnore {
 			continue
 		}
@@ -56,6 +61,24 @@ func upstreamModels(ctx context.Context, s *Service, project string, rr *RunResu
 		}
 	}
 	return nil
+}
+
+// newModelsSince is where the window of new ids starts: the start of the source's last ok run before rr, so an id
+// first stored by a run that failed, or by a run whose steps never ran, is new at the next ok run. With no earlier
+// ok run, or when that run is not found, it is rr's own start. An id the window sees twice is stored once:
+// addVendorNewModel skips a key stored in any state.
+func (s *Service) newModelsSince(ctx context.Context, rr *RunResult) (time.Time, error) {
+	if rr.prevOK == 0 {
+		return rr.Run.StartedAt, nil
+	}
+	prev, err := s.store.GetRun(ctx, rr.prevOK)
+	switch {
+	case errors.Is(err, core.ErrNotFound):
+		return rr.Run.StartedAt, nil
+	case err != nil:
+		return time.Time{}, err
+	}
+	return prev.StartedAt, nil
 }
 
 // addVendorNewModel stores l's item, once per key: a key already stored, whatever its state, is skipped. Rule auto
