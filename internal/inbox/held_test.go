@@ -258,3 +258,88 @@ func TestReleaseSource(t *testing.T) {
 		}
 	}
 }
+
+// A release whose run fails accepts nothing: it answers 409, the guard items stay open, and the held item stays open
+// in the inbox, still offering release_source.
+func TestReleaseSourceThatFailsAcceptsNothing(t *testing.T) {
+	e, run := heldEnv(t)
+	ctx := context.Background()
+	size := heldGuard(t, e, "size", "shrink", heldShrink, "", run.ID)
+	// The run reads demo.yaml from the catalog's folder: a file that does not parse makes it end failed.
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "demo.yaml"), []byte("version: 1\nmodels:\n  - id: bad\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	e.d.Catalog = modelcat.New(modelcat.Options{Store: e.st, Registry: e.reg, Client: outbound.NewClient(false), Clock: catClock{catNow},
+		Log: slog.New(slog.DiscardHandler), Config: config.Config{CatalogDir: dir}})
+	s := New(e.d)
+	id := fmt.Sprintf("catalog_review:source:demo:%d", heldOK.Unix())
+	_, err := s.Act(ctx, ActInput{Project: "demo", ID: id, Action: core.InboxActReleaseSource, Actor: "ana@example.com", ActorKind: "user",
+		ActorRole: core.RoleAdmin})
+	if !errors.Is(err, core.ErrConflict) || !strings.Contains(err.Error(), "ended failed") || !strings.HasSuffix(err.Error(), "; the item stays open") {
+		t.Fatalf("a release whose run fails: %v, want a conflict that says the run failed", err)
+	}
+	if got, err := e.d.Catalog.Item(ctx, "demo", size.ID); err != nil || got.Status != "open" {
+		t.Errorf("guard item after a failed release: %+v %v, want open", got, err)
+	}
+	s.Forget("demo")
+	it, err := s.Get(ctx, "demo", id)
+	if err != nil || it.State != core.InboxOpen || !slices.Equal(it.Actions, []string{core.InboxActReleaseSource, core.InboxActOpen, core.InboxActDismiss}) {
+		t.Fatalf("held item after a failed release: %+v %v, want it open with release_source", it, err)
+	}
+}
+
+// A failed run and a running one neither start nor end a hold: after the guarded run the source stays held, and
+// after a good run a failed one does not hold it again.
+func TestHeldSourceFailedAndRunningRuns(t *testing.T) {
+	e, run := heldEnv(t)
+	ctx := context.Background()
+	heldGuard(t, e, "size", "shrink", heldShrink, "", run.ID)
+	failed := heldRun(t, e, "failed", heldOK.Add(2*time.Hour), nil)
+	heldState(t, e, failed.ID, heldOK)
+	if _, err := e.st.StartRun(ctx, "demo", "", heldOK.Add(3*time.Hour)); err != nil { // running: not finished
+		t.Fatal(err)
+	}
+	held := fmt.Sprintf("catalog_review:source:demo:%d", heldOK.Unix())
+	if ids := catIDs(heldCollect(t, e, "demo")); !slices.Equal(ids, []string{held}) {
+		t.Fatalf("after a failed run and with one running: %v, want the held source alone", ids)
+	}
+
+	e2, run2 := heldEnv(t)
+	size := heldGuard(t, e2, "size", "shrink", heldShrink, "", run2.ID)
+	heldRun(t, e2, "ok", heldOK.Add(2*time.Hour), nil)
+	failed2 := heldRun(t, e2, "failed", heldOK.Add(3*time.Hour), nil)
+	heldState(t, e2, failed2.ID, heldOK.Add(2*time.Hour))
+	if ids := catIDs(heldCollect(t, e2, "demo")); !slices.Equal(ids, []string{fmt.Sprintf("catalog_review:%d", size.ID)}) {
+		t.Fatalf("a failed run after a good one: %v, want the guard item itself", ids)
+	}
+}
+
+// What must not change: while demo is held, a guard item of another source stays its own item, in its own words.
+func TestHeldSourceLeavesOtherSourcesItems(t *testing.T) {
+	e, run := heldEnv(t)
+	ctx := context.Background()
+	heldGuard(t, e, "size", "shrink", heldShrink, "", run.ID)
+	raw := `{"run_id": 99, "source": "mirror", "guard": "shrink", "text": "the batch is empty: it has no models and no offers"}`
+	mirror, _, err := e.st.AddReview(ctx, core.ReviewItem{Kind: "guard", Subject: "mirror:size", Details: json.RawMessage(raw), OpenedAt: heldOK})
+	if err != nil {
+		t.Fatal(err)
+	}
+	items := heldCollect(t, e, "demo")
+	i := slices.IndexFunc(items, func(it core.InboxItem) bool { return it.ID == fmt.Sprintf("catalog_review:%d", mirror.ID) })
+	if len(items) != 2 || i < 0 || items[i].Title != "The catalog source mirror needs a check: the batch is empty: it has no models and no offers." ||
+		items[i].Lines != nil || !slices.Equal(items[i].Actions, []string{core.InboxActOpen, core.InboxActDismiss}) {
+		t.Fatalf("items %+v, want the held demo source and mirror's guard item as it was", items)
+	}
+}
+
+// Apply on many items keeps refusing release_source: its list of actions is unchanged.
+func TestActManyRefusesRelease(t *testing.T) {
+	e, run := heldEnv(t)
+	heldGuard(t, e, "size", "shrink", heldShrink, "", run.ID)
+	_, err := New(e.d).ActMany(context.Background(), ActManyInput{Project: "demo", Actor: "ana@example.com", ActorKind: "user",
+		ActorRole: core.RoleAdmin, Picks: []ActPick{{ID: fmt.Sprintf("catalog_review:source:demo:%d", heldOK.Unix()), Action: core.InboxActReleaseSource}}})
+	if !errors.Is(err, core.ErrInvalid) || err.Error() != "action must be one of apply_price, follow_price, add_model, apply_limits" {
+		t.Fatalf("act-many with release_source: %v", err)
+	}
+}
