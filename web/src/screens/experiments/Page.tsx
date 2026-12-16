@@ -123,7 +123,11 @@ function ExperimentPage({ name, query }: { name: string; query: URLSearchParams 
   const offered = changer ? (ALLOWED[state] ?? []) : [];
   const buttons = [
     ...(changer && EDITABLE.has(state) ? [<Button key="edit" size="sm" onClick={() => setEditing(true)}>Edit</Button>] : []),
-    ...offered.map((a) => <Button key={a} size="sm" onClick={() => setAction(a)}>{VERB[a]}</Button>),
+    // The action form and the replay panel sit in the same place: opening one closes the other.
+    ...offered.map((a) => <Button key={a} size="sm" onClick={() => {
+      setReplaying(null);
+      setAction(a);
+    }}>{VERB[a]}</Button>),
     ...(changer && draft ? [<Button key="start" size="sm" variant="primary" onClick={() => setStarting(true)}>Start</Button>] : []),
   ];
   const actions = buttons.length ? buttons : null;
@@ -188,7 +192,10 @@ function ExperimentPage({ name, query }: { name: string; query: URLSearchParams 
               ) : report.error ? (
                 <ErrorState error={report.error} onRetry={report.reload} />
               ) : (
-                r && <Results r={r} onReplay={changer ? () => setReplaying(r.phase) : undefined} />
+                r && <Results r={r} onReplay={changer ? () => {
+                  setAction(null);
+                  setReplaying(r.phase);
+                } : undefined} />
               )}
             </>
           )}

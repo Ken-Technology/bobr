@@ -445,6 +445,18 @@ describe('experiment page', () => {
     expect(replays(calls).filter((c) => c.query.get('dry_run') !== 'true')).toEqual([]);
   });
 
+  it('opens one side panel at a time: Replay closes Ramp, and Ramp closes Replay', async () => {
+    const { user } = open('#/experiments/reply-thinking', [signedInAs('change')]);
+    await user.click(await screen.findByRole('button', { name: 'Ramp' }));
+    expect(panel('Ramp reply-thinking')).toBeTruthy();
+    await user.click(within(await card('Replay')).getByRole('button', { name: 'Replay' }));
+    expect(panel('Replay phase 1 of reply-thinking')).toBeTruthy();
+    expect(screen.queryByRole('complementary', { name: 'Ramp reply-thinking' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Ramp' }));
+    expect(panel('Ramp reply-thinking')).toBeTruthy();
+    expect(screen.queryByRole('complementary', { name: 'Replay phase 1 of reply-thinking' })).toBeNull();
+  });
+
   it('shows the report state lines', async () => {
     const odd = patched<S['Report']>('GET', '/admin/v1/experiments/reply-thinking/report', (r) => ({ ...r, stale: true, no_control: true, not_in_force: true }));
     open('#/experiments/reply-thinking', [odd]);
