@@ -242,18 +242,19 @@ export function inboxRoutes(seed?: InboxItem[]): FixtureRoute[] {
       // or none, refused when two picks change one model. The changes sketch the model writes.
       method: 'POST', path: '/admin/v1/inbox/act-many',
       reply: (req: ApiRequest) => {
-        const { acts } = JSON.parse(req.body ?? '{}') as { acts: { id: string; action: string }[] };
+        const { acts = [] } = JSON.parse(req.body ?? '{}') as { acts?: { id: string; action: string }[] };
+        if (!acts.length || acts.length > 200) return err(400, 'invalid', 'acts must list 1 to 200 items');
+        if (acts.some((a) => !BULK.includes(a.action))) return err(400, 'invalid', `action must be one of ${BULK.join(', ')}`);
         const dry = req.query.get('dry_run') === 'true';
         const note = req.headers['X-Bobr-Reason'] ?? '';
         const owner = new Map<string, string>(); // model -> the item that writes it
         const planned: ({ it: InboxItem } & ReturnType<typeof specs>)[] = [];
         for (const a of acts) {
-          if (!BULK.includes(a.action)) return err(400, 'invalid', `action must be one of ${BULK.join(', ')}`);
           const it = store.items.find((i) => i.id === a.id);
           if (!it) return err(404, 'not_found', `no inbox item "${a.id}"`);
           if (it.state !== 'open') return err(409, 'conflict', `inbox item "${a.id}" is ${it.state}: ${a.action} takes an item that is open`);
           if (!(it.actions as string[]).includes(a.action)) {
-            return err(409, 'conflict', `inbox item "${a.id}" does not offer ${a.action}; it offers ${it.actions.join(', ')}`);
+            return err(409, 'conflict', `inbox item "${a.id}" does not offer ${a.action}; it offers ${it.actions.join(', ') || 'nothing'}`);
           }
           const plan = specs(it, a.action);
           const other = owner.get(plan.name);
@@ -276,7 +277,7 @@ export function inboxRoutes(seed?: InboxItem[]): FixtureRoute[] {
         const items = planned.map(({ it }, i) => {
           const added = acts[i].action === 'add_model' ? it.vendor_model : undefined;
           const next = {
-            ...it, state: 'applied', updated_at: now, resolved_by: 'ana@example.com', change_ids: dry ? [] : [changes[i].id],
+            ...it, state: 'applied', updated_at: now, resolved_by: 'ana@example.com', change_ids: dry ? it.change_ids : [...(it.change_ids ?? []), changes[i].id],
             new_model: added ?? it.new_model, actions: it.actions.includes('review_switch') ? ['review_switch', 'undo'] : ['undo'],
           } as InboxItem;
           if (!dry) Object.assign(it, next);

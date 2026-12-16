@@ -167,8 +167,10 @@ func TestInboxActManyRefusals(t *testing.T) {
 		{"two picks of one object", `{"acts":[{"id":"` + manyPrice + `","action":"apply_price"},{"id":"` + manyLimits + `","action":"apply_limits"}]}`,
 			http.StatusBadRequest, "invalid", `inbox items "` + manyPrice + `" and "` + manyLimits + `" both change model small-1; tick one of them`},
 	} {
-		resp, body := srv.Do(t, "POST", "/admin/v1/inbox/act-many", tc.body)
-		wantError(t, resp, body, tc.status, tc.code, tc.msg)
+		t.Run(tc.name, func(t *testing.T) {
+			resp, body := srv.Do(t, "POST", "/admin/v1/inbox/act-many", tc.body)
+			wantError(t, resp, body, tc.status, tc.code, tc.msg)
+		})
 	}
 	many := make([]string, 201)
 	for i := range many {
