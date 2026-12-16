@@ -192,3 +192,65 @@ describe('the edit review', () => {
     expect(text).toContain('Set the repeats to 1, as runs already read it.');
   });
 });
+
+describe('suites bulk edits, more', () => {
+  const setSpec = (name: string, more: Record<string, unknown>) => {
+    const s = suiteObjects.find((o) => o.name === name)!;
+    s.spec = { ...(s.spec as object), ...more } as typeof s.spec;
+  };
+
+  it("takes the project's cap again on suites with their own", async () => {
+    setSpec('support-quality', { cap_usd: 20 });
+    setSpec('support-smoke', { cap_usd: 10 });
+    const { user } = renderWithApp({ routes, hash: '#/suites' });
+    await user.click(await box('support-quality'));
+    await user.click(await box('support-smoke'));
+    await user.click(within(bar()).getByRole('button', { name: 'Edit settings' }));
+    const dialog = screen.getByRole('dialog', { name: 'Edit settings · 2 suites' });
+    expect(within(dialog).getByText('support-smoke').closest('li')!.textContent).toContain('1 repeat, a cap of $10.00');
+    await user.selectOptions(within(dialog).getByLabelText('Spend cap'), 'project');
+    await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
+    const list = await within(dialog).findByRole('list', { name: 'What changes' });
+    expect(within(list).getByText('support-smoke').closest('li')!.textContent).toContain("Took the project's spend cap again (was $10.00).");
+    await user.click(within(dialog).getByRole('button', { name: 'Apply 2 changes' }));
+    expect((await screen.findByRole('status')).textContent).toContain("Set the project's spend cap on 2 suites.");
+    expect(specOf('support-quality')).not.toHaveProperty('cap_usd');
+    expect(specOf('support-smoke')).not.toHaveProperty('cap_usd');
+  });
+
+  it('leaves a suite already as asked, and counts only the one that changed', async () => {
+    setSpec('support-smoke', { repeats: 3 });
+    const { user } = renderWithApp({ routes, hash: '#/suites' });
+    await user.click(await box('support-quality'));
+    await user.click(await box('support-smoke'));
+    await user.click(within(bar()).getByRole('button', { name: 'Edit settings' }));
+    const dialog = screen.getByRole('dialog', { name: 'Edit settings · 2 suites' });
+    await user.type(within(dialog).getByLabelText('Repeats'), '3');
+    await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
+    const list = await within(dialog).findByRole('list', { name: 'What changes' });
+    expect(within(list).queryByText('support-smoke')).toBeNull();
+    expect(dialog.textContent).toContain('Already as asked, left as is: support-smoke.');
+    await user.click(within(dialog).getByRole('button', { name: 'Apply 1 change' }));
+    const status = await screen.findByRole('status');
+    expect(status.textContent).toContain('Set repeats to 3 on 1 suite.');
+    expect(status.textContent).not.toContain('One entry in history.');
+  });
+
+  it('keeps the banner over the empty state when a delete leaves no suite, and undoes it', async () => {
+    const { user } = renderWithApp({ routes, hash: '#/suites' });
+    await user.click(await screen.findByRole('checkbox', { name: 'Select all shown rows' }));
+    expect(within(bar()).getByText('3 selected')).toBeTruthy();
+    await user.click(within(bar()).getByRole('button', { name: 'Delete' }));
+    const dialog = screen.getByRole('dialog', { name: 'Delete · 3 suites' });
+    await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
+    await user.click(await within(dialog).findByRole('button', { name: 'Delete 3 suites' }));
+    expect(await screen.findByText('No suites yet')).toBeTruthy();
+    const status = screen.getByRole('status');
+    expect(status.textContent).toContain('Deleted 3 suites. One entry in history.');
+    await user.click(within(status).getByRole('button', { name: 'Undo all 3' }));
+    const undo = await screen.findByRole('dialog', { name: /^Undo · / });
+    await user.click(await within(undo).findByRole('button', { name: 'Undo 3 changes' }));
+    expect(await box('support-quality')).toBeTruthy();
+    expect(suiteObjects.map((s) => s.name)).toEqual(['support-pairwise', 'support-quality', 'support-smoke']);
+  });
+});
