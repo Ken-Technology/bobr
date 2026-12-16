@@ -14,6 +14,7 @@ import { useSelection } from '../../lib/selection';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { href, navigate } from '../../shell/route';
+import { findScreen } from '../../shell/screens';
 import { SectionHeader, SubTabs } from '../../shell/SectionHeader';
 import { useBulk } from '../../ui/BulkBar';
 import { type Column, DataTable } from '../../ui/DataTable';
@@ -127,6 +128,7 @@ export function List({ query }: { query: URLSearchParams }) {
   const seen = useSeen(scroller, names.join('\n'));
   const calls = useCalls(seen ? names.filter((n) => seen.has(n)) : names);
   const may = can(useSession(), editRole('prompt'));
+  const newPrompt = may && findScreen('prompt-edit') ? <a className="btn pri sm" href={href('prompt-edit')}>New prompt</a> : null;
   // The search is the selection's scope: a new search starts from nothing.
   const sel = useSelection(query.toString(), names);
   const picked = rows.filter((p) => sel.selected.has(p.name));
@@ -168,8 +170,8 @@ export function List({ query }: { query: URLSearchParams }) {
   else if (!data) body = null;
   else if (!data.prompts.length && !searching) {
     body = (
-      <EmptyState title="No prompts yet.">
-        Write one with <code className="mono">bobr prompt set</code>, or push a folder with <code className="mono">bobr prompt push</code>.
+      <EmptyState title="No prompts yet." action={newPrompt}>
+        A prompt is a versioned template an operation's calls start from. {may ? 'Write one with New prompt.' : 'A person with the change role writes one with New prompt.'}
       </EmptyState>
     );
   } else {
@@ -199,7 +201,7 @@ export function List({ query }: { query: URLSearchParams }) {
   }
   return (
     <>
-      <SectionHeader tab="prompts" />
+      <SectionHeader tab="prompts" actions={newPrompt} />
       <SubTabs label="Prompts" value="prompts" tabs={PROMPT_TABS} />
       {body}
       {bulk.drawer}

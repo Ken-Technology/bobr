@@ -107,16 +107,14 @@ export function Evals(): ReactElement {
   if (pages.first.error) {
     body = <ErrorState error={pages.first.error} onRetry={pages.first.reload} />;
   } else if (pages.runs && !pages.runs.length && !filtered) {
-    // A person who may start a run is shown the button that does; one who may only read, the command a key that
-    // may change runs would use.
+    // A person who may start a run is shown the button that does; one who may only read, who may.
     body = mayRun ? (
       <EmptyState title="No runs yet" action={<StartRunButton variant="primary" />}>
         <p>Pick a suite, the side to test and the cases.</p>
       </EmptyState>
     ) : (
       <EmptyState title="No runs yet">
-        <p>A person with the change role starts a run here. From the CLI, with a key that may change runs:</p>
-        <div className="ev-cmd"><code>bobr eval run --suite &lt;name&gt; --candidate variant:default</code></div>
+        <p>A person with the change role starts a run here with Start a run.</p>
       </EmptyState>
     );
   } else if (pages.runs) {

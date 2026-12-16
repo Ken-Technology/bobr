@@ -195,7 +195,11 @@ describe('prompts list', () => {
     const empty: FixtureRoute = { method: 'GET', path: '/admin/v1/prompts', reply: () => ({ body: { prompts: [] } }) };
     renderWithApp({ routes: [empty], hash: '#/prompts' });
     const none = await screen.findByText('No prompts yet.');
-    expect(none.closest('.empty')!.textContent).toContain('Write one with bobr prompt set, or push a folder with bobr prompt push.');
+    const box = none.closest('.empty') as HTMLElement;
+    expect(box.textContent).toContain("A prompt is a versioned template an operation's calls start from. Write one with New prompt.");
+    expect(box.textContent).not.toContain('bobr prompt');
+    expect(within(box).getByRole('link', { name: 'New prompt' }).getAttribute('href')).toBe('#/prompt-edit');
+    expect(screen.getAllByRole('link', { name: 'New prompt' })).toHaveLength(2);
   });
 
   it('says when no prompt matches the search', async () => {
