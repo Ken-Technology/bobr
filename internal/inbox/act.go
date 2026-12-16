@@ -58,8 +58,9 @@ func addAction(name string, from []string, to string, do ActionFunc) {
 // ActDone.Also move to the same state too, keeping their change ids. A dry run writes nothing and moves nothing: it
 // answers the item as it would be.
 //
-// The action writes the registry before the item moves. When a second request moved the item (or one of Also)
-// in between, the move answers core.ErrConflict and the registry write stays: it is audited and revertible.
+// Act holds the project's inbox lock from its read to its last move, so no other inbox write moves the item in
+// between, and the catalog leaves its stale price items alone meanwhile. The action writes the registry before the
+// item moves.
 func (s *Service) Act(ctx context.Context, in ActInput) (ActResult, error) {
 	act, ok := actions[in.Action]
 	if !ok {
@@ -70,6 +71,11 @@ func (s *Service) Act(ctx context.Context, in ActInput) (ActResult, error) {
 		sort.Strings(names)
 		return ActResult{}, core.Errorf(core.ErrInvalid, "action must be one of %s", strings.Join(names, ", "))
 	}
+	unlock, err := s.lock(ctx, in.Project)
+	if err != nil {
+		return ActResult{}, err
+	}
+	defer unlock()
 	it, err := s.Get(ctx, in.Project, in.ID)
 	if err != nil {
 		return ActResult{}, err

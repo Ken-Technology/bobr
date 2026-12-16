@@ -316,10 +316,22 @@ func (f *factsRun) offerPriceMoved(ctx context.Context, offer core.Offer, hasOff
 // settle dismisses, for each vendor in keep, the project's open price items of model at that vendor whose key is
 // not in keep[vendor]: an older price a newer one replaced, or a price the entry bills at already. bobr dismisses
 // them (resolved_by ""). The open items are read once per pass. A failure is logged: the next run settles again.
+// It holds the project's inbox lock while it moves them, and moves none when an inbox write holds it.
 func (f *factsRun) settle(ctx context.Context, model string, keep map[string][]string) {
 	if len(keep) == 0 {
 		return
 	}
+	// An inbox write may be acting on these items: leave them to the next run rather than move one under it.
+	unlock, ok, err := f.s.store.TryLock(ctx, core.InboxLock(f.project))
+	if err != nil {
+		f.s.log.Warn("stale price items not dismissed: the inbox lock could not be taken", "project", f.project, "err", err)
+		return
+	}
+	if !ok {
+		f.s.log.Info("stale price items left for the next run: the inbox is busy", "project", f.project, "model", model)
+		return
+	}
+	defer unlock()
 	if f.open == nil {
 		items, err := f.s.store.ListInboxItems(ctx, core.InboxQuery{Project: f.project, States: []string{core.InboxOpen},
 			Kinds: []string{core.InboxPriceChange}, Limit: 1000})
