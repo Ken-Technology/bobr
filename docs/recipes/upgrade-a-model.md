@@ -300,6 +300,7 @@ BOBR_KEY=$(cat .bobr-demo/admin.key) bobr key revoke <id> --note "upgrade recipe
 ## See also
 
 - [Switch a model safely](switch-a-model-safely.md): the switch alone, without a canary.
+- [Replace a model everywhere](replace-a-model-everywhere.md): move every place that names a model at once, from the app or `bobr model replace`.
 - [Pin a tenant](pin-a-tenant.md): an override for one tenant that stays.
 - [Run an eval](run-an-eval.md): an offline check of the new model before any real call.
 - [The ledger](../concepts/the-ledger.md): what each call row holds.

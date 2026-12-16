@@ -1,0 +1,105 @@
+---
+test: demo
+---
+
+# Replace a model everywhere
+
+Move every place that names a model to another model in one step: the operations that run it, their variants and overrides, group and project defaults, budget rules, rate limits, pick lists, families and judges. bobr compares the two models, lists each place with a checkbox, proposes a thinking level where the old one does not exist on the new model, and applies the move as one change set that undoes in one step. The old model stays, unused, so you can switch back.
+
+To move one operation with a canary first, use [Upgrade a model](upgrade-a-model.md). Use this page once the choice is made and every place should follow.
+
+## You need
+
+The demo stack of the [quickstart](../quickstart.md) with its app open at `$BOBR_URL`, signed in with the role `change` or `admin`, such as the demo's admin key (`.bobr-demo/admin.key`). From a checkout of the repo:
+
+```sh test setup
+make build
+export PATH="$PWD/bin:$PATH"
+scripts/demo.sh up &&
+  export BOBR_URL=http://127.0.0.1:8080 BOBR_KEY=$(cat .bobr-demo/admin.key) BOBR_FAKE_URL=http://127.0.0.1:9901
+```
+
+The demo runs `support.triage` on `small-1` with thinking `low`. This page shows what moving it to `small-2`, which has no thinking levels, would write, and changes nothing.
+
+## 1. See where a model is used
+
+A model's page has a Used by card: every place that names the model, grouped by what holds it (Operations, Variants, Group defaults, Project settings, Overrides, Budgets, Rate limits, Families, Judges, Suites, Experiments, Models, Alerts), each group's first 14 rows, then `Show N more`. A group or project default says which operations take their model from it, as in "`support.triage` takes its model from here." The pages of a vendor, an operation, a prompt and a judge have the same card for what names them.
+
+`bobr refs` lists the same places from a shell. Both read the route `GET /admin/v1/objects/{kind}/{name}/references`:
+
+```sh test
+bobr refs model small-1
+```
+
+```text output
+OBJECT                    FIELD  ID
+operation support.triage  model  operation/support.triage#/settings/model
+```
+
+## 2. Open Replace
+
+Replace is a page of its own (`#/replace`), and it needs the role `change`. Three ways lead there:
+
+- `Replace everywhere` in the header of a model's page;
+- `Replace everywhere` on its Used by card;
+- Models: tick one or more models, then `Replace with...` in the bar.
+
+The inbox's `Review switch`, on a model that is retiring, gone from its vendor or has a newer version, opens the old model's page, where `Replace everywhere` is.
+
+## 3. Pick the new model
+
+The first card, Replace with, picks the new model: one in the project, or a new name. It then compares the old and the new on price per 1M tokens, context, thinking levels and vendors, and marks what is the same. When the new model is not in the project yet, bobr adds it with the old one's route, limits and price settings. `Duplicate` on a model's page makes such a copy on its own, under the name you give it.
+
+## 4. Choose the places
+
+The second card, What changes, lists every place that names the old model, by what holds it (Operations, Variants, Overrides, Budgets, Rate limits, Judges, Group defaults, Project default, Families), each row with a checkbox, where the place names the model, and the model now and after. Every place starts ticked but two kinds: an operation that takes its model from a group or project default, which moves with that default (tick it to give it the new model as its own), and a place the new model cannot take, whose row says why. Untick a place to leave it on the old model.
+
+Where a place's thinking level does not exist on the new model, its row says what bobr proposes, with a picker of the new model's levels when it has any. A place whose own vendor order the new model's route lacks is flagged on its row, as in "Its vendor order leaves out `fake-b`".
+
+## 5. Apply and undo
+
+The third card, Apply, sums up the move: the model it adds, if any, the places it points at the new model, and that the old model stays. Under it come the server's warnings, under Thinking levels the model lacks and bobr warns, and `Show what each object becomes` opens the server's dry run object by object. Add a note if you like, then apply (the button counts the changes, as in `Apply 3 changes`): every place moves, or none does.
+
+The page then says how many changes were applied, with `Undo`, `See calls on the new model` and a link to its one entry in Settings > History. `Undo` first lists what it puts back, as in History, then moves every place back in one step.
+
+Replace never deletes the old model: it stays in the project, unused, so you can switch back. Delete it from Models once nothing needs it.
+
+## The same from a shell
+
+`bobr model replace` takes the same choices. With `--dry-run` it prints the two models, the places and the notes, and writes nothing. On the demo, `small-2` takes no thinking level, so the operation's `low` is left out:
+
+```sh test
+bobr model replace small-1 --with small-2 --dry-run
+```
+
+```text output
+dry run: replacing small-1 with small-2 would change 1 object; nothing was written
+small-1: 1/2 USD per million tokens in/out; context unknown; thinking low, high; vendors fake-a
+small-2: 8/16 USD per million tokens in/out; context unknown; thinking none; vendors fake-a
+PLACE                                     FIELD  CHANGE  THINKING
+operation/support.triage#/settings/model  model  swap    low -> none
+note: operation/support.triage#/settings/model: small-2 takes no thinking level: thinking is left out here
+```
+
+The first column is each place's id. `--only` with a place id moves only the places you name (without it, every place but the operations that follow a default), and `--thinking` with `<place id>=<level>` writes another level than the proposed one. A `--with` model the project lacks is added as a copy of the first model replaced, so the operation keeps `low`:
+
+```sh test
+bobr model replace small-1 --with small-3 --dry-run
+```
+
+```text output
+dry run: replacing small-1 with small-3 would change 2 objects; nothing was written
+small-1: 1/2 USD per million tokens in/out; context unknown; thinking low, high; vendors fake-a
+small-3: 1/2 USD per million tokens in/out; context unknown; thinking low, high; vendors fake-a; added as a copy of small-1
+PLACE                                     FIELD  CHANGE  THINKING
+operation/support.triage#/settings/model  model  swap    low
+```
+
+`bobr model duplicate small-1 --to small-3` makes the same copy on its own. Without `--dry-run`, `bobr model replace` writes one change set, and `bobr audit undo-set` undoes it.
+
+## See also
+
+- [Upgrade a model](upgrade-a-model.md): move one operation with a canary, then switch.
+- [Edit many at once](edit-many-at-once.md): bulk edits, history and undo.
+- [Models, vendors and routes](../concepts/models-vendors-and-routes.md): what a model's route holds.
+- [Thinking levels](../concepts/thinking-levels.md): which level a model takes, and what a call sends.
