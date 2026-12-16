@@ -105,6 +105,13 @@ describe('route entry overrides', () => {
     expect(second.last().price).toEqual({});
   });
 
+  it('keeps own capabilities on as {} when every field is emptied', async () => {
+    const { user, last } = draw({ ...BASE, capabilities: { tools: true } });
+    await user.click(on('Tools'));
+    expect(last().capabilities).toEqual({});
+    expect(on('Own capabilities').getAttribute('aria-checked')).toBe('true');
+  });
+
   it("says what a Flex entry's own price is, and what a fast entry needs", () => {
     draw({ ...BASE, lane: 'flex' });
     expect(hintOf('Own price')).toBe("Flex calls at this entry bill the model's price. Set the vendor's Flex rate here: turned on, it starts as a copy of the model's.");

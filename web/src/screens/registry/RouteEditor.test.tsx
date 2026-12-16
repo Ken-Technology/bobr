@@ -278,6 +278,17 @@ describe('route editor', () => {
     expect([0, 1, 2].map(tierTitle)).toEqual(['Tier 0 · First choice', 'Tier 1 · If the first tier fails', 'Tier 2 · If the second tier fails']);
   });
 
+  it('opens More on an entry that sets only its own cache rules, and writes the fields its mode does not read as stored', async () => {
+    const rules = { mode: 'none' as const, ttl_seconds: 600, max_breakpoints: 2, affinity: 'prompt_cache_key' };
+    const start: Tier[] = [{ vendors: [{ vendor: 'fake-c', vendor_model: 'c-large', prompt_cache_rules: rules }] }];
+    const { user, last } = draw(start);
+    expect(within(entry(0, 1)).getByRole('button', { name: 'More' }).getAttribute('aria-expanded')).toBe('true');
+    expect(within(entry(0, 1)).getByRole('switch', { name: 'Own prompt cache rules' }).getAttribute('aria-checked')).toBe('true');
+    expect(within(entry(0, 1)).queryByRole('spinbutton', { name: 'Lifetime' })).toBeNull();
+    await user.type(spin(entry(0, 1), 'Weight'), '2');
+    expect(last()).toEqual([{ vendors: [{ ...start[0].vendors[0], weight: 2 }] }]);
+  });
+
   it("keeps an entry's keys it does not draw, names them, and writes them back with a change", async () => {
     const kept = {
       vendor: 'fake-a', vendor_model: 'a-large', price: { input: 2 }, capabilities: { tools: true }, privacy: { regions: ['eu-west-1'] },
