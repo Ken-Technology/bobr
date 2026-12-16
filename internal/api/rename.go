@@ -15,16 +15,28 @@ import (
 	"strings"
 
 	"github.com/Ken-Technology/bobr/internal/ab"
+	"github.com/Ken-Technology/bobr/internal/analytics"
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/refs"
 )
 
 // renameKinds are the kinds the rename route takes. Later tasks append theirs.
-var renameKinds = []core.Kind{core.KindOperation, core.KindModel, core.KindPrompt, core.KindGroup}
+var renameKinds = []core.Kind{core.KindOperation, core.KindModel, core.KindPrompt, core.KindGroup,
+	core.KindVendor, core.KindBudget, core.KindAlert, core.KindRateLimit}
 
 // budgetFieldOfKind is the budget scope field that holds names of each kind. A budget that counts that field by the
 // renamed name gets a former name, so its calls before the rename keep counting.
-var budgetFieldOfKind = map[core.Kind]string{core.KindOperation: "operation", core.KindModel: "model", core.KindGroup: "group"}
+var budgetFieldOfKind = map[core.Kind]string{core.KindOperation: "operation", core.KindModel: "model",
+	core.KindGroup: "group", core.KindVendor: "vendor"}
+
+// whereKeyOfKind is the call filter key whose values are names of each kind: an alert's where that names the
+// renamed name by that key names the new one after the rename.
+var whereKeyOfKind = map[core.Kind]string{core.KindOperation: "operation", core.KindModel: "model",
+	core.KindGroup: "group", core.KindVendor: "vendor", core.KindPrompt: "prompt"}
+
+// quotaPrefix starts the name of every quota's budget (core.QuotaBudgetName), which is named after its caller or
+// tenant: such a budget is never renamed, and no budget is renamed to such a name.
+const quotaPrefix = "quota."
 
 // renameResult is the answer of POST /admin/v1/objects/{kind}/{name}/rename: the set (nil when only the object
 // itself changed), the changes, the rename's own first, and the write's warnings.
@@ -70,6 +82,12 @@ func (a *API) renameObject(w http.ResponseWriter, r *http.Request) {
 		return
 	case from == to:
 		invalid(fmt.Sprintf("%s %s is already named %s", kind, from, to))
+		return
+	case kind == core.KindBudget && strings.HasPrefix(from, quotaPrefix):
+		invalid(fmt.Sprintf("budget %s is a quota, named after its caller or tenant; it cannot be renamed", from))
+		return
+	case kind == core.KindBudget && strings.HasPrefix(to, quotaPrefix):
+		invalid(`budget names that start with "quota." are kept for quotas; pick another name`)
 		return
 	}
 
@@ -142,9 +160,10 @@ type objectKey struct {
 
 // planRename plans the writes of renaming the object of kind called from to to, each from base: the rename itself
 // (and, for a prompt, the rename of its labels), then one write per object whose spec names from, every such field
-// rewritten to to (refs.Find), every budget that counts the renamed field by to given the former name, and every
-// bucket_limits entry of a budget or rate limit split by that field moved to to; for a prompt, its exact entry in
-// the settings' prompts.locked too. Each write
+// rewritten to to (refs.Find), every budget that counts the renamed field by to given the former name, every
+// bucket_limits entry of a budget or rate limit split by that field moved to to, and every alert whose where names
+// from by the kind's filter key (whereKeyOfKind) naming to; for a prompt, its exact entry in the settings'
+// prompts.locked too. An object several of these change gets one write with all of them. Each write
 // expects the version it was planned on. The rename writes come first, the rest by kind, then name.
 func (a *API) planRename(ctx context.Context, project string, kind core.Kind, from, to string, base core.PutObject) ([]core.PutObject, error) {
 	objs, versions, err := a.loadObjects(ctx, project)
@@ -200,6 +219,18 @@ func (a *API) planRename(ctx context.Context, project string, kind core.Kind, fr
 				return nil, err
 			}
 			if moved {
+				specs[k] = spec
+			}
+		}
+	}
+	if key, ok := whereKeyOfKind[kind]; ok {
+		for _, name := range slices.Sorted(maps.Keys(objs[core.KindAlert])) {
+			k := objectKey{core.KindAlert, name}
+			spec, changed, err := alertWithWhere(specOf(k), key, from, to)
+			if err != nil {
+				return nil, err
+			}
+			if changed {
 				specs[k] = spec
 			}
 		}
@@ -264,6 +295,27 @@ func budgetWithFormerName(spec json.RawMessage, field, from, to string) (json.Ra
 	b.AddFormerName(field, from, to)
 	moveBucketLimit(b.BucketLimits, b.SplitBy, field, from, to)
 	out, err := json.Marshal(b)
+	if err != nil {
+		return nil, false, err
+	}
+	return out, true, nil
+}
+
+// alertWithWhere is an alert spec whose where names to wherever it named from as a value of key
+// (analytics.RewriteWhere). changed is false, and spec as it was, when it names no such value. A where that does not
+// parse is left as it is, for its owner to fix: the alert works as it did before the rename.
+func alertWithWhere(spec json.RawMessage, key, from, to string) (json.RawMessage, bool, error) {
+	var a struct {
+		Where string `json:"where"`
+	}
+	if json.Unmarshal(spec, &a) != nil || a.Where == "" {
+		return spec, false, nil
+	}
+	where, changed, err := analytics.RewriteWhere(a.Where, key, from, to)
+	if err != nil || !changed {
+		return spec, false, nil
+	}
+	out, err := refs.Rewrite(spec, "/where", where)
 	if err != nil {
 		return nil, false, err
 	}
