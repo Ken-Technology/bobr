@@ -175,7 +175,7 @@
 }
 /* a vendor's Models <vendor> lists card: the header wraps its filter and Add on a narrow screen */
 .rg .rg-lh{flex-wrap:wrap;row-gap:8px}
-.rg .rg-said{margin:0;padding:0 16px 12px;font-size:13.5px}
+.rg .rg-said{padding:0 16px}
 .rg .rg-left{padding-top:12px}
 /* its Add dialog, drawn outside .rg */
 .rg-add{margin:0;padding:0;list-style:none;display:grid;gap:8px}

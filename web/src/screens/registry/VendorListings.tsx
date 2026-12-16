@@ -3,8 +3,9 @@
 
 // The models a vendor lists, from GET /admin/v1/upstream/vendors/{name}/models: each id with where the project
 // stands with it (new, in use, available, price changed, retiring, gone), its price and context at the vendor,
-// and Add, which makes models of the ids picked in one all-or-none write, after a dry run shows what it makes. For a
-// vendor bobr does not list (not_listed), the card says why.
+// and Add, which makes models of the ids picked in one all-or-none write, after a dry run shows what it makes, then
+// says what Add made, with one undo for the models added together. For a vendor bobr does not list (not_listed),
+// the card says why.
 import { type ReactElement, type ReactNode, useState } from 'react';
 import { api } from '../../api/client';
 import type { components } from '../../api/schema';
@@ -18,6 +19,7 @@ import { type Column, DataTable } from '../../ui/DataTable';
 import { Dialog, Select } from '../../ui/form';
 import { Button, Card, CardHeader, ErrorState, Field, Pill, Segmented } from '../../ui/kit';
 import { NoteField } from '../../ui/NoteField';
+import { SetApplied } from '../../ui/SetApplied';
 import { priceText } from './price';
 import { type Registry, specOf } from './registry';
 
@@ -53,7 +55,7 @@ const SHOWS: Record<Filter, (l: Listed) => boolean> = {
 
 // addedText is the line after Add: the models made, that nothing uses them yet, and how many have a price that
 // was copied (or none at all) and so is not confirmed.
-export function addedText(res: Added): string {
+export function addedText(res: Omit<Added, 'change_set'>): string {
   const names = res.created.map((c) => c.name);
   const unsure = res.created.filter((c) => !c.price_confirmed).length;
   if (names.length === 1) return `Added ${names[0]}. Nothing uses it yet.${unsure ? ' Its price is not confirmed.' : ''}`;
@@ -86,8 +88,9 @@ const columns: Column<Listed>[] = [
 ];
 
 // VendorListings is the vendor's own model list as bobr last read it. A person with the change role ticks ids
-// and adds them as models; Add counts only the ticked ids that are listed now and that no model sends. Another
-// vendor's page starts with nothing ticked or said.
+// and adds them as models; Add counts only the ticked ids that are listed now and that no model sends, and says
+// what Add made, with one undo for the models added together. Another vendor's page starts with nothing ticked or
+// said.
 export function VendorListings({ vendor, r }: { vendor: string; r?: Registry }): ReactElement {
   return <Listings key={vendor} vendor={vendor} r={r} />;
 }
@@ -98,7 +101,7 @@ function Listings({ vendor, r }: { vendor: string; r?: Registry }): ReactElement
   const [filter, setFilter] = useState<Filter>('all');
   const [picked, setPicked] = useState<Set<string>>(() => new Set());
   const [adding, setAdding] = useState<Listed[]>();
-  const [said, setSaid] = useState<string>();
+  const [done, setDone] = useState<Added>();
   const all = list.data?.models ?? [];
   const rows = all.filter(SHOWS[filter]);
   const toAdd = all.filter((l) => picked.has(l.id) && addable(l));
@@ -115,7 +118,12 @@ function Listings({ vendor, r }: { vendor: string; r?: Registry }): ReactElement
           {list.data.not_listed ? `bobr does not list this vendor's models: ${list.data.not_listed}.`
             : at ? `Listed ${ago(at)}, ${fresh ? `${count(fresh)} new` : 'nothing new'} this week.` : 'bobr has not read a model list from this vendor yet.'}
         </p>
-        {said && <p role="status" className="rg-said">{said}</p>}
+        {done && (
+          <div className="rg-said">
+            <SetApplied message={addedText(done)} result={done} onClose={() => setDone(undefined)}
+              onUndone={() => { list.reload(); r?.reload(); }} />
+          </div>
+        )}
         {all.length > 0 && (
           <DataTable label={`Models ${vendor} lists`} rows={rows} rowKey={(l) => l.id} columns={columns}
             selected={canAdd ? picked : undefined} onSelect={canAdd ? setPicked : undefined} empty="No listed model matches this filter." />
@@ -144,7 +152,7 @@ function Listings({ vendor, r }: { vendor: string; r?: Registry }): ReactElement
           from={fromChoices(r, vendor)}
           onClose={() => setAdding(undefined)}
           onAdded={(res) => {
-            setSaid(addedText(res));
+            setDone(res);
             setPicked(new Set());
             list.reload();
             r?.reload();

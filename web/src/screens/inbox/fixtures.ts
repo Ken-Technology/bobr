@@ -217,14 +217,15 @@ export function inboxRoutes(seed?: InboxItem[]): FixtureRoute[] {
 // as large-1's price change says.
 export function upstreamModels(now: Date): ModelUpstreamState[] {
   const row = (model: string, over: Partial<ModelUpstreamState> = {}): ModelUpstreamState => ({
-    model, state: 'up_to_date', item_id: '', retires_at: '', newer: '', price: 'set_by_hand', price_vendor: '', ...over,
+    model, state: 'up_to_date', item_id: '', retires_at: '', newer: '', vendor: '', new_model: '', price: 'set_by_hand', price_vendor: '',
+    ...over,
   });
   return [
     row('embed-1'),
     row('included-1'),
     row('large-1', { state: 'price_changed', item_id: 'price_change:large-1:fake-a:3f9a0c1b2d4e' }),
     row('mid-1', { state: 'retiring', retires_at: dateIn(now, 31) }),
-    row('small-1', { state: 'newer_version', item_id: 'new_version:fake-b/small-1-1214:small-1', newer: 'small-1-1214' }),
+    row('small-1', { state: 'newer_version', item_id: 'new_version:fake-b/small-1-1214:small-1', newer: 'small-1-1214', vendor: 'fake-b' }),
     row('small-2'),
   ];
 }
@@ -330,7 +331,8 @@ export function vendorModelRoutes(now = new Date()): FixtureRoute[] {
             taken.add(c.name);
           }
         }
-        return { body: { created, changes: [] } satisfies AddResult };
+        // The demo writes no change, so it has no set to undo: change_set stays null, and the line after Add has no Undo all.
+        return { body: { created, change_set: null, changes: [] } satisfies AddResult };
       },
     },
   ];
