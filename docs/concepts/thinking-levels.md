@@ -1,0 +1,43 @@
+---
+test: none
+---
+
+# Thinking levels
+
+A call can ask a model to reason before it answers. bobr names how much with one of six levels, sets it in the registry or takes it from the request, and turns it into the field each vendor expects.
+
+## The six levels
+
+From lowest to highest: `none`, `minimal`, `low`, `medium`, `high`, `max`. A setting's `thinking` (project defaults, a group, an operation, a variant, an override) or a request's own level picks one; the narrowest setting wins, and a registry level wins over the request's ([How a call is resolved](how-a-call-is-resolved.md)).
+
+## The levels a model has
+
+A model declares the levels it takes in `capabilities.thinking_levels`; a route entry's own `capabilities` replace the model's for that vendor. The levels a model has are those at least one entry of its route takes as they are. A model that declares none has no thinking control: no level is sent to it. Asking `none` of such a model is met as it is.
+
+## What each vendor is sent
+
+Each route entry is sent the level in the form its adapter writes. A route entry's own `reasoning` replaces the level asked at that entry ([Cap max tokens and reasoning per entry](models-vendors-and-routes.md#cap-max-tokens-and-reasoning-per-entry)). "With budgets" means the capabilities the entry runs by declare `thinking_budgets`.
+
+| Adapter | How the level is sent |
+| -- | -- |
+| `openai`, dialect `thinking: reasoning_effort` (the default) | `reasoning_effort: <level>`, with `max` as `xhigh` |
+| `openai`, dialect `thinking: reasoning` | `reasoning: {effort: <level>}`, the level written as for `reasoning_effort` |
+| `openai`, dialect `thinking: thinking_type` | `thinking: {type: enabled}`, or `disabled` for `none` |
+| `openai`, dialect `thinking: enable_thinking` | `enable_thinking: true`, or `false` for `none` |
+| `openai`, dialect `thinking: chat_template_kwargs` | `chat_template_kwargs: {enable_thinking: true}`, or `false` for `none` |
+| `openai`, dialect `thinking: none` | no thinking field |
+| `anthropic` | `none` is `thinking: {type: disabled}`; `minimal` and `low` are `thinking: {type: adaptive}` with `output_config: {effort: low}`; `medium`, `high` and `max` are that effort |
+| `gemini`, without budgets | `thinkingConfig: {thinkingLevel: <level>}`, with `max` as `high`; `none` is `thinkingBudget: 0` |
+| `gemini`, with budgets | `thinkingConfig: {thinkingBudget: <the level's budget>}`; `none` with no budget of its own is 0 |
+| `bedrock`, without budgets | `reasoning_effort` in `additionalModelRequestFields`: `low` for `minimal` and `low`, `medium` for `medium`, `high` for `high` and `max`; nothing for `none` |
+| `bedrock`, with budgets | `thinking: {type: enabled, budget_tokens: <the level's budget>}`; `none` is `thinking: {type: disabled}` |
+
+The dialects of the `openai` adapter, and the rule that keeps a toggle to two levels, are in [Dialects, auth modes and presets](../adapters/dialects-and-presets.md).
+
+## A level the model does not have
+
+Today any of the six levels saves, whatever the model. At call time a level the model lacks is rounded: up to the nearest level it has, or down to its highest when none is above; `none` is sent only when asked and declared, so rounding never turns thinking off. A level whose thinking budget does not fit the max tokens sent steps down. Each attempt's row shows the level it ran with in `thinking_asked` and the level it sent in `thinking_sent`.
+
+## Settings whose model lacks their level
+
+Each call row's `thinking_asked` and `thinking_sent` show where a level was rounded.
