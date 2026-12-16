@@ -226,3 +226,82 @@ func TestIncludeAtProductionBehindADraft(t *testing.T) {
 		t.Fatalf("team is used by %s", got)
 	}
 }
+
+// An older version on the way: support/footer v1, at production behind a draft v2, includes support/close@latest,
+// close's newest (held), which includes support/sign at production behind a draft. Load of footer v1, by version
+// and by label, and Variables at production read every version on the way and agree with the gateway.
+func TestIncludeThroughAnOlderVersion(t *testing.T) {
+	st := demoStore(t)
+	write(t, st,
+		putObj(core.KindPrompt, "support/sign", `{"type":"text","text":"Thanks, {{agent}}.","variables":[{"name":"agent","description":"Who signs"}]}`),
+		labels("support/sign", `{"production":1}`),
+		text("support/sign", "Thanks, {{agent}} from {{team}}."), // v2, a draft
+		text("support/close", "Bye. {{> support/sign}}"),
+		text("support/footer", "-- {{> support/close@latest}}"),
+		labels("support/footer", `{"production":1}`),
+		text("support/footer", "-- draft"), // v2, a draft
+	)
+	ctx := context.Background()
+	want := []core.PromptVariable{{Name: "agent", Description: "Who signs"}}
+	gw := snapshot(t, st, nil).Prompt(core.PromptRef{Name: "support/footer", Label: core.DefaultPromptLabel})
+	if gw == nil || gw.Version != 1 || gw.Text != "-- Bye. Thanks, {{agent}}." || !reflect.DeepEqual(gw.Variables, want) {
+		t.Fatalf("the gateway's support/footer@production = %+v", gw)
+	}
+	for _, ref := range []core.PromptRef{{Name: "support/footer", Version: 1}, {Name: "support/footer", Label: core.DefaultPromptLabel}} {
+		got, err := Load(ctx, st, "demo", ref)
+		if err != nil {
+			t.Fatalf("Load(%+v): %v", ref, err)
+		}
+		if got.Version != 1 || got.Text != gw.Text || got.Hash != gw.Hash || !reflect.DeepEqual(got.Variables, want) ||
+			!reflect.DeepEqual(got.Includes, gw.Includes) {
+			t.Fatalf("Load(%+v) = %+v, the gateway's = %+v", ref, got, gw)
+		}
+	}
+
+	vars, errs, err := Variables(ctx, st, "demo", VariablesFilter{Label: core.DefaultPromptLabel})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(errs) != 0 {
+		t.Fatalf("errors: %+v", errs)
+	}
+	var got []string
+	for _, v := range vars {
+		for _, in := range v.Prompts {
+			got = append(got, fmt.Sprintf("%s: %s v%d", v.Name, in.Prompt, in.Version))
+		}
+	}
+	if strings.Join(got, ",") != "agent: support/footer v1,agent: support/sign v1" {
+		t.Fatalf("variables at production: %v", got)
+	}
+}
+
+// The gateway's snapshot reads the same versions now that a held version names its includes: each version a label
+// or an include names that is not a prompt's newest, once, and it holds the same entries.
+func TestSnapshotReadsTheSameVersions(t *testing.T) {
+	st := demoStore(t)
+	write(t, st,
+		text("support/sign", "Thanks, {{agent}}."),
+		text("support/sign", "Thanks, {{agent}} from {{team}}."),
+		labels("support/sign", `{"production":1,"staging":2}`),
+		text("support/close", "Bye. {{> support/sign}}"),
+		text("support/close", "See you. {{> support/sign@latest}}"),
+		labels("support/close", `{"production":1}`),
+		text("support/footer", "-- {{> support/close@latest}}"),
+	)
+	c := &countingStore{Store: st}
+	snap := snapshot(t, c, nil)
+	var read []string
+	for _, v := range c.versions {
+		read = append(read, fmt.Sprintf("%s v%d", v.Name, v.Version))
+	}
+	slices.Sort(read)
+	if got := strings.Join(read, ","); got != "support/close v1,support/sign v1" {
+		t.Fatalf("the snapshot read %s", got)
+	}
+	want := "support/close@latest,support/close@production,support/close@v1,support/close@v2,support/footer@latest," +
+		"support/footer@v1,support/sign@latest,support/sign@production,support/sign@staging,support/sign@v1,support/sign@v2"
+	if got := strings.Join(sortedKeys(snap.Prompts), ","); got != want {
+		t.Fatalf("the snapshot holds %s", got)
+	}
+}
