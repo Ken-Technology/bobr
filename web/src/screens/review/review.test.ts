@@ -4,8 +4,8 @@
 import { describe, expect, it } from 'vitest';
 import { retiringRows, reviewItems } from './fixtures';
 import {
-  cut, daysTone, detailLines, kindTone, objectHref, priceText, reviewHref, signedMoney, sortItems, sortRetiring, statusOf, suggestionsOf, viewOf,
-  withinOf,
+  cut, daysTone, kindTone, kindWords, NOT_ROUTED, NOT_SENT, objectHref, reasonLines, reviewHref, ROUTED, routedLine, signedMoney, sortItems,
+  sortRetiring, statusOf, suggestionsOf, viewOf, withinOf,
 } from './review';
 import type { ReviewItem, RetiringRow } from './types';
 
@@ -13,50 +13,19 @@ const byId = (id: number) => reviewItems().find((i) => i.id === id)!;
 const withDetails = (details: unknown, over: Partial<ReviewItem> = {}): ReviewItem =>
   ({ ...byId(12), details: details as ReviewItem['details'], ...over });
 
-describe('detailLines', () => {
-  it('puts the reason first, then the other keys by name, in words', () => {
-    expect(detailLines(byId(11))).toEqual(['moving alias', 'Id: swift-latest', 'Vendor: fake-a']);
-    expect(detailLines(byId(12))).toEqual(['no rule matched', 'Id: Swift-2', 'Vendor: fake-a']);
-    expect(detailLines(byId(41))).toEqual(['Kept: acme/swift-3', 'Kept by: file', 'Refused: acme/swift-3-mini', 'Refused by: modelsdev']);
+describe('reasonLines', () => {
+  it('says only what the sentence leaves out: a moving alias, and why a probe fails', () => {
+    expect(reasonLines(byId(11))).toEqual(['It is a moving alias: its target changes without notice, so it cannot be mapped. Reject it.']);
+    expect(reasonLines(byId(51))).toEqual(['three probes in a row failed on fake-b: unavailable, HTTP 500']);
+    for (const id of [5, 12, 13, 14, 21, 22, 31, 32, 41]) expect(reasonLines(byId(id))).toEqual([]);
+    expect(reasonLines(withDetails(undefined, { kind: 'probe' }))).toEqual([]);
+    expect(reasonLines(withDetails({ reason: 3 }, { kind: 'probe' }))).toEqual([]);
   });
 
-  it("puts a guard's text first, its prices in dollars", () => {
-    expect(detailLines(byId(32))).toEqual([
-      'the source shrank from 4 to 2 models, below 80% of its last good run 6',
-      'Guard: shrink',
-      'Run 7',
-      'Source: demo',
-    ]);
-    expect(detailLines(byId(31))).toEqual([
-      'offer fake-a/swift-3 input price would change from $3.00 to $3,000.00: more than 3x, and outside 0.001 to 1000 USD per million tokens',
-      'Guard: price',
-      'Run 7',
-      'Source: demo',
-    ]);
-  });
-
-  it('says a price guard in dollars and leaves any other text as it is', () => {
-    expect(priceText('offer fake-b/swift-2 price.cache_read would be 0.0001: outside 0.001 to 1000 USD per million tokens'))
-      .toBe('offer fake-b/swift-2 cache read price would be $0.00010: outside 0.001 to 1000 USD per million tokens');
-    expect(priceText('offer fake-a/swift-3 price.output would change from 15 to 2')).toBe('offer fake-a/swift-3 output price would change from $15.00 to $2.00');
-    expect(priceText('offer fake-a/swift-3 price.input would change from x to 2: why')).toBe('offer fake-a/swift-3 input price would change from x to $2.00: why');
-    expect(priceText('the source shrank from 4 to 2 models')).toBe('the source shrank from 4 to 2 models');
-  });
-
-  it('writes lists and objects in words, never as JSON, and skips a reason that is not text', () => {
-    expect(detailLines(withDetails({ reason: 3, text: 'the text', kinds: ['a', 2], at: { x: 1, y: { z: [1200] } }, ok: false, none: null }))).toEqual([
-      'the text', 'at: x: 1; y: (z: (1,200))', 'kinds: a, 2', 'none: none', 'ok: no',
-    ]);
-    expect(detailLines(withDetails(['not', 'an', 'object']))).toEqual([]);
-    expect(detailLines(withDetails(undefined))).toEqual([]);
-  });
-
-  it('cuts a long value to 200 characters', () => {
-    const [line, other] = detailLines(withDetails({ reason: 'x'.repeat(300), note: 'y'.repeat(300) }));
+  it('cuts a long reason to 200 characters', () => {
+    const [line] = reasonLines(withDetails({ reason: 'x'.repeat(300) }, { kind: 'probe' }));
     expect(line).toHaveLength(200);
     expect(line.endsWith('...')).toBe(true);
-    expect(other).toHaveLength(200);
-    expect(other.startsWith('note: yyy')).toBe(true);
     expect(cut('short')).toBe('short');
   });
 
@@ -64,6 +33,24 @@ describe('detailLines', () => {
     // The emoji's two units sit at 6 and 7; a cut at 7 would keep only the first.
     expect(cut('abcdef😀ghijk', 10)).toBe('abcdef...');
     expect(cut('abcde😀ghijkl', 10)).toBe('abcde😀...');
+  });
+});
+
+describe('kindWords', () => {
+  it('names each kind in words, and keeps one it does not know', () => {
+    expect(['unmatched', 'conflict', 'tie', 'hold', 'probe', 'guard', 'other'].map(kindWords)).toEqual([
+      'No catalog match', 'Sources disagree', 'Versions tie', 'Family held', 'Test calls fail', 'Source to check', 'other',
+    ]);
+  });
+});
+
+describe('routedLine', () => {
+  it('says whether a route sends the id, and names the inbox only for an open item', () => {
+    expect(routedLine(byId(14))).toBe(ROUTED);
+    expect(routedLine(byId(12))).toBe(NOT_ROUTED);
+    expect(routedLine(byId(5))).toBe(NOT_SENT);
+    expect(routedLine({ ...byId(5), routed: true })).toBe(ROUTED);
+    expect(routedLine(byId(31))).toBeUndefined();
   });
 });
 
