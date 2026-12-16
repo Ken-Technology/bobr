@@ -85,3 +85,24 @@ func TestJudgeShow(t *testing.T) {
 		t.Errorf("never calibrated, short of labels, printed\n%s\nwant it to start\n%s", got, want)
 	}
 }
+
+// TestHeldOutOf: "19 of 30" while short of the bar, the count with the bar beside it at or past it, and one label in
+// the singular, as the web's heldOutWords words them.
+func TestHeldOutOf(t *testing.T) {
+	for _, c := range []struct {
+		n, min int
+		want   string
+	}{
+		{19, 30, "19 of 30 held-out labels"},
+		{30, 30, "30 held-out labels (30 needed)"},
+		{32, 20, "32 held-out labels (20 needed)"},
+		{1, 1, "1 held-out label (1 needed)"},
+		{19, 0, "19 held-out labels"},
+		{1, 0, "1 held-out label"},
+		{0, 30, "0 of 30 held-out labels"},
+	} {
+		if got := heldOutOf(c.n, c.min); got != c.want {
+			t.Errorf("heldOutOf(%d, %d) = %q, want %q", c.n, c.min, got, c.want)
+		}
+	}
+}

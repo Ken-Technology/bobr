@@ -123,13 +123,18 @@ func printJudgeShow(w io.Writer, body []byte) error {
 }
 
 // heldOutOf words held-out labels against the bar: "19 of 30 held-out labels" while short, "34 held-out labels (30
-// needed)" at or past it, never "34 of 30"; with no bar, "19 held-out labels".
+// needed)" at or past it, never "34 of 30"; with no bar, "19 held-out labels". One label reads singular, as the
+// web's heldOutWords has it.
 func heldOutOf(n, min int) string {
-	switch {
-	case min <= 0:
-		return fmt.Sprintf("%d held-out labels", n)
-	case n < min:
+	if n < min {
 		return fmt.Sprintf("%d of %d held-out labels", n, min)
 	}
-	return fmt.Sprintf("%d held-out labels (%d needed)", n, min)
+	labels := fmt.Sprintf("%d held-out labels", n)
+	if n == 1 {
+		labels = "1 held-out label"
+	}
+	if min <= 0 {
+		return labels
+	}
+	return fmt.Sprintf("%s (%d needed)", labels, min)
 }
