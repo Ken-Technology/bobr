@@ -26,6 +26,12 @@ const keys: TenantKeyItem[] = [
   },
 ];
 
+// liveTenantKeys counts the vendor's tenant keys that are not revoked: each is sealed to the vendor's name,
+// so the vendor cannot be renamed while it has one.
+export function liveTenantKeys(vendor: string): number {
+  return keys.filter((k) => k.vendor === vendor && !k.revoked_at).length;
+}
+
 const picks: Pick[] = [
   { project: 'demo', operation: 'support.reply', tenant: 'tenant-7', model: 'alt-1', set_at: ago(24 * 6), set_by: 'bo@example.com' },
   { project: 'demo', operation: 'support.classify', tenant: 'tenant-7', entity: 'e9', model: 'small-2', set_at: ago(24 * 2), set_by: 'bo@example.com' },

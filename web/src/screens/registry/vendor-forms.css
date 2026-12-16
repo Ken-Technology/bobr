@@ -22,7 +22,6 @@
 .rg .vf-json pre{margin:0;padding:8px 10px;border-radius:8px;background:var(--well);font-size:12px;line-height:1.5;overflow:auto;max-height:240px}
 .rg .vf-save{padding-top:14px;border-top:1px solid var(--line)}
 .rg .vf-sub{display:block;font-size:12px;overflow-wrap:anywhere}
-.rg .rg-vendor .rg-flags{flex-wrap:wrap;padding:4px 0}
 /* Wider on a desktop only: on a phone the kit's panel fills the screen. */
 @media (min-width:768px){
   .rg .panel.vf-wide{width:640px}
