@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The judges screen's routes for `pnpm demo` and the tests: each page part's routes first, so a part's
-// route answers before an older, wider one, then the list, one judge, a calibration and a rubric. The
-// data lives in fixtures.data.ts; the list's bulk writes (fixtures.bulk.ts) write into it and into the
-// evals screen's suites, and the rubric drawer's writes (fixtures.rubrics.ts) into it, the labels screen's
-// rubrics and the overviews.
+// route answers before an older, wider one, then the list, one judge, a calibration, the rubrics and a
+// rubric. The data lives in fixtures.data.ts; the list's bulk writes and one judge's write and delete
+// (fixtures.bulk.ts) write into it and into the evals screen's suites, and the rubric drawer's writes
+// (fixtures.rubrics.ts) into it, the labels screen's rubrics and the overviews.
 import type { FixtureRoute } from '../../fixtures/transport';
 import { suiteObjects } from '../evals/fixtures';
 import { rubricObjects as labelRubrics } from '../labels/fixtures';
@@ -45,6 +45,8 @@ export const fixtures: FixtureRoute[] = [
       return c ? { body: c } : notFound(`judge ${nameOf(m)}`);
     },
   },
+  // Every rubric of this screen, for the judge drawer's rubric picker. A rubric write puts its rubric here.
+  { method: 'GET', path: '/admin/v1/objects/rubric', reply: () => ({ body: rubricObjects }) },
   // Only this screen's rubrics, so a rubric another screen's fixtures hold still reaches them.
   {
     method: 'GET',

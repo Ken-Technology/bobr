@@ -26,7 +26,7 @@ Each item has:
 | `limits_change` | models | a model's context window, max output, tool use or structured output changed | `apply_limits`, `dismiss` |
 | `retiring` | models | a model in use retires on a known date | `review_switch`, `dismiss` |
 | `gone` | models | a vendor no longer lists a model in use | `review_switch`, `dismiss` |
-| `catalog_review` | models | an item of the catalog's [review queue](catalog.md#the-review-queue) is open | `open`, `dismiss` |
+| `catalog_review` | models | an item of the catalog's [review queue](catalog.md#the-review-queue) is open, unless it is an unmatched id a `new_model` or `new_version` item already names | `open`, `dismiss` |
 | `family_move` | models | a family set to follow the latest version moved on its own in the last 30 days | `undo` |
 | `source_failing` | vendors | a catalog source or a vendor's list keeps failing | `open`, `dismiss` |
 | `vendor_key` | vendors | a vendor answers bobr's calls with an authentication error | `open`, `dismiss` |

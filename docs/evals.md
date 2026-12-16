@@ -433,7 +433,7 @@ A judge that fails, times out or answers outside the rubric's choices gives a **
 
 ## In the app
 
-The app's Evals section has the tabs Runs, Suites, Judges, Labels and Datasets. Every screen reads with the role `read`. Starting and stopping a run, creating and editing a suite or a rubric and calibrating a judge need `change`, as the same commands do, and the app draws none of those buttons for a lower role. Each action calls the same admin API as the CLI, with the same checks.
+The app's Evals section has the tabs Runs, Suites, Judges, Labels and Datasets. Every screen reads with the role `read`. Starting and stopping a run, creating and editing a suite, a judge or a rubric and calibrating a judge need `change`, as the same commands do, and the app draws none of those buttons for a lower role. Each action calls the same admin API as the CLI, with the same checks.
 
 ### The runs list
 
@@ -464,6 +464,15 @@ Stop, on the page of a running or paused run, asks first, then stops the run as 
 Rescore, on the page of a done or stopped run of a suite, scores the run's kept answers again with the suite's checks as they are now, as `bobr eval rescore` does. Set a spend cap or Ask every judge again if you need them, click Preview to see what it will score, then Rescore. It opens the new run's page.
 
 A `settings:`, `file:` or `runner:` candidate, a model's max tokens or temperature, another dataset, a seed, `--precision` and `--fresh` stay in the CLI ([start and run](#start-and-run)).
+
+### Make it the default
+
+When a run says a candidate passed, Make it the default, under the result's sentence (and at the end of every other passed candidate's line), makes that candidate what every call of the suite's operation runs. It needs the `change` role, a run of kind `run` or `rescore` of a suite of calls, and a `variant:` or `settings` candidate (`model:`, `settings:{...}` or `settings:<file>`):
+
+- A variant gets every call: its weight becomes 100 and every other variant's 0.
+- A settings candidate's settings are laid over the operation's, a field at a time, as a narrower level replaces a wider one; another model with no vendors of its own drops the operation's vendors. Its `eval_gate` is left out: a call never uses it, so the run did not test it.
+
+It refuses while an experiment runs on the operation (its split is the variants' weights: conclude or stop it first), and for a settings candidate when a variant that serves calls sets the same field (or its own `vendors`, under another model), since the variant's would win. It also refuses a `privacy` other than the operation's own: privacy only narrows, so the run tested both together. Review changes shows the server's dry run, with any check it runs, such as the operation's eval gate; the write is one entry in the operation's history, and Revert on its Changes tab undoes it.
 
 ### Suites in the app
 
@@ -497,6 +506,16 @@ Evals > Judges lists the judges with their kind, rubric and status, and how far 
 3. **Where it disagreed with people**: up to 10 answers of its newest calibration where its choice and people's differ, with what was asked, both choices, its reason and a link to the case. A held-out answer is listed for a person signed in with single sign-on and for an `admin` key; a `read` or `change` key sees it only counted as left out ([Where it disagreed with people](#where-it-disagreed-with-people)).
 4. **Recent verdicts**: its current version's newest verdicts across every run, 20 at a time ([Recent verdicts](#recent-verdicts)).
 5. **The numbers**: its versions, its agreement by criterion with the kappa's interval against the bar, the confusion matrix, the bias checks, people's agreement, the dev labels and drift.
+
+### Create and edit a judge
+
+New judge, in the Judges tab's header, and Edit judge, in a judge's page header, open the judge form. Both need `change`.
+
+- **Rubric**: the rubric the judge answers. The rubric must exist; the list shows each rubric's questions and codes.
+- **Grades with**: whether it classifies one answer or compares two, and one model or a panel of 2 to 5 models whose majority counts. Only chat models are offered. A runner judge shows its runner and keeps it until you pick Use a model instead: the form never writes a runner.
+- **How it is asked**: thinking, temperature, the longest reply, whether it explains each choice, and the built-in or a custom prompt template, with a button per variable the template can use. Thinking offers the levels of the model it runs on, in its vendor's words; with a panel it offers the levels every model of the panel has. A level a model lacks is not refused: each model is sent its nearest level.
+
+Review changes says in sentences what will change, then Create judge or Save judge writes it with an optional note. Every save is a new version, and a new version starts uncalibrated: its scores count in a gate again only after it is calibrated. The write is audited like `bobr apply`, and `bobr revert judge` undoes it. Delete judge, in the form's More menu, is refused for a judge a suite uses.
 
 ## Whole traces and sessions
 
