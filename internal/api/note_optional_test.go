@@ -75,7 +75,8 @@ const tooLongNote = core.HeaderReason + " must be at most 1000 bytes of valid UT
 func TestNoteOptionalEndToEnd(t *testing.T) {
 	srv := servertest.Start(t)
 	srv.RegisterSlice(t, fakevendor.Start(t), nil)
-	srv.MustCLI(t, "model", "add", "small-2", "--tier", "fake-a", "--price-input", "1", "--price-output", "2")
+	srv.MustCLI(t, "model", "add", "small-2", "--tier", "fake-a", "--price-input", "1", "--price-output", "2",
+		"--thinking-levels", "low,medium,high")
 
 	srv.MustCLI(t, "op", "set", "support.reply", "--model", "small-2")
 	if c := mcpNewestChange(t, srv, core.KindOperation, "support.reply"); c.Reason != "" || c.Version != 2 {

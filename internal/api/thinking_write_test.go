@@ -4,6 +4,7 @@
 package api_test
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -25,9 +26,9 @@ func thinkingWarnings(ws []core.CheckResult) []core.CheckResult {
 	return out
 }
 
-// TestThinkingWriteRefusedEverywhere: the API, the CLI, apply and the variant routes all refuse a level the
-// operation's own model lacks, with the same sentence; a group write that reaches it is warned, not refused, and a
-// write answers each warning once.
+// TestThinkingWriteRefusedEverywhere: the API, the CLI, the MCP tool, apply and the variant routes all refuse a level
+// the operation's own model lacks, with the same sentence, and an empty level clears it; a group write that reaches it
+// is warned, not refused, and a write answers each warning once.
 func TestThinkingWriteRefusedEverywhere(t *testing.T) {
 	srv := servertest.Start(t)
 	fakeA := fakevendor.Start(t)
@@ -41,7 +42,7 @@ func TestThinkingWriteRefusedEverywhere(t *testing.T) {
 		t.Fatalf("PATCH: %d %s", resp.StatusCode, body)
 	}
 
-	// The CLI (and with it the MCP tool, which runs the same command).
+	// The CLI.
 	_, stderr, code := srv.CLI(t, "op", "set", "support.reply", "--thinking", "max")
 	if code != 5 || !strings.Contains(stderr, refusal) {
 		t.Fatalf("op set: exit %d, stderr %s", code, stderr)
@@ -73,6 +74,20 @@ func TestThinkingWriteRefusedEverywhere(t *testing.T) {
 	}
 	if strings.Contains(string(set.Object.Spec), `"thinking"`) {
 		t.Fatalf("--thinking '' left a level: %s", set.Object.Spec)
+	}
+	srv.MustCLI(t, "op", "set", "support.reply", "--model", "small-1", "--thinking", "low")
+
+	// The MCP tool refuses with the same sentence, and takes "thinking": "" as the CLI takes --thinking ''.
+	if res := mcpTool(t, srv, "op_set", map[string]any{"name": "support.reply", "thinking": "max"}); res["isError"] != true ||
+		!strings.Contains(mcpText(res), refusal) {
+		t.Fatalf("op_set thinking max: %v", res)
+	}
+	if res := mcpTool(t, srv, "op_set", map[string]any{"name": "support.reply", "model": "small-2", "thinking": ""}); res["isError"] == true {
+		t.Fatalf("op_set with an empty thinking: %s", mcpText(res))
+	}
+	obj, err := srv.Store.GetObject(context.Background(), srv.Project, core.KindOperation, "support.reply")
+	if err != nil || strings.Contains(string(obj.Spec), `"thinking"`) || !strings.Contains(string(obj.Spec), `"small-2"`) {
+		t.Fatalf("op_set with an empty thinking left %s (%v)", obj.Spec, err)
 	}
 	srv.MustCLI(t, "op", "set", "support.reply", "--model", "small-1", "--thinking", "low")
 
@@ -118,5 +133,30 @@ func TestThinkingWriteRefusedEverywhere(t *testing.T) {
 	if code != 0 || strings.Count(stdout, "warn: thinking_level: ") != 1 ||
 		!strings.Contains(stdout, "warn: thinking_level: operation support.plain asks for thinking minimal, but model small-1 has only low, medium and high") {
 		t.Fatalf("group write: exit %d, stdout %s, stderr %s", code, stdout, stderr)
+	}
+
+	// variant set --thinking '' clears a variant's own level and keeps its model.
+	srv.MustCLI(t, "variant", "set", "support.reply", "c", "--model", "small-1", "--thinking", "high")
+	var cleared struct {
+		Objects []core.Object `json:"objects"`
+	}
+	if err := json.Unmarshal([]byte(srv.MustCLI(t, "variant", "set", "support.reply", "c", "--thinking", "", "--json")), &cleared); err != nil {
+		t.Fatal(err)
+	}
+	var op core.OperationSpec
+	if len(cleared.Objects) != 1 || json.Unmarshal(cleared.Objects[0].Spec, &op) != nil {
+		t.Fatalf("variant set --thinking '': %+v", cleared.Objects)
+	}
+	found := false
+	for _, v := range op.Variants {
+		if v.Name == "c" {
+			found = true
+			if v.Settings.Thinking != core.ThinkingUnset || v.Settings.Model != "small-1" {
+				t.Fatalf("variant c after --thinking '': %+v", v.Settings)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("variant c is gone: %s", cleared.Objects[0].Spec)
 	}
 }

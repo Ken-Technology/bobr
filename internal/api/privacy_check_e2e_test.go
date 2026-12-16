@@ -331,6 +331,7 @@ func TestTenantKeysSettingNeedsChange(t *testing.T) {
 // the CLI and through apply. The admin's same writes go through.
 func TestChangeKeyCannotLeaveGroupRequirement(t *testing.T) {
 	s := newPrivSlice(t)
+	s.srv.MustCLI(t, "set", "model", "private-1", "--patch", `{"capabilities":{"thinking_levels":["low","medium","high"]}}`, "--reason", "test")
 	s.srv.MustCLI(t, "op", "set", "support.reply", "--model", "private-1", "--reason", "test")
 	s.srv.MustCLI(t, "set", "group", "support", "--patch", `{"settings":{"privacy":{"zdr":true}}}`, "--reason", "test")
 	s.srv.MustCLI(t, "group", "add", "misc", "--reason", "test")
