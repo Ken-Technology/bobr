@@ -75,3 +75,6 @@
   .tn .tn-two{grid-template-columns:1fr}
   .tn .tn-half + .tn-half{border-left:0;border-top:1px solid var(--line)}
 }
+
+/* the list's filter, above its card */
+.tn .tn-filter{margin-bottom:16px}
