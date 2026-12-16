@@ -3,6 +3,7 @@
 
 // The label queue's types, named from the generated schema, and the pure helpers its screen uses.
 import type { components, operations } from '../../api/schema';
+import { count } from '../../lib/format';
 
 type S = components['schemas'];
 // Ok is an operation's 200 JSON answer. The infer form is needed: indexing [200] directly does not
@@ -12,6 +13,7 @@ type Ok<Op extends keyof operations> =
 
 export type Queues = Ok<'listLabelQueues'>;
 export type Queue = S['LabelQueue'];
+export type QueueJudge = S['LabelQueueJudge'];
 export type NextAnswer = Ok<'nextLabel'>;
 export type NextBody = S['NextLabelRequest'];
 export type Item = S['LabelTask'];
@@ -25,6 +27,10 @@ export type Marks = Record<string, string>;
 export interface Tally { agreed: number; compared: number }
 
 export const NO_TALLY: Tally = { agreed: 0, compared: 0 };
+
+// judgeNeeds says what a judge of a queue's rubric still needs before its scores can count, the number its page
+// shows: "needs 18 more held-out labels". About half of what people label is held out.
+export const judgeNeeds = (j: QueueJudge): string => `needs ${count(j.to_go)} more held-out ${j.to_go === 1 ? 'label' : 'labels'}`;
 
 // blind is the item with only the fields a person labels from. Anything else a next answer carries,
 // such as a judge's choice, is dropped before it can reach the screen.

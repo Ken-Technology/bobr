@@ -50,6 +50,23 @@ export function fmtKappa(n: number | null | undefined): string {
   return n === null || n === undefined ? '-' : n.toFixed(2);
 }
 
+// heldOutWords says held-out labels against the bar: "19 of 30 held-out labels" while short, and "34 held-out labels
+// (30 needed)" once at or past it, never "34 of 30". With no bar given, "19 held-out labels".
+export function heldOutWords(n: number, min?: number): string {
+  const labels = `${count(n)} held-out ${n === 1 ? 'label' : 'labels'}`;
+  if (min === undefined) return labels;
+  return n < min ? `${count(n)} of ${count(min)} held-out labels` : `${labels} (${count(min)} needed)`;
+}
+
+// kappaWords says a judge's agreement against the bar as bobr judge status does: the kappa, then the low end of its
+// interval, which is the number the bar checks, then the bar: "kappa 0.93, low end 0.76, the bar is 0.60". With no
+// point estimate, "kappa low end 0.76, the bar is 0.60"; with no low end, "No kappa yet, the bar is 0.60".
+export function kappaWords(estimate: number | null | undefined, lower: number | null | undefined, bar: number): string {
+  if (lower === null || lower === undefined) return `No kappa yet, the bar is ${fmtKappa(bar)}`;
+  const low = `low end ${fmtKappa(lower)}, the bar is ${fmtKappa(bar)}`;
+  return estimate === null || estimate === undefined ? `kappa ${low}` : `kappa ${fmtKappa(estimate)}, ${low}`;
+}
+
 // TrustWords is what a judge's page leads with: a title whose part up to its first colon carries the tone,
 // one sentence under it, and the tone (ok green, warn amber, none grey).
 export interface TrustWords { title: string; detail: string; tone: 'ok' | 'warn' | 'none' }
@@ -90,7 +107,7 @@ export function trustWords(t: JudgeTrust, what: JudgeWhat): TrustWords {
   if (t.counts) {
     return {
       title: 'Trusted: its scores count',
-      detail: `It agrees with people on ${count(t.agreed)} of ${heldOut(t.labels)} (kappa ${fmtKappa(t.kappa)}, the bar is ${bar}).`,
+      detail: `It agrees with people on ${count(t.agreed)} of ${heldOut(t.labels)} (${kappaWords(t.kappa_estimate, t.kappa, t.min_kappa)}).`,
       tone: 'ok',
     };
   }
@@ -196,6 +213,17 @@ export function lowestBound(c: Calibration): number | null {
 export function fewestLabels(c: Calibration): number | null {
   const counts = c.metrics.criteria.map((m) => m.held_out);
   return counts.length ? Math.min(...counts) : null;
+}
+
+// weakestCriterion is the criterion the bar's kappa check reads: the one with the lowest kappa lower bound (the first
+// on a tie), null when none has one. Its kappa is the point estimate shown beside that bound.
+export function weakestCriterion(c: Calibration): CriterionMetrics | null {
+  let out: CriterionMetrics | null = null;
+  for (const m of c.metrics.criteria) {
+    if (typeof m.kappa_lower !== 'number') continue;
+    if (out === null || m.kappa_lower < (out.kappa_lower as number)) out = m;
+  }
+  return out;
 }
 
 export interface DriftPoint { at: string; lower: number }

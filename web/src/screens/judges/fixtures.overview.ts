@@ -19,17 +19,17 @@ export const overviews = {
     judge: 'helpful', version: 2, used_by: ['support-quality'],
     trust: {
       counts: false, status: 'advisory', reason: 'too few held-out labels', labels: 19, agreed: 19, min_labels: 30,
-      kappa: 1, min_kappa: 0.6, labels_now: 34, to_go: 11, calibrated_at: calibrations.helpful.calibration.created_at, run: 'run-cal-h3',
+      kappa: 1, kappa_estimate: 1, min_kappa: 0.6, labels_now: 34, to_go: 11, calibrated_at: calibrations.helpful.calibration.created_at, run: 'run-cal-h3',
     },
     what: { rubric: 'helpful', rubric_version: 1, criteria: criteriaOf('helpful'), kind: 'classify', model: 'small-2', thinking: 'low', reasoning: true },
     calibration: calibrations.helpful,
   },
-  // tone v1: 12 of 30 held-out labels, 9 agreed (3 cold, 4 neutral, 2 warm), kappa lower bound 0.42, so 18 to go.
+  // tone v1: 12 of 30 held-out labels, 9 agreed (3 cold, 4 neutral, 2 warm), kappa 0.71 with a lower bound of 0.42, so 18 to go.
   tone: {
     judge: 'tone', version: 1, used_by: [],
     trust: {
       counts: false, status: 'advisory', reason: 'kappa lower bound under 0.6', labels: 12, agreed: 9, min_labels: 30,
-      kappa: 0.42, min_kappa: 0.6, labels_now: 22, to_go: 18, calibrated_at: calibrations.tone.calibration.created_at, run: 'run-cal-t4',
+      kappa: 0.42, kappa_estimate: 0.71, min_kappa: 0.6, labels_now: 22, to_go: 18, calibrated_at: calibrations.tone.calibration.created_at, run: 'run-cal-t4',
     },
     what: { rubric: 'tone', rubric_version: 1, criteria: criteriaOf('tone'), kind: 'classify', model: 'mid-1', reasoning: false },
     calibration: calibrations.tone,
@@ -40,7 +40,7 @@ export const overviews = {
     judge: 'helpful-pair', version: 1, used_by: ['support-pairwise'],
     trust: {
       counts: false, status: 'uncalibrated', reason: '', labels: 19, agreed: 0, min_labels: 30,
-      kappa: null, min_kappa: 0.6, labels_now: 34, to_go: 11,
+      kappa: null, kappa_estimate: null, min_kappa: 0.6, labels_now: 34, to_go: 11,
     },
     what: { rubric: 'helpful', rubric_version: 1, criteria: criteriaOf('helpful'), kind: 'pairwise', model: 'small-2', reasoning: false },
     calibration: calibrations['helpful-pair'],
@@ -59,7 +59,10 @@ function overviewOf(name: string): JudgeOverview | undefined {
   const s: JudgeSpec = j.spec;
   return {
     judge: name, version: j.version, used_by: stored?.used_by ?? [],
-    trust: { counts: false, status: 'uncalibrated', reason: '', labels: 0, agreed: 0, min_labels: 30, kappa: null, min_kappa: 0.6, labels_now: 0, to_go: 30 },
+    trust: {
+      counts: false, status: 'uncalibrated', reason: '', labels: 0, agreed: 0, min_labels: 30, kappa: null, kappa_estimate: null, min_kappa: 0.6,
+      labels_now: 0, to_go: 30,
+    },
     what: {
       rubric: s.rubric, rubric_version: rubric?.version ?? 1, criteria: rubric?.spec.criteria ?? [], kind: s.kind, reasoning: !!s.reasoning,
       ...(s.model ? { model: s.model } : {}), ...(s.panel ? { panel: s.panel } : {}), ...(s.runner ? { runner: s.runner } : {}),

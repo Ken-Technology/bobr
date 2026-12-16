@@ -163,6 +163,24 @@ func (b CalibrationBar) MinKappaOrDefault() float64 {
 	return *b.MinKappa
 }
 
+// LabelsToGo answers how many more held-out labels a judge version needs before its scores can count: minLabels
+// minus the held-out labels of the criterion with the fewest in c, its newest calibration (0 when c has no
+// criteria), at least 0. With c nil it counts heldNow, the held-out labels people gave so far, as a calibration
+// would count them. The judge overview's to_go, the label queues' judges and the inbox's judge_labels items all
+// count with it.
+func LabelsToGo(minLabels int, c *Calibration, heldNow int) int {
+	held := heldNow
+	if c != nil {
+		held = 0
+		for i, m := range c.Metrics.Criteria {
+			if i == 0 || m.HeldOut < held {
+				held = m.HeldOut
+			}
+		}
+	}
+	return max(minLabels-held, 0)
+}
+
 // Judge kinds.
 const (
 	JudgeClassify = "classify"
@@ -731,13 +749,22 @@ type LabelItem struct {
 	CreatedAt    time.Time  `json:"created_at"`
 }
 
-// LabelQueue counts one rubric's items.
+// LabelQueue counts one rubric's items. Judges is filled by the label queues route, never by the store: the
+// classify judges of the rubric, not run by a runner, that still need held-out labels, by name.
 type LabelQueue struct {
-	Rubric  string `json:"rubric"`
-	Pending int    `json:"pending"`
-	Done    int    `json:"done"`
-	Skipped int    `json:"skipped"`
-	Locked  int    `json:"locked"`
+	Rubric  string            `json:"rubric"`
+	Pending int               `json:"pending"`
+	Done    int               `json:"done"`
+	Skipped int               `json:"skipped"`
+	Locked  int               `json:"locked"`
+	Judges  []LabelQueueJudge `json:"judges"`
+}
+
+// LabelQueueJudge is a judge of a label queue's rubric and the held-out labels it still needs (LabelsToGo, as its
+// overview counts them).
+type LabelQueueJudge struct {
+	Judge string `json:"judge"`
+	ToGo  int    `json:"to_go"`
 }
 
 // LabelTask is the item nextLabel answers, with its text opened. It never holds the judge's choice.
