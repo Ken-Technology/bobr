@@ -452,12 +452,12 @@ func TestKeysCLI(t *testing.T) {
 	srv.Env["BOBR_KEY"] = srv.AdminKey
 
 	out = srv.MustCLI(t, "key", "list")
-	if strings.Join(strings.Fields(strings.Split(out, "\n")[0]), " ") != "ID NAME ROLE PREFIX CREATED REVOKED TENANT GRANTS" {
+	if strings.Join(strings.Fields(strings.Split(out, "\n")[0]), " ") != "ID NAME ROLE PREFIX CREATED REVOKED TENANT GRANTS LAST USED" {
 		t.Fatalf("key list header:\n%s", out)
 	}
 	row := func(out, name string) []string {
 		for _, l := range strings.Split(out, "\n") {
-			if f := strings.Fields(l); len(f) == 8 && f[1] == name {
+			if f := strings.Fields(l); len(f) == 9 && f[1] == name {
 				return f
 			}
 		}
