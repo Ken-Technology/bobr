@@ -4,7 +4,7 @@ test: demo
 
 # Replace a model everywhere
 
-Move every place that names a model to another model in one step: the operations that run it, their variants and overrides, group and project defaults, budget rules, rate limits, pick lists, families and judges. bobr compares the two models, lists each place with a checkbox, proposes a thinking level where the old one does not exist on the new model, and applies the move as one change set that undoes in one step. The old model stays, unused, so you can switch back.
+Move every place that names a model to another model in one step: the operations that run it, their variants and overrides, group and project defaults, budget rules, rate limits, pick lists, families and judges. bobr compares the two models, lists each place with a checkbox, proposes a thinking level where the old one does not exist on the new model, and applies the move all at once, as one change set that undoes in one step when it changes two or more objects. The old model stays, unused, so you can switch back.
 
 To move one operation with a canary first, use [Upgrade a model](upgrade-a-model.md). Use this page once the choice is made and every place should follow.
 
@@ -60,7 +60,7 @@ Where a place's thinking level does not exist on the new model, its row says wha
 
 The third card, Apply, sums up the move: the model it adds, if any, the places it points at the new model, and that the old model stays. Under it come the server's warnings, under Thinking levels the model lacks and bobr warns, and `Show what each object becomes` opens the server's dry run object by object. Add a note if you like, then apply (the button counts the changes, as in `Apply 3 changes`): every place moves, or none does.
 
-The page then says how many changes were applied, with `Undo`, `See calls on the new model` and a link to its one entry in Settings > History. `Undo` first lists what it puts back, as in History, then moves every place back in one step.
+The page then says how many changes were applied, with `See calls on the new model`. A move that changed two or more objects is one change set: the page offers `Undo` and links to its one entry in Settings > History, and `Undo` first lists what it puts back, as in History, then moves every place back in one step. A move that changed only one object, as on the demo, is a plain change, not a change set: the page names the object whose history holds it and offers no Undo, and `bobr audit revert <change id>` puts it back.
 
 Replace never deletes the old model: it stays in the project, unused, so you can switch back. Delete it from Models once nothing needs it.
 
@@ -95,7 +95,7 @@ PLACE                                     FIELD  CHANGE  THINKING
 operation/support.triage#/settings/model  model  swap    low
 ```
 
-`bobr model duplicate small-1 --to small-3` makes the same copy on its own. Without `--dry-run`, `bobr model replace` writes one change set, and `bobr audit undo-set` undoes it.
+`bobr model duplicate small-1 --to small-3` makes the same copy on its own. Without `--dry-run`, `bobr model replace` writes the changes all at once: two or more as one change set, which `bobr audit undo-set` undoes, and a single one, as on the demo, as a plain change, which `bobr audit revert` undoes.
 
 ## See also
 
