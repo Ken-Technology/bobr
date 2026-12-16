@@ -396,3 +396,75 @@ func TestFactsLimitsFromNone(t *testing.T) {
 		t.Errorf("item %+v", it)
 	}
 }
+
+// A vendor's own limits_change rule wins over the project's, for the vendor whose offer gives the new value.
+func TestFactsLimitsVendorRule(t *testing.T) {
+	for _, c := range []struct{ project, vendor, state string }{{"auto", "ask", core.InboxOpen}, {"ignore", "auto", core.InboxAutoApplied}} {
+		t.Run(c.vendor, func(t *testing.T) {
+			e := factsEnv(t) // limits on auto
+			if c.project != "auto" {
+				factsLimitsRule(t, e, c.project)
+			}
+			factsPut(t, e, core.KindVendor, "fake-a", `{"adapter":"openai","base_url":"http://127.0.0.1:9/v1",`+
+				`"catalog":{"provider":"demo-a","list":"off"},"upstream":{"limits_change":"`+c.vendor+`"}}`)
+			factsPut(t, e, core.KindModel, "swift-3", factsSwift3(factsCatalogPrice))
+			factsRunOK(t, e)
+			factsWriteFile(t, e, factsDemo(t, 0, factsWide...))
+			factsRunOK(t, e)
+			want := 128000
+			if c.vendor == "auto" {
+				want = 200000
+			}
+			if m, _ := factsModel(t, e, "swift-3"); m.Capabilities.ContextWindow != want {
+				t.Errorf("swift-3 at %d, want %d", m.Capabilities.ContextWindow, want)
+			}
+			if items := factsLimitsItems(t, e); len(items) != 1 || items[0].State != c.state || items[0].Vendor != "fake-a" {
+				t.Errorf("limits items %+v, want one %q item of fake-a", items, c.state)
+			}
+		})
+	}
+}
+
+// A price and a limit changed in one run: under auto both are one model write, each item holding its change id;
+// with limits on ask the price alone is written and the limit waits.
+func TestFactsLimitsWithPrice(t *testing.T) {
+	moved := []string{"price: {input: 3, output: 12}", "price: {input: 2, output: 10}", "context_window: 128000", "context_window: 200000"}
+	t.Run("auto", func(t *testing.T) {
+		e := factsEnv(t)
+		factsPut(t, e, core.KindModel, "swift-3", factsSwift3(factsCatalogPrice))
+		factsRunOK(t, e)
+		factsWriteFile(t, e, factsDemo(t, 0, moved...))
+		factsRunOK(t, e)
+		m, v := factsModel(t, e, "swift-3")
+		if v != 2 || m.Price.Input != 2 || m.Capabilities.ContextWindow != 200000 {
+			t.Fatalf("swift-3 version %d with price %+v at %d, want one write of both", v, m.Price, m.Capabilities.ContextWindow)
+		}
+		changes, err := e.st.ListChanges(context.Background(), "demo", core.KindModel, "swift-3", 0, 1)
+		if err != nil || len(changes) != 1 {
+			t.Fatalf("changes %+v %v", changes, err)
+		}
+		for _, it := range append(factsItems(t, e), factsLimitsItems(t, e)...) {
+			if it.State != core.InboxAutoApplied || !reflect.DeepEqual(it.ChangeIDs, []int64{changes[0].ID}) {
+				t.Errorf("item %+v, want auto_applied with change %d", it, changes[0].ID)
+			}
+		}
+	})
+	t.Run("limits ask", func(t *testing.T) {
+		e := factsEnv(t)
+		factsLimitsRule(t, e, "ask")
+		factsPut(t, e, core.KindModel, "swift-3", factsSwift3(factsCatalogPrice))
+		factsRunOK(t, e)
+		factsWriteFile(t, e, factsDemo(t, 0, moved...))
+		factsRunOK(t, e)
+		m, v := factsModel(t, e, "swift-3")
+		if v != 2 || m.Price.Input != 2 || m.Capabilities.ContextWindow != 128000 {
+			t.Fatalf("swift-3 version %d with price %+v at %d, want the price alone written", v, m.Price, m.Capabilities.ContextWindow)
+		}
+		if items := factsItems(t, e); len(items) != 1 || items[0].State != core.InboxAutoApplied {
+			t.Errorf("price items %+v, want one auto_applied", items)
+		}
+		if items := factsLimitsItems(t, e); len(items) != 1 || items[0].State != core.InboxOpen {
+			t.Errorf("limits items %+v, want one open", items)
+		}
+	})
+}
