@@ -183,6 +183,7 @@ type RunSide struct {
 // RunTested is what a run tested: the operation, the data, the checks and the sides.
 type RunTested struct {
 	Operation    string     `json:"operation,omitempty"`
+	OperationNow string     `json:"operation_now,omitempty"` // the operation's name now, when renamed since the run; GET /admin/v1/eval/runs/{id} only
 	Subject      string     `json:"subject,omitempty"`
 	Dataset      string     `json:"dataset,omitempty"`
 	DatasetAsOf  *time.Time `json:"dataset_as_of,omitempty"`

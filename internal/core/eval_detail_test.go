@@ -27,7 +27,7 @@ var (
 		Judge: "helpful", JudgeVersion: 2, JudgeStatus: JudgeGate, JudgeModels: []string{"judge-1"}, Counts: true,
 		Criteria: []Criterion{evCriterion}}
 	evSide   = RunSide{Candidate: "stable", Role: SideBaseline, Kind: CandidateStable, Ran: &evRan}
-	evTested = RunTested{Operation: "support.reply", Subject: SubjectCall, Dataset: "support-gold", DatasetAsOf: &t0, Split: SplitHoldout,
+	evTested = RunTested{Operation: "support.reply", OperationNow: "support.answer", Subject: SubjectCall, Dataset: "support-gold", DatasetAsOf: &t0, Split: SplitHoldout,
 		Cases: 30, DatasetCases: &evRanOf, SampleN: 10, Repeats: 2, ItemPass: 0.5, SuiteVersion: 3, Gate: &evGate,
 		Checks: []RunCheck{evCheck}, Sides: []RunSide{evSide}}
 )
@@ -49,8 +49,8 @@ var evDetailContractCases = []contractCase{
 		always: "name type kind says required sufficient counts"},
 	{name: "RunSide", value: evSide, keys: "candidate role kind ran", always: "candidate role kind"},
 	{name: "RunTested", value: evTested,
-		keys: "operation subject dataset dataset_as_of split cases dataset_cases sample_n repeats item_pass suite_version gate checks " +
-			"sides",
+		keys: "operation operation_now subject dataset dataset_as_of split cases dataset_cases sample_n repeats item_pass " +
+			"suite_version gate checks sides",
 		always: "split cases repeats item_pass checks sides"},
 	{name: "EvalRunDetail",
 		value: EvalRunDetail{EvalRun: EvalRun{ID: "run-1", Project: "p", Kind: RunKindRun, Candidates: []Candidate{evCand}, Status: RunDone},
