@@ -19,6 +19,16 @@ const table = () => screen.getByRole('table', { name: 'Inbox' });
 const rowOf = (title: string) => screen.getByText(title).closest('tr') as HTMLElement;
 const dismissCalls = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'POST' && c.path === '/admin/v1/inbox/dismiss');
 const one = (over: Partial<InboxItem>) => ({ ...inboxItems(new Date())[0], ...over }) as InboxItem;
+// holdList is the fixture routes with each list read that matches held until the test calls the release it is given.
+function holdList(match: (q: URLSearchParams) => boolean, held: (release: () => void) => void): FixtureRoute[] {
+  const routes = inboxRoutes();
+  const list = routes.find((r) => r.method === 'GET' && r.path === '/admin/v1/inbox')!;
+  const slow: FixtureRoute = {
+    ...list,
+    reply: (req, m) => (match(req.query) ? new Promise((done) => held(() => done(list.reply(req, m)))) : list.reply(req, m)),
+  };
+  return [slow, ...routes];
+}
 
 describe('inbox', () => {
   it('is the first section, with a count, and the landing page', async () => {
@@ -126,6 +136,32 @@ describe('inbox', () => {
     await waitFor(() => expect(location.hash).toBe('#/inbox?group=models&kind=price_change'));
     await user.click(within(screen.getByRole('group', { name: 'Show' })).getByRole('button', { name: /Quality/ }));
     await waitFor(() => expect(location.hash).toBe('#/inbox?group=quality'));
+  });
+
+  it('keeps the Kind menu and its focus while the list of the kind picked is read', async () => {
+    let release = () => {};
+    const { user } = renderWithApp({ hash: '#/inbox', routes: holdList((q) => q.get('kind') === 'alert', (r) => { release = r; }) });
+    await screen.findByRole('table', { name: 'Inbox' });
+    const menu = screen.getByRole('combobox', { name: 'Kind' });
+    await user.selectOptions(menu, 'alert');
+    await waitFor(() => expect(location.hash).toBe('#/inbox?kind=alert'));
+    // While the alerts are read, the menu stays where it was, with the focus, and says what was picked.
+    expect(screen.getByRole('combobox', { name: 'Kind' })).toBe(menu);
+    expect(document.activeElement).toBe(menu);
+    expect((menu as HTMLSelectElement).value).toBe('alert');
+    release();
+    await waitFor(() => expect(within(table()).getAllByRole('row')).toHaveLength(2));
+    expect(rowOf('The alert support-errors is firing since 14:05 UTC: error_rate for operation support.reply is 18%, above 5%.')).toBeTruthy();
+    expect(document.activeElement).toBe(menu);
+  });
+
+  it('shows nothing of the last state tab while another one is read', async () => {
+    const { user } = renderWithApp({ hash: '#/inbox?kind=price_change', routes: holdList((q) => q.get('state') === 'dismissed', () => {}) });
+    await screen.findByRole('table', { name: 'Inbox' });
+    await user.click(within(screen.getByRole('navigation', { name: 'Inbox states' })).getByRole('link', { name: /Dismissed/ }));
+    await waitFor(() => expect(location.hash).toBe('#/inbox?state=dismissed&kind=price_change'));
+    expect(screen.queryByRole('table', { name: 'Inbox' })).toBeNull();
+    expect(screen.queryByRole('combobox', { name: 'Kind' })).toBeNull();
   });
 
   it.each(['nope', 'alert'])('offers the kinds of the group shown, and ignores the kind %s, which is not one of them', async (k) => {

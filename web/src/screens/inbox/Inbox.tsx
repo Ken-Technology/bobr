@@ -87,7 +87,14 @@ export function Inbox({ query }: { query: URLSearchParams }) {
   const notify = useCallback((text: string, undo?: () => Promise<void>) => setNotice({ text, undo }), []);
   const hide = (ids: string[]) => setGone((g) => new Set([...g, ...ids]));
 
-  const data = page.data;
+  // held is the last list read in this state. While another kind's list is read the page keeps showing it, so the
+  // Kind menu stays in place with its focus; a new state tab reads afresh.
+  const [held, setHeld] = useState<{ state: InboxState; data: InboxList }>();
+  useEffect(() => {
+    if (page.data) setHeld({ state, data: page.data });
+  }, [page.data, state]);
+
+  const data = page.data ?? (page.loading && held?.state === state ? held.data : undefined);
   const extra = more && more.of === data ? more : undefined;
   const listed = data ? [...data.items, ...(extra?.items ?? [])].filter((it) => !gone.has(it.id)) : [];
   const rows = group ? listed.filter((it) => it.group === group) : listed;
