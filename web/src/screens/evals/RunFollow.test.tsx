@@ -113,6 +113,38 @@ describe('a running run', () => {
     expect(screen.queryByText(/^Could not refresh this run/)).toBeNull();
   });
 
+  // A read again starts with no error: the line stays while it is in flight, so it does not blink off on each tick
+  // while the server is down, and goes only once a read answers.
+  it('keeps saying the read failed while the next read is in flight', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let n = 0;
+    let release: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const flaky: FixtureRoute = {
+      method: 'GET', path: PATH,
+      reply: async (req) => {
+        n++;
+        if (n === 2) return { status: 503, body: { error: { code: 'unavailable', message: 'the server is restarting' } } };
+        if (n === 3) await held;
+        return detail.reply(req, PATH.match(detail.path as RegExp));
+      },
+    };
+    renderWithApp({ hash: '#/evals/runs/run-q3', routes: [flaky, ...fixtures, calibrationRoute] });
+    await screen.findByRole('region', { name: 'What was tested' });
+    await act(() => vi.advanceTimersByTimeAsync(RUN_POLL));
+    expect(screen.getByText(/^Could not refresh this run: the server is restarting\./)).toBeTruthy();
+    await act(() => vi.advanceTimersByTimeAsync(RUN_POLL));
+    expect(n).toBe(3);
+    expect(screen.getByText(/^Could not refresh this run: the server is restarting\./)).toBeTruthy();
+    await act(async () => {
+      release();
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    await waitFor(() => expect(screen.queryByText(/^Could not refresh this run/)).toBeNull());
+  });
+
   it('keeps the diff and the results by check when a read of them fails while it follows the run', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const run = ending(99);

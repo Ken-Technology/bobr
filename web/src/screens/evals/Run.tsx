@@ -53,6 +53,11 @@ export function RunPage({ id, openCase }: { id: string; openCase?: string }) {
   const gone = runAnswer.error instanceof ApiError && runAnswer.error.status === 404;
   const last = useLastData(id, runAnswer.data);
   const run = gone ? undefined : last;
+  // failed is the error of the last read while no read since has answered: it stays while the next read is in
+  // flight (useApi clears the error as a read again starts), so the line that says so does not blink each tick.
+  const failed = useRef<{ id: string; error: unknown } | undefined>(undefined);
+  if (runAnswer.data !== undefined || failed.current?.id !== id) failed.current = undefined;
+  if (runAnswer.error !== undefined) failed.current = { id, error: runAnswer.error };
   const diffPath = run ? `/admin/v1/eval/runs/${encodeURIComponent(id)}/diff` : null;
   const diff = useApi<RunDiff>(diffPath);
   const diffData = useLastData(diffPath, diff.data);
@@ -89,7 +94,7 @@ export function RunPage({ id, openCase }: { id: string; openCase?: string }) {
   } else if (run) {
     body = (
       <div className="content ev-content">
-        {runAnswer.error !== undefined && <RefreshFailed error={runAnswer.error} running={running} />}
+        {failed.current && <RefreshFailed error={failed.current.error} running={running} />}
         <RunResult run={run} />
         <RunTested run={run} />
         <RunChecks run={run} />
