@@ -127,6 +127,9 @@ type PutObject struct {
 	OriginAt        *time.Time // when the version was first made, elsewhere; nil for none (admin only)
 	OriginBy        string     // who first made it; needs OriginAt
 	DryRun          bool       // validate and compute the change, write nothing; the returned Change has ID 0
+	// RenameFrom is the object's name before this write: the write moves that object to Name, with its history.
+	// ExpectedVersion then names the version of that object. "" for any other write.
+	RenameFrom string
 }
 
 // Audit is who makes a key or secret write, and why. The store writes it on the change row.
@@ -475,8 +478,9 @@ type Target struct {
 	ThinkingBudgets map[ThinkingLevel]int // the route vendor's capabilities when set, else the model's
 	NoTemperature   bool                  // RouteVendor.DropsTemperature of the entry: no codec writes a temperature
 
-	// tenancy: ExtraBody holds top-level body fields the adapter adds, never over a field it wrote. An adapter sends
-	// a field it wrote only when it holds the claim's value, and else fails with kind privacy, sending nothing.
+	// tenancy: ExtraBody holds top-level body fields the adapter adds, never over a field it wrote: a privacy claim's
+	// (Route.Send), merged into the route entry's own (Route.Body) when it sets any. An adapter sends a field it wrote
+	// only when it holds the value here, and else fails with kind privacy, sending nothing.
 	ExtraBody map[string]json.RawMessage
 }
 

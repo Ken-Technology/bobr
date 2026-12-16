@@ -18,6 +18,7 @@ import { type Problem, useFormProblem } from '../../ui/formContext';
 import { IconButton } from '../../ui/kit';
 import { PromptPicker } from '../../ui/pickers';
 import { LEVEL_WORDS, ThinkingSelect } from '../../ui/ThinkingSelect';
+import { CacheFields } from './CacheFields';
 import { PrivacyFields } from './PrivacyFields';
 import { unsetWord } from './SettingLine';
 import {
@@ -84,8 +85,7 @@ const SECTIONS: Record<SettingsSection, { title: string; hint(gate: boolean): st
   privacy: { title: 'Privacy and picks', hint: () => 'What a vendor must offer to serve these calls, and which models a caller may choose.' },
 };
 
-// The cache block is not drawn yet: a stored cache is kept as it is. It goes after 'output'.
-const ALL: SettingsSection[] = ['model', 'output', 'data', 'privacy'];
+const ALL: SettingsSection[] = ['model', 'output', 'cache', 'data', 'privacy'];
 const CAPTURE_ADMIN = 'Changing capture needs the admin role.';
 const EMPTY_OP: OperationSpec = { group: '', type: 'chat' };
 
@@ -466,6 +466,7 @@ export function SettingsForm({ value, onChange, level, inherited, admin, section
           ))}
         </>
       ))}
+      {block('cache', <CacheFields {...blockProps} />)}
       {block('data', (
         <>
           {line('capture', (

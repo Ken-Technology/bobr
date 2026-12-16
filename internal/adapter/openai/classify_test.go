@@ -64,6 +64,51 @@ func TestClassifyTable(t *testing.T) {
 	}
 }
 
+// TestClassifyModeration: a vendor's content moderation is refused, so the route stops rather than send the same
+// content to the next vendor. OpenRouter answers it 403 with error.metadata: the moderation fields reasons and
+// flagged_input, or error_type content_policy_violation or refusal. xAI answers it as a plain-string error, whose
+// text is the message. Every other 401 and 403 stays auth, so a bad key is still held.
+func TestClassifyModeration(t *testing.T) {
+	flagged := `{"error":{"code":403,"message":"Input flagged","metadata":{"reasons":["violence"],"flagged_input":"a...b","provider_name":"p","model_slug":"m"}}}`
+	xai := `{"code":"Client specified an invalid argument","error":"Generated image rejected by content moderation."}`
+	cases := []struct {
+		status int
+		body   string
+		kind   core.ErrorKind
+		msg    string
+	}{
+		{403, flagged, core.ErrRefused, "Input flagged"},
+		{403, `{"error":{"code":403,"message":"x","metadata":{"flagged_input":"a...b"}}}`, core.ErrRefused, "x"},
+		{403, `{"error":{"code":403,"message":"x","metadata":{"error_type":"content_policy_violation","provider_name":"p"}}}`, core.ErrRefused, "x"},
+		{403, `{"error":{"code":403,"message":"x","metadata":{"error_type":"refusal"}}}`, core.ErrRefused, "x"},
+		{400, xai, core.ErrRefused, "Generated image rejected by content moderation."},
+		{422, `{"error":"Rejected by Content Moderation"}`, core.ErrRefused, "Rejected by Content Moderation"},
+		{400, `{"error":{"message":"Generated image rejected by content moderation."}}`, core.ErrRefused, "Generated image rejected by content moderation."},
+		// Any other 401 or 403 is auth: a guardrail, a key's own limit, a key without the permission, a bad key.
+		{401, strings.Replace(flagged, "403", "401", 1), core.ErrAuth, "Input flagged"},
+		{401, `{"error":"Generated image rejected by content moderation."}`, core.ErrAuth, "Generated image rejected by content moderation."},
+		{403, `{"error":"Generated image rejected by content moderation."}`, core.ErrAuth, "Generated image rejected by content moderation."},
+		{403, `{"error":{"code":403,"message":"Key limit exceeded"}}`, core.ErrAuth, "Key limit exceeded"},
+		{403, `{"error":{"code":403,"message":"Request blocked","metadata":{"error_type":"permission_denied","patterns":["x"]}}}`, core.ErrAuth, "Request blocked"},
+		{403, `{"error":{"code":403,"message":"x","metadata":{"reasons":null,"flagged_input":null}}}`, core.ErrAuth, "x"},
+		{403, `{"error":{"code":403,"message":"x","metadata":"reasons"}}`, core.ErrAuth, "x"},
+		// A plain-string error is read as the message: every other rule then reads it as it reads OpenAI's.
+		{400, `{"error":"Invalid argument"}`, core.ErrBadRequest, "Invalid argument"},
+		{400, `{"error":"The model x does not exist or your team does not have access to it."}`, core.ErrUnavailable,
+			"The model x does not exist or your team does not have access to it."},
+		{429, `{"error":"You have no credits remaining."}`, core.ErrBilling, "You have no credits remaining."},
+		{500, `{"error":"The content moderation service failed"}`, core.ErrServer, "The content moderation service failed"},
+		{400, `{"error":null}`, core.ErrBadRequest, "Bad Request"},
+		{400, `{"error":7}`, core.ErrBadRequest, "Bad Request"},
+	}
+	for _, c := range cases {
+		ve := classify(c.status, http.Header{}, []byte(c.body))
+		if ve.Kind != c.kind || ve.HTTPStatus != c.status || ve.Message != c.msg {
+			t.Errorf("%d %s: got %+v, want %s %q", c.status, c.body, ve, c.kind, c.msg)
+		}
+	}
+}
+
 // TestClassifyBilling: OpenAI answers an account that cannot pay with one of several codes, with the type
 // insufficient_quota and no code, or on a 429 with only a message. Each is billing, never a rate limit.
 func TestClassifyBilling(t *testing.T) {

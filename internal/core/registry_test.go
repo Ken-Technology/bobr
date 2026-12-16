@@ -130,6 +130,10 @@ func TestDecodeSpec(t *testing.T) {
 		{"route vendor max_tokens above the cap", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","max_tokens":1000001}]}]}`, "route[0].vendors[0].max_tokens: must be from 0 (no bound) to 1000000"},
 		{"route vendor negative max_tokens", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","max_tokens":-1}]}]}`, "route[0].vendors[0].max_tokens: must be from 0 (no bound) to 1000000"},
 		{"route vendor bad reasoning", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","reasoning":"huge"}]}]}`, `route[0].vendors[0].reasoning: unknown thinking level "huge"`},
+		// A route vendor's body: named fields of any JSON value, on a live lane only.
+		{"route vendor body", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","body":{"provider":{"ignore":["p1"],"max_price":{"prompt":0.15}},"flag":null}}]}]}`, ""},
+		{"route vendor body empty name", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","body":{"":1}}]}]}`, "route[0].vendors[0].body: a field name must not be empty"},
+		{"route vendor body on batch", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","lane":"batch","body":{"provider":{"sort":"price"}}}]}]}`, "route[0].vendors[0].body: applies to live calls only"},
 		// A route vendor's max_input_tokens: at least 1, absent for no limit. 0 is refused, not read as no limit.
 		{"route vendor max_input_tokens", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","max_input_tokens":2400}]},{"vendors":[{"vendor":"v2","vendor_model":"x","max_input_tokens":1}]}]}`, ""},
 		{"route vendor max_input_tokens 0", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","max_input_tokens":0}]}]}`, "route[0].vendors[0].max_input_tokens: must be at least 1; leave it out for no limit"},

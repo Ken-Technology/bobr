@@ -35,7 +35,7 @@ describe('sections', () => {
       ['Models', ['Models', 'Vendors', 'Catalog']],
       ['Evals', ['Runs', 'Suites', 'Judges', 'Labels', 'Datasets']],
       ['Calls', ['Calls', 'Traces', 'Analytics', 'Batch', 'Cache']],
-      ['Settings', ['Project', 'Access', 'Upstream changes', 'Notifications', 'Integrations', 'Export']],
+      ['Settings', ['Project', 'Access', 'Upstream changes', 'Notifications', 'Integrations', 'Export', 'History']],
     ]);
   });
 

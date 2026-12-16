@@ -126,7 +126,9 @@ export interface paths {
          *     A write whose result names an object that does not exist answers 400
          *     `invalid`; deleting an object that something still uses answers 409
          *     `conflict` and names the users. Problems already in the registry do
-         *     not block a write.
+         *     not block a write. Creating an object under a former name of a live
+         *     object of its kind answers `conflict`: calls to that name run on the
+         *     renamed object.
          *     A key below `change` (a `call` key), or below `admin` on a locked
          *     prompt, that holds the grant `prompts:<entry>` may PUT a prompt that
          *     entry covers (a prompt name, or a prefix ending in `/`).
@@ -205,6 +207,53 @@ export interface paths {
          *     not block a write.
          */
         post: operations["revertObject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/objects/{kind}/{name}/rename": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: components["parameters"]["Kind"];
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rename an object everywhere it is used
+         * @description Renames an operation, a model, a prompt or a group to `to`, and
+         *     rewrites every field of every live object that names it (the uses
+         *     `GET /admin/v1/objects/{kind}/{name}/references` lists), all in one
+         *     change set titled `Rename <kind> <name> to <to>`. The rename's own
+         *     change has `renamed_from`; it comes first in `changes`, then each
+         *     rewritten object's change. A rename that changes nothing else makes
+         *     no set.
+         *     The object keeps its history: every change of the old name moves to
+         *     the new one, so versions continue and a prompt's pinned versions keep
+         *     working. A prompt's labels move with it. The old name becomes a former
+         *     name: calls and prompt reads that name an operation, a model or a
+         *     prompt by it run on the renamed object, with `X-Bobr-Renamed`. A
+         *     budget that counts the renamed operation, model or group gets a
+         *     `former_names` entry, so its calls before the rename keep counting.
+         *     Picks and the active cache plan move to the new name; the call log,
+         *     captures, eval runs and cache entries keep the name they were written
+         *     with.
+         *     Any other kind answers `invalid`. A new name that is live, was
+         *     deleted, or is a former name of another live object answers
+         *     `conflict`; renaming an object back to one of its own former names is
+         *     allowed. Each write meets the admin rule a single write meets, the
+         *     rename's on the object it moves, and below `admin` is pinned to the
+         *     version the role check read. With `dry_run=true`, nothing is written.
+         *     To undo a rename, undo its change set.
+         */
+        post: operations["renameObject"];
         delete?: never;
         options?: never;
         head?: never;
@@ -349,8 +398,10 @@ export interface paths {
          *     when `before` is null. The new change has `revert_of` set. Needs `admin`
          *     for any vendor or settings write and any write that changes
          *     `sensitive` or a capture setting. A change of kind
-         *     `key` or `secret` cannot be reverted (`invalid`). With `dry_run=true`,
-         *     nothing is written.
+         *     `key` or `secret` cannot be reverted (`invalid`). A rename made alone
+         *     is reverted by renaming the object back, with its spec from before;
+         *     a rename in a change set cannot be reverted alone (`invalid`): undo
+         *     its set. With `dry_run=true`, nothing is written.
          *     Below `admin`, the write is pinned to the version the role check read,
          *     so a write that lands in between answers `conflict`.
          *     A write whose result names an object that does not exist answers 400
@@ -388,9 +439,12 @@ export interface paths {
          *     change for it. Without `force=true`, such an object answers 409
          *     `conflict`, naming each one, and nothing is written; with it, every
          *     object is written back whatever happened since.
-         *     A set holding a change of a kind only the change log has, such as
-         *     `key` or `secret`, cannot be undone (`invalid`), and neither, yet,
-         *     can a set that renames an object.
+         *     A set that renames an object renames it back, first: to its
+         *     `renamed_from`, with its spec from before, its history moving with
+         *     it; a budget the set rewrote keeps counting the calls made under the
+         *     name it is renamed back from. A set holding a change of a kind only
+         *     the change log has, such as `key` or `secret`, cannot be undone
+         *     (`invalid`).
          *     Below `admin`, each write meets the admin rule a single write meets,
          *     and is pinned to the version the role check read, so a write that
          *     lands in between answers `conflict`. With `dry_run=true`, nothing is
@@ -1560,6 +1614,33 @@ export interface paths {
         };
         /** The registered adapters, with the types and auth modes each serves */
         get: operations["listAdapters"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/thinking/levels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Each chat model's thinking levels, and what each vendor is sent for each level
+         * @description For each chat model and family of the project: the levels its model
+         *     has and, for each entry of its route and each of the six levels
+         *     asked, the level the entry is sent after rounding, the vendor's own
+         *     word for it (OpenAI's `max` is `Xhigh`) and the request fields that
+         *     carry it. What is sent is worked out with no max tokens of a call's
+         *     own: an entry's own `max_tokens` steps down a level whose thinking
+         *     budget is at or above it, as it does for every call there, and a
+         *     call with a small max tokens of its own may still step down.
+         */
+        get: operations["listThinkingLevels"];
         put?: never;
         post?: never;
         delete?: never;
@@ -6928,6 +7009,17 @@ export interface components {
              */
             warnings: components["schemas"]["CheckResult"][];
         };
+        RenameResult: {
+            /** @description The set written, or on a dry run the set it would write (id 0). Null when only the object itself changed. */
+            change_set: components["schemas"]["ChangeSet"] | null;
+            /** @description The rename's own change first (with `renamed_from`), then one change per object rewritten. */
+            changes: components["schemas"]["Change"][];
+            /**
+             * @description The failed checks of an advisory eval gate, and `registry_reload` when this process could not
+             *     reload the registry after the write. The writes were applied.
+             */
+            warnings: components["schemas"]["CheckResult"][];
+        };
         ChangeSetDetail: {
             change_set: components["schemas"]["ChangeSet"];
             /** @description The set's changes, in id order. */
@@ -7355,6 +7447,21 @@ export interface components {
              *     itself.
              */
             via?: string;
+            /**
+             * @description Top-level body fields every request at this entry sends as they
+             *     are, such as an OpenAI-compatible router's own `provider`
+             *     preferences. A field bobr writes itself must hold the same value.
+             *     When the call relies on a `request` privacy claim, the claim's
+             *     body fields merge with these: two objects key by key, and any
+             *     other value both set must be the same JSON. Either conflict
+             *     refuses the attempt with kind `privacy` before anything is sent,
+             *     and the route moves on. A write refuses it on a vendor whose
+             *     adapter sends no body fields (only `openai`, `anthropic` and
+             *     `mapped` do) and on a `lane: batch` entry.
+             */
+            body?: {
+                [key: string]: unknown;
+            };
             /** @description What this entry offers about where data goes, over its vendor's `privacy`. */
             privacy?: components["schemas"]["VendorPrivacy"];
             /**
@@ -7975,6 +8082,55 @@ export interface components {
             key_header: string;
             /** @description Whether the adapter reads a vendor's `dialect`. */
             dialects: boolean;
+        };
+        /** @description The answer of `GET /admin/v1/thinking/levels`. */
+        ThinkingLevels: {
+            /** @description Every chat model and family of the project, sorted by name. */
+            models: components["schemas"]["ModelThinking"][];
+        };
+        /** @description One chat model or family, with the levels its model has and what each route entry is sent. */
+        ModelThinking: {
+            /** @description The model's name, or a family's. */
+            name: string;
+            /** @description The model it runs; a family's current model. */
+            model: string;
+            /** @description The levels the model has, lowest first; empty when it has no thinking control. */
+            levels: components["schemas"]["ThinkingLevel"][];
+            /** @description Each entry of the model's route, in route order. */
+            vendors: components["schemas"]["VendorThinking"][];
+        };
+        /** @description One entry of a model's route, with what it is sent for each of the six levels. */
+        VendorThinking: {
+            /** @description The entry's vendor. */
+            vendor: string;
+            /** @description The model's name at the vendor. */
+            vendor_model: string;
+            /** @description The entry's tier, 1 for the route's first. */
+            tier: number;
+            /** @description The entry's lane, such as `sync`. */
+            lane: string;
+            /** @description What the entry is sent for each of the six levels, in ladder order. */
+            sends: components["schemas"]["LevelSend"][];
+        };
+        /** @description What one route entry is sent for one level asked. */
+        LevelSend: {
+            level: components["schemas"]["ThinkingLevel"];
+            /**
+             * @description The level sent after rounding to the levels the entry takes; empty
+             *     when no thinking control is sent.
+             */
+            sent: string;
+            /**
+             * @description The vendor's word for what is sent, like `Xhigh`, `Off` or `1024
+             *     tokens`; empty when nothing is sent.
+             */
+            word: string;
+            /**
+             * @description The request fields that carry it, as `path: value` pairs joined by
+             *     `, `, like `reasoning_effort: xhigh`; empty when none, or when the
+             *     vendor's mapping decides them.
+             */
+            wire: string;
         };
         /**
          * @description Where a vendor's API is and how bobr talks to it, shipped in the
@@ -10451,7 +10607,11 @@ export interface components {
         };
         /** @description The new name of what a rename renames. */
         RenameRequest: {
-            /** @description The new name. A key's name is 1 to 128 characters of `a-z`, `0-9`, `.`, `_` and `-`, starting with a letter or digit, as on a create. */
+            /**
+             * @description The new name, under the name rule of what is renamed, as on a create. A key's, an operation's, a
+             *     model's or a group's name is 1 to 128 characters of `a-z`, `0-9`, `.`, `_` and `-`, starting with
+             *     a letter or digit; a prompt's is up to 256 characters, such segments joined by `/`.
+             */
             to: string;
         };
         /** @description The answer of a key rename. */
@@ -11540,7 +11700,7 @@ export interface components {
         VendorCatalog: {
             /** @description The catalog provider whose offers this vendor serves, such as `demo-a`. */
             provider?: string;
-            /** @description The lister. Absent means the one named like the adapter; `off` means none. */
+            /** @description The lister. Absent means the one named like the adapter, and none when no lister has that name; `off` means none. Any other value names a lister (`openai` and `anthropic` ship), and a write that names one that does not exist is refused. */
             list?: string;
             /**
              * @description Absent or `catalog` lets prices come from the catalog; `manual` never writes them.
@@ -17116,6 +17276,54 @@ export interface operations {
             409: components["responses"]["Conflict"];
         };
     };
+    renameObject: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path: {
+                kind: components["parameters"]["Kind"];
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RenameRequest"];
+            };
+        };
+        responses: {
+            /** @description The rename's change set and changes, or on a dry run, what it would write. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RenameResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
     duplicateModel: {
         parameters: {
             query?: {
@@ -20326,6 +20534,32 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AdapterInfo"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listThinkingLevels: {
+        parameters: {
+            query?: {
+                /** @description A model's or a family's name; answer that one alone. */
+                model?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every chat model and family, or the one asked for. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ThinkingLevels"];
                 };
             };
             401: components["responses"]["Unauthorized"];

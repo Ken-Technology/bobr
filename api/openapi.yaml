@@ -216,7 +216,9 @@ paths:
         A write whose result names an object that does not exist answers 400
         `invalid`; deleting an object that something still uses answers 409
         `conflict` and names the users. Problems already in the registry do
-        not block a write.
+        not block a write. Creating an object under a former name of a live
+        object of its kind answers `conflict`: calls to that name run on the
+        renamed object.
         A key below `change` (a `call` key), or below `admin` on a locked
         prompt, that holds the grant `prompts:<entry>` may PUT a prompt that
         entry covers (a prompt name, or a prefix ending in `/`).
@@ -396,6 +398,68 @@ paths:
                 anyOf:
                   - $ref: "#/components/schemas/WriteResult"
                   - $ref: "#/components/schemas/NoChange"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /admin/v1/objects/{kind}/{name}/rename:
+    parameters:
+      - $ref: "#/components/parameters/Kind"
+      - $ref: "#/components/parameters/ObjectName"
+    post:
+      operationId: renameObject
+      tags: [admin]
+      summary: Rename an object everywhere it is used
+      description: |
+        Renames an operation, a model, a prompt or a group to `to`, and
+        rewrites every field of every live object that names it (the uses
+        `GET /admin/v1/objects/{kind}/{name}/references` lists), all in one
+        change set titled `Rename <kind> <name> to <to>`. The rename's own
+        change has `renamed_from`; it comes first in `changes`, then each
+        rewritten object's change. A rename that changes nothing else makes
+        no set.
+        The object keeps its history: every change of the old name moves to
+        the new one, so versions continue and a prompt's pinned versions keep
+        working. A prompt's labels move with it. The old name becomes a former
+        name: calls and prompt reads that name an operation, a model or a
+        prompt by it run on the renamed object, with `X-Bobr-Renamed`. A
+        budget that counts the renamed operation, model or group gets a
+        `former_names` entry, so its calls before the rename keep counting.
+        Picks and the active cache plan move to the new name; the call log,
+        captures, eval runs and cache entries keep the name they were written
+        with.
+        Any other kind answers `invalid`. A new name that is live, was
+        deleted, or is a former name of another live object answers
+        `conflict`; renaming an object back to one of its own former names is
+        allowed. Each write meets the admin rule a single write meets, the
+        rename's on the object it moves, and below `admin` is pinned to the
+        version the role check read. With `dry_run=true`, nothing is written.
+        To undo a rename, undo its change set.
+      x-bobr-role: change
+      parameters:
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RenameRequest"
+      responses:
+        "200":
+          description: The rename's change set and changes, or on a dry run, what it would write.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RenameResult"
         "400":
           $ref: "#/components/responses/Invalid"
         "401":
@@ -620,8 +684,10 @@ paths:
         when `before` is null. The new change has `revert_of` set. Needs `admin`
         for any vendor or settings write and any write that changes
         `sensitive` or a capture setting. A change of kind
-        `key` or `secret` cannot be reverted (`invalid`). With `dry_run=true`,
-        nothing is written.
+        `key` or `secret` cannot be reverted (`invalid`). A rename made alone
+        is reverted by renaming the object back, with its spec from before;
+        a rename in a change set cannot be reverted alone (`invalid`): undo
+        its set. With `dry_run=true`, nothing is written.
         Below `admin`, the write is pinned to the version the role check read,
         so a write that lands in between answers `conflict`.
         A write whose result names an object that does not exist answers 400
@@ -676,9 +742,12 @@ paths:
         change for it. Without `force=true`, such an object answers 409
         `conflict`, naming each one, and nothing is written; with it, every
         object is written back whatever happened since.
-        A set holding a change of a kind only the change log has, such as
-        `key` or `secret`, cannot be undone (`invalid`), and neither, yet,
-        can a set that renames an object.
+        A set that renames an object renames it back, first: to its
+        `renamed_from`, with its spec from before, its history moving with
+        it; a budget the set rewrote keeps counting the calls made under the
+        name it is renamed back from. A set holding a change of a kind only
+        the change log has, such as `key` or `secret`, cannot be undone
+        (`invalid`).
         Below `admin`, each write meets the admin rule a single write meets,
         and is pinned to the version the role check read, so a write that
         lands in between answers `conflict`. With `dry_run=true`, nothing is
@@ -3525,6 +3594,44 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/AdapterInfo"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/v1/thinking/levels:
+    get:
+      operationId: listThinkingLevels
+      tags: [admin]
+      summary: Each chat model's thinking levels, and what each vendor is sent for each level
+      description: |
+        For each chat model and family of the project: the levels its model
+        has and, for each entry of its route and each of the six levels
+        asked, the level the entry is sent after rounding, the vendor's own
+        word for it (OpenAI's `max` is `Xhigh`) and the request fields that
+        carry it. What is sent is worked out with no max tokens of a call's
+        own: an entry's own `max_tokens` steps down a level whose thinking
+        budget is at or above it, as it does for every call there, and a
+        call with a small max tokens of its own may still step down.
+      x-bobr-role: read
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: model
+          in: query
+          required: false
+          description: A model's or a family's name; answer that one alone.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Every chat model and family, or the one asked for.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ThinkingLevels"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -14315,6 +14422,27 @@ components:
             reload the registry after the write. The writes were applied.
           items:
             $ref: "#/components/schemas/CheckResult"
+    RenameResult:
+      type: object
+      required: [change_set, changes, warnings]
+      properties:
+        change_set:
+          description: The set written, or on a dry run the set it would write (id 0). Null when only the object itself changed.
+          anyOf:
+            - $ref: "#/components/schemas/ChangeSet"
+            - type: "null"
+        changes:
+          type: array
+          description: The rename's own change first (with `renamed_from`), then one change per object rewritten.
+          items:
+            $ref: "#/components/schemas/Change"
+        warnings:
+          type: array
+          description: |
+            The failed checks of an advisory eval gate, and `registry_reload` when this process could not
+            reload the registry after the write. The writes were applied.
+          items:
+            $ref: "#/components/schemas/CheckResult"
     ChangeSetDetail:
       type: object
       required: [change_set, changes]
@@ -14861,6 +14989,20 @@ components:
             `chat`: this chat model serves the model's evaluation or OCR type
             through bobr's bridge. Absent means the vendor serves the type
             itself.
+        body:
+          type: object
+          additionalProperties: true
+          description: |
+            Top-level body fields every request at this entry sends as they
+            are, such as an OpenAI-compatible router's own `provider`
+            preferences. A field bobr writes itself must hold the same value.
+            When the call relies on a `request` privacy claim, the claim's
+            body fields merge with these: two objects key by key, and any
+            other value both set must be the same JSON. Either conflict
+            refuses the attempt with kind `privacy` before anything is sent,
+            and the route moves on. A write refuses it on a vendor whose
+            adapter sends no body fields (only `openai`, `anthropic` and
+            `mapped` do) and on a `lane: batch` entry.
         privacy:
           $ref: "#/components/schemas/VendorPrivacy"
           description: What this entry offers about where data goes, over its vendor's `privacy`.
@@ -15804,6 +15946,85 @@ components:
         dialects:
           type: boolean
           description: Whether the adapter reads a vendor's `dialect`.
+
+    # thinking: each chat model's levels in each vendor's words (internal/api/thinking.go, internal/thinking/levels.go).
+    ThinkingLevels:
+      type: object
+      description: The answer of `GET /admin/v1/thinking/levels`.
+      required: [models]
+      properties:
+        models:
+          type: array
+          description: Every chat model and family of the project, sorted by name.
+          items:
+            $ref: "#/components/schemas/ModelThinking"
+    ModelThinking:
+      type: object
+      description: One chat model or family, with the levels its model has and what each route entry is sent.
+      required: [name, model, levels, vendors]
+      properties:
+        name:
+          type: string
+          description: The model's name, or a family's.
+        model:
+          type: string
+          description: The model it runs; a family's current model.
+        levels:
+          type: array
+          description: The levels the model has, lowest first; empty when it has no thinking control.
+          items:
+            $ref: "#/components/schemas/ThinkingLevel"
+        vendors:
+          type: array
+          description: Each entry of the model's route, in route order.
+          items:
+            $ref: "#/components/schemas/VendorThinking"
+    VendorThinking:
+      type: object
+      description: One entry of a model's route, with what it is sent for each of the six levels.
+      required: [vendor, vendor_model, tier, lane, sends]
+      properties:
+        vendor:
+          type: string
+          description: The entry's vendor.
+        vendor_model:
+          type: string
+          description: The model's name at the vendor.
+        tier:
+          type: integer
+          minimum: 1
+          description: The entry's tier, 1 for the route's first.
+        lane:
+          type: string
+          description: The entry's lane, such as `sync`.
+        sends:
+          type: array
+          description: What the entry is sent for each of the six levels, in ladder order.
+          items:
+            $ref: "#/components/schemas/LevelSend"
+    LevelSend:
+      type: object
+      description: What one route entry is sent for one level asked.
+      required: [level, sent, word, wire]
+      properties:
+        level:
+          $ref: "#/components/schemas/ThinkingLevel"
+        sent:
+          type: string
+          description: |
+            The level sent after rounding to the levels the entry takes; empty
+            when no thinking control is sent.
+        word:
+          type: string
+          description: |
+            The vendor's word for what is sent, like `Xhigh`, `Off` or `1024
+            tokens`; empty when nothing is sent.
+        wire:
+          type: string
+          description: |
+            The request fields that carry it, as `path: value` pairs joined by
+            `, `, like `reasoning_effort: xhigh`; empty when none, or when the
+            vendor's mapping decides them.
     Preset:
       type: object
       description: |
@@ -19931,8 +20152,11 @@ components:
         to:
           type: string
           minLength: 1
-          maxLength: 128
-          description: The new name. A key's name is 1 to 128 characters of `a-z`, `0-9`, `.`, `_` and `-`, starting with a letter or digit, as on a create.
+          maxLength: 256
+          description: |
+            The new name, under the name rule of what is renamed, as on a create. A key's, an operation's, a
+            model's or a group's name is 1 to 128 characters of `a-z`, `0-9`, `.`, `_` and `-`, starting with
+            a letter or digit; a prompt's is up to 256 characters, such segments joined by `/`.
     KeyRenameResult:
       type: object
       description: The answer of a key rename.
@@ -21851,7 +22075,7 @@ components:
           description: The catalog provider whose offers this vendor serves, such as `demo-a`.
         list:
           type: string
-          description: The lister. Absent means the one named like the adapter; `off` means none.
+          description: The lister. Absent means the one named like the adapter, and none when no lister has that name; `off` means none. Any other value names a lister (`openai` and `anthropic` ship), and a write that names one that does not exist is refused.
         prices:
           type: string
           description: Absent or `catalog` lets prices come from the catalog; `manual` never writes them.

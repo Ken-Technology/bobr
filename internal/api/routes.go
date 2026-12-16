@@ -41,6 +41,8 @@ func (a *API) Routes() []Route {
 
 		{"POST /admin/v1/objects/{kind}/{name}/revert", core.RoleChange, FormatAdmin, a.revertObject},
 
+		{"POST /admin/v1/objects/{kind}/{name}/rename", core.RoleChange, FormatAdmin, a.renameObject},
+
 		{"POST /admin/v1/models/{name}/duplicate", core.RoleChange, FormatAdmin, a.duplicateModel},
 
 		{"POST /admin/v1/models/replace", core.RoleChange, FormatAdmin, a.replaceModel},
@@ -182,6 +184,7 @@ func (a *API) Routes() []Route {
 		{"POST /admin/v1/vendors/{name}/key", core.RoleAdmin, FormatAdmin, a.rotateVendorKey},
 
 		{"GET /admin/v1/adapters", core.RoleRead, FormatAdmin, a.listAdapters},
+		{"GET /admin/v1/thinking/levels", core.RoleRead, FormatAdmin, a.listThinkingLevels},
 
 		{"GET /admin/v1/presets", core.RoleRead, FormatAdmin, a.listPresets},
 

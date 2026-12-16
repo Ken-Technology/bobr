@@ -7,9 +7,10 @@
 import { setTransport } from '../api/client';
 import { baseFixtures } from './base';
 import { changeSetFixtures } from './changeSets';
+import { thinkingFixtures } from './thinking';
 import { type FixtureRoute, fixtureTransport } from './transport';
 
 const modules = import.meta.glob<{ fixtures?: FixtureRoute[] }>('../screens/*/fixtures.ts', { eager: true });
 const screenFixtures = Object.values(modules).flatMap((m) => m.fixtures ?? []);
 
-setTransport(fixtureTransport([...changeSetFixtures, ...screenFixtures, ...baseFixtures()]));
+setTransport(fixtureTransport([...changeSetFixtures, ...screenFixtures, ...thinkingFixtures(), ...baseFixtures()]));

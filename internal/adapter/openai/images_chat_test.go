@@ -229,6 +229,9 @@ func TestImageChatRefusals(t *testing.T) {
 		{"400", 400, `{"error":{"message":"bad prompt","type":"invalid_request_error","code":null}}`, core.ErrBadRequest, false},
 		{"429", 429, `{"error":{"message":"slow down","type":"rate_limit"}}`, core.ErrRateLimit, false},
 		{"404", 404, `{"error":{"message":"no such model"}}`, core.ErrUnavailable, false},
+		{"403 moderation", 403, `{"error":{"code":403,"message":"Input flagged","metadata":{"reasons":["violence"],"flagged_input":"a...b"}}}`,
+			core.ErrRefused, false},
+		{"403 not moderation", 403, `{"error":{"code":403,"message":"Key limit exceeded"}}`, core.ErrAuth, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			srv, _ := imageServer(t, c.status, nil, []byte(c.body))

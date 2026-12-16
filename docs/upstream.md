@@ -18,13 +18,13 @@ This section lists where bobr finds upstream changes and how to see that each so
 | Vercel (off unless an admin turns it on) | Release dates and prices, as a cross-check only |
 | A catalog file | Your own models, offers and prices |
 
-bobr lists the models of every vendor on the `openai` adapter whose key goes in a header, and of each vendor bound to the catalog. A vendor on another adapter opts in with `{"catalog": {"list": "openai"}}`, and `{"catalog": {"list": "off"}}` turns any vendor's list off. [The model catalog](catalog.md#sources) says what each source gives and how often it runs.
+bobr lists the models of every vendor on the `openai` adapter whose key goes in a header, and of each vendor bound to the catalog that a lister serves: the one named like its adapter (`openai`, `anthropic`), or the one its `catalog.list` names. A vendor on an adapter no lister serves is not listed, even with a `catalog` block, and its list never shows as failing; it opts in with `{"catalog": {"list": "openai"}}` when it serves that list, and `{"catalog": {"list": "off"}}` turns any vendor's list off. [The model catalog](catalog.md#sources) says what each source gives and how often it runs.
 
 `bobr catalog source list` shows each source, how its last run ended and when. Each listed vendor keeps its own status: `bobr catalog source list --json` shows it under the `vendors` source, as `vendors: [{"vendor", "last_run", "last_ok_at", "failures", "last_error", "listed"}]`.
 
 **Check now.** `bobr catalog sync --source vendors` lists every vendor of the project at once; `bobr catalog sync` runs every source that is on. A source runs at most once a minute: a sync sooner answers `limited`.
 
-In the web app, Settings > Upstream changes (`#/upstream`) shows the same under **Where bobr looks**: each vendor's list with how many ids it lists and its last check, and each catalog or file with what it gives, how often it runs and its last check. A failed check reads red, with its reason. Anyone with the `change` role runs Check now there on one source, on every vendor's list, or on everything; it asks no note, since a sync changes no config. An inbox item about a failing source opens this page. Turning a source on or off stays `bobr catalog source enable` and `disable` ([The model catalog](catalog.md#sources)).
+The web app shows the same under **Where bobr looks** ([In the web app](#in-the-web-app)).
 
 ## Rules
 
@@ -66,7 +66,7 @@ A `-` takes the project's rule. `default` removes a setting: `bobr upstream set 
 
 Each `upstream set` is one audited merge patch of the settings object or the vendor, so it needs `admin`, takes `--note` (optional), `--on-behalf-of` and `--dry-run`, and shows in the change history. [Upstream rules](catalog.md#upstream-rules) lists which rules the catalog reads today.
 
-In the web app, Settings > Upstream changes (`#/upstream`) shows the same rules: the project's rule for each kind, and each vendor's own rules next to the project's it follows. An admin changes the project's rule there, which asks first and takes an optional note, and sets a vendor's own rules with Edit on its row. Each kind's row also shows how many changes of that kind bobr saw in the last 30 days, how many were applied, applied automatically and dismissed, as `bobr upstream stats` does. The inbox links to it from its header.
+The web app sets the same rules in Settings > Upstream changes ([In the web app](#in-the-web-app)).
 
 ## Each model's state
 
@@ -113,7 +113,25 @@ small-1-1214  small-1-1214  not confirmed
 
 Adding models needs `change`, and takes `--note`, `--on-behalf-of` and `--dry-run`.
 
-In the app, a vendor's page (`#/vendors/<name>`) shows the same list under Models `<vendor>` lists: each id with the model that sends it, the price and context at the vendor, when bobr first saw it and its status, filtered by All, New, Not in this project, In this project or Gone. Someone with the `change` role ticks ids and adds them: each gets a name (blank makes one from the id) and a model to copy, or none to build it from the catalog. Review runs the write as a dry run and lists what it would create, marking each price that is not confirmed; Add then writes them all or none.
+A vendor's page in the web app shows the same list and adds models from it ([In the web app](#in-the-web-app)).
+
+## In the web app
+
+This section says where the web app shows upstream changes and where you set what bobr does with them.
+
+**Settings > Upstream changes** (`#/upstream`) has three parts:
+
+- **What to do when something changes**: one row per kind (a price change, a newer version, a new model, a change of limits) with Apply automatically, Ask me in the inbox or Ignore, and what bobr saw of that kind in the last 30 days: how many, and how many were applied, applied automatically and dismissed, as `bobr upstream stats` counts them. A change of rule asks first and takes an optional note. Retirements and models a vendor no longer lists have no rule: they always show.
+- **Per vendor**: each vendor's own rules, or the project's rule it follows. **Edit** sets a vendor's rule for any kind, or puts it back on the project's.
+- **Where bobr looks**: each vendor's own model list, with how many ids it lists and its last check, and each public catalog or file, with what it gives, how often it runs and its last check. A failed check shows its reason. **Check now** runs one source, **Check every vendor now** lists every vendor at once, and **Check everything now** runs every source that is on. A check asks no note, since it changes no config. Turning a source on or off stays `bobr catalog source enable` and `disable` ([The model catalog](catalog.md#sources)).
+
+The inbox's **Rules** button opens this page, and so does an inbox item about a failing source.
+
+The **Models** list has an Upstream column with each model's state: Up to date, Newer version, Price changed, or Retiring with its date (Retired once the date has passed). A model's page shows the same state, with **Open in inbox** when there is something to decide.
+
+A vendor's page (`#/vendors/<name>`) lists every id the vendor lists, under Models `<vendor>` lists, with the model that sends it, where the project stands with it (New, In use, Available, Price changed, Retiring, Gone), its price and context at the vendor, and when bobr first saw it. The chips filter it by All, New, Not in this project, In this project or Gone. Tick ids and **Add N to project** makes a model of each: you can name it (blank makes a name from the id) and copy an existing model's route, or copy none to build it from the catalog. **Review** lists what Add creates and marks each price that is not confirmed, then **Add model** (or **Add N models**) adds them all or none. Its **Prices** card ends with what bobr does when this vendor changes a price, its own rule or the project's, with **Change**, a link to all the rules, and how many of this vendor's price changes wait in the inbox.
+
+Changing a rule needs the `admin` role. The three Check buttons and Add need `change`.
 
 ## For coding agents
 
