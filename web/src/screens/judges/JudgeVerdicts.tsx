@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // JudgeRecentVerdicts lists the newest verdicts the judge's current version gave across every run
-// (GET /admin/v1/eval/judges/{name}/verdicts): when, the case on its run, the first line of the answer it
-// judged, its choice and its reason, newest first, a page at a time. While the version is not trusted, a
+// (GET /admin/v1/eval/judges/{name}/verdicts): the case on its run (with the candidate it judged when there are
+// several), when, the first line of the answer it judged, its choice and its reason, newest first, a page at a time.
+// On a phone the case is each card's title, with the time beside it. While the version is not trusted, a
 // line says its verdicts are shown and not counted. A held-out verdict this key may not see is left out,
 // and a line says how many.
 import { type ReactElement, type ReactNode, useState } from 'react';
@@ -52,8 +53,9 @@ export function caseHref(run: string, caseId: string): string {
 // hiddenHeldOut is a held-out verdict this key may not see: the server sent it with no case and no call.
 const hiddenHeldOut = (v: Verdict) => Boolean(v.held_out) && !v.case && !v.call;
 
-// where links the verdict's case with its run under it, or its call, or its run alone.
-function where(v: Verdict): ReactNode {
+// where links the verdict's case, with the candidate it judged under it when the list holds several (cand), then
+// its run; or its call; or its run alone.
+function where(v: Verdict, cand: boolean): ReactNode {
   const run = v.run && <a className="ent mono" href={href('evals', 'runs', v.run)}>{v.run}</a>;
   if (v.run && v.case) {
     return (
@@ -62,6 +64,7 @@ function where(v: Verdict): ReactNode {
           <a className="ent mono" href={caseHref(v.run, v.case)}>{v.case}</a>
           {v.held_out && <Pill tone="neutral">held out</Pill>}
         </span>
+        {cand && v.candidate && <span className="mono jgv-cand">{v.candidate}</span>}
         <span className="jgv-run">{run}</span>
       </span>
     );
@@ -86,10 +89,14 @@ function choice(v: Verdict, manyQuestions: boolean): ReactNode {
   );
 }
 
-function columns(manyQuestions: boolean): Column<Row>[] {
+// columns lead with the case, the phone card's title, and put the time beside it there.
+function columns(manyQuestions: boolean, manyCandidates: boolean): Column<Row>[] {
   return [
-    { key: 'at', header: 'When', width: '96px', cell: ({ v }) => <span className="jgv-at" title={`${utcStamp(v.at)} UTC`}>{ago(v.at)}</span> },
-    { key: 'where', header: 'Run and case', cell: ({ v }) => where(v) },
+    { key: 'where', header: 'Case', cell: ({ v }) => where(v, manyCandidates) },
+    {
+      key: 'at', header: 'When', width: '96px', phoneAside: true,
+      cell: ({ v }) => <span className="jgv-at" title={`${utcStamp(v.at)} UTC`}>{ago(v.at)}</span>,
+    },
     { key: 'answer', header: 'Answer', width: '34%', cell: ({ v }) => (v.answer ? <span className="jgv-ex" title={v.answer}>{v.answer}</span> : '') },
     { key: 'choice', header: 'Choice', cell: ({ v }) => choice(v, manyQuestions) },
     { key: 'why', header: 'Why', width: '28%', cell: ({ v }) => (v.reason ? <span className="jgv-why">{v.reason}</span> : '') },
@@ -148,13 +155,14 @@ function Verdicts({ overview }: { overview: JudgeOverview }): ReactElement | nul
 
   const hidden = all.filter(hiddenHeldOut).length;
   const rows: Row[] = all.map((v, n) => ({ n, v })).filter((r) => !hiddenHeldOut(r.v));
+  const manyCandidates = new Set(rows.map((r) => r.v.candidate).filter(Boolean)).size > 1;
   return (
     <>
       {heading}
       <Card className="jgv">
         {!overview.trust.counts && <p className="jgv-p">{NOT_COUNTED}</p>}
         {rows.length > 0 && (
-          <DataTable label={TITLE} rows={rows} rowKey={(r) => String(r.n)} columns={columns(overview.what.criteria.length > 1)} />
+          <DataTable label={TITLE} rows={rows} rowKey={(r) => String(r.n)} columns={columns(overview.what.criteria.length > 1, manyCandidates)} />
         )}
         {hidden > 0 && <p className="jgv-p muted">{leftOutLine(hidden)}</p>}
         {next && (

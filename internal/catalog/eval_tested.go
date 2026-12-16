@@ -172,7 +172,11 @@ func testedCheckNote(c core.RunCheck) string {
 // testedBar is the bar to pass: what a case needs, and what the gate reads with its defaults filled.
 func testedBar(t *core.RunTested) string {
 	g := t.Gate
-	parts := []string{"split " + g.Split, "at least " + plural(g.MinN, "case"), fmt.Sprintf("a drop of at most %.3f", g.MaxDrop)}
+	drop := fmt.Sprintf("a drop of at most %.3f", g.MaxDrop)
+	if g.MaxDrop == 0 {
+		drop = "no drop allowed"
+	}
+	parts := []string{"split " + g.Split, "at least " + plural(g.MinN, "case"), drop}
 	if g.Min != nil {
 		parts = append(parts, fmt.Sprintf("min %.3f", *g.Min))
 	}
