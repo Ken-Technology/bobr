@@ -89,7 +89,7 @@ bobr dataset rename support-gold support-gold-v2 --reason "split by product"
 
 `bobr dataset rename <name> <to>` renames a dataset. Its cases, the runs and A/B replays that read it, and its history move to the new name, and every suite that names it follows, in one change set titled `Rename dataset support-gold to support-gold-v2`. The old name answers nothing afterwards, as any unknown dataset does; eval results keep the name they were written with. A new name that a dataset holds, live or deleted, is refused. A labels dataset keeps its name, `labels.<rubric>`, which is how its rubric finds it. To undo a dataset rename, rename it back: undoing its change set is refused, as for every set that holds a dataset change.
 
-Suites and judges rename with `bobr rename suite <name> <to>` and `bobr rename judge <name> <to>`. A suite keeps its runs, its online runs and its gate's baseline. A judge keeps its scores, its calibrations and its status, so a calibrated judge stays calibrated and its stored verdicts are still reused, and every suite scorer that names it follows.
+Suites and judges rename with `bobr rename suite <name> <to>` and `bobr rename judge <name> <to>`. A suite keeps its runs, its online runs and its gate's baseline. A judge keeps its scores, its calibrations and its status, so a calibrated judge stays calibrated and its stored verdicts are still reused, and every suite scorer that names it follows. A run made before a judge rename keeps the judge's old name in its copy of the suite, so when its gate is read again (a prompt promotion, the [quality floor](#quality-floor)) that judge counts as uncalibrated: run the suite again to gate on the renamed judge.
 
 ## Suites and scorers
 
