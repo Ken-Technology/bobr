@@ -14,9 +14,11 @@ import (
 
 // Sentence says a verdict in one sentence: passed, failed or undecided, against what and by how much, and the
 // first reason when it did not pass. It reads only the verdict's own fields and reasons. Numbers have 3 decimals,
-// a difference its sign, money a $, a share a percent and a time minutes in UTC.
+// a difference its sign, money a $, a share a percent and a time minutes in UTC. A verdict that read the code score
+// (the judges not counting) says its score or difference is on the code checks.
 func Sentence(v core.RunVerdict) string {
 	c := v.Candidate
+	on := onChecks(v)
 	var s string
 	switch {
 	case v.Against == core.AgainstNone && hasReason(v, core.ReasonIsBaseline):
@@ -24,9 +26,9 @@ func Sentence(v core.RunVerdict) string {
 	case v.Against == core.AgainstNone:
 		return c + " has no result: the run has no other candidate and the suite sets no min."
 	case v.Result == core.RunResultPassed && v.Against == core.AgainstBaseline:
-		s = fmt.Sprintf("%s passed: as good as %s (%s%s; a drop of at most %s is allowed).", c, v.Baseline, versus(v, ", "), signed(v.Diff), plain(v.MaxDrop))
+		s = fmt.Sprintf("%s passed: as good as %s%s (%s%s; a drop of at most %s is allowed).", c, v.Baseline, on, versus(v, ", "), signed(v.Diff), plain(v.MaxDrop))
 	case v.Result == core.RunResultPassed:
-		s = fmt.Sprintf("%s passed: its score %s clears the suite's min %s.", c, scoreRange(v), plain(v.Min))
+		s = fmt.Sprintf("%s passed: its score %s clears the suite's min %s%s.", c, scoreRange(v), plain(v.Min), on)
 	case v.Result == core.RunResultFailed:
 		s = c + " failed: " + failedWhy(v)
 	default:
@@ -51,10 +53,10 @@ func failedWhy(v core.RunVerdict) string {
 				d = v.Diff
 			}
 			if d != nil {
-				return fmt.Sprintf("%s worse than %s (%sa drop of at most %s is allowed).", num(math.Abs(*d)), v.Baseline, versus(v, "; "), plain(v.MaxDrop))
+				return fmt.Sprintf("%s worse than %s%s (%sa drop of at most %s is allowed).", num(math.Abs(*d)), v.Baseline, onChecks(v), versus(v, "; "), plain(v.MaxDrop))
 			}
 		case core.ReasonScoreVsMin:
-			return fmt.Sprintf("its score %s is below the suite's min %s.", scoreRange(v), plain(v.Min))
+			return fmt.Sprintf("its score %s is below the suite's min %s%s.", scoreRange(v), plain(v.Min), onChecks(v))
 		case core.ReasonCostOver:
 			if r.Value != nil && r.Limit != nil {
 				return fmt.Sprintf("its cost per item $%s is above the limit $%s.", usd(*r.Value), usd(*r.Limit))
@@ -79,10 +81,10 @@ func undecidedWhy(v core.RunVerdict) string {
 	var s string
 	switch {
 	case v.Against == core.AgainstBaseline && v.DiffLow != nil && v.MaxDrop != nil && *v.DiffLow < -*v.MaxDrop:
-		s = fmt.Sprintf("the difference %s [%s, %s] on %s could still be a drop of more than %s",
-			signed(v.Diff), signed(v.DiffLow), signed(v.DiffHigh), cases(v.N), plain(v.MaxDrop))
+		s = fmt.Sprintf("the difference %s [%s, %s] on %s could still be a drop of more than %s%s",
+			signed(v.Diff), signed(v.DiffLow), signed(v.DiffHigh), cases(v.N), plain(v.MaxDrop), onChecks(v))
 	case v.Min != nil && v.Score != nil:
-		s = fmt.Sprintf("its score %s could still be below the suite's min %s", scoreRange(v), plain(v.Min))
+		s = fmt.Sprintf("its score %s could still be below the suite's min %s%s", scoreRange(v), plain(v.Min), onChecks(v))
 	default:
 		s = "the numbers do not settle it yet"
 	}
@@ -214,6 +216,14 @@ func casesWere(n int) string {
 		return "1 case was"
 	}
 	return strconv.Itoa(n) + " cases were"
+}
+
+// onChecks is " on the code checks" for a verdict that read the code score, else "".
+func onChecks(v core.RunVerdict) string {
+	if v.Measure == core.MeasureCodeScore {
+		return " on the code checks"
+	}
+	return ""
 }
 
 // hasReason reports whether the verdict has a line of code.

@@ -13,7 +13,9 @@ const s = (over: Partial<ModelState>): ModelState => ({
   model: 'small-1', state: 'up_to_date', item_id: '', retires_at: '', newer: '', price: 'follows', price_vendor: 'fake-b', ...over,
 });
 const NOW = new Date('2026-12-16T10:00:00Z');
-const rowOf = (name: string) => screen.getByRole('link', { name }).closest('.rg-tr') as HTMLElement;
+const rowOf = (name: string) => screen.getByRole('link', { name }).closest('tr') as HTMLElement;
+// upstreamOf is the Upstream cell of a model's row.
+const upstreamOf = (name: string) => [...rowOf(name).querySelectorAll('td')].pop() as HTMLElement;
 
 describe('model upstream states', () => {
   it('says each state in words', () => {
@@ -39,14 +41,11 @@ describe('model upstream states', () => {
   it('shows a state per model on the list', async () => {
     renderWithApp({ hash: '#/models', routes: [...upstreamModelRoutes(), ...registry] });
     await screen.findByText('Newer version');
-    expect(screen.getByText('Upstream', { selector: '.th > span' })).toBeTruthy();
-    expect(within(rowOf('small-1')).getByText('Newer version').getAttribute('title')).toBe('A newer version is out: small-1-1214');
-    expect(within(rowOf('large-1')).getByText('Price changed')).toBeTruthy();
-    expect(within(rowOf('mid-1')).getByText(/^Retiring /)).toBeTruthy();
-    expect(within(rowOf('small-2')).getByText('Up to date')).toBeTruthy();
-    // the phone line names a state that needs a look
-    expect(rowOf('small-1').querySelector('.rg-sub')!.textContent).toMatch(/ · Newer version$/);
-    expect(rowOf('small-2').querySelector('.rg-sub')!.textContent).not.toMatch(/Up to date/);
+    expect(screen.getByRole('columnheader', { name: 'Upstream' })).toBeTruthy();
+    expect(within(upstreamOf('small-1')).getByText('Newer version').getAttribute('title')).toBe('A newer version is out: small-1-1214');
+    expect(within(upstreamOf('large-1')).getByText('Price changed')).toBeTruthy();
+    expect(within(upstreamOf('mid-1')).getByText(/^Retiring /)).toBeTruthy();
+    expect(within(upstreamOf('small-2')).getByText('Up to date')).toBeTruthy();
   });
 
   it('shows the state on the model page, with a way to the inbox', async () => {
@@ -70,9 +69,9 @@ describe('model upstream states', () => {
     await screen.findByRole('link', { name: 'small-1' });
     await waitFor(() => expect(answered).toBe(true));
     await act(async () => {}); // the failed answer reaches the page
-    expect(screen.getByText('Upstream', { selector: '.th > span' })).toBeTruthy();
+    expect(screen.getByRole('columnheader', { name: 'Upstream' })).toBeTruthy();
     expect(screen.queryByText('Up to date')).toBeNull();
-    expect(rowOf('small-1').querySelector('.rg-sub')!.textContent).toBe('chat · fake-b → fake-a · $0.20 in, $0.80 out');
+    expect(upstreamOf('small-1').querySelector('.dtbl-v')!.textContent).toBe('–');
     expect(screen.queryByRole('alert')).toBeNull();
   });
 

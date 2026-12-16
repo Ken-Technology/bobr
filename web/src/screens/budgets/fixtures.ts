@@ -6,7 +6,9 @@
 // writes stay in that test. Only fixtures mode and the tests import this file.
 import type { ApiRequest } from '../../api/client';
 import type { ApiObject, Change, NoChange, WriteResult } from '../../api/types';
+import { registerSetKind } from '../../fixtures/changeSets';
 import type { FixtureRoute } from '../../fixtures/transport';
+import { NAME } from '../../lib/objects';
 import {
   type BudgetLevel, type BudgetList, type BudgetPreview, type BudgetPreviewBucket, type BudgetSpec, type BudgetStatus, bucketTotal, scopeWords, ticks,
   zoneMidnight,
@@ -171,7 +173,8 @@ function levelOf(spec: BudgetSpec, used: number): BudgetLevel {
   return used >= Math.min(...ticks(spec)) ? 'alert' : 'ok';
 }
 
-// budgetFixtures answers the list, the objects, their writes and deletes, and the preview from a fresh store.
+// budgetFixtures answers the list, the objects, their writes, deletes and renames, and the preview from a fresh
+// store, and registers that store for the change sets (the last call's store is the one a set writes into).
 // A PUT answers as the server does: the note is optional (none stores an empty reason), a stale
 // expected_version is 409, the same spec is no change, and a dry run writes nothing.
 export function budgetFixtures(now = new Date()): FixtureRoute[] {
@@ -179,6 +182,53 @@ export function budgetFixtures(now = new Date()): FixtureRoute[] {
   const list = budgetList(now);
   let nextChange = 400;
   const nameOf = (m: RegExpMatchArray | null) => decodeURIComponent(m![1]);
+
+  // keep stores a budget's new spec at version, or deletes it with null, and redraws its list row as the
+  // server would: the same spend, its state read again against the new limit. The PUT, the delete and the
+  // change sets write through it.
+  const keep = (name: string, spec: BudgetSpec | null, version: number) => {
+    const i = list.findIndex((b) => b.name === name);
+    if (spec === null) {
+      objects.delete(name);
+      if (i >= 0) list.splice(i, 1);
+      return;
+    }
+    objects.set(name, { version, spec: clone(spec) });
+    const was = list[i];
+    const full = withDefaults(spec);
+    const w = windowOf(full, now);
+    const spent = was?.spent ?? 0;
+    const used = spent / spec.limit;
+    const next: BudgetStatus = {
+      name, spec: full, def_hash: `h-${name}-${version}`, window_start: w.start.toISOString(),
+      ...(w.end ? { resets_at: w.end.toISOString() } : {}),
+      state: was ? levelOf(full, used) : 'counting', spent, limit: spec.limit, used, bucket_counts: was ? was.bucket_counts : { counting: 1 },
+      ...(was?.forecast ? { forecast: was.forecast } : {}),
+    };
+    if (i >= 0) list[i] = next;
+    else list.push(next);
+    list.sort((a, b) => (a.name < b.name ? -1 : 1));
+  };
+
+  registerSetKind('budget', {
+    get: (name) => {
+      const o = objects.get(name);
+      return o && { version: o.version, spec: clone(o.spec) };
+    },
+    write: (name, spec, meta) => {
+      const was = objects.get(name);
+      const version = (was?.version ?? 0) + 1;
+      const c: Change = {
+        id: nextChange++, project: 'demo', kind: 'budget', name, version,
+        before: (was ? clone(was.spec) : null) as Change['before'], after: (spec === null ? null : clone(spec)) as Change['after'],
+        reason: meta.reason, actor: 'ana@example.com', actor_kind: 'user', created_at: new Date().toISOString(),
+        ...(meta.changeSet ? { change_set: meta.changeSet } : {}),
+        ...(meta.revertOf ? { revert_of: meta.revertOf } : {}),
+      };
+      keep(name, spec as BudgetSpec | null, version);
+      return c;
+    },
+  });
 
   return [
     { method: 'GET', path: '/admin/v1/budgets', reply: () => ({ body: { budgets: clone(list) } satisfies BudgetList }) },
@@ -219,23 +269,7 @@ export function budgetFixtures(now = new Date()): FixtureRoute[] {
           before: (stored ? clone(stored.spec) : null) as Change['before'], after: clone(spec) as unknown as Change['after'],
           reason, actor: 'ana@example.com', actor_kind: 'user', created_at: new Date().toISOString(),
         };
-        if (!dry) {
-          objects.set(name, { version: version + 1, spec: clone(spec) });
-          const i = list.findIndex((b) => b.name === name);
-          const was = list[i];
-          const full = withDefaults(spec);
-          const w = windowOf(full, now);
-          const spent = was?.spent ?? 0;
-          const used = spent / spec.limit;
-          const next: BudgetStatus = {
-            name, spec: full, def_hash: `h-${name}-${version + 1}`, window_start: w.start.toISOString(),
-            ...(w.end ? { resets_at: w.end.toISOString() } : {}),
-            state: was ? levelOf(full, used) : 'counting', spent, limit: spec.limit, used, bucket_counts: was ? was.bucket_counts : { counting: 1 },
-          };
-          if (i >= 0) list[i] = next;
-          else list.push(next);
-          list.sort((a, b) => (a.name < b.name ? -1 : 1));
-        }
+        if (!dry) keep(name, spec, version + 1);
         return { body: { object: budgetObject(name, clone(spec), version + 1), change } satisfies WriteResult };
       },
     },
@@ -256,12 +290,41 @@ export function budgetFixtures(now = new Date()): FixtureRoute[] {
           before: clone(stored.spec) as unknown as Change['before'], after: null as unknown as Change['after'],
           reason: req.headers['X-Bobr-Reason'] ?? '', actor: 'ana@example.com', actor_kind: 'user', created_at: new Date().toISOString(),
         };
-        if (req.query.get('dry_run') !== 'true') {
-          objects.delete(name);
-          const i = list.findIndex((b) => b.name === name);
-          if (i >= 0) list.splice(i, 1);
-        }
+        if (req.query.get('dry_run') !== 'true') keep(name, null, 0);
         return { body: { object: budgetObject(name, clone(stored.spec), stored.version + 1), change } satisfies WriteResult };
+      },
+    },
+    {
+      // A rename answers as the server does (internal/api/rename.go), its refusals in the same order: the
+      // budget keeps its spend, a quota keeps its name, and "quota." starts only a quota's name. The list
+      // is in name order, so the row moves.
+      method: 'POST',
+      path: /^\/admin\/v1\/objects\/budget\/([^/]+)\/rename$/,
+      reply: (req, m) => {
+        const name = nameOf(m);
+        const to = String((JSON.parse(req.body ?? '{}') as { to?: unknown }).to ?? '');
+        if (!to) return invalid("to is required: the object's new name");
+        if (!NAME.test(to)) return invalid(`budget name "${to}" must be 1-128 characters of a-z, 0-9, '.', '_' and '-', starting with a letter or digit`);
+        if (to === name) return invalid(`budget ${name} is already named ${name}`);
+        if (name.startsWith('quota.')) return invalid(`budget ${name} is a quota, named after its caller or tenant; it cannot be renamed`);
+        if (to.startsWith('quota.')) return invalid('budget names that start with "quota." are kept for quotas; pick another name');
+        const was = objects.get(name);
+        if (!was) return { status: 404, body: { error: { code: 'not_found', message: `budget ${name} does not exist` } } };
+        if (objects.has(to)) return { status: 409, body: { error: { code: 'conflict', message: `budget ${to} already exists` } } };
+        const dry = req.query.get('dry_run') === 'true';
+        const change: Change = {
+          id: dry ? 0 : nextChange++, project: 'demo', kind: 'budget', name: to, version: was.version + 1,
+          before: clone(was.spec) as unknown as Change['before'], after: clone(was.spec) as unknown as Change['after'], renamed_from: name,
+          reason: req.headers['X-Bobr-Reason'] ?? '', actor: 'ana@example.com', actor_kind: 'user', created_at: new Date().toISOString(),
+        };
+        if (!dry) {
+          const row = list.find((b) => b.name === name);
+          objects.delete(name);
+          objects.set(to, { version: was.version + 1, spec: was.spec });
+          if (row) row.name = to;
+          list.sort((a, b) => (a.name < b.name ? -1 : 1));
+        }
+        return { body: { change_set: null, changes: [change], warnings: [] } };
       },
     },
     {
