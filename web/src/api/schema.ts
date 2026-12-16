@@ -3463,7 +3463,8 @@ export interface paths {
          * @description Needs the `read` role. Lists the built-in sources and every source a
          *     `catalog_source` object of the catalog admin project adds. The
          *     `vendors` source's entry lists each vendor of the caller's project
-         *     it lists, with how that vendor's own list went.
+         *     it lists, with how that vendor's own list went. Each source's
+         *     `editable` says whether the caller may change it.
          */
         get: operations["catalogSources"];
         put?: never;
@@ -12252,6 +12253,12 @@ export interface components {
             last_status: "" | "running" | "ok" | "failed" | "guarded" | "dry_run" | "not_modified";
             /** @description Empty when it runs; else `offline`, `disabled`, or another reason it does not. */
             skipped: string;
+            /**
+             * @description True when the caller may change this source with
+             *     `PUT /admin/v1/catalog/sources/{name}`: an admin of the catalog
+             *     admin project. Always false in `GET /admin/v1/catalog/status`.
+             */
+            editable: boolean;
             /**
              * @description On the `vendors` source only: each vendor of the caller's project
              *     that it lists, by name, with how that vendor's own list went.
