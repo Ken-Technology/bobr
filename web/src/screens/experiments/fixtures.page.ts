@@ -186,14 +186,15 @@ const draftPhase3 = {
     status: 'ok', evidence: 0.31, units: { default: 610, concise: 598 }, expected: { default: 0.5, concise: 0.5 },
     crossovers: 0, leak_units: 0, no_unit_calls: 1,
   },
-  // concise's calls that fell back from mid-1 ended on small-1.
+  // concise's calls that fell back from mid-1 ended on small-1. Neither model has a thinking control, so no level was
+  // sent.
   arms: [
     withSent(arm('default', 50, 610, 1402, 5.93, true), [
-      { model: 'small-1', thinking: 'low', prompt: 'support/draft-system', prompt_version: 3, calls: 1402 },
+      { model: 'small-1', prompt: 'support/draft-system', prompt_version: 3, calls: 1402 },
     ]),
     withSent(arm('concise', 50, 598, 1371, 0.56), [
-      { model: 'mid-1', thinking: 'low', prompt: 'support/draft-system', prompt_version: 3, calls: 1027 },
-      { model: 'small-1', thinking: 'low', prompt: 'support/draft-system', prompt_version: 3, calls: 344 },
+      { model: 'mid-1', prompt: 'support/draft-system', prompt_version: 3, calls: 1027 },
+      { model: 'small-1', prompt: 'support/draft-system', prompt_version: 3, calls: 344 },
     ]),
   ],
   metrics: [
@@ -267,14 +268,15 @@ const replyPhase1 = {
     status: 'ok', evidence: 0.27, units: { default: 1612, 'low-thinking': 398 }, expected: { default: 0.8, 'low-thinking': 0.2 },
     crossovers: 2, leak_units: 0, no_unit_calls: 0,
   },
-  // The control's prompt was promoted from v2 to v3 during the phase.
+  // The control's prompt was promoted from v2 to v3 during the phase. Both arms run support.reply's model, large-1, at
+  // their own thinking level.
   arms: [
     withSent(arm('default', 80, 1612, 3390, 21.04, true), [
-      { model: 'small-1', thinking: 'medium', prompt: 'support/reply-system', prompt_version: 3, calls: 2780 },
-      { model: 'small-1', thinking: 'medium', prompt: 'support/reply-system', prompt_version: 2, calls: 610 },
+      { model: 'large-1', thinking: 'medium', prompt: 'support/reply-system', prompt_version: 3, calls: 2780 },
+      { model: 'large-1', thinking: 'medium', prompt: 'support/reply-system', prompt_version: 2, calls: 610 },
     ]),
     withSent(arm('low-thinking', 20, 398, 842, 3.9), [
-      { model: 'small-1', thinking: 'low', prompt: 'support/reply-system', prompt_version: 3, calls: 842 },
+      { model: 'large-1', thinking: 'low', prompt: 'support/reply-system', prompt_version: 3, calls: 842 },
     ]),
   ],
   metrics: [

@@ -8,10 +8,14 @@
 // running, so the runs list and the page it opens show it; a stop answers the run as stopped and leaves it as
 // it was. A preview on another dataset names it, and keeps support-gold's counts. Every name is invented.
 import type { components } from '../../api/schema';
+import type { ModelSpec } from '../../api/types';
+import { setKindObject } from '../../fixtures/changeSets';
 import type { FixtureRoute } from '../../fixtures/transport';
+import { levelsOf, nearestLevel } from '../../lib/thinking';
 import type { CandidateRan, EvalRun, RunCheck, RunSide, RunTested, SuiteSpec } from './evals';
 import { calibrations, RUN_ORDER, runs, suiteObjects } from './fixtures.data';
 import { runTested } from './fixtures.tested';
+import { runningVerdicts, runVerdicts } from './fixtures.verdicts';
 
 type StartBody = components['schemas']['StartRun'];
 type EvalRunPreview = components['schemas']['EvalRunPreview'];
@@ -33,26 +37,41 @@ function kindOf(raw: string): RunSide['kind'] {
   return raw.startsWith('variant:') ? 'variant' : 'settings';
 }
 
-// ranOf is what a candidate runs on support.reply, as the run fixtures say it: stable and the default
-// variant small-1 at thinking low on the production prompt (v1), concise large-1 on prompt v3, another
-// variant the default's settings under its own name, and a model: candidate its model, at its thinking
-// level, max tokens and temperature when set.
+// ranOf is what a candidate runs on support.reply, as the registry sets it: stable and the default variant large-1
+// at thinking medium with 1024 tokens on the production prompt (v1), concise large-1 at max on prompt v3, another variant
+// the default's settings with its own thinking level, and a model: candidate its model, at its thinking level, max
+// tokens and temperature when set. Each level is sent as the model takes it (the nearest level it has, none on a
+// model with no thinking control), and each model at the version the registry holds, as a run started now runs it.
 function ranOf(raw: string): CandidateRan {
   const base: CandidateRan = {
-    source: 'gateway', operation: 'support.reply', variant: 'default', model: 'small-1', model_version: 3, vendors: ['fake-a', 'fake-b'],
-    thinking: 'low', thinking_sent: 'low', max_tokens: 400, prompt: 'support/reply-system', prompt_version: 1, prompt_label: 'production',
+    source: 'gateway', operation: 'support.reply', variant: 'default', model: 'large-1', model_version: 4, vendors: ['fake-a', 'fake-b'],
+    thinking: 'medium', thinking_sent: 'medium', max_tokens: 1024, prompt: 'support/reply-system', prompt_version: 1, prompt_label: 'production',
   };
   if (raw === 'variant:concise') {
-    return { ...base, variant: 'concise', model: 'large-1', model_version: 1, thinking: 'max', thinking_sent: 'high', prompt_version: 3, prompt_label: undefined };
+    return { ...base, variant: 'concise', ...sentOn('large-1', 'max'), prompt_version: 3, prompt_label: undefined };
   }
-  if (raw.startsWith('variant:')) return { ...base, variant: raw.slice('variant:'.length) };
+  if (raw.startsWith('variant:')) {
+    const variant = raw.slice('variant:'.length);
+    const op = setKindObject('operation', 'support.reply')?.spec as { variants?: { name: string; settings?: { thinking?: string } }[] } | undefined;
+    const thinking = op?.variants?.find((v) => v.name === variant)?.settings?.thinking as CandidateRan['thinking'] | undefined;
+    return { ...base, variant, ...(thinking && sentOn(base.model!, thinking)) };
+  }
   const m = /^model:([^,]+)(?:,thinking=([a-z]+))?(?:,max_tokens=(\d+))?(?:,temperature=([\d.]+))?/.exec(raw);
   if (!m) return base;
-  const thinking = (m[2] ?? base.thinking) as CandidateRan['thinking'];
+  const { thinking_sent: _sent, ...rest } = base;
   return {
-    ...base, model: m[1], model_version: 1, thinking, thinking_sent: thinking,
+    ...rest, model: m[1], ...sentOn(m[1], (m[2] ?? base.thinking) as CandidateRan['thinking']),
     ...(m[3] && { max_tokens: Number(m[3]) }), ...(m[4] && { temperature: Number(m[4]) }),
   };
+}
+
+// sentOn is a model's version and the level it is sent for thinking, from the registry's model when it holds one;
+// without the registry, the version its seeds are at.
+function sentOn(model: string, thinking: CandidateRan['thinking']): Pick<CandidateRan, 'model_version' | 'thinking' | 'thinking_sent'> {
+  const m = setKindObject('model', model) as { version: number; spec: ModelSpec } | undefined;
+  if (!m || !thinking) return { model_version: m?.version ?? 4, thinking, thinking_sent: thinking };
+  const sent = nearestLevel(levelsOf(m.spec), thinking) as CandidateRan['thinking_sent'] | undefined;
+  return { model_version: m.version, thinking, ...(sent && { thinking_sent: sent }) };
 }
 
 // checkOf is a suite's scorer as a run's check. A judge counts only at gate, and no fixture judge is; a
@@ -129,6 +148,8 @@ export const actionFixtures: FixtureRoute[] = [
       runs[id] = { ...run, id, specs: { ...run.specs, suite: spec }, created_at: new Date().toISOString() };
       // The server counts the cases with a result (internal/api/eval_tested.go): none yet on a run just started.
       runTested[id] = { ...tested, cases: 0 };
+      // Its verdicts are a running run's, as the run page reads them.
+      runVerdicts[id] = runningVerdicts(runs[id], spec, calibrations);
       RUN_ORDER.unshift(id);
       return { status: 201, body: runs[id] };
     },

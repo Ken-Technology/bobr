@@ -118,8 +118,8 @@ const promptHint = (o: ApiObject) => specOf<{ type?: string }>(o).type;
 
 // ModelPicker and ModelsPicker take ObjectPicker's filter too, to leave models out (the settings' picks
 // leave out the ones another row picked, a judge's the models that cannot grade). Keep it the same function
-// from render to render.
-export function ModelPicker(p: PickerProps & { filter?(o: ApiObject): boolean } & Rest): ReactElement {
+// from render to render. ModelPicker takes noneText too: what its list says when the filter leaves no model.
+export function ModelPicker(p: PickerProps & { filter?(o: ApiObject): boolean; noneText?: string } & Rest): ReactElement {
   return <ObjectPicker {...p} kind="model" hint={modelHint} />;
 }
 export function ModelsPicker(p: MultiPickerProps & { filter?(o: ApiObject): boolean } & Rest): ReactElement {

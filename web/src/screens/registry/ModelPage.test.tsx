@@ -65,8 +65,8 @@ describe('model page', () => {
   it('lists each thinking level with the operations that use it', async () => {
     await renderSettled({ routes: all, hash: '#/models/large-1' });
     const rows = levels();
-    // support.reply asks for medium, and for low in its low-thinking A/B arm; agents.plan asks for high. No
-    // operation that runs large-1 leaves it unset.
+    // support.reply asks for medium, and for low in its low-thinking A/B arm; agents.plan asks for max, which
+    // large-1 lacks: it is sent high. No operation that runs large-1 leaves it unset.
     expect(rows).toHaveLength(3);
     expect(rows[0]).toMatch(/^Low.*1 operation$/);
     expect(rows[1]).toMatch(/^Medium.*1 operation$/);
@@ -79,8 +79,9 @@ describe('model page', () => {
     await renderSettled({ routes: [thinkingOf(LARGE), ...all], hash: '#/models/large-1' });
     const thinking = card('Thinking');
     // The route takes max, which large-1's own capabilities lack; its first vendor, fake-a, is sent Xhigh for it.
-    // Only max reaches the two vendors under different words, so only its row says what each gets.
-    expect(levels()).toEqual(['Low1 operation', 'Medium1 operation', 'High1 operation', 'Xhighfake-a gets Xhigh, fake-b gets MaxNone']);
+    // Only max reaches the two vendors under different words, so only its row says what each gets. agents.plan asks
+    // for max, so it is on that row, and no operation asks for high.
+    expect(levels()).toEqual(['Low1 operation', 'Medium1 operation', 'HighNone', 'Xhighfake-a gets Xhigh, fake-b gets Max1 operation']);
     expect(within(thinking).getByText('fake-a gets Xhigh, fake-b gets Max').className).toContain('muted');
     const hint = thinking.querySelector('.card-h .rg-hint') as HTMLElement;
     expect(hint.textContent).toBe("in fake-a's words");

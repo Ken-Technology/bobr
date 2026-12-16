@@ -78,16 +78,16 @@ describe('a page that renames its object', () => {
 
   it('offers Undo all for a rename made in a set, and follows the name back after it', async () => {
     const { user } = await renderSettled({ routes: demo, hash: '#/models/embed-1' });
-    await rename(user, 'Rename · model embed-1', 'embed-2', 'Apply 2 changes');
-    await waitFor(() => expect(location.hash).toBe('#/models/embed-2'));
-    expect(await notice(/^Renamed model/)).toBe('Renamed model embed-1 to embed-2. Calls to embed-1 still run here. One entry in history.');
+    await rename(user, 'Rename · model embed-1', 'embed-3', 'Apply 2 changes');
+    await waitFor(() => expect(location.hash).toBe('#/models/embed-3'));
+    expect(await notice(/^Renamed model/)).toBe('Renamed model embed-1 to embed-3. Calls to embed-1 still run here. One entry in history.');
     const line = (await screen.findByText(/^Renamed model/)).closest('[role="status"]') as HTMLElement;
     await user.click(within(line).getByRole('button', { name: 'Undo all 2' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Undo · Rename model embed-1 to embed-2' });
+    const dialog = await screen.findByRole('dialog', { name: 'Undo · Rename model embed-1 to embed-3' });
     await user.click(await within(dialog).findByRole('button', { name: 'Undo 2 changes' }));
     await waitFor(() => expect(location.hash).toBe('#/models/embed-1'));
     expect(await screen.findByRole('heading', { level: 1, name: 'embed-1' })).toBeTruthy();
-    expect(await notice(/^Renamed model/)).toBe('Renamed model embed-2 back to embed-1. One entry in history.');
+    expect(await notice(/^Renamed model/)).toBe('Renamed model embed-3 back to embed-1. One entry in history.');
     expect(screen.queryByText(/No model named/)).toBeNull();
   });
 

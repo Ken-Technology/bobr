@@ -35,9 +35,11 @@ describe('a run: what was tested', () => {
     // On a phone a side's name wraps after its colon, never inside a word.
     expect(table.querySelector('thead th b')!.innerHTML).toBe('variant:<wbr>default');
     const rowOf = (label: string) => within(table).getByRole('rowheader', { name: new RegExp(`^${label}`) }).closest('tr') as HTMLElement;
-    expect(rowOf('Model').className).toBe('dif');
-    expect(within(rowOf('Model')).getByText('differs')).toBeTruthy();
-    expect(within(rowOf('Model')).getByRole('link', { name: 'large-1' }).getAttribute('href')).toBe('#/models/large-1');
+    // Both sides run large-1, as support.reply sets it; concise asks for more thinking on a newer prompt.
+    expect(rowOf('Model').className).not.toBe('dif');
+    expect(within(rowOf('Model')).getAllByRole('link', { name: 'large-1' }).map((a) => a.getAttribute('href'))).toEqual(['#/models/large-1', '#/models/large-1']);
+    expect(rowOf('Thinking').className).toBe('dif');
+    expect(within(rowOf('Thinking')).getByText('differs')).toBeTruthy();
     expect(within(rowOf('Thinking')).getByText('sent as High')).toBeTruthy();
     expect(within(rowOf('Prompt')).getByText('the production label')).toBeTruthy();
     expect(within(rowOf('Max output tokens')).queryByText('differs')).toBeNull();

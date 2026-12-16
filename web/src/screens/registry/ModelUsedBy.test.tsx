@@ -34,14 +34,15 @@ describe('where used in the demo', () => {
   it('names the operations that take a group default', async () => {
     const list = await refs('model', 'small-1');
     expect(list.map((r) => r.id)).toEqual(['budget/tenant-cap#/switch_to', 'group/support#/settings/model']);
-    expect(list[1].follows).toEqual(['operation/lead.fit', 'operation/support.classify']);
+    expect(list[1].follows).toEqual(['operation/lead.fit', 'operation/support.classify', 'operation/support.draft']);
   });
 
   it('names the judges that run a model', async () => {
-    expect((await refs('model', 'mid-1')).map((r) => r.id)).toEqual(['judge/tone#/model']);
+    expect((await refs('model', 'mid-1')).map((r) => r.id)).toEqual(['judge/tone#/model', 'operation/billing.note#/settings/model']);
     expect((await refs('model', 'small-2')).map((r) => r.id)).toEqual([
-      'judge/helpful#/model', 'judge/helpful-pair#/model', 'operation/search.rerank#/settings/model',
+      'budget/new-one#/match/model/1', 'judge/helpful#/model', 'judge/helpful-pair#/model', 'operation/search.rerank#/settings/model',
       'operation/support.classify#/variants/1/settings/model', 'operation/support.reply#/settings/picks/models/0/model',
+      'override/tenant-a.support.classify#/settings/model',
     ]);
   });
 
@@ -68,7 +69,7 @@ describe('the model page', () => {
     expect(within(card).getByText('2 places name this model')).toBeTruthy();
     const groups = within(card).getByRole('list', { name: 'Group defaults' });
     expect(within(groups).getByRole('link', { name: 'support' }).getAttribute('href')).toBe('#/operations?group=support');
-    expect(within(groups).getByText(/take their model from here/).textContent).toBe('lead.fit and support.classify take their model from here.');
+    expect(within(groups).getByText(/take their model from here/).textContent).toBe('lead.fit, support.classify and support.draft take their model from here.');
     expect(within(within(card).getByRole('list', { name: 'Budgets' })).getByText('Switch to')).toBeTruthy();
   });
 

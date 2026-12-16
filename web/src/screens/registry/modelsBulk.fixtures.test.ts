@@ -15,17 +15,17 @@ describe('demo: deleting models in a change set', () => {
     setTransport(fixtureTransport([...changeSetFixtures, ...fixtures]));
     const err = await api.send('POST', '/admin/v1/change-sets', { writes: [
       { kind: 'model', name: 'large-1', delete: true },
-      { kind: 'model', name: 'mid-1', delete: true },
+      { kind: 'model', name: 'included-1', delete: true },
     ] }, { dryRun: true }).catch((e: unknown) => e);
     expect(err).toMatchObject({ status: 409, code: 'conflict', message: 'model large-1 is still used by operation agents.plan, operation support.reply' });
-    expect(await names()).toContain('mid-1');
+    expect(await names()).toContain('included-1');
   });
 
   it('deletes a model nothing names', async () => {
     setTransport(fixtureTransport([...changeSetFixtures, ...fixtures]));
-    const res = await api.send<ChangeSetResult>('POST', '/admin/v1/change-sets', { writes: [{ kind: 'model', name: 'mid-1', delete: true }] });
-    expect(res.changes.map((c) => [c.name, c.after])).toEqual([['mid-1', null]]);
-    expect(await names()).not.toContain('mid-1');
+    const res = await api.send<ChangeSetResult>('POST', '/admin/v1/change-sets', { writes: [{ kind: 'model', name: 'included-1', delete: true }] });
+    expect(res.changes.map((c) => [c.name, c.after])).toEqual([['included-1', null]]);
+    expect(await names()).not.toContain('included-1');
   });
 
   it('lets the delete through when the same set points every user elsewhere', async () => {

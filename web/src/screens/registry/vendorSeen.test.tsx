@@ -80,22 +80,23 @@ describe('vendor list: Your models and Last change seen', () => {
   it('shows each vendor\'s model count and last change', async () => {
     await renderSettled({ routes: [...vendorSeenRoutes(), ...all], hash: '#/vendors' });
     expect(cell('fake-a', 'Your models')).toBe('5');
-    expect(cell('fake-b', 'Your models')).toBe('4');
+    expect(cell('fake-b', 'Your models')).toBe('5');
     expect(cell('fake-c', 'Your models')).toBe('3');
     expect(cell('fake-j', 'Your models')).toBe('0');
-    expect(cell('fake-a', 'Last change seen')).toBe('New version, 38 min agoNeeds you');
-    expect(cell('fake-b', 'Last change seen')).toBe('Price change, 5 h agoApplied automatically');
+    // Each is the newest vendor item the demo's inbox holds: fake-a's new model, fake-b's new version of small-1.
+    expect(cell('fake-a', 'Last change seen')).toBe('New model, 2 h agoNeeds you');
+    expect(cell('fake-b', 'Last change seen')).toBe('New version, 42 min agoNeeds you');
     expect(cell('fake-c', 'Last change seen')).toBe('Nothing seen yet');
     const a = within(screen.getByRole('link', { name: 'fake-a' }).closest('tr')!);
-    expect(a.getByTitle('fake-a lists small-1-1214, a newer version of small-1.').textContent)
-      .toBe('New version, 38 min agoNeeds you');
+    expect(a.getByTitle('fake-a lists fake-a/nimbus-2, a model this project does not use yet.').textContent)
+      .toBe('New model, 2 h agoNeeds you');
   });
 
   it('fits 1280 px with an admin\'s buttons: the time may go under the kind, and the list is wider', async () => {
     await renderSettled({ routes: [...vendorSeenRoutes(), ...all], hash: '#/vendors' });
     // The kind and the time each stay on one line, with a space between them where the line may break.
-    const seen = screen.getByTitle('fake-a lists small-1-1214, a newer version of small-1.');
-    expect([...seen.querySelectorAll('.vb-nw')].map((s) => s.textContent)).toEqual(['New version,', '38 min ago']);
+    const seen = screen.getByTitle('fake-b lists small-1-1214, which looks like a newer version of small-1 (a guess from its name).');
+    expect([...seen.querySelectorAll('.vb-nw')].map((s) => s.textContent)).toEqual(['New version,', '42 min ago']);
     // The list's content is the wider one, and its stylesheet lets it pass the 1000px of other pages.
     expect(screen.getByRole('table', { name: 'Vendors' }).closest('.content')?.classList.contains('vb-page')).toBe(true);
     const fsName: string = 'node:fs';

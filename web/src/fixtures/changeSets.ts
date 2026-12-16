@@ -172,6 +172,23 @@ function writeSet(req: ApiRequest) {
   return { body: { change_set: id ? set(id) : null, changes, unchanged, warnings } satisfies ChangeSetResult };
 }
 
+// writeSetKind writes each object through the store its kind registered, as one change set when there are two or
+// more, for a fixture that makes the server's writes itself (the inbox's Apply, a vendor list's Add models). It
+// refuses nothing: the caller checks first. A write's own reason wins over the set's note; revertOf marks a write that
+// puts back what that change replaced.
+export function writeSetKind(
+  title: string, note: string, writes: { kind: string; name: string; spec: unknown | null; reason?: string; revertOf?: number }[],
+): { set: ChangeSet | null; changes: Change[] } {
+  const id = writes.length >= 2 ? nextSet++ : undefined;
+  const changes = writes.map((w) => kinds.get(w.kind)!.write(w.name, w.spec, { reason: w.reason ?? note, changeSet: id, revertOf: w.revertOf }));
+  if (!id) return { set: null, changes };
+  const set: ChangeSet = {
+    id, project: 'demo', title, note, actor: 'ana@example.com', actor_kind: 'user', size: writes.length, created_at: new Date().toISOString(),
+  };
+  sets.set(id, { set, changes });
+  return { set, changes };
+}
+
 // aKindChange names a change of kind with its article, as the server's AKindChange: "a key change", "an origin change".
 const aKindChange = (kind: string) => `${/^[aeiou]/.test(kind) ? 'an' : 'a'} ${kind} change`;
 
@@ -180,7 +197,8 @@ interface Undo { kind: string; name: string; store: SetKindStore; before?: { ver
 
 // undoSet answers POST /admin/v1/change-sets/{id}/revert as the server does: each object of the set goes
 // back to its state before the set (deleted when the set created it), all or none, as one new set titled
-// "Undo: <title>" whose revert_of is the set, and the set is marked undone_by it. A rename is undone first, by
+// "Undo: <title>" whose revert_of is the set, and the set is marked undone_by it, one object or many. An undo
+// with nothing to write makes no set and marks nothing. A rename is undone first, by
 // renaming the object back (registerSetMover). An object changed after the set refuses the whole undo unless
 // force=true. A set that holds a change the server never reverts is refused.
 function undoSet(req: ApiRequest, m: RegExpMatchArray | null) {
@@ -231,9 +249,9 @@ function undoSet(req: ApiRequest, m: RegExpMatchArray | null) {
       before: (x.before?.spec ?? null) as Change['before'], after: x.after as Change['after'], reason,
       actor: 'ana@example.com', actor_kind: 'user', revert_of: x.of, created_at: now, ...(x.back ? { renamed_from: x.name } : {}),
     }));
-    return { body: { change_set: plan.length >= 2 ? set(0) : null, changes: preview, unchanged, warnings: [] } satisfies ChangeSetResult };
+    return { body: { change_set: plan.length >= 1 ? set(0) : null, changes: preview, unchanged, warnings: [] } satisfies ChangeSetResult };
   }
-  const sid = plan.length >= 2 ? nextSet++ : undefined;
+  const sid = plan.length >= 1 ? nextSet++ : undefined;
   const changes = ordered.map((x) => (x.back
     ? mover!(x.kind, x.name, x.back, x.after, { reason, revert_of: x.of, ...(sid ? { change_set: sid } : {}) })
     : x.store.write(x.name, x.after, { reason, changeSet: sid, revertOf: x.of })));

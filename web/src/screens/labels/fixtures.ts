@@ -93,7 +93,7 @@ const queueJudges = (rubric: string): Queue['judges'] =>
 export function labelRoutes(): FixtureRoute[] {
   const queues: Queue[] = [
     { rubric: 'helpful', pending: 34, done: 0, skipped: 0, locked: 0, judges: queueJudges('helpful') },
-    { rubric: 'tone', pending: 3, done: 0, skipped: 0, locked: 0, judges: queueJudges('tone') },
+    { rubric: 'tone', pending: 18, done: 0, skipped: 0, locked: 0, judges: queueJudges('tone') },
   ];
   const left: Record<string, Item[]> = Object.fromEntries(Object.entries(labelItems).map(([k, v]) => [k, [...v]]));
   const taken = new Map<string, Item>();

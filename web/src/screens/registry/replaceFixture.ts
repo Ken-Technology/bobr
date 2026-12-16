@@ -16,7 +16,7 @@ import type { ChangeSetResult, ModelSpec } from '../../api/types';
 import { changeSetFixtures } from '../../fixtures/changeSets';
 import { type FixtureObjects, findReferences } from '../../fixtures/references';
 import { andList } from '../../lib/describeChange';
-import { nearestLevel } from '../../lib/thinking';
+import { levelsOf as modelLevels, nearestLevel } from '../../lib/thinking';
 import { MODELS } from '../catalog/fixtures';
 import { included, type Price, priced, routePrices } from './price';
 import { syncRoute } from './registry';
@@ -57,7 +57,8 @@ const strs = (v: unknown) => (Array.isArray(v) ? (v as string[]) : []);
 
 type Route = { vendors?: { vendor: string; vendor_model?: string }[] }[];
 const routeOf = (spec: unknown) => strs(at(spec, '/route')) as unknown as Route;
-const levelsOf = (spec: unknown) => strs(at(spec, '/capabilities/thinking_levels')) as Level[];
+// levelsOf is a model's levels as the server counts them: the model's, and each route entry's own.
+const levelsOf = (spec: unknown) => modelLevels(spec as ModelSpec) as Level[];
 const vendorsOf = (spec: unknown) => [...new Set(routeOf(spec).flatMap((t) => (t.vendors ?? []).map((v) => v.vendor)))];
 
 // billedPrices are the prices a call on the model's sync route bills, each once, in route order, as the server's:

@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // An invented catalog for `pnpm demo` and the tests: the acme/swift family of four, the registry's
-// three vendors offering acme/swift-3 at large-1's prices, acme/swift-2 retiring, and a preview from
+// three vendors offering acme/swift-3 at large-1's prices (fake-a's lowered to the price its model list and the
+// inbox's large-1 item show), acme/swift-2 retiring, and a preview from
 // another lab. The builders let a test change one answer and keep the rest.
 import type { FixtureRoute } from '../../fixtures/transport';
 import type { CatalogChange, CatalogDiff, CatalogModel, CatalogModelDetail, CatalogModelList, Listing, ListingList, Offer } from './types';
@@ -38,7 +39,7 @@ export const OFFERS: Offer[] = [
   offer('fake-a', 'acme/swift-1', { input: 3, output: 15, cache_read: 0.3 }),
   offer('fake-a', 'acme/swift-2', { input: 3, output: 15, cache_read: 0.3 }, retiring),
   offer('fake-b', 'acme/swift-2', { input: 3.2, output: 15 }, retiring),
-  offer('fake-a', 'acme/swift-3', { input: 3, output: 15, cache_read: 0.3 }, {
+  offer('fake-a', 'acme/swift-3', { input: 2.4, output: 12, cache_read: 0.3 }, {
     capabilities: { thinking_levels: ['low', 'medium', 'high'], tools: true, json_schema: true, streaming: true },
   }),
   offer('fake-b', 'acme/swift-3', { input: 3, output: 15 }, { source_url: 'see the vendor console' }),
@@ -103,12 +104,13 @@ export function identityAnswer(id: string, models: CatalogModel[] = MODELS): Cat
 
 const CHANGES: CatalogChange[] = [
   { run_id: 42, subject: 'model:acme/swift-4', field: '*', before: null, after: MODELS[3] },
-  { run_id: 42, subject: 'offer:fake-a/swift-3', field: 'price.input', before: 2.5, after: 3 },
+  { run_id: 42, subject: 'offer:fake-a/swift-3', field: 'price.input', before: 3, after: 2.4 },
+  { run_id: 42, subject: 'offer:fake-a/swift-3', field: 'price.output', before: 15, after: 12 },
   { run_id: 42, subject: 'offer:fake-a/swift-4', field: '*', before: null, after: OFFERS[6] },
   { run_id: 41, subject: 'model:acme/swift-3', field: 'status', before: 'preview', after: 'ga' },
 ];
 
-// diffAnswer is GET /admin/v1/catalog/diff, newest first: the four changes above, then extra
+// diffAnswer is GET /admin/v1/catalog/diff, newest first: the five changes above, then extra
 // older ones.
 export function diffAnswer(extra = 0): CatalogDiff {
   const older: CatalogChange[] = Array.from({ length: extra }, (_, i) => ({

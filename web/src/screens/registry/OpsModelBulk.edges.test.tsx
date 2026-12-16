@@ -101,7 +101,7 @@ describe('operations: change model, more', () => {
     await user.click(within(dialog).getByRole('combobox', { name: 'Model' }));
     // An option reads the model's name, then its types.
     const names = (await screen.findAllByRole('option')).map((o) => o.textContent ?? '');
-    expect(names).toEqual(expect.arrayContaining(['large-1chat', 'mid-1chat', 'small-1chat', 'small-2chat, rerank']));
+    expect(names).toEqual(expect.arrayContaining(['large-1chat', 'mid-1chat', 'small-1chat, evaluation', 'small-2chat, rerank']));
     expect(names.filter((n) => n.startsWith('embed-1'))).toEqual([]);
   });
 

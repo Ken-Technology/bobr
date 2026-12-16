@@ -130,14 +130,15 @@ export const caseFixtures: FixtureRoute[] = [
     },
   },
   // POST /admin/v1/eval/labels/enqueue for a run: every answer to the cases asked (every case when none) that has
-  // an output is added; an errored one or one with no output is skipped. Nothing is stored, so asking again adds
-  // them again.
+  // an output is added; an errored one or one with no output is skipped. For traces, each trace id adds one: the
+  // traces page lists traces whose calls were captured. Nothing is stored, so asking again adds them again.
   {
     method: 'POST',
     path: '/admin/v1/eval/labels/enqueue',
     reply: (req) => {
-      const body = JSON.parse(req.body ?? '{}') as { rubric?: string; run?: string; cases?: string[] };
+      const body = JSON.parse(req.body ?? '{}') as { rubric?: string; run?: string; cases?: string[]; traces?: { trace_ids?: string[] } };
       if (!body.rubric) return { status: 400, body: { error: { code: 'invalid', message: 'rubric is required' } } };
+      if (body.traces) return { body: { added: body.traces.trace_ids?.length ?? 0, duplicates: 0, skipped: 0 } };
       const run = body.run ? runs[body.run] : undefined;
       if (!run) return notFound(`run ${body.run ?? ''}`);
       const want = body.cases?.length ? new Set(body.cases) : undefined;

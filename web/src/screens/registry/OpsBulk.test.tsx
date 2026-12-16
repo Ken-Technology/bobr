@@ -52,7 +52,7 @@ describe('operations: selecting rows', () => {
     const { user } = renderWithApp({ routes: ROUTES, hash: '#/operations' });
     await screen.findByRole('link', { name: 'support.reply' });
     await user.click(within(cardOf('support')).getByRole('checkbox', { name: 'Select all shown rows' }));
-    expect(within(bar()!).getByText('3 selected')).toBeTruthy();
+    expect(within(bar()!).getByText('5 selected')).toBeTruthy();
     await user.click(within(bar()!).getByRole('button', { name: 'Clear' }));
     expect(bar()).toBeNull();
 
@@ -60,9 +60,9 @@ describe('operations: selecting rows', () => {
     await user.keyboard('{Shift>}');
     await user.click(box('support.reply'));
     await user.keyboard('{/Shift}');
-    expect(within(bar()!).getByText('3 selected')).toBeTruthy();
-    await user.click(box('agents.plan'));
     expect(within(bar()!).getByText('4 selected')).toBeTruthy();
+    await user.click(box('agents.plan'));
+    expect(within(bar()!).getByText('5 selected')).toBeTruthy();
     // Later tasks add actions around these two; the order of these stays.
     const names = within(bar()!).getAllByRole('button').map((b) => b.textContent);
     expect(names.indexOf('Move to group')).toBeGreaterThanOrEqual(0);
@@ -86,7 +86,8 @@ describe('operations: selecting rows', () => {
     await user.keyboard('{Shift>}');
     await user.click(box('lead.fit'));
     await user.keyboard('{/Shift}');
-    expect(within(bar()!).getByText('4 selected')).toBeTruthy();
+    expect(within(bar()!).getByText('5 selected')).toBeTruthy();
+    expect((box('billing.note') as HTMLInputElement).checked).toBe(true);
     expect((box('support.classify') as HTMLInputElement).checked).toBe(false);
   });
 
@@ -95,10 +96,10 @@ describe('operations: selecting rows', () => {
     await screen.findByRole('link', { name: 'support.reply' });
     expect(screen.queryByRole('link', { name: 'lead.fit' })).toBeNull();
     await user.click(within(cardOf('support')).getByRole('checkbox', { name: 'Select all shown rows' }));
-    expect(within(bar()!).getByText('2 selected')).toBeTruthy();
+    expect(within(bar()!).getByText('4 selected')).toBeTruthy();
     await user.click(within(bar()!).getByRole('button', { name: 'Delete' }));
-    const dialog = screen.getByRole('dialog', { name: 'Delete · 2 operations' });
-    expect(dialog.textContent).toContain('Deletes support.classify and support.reply with their settings and variants. Their history stays.');
+    const dialog = screen.getByRole('dialog', { name: 'Delete · 4 operations' });
+    expect(dialog.textContent).toContain('Deletes billing.note, support.classify, support.draft and 1 more with their settings and variants. Their history stays.');
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
   });
 

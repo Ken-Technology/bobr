@@ -429,7 +429,7 @@ describe('labels', () => {
     expect(within(helpful.closest('li')!).getByText('0 done')).toBeTruthy();
     const tone = screen.getByRole('link', { name: 'tone' });
     expect(tone.getAttribute('href')).toBe('#/labels/tone');
-    expect(within(tone.closest('li')!).getByText('3 to label')).toBeTruthy();
+    expect(within(tone.closest('li')!).getByText('18 to label')).toBeTruthy();
     expect(window.location.hash).toBe('#/labels');
     expect(screen.getByRole('heading', { name: 'Evals' })).toBeTruthy();
     expect(within(screen.getByRole('navigation', { name: 'Evals' })).getByRole('link', { name: 'Labels' }).getAttribute('aria-current')).toBe('page');

@@ -6,9 +6,12 @@ import { screen, within } from '@testing-library/react';
 import { ApiError, type ApiRequest, setTransport } from '../../api/client';
 import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
 import { renderWithApp } from '../../test/render';
-import { inboxItems, inboxRoutes, levelItem, levelRoutes, mismatches } from './fixtures';
+import { inboxItems, inboxRoutes, levelItems, levelRoutes, mismatches } from './fixtures';
 import { plain, problemParts, rowParts, rowsFor, type ThinkingMismatch, withLevel, writeLevels } from './FixLevels';
 import type { InboxItem } from './types';
+
+// planItem is the demo's item for agents.plan, the first of levelItems.
+const planItem = () => levelItems(new Date())[0];
 
 const PLAN = 'agents.plan asks for thinking level max, which large-1 does not take. Calls are sent high instead.';
 const CLASSIFY = 'support.classify takes thinking level low from the project defaults, which small-1 does not take. Calls are sent no thinking level instead.';
@@ -47,8 +50,8 @@ function objects(stored: Record<string, { version: number; spec: unknown }>, ref
 
 describe('fix levels', () => {
   it('finds the rows of an item and writes a level where it lives', () => {
-    expect(rowsFor(levelItem(new Date()), mismatches() as ThinkingMismatch[]).map((m) => m.name)).toEqual(['agents.plan']);
-    const override: InboxItem = { ...levelItem(new Date()), id: 'thinking_level:override/t7:large-1:max', subject: { kind: 'override', name: 't7' } };
+    expect(rowsFor(planItem(), mismatches() as ThinkingMismatch[]).map((m) => m.name)).toEqual(['agents.plan']);
+    const override: InboxItem = { ...planItem(), id: 'thinking_level:override/t7:large-1:max', subject: { kind: 'override', name: 't7' } };
     expect(rowsFor(override, [mismatch({ kind: 'override', name: 't7' }), mismatch({ kind: 'override', name: 't7', level: 'minimal' })]))
       .toHaveLength(1);
     const op = { group: 'support', settings: { model: 'large-1', thinking: 'max' }, variants: [{ name: 'b', weight: 1 }] };
@@ -67,7 +70,7 @@ describe('fix levels', () => {
   });
 
   it('writes the nearest level, with no note', async () => {
-    const seed = [...inboxItems(new Date()), levelItem(new Date())];
+    const seed = [...inboxItems(new Date()), planItem()];
     const stored = { 'operation/agents.plan': { version: 4, spec: { group: 'agents', type: 'chat', settings: { model: 'large-1', thinking: 'max' } } } };
     const { user, calls } = renderWithApp({ hash: '#/inbox?group=config', routes: [...objects(stored), ...levelRoutes(), ...inboxRoutes(seed)] });
     await screen.findByText(PLAN);
@@ -87,7 +90,7 @@ describe('fix levels', () => {
   });
 
   it('asks a change key on whose behalf it fixes the levels, and sends it', async () => {
-    const item: InboxItem = { ...levelItem(new Date()), id: 'thinking_level:support.reply:large-1:max', subject: { kind: 'operation', name: 'support.reply' },
+    const item: InboxItem = { ...planItem(), id: 'thinking_level:support.reply:large-1:max', subject: { kind: 'operation', name: 'support.reply' },
       title: 'support.reply asks for thinking level max, which large-1 does not take. Calls are sent high instead.' };
     const rows = [mismatch({ name: 'support.reply', variant: '' })];
     const spec = { group: 'support', settings: { model: 'large-1', thinking: 'max' } };
@@ -106,7 +109,7 @@ describe('fix levels', () => {
   });
 
   it('writes the rows of one object in one write, with the note, and says where a level goes', async () => {
-    const item: InboxItem = { ...levelItem(new Date()), id: 'thinking_level:support.reply:large-1:max', subject: { kind: 'operation', name: 'support.reply' },
+    const item: InboxItem = { ...planItem(), id: 'thinking_level:support.reply:large-1:max', subject: { kind: 'operation', name: 'support.reply' },
       title: 'support.reply asks for thinking level max, which large-1 does not take. Calls are sent high instead.' };
     const rows = [
       mismatch({ name: 'support.reply', variant: '', own_level: false, level_from: 'group support' }),
@@ -133,7 +136,7 @@ describe('fix levels', () => {
   });
 
   it('counts a write the server answers "no change" as done', async () => {
-    const seed = [levelItem(new Date())];
+    const seed = [planItem()];
     const spec = { group: 'agents', type: 'chat', settings: { model: 'large-1', thinking: 'high' } };
     const unchanged: FixtureRoute = {
       method: 'PUT', path: '/admin/v1/objects/operation/agents.plan',
@@ -152,7 +155,7 @@ describe('fix levels', () => {
   });
 
   it('draws Fix levels as outline when it is not the first action, and Cancel writes nothing', async () => {
-    const seed = [{ ...levelItem(new Date()), actions: ['dismiss', 'fix_levels'] } as InboxItem];
+    const seed = [{ ...planItem(), actions: ['dismiss', 'fix_levels'] } as InboxItem];
     const { user, calls } = renderWithApp({ hash: '#/inbox?group=config', routes: [...levelRoutes(), ...inboxRoutes(seed)] });
     await screen.findByText(PLAN);
     const button = within(rowOf(PLAN)).getByRole('button', { name: 'Fix levels' });
@@ -166,7 +169,7 @@ describe('fix levels', () => {
   });
 
   it('keeps the dialog open on a refusal, with the server\'s message', async () => {
-    const item: InboxItem = { ...levelItem(new Date()), id: 'thinking_level:override/t7:large-1:max', subject: { kind: 'override', name: 't7' },
+    const item: InboxItem = { ...planItem(), id: 'thinking_level:override/t7:large-1:max', subject: { kind: 'override', name: 't7' },
       title: 't7 asks for thinking level max, which large-1 does not take. Calls are sent high instead.' };
     const rows = [mismatch({ kind: 'override', name: 't7', own_level: false, level_from: 'tenant t' })];
     const { user, calls } = renderWithApp({

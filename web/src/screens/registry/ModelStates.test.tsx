@@ -159,7 +159,7 @@ describe('model upstream states', () => {
   it('answers the demo from the open inbox items', () => {
     const now = new Date();
     const items = new Map(inboxItems(now).map((it) => [it.id, it]));
-    const rows = upstreamModels(now);
+    const rows = upstreamModels([...items.values()]);
     for (const r of rows.filter((r) => r.item_id)) {
       const it = items.get(r.item_id);
       expect(it?.state, r.item_id).toBe('open');

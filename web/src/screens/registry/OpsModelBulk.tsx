@@ -93,13 +93,16 @@ export function ChangeModelDrawer({ picked, onClose, onApplied, r }: ActionProps
     const types: readonly string[] = specOf<ModelSpec>(o).types ?? [];
     return key.split(',').filter(Boolean).every((t) => types.includes(t));
   }, [key]);
+  // What the empty list says: which types no model serves together, so a person knows to tick fewer kinds.
+  const noneText = needs.length > 1 ? `No model serves ${andList(needs)} calls together: tick operations of one call type.`
+    : needs.length ? `No model serves ${needs[0]} calls.` : undefined;
   const one = follow.length === 1;
   return (
     <BulkDrawer title="Change model" noun={noun} problem={problem} onClose={onClose}
       send={sendWrites(writes, (n) => `Change the model of ${howMany(n, 'operation')} to ${model}`)}
       onApplied={(res) => onApplied(res, `Changed the model of ${howMany(res.changes.length, 'operation')} to ${code(model ?? '')}.`)}>
       <Field label="Model" hint={needs.length ? `Lists the models that serve ${andList(needs)} calls.` : undefined}>
-        <ModelPicker value={model} onChange={choose} placeholder="Pick a model" filter={serves} />
+        <ModelPicker value={model} onChange={choose} placeholder="Pick a model" filter={serves} noneText={noneText} />
       </Field>
       {facts && <p className="om-facts muted">{facts}</p>}
       {model && levels && (levels.length > 0 ? (
