@@ -32,6 +32,10 @@ const (
 // upstreamStatsDays is the window of GET /admin/v1/upstream/stats.
 const upstreamStatsDays = 30
 
+// upstreamRetiringDays is how far ahead a model reads retiring: as the inbox's catRetiringDays
+// (internal/inbox/catalog_kinds.go), so a model that reads retiring has its item there.
+const upstreamRetiringDays = 90
+
 // upstreamRuleKinds are the kinds a rule (ask, auto or ignore) governs, in the order the stats list them.
 var upstreamRuleKinds = []string{core.InboxPriceChange, core.InboxNewVersion, core.InboxNewModel, core.InboxLimitsChange}
 
@@ -39,9 +43,11 @@ var upstreamRuleKinds = []string{core.InboxPriceChange, core.InboxNewVersion, co
 type ModelUpstreamState struct {
 	Model       string `json:"model"`
 	State       string `json:"state"`        // retiring, newer_version, price_changed or up_to_date
-	ItemID      string `json:"item_id"`      // the open inbox item behind newer_version or price_changed; "" otherwise
+	ItemID      string `json:"item_id"`      // the open inbox item behind newer_version or price_changed; "" otherwise, and for a version already added
 	RetiresAt   string `json:"retires_at"`   // YYYY-MM-DD when retiring; "" otherwise
 	Newer       string `json:"newer"`        // the vendor's newer id when newer_version; "" otherwise
+	Vendor      string `json:"vendor"`       // the vendor that lists the newer id when newer_version; "" otherwise
+	NewModel    string `json:"new_model"`    // the model, other than this one, that sends the newer id there; "" when none
 	Price       string `json:"price"`        // follows, not_confirmed, set_by_hand or none
 	PriceVendor string `json:"price_vendor"` // the first route entry's vendor when follows or not_confirmed; "" otherwise
 }
@@ -80,16 +86,23 @@ func (a *API) upstreamModels(w http.ResponseWriter, r *http.Request) {
 		a.writeStoreError(w, FormatAdmin, err)
 		return
 	}
-	// With no catalog service, no model is retiring.
-	retiring := map[string]string{}
+	// With no catalog service, no model is retiring and none counts as in use. A model is retiring as the inbox lists
+	// it: within 90 days, and while something names it.
+	retiring, inUse := map[string]string{}, map[string]bool{}
 	if a.p.Catalog != nil {
-		ret, err := a.p.Catalog.Retiring(ctx, project, 3650)
+		ret, err := a.p.Catalog.Retiring(ctx, project, upstreamRetiringDays)
 		if err != nil {
 			a.writeStoreError(w, FormatAdmin, err)
 			return
 		}
 		for _, m := range ret.Models {
-			retiring[m.Model] = m.RetiresAt
+			if len(m.NamedBy) > 0 {
+				retiring[m.Model] = m.RetiresAt
+			}
+		}
+		if inUse, err = a.p.Catalog.InUse(ctx, project); err != nil {
+			a.writeStoreError(w, FormatAdmin, err)
+			return
 		}
 	}
 	open, err := a.p.Store.ListInboxItems(ctx, core.InboxQuery{Project: project, States: []string{core.InboxOpen},
@@ -109,13 +122,38 @@ func (a *API) upstreamModels(w http.ResponseWriter, r *http.Request) {
 			byModel[it.Model] = it
 		}
 	}
+	// A newer version a person or bobr added, or that bobr closed once a model sent its id, keeps the model behind
+	// while something still names it and a model other than it sends the newer id: until its operations move. No item
+	// waits for it. A person's dismissal never counts. Newest first, so the first of a model is its newest.
+	if len(inUse) > 0 {
+		added, err := a.p.Store.ListInboxItems(ctx, core.InboxQuery{Project: project, Kinds: []string{core.InboxNewVersion},
+			States: []string{core.InboxApplied, core.InboxAutoApplied, core.InboxDismissed}})
+		if err != nil {
+			a.writeStoreError(w, FormatAdmin, err)
+			return
+		}
+		for _, it := range added {
+			if _, ok := newer[it.Model]; ok || !inUse[it.Model] || (it.State == core.InboxDismissed && it.ResolvedBy != "") {
+				continue
+			}
+			if at := modelcat.RoutedAt(snap, it.Vendor, it.VendorModel); at != "" && at != it.Model {
+				newer[it.Model] = it
+			}
+		}
+	}
 	out := ModelUpstreamStateList{Models: []ModelUpstreamState{}}
 	for _, name := range slices.Sorted(maps.Keys(snap.Models)) {
 		m := ModelUpstreamState{Model: name, State: upstreamUpToDate}
 		if at, ok := retiring[name]; ok {
 			m.State, m.RetiresAt = upstreamRetiring, at
 		} else if it, ok := newer[name]; ok {
-			m.State, m.ItemID, m.Newer = upstreamNewerVersion, it.ID, it.VendorModel
+			m.State, m.Newer, m.Vendor = upstreamNewerVersion, it.VendorModel, it.Vendor
+			if it.State == core.InboxOpen {
+				m.ItemID = it.ID
+			}
+			if at := modelcat.RoutedAt(snap, it.Vendor, it.VendorModel); at != name {
+				m.NewModel = at
+			}
 		} else if it, ok := priced[name]; ok {
 			m.State, m.ItemID = upstreamPriceChanged, it.ID
 		}

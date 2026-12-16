@@ -6,6 +6,7 @@ package api_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -478,6 +479,34 @@ func TestInboxActAddModelNameTaken(t *testing.T) {
 		t.Fatalf("add_model: %+v", a)
 	}
 	modelObject(t, srv, "small-1-1214-fake-a")
+}
+
+// add_model refuses an id a model already sends at the item's vendor: the item asks nothing any more, and adding it
+// again would make a second model sending the same id.
+func TestInboxActAddModelAlreadySent(t *testing.T) {
+	srv := servertest.Start(t)
+	srv.RegisterSlice(t, fakevendor.Start(t), nil)
+	ctx := context.Background()
+	if _, err := srv.Store.PutListings(ctx, srv.Project, "fake-a", []core.Listing{
+		{Project: srv.Project, Vendor: "fake-a", VendorModel: "small-1"},
+		{Project: srv.Project, Vendor: "fake-a", VendorModel: "small-1-1214"},
+	}, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	srv.MustCLI(t, "set", "model", "small-1-1214", "--spec",
+		`{"types": ["chat"], "route": [{"vendors": [{"vendor": "fake-a", "vendor_model": "small-1-1214"}]}]}`, "--reason", "added by hand")
+	const id = "new_version:fake-a/small-1-1214:small-1"
+	storeItem(t, srv, core.InboxItem{ID: id, Kind: core.InboxNewVersion, Title: "fake-a lists small-1-1214, a newer version of small-1.",
+		Subject: core.InboxRef{Kind: "model", Name: "small-1"}, Actions: []string{core.InboxActAddModel, core.InboxActDismiss},
+		Vendor: "fake-a", Model: "small-1", VendorModel: "small-1-1214"})
+	resp, body := inboxAct(t, srv, "", id, "add_model")
+	if resp.StatusCode != http.StatusConflict ||
+		!strings.Contains(string(body), "model small-1-1214 already sends small-1-1214 at fake-a: dismiss this item") {
+		t.Fatalf("add_model: %d %s", resp.StatusCode, body)
+	}
+	if _, err := srv.Store.GetObject(ctx, srv.Project, core.KindModel, "small-1-1214-fake-a"); !errors.Is(err, core.ErrNotFound) {
+		t.Fatalf("a second model was written: %v", err)
+	}
 }
 
 // A change key undoes the move of a family that is not locked; a dry run of that undo leaves the family and the

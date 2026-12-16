@@ -75,18 +75,26 @@ func TestUpstreamModelStates(t *testing.T) {
 	}
 
 	reader, _ := rolesNewKey(t, m.Server, "reader", core.RoleRead)
-	resp, body := m.Do(t, "GET", "/admin/v1/upstream/models", "", rolesAs(reader)...)
-	var ans api.ModelUpstreamStateList
-	if err := json.Unmarshal(body, &ans); err != nil || resp.StatusCode != http.StatusOK {
-		t.Fatalf("upstream models: %d %s", resp.StatusCode, body)
+	states := func() map[string]api.ModelUpstreamState {
+		t.Helper()
+		resp, body := m.Do(t, "GET", "/admin/v1/upstream/models", "", rolesAs(reader)...)
+		var ans api.ModelUpstreamStateList
+		if err := json.Unmarshal(body, &ans); err != nil || resp.StatusCode != http.StatusOK {
+			t.Fatalf("upstream models: %d %s", resp.StatusCode, body)
+		}
+		var names []string
+		got := map[string]api.ModelUpstreamState{}
+		for _, s := range ans.Models {
+			got[s.Model] = s
+			names = append(names, s.Model)
+		}
+		if !slices.IsSorted(names) {
+			t.Fatalf("models %v, want them by name", names)
+		}
+		return got
 	}
-	got := map[string]api.ModelUpstreamState{}
-	var names []string
-	for _, s := range ans.Models {
-		got[s.Model] = s
-		names = append(names, s.Model)
-	}
-	if want := []string{"embed-1", "large-1", "large-1-1017", "small-1", "small-1-1017", "swift-2"}; !slices.Equal(names, want) {
+	got := states()
+	if names, want := slices.Sorted(maps.Keys(got)), []string{"embed-1", "large-1", "large-1-1017", "small-1", "small-1-1017", "swift-2"}; !slices.Equal(names, want) {
 		t.Fatalf("models %v, want %v", names, want)
 	}
 	for _, want := range []api.ModelUpstreamState{
@@ -94,7 +102,7 @@ func TestUpstreamModelStates(t *testing.T) {
 		{Model: "large-1", State: "price_changed", ItemID: price.ID, Price: "follows", PriceVendor: "fake-a"},
 		{Model: "large-1-1017", State: "up_to_date", Price: "none"},
 		{Model: "small-1", State: "up_to_date", Price: "set_by_hand"},
-		{Model: "small-1-1017", State: "newer_version", ItemID: newer.ID, Newer: "small-1-1214", Price: "not_confirmed", PriceVendor: "fake-b"},
+		{Model: "small-1-1017", State: "newer_version", ItemID: newer.ID, Newer: "small-1-1214", Vendor: "fake-b", Price: "not_confirmed", PriceVendor: "fake-b"},
 	} {
 		if got[want.Model] != want {
 			t.Errorf("%s = %+v, want %+v", want.Model, got[want.Model], want)
@@ -102,6 +110,75 @@ func TestUpstreamModelStates(t *testing.T) {
 	}
 	if s := got["swift-2"]; s.State != "retiring" || s.RetiresAt != ret.Models[0].RetiresAt || s.ItemID != "" || s.Newer != "" {
 		t.Errorf("swift-2 = %+v, want retiring on %s, over its open new_version item", s, ret.Models[0].RetiresAt)
+	}
+
+	// A newer version that was added keeps its model behind while something names it: no item waits, and the model
+	// added for it is what to switch to. A person's dismissal, or a model nothing names, reads up to date.
+	m.MustCLI(t, "set", "model", "small-1-1214", "--spec",
+		`{"types": ["chat"], "route": [{"vendors": [{"vendor": "fake-a", "vendor_model": "small-1-1214"}]}]}`, "--reason", "t")
+	m.MustCLI(t, "set", "model", "large-1-1214", "--spec",
+		`{"types": ["chat"], "route": [{"vendors": [{"vendor": "fake-a", "vendor_model": "large-1-1214"}]}]}`, "--reason", "t")
+	m.MustCLI(t, "set", "operation", "support.big", "--spec",
+		`{"group": "support", "type": "chat", "settings": {"model": "large-1-1017"}}`, "--reason", "t")
+	add(core.InboxItem{ID: "new_version:fake-a/small-1-1214:small-1", Kind: core.InboxNewVersion, State: core.InboxAutoApplied,
+		Vendor: "fake-a", Model: "small-1", VendorModel: "small-1-1214", CreatedAt: now})
+	add(core.InboxItem{ID: "new_version:fake-a/large-1-1214:large-1-1017", Kind: core.InboxNewVersion, State: core.InboxDismissed,
+		ResolvedBy: "admin", Vendor: "fake-a", Model: "large-1-1017", VendorModel: "large-1-1214", CreatedAt: now})
+	add(core.InboxItem{ID: "new_version:fake-a/small-1-1214:embed-1", Kind: core.InboxNewVersion, State: core.InboxApplied,
+		ResolvedBy: "admin", Vendor: "fake-a", Model: "embed-1", VendorModel: "small-1-1214", CreatedAt: now})
+	got = states()
+	if s, want := got["small-1"], (api.ModelUpstreamState{Model: "small-1", State: "newer_version", Newer: "small-1-1214",
+		Vendor: "fake-a", NewModel: "small-1-1214", Price: "set_by_hand"}); s != want {
+		t.Errorf("small-1 = %+v, want %+v", s, want)
+	}
+	for _, name := range []string{"large-1-1017", "embed-1"} {
+		if s := got[name]; s.State != "up_to_date" || s.Vendor != "" || s.NewModel != "" {
+			t.Errorf("%s = %+v, want up_to_date", name, s)
+		}
+	}
+	// Once nothing names small-1, it is up to date.
+	m.MustCLI(t, "delete", "operation", "support.reply", "--reason", "t")
+	if s := states()["small-1"]; s.State != "up_to_date" {
+		t.Errorf("small-1 with nothing naming it = %+v, want up_to_date", s)
+	}
+}
+
+// A model shows as retiring only as the inbox lists it: within 90 days, and while something names it.
+func TestUpstreamModelStatesRetiringAsTheInbox(t *testing.T) {
+	ctx := context.Background()
+	m := startMove(t, "off", nil)
+	data, err := os.ReadFile(filepath.Join("..", "..", "testdata", "catalog", "demo-v6.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(m.dir, "demo.yaml"), data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if rr, err := m.Parts.Catalog.Run(ctx, "demo", "", modelcat.RunOptions{}); err != nil || rr.Run.Status != "ok" {
+		t.Fatalf("demo-v6 run: %+v %v", rr.Run, err)
+	}
+	get := func() api.ModelUpstreamState {
+		t.Helper()
+		resp, body := m.Do(t, "GET", "/admin/v1/upstream/models", "")
+		var ans api.ModelUpstreamStateList
+		if err := json.Unmarshal(body, &ans); err != nil || resp.StatusCode != http.StatusOK {
+			t.Fatalf("upstream models: %d %s", resp.StatusCode, body)
+		}
+		for _, s := range ans.Models {
+			if s.Model == "swift-2" {
+				return s
+			}
+		}
+		t.Fatal("no swift-2")
+		return api.ModelUpstreamState{}
+	}
+	if s := get(); s.State != "retiring" {
+		t.Fatalf("swift-2 in use = %+v, want retiring", s)
+	}
+	m.MustCLI(t, "delete", "operation", "support.pinned", "--reason", "t")
+	m.MustCLI(t, "delete", "family", "swift", "--reason", "t")
+	if s := get(); s.State != "up_to_date" {
+		t.Errorf("swift-2 with nothing naming it = %+v, want up_to_date, as the inbox lists no retirement for it", s)
 	}
 }
 
@@ -192,7 +269,7 @@ func TestUpstreamModelsNewestItemNoCatalog(t *testing.T) {
 	if err := json.Unmarshal(body, &rows); err != nil || resp.StatusCode != http.StatusOK {
 		t.Fatalf("upstream models with no catalog service: %d %s", resp.StatusCode, body)
 	}
-	fields := []string{"item_id", "model", "newer", "price", "price_vendor", "retires_at", "state"}
+	fields := []string{"item_id", "model", "new_model", "newer", "price", "price_vendor", "retires_at", "state", "vendor"}
 	for _, row := range rows.Models {
 		if keys := slices.Sorted(maps.Keys(row)); !slices.Equal(keys, fields) {
 			t.Errorf("row %v has the keys %v, want every field %v", row, keys, fields)

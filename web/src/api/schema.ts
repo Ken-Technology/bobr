@@ -341,8 +341,10 @@ export interface paths {
          *     copy of the first `from`. Every write expects the version the plan
          *     read, so a write made in between answers `conflict`. Below admin, a
          *     change only an admin may make (a budget, a rate limit, the settings
-         *     object) is refused as apply refuses it. With `dry_run=true` nothing
-         *     is written: that is the preview.
+         *     object) is refused as apply refuses it. A write dismisses, as bobr,
+         *     each open `new_version` or `new_model` inbox item whose id a model
+         *     now sends at its vendor. With `dry_run=true` nothing is written:
+         *     that is the preview.
          */
         post: operations["replaceModel"];
         delete?: never;
@@ -3358,9 +3360,12 @@ export interface paths {
         put?: never;
         /**
          * Add models to the project from ids a vendor lists
-         * @description Needs the `change` role. One model per id, written create only, all or none. With `from`, a copy of that
-         *     model sending the id here (no aliases, no family); else built from the catalog. A price copied from `from`
-         *     is `carried` and `price_confirmed` false. With no note, the change says `add small-1-1214 from fake-a`.
+         * @description Needs the `change` role. One model per id, written create only, all or none. Two or more are one change
+         *     set, titled `Add 2 models from fake-a`, which `bobr audit undo-set` and the web app's Undo all undo in one
+         *     step. With `from`, a copy of that model sending the id here (no aliases, no family); else built from the
+         *     catalog. A price copied from `from` is `carried` and `price_confirmed` false. With no note, the change says
+         *     `add small-1-1214 from fake-a`. A write dismisses, as bobr, each open `new_version` or `new_model` inbox item
+         *     whose id a model now sends at its vendor.
          */
         post: operations["addVendorModels"];
         delete?: never;
@@ -3379,9 +3384,12 @@ export interface paths {
         /**
          * Each model of the project, and where it stands upstream
          * @description Needs the `read` role. One row per model of the project, by name. `state` is the first that holds:
-         *     `retiring` when its identity or an offer of a vendor in its route has a retire date, past dates included
-         *     (`retires_at`); `newer_version` when an open `new_version` inbox item names it (`item_id`, and `newer`, the
-         *     vendor's newer id); `price_changed` when an open `price_change` inbox item names it (`item_id`); else
+         *     `retiring` when something names it and its identity or an offer of a vendor in its route retires within 90
+         *     days, past dates included (`retires_at`), as the inbox lists retirements; `newer_version` when an open
+         *     `new_version` inbox item names it (`item_id`), or one that was added (applied by a person or automatically,
+         *     or closed by bobr once a model sent the id) while something still names this model and another model sends
+         *     the newer id (`item_id` empty); `newer` is the vendor's newer id, `vendor` the vendor and `new_model` the
+         *     model that sends it; `price_changed` when an open `price_change` inbox item names it (`item_id`); else
          *     `up_to_date`. `price` says how the price calls at its first route entry bill is kept: `follows` the
          *     catalog or the vendor's list (`price_vendor` is that entry's vendor), `not_confirmed` (copied from
          *     another model until a catalog lists one; `price_vendor` too), `set_by_hand`, or `none`.
@@ -12383,6 +12391,8 @@ export interface components {
                 vendor_model: string;
                 price_confirmed: boolean;
             }[];
+            /** @description The change set of the write when it added two or more models (a dry run's has id 0); null for one model. */
+            change_set: components["schemas"]["ChangeSet"] | null;
             changes: components["schemas"]["Change"][];
             warnings?: components["schemas"]["ReloadWarnings"];
         };
@@ -12391,12 +12401,22 @@ export interface components {
             model: string;
             /** @enum {string} */
             state: "up_to_date" | "newer_version" | "price_changed" | "retiring";
-            /** @description The open inbox item behind `newer_version` or `price_changed`; empty otherwise. */
+            /**
+             * @description The open inbox item behind `newer_version` or `price_changed`; empty otherwise, and for a newer version
+             *     that was already added, which no item waits for.
+             */
             item_id: string;
             /** @description YYYY-MM-DD, UTC, when `state` is `retiring`; empty otherwise. */
             retires_at: string;
             /** @description The vendor's newer id when `state` is `newer_version`; empty otherwise. */
             newer: string;
+            /** @description The vendor that lists the newer id when `state` is `newer_version`; empty otherwise. */
+            vendor: string;
+            /**
+             * @description When `state` is `newer_version`, the model other than this one that already sends the newer id at
+             *     `vendor`, which Replace can switch to; empty when none does.
+             */
+            new_model: string;
             /** @enum {string} */
             price: "follows" | "not_confirmed" | "set_by_hand" | "none";
             /** @description The vendor of the first route entry when `price` is `follows` or `not_confirmed`; empty otherwise. */

@@ -588,3 +588,47 @@ func TestCatKindsStoreNothing(t *testing.T) {
 		t.Fatalf("after dismissal: %v, want %s alone", ids, source)
 	}
 }
+
+// A source or vendor list that never had a good run is dated by the first run of its failing streak, so it keeps its
+// place in the newest-first list instead of reading "just now" on every read.
+func TestSourceFailingDatedByItsFirstFailure(t *testing.T) {
+	e := newCatEnv(t)
+	ctx := context.Background()
+	e.put(t, core.KindVendor, "fake-b", catVendor)
+	starts := []time.Time{catNow.Add(-74 * time.Hour), catNow.Add(-50 * time.Hour), catNow.Add(-26 * time.Hour), catNow.Add(-2 * time.Hour)}
+	for _, at := range starts {
+		for _, src := range [][2]string{{"vendors", "demo"}, {"litellm", ""}} {
+			run, err := e.st.StartRun(ctx, src[0], src[1], at)
+			if err != nil {
+				t.Fatal(err)
+			}
+			run.Status, run.FinishedAt, run.Error = "failed", at.Add(time.Minute), "refused"
+			if err := e.st.FinishRun(ctx, run); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for _, st := range []core.SourceState{
+		{Name: "vendors:demo/fake-b", Failures: 3, LastError: "GET http://127.0.0.1:9/v1/models: HTTP 401"},
+		{Name: "litellm", Failures: 4, LastError: "GET http://127.0.0.1:9/litellm.json: HTTP 503"},
+	} {
+		if err := e.st.PutSourceState(ctx, st); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := map[string]time.Time{
+		"source_failing:vendors/fake-b:0": starts[1], // its 3 failures: the newest 3 runs of the vendors source
+		"source_failing:litellm:0":        starts[0], // its 4: every run
+	}
+	for _, read := range []int{1, 2} { // the same date on every read
+		got := map[string]time.Time{}
+		for _, it := range e.collect(t, sourceFailingCollector) {
+			got[it.ID] = it.CreatedAt
+		}
+		for id, at := range want {
+			if !got[id].Equal(at) {
+				t.Errorf("read %d: %s dated %v, want %v", read, id, got[id], at)
+			}
+		}
+	}
+}

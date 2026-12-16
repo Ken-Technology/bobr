@@ -75,6 +75,7 @@ func TestInboxCommands(t *testing.T) {
 		{"apply", "apply_price", "inbox_apply"},
 		{"follow-price", "follow_price", "inbox_follow_price"},
 		{"add-model", "add_model", "inbox_add_model"},
+		{"apply-limits", "apply_limits", "inbox_apply_limits"},
 		{"undo", "undo", "inbox_undo"},
 	} {
 		c, req := build("inbox", tc.word, "price_change:small-1:fake-a:3f9a0c1b2d4e")
