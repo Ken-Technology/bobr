@@ -33,15 +33,16 @@ type JudgeReason struct {
 
 // CaseAnswer is one candidate's answer to one case of a run.
 type CaseAnswer struct {
-	Candidate string        `json:"candidate"`
-	Result    string        `json:"result,omitempty"`  // repeat 0's result id
-	Status    string        `json:"status"`            // error when a repeat errored, else repeat 0's status
-	FirstLine string        `json:"first_line"`        // repeat 0's answer; "" when it has none or it expired
-	Score     *float64      `json:"score"`             // the mean of its scored repeats
-	Passed    *bool         `json:"passed"`            // score at least item_pass; nil when no repeat scored
-	Failed    []string      `json:"failed,omitempty"`  // repeat 0's checks that did not pass: name, or name/criterion
-	Error     string        `json:"error,omitempty"`   // repeat 0's error kind
-	Reasons   []JudgeReason `json:"reasons,omitempty"` // repeat 0's judge reasons
+	Candidate    string        `json:"candidate"`
+	Result       string        `json:"result,omitempty"`        // repeat 0's result id
+	Status       string        `json:"status"`                  // error when a repeat errored, else repeat 0's status
+	FirstLine    string        `json:"first_line"`              // repeat 0's answer; "" when it has none or it expired
+	Score        *float64      `json:"score"`                   // the mean of its scored repeats
+	Passed       *bool         `json:"passed"`                  // score at least item_pass; nil when no repeat scored
+	Failed       []string      `json:"failed,omitempty"`        // repeat 0's counted checks scored below item_pass: name, or name/criterion
+	GraderErrors []string      `json:"grader_errors,omitempty"` // repeat 0's counted checks that could not grade it
+	Error        string        `json:"error,omitempty"`         // repeat 0's error kind
+	Reasons      []JudgeReason `json:"reasons,omitempty"`       // repeat 0's judge reasons
 }
 
 // RunCaseRow is one case of a run: its question, its expected answer and each candidate's answer.

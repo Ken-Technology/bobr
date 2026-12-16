@@ -106,6 +106,24 @@ func (s *PG) LatestCalibration(ctx context.Context, project, judge string, versi
 	return &c, nil
 }
 
+// CalibrationFor answers the newest calibration of the judge version taken on rubricVersion and modelVersion. Rows
+// under judge come first; then rows under the live judge judge is a former name of, since a rename takes a judge's
+// calibrations to its new name. An error wrapping core.ErrNotFound when there is none.
+func (s *PG) CalibrationFor(ctx context.Context, project, judge string, version, rubricVersion, modelVersion int64) (*core.Calibration, error) {
+	c, err := scanCalibration(s.pool.QueryRow(ctx, `SELECT `+calibrationColumns+` FROM eval_calibrations
+		WHERE project = $1 AND judge_version = $3 AND rubric_version = $4 AND judge_model_version = $5
+		  AND (judge = $2 OR judge = (SELECT f.name FROM registry_former_names f
+		    JOIN registry_objects o ON o.project = f.project AND o.kind = f.kind AND o.name = f.name AND NOT o.deleted
+		    WHERE f.project = $1 AND f.kind = $6 AND f.former = $2))
+		ORDER BY (judge = $2) DESC, created_at DESC, id DESC LIMIT 1`,
+		project, judge, version, rubricVersion, modelVersion, string(core.KindJudge)))
+	if err != nil {
+		return nil, pgError(err, fmt.Sprintf("judge %s v%d has no calibration on rubric version %d and model version %d",
+			judge, version, rubricVersion, modelVersion), "")
+	}
+	return &c, nil
+}
+
 // ListCalibrations answers the judge's newest calibrations of every version, newest first: at most
 // limit (0 means 20, at most 200).
 func (s *PG) ListCalibrations(ctx context.Context, project, judge string, limit int) ([]core.Calibration, error) {
