@@ -76,7 +76,7 @@ When an address moves, add a line to `MOVES` in `web/src/shell/redirects.ts`. Th
 
 ## The phone bar
 
-On a phone, the sections with `bar: true` sit on the bottom bar, in order, followed by More. More opens a sheet with every other section, in order, then Settings. At most four sections set `bar`: Spend, Operations, Models and Calls hold the four places, so More holds Inbox, Evals, then Settings.
+On a phone, the sections with `bar: true` sit on the bottom bar, in order, followed by More. More opens a sheet with every other section, in order, then Settings. At most four sections set `bar`: Inbox, Spend, Operations and Models hold the four places, so More holds Evals, Calls, then Settings.
 
 ## The sections
 

@@ -14,7 +14,7 @@ import { Button, EmptyState, ErrorState, Icon, type IconName, Kbd, Panel, Pill, 
 import { ValueRows } from '../../ui/ValueRows';
 import { tierName } from '../registry/Load';
 import type { TenantKeyList } from '../registry/registry';
-import { errorWords, finishNote, pickOf, span, statusOf, thinkingLine, traceLink } from './calls';
+import { errorWords, finishNote, pickOf, span, statusOf, thinkingLine, traceLink, zeroRetention } from './calls';
 import { CallRoute } from './CallRoute';
 import { LIMIT, type Parsed, parseRequest, parseResponse, type Turn } from './capture';
 import { MediaFacts } from './MediaFacts';
@@ -194,9 +194,6 @@ function TraceLine({ id, template }: { id: string; template?: string }) {
     </div>
   );
 }
-
-// zeroRetention reports whether a row's privacy requirement, as the ledger writes it, holds zdr.
-const zeroRetention = (r: CallRow) => (r.privacy ?? '').split(', ').includes('zdr');
 
 // noText says why a call that is not sensitive kept no text. The gateway keeps text only for an
 // answer, so a call that failed or was refused says how it ended, not that capture was off.

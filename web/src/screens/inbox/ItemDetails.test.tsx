@@ -83,7 +83,7 @@ describe('item details', () => {
 
   it('draws the details in the list, names as links', async () => {
     renderWithApp({ hash: '#/inbox', routes: inboxRoutes() });
-    const title = 'fake-a lowered the price of large-1: input $3 -> $2.4 per million tokens. You set this price by hand.';
+    const title = 'fake-a lowered the price of large-1: input $3.00 -> $2.40 per 1M tokens. You set this price by hand.';
     const row = (await screen.findByText(title)).closest('tr') as HTMLElement;
     expect(within(row).getByText('Price set by hand')).toBeTruthy();
     expect(row.querySelector('.ib-meta')?.textContent).toBe('Touchesoperations support.reply and agents.plan');
@@ -147,11 +147,11 @@ describe('item details, edges', () => {
 
   it('leaves the title, the time and the actions of a row as they were, and marks nothing on a confirmed price', async () => {
     renderWithApp({ hash: '#/inbox', routes: inboxRoutes() });
-    const title = 'fake-a lowered the price of large-1: input $3 -> $2.4 per million tokens. You set this price by hand.';
+    const title = 'fake-a lowered the price of large-1: input $3.00 -> $2.40 per 1M tokens. You set this price by hand.';
     const row = (await screen.findByText(title)).closest('tr') as HTMLElement;
     expect(row.querySelector('.ib-title')?.textContent).toBe(title);
     expect(within(row).getByText('5 h ago')).toBeTruthy();
-    expect(within(row).getAllByRole('button').map((b) => b.textContent)).toEqual(['Apply price', 'Dismiss', 'Follow price']);
+    expect(within(row).getAllByRole('button').map((b) => b.textContent)).toEqual(['Apply price', 'Follow price', 'Dismiss']);
     const confirmed = (await screen.findByText(/^fake-a lists nimbus-2/)).closest('tr') as HTMLElement;
     expect(confirmed.querySelector('.ib-marks')).toBeNull();
     expect(confirmed.querySelector('.ib-meta')).toBeNull();

@@ -86,7 +86,7 @@ func TestFactsPriceAsk(t *testing.T) {
 	if p := it.PriceAfter; p == nil || p.Input != 2.4 || p.Output != 12 || p.Source != "catalog" || p.SourceURL != factsSourceURL {
 		t.Errorf("price_after %+v, want demo-a's 2.4, source catalog", p)
 	}
-	if want := "fake-a lowered the price of swift-3: input $3 -> $2.4 per million tokens."; it.Title != want {
+	if want := "fake-a lowered the price of swift-3: input $3.00 -> $2.40 per 1M tokens."; it.Title != want {
 		t.Errorf("title %q, want %q", it.Title, want)
 	}
 	if prefix := "price_change:swift-3:fake-a:"; !strings.HasPrefix(it.ID, prefix) || len(it.ID) != len(prefix)+12 {
@@ -119,7 +119,7 @@ func TestFactsPriceAuto(t *testing.T) {
 	it := items[0]
 	if it.State != core.InboxAutoApplied || !slices.Equal(it.ChangeIDs, []int64{changes[0].ID}) ||
 		!slices.Equal(it.Actions, []string{core.InboxActUndo}) || it.PriceBefore == nil || it.PriceBefore.Input != 3 ||
-		it.PriceAfter == nil || it.PriceAfter.Input != 2.4 || it.Title != "fake-a lowered the price of swift-3: input $3 -> $2.4 per million tokens." {
+		it.PriceAfter == nil || it.PriceAfter.Input != 2.4 || it.Title != "fake-a lowered the price of swift-3: input $3.00 -> $2.40 per 1M tokens." {
 		t.Errorf("item %+v", it)
 	}
 	if n := factsNotices(t, e, "price.changed"); len(n) != 1 {
@@ -168,7 +168,7 @@ func TestFactsPriceVendorRule(t *testing.T) {
 		t.Errorf("fake-a's item %+v (of %d vendors)", a, len(byVendor))
 	}
 	if b := byVendor["fake-b"]; b.State != core.InboxOpen || b.PriceBefore == nil || b.PriceBefore.Input != 3 ||
-		b.PriceAfter == nil || b.PriceAfter.Input != 2.7 || b.Title != "fake-b lowered the price of swift-3: input $3 -> $2.7 per million tokens." {
+		b.PriceAfter == nil || b.PriceAfter.Input != 2.7 || b.Title != "fake-b lowered the price of swift-3: input $3.00 -> $2.70 per 1M tokens." {
 		t.Errorf("fake-b's item %+v", b)
 	}
 }
@@ -230,7 +230,7 @@ func TestFactsPriceSetByHand(t *testing.T) {
 			t.Errorf("item %+v", it)
 		}
 	}
-	if want := "fake-a lowered the price of manual-3: input $3.5 -> $2.4 per million tokens. You set this price by hand."; titles["manual-3"] != want {
+	if want := "fake-a lowered the price of manual-3: input $3.50 -> $2.40 per 1M tokens. You set this price by hand."; titles["manual-3"] != want {
 		t.Errorf("manual-3's title %q, want %q", titles["manual-3"], want)
 	}
 	if len(titles) != 2 {
@@ -250,7 +250,7 @@ func TestFactsPriceCarried(t *testing.T) {
 	}
 	items := factsItems(t, e)
 	if len(items) != 1 || items[0].State != core.InboxAutoApplied ||
-		items[0].Title != "A catalog now lists the price of carried-3 at fake-a: input $3 -> $2.4 per million tokens." {
+		items[0].Title != "A catalog now lists the price of carried-3 at fake-a: input $3.00 -> $2.40 per 1M tokens." {
 		t.Fatalf("items %+v", items)
 	}
 }
@@ -307,7 +307,7 @@ func TestFactsPriceSupersedes(t *testing.T) {
 	}
 	for id, it := range byID {
 		if id != first[0].ID && (it.State != core.InboxOpen || it.PriceAfter == nil || it.PriceAfter.Input != 2 ||
-			it.Title != "fake-a lowered the price of swift-3: input $3 -> $2 per million tokens.") {
+			it.Title != "fake-a lowered the price of swift-3: input $3.00 -> $2.00 per 1M tokens.") {
 			t.Errorf("the newer item %+v", it)
 		}
 	}
@@ -443,25 +443,25 @@ func TestFactsPriceTitle(t *testing.T) {
 		want          string
 	}{
 		{core.Price{Input: 2, Output: 8}, core.Price{Input: 1, Output: 4}, false,
-			"fake-a lowered the price of small-1: input $2 -> $1, output $8 -> $4 per million tokens."},
+			"fake-a lowered the price of small-1: input $2.00 -> $1.00, output $8.00 -> $4.00 per 1M tokens."},
 		{core.Price{Input: 1, Output: 4}, core.Price{Input: 1.5, Output: 4.25}, false,
-			"fake-a raised the price of small-1: input $1 -> $1.5, output $4 -> $4.25 per million tokens."},
+			"fake-a raised the price of small-1: input $1.00 -> $1.50, output $4.00 -> $4.25 per 1M tokens."},
 		{core.Price{Input: 2, Output: 8}, core.Price{Input: 1, Output: 10}, false,
-			"fake-a changed the price of small-1: input $2 -> $1, output $8 -> $10 per million tokens."},
+			"fake-a changed the price of small-1: input $2.00 -> $1.00, output $8.00 -> $10.00 per 1M tokens."},
 		{core.Price{Input: 2, CacheRead: 0.5}, core.Price{Input: 2}, false, // unset bills at input, $2
-			"fake-a raised the price of small-1: cache read $0.5 -> unset per million tokens."},
+			"fake-a raised the price of small-1: cache read $0.50 -> unset per 1M tokens."},
 		{core.Price{Input: 2, Output: 8, Reasoning: 8}, core.Price{Input: 1, Output: 8}, false, // unset bills at output, $8
-			"fake-a changed the price of small-1: input $2 -> $1, reasoning $8 -> unset per million tokens."},
+			"fake-a changed the price of small-1: input $2.00 -> $1.00, reasoning $8.00 -> unset per 1M tokens."},
 		{core.Price{PerUnit: 0.01, UnitKind: "image"}, core.Price{PerUnit: 0.02, UnitKind: "image"}, false,
 			"fake-a raised the price of small-1: per unit $0.01 -> $0.02."},
 		{core.Price{PerUnit: 0.01, UnitKind: "image"}, core.Price{PerUnit: 0.01, UnitKind: "second"}, false,
 			"fake-a changed the price of small-1: unit kind image -> second."},
 		{core.Price{Input: 2, PerUnit: 0.01, UnitKind: "image"}, core.Price{Input: 1, PerUnit: 0.005, UnitKind: "image"}, false,
-			"fake-a lowered the price of small-1: input $2 -> $1 per million tokens; per unit $0.01 -> $0.005."},
+			"fake-a lowered the price of small-1: input $2.00 -> $1.00 per 1M tokens; per unit $0.01 -> $0.005."},
 		{core.Price{Input: 2, Output: 8, Source: "carried"}, core.Price{Input: 1, Output: 4, Source: "catalog"}, false,
-			"A catalog now lists the price of small-1 at fake-a: input $2 -> $1, output $8 -> $4 per million tokens."},
+			"A catalog now lists the price of small-1 at fake-a: input $2.00 -> $1.00, output $8.00 -> $4.00 per 1M tokens."},
 		{core.Price{Input: 2, Output: 8, Source: "manual"}, core.Price{Input: 1, Output: 4, Source: "catalog"}, true,
-			"fake-a lowered the price of small-1: input $2 -> $1, output $8 -> $4 per million tokens. You set this price by hand."},
+			"fake-a lowered the price of small-1: input $2.00 -> $1.00, output $8.00 -> $4.00 per 1M tokens. You set this price by hand."},
 	} {
 		if got := factsPriceTitle("small-1", "fake-a", c.before, c.after, c.hand); got != c.want {
 			t.Errorf("title %q\nwant  %q", got, c.want)
@@ -559,7 +559,7 @@ func TestFactsPriceCarriedAsk(t *testing.T) {
 		it.PriceBefore == nil || it.PriceBefore.Source != "carried" ||
 		it.PriceAfter == nil || it.PriceAfter.Input != 2.4 || it.PriceAfter.Source != "catalog" || it.PriceAfter.SourceURL != factsSourceURL ||
 		it.PriceAfter.AsOf == "" || it.CreatedAt.IsZero() ||
-		it.Title != "A catalog now lists the price of carried-3 at fake-a: input $3 -> $2.4 per million tokens." {
+		it.Title != "A catalog now lists the price of carried-3 at fake-a: input $3.00 -> $2.40 per 1M tokens." {
 		t.Errorf("item %+v", it)
 	}
 }
@@ -700,7 +700,7 @@ func TestFactsPriceReturns(t *testing.T) {
 		open, old := items[0], items[1]
 		if open.State != core.InboxOpen || open.PriceAfter == nil || open.PriceAfter.Input != 2.4 || open.PriceBefore == nil ||
 			open.PriceBefore.Input != 3 || !slices.Equal(open.Actions, []string{core.InboxActApplyPrice, core.InboxActDismiss}) ||
-			open.Title != "fake-a lowered the price of swift-3: input $3 -> $2.4 per million tokens." {
+			open.Title != "fake-a lowered the price of swift-3: input $3.00 -> $2.40 per 1M tokens." {
 			t.Errorf("the newer item %+v, want open at 2.4", open)
 		}
 		if old.State != core.InboxDismissed || old.ResolvedBy != "" || old.PriceAfter == nil || old.PriceAfter.Input != 2.4 || old.ID == open.ID {
@@ -784,7 +784,7 @@ func TestFactsPriceDismissedReturns(t *testing.T) {
 	}
 	again := items[0]
 	if again.State != core.InboxOpen || again.ID == first[0].ID || again.PriceBefore == nil || again.PriceBefore.Input != 2 ||
-		again.PriceAfter == nil || again.PriceAfter.Input != 2.4 || again.Title != "fake-a raised the price of swift-3: input $2 -> $2.4 per million tokens." {
+		again.PriceAfter == nil || again.PriceAfter.Input != 2.4 || again.Title != "fake-a raised the price of swift-3: input $2.00 -> $2.40 per 1M tokens." {
 		t.Errorf("the returning price's item %+v, want open, 2 -> 2.4, under a key of its own", again)
 	}
 	if old := items[3]; old.ID != first[0].ID || old.State != core.InboxDismissed || old.ResolvedBy != "ana@example.com" {
@@ -1025,5 +1025,14 @@ func TestFactsPriceAppliedReturnsAsk(t *testing.T) {
 	}
 	if m, _ := factsModel(t, e, "swift-3"); m.Price.Input != 3 {
 		t.Errorf("swift-3 bills %v, want 3 until a person applies 2.4", m.Price.Input)
+	}
+}
+
+func TestRateUSD(t *testing.T) {
+	for v, want := range map[float64]string{2.4: "$2.40", 2: "$2.00", 4.25: "$4.25", 0.075: "$0.075", 1.23456: "$1.2346",
+		0.0042: "$0.0042", 0.005: "$0.005", 0: "$0.00", -3: "-$3.00"} {
+		if got := rateUSD(v); got != want {
+			t.Errorf("rateUSD(%v) = %q, want %q", v, got, want)
+		}
 	}
 }

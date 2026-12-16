@@ -48,8 +48,8 @@ describe('sections', () => {
     expect(allScreens.filter((s) => !sectionOf(s.nav ?? s.path)).map((s) => `#/${s.path} is in no section`)).toEqual([]);
   });
 
-  it('put Spend, Operations, Models and Calls on the phone bar', () => {
-    expect(SECTIONS.filter((s) => s.bar).map((s) => s.label)).toEqual(['Spend', 'Operations', 'Models', 'Calls']);
+  it('put Inbox, Spend, Operations and Models on the phone bar', () => {
+    expect(SECTIONS.filter((s) => s.bar).map((s) => s.label)).toEqual(['Inbox', 'Spend', 'Operations', 'Models']);
   });
 
   it('open every address the app had', () => {

@@ -91,8 +91,8 @@ describe('cache: responses', () => {
 
     const rows = within(table).getAllByRole('button');
     expect(rows.map((r) => r.querySelector('.cr-op')!.textContent)).toEqual(['support.reply', 'support.classify']);
-    expect(rows[0].textContent).toContain('10 · tools');
-    expect(rows[1].textContent).toContain('8 · sampling');
+    expect(rows[0].textContent).toContain('10 · the request has tools');
+    expect(rows[1].textContent).toContain('8 · the request samples above temperature 0');
     expect(rows[0].textContent).toContain('$4.50');
     expect(rows[0].textContent).toContain('25%');    // 10 of 10 + 30
 
@@ -164,7 +164,9 @@ describe('cache: responses', () => {
     expect(within(panel).getAllByRole('img', { name: /^Nov \d+:/ })).toHaveLength(8);
 
     const reasons = within(within(panel).getByRole('list', { name: 'Bypass reasons' })).getAllByRole('listitem');
-    expect(reasons.map((li) => li.textContent)).toEqual(['tools7', 'sensitive3']);
+    expect(reasons.map((li) => li.textContent)).toEqual(['the request has tools7', 'the call is sensitive3']);
+    expect(within(panel).queryByText('tools')).toBeNull(); // the code itself is on hover only
+    expect(within(panel).getByText('the request has tools').getAttribute('title')).toBe('tools');
 
     await user.click(within(panel).getByRole('button', { name: 'Close' }));
     expect(window.location.hash).toBe('#/cache?window=7d');

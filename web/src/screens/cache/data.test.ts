@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { crBytes, crDays, crHours, crRow, crRows, crTotals, crWindow, windowOf } from './data';
+import { crBytes, crDays, crHours, crRow, crRows, crTotals, crWindow, reasonWords, windowOf } from './data';
 import type { CacheOperationStats, CacheStats } from './types';
 
 function op(operation: string, o: Partial<CacheOperationStats> = {}): CacheOperationStats {
@@ -157,5 +157,15 @@ describe('crHours', () => {
     expect(crHours(0.01)).toBe('< 0.1 h');
     expect(crHours(2.04)).toBe('2.0 h');
     expect(crHours(1204.4)).toBe('1,204 h');
+  });
+});
+
+describe('bypass reasons', () => {
+  it('says each reason in words, and one this build does not know as written', () => {
+    expect(reasonWords('no_tenant')).toBe('the call named no tenant');
+    expect(reasonWords('tools')).toBe('the request has tools');
+    expect(reasonWords('sampling')).toBe('the request samples above temperature 0');
+    expect(reasonWords('brand_new')).toBe('brand_new');
+    expect(reasonWords('constructor')).toBe('constructor'); // not a key of every object
   });
 });

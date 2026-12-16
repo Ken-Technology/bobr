@@ -235,12 +235,12 @@ describe('registry: screens', () => {
     }
   });
 
-  it('vendors: the Vendors header links to drift for every role', async () => {
+  it('vendors: the Vendors header has no drift link (Evals has it)', async () => {
     for (const role of ['read', 'admin'] as const) {
       renderWithApp({ routes: [signedInAs(role), ...routes([], vendors)], hash: '#/vendors' });
       expect(await screen.findByText('fake-a')).toBeTruthy();
       const header = screen.getByRole('heading', { name: 'Models' }).closest('header') as HTMLElement;
-      expect(within(header).getByRole('link', { name: 'Verdict drift' }).getAttribute('href')).toBe('#/drift');
+      expect(within(header).queryByRole('link', { name: 'Verdict drift' })).toBeNull();
       cleanup();
     }
   });

@@ -149,7 +149,7 @@ export function List({ query }: { query: URLSearchParams }) {
       ),
     },
     {
-      key: 'bound', header: 'Bound by', hidePhone: true, cell: (p) => {
+      key: 'bound', header: 'Used by', hidePhone: true, cell: (p) => {
         const bound = [...new Set(p.bindings.map(bindingText))];
         return bound.length ? <span className="pr-ell mono" title={bound.join(', ')}>{bound.join(', ')}</span> : '';
       },

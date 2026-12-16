@@ -122,6 +122,19 @@ describe('calls', () => {
     expect(window.location.hash).toBe('#/calls?q=model%3Alarge-1%20vendor%3Afake-b');
   });
 
+  it("says why a locked call's text is not stored: its operation is sensitive, or the call required zero retention", async () => {
+    const Z = '0193a1b2-0000-7000-8000-0000000000e2';
+    const Z1 = row({ id: Z, call_id: Z, operation: 'support.reply', sensitive: true, privacy: 'zdr', started_at: '2026-11-23T11:45:00Z' });
+    const list: FixtureRoute = { method: 'GET', path: '/admin/v1/calls', reply: () => ({ body: { calls: [C1, Z1], next_cursor: '' } }) };
+    renderWithApp({ routes: [list], hash: '#/calls' });
+
+    const zdr = await screen.findByRole('link', { name: /support\.reply/ });
+    expect(within(zdr).getByTitle('Text not stored: the call required zero retention')).toBeTruthy();
+    expect(within(screen.getByRole('link', { name: /agents\.plan/ })).getByTitle('Text not stored: its operation is sensitive')).toBeTruthy();
+    expect(screen.getByText('Text not stored')).toBeTruthy(); // the legend
+    expect(screen.queryByText('Sensitive, text not stored')).toBeNull();
+  });
+
   it('marks a sensitive call with a lock and a refused call in amber, and dates a call older than today', async () => {
     const old = '2026-11-20T14:03:27Z'; // Nov 20, 14:03 UTC, whatever the browser's zone
     const R = '0193a1b2-0000-7000-8000-0000000000e1';
@@ -130,8 +143,8 @@ describe('calls', () => {
     renderWithApp({ routes: [list], hash: '#/calls' });
 
     const sensitive = await screen.findByRole('link', { name: /agents\.plan/ });
-    expect(within(sensitive).getByTitle('Sensitive: text never stored')).toBeTruthy();
-    expect(within(screen.getByRole('link', { name: /support\.classify/ })).queryByTitle('Sensitive: text never stored')).toBeNull();
+    expect(within(sensitive).getByTitle(/^Text not stored: /)).toBeTruthy();
+    expect(within(screen.getByRole('link', { name: /support\.classify/ })).queryByTitle(/^Text not stored/)).toBeNull();
 
     const refused = screen.getByRole('link', { name: /support\.limited/ });
     const status = refused.querySelector('.c-st .st')!;
@@ -405,7 +418,7 @@ describe('calls: the filter grammar', () => {
     expect([...head.children].map((c) => c.textContent)).toEqual(
       ['Time (UTC)', 'Operation', 'Model', 'Vendor', 'Tier', 'Attempt', 'Cache', 'TTFT', 'Cost', 'Latency', 'Status'],
     );
-    expect(within(head as HTMLElement).getByText('Tier').getAttribute('title')).toBe('The route tier, counted from 0 as in a filter, the CLI and the API.');
+    expect(within(head as HTMLElement).getByText('Tier').getAttribute('title')).toMatch(/^The route tier that answered: 0 is the first choice/);
 
     const cell = (r: HTMLElement, c: string) => r.querySelector(`.${c}`)?.textContent;
     expect(cell(a, 'c-tier')).toBe('1'); // ledger tier 1, as a filter says it: tier:1
@@ -418,6 +431,17 @@ describe('calls: the filter grammar', () => {
     expect(b.querySelector('.c-att .fbk')).toBeNull();
     expect(cell(b, 'c-cache')).toBe('hit');
     expect(cell(b, 'c-ttft')).toBe('420 ms');
+  });
+
+  it('glosses the Tier, Attempt and TTFT heads on hover', async () => {
+    renderWithApp({ routes: [{ method: 'GET', path: '/admin/v1/calls', reply: () => ({ body: { calls: [B1], next_cursor: '' } }) }], hash: '#/calls' });
+    await screen.findByRole('link', { name: /support\.classify/ });
+    expect(screen.getByText('TTFT').getAttribute('title')).toBe(
+      'Time to first token: how long until the first part of the answer arrived. Only a streamed call has one.');
+    expect(screen.getByText('Attempt').getAttribute('title')).toBe(
+      'How many tries the call took. More than 1 means a try failed and bobr tried again or moved on to the next vendor.');
+    expect(screen.getByText('Tier').getAttribute('title')).toBe(
+      'The route tier that answered: 0 is the first choice, 1 the first fallback. Filters, the CLI and the API count it the same way.');
   });
 
   it('a TTFT of 0 shows as none', async () => {
