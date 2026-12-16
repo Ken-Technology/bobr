@@ -64,7 +64,7 @@ export function ThinkingSelect({
       <div className="th-pick">
         <span id={id} className="th-none"><span className="mono">{model}</span> has no thinking control.</span>
         {value && !disabled && (
-          <div className="th-note">
+          <div className={said ? undefined : 'th-note'}>
             {!said && (
               <span>
                 <span className="mono">{model}</span>{mustFix ? ' has no thinking control: clear the level to save.' : ' takes no thinking level. Calls send none.'}
@@ -95,7 +95,7 @@ export function ThinkingSelect({
     root.current?.querySelector('select')?.focus();
   };
   // noted is the lacked level the note is drawn for. With said and no level to use, the note would hold nothing: the
-  // form's own line says it all.
+  // form's own line says it all. With said, the button stands alone, out of the amber box: the warning is the form's.
   const noted = said && !fix ? undefined : lacks;
   const describedBy = [sent && `${uid}-sent`, noted && `${uid}-note`].filter(Boolean).join(' ') || undefined;
   // One element in every case, so the select a person is on stays the same one when the levels come.
@@ -104,7 +104,7 @@ export function ThinkingSelect({
       <Select id={id} value={value ?? ''} options={options} disabled={disabled} onChange={pick} aria-describedby={describedBy} />
       {sent && <div id={`${uid}-sent`} className="field-hint">{sent}</div>}
       {noted && (
-        <div id={`${uid}-note`} className="th-note">
+        <div id={`${uid}-note`} className={said ? undefined : 'th-note'}>
           {!said && (
             <span>
               <span className="mono">{model}</span> does not have {word(noted)}

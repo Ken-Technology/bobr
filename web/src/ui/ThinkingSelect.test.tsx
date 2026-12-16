@@ -167,10 +167,27 @@ describe('ThinkingSelect for a model', () => {
     render(<Field label="Thinking"><ThinkingSelect model="small-1" value="max" mustFix said onChange={() => undefined} /></Field>);
     expect(await screen.findByRole('button', { name: 'Use High' })).toBeTruthy();
     expect(screen.queryByText(/does not have Max/)).toBeNull();
+    // The button stands alone: no amber box around nothing but it, as the warning is the form's.
+    expect(document.querySelector('.th-note')).toBeNull();
     cleanup();
     render(<Field label="Thinking"><ThinkingSelect model="small-2" value="low" mustFix said onChange={() => undefined} /></Field>);
     expect(await screen.findByRole('button', { name: 'Clear' })).toBeTruthy();
     expect(screen.queryByText(/clear the level to save/)).toBeNull();
+    expect(document.querySelector('.th-note')).toBeNull();
+  });
+
+  it('draws no note at all when the form says the refusal and there is no level to use', async () => {
+    // embed-1 has only none: low has no nearest level, so there is no Use button either.
+    setTransport(fixtureTransport([{
+      method: 'GET', path: '/admin/v1/thinking/levels',
+      reply: () => ({ body: { models: [{ name: 'embed-1', model: 'embed-1', levels: ['none'], vendors: [] }] } }),
+    }]));
+    render(<Field label="Thinking"><ThinkingSelect model="embed-1" value="low" mustFix said onChange={() => undefined} /></Field>);
+    const select = screen.getByLabelText('Thinking') as HTMLSelectElement;
+    await waitFor(() => expect([...select.options].map((o) => o.value)).toEqual(['', 'none', 'low']));
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(document.querySelector('[id$="-note"]')).toBeNull();
+    expect(select.getAttribute('aria-describedby') ?? '').not.toMatch(/-note/);
   });
 
   it('names the empty choice as the form asks', () => {
