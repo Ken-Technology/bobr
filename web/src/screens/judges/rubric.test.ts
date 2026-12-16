@@ -189,6 +189,22 @@ describe('describeRubric', () => {
     ]);
   });
 
+  it('writes a tiny score and a huge weight as plain decimals, never with an exponent', () => {
+    const before = helpful();
+    const after = structuredClone(before);
+    after.criteria[0].choices[1].score = 0.0000001;
+    after.criteria[0].weight = 1e21;
+    expect(describeRubric(before, after)).toEqual([
+      'helpful: the choice no scores 0.0000001 (was 0)',
+      'helpful: weight 1 to 1000000000000000000000',
+    ]);
+    const added = { ...after.criteria[0], name: 'tiny' };
+    expect(describeRubric(undefined, { criteria: [added] })).toEqual(expect.arrayContaining([
+      'Adds the question tiny with 2 choices: yes scores 1, no scores 0.0000001',
+      'tiny: weight 1000000000000000000000',
+    ]));
+  });
+
   it('says renames, removals and a new order', () => {
     const before = helpful();
     before.criteria.push({ name: 'on_topic', question: 'Does it stay on topic?', choices: yesNo() });

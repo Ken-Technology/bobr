@@ -4,7 +4,7 @@
 // A rubric's words for its form: the judges that use a rubric, the form's own check (the server's rules,
 // said in words), the review's lines and the notice that names the judges a change reaches.
 import type { components } from '../../api/schema';
-import { count } from '../../lib/format';
+import { count, decimal } from '../../lib/format';
 import { changedPaths, NAME, valueText } from '../../lib/objects';
 import type { Problem } from '../../ui/ObjectEditor';
 import type { JudgeObject, RubricSpec } from './judges';
@@ -108,11 +108,11 @@ export function rubricWarnings(spec: RubricSpec): string[] {
 
 // percentOf writes a share as the form shows it: 0.1 is 10, with no float noise.
 export const percentOf = (share: number) => Number((share * 100).toFixed(6));
-const scoreText = (n: unknown) => (typeof n === 'number' ? String(n) : 'none');
+const scoreText = (n: unknown) => (typeof n === 'number' ? decimal(n) : 'none');
 const labelsText = (n: number | undefined) => count(n && n > 0 ? n : DEFAULT_LABELS);
 const kappaText = (n: number | null | undefined) => (n ?? DEFAULT_KAPPA).toFixed(2);
 const shareText = (n: number | undefined) => `${percentOf(n ?? 0)}%`;
-const weightText = (n: number | undefined) => String(n || 1);
+const weightText = (n: number | undefined) => decimal(n || 1);
 
 // Pair is an item before and after a change: a rename is both, at the same place under another key.
 interface Pair<T> { b?: T; a?: T }
@@ -166,7 +166,7 @@ function criterionLines(b: Criterion | undefined, a: Criterion): string[] {
       `Adds the question ${n} with ${plural(ac.length, 'choice')}${each ? `: ${each}` : ''}`,
       ...(asked ? [`${n} asks: ${asked}`] : []),
       ...(a.ordinal ? [`${n}: the choices are in order`] : []),
-      ...(a.weight !== undefined ? [`${n}: weight ${a.weight}`] : []),
+      ...(a.weight !== undefined ? [`${n}: weight ${decimal(a.weight)}`] : []),
       ...rest({}, a, CRITERION_KEYS, `${n}: `),
     ];
   }
