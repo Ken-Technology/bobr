@@ -12,6 +12,8 @@
 .lb-qname{font-weight:500;color:var(--text);min-width:0;overflow-wrap:anywhere}
 .lb-qname:hover{color:var(--violet)}
 .lb-qwho{display:flex;flex-direction:column;gap:2px;min-width:0;padding:8px 0}
+/* the counts keep one line each; on a phone the name and its judges' line wrap instead */
+.lb-qrow > :not(.lb-qwho){white-space:nowrap}
 .lb-needs{font-size:12.5px}
 
 /* the header, the notice and the progress */
