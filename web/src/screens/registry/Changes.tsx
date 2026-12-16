@@ -127,12 +127,19 @@ export function changeWords(c: Change): string[] {
   return c.revert_of ? [`Reverted change ${c.revert_of}.`, ...lines] : lines;
 }
 
+// entryWords are changeWords for a change listed on its own, which also says the name a rename moved it from
+// (a change set's review, ReviewList, says that itself).
+export function entryWords(c: Change): string[] {
+  const lines = changeWords(c);
+  return c.renamed_from ? [`Renamed from ${code(c.renamed_from)}.`, ...lines] : lines;
+}
+
 // Entry is one change. set is the change set it was made in, once read: the change names it, and Undo all
 // undoes the whole set beside Revert, which reverts this change alone.
 function Entry({ c, now, later, canRevert, set, onUndoSet, onReverted }: {
   c: Change; now: unknown; later: number; canRevert: boolean; set?: ChangeSet; onUndoSet(s: ChangeSet): void; onReverted(): void;
 }) {
-  const lines = changeWords(c);
+  const lines = entryWords(c);
   const [open, setOpen] = useState(false);
   return (
     <div className="chg">

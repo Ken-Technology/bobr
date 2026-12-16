@@ -1,0 +1,106 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+import { describe, expect, it } from 'vitest';
+import { act, screen, waitFor, within } from '@testing-library/react';
+import type { UserEvent } from '@testing-library/user-event';
+import { changeSetFixtures } from '../../fixtures/changeSets';
+import type { FixtureRoute } from '../../fixtures/transport';
+import { renderSettled } from '../../test/render';
+import { fixtures } from './fixtures';
+
+const demo = [...changeSetFixtures, ...fixtures];
+const signedInAs = (role: string): FixtureRoute => ({
+  method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role } }),
+});
+
+// open clicks the page's Rename, types the new name and asks for the review; it answers the dialog.
+async function open(user: UserEvent, dialogName: string, to: string): Promise<HTMLElement> {
+  await user.click(screen.getByRole('button', { name: 'Rename' }));
+  const d = screen.getByRole('dialog', { name: dialogName });
+  const input = within(d).getByLabelText('New name');
+  await user.clear(input);
+  await user.type(input, to);
+  await user.click(within(d).getByRole('button', { name: 'Review changes' }));
+  return d;
+}
+
+// The labels of the page header's buttons, in order.
+const headerButtons = () => [...screen.getByRole('button', { name: 'Rename' }).parentElement!.querySelectorAll('button')].map((b) => b.textContent);
+
+// The name each reviewed object is listed under, in order.
+const reviewed = (list: HTMLElement) => [...list.children].map((li) => li.querySelector('.bulk-obj .mono')?.textContent);
+
+describe('Rename from an object page', () => {
+  it('renames an operation and opens it under its new name, on the same tab', async () => {
+    const { calls, user } = await renderSettled({ routes: demo, hash: '#/operations/support.classify/changes' });
+    const d = await open(user, 'Rename · operation support.classify', 'support.triage');
+    expect(d.textContent).toContain('Callers that still use support.classify keep working');
+    const list = await within(d).findByRole('list', { name: 'What changes' });
+    expect(list.textContent).toContain('Renamed from support.classify.');
+    await user.click(within(d).getByRole('button', { name: 'Apply 1 change' }));
+    await waitFor(() => expect(location.hash).toBe('#/operations/support.triage/changes'));
+    expect(await screen.findByRole('heading', { level: 1, name: 'support.triage' })).toBeTruthy();
+    expect(screen.queryByText(/No operation named/)).toBeNull();
+    expect(calls.filter((c) => c.path === '/admin/v1/objects/operation/support.classify/rename')).toHaveLength(2);
+  });
+
+  it('renames a model and each operation that runs it, in one change set', async () => {
+    const { user } = await renderSettled({ routes: demo, hash: '#/models/small-2' });
+    const d = await open(user, 'Rename · model small-2', 'small-3');
+    const list = await within(d).findByRole('list', { name: 'What changes' });
+    expect(reviewed(list)).toEqual(['small-3', 'support.reply', 'search.rerank']);
+    expect(within(d).getByText('One entry in history, undone in one step')).toBeTruthy();
+    await user.click(within(d).getByRole('button', { name: 'Apply 3 changes' }));
+    await waitFor(() => expect(location.hash).toBe('#/models/small-3'));
+    expect(await screen.findByRole('heading', { level: 1, name: 'small-3' })).toBeTruthy();
+    expect(screen.queryByText(/No model named/)).toBeNull();
+  });
+
+  it('puts Rename before Edit on an operation page', async () => {
+    await renderSettled({ routes: demo, hash: '#/operations/agents.plan' });
+    expect(headerButtons()).toEqual(['Rename', 'Edit']);
+  });
+
+  it('puts Rename first on a model page', async () => {
+    await renderSettled({ routes: demo, hash: '#/models/embed-1' });
+    expect(headerButtons()).toEqual(['Rename', 'Duplicate', 'Edit']);
+  });
+
+  it('says the change was a rename, on the page and in the history', async () => {
+    const { user } = await renderSettled({ routes: demo, hash: '#/operations/lead.fit/changes' });
+    const d = await open(user, 'Rename · operation lead.fit', 'lead.score');
+    await within(d).findByRole('list', { name: 'What changes' });
+    await user.click(within(d).getByRole('button', { name: 'Apply 1 change' }));
+    await waitFor(() => expect(location.hash).toBe('#/operations/lead.score/changes'));
+    const newest = (await screen.findAllByText((_, el) => el?.className === 'what' && el.textContent === 'Renamed from lead.fit.'));
+    expect(newest).toHaveLength(1);
+    expect(screen.queryByText('No change to the spec.')).toBeNull();
+    await act(async () => {
+      location.hash = '#/history';
+    });
+    expect(await screen.findAllByText((_, el) => el?.className === 'what' && el.textContent === 'Renamed from lead.fit.')).toHaveLength(1);
+  });
+
+  it('shows the refusal when the new name is taken', async () => {
+    const { user } = await renderSettled({ routes: demo, hash: '#/models/large-1' });
+    const d = await open(user, 'Rename · model large-1', 'mid-1');
+    expect((await within(d).findByRole('alert')).textContent).toBe('model mid-1 already exists');
+  });
+
+  it('closes without a rename on Cancel', async () => {
+    const { calls, user } = await renderSettled({ routes: demo, hash: '#/operations/search.embed' });
+    await user.click(screen.getByRole('button', { name: 'Rename' }));
+    const d = screen.getByRole('dialog', { name: 'Rename · operation search.embed' });
+    await user.click(within(d).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(location.hash).toBe('#/operations/search.embed');
+    expect(calls.some((c) => c.path.endsWith('/rename'))).toBe(false);
+  });
+
+  it('offers a reader no Rename', async () => {
+    await renderSettled({ routes: [signedInAs('read'), ...demo], hash: '#/operations/support.reply' });
+    expect(screen.getByRole('heading', { level: 1, name: 'support.reply' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Rename' })).toBeNull();
+  });
+});
