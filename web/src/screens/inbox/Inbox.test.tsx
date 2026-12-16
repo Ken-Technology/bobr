@@ -9,6 +9,7 @@ import { parseHash } from '../../shell/route';
 import { SECTIONS } from '../../shell/sections';
 import { renderWithApp } from '../../test/render';
 import { replaceHref as replacePage } from '../replace/replace';
+import { actSentence } from './ActAction';
 import { inboxItems, inboxRoutes } from './fixtures';
 import { inboxHref, openHref, replaceHref } from './links';
 import type { InboxItem } from './types';
@@ -282,6 +283,126 @@ describe('inbox', () => {
     expect((await screen.findByRole('status')).textContent).toBe('inbox item "judge_labels:tone:3" is dismissed, not open');
     expect(screen.getByText(title)).toBeTruthy();
     expect(screen.getByText('1 selected')).toBeTruthy();
+  });
+
+  const PRICE = 'fake-a lowered the price of large-1: input $3 -> $2.4 per million tokens. You set this price by hand.';
+  const NEW_MODEL = 'fake-a lists nimbus-2, a model this project does not use yet.';
+  const BUDGET = 'The budget fake-a-monthly is at 82% of its limit with 16 days left.';
+  const LIMITS = "The catalog raised large-1's max output from 32,000 to 64,000 tokens.";
+  const manyCalls = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'POST' && c.path === '/admin/v1/inbox/act-many');
+
+  it('applies the ticked items as one change set, then undoes the set', async () => {
+    const reverted: string[] = [];
+    const revert: FixtureRoute = {
+      method: 'POST', path: /^\/admin\/v1\/change-sets\/(\d+)\/revert$/,
+      reply: (_req, m) => {
+        reverted.push(m![1]);
+        return { body: { change_set: null, changes: [], unchanged: [], warnings: [] } };
+      },
+    };
+    const { user, calls } = renderWithApp({ hash: '#/inbox', routes: [revert, ...inboxRoutes()] });
+    await screen.findByRole('table', { name: 'Inbox' });
+    for (const title of [NEW_MODEL, BUDGET, PRICE]) await user.click(within(rowOf(title)).getByRole('checkbox'));
+    expect(screen.getByText("Apply takes each item's first action")).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Apply 3' }));
+    const drawer = await screen.findByRole('dialog');
+    expect(within(drawer).getByText("Each item's first action, as one change in history with one undo.")).toBeTruthy();
+    // One line per item it carries out, as the item's own dialog says it, its names in mono.
+    const [nimbus, large] = [NEW_MODEL, PRICE].map((t) => inboxItems(new Date()).find((it) => it.title === t)!);
+    const lines = [...drawer.querySelectorAll('.ib-picks > li')];
+    expect(lines.map((li) => li.textContent)).toEqual([actSentence(nimbus, 'add_model'), actSentence(large, 'apply_price')]);
+    expect(lines[0].textContent).toMatch(/^bobr adds nimbus-2 as a model, routed to fake-a\./);
+    expect([...lines[0].querySelectorAll('.mono')].map((m) => m.textContent)).toEqual(['nimbus-2', 'fake-a']);
+    expect(within(drawer).getByText(/^Left out, since their first action is not one Apply carries out:/).textContent)
+      .toBe('Left out, since their first action is not one Apply carries out: fake-a-monthly.');
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
+    await within(drawer).findByRole('button', { name: 'Apply 2 changes' });
+    expect(manyCalls(calls)[0].query.get('dry_run')).toBe('true');
+    expect(JSON.parse(manyCalls(calls)[0].body!)).toEqual({ acts: [
+      { id: 'new_model:fake-a/nimbus-2', action: 'add_model' },
+      { id: 'price_change:large-1:fake-a:3f9a0c1b2d4e', action: 'apply_price' },
+    ] });
+    await user.click(within(drawer).getByRole('button', { name: 'Apply 2 changes' }));
+    expect(await screen.findByText('2 items applied, as one change in history.')).toBeTruthy();
+    expect(manyCalls(calls)[1].query.get('dry_run')).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByText(PRICE)).toBeNull();
+    expect(screen.queryByText(NEW_MODEL)).toBeNull();
+    expect(screen.getByText(BUDGET)).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(reverted).toEqual(['9001']));
+    expect(await screen.findByText('Undone. bobr put back what the changes replaced. The items do not come back to Needs you.')).toBeTruthy();
+    expect(screen.queryByText(PRICE)).toBeNull();
+  });
+
+  it('offers Apply only on Needs you, and only when a ticked item has an action it carries out', async () => {
+    const { user } = renderWithApp({ hash: '#/inbox', routes: inboxRoutes() });
+    await screen.findByRole('table', { name: 'Inbox' });
+    await user.click(within(rowOf(BUDGET)).getByRole('checkbox'));
+    expect((screen.getByRole('button', { name: 'Apply 1' }) as HTMLButtonElement).disabled).toBe(true);
+    await user.click(within(rowOf(NEW_MODEL)).getByRole('checkbox'));
+    expect((screen.getByRole('button', { name: 'Apply 2' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('offers no Apply on Dismissed, where the bar restores', async () => {
+    const { user } = renderWithApp({ hash: '#/inbox?state=dismissed', routes: inboxRoutes() });
+    await screen.findByRole('table', { name: 'Inbox' });
+    await user.click(screen.getByRole('checkbox', { name: 'Select all shown rows' }));
+    expect(screen.getByRole('button', { name: 'Restore 1' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Apply/ })).toBeNull();
+    expect(screen.queryByText("Apply takes each item's first action")).toBeNull();
+  });
+
+  it("undoes a bulk Apply that changed one object with that item's own undo", async () => {
+    const { user, calls } = renderWithApp({ hash: '#/inbox', routes: inboxRoutes() });
+    await screen.findByRole('table', { name: 'Inbox' });
+    for (const title of [NEW_MODEL, BUDGET]) await user.click(within(rowOf(title)).getByRole('checkbox'));
+    await user.click(screen.getByRole('button', { name: 'Apply 2' }));
+    const drawer = await screen.findByRole('dialog', { name: 'Apply · 1 item' });
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
+    const review = await within(drawer).findByRole('list', { name: 'What changes' });
+    expect(review.querySelector('.bulk-obj')?.textContent).toBe('nimbus-2');
+    expect(within(review).getByText('Created the model.')).toBeTruthy();
+    await user.type(within(drawer).getByRole('textbox'), 'try nimbus-2');
+    await user.click(within(drawer).getByRole('button', { name: 'Apply 1 change' }));
+    expect(await screen.findByText('1 item applied.')).toBeTruthy();
+    expect(manyCalls(calls)[1].headers['X-Bobr-Reason']).toBe('try nimbus-2');
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(await screen.findByText('Undone. bobr put back what the change replaced.')).toBeTruthy();
+    const undo = calls.filter((c) => c.method === 'POST' && c.path === '/admin/v1/inbox/act');
+    expect(undo.map((c) => JSON.parse(c.body!))).toEqual([{ id: 'new_model:fake-a/nimbus-2', action: 'undo' }]);
+  });
+
+  it("undoes a bulk Apply of one item's limits with that item's own undo", async () => {
+    const { user, calls } = renderWithApp({ hash: '#/inbox', routes: inboxRoutes() });
+    await screen.findByRole('table', { name: 'Inbox' });
+    await user.click(within(rowOf(LIMITS)).getByRole('checkbox'));
+    await user.click(screen.getByRole('button', { name: 'Apply 1' }));
+    const drawer = await screen.findByRole('dialog');
+    expect(within(drawer).queryByText(/^Left out/)).toBeNull();
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
+    await user.click(await within(drawer).findByRole('button', { name: 'Apply 1 change' }));
+    expect(await screen.findByText('1 item applied.')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(await screen.findByText('Undone. bobr put back what the change replaced.')).toBeTruthy();
+    const undo = calls.filter((c) => c.method === 'POST' && c.path === '/admin/v1/inbox/act').map((c) => JSON.parse(c.body!));
+    expect(undo).toEqual([{ id: 'limits_change:large-1:9b1c2d3e4f5a', action: 'undo' }]);
+  });
+
+  it('says why a bulk Apply was refused, and changes nothing', async () => {
+    const { user, calls } = renderWithApp({ hash: '#/inbox', routes: inboxRoutes() });
+    await screen.findByRole('table', { name: 'Inbox' });
+    for (const title of [PRICE, LIMITS]) await user.click(within(rowOf(title)).getByRole('checkbox'));
+    await user.click(screen.getByRole('button', { name: 'Apply 2' }));
+    const drawer = await screen.findByRole('dialog');
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
+    expect(await within(drawer).findByText(
+      'inbox items "price_change:large-1:fake-a:3f9a0c1b2d4e" and "limits_change:large-1:9b1c2d3e4f5a" both change model large-1; tick one of them',
+    )).toBeTruthy();
+    await user.click(within(drawer).getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByText(PRICE)).toBeTruthy();
+    expect(screen.getByText(LIMITS)).toBeTruthy();
+    expect(manyCalls(calls).map((c) => c.query.get('dry_run'))).toEqual(['true']);
   });
 
   it('restores many dismissed rows at once', async () => {
