@@ -242,6 +242,21 @@ describe('operation form', () => {
     expect(bodyOf(puts(calls)[0]).spec.settings).toEqual({ model: 'small-1' });
   });
 
+  it('saves another change to an operation whose stored level its model lacks, and keeps the level', async () => {
+    // The server knows a mismatch already stored, so it never holds an unrelated write: nor does the form.
+    const store = objects();
+    const tag = { group: 'support', type: 'chat', settings: { model: 'small-1', thinking: 'low' } };
+    store.operation.push(obj('operation', 'support.tag', tag));
+    const { user, calls } = renderWithApp({ routes: serve(store), hash: '#/operations/support.tag' });
+    const drawer = await openEdit(user, 'support.tag');
+    const thinking = drawer.querySelector('[data-field="settings.thinking"]') as HTMLElement;
+    await waitFor(() => expect(thinking.querySelector('.sf-src')!.textContent).toBe('Set here: Low, but this model ignores it'));
+    await setNumber(user, within(drawer).getByLabelText('Max tokens'), '2048');
+    await review(user, drawer);
+    expect(within(thinking).queryByText(/to save/)).toBeNull();
+    expect(bodyOf(puts(calls)[0]).spec.settings).toEqual({ model: 'small-1', thinking: 'low', max_tokens: 2048 });
+  });
+
   it('adds a variant to an empty table as default and a new row at weight 1 each, half the calls each, and writes both', async () => {
     const { user, calls } = renderWithApp({ routes: serve(objects()), hash: '#/operations/support.classify' });
     const drawer = await openEdit(user, 'support.classify');
