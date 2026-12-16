@@ -134,6 +134,40 @@ describe('datasets bulk actions', () => {
     expect(suiteObjects.map((s) => (s.spec as unknown as { dataset: string }).dataset)).toEqual(['support-gold-v2', 'support-gold-v2', 'support-gold-v2']);
   });
 
+  it('says the last dataset was deleted above the empty list', async () => {
+    datasets.splice(0, datasets.length, ...datasets.filter((d) => d.name === 'from-prod'));
+    const { user } = renderWithApp({ routes, hash: '#/datasets' });
+    await user.click(await box('from-prod'));
+    await user.click(button('Delete'));
+    const dialog = screen.getByRole('dialog', { name: 'Delete dataset · from-prod' });
+    await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
+    await user.click(await within(dialog).findByRole('button', { name: 'Delete dataset' }));
+    expect((await screen.findByRole('status')).textContent).toContain('Deleted dataset from-prod.');
+    expect(await screen.findByText('No datasets yet')).toBeTruthy();
+  });
+
+  it('shows the server refusing a delete, and keeps the dataset', async () => {
+    const gone: FixtureRoute = {
+      method: 'DELETE', path: '/admin/v1/eval/datasets/from-prod',
+      reply: () => ({ status: 404, body: { error: { code: 'not_found', message: 'dataset from-prod not found' } } }),
+    };
+    const { user } = renderWithApp({ routes: [gone, ...routes], hash: '#/datasets' });
+    await user.click(await box('from-prod'));
+    await user.click(button('Delete'));
+    const dialog = screen.getByRole('dialog', { name: 'Delete dataset · from-prod' });
+    await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
+    expect((await within(dialog).findByRole('alert')).textContent).toBe('dataset from-prod not found');
+    expect(within(dialog).queryByRole('list', { name: 'What changes' })).toBeNull();
+    expect(datasets.map((d) => d.name)).toContain('from-prod');
+  });
+
+  it('keeps the name a link to the dataset page', async () => {
+    renderWithApp({ routes, hash: '#/datasets' });
+    const link = await screen.findByRole('link', { name: 'support-gold' });
+    expect(link.getAttribute('href')).toBe('#/datasets/support-gold');
+    expect(link.closest('tr')!.querySelector('input[type=checkbox]')).toBeTruthy();
+  });
+
   it('shows no checkboxes to a read person', async () => {
     renderWithApp({ routes: [signedInAs('read'), ...routes], hash: '#/datasets' });
     expect(await screen.findByText('support-gold')).toBeTruthy();
