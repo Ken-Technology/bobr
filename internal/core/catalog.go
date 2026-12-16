@@ -399,6 +399,7 @@ type ReviewQuery struct {
 	ID      int64  // one item, when set
 	Status  string // "" means open, "all" any status
 	Kind    string // "" means any
+	All     bool   // every item that matches: no cap of 500 (the inbox counts the whole queue)
 }
 
 // NoticeQuery picks notices, newest first.

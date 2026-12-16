@@ -42,10 +42,11 @@ func reviewUnrouted(d Deps) func(ctx context.Context, project string) (int, erro
 // project sends it at its vendor: an id nothing routes to prices and describes no call, so there is nothing to
 // decide, and a vendor that lists hundreds of models (a gateway) would bury the rest. An unmatched id a new_model or
 // new_version item names is left out and not counted: that item is the one with the action. Every other kind is an
-// item. It reads the review queue, the project's models once, and the upstream items of each vendor with an
-// unmatched id.
+// item. It reads every open item of the review queue (not only the newest 500 the queue's page lists, so the count
+// is whole and a routed id is listed however many newer ids a gateway opened), the project's models once, and the
+// upstream items of each vendor with an unmatched id.
 func reviewSplit(ctx context.Context, d Deps, project string) ([]core.InboxItem, int, error) {
-	rows, err := d.Store.ListReview(ctx, core.ReviewQuery{Project: project, Status: "open"})
+	rows, err := d.Store.ListReview(ctx, core.ReviewQuery{Project: project, Status: "open", All: true})
 	if err != nil {
 		return nil, 0, err
 	}

@@ -307,3 +307,21 @@ func TestReviewSplitScope(t *testing.T) {
 	}
 }
 
+// A vendor that lists more ids than one read of the review queue holds (a big gateway) is counted in full, and an
+// unmatched id a route sends is listed however many newer ids opened after it.
+func TestReviewSplitPastTheQueueCap(t *testing.T) {
+	ctx := context.Background()
+	e := newCatEnv(t)
+	e.put(t, core.KindVendor, "fake-a", catVendor)
+	e.put(t, core.KindModel, "small-1", `{"types":["chat"],"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"small-1-v"}]}]}`)
+	at := time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)
+	addUnmatched(t, e.st, "demo", "fake-a", "small-1-v", at) // the oldest
+	const n = 620
+	for i := range n {
+		addUnmatched(t, e.st, "demo", "fake-a", fmt.Sprintf("gw-%d", i), at.Add(time.Minute))
+	}
+	items, unrouted, err := reviewSplit(ctx, e.d, "demo")
+	if err != nil || len(items) != 1 || items[0].VendorModel != "small-1-v" || unrouted != n {
+		t.Fatalf("items %v, %d unrouted %v; want small-1-v and %d", itemIDs(items), unrouted, err, n)
+	}
+}
