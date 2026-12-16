@@ -12,7 +12,7 @@ Each item has:
 
 - `kind` and `group`: what it is about, and the tab it shows under (`models`, `vendors`, `spend`, `quality` or `config`).
 - `title`: one plain sentence, such as `fake-a lists small-1-1214, and no catalog model matches it.`
-- `subject`: the one object it is about, such as a model, a vendor, a family or an alert, and `touches`: what acting on it would change, such as the operations that name a family.
+- `subject`: the one object it is about, such as a model, a vendor, a family or an alert, and `touches`: what acting on it would change, such as the operations that name a family. A `new_model` item touches nothing: adding the model changes no object that exists.
 - `actions`: what you can do with it, the main one first.
 - `id`: its key. The id says what changed, so it stays the same while the cause lasts, and a new change gets a new id.
 
@@ -39,7 +39,7 @@ Each item has:
 
 The actions above are an open item's. An item bobr applied on its own, or a person applied, offers `undo` in their place when it wrote a change, and keeps `review_switch` when it had it. A dismissed or undone item offers nothing.
 
-The server carries out `apply_price`, `follow_price`, `add_model`, `apply_limits` and `undo` (`POST /admin/v1/inbox/act`) and `dismiss` (`POST /admin/v1/inbox/dismiss`). The other three are the web app's: `open` opens the item's subject, `review_switch` opens the model's page, and `fix_levels` writes the nearest level the model takes in place of the one it lacks (see [Settings whose model lacks their level](concepts/thinking-levels.md#settings-whose-model-lacks-their-level)).
+The server carries out `apply_price`, `follow_price`, `add_model`, `apply_limits` and `undo` (`POST /admin/v1/inbox/act`) and `dismiss` (`POST /admin/v1/inbox/dismiss`). The other three are the web app's: `open` opens the item's subject, `review_switch` opens Replace for the item's model, and `fix_levels` writes the nearest level the model takes in place of the one it lacks (see [Settings whose model lacks their level](concepts/thinking-levels.md#settings-whose-model-lacks-their-level)).
 
 ## States
 
@@ -56,6 +56,8 @@ The counts cover the whole project, whatever `state` and `kind` a list asks for.
 ## Where items come from
 
 Items of `price_change`, `new_version`, `new_model` and `limits_change` are stored when bobr detects them. Every other kind is derived: bobr computes it when the inbox is read, from the table that holds its cause (the review queue, the alerts, the budgets, the eval runs and the rest), at most every 20 seconds per project. A derived item shows while its cause lasts and leaves on its own when the cause ends: an alert that stops firing leaves the inbox. When one kind cannot be read, the list names it in `unavailable` and still answers every other kind.
+
+A `price_drift` item is dated by bobr's first `price.drift` notice about that vendor, model and version in the last 30 days, or 7 days back when there is none, so it keeps its place in the newest-first list.
 
 ## Dismiss and undo
 
@@ -80,12 +82,12 @@ Each row says what changed, when, and what acting on it touches, such as the ope
 The buttons on a row are its actions:
 
 - **Apply price**, **Follow price**, **Add model**, **Apply limits** and **Undo** carry out the server's actions, after a dialog that says what changes and takes an optional note. Next to Review switch, Add model reads **Add model only**. The line that confirms an action has **Undo** when the action wrote a change.
-- **Review switch** opens the model's page. Nothing moves on its own: moving what uses the model to the new version is a person's change, such as [`bobr model replace`](concepts/models-vendors-and-routes.md#replace-a-model-everywhere).
+- **Review switch** opens Replace with the item's model as the one to replace. A newer version comes chosen: the model bobr added, else its id at the vendor, which Replace adds as a model when you apply. A retirement's successor comes chosen when the project has it as a model; otherwise, as for a vendor that no longer lists an id, you pick the new model there. Nothing moves until you apply it.
 - **Fix levels** sets each setting that asks for a thinking level its model lacks to the nearest level the model takes, one change per object, after a dialog that lists them and takes an optional note.
 - **Open model**, **Open vendor** and the other Open buttons open the item's subject: the model, the vendor, the operation, the family, the budget, the alert, the judge, the eval run, the review queue, or Settings > Upstream changes for a failing source. A row with no other button that leads anywhere gets one.
 - **Dismiss** hides the row. Tick several rows to dismiss them at once; the line that confirms it has **Undo**, and the Dismissed tab has **Restore**, for one row or the ones ticked.
 
-The buttons that write need the `change` role. Someone with only `read` sees the inbox, the Open buttons and Review switch.
+The buttons that write need the `change` role, and so does Review switch, as Replace does. Someone with only `read` sees the inbox and the Open buttons.
 
 ## The CLI and the MCP tools
 

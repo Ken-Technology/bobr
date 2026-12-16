@@ -43,9 +43,9 @@ describe('detailLines', () => {
     expect(priceText('the source shrank from 4 to 2 models')).toBe('the source shrank from 4 to 2 models');
   });
 
-  it('writes lists and objects, and skips a reason that is not text', () => {
-    expect(detailLines(withDetails({ reason: 3, text: 'the text', kinds: ['a', 2], at: { x: 1 }, ok: false, none: null }))).toEqual([
-      'the text', 'at: {"x":1}', 'kinds: a, 2', 'none: null', 'ok: false',
+  it('writes lists and objects in words, never as JSON, and skips a reason that is not text', () => {
+    expect(detailLines(withDetails({ reason: 3, text: 'the text', kinds: ['a', 2], at: { x: 1, y: { z: [1200] } }, ok: false, none: null }))).toEqual([
+      'the text', 'at: x: 1; y: (z: (1,200))', 'kinds: a, 2', 'none: none', 'ok: no',
     ]);
     expect(detailLines(withDetails(['not', 'an', 'object']))).toEqual([]);
     expect(detailLines(withDetails(undefined))).toEqual([]);

@@ -352,6 +352,30 @@ func TestPriceDriftKind(t *testing.T) {
 		!slices.Equal(it.Actions, []string{core.InboxActOpen, core.InboxActDismiss}) {
 		t.Fatalf("item %+v", it)
 	}
+	// With no notice yet, the item is dated at the start of the 7 days the drift is measured over.
+	if !it.CreatedAt.Equal(catNow.Add(-7 * 24 * time.Hour)) {
+		t.Fatalf("created_at with no notice %s", it.CreatedAt)
+	}
+	// With notices, it is dated by the oldest of the last 30 days about this vendor, model and version.
+	notice := func(vendor string, version int64, at time.Time) {
+		t.Helper()
+		data := fmt.Sprintf(`{"vendor":%q,"model":"small-1","model_version":%d,"days":7}`, vendor, version)
+		if _, err := e.st.AddNotice(ctx, core.Notice{Project: "demo", Type: "price.drift", Subject: "model:small-1",
+			Text: vendor + " drifts on small-1.", Data: json.RawMessage(data), CreatedAt: at, Delivery: "off"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	notice("fake-a", version, catNow.Add(-40*24*time.Hour))   // older than 30 days: not read
+	notice("fake-a", version, catNow.Add(-10*24*time.Hour))   // the first in the window
+	notice("fake-a", version, catNow.Add(-3*24*time.Hour))    // a later reminder
+	notice("fake-a", version+1, catNow.Add(-20*24*time.Hour)) // another version
+	notice("fake-b", version, catNow.Add(-25*24*time.Hour))   // another vendor
+	for range 2 {
+		items = e.collect(t, priceDriftCollector)
+		if len(items) != 1 || !items[0].CreatedAt.Equal(catNow.Add(-10*24*time.Hour)) {
+			t.Fatalf("created_at with notices: %+v", items)
+		}
+	}
 }
 
 // TestCatTitles covers the title wordings the collector tests do not reach.
@@ -431,6 +455,37 @@ func TestPriceDriftKindNewestVersion(t *testing.T) {
 	}
 	if got := byID[b].Title; got != "fake-b charged 20% more than its list price for small-1 over 7 days (12 calls)." {
 		t.Fatalf("fake-b title %q", got)
+	}
+}
+
+// TestPriceDriftKindDatedByDriftPass: the item reads the notice the catalog's own drift pass sends, so a read two
+// days later still dates it when the pass told a person, not at the read.
+func TestPriceDriftKindDatedByDriftPass(t *testing.T) {
+	e := newCatEnv(t)
+	ctx := context.Background()
+	e.put(t, core.KindVendor, "fake-a", catVendor)
+	version := e.put(t, core.KindModel, "small-1", `{"types":["chat"],"price":{"input":1,"output":1},
+		"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"small-1"}]}]}`)
+	if _, err := e.st.InsertCalls(ctx, catCalls("fake-a", version, 12, 0.0012)); err != nil {
+		t.Fatal(err)
+	}
+	rr, err := e.d.Catalog.Run(ctx, "vendors", "demo", modelcat.RunOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sent []core.Notice
+	for _, n := range rr.Notices {
+		if n.Type == "price.drift" {
+			sent = append(sent, n)
+		}
+	}
+	if len(sent) != 1 || !sent[0].CreatedAt.Equal(catNow) {
+		t.Fatalf("the drift pass sent %+v, want one price.drift notice at %s", sent, catNow)
+	}
+	items, err := priceDriftCollector(e.d)(ctx, "demo", catNow.Add(48*time.Hour))
+	want := fmt.Sprintf("price_drift:fake-a/small-1:%d", version)
+	if err != nil || len(items) != 1 || items[0].ID != want || !items[0].CreatedAt.Equal(catNow) {
+		t.Fatalf("items %+v %v, want %s dated %s", items, err, want, catNow)
 	}
 }
 
