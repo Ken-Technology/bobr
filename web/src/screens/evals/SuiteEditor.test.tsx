@@ -323,6 +323,23 @@ describe('suite editor', () => {
     expect(bodyOf(saved(calls)[0])).toEqual({ spec: after, expected_version: 4 });
   });
 
+  it('keeps keys the form does not know, in the spec, its gate and its checks', async () => {
+    const spec = {
+      operation: 'support.reply', dataset: 'support-gold', scorers: [{ ...FORMAT, note_for_later: 'kept' }],
+      gate: { split: 'dev', future_limit: 3 }, future: { mode: 'kept' },
+    };
+    suiteObjects.push(obj('suite', 'support-future', spec, 5));
+    const { user, drawer, calls } = await openSuite('support-future');
+    await typeNumber(user, drawer, 'Only some cases', '10');
+    await typeNumber(user, drawer, 'Runs each case', '2');
+    await review(user, drawer);
+    await save(user, drawer, 'Save suite');
+    await waitFor(() => expect(saved(calls)).toHaveLength(1));
+    expect(bodyOf(saved(calls)[0])).toEqual({
+      spec: { ...spec, repeats: 2, gate: { split: 'dev', future_limit: 3, sample: 10 } }, expected_version: 5,
+    });
+  });
+
   it('changes nothing when what it scores is picked again, even with a dataset the list does not offer', async () => {
     // The server takes any dataset name; classify-gold was recorded for another operation, so the list does not
     // offer it for support.reply and the form could not pick it back.
