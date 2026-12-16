@@ -18,6 +18,7 @@ import { CodeField } from '../../ui/CodeField';
 import { KeyValueRows, NumberField, Section, Select, TextArea } from '../../ui/form';
 import { Button, Field, Pill } from '../../ui/kit';
 import { type FormContext, ObjectEditor, type Problem, ProblemScope, useFormProblem } from '../../ui/ObjectEditor';
+import { ValueRows } from '../../ui/ValueRows';
 import { TYPE_LABEL } from './OperationForm';
 import { VendorEditor } from './VendorForm';
 
@@ -324,7 +325,7 @@ function TestPane({ vendor, draft, blocked }: { vendor: string; draft: VendorSpe
               {!r.passed && r.error && <p className="rg-err vf-problem">{r.error}</p>}
               {r.request !== undefined && <Json label="Request to the vendor" value={r.request} />}
               {r.answer !== undefined && <Json label="bobr's answer" value={r.answer} />}
-              {r.usage !== undefined && <Json label="Usage" value={r.usage} />}
+              {r.usage !== undefined && <Usage value={r.usage} />}
             </div>
           ))}
         </div>
@@ -333,12 +334,23 @@ function TestPane({ vendor, draft, blocked }: { vendor: string; draft: VendorSpe
   );
 }
 
-// Json shows a value the server answered, read only: the result of a test run, not a field.
+// Json shows a body the test run built, read only, as the JSON it is: the request bobr would send the vendor
+// and bobr's answer, the other side of a sample's request and response code fields.
 function Json({ label, value }: { label: string; value: unknown }) {
   return (
     <div className="vf-json">
       <div className="rg-answer-h">{label}</div>
       <pre className="mono">{pretty(value)}</pre>
+    </div>
+  );
+}
+
+// Usage is the usage the test run read from a sample, as rows of its keys and values: a count, not a body.
+function Usage({ value }: { value: unknown }) {
+  return (
+    <div className="vf-json">
+      <div className="rg-answer-h">Usage</div>
+      <ValueRows value={value} />
     </div>
   );
 }
