@@ -114,3 +114,46 @@ On a phone, the sections with `bar: true` sit on the bottom bar, in order, follo
 Three addresses moved and redirect: `#/agents` opens `#/keys/connect`, `#/observability/channels` opens `#/channels`, and `#/capacity` opens the page that shows its load: `?model=<name>` opens `#/models/<name>` (a model wins over a vendor), `?vendor=<name>` opens `#/vendors/<name>`, `?view=vendor` opens `#/vendors`, and anything else `#/models`.
 
 Every section's icon is in `web/src/ui/icons.ts` already. A task that needs another icon names it in its report instead of editing that file.
+
+## Forms
+
+Every bobr object is created and edited in a form, never by typing its JSON, and two tests keep it that way.
+
+### The object editor
+
+`ObjectEditor` (`web/src/ui/ObjectEditor.tsx`) is the drawer every object is created and edited in: a modal `Panel` titled with the noun and the name ("operation support.reply", or "New operation" for a new one). A screen passes the stored object and draws the form; the editor does the rest.
+
+- **Every field is kept.** The form changes the draft with `patch(draft, changes)` from `web/src/lib/objects.ts`, a copy with only those keys changed, so a field the form does not draw is written back as it was.
+- **Review, then save.** Review changes runs the form's own checks, then a dry run of the write, and lists what changes in sentences, in the same words as the history (`describeChange` in `web/src/lib/describeChange.ts`). It saves only if the object is still at the version it opened, and otherwise offers to load the latest version.
+- **The note is optional.** The review asks for "Note (optional)" (`NoteField`). Save never waits on it; with no note, the history shows what changed. A dry run sends no note.
+- **More.** The footer's More menu holds "Copy as JSON", a read-only copy for people who script against the API, and "Delete {noun}" when the screen passes `onDeleted`. Delete asks first, with the same optional note.
+- **Errors by field.** A field's `Field` carries `data-field="<key>"` and shows `ctx.errorFor('<key>')` as its error, so a problem the form or the server names by field shows under that field.
+- **A stored spec the form cannot draw** does not take the page down: that part of the form says so, and Review changes lets the server say what is wrong.
+
+Each kind has its own editor, which any page can open: `OperationEditor`, `PrivacyEditor`, `GroupEditor`, `OverrideEditor`, `ProjectEditor`, `ModelEditor`, `RouteEditorDrawer`, `VendorEditor`, `MappingEditor`, `BudgetEditor`, `AlertEditor` and `SuiteEditor`. Most take `{ object?, name?, onClose, onSaved, onDeleted? }` plus what their kind needs; `RouteEditorDrawer` takes the `model` whose route it edits.
+
+```tsx
+<ObjectEditor<BudgetSpec> kind="budget" noun="budget" object={object} initial={{} as BudgetSpec}
+  onClose={onClose} onSaved={onSaved} onDeleted={onDeleted}>
+  {(draft, set, ctx) => (
+    <Field label="Limit" data-field="limit" error={ctx.errorFor('limit')}>
+      <NumberField value={draft.limit ?? null} unit="USD" above={0}
+        onChange={(v) => set(patch(draft, { limit: v ?? undefined }))} />
+    </Field>
+  )}
+</ObjectEditor>
+```
+
+### The parts
+
+- `web/src/ui/form.tsx`: `Switch`, `Select`, `NumberField`, `TextArea`, `Section`, `ButtonTabs`, `Dialog`, `ConfirmDialog` (with `note`, an optional note field), `KeyValueRows`, `RowList` and `Term`.
+- `web/src/ui/Combobox.tsx`: `Combobox` and `MultiSelect`, for a long list typed into. `web/src/ui/DateField.tsx` and `web/src/ui/DateRange.tsx` for days.
+- `web/src/ui/pickers.tsx`: a picker for each thing a form names (a model, a vendor, a group, an operation, a prompt, a tenant, a channel), and `SecretField` for a stored secret.
+- `web/src/ui/ThinkingSelect.tsx`: the one way a form picks a thinking level.
+- `web/src/ui/CodeField.tsx`: a labelled, checked code field, for the three values that are JSON by nature and nothing else: a mapped vendor's sample request and response, the JSON Schema of a schema check, and a privacy rule's request body. `jsonProblem(text)` says what is wrong with the text.
+
+### The no-JSON rule
+
+- `expectFormFirst(container)` (`web/src/test/formFirst.ts`) fails when a view opens on JSON: a text area or code editor holding a JSON object or array, in the container or in a dialog over it. A `CodeField` is skipped. A form's test calls it on the editor's first view.
+- `web/src/test/everyEditor.test.tsx` opens every create and edit path of the app on the demo fixtures and calls `expectFormFirst` on each. A new editor adds its row there.
+- `web/src/test/everyEditorCoverage.test.ts` fails when a screen folder draws an `ObjectEditor` or a modal `Panel` and no row of that table names it, and when a screen still names a JSON spec editor.
