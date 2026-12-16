@@ -3,8 +3,8 @@
 
 // The vendors: where each one is reached and which secret holds its key. Header values are
 // never shown; the screen has no need for them. A vendor's name opens its page (VendorPage.tsx).
-// New vendor, Edit and Privacy open the vendor form (VendorForm.tsx); Add from preset and Mapping open
-// their own drawers.
+// New vendor, Edit and Privacy open the vendor form (VendorForm.tsx); Add from preset fills it; Mapping opens
+// the Mapping drawer (VendorMapping.tsx).
 import { useState } from 'react';
 import type { ApiObject, VendorSpec } from '../../api/types';
 import { count } from '../../lib/format';
@@ -14,7 +14,7 @@ import { SectionHeader } from '../../shell/SectionHeader';
 import { Button, Card, EmptyState, ErrorState, Pill } from '../../ui/kit';
 import { claimBadges, editRole, type Registry, specOf, type VendorPrivacy } from './registry';
 import { VendorEditor } from './VendorForm';
-import { VendorMappingPanel } from './VendorMapping';
+import { MappingEditor } from './VendorMapping';
 import { VendorPresetPanel } from './VendorPreset';
 
 // whereOf is a vendor's platform, auth and region, the ones set: "vertex · us-central1", "aws_sigv4 · us-east-1".
@@ -31,8 +31,9 @@ export function VendorList({ r }: { r: Registry }) {
   const admin = can(useSession(), editRole('vendor'));
   // A row is its own grid: with a mapped vendor in the list, every row's actions column has room for Mapping.
   const rowClass = !admin ? 'rg-tr rg-vendor' : r.vendors.some((o) => specOf<VendorSpec>(o).adapter === 'mapped') ? 'rg-tr rg-vendor ed ed3' : 'rg-tr rg-vendor ed';
-  // edit is the vendor the form is open on ({} for a new one), and the section it opens on.
-  const [edit, setEdit] = useState<{ object?: ApiObject; focus?: 'privacy' } | null>(null);
+  // edit is the vendor the form is open on ({} for a new one, a name and a starting spec from a preset), and
+  // the section it opens on.
+  const [edit, setEdit] = useState<{ object?: ApiObject; name?: string; initial?: VendorSpec; focus?: 'privacy' } | null>(null);
   const [fromPreset, setFromPreset] = useState(false);
   const [mappingOf, setMappingOf] = useState<ApiObject | null>(null);
   let body;
@@ -100,11 +101,16 @@ export function VendorList({ r }: { r: Registry }) {
       />
       {body}
       {edit && (
-        <VendorEditor key={edit.object?.name ?? ''} object={edit.object} focus={edit.focus} onClose={() => setEdit(null)}
-          onSaved={() => r.reload()} onDeleted={() => r.reload()} />
+        <VendorEditor key={edit.object?.name ?? edit.name ?? ''} object={edit.object} name={edit.name} initial={edit.initial} focus={edit.focus}
+          onClose={() => setEdit(null)} onSaved={() => r.reload()} onDeleted={() => r.reload()} />
       )}
-      {fromPreset && <VendorPresetPanel onClose={() => setFromPreset(false)} onSaved={r.reload} />}
-      {mappingOf && <VendorMappingPanel key={mappingOf.name} object={mappingOf} onClose={() => setMappingOf(null)} onSaved={r.reload} />}
+      {fromPreset && (
+        <VendorPresetPanel onClose={() => setFromPreset(false)} onContinue={(name, spec) => {
+          setFromPreset(false);
+          setEdit({ name, initial: spec });
+        }} />
+      )}
+      {mappingOf && <MappingEditor key={mappingOf.name} object={mappingOf} onClose={() => setMappingOf(null)} onSaved={() => r.reload()} />}
     </>
   );
 }

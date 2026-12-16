@@ -3,6 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
+import type { UserEvent } from '@testing-library/user-event';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { renderWithApp } from '../../test/render';
@@ -59,6 +60,22 @@ async function open(writes: ApiRequest[] = [], preset?: string, put?: FixtureRou
 const value = (label: string) => (screen.getByLabelText(label) as HTMLInputElement | HTMLSelectElement).value;
 const specOf = (req: ApiRequest) => JSON.parse(req.body!).spec;
 
+// next presses Continue and returns the vendor form it opens, named for the vendor it creates.
+async function next(user: UserEvent, name: string): Promise<HTMLElement> {
+  await user.click(screen.getByRole('button', { name: 'Continue' }));
+  const drawer = await screen.findByRole('dialog', { name: `New vendor ${name}` });
+  await within(drawer).findByLabelText('Adapter');
+  return drawer;
+}
+
+// reviewed presses Continue, then Review changes, and waits for the dry run.
+async function reviewed(user: UserEvent, name: string, writes: ApiRequest[]): Promise<HTMLElement> {
+  const drawer = await next(user, name);
+  await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
+  await waitFor(() => expect(writes).toHaveLength(1));
+  return drawer;
+}
+
 describe('vendors: add from a preset', () => {
   it('offers the 20 presets', async () => {
     const { select } = await open();
@@ -75,7 +92,7 @@ describe('vendors: add from a preset', () => {
     expect(screen.getByText(/bobr vendor key set <name> --value -/)).toBeTruthy();
   });
 
-  it('fills the spec from a preset and saves it with a reason', async () => {
+  it('fills the vendor form from a preset and creates the vendor there, with no note', async () => {
     const writes: ApiRequest[] = [];
     const { user, calls } = await open(writes, 'groq');
     expect(value('Base URL')).toBe('https://api.groq.com/openai/v1');
@@ -84,15 +101,17 @@ describe('vendors: add from a preset', () => {
     expect(value('Thinking field')).toBe('reasoning_effort'); // the preset's dialect
     await user.type(screen.getByLabelText('Name'), 'my-groq');
     expect(screen.getByText(/bobr vendor key set my-groq --value -/)).toBeTruthy();
-    await user.type(screen.getByLabelText('Note (optional)'), 'add groq');
-    expect(screen.getByRole('button', { name: 'Save' }).hasAttribute('disabled')).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
 
-    await user.click(screen.getByRole('button', { name: 'Check' }));
-    expect(await screen.findByText('Created')).toBeTruthy();
-    expect(writes).toHaveLength(1);
+    const drawer = await next(user, 'my-groq');
+    expect(screen.queryByLabelText('Preset')).toBeNull();
+    expect(writes).toHaveLength(0);
+    expect((within(drawer).getByLabelText('Base URL') as HTMLInputElement).value).toBe('https://api.groq.com/openai/v1');
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
+    await waitFor(() => expect(writes).toHaveLength(1));
     expect(writes[0].path).toBe('/admin/v1/objects/vendor/my-groq');
     expect(writes[0].query.get('dry_run')).toBe('true');
-    expect(writes[0].headers['X-Bobr-Reason']).toBe('add groq');
+    expect(writes[0].headers['X-Bobr-Reason']).toBeUndefined();
     expect(JSON.parse(writes[0].body!).expected_version).toBe(0);
     // groq's dialect, thinking reasoning_effort, is kept though it is the default: bobr vendor add --preset groq keeps it too.
     expect(specOf(writes[0])).toEqual({
@@ -100,29 +119,31 @@ describe('vendors: add from a preset', () => {
     });
 
     const lists = calls.filter((c) => c.method === 'GET' && c.path === '/admin/v1/objects/vendor').length;
-    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await user.click(within(drawer).getByRole('button', { name: 'Create vendor' }));
     await waitFor(() => expect(writes).toHaveLength(2));
     expect(writes[1].query.get('dry_run')).toBeNull();
-    expect(writes[1].headers['X-Bobr-Reason']).toBe('add groq');
+    expect(writes[1].headers['X-Bobr-Reason']).toBeUndefined();
     expect(specOf(writes[1])).toEqual(specOf(writes[0]));
-    await waitFor(() => expect(screen.queryByLabelText('Preset')).toBeNull());
+    // In the review the drawer is named Review changes: it is the element itself that must go.
+    await waitFor(() => expect(drawer.isConnected).toBe(false));
     await waitFor(() => expect(calls.filter((c) => c.method === 'GET' && c.path === '/admin/v1/objects/vendor').length).toBe(lists + 1));
   });
 
-  it('needs a valid name, and no note', async () => {
+  it('needs a valid name before it continues', async () => {
     const writes: ApiRequest[] = [];
     const { user } = await open(writes);
     await user.type(screen.getByLabelText('Name'), 'My Vendor');
-    await user.click(screen.getByRole('button', { name: 'Check' }));
-    expect(await screen.findByText(/A name is 1 to 128 characters/)).toBeTruthy();
-    expect(screen.queryByText(/Say why/)).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    expect((await screen.findByRole('alert')).textContent).toMatch(/^A name is 1 to 128 characters/);
+    expect(screen.queryByRole('dialog', { name: /^New vendor/ })).toBeNull();
     expect(writes).toHaveLength(0);
 
-    // Once the name is fixed, the problem with it goes, before the next Check.
+    // Once the name is fixed, the problem with it goes, before the next Continue.
     await user.clear(screen.getByLabelText('Name'));
     await user.type(screen.getByLabelText('Name'), 'my-vendor');
     expect(screen.queryByText(/A name is 1 to 128 characters/)).toBeNull();
     expect(screen.queryByRole('alert')).toBeNull();
+    await next(user, 'my-vendor');
   });
 
   it("a name in use shows the server's message, not the changed-since-opened one", async () => {
@@ -130,10 +151,9 @@ describe('vendors: add from a preset', () => {
     const writes: ApiRequest[] = [];
     const { user } = await open(writes, 'groq', () => ({ status: 409, body: { error: { code: 'conflict', message } } }));
     await user.type(screen.getByLabelText('Name'), 'fake-a');
-    await user.type(screen.getByLabelText('Note (optional)'), 'add groq');
-    await user.click(screen.getByRole('button', { name: 'Check' }));
-    expect((await screen.findByRole('alert')).textContent).toBe(message);
-    expect(screen.queryByText(/This object changed since you opened it/)).toBeNull();
+    const drawer = await reviewed(user, 'fake-a', writes);
+    await waitFor(() => expect(drawer.textContent).toContain(message));
+    expect(drawer.textContent).not.toMatch(/changed this vendor since you opened it/);
     expect(JSON.parse(writes[0].body!).expected_version).toBe(0);
   });
 
@@ -158,14 +178,12 @@ describe('vendors: add from a preset', () => {
     expect(screen.getByLabelText('Service').getAttribute('placeholder')).toBe('bedrock');
     expect(screen.queryByLabelText('Key header')).toBeNull();
     await user.type(screen.getByLabelText('Name'), 'my-bedrock');
-    await user.type(screen.getByLabelText('Note (optional)'), 'add bedrock');
-    await user.click(screen.getByRole('button', { name: 'Check' }));
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
     expect(await screen.findByText('A region is needed for this auth or platform.')).toBeTruthy();
     expect(writes).toHaveLength(0);
 
     await user.type(screen.getByLabelText('Region'), 'us-east-1');
-    await user.click(screen.getByRole('button', { name: 'Check' }));
-    await waitFor(() => expect(writes).toHaveLength(1));
+    await reviewed(user, 'my-bedrock', writes);
     expect(specOf(writes[0])).toEqual({
       adapter: 'bedrock', base_url: 'https://bedrock-runtime.us-east-1.amazonaws.com', key_ref: 'my-bedrock', auth: 'aws_sigv4', region: 'us-east-1',
     });
@@ -205,9 +223,7 @@ describe('vendors: add from a preset', () => {
 
     await user.selectOptions(select, 'openrouter');
     await user.type(screen.getByLabelText('Name'), 'my-router');
-    await user.type(screen.getByLabelText('Note (optional)'), 'add openrouter');
-    await user.click(screen.getByRole('button', { name: 'Check' }));
-    await waitFor(() => expect(writes).toHaveLength(1));
+    await reviewed(user, 'my-router', writes);
     expect(specOf(writes[0]).dialect).toEqual({ thinking: 'reasoning', cost_field: 'openrouter' });
   });
 
@@ -222,9 +238,7 @@ describe('vendors: add from a preset', () => {
     await user.selectOptions(screen.getByLabelText('Image options'), 'provider_options');
 
     await user.type(screen.getByLabelText('Name'), 'my-gateway');
-    await user.type(screen.getByLabelText('Note (optional)'), 'add a gateway');
-    await user.click(screen.getByRole('button', { name: 'Check' }));
-    await waitFor(() => expect(writes).toHaveLength(1));
+    await reviewed(user, 'my-gateway', writes);
     expect(specOf(writes[0]).dialect).toEqual({ image_options: 'provider_options' });
   });
 
@@ -239,9 +253,7 @@ describe('vendors: add from a preset', () => {
     await user.selectOptions(screen.getByLabelText('Image API'), 'chat');
 
     await user.type(screen.getByLabelText('Name'), 'my-router');
-    await user.type(screen.getByLabelText('Note (optional)'), 'add a chat-served image host');
-    await user.click(screen.getByRole('button', { name: 'Check' }));
-    await waitFor(() => expect(writes).toHaveLength(1));
+    await reviewed(user, 'my-router', writes);
     expect(specOf(writes[0]).dialect).toEqual({ image_api: 'chat' });
   });
 
@@ -253,9 +265,7 @@ describe('vendors: add from a preset', () => {
     await user.selectOptions(screen.getByLabelText('Fast mode'), 'provider_options');
 
     await user.type(screen.getByLabelText('Name'), 'my-gateway');
-    await user.type(screen.getByLabelText('Note (optional)'), 'add a gateway with a fast mode');
-    await user.click(screen.getByRole('button', { name: 'Check' }));
-    await waitFor(() => expect(writes).toHaveLength(1));
+    await reviewed(user, 'my-gateway', writes);
     expect(specOf(writes[0]).dialect).toEqual({ speed: 'provider_options' });
   });
 
