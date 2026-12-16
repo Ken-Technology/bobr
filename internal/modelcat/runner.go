@@ -562,8 +562,43 @@ func listedFacts(l core.ListedModel) json.RawMessage {
 	return b
 }
 
+// The after-run lock: how long a project's after-run pass waits for another pass of that project, and how often it
+// tries. A server source's run and a project's vendors run take different source locks, so they can end at once;
+// their steps read and write the same models and inbox items, so a project's passes run one at a time.
+var (
+	afterRunWait = 10 * time.Minute
+	afterRunPoll = 200 * time.Millisecond
+)
+
+// lockAfterRun takes project's after-run lock, catalog.after-run:<project>. It is the store's lock, so it holds
+// across processes. It tries every afterRunPoll for up to afterRunWait and answers a nil unlock when the wait ran
+// out; it answers an error when the lock cannot be taken at all (the context ended, the store failed).
+func (s *Service) lockAfterRun(ctx context.Context, project string) (unlock func(), err error) {
+	wait := time.NewTimer(afterRunWait)
+	defer wait.Stop()
+	tick := time.NewTicker(afterRunPoll)
+	defer tick.Stop()
+	for {
+		unlock, ok, err := s.store.TryLock(ctx, "catalog.after-run:"+project)
+		switch {
+		case err != nil:
+			return nil, err
+		case ok:
+			return unlock, nil
+		}
+		select {
+		case <-tick.C:
+		case <-wait.C:
+			return nil, nil
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+}
+
 // afterRun runs every after-run step, by order, for each project the run touched: every project for a server
-// source, its own for vendors. A step's error is logged, and the others go on.
+// source, its own for vendors. Each project's steps run under its after-run lock (afterRunProject). A step's error
+// is logged, and the others go on.
 func (s *Service) afterRun(ctx context.Context, rr *RunResult, project string, opts RunOptions) {
 	if len(afterRuns) == 0 {
 		return
@@ -577,10 +612,28 @@ func (s *Service) afterRun(ctx context.Context, rr *RunResult, project string, o
 		}
 	}
 	for _, p := range projects {
-		for _, step := range afterRuns {
-			if err := step.f(ctx, s, p, rr, opts); err != nil {
-				s.log.Warn("catalog after-run step failed", "step", step.name, "project", p, "run", rr.Run.ID, "err", err)
-			}
+		s.afterRunProject(ctx, rr, p, opts)
+	}
+}
+
+// afterRunProject runs every step, by order, for project p under p's after-run lock. A pass that waited afterRunWait
+// goes on without the lock, logged: a run's price items are read from that run only, so a skipped pass would lose
+// them. A step's error is logged, and the others go on.
+func (s *Service) afterRunProject(ctx context.Context, rr *RunResult, p string, opts RunOptions) {
+	unlock, err := s.lockAfterRun(ctx, p)
+	switch {
+	case err != nil:
+		s.log.Warn("catalog after-run steps skipped: the project's after-run lock was not taken", "project", p, "run", rr.Run.ID, "err", err)
+		return
+	case unlock == nil:
+		s.log.Warn("catalog after-run steps go on without the lock: another pass held it too long", "project", p, "run", rr.Run.ID,
+			"waited", afterRunWait)
+	default:
+		defer unlock()
+	}
+	for _, step := range afterRuns {
+		if err := step.f(ctx, s, p, rr, opts); err != nil {
+			s.log.Warn("catalog after-run step failed", "step", step.name, "project", p, "run", rr.Run.ID, "err", err)
 		}
 	}
 }
