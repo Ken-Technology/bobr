@@ -13,6 +13,14 @@
 .sel-in.sel-ph option{color:var(--text)}
 .sel-in:disabled{opacity:.5;cursor:default}
 
+/* thinking select: the select, then what each vendor is sent, or a notice with the level that fixes it. A model
+   with no thinking control has a line in the select's place. */
+.th-pick{display:flex;flex-direction:column;gap:6px;min-width:0}
+.th-none{font-size:13px;line-height:1.4;color:var(--muted)}
+.th-note{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;padding:6px 8px 6px 10px;border-radius:8px;background:var(--amber-bg);color:var(--amber);font-size:12.5px;line-height:1.4;overflow-wrap:anywhere}
+.th-note > span{flex:1 1 200px;min-width:0}
+.th-note .btn{flex:none}
+
 /* text area: grows with its text, scrolls past most of the screen */
 .ta-grow{max-height:60vh;resize:vertical}
 

@@ -86,6 +86,8 @@ const SECTIONS: Record<SettingsSection, { title: string; hint(gate: boolean): st
 };
 
 const ALL: SettingsSection[] = ['model', 'output', 'cache', 'data', 'privacy'];
+const UNSORTED = 'unsorted'; // the group the gateway puts an operation in that it adds on a first call
+const THE_OPERATION = 'the operation'; // where a variant's inherited value comes from when its operation sets it
 const CAPTURE_ADMIN = 'Changing capture needs the admin role.';
 const EMPTY_OP: OperationSpec = { group: '', type: 'chat' };
 
@@ -149,7 +151,7 @@ export function inheritedFor(r: Registry, at:
   const from: Record<Source, string> = {
     project: 'project defaults',
     group: `group ${group?.name}`,
-    operation: opName ? `operation ${opName}` : 'the operation',
+    operation: opName ? `operation ${opName}` : THE_OPERATION,
     variant: 'the variant',
   };
   const out: Inherited = {};
@@ -310,8 +312,10 @@ function PromptField({ value, onChange, disabled, id, describedBy, field }: {
 // editor's ctx.errorFor, so a problem the editor shows is also written under its field. stored is the
 // saved Settings at path (from ctx.stored), for the rules that let through what is already stored: below
 // admin a stored privacy requirement stays on, and a cache default the stored block did not hold is not
-// written. Without it, the value the form first drew counts as stored.
-export function SettingsForm({ value, onChange, level, inherited, admin, sections = ALL, disabled, path = 'settings', errorFor, stored, below }: {
+// written. Without it, the value the form first drew counts as stored. group is the operation's group, for an
+// operation and its variants: in group unsorted a call names its own model, so the thinking select there is not
+// for the model inherited from the group or the project defaults.
+export function SettingsForm({ value, onChange, level, inherited, admin, sections = ALL, disabled, path = 'settings', errorFor, stored, below, group }: {
   value: Settings | undefined;
   onChange(next: Settings | undefined): void; // undefined once no field is left set
   level: SettingsLevel;
@@ -324,6 +328,7 @@ export function SettingsForm({ value, onChange, level, inherited, admin, section
   stored?: Settings;
   // below is a line under a field, by key: the project defaults name the groups and operations that set it.
   below?: Partial<Record<Drawn, ReactNode>>;
+  group?: string;
 }): ReactElement {
   const uid = useId();
   const [first] = useState(value);
@@ -361,12 +366,23 @@ export function SettingsForm({ value, onChange, level, inherited, admin, section
     describedBy: [`${uid}-${k}-what`, errorOf(k) && `${uid}-${k}-err`, `${uid}-${k}-src`].filter(Boolean).join(' '),
   });
   const locked = (k: Drawn) => disabled || (k === 'capture' && !admin);
+  // thinkingModel is the one model a level set here runs on, as the server reads it (internal/thinking Runs), and
+  // the thinking select offers that model's levels: an operation's or a variant's own model, else the one it
+  // inherits, except in group unsorted, where a call names its own model and it beats the group's and the project
+  // defaults'; an override's own model. The project defaults, a group and an override with no model of its own
+  // reach several models: none, and the select offers the six levels.
+  const ownModel = isSet('model', own.model) ? String(own.model) : undefined;
+  const inheritedModel = typeof above.model?.value === 'string' && above.model.value ? above.model.value : undefined;
+  const thinkingModel = level === 'operation' || level === 'variant'
+    ? ownModel ?? (group === UNSORTED && above.model?.from !== THE_OPERATION ? undefined : inheritedModel)
+    : level === 'override' ? ownModel : undefined;
   // noThinking: the model in force is known and lists no thinking level, so bobr sends none for it, whatever
-  // a level sets (internal/thinking). For an operation or a variant, whose calls run that model, the select is
-  // off and a level set here or above says it is ignored. The project defaults, a group and an override reach
-  // operations that may pick another model, so there the select stays on, with a note.
+  // a level sets (internal/thinking). For an operation or a variant whose calls run that model, the select is
+  // off and a level set here or above says it is ignored. The project defaults, a group and an operation in group
+  // unsorted reach calls that may run another model, so there the select stays on, with a note (in group unsorted,
+  // for the calls that name a model). An override's own model is said by the select itself.
   const noThinking = !!run.spec && !caps?.thinking_levels?.length;
-  const thinkingOff = noThinking && (level === 'operation' || level === 'variant');
+  const thinkingOff = noThinking && (level === 'operation' || level === 'variant') && thinkingModel !== undefined;
   const source = (k: Drawn) => {
     const from = above[k];
     if (k === 'thinking' && thinkingOff && (isSet(k, own[k]) || from)) {
@@ -440,12 +456,14 @@ export function SettingsForm({ value, onChange, level, inherited, admin, section
             notes: note(strayText || (known && !run.spec && (modelName ? `${String(modelName)} is not in the registry, so its vendors are not known.` : 'Pick a model first: the vendors come from its route.'))),
           })}
           {line('thinking', (
-            <ThinkingSelect id={ids('thinking').id} model={run.model} value={thinking} disabled={disabled || thinkingOff}
+            <ThinkingSelect id={ids('thinking').id} model={thinkingModel} value={thinking} disabled={disabled || thinkingOff}
               onChange={(t) => write({ thinking: t as ThinkingLevel | undefined })} />
           ), {
             notes: note(noThinking && (thinkingOff
               ? `${run.model} has no thinking control, so bobr sends it no thinking level. Pick a model that lists thinking levels to set one.`
-              : `${run.model} has no thinking control: calls on it ignore this level. It applies to operations that pick a model with thinking levels.`)),
+              : thinkingModel === undefined
+                && `${run.model} has no thinking control: calls on it ignore this level. It applies to ${level === 'operation' || level === 'variant'
+                  ? 'calls that name a model' : 'operations that pick a model'} with thinking levels.`)),
           })}
         </>
       ))}

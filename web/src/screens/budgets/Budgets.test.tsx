@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { FixtureRoute } from '../../fixtures/transport';
-import { dateShort } from '../../lib/format';
+import { dateShort, NONE } from '../../lib/format';
 import { renderWithApp } from '../../test/render';
 import { budgetFixtures } from './fixtures';
 
@@ -15,7 +15,7 @@ const signedInAs = (role: 'read' | 'change' | 'admin'): FixtureRoute => ({
   method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role } }),
 });
 
-const rowOf = (name: string) => screen.getByRole('link', { name }).closest('[role="row"]') as HTMLElement;
+const rowOf = (name: string) => screen.getByRole('link', { name }).closest('tr') as HTMLElement;
 const listed = () => screen.getAllByRole('row').slice(1).map((r) => within(r).getByRole('link').textContent);
 
 // override replaces one fixture route's reply.
@@ -49,7 +49,7 @@ describe('budgets screen', () => {
     expect(within(rowOf('fc')).getByText(dateShort(new Date(now.getTime() + 3 * DAY).toISOString()))).toBeTruthy();
     expect(within(rowOf('fc')).getByText(/^total since .*, Europe\/Berlin$/)).toBeTruthy();
     expect(within(rowOf('new-one')).getByText('counting')).toBeTruthy();
-    expect(within(rowOf('new-one')).getByText('-')).toBeTruthy();
+    expect(within(rowOf('new-one')).getByText(NONE)).toBeTruthy();
 
     const fakeA = within(rowOf('fake-a-monthly'));
     expect(fakeA.getByText('vendor fake-a')).toBeTruthy();
@@ -61,13 +61,13 @@ describe('budgets screen', () => {
     expect(meter.querySelector('.bud-fill')!.className).toContain('warn');
   });
 
-  it('labels a run-out date for the phone card, and only a budget that has one', async () => {
+  it('labels the run-out date for the phone card', async () => {
     const now = new Date();
     renderWithApp({ hash: '#/budgets', routes: budgetFixtures(now) });
     expect(await screen.findByRole('link', { name: 'fc' })).toBeTruthy();
     const out = within(rowOf('fc')).getByText(dateShort(new Date(now.getTime() + 3 * DAY).toISOString()));
-    expect(out.getAttribute('data-k')).toBe('Runs out');
-    expect(within(rowOf('new-one')).getByText('-').hasAttribute('data-k')).toBe(false);
+    expect(out.closest('td')!.querySelector('.dtbl-lbl')!.textContent).toBe('Runs out');
+    expect(within(rowOf('new-one')).getByText(NONE)).toBeTruthy();
   });
 
   it('filters by state and keeps the filter in the address', async () => {
@@ -125,6 +125,7 @@ describe('budgets screen', () => {
       renderWithApp({ hash: '#/budgets', routes: [signedInAs(role), ...budgetFixtures()] });
       expect(await screen.findByRole('link', { name: 'metered-op' })).toBeTruthy();
       expect(listed()).toHaveLength(6);
+      expect(screen.queryByRole('checkbox')).toBeNull();
       expect(screen.queryByRole('button', { name: 'New budget' })).toBeNull();
       expect(screen.queryAllByRole('button', { name: /^Edit/ })).toHaveLength(0);
       cleanup();

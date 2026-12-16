@@ -274,5 +274,5 @@ func (s *PG) moveObject(ctx context.Context, tx pgx.Tx, pl *planned, updatedAt *
 			return fmt.Errorf("move %s.%s: %w", c.Table, c.Column, err)
 		}
 	}
-	return nil
+	return moveRenamedEvals(ctx, tx, pl)
 }
