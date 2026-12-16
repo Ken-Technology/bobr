@@ -83,8 +83,9 @@ type CapacityUsage struct {
 
 // CapacityList is the answer of listCapacity.
 type CapacityList struct {
-	Members []CapacityMember `json:"members"`
-	Holds   []VendorHold     `json:"holds"`
+	Members  []CapacityMember `json:"members"`
+	Holds    []VendorHold     `json:"holds"`
+	Circuits []OpenCircuit    `json:"circuits"` // the answering process's, never nil in an answer
 }
 
 // CapacityReset names the learned limits to forget: one vendor's, or one vendor model's of it.
