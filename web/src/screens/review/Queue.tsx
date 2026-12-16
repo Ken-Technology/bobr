@@ -14,8 +14,8 @@ import { useApi } from '../../lib/useApi';
 import { href } from '../../shell/route';
 import { headerProblem } from '../registry/registry';
 import {
-  cut, detailsOf, HOW, kindTone, kindWords, LINE, reasonLines, REOPEN_NOTE, routedLine, sortItems, STATUS_WORDS, type StatusChoice, statusOf,
-  suggestionsOf, UNDO,
+  cut, detailsOf, HOW, kindTone, kindWords, LINE, reasonLines, REOPEN_NOTE, reviewHref, routedLine, sortItems, sourceOf, STATUS_WORDS,
+  type StatusChoice, statusOf, suggestionsOf, UNDO,
 } from './review';
 import type { ReviewItem, ReviewList, ReviewResult } from './types';
 
@@ -295,21 +295,32 @@ function Item({ item, admin, editor, onDone }: { item: ReviewItem; admin: boolea
 
 export function Queue({ query }: { query: URLSearchParams }) {
   const session = useSession();
-  const list = useApi<ReviewList>('/admin/v1/catalog/review', { status: statusOf(query) });
+  const source = sourceOf(query);
+  const list = useApi<ReviewList>('/admin/v1/catalog/review', { status: statusOf(query), ...(source ? { source } : {}) });
   if (list.error) return <ErrorState error={list.error} onRetry={list.reload} />;
   if (!list.data) return null;
   const items = sortItems(list.data.items ?? []);
+  // A held source's inbox item opens the queue at that source's guard items.
+  const only = source && (
+    <p className="muted rv-plain rv-hint">
+      Showing only the guard items of source <Mono text={source} />. <a className="link" href={reviewHref(query, { source: undefined })}>Show all</a>
+    </p>
+  );
   if (!items.length) {
     return (
-      <EmptyState title="Nothing to review.">
-        bobr opens an item when it will not decide alone: an id it cannot match, a guard, a hold.
-      </EmptyState>
+      <>
+        {only}
+        <EmptyState title="Nothing to review.">
+          bobr opens an item when it will not decide alone: an id it cannot match, a guard, a hold.
+        </EmptyState>
+      </>
     );
   }
   const admin = can(session, 'admin');
   const editor = can(session, 'change');
   return (
     <>
+      {only}
       <p className="muted rv-plain rv-hint rv-how">{HOW}</p>
       <Card className="rv-list">
         {items.map((i) => <Item key={i.id} item={i} admin={admin} editor={editor} onDone={list.reload} />)}

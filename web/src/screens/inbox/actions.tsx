@@ -12,6 +12,7 @@ import { Button } from '../../ui/kit';
 import { ActButton, type ActName } from './ActAction';
 import { FixLevelsAction } from './FixLevels';
 import { openHref, openLabel, replaceHref } from './links';
+import { ReleaseAction } from './Release';
 import type { InboxActManyResult, InboxItem } from './types';
 
 export interface ActionProps {
@@ -89,6 +90,7 @@ export const ACTIONS: Record<string, ActionButton | undefined> = {
   review_switch: ReviewSwitch,
   dismiss: DismissAction,
   fix_levels: FixLevelsAction,
+  release_source: ReleaseAction,
 };
 
 // WRITES are the actions only a person with the change role is drawn: the writes, and Review switch, whose

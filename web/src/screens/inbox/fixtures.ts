@@ -243,6 +243,9 @@ export function inboxRoutes(seed?: InboxItem[]): FixtureRoute[] {
         const now = new Date().toISOString();
         if (action === 'undo') {
           Object.assign(it, { state: 'undone', actions: [], updated_at: now, resolved_by: 'ana@example.com' });
+        } else if (action === 'release_source') {
+          // A release writes no registry change, so the applied item has nothing to undo.
+          Object.assign(it, { state: 'applied', updated_at: now, resolved_by: 'ana@example.com', actions: [] });
         } else {
           const added = action === 'add_model' ? it.vendor_model : undefined;
           Object.assign(it, {
@@ -495,10 +498,27 @@ export function inheritedItems(now: Date): InboxItem[] {
   });
 }
 
+// heldItem is the demo's held catalog source: demo, whose run 7 the review queue's guard items 31 (a price) and 32
+// (its size) hold. Added to the demo only, as levelItem is (the tests count the others).
+export function heldItem(now: Date): InboxItem {
+  const at = ago(now, 26);
+  return {
+    id: 'catalog_review:source:demo:1795507200', kind: 'catalog_review', group: 'models', state: 'open',
+    title: 'The demo source has written nothing since 2026-11-24 because 2 problems hold it: 1 about the size of the run and ' +
+      '1 about prices out of range or moved more than 3x.',
+    lines: [
+      'Its run 7 would have changed 1 offer, and it left out 2 of the models and offers its last good run had.',
+      'Release runs it once without its guards, writes what it reads then, and accepts all 2 open guard items of this source.',
+    ],
+    subject: { kind: 'source', name: 'demo' }, touches: [{ kind: 'source', name: 'demo' }],
+    actions: ['release_source', 'open', 'dismiss'], created_at: at, updated_at: at,
+  };
+}
+
 export function levelRoutes(rows: unknown[] = mismatches()): FixtureRoute[] {
   return [{ method: 'GET', path: '/admin/v1/thinking/mismatches', reply: () => ({ body: { mismatches: rows } }) }];
 }
 
 export const fixtures: FixtureRoute[] = [
-  ...inboxRoutes([...inboxItems(new Date()), levelItem(new Date()), ...inheritedItems(new Date())]), ...vendorModelRoutes(), ...upstreamModelRoutes(), ...levelRoutes(),
+  ...inboxRoutes([...inboxItems(new Date()), levelItem(new Date()), ...inheritedItems(new Date()), heldItem(new Date())]), ...vendorModelRoutes(), ...upstreamModelRoutes(), ...levelRoutes(),
 ];
