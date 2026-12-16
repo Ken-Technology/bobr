@@ -131,7 +131,7 @@ The **Models** list has an Upstream column with each model's state: Up to date, 
 
 A vendor's page (`#/vendors/<name>`) lists every id the vendor lists, under Models `<vendor>` lists, with the model that sends it, where the project stands with it (New, In use, Available, Price changed, Retiring, Gone), its price and context at the vendor, and when bobr first saw it. The chips filter it by All, New, Not in this project, In this project or Gone. Tick ids and **Add N to project** makes a model of each: you can name it (blank makes a name from the id) and copy an existing model's route, or copy none to build it from the catalog. **Review** lists what Add creates and marks each price that is not confirmed, then **Add model** (or **Add N models**) adds them all or none. Its **Prices** card ends with what bobr does when this vendor changes a price, its own rule or the project's, with **Change**, a link to all the rules, and how many of this vendor's price changes wait in the inbox.
 
-Changing a rule needs the `admin` role. Check now and Add need `change`.
+Changing a rule needs the `admin` role. The three Check buttons and Add need `change`.
 
 ## For coding agents
 
