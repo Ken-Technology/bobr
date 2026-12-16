@@ -212,3 +212,48 @@ func TestGetRunVerdictsOnANamedSplit(t *testing.T) {
 		t.Errorf("preview on dev cases only: split %s, %d cases, notes %q, want all, 3 and %q", pv.Run.Split, pv.Tested.Cases, pv.Notes, notes)
 	}
 }
+
+// TestStartOnTheGateSplitItNames: a suite whose gate reads dev starts a run that names no split on dev, with nothing to
+// warn of; a start that names holdout runs on holdout as it did, and its preview says the result reads dev.
+func TestStartOnTheGateSplitItNames(t *testing.T) {
+	e := splitEnv(t)
+	e.Put(t, core.KindSuite, "tuned", core.SuiteSpec{Operation: "support.reply", Dataset: "gold", Gate: core.GateSpec{Split: core.SplitDev},
+		Scorers: []core.ScorerSpec{{Name: "good", Type: core.ScorerRegex, Pattern: "^GOOD"}}})
+
+	resp, out := e.Srv.Do(t, "POST", "/admin/v1/eval/runs?dry_run=true", `{"suite":"tuned","candidates":["stable","variant:default"]}`)
+	dsWant(t, "preview", resp, out, http.StatusOK)
+	if pv := dsDecode[core.EvalRunPreview](t, out); pv.Run.Split != core.SplitDev || pv.Tested.Cases != 5 || len(pv.Notes) != 0 {
+		t.Errorf("preview: split %s, %d cases, notes %q, want dev, 5 and none", pv.Run.Split, pv.Tested.Cases, pv.Notes)
+	}
+	if run := e.StartRun(t, core.StartRun{Suite: "tuned", Candidates: []string{"stable", "variant:default"}}); run.Split != core.SplitDev {
+		t.Errorf("a start that names no split: split %s, want the gate's dev", run.Split)
+	}
+
+	resp, out = e.Srv.Do(t, "POST", "/admin/v1/eval/runs?dry_run=true", `{"suite":"tuned","candidates":["stable","variant:default"],"split":"holdout"}`)
+	dsWant(t, "preview on holdout", resp, out, http.StatusOK)
+	want := []string{"this run is on the holdout split, and the result reads the dev split: the run will read undecided"}
+	if pv := dsDecode[core.EvalRunPreview](t, out); pv.Run.Split != core.SplitHoldout || pv.Tested.Cases != 20 || !slices.Equal(pv.Notes, want) {
+		t.Errorf("preview on holdout: split %s, %d cases, notes %q, want holdout, 20 and %q", pv.Run.Split, pv.Tested.Cases, pv.Notes, want)
+	}
+}
+
+// TestRescoreKeepsItsParentsSplit: what must not change. A rescore runs on its parent's split, not on the default of a
+// run that names none: a parent on all is re-scored on all, every case of it, and a start of kind rescore that names no
+// split is on all.
+func TestRescoreKeepsItsParentsSplit(t *testing.T) {
+	e := splitEnv(t)
+	parent := e.Run(t, core.StartRun{Suite: "open", Candidates: []string{"stable", "variant:default"}, Split: core.SplitAll})
+	resp, out := e.Srv.Do(t, "POST", "/admin/v1/eval/runs/"+parent.ID+"/rescore", "")
+	dsWant(t, "rescore", resp, out, http.StatusCreated)
+	rescore := e.Wait(t, dsDecode[core.EvalRun](t, out).ID)
+	if rescore.Split != core.SplitAll || rescore.Summary == nil || len(rescore.Summary.Candidates) != 2 || rescore.Summary.Candidates[1].N != 25 {
+		t.Errorf("rescore of a run on all: split %s summary %+v, want all and the 25 cases", rescore.Split, rescore.Summary)
+	}
+
+	body := fmt.Sprintf(`{"kind":"rescore","suite":"open","candidates":["stable","variant:default"],"parent":%q}`, parent.ID)
+	resp, out = e.Srv.Do(t, "POST", "/admin/v1/eval/runs", body)
+	dsWant(t, "rescore start", resp, out, http.StatusCreated)
+	if run := e.Wait(t, dsDecode[core.EvalRun](t, out).ID); run.Split != core.SplitAll {
+		t.Errorf("a start of kind rescore that names no split: split %s, want all", run.Split)
+	}
+}
