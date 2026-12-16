@@ -226,6 +226,12 @@ describe('reviewItems', () => {
       (c) => (c.kind === 'key' ? ['Role `change` → `read`.'] : undefined));
     expect(item.lines).toEqual(['Role `change` → `read`.']);
   });
+
+  it('keeps what describe says of a deleted object', () => {
+    const [item] = reviewItems({ changes: [change('ci-bot', { name: 'ci-bot', role: 'change' }, null, { kind: 'key' } as Partial<Change>)] },
+      (c) => (c.kind === 'key' && c.after === null ? ['Revoked.'] : undefined));
+    expect(item.lines).toEqual(['Revoked.']);
+  });
 });
 
 describe('SetApplied', () => {

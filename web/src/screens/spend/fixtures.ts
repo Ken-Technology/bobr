@@ -5,9 +5,11 @@
 // same totals. An operation's calls are split among the tenants the tenants and calls screens show, and
 // the calls that name no tenant; a tenant's calls on its key's vendor are paid by that key from the UTC day
 // after it was stored. Each operation's calls come from one caller, the key or person the keys and
-// analytics fixtures name for its group. support.reply runs a variant b on a third of its spend. The
-// numbers are deterministic: the same day gives the same rows.
+// analytics fixtures name for its group, under the key's name now when the keys fixture renamed it.
+// support.reply runs a variant b on a third of its spend. The numbers are deterministic: the same day gives
+// the same rows.
 import type { SpendRow } from '../../api/types';
+import { callerNow } from '../../fixtures/callers';
 import type { FixtureRoute } from '../../fixtures/transport';
 
 // TENANT_KEYS are the demo's tenant keys, which the tenants screen's fixtures list: days is how long ago
@@ -30,6 +32,9 @@ const OPS = [
 ];
 type OpDim = 'group' | 'operation' | 'model' | 'vendor' | 'caller';
 type Dim = OpDim | 'tenant' | 'payer' | 'variant';
+// opValue is an operation's value of f: its caller follows a key's renames, as the server counts a renamed
+// key's calls under its new name.
+const opValue = (op: (typeof OPS)[number], f: OpDim) => (f === 'caller' ? callerNow(op.caller) : op[f]);
 const DIMS: Dim[] = ['group', 'operation', 'model', 'vendor', 'tenant', 'caller', 'payer', 'variant'];
 const DAY = 86_400_000;
 const HOUR = 3_600_000;
@@ -115,7 +120,7 @@ function spend(q: URLSearchParams, now: number) {
   if (Number.isNaN(until)) return invalid('until must be an RFC 3339 time');
   const daily = q.get('interval') === 'day';
   const keep = (op: (typeof OPS)[number], p: Part) =>
-    ['group', 'operation', 'caller'].every((f) => !q.get(f) || q.get(f) === op[f as OpDim])
+    (['group', 'operation', 'caller'] as const).every((f) => !q.get(f) || q.get(f) === opValue(op, f))
     && ['tenant', 'payer'].every((f) => !q.get(f) || q.get(f) === p[f as 'tenant' | 'payer']);
 
   const rows = new Map<string, SpendRow>();
@@ -125,7 +130,7 @@ function spend(q: URLSearchParams, now: number) {
     OPS.forEach((op, i) => {
       for (const p of parts(i, t, now)) {
         if (!keep(op, p)) continue;
-        const key = by === 'tenant' || by === 'payer' || by === 'variant' ? p[by] : op[by];
+        const key = by === 'tenant' || by === 'payer' || by === 'variant' ? p[by] : opValue(op, by);
         const id = `${daily ? day : ''}\u0000${key}`;
         let row = rows.get(id);
         if (!row) rows.set(id, (row = { key, ...(daily && { day }), ...zero() }));

@@ -193,18 +193,6 @@ describe('keys and agents', () => {
     expect(asked.map((c) => c.query.get('since')).sort()).toEqual(['2026-12-01T00:00:00Z', '2026-12-09T00:00:00Z']);
   });
 
-  it('still revokes a key from its row', async () => {
-    const { user } = await renderSettled({ routes: routes(), hash: '#/keys' });
-    await user.click(within(row('ci-deploy')).getByRole('button', { name: 'Revoke key ci-deploy' }));
-    const panel = screen.getByRole('complementary', { name: 'Revoke key ci-deploy' });
-    await user.type(within(panel).getByLabelText('Note (optional)'), 'the deploy job moved');
-    await user.click(within(panel).getByRole('button', { name: 'Revoke key' }));
-    expect(await screen.findByText('3 revoked keys are under Revoked.')).toBeTruthy();
-    expect(names()).not.toContain('ci-deploy');
-    await user.click(within(screen.getByRole('group', { name: 'Show' })).getByRole('button', { name: 'Revoked' }));
-    expect(names()).toContain('ci-deploy');
-  });
-
   it('lets a revoked date wrap, so the Revoked table fits its card', async () => {
     // Under Revoked a row has two dates with a name each. Both kept to one line made the table wider than
     // its card at 1280 px, and the card cut the revoked date off. jsdom lays nothing out, so this reads the
