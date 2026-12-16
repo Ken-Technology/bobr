@@ -703,6 +703,7 @@ describe('suite editor', () => {
     expect(del?.query.get('expected_version')).toBe('3');
     await waitFor(() => expect(screen.queryByRole('link', { name: 'support-smoke' })).toBeNull());
   });
+
   it('opens a stored suite with its checks as cards', async () => {
     const { drawer } = await openSuite('support-quality');
     await waitFor(() => expect(names(drawer)).toEqual(['format', 'helpful']));
@@ -757,6 +758,51 @@ describe('a schema check', () => {
     expect(bodyOf(puts(calls).at(-1)!).spec.scorers).toEqual([
       { name: 'schema', type: 'json_schema', schema: { type: 'object', required: ['answer'] } },
     ]);
+  });
+});
+
+describe('New suite and the checks a person leaves alone', () => {
+  it('lists the thirteen check types in four groups', async () => {
+    const { user, drawer } = await openNew();
+    await user.click(button(drawer, 'Add a check'));
+    const menu = screen.getByRole('menu', { name: 'Add a check' });
+    expect(within(menu).getAllByRole('menuitem')).toHaveLength(13);
+    expect(within(menu).getAllByRole('group').map((g) => g.firstElementChild?.firstChild?.textContent))
+      .toEqual(['Text', 'Structure', 'Judged by a model', 'Agent traces']);
+  });
+
+  it('closes New suite on Cancel, sends nothing, and opens it empty again', async () => {
+    const { user, drawer, calls } = await openNew();
+    await user.type(within(drawer).getByLabelText('Name'), 'left-behind');
+    await addCheck(user, drawer, 'Matches a pattern');
+    await user.click(button(drawer, 'Cancel'));
+    const confirm = screen.queryByRole('button', { name: 'Discard changes' });
+    if (confirm) await user.click(confirm);
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New suite' })).toBeNull());
+    expect(puts(calls)).toHaveLength(0);
+
+    await user.click(screen.getByRole('button', { name: 'New suite' }));
+    const again = await screen.findByRole('dialog', { name: 'New suite' });
+    expect((within(again).getByLabelText('Name') as HTMLInputElement).value).toBe('');
+    expect(cards(again)).toHaveLength(0);
+  });
+
+  it("keeps a stored suite's checks as they are when only what it tests changes", async () => {
+    const schema = { type: 'object', properties: { answer: { type: 'string', minLength: 1 } }, required: ['answer'], additionalProperties: false };
+    const scorers = [
+      { name: 'shape', type: 'json_schema', schema, required: true },
+      { name: 'format', type: 'regex', pattern: '^GOOD', weight: 2 },
+    ];
+    suiteObjects.push(obj('suite', 'shape-kept', { operation: 'support.reply', dataset: 'support-gold', scorers }));
+    const { user, drawer, calls } = await openSuite('shape-kept');
+    await waitFor(() => expect(names(drawer)).toEqual(['shape', 'format']));
+    expect((within(cards(drawer)[0]).getByLabelText('JSON Schema') as HTMLTextAreaElement).value).toBe(JSON.stringify(schema, null, 2));
+    await typeNumber(user, drawer, 'Runs each case', '2');
+    await review(user, drawer);
+    expect(within(drawer).queryByText('The next run uses these checks. Past runs keep their scores.')).toBeNull();
+    await save(user, drawer, 'Save suite');
+    await waitFor(() => expect(saved(calls)).toHaveLength(1));
+    expect(bodyOf(saved(calls)[0]).spec.scorers).toEqual(scorers);
   });
 });
 
