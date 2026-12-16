@@ -53,6 +53,26 @@ describe("a judge's recent verdicts", () => {
     expect(read?.query.get('cursor')).toBeNull();
   });
 
+  it('leads with the case, the candidate under it when there are several, and the time beside it on a phone', async () => {
+    renderWithApp({ routes: fixtures, hash: '#/judges/helpful' });
+    const card = await section();
+    const table = within(card).getByRole('table', { name: 'Recent verdicts' });
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Case', 'When', 'Answer', 'Choice', 'Why']);
+    const first = rows(card)[0];
+    // The case is the row's title (the phone card's title), the time is drawn beside it there.
+    expect(first.querySelector('.dtbl-title')!.textContent).toContain('c12');
+    expect(within(first).getByText('4 h ago').closest('td')!.classList.contains('dtbl-aside')).toBe(true);
+    expect(within(first).getByText('variant:concise').className).toContain('mono');
+    expect(within(rows(card)[1]).getByText('variant:default')).toBeTruthy();
+  });
+
+  it('shows no candidate line when the verdicts name one candidate or none', async () => {
+    renderWithApp({ routes: fixtures, hash: '#/judges/tone' });
+    const card = await section();
+    expect(rows(card).length).toBeGreaterThan(0);
+    expect(card.querySelector('.jgv-cand')).toBeNull();
+  });
+
   it('sits after what it judges and before the numbers', async () => {
     renderWithApp({ routes: fixtures, hash: '#/judges/helpful' });
     const h = await screen.findByRole('heading', { name: 'Recent verdicts' });
