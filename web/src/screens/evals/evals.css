@@ -23,6 +23,7 @@
 .ev-page .ev-ls b{font-weight:500}
 .ev-page .ev-lsv{display:flex;align-items:baseline;gap:8px;white-space:nowrap}
 .ev-page .ev-lsc{font-size:12px}
+.ev-page .ev-lsm{font-size:12px}
 .ev-page .ev-g{display:flex;flex-direction:column;gap:1px;min-width:0}
 /* the reason: two lines at most, a link to the run, whose page shows every reason */
 .ev-page .ev-gr{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;font-size:12px;line-height:1.4;overflow-wrap:anywhere}
