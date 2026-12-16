@@ -461,6 +461,15 @@ To start a run from the app:
 
 Stop, on the page of a running or paused run, asks first, then stops the run as `bobr eval stop` does: it skips the items it has not run and keeps the answers and scores it has. A rescore, a `settings:`, `file:` or `runner:` candidate, a model's max tokens or temperature, another dataset, a seed, `--precision` and `--fresh` stay in the CLI ([start and run](#start-and-run)).
 
+### Make it the default
+
+When a run says a candidate passed, Make it the default, under the result's sentence (and at the end of every other passed candidate's line), makes that candidate what every call of the suite's operation runs. It needs the `change` role, a run of kind `run` or `rescore` of a suite of calls, and a `variant:` or `settings` candidate (`model:`, `settings:{...}` or `settings:<file>`):
+
+- A variant gets every call: its weight becomes 100 and every other variant's 0.
+- A settings candidate's settings are laid over the operation's, a field at a time, as a narrower level replaces a wider one; another model with no vendors of its own drops the operation's vendors.
+
+It refuses while an experiment runs on the operation (its split is the variants' weights: conclude or stop it first), and for a settings candidate when a variant that serves calls sets the same field (or its own `vendors`, under another model), since the variant's would win. It also refuses a `privacy` other than the operation's own: privacy only narrows, so the run tested both together. Review changes shows the server's dry run, with any check it runs, such as the operation's eval gate; the write is one entry in the operation's history, and Revert on its Changes tab undoes it.
+
 ### Suites in the app
 
 Evals > Suites (`#/suites`) lists every suite with the operation it tests, its dataset, its checks, its last result (passed, failed or undecided, with its score), the trend of its runs and its judges with their status. A suite's name opens the runs list filtered to it.
