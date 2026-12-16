@@ -17,6 +17,29 @@ export const WINDOWS: { value: CrWindowName; label: string; hours: number }[] = 
   { value: '30d', label: '30 d', hours: 30 * 24 },
 ];
 
+// REASON_WORDS are the bypass reasons (cache_reason, X-Bobr-Cache-Reason; internal/respcache/rules.go) in words.
+const REASON_WORDS: Record<string, string> = {
+  operation_off: 'the cache is off for the operation',
+  not_chat: 'not a chat call',
+  sensitive: 'the call is sensitive',
+  tools: 'the request has tools',
+  no_tenant: 'the call named no tenant',
+  sampling: 'the request samples above temperature 0',
+  remote_content: 'the request links to remote content',
+  unsupported_field: 'the request has a field the cache does not cover',
+  no_cache: 'the request asked for a fresh answer',
+  not_found: 'no stored answer it could use',
+  too_old: 'the stored answer was too old',
+  store_error: 'the cache store failed',
+  wait_timeout: 'the same call in flight took too long',
+};
+
+// knownReason reports whether this build has words for a bypass reason.
+export const knownReason = (code: string) => Object.hasOwn(REASON_WORDS, code);
+
+// reasonWords is a bypass reason in words; a reason this build does not know shows as written.
+export const reasonWords = (code: string) => (knownReason(code) ? REASON_WORDS[code] : code);
+
 // windowOf reads ?window= from the address; anything else is 7 days.
 export function windowOf(param: string | null): CrWindowName {
   return WINDOWS.find((w) => w.value === param)?.value ?? '7d';

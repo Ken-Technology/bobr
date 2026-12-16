@@ -30,7 +30,10 @@ describe('models a vendor lists', () => {
       reply: () => ({ body: { vendor: 'fake-a', listed_at: null, models: [], not_listed: why } }),
     };
     renderWithApp({ hash: '#/vendors/fake-a', routes: [notListed, ...routes()] });
-    expect(await screen.findByText(`bobr does not list this vendor's models: ${why}.`)).toBeTruthy();
+    // The server's reason names catalog.list; the app names the field a person sets: Lister, under Catalog.
+    expect(await screen.findByText(
+      "This vendor's adapter cannot list its models. To list them, set Lister under Catalog in its settings to an adapter it serves, such as openai.",
+    )).toBeTruthy();
     expect(screen.queryByText('bobr has not read a model list from this vendor yet.')).toBeNull();
   });
 

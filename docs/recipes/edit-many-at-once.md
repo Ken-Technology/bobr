@@ -67,8 +67,8 @@ Some writes have no one-step undo, and their drawers say so before you apply:
 | Vendors | Set limits (of the models that route to them); Price setting, Rotate key (one vendor at a time), Rename | `change` for Set limits, `admin` for the rest |
 | Keys and agents | Set quota; for keys also Change role, Rename, Revoke | `admin` |
 | Tenants | Set quota | `admin` |
-| Budgets | Edit (limit, when it starts over, alert at, when it is spent, cheaper model), Rename, Delete. A quota's budget keeps its name | `admin` |
-| Alert rules | Edit (add or remove a channel, severity, mute, on or off), Rename, Delete | `change` |
+| Budgets | Edit settings (limit, when it starts over, alert at, when it is spent, cheaper model), Rename, Delete. A quota's budget keeps its name | `admin` |
+| Alert rules | Edit settings (add or remove a channel, severity, mute, on or off), Rename, Delete | `change` |
 | Suites | Edit settings (repeats, spend cap), Rename, Delete | `change` |
 | Judges | Edit settings (model, max tokens, temperature), Rename, Delete. A changed judge gets a new version, which starts uncalibrated | `change` |
 | Datasets | Rename, Delete, one dataset at a time. A labels dataset keeps its name, and only an admin deletes one | `change` |
@@ -85,7 +85,7 @@ A rename that rewrites other objects is one change set and undoes in one step. [
 
 A quota is a budget limited to one caller (a key, an agent or a person) or one tenant. Tick them on Spend > Keys and agents or Spend > Tenants and choose Set quota: one drawer sets the quota in dollars, per day or per month, the share that alerts, and what happens at the limit (Block calls, Switch to a cheaper model or Only alert), for each one you ticked. When one has already spent past the alert share of the new quota, the review says so, as in "Already spent $412.06 this month, 82% of the new quota." When one has already spent past the new quota, the review says what starts when you apply, as in "Already spent $4,041.74 this month, over the new quota of $5: once it applies, its calls are refused until the month starts over." A quota past its limit shows in red with what it does: Blocked, Switched to a model, or Over, alerting only.
 
-Each quota is a budget of its own on Spend > Budgets, and the Quota column of both lists shows how much of it is used. Edit on Budgets changes only a quota's limit: its window, alert and action change with Set quota. To remove a quota, delete its budget. To see who spends, split Spend by caller (`#/spend?by=caller`). [Budgets](../budgets.md#quotas) has what a quota counts and `bobr quota set`.
+Each quota is a budget of its own on Spend > Budgets, and the Quota column of both lists shows how much of it is used. Edit settings on Budgets changes only a quota's limit: its window, alert and action change with Set quota. To remove a quota, delete its budget. To see who spends, split Spend by caller (`#/spend?by=caller`). [Budgets](../budgets.md#quotas) has what a quota counts and `bobr quota set`.
 
 ## The same from a shell
 

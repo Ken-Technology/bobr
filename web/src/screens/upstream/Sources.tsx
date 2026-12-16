@@ -78,9 +78,11 @@ export function SourcesCard({ canCheck }: { canCheck: boolean }): ReactElement {
     }
   };
   // onOff is a source's switch: only where the server says the caller may change it, never for the snapshot, which
-  // loads once into an empty catalog. Its label is hidden and names it for a screen reader.
+  // loads once into an empty catalog. Beside it its state reads On or Off, so it reads as a switch and not as the
+  // label of a button near it; its name for a screen reader names the source.
   const onOff = (s: Source) => s.editable && s.kind !== 'seed' && (
-    <Switch className="up-swt" label={`${sourceLabel(s)} on`} checked={s.enabled} onChange={(on) => setTurning({ source: s, on })} />
+    <Switch className="up-swt" aria-label={`${sourceLabel(s)} on`} label={s.enabled ? 'On' : 'Off'} checked={s.enabled}
+      onChange={(on) => setTurning({ source: s, on })} />
   );
 
   const all = list.data?.sources ?? [];
@@ -104,6 +106,8 @@ export function SourcesCard({ canCheck }: { canCheck: boolean }): ReactElement {
     { key: 'every', header: 'How often', hidePhone: true, cell: (s) => <span className="up-nw">{s.kind === 'seed' ? 'Once' : every(s.every_seconds)}</span> },
     { key: 'last', header: 'Last check', cell: (s) => lastCheck(sourceState(s)) },
   ];
+  // The switch comes before Check now, under its own head, so neither reads as the other's label.
+  if (catalogs.some((s) => s.editable)) sourceCols.push({ key: 'on', header: 'Checks', cell: onOff });
   if (canCheck) {
     sourceCols.push({
       key: 'check', header: '', align: 'right',
@@ -114,7 +118,6 @@ export function SourcesCard({ canCheck }: { canCheck: boolean }): ReactElement {
       ),
     });
   }
-  if (catalogs.some((s) => s.editable)) sourceCols.push({ key: 'on', header: '', align: 'right', cell: onOff });
 
   return (
     <Card className="up-src">
@@ -133,10 +136,10 @@ export function SourcesCard({ canCheck }: { canCheck: boolean }): ReactElement {
             {vendors && <span className="muted">{every(vendors.every_seconds)}</span>}
             {/* The run as a whole: off, never run or failed says why every row below is stale. */}
             {vendors && sourceState(vendors).tone !== 'ok' && lastCheck(sourceState(vendors))}
+            {vendors && onOff(vendors)}
             {canCheck && vendors && checkable(vendors) && (
               <Button size="sm" variant="ghost" held={held} onClick={() => check('vendors')}>{label('vendors', 'Check every vendor now')}</Button>
             )}
-            {vendors && onOff(vendors)}
           </div>
           <DataTable label="Vendor lists" rows={vendors?.vendors ?? []} rowKey={(v) => v.vendor} columns={vendorCols}
             empty="No vendor of this project has a list bobr can read." />

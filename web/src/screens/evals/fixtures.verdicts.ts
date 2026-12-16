@@ -17,7 +17,7 @@ const HELPFUL = line('judge_not_counted', 'info', 'judge helpful v2 is advisory 
 });
 const RUNNING = line('run_running', 'blocks', 'the run is still running');
 const NO_SUMMARY = line('no_summary', 'blocks', 'the run has no summary yet');
-const NO_BAR = line('no_bar', 'blocks', 'the run has no other candidate and the suite sets no min');
+const NO_BAR = line('no_bar', 'blocks', 'the run has no other candidate to compare it with, and the suite sets no minimum score');
 const IMPORTED = line('imported_run', 'blocks', 'an imported run never decides a gate');
 const NO_SUITE = line('no_suite', 'blocks', 'the run has no suite');
 const WRONG_SPLIT = line('wrong_split', 'blocks', 'the run is on split dev; the gate reads holdout', { split: 'dev', want_split: 'holdout' });
@@ -25,7 +25,7 @@ const NO_PAIRS = line('too_few_cases', 'blocks', '0 cases scored by both sides, 
 const isBaseline = (b: string) => line('is_baseline', 'info', `${b} is the baseline: the other candidates are compared with it`);
 
 const BASE_SENTENCE = (b: string) => `${b} is the baseline the other candidates are compared with.`;
-const NO_BAR_SENTENCE = 'variant:default has no result: the run has no other candidate and the suite sets no min.';
+const NO_BAR_SENTENCE = 'variant:default has no result: the run has no other candidate to compare it with, and the suite sets no minimum score.';
 
 // Every fixture side that generated has the summary's default cost per answer and its p95 latency. A
 // baseline's n is its own scored cases; a candidate's, the cases both sides scored.
