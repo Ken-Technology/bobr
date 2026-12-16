@@ -78,3 +78,58 @@ func TestAfterRunGoesOnAfterTheWait(t *testing.T) {
 		t.Fatalf("the step ran %d times after %v, want once after at least %v", ran.Load(), waited, afterRunWait)
 	}
 }
+
+// The lock is one project's: while demo's is held, a pass of another project runs at once, and a pass gives its own
+// lock back when it ends, so the next pass of that project does not wait either.
+func TestAfterRunOtherProjectsDoNotWait(t *testing.T) {
+	withSteps(t)
+	e := newDBEnv(t, config.Config{})
+	createProject(t, e.st, "other")
+	saved := afterRunWait
+	afterRunWait = 5 * time.Second
+	t.Cleanup(func() { afterRunWait = saved })
+	var ran []string
+	registerAfterRun(1, "test.note", func(_ context.Context, _ *Service, p string, _ *RunResult, _ RunOptions) error {
+		ran = append(ran, p)
+		return nil
+	})
+	ctx := context.Background()
+	unlock, ok, err := e.st.TryLock(ctx, "catalog.after-run:demo")
+	if err != nil || !ok {
+		t.Fatalf("lock: %v %v", ok, err)
+	}
+	defer unlock()
+	start := time.Now()
+	e.s.afterRun(ctx, &RunResult{Run: core.CatalogRun{ID: 1, Project: "other"}}, "other", RunOptions{})
+	if waited := time.Since(start); waited >= time.Second || len(ran) != 1 || ran[0] != "other" {
+		t.Fatalf("other's pass ran %v after %v, want at once", ran, waited)
+	}
+	again, ok, err := e.st.TryLock(ctx, "catalog.after-run:other")
+	if err != nil || !ok {
+		t.Fatalf("other's after-run lock after its pass: %v %v, want free", ok, err)
+	}
+	again()
+}
+
+// A pass whose context ends while it waits for the lock runs no step: the caller has gone.
+func TestAfterRunSkipsWhenTheContextEnds(t *testing.T) {
+	withSteps(t)
+	e := newDBEnv(t, config.Config{})
+	var ran atomic.Int32
+	registerAfterRun(1, "test.count", func(context.Context, *Service, string, *RunResult, RunOptions) error {
+		ran.Add(1)
+		return nil
+	})
+	unlock, ok, err := e.st.TryLock(context.Background(), "catalog.after-run:demo")
+	if err != nil || !ok {
+		t.Fatalf("lock: %v %v", ok, err)
+	}
+	defer unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	e.s.afterRun(ctx, &RunResult{Run: core.CatalogRun{ID: 1, Project: "demo"}}, "demo", RunOptions{})
+	if waited := time.Since(start); ran.Load() != 0 || waited >= afterRunWait {
+		t.Fatalf("the step ran %d times after %v, want none, back when the context ended", ran.Load(), waited)
+	}
+}

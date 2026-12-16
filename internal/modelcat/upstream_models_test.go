@@ -295,3 +295,55 @@ func TestUpstreamModelsAfterAFailedRun(t *testing.T) {
 		t.Errorf("after one more run: %+v", again)
 	}
 }
+
+// A vendor's first list is its baseline whichever run stored it: fake-c, added while the one bound vendor cannot be
+// reached, has its first list stored by a run that fails, and the next good run raises nothing of it. An id it lists
+// later is new.
+func TestUpstreamModelsBaselineFromAFailedRun(t *testing.T) {
+	withSteps(t)
+	registerAfterRun(25, "upstream.models", upstreamModels)
+	e := newDBEnv(t, config.Config{})
+	ctx := context.Background()
+	a, b, c := fakevendor.Start(t), fakevendor.Start(t), fakevendor.Start(t)
+	a.SetModels(fakevendor.Model{ID: "small-1"})
+	b.SetModels(fakevendor.Model{ID: "other-1"})
+	c.SetModels(fakevendor.Model{ID: "embed-1"})
+	bound := `{"adapter":"openai","base_url":"` + b.URL + `/v1","catalog":{"provider":"acme"}}`
+	factsPut(t, e, core.KindVendor, "fake-a", `{"adapter":"openai","base_url":"`+a.URL+`/v1"}`)
+	factsPut(t, e, core.KindVendor, "fake-b", bound)
+	run := func(want string) {
+		t.Helper()
+		e.clock.Add(time.Hour)
+		rr, err := e.s.Run(ctx, "vendors", "demo", RunOptions{})
+		if err != nil || rr.Run.Status != want {
+			t.Fatalf("vendors run %+v %v, want %s", rr.Run, err, want)
+		}
+	}
+	keys := func() []string {
+		t.Helper()
+		got, err := e.st.ListInboxItems(ctx, core.InboxQuery{Project: "demo", Kinds: []string{core.InboxNewModel}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, it := range got {
+			out = append(out, it.ID)
+		}
+		return out
+	}
+
+	run("ok")
+	factsPut(t, e, core.KindVendor, "fake-c", `{"adapter":"openai","base_url":"`+c.URL+`/v1"}`)
+	factsPut(t, e, core.KindVendor, "fake-b", `{"adapter":"openai","base_url":"http://127.0.0.1:9/v1","catalog":{"provider":"acme"}}`)
+	run("failed") // fake-c's first list, embed-1, is stored here
+	factsPut(t, e, core.KindVendor, "fake-b", bound)
+	run("ok")
+	if got := keys(); len(got) != 0 {
+		t.Fatalf("after fake-c's first list: %v, want none", got)
+	}
+	c.SetModels(fakevendor.Model{ID: "embed-1"}, fakevendor.Model{ID: "large-1"})
+	run("ok")
+	if got := keys(); !slices.Equal(got, []string{"new_model:fake-c/large-1"}) {
+		t.Fatalf("new_model items %v, want only fake-c/large-1", got)
+	}
+}
