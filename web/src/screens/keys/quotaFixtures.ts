@@ -4,8 +4,8 @@
 // The demo's quotas: GET and PUT /admin/v1/quotas as the server answers them. A quota is a budget limited to
 // one caller or one tenant, kept here by budget name; what each has spent comes from the demo's spend. The
 // keys fixture shares its store, so a key rename moves the key's quota. A change set of quotas is undone
-// through the store too, as the server reverts budgets. The Budgets screen keeps its own store and does not
-// list these. Only fixtures mode and tests import this file.
+// through the store too, as the server reverts budgets. The Budgets screen keeps its own store and lists these
+// beside its own (quotaBudgets). Only fixtures mode and tests import this file.
 import type { ApiRequest } from '../../api/client';
 import type { components } from '../../api/schema';
 import type { Quota, QuotaRequest } from '../../api/types';
@@ -157,6 +157,15 @@ const QUOTA_SETS: SetKindStore = {
     };
   },
 };
+
+// quotaBudgets is each quota the latest quota routes hold, as the budgets it is, in name order, with what it has
+// spent in its window and the share of its limit: the rows the Budgets list shows beside its own.
+export function quotaBudgets(): { name: string; version: number; spec: BudgetSpec; spent: number; share: number }[] {
+  return [...live].sort(([a], [b]) => (a < b ? -1 : 1)).map(([name, b]) => {
+    const q = quotaOf(name, b.spec);
+    return { name, version: b.version, spec: b.spec, spent: q.spent_usd, share: q.share };
+  });
+}
 
 // quotaRoutes answers the quota routes from store. A write puts one budget per caller and tenant named, a
 // set for two or more changed, and leaves a quota already as asked; a dry run answers the same and keeps

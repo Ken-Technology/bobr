@@ -11,6 +11,7 @@
 import type { SpendRow } from '../../api/types';
 import { callerNow } from '../../fixtures/callers';
 import type { FixtureRoute } from '../../fixtures/transport';
+import { usageSince } from '../registry/usage';
 
 // TENANT_KEYS are the demo's tenant keys, which the tenants screen's fixtures list: days is how long ago
 // each was stored.
@@ -25,7 +26,7 @@ const OPS = [
     tenants: { 'tenant-a': 0.45, 'tenant-b': 0.1, 'tenant-7': 0.15 } },
   { operation: 'support.classify', group: 'support', model: 'small-1', vendor: 'fake-b', caller: 'checkout-web', b: 0, base: 64,
     tenants: { 'tenant-7': 0.25 } },
-  { operation: 'search.embed', group: 'search', model: 'embed-1', vendor: 'fake-c', caller: 'ana@example.com', b: 0, base: 41, tenants: {} },
+  { operation: 'search.embed', group: 'search', model: 'embed-1', vendor: 'fake-a', caller: 'ana@example.com', b: 0, base: 41, tenants: {} },
   { operation: 'search.rerank', group: 'search', model: 'small-2', vendor: 'fake-b', caller: 'ana@example.com', b: 0, base: 92,
     tenants: { 'tenant-a': 0.4 } },
   { operation: 'agents.plan', group: 'agents', model: 'large-1', vendor: 'fake-c', caller: 'support-bot', b: 0, base: 175, tenants: {} },
@@ -158,6 +159,19 @@ export function tenantPaidCalls(tenant: string, now = hour()): number {
 export function operatorSpend(field: 'caller' | 'tenant', name: string, since: Date, now = hour()): number {
   const q = new URLSearchParams({ by: field, [field]: name, payer: 'operator', since: since.toISOString() });
   return (spend(q, now).body as { total: Sums }).total.cost_usd;
+}
+
+// modelUsage is the calls and cost of model (at vendor, when given) over the days a model page reads, from
+// usageSince to now, as the spend route sums them: what an inbox item's impact says.
+export function modelUsage(model: string, vendor?: string, now = hour()): { calls: number; cost_usd: number } {
+  const sum = zero();
+  for (let t = Date.parse(usageSince().iso); t < now; t += DAY) {
+    OPS.forEach((op, i) => {
+      if (op.model !== model || (vendor && op.vendor !== vendor)) return;
+      for (const p of parts(i, t, now)) add(sum, p);
+    });
+  }
+  return { calls: sum.calls, cost_usd: sum.cost_usd };
 }
 
 export const fixtures: FixtureRoute[] = [

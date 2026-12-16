@@ -6,10 +6,11 @@
 // writes stay in that test. Only fixtures mode and the tests import this file.
 import type { ApiRequest } from '../../api/client';
 import type { ApiObject, Change, NoChange, WriteResult } from '../../api/types';
-import { registerSetKind } from '../../fixtures/changeSets';
+import { registerSetKind, setKindObject } from '../../fixtures/changeSets';
 import { registerRenamer } from '../../fixtures/renames';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { NAME } from '../../lib/objects';
+import { quotaBudgets } from '../keys/quotaFixtures';
 import {
   type BudgetLevel, type BudgetList, type BudgetPreview, type BudgetPreviewBucket, type BudgetSpec, type BudgetStatus, bucketTotal, scopeWords, ticks,
   zoneMidnight,
@@ -261,13 +262,24 @@ export function budgetFixtures(now = new Date()): FixtureRoute[] {
   }
   registerRenamer('budget', rename);
 
+  // quotaRows are the quotas the keys screen's store holds, as the server lists them among the budgets: a quota is
+  // a budget named quota.<field>.<name>. A test that installs no quota routes has none.
+  const quotaRows = () => quotaBudgets().map((q) => status(q.name, q.spec, now, {
+    spent: q.spent, used: q.share, counts: { [levelOf(withDefaults(q.spec), q.share)]: 1 },
+  }));
+  // quotaObject is a quota's budget object, read from the store the change sets write quotas to.
+  const quotaObject = (name: string) => (name.startsWith('quota.') ? setKindObject('budget', name) as { version: number; spec: BudgetSpec } | undefined : undefined);
+
   return [
-    { method: 'GET', path: '/admin/v1/budgets', reply: () => ({ body: { budgets: clone(list) } satisfies BudgetList }) },
+    {
+      method: 'GET', path: '/admin/v1/budgets',
+      reply: () => ({ body: { budgets: [...clone(list), ...quotaRows()].sort((a, b) => (a.name < b.name ? -1 : 1)) } satisfies BudgetList }),
+    },
     {
       method: 'GET',
       path: /^\/admin\/v1\/objects\/budget\/([^/]+)$/,
       reply: (_req, m) => {
-        const o = objects.get(nameOf(m));
+        const o = objects.get(nameOf(m)) ?? quotaObject(nameOf(m));
         if (!o) return { status: 404, body: { error: { code: 'not_found', message: `budget ${nameOf(m)} not found` } } };
         return { body: budgetObject(nameOf(m), clone(o.spec), o.version) };
       },
