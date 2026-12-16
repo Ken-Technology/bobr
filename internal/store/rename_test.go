@@ -1,0 +1,200 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package store_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/store"
+	"github.com/Ken-Technology/bobr/internal/testdb"
+)
+
+func objPut(kind core.Kind, name, spec string) core.PutObject {
+	return core.PutObject{Project: "demo", Kind: kind, Name: name, Spec: json.RawMessage(spec), Reason: "test", Actor: "admin", ActorKind: "key"}
+}
+
+func renamePut(kind core.Kind, from, to, spec string) core.PutObject {
+	p := objPut(kind, to, spec)
+	p.RenameFrom = from
+	return p
+}
+
+func renameStore(t *testing.T) *store.PG {
+	t.Helper()
+	st := testdb.Store(t)
+	newProject(t, st, "demo")
+	ctx := context.Background()
+	for _, p := range []core.PutObject{objPut(core.KindGroup, "support", `{}`), objPut(core.KindGroup, "billing", `{}`)} {
+		if _, _, err := st.Put(ctx, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Three versions of group support.
+	for _, spec := range []string{`{"owners":["a@example.com"]}`, `{"owners":["b@example.com"]}`} {
+		if _, _, err := st.Put(ctx, objPut(core.KindGroup, "support", spec)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return st
+}
+
+func TestRenameMovesObjectAndHistory(t *testing.T) {
+	ctx := context.Background()
+	st := renameStore(t)
+	_, changes, err := st.PutMany(ctx, []core.PutObject{renamePut(core.KindGroup, "support", "help", `{"owners":["b@example.com"]}`)})
+	if err != nil || len(changes) != 1 || changes[0].Name != "help" || changes[0].RenamedFrom != "support" || changes[0].Version != 4 {
+		t.Fatalf("rename: %+v %v", changes, err)
+	}
+	if _, err := st.GetObject(ctx, "demo", core.KindGroup, "support"); !errors.Is(err, core.ErrNotFound) {
+		t.Fatalf("the old name still holds an object: %v", err)
+	}
+	obj, err := st.GetObject(ctx, "demo", core.KindGroup, "help")
+	if err != nil || obj.Version != 4 {
+		t.Fatalf("help: %+v %v", obj, err)
+	}
+	hist, err := st.ListChanges(ctx, "demo", core.KindGroup, "help", 0, 50)
+	if err != nil || len(hist) != 4 || hist[3].Version != 1 {
+		t.Fatalf("history under the new name: %d %v", len(hist), err)
+	}
+	if old, _ := st.ListChanges(ctx, "demo", core.KindGroup, "support", 0, 50); len(old) != 0 {
+		t.Fatalf("%d changes left under the old name", len(old))
+	}
+	snap, err := st.LoadSnapshot(ctx, "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cur, ok := snap.FormerNames.Current(core.KindGroup, "support"); !ok || cur != "help" {
+		t.Fatalf("former name: %q %v", cur, ok)
+	}
+	// Renamed back: allowed, and support is live again.
+	if _, _, err := st.PutMany(ctx, []core.PutObject{renamePut(core.KindGroup, "help", "support", `{"owners":["b@example.com"]}`)}); err != nil {
+		t.Fatalf("rename back: %v", err)
+	}
+	if obj, err := st.GetObject(ctx, "demo", core.KindGroup, "support"); err != nil || obj.Version != 5 {
+		t.Fatalf("support after the rename back: %+v %v", obj, err)
+	}
+}
+
+func TestRenameRefusals(t *testing.T) {
+	ctx := context.Background()
+	st := renameStore(t)
+	for _, tc := range []struct {
+		in   core.PutObject
+		is   error
+		want string
+	}{
+		{renamePut(core.KindGroup, "ghost", "help", `{}`), core.ErrNotFound, "group ghost does not exist"},
+		{renamePut(core.KindGroup, "support", "billing", `{}`), core.ErrConflict, "group billing already exists"},
+		{renamePut(core.KindGroup, "support", "support", `{}`), core.ErrInvalid, "group support is already named support"},
+	} {
+		if _, _, err := st.PutMany(ctx, []core.PutObject{tc.in}); !errors.Is(err, tc.is) || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s -> %s: %v, want %q", tc.in.RenameFrom, tc.in.Name, err, tc.want)
+		}
+	}
+	// A name deleted before keeps its history: it cannot be taken by a rename.
+	if _, _, err := st.Put(ctx, core.PutObject{Project: "demo", Kind: core.KindGroup, Name: "billing", Delete: true, Reason: "t", Actor: "admin", ActorKind: "key"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := st.PutMany(ctx, []core.PutObject{renamePut(core.KindGroup, "support", "billing", `{}`)}); !errors.Is(err, core.ErrConflict) ||
+		!strings.Contains(err.Error(), "group billing was deleted, and its history keeps the name; pick another name") {
+		t.Fatalf("deleted name: %v", err)
+	}
+	// A former name of another live object cannot be taken.
+	if _, _, err := st.Put(ctx, objPut(core.KindGroup, "sales", `{}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := st.PutMany(ctx, []core.PutObject{renamePut(core.KindGroup, "sales", "deals", `{}`)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := st.PutMany(ctx, []core.PutObject{renamePut(core.KindGroup, "support", "sales", `{}`)}); !errors.Is(err, core.ErrConflict) ||
+		!strings.Contains(err.Error(), "group sales is a former name of group deals, and calls to it run there; pick another name") {
+		t.Fatalf("former name of another object: %v", err)
+	}
+	// One batch cannot rename an object and write its old name too.
+	if _, _, err := st.PutMany(ctx, []core.PutObject{renamePut(core.KindGroup, "support", "help", `{}`), objPut(core.KindGroup, "support", `{}`)}); !errors.Is(err, core.ErrInvalid) ||
+		!strings.Contains(err.Error(), "group support is written twice in one batch") {
+		t.Fatalf("rename and write the old name: %v", err)
+	}
+	// A rename that leaves a name pointing nowhere is refused: the batch's end state no longer holds the old name.
+	if _, _, err := st.Put(ctx, objPut(core.KindOperation, "support.reply", `{"group":"support","type":"chat"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := st.PutMany(ctx, []core.PutObject{renamePut(core.KindGroup, "support", "help", `{}`)}); !errors.Is(err, core.ErrConflict) ||
+		!strings.Contains(err.Error(), "group support is still used by operation support.reply") {
+		t.Fatalf("rename of a group still named: %v", err)
+	}
+	// Nothing above was written: support keeps its name and its version.
+	if obj, err := st.GetObject(ctx, "demo", core.KindGroup, "support"); err != nil || obj.Version != 3 {
+		t.Fatalf("support after the refusals: %+v %v", obj, err)
+	}
+}
+
+func TestCreateUnderFormerName(t *testing.T) {
+	ctx := context.Background()
+	st := renameStore(t)
+	if _, _, err := st.PutMany(ctx, []core.PutObject{renamePut(core.KindGroup, "support", "help", `{}`)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := st.Put(ctx, objPut(core.KindGroup, "support", `{}`)); !errors.Is(err, core.ErrConflict) ||
+		!strings.Contains(err.Error(), "group support is a former name of group help, and calls to it run there; pick another name") {
+		t.Fatalf("create under a former name: %v", err)
+	}
+	// Once help is gone, support is free again.
+	if _, _, err := st.Put(ctx, core.PutObject{Project: "demo", Kind: core.KindGroup, Name: "help", Delete: true, Reason: "t", Actor: "admin", ActorKind: "key"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := st.Put(ctx, objPut(core.KindGroup, "support", `{}`)); err != nil {
+		t.Fatalf("create once the current object is gone: %v", err)
+	}
+}
+
+func TestRenameMovesSideState(t *testing.T) {
+	ctx := context.Background()
+	st := renameStore(t)
+	if _, err := st.Pool().Exec(ctx, `INSERT INTO cache_plans (project, operation, variant, plan, expected_read_share, saving_usd_day, active, created_at)
+		VALUES ('demo', 'support.reply', 'default', '{}', 0.5, 1, true, now())`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Pool().Exec(ctx, `INSERT INTO picks (project, operation, group_name, model, set_by)
+		VALUES ('demo', 'support.reply', '', 'small-1', 'admin'), ('demo', '', 'support', 'small-1', 'admin')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := st.Put(ctx, objPut(core.KindOperation, "support.reply", `{"group":"support","type":"chat"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := st.PutMany(ctx, []core.PutObject{renamePut(core.KindOperation, "support.reply", "support.answer", `{"group":"support","type":"chat"}`)}); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := st.Pool().QueryRow(ctx, `SELECT count(*) FROM cache_plans WHERE project = 'demo' AND operation = 'support.answer' AND active`).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("the active cache plan did not move: %d %v", n, err)
+	}
+	if err := st.Pool().QueryRow(ctx, `SELECT count(*) FROM picks WHERE project = 'demo' AND operation = 'support.answer'`).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("the operation's pick did not move: %d %v", n, err)
+	}
+	// A dry run moves nothing.
+	dry := renamePut(core.KindOperation, "support.answer", "support.triage", `{"group":"support","type":"chat"}`)
+	dry.DryRun = true
+	if _, changes, err := st.PutMany(ctx, []core.PutObject{dry}); err != nil || len(changes) != 1 || changes[0].ID != 0 {
+		t.Fatalf("dry run: %+v %v", changes, err)
+	}
+	if err := st.Pool().QueryRow(ctx, `SELECT count(*) FROM picks WHERE project = 'demo' AND operation = 'support.answer'`).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("the dry run moved the pick: %d %v", n, err)
+	}
+	// A group's picks move with the group.
+	if _, _, err := st.PutMany(ctx, []core.PutObject{
+		renamePut(core.KindGroup, "support", "help", `{"owners":["b@example.com"]}`),
+		objPut(core.KindOperation, "support.answer", `{"group":"help","type":"chat"}`),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Pool().QueryRow(ctx, `SELECT count(*) FROM picks WHERE project = 'demo' AND group_name = 'help'`).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("the group's pick did not move: %d %v", n, err)
+	}
+}
