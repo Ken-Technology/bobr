@@ -667,10 +667,11 @@ describe('operation page in words', () => {
   });
 
   it("names on the demo's agents.plan Thinking card only the vendors its order calls", async () => {
-    // agents.plan sets fake-c, then fake-a: fake-c words medium and high both High, and both are sent High.
+    // agents.plan sets fake-c, then fake-a: fake-c sends medium as high, so medium reads bobr's Medium, and high is
+    // sent High by both.
     await renderSettled({ routes: [...fixtures, ...thinkingFixtures()], hash: '#/operations/agents.plan' });
     const card = (await screen.findByText('Thinking', { selector: 'h2' })).closest('.card') as HTMLElement;
-    await waitFor(() => expect(steps(card)).toEqual(['Low', 'High (medium)', 'High (high)']));
+    await waitFor(() => expect(steps(card)).toEqual(['Low', 'Medium', 'High']));
     expect(within(card).getByText('Sent as High')).toBeTruthy();
     expect(card.textContent).not.toContain('fake-b');
   });
