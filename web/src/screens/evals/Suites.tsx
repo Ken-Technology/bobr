@@ -65,6 +65,13 @@ export function checksWords(spec: Partial<SuiteSpec> | undefined): string {
   return `${count(scorers.length)} checks: ${parts.join(', ')}`;
 }
 
+// ChecksCell is checksWords as the table draws it: a line breaks only after the count ("2 checks:" over "1 code,
+// 1 judge"), never inside either part, so the column can narrow without a phrase broken word by word.
+function ChecksCell({ spec }: { spec: Partial<SuiteSpec> | undefined }) {
+  const [n, kinds] = checksWords(spec).split(': ');
+  return kinds === undefined ? <span className="su-nw">{n}</span> : <><span className="su-nw">{n}:</span> <span className="su-nw">{kinds}</span></>;
+}
+
 // Unread is a cell whose read failed: the faint dash every empty cell shows, with why in its title.
 function Unread() {
   return <span className="none" title="Could not be read">{NONE}</span>;
@@ -221,7 +228,7 @@ export function SuitesTable({ suites, onChanged, scope = 'all' }: { suites: ApiO
         return d ? <EntityLink kind="dataset" name={d} className="su-nw" /> : null;
       },
     },
-    { key: 'checks', header: 'Checks', cell: (o) => <span className="su-nw">{checksWords(specOf(o))}</span> },
+    { key: 'checks', header: 'Checks', cell: (o) => <ChecksCell spec={specOf(o)} /> },
     { key: 'last', header: 'Last result', cell: (o) => <SuiteLast suite={o.name} /> },
     { key: 'trend', header: 'Trend', hidePhone: true, cell: (o) => <SuiteTrend suite={o.name} /> },
     {

@@ -71,6 +71,8 @@ describe('suites tab', () => {
     expect(within(quality).getByRole('link', { name: 'support.reply' }).getAttribute('href')).toBe('#/operations/support.reply');
     expect(within(value(quality, 'Dataset')).getByRole('link', { name: 'support-gold' }).getAttribute('href')).toBe('#/datasets/support-gold');
     expect(value(quality, 'Checks').textContent).toBe('2 checks: 1 code, 1 judge');
+    // The phrase breaks only after its count, so a narrow column never breaks it word by word.
+    expect([...value(quality, 'Checks').querySelectorAll('.su-nw')].map((e) => e.textContent)).toEqual(['2 checks:', '1 code, 1 judge']);
     expect(value(await findSuite('support-smoke'), 'Checks').textContent).toBe('1 check: code');
     expect(value(await findSuite('support-pairwise'), 'Checks').textContent).toBe('1 check: judge');
   });

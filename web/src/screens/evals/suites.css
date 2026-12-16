@@ -9,6 +9,10 @@
 .ev-page .su-link:hover{text-decoration:underline;text-underline-offset:3px}
 .ev-page .su-op{font-size:12px;font-weight:400}
 .ev-page .su-res{gap:2px}
-.ev-page .su-acts{display:inline-flex;gap:6px;justify-content:flex-end}
+/* The two buttons stack when the table is short of room, so its last column stays inside the card at 1280 wide. */
+.ev-page .su-acts{display:inline-flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
 /* A name or a short phrase stays on one line: a mono name breaks at its dashes otherwise. */
 .ev-page .su-nw{white-space:nowrap}
+/* A judge chip drops its state under its name when the Judges column is short of room; on one line it is the round
+   chip evals.css draws. */
+.ev-page .su-card .ev-jc{flex-wrap:wrap;height:auto;min-height:24px;row-gap:2px;padding-block:2px;border-radius:12px}
