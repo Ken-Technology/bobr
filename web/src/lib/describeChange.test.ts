@@ -278,3 +278,21 @@ describe('the words describeChange shares', () => {
     );
   });
 });
+
+describe('describeChange on a route', () => {
+  const two = (a: object, b: object = {}) => ({ types: ['chat'], route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'x', ...a }, { vendor: 'fake-b', vendor_model: 'y', ...b }] }] });
+  const swapped = (a: object) => ({ types: ['chat'], route: [{ vendors: [{ vendor: 'fake-b', vendor_model: 'y' }, { vendor: 'fake-a', vendor_model: 'x', ...a }] }] });
+
+  it('says a reorder only when vendors changed places in a tier', () => {
+    // No lane and "sync" are the same lane: the spec is stored another way and nothing moved.
+    expect(describeChange('model', two({}), two({ lane: 'sync' }))).toEqual(['Changed the model.']);
+    expect(describeChange('model', { route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'x' }] }, { vendors: [] }] }, { route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'x' }] }] })).toEqual(['Changed the model.']);
+  });
+
+  it('says a reorder next to the other lines of the change', () => {
+    expect(describeChange('model', two({ timeout_ms: 1000 }), swapped({ timeout_ms: 2000 }))).toEqual([
+      'Raised the timeout of `fake-a` to 2.0 s (was 1.0 s).',
+      'Reordered the vendors inside a tier.',
+    ]);
+  });
+});

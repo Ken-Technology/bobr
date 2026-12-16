@@ -415,15 +415,22 @@ const tierAt = (i: number) => `the ${ordinal(i)} tier`;
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const without = (o: Obj, keys: string[]) => Object.fromEntries(Object.entries(o).filter(([k]) => !keys.includes(k)));
 
+const vendorsOf = (t: Obj): Obj[] => (Array.isArray(t.vendors) ? t.vendors.filter(isObj) : []);
+const keyOf = (e: Obj) => `${String(e.vendor)}\n${laneOf(e)}`;
+
 // entriesOf are a route's entries by vendor and lane, as the server tells them apart (a vendor is in a lane
 // once), each with its tier.
 function entriesOf(route: unknown): Map<string, { tier: number; e: Obj }> {
   const out = new Map<string, { tier: number; e: Obj }>();
   tiersOf(route).forEach((t, tier) => {
-    for (const e of Array.isArray(t.vendors) ? t.vendors.filter(isObj) : []) out.set(`${String(e.vendor)}\n${laneOf(e)}`, { tier, e });
+    for (const e of vendorsOf(t)) out.set(keyOf(e), { tier, e });
   });
   return out;
 }
+
+// kept are the entries of route that other holds in the same tier, in route's order, each as tier and key.
+const kept = (route: unknown, other: Map<string, { tier: number }>) =>
+  tiersOf(route).flatMap((t, tier) => vendorsOf(t).map(keyOf).filter((k) => other.get(k)?.tier === tier).map((k) => `${tier}\n${k}`));
 
 // routeLines says a route's change entry by entry: added to a tier, moved to another, removed, and each field of
 // an entry that stays; then each tier that became a pool, stopped being one, or changed its pool.
@@ -443,6 +450,9 @@ function routeLines(before: unknown, after: unknown): string[] {
     lines.push(...tableLines(ENTRY, own(old.e), own(e), { who: who(e) }));
   }
   for (const [k, { tier, e }] of was) if (!now.has(k)) lines.push(`Removed ${who(e)} from ${tierAt(tier)}.`);
+  // A reorder is an entry that stays in its tier changing places there; a route that differs in no way a line
+  // says (a lane written "sync", an empty tier) is left to describeChange's "Changed the model.".
+  if (!same(kept(before, now), kept(after, was))) lines.push('Reordered the vendors inside a tier.');
   const tb = tiersOf(before);
   tiersOf(after).forEach((t, i) => {
     const pb = isObj(tb[i]?.pool) ? (tb[i].pool as Obj) : undefined;
@@ -451,7 +461,6 @@ function routeLines(before: unknown, after: unknown): string[] {
     if (pb && !pa) lines.push(`${cap(tierAt(i))} is no longer a pool: each call picks its vendor by weight.`);
     if (pa) lines.push(...tableLines(POOL, pb ?? {}, pa, { tier: tierAt(i) }));
   });
-  if (!lines.length && !same(before, after)) lines.push('Reordered the vendors inside a tier.');
   return lines;
 }
 
