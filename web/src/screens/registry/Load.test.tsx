@@ -37,6 +37,17 @@ describe('route load', () => {
     expect(within(table).getByRole('meter', { name: 'fake-a learned limit' }).getAttribute('aria-valuenow')).toBe('24');
   });
 
+  it('leaves Limit a minute out on a phone, and keeps the hold cell\'s words', async () => {
+    await renderSettled({ routes: [...registry, ...capacity, ...spend], hash: '#/models/large-1' });
+    const table = screen.getByRole('table', { name: 'Load now' });
+    const phoneHidden = within(table).getAllByRole('columnheader').filter((h) => h.classList.contains('hide-phone')).map((h) => h.textContent);
+    expect(phoneHidden).toEqual(['Limit a minute']);
+    // The model page's Hold cell is not the vendor page's sentence: a tenant key's hold still reads as before.
+    const hold = within(table).getByText(/tenant key held/);
+    expect(hold.textContent).toBe('tenant key held, 4 min left');
+    expect(hold.closest('[title]')?.getAttribute('title')).toBe(`Key ${TENANT_B_KEY}`);
+  });
+
   it('asks for this model only', async () => {
     const { calls } = await renderSettled({ routes: [...registry, ...capacity, ...spend], hash: '#/models/large-1' });
     const asked = calls.filter((c) => c.path === '/admin/v1/capacity');
