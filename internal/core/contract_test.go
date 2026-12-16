@@ -350,7 +350,7 @@ var contractCases = []contractCase{
 		keys:   "variant weight control units calls spend_usd crossovers no_unit_calls models sent extra_cost_per_day_usd",
 		always: "variant weight units calls spend_usd crossovers no_unit_calls"},
 	{name: "ArmSent",
-		value:  ArmSent{Model: "m1", Thinking: ThinkingLow, Prompt: "support-reply", PromptVersion: 4, Calls: 20},
+		value:  ArmSent{Model: "m1", Thinking: ThinkingLow, Prompt: "support-reply", PromptVersion: &id42, Calls: 20},
 		keys:   "model thinking prompt prompt_version calls",
 		always: "model calls"},
 	{name: "ArmValue", value: armValue, keys: "variant value n low high", always: "variant n"},
@@ -972,6 +972,21 @@ func TestJSONContract(t *testing.T) {
 			}
 			assertKeys(t, "zero", zero, tc.always)
 		})
+	}
+}
+
+// TestJSONContractArmSentDraft: a draft prompt's version reaches the JSON as 0, which the experiment page reads as a
+// draft, while a group that sent no prompt has no prompt_version at all: a call row holds 0 for both.
+func TestJSONContractArmSentDraft(t *testing.T) {
+	draft := int64(0)
+	data, err := json.Marshal([]ArmSent{{Model: "small-1", Prompt: "support/reply-system", PromptVersion: &draft, Calls: 3},
+		{Model: "small-1", Calls: 2}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `[{"model":"small-1","prompt":"support/reply-system","prompt_version":0,"calls":3},{"model":"small-1","calls":2}]`
+	if string(data) != want {
+		t.Errorf("sent groups marshal to\n %s\nwant\n %s", data, want)
 	}
 }
 

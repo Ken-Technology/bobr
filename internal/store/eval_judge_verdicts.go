@@ -54,15 +54,15 @@ func (s *PG) RecentJudgeScores(ctx context.Context, k core.EvalKeys, project, ju
 	for _, sc := range scores {
 		row := core.JudgeScoreRow{Score: sc}
 		if r, ok := results[sc.ResultID]; ok {
-			row.Candidate, row.CaseID, row.Split, row.Output = r.Candidate, r.CaseID, r.Split, r.Output
+			row.Candidate, row.CaseID, row.Split, row.Output, row.OutputExpiresAt = r.Candidate, r.CaseID, r.Split, r.Output, r.OutputExpiresAt
 		}
 		rows = append(rows, row)
 	}
 	return rows, next, nil
 }
 
-// judgedResults answers, by id, the results the scores are on, with only their candidate, case, split and opened
-// output.
+// judgedResults answers, by id, the results the scores are on, with only their candidate, case, split, opened output
+// and output expiry.
 func (s *PG) judgedResults(ctx context.Context, k core.EvalKeys, project string, scores []core.Score) (map[string]core.EvalResult, error) {
 	var ids []string
 	for _, sc := range scores {
@@ -80,11 +80,11 @@ func (s *PG) judgedResults(ctx context.Context, k core.EvalKeys, project string,
 		r      core.EvalResult
 		output []byte
 	}
-	rows, _ := s.pool.Query(ctx, `SELECT id, candidate, case_id, split, output FROM eval_results
+	rows, _ := s.pool.Query(ctx, `SELECT id, candidate, case_id, split, output, output_expires_at FROM eval_results
 		WHERE project = $1 AND id = ANY($2::uuid[])`, project, ids)
 	list, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (sealedResult, error) {
 		var sr sealedResult
-		err := row.Scan(&sr.r.ID, &sr.r.Candidate, &sr.r.CaseID, &sr.r.Split, &sr.output)
+		err := row.Scan(&sr.r.ID, &sr.r.Candidate, &sr.r.CaseID, &sr.r.Split, &sr.output, &sr.r.OutputExpiresAt)
 		return sr, err
 	})
 	if err != nil {

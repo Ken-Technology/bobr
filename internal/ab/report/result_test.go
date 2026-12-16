@@ -179,6 +179,26 @@ func TestResultArm(t *testing.T) {
 	}
 }
 
+// TestResultUndecidedLeadsWithAnUndecidedArm: with three arms, one settled worse and one still undecided, the
+// result is undecided, and its sentence leads with the undecided arm and the units it still needs, never with the
+// settled one, wherever the settled one stands. The settled arm is named among the others.
+func TestResultUndecidedLeadsWithAnUndecidedArm(t *testing.T) {
+	units := int64(1200)
+	worse := rel(cmpOf("b", core.VerdictWorse, -0.015, -0.026, -0.004), 0.05, -0.03, -0.052, -0.008)
+	undecided := rel(cmpOf("c", core.VerdictUndecided, 0.004, -0.01, 0.018), 0.05, 0.008, -0.02, 0.036)
+	undecided.UnitsNeeded = &units
+	want := "Undecided: c against control ctl on reply_rate is +0.8% (95% interval -2.0% to +3.6%); it needs about 1,200 " +
+		"units per arm to settle. Other arms: b worse."
+	for _, r := range []*core.Report{resultReport(worse, undecided), resultReport(undecided, worse)} {
+		res := Result(r)
+		if res.Status != core.StatusUndecided || res.Arm != "c" || res.UnitsNeeded == nil || *res.UnitsNeeded != 1200 ||
+			res.Relative == nil || *res.Relative != 0.008 || res.Sentence != want {
+			t.Errorf("arms %s, %s: status %s, arm %q, units %v, sentence\n %q\nwant undecided on c with 1,200 units,\n %q",
+				r.Metrics[0].Comparisons[0].Variant, r.Metrics[0].Comparisons[1].Variant, res.Status, res.Arm, res.UnitsNeeded, res.Sentence, want)
+		}
+	}
+}
+
 // TestIntervalName: the interval is named by the comparison's own level, so three treatments at alpha 0.05 read
 // 98.3%; an alpha outside (0, 1) names no level.
 func TestIntervalName(t *testing.T) {

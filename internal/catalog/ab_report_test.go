@@ -78,16 +78,19 @@ func TestCallCount(t *testing.T) {
 	}
 }
 
-// TestPrintSentDraft: a prompt with no version is a draft, a call with no model says so, and a thinking level shows
-// only when one was sent.
+// TestPrintSentDraft: a prompt with version 0 is a draft, and so is one with no version, as an older server's stored
+// report writes a draft; a call with no model says so, and a thinking level shows only when one was sent.
 func TestPrintSentDraft(t *testing.T) {
+	seven, draft := int64(7), int64(0)
 	var out bytes.Buffer
 	arms := []core.ArmSummary{{Variant: "default", Calls: 3, Sent: []core.ArmSent{
-		{Model: "small-1", Prompt: "support-reply", Calls: 2}, {Prompt: "support-reply", PromptVersion: 7, Calls: 1}}}}
+		{Model: "small-1", Prompt: "support-reply", Calls: 2}, {Prompt: "support-reply", PromptVersion: &seven, Calls: 1},
+		{Model: "large-1", Prompt: "support-reply", PromptVersion: &draft, Calls: 1}}}}
 	if err := printSent(&out, arms); err != nil {
 		t.Fatal(err)
 	}
-	if want := "default sent: small-1, prompt support-reply draft - 2 calls; no model, prompt support-reply v7 - 1 call\n"; out.String() != want {
+	if want := "default sent: small-1, prompt support-reply draft - 2 calls; no model, prompt support-reply v7 - 1 call; " +
+		"large-1, prompt support-reply draft - 1 call\n"; out.String() != want {
 		t.Errorf("printed %q, want %q", out.String(), want)
 	}
 }
