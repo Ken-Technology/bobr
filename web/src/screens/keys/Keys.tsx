@@ -1,9 +1,9 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// Spend > Keys and agents: the table of everything that can spend (KeysTable.tsx, with the revoke panel),
-// and the header's two ways to add a caller: Connect an agent, a panel over the table at #/keys/connect,
-// and New key, a dialog for an admin (NewKey.tsx).
+// Spend > Keys and agents: the table of everything that can spend (KeysTable.tsx, and its bulk actions,
+// KeysBulk.tsx), and the header's two ways to add a caller: Connect an agent, a panel over the table at
+// #/keys/connect, and New key, a dialog for an admin (NewKey.tsx).
 import { useState } from 'react';
 import { can, useSession } from '../../session/session';
 import { href, navigate } from '../../shell/route';
