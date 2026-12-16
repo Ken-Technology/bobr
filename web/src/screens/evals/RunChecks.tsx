@@ -59,7 +59,8 @@ function SideCell({ side, judge, label }: { side: RunCheckSide | undefined; judg
 }
 
 function Difference({ words }: { words: string | undefined }) {
-  const tone = !words ? '' : words === 'Same' ? ' same' : words.startsWith('+') ? ' up' : ' down';
+  // rc-up, not up: the upstream screen styles a bare .up.
+  const tone = !words ? '' : words === 'Same' ? ' rc-same' : words.startsWith('+') ? ' rc-up' : ' rc-down';
   return (
     <td className={`rc-d${tone}`}>
       <Lbl label="Difference" />

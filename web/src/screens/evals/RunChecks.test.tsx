@@ -214,8 +214,10 @@ describe('the words of a check', () => {
     expect(t.classList.contains('nohd')).toBe(true);
     const rows = [...t.querySelectorAll<HTMLTableRowElement>('tbody tr')];
     expect(rows.every((tr) => tr.classList.contains('dtbl-row'))).toBe(true);
-    const [format] = body(t);
+    const [format, judge] = body(t);
     expect(format.querySelector('.rc-check')!.classList.contains('dtbl-title')).toBe(true);
+    // Its tones are its own classes: the upstream screen styles a bare .up as a flex column.
+    expect([format, judge].map((tr) => tr.querySelector('.rc-d')!.className)).toEqual(['rc-d rc-same', 'rc-d rc-up']);
     expect([...format.querySelectorAll('.dtbl-lbl')].map((l) => l.textContent)).toEqual(['Kind', `Baseline ${D}`, `Candidate ${C}`, 'Difference']);
     const tot = t.querySelector<HTMLTableRowElement>('tr.rc-tot')!;
     expect(tot.children[0].classList.contains('dtbl-title')).toBe(true);
