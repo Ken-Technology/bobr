@@ -3532,6 +3532,44 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /admin/v1/thinking/levels:
+    get:
+      operationId: listThinkingLevels
+      tags: [admin]
+      summary: Each chat model's thinking levels, and what each vendor is sent for each level
+      description: |
+        For each chat model and family of the project: the levels its model
+        has and, for each entry of its route and each of the six levels
+        asked, the level the entry is sent after rounding, the vendor's own
+        word for it (OpenAI's `max` is `Xhigh`) and the request fields that
+        carry it. What is sent is worked out with no max tokens of a call's
+        own: an entry's own `max_tokens` steps down a level whose thinking
+        budget is at or above it, as it does for every call there, and a
+        call with a small max tokens of its own may still step down.
+      x-bobr-role: read
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: model
+          in: query
+          required: false
+          description: A model's or a family's name; answer that one alone.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Every chat model and family, or the one asked for.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ThinkingLevels"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
   /admin/v1/presets:
     get:
       operationId: listPresets
@@ -15818,6 +15856,85 @@ components:
         dialects:
           type: boolean
           description: Whether the adapter reads a vendor's `dialect`.
+
+    # thinking: each chat model's levels in each vendor's words (internal/api/thinking.go, internal/thinking/levels.go).
+    ThinkingLevels:
+      type: object
+      description: The answer of `GET /admin/v1/thinking/levels`.
+      required: [models]
+      properties:
+        models:
+          type: array
+          description: Every chat model and family of the project, sorted by name.
+          items:
+            $ref: "#/components/schemas/ModelThinking"
+    ModelThinking:
+      type: object
+      description: One chat model or family, with the levels its model has and what each route entry is sent.
+      required: [name, model, levels, vendors]
+      properties:
+        name:
+          type: string
+          description: The model's name, or a family's.
+        model:
+          type: string
+          description: The model it runs; a family's current model.
+        levels:
+          type: array
+          description: The levels the model has, lowest first; empty when it has no thinking control.
+          items:
+            $ref: "#/components/schemas/ThinkingLevel"
+        vendors:
+          type: array
+          description: Each entry of the model's route, in route order.
+          items:
+            $ref: "#/components/schemas/VendorThinking"
+    VendorThinking:
+      type: object
+      description: One entry of a model's route, with what it is sent for each of the six levels.
+      required: [vendor, vendor_model, tier, lane, sends]
+      properties:
+        vendor:
+          type: string
+          description: The entry's vendor.
+        vendor_model:
+          type: string
+          description: The model's name at the vendor.
+        tier:
+          type: integer
+          minimum: 1
+          description: The entry's tier, 1 for the route's first.
+        lane:
+          type: string
+          description: The entry's lane, such as `sync`.
+        sends:
+          type: array
+          description: What the entry is sent for each of the six levels, in ladder order.
+          items:
+            $ref: "#/components/schemas/LevelSend"
+    LevelSend:
+      type: object
+      description: What one route entry is sent for one level asked.
+      required: [level, sent, word, wire]
+      properties:
+        level:
+          $ref: "#/components/schemas/ThinkingLevel"
+        sent:
+          type: string
+          description: |
+            The level sent after rounding to the levels the entry takes; empty
+            when no thinking control is sent.
+        word:
+          type: string
+          description: |
+            The vendor's word for what is sent, like `Xhigh`, `Off` or `1024
+            tokens`; empty when nothing is sent.
+        wire:
+          type: string
+          description: |
+            The request fields that carry it, as `path: value` pairs joined by
+            `, `, like `reasoning_effort: xhigh`; empty when none, or when the
+            vendor's mapping decides them.
     Preset:
       type: object
       description: |
