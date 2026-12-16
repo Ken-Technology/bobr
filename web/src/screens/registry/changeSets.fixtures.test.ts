@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { api, setTransport } from '../../api/client';
-import type { ApiObject, ChangeList, ChangeSetResult } from '../../api/types';
+import type { ApiObject, ChangeList, ChangeSetResult, NoChange, WriteResult } from '../../api/types';
 import { changeSetFixtures } from '../../fixtures/changeSets';
 import { fixtureTransport } from '../../fixtures/transport';
 import { fixtures } from './fixtures';
@@ -50,5 +50,22 @@ describe('registry fixtures in a change set', () => {
     setTransport(fixtureTransport([...changeSetFixtures, ...fixtures]));
     await expect(api.send('POST', '/admin/v1/change-sets', { writes: [{ kind: 'settings', name: 'project', patch: { capture_days: 30 } }] }))
       .rejects.toMatchObject({ status: 400 });
+  });
+
+  it('answers a single PUT as before: a dry run writes nothing, a write logs a change outside any set', async () => {
+    setTransport(fixtureTransport([...changeSetFixtures, ...fixtures]));
+    const before = await api.get<ApiObject>('/admin/v1/objects/operation/lead.fit');
+    const spec = { ...(before.spec as object), group: 'agents' };
+    const dry = await api.send<WriteResult>('PUT', '/admin/v1/objects/operation/lead.fit', { spec, expected_version: before.version }, { dryRun: true });
+    expect([dry.change.id, dry.change.version, dry.object.version]).toEqual([0, before.version + 1, before.version + 1]);
+    expect(await api.get<ApiObject>('/admin/v1/objects/operation/lead.fit')).toEqual(before);
+    const res = await api.send<WriteResult>('PUT', '/admin/v1/objects/operation/lead.fit', { spec, expected_version: before.version }, { reason: 'move' });
+    expect(res.change.id).toBeGreaterThan(0);
+    expect(res.change.change_set).toBeUndefined();
+    expect([res.change.reason, res.object.version, (res.object.spec as { group?: string }).group]).toEqual(['move', before.version + 1, 'agents']);
+    const log = await api.get<ChangeList>('/admin/v1/changes', { kind: 'operation', name: 'lead.fit' });
+    expect(log.changes[0].id).toBe(res.change.id);
+    const same = await api.send<NoChange>('PUT', '/admin/v1/objects/operation/lead.fit', { spec, expected_version: before.version + 1 });
+    expect(same.changed).toBe(false);
   });
 });

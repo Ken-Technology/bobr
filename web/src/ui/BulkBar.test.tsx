@@ -6,7 +6,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { BulkResult } from '../lib/changeSets';
+import { useSelection } from '../lib/selection';
 import { type ActionProps, BulkBar, type ListAction, useBulk } from './BulkBar';
+import { DataTable } from './DataTable';
 
 describe('BulkBar', () => {
   it('shows nothing with nothing selected', () => {
@@ -116,5 +118,41 @@ describe('useBulk', () => {
     await user.click(screen.getByRole('button', { name: 'Done' }));
     await user.click(screen.getByRole('button', { name: 'Dismiss' }));
     expect(screen.queryByRole('status')).toBeNull();
+  });
+});
+
+// A list as the next tasks build one: DataTable rows, useSelection keyed by the filter, useBulk's bar.
+const OPS = ['agents.plan', 'search.embed', 'support.classify', 'support.reply'];
+
+function Table({ filter }: { filter: string }) {
+  const rows = OPS.filter((n) => n.startsWith(filter));
+  const sel = useSelection(filter, rows);
+  const bulk = useBulk({ noun: 'operations', actions: [], picked: rows.filter((n) => sel.selected.has(n)), onClear: sel.clear });
+  return (
+    <>
+      {bulk.bar}
+      <DataTable label="Operations" rows={rows} rowKey={(n) => n} selected={sel.selected} onSelect={sel.onSelect}
+        columns={[{ key: 'name', header: 'Operation', cell: (n) => n }]} />
+    </>
+  );
+}
+
+describe('useBulk with DataTable and useSelection', () => {
+  it('counts ticked rows, a Shift+click range included, and a new filter starts from nothing', async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<Table filter="" />);
+    expect(screen.queryByRole('group', { name: 'Selected operations' })).toBeNull();
+    await user.click(screen.getByRole('checkbox', { name: 'Select agents.plan' }));
+    await user.keyboard('{Shift>}');
+    await user.click(screen.getByRole('checkbox', { name: 'Select support.classify' }));
+    await user.keyboard('{/Shift}');
+    expect(within(screen.getByRole('group', { name: 'Selected operations' })).getByText('3 selected')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Clear' }));
+    expect(screen.queryByRole('group', { name: 'Selected operations' })).toBeNull();
+    await user.click(screen.getByRole('checkbox', { name: 'Select all shown rows' }));
+    expect(within(screen.getByRole('group', { name: 'Selected operations' })).getByText('4 selected')).toBeTruthy();
+    rerender(<Table filter="support" />);
+    expect(screen.queryByRole('group', { name: 'Selected operations' })).toBeNull();
+    expect((screen.getByRole('checkbox', { name: 'Select support.reply' }) as HTMLInputElement).checked).toBe(false);
   });
 });
