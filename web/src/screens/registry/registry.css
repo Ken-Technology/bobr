@@ -73,6 +73,8 @@
 .rg .rg-levels{display:flex;flex-direction:column;margin:0;padding:0;list-style:none}
 .rg .rg-levels li{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid var(--line)}
 .rg .rg-levels li:first-child{border-top:0;padding-top:2px}
+/* the count keeps one line; a level's line of what each vendor gets wraps under its word instead */
+.rg .rg-levels li > span:last-child{flex:none}
 .rg .rg-levels a{color:inherit}
 .rg .rg-levels a:hover{text-decoration:underline;text-underline-offset:3px}
 .rg .rg-retry{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
