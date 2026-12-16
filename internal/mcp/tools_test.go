@@ -263,6 +263,19 @@ func TestEvalStartDryRun(t *testing.T) {
 	}
 }
 
+// TestEvalStartArgs checks that eval_start takes dataset, a string, and sends it in the start body.
+func TestEvalStartArgs(t *testing.T) {
+	s := mcp.New(catalog.All(), "test")
+	d := &mcpFakeDoer{status: 201, body: `{"id":"r1","status":"running"}`}
+	if isErr, text := toolCall(t, s, d, "eval_start", map[string]any{"suite": "smoke", "candidate": []any{"stable"}, "dataset": "gold-2"}); isErr {
+		t.Fatalf("eval_start with dataset: %s", text)
+	}
+	body, err := json.Marshal(d.got[0].Body)
+	if err != nil || !strings.Contains(string(body), `"dataset":"gold-2"`) {
+		t.Fatalf("eval_start sent %s (%v)", body, err)
+	}
+}
+
 // TestEvalRescoreDryRun checks that eval_rescore takes dry-run, a boolean, and sends it as the rescore route's dry_run,
 // and that without it the tool still starts the rescore with no dry_run.
 func TestEvalRescoreDryRun(t *testing.T) {
