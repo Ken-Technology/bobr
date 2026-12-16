@@ -15,9 +15,9 @@ describe('the demo export', () => {
     const res = await read('application/json');
     expect(res.status).toBe(200);
     const docs = JSON.parse(res.body) as { kind: string; name: string }[];
-    expect([...new Set(docs.map((d) => d.kind))]).toEqual(['settings', 'vendor', 'model', 'group', 'operation', 'override']);
+    expect([...new Set(docs.map((d) => d.kind))]).toEqual(['settings', 'vendor', 'model', 'group', 'operation', 'override', 'rate_limit']);
     // Each kind holds what the registry pages list, by name.
-    for (const kind of ['settings', 'vendor', 'model', 'group', 'operation', 'override']) {
+    for (const kind of ['settings', 'vendor', 'model', 'group', 'operation', 'override', 'rate_limit']) {
       const listed = JSON.parse((await fixtureTransport(registry)(get(`/admin/v1/objects/${kind}`))).body) as { name: string }[];
       expect(docs.filter((d) => d.kind === kind).map((d) => d.name)).toEqual(listed.map((o) => o.name));
     }
