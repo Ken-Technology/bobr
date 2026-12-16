@@ -54,7 +54,8 @@ func resultsByCase(t *testing.T, e *evaltest.Env, runID string) map[string]core.
 	return out
 }
 
-var defaultRun = core.StartRun{Suite: "smoke", Candidates: []string{"variant:default"}}
+// defaultRun runs every case of smoke: the tests count all ten.
+var defaultRun = core.StartRun{Suite: "smoke", Candidates: []string{"variant:default"}, Split: core.SplitAll}
 
 func TestReuseSecondRun(t *testing.T) {
 	e := smokeEnv(t, 10)

@@ -432,7 +432,7 @@ type StartRun struct {
 	Judge      string            `json:"judge,omitempty"`   // a calibration run's judge
 	Candidates []string          `json:"candidates,omitempty"`
 	Baseline   string            `json:"baseline,omitempty"`
-	Split      string            `json:"split,omitempty"` // "" means all
+	Split      string            `json:"split,omitempty"` // "" means the gate's split for a run (all when it has no case), else all
 	Repeats    int               `json:"repeats,omitempty"`
 	CapUSD     float64           `json:"cap_usd,omitempty"`
 	Sample     int               `json:"sample,omitempty"`

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { screen, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { api, ApiError, setTransport } from '../../api/client';
 import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
 import { renderWithApp } from '../../test/render';
@@ -172,5 +172,28 @@ describe('a run: what the split keeps', () => {
   it("keeps a run's address and its case's", () => {
     expect(runHref('run-q2')).toBe('#/evals/runs/run-q2');
     expect(runHref('run q2', 'c/12')).toBe('#/evals/runs/run%20q2?case=c%2F12');
+  });
+});
+
+describe('a run: the gate it reads', () => {
+  const gateCalls = (calls: { path: string }[]) => calls.filter((c) => c.path === '/admin/v1/eval/runs/run-q2/gate').length;
+  const detail = (run: EvalRunDetail): FixtureRoute => ({ method: 'GET', path: '/admin/v1/eval/runs/run-q2', reply: () => ({ body: run }) });
+
+  // The server compares with the first candidate when the run names no baseline, so the page reads the gate then too.
+  it('reads the gate of a run with two candidates and no baseline', async () => {
+    const { calls } = at('#/evals/runs/run-q2', [detail({ ...runs['run-q2'], baseline: undefined })]);
+    await screen.findByRole('heading', { name: 'Cases' });
+    await waitFor(() => expect(gateCalls(calls)).toBe(1));
+  });
+
+  it('reads no gate for a lone candidate or an imported run', async () => {
+    const lone = { ...runs['run-q2'], baseline: undefined, candidates: runs['run-q2'].candidates.slice(0, 1) };
+    for (const run of [lone, { ...runs['run-q2'], kind: 'import' as const }]) {
+      const { calls } = at('#/evals/runs/run-q2', [detail(run)]);
+      await screen.findByRole('heading', { name: 'Cases' });
+      await screen.findByRole('table', { name: 'Cases' });
+      expect(gateCalls(calls)).toBe(0);
+      cleanup();
+    }
   });
 });

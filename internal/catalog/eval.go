@@ -91,7 +91,7 @@ var EvalStartArgs = []Arg{
 	{Name: "suite", Kind: ArgString, Required: true, Help: "the suite to run, from bobr get suite"},
 	{Name: "candidate", Kind: ArgList, Required: true, Help: "a way to produce the output: variant:<name>, stable, model:<model>, settings:<json>; repeat for more"},
 	{Name: "baseline", Kind: ArgString, Help: "the candidate the others are compared with"},
-	{Name: "split", Kind: ArgString, Help: "the cases to run: dev, holdout or all (default all)"},
+	{Name: "split", Kind: ArgString, Help: "the cases to run: dev, holdout or all (default the split the suite's gate reads, or all when the dataset has no case on it)"},
 	{Name: "repeat", Kind: ArgInt, Help: "how many times each case runs per candidate, 1 to 10 (default the suite's)"},
 	{Name: "cap", Kind: ArgFloat, Help: "the most the run may spend, in USD (default the suite's, else the project's run cap)"},
 	{Name: "sample", Kind: ArgInt, Help: "run only this many cases, picked by the seed"},
@@ -252,7 +252,7 @@ func printEvalRunNext(w io.Writer, body []byte, next string) error {
 }
 
 // printEvalPreview writes what bobr eval start --dry-run answered: how much the run would run and its cap, whether it
-// would start paused, then what it would test.
+// would start paused, its notes, then what it would test.
 func printEvalPreview(w io.Writer, body []byte) error {
 	var pv core.EvalRunPreview
 	if err := json.Unmarshal(body, &pv); err != nil {
@@ -266,6 +266,11 @@ func printEvalPreview(w io.Writer, body []byte) error {
 	if r.Status == core.RunPaused && r.ResumeAt != nil {
 		if _, err := fmt.Fprintf(w, "it would start paused until %s: the day's test spend has reached the daily cap\n",
 			r.ResumeAt.UTC().Format(time.RFC3339)); err != nil {
+			return err
+		}
+	}
+	for _, n := range pv.Notes {
+		if _, err := fmt.Fprintf(w, "note: %s\n", n); err != nil {
 			return err
 		}
 	}
@@ -306,6 +311,13 @@ func PrintEvalRun(w io.Writer, body []byte) error {
 			score := "score " + scoreText(c.Score)
 			if c.Low != nil && c.High != nil {
 				score += fmt.Sprintf(" [%.3f, %.3f]", *c.Low, *c.High)
+			}
+			// The code score is what the gate reads while a judge does not count; a suite of judges alone has none.
+			if c.CodeScore != nil {
+				score += "  code score " + scoreText(c.CodeScore)
+				if c.CodeLow != nil && c.CodeHigh != nil {
+					score += fmt.Sprintf(" [%.3f, %.3f]", *c.CodeLow, *c.CodeHigh)
+				}
 			}
 			if _, err := fmt.Fprintf(w, "%s  %s  scored %d/%d  passed %d  grader errors %d  errors %d  skipped %d  reused %d  %s\n",
 				c.Candidate, score, c.Scored, c.N, c.Passed, c.GraderErrors, c.Errors, c.Skipped, c.Reused, usd(c.CostUSD)); err != nil {

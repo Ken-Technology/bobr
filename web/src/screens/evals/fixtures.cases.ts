@@ -92,6 +92,7 @@ export function casePage(runId: string, q: { show?: string; cursor?: string; lim
   const page = after.slice(0, limit);
   const n = (f: (k: Kept) => boolean) => all.filter(f).length;
   return {
+    measure: 'score',
     counts: { all: all.length, changed: n((k) => k.changed), failed: n((k) => k.failed), errors: n((k) => k.errors), hidden },
     cases: page.map((k) => k.row),
     ...(after.length > limit ? { next_cursor: page[page.length - 1].row.case } : {}),
