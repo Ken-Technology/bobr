@@ -179,3 +179,28 @@ func TestModelsThinkingDialectAndBudgets(t *testing.T) {
 		t.Errorf("fake-c none (bedrock sends nothing): %+v", s)
 	}
 }
+
+// TestModelsThinkingEntryMaxTokens: an entry's own max_tokens bounds every call there, so a level whose thinking
+// budget is at or above it is shown stepped down, as a call there is sent it; the entry with no bound keeps it.
+func TestModelsThinkingEntryMaxTokens(t *testing.T) {
+	levels := []core.ThinkingLevel{core.ThinkingNone, core.ThinkingLow, core.ThinkingHigh}
+	budgets := map[core.ThinkingLevel]int{core.ThinkingLow: 1024, core.ThinkingHigh: 8192}
+	reg := thinking.Registry{Models: map[string]core.ModelSpec{
+		"large-1": {Types: []core.OperationType{core.TypeChat}, Capabilities: core.Capabilities{ThinkingLevels: levels, ThinkingBudgets: budgets},
+			Route: []core.Tier{{Vendors: []core.RouteVendor{
+				{Vendor: "fake-a", VendorModel: "a-large", MaxTokens: 4096},
+				{Vendor: "fake-b", VendorModel: "b-large"},
+			}}}},
+	}}
+	vendors := map[string]core.VendorSpec{"fake-a": {Adapter: "bedrock"}, "fake-b": {Adapter: "bedrock"}}
+	got := thinking.ModelsThinking(reg, vendors)
+	if len(got) != 1 || len(got[0].Vendors) != 2 {
+		t.Fatalf("%+v", got)
+	}
+	if s := got[0].Vendors[0].Sends[4]; s.Sent != core.ThinkingLow || s.Word != "1024 tokens" {
+		t.Errorf("fake-a high, max_tokens 4096 under the 8192 budget: %+v, want sent low", s)
+	}
+	if s := got[0].Vendors[1].Sends[4]; s.Sent != core.ThinkingHigh || s.Word != "8192 tokens" {
+		t.Errorf("fake-b high, no bound: %+v", s)
+	}
+}

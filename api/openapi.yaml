@@ -3445,9 +3445,10 @@ paths:
         has and, for each entry of its route and each of the six levels
         asked, the level the entry is sent after rounding, the vendor's own
         word for it (OpenAI's `max` is `Xhigh`) and the request fields that
-        carry it. What is sent is worked out with no max tokens, so no
-        thinking budget steps a level down; a call with a small max tokens
-        may still step down.
+        carry it. What is sent is worked out with no max tokens of a call's
+        own: an entry's own `max_tokens` steps down a level whose thinking
+        budget is at or above it, as it does for every call there, and a
+        call with a small max tokens of its own may still step down.
       x-bobr-role: read
       security:
         - bearerAuth: []

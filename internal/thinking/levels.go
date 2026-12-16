@@ -36,9 +36,9 @@ type ModelThinking struct {
 }
 
 // ModelsThinking is every chat model and family of reg, sorted by name, with what each route entry is sent for
-// each level asked (SentAt with no max tokens, so no budget steps a level down) in its vendor's words (WireOf, by
-// the vendor's adapter, the dialect the vendor and the entry merge to, and the budgets the entry runs by). A
-// family whose current model is missing or serves no chat is left out.
+// each level asked (SentAt with no max tokens of a call's own: only an entry's own max_tokens steps a level down)
+// in its vendor's words (WireOf, by the vendor's adapter, the dialect the vendor and the entry merge to, and the
+// budgets the entry runs by). A family whose current model is missing or serves no chat is left out.
 func ModelsThinking(reg Registry, vendors map[string]core.VendorSpec) []ModelThinking {
 	names := slices.Concat(slices.Collect(maps.Keys(reg.Models)), slices.Collect(maps.Keys(reg.Families)))
 	slices.Sort(names)

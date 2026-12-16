@@ -44,7 +44,7 @@ model large-1: none, low, medium, high and max
   fake-b, tier 2: none -> Off, minimal -> Low, low -> Low, medium -> Medium, high -> High, max -> Max
 ```
 
-The same answer is `GET /admin/v1/thinking/levels` (`?model=` for one model or family), which also gives the request fields of each level as `path: value` pairs, like `reasoning_effort: xhigh`, and the MCP tool `thinking_levels`. What is sent is worked out with no max tokens: a call whose level has a thinking budget at or above the max tokens it sends steps down, and its attempt's `thinking_sent` shows the level it was sent.
+The same answer is `GET /admin/v1/thinking/levels` (`?model=` for one model or family), which also gives the request fields of each level as `path: value` pairs, like `reasoning_effort: xhigh`, and the MCP tool `thinking_levels`. What is sent is worked out with no max tokens of a call's own: an entry's own `max_tokens` steps down a level whose thinking budget is at or above it, and the answer shows that, as every call there is sent it. A call whose own max tokens is at or below its level's budget steps down too, and its attempt's `thinking_sent` shows the level it was sent.
 
 The dialects of the `openai` adapter, and the rule that keeps a toggle to two levels, are in [Dialects, auth modes and presets](../adapters/dialects-and-presets.md).
 
