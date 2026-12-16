@@ -5,6 +5,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 
@@ -17,7 +18,8 @@ import (
 // (Settings.Vendors) the model does not route to, a write that puts an
 // operation on a model that does not serve the operation's type, and a model
 // write whose route vendor sets a timeout out of bounds or changes
-// retry_ms to one out of bounds (checkTimeouts). The model a
+// retry_ms to one out of bounds (checkTimeouts), and a vendor write that sets
+// a catalog.list no lister has (checkCatalogList). The model a
 // block applies to is the nearest one set, from the block itself outwards: a
 // variant, its operation, the group, the project defaults; for an override,
 // its own, then those of the operation or group it names. A block whose model
@@ -65,6 +67,11 @@ func (s *PG) checkVendors(ctx context.Context, tx pgx.Tx, in core.PutObject, bat
 	}
 	if err := s.checkAdapterTypes(ctx, tx, in, decoded, batch); err != nil {
 		return err
+	}
+	if v, ok := decoded.(*core.VendorSpec); ok && v.Catalog != nil {
+		if err := s.checkCatalogList(ctx, tx, in, v.Catalog.List); err != nil {
+			return err
+		}
 	}
 	// read decodes a live object's spec into dst, and leaves dst alone when the object does not exist.
 	read := func(kind core.Kind, name string, dst any) error {
@@ -309,6 +316,29 @@ func (s *PG) storedModel(ctx context.Context, tx pgx.Tx, project, name string) (
 	}
 	m, _ := v.(*core.ModelSpec)
 	return m, nil
+}
+
+// checkCatalogList refuses a vendor write that sets catalog.list to a name no lister has (core.CatalogListProblem).
+// A vendor stored with such a name before keeps it through a write that leaves it as it was, so a write of another
+// field is not refused; its list fails each run with the same words.
+func (s *PG) checkCatalogList(ctx context.Context, tx pgx.Tx, in core.PutObject, list string) error {
+	problem := core.CatalogListProblem(list)
+	if problem == "" {
+		return nil
+	}
+	raw, err := s.specAfter(ctx, tx, in.Project, core.KindVendor, in.Name, nil)
+	if err != nil {
+		return err
+	}
+	var stored struct {
+		Catalog *struct {
+			List string `json:"list"`
+		} `json:"catalog"`
+	}
+	if raw != nil && json.Unmarshal(raw, &stored) == nil && stored.Catalog != nil && stored.Catalog.List == list {
+		return nil
+	}
+	return core.Errorf(core.ErrInvalid, "%s", problem)
 }
 
 // specAfter returns the spec an object will have once the batch is written: nil when it will not exist.

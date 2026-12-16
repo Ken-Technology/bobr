@@ -29,7 +29,11 @@
 .rg .rg-flags{display:flex;align-items:center;gap:6px;justify-content:flex-end}
 .rg .props .rg-flags{justify-content:flex-start}
 .rg .rg-lock{display:inline-flex;color:var(--muted)}
-.rg .rg-op{grid-template-columns:minmax(0,1.3fr) 96px minmax(0,1fr) 72px 64px}
+/* The operations list: the bulk bar above the group cards stays in view while they scroll; a group's own model in
+   its card header; a sentence in a bulk drawer. */
+.rg .rg-stack > .bulk-bar{position:sticky;top:0;z-index:3;border:1px solid var(--line);border-radius:10px}
+.rg .rg-gm{font-size:12.5px}
+.rg .rg-say{margin:0;font-size:13.5px;line-height:1.5}
 .rg .rg-model{grid-template-columns:minmax(0,1fr) 110px minmax(0,1.3fr) minmax(0,1fr) 132px}
 /* The model page's Upstream property: the state, and Open in inbox beside it. */
 .rg .rg-up{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
@@ -136,6 +140,10 @@
 .rg .chg .meta{font-size:12.5px;color:var(--muted);margin-top:2px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .rg .chg .why{margin-top:8px;padding:8px 12px;border-radius:8px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);font-size:13px;color:var(--text-2)}
 .rg .chg .why span{color:var(--muted)}
+.rg .chg .rg-set{margin-top:4px;font-size:12.5px;color:var(--muted)}
+.rg .rg-chg-acts{display:flex;align-items:center;gap:6px}
+.rg .card-h .rg-all{font-size:12.5px;color:var(--muted)}
+.rg .card-h .rg-all:hover{color:var(--text);text-decoration:underline;text-underline-offset:3px}
 
 /* the spec editor and revert */
 .rg .rg-form,.rg .rg-revert{display:flex;flex-direction:column;gap:14px}
@@ -164,17 +172,12 @@
   .rg .rg-facts-foot{padding:12px 14px 14px}
   .rg .lad-l{font-size:11px;gap:2px}
   .rg .chg{padding:14px;grid-template-columns:28px minmax(0,1fr)}
-  .rg .chg .btn{grid-column:2;justify-self:start}
+  .rg .chg .btn,.rg .chg .rg-chg-acts{grid-column:2;justify-self:start}
   .rg .rg-tr{padding:0 14px}
-  /* An operation or model row is two lines: the name, and a muted line under it with what the desktop columns show. */
-  .rg .rg-op:not(.th),.rg .rg-model:not(.th){row-gap:2px;padding-top:8px;padding-bottom:8px}
+  /* A model row is two lines: the name, and a muted line under it with what the desktop columns show. */
+  .rg .rg-model:not(.th){row-gap:2px;padding-top:8px;padding-bottom:8px}
   .rg .rg-sub{display:block;grid-column:1;grid-row:2;min-width:0;font-size:12.5px;overflow-wrap:anywhere}
-  .rg .rg-op{grid-template-columns:minmax(0,1fr) minmax(0,auto) auto}
-  .rg .rg-op > .rg-type,.rg .rg-op > .rg-think{display:none}
-  .rg .rg-op > .rg-name{grid-column:1;grid-row:1}
-  .rg .rg-op > .rg-ell{grid-column:2;grid-row:1 / span 2}
-  .rg .rg-op > .rg-flags{grid-column:3;grid-row:1 / span 2}
-  .rg .rg-op.th,.rg .rg-model.th{display:none}
+  .rg .rg-model.th{display:none}
   .rg .rg-model{grid-template-columns:minmax(0,1fr)}
   .rg .rg-model > :not(.rg-name):not(.rg-sub){display:none}
   .rg .rg-vendor,.rg .rg-vendor.ed{grid-template-columns:minmax(0,1fr) minmax(0,1.4fr)}

@@ -48,7 +48,7 @@ describe('Settings > Export', () => {
     vi.restoreAllMocks();
   });
 
-  it('counts what the registry holds and is the last Settings tab', async () => {
+  it('counts what the registry holds and is the Settings tab before History', async () => {
     renderWithApp({ routes: [exportRoute()], hash: '#/export' });
     const table = await screen.findByRole('table');
     expect(within(table).getByText('Operations')).toBeTruthy();
@@ -58,7 +58,7 @@ describe('Settings > Export', () => {
     expect(screen.getByText('API keys and secret values are never in it, and neither are calls, traces, datasets or eval results.')).toBeTruthy();
     const header = document.querySelector('header.hdr') as HTMLElement;
     const tabs = within(header).getAllByRole('link').map((a) => a.textContent);
-    expect(tabs[tabs.length - 1]).toBe('Export');
+    expect(tabs.slice(-2)).toEqual(['Export', 'History']);
     expect(within(header).getByRole('link', { name: 'Export' }).getAttribute('aria-current')).toBe('page');
   });
 

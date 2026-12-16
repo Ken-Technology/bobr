@@ -5,6 +5,9 @@ import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { setTransport } from '../api/client';
+import type { Change } from '../api/types';
+import { fixtureTransport } from '../fixtures/transport';
 import type { BulkResult } from '../lib/changeSets';
 import { useSelection } from '../lib/selection';
 import { type ActionProps, BulkBar, type ListAction, useBulk } from './BulkBar';
@@ -154,5 +157,35 @@ describe('useBulk with DataTable and useSelection', () => {
     rerender(<Table filter="support" />);
     expect(screen.queryByRole('group', { name: 'Selected operations' })).toBeNull();
     expect((screen.getByRole('checkbox', { name: 'Select support.reply' }) as HTMLInputElement).checked).toBe(false);
+  });
+});
+
+describe('useBulk and the banner\'s undo', () => {
+  it('reads the list again after Undo all from the banner', async () => {
+    const at = '2026-12-15T10:00:00Z';
+    const op = (id: number, name: string, before: unknown, after: unknown) => ({ id, project: 'demo', kind: 'operation', name, version: 6, before, after, reason: '', actor: 'ana@example.com', actor_kind: 'user', created_at: at, change_set: 12 }) as Change;
+    const stored: BulkResult = { ...APPLIED, changes: [op(201, 'support.reply', { group: 'support' }, { group: 'search' }), op(202, 'agents.plan', { group: 'agents' }, { group: 'search' })] };
+    setTransport(fixtureTransport([{
+      method: 'POST', path: '/admin/v1/change-sets/12/revert',
+      reply: (req) => ({ body: {
+        change_set: { ...APPLIED.change_set!, id: req.query.get('dry_run') === 'true' ? 0 : 15, title: 'Undo: Edit 2 operations', revert_of: 12 },
+        changes: stored.changes.map((c) => ({ ...c, before: c.after, after: c.before, revert_of: c.id })), unchanged: [], warnings: [],
+      } }),
+    }]));
+    const reload = vi.fn();
+    const actions: ListAction<string>[] = [{ key: 'move', label: 'Move to group', Drawer: ({ onApplied }) => <button onClick={() => onApplied(stored, 'Moved 2 operations to search.')}>Done</button> }];
+    function Undoable() {
+      const bulk = useBulk({ noun: 'operations', actions, picked: ['support.reply', 'agents.plan'], onClear: () => undefined, reload });
+      return <div>{bulk.banner}{bulk.bar}{bulk.drawer}</div>;
+    }
+    const user = userEvent.setup();
+    render(<Undoable />);
+    await user.click(screen.getByRole('button', { name: 'Move to group' }));
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    expect(reload).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole('button', { name: 'Undo all 2' }));
+    await user.click(await screen.findByRole('button', { name: 'Undo 2 changes' }));
+    expect((await screen.findByRole('status')).textContent).toContain('Undid 2 changes. One entry in history.');
+    expect(reload).toHaveBeenCalledTimes(2);
   });
 });

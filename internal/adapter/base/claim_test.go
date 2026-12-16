@@ -93,3 +93,45 @@ func TestWithClaimBodyDeep(t *testing.T) {
 		t.Errorf("a body that is not an object: %v", err)
 	}
 }
+
+// MergeBody keeps a route entry's own fields and adds the claim's, merging an object both set key by key; a leaf both
+// set to different values is refused, so a claim never goes out changed, and neither input map changes.
+func TestMergeBody(t *testing.T) {
+	entry := `{"provider":{"ignore":["a","b"],"max_price":{"prompt":0.15}},"route":"fallback"}`
+	for _, c := range []struct {
+		claim, want, err string
+	}{
+		{claim: `{}`, want: entry},
+		{claim: `{"provider":{"data_collection":"deny"}}`,
+			want: `{"provider":{"data_collection":"deny","ignore":["a","b"],"max_price":{"prompt":0.15}},"route":"fallback"}`},
+		{claim: `{"zdr":true,"route":"fallback"}`, want: `{"provider":{"ignore":["a","b"],"max_price":{"prompt":0.15}},"route":"fallback","zdr":true}`},
+		{claim: `{"provider":{"max_price":{"prompt":0.2}}}`, err: "writes provider.max_price.prompt, which a privacy claim sets to another value"},
+		{claim: `{"provider":{"ignore":["a"]}}`, err: "writes provider.ignore, which a privacy claim sets to another value"},
+		{claim: `{"route":{"x":1}}`, err: "writes route, which a privacy claim sets to another value"},
+	} {
+		var e, claim map[string]json.RawMessage
+		if err := json.Unmarshal([]byte(entry), &e); err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal([]byte(c.claim), &claim); err != nil {
+			t.Fatal(err)
+		}
+		got, err := base.MergeBody(e, claim)
+		if c.err != "" {
+			if err == nil || err.Error() != c.err {
+				t.Errorf("%s: %v; want error %q", c.claim, err, c.err)
+			}
+			continue
+		}
+		if b, _ := json.Marshal(got); err != nil || !base.SameJSON(b, json.RawMessage(c.want)) {
+			t.Errorf("%s: %s, %v; want %s", c.claim, b, err, c.want)
+		}
+		if b, _ := json.Marshal(e); !base.SameJSON(b, json.RawMessage(entry)) {
+			t.Errorf("%s: the entry's fields changed to %s", c.claim, b)
+		}
+	}
+	claim := map[string]json.RawMessage{"zdr": json.RawMessage(`true`)}
+	if got, err := base.MergeBody(nil, claim); err != nil || len(got) != 1 || string(got["zdr"]) != "true" {
+		t.Errorf("no entry fields: %v, %v; want the claim as it is", got, err)
+	}
+}
