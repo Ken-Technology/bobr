@@ -130,7 +130,7 @@ Every bobr object is created and edited in a form, never by typing its JSON, and
 - **Errors by field.** A field's `Field` carries `data-field="<key>"` and shows `ctx.errorFor('<key>')` as its error, so a problem the form or the server names by field shows under that field.
 - **A stored spec the form cannot draw** does not take the page down: that part of the form says so, and Review changes lets the server say what is wrong.
 
-Each kind has its own editor, which any page can open: `OperationEditor`, `PrivacyEditor`, `GroupEditor`, `OverrideEditor`, `ProjectEditor`, `ModelEditor`, `RouteEditorDrawer`, `VendorEditor`, `MappingEditor`, `BudgetEditor`, `AlertEditor` and `SuiteEditor`. Most take `{ object?, name?, onClose, onSaved, onDeleted? }` plus what their kind needs; `RouteEditorDrawer` takes the `model` whose route it edits.
+Each kind has its own editor, which any page can open: `OperationEditor`, `PrivacyEditor`, `GroupEditor`, `OverrideEditor`, `ProjectEditor`, `ModelEditor`, `RouteEditorDrawer`, `VendorEditor`, `MappingEditor`, `BudgetEditor`, `AlertEditor`, `SuiteEditor` and `RubricEditor`. Most take `{ object?, name?, onClose, onSaved, onDeleted? }` plus what their kind needs; `RouteEditorDrawer` takes the `model` whose route it edits.
 
 ```tsx
 <ObjectEditor<BudgetSpec> kind="budget" noun="budget" object={object} initial={{} as BudgetSpec}
@@ -157,3 +157,4 @@ Each kind has its own editor, which any page can open: `OperationEditor`, `Priva
 - `expectFormFirst(container)` (`web/src/test/formFirst.ts`) fails when a view opens on JSON: a text area or code editor holding a JSON object or array, in the container or in a dialog over it. A `CodeField` is skipped. A form's test calls it on the editor's first view.
 - `web/src/test/everyEditor.test.tsx` opens every create and edit path of the app on the demo fixtures and calls `expectFormFirst` on each. A new editor adds its row there.
 - `web/src/test/everyEditorCoverage.test.ts` fails when a screen folder draws an `ObjectEditor` or a modal `Panel` and no row of that table names it, and when a screen still names a JSON spec editor.
+- No JSON for a person on a page that reads a value either: draw it with `ValueRows` (`web/src/ui/ValueRows.tsx`: an object as rows of its keys and values, a list numbered, text as text) or a sentence, and on one line with `valueLine` (`web/src/lib/valueWords.ts`: "input_tokens: 12; cache: (read: 3)"). `web/src/test/noJsonForAPerson.test.ts` refuses pretty-printed JSON, and JSON drawn straight into the page, outside its allow list, which holds only the three code fields, Copy as JSON and setup files for other tools. Text bobr captured as it was sent (a call's or a span's raw request or answer) is the record, and shows as it is.

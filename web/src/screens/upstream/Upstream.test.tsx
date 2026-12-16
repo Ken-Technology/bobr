@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { SETTINGS } from '../../shell/sections';
@@ -19,12 +19,13 @@ const obj = (kind: string, name: string, spec: unknown, version: number) =>
 
 const SETTINGS_SPEC = { defaults: { thinking: 'low' }, catalog: { probe: false, upstream: { new_model: 'ignore' } } };
 
+const VENDORS = [
+  obj('vendor', 'fake-a', { adapter: 'openai', base_url: 'https://fake-a.example.com/v1' }, 3),
+  obj('vendor', 'fake-b', { adapter: 'openai', base_url: 'https://fake-b.example.com/v1', upstream: { price_change: 'auto' } }, 5),
+];
+
 // routes answers the settings and vendor lists and records every PUT. settings null: no settings object yet.
-function routes(writes: ApiRequest[], settings: unknown = SETTINGS_SPEC): FixtureRoute[] {
-  const vendors = [
-    obj('vendor', 'fake-a', { adapter: 'openai', base_url: 'https://fake-a.example.com/v1' }, 3),
-    obj('vendor', 'fake-b', { adapter: 'openai', base_url: 'https://fake-b.example.com/v1', upstream: { price_change: 'auto' } }, 5),
-  ];
+function routes(writes: ApiRequest[], settings: unknown = SETTINGS_SPEC, vendors = VENDORS): FixtureRoute[] {
   return [
     { method: 'GET', path: '/admin/v1/objects/settings', reply: () => ({ body: settings === null ? [] : [obj('settings', 'project', settings, 7)] }) },
     { method: 'GET', path: '/admin/v1/objects/vendor', reply: () => ({ body: vendors }) },
@@ -289,5 +290,47 @@ describe('upstream rules', () => {
   it('links the inbox to the rules', async () => {
     renderWithApp({ hash: '#/inbox', routes: inboxRoutes() });
     expect((await screen.findByRole('link', { name: 'Rules' })).getAttribute('href')).toBe('#/upstream');
+  });
+});
+
+describe('whether any vendor follows catalog prices', () => {
+  const line = async () => (await screen.findByText(/^No vendor follows catalog prices/)).closest('[role="note"]') as HTMLElement;
+
+  it('says none is bound to the catalog, and where to bind one', async () => {
+    renderWithApp({ hash: '#/upstream', routes: routes([]) });
+    const note = await line();
+    expect(note.textContent).toBe(
+      'No vendor follows catalog prices: none is bound to the catalog. To follow them, give a vendor a catalog provider in its form on Vendors.');
+    expect(within(note).getByRole('link', { name: 'Vendors' }).getAttribute('href')).toBe('#/vendors');
+  });
+
+  it('says each bound vendor is set by hand or ignores price changes, and names Price setting', async () => {
+    const vendors = [
+      obj('vendor', 'fake-a', { adapter: 'openai', base_url: 'https://fake-a.example.com/v1', catalog: { provider: 'fake-a', prices: 'manual' } }, 3),
+      obj('vendor', 'fake-b', { adapter: 'openai', base_url: 'https://fake-b.example.com/v1', catalog: { provider: 'fake-b' }, upstream: { price_change: 'ignore' } }, 5),
+      obj('vendor', 'fake-c', { adapter: 'anthropic', base_url: 'https://fake-c.example.com' }, 1),
+    ];
+    renderWithApp({ hash: '#/upstream', routes: routes([], SETTINGS_SPEC, vendors) });
+    const note = await line();
+    expect(note.textContent).toBe(
+      'No vendor follows catalog prices: each vendor bound to the catalog has its prices set by hand or ignores price changes. To follow them, tick vendors on Vendors and pick Price setting.');
+    expect(within(note).getByRole('link', { name: 'Vendors' }).getAttribute('href')).toBe('#/vendors');
+  });
+
+  it('says nothing when a vendor follows, or when there are no vendors', async () => {
+    const follows = [obj('vendor', 'fake-a', { adapter: 'openai', base_url: 'https://fake-a.example.com/v1', catalog: { provider: 'fake-a' } }, 3)];
+    renderWithApp({ hash: '#/upstream', routes: routes([], SETTINGS_SPEC, follows) });
+    await screen.findByRole('table', { name: 'Vendor rules' });
+    expect(screen.queryByText(/^No vendor follows catalog prices/)).toBeNull();
+    cleanup();
+    renderWithApp({ hash: '#/upstream', routes: routes([], SETTINGS_SPEC, []) });
+    await screen.findByText('No vendors yet.');
+    expect(screen.queryByText(/^No vendor follows catalog prices/)).toBeNull();
+  });
+
+  it('counts the project rule: a bound vendor with no rule of its own follows unless the project ignores price changes', async () => {
+    const bound = [obj('vendor', 'fake-a', { adapter: 'openai', base_url: 'https://fake-a.example.com/v1', catalog: { provider: 'fake-a' } }, 3)];
+    renderWithApp({ hash: '#/upstream', routes: routes([], { catalog: { upstream: { price_change: 'ignore' } } }, bound) });
+    expect((await line()).textContent).toContain('each vendor bound to the catalog has its prices set by hand or ignores price changes');
   });
 });

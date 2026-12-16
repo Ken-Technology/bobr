@@ -10,12 +10,14 @@ import { api, ApiError } from '../../api/client';
 import type { components, operations } from '../../api/schema';
 import type { CallRow, CaptureText } from '../../api/types';
 import { count, dateShort } from '../../lib/format';
+import { valueLine } from '../../lib/valueWords';
 import { useApi } from '../../lib/useApi';
 import { can, type Session, useSession } from '../../session/session';
 import { href } from '../../shell/route';
 import { Icon } from '../../ui/Icon';
 import { Button, Card, EmptyState, ErrorState, Field, PageHeader, Pill, Segmented, Status } from '../../ui/kit';
 import { NoteField } from '../../ui/NoteField';
+import { ValueRows } from '../../ui/ValueRows';
 import { type Parsed, parseRequest, parseResponse } from '../calls/capture';
 import { headerProblem } from '../registry/registry';
 import './datasets.css';
@@ -76,19 +78,20 @@ function labelText(l: Label): string {
 }
 
 // expectedText is the expected answer on one line: a string as it is, labels as "ana: helpful = yes"
-// joined by "; ", any other JSON as compact JSON, and "-" for none.
+// joined by "; ", any other value in words (valueLine), and "-" for none.
 function expectedText(v: unknown): string {
   if (v === undefined || v === null) return '-';
   if (isLabels(v)) return oneLine(v.map(labelText).join('; '));
-  return oneLine(typeof v === 'string' ? v : JSON.stringify(v));
+  return oneLine(valueLine(v, Infinity));
 }
 
-// expectedFull is the expected answer whole: a string as it is, each person's labels on a line, any
-// other JSON indented, and "-" for none.
-function expectedFull(v: unknown): string {
-  if (v === undefined || v === null) return '-';
-  if (isLabels(v)) return v.map(labelText).join('\n');
-  return typeof v === 'string' ? v : JSON.stringify(v, null, 2);
+// Expected is the expected answer whole: a string as it is, each person's labels on a line, any other
+// value as rows (ValueRows), and "-" for none.
+function Expected({ v }: { v: unknown }) {
+  if (v === undefined || v === null) return <dd className="muted">-</dd>;
+  if (isLabels(v)) return <dd className="ds-pre">{v.map(labelText).join('\n')}</dd>;
+  if (typeof v === 'string') return <dd className="ds-pre">{v}</dd>;
+  return <dd><ValueRows value={v} /></dd>;
 }
 
 function Facts({ d, holdout }: { d: DatasetInfo; holdout: boolean }) {
@@ -134,12 +137,10 @@ function Turns({ parsed }: { parsed: Parsed }) {
 
 // CaseDetail is a case in full under its row: the whole input, the expected answer and the recorded output.
 function CaseDetail({ c }: { c: Case }) {
-  const none = c.expected === undefined || c.expected === null;
-  const json = !none && typeof c.expected !== 'string' && !isLabels(c.expected);
   return (
     <dl className="ds-detail">
       <div><dt>Input</dt><dd><Turns parsed={parseRequest(JSON.stringify(c.input ?? null))} /></dd></div>
-      <div><dt>Expected</dt><dd className={cx('ds-pre', json && 'mono', none && 'muted')}>{expectedFull(c.expected)}</dd></div>
+      <div><dt>Expected</dt><Expected v={c.expected} /></div>
       <div>
         <dt>Output</dt>
         <dd>{c.recorded ? <Turns parsed={parseResponse(JSON.stringify(c.recorded))} /> : <span className="muted">-</span>}</dd>

@@ -87,7 +87,7 @@ describe('evalText', () => {
     expect(evalText({ operation: 'support.reply', done: false })).toBe('support.reply: running');
     expect(evalText({ operation: 'support.reply', done: true, gate: 'pass' })).toBe('support.reply: done, gate pass');
     expect(evalText({ operation: 'support.reply', done: true, error: 'no test set' })).toBe('support.reply: failed: no test set');
-    expect(evalText({ id: 'r-1' })).toBe('{"id":"r-1"}');
+    expect(evalText({ id: 'r-1' })).toBe('id: r-1');
     expect(evalText({ note: 'x'.repeat(200) })).toHaveLength(80);
   });
 });

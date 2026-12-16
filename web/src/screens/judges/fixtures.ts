@@ -4,21 +4,25 @@
 // The judges screen's routes for `pnpm demo` and the tests: each page part's routes first, so a part's
 // route answers before an older, wider one, then the list, one judge, a calibration and a rubric. The
 // data lives in fixtures.data.ts; the list's bulk writes (fixtures.bulk.ts) write into it and into the
-// evals screen's suites.
+// evals screen's suites, and the rubric drawer's writes (fixtures.rubrics.ts) into it, the labels screen's
+// rubrics and the overviews.
 import type { FixtureRoute } from '../../fixtures/transport';
 import { suiteObjects } from '../evals/fixtures';
+import { rubricObjects as labelRubrics } from '../labels/fixtures';
 import { judgeBulkFixtures } from './fixtures.bulk';
 import { calibrateFixtures } from './fixtures.calibrate';
 import { calibrations, judgeObjects, nameOf, notFound, rubricNames, rubricObjects } from './fixtures.data';
 import { disagreementFixtures } from './fixtures.disagreements';
-import { overviewFixtures } from './fixtures.overview';
+import { overviewFixtures, overviews } from './fixtures.overview';
+import { rubricWriteFixtures } from './fixtures.rubrics';
 import { verdictFixtures } from './fixtures.verdicts';
-import type { CalibrationAnswer } from './judges';
+import type { CalibrationAnswer, JudgeOverview } from './judges';
 
 export { calibrations, judgeObjects, rubricObjects } from './fixtures.data';
 export { overviews } from './fixtures.overview';
 
 export const fixtures: FixtureRoute[] = [
+  ...rubricWriteFixtures({ rubrics: rubricObjects, labelRubrics, judges: judgeObjects, overviews: overviews as Record<string, JudgeOverview> }),
   ...judgeBulkFixtures(judgeObjects, calibrations, suiteObjects),
   ...overviewFixtures,
   ...disagreementFixtures,
