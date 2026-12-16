@@ -237,7 +237,7 @@ describe('turning a source on or off', () => {
     await waitFor(() => {
       const row = within(screen.getByRole('table', { name: 'Catalog sources' })).getByText('models.dev').closest('tr') as HTMLElement;
       expect(within(row).getByRole('switch', { name: 'models.dev on' }).getAttribute('aria-checked')).toBe('false');
-      expect(within(row).getByText('Off')).toBeTruthy();
+      expect(within(row.querySelector('.up-swt') as HTMLElement).getByText('Off')).toBeTruthy();
       expect(within(row).queryByRole('button', { name: 'Check models.dev now' })).toBeNull();
     });
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -253,6 +253,19 @@ describe('turning a source on or off', () => {
     const put = calls.find((c) => c.method === 'PUT' && c.path === '/admin/v1/catalog/sources/openrouter')!;
     expect(JSON.parse(put.body!)).toEqual({ enabled: true });
     expect(put.headers['X-Bobr-Reason']).toBeUndefined();
+  });
+
+  it('reads each switch as a switch: On or Off beside it, before Check now, under a Checks head', async () => {
+    renderWithApp({ hash: '#/upstream', routes: [...sourceRoutes(), ...registry] });
+    const catalogs = await screen.findByRole('table', { name: 'Catalog sources' });
+    expect(within(catalogs).getByRole('columnheader', { name: 'Checks' })).toBeTruthy();
+    const md = within(catalogs).getByText('models.dev').closest('tr') as HTMLElement;
+    const sw = within(md).getByRole('switch', { name: 'models.dev on' });
+    expect(within(sw.closest('.up-swt') as HTMLElement).getByText('On')).toBeTruthy();
+    expect(md.textContent!.indexOf('On')).toBeLessThan(md.textContent!.indexOf('Check now'));
+    // The heading's switch, with its words, comes before Check every vendor now.
+    const head = screen.getByRole('switch', { name: "Your vendors' lists on" }).closest('.up-h') as HTMLElement;
+    expect(head.textContent!.indexOf('On')).toBeLessThan(head.textContent!.indexOf('Check every vendor now'));
   });
 
   it("puts the vendors' switch in its heading, and cancel writes nothing", async () => {

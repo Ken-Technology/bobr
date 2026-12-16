@@ -104,9 +104,9 @@ func TestEvalRunCommand(t *testing.T) {
 	// The result leads: a lone candidate of a suite with no min has none, and the gate's lines say why.
 	lines := strings.Split(human, "\n")
 	result := []string{
-		"result: variant:default has no result: the run has no other candidate and the suite sets no min.",
+		"result: variant:default has no result: the run has no other candidate to compare it with, and the suite sets no minimum score.",
 		"  why: the run is on split dev; the gate reads holdout",
-		"  why: the run has no other candidate and the suite sets no min",
+		"  why: the run has no other candidate to compare it with, and the suite sets no minimum score",
 	}
 	if len(lines) <= len(result)+1 || strings.Join(lines[1:len(result)+1], "\n") != strings.Join(result, "\n") ||
 		!strings.HasPrefix(lines[len(result)+1], "tested: ") {

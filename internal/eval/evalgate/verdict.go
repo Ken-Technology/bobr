@@ -119,7 +119,7 @@ func baselineVerdict(ctx context.Context, st core.Store, run *core.EvalRun, base
 		if others {
 			reasons = append(reasons, line(core.ReasonIsBaseline, core.EffectInfo, base+" is the baseline: the other candidates are compared with it"))
 		} else {
-			reasons = append(reasons, line(core.ReasonNoBar, core.EffectBlocks, "the run has no other candidate and the suite sets no min"))
+			reasons = append(reasons, line(core.ReasonNoBar, core.EffectBlocks, "the run has no other candidate to compare it with, and the suite sets no minimum score"))
 		}
 		v.Reasons = reasons
 		return finish(v), nil

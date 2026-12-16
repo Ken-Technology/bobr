@@ -186,8 +186,8 @@ export function describeJudge(before: JudgeSpec | undefined, after: JudgeSpec): 
   return out;
 }
 
-// judgeNotice is the review's notice. A save of a stored judge makes version next (a new version, when the
-// drawer cannot tell its number), and every version starts uncalibrated: a calibration belongs to one.
+// judgeNotice is the review's notice. A save of a stored judge makes version next, and every version starts
+// uncalibrated: a calibration belongs to one.
 export function judgeNotice(isNew: boolean, next?: number): string {
   if (isNew) return 'A new judge starts uncalibrated: its scores show on runs, and count in a gate only after you calibrate it.';
   return `Saving makes ${next ? `version ${next}` : 'a new version'} of this judge. A new version starts uncalibrated: its scores count in a gate `

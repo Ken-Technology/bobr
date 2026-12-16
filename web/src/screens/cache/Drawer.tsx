@@ -10,7 +10,7 @@ import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { Button, Icon, Panel } from '../../ui/kit';
 import { NoteField } from '../../ui/NoteField';
-import { type CrDay, crDays, type CrRow, entries, type Mix, mixOf } from './data';
+import { type CrDay, crDays, type CrRow, entries, knownReason, type Mix, mixOf, reasonWords } from './data';
 import type { CachePurgeRequest, CachePurgeResult, CacheStats, Resolved } from './types';
 
 const SHARED = 'Every tenant of this project shares these answers: a hit tells one tenant that another sent the same text.';
@@ -49,7 +49,7 @@ export function Drawer({ operation, range, row, loaded, onClose, onPurged }: {
         <ul className="cr-reasons" aria-label="Bypass reasons">
           {row.reasons.map(([reason, n]) => (
             <li key={reason}>
-              <span className="mono">{reason}</span>
+              <span className={knownReason(reason) ? undefined : 'mono'} title={reason}>{reasonWords(reason)}</span>
               <span>{count(n)}</span>
             </li>
           ))}

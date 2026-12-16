@@ -36,13 +36,14 @@
 .up .up-h h3{margin:0;font-size:13px;font-weight:600}
 .up .up-h .muted{font-size:12.5px}
 .up .up-h .btn{margin-left:auto}
-/* A source's switch: its row or heading names it, so its label is for screen readers only. */
-.up .up-src .up-swt{display:inline-flex;flex:none;vertical-align:middle}
+/* A source's switch, with On or Off beside it: its row or heading names the source. */
+.up .up-src .up-swt{display:inline-flex;flex:none;align-items:center;gap:6px;vertical-align:middle}
 .up .up-src .up-swt .swt{margin-top:0}
-.up .up-src .up-swt .swt-t{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-/* In a heading it sits at the right edge, after the Check button when there is one. */
+.up .up-src .up-swt .swt-t{flex:none}
+.up .up-src .up-swt .swt-t label{font-size:12.5px;white-space:nowrap}
+/* In a heading it sits at the right, before the Check button when there is one. */
 .up .up-h .up-swt{margin-left:auto}
-.up .up-h .btn ~ .up-swt{margin-left:0}
+.up .up-h .up-swt ~ .btn{margin-left:0}
 /* A last check can be long (a failure and its reason): it wraps, and a failure reads red. */
 .up .up-src .st{white-space:normal;align-items:flex-start;line-height:1.45}
 .up .up-src .st::before{margin-top:6px}

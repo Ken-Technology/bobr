@@ -54,7 +54,7 @@ func TestDuplicateModel(t *testing.T) {
 	if len(ans.Warnings) != 2 || ans.Warnings[0].Name != "duplicate" || !ans.Warnings[0].Advisory ||
 		ans.Warnings[0].Message != "the prices and capabilities are small-1's: check them for acme/large-1" ||
 		ans.Warnings[1].Name != "duplicate" || !ans.Warnings[1].Advisory || ans.Warnings[1].Message !=
-		"fake-a is asked for large-1, the new name, in place of small-1: give its id for large-1 in vendor_models if fake-a calls it something else" {
+		"fake-a is asked for large-1, the new name, in place of small-1: give its id for large-1 as the vendor model if fake-a calls it something else" {
 		t.Fatalf("warnings %+v", ans.Warnings)
 	}
 

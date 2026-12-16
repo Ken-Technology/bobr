@@ -10,7 +10,7 @@
 // it in place.
 import { type ReactElement, type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ApiObject, ThinkingLevels } from '../../api/types';
-import { editRole, patch, specKey, unlessDefault, useObjects } from '../../lib/objects';
+import { editRole, patch, unlessDefault, useObjects } from '../../lib/objects';
 import { LADDER } from '../../lib/thinking';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
@@ -71,13 +71,12 @@ export function JudgeEditor({ object, name, onClose, onSaved, onDeleted }: {
       </Panel>
     );
   }
-  // The version a save makes: one above the stored one, unless the drawer loaded a newer version since
-  // (Load the latest version), whose number it does not know.
-  const next = (before: JudgeSpec) => (stored && specKey(before) === specKey(stored.spec) ? stored.version + 1 : undefined);
   return (
     <ObjectEditor<JudgeSpec> kind="judge" noun="judge" object={stored} wide initial={INITIAL} nameHint={NAME_HINT}
       problem={judgeProblem} describe={describeJudge} onClose={onClose} onSaved={onSaved} {...(onDeleted ? { onDeleted } : {})}
-      notice={(before) => <p>{judgeNotice(!before, before && next(before))}</p>}>
+      // A save makes the version one above the one the draft is based on: the stored one, or the latest one after
+      // Load the latest version.
+      notice={(before, _after, version) => <p>{judgeNotice(!before, version + 1)}</p>}>
       {(draft, set, ctx) => <JudgeForm draft={draft} set={set} ctx={ctx} />}
     </ObjectEditor>
   );
