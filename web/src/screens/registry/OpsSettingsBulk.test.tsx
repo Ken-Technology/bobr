@@ -158,3 +158,63 @@ describe('operations: rename from the bar', () => {
     expect(screen.queryByRole('link', { name: 'support.classify' })).toBeNull();
   });
 });
+
+describe('operations: edit settings, what is left as is', () => {
+  const applied = (calls: { method: string; path: string; query: URLSearchParams; body?: unknown }[]) =>
+    calls.filter((c) => c.method === 'POST' && c.path === '/admin/v1/change-sets' && c.query.get('dry_run') !== 'true');
+  const mode = (user: UserEvent, dialog: HTMLElement, field: string, m: string) =>
+    user.click(within(within(dialog).getByRole('group', { name: field })).getByRole('button', { name: m }));
+
+  it('keeps Review changes off until a field is set or cleared, and writes nothing for a field put back to Leave as is', async () => {
+    const { calls, user } = renderWithApp({ routes: ROUTES, hash: '#/operations' });
+    await tick(user, ['search.embed', 'search.rerank']);
+    await user.click(within(bar()).getByRole('button', { name: 'Edit settings' }));
+    const dialog = screen.getByRole('dialog', { name: 'Edit settings · 2 operations' });
+    const review = () => within(dialog).getByRole('button', { name: 'Review changes' }) as HTMLButtonElement;
+    expect(review().disabled).toBe(true);
+    await mode(user, dialog, 'Max tokens', 'Set to');
+    await user.type(within(dialog).getByRole('spinbutton', { name: 'Max tokens' }), '4096');
+    await mode(user, dialog, 'Temperature', 'Set to');
+    await user.type(within(dialog).getByRole('spinbutton', { name: 'Temperature' }), '0.7');
+    await mode(user, dialog, 'Max tokens', 'Leave as is');
+    expect(within(dialog).queryByRole('spinbutton', { name: 'Max tokens' })).toBeNull();
+    expect(review().disabled).toBe(false);
+    await user.click(review());
+    const list = await within(dialog).findByRole('list', { name: 'What changes' });
+    expect(list.textContent).not.toMatch(/max tokens/i);
+    await user.click(within(dialog).getByRole('button', { name: 'Apply 2 changes' }));
+    await screen.findByText(/Changed the settings of 2 operations\./);
+    const writes = (JSON.parse(applied(calls).at(-1)!.body as string) as { writes: { name: string; patch: unknown }[] }).writes;
+    expect(writes.map((w) => [w.name, w.patch])).toEqual([
+      ['search.embed', { settings: { temperature: 0.7 } }],
+      ['search.rerank', { settings: { temperature: 0.7 } }],
+    ]);
+  });
+
+  it('counts in the banner only the operations that changed', async () => {
+    const { user } = renderWithApp({ routes: ROUTES, hash: '#/operations' });
+    // First search.rerank alone, so that the second edit finds it already as asked.
+    await tick(user, ['search.rerank']);
+    await user.click(within(bar()).getByRole('button', { name: 'Edit settings' }));
+    let dialog = screen.getByRole('dialog', { name: 'Edit settings · 1 operation' });
+    await mode(user, dialog, 'Temperature', 'Set to');
+    await user.type(within(dialog).getByRole('spinbutton', { name: 'Temperature' }), '1.1');
+    await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
+    await user.click(await within(dialog).findByRole('button', { name: 'Apply 1 change' }));
+    await screen.findByText(/Changed the settings of 1 operation\./);
+
+    await waitFor(() => expect((box('search.rerank') as HTMLInputElement).checked).toBe(false));
+    await tick(user, ['search.rerank', 'agents.plan']);
+    await user.click(within(bar()).getByRole('button', { name: 'Edit settings' }));
+    dialog = screen.getByRole('dialog', { name: 'Edit settings · 2 operations' });
+    await mode(user, dialog, 'Temperature', 'Set to');
+    await user.type(within(dialog).getByRole('spinbutton', { name: 'Temperature' }), '1.1');
+    await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
+    const list = await within(dialog).findByRole('list', { name: 'What changes' });
+    expect(within(list).getByText('agents.plan')).toBeTruthy();
+    expect(within(list).queryByText('search.rerank')).toBeNull();
+    expect(dialog.textContent).toContain('Already as asked, left as is: search.rerank.');
+    await user.click(within(dialog).getByRole('button', { name: 'Apply 1 change' }));
+    expect(await screen.findByText(/Changed the settings of 1 operation\./)).toBeTruthy();
+  });
+});
