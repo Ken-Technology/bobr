@@ -192,7 +192,7 @@ const WORDS = new Map<string, (v: unknown, now: Date) => string | undefined>([
 
 // eventWords is an event's detail in words joined by " · ": a known key as a phrase ("Deadline 17:13",
 // "Estimate $0.84", "Vendor batch batch_0001"), any other as "key: value", whole numbers with count,
-// money (a key ending in _usd) with money, and a nested value as its JSON, cut at 200 characters. Rows
+// money (a key ending in _usd) with money, and a nested value in words (valueLine), cut at 200 characters. Rows
 // and a chunk the event's own columns show already are left out.
 export function eventWords(e: JobEvent, now: Date = new Date()): string {
   const detail = e.detail as Record<string, unknown> | undefined;
