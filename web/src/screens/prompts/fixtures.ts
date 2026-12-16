@@ -4,7 +4,7 @@
 // Invented prompts for `pnpm demo` and the tests: three folders, their versions, diffs, stats,
 // promotion checks, label writes, renames and change sets. Times are relative to when the page loaded.
 // Only fixtures mode and the tests import this file; the production bundle leaves it out.
-import type { ApiObject, Change, WriteResult } from '../../api/types';
+import type { ApiObject, Change, ExportDocument, WriteResult } from '../../api/types';
 import type { ApiRequest } from '../../api/client';
 import { registerSetGuard, registerSetKind, type SetWriteMeta } from '../../fixtures/changeSets';
 import type { FixtureRoute } from '../../fixtures/transport';
@@ -205,6 +205,17 @@ function change(name: string, kind: Change['kind'], version: number, req: ApiReq
 
 function labelsObject(name: string, p: Prompt, version: number): ApiObject {
   return { project: 'demo', kind: 'prompt_labels', name, version, spec: opaque({ labels: p.labels }), updated_at: new Date().toISOString(), updated_by: 'ana@example.com' };
+}
+
+// promptDocuments are the demo's live prompts, from the copy promptFixtures() made last, as `bobr export` writes
+// them: each prompt's newest version, and the labels of each prompt that has some, by name. For the demo export.
+export function promptDocuments(): { prompts: ExportDocument[]; labels: ExportDocument[] } {
+  const names = Object.keys(current).filter((name) => live(current[name])).sort();
+  return {
+    prompts: names.map((name) => ({ kind: 'prompt', name, spec: opaque(current[name].versions.at(-1)!.spec) as ExportDocument['spec'] })),
+    labels: names.filter((name) => Object.keys(current[name].labels).length > 0)
+      .map((name) => ({ kind: 'prompt_labels', name, spec: opaque({ labels: { ...current[name].labels } }) as ExportDocument['spec'] })),
+  };
 }
 
 // promptFixtures answers the prompt routes from its own copy of the prompts, so labels move and

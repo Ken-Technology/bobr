@@ -315,3 +315,16 @@ func TestEvalRescoreDryRun(t *testing.T) {
 		t.Fatalf("eval_rescore sent %+v, want POST /admin/v1/eval/runs/r1/rescore with no dry_run", d.got)
 	}
 }
+
+// TestLabelEnqueueCases checks that label_enqueue takes case, a list, and sends it as the route's cases.
+func TestLabelEnqueueCases(t *testing.T) {
+	s := mcp.New(catalog.All(), "test")
+	d := &mcpFakeDoer{status: 200, body: `{"added":2,"duplicates":0,"skipped":0}`}
+	if isErr, text := toolCall(t, s, d, "label_enqueue", map[string]any{"rubric": "helpful", "from-run": "r1", "case": []any{"c01", "c02"}}); isErr {
+		t.Fatalf("label_enqueue with case: %s", text)
+	}
+	body, err := json.Marshal(d.got[0].Body)
+	if err != nil || string(body) != `{"cases":["c01","c02"],"rubric":"helpful","run":"r1"}` {
+		t.Fatalf("label_enqueue sent %s (%v)", body, err)
+	}
+}
