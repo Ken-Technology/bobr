@@ -370,9 +370,31 @@ func (s *PG) checkRefs(ctx context.Context, tx pgx.Tx, puts []core.PutObject) er
 			}
 		}
 
+		// A problem the batch did not make is known: one of before, or one of before carried over a rename, its ends
+		// under their new names. A problem the new name itself makes, such as another model's alias, is not.
 		known := map[string]bool{}
-		for _, p := range refProblems(before) {
+		was := refProblems(before)
+		for _, p := range was {
 			known[p.Text] = true
+		}
+		if slices.ContainsFunc(puts, func(p core.PutObject) bool { return p.RenameFrom != "" }) {
+			moved := func(k objKey) objKey {
+				for _, p := range puts {
+					if p.RenameFrom != "" && p.Project == project && p.Kind == k.Kind && p.RenameFrom == k.Name {
+						return objKey{p.Kind, p.Name}
+					}
+				}
+				return k
+			}
+			carried := map[[2]objKey]bool{}
+			for _, p := range was {
+				carried[[2]objKey{moved(p.From), moved(p.To)}] = true
+			}
+			for _, p := range refProblems(movedBefore(before, puts)) {
+				if carried[[2]objKey{p.From, p.To}] {
+					known[p.Text] = true
+				}
+			}
 		}
 		var missing, order []string
 		users := map[objKey][]string{}

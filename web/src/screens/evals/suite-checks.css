@@ -1,0 +1,65 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* The suite form's checks: the cards in the order they run, a pattern tried in the browser, a judge's status, and Add a check with its menu. Every rule sits under .se-form, like suite-editor.css. */
+.se-form .se-faint{font-weight:400;color:var(--faint)}
+.se-form .se-checks{display:flex;flex-direction:column;gap:10px;min-width:0}
+.se-form .se-none{margin:0;padding:12px 14px;border-radius:10px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);font-size:13px;color:var(--muted);line-height:1.45}
+
+/* a check's card */
+.se-form .se-card{display:flex;flex-direction:column;min-width:0;border-radius:10px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line)}
+.se-form .se-ch{display:flex;align-items:center;gap:8px;min-width:0;padding:8px 8px 0 12px}
+.se-form .se-cn{flex:none;width:14px;font-size:12px;color:var(--faint);text-align:right;font-variant-numeric:tabular-nums}
+.se-form .se-cnf{display:flex;flex:0 1 240px;min-width:90px}
+.se-form .se-cname{width:100%;height:28px;padding:0 8px;font-size:13px;font-weight:500;box-shadow:inset 0 0 0 1px var(--line);background:transparent}
+.se-form .se-cname:hover{box-shadow:inset 0 0 0 1px var(--line-strong)}
+.se-form .se-cname:focus{box-shadow:inset 0 0 0 1px var(--text-2);background:var(--surface)}
+.se-form .se-cname[aria-invalid="true"]{box-shadow:inset 0 0 0 1.5px var(--red)}
+.se-form .se-ct{flex:1;min-width:0;overflow:hidden;font-size:13px;color:var(--muted);text-overflow:ellipsis;white-space:nowrap}
+.se-form .se-acts{display:flex;flex:none;gap:2px}
+.se-form .se-acts .ibtn{width:28px;height:28px}
+.se-form .se-acts .ibtn:disabled{opacity:.4;cursor:default}
+.se-form .se-acts .ibtn:disabled:hover{background:transparent;color:var(--muted)}
+.se-form .se-up svg{transform:rotate(180deg)}
+.se-form .se-cerr{padding:4px 14px 0 46px}
+.se-form .se-cb{display:flex;flex-direction:column;gap:10px;min-width:0;padding:12px 14px 14px 46px}
+.se-form .se-cf{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) 120px;gap:12px 20px;align-items:start;padding:12px 14px 12px 46px;border-top:1px solid var(--line)}
+.se-form .se-weight label{font-size:12.5px}
+
+/* a pattern tried in the browser */
+.se-form .se-try{display:flex;flex-direction:column;gap:6px;min-width:0}
+.se-form .se-tryr{display:flex;align-items:center;gap:6px;min-height:18px;font-size:12.5px;font-weight:500}
+.se-form .se-tryr.yes{color:var(--green)}
+.se-form .se-tryr.no{color:var(--red)}
+.se-form .se-tryr.bad{color:var(--amber)}
+
+/* a judge's status */
+.se-form .se-jline{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;min-height:32px;font-size:12.5px}
+.se-form .se-link{color:var(--text-2);text-decoration:underline;text-decoration-color:var(--faint);text-underline-offset:2px}
+.se-form .se-link:hover{color:var(--text);text-decoration-color:currentColor}
+
+/* Add a check and its menu */
+.se-form .se-addw{position:relative;align-self:flex-start;max-width:100%}
+.se-form .se-menu{position:absolute;top:calc(100% + 4px);left:0;z-index:30;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 6px;width:min(620px,calc(100vw - 48px));padding:6px;border-radius:12px;background:var(--raised);box-shadow:var(--sh-menu)}
+.se-form .se-mg{display:flex;flex-direction:column;gap:1px;min-width:0}
+.se-form .se-mgh{padding:8px 10px 4px;font-size:12px;font-weight:500;color:var(--muted)}
+.se-form .se-mi{display:flex;align-items:flex-start;gap:10px;width:100%;padding:7px 10px;border:0;border-radius:8px;background:transparent;color:var(--text-2);font-size:13px;line-height:1.35;text-align:left;cursor:pointer}
+.se-form .se-mi:hover,.se-form .se-mi:focus-visible{background:var(--hover)}
+.se-form .se-mi:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+.se-form .se-mi[aria-disabled="true"]{cursor:default;opacity:.6}
+.se-form .se-mi[aria-disabled="true"]:hover{background:transparent}
+.se-form .se-mi[aria-disabled="true"] small{color:var(--amber)}
+.se-form .se-mt{display:flex;flex:1;flex-direction:column;gap:1px;min-width:0}
+.se-form .se-mt b{font-weight:500;color:var(--text)}
+.se-form .se-mt small{font-size:12px;color:var(--muted)}
+.se-form .se-tile{display:inline-flex;flex:none;align-items:center;justify-content:center;width:26px;height:26px;margin-top:1px;border-radius:7px;background:var(--sel);color:var(--text-2)}
+
+@media (max-width:767px){
+  .se-form .se-ch{flex-wrap:wrap;padding-left:10px}
+  .se-form .se-cnf{flex:1 1 120px}
+  .se-form .se-ct{order:5;flex-basis:100%;padding-left:22px;margin-top:-4px}
+  .se-form .se-cerr{padding-left:12px}
+  .se-form .se-cb{padding:10px 12px 12px}
+  .se-form .se-cf{grid-template-columns:minmax(0,1fr);padding:10px 12px}
+  .se-form .se-menu{grid-template-columns:minmax(0,1fr);width:calc(100vw - 36px)}
+}

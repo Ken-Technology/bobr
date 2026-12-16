@@ -3,7 +3,9 @@
 
 import { describe, expect, it } from 'vitest';
 import type { SuiteSpec } from './evals';
-import { CHECK_TYPES, checkName, checkSummary, newCheck, type Scorer, type ScorerType, suiteLine, suiteProblem, suiteProblems } from './suite';
+import {
+  CHECK_TYPES, checkName, checkSummary, newCheck, readSchema, type Scorer, type ScorerType, schemaText, suiteLine, suiteProblem, suiteProblems,
+} from './suite';
 
 const GREETS: Scorer = { name: 'greets', type: 'regex', pattern: '^Hello' };
 const LENGTH: Scorer = { name: 'length', type: 'length', max: 600 };
@@ -184,5 +186,30 @@ describe('a schema check in words', () => {
     expect(checkSummary({ name: 'shape', type: 'json_schema', schema: { type: 'object' } })).toBe('matches a schema');
     expect(checkSummary({ name: 'shape', type: 'json_schema', schema: { type: 'object', properties: { answer: { type: 'string' } } }, required: true }))
       .toBe('matches a schema with the fields answer, required');
+  });
+});
+
+describe('a JSON Schema in text', () => {
+  it('reads empty as no schema, a JSON object as the schema, and refuses any other text', () => {
+    expect(readSchema('')).toEqual({ ok: true });
+    expect(readSchema('  \n')).toEqual({ ok: true });
+    expect(readSchema('{"type": "object"}')).toEqual({ ok: true, schema: { type: 'object' } });
+    // Text that is not JSON has no problem of its own: the code field says why.
+    expect(readSchema('{"type": ')).toEqual({ ok: false });
+    const notObject = 'A JSON Schema is a JSON object, such as {"type": "object"}.';
+    expect(readSchema('[1]')).toEqual({ ok: false, problem: notObject });
+    expect(readSchema('null')).toEqual({ ok: false, problem: notObject });
+    expect(readSchema('"object"')).toEqual({ ok: false, problem: notObject });
+  });
+
+  it('writes a schema as indented JSON, and none as empty', () => {
+    expect(schemaText(undefined)).toBe('');
+    expect(schemaText(null)).toBe('');
+    expect(schemaText({ type: 'object', required: ['answer'] })).toBe('{\n  "type": "object",\n  "required": [\n    "answer"\n  ]\n}');
+  });
+
+  it('asks a schema check for its schema', () => {
+    expect(suiteProblem(call({ scorers: [{ name: 'shape', type: 'json_schema' }] }))).toEqual({ field: 'scorers.0.schema', message: 'shape: write a JSON Schema.' });
+    expect(suiteProblem(call({ scorers: [{ name: 'shape', type: 'json_schema', schema: {} }] }))).toBeUndefined();
   });
 });
