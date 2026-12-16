@@ -53,7 +53,7 @@ Price per million tokens on fake-a: input $2 -> $3, output $8 -> $12.
 Expected monthly change: +$0.0192 (+50%), from 20 calls over 1 day on 1 operation, assuming the same tokens per call.
 Moved: support.reply. Pinned, not moved: support.classify (swift-2).
 Eval: support.reply has no test set.
-Undo: bobr family revert swift --reason "<why>"`;
+Undo: bobr family revert swift --note "<why>"`;
 
 export const MANUAL_TEXT = `swift moved from swift-2 to large-1 (acme/swift-3, released 2026-11-20).
 Served by fake-a since 2026-11-20 14:05 UTC, fake-b since 2026-11-20 15:02 UTC.
@@ -62,7 +62,7 @@ Price per million tokens on fake-b: input $2 -> $3, output $8 -> $12.
 Expected monthly change: +$0.0192 (+50%), from 20 calls over 1 day on 1 operation, assuming the same tokens per call.
 Moved: support.reply. Pinned, not moved: support.classify (swift-2).
 Eval: support.reply has no test set.
-Undo: bobr family revert swift --reason "<why>"`;
+Undo: bobr family revert swift --note "<why>"`;
 
 export const REVERTED_TEXT = 'swift moved back from large-1 to swift-2.';
 export const WAITING_TEXT = "swift waits for acme/swift-3: no vendor in swift-2's route serves it.";

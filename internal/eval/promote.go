@@ -85,7 +85,7 @@ func (p *promotion) check(ctx context.Context) (bool, string) {
 		return false, "cannot read the suites: " + err.Error()
 	}
 	if len(suites) == 0 {
-		return false, fmt.Sprintf("no suite covers %s: add %s to a suite's promotes, or an admin moves the label with --force and a reason",
+		return false, fmt.Sprintf("no suite covers %s: add %s to a suite's promotes, or an admin moves the label with --force --note \"<why>\"",
 			p.in.Name, p.in.Name)
 	}
 	var passed, failed []string

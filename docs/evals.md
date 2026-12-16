@@ -84,7 +84,7 @@ bobr dataset revert support-gold --to 24h --note "undo the bad import"
 ### Rename
 
 ```sh
-bobr dataset rename support-gold support-gold-v2 --reason "split by product"
+bobr dataset rename support-gold support-gold-v2 --note "split by product"
 ```
 
 `bobr dataset rename <name> <to>` renames a dataset. Its cases, the runs and A/B replays that read it, and its history move to the new name, and every suite that names it follows, in one change set titled `Rename dataset support-gold to support-gold-v2`. The old name answers nothing afterwards, as any unknown dataset does; eval results keep the name they were written with. A new name that a dataset holds, live or deleted, is refused. A labels dataset keeps its name, `labels.<rubric>`, which is how its rubric finds it. To undo a dataset rename, rename it back: undoing its change set is refused, as for every set that holds a dataset change.
@@ -360,9 +360,12 @@ People label answers in the app's **Labels** screen. Queue answers for them firs
 
 ```sh
 bobr label enqueue --rubric helpful --from-run <run>
+bobr label enqueue --rubric helpful --from-run <run> --case c03 --case c11
 bobr label enqueue --rubric helpful --from-calls --op support.reply --since 7d --n 50
 bobr label queues
 ```
+
+`--case` (the MCP tool `label_enqueue`'s `case`, the route's `cases`) queues only those cases' answers of the run, up to 1,000 case ids. A case id the run has no answer for adds nothing.
 
 The screen shows one answer at a time with its input and the rubric's questions, and hides the judge's choice until the person has answered, so it cannot sway them; after the answer, it shows the judge's choice and the agreement so far. Labels come only from people: a signed-in person with the role `change`, or an `admin` key on a server with no sign-in provider. A `change` key cannot take an item. Each label also becomes a labelled example in the dataset `labels.<rubric>`, which `bobr dataset show labels.helpful` counts.
 
@@ -448,6 +451,15 @@ A run's page (`#/evals/runs/<id>`) has the run's status and its actions in its h
 3. **Results by check**: how many cases each candidate passed on each check, side by side, with the difference when the run has two ([Results by check](#results-by-check)).
 4. **Cases**: one row per case with its input, the expected answer and the first line of each answer with its score, 50 at a time. The choices beside its heading, All, Changed, Failed and Errors, each with its count, pick which cases it shows. While a judge does not count, a case passes or fails on the code checks, as the result does, and the heading says Pass and fail on the code checks. A row opens in place with the case's input, the expected answer, each candidate's answer with its checks marked passed or failed, and why the judge scored it the way it did. `?case=<case id>` in the address opens that case's row, so a link to a flipped case keeps working.
 5. **The numbers**: each candidate's score with its interval, and the paired diff with its flips ([Reading the summary](#reading-the-summary)).
+
+### Ticked cases
+
+With the `change` role, on a run of a suite of calls, each row of **Cases** has a checkbox, and the header's ticks every case shown. A new choice of All, Changed, Failed or Errors clears the ticks. With cases ticked, the bar above the table offers:
+
+- **Ask people to label**: pick a call rubric, then Queue for labels puts every candidate's answer to the ticked cases into its queue, as `bobr label enqueue --from-run <run> --case <id>` does. An answer already queued, or with no stored output, is left out, and the line after it says how many were queued.
+- **Add to a dataset**: pick another cases dataset of the run's operation (or of none). Review reads the ticked cases as the run read them and shows what the dataset's own dry run says: how many it adds, how many it replaces because it holds a case with the same id, and how many are already there. Each copy keeps its id and its split, so a held-out case stays held out. The write is audited like `bobr dataset add`, with an optional note.
+
+Add to a dataset stays off on a run that read no dataset, such as an import, and Ask people to label on more than 1,000 ticked cases.
 
 ### Start, stop and run again
 
@@ -772,7 +784,7 @@ The `eval_gate` setting decides:
 | `advisory` | runs, and a failure is shown in the move's checks while the move goes through |
 | `required` | runs, and a failure refuses the move |
 
-Since `off` is the default, nothing is checked until someone sets it. Under `required` a prompt that no suite names is refused too, and the message names the two ways on: add the prompt to a suite's `promotes`, or an admin moves the label with `--force` and a reason. Under `advisory` that failure is only shown.
+Since `off` is the default, nothing is checked until someone sets it. Under `required` a prompt that no suite names is refused too, and the message names the two ways on: add the prompt to a suite's `promotes`, or an admin moves the label with `--force` and a `--note` saying why. Under `advisory` that failure is only shown.
 
 The setting that counts is the strictest (`required` over `advisory` over `off`) of the operations that use the prompt at that label, each read as [The eval_gate setting](#the-eval_gate-setting) says. A prompt that no operation binds, such as one apps fetch, reads the project defaults'. To ask for evidence on every prompt the support operations use:
 

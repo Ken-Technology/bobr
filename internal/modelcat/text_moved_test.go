@@ -38,7 +38,7 @@ Price per million tokens on fake-a: input $2 -> $3, output $8 -> $12.
 Expected monthly change: +$0.0192 (+50%), from 20 calls over 1 day on 1 operation, assuming the same tokens per call.
 Moved: support.reply. Pinned, not moved: support.pinned (swift-2).
 Eval: support.reply has no test set.
-Undo: bobr family revert swift --reason "<why>"`
+Undo: bobr family revert swift --note "<why>"`
 
 // movedText renders m as the text of a family.moved notice.
 func movedText(t *testing.T, m core.MoveMessage) string {

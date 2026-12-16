@@ -11,8 +11,10 @@
 package gate
 
 import (
+	"cmp"
 	"context"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
@@ -451,4 +453,28 @@ func (g *Gate) CloseVendor(project, vendor, credential string) {
 	}
 	t := core.Target{Project: project, Vendor: vendor, Route: core.RouteVendor{Credential: credential}}
 	g.log.Info("vendor circuit closed", logArgs(t, "project", project, "vendor", vendor)...)
+}
+
+// Open lists project's open circuits on the operator's key: each route circuit from the moment it opens until a try
+// closes it, with Trial once its cool-down is over, and each vendor circuit still in its wait, with no model. A tenant
+// key's circuits are left out. Sorted by vendor, then model, so a vendor's own circuit comes first. Never nil.
+func (g *Gate) Open(project string) []core.OpenCircuit {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	now := g.clock.Now()
+	out := []core.OpenCircuit{}
+	for k, st := range g.states {
+		if k.project == project && k.credential == "" && !st.openUntil.IsZero() {
+			out = append(out, core.OpenCircuit{Model: k.model, Vendor: k.vendor, Until: st.openUntil, Trial: !now.Before(st.openUntil)})
+		}
+	}
+	for k, vc := range g.vendors {
+		if k.project == project && k.credential == "" && now.Before(vc.openUntil) {
+			out = append(out, core.OpenCircuit{Vendor: k.vendor, Until: vc.openUntil})
+		}
+	}
+	slices.SortFunc(out, func(a, b core.OpenCircuit) int {
+		return cmp.Or(cmp.Compare(a.Vendor, b.Vendor), cmp.Compare(a.Model, b.Model))
+	})
+	return out
 }
