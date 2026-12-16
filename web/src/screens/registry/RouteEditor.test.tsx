@@ -26,6 +26,7 @@ function serve() {
   setTransport(fixtureTransport([
     { method: 'GET', path: '/admin/v1/objects/vendor', reply: () => ({ body: [vendor('fake-a'), vendor('fake-b', { batch: {} }), vendor('fake-c', { adapter: 'anthropic' })] }) },
     { method: 'GET', path: '/admin/v1/adapters', reply: () => ({ body: ADAPTERS }) },
+    { method: 'GET', path: '/admin/v1/objects/rate_limit', reply: () => ({ body: [] }) },
     ...baseFixtures(),
   ]));
 }
@@ -363,7 +364,7 @@ const seed = (model: unknown = STORED): Objects => ({
     obj('operation', 'support.reply', { group: 'support', type: 'chat', settings: { model: 'large-1' } }),
     obj('operation', 'agents.plan', { group: 'agents', type: 'chat', settings: { model: 'large' } }),
   ],
-  group: [], override: [], settings: [], rate_limit: [],
+  group: [], override: [], settings: [], rate_limit: [obj('rate_limit', 'per-tenant-entry', { mode: 'enforce', rpm: 60, at: 'entry' })],
 });
 
 // appRoutes answers the object lists, one object, and writes, which it records and stores unless they are a dry run.
@@ -441,9 +442,7 @@ describe('route editor drawer', () => {
     expectFormFirst(drawer);
     expect(drawer.querySelector('textarea')).toBeNull();
     expect(within(entry(0, 1, drawer)).getByText(
-      'Also set on this entry, kept as they are: own price, fast mode, own capabilities, temperature rule, max output tokens, thinking level, ' +
-        'max input tokens, rate limit, first token wait, first answer wait, idle wait, retry time, prompt cache rules, dialect, chat bridge, ' +
-        'body fields, privacy claim.',
+      'Also set on this entry, kept as they are: own price, own capabilities, prompt cache rules, dialect, body fields, privacy claim.',
     )).toBeTruthy();
     await user.type(spin(entry(0, 2, drawer), 'Weight'), '2');
     await review(user, drawer);
@@ -619,6 +618,63 @@ describe('route editor drawer', () => {
     await review(user, drawer);
     expect(bodyOf(puts(writes)[0]).spec).toEqual(heavier(BARE));
     expect('family' in bodyOf(puts(writes)[0]).spec).toBe(false);
+  });
+
+  it("draws a full entry's waits, retry time and call options as stored, and writes one change back with every other key", async () => {
+    const writes: ApiRequest[] = [];
+    const { user } = renderWithApp({ routes: appRoutes(writes, seed()), hash: '#/models/large-1' });
+    const drawer = await openRoute(user);
+    const full = entry(0, 1, drawer);
+    expect(within(full).getByRole('button', { name: 'More' }).getAttribute('aria-expanded')).toBe('true');
+    expect(['First token wait', 'First answer wait', 'Idle wait', 'Retry time'].map((n) => spin(full, n).value)).toEqual(['3', '6', '10', '20']);
+    expect(['Max output tokens', 'Max input tokens'].map((n) => spin(full, n).value)).toEqual(['4096', '120000']);
+    expect((within(full).getByRole('combobox', { name: 'Thinking level' }) as HTMLSelectElement).value).toBe('low');
+    expect((within(full).getByRole('combobox', { name: 'Temperature' }) as HTMLSelectElement).value).toBe('never');
+    expect(within(full).getByRole('switch', { name: 'Fast mode' }).getAttribute('aria-checked')).toBe('true');
+    expect(within(full).getByRole('switch', { name: 'Serve through chat' }).getAttribute('aria-checked')).toBe('true');
+    await waitFor(() => expect((within(full).getByRole('combobox', { name: 'Rate limit' }) as HTMLInputElement).value).toBe('per-tenant-entry'));
+    expect(within(full).getByText('Also set on this entry, kept as they are: own price, own capabilities, prompt cache rules, dialect, body fields, privacy claim.')).toBeTruthy();
+    await setNumber(user, spin(full, 'First answer wait'), '7');
+    await review(user, drawer);
+    expect(bodyOf(puts(writes)[0]).spec).toEqual({ ...STORED, route: [{ vendors: [{ ...FULL, first_answer_ms: 7000 }, B_LARGE] }, TIER1] });
+  });
+
+  it('lets a stored retry time below the bound through while it is unchanged, and refuses a new one', async () => {
+    const writes: ApiRequest[] = [];
+    const odd = { ...FULL, retry_ms: 3000 };
+    const { user } = renderWithApp({ routes: appRoutes(writes, seed({ ...STORED, route: [{ vendors: [odd, B_LARGE] }, TIER1] })), hash: '#/models/large-1' });
+    const drawer = await openRoute(user);
+    await user.type(spin(entry(0, 2, drawer), 'Weight'), '2');
+    await review(user, drawer);
+    expect(bodyOf(puts(writes)[0]).spec.route[0].vendors[0]).toEqual(odd);
+    await user.click(within(drawer).getByRole('button', { name: 'Back' }));
+    await setNumber(user, spin(entry(0, 1, drawer), 'Retry time'), '4');
+    await user.click(button(drawer, 'Review changes'));
+    expect(alertOf(drawer).textContent).toBe('Tier 0, vendor 1: the retry time is more than 5 seconds, or empty: no retry starts with 5 seconds or less of it left.');
+    expect(puts(writes)).toHaveLength(1);
+  });
+
+  it('opens a closed More again on a problem inside it, and marks the field', async () => {
+    const writes: ApiRequest[] = [];
+    const { user } = renderWithApp({ routes: appRoutes(writes, seed()), hash: '#/models/large-1' });
+    const drawer = await openRoute(user);
+    const more = within(entry(0, 1, drawer)).getByRole('button', { name: 'More' });
+    await user.click(more);
+    expect(more.getAttribute('aria-expanded')).toBe('false');
+    // Tier 0 holds FULL, whose rate limit a pool tier cannot take.
+    await user.click(within(within(drawer).getByRole('group', { name: tierTitle(0) })).getByRole('switch', { name: 'Share load as a pool' }));
+    await user.click(button(drawer, 'Review changes'));
+    const message = 'Tier 0, vendor 1: a rate limit does not work on a pool tier: the pool has its own queue and slot accounting. Clear it, or turn the pool off.';
+    expect(alertOf(drawer).textContent).toBe(message);
+    expect(within(entry(0, 1, drawer)).getByRole('button', { name: 'More' }).getAttribute('aria-expanded')).toBe('true');
+    expect(within(entry(0, 1, drawer)).getByText(message)).toBeTruthy();
+    expect(puts(writes)).toHaveLength(0);
+    // Fixing it inside keeps More open: the fold does not close under the person's hands.
+    await user.click(within(entry(0, 1, drawer)).getByRole('button', { name: 'Clear' }));
+    expect(within(entry(0, 1, drawer)).getByRole('button', { name: 'More' }).getAttribute('aria-expanded')).toBe('true');
+    await review(user, drawer);
+    const { rate_limit: _, ...cleared } = FULL;
+    expect(bodyOf(puts(writes)[0]).spec.route[0]).toEqual({ vendors: [cleared, B_LARGE], pool: {} });
   });
 
   it('shows a reader neither Edit route nor Edit the route on the model', async () => {
