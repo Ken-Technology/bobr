@@ -362,10 +362,10 @@ func (s *PG) check(ctx context.Context, tx pgx.Tx, in core.PutObject) (*planned,
 	}
 	if !in.Delete && !live {
 		// A create under a former name of a live object would take the calls that name it from that object.
-		if owner, ok, err := formerOf(ctx, tx, in.Project, in.Kind, in.Name); err != nil {
+		if ownerKind, owner, ok, err := formerOwner(ctx, tx, in.Project, in.Kind, in.Name); err != nil {
 			return nil, err
 		} else if ok {
-			return nil, formerNameTaken(in.Kind, in.Name, owner)
+			return nil, formerNameTaken(ownerKind, in.Name, owner)
 		}
 	}
 	if !in.Delete && live && sameJSON(canon, stored) {

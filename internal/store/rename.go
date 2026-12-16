@@ -99,8 +99,27 @@ func formerOf(ctx context.Context, tx pgx.Tx, project string, kind core.Kind, na
 	return cur, err == nil, err
 }
 
-// formerNameTaken is the refusal of a write that would give name, a former name of the live object owner, to
-// another object: calls that name it run on owner.
+// nameKinds are the kinds whose objects answer to one shared name with kind's: a call's model names a model or a
+// family alike.
+func nameKinds(kind core.Kind) []core.Kind {
+	if kind == core.KindModel || kind == core.KindFamily {
+		return []core.Kind{core.KindModel, core.KindFamily}
+	}
+	return []core.Kind{kind}
+}
+
+// formerOwner is the live object, of kind or a kind that shares its names (nameKinds), that name is a former name of.
+func formerOwner(ctx context.Context, tx pgx.Tx, project string, kind core.Kind, name string) (core.Kind, string, bool, error) {
+	for _, k := range nameKinds(kind) {
+		if owner, ok, err := formerOf(ctx, tx, project, k, name); err != nil || ok {
+			return k, owner, ok, err
+		}
+	}
+	return "", "", false, nil
+}
+
+// formerNameTaken is the refusal of a write that would give name, a former name of the live object owner of kind,
+// to another object: calls that name it run on owner.
 func formerNameTaken(kind core.Kind, name, owner string) error {
 	return core.Errorf(core.ErrConflict, "%s %s is a former name of %s %s, and calls to it run there; pick another name",
 		kind, name, kind, owner)
@@ -143,10 +162,10 @@ func (s *PG) checkRename(ctx context.Context, tx pgx.Tx, in core.PutObject, cano
 	case !errors.Is(err, pgx.ErrNoRows):
 		return nil, err
 	}
-	if owner, ok, err := formerOf(ctx, tx, in.Project, in.Kind, to); err != nil {
+	if ownerKind, owner, ok, err := formerOwner(ctx, tx, in.Project, in.Kind, to); err != nil {
 		return nil, err
-	} else if ok && owner != from {
-		return nil, formerNameTaken(in.Kind, to, owner)
+	} else if ok && (ownerKind != in.Kind || owner != from) {
+		return nil, formerNameTaken(ownerKind, to, owner)
 	}
 	now := time.Now().UTC()
 	return &planned{exists: true, dryRun: in.DryRun, renameFrom: from,

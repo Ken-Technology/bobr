@@ -145,6 +145,15 @@ func TestCreateUnderFormerName(t *testing.T) {
 		!strings.Contains(err.Error(), "group support is a former name of group help, and calls to it run there; pick another name") {
 		t.Fatalf("create under a former name: %v", err)
 	}
+	// A model and a family answer to one name: a family may not take a model's former name either.
+	pst := privStore(t)
+	if _, _, err := pst.PutMany(ctx, []core.PutObject{renamePut(core.KindModel, "alt-1", "alt-2", privModel("fake-a"))}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := pst.Put(ctx, privPut(core.KindFamily, "alt-1", `{"catalog_family":"acme/alt","current":"alt-2"}`)); !errors.Is(err, core.ErrConflict) ||
+		!strings.Contains(err.Error(), "model alt-1 is a former name of model alt-2") {
+		t.Fatalf("a family under a model's former name: %v", err)
+	}
 	// Once help is gone, support is free again.
 	if _, _, err := st.Put(ctx, core.PutObject{Project: "demo", Kind: core.KindGroup, Name: "help", Delete: true, Reason: "t", Actor: "admin", ActorKind: "key"}); err != nil {
 		t.Fatal(err)
