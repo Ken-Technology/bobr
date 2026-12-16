@@ -64,11 +64,15 @@ function quotaOf(budget: string, spec: BudgetSpec): Quota {
   } as Quota;
 }
 
-// SEEDS are the demo's quotas: two keys the demo spend names, and a tenant.
+// SEEDS are the demo's quotas: two keys the demo spend names, a person past a small quota, bobr's own eval
+// caller and a tenant with no calls yet, and a tenant.
 const SEEDS: [Field, string, QuotaRequest][] = [
   ['caller', 'checkout-web', { limit_usd: 8000, window: 'month', at_limit: 'block' }],
   ['caller', 'support-bot', { limit_usd: 3000, window: 'month', at_limit: 'switch', switch_to: 'small-1' }],
+  ['caller', 'ana@example.com', { limit_usd: 5, window: 'month', at_limit: 'block' }],
+  ['caller', 'evals', { limit_usd: 50, window: 'day', at_limit: 'alert' }],
   ['tenant', 'tenant-7', { limit_usd: 2000, window: 'month', at_limit: 'alert' }],
+  ['tenant', 'tenant-9', { limit_usd: 500, window: 'month', at_limit: 'block' }],
 ];
 
 // newQuotaStore is a store of quotas, the seeds in it unless seed is false.

@@ -62,6 +62,7 @@ describe('format', () => {
     expect(percent(0.6)).toBe('60%');
     expect(percent(0.075)).toBe('7.5%');
     expect(percent(0)).toBe('0%');
+    expect(percent(808.348)).toBe('80,835%');
   });
 
   it('writes durations', () => {
