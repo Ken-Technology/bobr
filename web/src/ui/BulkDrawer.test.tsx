@@ -1,0 +1,217 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+import { describe, expect, it, vi } from 'vitest';
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { ApiError } from '../api/client';
+import type { Change } from '../api/types';
+import type { BulkResult, SendOptions } from '../lib/changeSets';
+import { BulkDrawer, ReviewList, reviewItems } from './BulkDrawer';
+
+const change = (name: string, before: unknown, after: unknown, more: Partial<Change> = {}): Change => ({
+  id: 0, project: 'demo', kind: 'operation', name, version: 5, before, after, reason: '',
+  actor: 'ana@example.com', actor_kind: 'user', created_at: '2026-12-15T10:00:00Z', ...more,
+}) as Change;
+
+const SET = { id: 0, project: 'demo', title: 'Move 2 operations to search', note: '', actor: 'ana@example.com', actor_kind: 'user' as const, size: 2, created_at: '2026-12-15T10:00:00Z' };
+
+const DRY: BulkResult = {
+  change_set: SET,
+  changes: [
+    change('support.reply', { group: 'support' }, { group: 'search' }),
+    change('agents.plan', { group: 'agents' }, { group: 'search' }),
+  ],
+  unchanged: ['operation search.embed'],
+  warnings: [
+    { name: 'thinking_level', ok: false, advisory: true, message: 'operation support.reply asks for thinking max, but model small-1 has only low, medium and high: it is sent high' },
+    { name: 'eval_gate', ok: false, advisory: true, message: 'operation agents.plan has no eval suite' },
+    { name: 'privacy', ok: true },
+  ],
+};
+const APPLIED: BulkResult = { ...DRY, change_set: { ...SET, id: 12 } };
+
+type Send = (o: SendOptions) => Promise<BulkResult>;
+
+function open(send: Send = vi.fn(async (o: SendOptions) => (o.dryRun ? DRY : APPLIED)), more: { danger?: boolean; problem?: string; footnote?: string; applyLabel?(n: number): string } = {}) {
+  const onApplied = vi.fn();
+  const onClose = vi.fn();
+  render(
+    <BulkDrawer title="Move to group" noun="2 operations" send={send} onClose={onClose} onApplied={onApplied} {...more}>
+      <label>Group <input /></label>
+    </BulkDrawer>,
+  );
+  return { send, onApplied, onClose, user: userEvent.setup() };
+}
+
+describe('BulkDrawer', () => {
+  it('reviews from a dry run, then applies once with the note', async () => {
+    const { send, onApplied, user } = open();
+    expect(screen.getByRole('dialog', { name: 'Move to group · 2 operations' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Review changes' }));
+    expect(send).toHaveBeenNthCalledWith(1, { dryRun: true });
+    const list = await screen.findByRole('list', { name: 'What changes' });
+    expect(within(list).getByText('support.reply')).toBeTruthy();
+    expect(within(list).getByText('agents.plan')).toBeTruthy();
+    expect(screen.getByText(/Already as asked/).textContent).toContain('search.embed');
+    expect(screen.getByRole('heading', { name: 'Thinking levels the model lacks' })).toBeTruthy();
+    expect(screen.getByText(/it is sent high/)).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'bobr warns' })).toBeTruthy();
+    expect(screen.getByText(/has no eval suite/)).toBeTruthy();
+    expect(screen.queryByText('privacy')).toBeNull();
+    expect(screen.getByText('One entry in history, undone in one step')).toBeTruthy();
+    await user.type(screen.getByLabelText('Note (optional)'), 'tidy groups');
+    await user.click(screen.getByRole('button', { name: 'Apply 2 changes' }));
+    expect(send).toHaveBeenNthCalledWith(2, { dryRun: false, reason: 'tidy groups' });
+    expect(onApplied).toHaveBeenCalledWith(APPLIED);
+  });
+
+  it('sends no note when the field is empty', async () => {
+    const { send, user } = open();
+    await user.click(screen.getByRole('button', { name: 'Review changes' }));
+    await user.click(await screen.findByRole('button', { name: 'Apply 2 changes' }));
+    expect(send).toHaveBeenNthCalledWith(2, { dryRun: false, reason: undefined });
+  });
+
+  it('says when nothing would change, and does not apply', async () => {
+    const { user } = open(vi.fn(async (): Promise<BulkResult> => ({ change_set: null, changes: [], unchanged: ['operation support.reply'] })));
+    await user.click(screen.getByRole('button', { name: 'Review changes' }));
+    expect(await screen.findByText('Nothing to change: each one is already as asked.')).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Nothing to apply' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByLabelText('Note (optional)')).toBeNull();
+  });
+
+  it('names one change in the singular', async () => {
+    const one: BulkResult = { change_set: null, changes: [change('support.reply', { group: 'support' }, { group: 'search' })] };
+    const { user } = open(vi.fn(async () => one));
+    await user.click(screen.getByRole('button', { name: 'Review changes' }));
+    expect(await screen.findByRole('button', { name: 'Apply 1 change' })).toBeTruthy();
+    expect(screen.getByText('One entry in history, undone in one step')).toBeTruthy();
+  });
+
+  it('takes its own apply label and footnote', async () => {
+    const { user } = open(undefined, { applyLabel: (n) => `Set ${n} quotas`, footnote: 'Each key keeps its own history' });
+    await user.click(screen.getByRole('button', { name: 'Review changes' }));
+    expect(await screen.findByRole('button', { name: 'Set 2 quotas' })).toBeTruthy();
+    expect(screen.getByText('Each key keeps its own history')).toBeTruthy();
+  });
+
+  it('shows a refusal and stays where it was', async () => {
+    const refuse = vi.fn(async (): Promise<BulkResult> => { throw new ApiError(409, 'version_conflict', 'operation support.reply is at version 6, not 5'); });
+    const { user } = open(refuse);
+    await user.click(screen.getByRole('button', { name: 'Review changes' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('operation support.reply is at version 6, not 5');
+    expect(screen.getByRole('alert').textContent).toContain('Close this to read the list again');
+    expect(screen.getByRole('button', { name: 'Review changes' })).toBeTruthy();
+  });
+
+  it('reads the server\'s own version conflict as one, and any other conflict as it is', async () => {
+    const stale = new ApiError(409, 'conflict', 'operation support.reply is at version 6; the write expected version 5');
+    const used = new ApiError(409, 'conflict', 'group support is still used by operation support.reply');
+    const send = vi.fn<Send>().mockRejectedValueOnce(stale).mockRejectedValueOnce(used);
+    const { user } = open(send);
+    await user.click(screen.getByRole('button', { name: 'Review changes' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('Close this to read the list again');
+    await user.click(screen.getByRole('button', { name: 'Review changes' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('group support is still used by operation support.reply');
+  });
+
+  it('lists the failed checks of a refused write', async () => {
+    const refused = new ApiError(409, 'check_failed', 'checks failed: eval_gate: operation agents.plan has no passing eval run', undefined, [
+      { name: 'eval_gate', ok: false, message: 'operation agents.plan has no passing eval run' },
+      { name: 'privacy', ok: true, message: 'every vendor meets zdr' },
+    ]);
+    const { user } = open(vi.fn<Send>().mockRejectedValue(refused));
+    await user.click(screen.getByRole('button', { name: 'Review changes' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('Nothing was written: a check refused it.');
+    expect(alert.textContent).not.toContain('eval_gate');
+    expect(alert.textContent).toContain('operation agents.plan has no passing eval run');
+    expect(alert.textContent).not.toContain('every vendor meets zdr');
+  });
+
+  it('shows a refusal at apply on the review', async () => {
+    const send = vi.fn(async (o: SendOptions) => {
+      if (o.dryRun) return DRY;
+      throw new ApiError(403, 'forbidden', 'changing sensitive needs the admin role');
+    });
+    const { onApplied, user } = open(send);
+    await user.click(screen.getByRole('button', { name: 'Review changes' }));
+    await user.click(await screen.findByRole('button', { name: 'Apply 2 changes' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('changing sensitive needs the admin role');
+    expect(screen.getByRole('list', { name: 'What changes' })).toBeTruthy();
+    expect(onApplied).not.toHaveBeenCalled();
+  });
+
+  it('holds Apply while the note cannot travel', async () => {
+    const { user } = open();
+    await user.click(screen.getByRole('button', { name: 'Review changes' }));
+    await user.click(await screen.findByLabelText('Note (optional)'));
+    await user.paste('x'.repeat(1001));
+    expect((screen.getByRole('button', { name: 'Apply 2 changes' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText(/Too long/)).toBeTruthy();
+  });
+
+  it('holds the review while the fields have a problem', () => {
+    open(undefined, { problem: 'Pick a group.' });
+    expect((screen.getByRole('button', { name: 'Review changes' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText('Pick a group.')).toBeTruthy();
+  });
+
+  it('goes back to the fields', async () => {
+    const { user } = open();
+    await user.click(screen.getByRole('button', { name: 'Review changes' }));
+    await user.click(await screen.findByRole('button', { name: 'Back' }));
+    expect(screen.getByLabelText('Group')).toBeTruthy();
+  });
+
+  it('closes from Cancel', async () => {
+    const { onClose, user } = open();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('colours Apply red for a danger action', async () => {
+    const { user } = open(undefined, { danger: true });
+    await user.click(screen.getByRole('button', { name: 'Review changes' }));
+    expect((await screen.findByRole('button', { name: 'Apply 2 changes' })).className).toContain('danger');
+  });
+});
+
+describe('ReviewList', () => {
+  it('shows the first 50 objects, then the rest on request', async () => {
+    const many: BulkResult = { changes: Array.from({ length: 53 }, (_, i) => change(`op-${i}`, { group: 'support' }, { group: 'search' })) };
+    render(<ReviewList result={many} />);
+    const list = screen.getByRole('list', { name: 'What changes' });
+    expect(within(list).queryByText('op-50')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Show 3 more' }));
+    expect(within(list).getByText('op-52')).toBeTruthy();
+  });
+});
+
+describe('reviewItems', () => {
+  it('lists each object with its sentences', () => {
+    const items = reviewItems(DRY);
+    expect(items.map((i) => [i.kind, i.name])).toEqual([['operation', 'support.reply'], ['operation', 'agents.plan']]);
+    expect(items[0].lines.length).toBeGreaterThan(0);
+    expect(items[0].lines.join(' ')).toContain('search');
+  });
+
+  it('puts a rename first', () => {
+    const [item] = reviewItems({ changes: [change('support.answer', { group: 'support' }, { group: 'support' }, { renamed_from: 'support.reply' } as Partial<Change>)] });
+    expect(item.lines[0]).toBe('Renamed from `support.reply`.');
+    expect(item.lines).toHaveLength(1);
+  });
+
+  it('says deleted and created when there are no fields to compare', () => {
+    const items = reviewItems({ changes: [change('old.op', { group: 'support' }, null), change('new.op', null, {})] });
+    expect(items[0].lines).toEqual(['Deleted the operation.']);
+    expect(items[1].lines.length).toBeGreaterThan(0);
+  });
+
+  it('uses describe for a change describeChange does not know', () => {
+    const [item] = reviewItems({ changes: [change('ci-bot', { role: 'change' }, { role: 'read' }, { kind: 'key' } as Partial<Change>)] },
+      (c) => (c.kind === 'key' ? ['Role `change` → `read`.'] : undefined));
+    expect(item.lines).toEqual(['Role `change` → `read`.']);
+  });
+});
