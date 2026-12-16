@@ -146,13 +146,21 @@ describe('operations: change model', () => {
     expect(names.filter((n) => /^(large-1|mid-1|embed-1|small-1)/.test(n))).toEqual([]);
   });
 
-  it('offers no model when none serves every ticked type, and says which types it lists', async () => {
+  it('offers no model when none serves every ticked type, and says so in the empty list', async () => {
+    const { user } = renderWithApp({ routes: ROUTES, hash: '#/operations' });
+    const dialog = await open(user, ['search.embed', 'support.classify'], 'Change model', 'Change model · 2 operations');
+    expect(dialog.textContent).toContain('Lists the models that serve chat and embedding calls.');
+    await user.click(within(dialog).getByRole('combobox', { name: 'Model' }));
+    expect(await screen.findByText('No model serves chat and embedding calls together: tick operations of one call type.')).toBeTruthy();
+    expect(screen.queryAllByRole('option')).toEqual([]);
+  });
+
+  it('lists small-1 for an evaluation and a chat operation, since it serves both', async () => {
     const { user } = renderWithApp({ routes: ROUTES, hash: '#/operations' });
     const dialog = await open(user, ['lead.fit', 'support.classify'], 'Change model', 'Change model · 2 operations');
-    expect(dialog.textContent).toContain('Lists the models that serve chat and evaluation calls.');
     await user.click(within(dialog).getByRole('combobox', { name: 'Model' }));
-    expect(await screen.findByText('No model matches.')).toBeTruthy();
-    expect(screen.queryAllByRole('option')).toEqual([]);
+    const names = (await screen.findAllByRole('option')).map((o) => o.textContent ?? '');
+    expect(names.some((n) => n.startsWith('small-1'))).toBe(true);
   });
 
   it('titles the history entry with the changes it makes, not the rows ticked', async () => {
