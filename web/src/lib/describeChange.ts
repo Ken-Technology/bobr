@@ -500,7 +500,8 @@ function routeLines(before: unknown, after: unknown): string[] {
   }
   for (const [k, { tier, e }] of was) if (!now.has(k)) lines.push(`Removed ${who(e)} from ${tierAt(tier)}.`);
   // A reorder is an entry that stays in its tier changing places there; a route that differs in no way a line
-  // says (a lane written "sync", an empty tier) is left to describeChange's "Changed the model.".
+  // says (a lane written "sync", an empty tier) is left to describeChange's "Saved the model with no change in
+  // effect.".
   if (!same(kept(before, now), kept(after, was))) lines.push('Reordered the vendors inside a tier.');
   const tb = tiersOf(before);
   tiersOf(after).forEach((t, i) => {
