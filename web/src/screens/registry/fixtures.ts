@@ -1024,6 +1024,11 @@ export function storedModels(): { name: string; version: number; spec: ModelSpec
     .map((s) => ({ name: s.name, version: s.version, spec: clone(s.spec) as ModelSpec }));
 }
 
+// changeOf is a change this store made, by id: what the inbox's Undo writes back.
+export function changeOf(id: number): Change | undefined {
+  return changes.get(id);
+}
+
 // routedAt is the model whose route sends vendorModel at vendor, other than except, or "" when none does: the
 // server's modelcat.RoutedAtOther.
 export function routedAt(vendor: string, vendorModel: string, except = ''): string {

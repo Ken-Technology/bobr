@@ -2,8 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The demo's sources, its 30 days of upstream counts, each vendor's last change seen and its sync: two vendors that
-// list, one whose key is refused, the public catalogs (one off) and a file source whose last check failed.
+// list, one whose key is refused, the public catalogs (one off) and a file source whose last check failed. The counts
+// each vendor listed and its last change come from the inbox's fixtures, so the vendor pages and the inbox agree.
 import type { FixtureRoute } from '../../fixtures/transport';
+import { demoItems, listedCount } from '../inbox/fixtures';
+import type { InboxItem } from '../inbox/types';
 import type { VendorSeen } from '../registry/vendorSeen';
 import type { Source, Stats, SyncResult } from './sources';
 
@@ -28,9 +31,13 @@ export function sources(): Source[] {
     source('vendors', 'vendors', {
       every_seconds: 3600, state: { name: 'vendors', failures: 0, last_ok_at: before(12) },
       vendors: [
-        { vendor: 'fake-a', last_run: before(12), last_ok_at: before(12), failures: 0, last_error: '', listed: 41 },
-        { vendor: 'fake-b', last_run: before(12), last_ok_at: before(12), failures: 0, last_error: '', listed: 9 },
-        { vendor: 'fake-c', last_run: before(12), last_ok_at: before(60 * 26), failures: 3, last_error: 'GET https://fake-c.example.com/v1/models: HTTP 401', listed: 14 },
+        // listed is what each vendor's list on its page holds now, gone ids left out.
+        { vendor: 'fake-a', last_run: before(12), last_ok_at: before(12), failures: 0, last_error: '', listed: listedCount('fake-a') },
+        { vendor: 'fake-b', last_run: before(12), last_ok_at: before(12), failures: 0, last_error: '', listed: listedCount('fake-b') },
+        {
+          vendor: 'fake-c', last_run: before(12), last_ok_at: before(60 * 26), failures: 3, last_error: 'GET https://fake-c.example.com/v1/models: HTTP 401',
+          listed: listedCount('fake-c'),
+        },
       ],
     }),
   ];
@@ -93,20 +100,26 @@ export function sourceRoutes(o: { limited?: boolean; editable?: boolean } = {}):
   ];
 }
 
-// vendorSeenRoutes answers each vendor's last change seen: fake-a's newer version waits in the inbox, fake-b's price
-// change was applied automatically, and bobr saw nothing at fake-c or fake-j.
-export function vendorSeenRoutes(): FixtureRoute[] {
+// VENDORS are the demo registry's vendors, the ones the list names.
+const VENDORS = ['fake-a', 'fake-b', 'fake-c', 'fake-j'];
+const SEEN_KINDS = ['price_change', 'new_version', 'new_model', 'limits_change'];
+
+// vendorSeenRoutes answers each vendor's last change seen as the server reads it (UpstreamVendorSeen): the newest item,
+// in any state, of a kind the vendor's rules govern that names the vendor, from the items the inbox serves. Who
+// resolved it is left out while it is open and when bobr applied or closed it itself.
+export function vendorSeenRoutes(items: () => InboxItem[] = () => demoItems): FixtureRoute[] {
   return [{
     method: 'GET', path: '/admin/v1/upstream/vendors',
     reply: () => {
-      const vendors: VendorSeen[] = [
-        { vendor: 'fake-a', last_change_at: before(38), last_change_kind: 'new_version', last_change_state: 'open',
-          last_change_title: 'fake-a lists small-1-1214, a newer version of small-1.' },
-        { vendor: 'fake-b', last_change_at: before(60 * 5), last_change_kind: 'price_change', last_change_state: 'auto_applied',
-          last_change_title: 'fake-b lowered the price of small-1.' },
-        { vendor: 'fake-c' },
-        { vendor: 'fake-j' },
-      ];
+      const vendors: VendorSeen[] = VENDORS.map((vendor) => {
+        const it = items().filter((i) => i.vendor === vendor && SEEN_KINDS.includes(i.kind))
+          .sort((x, y) => y.created_at.localeCompare(x.created_at))[0];
+        if (!it) return { vendor };
+        return {
+          vendor, last_change_at: it.created_at, last_change_kind: it.kind as VendorSeen['last_change_kind'], last_change_state: it.state,
+          last_change_title: it.title, ...(it.resolved_by ? { last_change_resolved_by: it.resolved_by } : {}),
+        };
+      });
       return { body: { vendors } };
     },
   }];

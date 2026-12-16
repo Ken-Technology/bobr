@@ -174,12 +174,13 @@ function writeSet(req: ApiRequest) {
 
 // writeSetKind writes each object through the store its kind registered, as one change set when there are two or
 // more, for a fixture that makes the server's writes itself (the inbox's Apply, a vendor list's Add models). It
-// refuses nothing: the caller checks first. A write's own reason wins over the set's note.
+// refuses nothing: the caller checks first. A write's own reason wins over the set's note; revertOf marks a write that
+// puts back what that change replaced.
 export function writeSetKind(
-  title: string, note: string, writes: { kind: string; name: string; spec: unknown | null; reason?: string }[],
+  title: string, note: string, writes: { kind: string; name: string; spec: unknown | null; reason?: string; revertOf?: number }[],
 ): { set: ChangeSet | null; changes: Change[] } {
   const id = writes.length >= 2 ? nextSet++ : undefined;
-  const changes = writes.map((w) => kinds.get(w.kind)!.write(w.name, w.spec, { reason: w.reason ?? note, changeSet: id }));
+  const changes = writes.map((w) => kinds.get(w.kind)!.write(w.name, w.spec, { reason: w.reason ?? note, changeSet: id, revertOf: w.revertOf }));
   if (!id) return { set: null, changes };
   const set: ChangeSet = {
     id, project: 'demo', title, note, actor: 'ana@example.com', actor_kind: 'user', size: writes.length, created_at: new Date().toISOString(),

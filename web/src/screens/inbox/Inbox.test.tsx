@@ -4,6 +4,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { act, screen, waitFor, within } from '@testing-library/react';
 import type { ApiRequest } from '../../api/client';
+import { changeSetFixtures, sets } from '../../fixtures/changeSets';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { parseHash } from '../../shell/route';
 import { SECTIONS } from '../../shell/sections';
@@ -19,7 +20,9 @@ const signedInAs = (role: 'read' | 'change' | 'admin'): FixtureRoute => ({
 });
 const table = () => screen.getByRole('table', { name: 'Inbox' });
 const rowOf = (title: string) => screen.getByText(title).closest('tr') as HTMLElement;
-const BOBR = 'fake-a lowered the price of small-1: input $1.00 -> $0.90 per 1M tokens.';
+const BOBR = 'fake-a lowered the price of small-1: input $0.20 -> $0.18 per 1M tokens.';
+// titleOf is the title of the demo's first item of kind: an alert's names the time it started firing.
+const titleOf = (kind: string) => inboxItems(new Date()).find((i) => i.kind === kind)!.title;
 const dismissCalls = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'POST' && c.path === '/admin/v1/inbox/dismiss');
 const one = (over: Partial<InboxItem>) => ({ ...inboxItems(new Date())[0], ...over }) as InboxItem;
 // holdList is the fixture routes with each list read that matches held until the test calls the release it is given.
@@ -41,7 +44,7 @@ describe('inbox', () => {
     renderWithApp({ hash: '#', routes: inboxRoutes() });
     const nav = await screen.findByRole('navigation', { name: 'Sections' });
     const link = within(nav).getByRole('link', { name: /Inbox/ });
-    await waitFor(() => expect(link.querySelector('.count')?.textContent).toBe('12'));
+    await waitFor(() => expect(link.querySelector('.count')?.textContent).toBe('13'));
     expect(link.getAttribute('aria-current')).toBe('page');
   });
 
@@ -83,12 +86,12 @@ describe('inbox', () => {
 
   it('lists what needs a decision, newest first, with the counts on the sub-tabs', async () => {
     renderWithApp({ hash: '#/inbox', routes: inboxRoutes() });
-    expect(await screen.findByText('12 things need a decision, newest first. Nothing changes until you pick an action.')).toBeTruthy();
+    expect(await screen.findByText('13 things need a decision, newest first. Nothing changes until you pick an action.')).toBeTruthy();
     const tabs = screen.getByRole('navigation', { name: 'Inbox states' });
-    expect(within(tabs).getAllByRole('link').map((a) => a.textContent)).toEqual(['Needs you12', 'Applied automatically3', 'Dismissed2']);
+    expect(within(tabs).getAllByRole('link').map((a) => a.textContent)).toEqual(['Needs you13', 'Applied automatically2', 'Dismissed2']);
     const titles = within(table()).getAllByRole('row').slice(1).map((r) => r.querySelector('.ib-title')?.textContent);
     expect(titles[0]).toBe('fake-b lists small-1-1214, which looks like a newer version of small-1 (a guess from its name).');
-    expect(titles).toHaveLength(12);
+    expect(titles).toHaveLength(13);
   });
 
   it('scrolls the sub-tabs to the one that is on when a phone is too narrow for them', async () => {
@@ -116,10 +119,10 @@ describe('inbox', () => {
     await screen.findByRole('table', { name: 'Inbox' });
     const chips = screen.getByRole('group', { name: 'Show' });
     expect(within(chips).getAllByRole('button').map((b) => b.textContent)).toEqual(
-      ['All12', 'Models5', 'Vendors2', 'Spend1', 'Quality3', 'Config1']);
+      ['All13', 'Models5', 'Vendors2', 'Spend1', 'Quality4', 'Config1']);
     await user.click(within(chips).getByRole('button', { name: /Quality/ }));
     await waitFor(() => expect(location.hash).toBe('#/inbox?group=quality'));
-    expect(within(table()).getAllByRole('row')).toHaveLength(4);
+    expect(within(table()).getAllByRole('row')).toHaveLength(5);
   });
 
   it('builds the inbox address with the state, group and kind that are not the defaults', () => {
@@ -137,7 +140,7 @@ describe('inbox', () => {
     await user.selectOptions(menu, 'price_change');
     await waitFor(() => expect(location.hash).toBe('#/inbox?kind=price_change'));
     await waitFor(() => expect(within(table()).getAllByRole('row')).toHaveLength(2));
-    expect(rowOf('fake-a lowered the price of large-1: input $3.00 -> $2.40 per 1M tokens. You set this price by hand.')).toBeTruthy();
+    expect(rowOf('fake-a lowered the price of large-1: input $3.00 -> $2.40, output $15.00 -> $12.00 per 1M tokens. You set this price by hand.')).toBeTruthy();
     expect(calls.filter((c) => c.path === '/admin/v1/inbox' && c.query.get('limit') === '200').at(-1)?.query.get('kind')).toBe('price_change');
     // The state tabs keep the kind; a group the kind is not in drops it.
     const tabs = screen.getByRole('navigation', { name: 'Inbox states' });
@@ -161,7 +164,7 @@ describe('inbox', () => {
     expect((menu as HTMLSelectElement).value).toBe('alert');
     release();
     await waitFor(() => expect(within(table()).getAllByRole('row')).toHaveLength(2));
-    expect(rowOf('The alert support-errors is firing since 14:05 UTC: error rate for operation support.reply is 18% over 5 minutes, above 5%.')).toBeTruthy();
+    expect(rowOf(titleOf('alert'))).toBeTruthy();
     expect(document.activeElement).toBe(menu);
   });
 
@@ -202,14 +205,14 @@ describe('inbox', () => {
   it('draws each row its actions in its order, with Open where nothing else leads', async () => {
     renderWithApp({ hash: '#/inbox', routes: inboxRoutes() });
     await screen.findByRole('table', { name: 'Inbox' });
-    const budget = rowOf('The budget fake-a-monthly is at 82% of its limit with 16 days left.');
+    const budget = rowOf('The budget fake-a-monthly has used 82% of $5.00 this month.');
     expect(within(budget).getByRole('link', { name: 'Open budget' }).getAttribute('href')).toBe('#/budget/fake-a-monthly');
     const version = rowOf('fake-b lists small-1-1214, which looks like a newer version of small-1 (a guess from its name).');
     expect(within(version).getByRole('link', { name: 'Review switch' }).getAttribute('href'))
       .toBe(replacePage({ from: ['small-1'], vendor: 'fake-b', vendorModel: 'small-1-1214' }));
     expect(within(version).getByRole('button', { name: 'Add model only' })).toBeTruthy();
     // An item whose own actions lead somewhere gets no Open: Apply price leads, then Follow price; Dismiss comes last.
-    const price = rowOf('fake-a lowered the price of large-1: input $3.00 -> $2.40 per 1M tokens. You set this price by hand.');
+    const price = rowOf('fake-a lowered the price of large-1: input $3.00 -> $2.40, output $15.00 -> $12.00 per 1M tokens. You set this price by hand.');
     expect(within(price).getAllByRole('button').map((b) => b.textContent)).toEqual(['Apply price', 'Follow price', 'Dismiss']);
     expect(within(price).queryByRole('link', { name: 'Open model' })).toBeNull();
     expect(within(rowOf('fake-b lists mid-1-b, and no catalog model matches it.')).getByRole('link', { name: 'Open the review queue' })
@@ -225,28 +228,28 @@ describe('inbox', () => {
     expect(screen.getByText('2 selected')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Dismiss 2' }));
     expect(await screen.findByText('2 dismissed. They are under Dismissed.')).toBeTruthy();
-    expect(JSON.parse(dismissCalls(calls)[0].body!)).toEqual({ ids: ['vendor_key:fake-c:1765800000', 'judge_labels:tone:3'] });
+    expect(JSON.parse(dismissCalls(calls)[0].body!)).toEqual({ ids: ['vendor_key:fake-c:1765800000', 'judge_labels:tone:1'] });
     expect(screen.queryByText('The judge tone needs 18 more labels before it can gate.')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Undo' }));
     expect(await screen.findByText('The judge tone needs 18 more labels before it can gate.')).toBeTruthy();
-    expect(JSON.parse(dismissCalls(calls)[1].body!)).toEqual({ ids: ['vendor_key:fake-c:1765800000', 'judge_labels:tone:3'], undo: true });
+    expect(JSON.parse(dismissCalls(calls)[1].body!)).toEqual({ ids: ['vendor_key:fake-c:1765800000', 'judge_labels:tone:1'], undo: true });
   });
 
   it("dismisses one row from its own button, and reads the sidebar's count again", async () => {
     const { user } = renderWithApp({ hash: '#/inbox', routes: inboxRoutes() });
     const nav = await screen.findByRole('navigation', { name: 'Sections' });
     const badge = () => within(nav).getByRole('link', { name: /Inbox/ }).querySelector('.count')?.textContent;
-    await waitFor(() => expect(badge()).toBe('12'));
-    const title = 'The budget fake-a-monthly is at 82% of its limit with 16 days left.';
+    await waitFor(() => expect(badge()).toBe('13'));
+    const title = 'The budget fake-a-monthly has used 82% of $5.00 this month.';
     await user.click(within(rowOf(title)).getByRole('button', { name: 'Dismiss' }));
     expect(await screen.findByText('1 dismissed. It is under Dismissed.')).toBeTruthy();
     expect(screen.queryByText(title)).toBeNull();
-    await waitFor(() => expect(badge()).toBe('11'));
+    await waitFor(() => expect(badge()).toBe('12'));
     const tabs = screen.getByRole('navigation', { name: 'Inbox states' });
-    await waitFor(() => expect(within(tabs).getAllByRole('link').map((a) => a.textContent)).toEqual(['Needs you11', 'Applied automatically3', 'Dismissed3']));
+    await waitFor(() => expect(within(tabs).getAllByRole('link').map((a) => a.textContent)).toEqual(['Needs you12', 'Applied automatically2', 'Dismissed3']));
     await user.click(screen.getByRole('button', { name: 'Undo' }));
     expect(await screen.findByText(title)).toBeTruthy();
-    await waitFor(() => expect(badge()).toBe('12'));
+    await waitFor(() => expect(badge()).toBe('13'));
     expect(screen.queryByText('1 dismissed. It is under Dismissed.')).toBeNull();
   });
 
@@ -259,7 +262,7 @@ describe('inbox', () => {
     };
     const { user, calls } = renderWithApp({ hash: '#/inbox', routes: [held, ...routes] });
     await screen.findByRole('table', { name: 'Inbox' });
-    const title = 'The budget fake-a-monthly is at 82% of its limit with 16 days left.';
+    const title = 'The budget fake-a-monthly has used 82% of $5.00 this month.';
     const button = within(rowOf(title)).getByRole('button', { name: 'Dismiss' });
     await user.click(button);
     await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(true));
@@ -273,31 +276,33 @@ describe('inbox', () => {
   it('says why a dismiss was refused, and changes nothing', async () => {
     const refuse: FixtureRoute = {
       method: 'POST', path: '/admin/v1/inbox/dismiss',
-      reply: () => ({ status: 409, body: { error: { code: 'conflict', message: 'inbox item "judge_labels:tone:3" is dismissed, not open' } } }),
+      reply: () => ({ status: 409, body: { error: { code: 'conflict', message: 'inbox item "judge_labels:tone:1" is dismissed, not open' } } }),
     };
     const { user } = renderWithApp({ hash: '#/inbox', routes: [refuse, ...inboxRoutes()] });
     await screen.findByRole('table', { name: 'Inbox' });
     const title = 'The judge tone needs 18 more labels before it can gate.';
     await user.click(within(rowOf(title)).getByRole('checkbox'));
     await user.click(screen.getByRole('button', { name: 'Dismiss 1' }));
-    expect((await screen.findByRole('status')).textContent).toBe('inbox item "judge_labels:tone:3" is dismissed, not open');
+    expect((await screen.findByRole('status')).textContent).toBe('inbox item "judge_labels:tone:1" is dismissed, not open');
     expect(screen.getByText(title)).toBeTruthy();
     expect(screen.getByText('1 selected')).toBeTruthy();
   });
 
-  const PRICE = 'fake-a lowered the price of large-1: input $3.00 -> $2.40 per 1M tokens. You set this price by hand.';
-  const NEW_MODEL = 'fake-a lists nimbus-2, a model this project does not use yet.';
-  const BUDGET = 'The budget fake-a-monthly is at 82% of its limit with 16 days left.';
+  const PRICE = 'fake-a lowered the price of large-1: input $3.00 -> $2.40, output $15.00 -> $12.00 per 1M tokens. You set this price by hand.';
+  const NEW_MODEL = 'fake-a lists fake-a/nimbus-2, a model this project does not use yet.';
+  const BUDGET = 'The budget fake-a-monthly has used 82% of $5.00 this month.';
   const LIMITS = "The catalog raised large-1's max output from 32,000 to 64,000 tokens.";
   const manyCalls = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'POST' && c.path === '/admin/v1/inbox/act-many');
 
   it('applies the ticked items as one change set, then undoes the set', async () => {
+    // The set is the demo's own, so its undo is too: it puts the registry back for the tests after this one.
     const reverted: string[] = [];
+    const undoSet = changeSetFixtures.find((r) => r.method === 'POST' && String(r.path).includes('revert'))!;
     const revert: FixtureRoute = {
       method: 'POST', path: /^\/admin\/v1\/change-sets\/(\d+)\/revert$/,
-      reply: (_req, m) => {
+      reply: (req, m) => {
         reverted.push(m![1]);
-        return { body: { change_set: null, changes: [], unchanged: [], warnings: [] } };
+        return undoSet.reply(req, m);
       },
     };
     const { user, calls } = renderWithApp({ hash: '#/inbox', routes: [revert, ...inboxRoutes()] });
@@ -311,8 +316,8 @@ describe('inbox', () => {
     const [nimbus, large] = [NEW_MODEL, PRICE].map((t) => inboxItems(new Date()).find((it) => it.title === t)!);
     const lines = [...drawer.querySelectorAll('.ib-picks > li')];
     expect(lines.map((li) => li.textContent)).toEqual([actSentence(nimbus, 'add_model'), actSentence(large, 'apply_price')]);
-    expect(lines[0].textContent).toMatch(/^bobr adds nimbus-2 as a model, routed to fake-a\./);
-    expect([...lines[0].querySelectorAll('.mono')].map((m) => m.textContent)).toEqual(['nimbus-2', 'fake-a']);
+    expect(lines[0].textContent).toMatch(/^bobr adds fake-a\/nimbus-2 as a model, routed to fake-a\./);
+    expect([...lines[0].querySelectorAll('.mono')].map((m) => m.textContent)).toEqual(['fake-a/nimbus-2', 'fake-a']);
     expect(within(drawer).getByText(/^Left out, since their first action is not one Apply carries out:/).textContent)
       .toBe('Left out, since their first action is not one Apply carries out: fake-a-monthly.');
     await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
@@ -329,8 +334,11 @@ describe('inbox', () => {
     expect(screen.queryByText(PRICE)).toBeNull();
     expect(screen.queryByText(NEW_MODEL)).toBeNull();
     expect(screen.getByText(BUDGET)).toBeTruthy();
+    // The set act-many wrote is kept with the demo's change sets, so its undo finds it.
+    const applied = [...sets.values()].at(-1)!.set;
+    expect(applied.title).toBe('Apply 2 inbox items');
     await user.click(screen.getByRole('button', { name: 'Undo' }));
-    await waitFor(() => expect(reverted).toEqual(['9001']));
+    await waitFor(() => expect(reverted).toEqual([String(applied.id)]));
     expect(await screen.findByText('Undone. bobr put back what the changes replaced. The items do not come back to Needs you.')).toBeTruthy();
     expect(screen.queryByText(PRICE)).toBeNull();
   });
@@ -402,7 +410,8 @@ describe('inbox', () => {
     const drawer = await screen.findByRole('dialog', { name: 'Apply · 1 item' });
     await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
     const review = await within(drawer).findByRole('list', { name: 'What changes' });
-    expect(review.querySelector('.bulk-obj')?.textContent).toBe('nimbus-2');
+    // The server names the new model from the id fake-a lists.
+    expect(review.querySelector('.bulk-obj')?.textContent).toBe('fake-a-nimbus-2');
     expect(within(review).getByText('Created the model.')).toBeTruthy();
     await user.type(within(drawer).getByRole('textbox'), 'try nimbus-2');
     await user.click(within(drawer).getByRole('button', { name: 'Apply 1 change' }));
@@ -509,8 +518,8 @@ describe('inbox', () => {
     expect(within(line as HTMLElement).getByRole('link', { name: 'review queue' }).getAttribute('href')).toBe('#/review');
     expect(table().compareDocumentPosition(line!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // The heading's count and the chips leave them out.
-    expect(screen.getByText('12 things need a decision, newest first. Nothing changes until you pick an action.')).toBeTruthy();
-    expect(within(screen.getByRole('group', { name: 'Show' })).getByRole('button', { name: /All/ }).textContent).toBe('All12');
+    expect(screen.getByText('13 things need a decision, newest first. Nothing changes until you pick an action.')).toBeTruthy();
+    expect(within(screen.getByRole('group', { name: 'Show' })).getByRole('button', { name: /All/ }).textContent).toBe('All13');
   });
 
   it.each([
@@ -543,7 +552,7 @@ describe('inbox', () => {
   });
 
   it.each([
-    ['auto_applied', 'swift moved from swift-2 to large-1 on its own.'],
+    ['auto_applied', 'fake-b lowered the price of small-2: output $1.60 -> $1.20 per 1M tokens.'],
     ['dismissed', "fake-a reports charging 14% more than bobr's price for mid-1 over the last 7 days."],
   ])('says nothing of the review queue on %s', async (state, row) => {
     renderWithApp({ hash: `#/inbox?state=${state}`, routes: inboxRoutes() });
@@ -561,10 +570,10 @@ describe('inbox', () => {
 
   it('counts the listed rows on the chips off Needs you, and says when a group there holds nothing', async () => {
     const { user } = renderWithApp({ hash: '#/inbox?state=auto_applied', routes: inboxRoutes() });
-    expect(await screen.findByText('swift moved from swift-2 to large-1 on its own.')).toBeTruthy();
+    expect(await screen.findByText('fake-b lowered the price of small-2: output $1.60 -> $1.20 per 1M tokens.')).toBeTruthy();
     const chips = screen.getByRole('group', { name: 'Show' });
     expect(within(chips).getAllByRole('button').map((b) => b.textContent)).toEqual(
-      ['All3', 'Models2', 'Vendors1', 'Spend0', 'Quality0', 'Config0']);
+      ['All2', 'Models1', 'Vendors1', 'Spend0', 'Quality0', 'Config0']);
     await user.click(within(chips).getByRole('button', { name: /Quality/ }));
     expect(await screen.findByText('Nothing in this group')).toBeTruthy();
     expect(location.hash).toBe('#/inbox?state=auto_applied&group=quality');
@@ -576,7 +585,7 @@ describe('inbox', () => {
     await user.click(within(row as HTMLElement).getByRole('button', { name: 'Restore' }));
     expect(await screen.findByText('1 restored.')).toBeTruthy();
     location.hash = '#/inbox?state=auto_applied';
-    expect(await screen.findByText('swift moved from swift-2 to large-1 on its own.')).toBeTruthy();
+    expect(await screen.findByText('fake-b lowered the price of small-2: output $1.60 -> $1.20 per 1M tokens.')).toBeTruthy();
     expect(screen.getByText('What bobr applied by itself under your rules, newest first. Each one can be undone. The number on the tab counts the last 7 days.')).toBeTruthy();
     expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
   });
@@ -588,7 +597,7 @@ describe('inbox', () => {
     await user.click(within(rowOf(title)).getByRole('button', { name: 'Restore' }));
     expect(await screen.findByText('1 restored.')).toBeTruthy();
     location.hash = '#/inbox';
-    await screen.findByText('13 things need a decision, newest first. Nothing changes until you pick an action.');
+    await screen.findByText('14 things need a decision, newest first. Nothing changes until you pick an action.');
     expect(within(rowOf(title)).getByRole('link', { name: 'Open model' }).getAttribute('href')).toBe('#/models/mid-1');
     expect(within(rowOf(title)).getByRole('button', { name: 'Dismiss' })).toBeTruthy();
   });
