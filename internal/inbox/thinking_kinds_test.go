@@ -123,3 +123,50 @@ func TestThinkingSentText(t *testing.T) {
 		}
 	}
 }
+
+// tlProject makes project demo with vendor fake-a on a fresh store.
+func tlProject(t *testing.T) *store.PG {
+	t.Helper()
+	st := testdb.Store(t)
+	admin := core.APIKey{ID: core.NewID(), Project: "demo", Name: "admin", Role: core.RoleAdmin, Prefix: "bobr_demo"}
+	if _, err := st.CreateProject(context.Background(), "demo", admin, "hash-demo", false); err != nil {
+		t.Fatal(err)
+	}
+	tlPut(t, st, core.KindVendor, "fake-a", `{"adapter":"openai","base_url":"http://127.0.0.1:9/v1"}`)
+	return st
+}
+
+// The variants of one operation fold into one item, and the item still tells all of them: each level their calls
+// are sent, and the family one of them names.
+func TestThinkingLevelFoldTellsEveryVariant(t *testing.T) {
+	st := tlProject(t)
+	ctx := context.Background()
+	budgeted := func(levels, budgets string) string {
+		return `{"types":["chat"],"capabilities":{"thinking_levels":` + levels + `,"thinking_budgets":` + budgets + `},` +
+			`"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"small-1"}]}]}`
+	}
+	tlPut(t, st, core.KindModel, "small-1", budgeted(`["low","medium","high"]`, `{"low":1000,"medium":4000,"high":8000}`))
+	tlPut(t, st, core.KindFamily, "small", `{"catalog_family":"acme/small","current":"small-1"}`)
+	tlPut(t, st, core.KindGroup, "agents", `{}`)
+	// Variant a runs small-1 with no max_tokens; variant b runs it through family small with 2000 max_tokens, under
+	// medium's budget, so once high is gone a calls are sent medium and b calls low.
+	tlPut(t, st, core.KindOperation, "agents.plan", `{"group":"agents","type":"chat","settings":{"thinking":"high"},"variants":[
+		{"name":"a","weight":50,"settings":{"model":"small-1"}},
+		{"name":"b","weight":50,"settings":{"model":"small","max_tokens":2000}}]}`)
+	tlPut(t, st, core.KindModel, "small-1", budgeted(`["low","medium"]`, `{"low":1000,"medium":4000}`))
+
+	items, err := thinkingLevelCollector(Deps{Store: st})(ctx, "demo", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 1 || items[0].ID != "thinking_level:agents.plan:small-1:high" {
+		t.Fatalf("items %+v, want one for agents.plan", items)
+	}
+	plan := items[0]
+	if want := "agents.plan asks for thinking level high, which small-1 does not take. Calls are sent medium or low instead."; plan.Title != want {
+		t.Errorf("title %q, want %q", plan.Title, want)
+	}
+	if want := []core.InboxRef{{Kind: "operation", Name: "agents.plan"}, {Kind: "model", Name: "small-1"}, {Kind: "family", Name: "small"}}; !slices.Equal(plan.Touches, want) {
+		t.Errorf("touches %v, want %v", plan.Touches, want)
+	}
+}

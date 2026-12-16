@@ -42,33 +42,40 @@ func thinkingLevelCollector(d Deps) Collector {
 			objs = append(objs, got...)
 		}
 		var out []core.InboxItem
-		seen := map[string]bool{}
+		at := map[string]int{}               // id -> index in out
+		asks := map[string]string{}          // id -> the title's first sentence
+		sent := map[string][]thinking.Sent{} // id -> what every folded run's entries are sent, in run and route order
 		for _, m := range thinking.Mismatches(thinking.FromObjects(objs)) {
-			holder, title := m.Name, m.Name
+			holder, who := m.Name, m.Name
 			if m.Kind == core.KindOverride {
-				holder, title = "override/"+m.Name, "The override "+m.Name
+				holder, who = "override/"+m.Name, "The override "+m.Name
 			}
 			id := fmt.Sprintf("%s:%s:%s:%s", core.InboxThinkingLevel, holder, m.Resolved, m.Level)
-			if seen[id] {
-				continue // another variant of the same operation, model and level
+			i, ok := at[id]
+			if !ok {
+				i, at[id] = len(out), len(out)
+				asks[id] = fmt.Sprintf("%s asks for thinking level %s, which %s does not take.", who, m.Level, m.Resolved)
+				subject := core.InboxRef{Kind: string(m.Kind), Name: m.Name}
+				out = append(out, core.InboxItem{ID: id, Kind: core.InboxThinkingLevel, Subject: subject,
+					Touches: []core.InboxRef{subject, {Kind: string(core.KindModel), Name: m.Resolved}},
+					Actions: []string{core.InboxActFixLevels, core.InboxActDismiss}, Model: m.Resolved,
+					CreatedAt: updated[string(m.Kind)+"/"+m.Name]})
 			}
-			seen[id] = true
-			subject := core.InboxRef{Kind: string(m.Kind), Name: m.Name}
-			touches := []core.InboxRef{subject, {Kind: string(core.KindModel), Name: m.Resolved}}
-			if m.Family != "" {
-				touches = append(touches, core.InboxRef{Kind: string(core.KindFamily), Name: m.Family})
+			// Another variant of the same operation, model and level folds in: its family and what its calls are sent.
+			it := &out[i]
+			if fam := (core.InboxRef{Kind: string(core.KindFamily), Name: m.Family}); m.Family != "" && !slices.Contains(it.Touches, fam) {
+				it.Touches = append(it.Touches, fam)
 			}
 			// The change that made it mismatched: the setting's, the model's, or the family's move to that model.
-			created := updated[string(m.Kind)+"/"+m.Name]
 			for _, key := range []string{string(core.KindModel) + "/" + m.Resolved, string(core.KindFamily) + "/" + m.Family} {
-				if t := updated[key]; t.After(created) {
-					created = t
+				if t := updated[key]; t.After(it.CreatedAt) {
+					it.CreatedAt = t
 				}
 			}
-			out = append(out, core.InboxItem{ID: id, Kind: core.InboxThinkingLevel,
-				Title:   fmt.Sprintf("%s asks for thinking level %s, which %s does not take.%s", title, m.Level, m.Resolved, tlSentText(m.Sent)),
-				Subject: subject, Touches: touches, Actions: []string{core.InboxActFixLevels, core.InboxActDismiss}, Model: m.Resolved,
-				CreatedAt: created})
+			sent[id] = append(sent[id], m.Sent...)
+		}
+		for i := range out {
+			out[i].Title = asks[out[i].ID] + tlSentText(sent[out[i].ID])
 		}
 		return out, nil
 	}
