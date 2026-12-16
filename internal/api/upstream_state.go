@@ -67,6 +67,11 @@ type UpstreamStats struct {
 	Kinds []UpstreamKindStats `json:"kinds"`
 }
 
+// UpstreamVendorList is the answer of GET /admin/v1/upstream/vendors.
+type UpstreamVendorList struct {
+	Vendors []core.UpstreamVendorSeen `json:"vendors"`
+}
+
 // upstreamModels is GET /admin/v1/upstream/models: each model of the project, by name, with its upstream state.
 func (a *API) upstreamModels(w http.ResponseWriter, r *http.Request) {
 	ctx, project := r.Context(), principal(r).Project
@@ -163,6 +168,35 @@ func (a *API) upstreamStats(w http.ResponseWriter, r *http.Request) {
 			k.Seen += n
 		}
 		out.Kinds = append(out.Kinds, k)
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// upstreamVendors is GET /admin/v1/upstream/vendors: each vendor of the project, by name, with the newest stored
+// item of the kinds a rule governs that names it, in any state. A vendor with none has its name alone.
+func (a *API) upstreamVendors(w http.ResponseWriter, r *http.Request) {
+	ctx, project := r.Context(), principal(r).Project
+	snap, err := a.p.Registry.Snapshot(project)
+	if err != nil {
+		a.writeStoreError(w, FormatAdmin, err)
+		return
+	}
+	seen, err := a.p.Store.LatestVendorChanges(ctx, project, upstreamRuleKinds)
+	if err != nil {
+		a.writeStoreError(w, FormatAdmin, err)
+		return
+	}
+	byVendor := make(map[string]core.UpstreamVendorSeen, len(seen))
+	for _, s := range seen {
+		byVendor[s.Vendor] = s
+	}
+	out := UpstreamVendorList{Vendors: []core.UpstreamVendorSeen{}}
+	for _, name := range slices.Sorted(maps.Keys(snap.Vendors)) {
+		s, ok := byVendor[name]
+		if !ok {
+			s = core.UpstreamVendorSeen{Vendor: name}
+		}
+		out.Vendors = append(out.Vendors, s)
 	}
 	writeJSON(w, http.StatusOK, out)
 }

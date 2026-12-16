@@ -1,8 +1,9 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// The vendors: where each one is reached, which secret holds its key and what bobr does with its price changes,
-// in a table that selects rows. Header values are never shown; the screen has no need for them. A vendor's
+// The vendors: where each one is reached, which secret holds its key, what bobr does with its price changes, how
+// many of the project's models route to each and the last upstream change bobr saw there (vendorSeen.ts), in a
+// table that selects rows. Header values are never shown; the screen has no need for them. A vendor's
 // name opens its page (VendorPage.tsx). New vendor, Edit and Privacy open the vendor form (VendorForm.tsx); Add
 // from preset fills it; Mapping opens the Mapping drawer (VendorMapping.tsx). Ticked rows get the bulk actions
 // of VendorsBulk.tsx.
@@ -23,6 +24,7 @@ import { VendorEditor } from './VendorForm';
 import { MappingEditor } from './VendorMapping';
 import { VendorPresetPanel } from './VendorPreset';
 import { priceRule, pricesByHand, projectPriceRule, RULE_SHORT, RULE_WORDS, vendorActions } from './VendorsBulk';
+import { modelCount, seenWords, useUpstreamVendors } from './vendorSeen';
 
 // whereOf is a vendor's platform, auth and region, the ones set: "vertex · us-central1", "aws_sigv4 · us-east-1".
 export function whereOf(v: VendorSpec): string {
@@ -60,9 +62,21 @@ export function VendorList({ r, query }: { r: Registry; query: URLSearchParams }
   const actions = can(session, 'change') ? vendorActions(r, admin) : [];
   const bulk = useBulk({ noun: 'vendors', actions, picked: shown.filter((o) => sel.selected.has(o.name)), onClear: sel.clear, reload: r.reload });
   const project = projectPriceRule(r);
+  // Each vendor's last upstream change: while it loads, or when it fails, the column shows the empty dash.
+  const upstream = useUpstreamVendors();
+  const seen = new Map((upstream.data?.vendors ?? []).map((s) => [s.vendor, s]));
+  const now = new Date();
 
   const columns: Column<ApiObject>[] = [
     { key: 'name', header: 'Vendor', cell: (o) => <a className="mono rg-name" href={href('vendors', o.name)}>{o.name}</a> },
+    {
+      // How many of the project's models route to the vendor, in any tier and lane.
+      key: 'models', header: 'Your models', align: 'right', hidePhone: true,
+      cell: (o) => {
+        const n = modelCount(r.models, o.name);
+        return <span className={n ? 'vb-nw' : 'faint vb-nw'}>{count(n)}</span>;
+      },
+    },
     {
       key: 'adapter', header: 'Adapter',
       cell: (o) => {
@@ -106,6 +120,21 @@ export function VendorList({ r, query }: { r: Registry; query: URLSearchParams }
           : <span className="faint vb-nw" title={`The project's rule: ${RULE_WORDS[project]}`}>Project's rule</span>;
       },
     },
+    {
+      key: 'seen', header: 'Last change seen', hidePhone: true,
+      cell: (o) => {
+        if (!upstream.data) return '';
+        const w = seenWords(seen.get(o.name), now);
+        if (!w) return <span className="muted vb-nw">Nothing seen yet</span>;
+        // The kind and the time each stay whole; where the list is tight, the time goes under the kind.
+        return (
+          <span title={w.title || undefined}>
+            <span className="vb-nw">{w.kind},</span> <span className="vb-nw">{w.when}</span>
+            {w.state && <span className="muted vb-sub">{w.state}</span>}
+          </span>
+        );
+      },
+    },
   ];
   if (admin) {
     columns.push({
@@ -127,7 +156,7 @@ export function VendorList({ r, query }: { r: Registry; query: URLSearchParams }
   else {
     body = (
       <div className="scroll">
-        <div className="content rg-stack">
+        <div className="content rg-stack vb-page">
           {bulk.banner}
           <FilterBar facets={facets} value={filters} free={q} placeholder="Filter vendors"
             onChange={(f, free) => navigate(filterHref('vendors', { ...f, q: free }))} />
