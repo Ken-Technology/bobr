@@ -98,6 +98,8 @@ Read `change.id` and `change.created_at`. Write down the change id with its reve
 
 A thinking level is the same command with `--thinking <level>` in place of `--model <m>`.
 
+When the new model lacks the operation's thinking level, bobr refuses the switch and names the levels the model has. Add `--thinking <one of them>` to the same command, or `--thinking ''` when the model has none.
+
 When the answer is `error.code` `no_change` (exit 0, `"changed": false`), the operation already had that setting: nothing changed, and there is nothing to revert.
 
 ### 5. Check the result

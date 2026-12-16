@@ -461,7 +461,7 @@ ADMIN_KEY=$(j .key)
 as admin
 want_exit "vendor add fake-a" 0 bobr vendor add fake-a --adapter openai --base-url http://127.0.0.1:9901/v1
 want_exit "vendor add fake-b" 0 bobr vendor add fake-b --adapter anthropic --base-url http://127.0.0.1:9902
-want_exit "model add small-1" 0 bobr model add small-1 --tier fake-a --tier fake-b --price-input 1 --price-output 2
+want_exit "model add small-1" 0 bobr model add small-1 --tier fake-a --tier fake-b --price-input 1 --price-output 2 --thinking-levels low,medium,high
 want_exit "group add support" 0 bobr group add support
 want_exit "op add support.reply" 0 bobr op add support.reply --group support --model small-1 --thinking low --max-tokens 512
 
