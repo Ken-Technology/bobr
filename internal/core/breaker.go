@@ -13,3 +13,13 @@ type BreakerRules struct {
 	MaxOpen        time.Duration // the longest any circuit stays open, whatever a Retry-After says
 	SlowTimeout    time.Duration // how long a try must run before its timeout counts, unless the entry's own timeout is shorter
 }
+
+// OpenCircuit is one circuit the gate holds open: bobr sends no call of Model (of any model of the vendor when Model
+// is "") to Vendor until Until. Trial says that wait is over: the next call, or the one in flight, tries the vendor
+// again, and a success closes the circuit. Only the operator's key's circuits are listed.
+type OpenCircuit struct {
+	Model  string    `json:"model,omitempty"`
+	Vendor string    `json:"vendor"`
+	Until  time.Time `json:"until"`
+	Trial  bool      `json:"trial"`
+}

@@ -87,6 +87,39 @@ describe('route load', () => {
     const rows = rowsOf(screen.getByRole('table', { name: 'Load now' }));
     expect(rows[2]).toMatch(/fake-c.*Fallback 1.*No limits.*Not measured/);
     expect(rows[2]).not.toMatch(/held/);
+    // An answer with no circuits, as an older server sends, shows none.
+    expect(screen.queryByText(/^Stopped|^Trying again/)).toBeNull();
+  });
+
+  it('says when bobr stopped sending to a vendor, and when it tries again', async () => {
+    const stopped: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/capacity',
+      reply: () => {
+        const all = capacityAt(Date.now());
+        const at = (ms: number) => new Date(Date.now() + ms).toISOString();
+        return { body: { ...filterCapacity(all, new URLSearchParams('model=large-1')), circuits: [
+          { model: 'large-1', vendor: 'fake-a', until: at(-1000), trial: true },
+          { model: 'large-1', vendor: 'fake-b', until: at(20_000), trial: false },
+          { vendor: 'fake-c', until: at(3 * 60_000), trial: false },
+        ] } };
+      },
+    };
+    await renderSettled({ routes: [stopped, ...registry, ...spend], hash: '#/models/large-1' });
+    const table = screen.getByRole('table', { name: 'Load now' });
+    const rows = rowsOf(table);
+    expect(rows[0]).toMatch(/fake-a.*9 of 24 learned.*Trying again with the next call/);
+    expect(rows[1]).toMatch(/fake-b.*2 of 7\.2 learned.*Stopped, (19|20) s left/);
+    expect(rows[2]).toMatch(/fake-c.*Stopped for every model, 3 min left/);
+    // The words sit in the Load now cell, as a status: amber while it tries again, red while it sends nothing.
+    expect(within(table).getByText('Trying again with the next call').closest('td')?.textContent).toMatch(/9 of 24 learnedTrying again with the next call$/);
+    expect(within(table).getByText('Trying again with the next call').classList.contains('warn')).toBe(true);
+    expect(within(table).getByText(/^Stopped, (19|20) s left$/).classList.contains('fail')).toBe(true);
+  });
+
+  it('shows no circuit words when none is open or the server sends none', async () => {
+    await renderSettled({ routes: [...registry, ...capacity, ...spend], hash: '#/models/small-1' });
+    expect(rowsOf(screen.getByRole('table', { name: 'Load now' }))).toHaveLength(2);
+    expect(screen.queryByText(/^Stopped|^Trying again/)).toBeNull();
   });
 
   it('says so when the server does not report load', async () => {
