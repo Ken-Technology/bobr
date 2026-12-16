@@ -92,6 +92,7 @@ var EvalStartArgs = []Arg{
 	{Name: "candidate", Kind: ArgList, Required: true, Help: "a way to produce the output: variant:<name>, stable, model:<model>, settings:<json>; repeat for more"},
 	{Name: "baseline", Kind: ArgString, Help: "the candidate the others are compared with"},
 	{Name: "split", Kind: ArgString, Help: "the cases to run: dev, holdout or all (default the split the suite's gate reads, or all when the dataset has no case on it)"},
+	{Name: "dataset", Kind: ArgString, Help: "run on this cases dataset of the suite's operation in place of the suite's own (a run of kind run only)"},
 	{Name: "repeat", Kind: ArgInt, Help: "how many times each case runs per candidate, 1 to 10 (default the suite's)"},
 	{Name: "cap", Kind: ArgFloat, Help: "the most the run may spend, in USD (default the suite's, else the project's run cap)"},
 	{Name: "sample", Kind: ArgInt, Help: "run only this many cases, picked by the seed"},
@@ -104,7 +105,7 @@ var EvalStartArgs = []Arg{
 func EvalStartRequest(v Values) core.StartRun {
 	return core.StartRun{
 		Suite: v.String("suite"), Candidates: v.List("candidate"), Baseline: v.String("baseline"), Split: v.String("split"),
-		Repeats: v.Int("repeat"), CapUSD: v.Float("cap"), Sample: v.Int("sample"), Seed: int64(v.Int("seed")),
+		Dataset: v.String("dataset"), Repeats: v.Int("repeat"), CapUSD: v.Float("cap"), Sample: v.Int("sample"), Seed: int64(v.Int("seed")),
 		Precision: v.Float("precision"), Fresh: v.Bool("fresh"),
 	}
 }
