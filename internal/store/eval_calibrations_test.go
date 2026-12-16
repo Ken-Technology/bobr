@@ -162,6 +162,53 @@ func TestLatestAndListCalibrations(t *testing.T) {
 	}
 }
 
+// CalibrationFor answers the newest calibration of exactly the judge version, rubric version and model version
+// asked, whatever is newer on another rubric or model version; under the name asked, else under the live judge that
+// name is a former name of. A former name whose judge is gone is no one's.
+func TestCalibrationFor(t *testing.T) {
+	ctx := context.Background()
+	st := refsStore(t)
+	evalsPut(t, st, core.KindModel, "judge-1", evalsModel)
+	evalsPut(t, st, core.KindRubric, "helpful", evalsRubric)
+	evalsPut(t, st, core.KindJudge, "helpful", evalsJudge)
+	measured, reworded, again := calibration(2, core.JudgeGate), calibration(2, core.JudgeGate), calibration(2, core.JudgeAdvisory)
+	reworded.RubricVersion = 4
+	prev := ""
+	for _, c := range []core.Calibration{measured, reworded, again} {
+		if err := st.PutCalibration(ctx, c, prev, nil); err != nil {
+			t.Fatal(err)
+		}
+		prev = c.ID
+	}
+	check := func(when, judge string, rubric, model int64, want string) {
+		t.Helper()
+		got, err := st.CalibrationFor(ctx, "demo", judge, 2, rubric, model)
+		switch {
+		case want == "" && !errors.Is(err, core.ErrNotFound):
+			t.Errorf("%s, %s v2 on rubric %d and model %d: %+v %v, want not found", when, judge, rubric, model, got, err)
+		case want != "" && (err != nil || got.ID != want):
+			t.Errorf("%s, %s v2 on rubric %d and model %d: %+v %v, want %s", when, judge, rubric, model, got, err, want)
+		}
+	}
+	check("as written", "helpful", 3, 4, again.ID)
+	check("as written", "helpful", 4, 4, reworded.ID)
+	check("as written", "helpful", 3, 5, "")
+	check("before any rename", "old-name", 3, 4, "")
+
+	if err := st.RecordRename(ctx, "demo", core.KindJudge, "old-name", "helpful"); err != nil {
+		t.Fatal(err)
+	}
+	check("old-name is a former name of helpful", "old-name", 3, 4, again.ID)
+	check("old-name is a former name of helpful", "old-name", 3, 5, "")
+
+	if _, _, err := st.Put(ctx, core.PutObject{Project: "demo", Kind: core.KindJudge, Name: "helpful", Delete: true,
+		Reason: "test", Actor: "admin", ActorKind: "key"}); err != nil {
+		t.Fatal(err)
+	}
+	check("helpful is deleted", "old-name", 3, 4, "")
+	check("helpful is deleted", "helpful", 3, 4, again.ID)
+}
+
 // Two calibrations of one judge version read the same latest calibration: the second write is refused, with
 // nothing written, so its judge_status row is never one read against an older calibration.
 func TestPutCalibrationRefusesAStaleRead(t *testing.T) {

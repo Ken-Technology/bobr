@@ -29,10 +29,11 @@ func checkKeyIDs(ids []string) error {
 	return nil
 }
 
-// lockKeys reads the keys of ids in project, locked for the write, in the order of ids. An id the project does not
-// have is ErrNotFound: a key of another project too.
+// lockKeys reads the keys of ids in project, locked for the write in id order, as TouchKeys locks them, so two
+// writes over the same keys never wait on each other; answered in the order of ids. An id the project does not have
+// is ErrNotFound: a key of another project too.
 func lockKeys(ctx context.Context, tx pgx.Tx, project string, ids []string) ([]core.APIKey, error) {
-	rows, _ := tx.Query(ctx, `SELECT `+keyColumns+` FROM api_keys WHERE project = $1 AND id = ANY($2) FOR UPDATE`, project, ids)
+	rows, _ := tx.Query(ctx, `SELECT `+keyColumns+` FROM api_keys WHERE project = $1 AND id = ANY($2) ORDER BY id FOR UPDATE`, project, ids)
 	found, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (core.APIKey, error) { return scanKey(row) })
 	if err != nil {
 		return nil, err

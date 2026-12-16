@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 )
 
@@ -29,6 +30,10 @@ const MaxQuotaNames = 1000
 
 // maxQuotaSlug is the most characters of a name kept in its quota's budget name.
 const maxQuotaSlug = 48
+
+// QuotaPrefix starts the name of every quota's budget (QuotaBudgetName). A budget so named always has a quota's
+// shape (QuotaOf): the store refuses any other.
+const QuotaPrefix = "quota."
 
 // Quota is one quota as the quota routes show it. SpentUSD is what its caller or tenant has spent in the quota's
 // current window, and Share is that over the limit.
@@ -121,7 +126,7 @@ func QuotaBudgetName(field, value string) string {
 	if len(slug) > maxQuotaSlug {
 		slug = strings.TrimRight(slug[:maxQuotaSlug], "-")
 	}
-	prefix := "quota." + field + "."
+	prefix := QuotaPrefix + field + "."
 	if slug == value {
 		return prefix + slug
 	}
@@ -162,8 +167,9 @@ func QuotaSpec(base BudgetSpec, field, value string, r QuotaRequest) BudgetSpec 
 }
 
 // QuotaOf reads a budget as a quota, with SpentUSD and Share zero: true when its name is the quota name of its one
-// caller or tenant and its spec has a quota's shape. A budget a person edited out of that shape is a plain budget
-// again. It reads a spec the same with or without its defaults filled.
+// caller or tenant and its spec has a quota's shape. A budget whose name starts with QuotaPrefix is always in this
+// shape, a budget stored before that rule aside; any other budget is not a quota. It reads a spec the same with or
+// without its defaults filled.
 func QuotaOf(name string, spec BudgetSpec) (Quota, bool) {
 	m := spec.Match
 	var field, value string
@@ -220,4 +226,17 @@ func QuotaTitle(callers, tenants int) string {
 		return "Set quota for " + count(tenants, "tenant")
 	}
 	return "Set quota for " + count(callers, "caller") + " and " + count(tenants, "tenant")
+}
+
+// OwnCallers are the callers bobr's own work calls as: evals for online evals, drift checks, calibrations and moves,
+// catalog for catalog probes. No key takes one of these names, so bobr's own spend and quotas never mix with a
+// key's, and a key is never taken for bobr's own principal.
+var OwnCallers = []string{"evals", "catalog"}
+
+// OwnCaller reports whether name is one of OwnCallers.
+func OwnCaller(name string) bool { return slices.Contains(OwnCallers, name) }
+
+// OwnCallerError refuses a key name of OwnCallers, with ErrInvalid.
+func OwnCallerError(name string) error {
+	return Errorf(ErrInvalid, "key name %s is kept for bobr's own calls (evals for its eval runs, catalog for its catalog probes); pick another name", name)
 }

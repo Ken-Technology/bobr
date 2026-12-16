@@ -37,7 +37,10 @@ describe('quotas on keys and agents', () => {
     expect(headers.indexOf('Quota')).toBe(headers.indexOf('Spend this month') + 1);
     expect(value('checkout-web', 'Quota')).toMatch(/^\$[\d,.]+ of \$8,000 a month$/);
     expect(value('support-bot', 'Quota')).toMatch(/^\$[\d,.]+ of \$3,000 a month$/);
-    expect(value('ana@example.com', 'Quota')).toBe('No quota');
+    // A person far past a small quota: red, and what that does to the calls.
+    expect(value('ana@example.com', 'Quota')).toMatch(/^\$[\d,.]+ of \$5 a monthBlocked$/);
+    expect(row('ana@example.com').querySelector('.qt.over .qt-over')?.textContent).toBe('Blocked');
+    expect(value('ci-deploy', 'Quota')).toBe('No quota');
   });
 
   it('sets one quota on three callers in one set, and each row shows its new bar', async () => {
@@ -60,16 +63,18 @@ describe('quotas on keys and agents', () => {
     const item = (name: string) => within(list).getByText(name).closest('li')!.textContent ?? '';
     expect(item('checkout-web')).toContain('Quota: $8,000 a month → $500 a month.');
     expect(item('checkout-web')).not.toContain('At the limit');
-    expect(item('checkout-web')).toMatch(/Already spent \$[\d,.]+ this month, \d+% of the new quota\./);
+    // Both have spent past $500 this month: the review says their calls stop once it applies.
+    const over = /Already spent \$[\d,.]+ this month, over the new quota of \$500: once it applies, its calls are refused until the month starts over\./;
+    expect(item('checkout-web')).toMatch(over);
     expect(item('support-bot')).toContain('At the limit: switch to small-1 → block calls.');
-    expect(item('ana@example.com')).toContain('Quota: none → $500 a month.');
-    expect(item('ana@example.com')).toContain('At the limit: none → block calls.');
-    expect(item('ana@example.com')).toContain('Alert at: none → 80%.');
+    expect(item('ana@example.com')).toContain('Quota: $5 a month → $500 a month.');
+    expect(item('ana@example.com')).not.toContain('At the limit');
+    expect(item('ana@example.com')).toMatch(over);
     await user.click(within(dialog).getByRole('button', { name: 'Apply 3 changes' }));
 
     expect((await screen.findByRole('status')).textContent).toContain('Set a quota of $500 a month on 3 callers. One entry in history.');
-    await waitFor(() => expect(value('ana@example.com', 'Quota')).toMatch(/ of \$500 a month$/));
-    expect(value('checkout-web', 'Quota')).toMatch(/ of \$500 a month$/);
+    await waitFor(() => expect(value('ana@example.com', 'Quota')).toMatch(/ of \$500 a monthBlocked$/));
+    expect(value('checkout-web', 'Quota')).toMatch(/ of \$500 a monthBlocked$/);
     const put = calls.filter((c) => c.method === 'PUT' && c.path === '/admin/v1/quotas');
     expect(put.map((c) => c.query.get('dry_run'))).toEqual(['true', null]);
     expect(JSON.parse(put[1].body!)).toEqual({
@@ -92,6 +97,7 @@ describe('quotas on keys and agents', () => {
     await tick(user, 'ana@example.com');
     await user.click(within(bar()).getByRole('button', { name: 'Set quota' }));
     const dialog = screen.getByRole('dialog', { name: 'Set quota · 1 caller' });
+    await user.clear(within(dialog).getByLabelText('Quota'));
     await user.type(within(dialog).getByLabelText('Quota'), '20');
     await user.click(within(dialog).getByRole('button', { name: 'Switch to a cheaper model' }));
     expect(within(dialog).getByText('Pick the model to switch to.')).toBeTruthy();
@@ -103,9 +109,9 @@ describe('quotas on keys and agents', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
 
     const list = await within(dialog).findByRole('list', { name: 'What changes' });
-    expect(list.textContent).toContain('Quota: none → $20 a day.');
-    expect(list.textContent).toContain('At the limit: none → switch to small-1.');
-    expect(list.textContent).toMatch(/Already spent \$[\d,.]+ today, \d+% of the new quota\./);
+    expect(list.textContent).toContain('Quota: $5 a month → $20 a day.');
+    expect(list.textContent).toContain('At the limit: block calls → switch to small-1.');
+    expect(list.textContent).toMatch(/Already spent \$[\d,.]+ today, over the new quota of \$20: once it applies, its calls run on small-1 until the day starts over\./);
     const dry = calls.filter((c) => c.method === 'PUT' && c.path === '/admin/v1/quotas').at(-1)!;
     expect(JSON.parse(dry.body!)).toMatchObject({ callers: ['ana@example.com'], window: 'day', at_limit: 'switch', switch_to: 'small-1' });
   });
@@ -120,12 +126,12 @@ describe('quotas on keys and agents', () => {
     await user.type(within(dialog).getByLabelText('Quota'), '500');
     await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
     await user.click(await within(dialog).findByRole('button', { name: 'Apply 3 changes' }));
-    await waitFor(() => expect(value('ana@example.com', 'Quota')).toMatch(/ of \$500 a month$/));
+    await waitFor(() => expect(value('ana@example.com', 'Quota')).toMatch(/ of \$500 a monthBlocked$/));
 
     await user.click(screen.getByRole('button', { name: 'Undo all 3' }));
     const undo = await screen.findByRole('dialog', { name: 'Undo · Set quota for 3 callers' });
     await user.click(await within(undo).findByRole('button', { name: 'Undo 3 changes' }));
-    await waitFor(() => expect(value('ana@example.com', 'Quota')).toBe('No quota'));
+    await waitFor(() => expect(value('ana@example.com', 'Quota')).toMatch(/ of \$5 a monthBlocked$/));
     expect(value('checkout-web', 'Quota')).toMatch(/ of \$8,000 a month$/);
     expect(value('support-bot', 'Quota')).toMatch(/ of \$3,000 a month$/);
   });
@@ -134,7 +140,7 @@ describe('quotas on keys and agents', () => {
     const reader: FixtureRoute = { method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role: 'read' } }) };
     const { calls } = await renderSettled({ routes: [reader, ...routes()], hash: '#/keys' });
     expect(value('checkout-web', 'Quota')).toMatch(/^\$[\d,.]+ of \$8,000 a month$/);
-    expect(value('ana@example.com', 'Quota')).toBe('No quota');
+    expect(value('ana@example.com', 'Quota')).toMatch(/ of \$5 a monthBlocked$/);
     expect(within(table()).queryAllByRole('checkbox')).toHaveLength(0);
     expect(calls.some((c) => c.method === 'PUT' && c.path === '/admin/v1/quotas')).toBe(false);
   });

@@ -16,6 +16,7 @@ import type { FixtureRoute } from '../../fixtures/transport';
 import { fixtures as observability } from '../observability/fixtures';
 import { NAME } from '../registry/registry';
 import { moveQuota, newQuotaStore, quotaRoutes } from './quotaFixtures';
+import { OWN_CALLERS } from './spenders';
 
 type APIKey = components['schemas']['APIKey'];
 type Change = components['schemas']['Change'];
@@ -76,6 +77,9 @@ const fieldsOf = (k: APIKey) => ({
 
 // KEY_NAME_RULE is the server's refusal of a key name its create would refuse too (core.KeyNameRule).
 const KEY_NAME_RULE = "a key name is 1-128 characters of a-z, 0-9, '.', '_' and '-', starting with a letter or digit";
+// ownCallerRule is the server's refusal of a key named as one of bobr's own callers (core.OwnCallerError).
+const ownCallerRule = (name: string) =>
+  `key name ${name} is kept for bobr's own calls (evals for its eval runs, catalog for its catalog probes); pick another name`;
 
 // keyFixtures answers the key list, its create, its revoke, the bulk revoke and role change, the rename,
 // the key changes and the quotas, from a store of its own. A new store forgets the spend fixture's renames
@@ -165,6 +169,7 @@ export function keyFixtures(): FixtureRoute[] {
         // The note is optional, as on the server.
         const reason = req.headers['X-Bobr-Reason'] ?? '';
         if (!NAME.test(name)) return error(400, 'invalid', `invalid key name "${name}"`);
+        if (OWN_CALLERS.includes(name)) return error(400, 'invalid', ownCallerRule(name));
         if (former.has(name)) return error(409, 'conflict', `key ${name} is a former name of key ${former.get(name)}, and its calls count there; pick another name`);
         if (!body.role || !ROLES.includes(body.role)) return error(400, 'invalid', 'role must be call, read, change or admin');
         if (keys.some((k) => k.name === name)) return error(409, 'conflict', `key "${name}" already exists`);
@@ -220,6 +225,7 @@ export function keyFixtures(): FixtureRoute[] {
         const id = decodeURIComponent(m![1]);
         const to = String((JSON.parse(req.body ?? '{}') as { to?: unknown }).to ?? '');
         if (!NAME.test(to)) return error(400, 'invalid', KEY_NAME_RULE);
+        if (OWN_CALLERS.includes(to)) return error(400, 'invalid', ownCallerRule(to));
         const key = keys.find((k) => k.id === id);
         if (!key) return error(404, 'not_found', `key ${id} does not exist`);
         if (key.name === to) return error(400, 'invalid', `key ${key.name} is already named ${to}`);

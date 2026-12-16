@@ -46,6 +46,10 @@ func (a *API) createKey(w http.ResponseWriter, r *http.Request) {
 		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", core.KeyNameRule)
 		return
 	}
+	if core.OwnCaller(body.Name) {
+		a.writeStoreError(w, FormatAdmin, core.OwnCallerError(body.Name))
+		return
+	}
 	if roleRank(body.Role) == 0 {
 		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", "role must be call, read, change or admin")
 		return

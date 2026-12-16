@@ -83,11 +83,11 @@ export function delta(fraction: number): string {
   return (p > 0 ? '+' : '-') + Math.abs(p).toFixed(1) + '%';
 }
 
-// percent is "60%"; under 10% it has one decimal, "7.5%"; 0 is "0%".
+// percent is "60%"; under 10% it has one decimal, "7.5%"; 0 is "0%"; thousands grouped, "80,835%".
 export function percent(fraction: number): string {
   const p = fraction * 100;
   if (p === 0) return '0%';
-  return (Math.abs(p) < 9.95 ? p.toFixed(1) : String(Math.round(p))) + '%';
+  return (Math.abs(p) < 9.95 ? p.toFixed(1) : count(Math.round(p))) + '%';
 }
 
 // duration is "820 ms", "1.4 s", and whole seconds from 10 s up, "30 s".

@@ -218,8 +218,8 @@ func TestRunCasesOnTheCodeChecks(t *testing.T) {
 		t.Fatalf("cases: %s, want three, none failed, on code_score", body)
 	}
 	for _, a := range page.Cases[1].Answers {
-		if a.Score == nil || *a.Score != 1 || a.Passed == nil || !*a.Passed || !slices.Equal(a.Failed, []string{"helpful/helpful"}) {
-			t.Errorf("c02 of %s: %+v, want a pass at 1 on the code check, with the judge it did not pass named", a.Candidate, a)
+		if a.Score == nil || *a.Score != 1 || a.Passed == nil || !*a.Passed || len(a.Failed) != 0 {
+			t.Errorf("c02 of %s: %+v, want a pass at 1 on the code check, with no judge named: the judge does not count", a.Candidate, a)
 		}
 	}
 	resp, body = e.Srv.Do(t, "GET", path+"?show=failed", "")

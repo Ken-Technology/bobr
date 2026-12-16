@@ -15,4 +15,12 @@ describe('the demo cases', () => {
     expect(row.answers[0].score).toBeCloseTo(rs.reduce((n, x) => n + (x.code_score as number), 0) / rs.length);
     expect(casePage('run-pair-1').measure).toBe('score');
   });
+
+  it('name a judge check in neither list while the code score counts, as the server, and in them on the full score', () => {
+    const named = (p: ReturnType<typeof casePage>) => p.cases.flatMap((c) => c.answers.flatMap((a) => [...(a.failed ?? []), ...(a.grader_errors ?? [])]));
+    expect(named(casePage('run-q2'))).not.toContain('helpful/answers');
+    const full = named(casePage('run-q2', {}, 0, 'score'));
+    expect(full).toContain('helpful/answers');
+    expect(casePage('run-q2', {}, 0, 'score').cases.find((c) => c.case === 'c05')?.answers[0].grader_errors).toEqual(['helpful/answers']);
+  });
 });
