@@ -693,3 +693,36 @@ func TestPlanReplaceLevelsOfTheRoute(t *testing.T) {
 		t.Fatalf("err %v, want %q", err, want)
 	}
 }
+
+// TestPlanReplaceRoundsToTheRouteLevels: a level To declares but no route entry takes is no level of To, so a block
+// that runs it rounds to the nearest level an entry takes, and the write pins that level, instead of keeping a level
+// the store then refuses.
+func TestPlanReplaceRoundsToTheRouteLevels(t *testing.T) {
+	variant := "operation/agents.plan#/variants/1/settings/model"
+	objs := fixture()
+	// large-3 declares low and high, but its only entry's own capabilities have low alone.
+	objs[core.KindModel]["large-3"] = json.RawMessage(`{"types":["chat"],"capabilities":{"thinking_levels":["low","high"]},` +
+		`"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"large-3","capabilities":{"thinking_levels":["low"]}}]}]}`)
+	p := plan(t, objs, modelops.ReplaceRequest{From: []string{"small-1"}, To: "large-3", Refs: []string{variant}})
+	if err := p.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if got := p.Compare.To.ThinkingLevels; !slices.Equal(got, []core.ThinkingLevel{"low"}) {
+		t.Fatalf("to levels %v, want [low]", got)
+	}
+	found := false
+	for _, r := range p.Refs {
+		if r.ID == variant {
+			found = true
+			if r.Thinking != "high" || r.NewThinking != "low" || r.ThinkingNote != "high is not a level of large-3: it will use low" {
+				t.Fatalf("variant b runs high, which no entry of large-3 takes: %+v", r)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("no ref %s in %+v", variant, p.Refs)
+	}
+	specs, _ := written(p.Puts(core.PutObject{}))
+	sameJSON(t, "agents.plan", specs["operation/agents.plan"], `{"group":"billing","type":"chat","budget_model":"small-1","settings":{"model":"large-1"},`+
+		`"variants":[{"name":"a","weight":50},{"name":"b","weight":50,"settings":{"model":"large-3","thinking":"low"}}]}`)
+}
