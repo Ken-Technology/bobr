@@ -7,6 +7,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -96,11 +97,18 @@ func (s *PG) Spend(ctx context.Context, project string, f core.SpendFilter) ([]c
 	if !f.Until.IsZero() {
 		cond("started_at < $%d", f.Until)
 	}
-	if f.Group != "" {
-		cond("grp = $%d", f.Group)
-	}
-	if f.Operation != "" {
-		cond("operation = $%d", f.Operation)
+	// A group or an operation filter also matches the rows written under a former name of it.
+	for _, x := range []struct {
+		col, v string
+		kind   core.Kind
+	}{{"grp", f.Group, core.KindGroup}, {"operation", f.Operation, core.KindOperation}} {
+		switch names := core.ExpandFormerNames(f.FormerNames, x.kind, x.v); {
+		case x.v == "":
+		case len(names) > 1:
+			cond(x.col+" = ANY($%d)", names)
+		default:
+			cond(x.col+" = $%d", x.v)
+		}
 	}
 	if f.Payer != "" {
 		cond("payer = $%d", f.Payer)
@@ -122,6 +130,11 @@ func (s *PG) Spend(ctx context.Context, project string, f core.SpendFilter) ([]c
 	}
 	if f.Trusted != nil {
 		cond("trusted = $%d", *f.Trusted)
+	}
+	// By a renamed kind, a row written under a former name is keyed by the current name, so the two are one row.
+	if formers, currents := spendFormerNames(f); len(formers) > 0 {
+		args = append(args, formers, currents)
+		key = fmt.Sprintf("COALESCE(($%d::text[])[array_position($%d::text[], %s)], %s)", len(args), len(args)-1, key, key)
 	}
 	args = append(args, limit)
 
@@ -181,4 +194,24 @@ FROM r`
 		return byKey(a.Key, b.Key)
 	})
 	return out, nil
+}
+
+// spendKinds is the kind of the objects each renamable By names; "" is group.
+var spendKinds = map[string]core.Kind{"": core.KindGroup, "group": core.KindGroup, "operation": core.KindOperation,
+	"model": core.KindModel, "vendor": core.KindVendor}
+
+// spendFormerNames lists the former names of f.By's kind and the current name of each, in the same order, sorted by
+// former name; none when f.By names no renamable kind or the kind has no former name.
+func spendFormerNames(f core.SpendFilter) (formers, currents []string) {
+	kind, ok := spendKinds[f.By]
+	if !ok {
+		return nil, nil
+	}
+	m := f.FormerNames[kind]
+	formers = slices.Sorted(maps.Keys(m))
+	currents = make([]string, len(formers))
+	for i, former := range formers {
+		currents[i] = m[former]
+	}
+	return formers, currents
 }

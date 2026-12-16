@@ -178,6 +178,10 @@ type CallFilter struct {
 	Payer string // tenancy: only rows of this payer, PayerOperator or PayerTenant
 
 	Where []Filter // the parsed filter grammar, ANDed with the fields above; nil does not filter
+
+	// FormerNames are the project's former names: Operation, Group, Model and Vendor also match the rows
+	// written under a former name of theirs. Not JSON: the API fills it from the snapshot.
+	FormerNames FormerNames
 }
 
 // SpendFilter selects and groups ledger rows for a spend report. It mirrors
@@ -200,6 +204,11 @@ type SpendFilter struct {
 	Payer  string
 	Tenant string
 	Caller string // only rows of this caller: the key or person that made the call
+
+	// FormerNames are former names to count under their current names; the API fills it from the snapshot.
+	// By group, operation, model or vendor, a former name's rows are summed into its current name's row, and
+	// Group and Operation also match the rows written under a former name of theirs. Not JSON.
+	FormerNames FormerNames
 }
 
 // SpendRow is one line of a spend report: the sums of the ledger rows with one
