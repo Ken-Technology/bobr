@@ -5,6 +5,8 @@
    nothing reaches another screen.
    The table itself is the shared DataTable (styles/datatable.css). */
 .ky{display:flex;flex-direction:column;flex:1;min-height:0}
+/* wide as the other screens with a wide table (Tenants, Catalog): nine columns with Quota */
+.ky .content{max-width:1240px}
 .ky .ky-filter{display:flex;gap:12px;align-items:center;margin-bottom:12px}
 .ky .ky-foot{color:var(--muted);font-size:12.5px;margin:8px 0 0}
 .ky .ky-failed{display:flex;align-items:center;gap:8px;color:var(--text-2)}
@@ -12,15 +14,16 @@
 .ky .ky-hint .link{font-size:inherit}
 
 /* a row's cells: the name and the you pill, the role and what the key is bound to, a date. The created date
-   and its "by" each keep to one line (ky-ell), the "by" under the date, so the table and its Last used
-   column fit the card at 1280 px; the revoked one wraps, or the Revoked filter's two dates a row widen the
-   table past its card */
+   and its "by" each keep to one line (ky-ell), the "by" under the date and cut at 108 px (its hover has it
+   all), so the table and its Last used column fit the card at 1280 px; the revoked one wraps, or the
+   Revoked filter's two dates a row widen the table past its card */
 .ky .ky-name{display:flex;align-items:center;gap:6px;min-width:0;font-weight:500}
 .ky .ky-nw{white-space:nowrap}
 .ky .ky-ell{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ky .ky-when{display:block;max-width:260px}
 .ky .ky-when > .ky-ell{display:block}
 .ky .ky-by{font-size:12px;color:var(--muted)}
+@media (min-width:768px){.ky .ky-when > .ky-by{max-width:108px}}
 .ky .ky-bound{display:flex;flex-wrap:wrap;gap:4px;min-width:0}
 
 /* the revoke drawer's words; the drawer draws in place, under .ky */

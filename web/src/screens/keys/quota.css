@@ -1,0 +1,15 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* A quota in a list row: a thin bar over its text, coloured as the budgets screen's bars, amber from the
+   quota's alert on. The text wraps only after "of", so a full table squeezes the column to two lines. Not
+   scoped to a screen: Keys and agents and Tenants both draw it. */
+.qt{display:flex;flex-direction:column;gap:4px;min-width:0}
+.qt .qt-bar{display:block;width:100%;max-width:160px;height:4px;border-radius:4px;background:var(--track);overflow:hidden}
+.qt .qt-fill{display:block;height:100%;border-radius:4px;background:color-mix(in srgb,var(--text) 40%,var(--track))}
+.qt.warn .qt-fill{background:var(--amber-dot)}
+.qt .qt-t{font-size:12px;color:var(--muted)}
+.qt .qt-nw{white-space:nowrap}
+.qt.warn .qt-t{color:var(--amber)}
+.qt-none{font-size:12px;color:var(--faint)}
+.qt-intro{margin:0;font-size:13px;color:var(--muted)}
