@@ -545,6 +545,7 @@ var coreSchemas = map[string]any{
 	"RouteDrop":     core.RouteDrop{},
 	// the tenant data delete; TenantDeleteResult is the API's, with its warnings
 	"TenantDeletion": core.TenantDeletion{}, "SessionScoreDeleteResult": core.SessionScoreDeleteResult{},
+	"TenantRemaining": core.TenantRemaining{},
 
 	// surfaces:
 

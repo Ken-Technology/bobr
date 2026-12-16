@@ -253,10 +253,10 @@ func tdCounts(t *testing.T, st *store.PG) map[string]int {
 	return out
 }
 
-// tdChanges answers the tenant_deletion changes of project, oldest first: name, reason, on_behalf_of and after.
+// tdChanges answers the tenant_deletion changes of project, oldest first: id, name, reason, on_behalf_of and after.
 func tdChanges(t *testing.T, st *store.PG, project string) []map[string]any {
 	t.Helper()
-	rows, err := st.Pool().Query(context.Background(), `SELECT name, reason, on_behalf_of, actor, after FROM registry_changes
+	rows, err := st.Pool().Query(context.Background(), `SELECT id, name, reason, on_behalf_of, actor, after FROM registry_changes
 		WHERE project = $1 AND kind = 'tenant_deletion' ORDER BY id`, project)
 	if err != nil {
 		t.Fatal(err)
@@ -264,12 +264,13 @@ func tdChanges(t *testing.T, st *store.PG, project string) []map[string]any {
 	defer rows.Close()
 	var out []map[string]any
 	for rows.Next() {
+		var id int64
 		var name, reason, obo, actor string
 		var after []byte
-		if err := rows.Scan(&name, &reason, &obo, &actor, &after); err != nil {
+		if err := rows.Scan(&id, &name, &reason, &obo, &actor, &after); err != nil {
 			t.Fatal(err)
 		}
-		m := map[string]any{"name": name, "reason": reason, "on_behalf_of": obo, "actor": actor}
+		m := map[string]any{"id": float64(id), "name": name, "reason": reason, "on_behalf_of": obo, "actor": actor}
 		if err := json.Unmarshal(after, &m); err != nil {
 			t.Fatal(err)
 		}
@@ -297,7 +298,7 @@ func TestDeleteTenantDataLeavesOtherTenant(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !dry.DryRun || dry.ChangeID != 0 || dry.Tenant != "acme" {
+	if !dry.DryRun || dry.ChangeID != 0 || dry.Tenant != "acme" || dry.Complete != nil || dry.Remaining != nil {
 		t.Errorf("dry run answer %+v", dry)
 	}
 	if got := tdCounts(t, st); !maps.Equal(got, both) {
@@ -316,6 +317,9 @@ func TestDeleteTenantDataLeavesOtherTenant(t *testing.T) {
 	}
 	if res.Counts != want {
 		t.Errorf("deleted %+v, want %+v", res.Counts, want)
+	}
+	if res.Complete == nil || !*res.Complete || res.Remaining == nil || *res.Remaining != (core.TenantRemaining{}) {
+		t.Errorf("complete %v, remaining %v: want complete, nothing left", res.Complete, res.Remaining)
 	}
 	if got := tdCounts(t, st); !maps.Equal(got, beta) {
 		for _, table := range tdTables {
@@ -347,6 +351,13 @@ func TestDeleteTenantDataLeavesOtherTenant(t *testing.T) {
 	}
 	if counts, _ := ch[1]["counts"].(map[string]any); counts["calls"] != 3.0 || counts["traces"] != 1.0 || counts["cache_entries"] != 2.0 {
 		t.Errorf("the change's counts %v", ch[1]["counts"])
+	}
+	// The done change names the started one, and holds what it found left: nothing.
+	if left, _ := ch[1]["remaining"].(map[string]any); ch[1]["started_change"] != ch[0]["id"] || len(left) != 5 || left["calls"] != 0.0 {
+		t.Errorf("the done change's started_change %v (started %v), remaining %v", ch[1]["started_change"], ch[0]["id"], left)
+	}
+	if _, ok := ch[0]["started_change"]; ok {
+		t.Errorf("the started change names a started change: %v", ch[0])
 	}
 	// The cache purge writes its own change too, so a process never stores an answer it filled before the delete.
 	if n := delCount(t, st, `registry_changes WHERE project = 'demo' AND kind = 'cache' AND name = 'tenant:acme'`); n != 1 {
@@ -428,6 +439,15 @@ func TestDeleteTenantDataStrictScope(t *testing.T) {
 	// Both are summed up already: no dirty mark leads to their spans.
 	tdExec(t, st, `DELETE FROM traces_dirty WHERE trace_id IN ($1, $2)`, spanTrace, betaTrace)
 
+	// A session id beta's import also uses: acme's call carries it, and so does a result of beta's imported run, with
+	// a score and a label item on it. The session is not acme's alone, so all of beta's stays, and its own score too.
+	collided, collidedCall := "imported-collision", core.NewID()
+	tdCall(t, st, "demo", "acme", collidedCall, collidedCall, 1, collided, "")
+	_, betaResults := tdImported(t, st, "demo", "beta", "", collided)
+	tdExec(t, st, `INSERT INTO eval_label_items (id, project, rubric, subject_key, result_id, reason, status)
+		VALUES ($1, 'demo', 'tone', $2, $3, 'sampled', 'pending')`, core.NewID(), "result:"+betaResults[0], betaResults[0])
+	tdScore(t, st, "demo", "", "", "", collided, "")
+
 	dry, err := st.DeleteTenantData(ctx, "demo", "acme", true, tdAudit)
 	if err != nil {
 		t.Fatal(err)
@@ -440,7 +460,7 @@ func TestDeleteTenantDataStrictScope(t *testing.T) {
 		t.Errorf("deleted %+v, the dry run counted %+v", res.Counts, dry.Counts)
 	}
 	// Spans: acme's of the mixed trace, of the span-shared trace and of beta's trace, and the plain trace's.
-	if want := (core.TenantDeletion{Calls: 2, Traces: 1, Spans: 4, Captures: 1, Scores: 2, Comments: 1}); res.Counts != want {
+	if want := (core.TenantDeletion{Calls: 3, Traces: 1, Spans: 4, Captures: 1, Scores: 2, Comments: 1}); res.Counts != want {
 		t.Errorf("deleted %+v, want %+v", res.Counts, want)
 	}
 	for q, want := range map[string]int{
@@ -454,6 +474,9 @@ func TestDeleteTenantDataStrictScope(t *testing.T) {
 		`traces WHERE trace_id IN ('` + spanTrace + `', '` + betaTrace + `')`:       2,
 		`spans WHERE tenant = 'acme'`:                                               0,
 		`traces_dirty WHERE trace_id IN ('` + spanTrace + `', '` + betaTrace + `')`: 2,
+		`eval_results WHERE session_id = '` + collided + `'`:                        1,
+		`eval_scores WHERE session_id = '` + collided + `'`:                         2,
+		`eval_label_items WHERE result_id = '` + betaResults[0] + `'`:               1,
 	} {
 		if n := delCount(t, st, q); n != want {
 			t.Errorf("%s: %d, want %d", q, n, want)
@@ -612,8 +635,8 @@ func TestDeleteTenantDataAuditFirst(t *testing.T) {
 	} else if counts, _ := c["counts"].(map[string]any); counts["calls"] != 0.0 || counts["tenant_keys"] != 0.0 {
 		t.Errorf("the started change counts %v, want zeros", counts)
 	}
-	if c := ch[1]; c["stage"] != "stopped" || c["complete"] != false {
-		t.Errorf("second change %v, want the stopped one", c)
+	if c := ch[1]; c["stage"] != "stopped" || c["complete"] != false || c["started_change"] != ch[0]["id"] {
+		t.Errorf("second change %v, want the stopped one, naming the started one", c)
 	} else if counts, _ := c["counts"].(map[string]any); counts["tenant_keys"] != 2.0 || counts["traces"] != 1.0 || counts["calls"] != 0.0 {
 		t.Errorf("the stopped change counts %v, want what went before the error", counts)
 	}
@@ -628,7 +651,8 @@ func TestDeleteTenantDataAuditFirst(t *testing.T) {
 	if total != want {
 		t.Errorf("the two runs deleted %+v, want %+v", total, want)
 	}
-	if ch := tdChanges(t, st, "demo"); len(ch) != 4 || ch[2]["stage"] != "started" || ch[3]["stage"] != "done" || ch[3]["complete"] != true {
+	if ch := tdChanges(t, st, "demo"); len(ch) != 4 || ch[2]["stage"] != "started" || ch[3]["stage"] != "done" || ch[3]["complete"] != true ||
+		ch[3]["started_change"] != ch[2]["id"] {
 		t.Errorf("changes after the second run %v", ch)
 	}
 }
@@ -841,5 +865,243 @@ func TestDeleteSessionScoresImported(t *testing.T) {
 	}
 	if again, err := st.DeleteSessionScores(ctx, "demo", "acme", "chat-1", false, tdAudit); err != nil || again.Counts != (core.SessionScoreDeletion{}) {
 		t.Errorf("second run %+v %v, want nothing", again.Counts, err)
+	}
+}
+
+// A session id is the app's own string, so two tenants can carry the same one. Beta's import put a result in session
+// conv-1, where acme has a call and beta has no call, trace or span: the session is not acme's alone, so deleting acme
+// leaves beta's result, the score and the label item on it, and the dry run counts the same.
+func TestDeleteTenantDataImportedSessionCollision(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	newProject(t, st, "demo")
+	call := core.NewID()
+	tdCall(t, st, "demo", "acme", call, call, 1, "conv-1", "")
+	_, betaResults := tdImported(t, st, "demo", "beta", "", "conv-1")
+	tdExec(t, st, `INSERT INTO eval_label_items (id, project, rubric, subject_key, result_id, reason, status)
+		VALUES ($1, 'demo', 'tone', $2, $3, 'sampled', 'pending')`, core.NewID(), "result:"+betaResults[0], betaResults[0])
+	tdScore(t, st, "demo", "", "", "", "conv-1", "") // the session's own score: beta's too
+
+	dry, err := st.DeleteTenantData(ctx, "demo", "acme", true, tdAudit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := st.DeleteTenantData(ctx, "demo", "acme", false, tdAudit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (core.TenantDeletion{Calls: 1}); res.Counts != want || dry.Counts != want {
+		t.Errorf("deleted %+v, the dry run counted %+v, want %+v", res.Counts, dry.Counts, want)
+	}
+	for q, n := range map[string]int{
+		`eval_results r JOIN eval_runs u ON u.id = r.run_id WHERE u.tenant = 'beta'`: 1,
+		`eval_scores e JOIN eval_runs u ON u.id = e.run_id WHERE u.tenant = 'beta'`:  1,
+		`eval_label_items`: 1,
+		`eval_scores WHERE session_id = 'conv-1' AND result_id IS NULL`: 1,
+	} {
+		if got := delCount(t, st, q); got != n {
+			t.Errorf("beta's rows: %s: %d left, want %d", q, got, n)
+		}
+	}
+}
+
+// Whose a session is is decided again in each batch: beta's call joins acme's session chat-acme while the run deletes
+// acme's imported runs, the step before the sessions, so the session's own score and comment stay; the trace step
+// keeps beta's span in acme's trace as well.
+func TestDeleteTenantDataSessionOwnershipRace(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	newProject(t, st, "demo")
+	tdWorld(t, st, "demo", "acme")
+	tdExec(t, st, `CREATE FUNCTION td_join() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN
+		  INSERT INTO calls (id, call_id, attempt, project, started_at, operation, grp, variant, type, model, vendor,
+		    vendor_model, status, cost_source, trusted, source, tenant, session_id, trace_id)
+		  SELECT gen_random_uuid(), gen_random_uuid(), 1, 'demo', now(), 'support.reply', 'support', 'default', 'chat', 'small',
+		    'fake', 'small-1', 'ok', 'price', true, 'gateway', 'beta', 'chat-acme', ''
+		  WHERE NOT EXISTS (SELECT 1 FROM calls WHERE tenant = 'beta');
+		  INSERT INTO spans (project, trace_id, span_id, id, name, type, kind, started_at, ended_at, status, tenant)
+		  SELECT 'demo', '`+tdHex("trace-acme", 32)+`', 'beefbeefbeefbeef', gen_random_uuid(), 'x', 'span', 'internal', now(), now(), 'ok', 'beta'
+		  WHERE NOT EXISTS (SELECT 1 FROM spans WHERE tenant = 'beta');
+		  RETURN NULL;
+		END $$`)
+	tdExec(t, st, `CREATE TRIGGER td_join AFTER DELETE ON eval_runs FOR EACH STATEMENT EXECUTE FUNCTION td_join()`)
+	if _, err := st.DeleteTenantData(ctx, "demo", "acme", false, tdAudit); err != nil {
+		t.Fatal(err)
+	}
+	if n := delCount(t, st, `calls WHERE tenant = 'beta' AND session_id = 'chat-acme'`); n != 1 {
+		t.Fatalf("beta's call did not join: %d", n)
+	}
+	for q, n := range map[string]int{
+		`spans WHERE tenant = 'beta'`: 1,
+		`eval_scores WHERE session_id = 'chat-acme' AND call_id IS NULL AND trace_id IS NULL AND result_id IS NULL`: 1,
+		`trace_comments WHERE session_id = 'chat-acme' AND trace_id = ''`:                                           1,
+		`eval_label_items WHERE session_id = 'chat-acme'`:                                                           1,
+		`eval_results WHERE session_id = 'chat-acme'`:                                                               1,
+	} {
+		if got := delCount(t, st, q); got != n {
+			t.Errorf("now shared with beta: %s: %d left, want %d", q, got, n)
+		}
+	}
+}
+
+// A call and a span of acme that arrive after the ledger step stay, and the run says so: its done change has complete
+// false and the call in remaining. A rerun deletes them and has complete true.
+func TestDeleteTenantDataLateCallNotComplete(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	newProject(t, st, "demo")
+	tdWorld(t, st, "demo", "acme")
+	late := tdHex("late", 32)
+	tdExec(t, st, `CREATE FUNCTION td_late() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN
+		  INSERT INTO calls (id, call_id, attempt, project, started_at, operation, grp, variant, type, model, vendor,
+		    vendor_model, status, cost_source, trusted, source, tenant, session_id, trace_id)
+		  VALUES (gen_random_uuid(), gen_random_uuid(), 1, 'demo', now(), 'support.reply', 'support', 'default', 'chat', 'small',
+		    'fake', 'small-1', 'ok', 'price', true, 'gateway', 'acme', 'late-session', '`+late+`');
+		  INSERT INTO spans (project, trace_id, span_id, id, name, type, kind, started_at, ended_at, status, tenant)
+		  VALUES ('demo', '`+late+`', 'abababababababab', gen_random_uuid(), 'x', 'span', 'internal', now(), now(), 'ok', 'acme');
+		  RETURN NULL;
+		END $$`)
+	tdExec(t, st, `CREATE TRIGGER td_late AFTER DELETE ON ab_archive_experiments FOR EACH STATEMENT EXECUTE FUNCTION td_late()`)
+	if _, err := st.DeleteTenantData(ctx, "demo", "acme", false, tdAudit); err != nil {
+		t.Fatal(err)
+	}
+	ch := tdChanges(t, st, "demo")
+	last := ch[len(ch)-1]
+	remaining, _ := last["remaining"].(map[string]any)
+	if last["stage"] != "done" || last["complete"] != false || remaining["calls"] != 1.0 {
+		t.Errorf("done change %v, want complete false with the late call remaining", last)
+	}
+	tdExec(t, st, `DROP TRIGGER td_late ON ab_archive_experiments`)
+	again, err := st.DeleteTenantData(ctx, "demo", "acme", false, tdAudit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.Counts.Calls != 1 || again.Counts.Spans != 1 || again.Counts.Traces != 1 {
+		t.Errorf("the rerun deleted %+v, want the late call, span and trace", again.Counts)
+	}
+	if ch := tdChanges(t, st, "demo"); ch[len(ch)-1]["complete"] != true {
+		t.Errorf("the rerun's done change %v, want complete true", ch[len(ch)-1])
+	}
+	if n := delCount(t, st, `calls WHERE tenant = 'acme'`) + delCount(t, st, `spans WHERE tenant = 'acme'`); n != 0 {
+		t.Errorf("%d of acme's ledger rows and spans left after the rerun", n)
+	}
+}
+
+// Of a trace beta shares, acme's span goes with its media; beta's span keeps its own. The dry run counts the media.
+func TestDeleteTenantDataOwnSpanMedia(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	newProject(t, st, "demo")
+	mixed := tdHex("mixed", 32)
+	tdSummary(t, st, "demo", "beta", mixed, "")
+	tdSpan(t, st, "demo", "acme", mixed, tdHex("acme-span", 16), "")
+	tdSpan(t, st, "demo", "beta", mixed, tdHex("beta-span", 16), "")
+	putMedia(t, st, "demo", mixed, tdHex("acme-span", 16), time.Now(), time.Now().Add(24*time.Hour))
+	putMedia(t, st, "demo", mixed, tdHex("beta-span", 16), time.Now(), time.Now().Add(24*time.Hour))
+	dry, err := st.DeleteTenantData(ctx, "demo", "acme", true, tdAudit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := st.DeleteTenantData(ctx, "demo", "acme", false, tdAudit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (core.TenantDeletion{Spans: 1, Media: 1}); res.Counts != want || dry.Counts != want {
+		t.Errorf("deleted %+v, the dry run counted %+v, want %+v", res.Counts, dry.Counts, want)
+	}
+	for span, n := range map[string]int{tdHex("acme-span", 16): 0, tdHex("beta-span", 16): 1} {
+		if got := delCount(t, st, `trace_media WHERE span_id = $1`, span); got != n {
+			t.Errorf("media of span %s: %d left, want %d", span, got, n)
+		}
+	}
+}
+
+// A session scores delete reaches only the traces of its own session: acme's call in session s1 sits in a trace whose
+// summary puts it in session s2, so the s1 delete takes the call's score and leaves the trace's.
+func TestDeleteSessionScoresOtherSessionTrace(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	newProject(t, st, "demo")
+	trace := tdHex("t-s2", 32)
+	tdSummary(t, st, "demo", "acme", trace, "s2")
+	tdSpan(t, st, "demo", "acme", trace, tdHex("root", 16), "s2")
+	c := core.NewID()
+	tdCall(t, st, "demo", "acme", c, c, 1, "s1", trace)
+	tdScore(t, st, "demo", c, "", "", "", "")
+	tdScore(t, st, "demo", "", trace, "", "", "")
+	dry, err := st.DeleteSessionScores(ctx, "demo", "acme", "s1", true, tdAudit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := st.DeleteSessionScores(ctx, "demo", "acme", "s1", false, tdAudit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Counts.Scores != 1 || dry.Counts.Scores != 1 {
+		t.Errorf("deleted %+v, the dry run counted %+v, want the call's score only", res.Counts, dry.Counts)
+	}
+	if n := delCount(t, st, `eval_scores WHERE trace_id = $1`, trace); n != 1 {
+		t.Errorf("session s1's delete removed the score of acme's trace in s2: %d left", n)
+	}
+}
+
+// A capture of another tenant, on a trace of its own, never waits out a batch of a tenant delete: the data batches
+// take no project lock, so PutCapture, which takes that lock shared and answers busy after 200ms, stores it while a
+// batch of each kind (imported runs, sessions, traces, ledger rows) is held open.
+func TestDeleteTenantDataCapturesNotBusy(t *testing.T) {
+	for _, table := range []string{"eval_results", "trace_comments", "spans", "calls"} {
+		t.Run(table, func(t *testing.T) {
+			ctx := context.Background()
+			st := testdb.Store(t)
+			newProject(t, st, "demo")
+			tdWorld(t, st, "demo", "acme")
+			// The first batch that deletes from table waits, its transaction open, on a lock the test holds.
+			const key = 424242
+			tdExec(t, st, `CREATE FUNCTION td_hold() RETURNS trigger LANGUAGE plpgsql AS $$
+				BEGIN PERFORM pg_advisory_xact_lock(424242); RETURN NULL; END $$`)
+			tdExec(t, st, `CREATE TRIGGER td_hold AFTER DELETE ON `+table+` FOR EACH STATEMENT EXECUTE FUNCTION td_hold()`)
+			conn, err := st.Pool().Acquire(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer conn.Release()
+			if _, err := conn.Exec(ctx, `SELECT pg_advisory_lock($1)`, key); err != nil {
+				t.Fatal(err)
+			}
+			done := make(chan error, 1)
+			go func() {
+				_, err := st.DeleteTenantData(ctx, "demo", "acme", false, tdAudit)
+				done <- err
+			}()
+			for start := time.Now(); ; time.Sleep(10 * time.Millisecond) {
+				var n int
+				if err := st.Pool().QueryRow(ctx, `SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND objid = $1 AND NOT granted`,
+					key).Scan(&n); err != nil {
+					t.Fatal(err)
+				}
+				if n > 0 {
+					break
+				}
+				if time.Since(start) > 10*time.Second {
+					t.Fatalf("no batch of %s waits on the lock", table)
+				}
+			}
+			capture := core.Capture{CallID: core.NewID(), Project: "demo", TraceID: tdHex("other-trace", 32), CreatedAt: time.Now(),
+				ExpiresAt: time.Now().Add(time.Hour)}
+			start := time.Now()
+			perr := st.PutCapture(ctx, capture, []byte("req"), []byte("resp"))
+			took := time.Since(start)
+			if _, err := conn.Exec(ctx, `SELECT pg_advisory_unlock($1)`, key); err != nil {
+				t.Fatal(err)
+			}
+			if err := <-done; err != nil {
+				t.Fatal(err)
+			}
+			if perr != nil {
+				t.Errorf("a capture of another trace while a batch of %s is open: %v after %s", table, perr, took.Round(time.Millisecond))
+			}
+		})
 	}
 }

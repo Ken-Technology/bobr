@@ -22529,7 +22529,7 @@ components:
         media:
           type: integer
           format: int64
-          description: Media of its traces.
+          description: Media of its traces, and of its spans in another tenant's trace.
         prompt_versions:
           type: integer
           format: int64
@@ -22564,8 +22564,38 @@ components:
           type: integer
           format: int64
           description: The run's last `tenant_deletion` change, with stage `done`; absent on a dry run.
+        complete:
+          type: boolean
+          description: True when the run's last step found nothing of the tenant left; false when rows came in while it ran, which `remaining` counts. Stop the tenant's traffic and run the delete again until it is true. Absent on a dry run.
+        remaining:
+          $ref: "#/components/schemas/TenantRemaining"
         warnings:
           $ref: "#/components/schemas/ReloadWarnings"
+    TenantRemaining:
+      type: object
+      description: What of the tenant a delete found left at its end, each kind looked up by the tenant. Absent on a dry run.
+      required: [calls, eval_runs, tenant_keys, picks, cache_entries]
+      properties:
+        calls:
+          type: integer
+          format: int64
+          description: Ledger rows.
+        eval_runs:
+          type: integer
+          format: int64
+          description: Eval runs that name the tenant.
+        tenant_keys:
+          type: integer
+          format: int64
+          description: Its own vendor keys.
+        picks:
+          type: integer
+          format: int64
+          description: Its stored picks.
+        cache_entries:
+          type: integer
+          format: int64
+          description: Response cache entries.
     SessionScoreDeleteResult:
       type: object
       required: [tenant, session, dry_run, counts]

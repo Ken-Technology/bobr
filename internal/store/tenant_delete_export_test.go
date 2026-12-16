@@ -11,3 +11,20 @@ func SetTenantBatches(t *testing.T, rows, traces, sessions int) {
 	tenantRowBatch, tenantTraceBatch, tenantSessionBatch = rows, traces, sessions
 	t.Cleanup(func() { tenantRowBatch, tenantTraceBatch, tenantSessionBatch = r, tr, s })
 }
+
+// TenantDeleteSQL holds the tenant delete's own statements, for the scale test's plans: the plan's reads, and the
+// statements of its batches that select rows by more than an id.
+var TenantDeleteSQL = map[string]string{
+	"candidate sessions": candidateSessionsSQL,
+	"candidate traces":   candidateTracesSQL,
+	"call results":       callResultsSQL,
+	"label items":        labelItemsSQL,
+	"owned sessions":     ownedSessionsSQL,
+	"split traces":       `SELECT tid, ` + otherTenantIn + ` FROM unnest($3::text[]) AS u(tid)`,
+	"run results batch":  `DELETE FROM eval_results WHERE project = $1 AND ` + runResultsBatchSQL + ` RETURNING id::text`,
+	"calls batch":        callsBatchSQL,
+	"session score ids":  sessionScoreIDs,
+}
+
+// TenantDeleteRuns is the run tree of the eval runs that name the tenant ($2), as evalRuns reads it.
+var TenantDeleteRuns = runTree(`tenant = $2`)

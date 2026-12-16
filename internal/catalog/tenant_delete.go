@@ -109,7 +109,28 @@ func printTenantDelete(w io.Writer, body []byte) error {
 			return err
 		}
 	}
-	return nil
+	if res.Complete == nil || *res.Complete || res.Remaining == nil {
+		return nil
+	}
+	// Rows of the tenant came in while the delete ran: say what is left and how to finish.
+	if _, err := fmt.Fprintf(w, "Not complete: tenant %s still has\n", res.Tenant); err != nil {
+		return err
+	}
+	left := res.Remaining
+	for _, r := range []struct {
+		name string
+		n    int64
+	}{{"calls", left.Calls}, {"eval_runs", left.EvalRuns}, {"tenant_keys", left.TenantKeys}, {"picks", left.Picks},
+		{"cache_entries", left.CacheEntries}} {
+		if r.n == 0 {
+			continue
+		}
+		if _, err := fmt.Fprintf(w, "  %-16s %d\n", r.name, r.n); err != nil {
+			return err
+		}
+	}
+	_, err := fmt.Fprintln(w, "Stop its traffic, revoke the keys bound to it, wait a minute and run the delete again.")
+	return err
 }
 
 // printSessionScoresDelete prints one line: how many scores of the session went, or would go, and how many imported

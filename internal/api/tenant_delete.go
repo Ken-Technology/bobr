@@ -60,10 +60,11 @@ func tenantDeleteTarget(w http.ResponseWriter, r *http.Request) (tenant string, 
 }
 
 // deleteTenantData answers DELETE /admin/v1/tenants/{tenant}/data: deletes every row the tenant owns and answers the
-// counts by kind. A real delete runs to its end even when the client goes away, so it never stops between batches
-// for that; running it again finishes what an error left. Its first transaction deletes the tenant's keys, which
-// every process's key check then reads as revoked; this process also drops them from memory, as a revoke does, even
-// when a later batch fails, and reloads the registry, which holds the tenant's keys and picks.
+// counts by kind, and on a real run whether its last step found anything of the tenant left. A real delete runs to
+// its end even when the client goes away, so it never stops between batches for that; running it again finishes what
+// an error left. Its first transaction deletes the tenant's keys, which every process's key check then reads as
+// revoked; this process also drops them from memory, as a revoke does, even when a later batch fails, and reloads the
+// registry, which holds the tenant's keys and picks.
 func (a *API) deleteTenantData(w http.ResponseWriter, r *http.Request) {
 	tenant, audit, dryRun, ok := tenantDeleteTarget(w, r)
 	if !ok {
@@ -98,7 +99,7 @@ func (a *API) deleteTenantData(w http.ResponseWriter, r *http.Request) {
 			ans.Warnings = a.refresh(r, project)
 		}
 		a.p.Log.Info("tenant data deleted", "project", project, "tenant", tenant, "change", res.ChangeID,
-			"calls", res.Counts.Calls, "traces", res.Counts.Traces, "scores", res.Counts.Scores)
+			"calls", res.Counts.Calls, "traces", res.Counts.Traces, "scores", res.Counts.Scores, "complete", *res.Complete)
 	}
 	writeJSON(w, http.StatusOK, ans)
 }

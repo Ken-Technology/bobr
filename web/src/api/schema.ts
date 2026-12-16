@@ -12049,7 +12049,7 @@ export interface components {
             comments: number;
             /**
              * Format: int64
-             * @description Media of its traces.
+             * @description Media of its traces, and of its spans in another tenant's trace.
              */
             media: number;
             /**
@@ -12087,7 +12087,38 @@ export interface components {
              * @description The run's last `tenant_deletion` change, with stage `done`; absent on a dry run.
              */
             change_id?: number;
+            /** @description True when the run's last step found nothing of the tenant left; false when rows came in while it ran, which `remaining` counts. Stop the tenant's traffic and run the delete again until it is true. Absent on a dry run. */
+            complete?: boolean;
+            remaining?: components["schemas"]["TenantRemaining"];
             warnings?: components["schemas"]["ReloadWarnings"];
+        };
+        /** @description What of the tenant a delete found left at its end, each kind looked up by the tenant. Absent on a dry run. */
+        TenantRemaining: {
+            /**
+             * Format: int64
+             * @description Ledger rows.
+             */
+            calls: number;
+            /**
+             * Format: int64
+             * @description Eval runs that name the tenant.
+             */
+            eval_runs: number;
+            /**
+             * Format: int64
+             * @description Its own vendor keys.
+             */
+            tenant_keys: number;
+            /**
+             * Format: int64
+             * @description Its stored picks.
+             */
+            picks: number;
+            /**
+             * Format: int64
+             * @description Response cache entries.
+             */
+            cache_entries: number;
         };
         SessionScoreDeleteResult: {
             tenant: string;

@@ -131,7 +131,8 @@ func TestTenantDeleteOverHTTP(t *testing.T) {
 		t.Fatalf("dry run: %d %s", resp.StatusCode, body)
 	}
 	dry := tkDecode[core.TenantDeleteResult](t, body)
-	if !dry.DryRun || dry.Counts.Calls != 2 || dry.Counts.TenantKeys != 1 || dry.Counts.Scores != 1 || dry.ChangeID != 0 {
+	if !dry.DryRun || dry.Counts.Calls != 2 || dry.Counts.TenantKeys != 1 || dry.Counts.Scores != 1 || dry.ChangeID != 0 ||
+		strings.Contains(string(body), `"complete"`) || strings.Contains(string(body), `"remaining"`) {
 		t.Fatalf("dry run %s", body)
 	}
 	if !strings.Contains(string(body), `"cache_entries":0`) {
@@ -149,20 +150,28 @@ func TestTenantDeleteOverHTTP(t *testing.T) {
 	if res.Counts != dry.Counts || res.DryRun || res.ChangeID == 0 || res.Tenant != "acme" {
 		t.Fatalf("delete %s; the dry run counted %+v", body, dry.Counts)
 	}
+	// Nothing of acme was left at the end: the answer says complete, with every remaining kind at 0.
+	if res.Complete == nil || !*res.Complete || res.Remaining == nil || *res.Remaining != (core.TenantRemaining{}) ||
+		!strings.Contains(string(body), `"remaining":{"calls":0,"eval_runs":0,"tenant_keys":0,"picks":0,"cache_entries":0}`) {
+		t.Errorf("delete %s, want complete with nothing remaining", body)
+	}
 	ch, err := srv.Store.GetChange(context.Background(), srv.Project, res.ChangeID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var after struct {
-		Tenant string              `json:"tenant"`
-		Scope  string              `json:"scope"`
-		Counts core.TenantDeletion `json:"counts"`
+		Tenant    string               `json:"tenant"`
+		Scope     string               `json:"scope"`
+		Counts    core.TenantDeletion  `json:"counts"`
+		Complete  bool                 `json:"complete"`
+		Remaining core.TenantRemaining `json:"remaining"`
 	}
 	if err := json.Unmarshal(ch.After, &after); err != nil {
 		t.Fatal(err)
 	}
 	if ch.Kind != core.KindTenantDeletion || ch.Name != "acme" || ch.Actor != "admin" || ch.Reason != "acme closed its account" ||
-		ch.OnBehalfOf != "OPS-1" || after.Tenant != "acme" || after.Scope != core.TenantDeleteAll || after.Counts != res.Counts {
+		ch.OnBehalfOf != "OPS-1" || after.Tenant != "acme" || after.Scope != core.TenantDeleteAll || after.Counts != res.Counts ||
+		!after.Complete || after.Remaining != *res.Remaining {
 		t.Errorf("change %+v, after %s", ch, ch.After)
 	}
 
