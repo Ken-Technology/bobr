@@ -327,7 +327,6 @@ func TestRenameRefusalsAPI(t *testing.T) {
 		code           int
 		want           string
 	}{
-		{"vendor", "fake-a", "fake-z", http.StatusBadRequest, "a vendor cannot be renamed yet"},
 		{"override", "acme-reply", "acme-help", http.StatusBadRequest, "an override cannot be renamed yet"},
 		{"operation", "support.reply", "Bad Name", http.StatusBadRequest, `operation name \"Bad Name\" must be 1-128 characters`},
 		{"operation", "support.reply", "support.reply", http.StatusBadRequest, "operation support.reply is already named support.reply"},

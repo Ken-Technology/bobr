@@ -1,0 +1,102 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// RenameDrawer renames one object. Its review is the rename's own dry run: the object under its new name,
+// then every object that named it, rewritten. One button applies it, as one change set when more than
+// one object changes. renameAction puts the same drawer in a list's bulk bar, for one picked row.
+import { type ReactElement, useState } from 'react';
+import type { Change } from '../api/types';
+import type { BulkResult } from '../lib/changeSets';
+import { code, describeChange } from '../lib/describeChange';
+import { NAME } from '../lib/objects';
+import { KEEPS_ANSWERING, type RenameTarget, sendRename } from '../lib/rename';
+import type { ListAction } from './BulkBar';
+import { BulkDrawer } from './BulkDrawer';
+import { ChangeLine } from './ChangeLine';
+import { Field } from './kit';
+import '../styles/rename.css';
+
+// The kinds Analytics groups calls by: past calls stay under the old name until their window passes.
+const IN_ANALYTICS = new Set(['operation', 'model', 'group', 'vendor', 'key']);
+// The kinds held to the name rule here, as the server holds them. A prompt's name may hold '/', and a
+// dataset's rule is its own, so for those the dry run is the check.
+const NAME_RULE = new Set(['operation', 'model', 'group', 'vendor', 'budget', 'alert', 'rate_limit', 'suite', 'judge', 'key']);
+// A key's and a dataset's rename is undone by renaming it back: a change set's undo does not revert them.
+const BACK_BY_HAND = new Set(['key', 'dataset']);
+
+const word = (kind: string) => kind.replace(/_/g, ' ');
+
+function problem(t: RenameTarget, to: string): string | undefined {
+  if (!to) return 'Type the new name.';
+  if (to === t.name) return 'Type a name other than the one it has.';
+  if (NAME_RULE.has(t.kind) && !NAME.test(to)) return 'A name is 1 to 128 characters of a-z, 0-9, dots, dashes and underscores, starting with a letter or a digit.';
+  return undefined;
+}
+
+// notes say what a rename of t does, and what keeps working after it.
+function notes(t: RenameTarget): string[] {
+  const old = code(t.name);
+  const out = [`Everything that names ${old} changes to the new name in the same step; the review lists each one.`];
+  if (KEEPS_ANSWERING.has(t.kind)) out.push(`Callers that still use ${old} keep working: bobr sends them to the new name.`);
+  if (t.kind === 'key') out.push('The key keeps its secret, so apps that use it keep working.');
+  if (IN_ANALYTICS.has(t.kind)) out.push(`Past calls stay under ${old} in Analytics until the window passes.`);
+  return out;
+}
+
+// describeRename words the renamed object's own change: what it keeps (reviewItems puts "Renamed from"
+// before it). Every other change is an object that named it, worded by describeChange.
+function describeRename(c: Change): string[] | undefined {
+  if (!c.renamed_from) return undefined;
+  if (c.kind === 'key') return ['Keeps its secret, its role and its spend.'];
+  if (c.kind === 'dataset') return ['Keeps its cases and its runs.'];
+  const lines = describeChange(c.kind, c.before, c.after);
+  return lines.length ? lines : ['Keeps its settings and its history.'];
+}
+
+export function RenameDrawer({ target, onClose, onRenamed }: {
+  target: RenameTarget; onClose(): void; onRenamed(to: string, res: BulkResult): void;
+}): ReactElement {
+  const [value, setValue] = useState(target.name);
+  const to = value.trim();
+  return (
+    <BulkDrawer
+      title="Rename"
+      noun={`${word(target.kind)} ${target.name}`}
+      problem={problem(target, to)}
+      send={sendRename(target, to)}
+      describe={describeRename}
+      footnote={BACK_BY_HAND.has(target.kind) ? 'One entry in history. Rename it back to undo it.' : undefined}
+      onClose={onClose}
+      onApplied={(res) => onRenamed(to, res)}
+    >
+      <Field label="New name">
+        <input className="input mono" value={value} autoFocus autoComplete="off" autoCapitalize="off" spellCheck={false}
+          onChange={(e) => setValue(e.target.value)} />
+      </Field>
+      <ul className="rn-notes" aria-label="What renaming does">
+        {notes(target).map((n) => <li key={n}><ChangeLine text={n} /></li>)}
+      </ul>
+    </BulkDrawer>
+  );
+}
+
+// renameAction is a list's Rename: greyed unless exactly one row is picked, then the drawer on that row.
+// The bar's banner says what was renamed; onRenamed lets the list follow the new name.
+export function renameAction<T>(o: { target(t: T): RenameTarget; onRenamed?(to: string): void }): ListAction<T> {
+  return {
+    key: 'rename',
+    label: 'Rename',
+    why: (picked) => (picked.length === 1 ? undefined : 'Rename one at a time'),
+    Drawer: ({ picked, onClose, onApplied }) => {
+      if (picked.length !== 1) return null;
+      const t = o.target(picked[0]);
+      return (
+        <RenameDrawer target={t} onClose={onClose}
+          onRenamed={(to, res) => {
+            onApplied(res, `Renamed ${word(t.kind)} ${t.name} to ${to}.`);
+            o.onRenamed?.(to);
+          }} />
+      );
+    },
+  };
+}

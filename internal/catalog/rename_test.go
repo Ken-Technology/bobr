@@ -33,8 +33,8 @@ func TestRenameCommand(t *testing.T) {
 		t.Fatalf("rename with a set printed %q", out)
 	}
 	// A kind the route does not take is refused with the API's message.
-	if _, errOut, code := srv.CLI(t, "rename", "vendor", "fake-a", "fake-z"); code == 0 || !strings.Contains(errOut, "a vendor cannot be renamed yet") {
-		t.Fatalf("rename of a vendor: %d %q", code, errOut)
+	if _, errOut, code := srv.CLI(t, "rename", "override", "acme-reply", "acme-help"); code == 0 || !strings.Contains(errOut, "an override cannot be renamed yet") {
+		t.Fatalf("rename of an override: %d %q", code, errOut)
 	}
 	// A prompt name holds a slash, which the path escapes.
 	srv.MustCLI(t, "set", "prompt", "support/greeting", "--spec", `{"type":"text","text":"Hello."}`, "--note", "test")
