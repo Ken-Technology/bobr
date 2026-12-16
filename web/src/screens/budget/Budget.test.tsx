@@ -432,4 +432,34 @@ describe('budget detail screen', () => {
     expect(await screen.findByRole('link', { name: 'fake-a-monthly' })).toBeTruthy();
     expect(screen.queryByRole('link', { name: 'tenant-cap' })).toBeNull();
   });
+
+  it('stays on the page after a save, and after a delete bobr refuses', async () => {
+    const routes = routesAt();
+    const stale: FixtureRoute = {
+      method: 'DELETE', path: '/admin/v1/objects/budget/tenant-cap',
+      reply: () => ({ status: 409, body: { error: { code: 'conflict', message: 'budget tenant-cap is at version 3, not 2' } } }),
+    };
+    const { user, calls } = renderWithApp({ hash: '#/budget/tenant-cap', routes: [stale, ...routes] });
+    await user.click(await screen.findByRole('button', { name: 'Edit' }));
+    const limit = (await screen.findByRole('spinbutton', { name: 'Limit' })) as HTMLInputElement;
+    let drawer = await screen.findByRole('dialog', { name: 'budget tenant-cap' });
+    await user.clear(limit);
+    await user.type(limit, '4');
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
+    await user.click(await within(drawer).findByRole('button', { name: 'Save budget' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'budget tenant-cap' })).toBeNull());
+    expect(window.location.hash).toBe('#/budget/tenant-cap');
+
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+    await screen.findByRole('spinbutton', { name: 'Limit' });
+    drawer = await screen.findByRole('dialog', { name: 'budget tenant-cap' });
+    await user.click(within(drawer).getByRole('button', { name: 'More' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Delete budget' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Delete budget tenant-cap?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Delete budget' }));
+    expect(await within(dialog).findByText(/at version 3, not 2/)).toBeTruthy();
+    expect(calls.filter((c) => c.method === 'DELETE')).toHaveLength(1);
+    expect(window.location.hash).toBe('#/budget/tenant-cap');
+    expect(screen.getByRole('dialog', { name: 'budget tenant-cap' })).toBeTruthy();
+  });
 });

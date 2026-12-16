@@ -1,16 +1,20 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it } from 'vitest';
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import type { UserEvent } from '@testing-library/user-event';
-import type { ApiRequest } from '../../api/client';
-import type { FixtureRoute } from '../../fixtures/transport';
+import { describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent, { type UserEvent } from '@testing-library/user-event';
+import { type ApiRequest, setTransport } from '../../api/client';
+import type { ApiObject } from '../../api/types';
+import { baseFixtures } from '../../fixtures/base';
+import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
 import { describeChange } from '../../lib/describeChange';
 import { expectFormFirst } from '../../test/formFirst';
+import { SessionProvider } from '../../session/session';
 import { renderWithApp } from '../../test/render';
 import { fixtures as registry } from '../registry/fixtures';
 import { type BudgetSpec, dayKeyIn } from './budgets';
+import { BudgetEditor } from './BudgetForm';
 import { budgetFixtures, budgetObject, channelSettings, storedBudgets } from './fixtures';
 
 const NOW = new Date();
@@ -828,5 +832,77 @@ describe('budget form', () => {
     await setNumber(user, within(drawer).getByRole('spinbutton', { name: 'Limit' }), '10');
     await review(user, drawer);
     for (const l of linesOf(drawer)) expect(l).not.toMatch(/[{}[\]"]/);
+  });
+
+  it('writes back a top-level field the form does not show, as it was', async () => {
+    // fake-a-monthly as a newer server or the CLI could have stored it, with a field the form has no section for.
+    const stored = storedBudgets(NOW)['fake-a-monthly'];
+    const odd: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/objects/budget/fake-a-monthly',
+      reply: () => ({ body: budgetObject('fake-a-monthly', { ...stored.spec, later_knob: { level: 2 } } as unknown as BudgetSpec, stored.version) }),
+    };
+    const { user, calls } = renderWithApp({ hash: '#/budgets', routes: routes([odd]) });
+    const drawer = await openEdit(user, 'fake-a-monthly');
+    await setNumber(user, within(drawer).getByRole('spinbutton', { name: 'Limit' }), '10');
+    await review(user, drawer);
+    expect(specOf(calls)).toEqual({ ...stored.spec, later_knob: { level: 2 }, limit: 10 });
+  });
+});
+
+describe('budget editor', () => {
+  // mount draws BudgetEditor on its own, signed in as the base fixtures' admin, with the budgets' routes.
+  async function mount(props: { object?: ApiObject; name?: string; onDeleted?(): void }) {
+    const calls: ApiRequest[] = [];
+    const answer = fixtureTransport([...routes(), ...baseFixtures()]);
+    setTransport((req) => {
+      calls.push(req);
+      return answer(req);
+    });
+    const order: string[] = [];
+    const onSaved = vi.fn((saved: ApiObject) => order.push(`saved v${saved.version}`));
+    const onClose = vi.fn(() => order.push('closed'));
+    const user = userEvent.setup();
+    render(<SessionProvider><BudgetEditor {...props} onSaved={onSaved} onClose={onClose} /></SessionProvider>);
+    return { calls, user, order, onSaved, onClose };
+  }
+
+  it('draws the budget it is given at once, with no read though it has a name, and no Delete with no onDeleted', async () => {
+    const stored = storedBudgets(NOW)['fake-a-monthly'];
+    const { calls, user, order } = await mount({ object: budgetObject('fake-a-monthly', stored.spec, stored.version), name: 'fake-a-monthly' });
+    const drawer = await drawerOf('budget fake-a-monthly');
+    expect((within(drawer).getByRole('spinbutton', { name: 'Limit' }) as HTMLInputElement).value).toBe('5');
+    expect(within(drawer).queryByText('Loading the budget')).toBeNull();
+    await user.click(button(drawer, 'More'));
+    expect(await screen.findByRole('menuitem', { name: 'Copy as JSON' })).toBeTruthy();
+    expect(screen.queryByRole('menuitem', { name: 'Delete budget' })).toBeNull();
+    await user.keyboard('{Escape}');
+
+    await setNumber(user, within(drawer).getByRole('spinbutton', { name: 'Limit' }), '6');
+    await review(user, drawer);
+    await save(user, drawer);
+    await waitFor(() => expect(order).toEqual(['saved v4', 'closed']));
+    expect(calls.some((c) => c.method === 'GET' && c.path.startsWith('/admin/v1/objects/budget/'))).toBe(false);
+  });
+
+  it('says a budget it cannot read, and reads it again on Retry', async () => {
+    let fail = true;
+    const flaky: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/objects/budget/watch',
+      reply: () => (fail ? { status: 500, body: { error: { code: 'internal', message: 'the store is out of reach' } } } : { body: budgetObject('watch', storedBudgets(NOW).watch.spec, storedBudgets(NOW).watch.version) }),
+    };
+    const calls: ApiRequest[] = [];
+    const answer = fixtureTransport([flaky, ...routes(), ...baseFixtures()]);
+    setTransport((req) => {
+      calls.push(req);
+      return answer(req);
+    });
+    const user = userEvent.setup();
+    render(<SessionProvider><BudgetEditor name="watch" onSaved={() => undefined} onClose={() => undefined} /></SessionProvider>);
+    const drawer = await drawerOf('budget watch');
+    expect(await within(drawer).findByText(/the store is out of reach/)).toBeTruthy();
+    expect(within(drawer).queryByRole('spinbutton', { name: 'Limit' })).toBeNull();
+    fail = false;
+    await user.click(within(drawer).getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('spinbutton', { name: 'Limit' })).toBeTruthy();
   });
 });
