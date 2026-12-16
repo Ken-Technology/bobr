@@ -6,6 +6,7 @@ import { cleanup, render, screen, within } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
 import type { ApiObject, ChangeSetWrite, ChangeSetWriteItem, ModelSpec } from '../../api/types';
 import { changeSetFixtures } from '../../fixtures/changeSets';
+import type { FixtureRoute } from '../../fixtures/transport';
 import { renderSettled } from '../../test/render';
 import { fixtures as capacity } from '../capacity/fixtures';
 import { fixtures as catalog } from '../catalog/fixtures';
@@ -19,6 +20,10 @@ import { modelsAt, vendorLimitsAction, vendorLimitWrites } from './VendorLimits'
 const all = [...changeSetFixtures, ...registry, ...tenants, ...capacity, ...catalog, ...spend];
 const tick = (user: UserEvent, name: string) => user.click(screen.getByRole('checkbox', { name: `Select ${name}` }));
 const bar = () => screen.getByRole('group', { name: 'Selected vendors' });
+// signedInAsChange answers /admin/v1/me with a person of the change role.
+const signedInAsChange: FixtureRoute = {
+  method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role: 'change' } }),
+};
 // specOf reads the model spec a write sends.
 const specOf = (w: ChangeSetWriteItem) => w.spec as unknown as ModelSpec;
 
@@ -53,6 +58,25 @@ describe('vendorLimitWrites', () => {
   it('writes no model whose entries at the ticked vendors already have these limits', () => {
     expect(vendorLimitWrites([mB, mC], ['fake-b'], { concurrency: 10 })).toEqual([]);
     expect(vendorLimitWrites([mB, mC], ['fake-b', 'fake-c'], { concurrency: 10 }).map((w) => w.name)).toEqual(['m-b', 'm-c']);
+  });
+
+  it('clears a limit set to No limit, and drops limits left empty', () => {
+    const [w] = vendorLimitWrites([mB], ['fake-b'], { concurrency: null });
+    expect(specOf(w).route[0].vendors[0].limits).toEqual({ rpm: 600 });
+    const [cleared] = vendorLimitWrites([mB], ['fake-b'], { concurrency: null, rpm: null });
+    expect(specOf(cleared).route[0].vendors[0]).toEqual({ vendor: 'fake-b', vendor_model: 'b' });
+    expect(specOf(cleared).route[1].vendors[0]).toEqual({ vendor: 'fake-c', vendor_model: 'c' });
+  });
+
+  it('sets the limits on an entry at a ticked vendor in every lane', () => {
+    const lanes = model('m-lanes', [{ vendors: [
+      { vendor: 'fake-b', vendor_model: 'b' }, { vendor: 'fake-b', vendor_model: 'b-flex', lane: 'flex', limits: { rpm: 60 } },
+      { vendor: 'fake-a', vendor_model: 'a', lane: 'flex', limits: { rpm: 60 } },
+    ] }]);
+    const [w] = vendorLimitWrites([lanes], ['fake-b'], { rpm: 30 });
+    expect(specOf(w).route[0].vendors.map((e) => [e.vendor, e.lane, e.limits?.rpm])).toEqual([
+      ['fake-b', undefined, 30], ['fake-b', 'flex', 30], ['fake-a', 'flex', 60],
+    ]);
   });
 
   it('greys Set limits with the reason when no model routes to a ticked vendor', () => {
@@ -144,6 +168,22 @@ describe('Set limits from the vendor list', () => {
     expect(items).toHaveLength(13);
     expect(items[11]).toBe('m-11 at fake-bNo limits');
     expect(items[12]).toBe('and 1 more');
+  });
+
+  it('lets a change person set limits, writing models and no vendor', async () => {
+    const { user, calls } = await renderSettled({ routes: [signedInAsChange, ...all], hash: '#/vendors' });
+    await tick(user, 'fake-c');
+    await user.click(within(bar()).getByRole('button', { name: 'Set limits' }));
+    const dialog = screen.getByRole('dialog', { name: 'Set limits · 1 vendor' });
+    await user.selectOptions(within(dialog).getByRole('combobox', { name: 'Calls at once' }), 'Set to');
+    await user.type(within(dialog).getByRole('spinbutton', { name: 'Calls at once, the limit' }), '4');
+    await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
+    await user.click(await within(dialog).findByRole('button', { name: 'Apply 3 changes' }));
+    expect(await screen.findByText(/^Set limits at/)).toBeTruthy();
+    const sets = calls.filter((c) => c.method === 'POST' && c.path === '/admin/v1/change-sets');
+    const body = JSON.parse(sets[sets.length - 1].body!) as ChangeSetWrite;
+    expect(body.writes.map((w) => [w.kind, w.name])).toEqual([['model', 'included-1'], ['model', 'large-1'], ['model', 'mid-1']]);
+    expect(calls.filter((c) => c.method !== 'GET' && c.path.startsWith('/admin/v1/vendors'))).toEqual([]);
   });
 
   it('greys Set limits for a vendor no model routes to', async () => {
