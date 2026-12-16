@@ -3,7 +3,8 @@
 
 /* Settings > Upstream changes. Colors come from the tokens, so light and dark both follow them. */
 .up{display:flex;flex-direction:column;flex:1;min-height:0}
-.up .up-stack{display:grid;gap:16px;align-content:start}
+/* minmax(0,1fr): a card never grows wider than the page to fit what is inside it. */
+.up .up-stack{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-content:start}
 .up .up-lede{margin:0;color:var(--muted);max-width:72ch;line-height:1.5}
 .up .up-hint{font-size:12.5px}
 .up .up-note{font-size:12px;margin-top:2px;font-weight:400;line-height:1.45}
@@ -20,4 +21,7 @@
   .up .up-rules tbody tr{display:grid;border-top:1px solid var(--line)}
   .up .up-rules tbody th,.up .up-rules tbody td{width:auto;border-top:0}
   .up .up-rules tbody td{padding-top:0}
+  /* The three choices share the row and wrap their words, so none is cut off on a narrow phone. */
+  .up .up-rules .seg{display:flex;border-radius:12px}
+  .up .up-rules .seg button{flex:1 1 0;min-width:0;height:auto;min-height:30px;padding:4px 6px;border-radius:10px;white-space:normal;line-height:1.25;text-align:center}
 }
