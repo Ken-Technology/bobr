@@ -12,7 +12,7 @@ Each item has:
 
 - `kind` and `group`: what it is about, and the tab it shows under (`models`, `vendors`, `spend`, `quality` or `config`).
 - `title`: one plain sentence, such as `fake-a lists small-1-1214, and no catalog model matches it.`
-- `subject`: the one object it is about, such as a model, a vendor, a family or an alert, and `touches`: what acting on it would change, such as the operations that name a family.
+- `subject`: the one object it is about, such as a model, a vendor, a family or an alert, and `touches`: what acting on it would change, such as the operations that name a family. A `new_model` item touches nothing: adding the model changes no object that exists.
 - `actions`: what you can do with it, the main one first.
 - `id`: its key. The id says what changed, so it stays the same while the cause lasts, and a new change gets a new id.
 
@@ -56,6 +56,8 @@ The counts cover the whole project, whatever `state` and `kind` a list asks for.
 ## Where items come from
 
 Items of `price_change`, `new_version`, `new_model` and `limits_change` are stored when bobr detects them. Every other kind is derived: bobr computes it when the inbox is read, from the table that holds its cause (the review queue, the alerts, the budgets, the eval runs and the rest), at most every 20 seconds per project. A derived item shows while its cause lasts and leaves on its own when the cause ends: an alert that stops firing leaves the inbox. When one kind cannot be read, the list names it in `unavailable` and still answers every other kind. A list reads at most the newest 1,000 stored items of the state and kinds it asks for; `truncated` is true when it reached that. Asking for one `kind` lists more of that kind. Derived items are never cut.
+
+A `price_drift` item is dated by bobr's first `price.drift` notice about that vendor, model and version in the last 30 days, or 7 days back when there is none, so it keeps its place in the newest-first list.
 
 ## Dismiss and undo
 
