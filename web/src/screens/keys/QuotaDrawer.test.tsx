@@ -4,6 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
+import { changeSetFixtures } from '../../fixtures/changeSets';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { NONE } from '../../lib/format';
 import { renderSettled } from '../../test/render';
@@ -107,6 +108,35 @@ describe('quotas on keys and agents', () => {
     expect(list.textContent).toMatch(/Already spent \$[\d,.]+ today, \d+% of the new quota\./);
     const dry = calls.filter((c) => c.method === 'PUT' && c.path === '/admin/v1/quotas').at(-1)!;
     expect(JSON.parse(dry.body!)).toMatchObject({ callers: ['ana@example.com'], window: 'day', at_limit: 'switch', switch_to: 'small-1' });
+  });
+
+  it('undoes a set of quotas from the banner, and each row shows its quota from before', async () => {
+    const { user } = await renderSettled({ routes: [...changeSetFixtures, ...routes()], hash: '#/keys' });
+    await tick(user, 'checkout-web');
+    await tick(user, 'support-bot');
+    await tick(user, 'ana@example.com');
+    await user.click(within(bar()).getByRole('button', { name: 'Set quota' }));
+    const dialog = screen.getByRole('dialog', { name: 'Set quota · 3 callers' });
+    await user.type(within(dialog).getByLabelText('Quota'), '500');
+    await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
+    await user.click(await within(dialog).findByRole('button', { name: 'Apply 3 changes' }));
+    await waitFor(() => expect(value('ana@example.com', 'Quota')).toMatch(/ of \$500 a month$/));
+
+    await user.click(screen.getByRole('button', { name: 'Undo all 3' }));
+    const undo = await screen.findByRole('dialog', { name: 'Undo · Set quota for 3 callers' });
+    await user.click(await within(undo).findByRole('button', { name: 'Undo 3 changes' }));
+    await waitFor(() => expect(value('ana@example.com', 'Quota')).toBe('No quota'));
+    expect(value('checkout-web', 'Quota')).toMatch(/ of \$8,000 a month$/);
+    expect(value('support-bot', 'Quota')).toMatch(/ of \$3,000 a month$/);
+  });
+
+  it('shows someone who is not an admin each caller its quota, with nothing to tick', async () => {
+    const reader: FixtureRoute = { method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role: 'read' } }) };
+    const { calls } = await renderSettled({ routes: [reader, ...routes()], hash: '#/keys' });
+    expect(value('checkout-web', 'Quota')).toMatch(/^\$[\d,.]+ of \$8,000 a month$/);
+    expect(value('ana@example.com', 'Quota')).toBe('No quota');
+    expect(within(table()).queryAllByRole('checkbox')).toHaveLength(0);
+    expect(calls.some((c) => c.method === 'PUT' && c.path === '/admin/v1/quotas')).toBe(false);
   });
 
   it('says when the quotas cannot be read, and tries again', async () => {
