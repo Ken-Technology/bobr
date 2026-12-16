@@ -14,6 +14,7 @@ import { BulkDrawer } from '../../ui/BulkDrawer';
 import { ChangeLine } from '../../ui/ChangeLine';
 import { renameAction } from '../../ui/RenameDrawer';
 import { Choice, type ChoiceOption, PickedNames } from './bulkFields';
+import { limitsAction, vendorsAction } from './ModelRouteBulk';
 import type { Price } from './price';
 import { type Registry, specOf } from './registry';
 
@@ -147,8 +148,10 @@ function DeleteDrawer({ picked, onClose, onApplied }: ActionProps<ApiObject>): R
 
 // modelActions are the Models list's bulk actions, in the bar's order. A later action adds its line here and
 // its drawer beside it.
-export function modelActions(_r: Registry): ListAction<ApiObject>[] {
+export function modelActions(r: Registry): ListAction<ApiObject>[] {
   return [
+    vendorsAction(r),
+    limitsAction,
     { key: 'prices', label: 'Follow vendor prices', icon: 'spend', Drawer: PricesDrawer },
     renameAction<ApiObject>({ target: (o) => ({ kind: 'model', name: o.name }) }),
     { key: 'delete', label: 'Delete', icon: 'trash', danger: true, Drawer: DeleteDrawer },
