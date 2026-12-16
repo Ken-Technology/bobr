@@ -1036,3 +1036,43 @@ func TestRateUSD(t *testing.T) {
 		}
 	}
 }
+
+// An inbox title's amounts read as the app writes a price at every size: three significant digits under a cent,
+// no thousands separator from $1,000, a field's label, and unset on either side of the arrow.
+func TestFactsTitleAmount(t *testing.T) {
+	for _, c := range []struct {
+		change priceTextChange
+		want   string
+	}{
+		{priceTextChange{Field: "cache_read", Before: 0, After: 0.3}, "cache read unset -> $0.30"},
+		{priceTextChange{Field: "audio_input", Before: 0.00123456, After: 1234.5}, "audio input $0.00123 -> $1234.50"},
+		{priceTextChange{Field: "input", Before: 0, After: 0.5}, "input $0.00 -> $0.50"}, // input has no unset: 0 is a price
+		{priceTextChange{Field: "per_unit", Before: 0.25, After: 0.0042}, "per unit $0.25 -> $0.0042"},
+		{priceTextChange{Field: priceTextUnitKind, AfterKind: "image"}, "unit kind none -> image"},
+	} {
+		if got := factsTitleAmount(c.change); got != c.want {
+			t.Errorf("factsTitleAmount(%+v) = %q, want %q", c.change, got, c.want)
+		}
+	}
+}
+
+// The catalog's own price.changed notice keeps its shortest amounts and "per million tokens": only the inbox title
+// writes prices as the app does.
+func TestPriceNoticeKeepsItsFormat(t *testing.T) {
+	data := `{"model":"small-1","catalog":"acme/small-1","changes":[` +
+		`{"where":"model","field":"input","before":3,"after":2.4},{"where":"model","field":"cache_read","before":0.5,"after":0},` +
+		`{"where":"fake-a","field":"per_unit","before":0.01,"after":0.02}],"predicted":{}}`
+	got := priceTextRender(core.Notice{Type: "price.changed", Subject: "model:small-1", Data: []byte(data)})
+	for _, want := range []string{
+		"small-1's catalog prices changed (acme/small-1).\n",
+		"\nPrice per million tokens: input $3 -> $2.4, cache read $0.5 -> unset.\n",
+		"\nPrice per unit on fake-a: $0.01 -> $0.02.\n",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("notice text %q\nwant it to hold %q", got, want)
+		}
+	}
+	if strings.Contains(got, "1M tokens") || strings.Contains(got, "$2.40") {
+		t.Errorf("notice text %q took the inbox title's format", got)
+	}
+}
