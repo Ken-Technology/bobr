@@ -1,8 +1,8 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// The capacity screen's types and pure functions: a pool's members grouped by model or by vendor,
-// and the words for a learned limit, a rate, a limit's source and a billing hold.
+// Live capacity's types and pure functions, for the model and vendor pages: a pool's members grouped
+// by model or by vendor, and the words for a learned limit, a rate, a limit's source and a billing hold.
 import { ApiError } from '../../api/client';
 import type { components } from '../../api/schema';
 import { count, percent, tokens } from '../../lib/format';

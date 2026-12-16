@@ -1,12 +1,12 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it } from 'vitest';
-import { screen, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { screen, waitFor, within } from '@testing-library/react';
 import type { ApiObject } from '../../api/types';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { renderSettled } from '../../test/render';
-import { fixtures as capacity } from '../capacity/fixtures';
+import { fixtures as capacity, resetReleased, TENANT_B_KEY } from '../capacity/fixtures';
 import { fixtures as catalog } from '../catalog/fixtures';
 import { vendorModelRoutes } from '../inbox/fixtures';
 import { fixtures as spend } from '../spend/fixtures';
@@ -50,6 +50,9 @@ const notBuilt = (path: string): FixtureRoute => ({
 });
 
 describe('vendor page', () => {
+  // A release in one test must not take the hold away from the next.
+  beforeEach(() => resetReleased());
+
   it('opens from the vendor list', async () => {
     await renderSettled({ routes: all, hash: '#/vendors' });
     expect(screen.getByRole('link', { name: 'fake-a' }).getAttribute('href')).toBe('#/vendors/fake-a');
@@ -107,6 +110,85 @@ describe('vendor page', () => {
     const asked = calls.filter((c) => c.path === '/admin/v1/capacity');
     expect(asked.length).toBeGreaterThan(0);
     expect(asked.every((c) => c.query.get('vendor') === 'fake-a' && !c.query.get('model'))).toBe(true);
+  });
+
+  it('lets an admin release a hold, with or without a note', async () => {
+    const { calls, user } = await renderSettled({ routes: all, hash: '#/vendors/fake-c' });
+    await user.click(within(card('Limits and load')).getByRole('button', { name: 'Release hold' }));
+    const dialog = screen.getByRole('dialog', { name: 'Release the hold on fake-c?' });
+    expect(within(dialog).getByText(/The operator key/)).toBeTruthy();
+    await user.click(within(dialog).getByRole('button', { name: 'Release' }));
+    const sent = calls.find((c) => c.method === 'POST' && c.path === '/admin/v1/capacity/release');
+    expect(JSON.parse(sent!.body!)).toEqual({ vendor: 'fake-c' });
+    expect(sent?.headers['X-Bobr-Reason']).toBeUndefined();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    // The card reads capacity again, and the released hold is gone.
+    await waitFor(() => expect(within(card('Limits and load')).queryByRole('list', { name: 'Holds' })).toBeNull());
+  });
+
+  it('opens from an old Capacity link that names the vendor, with its hold', async () => {
+    await renderSettled({ routes: all, hash: '#/capacity?vendor=fake-c' });
+    await waitFor(() => expect(location.hash).toBe('#/vendors/fake-c'));
+    expect(await screen.findByRole('heading', { name: 'fake-c', level: 1 })).toBeTruthy();
+    expect(await within(card('Limits and load')).findByRole('list', { name: 'Holds' })).toBeTruthy();
+  });
+
+  it('sends no note when the note is only spaces', async () => {
+    const { calls, user } = await renderSettled({ routes: all, hash: '#/vendors/fake-c' });
+    await user.click(within(card('Limits and load')).getByRole('button', { name: 'Release hold' }));
+    const dialog = screen.getByRole('dialog', { name: 'Release the hold on fake-c?' });
+    await user.type(within(dialog).getByLabelText('Note (optional)'), '   ');
+    await user.click(within(dialog).getByRole('button', { name: 'Release' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    const sent = calls.find((c) => c.method === 'POST' && c.path === '/admin/v1/capacity/release');
+    expect(sent?.headers['X-Bobr-Reason']).toBeUndefined();
+  });
+
+  it('sends a tenant key hold with its key and the note', async () => {
+    const { calls, user } = await renderSettled({ routes: all, hash: '#/vendors/fake-a' });
+    await user.click(within(card('Limits and load')).getByRole('button', { name: 'Release hold' }));
+    const dialog = screen.getByRole('dialog', { name: 'Release the hold on fake-a?' });
+    expect(within(dialog).getByText(TENANT_B_KEY).closest('p')?.textContent).toMatch(/^Tenant key tk_\w+ is held/);
+    await user.type(within(dialog).getByLabelText('Note (optional)'), 'paid the invoice');
+    await user.click(within(dialog).getByRole('button', { name: 'Release' }));
+    const sent = calls.find((c) => c.method === 'POST' && c.path === '/admin/v1/capacity/release');
+    expect(JSON.parse(sent!.body!)).toEqual({ vendor: 'fake-a', key_id: TENANT_B_KEY });
+    expect(sent?.headers['X-Bobr-Reason']).toBe('paid the invoice');
+  });
+
+  it('refuses a note over 1,000 bytes or with a control character, before sending', async () => {
+    const { calls, user } = await renderSettled({ routes: all, hash: '#/vendors/fake-c' });
+    await user.click(within(card('Limits and load')).getByRole('button', { name: 'Release hold' }));
+    const dialog = screen.getByRole('dialog', { name: 'Release the hold on fake-c?' });
+    const note = within(dialog).getByRole('textbox', { name: 'Note (optional)' });
+    for (const text of ['x'.repeat(1001), 'paid\tthe invoice']) {
+      await user.clear(note);
+      await user.click(note);
+      await user.paste(text);
+      await user.click(within(dialog).getByRole('button', { name: 'Release' }));
+      expect(within(dialog).getByText('Keep the note under 1000 bytes, on one line.')).toBeTruthy();
+    }
+    expect(calls.filter((c) => c.path === '/admin/v1/capacity/release')).toEqual([]);
+  });
+
+  it('shows a refused release in the dialog, and keeps the hold', async () => {
+    const refused: FixtureRoute = {
+      method: 'POST', path: '/admin/v1/capacity/release',
+      reply: () => ({ status: 404, body: { error: { code: 'not_found', message: 'No hold on fake-c.' } } }),
+    };
+    const { user } = await renderSettled({ routes: [refused, ...all], hash: '#/vendors/fake-c' });
+    await user.click(within(card('Limits and load')).getByRole('button', { name: 'Release hold' }));
+    const dialog = screen.getByRole('dialog', { name: 'Release the hold on fake-c?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Release' }));
+    expect((await within(dialog).findByRole('alert')).textContent).toBe('No hold on fake-c.');
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(within(card('Limits and load')).getByRole('list', { name: 'Holds' })).toBeTruthy();
+  });
+
+  it('offers no release below admin', async () => {
+    await renderSettled({ routes: [signedInAs('change'), ...all], hash: '#/vendors/fake-c' });
+    expect(within(card('Limits and load')).getByRole('list', { name: 'Holds' })).toBeTruthy();
+    expect(within(card('Limits and load')).queryByRole('button', { name: 'Release hold' })).toBeNull();
   });
 
   it('keeps the rows on a server that does not report load', async () => {
