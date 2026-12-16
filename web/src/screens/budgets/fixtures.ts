@@ -7,6 +7,7 @@
 import type { ApiRequest } from '../../api/client';
 import type { ApiObject, Change, NoChange, WriteResult } from '../../api/types';
 import { registerSetKind } from '../../fixtures/changeSets';
+import { registerRenamer } from '../../fixtures/renames';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { NAME } from '../../lib/objects';
 import {
@@ -230,6 +231,36 @@ export function budgetFixtures(now = new Date()): FixtureRoute[] {
     },
   });
 
+  // rename answers a rename as the server does (internal/api/rename.go), its refusals in the same order: the budget
+  // keeps its spend, a quota keeps its name, and "quota." starts only a quota's name. The list is in name order, so
+  // the row moves. A bulk rename of budgets renames each one here (registerRenamer).
+  function rename(req: ApiRequest, name: string) {
+    const to = String((JSON.parse(req.body ?? '{}') as { to?: unknown }).to ?? '');
+    if (!to) return invalid("to is required: the object's new name");
+    if (!NAME.test(to)) return invalid(`budget name "${to}" must be 1-128 characters of a-z, 0-9, '.', '_' and '-', starting with a letter or digit`);
+    if (to === name) return invalid(`budget ${name} is already named ${name}`);
+    if (name.startsWith('quota.')) return invalid(`budget ${name} is a quota, named after its caller or tenant; it cannot be renamed`);
+    if (to.startsWith('quota.')) return invalid('budget names that start with "quota." are kept for quotas; pick another name');
+    const was = objects.get(name);
+    if (!was) return { status: 404, body: { error: { code: 'not_found', message: `budget ${name} does not exist` } } };
+    if (objects.has(to)) return { status: 409, body: { error: { code: 'conflict', message: `budget ${to} already exists` } } };
+    const dry = req.query.get('dry_run') === 'true';
+    const change: Change = {
+      id: dry ? 0 : nextChange++, project: 'demo', kind: 'budget', name: to, version: was.version + 1,
+      before: clone(was.spec) as unknown as Change['before'], after: clone(was.spec) as unknown as Change['after'], renamed_from: name,
+      reason: req.headers['X-Bobr-Reason'] ?? '', actor: 'ana@example.com', actor_kind: 'user', created_at: new Date().toISOString(),
+    };
+    if (!dry) {
+      const row = list.find((b) => b.name === name);
+      objects.delete(name);
+      objects.set(to, { version: was.version + 1, spec: was.spec });
+      if (row) row.name = to;
+      list.sort((a, b) => (a.name < b.name ? -1 : 1));
+    }
+    return { body: { change_set: null, changes: [change], warnings: [] } };
+  }
+  registerRenamer('budget', rename);
+
   return [
     { method: 'GET', path: '/admin/v1/budgets', reply: () => ({ body: { budgets: clone(list) } satisfies BudgetList }) },
     {
@@ -295,37 +326,10 @@ export function budgetFixtures(now = new Date()): FixtureRoute[] {
       },
     },
     {
-      // A rename answers as the server does (internal/api/rename.go), its refusals in the same order: the
-      // budget keeps its spend, a quota keeps its name, and "quota." starts only a quota's name. The list
-      // is in name order, so the row moves.
+      // A rename as the server answers it (rename).
       method: 'POST',
       path: /^\/admin\/v1\/objects\/budget\/([^/]+)\/rename$/,
-      reply: (req, m) => {
-        const name = nameOf(m);
-        const to = String((JSON.parse(req.body ?? '{}') as { to?: unknown }).to ?? '');
-        if (!to) return invalid("to is required: the object's new name");
-        if (!NAME.test(to)) return invalid(`budget name "${to}" must be 1-128 characters of a-z, 0-9, '.', '_' and '-', starting with a letter or digit`);
-        if (to === name) return invalid(`budget ${name} is already named ${name}`);
-        if (name.startsWith('quota.')) return invalid(`budget ${name} is a quota, named after its caller or tenant; it cannot be renamed`);
-        if (to.startsWith('quota.')) return invalid('budget names that start with "quota." are kept for quotas; pick another name');
-        const was = objects.get(name);
-        if (!was) return { status: 404, body: { error: { code: 'not_found', message: `budget ${name} does not exist` } } };
-        if (objects.has(to)) return { status: 409, body: { error: { code: 'conflict', message: `budget ${to} already exists` } } };
-        const dry = req.query.get('dry_run') === 'true';
-        const change: Change = {
-          id: dry ? 0 : nextChange++, project: 'demo', kind: 'budget', name: to, version: was.version + 1,
-          before: clone(was.spec) as unknown as Change['before'], after: clone(was.spec) as unknown as Change['after'], renamed_from: name,
-          reason: req.headers['X-Bobr-Reason'] ?? '', actor: 'ana@example.com', actor_kind: 'user', created_at: new Date().toISOString(),
-        };
-        if (!dry) {
-          const row = list.find((b) => b.name === name);
-          objects.delete(name);
-          objects.set(to, { version: was.version + 1, spec: was.spec });
-          if (row) row.name = to;
-          list.sort((a, b) => (a.name < b.name ? -1 : 1));
-        }
-        return { body: { change_set: null, changes: [change], warnings: [] } };
-      },
+      reply: (req, m) => rename(req, nameOf(m)),
     },
     {
       // The preview replays the posted spec; a budget with the same scope lends its spend so far.

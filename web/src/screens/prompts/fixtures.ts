@@ -7,6 +7,7 @@
 import type { ApiObject, Change, ExportDocument, WriteResult } from '../../api/types';
 import type { ApiRequest } from '../../api/client';
 import { registerSetGuard, registerSetKind, type SetWriteMeta } from '../../fixtures/changeSets';
+import { registerRenamer } from '../../fixtures/renames';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { declaredOrInferred, usedIncludes } from './shared/template';
 import type {
@@ -271,6 +272,41 @@ export function promptFixtures(): FixtureRoute[] {
     },
   });
 
+  // rename answers a rename as the server does (internal/api/rename.go), in its order of checks: the prompt keeps its
+  // versions, labels, bindings and stats under the new name, with one more version. A deleted prompt's history keeps
+  // its name. A bulk rename of prompts renames each one here (registerRenamer).
+  function rename(req: ApiRequest, name: string) {
+    const p = prompts[name] as Prompt | undefined;
+    const to = String((JSON.parse(req.body ?? '{}') as { to?: unknown }).to ?? '');
+    if (!to) return invalid("to is required: the object's new name");
+    if (!PROMPT_NAME.test(to) || to.length > 256 || to.includes('..')) {
+      return invalid(`prompt name "${to}" must be 1-256 characters: segments of a-z, 0-9, '.', '_' and '-', each starting with a letter or digit, joined by '/', with no '..'`);
+    }
+    if (to === name) return invalid(`prompt ${name} is already named ${to}`);
+    if (!p || !live(p)) return notFound(`prompt ${name} does not exist`);
+    const there = prompts[to];
+    if (there && live(there)) return conflict(`prompt ${to} already exists`);
+    if (there) return conflict(`prompt ${to} was deleted, and its history keeps the name; pick another name`);
+    // A rename ends the old name, which an include of another prompt may still use (deleteRule).
+    const users: string[] = [];
+    eachInclude(prompts, (user, version, ref) => {
+      if (user !== name && ref.name === name) users.push(`prompt ${name} is still used by ${user} v${version} (an include)`);
+    });
+    if (users.length) return conflict(sentences(users));
+    const dry = req.query.get('dry_run') === 'true';
+    const spec = p.versions.at(-1)!.spec!;
+    const c = change(to, 'prompt', p.versions.length + 1, req, spec, spec);
+    if (!dry) {
+      p.versions.push({ spec, reason: req.headers['X-Bobr-Reason'] ?? '', actor: 'ana@example.com', created_at: new Date().toISOString() });
+      delete prompts[name];
+      prompts[to] = p;
+      labelVersions.set(to, labelsAt(name));
+      labelVersions.delete(name);
+    }
+    return { body: { change_set: null, changes: [{ ...c, id: dry ? 0 : c.id, renamed_from: name }], warnings: [] } };
+  }
+  registerRenamer('prompt', rename);
+
   return [
     {
       method: 'GET',
@@ -486,41 +522,10 @@ export function promptFixtures(): FixtureRoute[] {
       },
     },
     {
-      // A rename as the server answers it (internal/api/rename.go), in its order of checks: the prompt
-      // keeps its versions, labels, bindings and stats under the new name, with one more version. A
-      // deleted prompt's history keeps its name.
+      // A rename as the server answers it (rename).
       method: 'POST',
       path: /^\/admin\/v1\/objects\/prompt\/([^/]+)\/rename$/,
-      reply: (req, m) => {
-        const { name, p } = lookup(m);
-        const to = String((JSON.parse(req.body ?? '{}') as { to?: unknown }).to ?? '');
-        if (!to) return invalid("to is required: the object's new name");
-        if (!PROMPT_NAME.test(to) || to.length > 256 || to.includes('..')) {
-          return invalid(`prompt name "${to}" must be 1-256 characters: segments of a-z, 0-9, '.', '_' and '-', each starting with a letter or digit, joined by '/', with no '..'`);
-        }
-        if (to === name) return invalid(`prompt ${name} is already named ${to}`);
-        if (!p || !live(p)) return notFound(`prompt ${name} does not exist`);
-        const there = prompts[to];
-        if (there && live(there)) return conflict(`prompt ${to} already exists`);
-        if (there) return conflict(`prompt ${to} was deleted, and its history keeps the name; pick another name`);
-        // A rename ends the old name, which an include of another prompt may still use (deleteRule).
-        const users: string[] = [];
-        eachInclude(prompts, (user, version, ref) => {
-          if (user !== name && ref.name === name) users.push(`prompt ${name} is still used by ${user} v${version} (an include)`);
-        });
-        if (users.length) return conflict(sentences(users));
-        const dry = req.query.get('dry_run') === 'true';
-        const spec = p.versions.at(-1)!.spec!;
-        const c = change(to, 'prompt', p.versions.length + 1, req, spec, spec);
-        if (!dry) {
-          p.versions.push({ spec, reason: req.headers['X-Bobr-Reason'] ?? '', actor: 'ana@example.com', created_at: new Date().toISOString() });
-          delete prompts[name];
-          prompts[to] = p;
-          labelVersions.set(to, labelsAt(name));
-          labelVersions.delete(name);
-        }
-        return { body: { change_set: null, changes: [{ ...c, id: dry ? 0 : c.id, renamed_from: name }], warnings: [] } };
-      },
+      reply: (req, m) => rename(req, lookup(m).name),
     },
   ];
 }
