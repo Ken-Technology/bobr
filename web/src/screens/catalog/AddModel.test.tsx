@@ -1,0 +1,144 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+import { describe, expect, it } from 'vitest';
+import { screen, waitFor, within } from '@testing-library/react';
+import type { ApiRequest } from '../../api/client';
+import type { FixtureRoute } from '../../fixtures/transport';
+import { renderSettled } from '../../test/render';
+import { fixtures as capacity } from '../capacity/fixtures';
+import { fixtures as registry } from '../registry/fixtures';
+import { fixtures as spend } from '../spend/fixtures';
+import { tiersOf } from './AddModel';
+import { fixtures as catalog } from './fixtures';
+
+const all = [...catalog, ...registry, ...capacity, ...spend];
+const IMPORT = /^\/admin\/v1\/catalog\/models\/[^/]+\/[^/]+\/import$/;
+const imports = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'POST' && IMPORT.test(c.path));
+const sentBody = (c: ApiRequest) => JSON.parse(c.body ?? '{}') as { name: string; tiers: string[][] };
+// line finds the element whose whole text is text, across the mono spans in it.
+const line = (text: string) => screen.getByText((_, el) => el?.tagName === 'SPAN' && el.textContent === text);
+
+async function open(hash: string, routes: FixtureRoute[] = all) {
+  const app = await renderSettled({ routes, hash });
+  await app.user.click(screen.getByRole('button', { name: 'Add to project' }));
+  const id = hash.replace('#/catalog/', '');
+  return { ...app, dialog: screen.getByRole('dialog', { name: `Add ${id} to the project` }) };
+}
+
+describe('add a catalog model to the project', () => {
+  it('adds it with no note and opens its page, routed to the vendor', async () => {
+    const { calls, user, dialog } = await open('#/catalog/acme/swift-4');
+    expect((within(dialog).getByLabelText('Name') as HTMLInputElement).value).toBe('swift-4');
+    expect(within(dialog).getByText('fake-a/swift-4')).toBeTruthy();
+    expect((within(dialog).getByRole('combobox', { name: 'Use of fake-a' }) as HTMLSelectElement).value).toBe('first');
+    await user.click(within(dialog).getByRole('button', { name: 'Add model' }));
+    await waitFor(() => expect(window.location.hash).toBe('#/models/swift-4'));
+    const [sent] = imports(calls);
+    expect(sent.path).toBe('/admin/v1/catalog/models/acme/swift-4/import');
+    expect(sentBody(sent)).toEqual({ name: 'swift-4', tiers: [['fake-a']] });
+    expect(sent.headers['X-Bobr-Reason']).toBeUndefined();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    const table = await screen.findByRole('table', { name: 'Load now' });
+    const rows = within(table).getAllByRole('row').slice(1).map((r) => r.textContent ?? '');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatch(/fake-a.*First choice/);
+  });
+
+  it('puts the fallbacks in the second tier, leaves out a vendor not used and sends the note', async () => {
+    const { calls, user, dialog } = await open('#/catalog/acme/swift-3');
+    const use = (vendor: string) => within(dialog).getByRole('combobox', { name: `Use of ${vendor}` }) as HTMLSelectElement;
+    expect([use('fake-a').value, use('fake-b').value, use('fake-c').value]).toEqual(['first', 'fallback', 'fallback']);
+    await user.selectOptions(use('fake-c'), 'Not used');
+    await user.clear(within(dialog).getByLabelText('Name'));
+    await user.type(within(dialog).getByLabelText('Name'), 'large-2');
+    await user.type(within(dialog).getByLabelText('Note (optional)'), 'a second route');
+    await user.click(within(dialog).getByRole('button', { name: 'Add model' }));
+    await waitFor(() => expect(window.location.hash).toBe('#/models/large-2'));
+    const [sent] = imports(calls);
+    expect(sentBody(sent)).toEqual({ name: 'large-2', tiers: [['fake-a'], ['fake-b']] });
+    expect(sent.headers['X-Bobr-Reason']).toBe('a second route');
+  });
+
+  it('says so for a taken name, and keeps the dialog open', async () => {
+    const { user, dialog } = await open('#/catalog/acme/swift-3');
+    await user.clear(within(dialog).getByLabelText('Name'));
+    await user.type(within(dialog).getByLabelText('Name'), 'large-1');
+    await user.click(within(dialog).getByRole('button', { name: 'Add model' }));
+    expect(await within(dialog).findByText('A model named large-1 already exists. Choose another name.')).toBeTruthy();
+    expect(within(dialog).getByLabelText('Name').getAttribute('aria-invalid')).toBe('true');
+    expect(window.location.hash).toBe('#/catalog/acme/swift-3');
+  });
+
+  it('says so for a name a family has', async () => {
+    const family: FixtureRoute = {
+      method: 'POST', path: IMPORT,
+      reply: () => ({ status: 409, body: { error: { code: 'conflict', message: 'a family is named swift-4; a model and a family may not share a name' } } }),
+    };
+    const { user, dialog } = await open('#/catalog/acme/swift-4', [family, ...all]);
+    await user.click(within(dialog).getByRole('button', { name: 'Add model' }));
+    expect(await within(dialog).findByText('A family named swift-4 already exists. Choose another name.')).toBeTruthy();
+  });
+
+  it("shows another refusal's message above the buttons", async () => {
+    const refuse: FixtureRoute = {
+      method: 'POST', path: IMPORT,
+      reply: () => ({ status: 400, body: { error: { code: 'invalid', message: 'vendor fake-a has no current listing of acme/swift-4' } } }),
+    };
+    const { user, dialog } = await open('#/catalog/acme/swift-4', [refuse, ...all]);
+    await user.click(within(dialog).getByRole('button', { name: 'Add model' }));
+    expect((await within(dialog).findByRole('alert')).textContent).toBe('vendor fake-a has no current listing of acme/swift-4');
+    expect(window.location.hash).toBe('#/catalog/acme/swift-4');
+  });
+
+  it('checks the name, the first choice and the note before it sends', async () => {
+    const { calls, user, dialog } = await open('#/catalog/acme/swift-3');
+    await user.clear(within(dialog).getByLabelText('Name'));
+    await user.type(within(dialog).getByLabelText('Name'), 'Large 2');
+    await user.selectOptions(within(dialog).getByRole('combobox', { name: 'Use of fake-a' }), 'Fallback');
+    await user.click(within(dialog).getByLabelText('Note (optional)'));
+    await user.paste('x'.repeat(1001));
+    await user.click(within(dialog).getByRole('button', { name: 'Add model' }));
+    expect(within(dialog).getByText('Use 1 to 128 lowercase letters, digits, dots, dashes or underscores, starting with a letter or digit.')).toBeTruthy();
+    expect(within(dialog).getByText('Pick at least one vendor as first choice.')).toBeTruthy();
+    expect(within(dialog).getByText(/^Too long: a request header holds at most 1,000 bytes/)).toBeTruthy();
+    expect(imports(calls)).toHaveLength(0);
+  });
+
+  it('cannot add a model no project vendor lists', async () => {
+    await renderSettled({ routes: all, hash: '#/catalog/acme/swift-1' });
+    expect((screen.getByRole('button', { name: 'Add to project' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(line('No vendor in this project lists acme/swift-1.')).toBeTruthy();
+    expect(screen.getByText("None of this project's models is this identity.")).toBeTruthy();
+    expect(screen.queryByText(/bobr model import/)).toBeNull();
+  });
+
+  it("says so when the vendors' lists cannot be read", async () => {
+    const down: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/catalog/listings', reply: () => ({ status: 500, body: { error: { code: 'internal', message: 'down' } } }),
+    };
+    await renderSettled({ routes: [down, ...all], hash: '#/catalog/acme/swift-4' });
+    expect((screen.getByRole('button', { name: 'Add to project' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText("The vendors' lists could not be read. Reload the page to try again.")).toBeTruthy();
+  });
+
+  it('lists the models that are it next to the button', async () => {
+    await renderSettled({ routes: all, hash: '#/catalog/acme/swift-3' });
+    expect(screen.getByRole('link', { name: 'large-1' }).getAttribute('href')).toBe('#/models/large-1');
+    expect((screen.getByRole('button', { name: 'Add to project' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('shows no button to a reader, and does not read the listings', async () => {
+    const me: FixtureRoute = { method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role: 'read' } }) };
+    const { calls } = await renderSettled({ routes: [me, ...all], hash: '#/catalog/acme/swift-4' });
+    expect(screen.getByText("None of this project's models is this identity.")).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Add to project' })).toBeNull();
+    expect(calls.some((c) => c.path === '/admin/v1/catalog/listings')).toBe(false);
+  });
+
+  it('turns choices into tiers', () => {
+    expect(tiersOf({ 'fake-a': 'first', 'fake-b': 'fallback', 'fake-c': 'none' }, ['fake-a', 'fake-b', 'fake-c'])).toEqual([['fake-a'], ['fake-b']]);
+    expect(tiersOf({ 'fake-a': 'first', 'fake-b': 'first' }, ['fake-a', 'fake-b'])).toEqual([['fake-a', 'fake-b']]);
+    expect(tiersOf({ 'fake-c': 'fallback', 'fake-a': 'first', 'fake-b': 'fallback' }, ['fake-a', 'fake-b', 'fake-c'])).toEqual([['fake-a'], ['fake-b', 'fake-c']]);
+  });
+});
