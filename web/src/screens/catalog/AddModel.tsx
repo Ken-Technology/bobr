@@ -35,12 +35,22 @@ export function tiersOf(choices: Record<string, Choice>, order: string[]): strin
 
 interface Problems { name?: string; vendors?: string; note?: string; form?: string }
 
-// AddModelDialog adds the catalog identity id as a model routed to vendors, the project's vendors that
-// list it now. The first vendor starts as first choice and the rest as fallbacks.
+// rowsOf is one row a vendor, in the order of its first listing, with each id it lists the model at, sorted.
+// A vendor may list one model at more than one id (an alias and a dated id): a route names a vendor once,
+// and the server picks which of its ids to send.
+function rowsOf(vendors: Listing[]): { vendor: string; ids: string[] }[] {
+  const ids = new Map<string, string[]>();
+  for (const l of vendors) ids.set(l.vendor, [...(ids.get(l.vendor) ?? []), l.vendor_model]);
+  return [...ids].map(([vendor, list]) => ({ vendor, ids: list.sort() }));
+}
+
+// AddModelDialog adds the catalog identity id as a model routed to vendors, the listings of it the
+// project's vendors have now. The first vendor starts as first choice and the rest as fallbacks.
 export function AddModelDialog({ id, vendors, onClose }: { id: string; vendors: Listing[]; onClose(): void }) {
   const formId = useId();
   const slash = id.indexOf('/');
-  const order = vendors.map((l) => l.vendor);
+  const [rows] = useState(() => rowsOf(vendors));
+  const order = rows.map((r) => r.vendor);
   const [name, setName] = useState(() => id.slice(slash + 1));
   const [choices, setChoices] = useState<Record<string, Choice>>(
     () => Object.fromEntries(order.map((v, i) => [v, i === 0 ? 'first' : 'fallback'])),
@@ -99,14 +109,14 @@ export function AddModelDialog({ id, vendors, onClose }: { id: string; vendors: 
         </Field>
         <fieldset className="am-vendors" aria-describedby={problems.vendors ? `${formId}-vendors` : undefined}>
           <legend>Vendors</legend>
-          {vendors.map((l) => (
-            <div key={l.vendor} className="am-vendor">
+          {rows.map(({ vendor, ids }) => (
+            <div key={vendor} className="am-vendor">
               <span className="am-who">
-                <span className="mono">{l.vendor}</span>
-                <span className="mono muted am-id">{l.vendor_model}</span>
+                <span className="mono">{vendor}</span>
+                <span className="mono muted am-id">{ids.join(', ')}</span>
               </span>
-              <Select<Choice> aria-label={`Use of ${l.vendor}`} value={choices[l.vendor]} options={CHOICES}
-                onChange={(c) => { setChoices({ ...choices, [l.vendor]: c }); setProblems({ ...problems, vendors: undefined }); }} />
+              <Select<Choice> aria-label={`Use of ${vendor}`} value={choices[vendor]} options={CHOICES}
+                onChange={(c) => { setChoices({ ...choices, [vendor]: c }); setProblems({ ...problems, vendors: undefined }); }} />
             </div>
           ))}
           {problems.vendors && <div id={`${formId}-vendors`} className="field-err">{problems.vendors}</div>}

@@ -10,7 +10,7 @@ import { fixtures as capacity } from '../capacity/fixtures';
 import { fixtures as registry } from '../registry/fixtures';
 import { fixtures as spend } from '../spend/fixtures';
 import { tiersOf } from './AddModel';
-import { fixtures as catalog } from './fixtures';
+import { fixtures as catalog, listingsAt } from './fixtures';
 
 const all = [...catalog, ...registry, ...capacity, ...spend];
 const IMPORT = /^\/admin\/v1\/catalog\/models\/[^/]+\/[^/]+\/import$/;
@@ -103,6 +103,20 @@ describe('add a catalog model to the project', () => {
     expect(within(dialog).getByText('Pick at least one vendor as first choice.')).toBeTruthy();
     expect(within(dialog).getByText(/^Too long: a request header holds at most 1,000 bytes/)).toBeTruthy();
     expect(imports(calls)).toHaveLength(0);
+  });
+
+  it('shows a vendor that lists the model at two ids once, and names it once in the route', async () => {
+    const at = listingsAt(Date.now());
+    const alias = { ...at.find((l) => l.vendor_model === 'fake-a/swift-4')!, vendor_model: 'fake-a/swift-4-latest' };
+    const two: FixtureRoute = { method: 'GET', path: '/admin/v1/catalog/listings', reply: () => ({ body: { listings: [alias, ...at] } }) };
+    const { calls, user, dialog } = await open('#/catalog/acme/swift-4', [two, ...all]);
+    expect(within(dialog).getAllByRole('combobox')).toHaveLength(1);
+    expect(within(dialog).getByText('fake-a/swift-4, fake-a/swift-4-latest')).toBeTruthy();
+    await user.clear(within(dialog).getByLabelText('Name'));
+    await user.type(within(dialog).getByLabelText('Name'), 'swift-4-alias');
+    await user.click(within(dialog).getByRole('button', { name: 'Add model' }));
+    await waitFor(() => expect(window.location.hash).toBe('#/models/swift-4-alias'));
+    expect(sentBody(imports(calls)[0])).toEqual({ name: 'swift-4-alias', tiers: [['fake-a']] });
   });
 
   it('cannot add a model no project vendor lists', async () => {
