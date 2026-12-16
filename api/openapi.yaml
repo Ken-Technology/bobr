@@ -886,8 +886,8 @@ paths:
         One YAML document per object, each with `kind`, `name` and `spec` (see
         the ExportDocument schema). Objects come in the order of the kinds
         settings, vendor, model, family, prompt, prompt_labels, group,
-        operation, override, rubric, judge, suite, catalog_source, then by
-        name.
+        operation, override, experiment, rubric, judge, suite, budget, alert,
+        rate_limit, catalog_source, then by name.
         Keys and secrets are not objects and are never exported.
         `POST /admin/v1/apply` takes the same format. With
         `Accept: application/json`, the same documents come as a JSON array.
