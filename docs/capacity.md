@@ -283,7 +283,7 @@ no pool members
 vendor fake-c held until 2026-11-26T13:48:38Z: billing
 ```
 
-Once the account is paid, end the hold early. It needs the `admin` role and is audited as kind `hold`; add `--key-id <id>` for a tenant's key. In the app, an admin clicks Release hold next to the hold on the vendor's page, with an optional note:
+Once the account is paid, end the hold early. It needs the `admin` role and is audited as kind `hold`; add `--key-id <id>` for a tenant's key:
 
 ```sh
 bobr capacity release --vendor fake-c --note "topped up"
@@ -292,6 +292,8 @@ bobr capacity release --vendor fake-c --note "topped up"
 ```text
 released the hold on vendor fake-c (change 16)
 ```
+
+In the app, an admin clicks Release hold next to the hold on the vendor's page (`#/vendors/<name>`), with an optional note, and the hold leaves the page.
 
 ## Rate limits
 
