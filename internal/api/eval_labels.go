@@ -23,10 +23,11 @@ const maxLabelBody = 64 << 10
 const errNotPerson = "labels come only from signed-in people"
 
 // EnqueueLabelsRequest puts outputs into a rubric's queue: a run's, a sample of production calls, or traces
-// (or their sessions). Exactly one of Run, Calls and Traces is set.
+// (or their sessions). Exactly one of Run, Calls and Traces is set; Cases narrows Run to some cases.
 type EnqueueLabelsRequest struct {
 	Rubric string                 `json:"rubric"`
 	Run    string                 `json:"run,omitempty"`
+	Cases  []string               `json:"cases,omitempty"`
 	Calls  *EnqueueCalls          `json:"calls,omitempty"`
 	Traces *core.TraceLabelSource `json:"traces,omitempty"`
 }

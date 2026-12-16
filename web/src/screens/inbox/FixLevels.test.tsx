@@ -57,6 +57,8 @@ describe('fix levels', () => {
     expect(plain(rowParts(mismatch({ name: 'x', variant: 'b', level_from: 'operation x' })))).toBe(
       'x, variant b: thinking max -> high (set on the variant, in place of the level it takes from operation x)');
     expect(plain(rowParts(mismatch({})))).toBe('agents.plan: thinking max -> high');
+    // A model whose only level is none gets none: no other level rounds to it.
+    expect(plain(rowParts(mismatch({ model: 'off-1', levels: ['none'], nearest: '' })))).toBe('agents.plan: thinking max -> none');
   });
 
   it('writes the nearest level, with no note', async () => {
@@ -176,18 +178,17 @@ describe('fix levels', () => {
     expect(calls.filter((c) => c.method === 'PUT').map((c) => c.path)).toEqual(['/admin/v1/objects/operation/a', '/admin/v1/objects/operation/b']);
   });
 
-  it('explains a model with no thinking control and writes nothing', async () => {
-    const { user, calls } = renderWithApp({ hash: '#/inbox?group=config', routes: [...levelRoutes(), ...inboxRoutes()] });
+  it('writes none for a model with no thinking control, which its calls get anyway', async () => {
+    const stored = { 'operation/support.classify': { version: 3, spec: { group: 'support', type: 'chat' } } };
+    const { user, calls } = renderWithApp({ hash: '#/inbox?group=config', routes: [...objects(stored), ...levelRoutes(), ...inboxRoutes()] });
     await screen.findByText(CLASSIFY);
-    const button = within(rowOf(CLASSIFY)).getByRole('button', { name: 'Fix levels' });
-    await user.click(button);
+    await user.click(within(rowOf(CLASSIFY)).getByRole('button', { name: 'Fix levels' }));
     const dialog = screen.getByRole('dialog', { name: 'Fix thinking levels' });
-    expect(await within(dialog).findByText(line(
-      'support.classify: small-1 has no thinking control, so no level can be set here. Change its model, or the thinking level it takes from project defaults.'))).toBeTruthy();
-    const fix = within(dialog).getByRole('button', { name: 'Fix levels' }) as HTMLButtonElement;
-    expect(fix.disabled).toBe(true);
-    await user.click(fix);
-    expect(puts(calls)).toHaveLength(0);
+    expect(await within(dialog).findByText(line('support.classify: thinking low -> none (set on the operation, in place of the level it takes '
+      + 'from project defaults). small-1 has no thinking control, so its calls get no thinking either way.'))).toBeTruthy();
+    await user.click(within(dialog).getByRole('button', { name: 'Fix levels' }));
+    expect(await screen.findByText('Fixed the thinking level of support.classify.')).toBeTruthy();
+    expect(JSON.parse(puts(calls)[0].body!)).toEqual({ spec: { group: 'support', type: 'chat', settings: { thinking: 'none' } }, expected_version: 3 });
   });
 
   it('says when there is nothing left to fix', async () => {

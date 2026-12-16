@@ -89,8 +89,8 @@ describe('keys', () => {
     expect(within(row('checkout-web')).getByText('tenant tenant-a')).toBeTruthy();
     expect(within(row('checkout-web')).getByText('API key')).toBeTruthy();
     const bot = row('support-bot');
-    expect(within(bot).getByText('tenant_keys')).toBeTruthy();
-    expect(within(bot).getByText('budget-limits:support')).toBeTruthy();
+    expect(within(bot).getByText('sets tenant keys')).toBeTruthy();
+    expect(within(bot).getByTitle("A grant beyond the key's role: budget-limits:support").textContent).toBe('sets bucket limits of budget support');
     expect(screen.getByText('2 revoked keys are under Revoked.')).toBeTruthy();
 
     // A key from another year shows the year; the hover has the full date and time.

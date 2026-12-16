@@ -28139,7 +28139,7 @@ components:
             $ref: "#/components/schemas/LabelQueue"
     EnqueueLabelsRequest:
       type: object
-      description: The outputs to label - a run's results, or the operation's calls.
+      description: The outputs to label - a run's results (all, or those of some cases), the operation's calls, or traces.
       additionalProperties: false
       required: [rubric]
       properties:
@@ -28147,6 +28147,15 @@ components:
           type: string
         run:
           type: string
+        cases:
+          type: array
+          maxItems: 1000
+          description: |
+            With `run`: only the results of these case ids. A case id the run has no result for adds
+            nothing. Absent or empty: every result of the run.
+          items:
+            type: string
+            minLength: 1
         calls:
           $ref: "#/components/schemas/EnqueueCalls"
         traces:

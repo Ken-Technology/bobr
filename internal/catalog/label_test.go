@@ -39,6 +39,14 @@ func TestLabelEnqueueBuild(t *testing.T) {
 	if len(body) != 2 || body["rubric"] != "helpful" || body["run"] != run {
 		t.Fatalf("--from-run sends %v", body)
 	}
+	body = labelBody(t, Values{"rubric": "helpful", "from-run": run, "case": []string{"c01", "c02"}})
+	if cs, _ := body["cases"].([]any); len(cs) != 2 || cs[0] != "c01" || cs[1] != "c02" || body["run"] != run {
+		t.Fatalf("--from-run --case sends %v", body)
+	}
+	if _, err := mustFind(t, "label", "enqueue").Prepare(Values{"rubric": "helpful", "from-calls": true, "op": "support.reply",
+		"since": "7d", "case": []string{"c01"}}); err == nil || err.Error() != "--case goes with --from-run" {
+		t.Errorf("--case with --from-calls: %v, want --case goes with --from-run", err)
+	}
 
 	body = labelBody(t, Values{"rubric": "helpful", "from-calls": true, "op": "support.reply", "since": "7d", "n": 10})
 	calls, _ := body["calls"].(map[string]any)
