@@ -443,10 +443,11 @@ const candidateSessionsSQL = `
 // $4). A row with no tenant is no other tenant's.
 var ownedSessionsSQL = `SELECT u.s FROM unnest($3::text[]) AS u(s) WHERE ` + noOtherTenantInSession("u.s", "$4") + ` ORDER BY 1`
 
-// ownedSessions answers which of sessions are the tenant's now, reading through q: a delete asks again in each batch,
-// so a session another tenant joined since the plan stays.
-func (r *tenantRun) ownedSessions(ctx context.Context, q tdQuerier, sessions []string) ([]string, error) {
-	rows, _ := q.Query(ctx, ownedSessionsSQL, r.project, r.tenant, sessions, r.p.foreign)
+// ownedSessions answers which of sessions are the tenant's now, given the foreign runs, reading through q: a delete
+// asks again in each batch, with the foreign runs read again in that batch, so a session another tenant joined since
+// the plan stays, by a call, a span or an import. A dry run passes the plan's foreign runs.
+func (r *tenantRun) ownedSessions(ctx context.Context, q tdQuerier, sessions, foreign []string) ([]string, error) {
+	rows, _ := q.Query(ctx, ownedSessionsSQL, r.project, r.tenant, sessions, foreign)
 	return pgx.CollectRows(rows, pgx.RowTo[string])
 }
 
@@ -739,12 +740,19 @@ func (r *tenantRun) deleteCallDependents(ctx context.Context, tx pgx.Tx, ids []s
 
 // deleteSessions deletes, tenantSessionBatch sessions a transaction, the scores, comments and label items on the
 // tenant's sessions themselves (those that name the session and no call, trace or result), and the eval results on
-// those sessions, with the scores and label items on them, but never a result of a foreign run. Each batch first asks
-// again which of its sessions are the tenant's (ownedSessions), so one another tenant joined since the plan stays.
+// those sessions, with the scores and label items on them, but never a result of a foreign run. Each batch first reads
+// the foreign runs again and asks again which of its sessions are the tenant's (ownedSessions), so one another tenant
+// joined since the plan stays, an import of another tenant's included.
 func (r *tenantRun) deleteSessions(ctx context.Context, d *core.TenantDeletion) error {
 	for batch := range slices.Chunk(r.p.sessions, tenantSessionBatch) {
 		err := r.batch(ctx, d, func(tx pgx.Tx, d *core.TenantDeletion) error {
-			owned, err := r.ownedSessions(ctx, tx, batch)
+			// The foreign runs as they are now: an import another tenant made since the plan counts too.
+			foreign, err := r.foreignRuns(ctx, tx)
+			if err != nil {
+				return err
+			}
+			foreign = nonNil(foreign)
+			owned, err := r.ownedSessions(ctx, tx, batch, foreign)
 			if err != nil || len(owned) == 0 {
 				return err
 			}
@@ -766,7 +774,7 @@ func (r *tenantRun) deleteSessions(ctx context.Context, d *core.TenantDeletion) 
 			if err := r.deleteLabelItems(ctx, tx, r.p.labels.of(r.p.labels.bySession, owned), d); err != nil {
 				return err
 			}
-			_, err = r.deleteResults(ctx, tx, `session_id = ANY($2) AND NOT (run_id = ANY($3::uuid[]))`, d, owned, r.p.foreign)
+			_, err = r.deleteResults(ctx, tx, `session_id = ANY($2) AND NOT (run_id = ANY($3::uuid[]))`, d, owned, foreign)
 			return err
 		})
 		if err != nil {
@@ -968,7 +976,7 @@ func (r *tenantRun) count(ctx context.Context) (core.TenantDeletion, error) {
 	var owned, whole, mixed []string
 	for batch := range slices.Chunk(r.p.sessions, tenantSessionBatch) {
 		if err := read(func(q tdQuerier) error {
-			o, err := r.ownedSessions(ctx, q, batch)
+			o, err := r.ownedSessions(ctx, q, batch, r.p.foreign)
 			owned = append(owned, o...)
 			return err
 		}); err != nil {

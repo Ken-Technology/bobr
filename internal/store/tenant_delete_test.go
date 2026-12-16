@@ -945,8 +945,44 @@ func TestDeleteTenantDataSessionOwnershipRace(t *testing.T) {
 	}
 }
 
-// A call and a span of acme that arrive after the ledger step stay, and the run says so: its done change has complete
-// false and the call in remaining. A rerun deletes them and has complete true.
+// Each session batch reads the foreign runs again: beta's import lands after the plan read them (here while the run
+// deletes acme's imported runs, the step before the sessions), with a result in acme's session chat-acme. The session
+// is now shared, so beta's result, the score on it and the session's own score stay.
+func TestDeleteTenantDataForeignImportAfterPlan(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	newProject(t, st, "demo")
+	tdWorld(t, st, "demo", "acme")
+	tdExec(t, st, `CREATE FUNCTION td_import() RETURNS trigger LANGUAGE plpgsql AS $$
+		DECLARE run uuid := '00000000-0000-0000-0000-0000000000b2'; res uuid := '00000000-0000-0000-0000-0000000000b3';
+		BEGIN
+		  IF NOT EXISTS (SELECT 1 FROM eval_runs WHERE id = run) THEN
+		    INSERT INTO eval_runs (id, project, kind, specs, candidates, executor, status, cap_usd, created_by, created_by_kind, tenant)
+		    VALUES (run, 'demo', 'import', '{}', '[]', 'client', 'done', 0, 'admin', 'key', 'beta');
+		    INSERT INTO eval_results (id, run_id, project, case_id, session_id, candidate, split, status, state, output)
+		    VALUES (res, run, 'demo', 'b-1', 'chat-acme', 'imported', 'dev', 'ok', 'scored', '\x01');
+		    INSERT INTO eval_scores (id, project, result_id, run_id, session_id, name, source, state, value)
+		    VALUES (gen_random_uuid(), 'demo', res, run, 'chat-acme', 'r', 'imported', 'scored', 1);
+		  END IF;
+		  RETURN OLD;
+		END $$`)
+	tdExec(t, st, `CREATE TRIGGER td_import AFTER DELETE ON eval_runs FOR EACH ROW EXECUTE FUNCTION td_import()`)
+	if _, err := st.DeleteTenantData(ctx, "demo", "acme", false, tdAudit); err != nil {
+		t.Fatal(err)
+	}
+	for q, n := range map[string]int{
+		`eval_results WHERE run_id = '00000000-0000-0000-0000-0000000000b2'`:                                         1,
+		`eval_scores WHERE result_id = '00000000-0000-0000-0000-0000000000b3'`:                                       1,
+		`eval_scores WHERE session_id = 'chat-acme' AND call_id IS NULL AND trace_id IS NULL AND result_id IS NULL`: 1,
+	} {
+		if got := delCount(t, st, q); got != n {
+			t.Errorf("beta's import landed after the plan: %s: %d left, want %d", q, got, n)
+		}
+	}
+}
+
+// A call and a span of acme that arrive after the ledger step stay, and the run says so: its answer and its done
+// change have complete false, with the call and the span in remaining. A rerun deletes them and has complete true.
 func TestDeleteTenantDataLateCallNotComplete(t *testing.T) {
 	ctx := context.Background()
 	st := testdb.Store(t)
