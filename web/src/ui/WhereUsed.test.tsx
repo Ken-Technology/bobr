@@ -46,7 +46,7 @@ describe('referenceGroups', () => {
     const others = [
       ref('alert', 'errors', '/notify/0', 'notify channel ops-hook', 'alert_channel'),
       ref('experiment', 'reply-thinking', '/operation', 'operation', 'experiment_operation'),
-      ref('model', 'large-1', '/route/0/vendors/0/vendor', 'route tier 1', 'route'),
+      ref('model', 'large-1', '/route/0/vendors/0/vendor', 'route tier 0', 'route'),
       ref('rate_limit', 'slow', '/match/model/0', 'match models', 'rate_limit_match'),
       ref('suite', 'reply', '/operation', 'operation', 'suite_operation'),
     ];
