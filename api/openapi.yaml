@@ -11173,24 +11173,28 @@ paths:
       operationId: listCapacity
       tags: [admin]
       summary: The pools' members and what bobr learned of their limits
-      description: Needs the `read` role. Also lists the billing holds in force.
+      description: |
+        Needs the `read` role. Also lists the billing holds in force, and
+        the circuits open in the process that answered: where it stops
+        sending a model's calls to a vendor that kept failing. Each process
+        keeps its own circuits, so another process may hold others.
       x-bobr-role: read
       parameters:
         - name: model
           in: query
-          description: Only the members of this model's pools.
+          description: Only the members of this model's pools, and the circuits that stop its calls.
           schema:
             type: string
             maxLength: 128
         - name: vendor
           in: query
-          description: Only this vendor's members.
+          description: Only this vendor's members, holds and circuits.
           schema:
             type: string
             maxLength: 128
       responses:
         "200":
-          description: The members and the holds.
+          description: The members, the holds and the open circuits.
           content:
             application/json:
               schema:
@@ -24647,7 +24651,7 @@ components:
           format: date-time
     CapacityList:
       type: object
-      required: [members, holds]
+      required: [members, holds, circuits]
       properties:
         members:
           type: array
@@ -24657,6 +24661,38 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/VendorHold"
+        circuits:
+          type: array
+          description: |
+            The circuits open on the operator's key in the process that
+            answered, by vendor, then model. Empty when none is open. A
+            tenant key's circuits are not listed.
+          items:
+            $ref: "#/components/schemas/OpenCircuit"
+    OpenCircuit:
+      type: object
+      description: |
+        One open circuit: bobr sends no call of `model` to `vendor` until
+        `until`, then lets one call through to try the vendor again. With
+        no `model`, a billing or key failure stopped every model of the
+        vendor.
+      required: [vendor, until, trial]
+      properties:
+        model:
+          type: string
+          description: The model whose calls stop. Left out when every model of the vendor stops.
+        vendor:
+          type: string
+        until:
+          type: string
+          format: date-time
+          description: When the wait ends.
+        trial:
+          type: boolean
+          description: |
+            The wait is over: the next call, or the one in flight, tries
+            the vendor again. A success closes the circuit; a failure opens
+            it again.
     CapacityReset:
       type: object
       additionalProperties: false

@@ -399,6 +399,7 @@ var coreSchemas = map[string]any{
 	"PoolSpec":            core.PoolSpec{},
 	"CapacityMember":      core.CapacityMember{},
 	"CapacityList":        core.CapacityList{},
+	"OpenCircuit":         core.OpenCircuit{},
 	"CapacityReset":       core.CapacityReset{},
 	"VendorHold":          core.VendorHold{},
 	"HoldRelease":         core.HoldRelease{},

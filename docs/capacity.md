@@ -174,7 +174,7 @@ Each bobr process saves its limits every 30 seconds and when it shuts down. A re
 
 ## Seeing them
 
-`bobr capacity list` lists the pools' members, or with `--model` or `--vendor` one model's or one vendor's, with their learned limits, the last hour's 429s and share of tries, and the billing holds. After a few rounds of `load`, `fake-a` has found its real limit of about 4, and `fake-b`, held to its ceiling of 8, follows its headers:
+`bobr capacity list` lists the pools' members, or with `--model` or `--vendor` one model's or one vendor's, with their learned limits, the last hour's 429s and share of tries, the billing holds, and the circuits open in the process that answered. After a few rounds of `load`, `fake-a` has found its real limit of about 4, and `fake-b`, held to its ceiling of 8, follows its headers:
 
 ```sh
 sleep 30   # each process saves its limits every 30 seconds
@@ -207,11 +207,14 @@ chat-1  fake-b  m-1           8                 8        0          600  100000 
       "saved_at": "2026-11-26T13:38:28.018187Z"
     }
   ],
-  "holds": []
+  "holds": [],
+  "circuits": []
 }
 ```
 
-The app shows the same on two pages, and reads it again every 30 seconds. A model's page (`#/models/<name>`) shows its route's part of it in the Load now table under the route: each vendor's load now next to the limits the route sets for it. A vendor's page (`#/vendors/<name>`) shows its part across models in its Limits and load card: one row for each route entry that names it, with the limits that entry sets and the load now, then the vendor's holds. Neither edits a limit: limits are set on each model's route. An admin releases a hold from the vendor's page, as below. The old address `#/capacity` opens the models list, or the model's or vendor's page when it names one.
+When bobr has stopped sending to a vendor that kept failing, a line follows for each open circuit: `vendor fake-a stopped for model chat-1 until 2026-11-26T13:39:00Z`, `vendor fake-a stopped for every model until ...` after a billing or key failure, or `vendor fake-a stopped for model chat-1, the next call tries it again` once its wait is over. Each process keeps its own circuits, so the list is the answering process's, and only the operator's key's circuits are listed.
+
+The app shows the same on two pages, and reads it again every 30 seconds. A model's page (`#/models/<name>`) shows its route's part of it in the Load now table under the route: each vendor's load now next to the limits the route sets for it and, while bobr has stopped sending there, how long until it tries again. A vendor's page (`#/vendors/<name>`) shows its part across models in its Limits and load card: one row for each route entry that names it, with the limits that entry sets and the load now with the same words, then the vendor's holds. Neither edits a limit: limits are set on each model's route. An admin releases a hold from the vendor's page, as below. The old address `#/capacity` opens the models list, or the model's or vendor's page when it names one.
 
 When a vendor raises your limits, forget what bobr learned so it learns again from the pool's `initial`. It needs the `admin` role, is audited as kind `capacity`, and applies in every process:
 

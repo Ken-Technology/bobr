@@ -8,6 +8,7 @@
 import { type ReactNode, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import type { ApiObject, ModelSpec, RouteVendor, VendorSpec } from '../../api/types';
+import { circuitOf, type OpenCircuit } from '../../lib/breaker';
 import type { BulkResult } from '../../lib/changeSets';
 import { ago, count, money } from '../../lib/format';
 import { can, useSession } from '../../session/session';
@@ -21,7 +22,7 @@ import { SetApplied } from '../../ui/SetApplied';
 import { WhereUsed } from '../../ui/WhereUsed';
 import { type CapacityMember, isNotBuilt, type VendorHold } from '../capacity/capacity';
 import { Changes } from './Changes';
-import { HoldList, LoadMeter, tierName, useCapacity } from './Load';
+import { CircuitText, HoldList, LoadMeter, tierName, useCapacity } from './Load';
 import { byName, editRole, headerProblem, type Registry, specOf, syncRoute } from './registry';
 import { limitsText } from '../../ui/RouteView';
 import { UnreadUseProp, useUsage } from './usage';
@@ -118,7 +119,7 @@ function Prices({ r, o }: { r: Registry; o: ApiObject }) {
   );
 }
 
-interface LoadRow extends Entry { m?: CapacityMember }
+interface LoadRow extends Entry { m?: CapacityMember; c?: OpenCircuit }
 
 // NOTE_PROBLEM is what a note a header cannot carry (over 1,000 bytes, or a control character) is refused with.
 const NOTE_PROBLEM = 'Keep the note under 1000 bytes, on one line.';
@@ -158,7 +159,8 @@ function ReleaseDialog({ hold, onClose, onDone }: { hold: VendorHold; onClose():
 }
 
 // LimitsAndLoad is one row per route entry of every project model on this vendor: the limits the entry sets next
-// to the load the gateway sees now, read again every 30 seconds, then the vendor's holds.
+// to the load the gateway sees now, with the entry's open circuit after it, read again every 30 seconds, then the
+// vendor's holds.
 function LimitsAndLoad({ r, name }: { r: Registry; name: string }) {
   const cap = useCapacity({ vendor: name });
   const admin = can(useSession(), 'admin');
@@ -168,6 +170,7 @@ function LimitsAndLoad({ r, name }: { r: Registry; name: string }) {
   const members = cap.data?.members ?? [];
   const rows: LoadRow[] = entriesOf(r, name).map((e) => ({
     ...e, m: members.find((x) => x.model === e.model && x.vendor === name && x.vendor_model === e.v.vendor_model),
+    c: circuitOf(cap.data?.circuits, e.model, name),
   }));
   // With an earlier answer the table keeps its load, under a line that says the refresh failed.
   const failed = cap.error !== undefined && !off && (
@@ -183,7 +186,10 @@ function LimitsAndLoad({ r, name }: { r: Registry; name: string }) {
     { key: 'limits', header: 'Limits', cell: (e) => limitsText(e.v.limits) },
     {
       key: 'load', header: 'Load now',
-      cell: (e) => (e.m ? <LoadMeter m={e.m} /> : cap.data || cap.error !== undefined ? <span className="muted">Not measured</span> : ''),
+      cell: (e) => {
+        const load = e.m ? <LoadMeter m={e.m} /> : cap.data || cap.error !== undefined ? <span className="muted">Not measured</span> : '';
+        return e.c ? <span className="ld-load">{load}<CircuitText c={e.c} now={now} /></span> : load;
+      },
     },
     { key: '429', header: 'Last 429', cell: (e) => (!e.m ? '' : e.m.last_rate_limit_at ? ago(e.m.last_rate_limit_at, now) : 'None in the last hour') },
   ];

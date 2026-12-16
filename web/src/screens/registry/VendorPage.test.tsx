@@ -105,6 +105,13 @@ describe('vendor page', () => {
     expect(within(card('Limits and load')).getByText('Limits are set on each model\'s route.')).toBeTruthy();
   });
 
+  it('says on each model row when bobr stopped sending there', async () => {
+    await renderSettled({ routes: all, hash: '#/vendors/fake-a' });
+    const rows = rowsOf('Limits and load');
+    expect(rows.find((r) => r.startsWith('small-2'))).toMatch(/3 of 3\.6 learned.*Trying again with the next call/);
+    expect(rows.find((r) => r.startsWith('large-1'))).not.toMatch(/Stopped|Trying again/);
+  });
+
   it('asks for this vendor\'s load only', async () => {
     const { calls } = await renderSettled({ routes: all, hash: '#/vendors/fake-a' });
     const asked = calls.filter((c) => c.path === '/admin/v1/capacity');

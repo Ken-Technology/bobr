@@ -6,6 +6,7 @@ package api_test
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -160,5 +161,52 @@ func TestRPMLimitEndToEnd(t *testing.T) {
 	clk.Add(time.Minute)
 	if resp, body := gateChat(t, srv); resp.StatusCode != http.StatusOK {
 		t.Fatalf("a minute later: %d %s", resp.StatusCode, body)
+	}
+}
+
+// TestCapacityListCircuits: the capacity answer lists the circuits open on the operator's key in the process that
+// answers, so the model and vendor pages can say where bobr stops sending now; the CLI prints one line each.
+func TestCapacityListCircuits(t *testing.T) {
+	srv, fakeA, clk := gateServer(t)
+	if list, raw := capacityList(t, srv); len(list.Circuits) != 0 ||
+		(!strings.Contains(raw, `"circuits": []`) && !strings.Contains(raw, `"circuits":[]`)) {
+		t.Fatalf("nothing failed yet: %s, want circuits []", raw)
+	}
+
+	fakeA.SetDefault(fakevendor.Reply{Status: 500})
+	for i := 0; i < 5; i++ {
+		gateChat(t, srv)
+	}
+	until := time.Date(2026, 1, 1, 0, 0, 30, 0, time.UTC)
+	list, raw := capacityList(t, srv, "--model", "small-1")
+	if len(list.Circuits) != 1 || list.Circuits[0].Model != "small-1" || list.Circuits[0].Vendor != "fake-a" ||
+		!list.Circuits[0].Until.Equal(until) || list.Circuits[0].Trial {
+		t.Fatalf("--model small-1: %s, want fake-a's circuit until %s", raw, until)
+	}
+	if list, raw := capacityList(t, srv, "--vendor", "fake-b"); len(list.Circuits) != 0 {
+		t.Fatalf("--vendor fake-b: %s, want no circuit", raw)
+	}
+	if text := srv.MustCLI(t, "capacity", "list"); !strings.Contains(text, "vendor fake-a stopped for model small-1 until 2026-01-01T00:00:30Z") {
+		t.Errorf("capacity list text lacks the circuit:\n%s", text)
+	}
+
+	clk.Add(30 * time.Second)
+	if list, raw := capacityList(t, srv); len(list.Circuits) != 1 || !list.Circuits[0].Trial {
+		t.Fatalf("after the cool-down: %s, want the circuit in its trial", raw)
+	}
+	if text := srv.MustCLI(t, "capacity", "list"); !strings.Contains(text, "vendor fake-a stopped for model small-1, the next call tries it again") {
+		t.Errorf("capacity list text lacks the trial:\n%s", text)
+	}
+
+	// The trial fails on the account: every model of fake-a stops, and a model's list shows that circuit too.
+	fakeA.SetDefault(fakevendor.Reply{Status: 401})
+	gateChat(t, srv)
+	list, raw = capacityList(t, srv, "--model", "small-1")
+	if len(list.Circuits) != 2 || list.Circuits[0].Model != "" || list.Circuits[0].Vendor != "fake-a" ||
+		!list.Circuits[0].Until.Equal(until.Add(5*time.Minute)) || list.Circuits[1].Model != "small-1" {
+		t.Fatalf("--model small-1 after an auth failure: %s, want fake-a's own circuit, then small-1's", raw)
+	}
+	if text := srv.MustCLI(t, "capacity", "list"); !strings.Contains(text, "vendor fake-a stopped for every model until 2026-01-01T00:05:30Z") {
+		t.Errorf("capacity list text lacks the vendor's circuit:\n%s", text)
 	}
 }

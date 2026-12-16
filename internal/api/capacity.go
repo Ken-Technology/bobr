@@ -21,10 +21,17 @@ import (
 // defaultCeiling is a pool member's ceiling when its limits set no concurrency.
 const defaultCeiling = 256
 
+// circuitLister is a gate that lists its open circuits; internal/gate's does.
+type circuitLister interface {
+	Open(project string) []core.OpenCircuit
+}
+
 // listCapacity answers one member per entry of each pool tier of the project's models (by model name,
 // tiers and entries in route order), with what the processes saved of its limits, and the project's
-// billing holds. A pool runs only a tier's sync entries, so its flex and batch entries are no members. With model=, only that model's (404 when it does not exist); with vendor=, only that
-// vendor's members and holds.
+// billing holds. A pool runs only a tier's sync entries, so its flex and batch entries are no members.
+// It also lists the circuits the gate of this process holds open on the operator's key. With model=,
+// only that model's members (404 when it does not exist), and its circuits and the vendor-wide ones;
+// with vendor=, only that vendor's members, holds and circuits.
 func (a *API) listCapacity(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	if msg := textFilters(q, "model", "vendor"); msg != "" {
@@ -114,7 +121,16 @@ func (a *API) listCapacity(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	writeJSON(w, http.StatusOK, core.CapacityList{Members: members, Holds: holds})
+	// The circuits are this process's: each keeps its own. A vendor-wide one stops the model's calls too.
+	circuits := []core.OpenCircuit{}
+	if g, ok := a.p.Gate.(circuitLister); ok {
+		for _, c := range g.Open(project) {
+			if (vendor == "" || c.Vendor == vendor) && (model == "" || c.Model == model || c.Model == "") {
+				circuits = append(circuits, c)
+			}
+		}
+	}
+	writeJSON(w, http.StatusOK, core.CapacityList{Members: members, Holds: holds, Circuits: circuits})
 }
 
 // targetModel is the vendor's id of the model the entry serves: its vendor model, or the model's name
