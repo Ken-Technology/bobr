@@ -55,6 +55,42 @@ describe('Rename from an object page', () => {
     await waitFor(() => expect(location.hash).toBe('#/models/small-3'));
     expect(await screen.findByRole('heading', { level: 1, name: 'small-3' })).toBeTruthy();
     expect(screen.queryByText(/No model named/)).toBeNull();
+    // Only the set's undo renames it back, as it also puts back the operations: the entry offers no Revert.
+    const entry = (await screen.findByText((_, el) => el?.className === 'what' && el.textContent === 'Renamed from small-2.')).closest('.chg') as HTMLElement;
+    expect(await within(entry).findByRole('button', { name: 'Undo all 3' })).toBeTruthy();
+    expect(within(entry).queryByRole('button', { name: 'Revert' })).toBeNull();
+    // An operation the rename rewrote, in the same set, still reverts on its own.
+    await act(async () => {
+      location.hash = '#/operations/support.reply/changes';
+    });
+    const rewritten = (await screen.findByText((_, el) => el?.className === 'what' && /small-3/.test(el.textContent ?? ''))).closest('.chg') as HTMLElement;
+    expect(await within(rewritten).findByRole('button', { name: 'Undo all 3' })).toBeTruthy();
+    expect(within(rewritten).getByRole('button', { name: 'Revert' })).toBeTruthy();
+  });
+
+  it('opens the new name on the overview tab with no tab in the address', async () => {
+    const { user } = await renderSettled({ routes: demo, hash: '#/operations/search.rerank' });
+    const d = await open(user, 'Rename · operation search.rerank', 'search.rank');
+    await within(d).findByRole('list', { name: 'What changes' });
+    await user.click(within(d).getByRole('button', { name: 'Apply 1 change' }));
+    await waitFor(() => expect(location.hash).toBe('#/operations/search.rank'));
+    expect(await screen.findByRole('heading', { level: 1, name: 'search.rank' })).toBeTruthy();
+  });
+
+  it('reverts a rename made alone by renaming it back, and follows it there', async () => {
+    const { user } = await renderSettled({ routes: demo, hash: '#/models/included-1' });
+    const d = await open(user, 'Rename · model included-1', 'included-2');
+    await within(d).findByRole('list', { name: 'What changes' });
+    await user.click(within(d).getByRole('button', { name: 'Apply 1 change' }));
+    await waitFor(() => expect(location.hash).toBe('#/models/included-2'));
+    const entry = (await screen.findByText((_, el) => el?.className === 'what' && el.textContent === 'Renamed from included-1.')).closest('.chg') as HTMLElement;
+    await user.click(within(entry).getByRole('button', { name: 'Revert' }));
+    expect(entry.textContent).toContain('Renames model included-2 back to included-1.');
+    expect(entry.textContent).not.toContain('Nothing to change');
+    await user.click(within(entry).getByRole('button', { name: 'Revert' }));
+    await waitFor(() => expect(location.hash).toBe('#/models/included-1'));
+    expect(await screen.findByRole('heading', { level: 1, name: 'included-1' })).toBeTruthy();
+    expect(screen.queryByText(/No model named/)).toBeNull();
   });
 
   it('puts Rename before Edit on an operation page', async () => {

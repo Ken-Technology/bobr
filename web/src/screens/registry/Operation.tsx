@@ -345,9 +345,9 @@ export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab
   };
   const o = byName(r.operations, name);
   const [renaming, setRenaming] = useState(false);
-  // movedTo is the name a rename gave the operation. The page waits until the list holds it, then opens it
-  // there, on this tab, in place of this address, which names nothing now. A failed reload opens it too:
-  // that page offers Try again.
+  // movedTo is the name a rename, or the revert of one, gave the operation. The page waits until the list
+  // holds it, then opens it there, on this tab, in place of this address, which names nothing now. A failed
+  // reload opens it too: that page offers Try again.
   const [movedTo, setMovedTo] = useState<string>();
   const arrived = movedTo !== undefined && (byName(r.operations, movedTo) !== undefined || r.error !== undefined);
   useEffect(() => {
@@ -412,7 +412,13 @@ export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab
             />
           )}
           {tab === 'route' && <Route r={r} v={v} />}
-          {tab === 'changes' && <Changes kind="operation" name={name} version={o.version} onReverted={r.reload} />}
+          {tab === 'changes' && (
+            <Changes kind="operation" name={name} version={o.version}
+              onReverted={(renamedTo) => {
+                if (renamedTo) setMovedTo(renamedTo);
+                r.reload();
+              }} />
+          )}
         </div>
       </div>
       {tenancy && (

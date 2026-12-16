@@ -128,8 +128,9 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
   const [duplicating, setDuplicating] = useState(false);
   const o = byName(r.models, name);
   const [renaming, setRenaming] = useState(false);
-  // movedTo is the name a rename gave the model. The page waits until the list holds it, then opens it there,
-  // in place of this address, which names nothing now. A failed reload opens it too: that page offers Try again.
+  // movedTo is the name a rename, or the revert of one, gave the model. The page waits until the list holds
+  // it, then opens it there, in place of this address, which names nothing now. A failed reload opens it too:
+  // that page offers Try again.
   const [movedTo, setMovedTo] = useState<string>();
   const arrived = movedTo !== undefined && (byName(r.models, movedTo) !== undefined || r.error !== undefined);
   useEffect(() => {
@@ -247,7 +248,11 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
           </div>
           <ModelUsedBy name={name} />
           <div className="rg-gap">
-            <Changes kind="model" name={name} title="History" version={o.version} onReverted={r.reload} />
+            <Changes kind="model" name={name} title="History" version={o.version}
+              onReverted={(renamedTo) => {
+                if (renamedTo) setMovedTo(renamedTo);
+                r.reload();
+              }} />
           </div>
         </div>
       </div>

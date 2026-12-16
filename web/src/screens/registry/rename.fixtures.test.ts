@@ -3,7 +3,7 @@
 
 import { beforeAll, describe, expect, it } from 'vitest';
 import { api, setTransport } from '../../api/client';
-import type { ApiObject, ChangeList, ChangeSetDetail } from '../../api/types';
+import type { ApiObject, ChangeList, ChangeSetDetail, WriteResult } from '../../api/types';
 import type { BulkResult } from '../../lib/changeSets';
 import { changeSetFixtures } from '../../fixtures/changeSets';
 import { fixtureTransport } from '../../fixtures/transport';
@@ -64,6 +64,24 @@ describe('POST /admin/v1/objects/{kind}/{name}/rename (fixture)', () => {
     expect(lone.change_set).toBeNull();
     expect(lone.changes).toEqual([expect.objectContaining({ kind: 'operation', name: 'lead.score', renamed_from: 'lead.fit' })]);
     expect(lone.changes[0].change_set).toBeUndefined();
+  });
+
+  it('reverts a rename made alone by renaming it back; a rename made in a set is undone only with its set', async () => {
+    const lone = (await rename('operation', 'support.classify', 'support.triage')).changes[0];
+    const back = await api.send<WriteResult>('POST', `/admin/v1/changes/${lone.id}/revert`);
+    expect(back.change).toMatchObject({ kind: 'operation', name: 'support.classify', renamed_from: 'support.triage', revert_of: lone.id, version: lone.version + 1 });
+    expect((await get('operation', 'support.classify')).version).toBe(lone.version + 1);
+    await expect(get('operation', 'support.triage')).rejects.toMatchObject({ status: 404 });
+    const log = await api.get<ChangeList>('/admin/v1/changes', { kind: 'operation', name: 'support.classify', limit: 50 });
+    expect(log.changes.map((c) => c.version)).toEqual([6, 5, 4, 3, 2, 1]);
+
+    const res = await rename('model', 'small-1', 'small-9');
+    expect(res.change_set).not.toBeNull();
+    const own = res.changes[0];
+    await expect(api.send('POST', `/admin/v1/changes/${own.id}/revert`)).rejects.toMatchObject({
+      status: 400, message: `change ${own.id} renamed model small-1; undo its change set ${res.change_set!.id} to rename it back`,
+    });
+    expect((await get('model', 'small-9')).name).toBe('small-9');
   });
 
   it('refuses what the server refuses, and writes nothing', async () => {
