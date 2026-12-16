@@ -206,3 +206,41 @@ func TestRenameVendorTenantKeysAPI(t *testing.T) {
 	}
 	liveSpec(t, srv, "vendor", "fake-a")
 }
+
+// TestRenameModelLeavesVendorModel: a model's name and its vendors' model ids are different names that may read
+// alike. A model rename rewrites model: in an alert filter, and leaves vendor_model: and the route's vendor_model
+// as written.
+func TestRenameModelLeavesVendorModel(t *testing.T) {
+	srv := servertest.Start(t)
+	srv.RegisterSlice(t, fakevendor.Start(t), nil)
+	routePut(t, srv, "alert", "small-errors", `{"measure":"errors","where":"model:small-1 vendor_model:small-1","window":"5m","condition":{"op":">=","value":3}}`)
+	before := liveSpec(t, srv, "model", "small-1")
+	if !strings.Contains(before, `"vendor_model":"small-1"`) {
+		t.Fatalf("the slice's route names no vendor model small-1: %s", before)
+	}
+	if code, _, raw := rename(t, srv, "model", "small-1", "small-2", ""); code != http.StatusOK {
+		t.Fatalf("rename: %d %s", code, raw)
+	}
+	if got := liveSpec(t, srv, "alert", "small-errors"); !strings.Contains(got, `"where":"model:small-2 vendor_model:small-1"`) {
+		t.Fatalf("alert after the rename: %s", got)
+	}
+	if got := liveSpec(t, srv, "model", "small-2"); strings.Count(got, `"vendor_model":"small-1"`) != strings.Count(before, `"vendor_model":"small-1"`) {
+		t.Fatalf("the route's vendor models changed: %s, was %s", got, before)
+	}
+}
+
+// TestRenameAlertFilterChangeKey: a change key may write alerts, so its rename of an operation an alert filters on
+// rewrites the filter in the same set, with the key's on-behalf-of, and needs no admin.
+func TestRenameAlertFilterChangeKey(t *testing.T) {
+	srv := renameSlice(t)
+	routePut(t, srv, "alert", "sort-errors", `{"measure":"errors","where":"op:support.classify","window":"5m","condition":{"op":">=","value":3}}`)
+	keys := rolesKeys(t, srv)
+	resp, got := srv.Do(t, "POST", "/admin/v1/objects/operation/support.classify/rename", `{"to":"support.sort"}`,
+		rolesAs(keys[core.RoleChange], core.HeaderReason, "clearer name")...)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(got), `"kind":"alert","name":"sort-errors"`) {
+		t.Fatalf("a change key renamed an operation an alert filters on: %d %s", resp.StatusCode, got)
+	}
+	if got := liveSpec(t, srv, "alert", "sort-errors"); !strings.Contains(got, `"where":"op:support.sort"`) {
+		t.Fatalf("alert after the rename: %s", got)
+	}
+}

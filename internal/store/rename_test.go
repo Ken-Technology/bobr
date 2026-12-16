@@ -528,3 +528,40 @@ func TestRenameBackOverStaleRows(t *testing.T) {
 		}
 	}
 }
+
+// TestRenameLeavesOtherProjects: a vendor rename moves only its own project's rows. Another project's vendor of the
+// same name keeps its state, and that project's live tenant keys do not hold the rename back.
+func TestRenameLeavesOtherProjects(t *testing.T) {
+	ctx := context.Background()
+	st := renameStore(t)
+	newProject(t, st, "other")
+	const vendorSpec = `{"adapter":"openai","base_url":"http://127.0.0.1:9/v1"}`
+	if _, _, err := st.Put(ctx, objPut(core.KindVendor, "fake-a", vendorSpec)); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`INSERT INTO vendor_holds (project, vendor, key_id, reason, held_until) VALUES ('demo', 'fake-a', '', 'demo', now() + interval '1 hour')`,
+		`INSERT INTO vendor_holds (project, vendor, key_id, reason, held_until) VALUES ('other', 'fake-a', '', 'other', now() + interval '1 hour')`,
+		`INSERT INTO vendor_holds (project, vendor, key_id, reason, held_until) VALUES ('other', 'fake-c', '', 'other', now() + interval '1 hour')`,
+		`INSERT INTO tenant_keys (id, project, tenant, vendor, sealed, hint, verified, created_by)
+			VALUES ('tk1', 'other', 't-acme', 'fake-a', '\x01'::bytea, 'sk-...a', 'ok', 'admin')`,
+	} {
+		if _, err := st.Pool().Exec(ctx, q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	if _, _, err := st.PutMany(ctx, []core.PutObject{renamePut(core.KindVendor, "fake-a", "fake-c", vendorSpec)}); err != nil {
+		t.Fatalf("rename: %v", err)
+	}
+	for q, want := range map[string]int{
+		`SELECT count(*) FROM vendor_holds WHERE project = 'demo' AND vendor = 'fake-c'`:  1,
+		`SELECT count(*) FROM vendor_holds WHERE project = 'other' AND vendor = 'fake-a'`: 1,
+		`SELECT count(*) FROM vendor_holds WHERE project = 'other' AND vendor = 'fake-c'`: 1,
+		`SELECT count(*) FROM tenant_keys WHERE project = 'other' AND vendor = 'fake-a'`:  1,
+	} {
+		var n int
+		if err := st.Pool().QueryRow(ctx, q).Scan(&n); err != nil || n != want {
+			t.Errorf("%s = %d (%v), want %d", q, n, err, want)
+		}
+	}
+}
