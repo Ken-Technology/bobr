@@ -7,6 +7,8 @@
 // answers the judge's choice; a skip moves one to skipped.
 import type { ApiObject } from '../../api/types';
 import type { FixtureRoute } from '../../fixtures/transport';
+import { overviews } from '../judges/fixtures.overview';
+import type { JudgeOverview } from '../judges/judges';
 import type { Item, Marks, NextAnswer, NextBody, Queue, Queues, RubricSpec, SubmitAnswer } from './labels';
 
 const helpful = {
@@ -81,10 +83,17 @@ const judgeChoices: Record<string, Marks> = { 'li-1': { helpful: 'yes' }, 'li-2'
 
 const notFound = (id: string) => ({ status: 404, body: { error: { code: 'not_found', message: `label item ${id} is not locked to you` } } });
 
+// queueJudges is what the server lists under a rubric's queue: its classify judges, with no runner, that still need
+// held-out labels, each with the to_go of its overview, so the Labels screen and the judge's page agree.
+const queueJudges = (rubric: string): Queue['judges'] =>
+  (Object.values(overviews) as JudgeOverview[])
+    .filter((o) => o.what.rubric === rubric && o.what.kind === 'classify' && !o.what.runner && o.trust.to_go > 0)
+    .map((o) => ({ judge: o.judge, to_go: o.trust.to_go }));
+
 export function labelRoutes(): FixtureRoute[] {
   const queues: Queue[] = [
-    { rubric: 'helpful', pending: 34, done: 0, skipped: 0, locked: 0 },
-    { rubric: 'tone', pending: 3, done: 0, skipped: 0, locked: 0 },
+    { rubric: 'helpful', pending: 34, done: 0, skipped: 0, locked: 0, judges: queueJudges('helpful') },
+    { rubric: 'tone', pending: 3, done: 0, skipped: 0, locked: 0, judges: queueJudges('tone') },
   ];
   const left: Record<string, Item[]> = Object.fromEntries(Object.entries(labelItems).map(([k, v]) => [k, [...v]]));
   const taken = new Map<string, Item>();

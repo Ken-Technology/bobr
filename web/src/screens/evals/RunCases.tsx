@@ -230,7 +230,7 @@ export function RunCases({ run, gate, openCase }: { run: EvalRunDetail; diffs: P
                       </span>
                     </td>
                     <th scope="row" className="dtbl-title">
-                      <span className="cs-id mono">{r.case}</span>
+                      <span className="cs-id mono" title={r.case}>{r.case}</span>
                       {r.changed && <Pill tone="neutral">Changed</Pill>}
                       {r.split === 'holdout' && <Pill>Held out</Pill>}
                     </th>

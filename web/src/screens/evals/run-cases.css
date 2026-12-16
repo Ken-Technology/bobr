@@ -26,6 +26,8 @@
 .ev-page .cs-ck{display:block;flex:none;width:15px;height:15px;margin:0;accent-color:var(--fill);cursor:pointer}
 .ev-page .cs-table thead td.cs-twc{vertical-align:middle}
 .ev-page .cs-table th.dtbl-title > *{display:block;width:fit-content}
+/* a long case id is cut with an ellipsis; its span's title holds it whole (RunCases.tsx) */
+.ev-page .cs-table th.dtbl-title > .cs-id{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ev-page .cs-table th.dtbl-title > * + *{margin-top:4px}
 .ev-page .cs-2{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;color:var(--text-2)}
 .ev-page .cs-1{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--mono);font-size:12.5px}
