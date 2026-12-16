@@ -80,7 +80,7 @@ func TestClientGoneThenResume(t *testing.T) {
 	e.Suite(t, "smoke", "gold", core.ScorerSpec{Name: "good", Type: core.ScorerRegex, Pattern: "GOOD"},
 		core.ScorerSpec{Name: "helpful", Type: core.ScorerJudge, Judge: "helpful"})
 	ctx := context.Background()
-	start := core.StartRun{Suite: "smoke", Candidates: []string{cand}, Executor: core.ExecutorClient}
+	start := core.StartRun{Suite: "smoke", Candidates: []string{cand}, Executor: core.ExecutorClient, Split: core.SplitAll}
 	gone := e.StartRun(t, start)
 	postThree(t, e, gone)
 

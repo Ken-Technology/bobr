@@ -5,6 +5,7 @@
    (styles/datatable.css); these rules add the chevron, the one-line cells, the opened row and the pinned case. */
 .ev-page .cs-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin-top:8px}
 .ev-page .cs-head .ev-h2{margin:0}
+.ev-page .cs-head .cs-measure{font-size:13px}
 .ev-page .cs-head .seg{margin-left:auto}
 .ev-page .cs-card{overflow:hidden}
 .ev-page .cs-card > .ev-hold{padding-top:10px}

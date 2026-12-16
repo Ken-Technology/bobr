@@ -583,23 +583,118 @@ describe('vendor form', () => {
     expect(puts(writes)).toHaveLength(0);
   });
 
-  it("keeps a stored mapped vendor's call types and samples, and offers the mapped adapter to no other vendor", async () => {
+  it("gives a new mapped vendor's first call type and sample a form, and creates them", async () => {
     const writes: ApiRequest[] = [];
     const { user } = renderWithApp({ routes: routes(writes), hash: '#/vendors' });
-    let drawer = await openEdit(user, 'fake-a');
-    const adapter = within(drawer).getByLabelText('Adapter') as HTMLSelectElement;
-    expect([...adapter.options].map((o) => o.value)).toContain('mapped');
-    expect(within(drawer).getByText(/call types and samples are kept as they are/)).toBeTruthy();
-    await user.selectOptions(adapter, 'openai');
-    await user.click(button(drawer, 'Review changes'));
-    expect(footerOf(drawer).textContent).toContain("this vendor's call types and samples work only with the mapped adapter. Pick mapped again.");
-    expect(puts(writes)).toHaveLength(0);
-    await user.keyboard('{Escape}');
-    const discard = screen.queryByRole('button', { name: 'Discard changes' });
-    if (discard) await user.click(discard);
+    const drawer = await openNew(user);
+    await user.type(within(drawer).getByLabelText('Name'), 'judge-a');
+    await user.selectOptions(within(drawer).getByLabelText('Adapter'), 'mapped');
+    await user.type(within(drawer).getByLabelText('Base URL'), 'https://judge.example.com');
+    expectFormFirst(drawer);
+    const types = within(drawer).getByRole('region', { name: 'Call types' });
+    expect(within(types).getByText(/req is the request your app sent to bobr/)).toBeTruthy();
+    expect(within(types).getByText('No call types yet.')).toBeTruthy();
 
-    drawer = await openNew(user);
-    expect([...(within(drawer).getByLabelText('Adapter') as HTMLSelectElement).options].map((o) => o.value)).not.toContain('mapped');
+    // Review before a call type says what is missing, and sends nothing.
+    await user.click(button(drawer, 'Review changes'));
+    expect(footerOf(drawer).textContent).toContain('Add a call type: a mapped vendor needs at least one.');
+    expect(puts(writes)).toHaveLength(0);
+
+    const pick = within(types).getByLabelText('Call type to add') as HTMLSelectElement;
+    expect([...pick.options].map((o) => o.value)).toEqual(['chat', 'embedding', 'rerank', 'transcription', 'ocr', 'image', 'evaluation']);
+    await user.selectOptions(pick, 'evaluation');
+    await user.click(button(types, 'Add a call type'));
+    const block = within(types).getByRole('group', { name: 'Evaluation' });
+    await waitFor(() => expect(document.activeElement).toBe(within(block).getByLabelText('Method')));
+    expect((within(block).getByLabelText('Method') as HTMLSelectElement).value).toBe('POST');
+    expect([...pick.options].map((o) => o.value)).not.toContain('evaluation');
+
+    // The path is checked as the server checks it, and the expressions and a sample are asked for.
+    await user.type(within(block).getByLabelText('Path'), '//score');
+    await user.type(within(block).getByLabelText('Refuse expression'), '""');
+    await user.click(button(drawer, 'Review changes'));
+    // The footer says the first problem and how many more; each problem is said under its own field.
+    const footer = footerOf(drawer).textContent!;
+    expect(footer).toContain('Evaluation: start the path with one /, not two');
+    expect(footer).toContain('4 more problems to fix.');
+    expect(within(block).getByText('Evaluation: write the request expression.')).toBeTruthy();
+    expect(within(block).getByText('Evaluation: write the response expression.')).toBeTruthy();
+    expect(within(block).getByText(/^Evaluation: a refuse expression needs a usage expression/)).toBeTruthy();
+    expect(within(block).getByText('Evaluation needs at least one sample: add one with Add a sample.')).toBeTruthy();
+    expect(within(block).getByLabelText('Path').getAttribute('aria-invalid')).toBe('true');
+    expect(puts(writes)).toHaveLength(0);
+
+    await retype(user, within(block).getByLabelText('Path'), '/score');
+    await user.type(within(block).getByLabelText('Request expression'), 'req');
+    await user.type(within(block).getByLabelText('Response expression'), 'resp.body');
+    await user.type(within(block).getByLabelText('Usage expression'), 'resp.body.usage');
+    await user.click(button(block, 'Add a sample to Evaluation'));
+    const request = within(block).getByLabelText('Sample 1 request') as HTMLTextAreaElement;
+    expect(request.closest('[data-code-field]')).toBeTruthy();
+    expect(request.value).toBe('{}');
+    await user.clear(request);
+    await user.click(request);
+    await user.paste('{"items": [{"id": "a", "text": "hello"}]}');
+    const response = within(block).getByLabelText('Sample 1 response');
+    await user.clear(response);
+    await user.click(response);
+    await user.paste('{"results": []}');
+
+    const spec = {
+      adapter: 'mapped', base_url: 'https://judge.example.com',
+      mapping: { evaluation: { path: '/score', request: 'req', response: 'resp.body', usage: 'resp.body.usage', refuse: '""' } },
+      samples: [{ type: 'evaluation', request: { items: [{ id: 'a', text: 'hello' }] }, response: { results: [] } }],
+    };
+    await review(user, drawer);
+    expect(linesOf(drawer)).toEqual(said(undefined, spec));
+    await save(user, drawer, 'Create vendor');
+    await waitFor(() => expect(puts(writes)).toHaveLength(2));
+    expect(specOf(puts(writes)[1])).toEqual(spec);
+  });
+
+  it('adds a call type to a stored mapped vendor, and removes one with the samples that go with it', async () => {
+    const writes: ApiRequest[] = [];
+    const { user } = renderWithApp({ routes: routes(writes), hash: '#/vendors' });
+    const drawer = await openEdit(user, 'fake-a');
+    const types = within(drawer).getByRole('region', { name: 'Call types' });
+    await user.selectOptions(within(types).getByLabelText('Call type to add'), 'chat');
+    await user.click(button(types, 'Add a call type'));
+    const chat = within(types).getByRole('group', { name: 'Chat' });
+    await user.type(within(chat).getByLabelText('Path'), '/chat');
+    await user.type(within(chat).getByLabelText('Request expression'), 'req');
+    await user.type(within(chat).getByLabelText('Response expression'), 'resp.body');
+    await user.click(button(chat, 'Add a sample to Chat'));
+    await user.click(button(within(types).getByRole('group', { name: 'Evaluation' }), 'Remove call type Evaluation'));
+    expect(within(types).queryByRole('group', { name: 'Evaluation' })).toBeNull();
+    // The chat sample was sample 2; with Evaluation's sample gone it is sample 1.
+    expect(within(chat).getByLabelText('Sample 1 request')).toBeTruthy();
+
+    const after = { ...MAPPED, mapping: { chat: { path: '/chat', request: 'req', response: 'resp.body' } }, samples: [{ type: 'chat', request: {}, response: {} }] };
+    await review(user, drawer);
+    expect(linesOf(drawer)).toEqual(said(MAPPED, after));
+    await save(user, drawer);
+    await waitFor(() => expect(puts(writes)).toHaveLength(2));
+    expect(specOf(puts(writes)[1])).toEqual(after);
+  });
+
+  it('keeps a mapped vendor from leaving the mapped adapter while it holds call types, and lets it once they are removed', async () => {
+    const writes: ApiRequest[] = [];
+    const { user } = renderWithApp({ routes: routes(writes), hash: '#/vendors' });
+    const drawer = await openEdit(user, 'fake-a');
+    await user.selectOptions(within(drawer).getByLabelText('Adapter'), 'openai');
+    await user.click(button(drawer, 'Review changes'));
+    expect(footerOf(drawer).textContent).toContain(
+      "Adapter: this vendor's call types and samples work only with the mapped adapter. Pick mapped again, or remove each call type under Call types.",
+    );
+    // The call types stay in view, so the person can remove them here.
+    const evaluation = within(drawer).getByRole('group', { name: 'Evaluation' });
+    expect(puts(writes)).toHaveLength(0);
+
+    await user.click(button(evaluation, 'Remove call type Evaluation'));
+    expect(within(drawer).queryByRole('region', { name: 'Call types' })).toBeNull();
+    await review(user, drawer);
+    const { mapping: _mapping, samples: _samples, ...rest } = MAPPED;
+    expect(specOf(puts(writes)[0])).toEqual({ ...rest, adapter: 'openai' });
   });
 
   it('deletes a vendor from the More menu with an optional note, and shows a refusal as the server words it', async () => {

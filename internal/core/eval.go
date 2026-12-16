@@ -432,7 +432,7 @@ type StartRun struct {
 	Judge      string            `json:"judge,omitempty"`   // a calibration run's judge
 	Candidates []string          `json:"candidates,omitempty"`
 	Baseline   string            `json:"baseline,omitempty"`
-	Split      string            `json:"split,omitempty"` // "" means all
+	Split      string            `json:"split,omitempty"` // "" means the gate's split for a run (all when it has no case), else all
 	Repeats    int               `json:"repeats,omitempty"`
 	CapUSD     float64           `json:"cap_usd,omitempty"`
 	Sample     int               `json:"sample,omitempty"`
@@ -892,6 +892,9 @@ type DatasetStore interface {
 	GetDataset(ctx context.Context, project, name string) (*Dataset, error)
 	ListDatasets(ctx context.Context, project string) ([]Dataset, error)
 	DeleteDataset(ctx context.Context, project, name string, a Audit, dryRun bool) (*Change, error)
+	// RenameDataset renames a dataset with its cases, runs, replays and history, and rewrites every live suite that
+	// names it, in one transaction; two or more changes share a change set. A dry run writes nothing and answers ids 0.
+	RenameDataset(ctx context.Context, project, from, to string, a Audit, dryRun bool) (*ChangeSet, []Change, error)
 	PutCases(ctx context.Context, k EvalKeys, project, dataset string, cases []Case, a Audit, dryRun bool) (CaseCounts, *Change, error)
 	// PutCasesAt is PutCases dated at: the cases' valid_from, the valid_to of the rows it closes and its change row
 	// are at, and the dataset's created_at becomes at when it holds no case yet or was created after at. A dataset

@@ -41,7 +41,7 @@ func precisionResults(t *testing.T, e *evaltest.Env, runID string) []core.EvalRe
 // done by precision, and the items not yet run are not run.
 func TestPrecisionStopsEarly(t *testing.T) {
 	e := precisionEnv(t)
-	run := e.Run(t, core.StartRun{Suite: "smoke", Candidates: []string{"variant:default"}, Precision: 0.2})
+	run := e.Run(t, core.StartRun{Suite: "smoke", Candidates: []string{"variant:default"}, Split: core.SplitAll, Precision: 0.2})
 	if run.StopPrecision != 0.2 {
 		t.Fatalf("stop_precision %v, want 0.2", run.StopPrecision)
 	}
@@ -58,7 +58,7 @@ func TestPrecisionStopsEarly(t *testing.T) {
 
 func TestPrecisionNotSet(t *testing.T) {
 	e := precisionEnv(t)
-	run := e.Run(t, core.StartRun{Suite: "smoke", Candidates: []string{"variant:default"}})
+	run := e.Run(t, core.StartRun{Suite: "smoke", Candidates: []string{"variant:default"}, Split: core.SplitAll})
 	if run.Status != core.RunDone || run.StopReason != "" {
 		t.Fatalf("status %s (%q), want done with no stop reason", run.Status, run.StopReason)
 	}

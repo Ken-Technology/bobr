@@ -274,9 +274,9 @@ func TestStartRunsTheControlAsBaseline(t *testing.T) {
 	r := newRig()
 	out := r.start(t, input(2, 20))
 	// The evals service puts the baseline first among the run's candidates, and refuses a candidate twice, so
-	// the request names the control as the baseline only.
+	// the request names the control as the baseline only. It scores every replayed call: split all.
 	want := core.StartRun{Suite: "draft-quality", Dataset: "ab.draft-concise.p2-1764000000", Candidates: []string{"variant:concise"},
-		Baseline: "variant:default", CapUSD: 2}
+		Baseline: "variant:default", Split: core.SplitAll, CapUSD: 2}
 	if len(r.runner.starts) != 1 || !reflect.DeepEqual(r.runner.starts[0], want) || !reflect.DeepEqual(r.runner.who[0], principal) {
 		t.Fatalf("StartRun %+v by %+v, want %+v", r.runner.starts, r.runner.who, want)
 	}
