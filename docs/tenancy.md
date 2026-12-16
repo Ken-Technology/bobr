@@ -955,6 +955,64 @@ It does not lock the model and vendor objects an operation names: vendor writes 
 bobr set settings project --patch '{"admin_only": null}' --note "unlock support.private"
 ```
 
+## Deleting a tenant's data
+
+When a customer leaves, or asks for its data to be erased, an admin deletes everything its tenant owns in the project. Count it first with `--dry-run`, then delete it with a note that says why:
+
+```sh
+bobr tenant delete acme --dry-run
+bobr tenant delete acme --note "acme closed its account" --on-behalf-of OPS-9
+```
+
+```text
+Would delete the data of tenant acme:
+  calls            3
+  captures         4
+  scores           5
+  traces           1
+  spans            2
+  tenant_keys      1
+  picks            1
+Deleted the data of tenant acme (change 52):
+  calls            3
+  captures         4
+  scores           5
+  traces           1
+  spans            2
+  tenant_keys      1
+  picks            1
+```
+
+The delete is `DELETE /admin/v1/tenants/{tenant}/data`, and `--json` prints its answer: the tenant, `dry_run`, the `change_id` and `counts`, which holds every kind below with its count, 0 included. What a tenant owns, every query held to the project and the tenant:
+
+| Kind | What goes |
+| -- | -- |
+| Ledger rows | every attempt of its calls (`calls.tenant`), with their captured text, prompt-prefix records, eval verdicts, scores and label items. The hourly rollups and trace summaries they were summed in are computed again without them |
+| Traces | a trace whose summary, a span or a call names the tenant, and none of which names another tenant, goes whole, as `bobr traces delete` deletes one: spans, comments, media, scores and text. Of a trace that also holds another tenant's spans or calls, only the tenant's own spans and calls go |
+| Sessions | the scores, comments and label items on a session one of its calls or traces carries, when no other tenant's call or trace carries it |
+| Imported feedback | the eval runs an import tagged with the tenant (`bobr eval import --tenant`), the runs made from them, their results, and the scores and label items on those results |
+| Rows that name it | A/B outcomes, prompt archive versions, archived A/B experiments with their readouts and assignments, stored picks, tenant keys (live and revoked) and response cache entries |
+
+The tenant's keys stop at once on every process: its next call runs on the operator's key, or is refused if its operation needs the tenant's own key. Some things stay, since no column ties them to one tenant: batch rows (they expire on their own), eval cases made from its calls, keys bound to the tenant (revoke them with `bobr key revoke`), and A/B reports already stored. A call that comes in after the delete starts the tenant's data again.
+
+It runs in batches, each its own short transaction: a large tenant cannot time it out, and other writes to the project wait only for one batch. Once started it runs to its end, even if the client goes away. Run it again and it deletes nothing and counts 0; after an error it deletes what is left. A dry run makes the same deletes in one transaction and rolls it back, so its counts are exactly what the delete removes, and it writes nothing. On a large tenant a dry run takes as long as the delete.
+
+Each delete writes one change of kind `tenant_deletion`, named by the tenant: who ran it, for whom, why, and the counts. `bobr audit list --kind tenant_deletion` lists them. A delete that stops on an error writes one too, with what it deleted and `"complete": false`. The cache purge also writes a `cache` change named `tenant:<tenant>`. Neither can be reverted.
+
+To delete only the feedback of one conversation, delete a session's scores. It deletes the scores on the session itself (when no other tenant's call or trace carries it), on the tenant's calls in the session, and on the session's traces that are the tenant's alone. Calls and traces stay:
+
+```sh
+bobr tenant delete-session-scores acme chat-42 --note "acme user asked to remove their ratings"
+```
+
+```text
+Deleted 2 scores of session chat-42 of tenant acme (change 53).
+```
+
+It is `DELETE /admin/v1/tenants/{tenant}/sessions/{session}/scores`, in one transaction, and writes a `tenant_deletion` change that names the session. Scores an import brought in carry no session, so they go only with the whole tenant.
+
+Both need an `admin` key and a note, unless `--dry-run`. A key bound to a tenant is never `admin`, so a tenant cannot delete its own or another tenant's data. Both are CLI only, never MCP tools: deleting a customer's data cannot be undone, so it is a step a person takes.
+
 ## Roles
 
 | What | Role |
@@ -964,6 +1022,7 @@ bobr set settings project --patch '{"admin_only": null}' --note "unlock support.
 | Add or narrow a requirement, edit an allow-list (agents included), set `tenant_keys` | `change` |
 | Remove or widen a requirement, any route-entry claim, a vendor's claims, `admin_only` and what it locks | `admin` |
 | Set or revoke a tenant key, or change its mode | `admin`, or a key with the grant `tenant_keys` |
+| Delete a tenant's data, or the scores of one of its sessions | `admin` |
 | List tenant keys | `read`, or a key bound to that tenant |
 
 An agent over MCP goes through the same server checks ([MCP server](mcp.md)): the client decides nothing. Every write tool also takes an optional `note` that says why, as `--note` does on the CLI. Here the `change` key stores a pick for `t4` over MCP, on standard input:

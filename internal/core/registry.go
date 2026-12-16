@@ -111,9 +111,10 @@ var ChangeOnlyKinds = []Kind{
 	// observability: trace_deletion
 	KindTraceDeletion,
 
-	// tenancy: pick, tenant_key
+	// tenancy: pick, tenant_key, tenant_deletion
 	KindPick,
 	KindTenantKey,
+	KindTenantDeletion,
 }
 
 // JoinKinds joins the kinds of every list with ", ", in order, for help and error texts.

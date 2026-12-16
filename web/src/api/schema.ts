@@ -3258,6 +3258,84 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/tenants/{tenant}/data": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The tenant, as `X-Bobr-Tenant` names it. */
+                tenant: components["parameters"]["TenantName"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete everything one tenant owns
+         * @description Deletes every row of the tenant in the key's project: its ledger
+         *     rows (every attempt) with their captures, prompt-prefix records,
+         *     verdicts, scores and label items; its traces, whole, with their
+         *     spans, comments, media, scores and text, when no other tenant's
+         *     span or call is in them (of a trace that holds another tenant's,
+         *     only the tenant's own spans go); the scores, comments and label
+         *     items on its sessions, when no other tenant's call or trace
+         *     carries the session; the imported eval runs that name it, the runs
+         *     made from them, and their results; and the A/B outcomes, prompt
+         *     archive versions, archived A/B experiments, stored picks, tenant
+         *     keys and response cache entries that name it. The tenant's keys
+         *     stop at once on every process.
+         *
+         *     It runs in batches of their own transactions, so a large tenant
+         *     cannot time it out, and runs to its end once started. Running it
+         *     again deletes nothing and counts 0; after an error it deletes what
+         *     is left. It writes one change of kind `tenant_deletion`, named by
+         *     the tenant, with the reason and the counts, and the cache purge
+         *     writes its own `cache` change named `tenant:<tenant>`. A reason
+         *     (`X-Bobr-Reason`) is required unless `dry_run=true`. A dry run
+         *     makes the same deletes in one transaction and rolls it back, so it
+         *     counts exactly what a delete would remove and writes nothing. Keys
+         *     bound to the tenant are not revoked: revoke them with
+         *     `DELETE /admin/v1/keys/{id}`.
+         */
+        delete: operations["deleteTenantData"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/tenants/{tenant}/sessions/{session}/scores": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The tenant, as `X-Bobr-Tenant` names it. */
+                tenant: components["parameters"]["TenantName"];
+                /** @description The session, as `X-Bobr-Session` names it. */
+                session: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete the scores of one of a tenant's sessions
+         * @description Deletes, in one transaction, the scores on the session itself when
+         *     no other tenant's call or trace carries it, the scores on the
+         *     tenant's calls that carry the session, and those on the session's
+         *     traces (and their spans) that are the tenant's alone. Calls and
+         *     traces stay. Running it again counts 0. It writes one change of
+         *     kind `tenant_deletion`, named by the tenant, with the session, the
+         *     reason and the count. A reason (`X-Bobr-Reason`) is required unless
+         *     `dry_run=true`; a dry run counts and writes nothing.
+         */
+        delete: operations["deleteSessionScores"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/tenant-keys": {
         parameters: {
             query?: never;
@@ -6946,14 +7024,15 @@ export interface components {
          * @description The kind of a change: a registry object kind (ObjectKind); `key`,
          *     `secret`, `pick` or `tenant_key` for the audited writes of API keys,
          *     secrets, stored picks and tenant keys; `dataset` or `judge_status`
-         *     for the writes of eval datasets and judge statuses; or
-         *     `trace_deletion` for trace deletions. `cache` is a response cache
+         *     for the writes of eval datasets and judge statuses;
+         *     `trace_deletion` for trace deletions; or `tenant_deletion` for
+         *     tenant data deletes. `cache` is a response cache
          *     purge, which only writes a change row and cannot be reverted.
          *     `origin` is an origin set on an earlier change, named by that
          *     change's id; it cannot be reverted either.
          * @enum {string}
          */
-        Kind: "vendor" | "model" | "prompt" | "prompt_labels" | "group" | "operation" | "override" | "experiment" | "settings" | "key" | "secret" | "family" | "catalog_source" | "cache" | "origin" | "budget" | "capacity" | "hold" | "bills" | "rubric" | "judge" | "suite" | "dataset" | "judge_status" | "pick" | "tenant_key" | "alert" | "rate_limit" | "trace_deletion";
+        Kind: "vendor" | "model" | "prompt" | "prompt_labels" | "group" | "operation" | "override" | "experiment" | "settings" | "key" | "secret" | "family" | "catalog_source" | "cache" | "origin" | "budget" | "capacity" | "hold" | "bills" | "rubric" | "judge" | "suite" | "dataset" | "judge_status" | "pick" | "tenant_key" | "alert" | "rate_limit" | "trace_deletion" | "tenant_deletion";
         /**
          * @description The kind of a registry object. Keys and secrets are not objects.
          * @enum {string}
@@ -11886,6 +11965,124 @@ export interface components {
             /** @description The tenant key the entry runs on; absent for the operator's key. */
             credential?: string;
             reason: string;
+        };
+        /** @description What a tenant data delete removed, or on a dry run would remove, by kind. Every count is present. */
+        TenantDeletion: {
+            /**
+             * Format: int64
+             * @description Ledger rows, every attempt.
+             */
+            calls: number;
+            /**
+             * Format: int64
+             * @description Stored text of its calls and of its traces' spans.
+             */
+            captures: number;
+            /**
+             * Format: int64
+             * @description Prompt-prefix records of its calls.
+             */
+            call_prefixes: number;
+            /**
+             * Format: int64
+             * @description Per-item answers of its evaluation calls.
+             */
+            call_verdicts: number;
+            /**
+             * Format: int64
+             * @description Scores on its calls, traces, spans, sessions and imported runs.
+             */
+            scores: number;
+            /**
+             * Format: int64
+             * @description Label queue items on them.
+             */
+            label_items: number;
+            /**
+             * Format: int64
+             * @description A/B outcomes that name the tenant.
+             */
+            outcomes: number;
+            /**
+             * Format: int64
+             * @description Imported eval runs that name the tenant, and the runs made from them.
+             */
+            eval_runs: number;
+            /**
+             * Format: int64
+             * @description The results of those runs.
+             */
+            eval_results: number;
+            /**
+             * Format: int64
+             * @description Whole traces.
+             */
+            traces: number;
+            /**
+             * Format: int64
+             * @description Their spans, and the tenant's spans in another tenant's trace.
+             */
+            spans: number;
+            /**
+             * Format: int64
+             * @description Comments on its traces and sessions.
+             */
+            comments: number;
+            /**
+             * Format: int64
+             * @description Media of its traces.
+             */
+            media: number;
+            /**
+             * Format: int64
+             * @description Prompt archive versions that name the tenant.
+             */
+            prompt_versions: number;
+            /**
+             * Format: int64
+             * @description Archived A/B experiments that name the tenant, with their readouts and assignments.
+             */
+            ab_archive: number;
+            /**
+             * Format: int64
+             * @description Its own vendor keys, live and revoked.
+             */
+            tenant_keys: number;
+            /**
+             * Format: int64
+             * @description Its stored picks.
+             */
+            picks: number;
+            /**
+             * Format: int64
+             * @description Response cache entries, as a cache purge of the tenant selects them.
+             */
+            cache_entries: number;
+        };
+        TenantDeleteResult: {
+            tenant: string;
+            dry_run: boolean;
+            counts: components["schemas"]["TenantDeletion"];
+            /**
+             * Format: int64
+             * @description The `tenant_deletion` change the delete wrote; absent on a dry run.
+             */
+            change_id?: number;
+            warnings?: components["schemas"]["ReloadWarnings"];
+        };
+        SessionScoreDeleteResult: {
+            tenant: string;
+            session: string;
+            dry_run: boolean;
+            counts: {
+                /** Format: int64 */
+                scores: number;
+            };
+            /**
+             * Format: int64
+             * @description The `tenant_deletion` change the delete wrote; absent on a dry run.
+             */
+            change_id?: number;
         };
         TenantKeyPut: {
             /** @description The vendor key, printable ASCII. It is never shown again. */
@@ -23746,6 +23943,90 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    deleteTenantData: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path: {
+                /** @description The tenant, as `X-Bobr-Tenant` names it. */
+                tenant: components["parameters"]["TenantName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What was deleted, or on a dry run what would be. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenantDeleteResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    deleteSessionScores: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path: {
+                /** @description The tenant, as `X-Bobr-Tenant` names it. */
+                tenant: components["parameters"]["TenantName"];
+                /** @description The session, as `X-Bobr-Session` names it. */
+                session: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The scores deleted, or on a dry run those that would be. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionScoreDeleteResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
         };
     };
     listProjectTenantKeys: {

@@ -1,0 +1,98 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package core
+
+import "context"
+
+// KindTenantDeletion is the change-only kind a tenant data delete writes: named by the tenant, with the reason, the
+// scope (the whole tenant, or one session's scores) and the counts.
+const KindTenantDeletion Kind = "tenant_deletion"
+
+// The scopes a tenant_deletion change names.
+const (
+	TenantDeleteAll           = "tenant"         // everything the tenant owns
+	TenantDeleteSessionScores = "session_scores" // the scores of one of the tenant's sessions
+)
+
+// TenantDeletion counts what a tenant data delete removed, or on a dry run would remove, by kind. Every count is
+// present, 0 included, so a caller can tell an empty tenant from a field it does not know.
+type TenantDeletion struct {
+	Calls          int64 `json:"calls"`           // ledger rows, every attempt
+	Captures       int64 `json:"captures"`        // the stored text of its calls and of its traces' spans
+	CallPrefixes   int64 `json:"call_prefixes"`   // the prompt-prefix records of its calls (cache planning)
+	CallVerdicts   int64 `json:"call_verdicts"`   // the per-item answers of its evaluation calls
+	Scores         int64 `json:"scores"`          // scores on its calls, traces, spans, sessions and imported runs
+	LabelItems     int64 `json:"label_items"`     // label queue items on its calls, traces, sessions and runs
+	Outcomes       int64 `json:"outcomes"`        // A/B outcomes that name the tenant
+	EvalRuns       int64 `json:"eval_runs"`       // imported eval runs that name the tenant, and the runs made from them
+	EvalResults    int64 `json:"eval_results"`    // the results of those runs
+	Traces         int64 `json:"traces"`          // whole traces
+	Spans          int64 `json:"spans"`           // their spans, and the tenant's spans in another tenant's trace
+	Comments       int64 `json:"comments"`        // comments on its traces and sessions
+	Media          int64 `json:"media"`           // media of its traces
+	PromptVersions int64 `json:"prompt_versions"` // prompt archive versions that name the tenant
+	ABArchive      int64 `json:"ab_archive"`      // archived A/B experiments that name the tenant, with their readouts and assignments
+	TenantKeys     int64 `json:"tenant_keys"`     // its own vendor keys, live and revoked
+	Picks          int64 `json:"picks"`           // its stored picks
+	CacheEntries   int64 `json:"cache_entries"`   // response cache entries, as bobr cache purge --tenant selects them
+}
+
+// Add adds d's counts to t.
+func (t *TenantDeletion) Add(d TenantDeletion) {
+	t.Calls += d.Calls
+	t.Captures += d.Captures
+	t.CallPrefixes += d.CallPrefixes
+	t.CallVerdicts += d.CallVerdicts
+	t.Scores += d.Scores
+	t.LabelItems += d.LabelItems
+	t.Outcomes += d.Outcomes
+	t.EvalRuns += d.EvalRuns
+	t.EvalResults += d.EvalResults
+	t.Traces += d.Traces
+	t.Spans += d.Spans
+	t.Comments += d.Comments
+	t.Media += d.Media
+	t.PromptVersions += d.PromptVersions
+	t.ABArchive += d.ABArchive
+	t.TenantKeys += d.TenantKeys
+	t.Picks += d.Picks
+	t.CacheEntries += d.CacheEntries
+}
+
+// SessionScoreDeletion counts what a session scores delete removed, or on a dry run would remove.
+type SessionScoreDeletion struct {
+	Scores int64 `json:"scores"`
+}
+
+// TenantDeleteResult is what a tenant data delete answers. ForgottenKeys are the ids of the tenant keys it
+// deleted, so the API can drop them from its own process at once; the JSON answer leaves them out.
+type TenantDeleteResult struct {
+	Tenant        string         `json:"tenant"`
+	DryRun        bool           `json:"dry_run"`
+	Counts        TenantDeletion `json:"counts"`
+	ChangeID      int64          `json:"change_id,omitempty"`
+	ForgottenKeys []string       `json:"-"`
+}
+
+// SessionScoreDeleteResult is what a session scores delete answers.
+type SessionScoreDeleteResult struct {
+	Tenant   string               `json:"tenant"`
+	Session  string               `json:"session"`
+	DryRun   bool                 `json:"dry_run"`
+	Counts   SessionScoreDeletion `json:"counts"`
+	ChangeID int64                `json:"change_id,omitempty"`
+}
+
+// TenantDataStore deletes what one tenant owns. Embedded in Store.
+type TenantDataStore interface {
+	// DeleteTenantData deletes every row the tenant owns in project, in batches of their own transactions, and
+	// writes one tenant_deletion change with the counts in the last one. Running it again deletes nothing and counts
+	// 0. A dry run makes the same deletes in one transaction and rolls it back, so it counts exactly what the delete
+	// would remove and writes nothing. tenant must be a valid, non-empty tenant, and a.Reason non-empty unless dryRun.
+	DeleteTenantData(ctx context.Context, project, tenant string, dryRun bool, a Audit) (TenantDeleteResult, error)
+	// DeleteSessionScores deletes the scores of one session of the tenant: those on the session itself when no other
+	// tenant's call, trace or span carries it, and those on the tenant's calls and traces in it. It writes one
+	// tenant_deletion change with the count; a dry run counts and writes nothing.
+	DeleteSessionScores(ctx context.Context, project, tenant, session string, dryRun bool, a Audit) (SessionScoreDeleteResult, error)
+}
