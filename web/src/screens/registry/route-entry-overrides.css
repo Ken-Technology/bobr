@@ -1,0 +1,8 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* A route entry's own price, capabilities, dialect, privacy claim and prompt cache rules (RouteEntryOverrides.tsx),
+   in its More fold: each a part under a rule on its left, its switch first and its fields under it once on. */
+.reo{display:flex;flex-direction:column;gap:14px;min-width:0}
+.reo-part{display:flex;flex-direction:column;gap:10px;min-width:0;padding-left:12px;border-left:2px solid var(--line)}
+.reo-part > .field-hint,.reo-part > .field-err{margin-top:-6px}

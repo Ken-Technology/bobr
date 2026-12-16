@@ -117,7 +117,9 @@ Ask the person for a written yes, and check the eval gate again. Then:
 bobr op set <op> --model <new> --note "<why>" --on-behalf-of "<issue or person>" --dry-run --json
 ```
 
-Read `change.before` and `change.after`: only `settings.model` may differ. Then:
+When the new model lacks the operation's thinking level, bobr refuses the switch and names the levels the model has. Add `--thinking <one of them>` to the same command, or `--thinking ''` when the model has none.
+
+Read `change.before` and `change.after`: only `settings.model` may differ, and `settings.thinking` when you added `--thinking`. Then:
 
 ```sh
 bobr op set <op> --model <new> --note "<why>" --on-behalf-of "<issue or person>" --json > bobr-receipts/switch.json

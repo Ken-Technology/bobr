@@ -69,7 +69,20 @@ func TestMismatchSaysWhatTheCallSends(t *testing.T) {
 	srv := servertest.Start(t)
 	fakeA := fakevendor.Start(t)
 	srv.RegisterSlice(t, fakeA, nil) // small-1 declares low, medium and high
+	// A write may not set a level its model lacks, so the mismatch is stored the way one comes to exist: small-1
+	// has max while support.pin is added with it, then stops declaring it.
+	small1 := func(levels string) {
+		t.Helper()
+		resp, body := srv.Do(t, "PUT", "/admin/v1/objects/model/small-1", `{"spec":{"types":["chat"],"price":{"input":1,"output":2},`+
+			`"capabilities":{"thinking_levels":[`+levels+`]},"route":[`+
+			`{"vendors":[{"vendor":"fake-a","vendor_model":"small-1"}]},{"vendors":[{"vendor":"fake-b","vendor_model":"small-1"}]}]}}`)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("small-1 with levels %s: %d %s", levels, resp.StatusCode, body)
+		}
+	}
+	small1(`"low","medium","high","max"`)
 	srv.MustCLI(t, "op", "add", "support.pin", "--group", "support", "--model", "small-1", "--thinking", "max")
+	small1(`"low","medium","high"`)
 	mismatch := func() (levelrules.Mismatch, bool) {
 		t.Helper()
 		var objs []core.Object

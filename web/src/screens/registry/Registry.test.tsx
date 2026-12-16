@@ -172,13 +172,12 @@ const signedInAs = (role: 'read' | 'change' | 'admin'): FixtureRoute => ({
   method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role } }),
 });
 
-// rowOf is the list row that holds text.
-const rowOf = (text: string) => screen.getByText(text).closest('.rg-tr') as HTMLElement;
-
 // priceOf is what a model's price row says next to its label.
 const priceOf = (label: string) => screen.getByText(label, { selector: 'dt' }).nextElementSibling?.textContent;
 
 describe('registry: screens', () => {
+  // vendorRow is the vendor list's row of the vendor named name.
+  const vendorRow = (name: string) => screen.getByRole('link', { name }).closest('tr') as HTMLElement;
   const vendors: Objects = {
     ...OBJECTS,
     vendor: [
@@ -191,28 +190,26 @@ describe('registry: screens', () => {
   it('lists the vendors with the secret that holds each key and the count of extra headers', async () => {
     renderWithApp({ routes: routes([], vendors), hash: '#/vendors' });
     expect(await screen.findByText('fake-a')).toBeTruthy();
-    expect(rowOf('fake-a').textContent).toContain('secret fake-a-key');
-    expect(rowOf('fake-a').textContent).not.toContain('Key from secret');
+    expect(vendorRow('fake-a').textContent).toContain('secret fake-a-key');
+    expect(vendorRow('fake-a').textContent).not.toContain('Key from secret');
     // The cells cut long text, so each keeps its full value in its title.
-    expect(within(rowOf('fake-a')).getByText('fake-a-key').parentElement?.getAttribute('title')).toBe('Key from secret fake-a-key');
-    expect(within(rowOf('fake-a')).getByText('https://fake-a.example.com/v1').getAttribute('title')).toBe('https://fake-a.example.com/v1');
-    expect(rowOf('fake-a').textContent).toContain('1 extra header');
-    expect(rowOf('fake-b').textContent).toContain('No key');
-    expect(rowOf('fake-b').textContent).toContain('No extra headers');
-    expect(rowOf('fake-c').textContent).toContain('2 extra headers');
+    expect(within(vendorRow('fake-a')).getByText('fake-a-key').parentElement?.getAttribute('title')).toBe('Key from secret fake-a-key');
+    expect(within(vendorRow('fake-a')).getByText('https://fake-a.example.com/v1').getAttribute('title')).toBe('https://fake-a.example.com/v1');
+    expect(vendorRow('fake-a').textContent).toContain('1 extra header');
+    expect(vendorRow('fake-b').textContent).toContain('No key');
+    expect(vendorRow('fake-b').textContent).toContain('No extra headers');
+    expect(vendorRow('fake-c').textContent).toContain('2 extra headers');
     expect(screen.getByRole('button', { name: 'Edit vendor fake-a' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'New vendor' })).toBeTruthy();
   });
 
-  it("gives every vendor row's actions room for three buttons when one vendor is mapped", async () => {
-    renderWithApp({ routes: routes([], vendors), hash: '#/vendors' });
-    await screen.findByText('fake-a');
-    expect(rowOf('fake-a').classList.contains('ed3')).toBe(false);
-    cleanup();
+  it("keeps each vendor's Privacy, Edit and Mapping buttons in its row", async () => {
     const mapped: Objects = { ...vendors, vendor: [...vendors.vendor, obj('vendor', 'fake-j', { adapter: 'mapped', base_url: 'http://127.0.0.1:9923' })] };
     renderWithApp({ routes: routes([], mapped), hash: '#/vendors' });
     await screen.findByText('fake-j');
-    expect([...document.querySelectorAll('.rg-vendor')].every((r) => r.classList.contains('ed3'))).toBe(true);
+    expect(within(vendorRow('fake-j')).getByRole('button', { name: 'Mapping of vendor fake-j' })).toBeTruthy();
+    expect(within(vendorRow('fake-a')).queryByRole('button', { name: 'Mapping of vendor fake-a' })).toBeNull();
+    expect(within(vendorRow('fake-a')).getByRole('button', { name: 'Edit vendor fake-a' })).toBeTruthy();
   });
 
   it('shows no vendor edits below admin', async () => {
@@ -232,7 +229,7 @@ describe('registry: screens', () => {
     };
     renderWithApp({ routes: [signedInAs('read'), ...routes([], mapped)], hash: '#/vendors' });
     expect(await screen.findByText('fake-j')).toBeTruthy();
-    expect(rowOf('fake-j').textContent).toContain('mapped');
+    expect(vendorRow('fake-j').textContent).toContain('mapped');
     for (const name of ['Add from preset', 'New vendor', /Edit/, /Mapping/, /Privacy/]) {
       expect(screen.queryByRole('button', { name })).toBeNull();
     }
@@ -1003,18 +1000,6 @@ describe('registry: editing', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
-  // The JSON editor stays on the model page, behind Edit as JSON, until every route-entry field has a form.
-  it('refuses JSON that does not parse without sending anything', async () => {
-    const writes: ApiRequest[] = [];
-    const { user } = renderWithApp({ routes: routes(writes), hash: '#/models/large-1' });
-    await user.click(await screen.findByRole('button', { name: 'Edit as JSON' }));
-    await user.clear(screen.getByLabelText('Spec'));
-    await user.type(screen.getByLabelText('Spec'), 'nope');
-    await user.click(screen.getByRole('button', { name: 'Check' }));
-    expect(await screen.findByText(/The spec is not valid JSON/)).toBeTruthy();
-    expect(writes).toHaveLength(0);
-  });
-
   it('hides edits from a reader', async () => {
     const reader: FixtureRoute = { method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role: 'read' } }) };
     renderWithApp({ routes: [reader, ...routes([])], hash: '#/operations/support.reply' });
@@ -1022,53 +1007,6 @@ describe('registry: editing', () => {
     expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Change model' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Edit privacy and picks of support.reply' })).toBeNull();
-  });
-
-  it('shows why the server refused a write', async () => {
-    const forbidden: FixtureRoute = {
-      method: 'PUT',
-      path: /^\/admin\/v1\/objects\//,
-      reply: () => ({ status: 403, body: { error: { code: 'forbidden', message: 'changing sensitive needs the admin role' } } }),
-    };
-    const { user } = renderWithApp({ routes: [forbidden, ...routes([])], hash: '#/models/large-1' });
-    await user.click(await screen.findByRole('button', { name: 'Edit as JSON' }));
-    await user.click(screen.getByRole('button', { name: 'Check' }));
-    expect(await screen.findByText('changing sensitive needs the admin role')).toBeTruthy();
-  });
-
-  it('tells the person to reopen the editor when the object changed since they opened it', async () => {
-    const conflict: FixtureRoute = {
-      method: 'PUT',
-      path: /^\/admin\/v1\/objects\//,
-      reply: () => ({ status: 409, body: { error: { code: 'conflict', message: 'version 4 is stored' } } }),
-    };
-    const { user } = renderWithApp({ routes: [conflict, ...routes([])], hash: '#/models/large-1' });
-    await user.click(await screen.findByRole('button', { name: 'Edit as JSON' }));
-    await user.click(screen.getByRole('button', { name: 'Check' }));
-    expect(await screen.findByText('This object changed since you opened it. Close the editor and open it again to see the new version.')).toBeTruthy();
-  });
-
-  it('says when the spec is the same, and keeps Save off', async () => {
-    const same: FixtureRoute = {
-      method: 'PUT',
-      path: /^\/admin\/v1\/objects\//,
-      reply: () => ({ body: { changed: false, error: { code: 'no_change', message: 'the spec is the same' }, object: OBJECTS.model[0] } }),
-    };
-    const { user } = renderWithApp({ routes: [same, ...routes([])], hash: '#/models/large-1' });
-    await user.click(await screen.findByRole('button', { name: 'Edit as JSON' }));
-    await user.click(screen.getByRole('button', { name: 'Check' }));
-    expect(await screen.findByText('Nothing to change: the spec is the same.')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Save' }).hasAttribute('disabled')).toBe(true);
-  });
-
-  it('turns Save off again when the text changes after a check', async () => {
-    const writes: ApiRequest[] = [];
-    const { user } = renderWithApp({ routes: routes(writes), hash: '#/models/large-1' });
-    await user.click(await screen.findByRole('button', { name: 'Edit as JSON' }));
-    await user.click(screen.getByRole('button', { name: 'Check' }));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Save' }).hasAttribute('disabled')).toBe(false));
-    await user.type(screen.getByLabelText('Note (optional)'), 'y');
-    expect(screen.getByRole('button', { name: 'Save' }).hasAttribute('disabled')).toBe(true);
   });
 
   it('creates an operation in a form: checks the name first, then writes with expected version 0 and no note', async () => {
@@ -1097,46 +1035,6 @@ describe('registry: editing', () => {
     expect(writes[1].query.get('dry_run')).toBeNull();
     expect(writes[1].headers['X-Bobr-Reason']).toBeUndefined();
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New operation' })).toBeNull());
-  });
-
-  it('closes the editor on Escape without saving', async () => {
-    const writes: ApiRequest[] = [];
-    const { user } = renderWithApp({ routes: routes(writes), hash: '#/models/large-1' });
-    await user.click(await screen.findByRole('button', { name: 'Edit as JSON' }));
-    expect(screen.getByLabelText('Spec')).toBeTruthy();
-    await user.keyboard('{Escape}');
-    expect(screen.queryByLabelText('Spec')).toBeNull();
-    expect(writes).toHaveLength(0);
-  });
-
-  it('stays open on Escape while a save is on its way, and says it is saving', async () => {
-    let release!: () => void;
-    const held = new Promise<void>((r) => {
-      release = r;
-    });
-    const writes: ApiRequest[] = [];
-    const [, put] = routes(writes);
-    const slow: FixtureRoute = {
-      ...put,
-      reply: async (req, m) => {
-        if (req.query.get('dry_run') !== 'true') await held;
-        return put.reply(req, m);
-      },
-    };
-    const { user } = renderWithApp({ routes: [slow, ...routes(writes)], hash: '#/models/large-1' });
-    await user.click(await screen.findByRole('button', { name: 'Edit as JSON' }));
-    await user.click(screen.getByRole('button', { name: 'Check' }));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Save' }).hasAttribute('disabled')).toBe(false));
-    await user.click(screen.getByRole('button', { name: 'Save' }));
-    await user.keyboard('{Escape}');
-    expect(screen.queryByLabelText('Spec')).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Close' }));
-    expect(screen.queryByLabelText('Spec')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Saving' }).hasAttribute('disabled')).toBe(true);
-
-    release();
-    await waitFor(() => expect(screen.queryByLabelText('Spec')).toBeNull());
-    expect(writes).toHaveLength(2);
   });
 
   it('reverts a change with a note, then loads the list again', async () => {

@@ -60,13 +60,16 @@ func TestAcceptanceSteps1And2(t *testing.T) {
 		t.Fatalf("status = %+v", status)
 	}
 
-	// Step 2: five commands that each exit 0, then op show.
+	// Step 2: five commands that each exit 0, then op show. A write refuses a level the operation's own model
+	// lacks, so small-1 declares low while the operation is written; a model write then drops it, which is warned
+	// and never refused, so the specs checked below are the ones these steps always wrote.
 	for _, args := range [][]string{
 		{"vendor", "add", "fake-a", "--adapter", "openai", "--base-url", "http://127.0.0.1:9901/v1"},
 		{"vendor", "add", "fake-b", "--adapter", "anthropic", "--base-url", "http://127.0.0.1:9902"},
-		{"model", "add", "small-1", "--tier", "fake-a", "--tier", "fake-b", "--price-input", "1", "--price-output", "2"},
+		{"model", "add", "small-1", "--tier", "fake-a", "--tier", "fake-b", "--price-input", "1", "--price-output", "2", "--thinking-levels", "low"},
 		{"group", "add", "support"},
 		{"op", "add", "support.reply", "--group", "support", "--model", "small-1", "--thinking", "low", "--max-tokens", "512"},
+		{"set", "model", "small-1", "--patch", `{"capabilities": null}`},
 	} {
 		srv.MustCLI(t, args...)
 	}

@@ -28,7 +28,7 @@ always scripts/goplan internal/eval/subscription
 
 # Pages, examples and test data that tests read by name.
 docs/ internal/adapter/mapped:TestDeepInfraNativeDocs internal/cli:TestExitCodesMatchTheDoc internal/docgen internal/docgen/cmd/docgen internal/doclint internal/doctest internal/otlp:TestAllowlistDocumented scripts:TestCIChanges
-examples/ internal/traces
+examples/ internal/thinking:TestExamplesAskOnlyLevelsTheirModelsHave internal/traces
 examples/ab/ internal/api
 examples/batch/ internal/api internal/batch internal/cli:TestBatchDemoApplies
 examples/cache/ internal/api:TestCacheDemoFileApplies

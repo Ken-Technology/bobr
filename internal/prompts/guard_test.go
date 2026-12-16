@@ -785,3 +785,35 @@ func TestLoadReadsOnlyItsPrompt(t *testing.T) {
 		t.Fatalf("listed kinds %v, want %v", c.lists, want)
 	}
 }
+
+// TestGuardAnswersStoreWarningsOnce: the guard's dry run runs the store's checks before the write runs them again,
+// so a warning the store adds (here thinking_level) must reach the answer once, through Put and PutMany, dry run
+// or not.
+func TestGuardAnswersStoreWarningsOnce(t *testing.T) {
+	st := demoStore(t)
+	w := guardedStore(st)
+	write(t, w,
+		putObj(core.KindVendor, "fake-a", `{"adapter":"openai","base_url":"http://127.0.0.1:9/v1"}`),
+		putObj(core.KindModel, "small-1", `{"types":["chat"],"capabilities":{"thinking_levels":["low","high"]},"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"a-1"}]}]}`),
+		putObj(core.KindGroup, "support", `{}`),
+		putObj(core.KindOperation, "support.plain", `{"group":"support","type":"chat","settings":{"model":"small-1"}}`))
+	for i, level := range []string{"max", "medium", "minimal", "none"} {
+		in := putObj(core.KindGroup, "support", `{"settings":{"thinking":"`+level+`"}}`)
+		in.DryRun = i%2 == 0
+		var warnings []core.CheckResult
+		ctx := core.CollectWarnings(context.Background(), &warnings)
+		var err error
+		if i < 2 {
+			_, _, err = w.Put(ctx, in)
+		} else {
+			_, _, err = w.PutMany(ctx, []core.PutObject{in})
+		}
+		if err != nil {
+			t.Fatalf("group thinking %s: %v", level, err)
+		}
+		if len(warnings) != 1 || warnings[0].Name != "thinking_level" ||
+			!strings.HasPrefix(warnings[0].Message, "operation support.plain asks for thinking "+level+", but model small-1 has only low and high") {
+			t.Errorf("group thinking %s (dry run %v): warnings %+v, want one thinking_level", level, in.DryRun, warnings)
+		}
+	}
+}

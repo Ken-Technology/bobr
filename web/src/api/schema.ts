@@ -7060,8 +7060,10 @@ export interface components {
             /** @description Each object the write left as it was, as "<kind> <name>". */
             unchanged: string[];
             /**
-             * @description The failed checks of an advisory eval gate, and `registry_reload` when this process could not
-             *     reload the registry after the write. The writes were applied.
+             * @description The failed checks of an advisory eval gate, one `thinking_level` for each setting the writes
+             *     leave asking for a thinking level its model lacks, with what is sent instead, and
+             *     `registry_reload` when this process could not reload the registry after the write. The writes
+             *     were applied.
              */
             warnings: components["schemas"]["CheckResult"][];
         };
@@ -9347,9 +9349,10 @@ export interface components {
             objects: components["schemas"]["Object"][];
             changes: components["schemas"]["Change"][];
             /**
-             * @description The failed checks of an advisory eval gate, and `registry_reload` when this process could not
-             *     reload the registry after the write (see `ReloadWarnings`). The write was applied. Left out
-             *     when none.
+             * @description The failed checks of an advisory eval gate, one `thinking_level` for each setting the write
+             *     leaves asking for a thinking level its model lacks, with what is sent instead, and
+             *     `registry_reload` when this process could not reload the registry after the write (see
+             *     `ReloadWarnings`). The write was applied. Left out when none.
              */
             warnings?: components["schemas"]["CheckResult"][];
         };
@@ -10587,10 +10590,11 @@ export interface components {
             object: components["schemas"]["Object"];
             change: components["schemas"]["Change"];
             /**
-             * @description The failed checks of an advisory eval gate, and `registry_reload` when this process could not
-             *     reload the registry after the write: it serves the old registry, and its exporters send no
-             *     text, until a reload succeeds (the poll tries every 2 seconds). The write was applied. Left
-             *     out when none.
+             * @description The failed checks of an advisory eval gate, one `thinking_level` for each setting the write
+             *     leaves asking for a thinking level its model lacks, with what is sent instead, and
+             *     `registry_reload` when this process could not reload the registry after the write: it serves
+             *     the old registry, and its exporters send no text, until a reload succeeds (the poll tries
+             *     every 2 seconds). The write was applied. Left out when none.
              */
             warnings?: components["schemas"]["CheckResult"][];
         };

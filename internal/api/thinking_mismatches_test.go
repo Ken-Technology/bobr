@@ -140,10 +140,14 @@ func TestThinkingMismatchesVariantsAndFamily(t *testing.T) {
 	srv.MustCLI(t, "model", "add", "large-1", "--tier", "fake-a", "--price-input", "1", "--price-output", "2",
 		"--thinking-levels", "low,high")
 	srv.MustCLI(t, "set", "family", "large", "--spec", `{"catalog_family":"acme/large","current":"large-1"}`, "--reason", "r")
+	// A write may not set a level its model lacks, so variant a's max is stored the way one comes to exist: small-1
+	// has max while agents.plan is written, then stops declaring it.
+	srv.MustCLI(t, "set", "model", "small-1", "--patch", `{"capabilities":{"thinking_levels":["low","medium","high","max"]}}`, "--reason", "r")
 	srv.MustCLI(t, "set", "operation", "agents.plan", "--spec", `{"group":"support","type":"chat",
 		"settings":{"model":"small-1","thinking":"medium"},
 		"variants":[{"name":"b","weight":50,"settings":{"model":"large"}},{"name":"a","weight":50,"settings":{"thinking":"max"}}]}`,
 		"--reason", "r")
+	srv.MustCLI(t, "set", "model", "small-1", "--patch", `{"capabilities":{"thinking_levels":["low","medium","high"]}}`, "--reason", "r")
 
 	resp, body := srv.Do(t, "GET", "/admin/v1/thinking/mismatches", "")
 	if resp.StatusCode != http.StatusOK {
