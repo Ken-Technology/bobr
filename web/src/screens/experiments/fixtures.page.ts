@@ -57,7 +57,7 @@ const draftDetail = {
     },
     {
       number: 3, start: T3, end: STOPPED, change_id: 103, weights: { default: 50, concise: 50 }, arms: ['default', 'concise'],
-      variants: [{ name: 'default', weight: 50 }, { name: 'concise', weight: 50, settings: { ...concise, model: 'ab-flaky' } }],
+      variants: [{ name: 'default', weight: 50 }, { name: 'concise', weight: 50, settings: { ...concise, model: 'mid-1' } }],
     },
   ],
   // As the server words them (internal/ab/phase): it writes no event for a phase start, and the stop's drain names
@@ -186,13 +186,13 @@ const draftPhase3 = {
     status: 'ok', evidence: 0.31, units: { default: 610, concise: 598 }, expected: { default: 0.5, concise: 0.5 },
     crossovers: 0, leak_units: 0, no_unit_calls: 1,
   },
-  // concise's calls that fell back from ab-flaky ended on small-1.
+  // concise's calls that fell back from mid-1 ended on small-1.
   arms: [
     withSent(arm('default', 50, 610, 1402, 5.93, true), [
       { model: 'small-1', thinking: 'low', prompt: 'support/draft-system', prompt_version: 3, calls: 1402 },
     ]),
     withSent(arm('concise', 50, 598, 1371, 0.56), [
-      { model: 'ab-flaky', thinking: 'low', prompt: 'support/draft-system', prompt_version: 3, calls: 1027 },
+      { model: 'mid-1', thinking: 'low', prompt: 'support/draft-system', prompt_version: 3, calls: 1027 },
       { model: 'small-1', thinking: 'low', prompt: 'support/draft-system', prompt_version: 3, calls: 344 },
     ]),
   ],

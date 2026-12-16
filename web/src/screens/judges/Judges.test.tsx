@@ -85,7 +85,7 @@ describe('judges list', () => {
     expect(rowNames()).toEqual(['helpful', 'helpful-pair', 'tone']);
     expect(within(helpful).getByText('v2')).toBeTruthy();
     expect(within(helpful).getByText('classify')).toBeTruthy();
-    expect(within(helpful).getByText('judge-1')).toBeTruthy();
+    expect(within(helpful).getByText('small-2')).toBeTruthy();
     expect(await within(helpful).findByText('advisory')).toBeTruthy();
     expect(within(helpful).getByText('too few held-out labels')).toBeTruthy();
     expect(within(helpful).getByText('19 of 30 held-out labels')).toBeTruthy();
@@ -169,7 +169,7 @@ describe('judges list', () => {
     const runs = async (name: string, text: string) => within(await row(name)).getByText(text).getAttribute('title');
     expect(await runs('helpful-panel', 'panel m1, m2')).toBe('panel m1, m2');
     expect(await runs('helpful-runner', 'runner claude/sonnet')).toBe('runner claude/sonnet');
-    expect(await runs('helpful', 'judge-1')).toBe('judge-1');
+    expect(await runs('helpful', 'small-2')).toBe('small-2');
   });
 
   it("reads each judge's calibration as before, never its overview", async () => {
@@ -495,7 +495,7 @@ describe('judge page', () => {
     const what = await card('What it judges');
     expect(within(what).getByText('Does the reply answer what the customer asked?')).toBeTruthy();
     expect(within(what).getByRole('list', { name: 'Choices for helpful' }).textContent).toBe('yesscores 1noscores 0');
-    expect(within(what).getByRole('link', { name: 'judge-1' }).getAttribute('href')).toBe('#/models/judge-1');
+    expect(within(what).getByRole('link', { name: 'small-2' }).getAttribute('href')).toBe('#/models/small-2');
     expect(what.textContent).toContain(', thinking Low');
     expect(what.textContent).toContain('It gives a short reason before each choice.');
     expect(within(what).getByRole('link', { name: 'support-quality' }).getAttribute('href')).toBe('#/evals?suite=support-quality');

@@ -3,12 +3,13 @@
 
 // A run's cases as GET /admin/v1/eval/runs/{id}/cases answers them, built from the results explains holds, by
 // the route's rules: each side's first line, failed checks and judge reasons from repeat 0, its score the mean
-// of its scored repeats, passed at item_pass; cases by case id, a page after the cursor (here the page's last
+// of its repeats on the run's measure (measureOf), passed at item_pass; cases by case id, a page after the cursor (here the page's last
 // case id; the server's is opaque). The demo signs in as a person, who sees every held-out case, so hidden is
 // 0 unless a test asks for more.
 import type { FixtureRoute } from '../../fixtures/transport';
 import type { CaseAnswer, EvalResult, RunCasePage, RunCaseRow } from './evals';
 import { explains, notFound, runs } from './fixtures.data';
+import { runVerdicts } from './fixtures.verdicts';
 
 type Show = 'all' | 'changed' | 'failed' | 'errors';
 const SHOWS: readonly string[] = ['all', 'changed', 'failed', 'errors'];
@@ -25,10 +26,19 @@ function answerLine(r: EvalResult): string {
   return firstLine(textOf(r.output.content)) || (call ? `calls ${call.name}` : '');
 }
 
-function answerOf(candidate: string, rs: EvalResult[], itemPass: number): CaseAnswer {
+// measureOf is the score a run's cases pass or fail on, as its verdicts read it (internal/api/eval_cases.go
+// caseMeasure): the code score while no judge counts, else the full score.
+const measureOf = (runId: string): RunCasePage['measure'] => (runVerdicts[runId]?.[0]?.measure === 'code_score' ? 'code_score' : 'score');
+
+// answerOf is one side's answer to a case. Its score is the server's (internal/store/eval_cases.go): on the code
+// score, the mean of the repeats that answered and have one, whatever their state; else the mean of the scored
+// repeats.
+function answerOf(candidate: string, rs: EvalResult[], itemPass: number, measure: RunCasePage['measure']): CaseAnswer {
   const r0 = rs.find((r) => r.repeat === 0) ?? rs[0];
-  const scored = rs.filter((r) => r.status !== 'error' && r.status !== 'skipped' && r.state === 'scored' && typeof r.score === 'number');
-  const score = scored.length ? scored.reduce((n, r) => n + (r.score as number), 0) / scored.length : null;
+  const scoreOf = (r: EvalResult) => (measure === 'code_score' ? r.code_score : r.score);
+  const scored = rs.filter((r) => r.status !== 'error' && r.status !== 'skipped' && typeof scoreOf(r) === 'number' &&
+    (measure === 'code_score' || r.state === 'scored'));
+  const score = scored.length ? scored.reduce((n, r) => n + (scoreOf(r) as number), 0) / scored.length : null;
   const checks = (r0.scores ?? []).filter((s) => s.source === 'code' || s.source === 'judge');
   const failed = [...new Set(checks
     .filter((s) => s.state === 'grader_error' || (s.state === 'scored' && typeof s.value === 'number' && s.value < itemPass))
@@ -54,7 +64,7 @@ interface Kept { row: RunCaseRow; changed: boolean; failed: boolean; errors: boo
 // casesOf is every case of a run, by case id, with what each filter keeps: changed when a side's pass differs
 // from the baseline's (both scored), failed when a side did not pass, errors when a generation or a check
 // failed to run.
-function casesOf(runId: string): Kept[] {
+function casesOf(runId: string, measure: RunCasePage['measure']): Kept[] {
   const run = runs[runId];
   const itemPass = run.specs.suite?.item_pass || 0.5;
   const order = run.candidates.map((c) => c.raw);
@@ -63,7 +73,7 @@ function casesOf(runId: string): Kept[] {
     .map((e): Kept => {
       const rs = e.results;
       const answers = order.filter((c) => rs.some((r) => r.candidate === c))
-        .map((c) => answerOf(c, rs.filter((r) => r.candidate === c), itemPass));
+        .map((c) => answerOf(c, rs.filter((r) => r.candidate === c), itemPass, measure));
       const base = answers.find((a) => a.candidate === baseline);
       const changed = !!base && base.passed !== null && answers.some((a) => a !== base && a.passed !== null && a.passed !== base.passed);
       const user = run.dataset ? [...(e.case?.input?.messages ?? [])].reverse().find((m) => m.role === 'user') : undefined;
@@ -82,9 +92,11 @@ function casesOf(runId: string): Kept[] {
 }
 
 // casePage is one page of a run's cases for a filter: up to limit cases after the cursor, the counts over every
-// case whatever the filter, and hidden as the count of held-out cases left out.
-export function casePage(runId: string, q: { show?: string; cursor?: string; limit?: number } = {}, hidden = 0): RunCasePage {
-  const all = casesOf(runId);
+// case whatever the filter, and hidden as the count of held-out cases left out. measure is the run's own unless a
+// test asks for the other.
+export function casePage(runId: string, q: { show?: string; cursor?: string; limit?: number } = {}, hidden = 0,
+  measure: RunCasePage['measure'] = measureOf(runId)): RunCasePage {
+  const all = casesOf(runId, measure);
   const show = (q.show ?? 'all') as Show;
   const keep = show === 'all' ? all : all.filter((k) => k[show]);
   const after = q.cursor ? keep.filter((k) => k.row.case > q.cursor!) : keep;
@@ -92,7 +104,7 @@ export function casePage(runId: string, q: { show?: string; cursor?: string; lim
   const page = after.slice(0, limit);
   const n = (f: (k: Kept) => boolean) => all.filter(f).length;
   return {
-    measure: 'score',
+    measure,
     counts: { all: all.length, changed: n((k) => k.changed), failed: n((k) => k.failed), errors: n((k) => k.errors), hidden },
     cases: page.map((k) => k.row),
     ...(after.length > limit ? { next_cursor: page[page.length - 1].row.case } : {}),

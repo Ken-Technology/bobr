@@ -73,7 +73,7 @@ function Names({ names }: { names: string[] }) {
   );
 }
 
-// Now is what a judge sends today, its model's or runner's names in mono: "judge-1, 300 max tokens, the model's temperature".
+// Now is what a judge sends today, its model's or runner's names in mono: "small-2, 300 max tokens, the model's temperature".
 function Now({ j }: { j: JudgeObject }) {
   const s = j.spec;
   const runs = s.model ? <code>{s.model}</code> : s.runner ? <>runner <code>{s.runner}</code></> : <>panel <Names names={s.panel ?? []} /></>;

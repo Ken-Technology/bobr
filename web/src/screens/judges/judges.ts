@@ -57,7 +57,7 @@ export interface TrustWords { title: string; detail: string; tone: 'ok' | 'warn'
 // heldOut is "19 held-out answers": the trust card counts held-out labels only.
 const heldOut = (n: number) => `${count(n)} held-out ${n === 1 ? 'answer' : 'answers'}`;
 
-// firstUpper starts a server reason as a sentence: "model judge-1 changed" is "Model judge-1 changed".
+// firstUpper starts a server reason as a sentence: "model small-2 changed" is "Model small-2 changed".
 const firstUpper = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 // trustWords says whether a judge's scores count and why, from the overview's trust and what. The first

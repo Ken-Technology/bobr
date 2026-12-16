@@ -197,7 +197,7 @@ describe('experiment result', () => {
     expect(within(res).getByText('interval +13.0% to +37.0%')).toBeTruthy();
     expect(document.querySelector('.exp-banner')).toBeNull();
     expect((await screen.findByText(/^Phase 3, /)).textContent).not.toContain('Verdict');
-    expect(rows('concise').map((c) => c[0])).toEqual(['ab-flaky', 'small-1']);
+    expect(rows('concise').map((c) => c[0])).toEqual(['mid-1', 'small-1']);
     expect(rows('concise').map((c) => c[3])).toEqual(['75% of calls 1,027 calls', '25% of calls 344 calls']);
   });
 

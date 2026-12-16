@@ -37,8 +37,15 @@ describe('where used in the demo', () => {
     expect(list[1].follows).toEqual(['operation/lead.fit', 'operation/support.classify']);
   });
 
+  it('names the judges that run a model', async () => {
+    expect((await refs('model', 'mid-1')).map((r) => r.id)).toEqual(['judge/tone#/model']);
+    expect((await refs('model', 'small-2')).map((r) => r.id)).toEqual([
+      'judge/helpful#/model', 'judge/helpful-pair#/model', 'operation/search.rerank#/settings/model', 'operation/support.reply#/settings/picks/models/0/model',
+    ]);
+  });
+
   it('answers an empty list for a model nothing names, and for the settings object', async () => {
-    expect(await refs('model', 'mid-1')).toEqual([]);
+    expect(await refs('model', 'included-1')).toEqual([]);
     expect(await refs('settings', 'project')).toEqual([]);
   });
 
@@ -72,7 +79,7 @@ describe('the model page', () => {
   });
 
   it('says so when nothing uses the model', async () => {
-    await renderSettled({ routes: all, hash: '#/models/mid-1' });
+    await renderSettled({ routes: all, hash: '#/models/included-1' });
     const card = usedBy();
     expect(within(card).getByText('Nothing uses this model.')).toBeTruthy();
     expect(within(card).queryByText(/names? this model/)).toBeNull();
