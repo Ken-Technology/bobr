@@ -191,7 +191,7 @@ describe('judges list', () => {
 
     window.location.hash = '#/judges?rubric=helpful';
     await waitFor(() => expect(rowNames()).toEqual(['helpful', 'helpful-pair']));
-    window.location.hash = '#/judges?q=judge-2';
+    window.location.hash = '#/judges?q=mid-1';
     await waitFor(() => expect(rowNames()).toEqual(['tone']));
     window.location.hash = '#/judges?status=uncalibrated';
     await waitFor(() => expect(rowNames()).toEqual(['helpful-pair']));
