@@ -227,6 +227,10 @@ const ENTRY: Table = [
   ...under('price', PRICE, at),
   ...under('capabilities', CAPABILITIES, at),
   ...under('privacy', PRIVACY, at),
+  // readable_at would read "the prompt cache readable at at": it says when instead. Empty means end.
+  ['prompt_cache_rules.readable_at', {
+    label: 'when the prompt cache can be read at {who}', dflt: 'end', say: words({ end: 'once the answer ends', first_byte: 'from the first byte' }),
+  }],
   ['prompt_cache_rules.*', { label: 'the prompt cache {*} at {who}', key: spaced }],
   ['dialect.*', { label: 'the {*} dialect at {who}', key: spaced }],
 ];
@@ -539,7 +543,7 @@ function variantLines(before: unknown, after: unknown): string[] {
 // describeChange is what a change of an object of kind did, a sentence a line. before null or undefined is a
 // new object ("Created the operation.", then each field it sets); after null or undefined a deleted one
 // ("Deleted the operation."). It never returns JSON, and never an empty list for a change of the spec: a change
-// it cannot say otherwise is "Changed the {kind}.".
+// it cannot say otherwise is "Saved the {kind} with no change in effect.".
 export function describeChange(kind: string, before: unknown, after: unknown): string[] {
   const noun = NOUNS[kind] ?? spaced(kind);
   const created = before === null || before === undefined;
@@ -553,5 +557,7 @@ export function describeChange(kind: string, before: unknown, after: unknown): s
   else if (kind === 'alert') lines = alertLines(b, a);
   else lines = tableLines(TABLES[kind] ?? [], b, a);
   if (created) return [`Created the ${noun}.`, ...lines];
-  return lines.length || same(b, a) ? lines : [`Changed the ${noun}.`];
+  // Nothing to say but not the same: a value moved to or from what its absence means, so the save changed nothing
+  // in effect.
+  return lines.length || same(b, a) ? lines : [`Saved the ${noun} with no change in effect.`];
 }
