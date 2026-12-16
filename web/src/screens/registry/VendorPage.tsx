@@ -20,7 +20,7 @@ import { type CapacityMember, isNotBuilt, type VendorHold } from '../capacity/ca
 import { Changes } from './Changes';
 import { HoldList, LoadMeter, tierName, useCapacity } from './Load';
 import { byName, editRole, headerProblem, type Registry, specOf, syncRoute } from './registry';
-import { limitsText } from './RouteTiers';
+import { limitsText } from '../../ui/RouteView';
 import { type EditTarget, SpecEditor } from './SpecEditor';
 import { UnreadUseProp, useUsage } from './usage';
 import { VendorListings } from './VendorListings';

@@ -13,6 +13,7 @@ import { href } from '../../shell/route';
 import { Button, EmptyState, ErrorState, Icon, type IconName, Kbd, Panel, Pill, Status } from '../../ui/kit';
 import type { TenantKeyList } from '../registry/registry';
 import { errorWords, finishNote, pickOf, span, statusOf, traceLink } from './calls';
+import { CallRoute } from './CallRoute';
 import { LIMIT, type Parsed, parseRequest, parseResponse, type Turn } from './capture';
 import { MediaFacts } from './MediaFacts';
 import { Verdicts } from './Verdicts';
@@ -268,6 +269,7 @@ function Detail({ id, attempts, traceUrl }: { id: string; attempts: CallRow[]; t
           {last.prompt_name && <span className="pv">prompt {last.prompt_name} v{last.prompt_version}</span>}
         </div>
       </div>
+      <CallRoute attempts={attempts} />
       <h3 className="ps-h">Attempts</h3>
       <div className="att">{attempts.map((a, i) => <Attempt key={a.id || i} a={a} />)}</div>
       {last.left_out && <Note icon="info" title="Left out">{last.left_out}</Note>}
