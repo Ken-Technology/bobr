@@ -270,7 +270,7 @@ bar: a case passes at 0.500; the gate reads split holdout, at least 20 cases, a 
 ```
 
 - **tested** names the operation, the dataset with the cases that have a result in this run out of the dataset's cases at the run's start (every split), the split, the sample and the repeats.
-- **sides** say what each candidate ran, resolved when the run started: the variant, the model and its version, the thinking level asked (and the level sent, when the model maps it to another), the prompt and its version, max tokens, temperature and the vendor order. A rescore keeps what its parent run recorded. A run started before bobr kept this says `not recorded`.
+- **sides** say what each candidate ran, resolved when the run started: the variant, the model and its version, the thinking level asked (and the level sent, when the model maps it to another, or `not sent` when the model has no thinking control), the prompt and its version, max tokens, temperature and the vendor order. A rescore keeps what its parent run recorded. A run started before bobr kept this says `not recorded`.
 - **checks** are the suite's scorers in order, each in words, with its kind and whether its scores count: a code check always counts; a judge counts only while every judge of the suite is at status `gate` (see [Which score counts](#which-score-counts)); a pairwise judge never does.
 - **bar** is what a case needs to pass (`item_pass`) and what the gate reads, its defaults filled. A gate with `max_drop` 0 reads `no drop allowed`.
 
@@ -529,7 +529,7 @@ New judge, in the Judges tab's header, and Edit judge, in a judge's page header,
 
 - **Rubric**: the rubric the judge answers. The rubric must exist; the list shows each rubric's questions and codes.
 - **Grades with**: whether it classifies one answer or compares two, and one model or a panel of 2 to 5 models whose majority counts. Only chat models are offered. A runner judge shows its runner and keeps it until you pick Use a model instead: the form never writes a runner.
-- **How it is asked**: thinking, temperature, the longest reply, whether it explains each choice, and the built-in or a custom prompt template, with a button per variable the template can use. Thinking offers the levels of the model it runs on, in its vendor's words; with a panel it offers the levels every model of the panel has. A level a model lacks is not refused: each model is sent its nearest level.
+- **How it is asked**: thinking, temperature, the longest reply, whether it explains each choice, and the built-in or a custom prompt template, with a button per variable the template can use. Thinking offers the levels of the model it runs on, each in its first vendor's word when that vendor sends the level as it is (`max` reads Xhigh on an OpenAI-compatible vendor), else in bobr's word, with a line under it that says what each vendor gets; with a panel it offers the levels every model of the panel has. A level a model lacks is not refused: each model is sent its nearest level.
 
 Review changes says in sentences what will change, then Create judge or Save judge writes it with an optional note. Every save is a new version, and a new version starts uncalibrated: its scores count in a gate again only after it is calibrated. The write is audited like `bobr apply`, and `bobr revert judge` undoes it. Delete judge, in the form's More menu, is refused for a judge a suite uses.
 
