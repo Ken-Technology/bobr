@@ -73,6 +73,21 @@ describe("a judge's recent verdicts", () => {
     expect(card.querySelector('.jgv-cand')).toBeNull();
   });
 
+  it('shows no candidate line when every verdict is on the same candidate', async () => {
+    const concise = verdicts.helpful.verdicts.filter((v) => v.candidate === 'variant:concise').slice(0, 5);
+    expect(concise).toHaveLength(5);
+    renderWithApp({
+      routes: [verdictsRoute('helpful', () => ({ body: { judge: 'helpful', version: 2, verdicts: concise } })), ...fixtures],
+      hash: '#/judges/helpful',
+    });
+    const card = await section();
+    expect(rows(card)).toHaveLength(5);
+    expect(within(card).queryByText('variant:concise')).toBeNull();
+    expect(card.querySelector('.jgv-cand')).toBeNull();
+    // The case still leads, with its run under it.
+    expect(rows(card)[0].querySelector('.dtbl-title')!.textContent).toBe(`${concise[0].case}${concise[0].run}`);
+  });
+
   it('sits after what it judges and before the numbers', async () => {
     renderWithApp({ routes: fixtures, hash: '#/judges/helpful' });
     const h = await screen.findByRole('heading', { name: 'Recent verdicts' });
