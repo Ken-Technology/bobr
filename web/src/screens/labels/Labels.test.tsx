@@ -444,7 +444,10 @@ describe('labels', () => {
   it('lists the queues: says when nothing is left to label anywhere', async () => {
     renderWithApp({ routes: [queueList([{ rubric: 'helpful', done: 34 }, { rubric: 'tone', done: 3 }]), ...labelRoutes()], hash: '#/labels' });
     expect(await screen.findByText('Nothing to label')).toBeTruthy();
-    expect(screen.getByText('bobr label enqueue --rubric <rubric> --from-run <run>')).toBeTruthy();
+    const empty = screen.getByText('Nothing to label').closest('.empty') as HTMLElement;
+    expect(empty.textContent).toContain('Outputs reach a queue from an eval run: tick its cases, then Ask people to label. A trace can be sent too, with Send to labels.');
+    expect(within(empty).getByRole('link', { name: 'eval run' }).getAttribute('href')).toBe('#/evals');
+    expect(empty.textContent).not.toContain('bobr label');
     expect(window.location.hash).toBe('#/labels');
   });
 

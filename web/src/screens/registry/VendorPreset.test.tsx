@@ -89,7 +89,8 @@ describe('vendors: add from a preset', () => {
     expect(docs.getAttribute('href')).toBe('https://docs.anthropic.com/en/api/overview');
     expect(docs.getAttribute('target')).toBe('_blank');
     expect(docs.getAttribute('rel')).toBe('noreferrer');
-    expect(screen.getByText(/bobr vendor key set <name> --value -/)).toBeTruthy();
+    expect(screen.getByText("The vendor's key is a stored secret: pick it or store a new one in the Key field of the next step.")).toBeTruthy();
+    expect(screen.queryByText(/bobr vendor/)).toBeNull();
   });
 
   it('fills the vendor form from a preset and creates the vendor there, with no note', async () => {
@@ -100,7 +101,7 @@ describe('vendors: add from a preset', () => {
     expect(screen.getByRole('link', { name: 'https://console.groq.com/docs/api-reference' }).getAttribute('href')).toBe('https://console.groq.com/docs/api-reference');
     expect(value('Thinking field')).toBe('reasoning_effort'); // the preset's dialect
     await user.type(screen.getByLabelText('Name'), 'my-groq');
-    expect(screen.getByText(/bobr vendor key set my-groq --value -/)).toBeTruthy();
+    expect(screen.queryByText(/bobr vendor key set/)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
 
     const drawer = await next(user, 'my-groq');

@@ -100,8 +100,8 @@ export function Alerts({ openName }: { openName?: string }) {
   } else if (!alerts.length) {
     body = (
       <EmptyState title="No alerts yet" action={newButton}>
-        An alert watches a number, such as an operation's error rate, and tells your channels when it crosses a line. Alerts can also be
-        written with <code className="mono">bobr set alert</code> and listed with <code className="mono">bobr list alert</code>.
+        An alert watches a number, such as an operation's error rate, and tells your channels when it crosses a line.
+        {!may && ' A person with the change role adds one with New alert.'}
       </EmptyState>
     );
   } else {
