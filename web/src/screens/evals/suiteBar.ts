@@ -83,7 +83,9 @@ export function guardWords(spec: SuiteSpec): string[] {
   if (isNum(spec.floor) && spec.floor > 0) {
     out.push(`A budget moves calls of ${op} to a cheaper model only when that model's newest run of this suite, on the gate's cases, is sure to score at least ${decimal(spec.floor)}.`);
   }
-  return out.length ? out : ['bobr uses this suite only in the runs you start.'];
+  if (out.length) return out;
+  // Live scoring starts runs of its own, so with it on the suite is not only in the runs a person starts.
+  return [spec.online ? 'Besides scoring live traffic, bobr uses this suite only in the runs you start.' : 'bobr uses this suite only in the runs you start.'];
 }
 
 // liveWords is Scoring live traffic's bar: off, or how much it scores, how often, and where its labels go.

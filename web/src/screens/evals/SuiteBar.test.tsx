@@ -447,3 +447,16 @@ describe('the bar follows each field', () => {
     expect(bar(g).at(-1)).toBe("More than 10% of either side's cases that a check could not score also makes it undecided.");
   });
 });
+
+describe('What it guards beside live scoring', () => {
+  it('does not say only the runs you start while live scoring is on', async () => {
+    expect(guardWords(suiteOf({ online: { share: 0.05, every: '1h' } }))).toEqual(['Besides scoring live traffic, bobr uses this suite only in the runs you start.']);
+    // Somewhere bobr guards with the suite is said as before, live scoring or not.
+    expect(guardWords(suiteOf({ floor: 0.7, online: { share: 0.05, every: '1h' } }))).toEqual(guardWords(suiteOf({ floor: 0.7 })));
+
+    const { user } = show();
+    const guard = section('What it guards');
+    await user.click(within(section('Scoring live traffic')).getByRole('switch', { name: 'Score live traffic' }));
+    expect(bar(guard)).toEqual(['Besides scoring live traffic, bobr uses this suite only in the runs you start.']);
+  });
+});
