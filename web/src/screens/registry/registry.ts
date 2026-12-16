@@ -117,6 +117,12 @@ export function refusalProblem(x: Refused): Exclude<Problem, string> {
   return { field: x.field, message: x.field.startsWith('variants.') ? `Variant ${x.variant}: ${why}` : why };
 }
 
+// refusalProblems is the problems of refused levels, one per field: each variant that takes the operation's level
+// is refused on its own, but the field to fix, and what to pick, is the same.
+export function refusalProblems(xs: Refused[]): Exclude<Problem, string>[] {
+  return xs.filter((x, i) => xs.findIndex((y) => y.field === x.field) === i).map(refusalProblem);
+}
+
 export type Source = 'variant' | 'operation' | 'group' | 'project';
 export interface Effective { value: unknown; source: Source }
 

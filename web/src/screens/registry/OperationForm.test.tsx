@@ -845,6 +845,22 @@ describe('operation form: a thinking level the server would refuse', () => {
     expect((within(field).getByRole('combobox', { name: 'Thinking' }) as HTMLSelectElement).disabled).toBe(false);
   });
 
+  it('says a refused operation level once, however many variants take it', async () => {
+    // Two variants that set no level of their own both run the operation's Medium on small-2.
+    const store = objects();
+    store.model.push(SMALL2);
+    store.operation.push(obj('operation', 'support.ab', {
+      group: 'support', type: 'chat', settings: { model: 'large-1', thinking: 'medium' }, variants: [{ name: 'a', weight: 1 }, { name: 'b', weight: 1 }],
+    }));
+    const { user, calls } = renderWithApp({ routes: [...serve(store), ...thinkingFixtures()], hash: '#/operations/support.ab' });
+    const drawer = await openEdit(user, 'support.ab');
+    await pickModel(user, drawer, 'small-2');
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
+    await waitFor(() => expect(within(footOf(drawer)).getByRole('alert').textContent).toBe('small-2 does not have Medium. Pick None or Low, or clear the level.'));
+    expect(within(thinkingOf(drawer)).getAllByText('small-2 does not have Medium. Pick None or Low, or clear the level.')).toHaveLength(1);
+    expect(puts(calls)).toHaveLength(0);
+  });
+
   it('refuses the same write on the demo, in the server\'s words', async () => {
     renderWithApp({ routes: fixtures, hash: '#/operations/support.reply' });
     const o = await api.get<{ version: number; spec: Record<string, unknown> }>('/admin/v1/objects/operation/support.reply');

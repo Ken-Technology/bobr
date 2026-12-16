@@ -21,7 +21,7 @@ import { Button, Field, IconButton } from '../../ui/kit';
 import { type FormContext, type Problem } from '../../ui/formContext';
 import { ObjectEditor } from '../../ui/ObjectEditor';
 import { ModelPicker, ObjectPicker } from '../../ui/pickers';
-import { byName, levelSource, ownSettings, refusalProblem, type Registry, SETTING_KEYS, specOf } from './registry';
+import { byName, levelSource, ownSettings, refusalProblem, refusalProblems, type Registry, SETTING_KEYS, specOf } from './registry';
 import { SETTING_LABEL, settingText } from './Settings';
 import { inheritedFor, SettingsForm } from './SettingsForm';
 
@@ -303,7 +303,7 @@ export function OperationEditor(p: {
     <ObjectEditor<OperationSpec> kind="operation" noun="operation" object={object} wide initial={p.group ? { ...INITIAL, group: p.group } : INITIAL}
       nameHint={NAME_HINT}
       name={p.name} notice={notice} onClose={p.onClose}
-      problem={(d, name, base) => [...operationProblems(d, base), ...operationRefusals(levelSource(r), name, d, base).map(refusalProblem)]}
+      problem={(d, name, base) => [...operationProblems(d, base), ...refusalProblems(operationRefusals(levelSource(r), name, d, base))]}
       onSaved={(saved) => {
         p.onSaved(saved);
         p.onClose();

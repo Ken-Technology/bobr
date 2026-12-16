@@ -17,7 +17,7 @@ import { Field, Icon } from '../../ui/kit';
 import type { Problem } from '../../ui/formContext';
 import { ObjectEditor } from '../../ui/ObjectEditor';
 import { GroupPicker, OperationPicker, TenantPicker } from '../../ui/pickers';
-import { levelSource, type PickPolicy, type PrivacyNeed, refusalProblem, type Registry, type TenantKeyUse } from './registry';
+import { levelSource, type PickPolicy, type PrivacyNeed, refusalProblems, type Registry, type TenantKeyUse } from './registry';
 import { settingText } from './Settings';
 import { inheritedFor, SettingsForm } from './SettingsForm';
 
@@ -162,7 +162,7 @@ export function OverrideEditor(p: {
   return (
     <ObjectEditor<OverrideSpec> kind="override" noun="override" object={p.object} name={p.name} nameHint={NAME_HINT} initial={{ tenant: '', ...p.preset }}
       problem={(d, name, base) => {
-        const out = [...(overrideProblem(d) ?? []), ...overrideRefusals(levelSource(p.r), name, d, base).map(refusalProblem)];
+        const out = [...(overrideProblem(d) ?? []), ...refusalProblems(overrideRefusals(levelSource(p.r), name, d, base))];
         return out.length ? out : undefined;
       }}
       summary={(draft) => <InWords spec={draft} />} onClose={p.onClose}
