@@ -22,7 +22,7 @@ type LevelSend struct {
 type VendorThinking struct {
 	Vendor      string      `json:"vendor"`
 	VendorModel string      `json:"vendor_model"`
-	Tier        int         `json:"tier"` // 1 for the route's first tier
+	Tier        int         `json:"tier"` // 0 for the route's first tier, as call rows count it
 	Lane        string      `json:"lane"`
 	Sends       []LevelSend `json:"sends"`
 }

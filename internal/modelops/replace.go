@@ -16,6 +16,7 @@ import (
 
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/refs"
+	"github.com/Ken-Technology/bobr/internal/thinking"
 )
 
 // ReplaceRequest says which models to replace, with which model, and where.
@@ -140,9 +141,9 @@ func PlanReplace(objs refs.Objects, snap *core.Snapshot, req ReplaceRequest) (*R
 		switch level := req.Thinking[id]; {
 		case !ok || !p.Refs[i].Ticked || !takesThinking(p.Refs[i]):
 			return nil, core.Errorf(core.ErrInvalid, "thinking for %s: it is no ticked place that sets a model and its thinking level", id)
-		case !slices.Contains(to.Capabilities.ThinkingLevels, level):
+		case !slices.Contains(thinking.LevelsOf(to), level):
 			return nil, core.Errorf(core.ErrInvalid, "thinking for %s: %s has no level %s; %s",
-				id, req.To, level, levelsText(to.Capabilities.ThinkingLevels))
+				id, req.To, level, levelsText(thinking.LevelsOf(to)))
 		}
 	}
 	// Each block is planned after the blocks it inherits from, so it reads them as the replace leaves them: the
@@ -375,7 +376,8 @@ func (pl *planner) thinking(r *ReplaceRef, k objKey, base string, asked core.Thi
 	case now == "":
 		return nil
 	default:
-		switch r.NewThinking = core.MapThinking(pl.model.Capabilities, now); r.NewThinking {
+		// To's levels are its route entries' (thinking.LevelsOf), as the store's refusal counts them.
+		switch r.NewThinking = core.MapThinking(core.Capabilities{ThinkingLevels: thinking.LevelsOf(pl.model)}, now); r.NewThinking {
 		case "":
 			r.ThinkingNote = fmt.Sprintf("%s takes no thinking level: thinking is left out here", pl.p.to)
 		case now:
@@ -657,7 +659,7 @@ func takesThinking(r ReplaceRef) bool {
 func facts(name string, exists bool, m core.ModelSpec) ModelFacts {
 	f := ModelFacts{Name: name, Exists: exists, Prices: billedPrices(m), Tiers: routeTiers(m),
 		ContextWindow: m.Capabilities.ContextWindow, Vendors: routeVendors(m),
-		ThinkingLevels: append([]core.ThinkingLevel{}, m.Capabilities.ThinkingLevels...)}
+		ThinkingLevels: append([]core.ThinkingLevel{}, thinking.LevelsOf(m)...)}
 	f.PriceInput, f.PriceOutput = lowest(f.Prices)
 	return f
 }

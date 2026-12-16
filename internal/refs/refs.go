@@ -211,11 +211,11 @@ func (f *finder) models() {
 			for j, rv := range tier.Vendors {
 				at := fmt.Sprintf("/route/%d/vendors/%d", i, j)
 				if f.is(core.KindVendor, rv.Vendor) {
-					f.add(core.Reference{Kind: core.KindModel, Name: name, Path: at + "/vendor", Field: fmt.Sprintf("route tier %d", i+1), Role: "route"})
+					f.add(core.Reference{Kind: core.KindModel, Name: name, Path: at + "/vendor", Field: fmt.Sprintf("route tier %d", i), Role: "route"})
 				}
 				if f.is(core.KindRateLimit, rv.RateLimit) {
 					f.add(core.Reference{Kind: core.KindModel, Name: name, Path: at + "/rate_limit",
-						Field: fmt.Sprintf("rate limit at %s, tier %d", rv.Vendor, i+1), Role: "route_rate_limit"})
+						Field: fmt.Sprintf("rate limit at %s, tier %d", rv.Vendor, i), Role: "route_rate_limit"})
 				}
 			}
 		}

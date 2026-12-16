@@ -78,8 +78,8 @@ func TestThinkingMismatchesRoute(t *testing.T) {
 		m.OwnLevel || !m.OwnModel || len(m.Levels) != 3 || m.Nearest != "high" || m.Message != msg {
 		t.Errorf("row: %+v", m)
 	}
-	if len(m.Sent) != 2 || m.Sent[0].Vendor != "fake-a" || m.Sent[0].VendorModel != "small-1" || m.Sent[0].Tier != 1 ||
-		m.Sent[0].Level != "high" || m.Sent[1].Vendor != "fake-b" || m.Sent[1].VendorModel != "small-1" || m.Sent[1].Tier != 2 ||
+	if len(m.Sent) != 2 || m.Sent[0].Vendor != "fake-a" || m.Sent[0].VendorModel != "small-1" || m.Sent[0].Tier != 0 ||
+		m.Sent[0].Level != "high" || m.Sent[1].Vendor != "fake-b" || m.Sent[1].VendorModel != "small-1" || m.Sent[1].Tier != 1 ||
 		m.Sent[1].Level != "high" {
 		t.Errorf("sent: %+v", m.Sent)
 	}
@@ -116,7 +116,7 @@ func TestThinkingMismatchesNoControl(t *testing.T) {
 	want := map[string]string{"kind": `"override"`, "name": `"t0"`, "variant": `""`, "level": `"high"`,
 		"level_from": `"group plain"`, "model": `"large-1"`, "family": `""`, "model_from": `"override t0"`,
 		"own_level": `false`, "own_model": `true`, "levels": `[]`, "nearest": `""`,
-		"sent": `[{"vendor":"fake-a","vendor_model":"large-1","tier":1,"level":""}]`, "message": `"` + msg + `"`}
+		"sent": `[{"vendor":"fake-a","vendor_model":"large-1","tier":0,"level":""}]`, "message": `"` + msg + `"`}
 	row := ans.Mismatches[0]
 	for k, v := range want {
 		if string(row[k]) != v {
@@ -165,12 +165,12 @@ func TestThinkingMismatchesVariantsAndFamily(t *testing.T) {
 		{"kind": `"operation"`, "name": `"agents.plan"`, "variant": `"a"`, "level": `"max"`, "level_from": `"variant a"`,
 			"model": `"small-1"`, "family": `""`, "model_from": `"operation agents.plan"`, "own_level": `true`, "own_model": `true`,
 			"levels": `["low","medium","high"]`, "nearest": `"high"`,
-			"sent":    `[{"vendor":"fake-a","vendor_model":"small-1","tier":1,"level":"high"},{"vendor":"fake-b","vendor_model":"small-1","tier":2,"level":"high"}]`,
+			"sent":    `[{"vendor":"fake-a","vendor_model":"small-1","tier":0,"level":"high"},{"vendor":"fake-b","vendor_model":"small-1","tier":1,"level":"high"}]`,
 			"message": `"` + msgA + `"`},
 		{"kind": `"operation"`, "name": `"agents.plan"`, "variant": `"b"`, "level": `"medium"`, "level_from": `"operation agents.plan"`,
 			"model": `"large-1"`, "family": `"large"`, "model_from": `"variant b"`, "own_level": `true`, "own_model": `true`,
 			"levels": `["low","high"]`, "nearest": `"high"`,
-			"sent":    `[{"vendor":"fake-a","vendor_model":"large-1","tier":1,"level":"high"}]`,
+			"sent":    `[{"vendor":"fake-a","vendor_model":"large-1","tier":0,"level":"high"}]`,
 			"message": `"` + msgB + `"`},
 	}
 	if len(ans.Mismatches) != len(want) {

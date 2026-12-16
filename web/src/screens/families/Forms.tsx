@@ -2,15 +2,17 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The follow switch, and the three panels that write a family: follow, move and revert. Each
-// takes an optional note, and shows the server's answer when it refuses.
-import { type ReactNode, useState } from 'react';
+// takes an optional note, and shows the server's answer when it refuses. Move reviews with a dry
+// run first, and Move and Revert list what they leave asking for a thinking level the new model
+// lacks.
+import { type ReactNode, useEffect, useState } from 'react';
 import { api, ApiError, type WriteOptions } from '../../api/client';
 import { can, useSession } from '../../session/session';
 import { Button, Field, Panel, Segmented } from '../../ui/kit';
 import { NoteField } from '../../ui/NoteField';
 import { headerProblem } from '../registry/registry';
 import { editRole, familyPath, familySpec, followOf, objectPath } from './families';
-import type { ApiObject, FamilySpec, Follow, Move, MoveList, NoChange, WriteResult } from './types';
+import type { ApiObject, CheckResult, FamilyMoveResult, FamilySpec, Follow, Move, MoveList, NoChange, WriteResult } from './types';
 
 const CONFLICT = 'This family changed since you opened it. Close this and open it again to see the new version.';
 const SAME = 'Nothing to change: the family already does this.';
@@ -34,21 +36,23 @@ export function FollowSwitch({ name, spec, onPick }: { name: string; spec: Famil
 
 // WritePanel is a panel with a form: the fields in children, then the note and On behalf of, and
 // the button. run sends the write; a text it returns stays in the panel, else the panel closes
-// and onDone runs. check returns false when one of the children's fields is wrong.
-function WritePanel({ title, label, children, check, run, conflict, onClose, onDone }: {
+// and onDone runs. check returns false when one of the children's fields is wrong. An answer
+// shows only while subject is what it was when the button was pressed.
+function WritePanel({ title, label, children, check, run, conflict, subject = '', onClose, onDone }: {
   title: string;
   label: string;
   children?: ReactNode;
   check?(): boolean;
   run(opts: WriteOptions): Promise<string | undefined>;
   conflict?: string; // the text of a 409, else the server's message
+  subject?: string; // what the answer is about, such as the model a move goes to
   onClose(): void;
   onDone(): void;
 }) {
   const [reason, setReason] = useState('');
   const [onBehalfOf, setOnBehalfOf] = useState('');
   const [errors, setErrors] = useState<{ reason?: string; onBehalfOf?: string }>({});
-  const [answer, setAnswer] = useState<{ text: string; error: boolean }>();
+  const [answer, setAnswer] = useState<{ text: string; error: boolean; subject: string }>();
   const [busy, setBusy] = useState(false);
 
   async function submit() {
@@ -65,10 +69,10 @@ function WritePanel({ title, label, children, check, run, conflict, onClose, onD
         onClose();
         return;
       }
-      setAnswer({ text: said, error: false });
+      setAnswer({ text: said, error: false, subject });
     } catch (err) {
       const text = !(err instanceof ApiError) ? 'Something went wrong.' : err.status === 409 && conflict ? conflict : err.message;
-      setAnswer({ text, error: true });
+      setAnswer({ text, error: true, subject });
     }
     setBusy(false);
   }
@@ -90,7 +94,9 @@ function WritePanel({ title, label, children, check, run, conflict, onClose, onD
         <div className="fm-acts">
           <Button type="submit" variant="primary" disabled={busy}>{label}</Button>
         </div>
-        {answer && <p className={answer.error ? 'fm-answer fm-bad' : 'fm-answer'} role={answer.error ? 'alert' : 'status'}>{answer.text}</p>}
+        {answer && answer.subject === subject && (
+          <p className={answer.error ? 'fm-answer fm-bad' : 'fm-answer'} role={answer.error ? 'alert' : 'status'}>{answer.text}</p>
+        )}
       </form>
     </Panel>
   );
@@ -122,23 +128,59 @@ export function FollowPanel({ object, follow, onClose, onDone }: { object: ApiOb
   );
 }
 
-// MovePanel moves a family by hand to a model or a catalog identity.
+// LevelWarnings lists what a move leaves asking for a thinking level the family's new model lacks,
+// each as the server's dry run says it. Calls still run: each line says what they are sent instead.
+function LevelWarnings({ warnings }: { warnings: CheckResult[] }) {
+  if (!warnings.length) return null;
+  return (
+    <div className="fm-warn" role="status">
+      <p>After this, these settings ask for a thinking level the model lacks:</p>
+      <ul>{warnings.map((w, i) => <li key={i}>{w.message || w.name}</li>)}</ul>
+    </div>
+  );
+}
+
+// MovePanel moves a family by hand to a model or a catalog identity. Review move sends the move as
+// a dry run and lists what it would leave asking for a thinking level the new model lacks; Move
+// then moves. A catalog identity whose model is not built yet cannot be dry-run: the panel says so
+// and Move builds it and moves. Changing To asks for a new review.
 export function MovePanel({ name, onClose, onDone }: { name: string; onClose(): void; onDone(): void }) {
   const [to, setTo] = useState('');
   const [toError, setToError] = useState<string>();
+  // checked is the To the review ran for, with its warnings (none when it could not be checked first).
+  const [checked, setChecked] = useState<{ to: string; warnings: CheckResult[] }>();
+  const target = to.trim();
+  const ready = checked !== undefined && checked.to === target;
   return (
     <WritePanel
       title={`Move ${name}`}
-      label="Move"
+      label={ready ? 'Move' : 'Review move'}
+      subject={target}
       onClose={onClose}
       onDone={onDone}
       check={() => {
-        const e = to.trim() ? undefined : 'Name the model to move to.';
+        const e = target ? undefined : 'Name the model to move to.';
         setToError(e);
         return !e;
       }}
       run={async (opts) => {
-        await api.send('POST', familyPath(name, 'move'), { to: to.trim() }, opts);
+        if (!ready) {
+          try {
+            const res = await api.send<FamilyMoveResult>('POST', familyPath(name, 'move'), { to: target }, { ...opts, dryRun: true });
+            const warnings = res.warnings ?? [];
+            setChecked({ to: target, warnings });
+            return warnings.length
+              ? `Checked: the settings above ask for a thinking level ${target} lacks. Press Move to move ${name} anyway.`
+              : `Checked: no setting asks ${target} for a thinking level it lacks. Press Move to move ${name}.`;
+          } catch (err) {
+            if (err instanceof ApiError && err.status === 409 && err.message.includes('before its model is built')) {
+              setChecked({ to: target, warnings: [] });
+              return `${target} is built by the move itself, so it cannot be checked first. Press Move to build it and move ${name}.`;
+            }
+            throw err;
+          }
+        }
+        await api.send('POST', familyPath(name, 'move'), { to: target }, opts);
         return undefined;
       }}
     >
@@ -148,6 +190,7 @@ export function MovePanel({ name, onClose, onDone }: { name: string; onClose(): 
       <p className="fm-lead muted">
         {`A manual move skips the release, served, capability and skip checks, builds the model when needed, and still sends the probe call. Every operation that names ${name} switches at once.`}
       </p>
+      {ready && <LevelWarnings warnings={checked.warnings} />}
     </WritePanel>
   );
 }
@@ -157,6 +200,17 @@ export function MovePanel({ name, onClose, onDone }: { name: string; onClose(): 
 // It reads the moves again first: when the last one is no longer the move it describes, it reverts
 // nothing and the page reads it all again.
 export function RevertPanel({ name, last, onClose, onDone }: { name: string; last: Move; onClose(): void; onDone(): void }) {
+  // What the revert would leave asking for a thinking level, from a dry run when the panel opens. A
+  // refused dry run says nothing here: Revert shows the server's answer.
+  const [warnings, setWarnings] = useState<CheckResult[]>([]);
+  useEffect(() => {
+    let live = true;
+    api.send<FamilyMoveResult>('POST', familyPath(name, 'revert'), { expected_move: last.id }, { dryRun: true })
+      .then((res) => live && setWarnings(res.warnings ?? []), () => undefined);
+    return () => {
+      live = false;
+    };
+  }, [name, last.id]);
   return (
     <WritePanel
       title={`Revert the last move of ${name}`}
@@ -174,6 +228,7 @@ export function RevertPanel({ name, last, onClose, onDone }: { name: string; las
       }}
     >
       <p className="fm-lead">{`${name} goes back from ${last.to_model} to ${last.from_model}.`}</p>
+      <LevelWarnings warnings={warnings} />
     </WritePanel>
   );
 }

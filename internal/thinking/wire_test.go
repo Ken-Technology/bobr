@@ -113,13 +113,13 @@ func TestModelsThinking(t *testing.T) {
 	if s := maxAt(large.Vendors[0]); s.Level != core.ThinkingMax || s.Sent != high || s.Word != "High" || s.Wire != "reasoning_effort: high" {
 		t.Errorf("fake-a max: %+v", s)
 	}
-	if v := large.Vendors[0]; v.Vendor != "fake-a" || v.VendorModel != "a-large" || v.Tier != 1 || v.Lane != core.LaneSync {
+	if v := large.Vendors[0]; v.Vendor != "fake-a" || v.VendorModel != "a-large" || v.Tier != 0 || v.Lane != core.LaneSync {
 		t.Errorf("fake-a: %+v", v)
 	}
 	if s := maxAt(large.Vendors[1]); s.Sent != high || s.Word != "High" || s.Wire != "output_config.effort: high, thinking.type: adaptive" {
 		t.Errorf("fake-b max: %+v", s)
 	}
-	if v := large.Vendors[2]; v.Tier != 2 || v.Sends[3].Level != medium || v.Sends[3].Sent != high || v.Sends[3].Word != "High" {
+	if v := large.Vendors[2]; v.Tier != 1 || v.Sends[3].Level != medium || v.Sends[3].Sent != high || v.Sends[3].Word != "High" {
 		t.Errorf("fake-c medium (its own levels are low and high): %+v", v)
 	}
 	if !slices.Equal(got[0].Vendors[2].Sends, large.Vendors[2].Sends) {
