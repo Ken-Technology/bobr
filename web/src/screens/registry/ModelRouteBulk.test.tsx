@@ -78,11 +78,11 @@ async function banner(start: RegExp) {
 const choices = (select: HTMLElement) => [...(select as HTMLSelectElement).options].filter((o) => o.value).map((o) => o.value);
 
 describe('models: change vendors and set limits', () => {
-  it('puts Change vendors and Set limits first in the bar', async () => {
+  it('puts Change vendors and Set limits right after Replace with... in the bar', async () => {
     const { user } = renderWithApp({ routes: routes([]), hash: '#/models' });
     await user.click(await screen.findByRole('checkbox', { name: 'Select large-1' }));
     expect(within(bar()).getAllByRole('button').map((b) => b.textContent))
-      .toEqual(['Change vendors', 'Set limits', 'Follow vendor prices', 'Rename', 'Delete', 'Clear']);
+      .toEqual(['Replace with...', 'Change vendors', 'Set limits', 'Follow vendor prices', 'Rename', 'Delete', 'Clear']);
   });
 
   it('removes a vendor from each model, warns when one vendor is left, and applies one change set', async () => {
