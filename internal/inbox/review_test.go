@@ -278,3 +278,32 @@ func addUnmatched(t *testing.T, st core.Store, project, vendor, id string, at ti
 		t.Fatal(err)
 	}
 }
+
+// The count follows the items' scope: an unmatched id of the server's review queue (project "") is counted for a
+// project that does not route it and listed for one that does; a rejected unmatched id is not open, so it is
+// neither listed nor counted.
+func TestReviewSplitScope(t *testing.T) {
+	ctx := context.Background()
+	e := newCatEnv(t)
+	e.put(t, core.KindVendor, "fake-a", catVendor)
+	at := time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)
+	addUnmatched(t, e.st, "", "fake-a", "srv-1", at)
+	addUnmatched(t, e.st, "demo", "fake-a", "gw-1", at)
+	r, _, err := e.st.AddReview(ctx, core.ReviewItem{Project: "demo", Kind: "unmatched", Subject: "fake-a/gw-2",
+		Details: []byte(`{"vendor":"fake-a","id":"gw-2","reason":"no catalog model has this id"}`), OpenedAt: at})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.st.ResolveReview(ctx, "demo", r.ID, "rejected", "admin", "not a model", at); err != nil {
+		t.Fatal(err)
+	}
+	if items, unrouted, err := reviewSplit(ctx, e.d, "demo"); err != nil || len(items) != 0 || unrouted != 2 {
+		t.Fatalf("items %v, %d unrouted %v; want none and 2 (srv-1 and gw-1)", itemIDs(items), unrouted, err)
+	}
+	e.put(t, core.KindModel, "small-1", `{"types":["chat"],"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"srv-1"}]}]}`)
+	items, unrouted, err := reviewSplit(ctx, e.d, "demo")
+	if err != nil || len(items) != 1 || items[0].VendorModel != "srv-1" || unrouted != 1 {
+		t.Fatalf("after a route to srv-1: items %v, %d unrouted %v; want srv-1 and 1", itemIDs(items), unrouted, err)
+	}
+}
+
