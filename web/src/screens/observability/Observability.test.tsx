@@ -689,8 +689,9 @@ describe('observability', () => {
     expect(putBody(s)).toEqual({ spec: { ...SEED, observability: { ...SEED.observability, ingest: { max_spans_per_minute: 500 } } }, expected_version: 4 });
   });
 
-  it('keeps the channels card note as it is', async () => {
+  it('says on the channels card where an alert rule and a budget pick their channels', async () => {
     renderWithApp({ routes: routes(server()), hash: '#/channels' });
-    expect(await screen.findByText('Alerts and health notifications go to these. Alerts name them in notify.')).toBeTruthy();
+    expect(await screen.findByText('Alerts and health notifications go to these. An alert rule picks its channels in its Notify field, a budget in '
+      + 'its Send alerts to field.')).toBeTruthy();
   });
 });

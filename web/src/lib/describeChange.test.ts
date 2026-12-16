@@ -35,8 +35,8 @@ describe('describeChange', () => {
 
   it('does not say following changed when a family goes between an empty follow and off', () => {
     const base = { catalog_family: 'acme/swift', current: 'small-1' };
-    expect(describeChange('family', { ...base, follow: '' }, { ...base, follow: 'off' })).toEqual(['Changed the family.']);
-    expect(describeChange('family', { ...base, follow: 'off' }, { ...base, follow: '' })).toEqual(['Changed the family.']);
+    expect(describeChange('family', { ...base, follow: '' }, { ...base, follow: 'off' })).toEqual(['Saved the family with no change in effect.']);
+    expect(describeChange('family', { ...base, follow: 'off' }, { ...base, follow: '' })).toEqual(['Saved the family with no change in effect.']);
     expect(describeChange('family', { ...base, follow: '' }, { ...base, follow: 'latest' })).toEqual(['Now follows each new release that passes the checks.']);
     expect(describeChange('family', { ...base, locked: true }, base)).toEqual(['Unlocked it.']);
   });
