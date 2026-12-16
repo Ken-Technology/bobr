@@ -188,6 +188,35 @@ func TestBudgetKindSince(t *testing.T) {
 	}
 }
 
+// TestBudgetKindSinceSkipsForecasts: only a threshold, exhausted or over alert dates a budget's item. A forecast says
+// the budget may run out, not that it reached its level, so one fired earlier in the window does not count, and with
+// only a forecast the item reads the window's start.
+func TestBudgetKindSinceSkipsForecasts(t *testing.T) {
+	st := newOpsStore(t)
+	ctx := context.Background()
+	start := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	claim := func(a core.BudgetAlert) {
+		t.Helper()
+		if _, _, err := st.ClaimAlert(ctx, a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	hash := opsBudget(t, st, "tiny", `{"limit":0.0001}`, map[string]float64{"": 0.000088})
+	fired := opsNow.Add(-30 * time.Minute)
+	claim(core.BudgetAlert{Project: "demo", Budget: "tiny", DefHash: hash, WindowStart: start, Kind: core.BudgetAlertForecast, FiredAt: start.Add(time.Hour)})
+	claim(core.BudgetAlert{Project: "demo", Budget: "tiny", DefHash: hash, WindowStart: start, Kind: core.BudgetAlertThreshold, Fraction: 0.8, FiredAt: fired})
+	only := opsBudget(t, st, "only-forecast", `{"limit":0.0001}`, map[string]float64{"": 0.000088})
+	claim(core.BudgetAlert{Project: "demo", Budget: "only-forecast", DefHash: only, WindowStart: start, Kind: core.BudgetAlertForecast,
+		FiredAt: start.Add(time.Hour)})
+	got := opsCollect(t, st, budgetCollector, opsNow)
+	if it := got[fmt.Sprintf("budget:tiny:%s:%d", hash, start.Unix())]; !it.CreatedAt.Equal(fired) {
+		t.Errorf("tiny: dated %s, want %s, its threshold alert", it.CreatedAt, fired)
+	}
+	if it, ok := got[fmt.Sprintf("budget:only-forecast:%s:%d", only, start.Unix())]; !ok || !it.CreatedAt.Equal(start) {
+		t.Errorf("only-forecast: %+v, want it dated at the window's start %s", it, start)
+	}
+}
+
 // TestOpsAmountBelowACent: a dollar amount below a cent keeps two significant digits, so a small limit never reads $0.00.
 func TestOpsAmountBelowACent(t *testing.T) {
 	for x, want := range map[float64]string{0: "$0.00", 0.0001: "$0.00010", 0.000088: "$0.000088", 0.005: "$0.0050", 0.01: "$0.01", 12: "$12.00", 1500.5: "$1500.50"} {
