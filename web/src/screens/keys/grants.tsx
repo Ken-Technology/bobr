@@ -24,6 +24,7 @@ export function grantWords(grant: string): ReactNode {
 }
 
 // GrantPill is one grant beside the key's role in the keys table: the words, and the grant as written on hover.
+// ky-grant lets the words wrap inside the pill on a phone (keys.css).
 export function GrantPill({ grant }: { grant: string }) {
-  return <Pill tone="neutral" title={`A grant beyond the key's role: ${grant}`}>{grantWords(grant)}</Pill>;
+  return <Pill tone="neutral" className="ky-grant" title={`A grant beyond the key's role: ${grant}`}>{grantWords(grant)}</Pill>;
 }
