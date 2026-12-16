@@ -209,3 +209,57 @@ func TestInboxMoveKeepsWhatItDoesNotSet(t *testing.T) {
 		t.Fatalf("delete reached another project: %+v", list)
 	}
 }
+
+// Model and Vendor select the items about that model and vendor, from the item's own fields; "" selects any.
+func TestInboxItemsByModelAndVendor(t *testing.T) {
+	st := catalogTestStore(t)
+	ctx := context.Background()
+	at := time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)
+	item := func(key, model, vendor string, n int) core.InboxItem {
+		return core.InboxItem{ID: key, Kind: core.InboxPriceChange, Title: vendor + " changed the price of " + model + ".",
+			Subject: core.InboxRef{Kind: "model", Name: model}, Vendor: vendor, Model: model, CreatedAt: at.Add(time.Duration(n) * time.Minute)}
+	}
+	for i, it := range []core.InboxItem{
+		item("price_change:small-1:fake-a:000000000001", "small-1", "fake-a", 1),
+		item("price_change:small-1:fake-b:000000000002", "small-1", "fake-b", 2),
+		item("price_change:large-1:fake-a:000000000003", "large-1", "fake-a", 3),
+		item("price_change:small-1:fake-a:000000000004", "small-1", "fake-a", 4),
+	} {
+		if _, _, err := st.AddInboxItem(ctx, "demo", it); err != nil {
+			t.Fatalf("add %d: %v", i, err)
+		}
+	}
+	if _, _, err := st.AddInboxItem(ctx, "other", item("price_change:small-1:fake-a:000000000005", "small-1", "fake-a", 5)); err != nil {
+		t.Fatal(err)
+	}
+	keys := func(q core.InboxQuery) []string {
+		t.Helper()
+		q.Project = "demo"
+		list, err := st.ListInboxItems(ctx, q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, it := range list {
+			out = append(out, it.ID[len(it.ID)-1:])
+		}
+		return out
+	}
+	for _, c := range []struct {
+		model, vendor string
+		want          []string
+	}{
+		{"small-1", "fake-a", []string{"4", "1"}},
+		{"small-1", "", []string{"4", "2", "1"}},
+		{"", "fake-a", []string{"4", "3", "1"}},
+		{"", "", []string{"4", "3", "2", "1"}},
+		{"embed-1", "fake-a", nil},
+	} {
+		if got := keys(core.InboxQuery{Model: c.model, Vendor: c.vendor}); !slices.Equal(got, c.want) {
+			t.Errorf("model %q vendor %q: items %v, want %v", c.model, c.vendor, got, c.want)
+		}
+	}
+	if got := keys(core.InboxQuery{Model: "small-1", Vendor: "fake-a", States: []string{core.InboxDismissed}}); len(got) != 0 {
+		t.Errorf("with a state no item is in: %v, want none", got)
+	}
+}
