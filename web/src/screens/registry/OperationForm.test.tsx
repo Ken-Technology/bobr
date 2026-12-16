@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
 import type { ApiRequest } from '../../api/client';
+import { thinkingFixtures } from '../../fixtures/thinking';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { describeChange } from '../../lib/describeChange';
 import { expectFormFirst } from '../../test/formFirst';
@@ -189,6 +190,20 @@ describe('operation form', () => {
     // Opening a drawer again clears the line.
     await openEdit(user, 'support.reply');
     expect(document.querySelector('.rg-done')?.textContent).toBe('');
+  });
+
+  it('offers only the levels of the model the operation and its variants run, in the vendors\' words', async () => {
+    // The demo's levels: large-1 has low, medium and high, and fake-c is sent High for medium.
+    const { user } = renderWithApp({ routes: [...serve(objects()), ...thinkingFixtures()], hash: '#/operations/support.reply' });
+    const drawer = await openEdit(user, 'support.reply');
+    const levels = (el: HTMLElement) => [...(el.querySelector('[data-field$="settings.thinking"] select') as HTMLSelectElement).options].map((o) => o.textContent);
+    await waitFor(() => expect(levels(drawer)).toEqual(['Not set', 'Low', 'Medium', 'High']));
+    expect(within(drawer.querySelector('[data-field="settings.thinking"]') as HTMLElement)
+      .getByText('fake-a gets Medium, fake-b gets Medium, fake-c gets High')).toBeTruthy();
+    // A variant runs the model it inherits from the operation.
+    await user.click(within(drawer).getByRole('button', { name: 'Settings of variant 2' }));
+    const own = within(drawer).getByRole('group', { name: 'Settings of variant low-thinking' });
+    await waitFor(() => expect(levels(own)).toEqual(['Not set', 'Low', 'Medium', 'High']));
   });
 
   it('picks a thinking level and a max tokens, and says both in the review', async () => {
