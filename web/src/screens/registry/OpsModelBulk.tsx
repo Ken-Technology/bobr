@@ -76,7 +76,7 @@ export function ChangeModelDrawer({ picked, onClose, onApplied, r }: ActionProps
   return (
     <BulkDrawer title="Change model" noun={noun} problem={problem} onClose={onClose}
       send={sendWrites(writes, `Change the model of ${noun} to ${model}`)}
-      onApplied={(res) => onApplied(res, `Changed the model of ${howMany(res.changes.length, 'operation')} to ${model}.`)}>
+      onApplied={(res) => onApplied(res, `Changed the model of ${howMany(res.changes.length, 'operation')} to ${code(model ?? '')}.`)}>
       <Field label="Model">
         <ModelPicker value={model} onChange={choose} placeholder="Pick a model" />
       </Field>

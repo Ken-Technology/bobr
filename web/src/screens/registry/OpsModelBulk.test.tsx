@@ -18,6 +18,8 @@ const bar = () => screen.getByRole('group', { name: 'Selected operations' });
 const pressed = (group: HTMLElement) => within(group).getAllByRole('button').find((b) => b.getAttribute('aria-pressed') === 'true')?.textContent;
 const lastSet = () => [...sets.values()].at(-1)!;
 const afterOf = (name: string) => lastSet().changes.find((c) => c.name === name)!.after as unknown as { settings: Record<string, unknown> };
+// banner is the applied set's sentence, found by its whole text, as names in it are drawn in mono.
+const banner = (re: RegExp) => screen.findByText((_, el) => Boolean(el?.classList.contains('set-done-t') && re.test(el.textContent ?? '')));
 
 async function open(user: UserEvent, names: string[], action: string, title: string) {
   await screen.findByRole('link', { name: names[0] });
@@ -96,7 +98,8 @@ describe('operations: change model', () => {
     expect(within(list).getByText('agents.plan')).toBeTruthy();
     expect(within(dialog).queryByRole('heading', { name: 'Thinking levels the model lacks' })).toBeNull();
     await user.click(within(dialog).getByRole('button', { name: 'Apply 2 changes' }));
-    const done = (await screen.findByText(/Changed the model of 2 operations to small-2\./)).closest('[role="status"]') as HTMLElement;
+    const done = await banner(/Changed the model of 2 operations to small-2\./);
+    expect(done.closest('[role="status"]')).toBeTruthy();
     expect(done.textContent).toContain('One entry in history.');
     expect(sets.size).toBe(before + 1);
     expect(lastSet().set.title).toBe('Change the model of 2 operations to small-2');
@@ -118,7 +121,7 @@ describe('operations: change model', () => {
     const heading = await within(dialog).findByRole('heading', { name: 'Thinking levels the model lacks' });
     expect(heading.parentElement!.textContent).toContain('operation support.classify asks for thinking low, but model mid-1 has no thinking control: no level is sent');
     await user.click(within(dialog).getByRole('button', { name: 'Apply 2 changes' }));
-    expect(await screen.findByText(/Changed the model of 2 operations to mid-1\./)).toBeTruthy();
+    expect(await banner(/Changed the model of 2 operations to mid-1\./)).toBeTruthy();
     await waitFor(() => expect(within(screen.getByRole('link', { name: 'lead.fit' }).closest('tr')!).getByText('mid-1')).toBeTruthy());
   });
 });

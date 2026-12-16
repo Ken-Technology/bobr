@@ -65,6 +65,11 @@ describe('modelWrite', () => {
     });
   });
 
+  it('leaves out a level the model has, a variant level it has, and an order its route has', () => {
+    const LARGE1 = { types: ['chat'], route: route('fake-a', 'fake-b', 'fake-c') } as ModelSpec;
+    expect(modelWrite(REPLY, { model: 'large-1', spec: LARGE1, levels: ['low', 'medium', 'high'], picks: {} }).patch).toEqual({ settings: { model: 'large-1' } });
+  });
+
   it('changes no level while the levels are not known: the server checks the write', () => {
     expect(modelWrite(REPLY, { model: 'small-2', spec: SMALL2, picks: {} }).patch).toEqual({ settings: { model: 'small-2', vendors: null } });
   });
