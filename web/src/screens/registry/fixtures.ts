@@ -5,12 +5,15 @@
 // loaded. Only fixtures mode imports this file; the production bundle leaves it out.
 import type { ApiRequest } from '../../api/client';
 import type { components } from '../../api/schema';
-import type { ApiObject, Change, ChangeList, ChangeSet, NoChange, ObjectKind, ReferenceList, WriteResult } from '../../api/types';
-import { registerSetGuard, registerSetKind, sets, type SetWriteMeta } from '../../fixtures/changeSets';
+import type {
+  ApiObject, Change, ChangeList, ChangeSet, GroupSpec, ModelSpec, NoChange, ObjectKind, OperationSpec, ReferenceList, SettingsSpec, WriteResult,
+} from '../../api/types';
+import { registerSetCheck, registerSetGuard, registerSetKind, sets, type SetWriteMeta } from '../../fixtures/changeSets';
 import { type FixtureObjects, findReferences } from '../../fixtures/references';
 import type { FixtureRoute } from '../../fixtures/transport';
 import type { BulkResult } from '../../lib/changeSets';
 import { NAME } from '../../lib/objects';
+import { nearestLevel } from '../../lib/thinking';
 import { storedBudgets } from '../budgets/fixtures';
 import { listingsAt, OFFERS } from '../catalog/fixtures';
 import { suiteObjects } from '../evals/fixtures.data';
@@ -496,6 +499,31 @@ registerSetGuard((plan) => {
   return used.length ? { status: 409, code: 'conflict', message: used.sort().join('; ') } : undefined;
 });
 
+// As the server does on a dry run, the demo warns about each changed operation whose model lacks the thinking level
+// it runs with: "operation lead.fit asks for thinking low, but model mid-1 has no thinking control: no level is
+// sent". (The server refuses an own level the operation's own model lacks; the bulk drawers never send one.) A
+// family name as a model is not in the store as a model, so the check skips it: the demo's operations name models.
+const joined = (xs: readonly string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
+registerSetCheck((planned) => planned.flatMap((c) => {
+  if (c.kind !== 'operation' || !c.after) return [];
+  const op = c.after as unknown as OperationSpec;
+  const unsorted = op.group === 'unsorted';
+  const group = unsorted ? undefined : (store.get(keyOf('group', op.group))?.spec as GroupSpec | undefined)?.settings;
+  const project = (store.get(keyOf('settings', 'project'))?.spec as SettingsSpec | undefined)?.defaults;
+  const model = op.settings?.model ?? (unsorted ? undefined : group?.model ?? project?.model);
+  const level = op.settings?.thinking ?? group?.thinking ?? project?.thinking;
+  const spec = model ? (store.get(keyOf('model', model))?.spec as ModelSpec | undefined) : undefined;
+  if (!level || !spec) return [];
+  const levels: readonly string[] = spec.capabilities?.thinking_levels ?? [];
+  // None asked of a model with no thinking control is no mismatch: no thinking is what it gets.
+  if (levels.includes(level) || (levels.length === 0 && level === 'none')) return [];
+  const sent = nearestLevel(levels, level);
+  const message = sent
+    ? `operation ${c.name} asks for thinking ${level}, but model ${model} has only ${joined(levels)}: it is sent ${sent}`
+    : `operation ${c.name} asks for thinking ${level}, but model ${model} has no thinking control: no level is sent`;
+  return [{ name: 'thinking_level', ok: false, advisory: true, message }];
+}));
+
 // modelsNamed is every model a spec names: a settings block's, a variant's or a pick's model, and a family's
 // current model. The demo's stand-in for the server's reference rules.
 function modelsNamed(v: unknown, out: string[] = []): string[] {
@@ -526,6 +554,42 @@ registerSetGuard((plan) => {
   if (!users.size) return undefined;
   const used = [...users].map(([m, who]) => `model ${m} is still used by ${[...who].sort().join(', ')}`).sort();
   return { status: 409, code: 'conflict', message: used.join('; ') };
+});
+
+// ordersIn is every settings block in a spec that names its model and a vendor order together.
+function ordersIn(v: unknown, out: { model: string; vendors: string[] }[] = []): { model: string; vendors: string[] }[] {
+  if (Array.isArray(v)) v.forEach((x) => ordersIn(x, out));
+  else if (v !== null && typeof v === 'object') {
+    const o = v as Record<string, unknown>;
+    if (typeof o.model === 'string' && Array.isArray(o.vendors)) {
+      out.push({ model: o.model, vendors: o.vendors.filter((x): x is string => typeof x === 'string') });
+    }
+    Object.values(o).forEach((x) => ordersIn(x, out));
+  }
+  return out;
+}
+
+// The server refuses a model write that takes out of its route a vendor an operation, a group or an override still
+// orders, reading the registry as the set leaves it: 400 invalid, "operation agents.plan: vendors names fake-c,
+// which is not in the route of model large-1". So does the demo, for a block that names its model and its order
+// together.
+registerSetGuard((plan) => {
+  const routes = new Map(plan.filter((p) => p.kind === 'model' && p.after !== null)
+    .map((p) => [p.name, (p.after as { route?: { vendors?: { vendor: string }[] }[] }).route ?? []]));
+  if (!routes.size) return undefined;
+  const after = new Map([...store.values()].map((s) => [`${s.kind} ${s.name}`, s.spec as unknown]));
+  for (const p of plan) {
+    if (p.after === null) after.delete(`${p.kind} ${p.name}`);
+    else after.set(`${p.kind} ${p.name}`, p.after);
+  }
+  for (const [who, spec] of after) {
+    for (const { model, vendors } of ordersIn(spec)) {
+      const route = routes.get(model);
+      const gone = route && vendors.find((name) => !route.some((t) => (t.vendors ?? []).some((e) => e.vendor === name)));
+      if (gone) return { status: 400, code: 'invalid', message: `${who}: vendors names ${gone}, which is not in the route of model ${model}` };
+    }
+  }
+  return undefined;
 });
 
 // EXPERIMENT_OPERATIONS are the experiments the experiments fixtures hold, by the operation each runs on,

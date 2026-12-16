@@ -1,10 +1,12 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// The Keys and agents list's bulk actions: change the role of many keys, rename one, revoke many. Only
-// keys have a role, a name to change and a secret to revoke, so a person among the rows ticked greys
-// them. Key writes have no undo: each drawer says what undoing takes, and the banner offers no Undo, as
-// the server never reverts a key change (SetApplied leaves Undo out for a set that holds one).
+// The Keys and agents list's bulk actions: set a quota on many keys, agents and people (QuotaDrawer.tsx),
+// change the role of many keys, rename one, revoke many. Only keys have a role, a name to change and a
+// secret to revoke, so a person among the rows ticked greys those three; a person takes a quota, as a
+// quota is by caller name. Key writes have no undo: each drawer says what undoing takes, and the banner
+// offers no Undo, as the server never reverts a key change (SetApplied leaves Undo out for a set that
+// holds one). A set of quotas is budgets, which the banner undoes in one step.
 import { useState } from 'react';
 import { api } from '../../api/client';
 import type { Change, KeyBatchResult, Role4Key } from '../../api/types';
@@ -15,6 +17,8 @@ import { BulkDrawer } from '../../ui/BulkDrawer';
 import { Select } from '../../ui/form';
 import { Field } from '../../ui/kit';
 import { renameAction } from '../../ui/RenameDrawer';
+import type { Quota } from './quota';
+import { quotaAction } from './QuotaDrawer';
 import type { Spender } from './spenders';
 
 // ROLES are the roles a key can be given, least to most, each with what it adds.
@@ -101,10 +105,12 @@ function keyRename(): ListAction<Spender> {
   return { ...base, why: (picked) => base.why?.(picked) ?? onlyKeys('Only keys can be renamed')(picked) };
 }
 
-// keyActions are the bar's actions on Keys and agents, for an admin: every key route needs admin.
-export function keyActions(o: { admin: boolean }): ListAction<Spender>[] {
+// keyActions are the bar's actions on Keys and agents, for an admin: every key route and the quota write
+// need admin. quotas are the quotas the list read, so Set quota starts from the one every row has.
+export function keyActions(o: { admin: boolean; quotas?: Quota[] }): ListAction<Spender>[] {
   if (!o.admin) return [];
   return [
+    quotaAction<Spender>({ field: 'caller', nameOf: (s) => s.name, quotas: o.quotas ?? [] }),
     { key: 'role', label: 'Change role', why: onlyKeys('Only keys have a role'), Drawer: RoleDrawer },
     keyRename(),
     { key: 'revoke', label: 'Revoke', danger: true, why: onlyKeys('Only keys can be revoked'), Drawer: RevokeDrawer },
