@@ -19,21 +19,10 @@
 .se-form .se-warn a,.se-form .se-wlink{color:inherit;font:inherit;text-decoration:underline;text-underline-offset:2px}
 .se-form .se-wlink{padding:0;border:0;background:none;cursor:pointer}
 
-/* Checks: the count beside the title, then each check in one line */
+/* Checks: the count beside the title */
 .se-form .se-sec .fsec-h h3{flex:none}
 .se-form .se-n{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:var(--sel);color:var(--text-2);font-size:12px;font-weight:500;font-variant-numeric:tabular-nums}
-.se-form .se-list{display:flex;flex-direction:column;margin:0;padding:0;list-style:none;border-radius:10px;box-shadow:inset 0 0 0 1px var(--line)}
-.se-form .se-list li{display:flex;align-items:baseline;gap:10px;min-width:0;padding:8px 12px;font-size:13px}
-.se-form .se-list li + li{border-top:1px solid var(--line)}
-.se-form .se-lname{flex:none;font-weight:500;color:var(--text)}
-.se-form .se-ltype{flex:none;color:var(--muted)}
-.se-form .se-lsum{flex:1;min-width:0;overflow:hidden;color:var(--text-2);text-overflow:ellipsis;white-space:nowrap}
-
-/* what this form does not show yet */
-.se-form .se-rest{margin:4px 0 0;font-size:13px;color:var(--muted)}
 
 @media (max-width:767px){
   .se-form .se-grid,.se-form .se-grid.three{grid-template-columns:minmax(0,1fr)}
-  .se-form .se-list li{flex-wrap:wrap}
-  .se-form .se-lsum{flex-basis:100%;white-space:normal}
 }

@@ -560,6 +560,6 @@ describe('tenancy: overrides', () => {
     renderWithApp({ routes: routes([], withOverride), hash: '#/operations/support.private' });
     expect(await screen.findByText('Overrides')).toBeTruthy();
     const rows = [...document.querySelectorAll('.rg-ov')].map((r) => r.textContent);
-    expect(rows).toEqual(['Tenant t-eu for every operationprivacy: {"regions":["eu"]}Edit']);
+    expect(rows).toEqual(['Tenant t-eu for every operationrequires region euEdit']);
   });
 });

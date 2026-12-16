@@ -127,6 +127,9 @@ type PutObject struct {
 	OriginAt        *time.Time // when the version was first made, elsewhere; nil for none (admin only)
 	OriginBy        string     // who first made it; needs OriginAt
 	DryRun          bool       // validate and compute the change, write nothing; the returned Change has ID 0
+	// RenameFrom is the object's name before this write: the write moves that object to Name, with its history.
+	// ExpectedVersion then names the version of that object. "" for any other write.
+	RenameFrom string
 }
 
 // Audit is who makes a key or secret write, and why. The store writes it on the change row.
