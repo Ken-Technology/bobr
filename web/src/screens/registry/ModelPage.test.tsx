@@ -119,6 +119,24 @@ describe('model page', () => {
     expect(levels()).toEqual(['LowNone', 'High1 operation']);
   });
 
+  it('adds the level to a word two of its levels share', async () => {
+    // fake-a is sent Low for both minimal and low.
+    const shared: ModelThinking = {
+      name: 'large-1', model: 'large-1', levels: ['minimal', 'low', 'high'],
+      vendors: [LARGE.vendors[0]],
+    };
+    await renderSettled({ routes: [thinkingOf(shared), ...all], hash: '#/models/large-1' });
+    expect(levels().map((t) => t?.replace(/(None|\d+ operations?)$/, ''))).toEqual(['Low (minimal)', 'Low (low)', 'High']);
+    expect(card('Thinking').querySelector('.card-h .rg-hint')?.textContent).toBe("in fake-a's words");
+  });
+
+  it("lists the model's own levels in bobr's words while its route's levels load", async () => {
+    const pending = { method: 'GET', path: '/admin/v1/thinking/levels', reply: () => new Promise<never>(() => {}) };
+    await renderSettled({ routes: [pending, ...all], hash: '#/models/large-1' });
+    expect(levels()).toEqual(['Low1 operation', 'Medium1 operation', 'High1 operation']);
+    expect(card('Thinking').querySelector('.card-h .rg-hint')).toBeNull();
+  });
+
   it("lists the model's own levels in bobr's words when its route's levels cannot be read", async () => {
     const down = { method: 'GET', path: '/admin/v1/thinking/levels', reply: () => ({ status: 500, body: { error: { code: 'internal', message: 'down' } } }) };
     await renderSettled({ routes: [down, ...all], hash: '#/models/large-1' });
