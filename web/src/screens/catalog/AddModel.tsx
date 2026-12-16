@@ -84,7 +84,8 @@ export function AddModelDialog({ id, vendors, onClose }: { id: string; vendors: 
       if (err instanceof ApiError && err.code === 'conflict') {
         setProblems({ name: `${/^a family is named /.test(err.message) ? 'A family' : 'A model'} named ${n} already exists. Choose another name.` });
       } else {
-        setProblems({ form: err instanceof ApiError ? err.message : 'bobr did not answer. Nothing changed. Try again.' });
+        // No answer does not mean no write: the model may exist, and a second try then says its name is taken.
+        setProblems({ form: err instanceof ApiError ? err.message : 'bobr did not answer. Try again.' });
       }
       return;
     }

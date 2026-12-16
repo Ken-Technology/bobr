@@ -103,6 +103,14 @@ describe('add a catalog model to the project', () => {
     expect(window.location.hash).toBe('#/catalog/acme/swift-4');
   });
 
+  it('says so when bobr does not answer, without claiming nothing changed', async () => {
+    const lost: FixtureRoute = { method: 'POST', path: IMPORT, reply: () => Promise.reject(new TypeError('Failed to fetch')) };
+    const { user, dialog } = await open('#/catalog/acme/swift-4', [lost, ...all]);
+    await user.click(within(dialog).getByRole('button', { name: 'Add model' }));
+    expect((await within(dialog).findByRole('alert')).textContent).toBe('bobr did not answer. Try again.');
+    expect((within(dialog).getByRole('button', { name: 'Add model' }) as HTMLButtonElement).getAttribute('aria-disabled')).not.toBe('true');
+  });
+
   it('checks the name, the first choice and the note before it sends', async () => {
     const { calls, user, dialog } = await open('#/catalog/acme/swift-3');
     await user.clear(within(dialog).getByLabelText('Name'));
