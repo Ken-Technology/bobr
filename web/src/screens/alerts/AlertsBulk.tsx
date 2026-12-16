@@ -6,8 +6,10 @@
 // (one at a time) and Delete. Each write is a merge patch of only the top-level fields that change, pinned
 // to the version the list read.
 import { type ReactElement, useState } from 'react';
-import type { ChangeSetWriteItem } from '../../api/types';
+import type { Change, ChangeSetWriteItem } from '../../api/types';
 import { howMany, sendWrites } from '../../lib/changeSets';
+import { describeChange } from '../../lib/describeChange';
+import { dateShort, timeOfDay } from '../../lib/format';
 import { patch, specKey, useObjects } from '../../lib/objects';
 import type { ActionProps, ListAction } from '../../ui/BulkBar';
 import { BulkDrawer } from '../../ui/BulkDrawer';
@@ -46,6 +48,20 @@ function topPatch(before: object, after: object): Record<string, unknown> {
     if (specKey(a[k]) !== specKey(b[k])) out[k] = a[k] === undefined ? null : a[k];
   }
   return out;
+}
+
+// when is a time as the alert panel says it, in the person's time zone: "Dec 19, 00:00".
+const when = (t: string) => `${dateShort(t)}, ${timeOfDay(t).slice(0, 5)}`;
+
+// describeEdit words an alert's change in the review as describeChange does, but says the mute's end in the
+// person's time, as they picked the day, rather than as the UTC time the spec stores.
+function describeEdit(c: Change): string[] | undefined {
+  const b = (c.before ?? {}) as unknown as AlertSpec;
+  const a = (c.after ?? {}) as unknown as AlertSpec;
+  if ((b.muted_until ?? null) === (a.muted_until ?? null)) return undefined;
+  const rest = describeChange(c.kind, { ...b, muted_until: undefined }, { ...a, muted_until: undefined });
+  const was = b.muted_until && isMuted(b, new Date()) ? ` (was until ${when(b.muted_until)})` : '';
+  return [a.muted_until ? `Muted until ${when(a.muted_until)}${was}.` : 'Unmuted.', ...rest];
 }
 
 const LEAVE = 'Leave as is';
@@ -97,7 +113,7 @@ function EditDrawer({ picked, onClose, onApplied }: ActionProps<AlertStatus>): R
     kind: 'alert', name: a.name, patch: topPatch(a.spec, editAlert(a.spec, edit, now)) as ChangeSetWriteItem['patch'], expected_version: a.version,
   }));
   return (
-    <BulkDrawer title="Edit" noun={n} problem={problem} send={sendWrites(writes, `Edit ${n}`)} onClose={onClose}
+    <BulkDrawer title="Edit" noun={n} problem={problem} send={sendWrites(writes, `Edit ${n}`)} describe={describeEdit} onClose={onClose}
       onApplied={(res) => onApplied(res, `Edited ${howMany(res.changes.length, 'alert')}.`)}>
       <p className="al-bulk-hint">Each field is left as it is until you change it.</p>
       <Field label="Add a channel" hint={channelHint}>

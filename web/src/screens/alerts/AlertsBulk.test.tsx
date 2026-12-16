@@ -73,7 +73,7 @@ describe('alerts bulk', () => {
     expect(within(drawer).getByText('Say why they are muted.')).toBeTruthy();
     await user.type(within(drawer).getByLabelText('Why'), 'planned backfill');
     await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
-    await within(drawer).findByRole('list', { name: 'What changes' });
+    const review = await within(drawer).findByRole('list', { name: 'What changes' });
     const until = iso(new Date(`${day}T00:00:00`).getTime());
     const list = await api.get<{ alerts: AlertStatus[] }>('/admin/v1/alerts');
     const version = (name: string) => list.alerts.find((a) => a.name === name)!.version;
@@ -81,6 +81,12 @@ describe('alerts bulk', () => {
       { kind: 'alert', name: 'cost-spike', patch: { muted_until: until, mute_reason: 'planned backfill' }, expected_version: version('cost-spike') },
       { kind: 'alert', name: 'shop-latency', patch: { muted_until: until, mute_reason: 'planned backfill' }, expected_version: version('shop-latency') },
     ]);
+    // The review says the day picked in the person's time, as the panel does, not the UTC time stored.
+    const picked = `${new Date(`${day}T00:00:00`).toLocaleString('en-US', { month: 'short', day: 'numeric' })}, 00:00`;
+    const item = (name: string) => within(review).getByText(name).closest('li')!.textContent!;
+    expect(item('shop-latency')).toContain(`Muted until ${picked}.`);
+    expect(item('cost-spike')).toMatch(new RegExp(`Muted until ${picked} \\(was until \\w{3} \\d{1,2}, \\d\\d:\\d\\d\\)\\.`));
+    expect(review.textContent).not.toMatch(/\d{4}-\d\d-\d\dT/);
   });
 
   it('unmutes only the muted alert, and removing its last channel sends null', async () => {
@@ -98,6 +104,7 @@ describe('alerts bulk', () => {
       ['shop-latency', {}], // not muted and not sending to team-slack: left as is
     ]);
     expect(within(drawer).getByText(/Already as asked, left as is/).textContent).toContain('shop-latency');
+    expect(within(drawer).getByText('Unmuted.')).toBeTruthy();
     expect(within(drawer).getByRole('button', { name: 'Apply 1 change' })).toBeTruthy();
   });
 
