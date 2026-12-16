@@ -1,8 +1,118 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// The routes of starting and stopping a run, answered before the screen's other routes. Filled by
-// the change that draws them.
+// The run actions' routes, for `pnpm demo` and the tests: POST /admin/v1/eval/runs answers a preview with
+// dry_run=true and a start without it, and POST .../stop a stop. Nothing is stored: a start answers the
+// fixture run run-q3 (running, on support-quality), so the page it opens exists, and a stop answers the run
+// as stopped and leaves it as it was. Every name is invented.
+import type { components } from '../../api/schema';
 import type { FixtureRoute } from '../../fixtures/transport';
+import type { CandidateRan, EvalRun, RunCheck, RunSide, RunTested, SuiteSpec } from './evals';
+import { calibrations, runs, suiteObjects } from './fixtures.data';
 
-export const actionFixtures: FixtureRoute[] = [];
+type StartBody = components['schemas']['StartRun'];
+type EvalRunPreview = components['schemas']['EvalRunPreview'];
+type Scorer = SuiteSpec['scorers'][number];
+
+// CASES is support-gold's cases on each split, as the run fixtures hold them: 34 dev and 6 held out.
+const CASES = { dev: 34, holdout: 6, all: 40 } as const;
+// DEFAULT_CAP is the project's run cap when neither the request nor the suite sets one.
+const DEFAULT_CAP = 5;
+// QUESTION is what the judges of the fixtures ask, as the run fixtures and the judges screen say it.
+const QUESTION = 'Does the reply answer what the customer asked?';
+
+const fail = (status: number, code: string, message: string) => ({ status, body: { error: { code, message } } });
+const specOf = (name: string | undefined) => suiteObjects.find((o) => o.name === name)?.spec as unknown as SuiteSpec | undefined;
+
+// kindOf is a candidate string's kind as the server parses it: a model: candidate is a settings one.
+function kindOf(raw: string): RunSide['kind'] {
+  if (raw === 'stable') return 'stable';
+  return raw.startsWith('variant:') ? 'variant' : 'settings';
+}
+
+// ranOf is what a candidate runs on support.reply, as the run fixtures say it: stable and the default
+// variant small-1 at thinking low on the production prompt (v1), concise large-1 on prompt v3, another
+// variant the default's settings under its own name, and a model: candidate its model, at its thinking
+// level when set.
+function ranOf(raw: string): CandidateRan {
+  const base: CandidateRan = {
+    source: 'gateway', operation: 'support.reply', variant: 'default', model: 'small-1', model_version: 3, vendors: ['fake-a', 'fake-b'],
+    thinking: 'low', thinking_sent: 'low', max_tokens: 400, prompt: 'support/reply-system', prompt_version: 1, prompt_label: 'production',
+  };
+  if (raw === 'variant:concise') {
+    return { ...base, variant: 'concise', model: 'large-1', model_version: 1, thinking: 'max', thinking_sent: 'high', prompt_version: 3, prompt_label: undefined };
+  }
+  if (raw.startsWith('variant:')) return { ...base, variant: raw.slice('variant:'.length) };
+  const m = /^model:([^,]+)(?:,thinking=([a-z]+))?/.exec(raw);
+  if (!m) return base;
+  const thinking = (m[2] ?? base.thinking) as CandidateRan['thinking'];
+  return { ...base, model: m[1], model_version: 1, thinking, thinking_sent: thinking };
+}
+
+// checkOf is a suite's scorer as a run's check. A judge counts only at gate, and no fixture judge is; a
+// pairwise judge never counts.
+function checkOf(s: Scorer): RunCheck {
+  if (s.type === 'judge' || s.type === 'pairwise') {
+    const cal = s.judge ? calibrations[s.judge] : undefined;
+    return {
+      name: s.name, type: s.type, kind: 'judge', required: false, sufficient: false, counts: false,
+      says: s.type === 'pairwise' ? `judge ${s.judge} compares the answer with the baseline's, asking: ${QUESTION}` : `judge ${s.judge} asks: ${QUESTION}`,
+      judge: s.judge, judge_version: cal?.version, judge_status: cal?.status, judge_models: [s.type === 'pairwise' ? 'judge-pair' : 'judge-1'],
+    };
+  }
+  return { name: s.name, type: s.type, kind: 'code', required: false, sufficient: false, counts: true, says: `the answer matches "${s.pattern ?? ''}"` };
+}
+
+// preview answers a dry run of body as the server would: the run as it would start (no id), what it would
+// test with the cases it would score, and its items, the cases times the candidates times the repeats.
+function preview(body: StartBody): { status?: number; body?: unknown } {
+  const spec = specOf(body.suite);
+  if (!spec) return fail(400, 'invalid', `suite ${body.suite ?? ''} does not exist`);
+  const raws = [...(body.baseline ? [body.baseline] : []), ...(body.candidates ?? [])];
+  if (!raws.length) return fail(400, 'invalid', 'a run needs at least one candidate');
+  const split = body.split ?? 'all';
+  const repeats = body.repeats ?? spec.repeats ?? 1;
+  const cases = Math.min(CASES[split], body.sample ?? Infinity);
+  // The server lists the baseline first: with one, the first side is the baseline.
+  const sides: RunSide[] = raws.map((raw, i) => ({
+    candidate: raw, role: !!body.baseline && i === 0 ? 'baseline' : 'candidate', kind: kindOf(raw), ran: ranOf(raw),
+  }));
+  const tested: RunTested = {
+    operation: spec.operation, dataset: spec.dataset, split, cases, dataset_cases: CASES.all, repeats, item_pass: spec.item_pass ?? 0.5,
+    suite_version: 1, gate: { split: 'holdout', min_n: 20, max_grader_errors: 0.1, max_errors: 0.1, ...spec.gate },
+    checks: spec.scorers.map(checkOf), sides,
+    ...(body.sample !== undefined && { sample_n: body.sample }),
+  };
+  const run: EvalRun = {
+    ...runs['run-q3'], id: '', suite: body.suite, split, repeats, sample_n: body.sample, baseline: body.baseline,
+    candidates: sides.map((s) => ({ kind: s.kind, raw: s.candidate, ran: s.ran })),
+    status: 'running', cap_usd: body.cap_usd ?? spec.cap_usd ?? DEFAULT_CAP, spent_usd: 0, summary: null, finished_at: null,
+  };
+  const answer: EvalRunPreview = { run, tested, items: cases * raws.length * repeats };
+  return { body: answer };
+}
+
+// The start's path is a pattern, not the string: these routes come before the runs list's GET on the same
+// path, and a test that looks a route up by its path string finds that one.
+export const actionFixtures: FixtureRoute[] = [
+  {
+    method: 'POST',
+    path: /^\/admin\/v1\/eval\/runs$/,
+    reply: (req) => {
+      const body = JSON.parse(req.body ?? '{}') as StartBody;
+      if (req.query.get('dry_run') === 'true') return preview(body);
+      return specOf(body.suite) ? { status: 201, body: runs['run-q3'] } : fail(400, 'invalid', `suite ${body.suite ?? ''} does not exist`);
+    },
+  },
+  {
+    method: 'POST',
+    path: /^\/admin\/v1\/eval\/runs\/([^/]+)\/stop$/,
+    reply: (_req, m) => {
+      const id = decodeURIComponent(m![1]);
+      const run = runs[id];
+      if (!run) return fail(404, 'not_found', `no run ${id}`);
+      if (run.status !== 'running' && run.status !== 'paused') return fail(409, 'conflict', `run ${id} is already ${run.status}`);
+      return { body: { ...run, status: 'stopped', stop_reason: 'requested', finished_at: new Date().toISOString() } };
+    },
+  },
+];
