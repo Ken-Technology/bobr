@@ -140,8 +140,12 @@ func keyedCandidate(project, rubric string, spec core.RubricSpec, key, resultID,
 		CallID: callID, Priority: reasonPriority[reason], Reason: reason, LabelsNeeded: needed}}
 }
 
-// EnqueueLabels puts outputs of a run, of a sample of production calls, or of traces (or their sessions)
-// into rubric's queue. A trace rubric takes traces, a session rubric sessions and a call rubric calls.
+// maxEnqueueCases is how many case ids one enqueue of a run takes.
+const maxEnqueueCases = 1000
+
+// EnqueueLabels puts outputs of a run (all of them, or those of some cases), of a sample of production calls,
+// or of traces (or their sessions) into rubric's queue. A trace rubric takes traces, a session rubric sessions
+// and a call rubric calls.
 func (s *Service) EnqueueLabels(ctx context.Context, p core.Principal, in api.EnqueueLabelsRequest) (api.EnqueueLabelsResult, error) {
 	var res api.EnqueueLabelsResult
 	sources := 0
@@ -155,6 +159,12 @@ func (s *Service) EnqueueLabels(ctx context.Context, p core.Principal, in api.En
 		return res, core.Errorf(core.ErrInvalid, "rubric is required")
 	case sources != 1:
 		return res, core.Errorf(core.ErrInvalid, "set one of run, calls and traces")
+	case len(in.Cases) > 0 && in.Run == "":
+		return res, core.Errorf(core.ErrInvalid, "cases goes only with run")
+	case len(in.Cases) > maxEnqueueCases:
+		return res, core.Errorf(core.ErrInvalid, "cases holds at most %d case ids", maxEnqueueCases)
+	case slices.Contains(in.Cases, ""):
+		return res, core.Errorf(core.ErrInvalid, "a case id in cases is empty")
 	}
 	spec, _, err := s.labelRubric(ctx, p.Project, in.Rubric)
 	if err != nil {
@@ -176,7 +186,7 @@ func (s *Service) EnqueueLabels(ctx context.Context, p core.Principal, in api.En
 		if err != nil {
 			return res, err
 		}
-		cands, res.Skipped, err = s.runCandidates(ctx, run, in.Rubric, spec)
+		cands, res.Skipped, err = s.runCandidates(ctx, run, in.Rubric, spec, in.Cases)
 		if err != nil {
 			return res, err
 		}
@@ -223,18 +233,29 @@ func (s *Service) resultOutput(ctx context.Context, project string, r *core.Eval
 }
 
 // runCandidates answers an item per result of run with a stored output, in queue order (priority,
-// then the run's result order), and counts the results with none in skipped. A trace rubric's item is a
+// then the run's result order), and counts the results with none in skipped. With cases, only the results of
+// those case ids count, and the others are neither items nor skipped. A trace rubric's item is a
 // result's trace (trace:<id>) and a session rubric's its session (session:<id>); a result over no trace or
 // session, or over the other subject, counts in skipped on such a rubric, and one over a trace or session on
 // a call rubric.
-func (s *Service) runCandidates(ctx context.Context, run *core.EvalRun, rubric string, spec core.RubricSpec) ([]labelCandidate, int, error) {
+func (s *Service) runCandidates(ctx context.Context, run *core.EvalRun, rubric string, spec core.RubricSpec, cases []string) ([]labelCandidate, int, error) {
 	list, _, err := s.store.ListResults(ctx, run.Project, core.EvalResultFilter{RunID: run.ID})
 	if err != nil {
 		return nil, 0, err
 	}
+	var only map[string]bool
+	if len(cases) > 0 {
+		only = make(map[string]bool, len(cases))
+		for _, id := range cases {
+			only[id] = true
+		}
+	}
 	var cands []labelCandidate
 	skipped := 0
 	for _, r := range list {
+		if only != nil && !only[r.CaseID] {
+			continue
+		}
 		if r.Status != core.ResultOK && r.Status != core.ResultReused {
 			skipped++
 			continue
@@ -948,7 +969,7 @@ func feedLabels(ctx context.Context, s *Service, run *core.EvalRun) error {
 		if err != nil {
 			return err
 		}
-		cands, _, err := s.runCandidates(ctx, run, rubric, spec)
+		cands, _, err := s.runCandidates(ctx, run, rubric, spec, nil)
 		if err != nil {
 			return err
 		}
