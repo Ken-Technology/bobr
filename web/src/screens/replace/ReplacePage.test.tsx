@@ -1,0 +1,314 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+import { describe, expect, it, vi } from 'vitest';
+import { screen, waitFor, within } from '@testing-library/react';
+import type { FixtureRoute } from '../../fixtures/transport';
+import type { BulkResult } from '../../lib/changeSets';
+import { renderSettled } from '../../test/render';
+import { fixtures as registry } from '../registry/fixtures';
+import type { ModelFacts, ReplaceRef, ReplaceRequest } from './replace';
+
+// The undo dialog belongs to the history task; here it only has to open, and say it undid.
+vi.mock('../../ui/UndoSet', () => ({
+  UndoSetDialog: (p: { id: number; onUndone(res: BulkResult): void; onClose(): void }) => (
+    <div role="dialog" aria-label={`Undo set ${p.id}`}>
+      <button onClick={() => p.onUndone({ change_set: null, changes: [] })}>Confirm undo</button>
+    </div>
+  ),
+}));
+
+// A place as the server lists it, and what it says about the place once it is ticked.
+type Place = ReplaceRef & { whenTicked?: Partial<ReplaceRef> };
+
+const at = (id: string, more: Partial<Place> = {}): Place => {
+  const [kind, name] = id.split('#')[0].split('/');
+  return { id, kind: kind as ReplaceRef['kind'], name, field: 'model', role: 'model', model: 'large-1', action: 'swap', ticked: false, ...more };
+};
+
+const REPLY = at('operation/support.reply#/settings/model', { whenTicked: { thinking: 'medium', new_thinking: 'low', thinking_note: 'medium is not a level of small-2: it will use low' } });
+const PLAN = at('operation/agents.plan#/settings/model', {
+  whenTicked: { thinking: 'high', new_thinking: 'low', thinking_note: 'high is not a level of small-2: it will use low', dropped_vendors: ['fake-c'] },
+});
+const BUDGET = at('budget/team-cap#/match/model/0', { role: 'budget_match', field: 'match models', action: 'add' });
+const JUDGE = at('judge/tone#/model', { role: 'judge_model', field: 'judge model', whenTicked: { thinking: 'low', new_thinking: 'low' } });
+const GROUP = at('group/support#/settings/model', { field: 'default model', follows: ['operation/support.classify'], whenTicked: { thinking: 'low', new_thinking: 'low' } });
+const CLASSIFY = at('operation/support.classify#/settings/model', { role: 'follows', field: 'model, from group support', action: 'set' });
+
+const facts = (name: string, more: Partial<ModelFacts> = {}): ModelFacts => ({
+  name, exists: true, price_input: 3, price_output: 15, context_window: 0, thinking_levels: ['low', 'medium', 'high'], vendors: ['fake-a', 'fake-b', 'fake-c'], ...more,
+});
+const SMALL_2 = facts('small-2', { price_input: 0.4, price_output: 1.6, thinking_levels: ['none', 'low'], vendors: ['fake-a', 'fake-b'] });
+
+interface Sent { body: ReplaceRequest; dry: boolean; reason?: string }
+type Refusal = { status: number; code: string; message: string };
+
+// server answers POST /admin/v1/models/replace for these places as the real one would: refs ticks exactly the ids
+// given, a ticked place says what it becomes, one change per object, a set from two changes, and a ticked place
+// with a problem leaves nothing to write.
+function server(places: Place[], o: { to?: ModelFacts; refuse?(s: Sent): Refusal | undefined; notes?: string[] } = {}) {
+  const sent: Sent[] = [];
+  const route: FixtureRoute = {
+    method: 'POST',
+    path: '/admin/v1/models/replace',
+    reply: (req) => {
+      const body = JSON.parse(req.body!) as ReplaceRequest;
+      const s: Sent = { body, dry: req.query.get('dry_run') === 'true', reason: req.headers['X-Bobr-Reason'] };
+      sent.push(s);
+      const no = o.refuse?.(s);
+      if (no) return { status: no.status, body: { error: { code: no.code, message: no.message } } };
+      const on = new Set(body.refs ?? places.filter((p) => p.role !== 'follows').map((p) => p.id));
+      const refs = places.map(({ whenTicked, ...p }) => {
+        if (!on.has(p.id)) return p;
+        const picked = body.thinking?.[p.id];
+        return { ...p, ...whenTicked, ticked: true, ...(picked ? { new_thinking: picked, thinking_note: undefined } : {}) };
+      });
+      const to = o.to ?? { ...SMALL_2, name: body.to };
+      const blocked = refs.some((r) => r.ticked && r.problem);
+      const objects = blocked ? [] : [...new Set(refs.filter((r) => r.ticked).map((r) => `${r.kind}/${r.name}`))];
+      if (!to.exists && !blocked) objects.unshift(`model/${body.to}`);
+      const changes = objects.map((k, i) => {
+        const [kind, name] = k.split('/');
+        return { id: s.dry ? 0 : 50 + i, project: 'demo', kind, name, version: 5, before: kind === 'model' ? null : { settings: { model: 'large-1' } },
+          after: { settings: { model: body.to } }, reason: s.reason ?? '', actor: 'ana@example.com', actor_kind: 'user', created_at: '2026-12-15T10:00:00Z' };
+      });
+      const set = changes.length >= 2 ? { id: s.dry ? 0 : 12, project: 'demo', title: `Replace ${body.from.join(', ')} with ${body.to}`,
+        note: s.reason ?? '', actor: 'ana@example.com', actor_kind: 'user', size: changes.length, created_at: '2026-12-15T10:00:00Z' } : null;
+      const warnings = refs.filter((r) => r.ticked && r.dropped_vendors).map((r) => ({ name: 'replace', ok: false, advisory: true,
+        message: `${r.id}: ${body.to} is not routed to fake-c: the vendor order here is now fake-a` }))
+        .concat((o.notes ?? []).map((message) => ({ name: 'replace', ok: false, advisory: true, message })));
+      return { body: { compare: { from: body.from.map((f) => facts(f)), to }, refs, created: null, change_set: set, changes, ...(warnings.length ? { warnings } : {}) } };
+    },
+  };
+  return { sent, last: () => sent[sent.length - 1], route };
+}
+
+// SPEND is the last 7 days by operation, which useUsage reads.
+const SPEND: FixtureRoute = {
+  method: 'GET',
+  path: '/admin/v1/spend',
+  reply: () => ({ body: { rows: [{ key: 'support.reply', calls: 1204, cost_usd: 3.1 }, { key: 'agents.plan', calls: 310, cost_usd: 0.9 }], total: { calls: 1514, cost_usd: 4 } } }),
+};
+
+async function open(hash: string, places: Place[], o: Parameters<typeof server>[1] = {}, first: FixtureRoute[] = []) {
+  const s = server(places, o);
+  const app = await renderSettled({ hash, routes: [...first, s.route, SPEND, ...registry] });
+  return { ...s, ...app };
+}
+
+const table = (name: string) => screen.getByRole('table', { name });
+const box = (t: HTMLElement, row: string) => within(t).getByRole('checkbox', { name: `Select ${row}` }) as HTMLInputElement;
+
+describe('Replace page', () => {
+  it('lists every place from a dry run under the Models tab, and previews the ones it ticks', async () => {
+    const { sent } = await open('#/replace?from=large-1&to=small-2', [REPLY, PLAN, BUDGET, JUDGE]);
+    const nav = screen.getByRole('navigation', { name: 'Sections' });
+    expect(within(nav).getByRole('link', { name: 'Models' }).getAttribute('aria-current')).toBe('page');
+    expect(screen.getByRole('heading', { name: 'Replace large-1' })).toBeTruthy();
+    expect(sent[0]).toEqual({ body: { from: ['large-1'], to: 'small-2', refs: [] }, dry: true, reason: undefined });
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent[1].dry).toBe(true);
+    expect(sent[1].body.refs).toEqual([BUDGET.id, JUDGE.id, PLAN.id, REPLY.id]);
+    // The button names the preview's change count, so once it shows, every row reads the preview's answer.
+    expect(((await screen.findByRole('button', { name: 'Apply 4 changes' })) as HTMLButtonElement).disabled).toBe(false);
+
+    const compare = screen.getByRole('table', { name: 'Old and new model' });
+    expect(within(compare).getByRole('row', { name: /Context/ }).textContent).toContain('Same');
+    expect(within(compare).getByRole('row', { name: /Thinking/ }).textContent).toContain('None, Low');
+    expect(screen.getByText(/change their thinking level or vendor order/)).toBeTruthy();
+
+    expect(screen.getByText('4 of 4 places ticked')).toBeTruthy();
+    const ops = table('Operations');
+    expect(box(ops, 'support.reply').checked).toBe(true);
+    expect(within(ops).getByText('Medium is not a level of small-2: it will use low')).toBeTruthy();
+    expect(await within(ops).findByText('1,204')).toBeTruthy();
+    expect(within(ops).getByText(/Its vendor order leaves out/).textContent).toContain('fake-c');
+    expect(within(table('Budgets')).getByText('Counted by the budget')).toBeTruthy();
+    expect(within(table('Judges')).getByText(/Kept/).parentElement!.textContent).toContain('Low');
+    expect(screen.getByRole('heading', { name: 'bobr warns' })).toBeTruthy();
+    // A note on one place names it as its row does, not by its id.
+    expect(screen.getByText(/is not routed to fake-c/).textContent).toBe('agents.plan, its model: small-2 is not routed to fake-c: the vendor order here is now fake-a');
+    expect(screen.getByText('One entry in history. Undo restores all 4.')).toBeTruthy();
+  });
+
+  it('names the object of a note on a block no row lists, never by its id', async () => {
+    await open('#/replace?from=large-1&to=small-2', [REPLY], { notes: [
+      'operation/search.embed#/settings/thinking: it runs embed-1 and inherits its thinking level, which moves from medium to low',
+      'operation/support.reply#/variants/1/settings/thinking: it runs mid-1 and inherits its thinking level, which moves from medium to low',
+      'group/agents#/settings/thinking: it runs large-1 and inherits its thinking level, which moves from medium to low',
+      'the prices and capabilities are large-1\'s: check them for acme/small-2',
+    ] });
+    await screen.findByRole('button', { name: 'Apply 1 change' });
+    const notes = within(screen.getByRole('heading', { name: 'bobr warns' }).parentElement!).getAllByRole('listitem').map((li) => li.textContent);
+    expect(notes).toEqual([
+      'Operation search.embed: it runs embed-1 and inherits its thinking level, which moves from medium to low',
+      'A variant of operation support.reply: it runs mid-1 and inherits its thinking level, which moves from medium to low',
+      'Group agents: it runs large-1 and inherits its thinking level, which moves from medium to low',
+      "the prices and capabilities are large-1's: check them for acme/small-2",
+    ]);
+  });
+
+  it('starts over on another new model, and leaves the address as it is', async () => {
+    const { sent, last, user } = await open('#/replace?from=large-1&to=small-2', [REPLY, PLAN]);
+    await user.selectOptions(await screen.findByRole('combobox', { name: 'Thinking for support.reply (model)' }), 'none');
+    await waitFor(() => expect(last().body.thinking).toEqual({ [REPLY.id]: 'none' }));
+    const before = sent.length;
+    await user.click(screen.getByRole('combobox', { name: 'New model' }));
+    await user.click(screen.getByRole('option', { name: /mid-1/ }));
+    await waitFor(() => expect(sent[before]?.body).toEqual({ from: ['large-1'], to: 'mid-1', refs: [] }));
+    await waitFor(() => expect(last().body).toEqual({ from: ['large-1'], to: 'mid-1', refs: [PLAN.id, REPLY.id] }));
+    expect(location.hash).toBe('#/replace?from=large-1&to=small-2');
+  });
+
+  it('starts a place the new model cannot take unticked, says why, and holds Apply while it is ticked', async () => {
+    const stuck = { ...PLAN, problem: 'small-2 is routed to none of the vendors this setting orders: fake-c' };
+    const { sent, last, user } = await open('#/replace?from=large-1&to=small-2', [REPLY, stuck]);
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent[1].body.refs).toEqual([REPLY.id]);
+    const ops = table('Operations');
+    expect(box(ops, 'agents.plan').checked).toBe(false);
+    expect(within(ops).getByText(/is routed to none of the vendors this setting orders: fake-c/)).toBeTruthy();
+    expect(screen.getByText(/cannot take 1 place/)).toBeTruthy();
+    await user.click(box(ops, 'agents.plan'));
+    await waitFor(() => expect(last().body.refs).toEqual([PLAN.id, REPLY.id]));
+    expect((await screen.findByText(/Untick the places/)).textContent).toContain('small-2 cannot take: agents.plan');
+    expect(((await screen.findByRole('button', { name: 'Nothing to apply' })) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('leaves an operation that follows a default unticked, sends it once ticked, and holds Apply with nothing ticked', async () => {
+    const { sent, last, user } = await open('#/replace?from=large-1&to=small-2', [GROUP, CLASSIFY]);
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent[1].body.refs).toEqual([GROUP.id]);
+    const ops = table('Operations');
+    expect(box(ops, 'support.classify').checked).toBe(false);
+    expect(within(ops).getByText(/Takes its model from group/).textContent).toContain('support');
+    expect(screen.getByText(/moves with that default/)).toBeTruthy();
+    await user.click(box(ops, 'support.classify'));
+    await waitFor(() => expect(last().body.refs).toEqual([GROUP.id, CLASSIFY.id]));
+    await user.click(box(table('Group defaults'), 'support'));
+    await user.click(box(ops, 'support.classify'));
+    await waitFor(() => expect(last().body.refs).toEqual([]));
+    expect(await screen.findByText('Tick at least one place.')).toBeTruthy();
+    expect(((await screen.findByRole('button', { name: 'Nothing to apply' })) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('sends a level picked on a row, for that row only while it is ticked', async () => {
+    const { last, user } = await open('#/replace?from=large-1&to=small-2', [REPLY, PLAN]);
+    const pick = await screen.findByRole('combobox', { name: 'Thinking for support.reply (model)' });
+    expect([...(pick as HTMLSelectElement).options].map((x) => x.textContent)).toEqual(['None', 'Low']);
+    await user.selectOptions(pick, 'none');
+    await waitFor(() => expect(last().body.thinking).toEqual({ [REPLY.id]: 'none' }));
+    await user.click(box(table('Operations'), 'support.reply'));
+    await waitFor(() => expect(last().body.refs).toEqual([PLAN.id]));
+    expect(last().body.thinking).toBeUndefined();
+  });
+
+  it('proposes the vendor id as the new model, and asks the server to add it', async () => {
+    const { sent } = await open('#/replace?from=small-1&vendor=fake-b&vendor_model=small-1-1214', [{ ...GROUP, model: 'small-1' }], {
+      to: facts('small-1-1214', { exists: false, price_input: 0.2, price_output: 0.8, thinking_levels: [], vendors: ['fake-b', 'fake-a'] }),
+    });
+    expect((screen.getByRole('combobox', { name: 'New model' }) as HTMLInputElement).value).toBe('small-1-1214');
+    expect(screen.getByText(/does not exist yet: bobr adds it with the same route, limits and price settings as/).textContent)
+      .toContain('and calls it small-1-1214 at fake-b');
+    expect(sent[0].body).toEqual({ from: ['small-1'], to: 'small-1-1214', refs: [], create: { vendor_models: { 'fake-b': 'small-1-1214' } } });
+    expect(screen.getByText(/^Adds/).textContent).toBe("Adds small-1-1214 with small-1's route, limits and price settings");
+    expect(await screen.findByRole('button', { name: 'Apply 2 changes' })).toBeTruthy();
+  });
+
+  it('waits for a new model when the vendor id is no valid name, then sends no create for a model that exists', async () => {
+    const { sent, user } = await open('#/replace?from=small-1&vendor=fake-b&vendor_model=Small%2F1', [{ ...GROUP, model: 'small-1' }]);
+    expect(sent).toHaveLength(0);
+    expect(screen.getByText('Pick the model that takes its place, or type a new name.')).toBeTruthy();
+    await user.click(screen.getByRole('combobox', { name: 'New model' }));
+    await user.click(screen.getByRole('option', { name: /large-1/ }));
+    await waitFor(() => expect(sent[0]?.body).toEqual({ from: ['small-1'], to: 'large-1', refs: [] }));
+  });
+
+  it('applies once with the note, says what changed, and undoes it in one step', async () => {
+    const { sent, last, user } = await open('#/replace?from=large-1&to=small-2', [REPLY, PLAN]);
+    await user.type(screen.getByLabelText('Note (optional)'), 'cheaper model');
+    await user.click(await screen.findByRole('button', { name: 'Apply 2 changes' }));
+    expect(last()).toEqual({ body: { from: ['large-1'], to: 'small-2', refs: [PLAN.id, REPLY.id] }, dry: false, reason: 'cheaper model' });
+    const done = await screen.findByRole('status', { name: '2 changes applied' });
+    expect(done.textContent).toContain('small-2 takes the place of large-1 in 2 operations. large-1 stays in the project');
+    expect(within(done).getByRole('link', { name: 'See calls on the new model' }).getAttribute('href')).toBe('#/calls?model=small-2');
+    expect(within(done).getByRole('link', { name: 'Back to models' }).getAttribute('href')).toBe('#/models');
+    expect(within(done).getByRole('link', { name: 'One entry in history' }).getAttribute('href')).toBe('#/history?set=12');
+    const before = sent.length;
+    await user.click(within(done).getByRole('button', { name: 'Undo' }));
+    await user.click(within(screen.getByRole('dialog', { name: 'Undo set 12' })).getByRole('button', { name: 'Confirm undo' }));
+    expect(await screen.findByText('Undone: 2 changes reverted.')).toBeTruthy();
+    await waitFor(() => expect(sent.slice(before).map((s) => s.body.refs)).toContainEqual([]));
+    expect(await screen.findByRole('button', { name: 'Apply 2 changes' })).toBeTruthy();
+  });
+
+  it('applies a single change with no set, so with no Undo', async () => {
+    const { user } = await open('#/replace?from=large-1&to=small-2', [REPLY]);
+    expect(await screen.findByText("One change, in that object's history.")).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Apply 1 change' }));
+    const done = await screen.findByRole('status', { name: '1 change applied' });
+    expect(within(done).queryByRole('button', { name: 'Undo' })).toBeNull();
+    expect(done.textContent).toContain('One change, in the history of operation support.reply');
+  });
+
+  it('shows a refusal at apply, and reads the places again', async () => {
+    const { sent, user } = await open('#/replace?from=large-1&to=small-2', [REPLY, PLAN], {
+      refuse: (s) => (s.dry ? undefined : { status: 409, code: 'conflict', message: 'operation support.reply is at version 6, not 5' }),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Apply 2 changes' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('operation support.reply is at version 6, not 5');
+    expect(alert.textContent).toContain('read again');
+    const at = sent.findIndex((s) => !s.dry);
+    await waitFor(() => expect(sent.slice(at + 1).map((s) => s.body.refs)).toContainEqual([]));
+    expect(screen.getByRole('heading', { name: 'What changes' })).toBeTruthy();
+  });
+
+  it('keeps a place the person unticked unticked when the places are read again', async () => {
+    const { sent, last, user } = await open('#/replace?from=large-1&to=small-2', [REPLY, PLAN, JUDGE], {
+      refuse: (s) => (s.dry ? undefined : { status: 409, code: 'conflict', message: 'operation support.reply is at version 6, not 5' }),
+    });
+    await user.click(box(await screen.findByRole('table', { name: 'Judges' }), 'tone'));
+    await waitFor(() => expect(last().body.refs).toEqual([PLAN.id, REPLY.id]));
+    await user.click(await screen.findByRole('button', { name: 'Apply 2 changes' }));
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    const at = sent.findIndex((s) => !s.dry);
+    await waitFor(() => expect(sent.slice(at + 1).map((s) => s.body.refs)).toContainEqual([]));
+    // Reset to the first ticks, the judge would come back and the button would read 3.
+    expect(await screen.findByRole('button', { name: 'Apply 2 changes' })).toBeTruthy();
+    expect(last().body.refs).toEqual([PLAN.id, REPLY.id]);
+    expect(box(table('Judges'), 'tone').checked).toBe(false);
+  });
+
+  it('shows why the server refuses the preview, and keeps the places so one can be unticked', async () => {
+    const { user } = await open('#/replace?from=large-1&to=small-2', [REPLY, BUDGET], {
+      refuse: (s) => (s.body.refs?.includes(BUDGET.id) ? { status: 403, code: 'forbidden', message: 'this change to budget team-cap needs the admin role' } : undefined),
+    });
+    expect((await screen.findByRole('alert')).textContent).toContain('this change to budget team-cap needs the admin role');
+    await user.click(box(table('Budgets'), 'team-cap'));
+    expect(await screen.findByRole('button', { name: 'Apply 1 change' })).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('points to Models when no model is named', async () => {
+    const { sent } = await open('#/replace', []);
+    expect(screen.getByText(/Pick the model to replace/)).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Open Models' }).getAttribute('href')).toBe('#/models');
+    expect(sent).toHaveLength(0);
+  });
+
+  it('asks for the change role before it reads any place', async () => {
+    const { sent } = await open('#/replace?from=large-1&to=small-2', [REPLY], {}, [{
+      method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role: 'read' } }),
+    }]);
+    expect(screen.getByText('Replacing a model needs the change role.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Apply/ })).toBeNull();
+    expect(sent).toHaveLength(0);
+  });
+
+  it('says when the model to replace does not exist', async () => {
+    const { sent } = await open('#/replace?from=nope-9&to=large-1', []);
+    expect(screen.getByText('No model named nope-9.')).toBeTruthy();
+    expect(sent).toHaveLength(0);
+  });
+});
