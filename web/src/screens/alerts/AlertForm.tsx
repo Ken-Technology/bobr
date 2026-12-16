@@ -93,6 +93,13 @@ function back<K extends keyof AlertSpec>(stored: AlertSpec | undefined, key: K, 
   return stored && Object.hasOwn(stored, key) && isDefault(stored[key]) ? stored[key] : undefined;
 }
 
+// measurePatch is what picking measure writes: the measure, and no by when the measure picked does not split by it,
+// a pair the server refuses. A by the new measure splits by too stays.
+function measurePatch(draft: AlertSpec, stored: AlertSpec | undefined, measure: string): Partial<AlertSpec> {
+  if (!draft.by || !MEASURE_NAMES.includes(measure) || byOptions(measure).some((o) => o.value === draft.by)) return { measure };
+  return { measure, by: back(stored, 'by', (v) => !v) };
+}
+
 // withValue is the condition with value set, or without one for an empty field.
 function withValue(c: Condition | undefined, value: number | null): Condition {
   const { value: _old, ...rest } = c ?? ({ op: '>' } as Condition);
@@ -201,7 +208,7 @@ function AlertForm({ draft, set, ctx, channels }: {
       <Section title="What to watch" hint="The number this alert checks, and which calls count.">
         <Field label="Measure" data-field="measure" error={errorFor('measure')}>
           <Combobox value={draft.measure || null} options={MEASURE_OPTIONS} placeholder="Pick a measure"
-            onChange={(m) => set(patch(draft, { measure: m ?? '' }))} />
+            onChange={(m) => set(patch(draft, measurePatch(draft, stored, m ?? '')))} />
         </Field>
         <Field label="Which calls" data-field="where" error={errorFor('where')}
           hint="In the filter language of Analytics, like operation:support.* status:error. Empty means every call.">

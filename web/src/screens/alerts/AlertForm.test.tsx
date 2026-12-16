@@ -388,6 +388,33 @@ describe('alert form', () => {
     expect(calls.some((c) => c.path.includes('catalog'))).toBe(false);
   });
 
+  it('a measure that does not split by the value picked empties One line per, and one that does keeps it', async () => {
+    const { user, calls } = renderWithApp({ routes: routes(), hash: '#/alerts' });
+    const drawer = await openNew(user);
+    const d = within(drawer);
+    const by = () => d.getByRole('combobox', { name: 'One line per' }) as HTMLInputElement;
+    await user.type(by(), 'vendor');
+    await user.keyboard('{Enter}');
+    expect(by().value).toBe('vendor');
+    const pick = async (label: string) => {
+      const measure = d.getByRole('combobox', { name: 'Measure' });
+      await user.clear(measure);
+      await user.type(measure, label);
+      await user.keyboard('{Enter}');
+    };
+    // Another calls measure splits by vendor too.
+    await pick('Cost');
+    expect(by().value).toBe('vendor');
+    // A span measure does not, and the server would refuse the pair: the field empties.
+    await pick('Tool error rate');
+    expect(by().value).toBe('');
+    await user.type(d.getByLabelText('Name'), 'tool-errors');
+    await review(user, drawer);
+    const spec = specOf(dryRuns(calls).at(-1)!);
+    expect(spec.measure).toBe('tool_error_rate');
+    expect(Object.hasOwn(spec, 'by')).toBe(false);
+  });
+
   it('deletes an alert from the More menu, at the version it read', async () => {
     const { user, calls } = renderWithApp({ routes: routes({ list: [SHOP] }), hash: '#/alerts/shop-latency' });
     const drawer = await openEdit(user, 'shop-latency');
