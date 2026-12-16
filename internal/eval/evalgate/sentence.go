@@ -15,7 +15,8 @@ import (
 // Sentence says a verdict in one sentence: passed, failed or undecided, against what and by how much, and the
 // first reason when it did not pass. It reads only the verdict's own fields and reasons. Numbers have 3 decimals,
 // a difference its sign, money a $, a share a percent and a time minutes in UTC. A verdict that read the code score
-// (the judges not counting) says its score or difference is on the code checks.
+// (the judges not counting) says its score or difference is on the code checks. A gate with max_drop 0 says it allows
+// no drop, and a tie it can never settle says to allow a small drop.
 func Sentence(v core.RunVerdict) string {
 	c := v.Candidate
 	on := onChecks(v)
@@ -26,7 +27,7 @@ func Sentence(v core.RunVerdict) string {
 	case v.Against == core.AgainstNone:
 		return c + " has no result: the run has no other candidate and the suite sets no min."
 	case v.Result == core.RunResultPassed && v.Against == core.AgainstBaseline:
-		s = fmt.Sprintf("%s passed: as good as %s%s (%s%s; a drop of at most %s is allowed).", c, v.Baseline, on, versus(v, ", "), signed(v.Diff), plain(v.MaxDrop))
+		s = fmt.Sprintf("%s passed: as good as %s%s (%s%s; %s).", c, v.Baseline, on, versus(v, ", "), signed(v.Diff), allowed(v))
 	case v.Result == core.RunResultPassed:
 		s = fmt.Sprintf("%s passed: its score %s clears the suite's min %s%s.", c, scoreRange(v), plain(v.Min), on)
 	case v.Result == core.RunResultFailed:
@@ -53,7 +54,7 @@ func failedWhy(v core.RunVerdict) string {
 				d = v.Diff
 			}
 			if d != nil {
-				return fmt.Sprintf("%s worse than %s%s (%sa drop of at most %s is allowed).", num(math.Abs(*d)), v.Baseline, onChecks(v), versus(v, "; "), plain(v.MaxDrop))
+				return fmt.Sprintf("%s worse than %s%s (%s%s).", num(math.Abs(*d)), v.Baseline, onChecks(v), versus(v, "; "), allowed(v))
 			}
 		case core.ReasonScoreVsMin:
 			return fmt.Sprintf("its score %s is below the suite's min %s%s.", scoreRange(v), plain(v.Min), onChecks(v))
@@ -81,6 +82,15 @@ func undecidedWhy(v core.RunVerdict) string {
 	var s string
 	switch {
 	case v.Against == core.AgainstBaseline && v.DiffLow != nil && v.MaxDrop != nil && *v.DiffLow < -*v.MaxDrop:
+		if *v.MaxDrop == 0 {
+			s = fmt.Sprintf("the difference %s [%s, %s] on %s%s could still be a drop, and this suite's gate allows no drop",
+				signed(v.Diff), signed(v.DiffLow), signed(v.DiffHigh), cases(v.N), onChecks(v))
+			// With no drop allowed the gate estimates no more cases for a tie (needMore: the gap is 0), and none settles it.
+			if v.NeedMore == 0 {
+				return s + "; more cases will not settle a tie: allow a small drop with max_drop in the suite's gate, such as 0.02."
+			}
+			break
+		}
 		s = fmt.Sprintf("the difference %s [%s, %s] on %s could still be a drop of more than %s%s",
 			signed(v.Diff), signed(v.DiffLow), signed(v.DiffHigh), cases(v.N), plain(v.MaxDrop), onChecks(v))
 	case v.Min != nil && v.Score != nil:
@@ -224,6 +234,15 @@ func onChecks(v core.RunVerdict) string {
 		return " on the code checks"
 	}
 	return ""
+}
+
+// allowed says the drop the gate allows: "a drop of at most 0.050 is allowed", or "this suite's gate allows no drop"
+// for a max_drop of 0, under which a candidate level with its baseline can never pass.
+func allowed(v core.RunVerdict) string {
+	if v.MaxDrop != nil && *v.MaxDrop == 0 {
+		return "this suite's gate allows no drop"
+	}
+	return "a drop of at most " + plain(v.MaxDrop) + " is allowed"
 }
 
 // hasReason reports whether the verdict has a line of code.

@@ -156,6 +156,12 @@ func TestSentencesOfGateShapes(t *testing.T) {
 	imported.Kind = core.RunKindImport
 	loneRunning := lone(nil)
 	loneRunning.Status = core.RunRunning
+	noDrop := baseRun()
+	noDrop.Specs.Suite.Gate.MaxDrop = 0
+	tie := baseRun()
+	tie.Specs.Suite.Gate.MaxDrop = 0
+	level := nums{score: 1, lo: 0.610, hi: 1, d: 0, dlo: -0.04, dhi: 0.04, n: 6}
+	tie.Summary = summary(level, level)
 	for _, tc := range []struct {
 		name string
 		run  *core.EvalRun
@@ -184,6 +190,14 @@ func TestSentencesOfGateShapes(t *testing.T) {
 		{"lone and running, no min", loneRunning, []string{
 			"variant:default has no result: the run has no other candidate and the suite sets no min.",
 		}},
+		{"no drop allowed, passed", noDrop, []string{
+			"variant:default passed: its score 1.000 [0.610, 1.000] clears the suite's min 0.500.",
+			"model:small-2 passed: as good as variant:default (1.000 vs 1.000, +0.000; this suite's gate allows no drop).",
+		}},
+		{"no drop allowed, a tie", tie, []string{
+			"variant:default passed: its score 1.000 [0.610, 1.000] clears the suite's min 0.500.",
+			"model:small-2 is undecided: the difference +0.000 [-0.040, +0.040] on 6 cases could still be a drop, and this suite's gate allows no drop; more cases will not settle a tie: allow a small drop with max_drop in the suite's gate, such as 0.02.",
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			vs := verdicts(t, nil, tc.run)
@@ -196,6 +210,36 @@ func TestSentencesOfGateShapes(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestSentencesOfAGateThatAllowsNoDrop: a gate with max_drop 0 says so in words, passed, failed and undecided, and a tie
+// that more cases cannot settle says to allow a small drop.
+func TestSentencesOfAGateThatAllowsNoDrop(t *testing.T) {
+	zero := 0.0
+	vs := func(result string, score, baseScore, d, dlo, dhi float64, needMore int, reasons ...core.VerdictReason) core.RunVerdict {
+		return core.RunVerdict{Candidate: "model:small-2", Against: core.AgainstBaseline, Baseline: "variant:default", Result: result,
+			Score: p(score), BaselineScore: p(baseScore), Diff: p(d), DiffLow: p(dlo), DiffHigh: p(dhi), MaxDrop: &zero, N: 40,
+			NeedMore: needMore, Reasons: reasons}
+	}
+	fails := core.VerdictReason{Code: core.ReasonDiff, Effect: core.EffectFails, Value: p(-0.05)}
+	for _, tc := range []struct {
+		name string
+		v    core.RunVerdict
+		want string
+	}{
+		{"passed", vs(core.RunResultPassed, 0.92, 0.9, 0.02, 0.005, 0.035, 0),
+			"model:small-2 passed: as good as variant:default (0.920 vs 0.900, +0.020; this suite's gate allows no drop)."},
+		{"failed", vs(core.RunResultFailed, 0.85, 0.9, -0.05, -0.08, -0.02, 0, fails),
+			"model:small-2 failed: 0.050 worse than variant:default (0.850 vs 0.900; this suite's gate allows no drop)."},
+		{"undecided, more cases settle it", vs(core.RunResultUndecided, 0.91, 0.9, 0.01, -0.02, 0.04, 120),
+			"model:small-2 is undecided: the difference +0.010 [-0.020, +0.040] on 40 cases could still be a drop, and this suite's gate allows no drop; about 120 more cases would settle it."},
+		{"undecided tie", vs(core.RunResultUndecided, 0.9, 0.9, 0, -0.03, 0.03, 0),
+			"model:small-2 is undecided: the difference +0.000 [-0.030, +0.030] on 40 cases could still be a drop, and this suite's gate allows no drop; more cases will not settle a tie: allow a small drop with max_drop in the suite's gate, such as 0.02."},
+	} {
+		if got := evalgate.Sentence(tc.v); got != tc.want {
+			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
+		}
 	}
 }
 
