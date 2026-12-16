@@ -9,6 +9,7 @@ import { type ReactElement, type ReactNode, useState } from 'react';
 import { api } from '../../api/client';
 import { ago, money, utcStamp } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
+import { can, useSession } from '../../session/session';
 import { href, navigate, useRoute } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
 import { type Column, DataTable } from '../../ui/DataTable';
@@ -88,6 +89,7 @@ export function Evals(): ReactElement {
   const [free, setFree] = useState('');
   const pages = useRunPages(filters);
   const filtered = Object.keys(filters).length > 0;
+  const mayRun = can(useSession(), 'change');
 
   const onFilter = (next: Filters, text: string) => {
     setFree(text);
@@ -105,9 +107,15 @@ export function Evals(): ReactElement {
   if (pages.first.error) {
     body = <ErrorState error={pages.first.error} onRetry={pages.first.reload} />;
   } else if (pages.runs && !pages.runs.length && !filtered) {
-    body = (
+    // A person who may start a run is shown the button that does; one who may only read, the command a key that
+    // may change runs would use.
+    body = mayRun ? (
+      <EmptyState title="No runs yet" action={<StartRunButton variant="primary" />}>
+        <p>Pick a suite, the side to test and the cases.</p>
+      </EmptyState>
+    ) : (
       <EmptyState title="No runs yet">
-        <p>Run a suite from the CLI:</p>
+        <p>A person with the change role starts a run here. From the CLI, with a key that may change runs:</p>
         <div className="ev-cmd"><code>bobr eval run --suite &lt;name&gt; --candidate variant:default</code></div>
       </EmptyState>
     );

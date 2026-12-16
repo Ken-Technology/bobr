@@ -53,4 +53,15 @@ describe('filter grammar', () => {
       filters: { since: '2026-11-20' }, free: '1:2 3f2a', errors: [],
     });
   });
+
+  it('takes a value by its word, names the words when it refuses one', () => {
+    const kinds: Facet[] = [{ key: 'kind', label: 'kind', values: ['run', 'trace_backfill'], words: { run: 'Eval or Pairwise', trace_backfill: 'Trace backfill' } }];
+    expect(parseFilter('kind:Pairwise', kinds).filters).toEqual({ kind: 'run' });
+    expect(parseFilter('kind:eval', kinds).filters).toEqual({ kind: 'run' });
+    expect(parseFilter('kind:"trace backfill"', kinds).filters).toEqual({ kind: 'trace_backfill' });
+    expect(parseFilter('kind:Trace_Backfill', kinds).filters).toEqual({ kind: 'trace_backfill' });
+    expect(parseFilter('kind:trace_backfill', kinds).filters).toEqual({ kind: 'trace_backfill' });
+    expect(parseFilter('kind:"Eval or Pairwise"', kinds).filters).toEqual({ kind: 'run' });
+    expect(parseFilter('kind:weekly', kinds).errors).toEqual(['"weekly" is not a kind. Try: Eval or Pairwise, Trace backfill.']);
+  });
 });

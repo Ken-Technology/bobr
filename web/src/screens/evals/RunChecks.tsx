@@ -22,40 +22,55 @@ import {
 } from './checks';
 import { type EvalRunDetail, fmtDiff, fmtScore, plural } from './evals';
 import '../../styles/datatable.css';
+import { useWhileRunning } from './useWhileRunning';
 import './run-checks.css';
 
 const HEADING = 'Results by check';
 
-function SideCell({ side, judge }: { side: RunCheckSide | undefined; judge: boolean }) {
+// Each cell starts with its label, which only a phone shows (datatable.css): there each row is a card and each
+// cell a labelled line.
+const Lbl = ({ label, mono }: { label: string; mono?: boolean }) => <span className={mono ? 'dtbl-lbl mono' : 'dtbl-lbl'}>{label}</span>;
+
+function SideCell({ side, judge, label }: { side: RunCheckSide | undefined; judge: boolean; label: string }) {
   const n = side && passedText(side);
-  if (!side || (!n && side.errors === 0)) return <td className="rc-side"><span className="faint">{NONE}</span></td>;
+  if (!side || (!n && side.errors === 0)) {
+    return <td className="rc-side"><Lbl label={label} mono /><div className="dtbl-v"><span className="faint">{NONE}</span></div></td>;
+  }
   const mean = judge && side.mean !== null ? `mean ${fmtScore(side.mean)}` : undefined;
   return (
     <td className="rc-side">
-      {n && (
-        <div className="rc-top">
-          <span className="rc-n">{n}</span>
-          <span className="rc-trk" aria-hidden="true"><i style={{ width: `${(side.passed / side.cases) * 100}%` }} /></span>
-        </div>
-      )}
-      {(mean || side.errors > 0) && (
-        <div className="rc-sub">
-          {mean && <span className="rc-mean">{mean}</span>}
-          {side.errors > 0 && <Status tone="warn">{plural(side.errors, 'grader error')}</Status>}
-        </div>
-      )}
+      <Lbl label={label} mono />
+      <div className="dtbl-v">
+        {n && (
+          <div className="rc-top">
+            <span className="rc-n">{n}</span>
+            <span className="rc-trk" aria-hidden="true"><i style={{ width: `${(side.passed / side.cases) * 100}%` }} /></span>
+          </div>
+        )}
+        {(mean || side.errors > 0) && (
+          <div className="rc-sub">
+            {mean && <span className="rc-mean">{mean}</span>}
+            {side.errors > 0 && <Status tone="warn">{plural(side.errors, 'grader error')}</Status>}
+          </div>
+        )}
+      </div>
     </td>
   );
 }
 
 function Difference({ words }: { words: string | undefined }) {
-  if (!words) return <td className="rc-d"><span className="faint">{NONE}</span></td>;
-  const tone = words === 'Same' ? 'same' : words.startsWith('+') ? 'up' : 'down';
-  return <td className={`rc-d ${tone}`}>{words}</td>;
+  const tone = !words ? '' : words === 'Same' ? ' same' : words.startsWith('+') ? ' up' : ' down';
+  return (
+    <td className={`rc-d${tone}`}>
+      <Lbl label="Difference" />
+      <div className="dtbl-v">{words ?? <span className="faint">{NONE}</span>}</div>
+    </td>
+  );
 }
 
 export function RunChecks({ run }: { run: EvalRunDetail }): ReactElement | null {
   const answer = useApi<RunCheckResults>(`/admin/v1/eval/runs/${encodeURIComponent(run.id)}/checks`);
+  useWhileRunning(run, answer.reload);
   if (answer.error instanceof ApiError && answer.error.status === 404) return null;
   if (answer.error) {
     return (
@@ -75,6 +90,9 @@ export function RunChecks({ run }: { run: EvalRunDetail }): ReactElement | null 
   const other = two ? cols.find((c) => c !== base) : undefined;
   const sideOf = (row: RunCheckRow, c: string | undefined) => row.sides.find((s) => s.candidate === c);
   const role = (c: string) => (c === run.baseline ? 'Baseline' : 'Candidate');
+  const roles = !!run.baseline && cols.length > 1;
+  // A side's label on a phone card is its column header in one line: "Candidate variant:concise".
+  const sideLabel = (c: string) => (roles ? `${role(c)} ${c}` : c);
 
   const sum = run.summary;
   const scoreOf = (c: string) => sum?.candidates.find((x) => x.candidate === c)?.score ?? null;
@@ -86,14 +104,14 @@ export function RunChecks({ run }: { run: EvalRunDetail }): ReactElement | null 
       <h2 className="ev-h2">{HEADING}</h2>
       <Card>
         <div className="rc-wrap">
-          <table className="dtbl rc-tbl" aria-label={HEADING}>
+          <table className="dtbl nohd rc-tbl" aria-label={HEADING}>
             <thead>
               <tr>
                 <th scope="col">Check</th>
                 <th scope="col">Kind</th>
                 {cols.map((c) => (
                   <th key={c} scope="col" className="rc-sh">
-                    {run.baseline && cols.length > 1 && <span className="rc-role">{role(c)}</span>}
+                    {roles && <span className="rc-role">{role(c)}</span>}
                     <span className="rc-col mono">{c}</span>
                   </th>
                 ))}
@@ -104,23 +122,33 @@ export function RunChecks({ run }: { run: EvalRunDetail }): ReactElement | null 
               {rows.map((row, i) => {
                 const says = saysOf(row, run.tested?.checks);
                 return (
-                  <tr key={`${row.kind}/${row.name}/${row.criterion ?? ''}/${i}`}>
-                    <th scope="row" className="rc-check">
+                  <tr key={`${row.kind}/${row.name}/${row.criterion ?? ''}/${i}`} className="dtbl-row">
+                    <th scope="row" className="rc-check dtbl-title">
                       <span className="rc-name mono">{checkName(row)}</span>
                       {says && <span className="rc-says">{says}</span>}
                     </th>
-                    <td className="rc-kind">{KIND_WORDS[row.kind] ?? row.kind}</td>
-                    {cols.map((c) => <SideCell key={c} side={sideOf(row, c)} judge={row.kind === 'judge'} />)}
+                    <td className="rc-kind"><Lbl label="Kind" /><span className="dtbl-v">{KIND_WORDS[row.kind] ?? row.kind}</span></td>
+                    {cols.map((c) => <SideCell key={c} side={sideOf(row, c)} judge={row.kind === 'judge'} label={sideLabel(c)} />)}
                     {two && <Difference words={differenceWords(sideOf(row, base), sideOf(row, other))} />}
                   </tr>
                 );
               })}
               {showScore && (
-                <tr className="rc-tot">
-                  <th scope="row">Score <span className="muted">all checks</span></th>
-                  <td />
-                  {cols.map((c) => <td key={c} className="rc-side rc-score">{scoreOf(c) === null ? <span className="faint">{NONE}</span> : fmtScore(scoreOf(c))}</td>)}
-                  {two && <td className="rc-d">{scoreDiff === undefined || scoreDiff === null ? <span className="faint">{NONE}</span> : fmtDiff(scoreDiff)}</td>}
+                <tr className="dtbl-row rc-tot">
+                  <th scope="row" className="dtbl-title">Score <span className="muted">all checks</span></th>
+                  <td className="rc-none" />
+                  {cols.map((c) => (
+                    <td key={c} className="rc-side rc-score">
+                      <Lbl label={sideLabel(c)} mono />
+                      <div className="dtbl-v">{scoreOf(c) === null ? <span className="faint">{NONE}</span> : fmtScore(scoreOf(c))}</div>
+                    </td>
+                  ))}
+                  {two && (
+                    <td className="rc-d">
+                      <Lbl label="Difference" />
+                      <div className="dtbl-v">{scoreDiff === undefined || scoreDiff === null ? <span className="faint">{NONE}</span> : fmtDiff(scoreDiff)}</div>
+                    </td>
+                  )}
                 </tr>
               )}
             </tbody>

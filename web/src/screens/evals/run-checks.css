@@ -2,7 +2,7 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 
 /* A run's results by check (RunChecks.tsx): the app's table look (datatable.css) in a plain table, one
-   column per side with a thin bar, a Difference column and a tinted Score row. Every rule sits under
+   column per side with a thin bar, a Difference column and a tinted Score row; on a phone, the app's cards. Every rule sits under
    .ev-page, the screen's root. */
 .ev-page .rc-wrap{overflow-x:auto}
 .ev-page .rc-tbl{min-width:560px}
@@ -28,11 +28,11 @@
 .ev-page .rc-score{font-variant-numeric:tabular-nums}
 .ev-page .rc-note{margin:0;padding:10px 16px 12px;border-top:1px solid var(--line);font-size:12.5px;color:var(--muted)}
 
-/* a phone: datatable.css turns its tables into cards; this one stays a table and scrolls sideways */
+/* a phone: the app's cards (datatable.css), one per check, each side and the difference on a labelled line */
 @media (max-width:767px){
-  .ev-page .rc-tbl{display:table}
-  .ev-page .rc-tbl thead{display:table-header-group}
-  .ev-page .rc-tbl tbody{display:table-row-group}
-  .ev-page .rc-tbl tbody tr{display:table-row}
-  .ev-page .rc-wrap{overflow-x:auto}
+  .ev-page .rc-wrap{overflow-x:visible}
+  .ev-page .rc-tbl{min-width:0}
+  .ev-page .rc-sh,.ev-page .rc-check{min-width:0}
+  .ev-page .rc-none{display:none}
+  .ev-page .rc-tbl .rc-tot{background:var(--well)}
 }

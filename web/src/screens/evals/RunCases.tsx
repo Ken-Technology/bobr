@@ -14,6 +14,7 @@ import { Button, Card, ErrorState, Icon, Pill, Segmented, Status } from '../../u
 import { CaseDetail } from './CaseDetail';
 import { type CaseAnswer, candidatesOf, type EvalRunDetail, fmtScore, type GateDecision, type PairedDiff, type RunCaseCounts, type RunCasePage, type RunCaseRow } from './evals';
 import { runHref } from './RunState';
+import { useWhileRunning } from './useWhileRunning';
 import './run-cases.css';
 
 const PAGE = 50;
@@ -57,6 +58,13 @@ function useCasePages(runId: string, show: Show) {
       if (state.next) void load(state.next, state.cases);
     },
     retry: () => void load(undefined, []),
+    // refresh reads the first page again and keeps what shows until it answers: a running run's new results.
+    refresh: () => {
+      const mine = ++seq.current;
+      void api.get<RunCasePage>(`/admin/v1/eval/runs/${encodeURIComponent(runId)}/cases`, { show, limit: PAGE }).then((page) => {
+        if (mine === seq.current) setState({ counts: page.counts, measure: page.measure, cases: page.cases, next: page.next_cursor || undefined, loading: false });
+      }, () => {});
+    },
   };
 }
 
@@ -89,6 +97,7 @@ function AnswerCell({ candidate, a }: { candidate: string; a?: CaseAnswer }) {
 export function RunCases({ run, gate, openCase }: { run: EvalRunDetail; diffs: PairedDiff[]; gate?: GateDecision; openCase?: string }): ReactElement {
   const [show, setShow] = useState<Show>('all');
   const pages = useCasePages(run.id, show);
+  useWhileRunning(run, pages.refresh);
   const cands = candidatesOf(run);
   const rowEls = useRef(new Map<string, HTMLElement>());
   const pinEl = useRef<HTMLDivElement>(null);

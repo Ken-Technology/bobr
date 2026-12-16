@@ -70,4 +70,20 @@ describe('FilterBar', () => {
     expect(field.value).toBe('status:error ');
     expect(document.activeElement).toBe(field);
   });
+
+  it('offers a value under its word, found by the word or the value, and writes the value', async () => {
+    const user = userEvent.setup();
+    const kinds: Facet[] = [{ key: 'kind', label: 'kind', values: ['run', 'trace_backfill'], words: { run: 'Eval or Pairwise', trace_backfill: 'Trace backfill' } }];
+    render(<FilterBar facets={kinds} value={{}} onChange={() => undefined} />);
+    const field = screen.getByLabelText('Filter') as HTMLInputElement;
+    await user.click(field);
+    await user.type(field, 'kind:');
+    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Eval or Pairwise', 'Trace backfill']);
+    await user.type(field, 'tr');
+    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Trace backfill']);
+    await user.clear(field);
+    await user.type(field, 'kind:e');
+    await user.click(screen.getByRole('button', { name: 'Eval or Pairwise' }));
+    expect(field.value).toBe('kind:run ');
+  });
 });

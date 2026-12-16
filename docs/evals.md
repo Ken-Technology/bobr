@@ -437,7 +437,7 @@ The app's Evals section has the tabs Runs, Suites, Judges, Labels and Datasets. 
 
 ### The runs list
 
-Evals > Runs (`#/evals`) lists the runs of every kind, newest first, 50 at a time: each run's id, suite, operation, kind, result, cost, when it started and its status. Show older runs adds the next 50. The filter above the list narrows it by suite, operation, kind and status (type `suite:`, `operation:`, `kind:` or `status:` and a value) and keeps what it picked in the address, such as `#/evals?suite=support-quality&status=done`, so a link opens the same list. A run's id opens its page. Start a run and Verdict drift are in the tab's header.
+Evals > Runs (`#/evals`) lists the runs of every kind, newest first, 50 at a time: each run's id, suite, operation, kind, result, cost, when it started and its status. Show older runs adds the next 50. The filter above the list narrows it by suite, operation, kind and status (type `suite:`, `operation:`, `kind:` or `status:` and a value; a kind is typed as the Kind column says it, such as `kind:"trace backfill"`, and `kind:pairwise` or `kind:eval` keeps the evals of every suite, pairwise or not, since both are kind `run`) and keeps what it picked in the address, such as `#/evals?suite=support-quality&status=done`, so a link opens the same list. A run's id opens its page. Start a run and Verdict drift are in the tab's header.
 
 ### A run's page
 
@@ -448,6 +448,8 @@ A run's page (`#/evals/runs/<id>`) has the run's status and its actions in its h
 3. **Results by check**: how many cases each candidate passed on each check, side by side, with the difference when the run has two ([Results by check](#results-by-check)).
 4. **Cases**: one row per case with its input, the expected answer and the first line of each answer with its score, 50 at a time. The choices beside its heading, All, Changed, Failed and Errors, each with its count, pick which cases it shows. While a judge does not count, a case passes or fails on the code checks, as the result does, and the heading says Pass and fail on the code checks. A row opens in place with the case's input, the expected answer, each candidate's answer with its checks marked passed or failed, and why the judge scored it the way it did. `?case=<case id>` in the address opens that case's row, so a link to a flipped case keeps working.
 5. **The numbers**: each candidate's score with its interval, and the paired diff with its flips ([Reading the summary](#reading-the-summary)).
+
+While the run is running, the page reads it again every 3 seconds, with its results by check and its cases, so a run started from the app fills in as it goes; What was tested counts the cases so far. On a phone, Results by check shows one card per check, each side and the difference on a labelled line.
 
 ### Start, stop and run again
 

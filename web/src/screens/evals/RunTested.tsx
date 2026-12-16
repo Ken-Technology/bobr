@@ -3,26 +3,15 @@
 
 // What a run tested, right after its result: the operation, the data, who started the run and what it cost,
 // what each side ran, the checks on every case and the bar to pass. TestedCard is the card alone, which the
-// start form's preview draws too. A run whose answer says nothing on it keeps its facts line.
+// start form's preview draws too. A run whose answer says nothing on it (none does since the server always sends
+// it) shows only its imported-run line.
 import { Fragment, type ReactElement, type ReactNode } from 'react';
-import { ago, dateShort, money, NONE } from '../../lib/format';
+import { ago, money, NONE } from '../../lib/format';
 import { EntityLink } from '../../ui/EntityLink';
 import { Pill } from '../../ui/kit';
-import { type EvalRun, type EvalRunDetail, importOf, plural, type RunCheck, type RunSide, type RunTested as Tested } from './evals';
+import { type EvalRunDetail, importOf, type RunCheck, type RunSide, type RunTested as Tested } from './evals';
 import { casesWords, checkWords, NOT_RECORDED, passWords, ROLE_WORDS, type SideCell, type SideNote, sideNote, sideRows } from './tested';
 import './run-tested.css';
-
-// Facts is the facts line a run whose answer has no `tested` keeps (an older server): kind, split, dataset,
-// repeats, executor, spend and dates.
-function Facts({ run }: { run: EvalRun }) {
-  const facts: string[] = [run.kind, `split ${run.split}`];
-  if (run.dataset) facts.push(`dataset ${run.dataset}${run.dataset_as_of ? ` as of ${dateShort(run.dataset_as_of)}` : ''}`);
-  facts.push(plural(run.repeats, 'repeat'), `executor ${run.executor}`);
-  if (run.cap_usd > 0) facts.push(`${money(run.spent_usd)} of ${money(run.cap_usd)}`);
-  facts.push(`created ${dateShort(run.created_at)}`);
-  if (run.finished_at) facts.push(`finished ${dateShort(run.finished_at)}`);
-  return <div className="ev-facts">{facts.map((f) => <span key={f}>{f}</span>)}</div>;
-}
 
 function Fact({ label, children }: { label: string; children: ReactNode }) {
   return <div><dt>{label}</dt><dd>{children}</dd></div>;
@@ -134,15 +123,15 @@ function Checks({ checks }: { checks: RunCheck[] }) {
 
 // TestedCard is what a run tested, or what a run about to start will test: the facts (the operation, what one
 // case is when it is not one call, the dataset and its cases, then facts from the caller), what each side ran,
-// the checks on every case, and the bar to pass.
-export function TestedCard({ tested: t, facts }: { tested: Tested; facts?: ReactNode }): ReactElement {
+// the checks on every case, and the bar to pass. running counts the cases so far, for a run that has not ended.
+export function TestedCard({ tested: t, facts, running = false }: { tested: Tested; facts?: ReactNode; running?: boolean }): ReactElement {
   return (
     <section className="card rt-card" aria-label="What was tested">
       <dl className="rt-props">
         {t.operation && <Fact label="Operation"><EntityLink kind="operation" name={t.operation} /></Fact>}
         {t.subject && t.subject !== 'call' && <Fact label="Each case">{t.subject === 'trace' ? 'A whole trace' : 'A whole session'}</Fact>}
         <Fact label={t.dataset ? 'Dataset' : 'Cases'}>
-          {t.dataset ? <><EntityLink kind="dataset" name={t.dataset} />{' '}<small>{casesWords(t)}</small></> : casesWords(t)}
+          {t.dataset ? <><EntityLink kind="dataset" name={t.dataset} />{' '}<small>{casesWords(t, running)}</small></> : casesWords(t, running)}
         </Fact>
         {facts}
       </dl>
@@ -162,19 +151,20 @@ export function TestedCard({ tested: t, facts }: { tested: Tested; facts?: React
 }
 
 // RunTested is the run page's section: the heading and the card with who started the run and what it cost, then
-// the imported-run line. Without `tested` (an older server) it is the facts line and the imported-run line.
+// the imported-run line. Without `tested` it is the imported-run line alone.
 export function RunTested({ run }: { run: EvalRunDetail }): ReactElement | null {
   const imp = importOf(run);
   const line = imp && (
     <p className="ev-imp">{`Imported from ${imp.format} (${imp.source}). Imported runs show in history and never decide a gate.`}</p>
   );
-  if (!run.tested) return <><Facts run={run} />{line}</>;
+  if (!run.tested) return line || null;
   const by = run.created_by_kind === 'key' ? `key ${run.created_by}` : run.created_by;
   return (
     <>
       <h2 className="ev-h2">What was tested</h2>
       <TestedCard
         tested={run.tested}
+        running={run.status === 'running' || run.status === 'paused'}
         facts={(
           <>
             <Fact label="Started">{`by ${by}, ${ago(run.created_at)}`}</Fact>

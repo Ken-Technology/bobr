@@ -9,6 +9,7 @@ export interface Facet {
   key: string; // the word before the colon, and the hash query parameter: "model"
   label: string; // a lowercase noun for messages: "model"
   values?: string[]; // when set, the only values accepted, offered under the field
+  words?: Record<string, string>; // each value's word, as a column shows it: offered and accepted in its place
   check?: (value: string) => string | undefined; // a message when the value is refused
 }
 export type Filters = Record<string, string>; // facet key to value, one value per key
@@ -39,10 +40,19 @@ function unquote(v: string): string {
   return v.length > 1 && v.endsWith('"') ? v.slice(1, -1) : v.slice(1);
 }
 
-// refusal is why value cannot be facet's value, or undefined when it can.
+// valueOf is the value a typed word stands for: a value as it is, or a word of facet f (any case, spaces or
+// underscores; a word "A or B" takes either), else the text as typed.
+function valueOf(f: Facet, typed: string): string {
+  const norm = (s: string) => s.toLowerCase().replace(/_/g, ' ').trim();
+  if (!f.words || f.values?.includes(typed)) return typed;
+  const hit = Object.entries(f.words).find(([, w]) => norm(w) === norm(typed) || norm(w).split(' or ').includes(norm(typed)));
+  return hit ? hit[0] : typed;
+}
+
+// refusal is why value cannot be facet's value, or undefined when it can. It names each value by its word.
 function refusal(f: Facet, value: string): string | undefined {
   if (value === '') return `${f.label} needs a value.`;
-  if (f.values?.length && !f.values.includes(value)) return `"${value}" is not a ${f.label}. Try: ${f.values.join(', ')}.`;
+  if (f.values?.length && !f.values.includes(value)) return `"${value}" is not a ${f.label}. Try: ${f.values.map((v) => f.words?.[v] ?? v).join(', ')}.`;
   return f.check?.(value);
 }
 
@@ -61,7 +71,7 @@ export function parseFilter(text: string, facets: Facet[]): ParsedFilter {
       errors.push(`Unknown filter "${m[1]}".` + (facets.length ? ` Filters: ${facets.map((x) => x.key).join(', ')}.` : ''));
       continue;
     }
-    const value = unquote(m[2]);
+    const value = valueOf(f, unquote(m[2]));
     const why = refusal(f, value);
     if (why) errors.push(why);
     else filters[f.key] = value;
