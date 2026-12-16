@@ -240,3 +240,36 @@ func TestJudgeVerdictsReadKey(t *testing.T) {
 		t.Errorf("the held-out split for a read key: %d %s, want 403", status, out)
 	}
 }
+
+// TestJudgeVerdictsHideAnExpiredAnswer: a verdict whose result's output expired a minute ago shows no answer and no
+// reason, as a run's cases show none, even before the hourly expire loop deletes them; its choice and state stay. A
+// verdict not yet expired keeps both, and bobr judge verdicts prints the expired one with neither.
+func TestJudgeVerdictsHideAnExpiredAnswer(t *testing.T) {
+	ce := newCalEnv(t, 10)
+	dev := ce.judgeRun(t)
+	if _, err := ce.Srv.Store.Pool().Exec(context.Background(), `UPDATE eval_results SET output_expires_at = now() - interval '1 minute'
+		WHERE run_id = $1 AND case_id = 'c14'`, dev.ID); err != nil {
+		t.Fatal(err)
+	}
+	resp, out := ce.Srv.Do(t, "GET", "/admin/v1/eval/judges/helpful/verdicts?limit=100", "")
+	var v core.JudgeVerdicts
+	if resp.StatusCode != http.StatusOK || json.Unmarshal(out, &v) != nil {
+		t.Fatalf("verdicts: %d %s", resp.StatusCode, out)
+	}
+	got := map[string]core.JudgeVerdict{}
+	for _, jv := range v.Verdicts {
+		got[jv.Case] = jv
+	}
+	if jv, ok := got["c14"]; !ok || jv.Answer != "" || jv.Reason != "" || jv.Choice != "yes" || jv.State != core.StateScored {
+		t.Errorf("c14, its output expired a minute ago: %+v (listed %v), want its choice and state with no answer or reason", jv, ok)
+	}
+	if jv := got["c12"]; jv.Answer != "BAD reply" || jv.Reason != "does not answer" {
+		t.Errorf("c12, not expired: %+v, want its answer and reason", jv)
+	}
+	printedOut := ce.Srv.MustCLI(t, "judge", "verdicts", "helpful", "--limit", "100")
+	for _, line := range strings.Split(printedOut, "\n") {
+		if f := strings.Fields(line); len(f) > 3 && f[3] == "c14" && (strings.Contains(line, "answers it") || strings.Contains(line, "GOOD reply")) {
+			t.Errorf("bobr judge verdicts printed %q for c14, want no reason and no answer", line)
+		}
+	}
+}

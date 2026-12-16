@@ -154,7 +154,7 @@ Alongside the score, every answer gets a **code score**: the same mean over the 
 
 A run plans every case of the split, times every candidate, times the repeats, generates each answer through the gateway with the run's id as its tag, scores the answers in cascade order, and writes a summary.
 
-`bobr eval list` lists the project's 50 newest runs, newest first, with each run's operation, its **result** (the first candidate's against the baseline, else the baseline's own; see [The result](#the-result)) and its cost (`spent_usd`). It filters by `--suite`, `--operation`, `--kind`, `--status` and `--tenant`. The route is `GET /admin/v1/eval/runs`: it takes the same filters, pages with `cursor` and `limit` (default 50, at most 200), and each row carries `operation` and `verdict`. A calibration run has no result.
+`bobr eval list` lists the project's 50 newest runs, newest first, with each run's operation, its **result** (the first candidate's against the baseline, else the baseline's own; see [The result](#the-result)) and its cost (`spent_usd`). It filters by `--suite`, `--operation`, `--kind`, `--status` and `--tenant`, and pages past the newest 50 with `--limit` (1 to 200) and `--cursor`: when there are older runs it prints `more: --cursor <c>`, the cursor to pass for the next page. The route is `GET /admin/v1/eval/runs`: it takes the same filters, pages with `cursor` and `limit` (default 50, at most 200), and each row carries `operation` and `verdict`. A calibration run has no result.
 
 ### Candidates
 
@@ -317,7 +317,7 @@ used by: judged
 numbers: bobr judge status helpful
 ```
 
-`labels` is the held-out count of the criterion with the fewest, since every criterion needs `min_labels`; `agreed` counts where the judge chose what people chose on it. The numbers come from the judge version's newest calibration, even when a model change has made it `uncalibrated` since. `bobr judge status` has the full numbers.
+`labels` is the held-out count of the criterion with the fewest, since every criterion needs `min_labels`; `agreed` counts where the judge chose what people chose on it. The numbers come from the judge version's newest calibration, even when a model change has made it `uncalibrated` since or demoted it to `advisory`; the time and run of the calibration are those of the run that measured it. Before a judge version's first calibration, `labels` counts the held-out labels people gave so far, as a calibration would count them, with no `agreed`; once they reach `min_labels`, `to_go` is 0 and the next line is `next: it has enough labels to calibrate: bobr judge calibrate helpful`. `bobr judge status` has the full numbers.
 
 ### Rubrics and judges
 
@@ -383,7 +383,7 @@ bobr judge status helpful
 bobr judge disagreements helpful
 ```
 
-`bobr judge disagreements` (`GET /admin/v1/eval/judges/{name}/disagreements`, role `read`) lists the labelled examples where the judge chose differently from people on its newest calibration: what was asked, the answer, people's choice, the judge's choice and its reason. When the judge has changed since its last calibration, the list comes from that calibration, and its first line names the version it measured. Read them before you tune a judge's prompt or relabel: a pattern in them is usually the rubric's question being read two ways. It compares the examples the calibration counted, dev and held-out labels together: for a one-criterion rubric, the held-out labels plus the dev pairs that `bobr judge status` shows. A `read` or `change` key sees no held-out example, only how many there are.
+`bobr judge disagreements` (`GET /admin/v1/eval/judges/{name}/disagreements`, role `read`) lists the labelled examples where the judge chose differently from people on its newest calibration: what was asked, the answer, people's choice, the judge's choice and its reason. A judge demoted after its model or its rubric's choices changed keeps the list: the demotion writes a copy of the calibration with no run, and the list is that of the calibration run it copied. When the judge itself has changed since its last calibration, the list comes from that older version's calibration: its first line names the version it measured, and the next line says the current version has not been calibrated yet. It says `no calibration yet` only for a judge never calibrated. Read them before you tune a judge's prompt or relabel: a pattern in them is usually the rubric's question being read two ways. It compares the examples the calibration counted, dev and held-out labels together: for a one-criterion rubric, the held-out labels plus the dev pairs that `bobr judge status` shows. A `read` or `change` key sees no held-out example, only how many there are.
 
 ### The three statuses
 
@@ -415,7 +415,7 @@ bobr judge verdicts helpful --limit 20
 bobr judge verdicts helpful --version 2
 ```
 
-`bobr judge verdicts` (`GET /admin/v1/eval/judges/{name}/verdicts`, role `read`) lists one judge version's newest scores across every run, newest first: when, the run, the case, its choice (or its value, or `grader_error`), its reason and the first line of the answer it judged. It reads the judge's current version; a change to the judge makes a new version, so pass `--version` to read an older one. It prints `more: --cursor <c>` when there are older scores; pass that cursor for the next page. A `read` or `change` key sees a held-out case as `held out`, without its case, reason or answer.
+`bobr judge verdicts` (`GET /admin/v1/eval/judges/{name}/verdicts`, role `read`) lists one judge version's newest scores across every run, newest first: when, the run, the case, the criterion (a column only when a verdict names one), its choice (or its value, or `grader_error`), its reason and the first line of the answer it judged. Once a result's output expires, its verdict shows neither the answer nor the reason, as a run's cases show none, even before the hourly expire loop deletes them. It reads the judge's current version; a change to the judge makes a new version, so pass `--version` to read an older one. It prints `more: --cursor <c>` when there are older scores; pass that cursor for the next page. A `read` or `change` key sees a held-out case as `held out`, without its case, reason or answer.
 
 ### Grader errors
 
@@ -961,7 +961,7 @@ People's labels from before can come too: `bobr label import --file labels.csv`,
 
 | Role | May |
 | -- | -- |
-| `read` | `bobr eval list`, `bobr eval show`, `bobr eval checks`, `bobr eval results`, `bobr eval cases` (dev cases), `bobr eval diff`, `bobr eval explain` (dev cases), `bobr eval export`, `bobr dataset list`, `bobr dataset show`, `bobr dataset export` (dev cases), `bobr judge status`, `bobr label queues`, `bobr score list` |
+| `read` | `bobr eval list`, `bobr eval show`, `bobr eval checks`, `bobr eval results`, `bobr eval cases` (dev cases), `bobr eval diff`, `bobr eval explain` (dev cases), `bobr eval export`, `bobr dataset list`, `bobr dataset show`, `bobr dataset export` (dev cases), `bobr judge status`, `bobr judge show`, `bobr judge disagreements` (dev examples), `bobr judge verdicts` (held-out ones without their case, reason or answer), `bobr label queues`, `bobr score list` |
 | `change` | everything `read` may, and `bobr eval start`, `bobr eval run`, `bobr eval gate`, `bobr eval stop`, `bobr eval rescore`, `bobr eval backfill`, `bobr eval import`, `bobr dataset create`, `bobr dataset add`, `bobr dataset revert`, `bobr dataset rm`, `bobr label enqueue`, `bobr judge calibrate`, and writing rubrics, judges and suites |
 | `admin` | everything, and: held-out case text and ids, `--include-holdout`, a run cap above `tests.run_cap_usd`, the `tests` settings, lowering an `eval_gate`, `bobr label import` and `bobr eval import langfuse` |
 | `call` | calls, and `POST /v1/scores` from the SDKs |

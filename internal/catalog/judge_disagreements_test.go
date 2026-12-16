@@ -34,9 +34,21 @@ func TestJudgeDisagreementsCommand(t *testing.T) {
 		t.Errorf("printed\n%s\nwant\n%s", got, want)
 	}
 
-	none := map[string]any{"judge": "helpful", "version": 2, "compared": 0, "agreed": 0, "hidden": 0, "examples": []any{}}
+	none := map[string]any{"judge": "helpful", "version": 2, "current_version": 2, "compared": 0, "agreed": 0, "hidden": 0, "examples": []any{}}
 	if got := printed(t, c, none); got != "judge helpful v2 has no calibration yet: bobr judge calibrate helpful\n" {
 		t.Errorf("no calibration printed %q", got)
+	}
+	gone := map[string]any{"judge": "helpful", "version": 2, "current_version": 2, "calibrated_at": "2026-12-10T09:00:00Z",
+		"compared": 0, "agreed": 0, "hidden": 0, "examples": []any{}}
+	if got, want := printed(t, c, gone), "judge helpful v2 was calibrated 2026-12-10T09:00:00Z, but that calibration's run or labelled "+
+		"examples are gone: bobr judge calibrate helpful\n"; got != want {
+		t.Errorf("a calibration with its examples gone printed %q, want %q", got, want)
+	}
+	older := map[string]any{"judge": "helpful", "version": 2, "current_version": 3, "run": "r1", "calibrated_at": "2026-12-10T09:00:00Z",
+		"compared": 19, "agreed": 19, "hidden": 0, "examples": []any{}}
+	if got, want := printed(t, c, older), "judge helpful v2 agreed with people on 19 of 19 compared (calibration run r1)\n"+
+		"these are from v2, its newest calibration: v3, its current version, has not been calibrated yet\nno disagreement\n"; got != want {
+		t.Errorf("an older version's calibration printed %q, want %q", got, want)
 	}
 	clean := map[string]any{"judge": "helpful", "version": 2, "run": "r1", "compared": 19, "agreed": 19, "hidden": 0, "examples": []any{}}
 	if got := printed(t, c, clean); got != "judge helpful v2 agreed with people on 19 of 19 compared (calibration run r1)\nno disagreement\n" {

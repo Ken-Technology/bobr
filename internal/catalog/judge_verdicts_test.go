@@ -37,16 +37,35 @@ func TestJudgeVerdictsCommand(t *testing.T) {
 	}}
 	want := [][]string{
 		{"judge helpful v2"},
-		{"WHEN", "RUN", "CASE", "CHOICE", "REASON", "ANSWER"},
-		{"2026-03-02 10:04", "r1", "c14", "yes", "answers it", "GOOD reply"},
-		{"2026-03-02 10:03", "r2", "held out", "no", "-", "-"},
-		{"2026-03-02 10:02", "r2", "c04 (held out)", "yes", "answers it", "GOOD reply"},
-		{"2026-03-02 10:02", "r1", "c05", "grader_error", strings.Repeat("x", 60) + "...", "-"},
-		{"2026-03-02 10:01", "-", "-", "0.75", "-", "-"},
+		{"WHEN", "RUN", "CASE", "CRITERION", "CHOICE", "REASON", "ANSWER"},
+		{"2026-03-02 10:04", "r1", "c14", "helpful", "yes", "answers it", "GOOD reply"},
+		{"2026-03-02 10:03", "r2", "held out", "helpful", "no", "-", "-"},
+		{"2026-03-02 10:02", "r2", "c04 (held out)", "helpful", "yes", "answers it", "GOOD reply"},
+		{"2026-03-02 10:02", "r1", "c05", "helpful", "grader_error", strings.Repeat("x", 60) + "...", "-"},
+		{"2026-03-02 10:01", "-", "-", "-", "0.75", "-", "-"},
 		{"more: --cursor s3"},
 	}
+	wantCells(t, printed(t, c, body), want)
+
+	// A page where no verdict names a criterion has no CRITERION column.
+	plain := map[string]any{"judge": "score", "version": 1, "verdicts": []map[string]any{
+		{"at": "2026-03-02T10:01:00Z", "version": 1, "call": "call-1", "value": 0.75, "state": "scored", "reason": "close"}}}
+	wantCells(t, printed(t, c, plain), [][]string{
+		{"judge score v1"},
+		{"WHEN", "RUN", "CASE", "CHOICE", "REASON", "ANSWER"},
+		{"2026-03-02 10:01", "-", "-", "0.75", "close", "-"},
+	})
+
+	if got := printed(t, c, map[string]any{"judge": "helpful", "version": 2, "verdicts": []any{}}); got != "judge helpful v2 has no verdicts yet\n" {
+		t.Errorf("no verdict printed %q", got)
+	}
+}
+
+// wantCells fails t unless out's lines, split into cells at runs of two or more spaces, are want.
+func wantCells(t *testing.T, out string, want [][]string) {
+	t.Helper()
 	cells := regexp.MustCompile(`\s{2,}`)
-	lines := strings.Split(strings.TrimSuffix(printed(t, c, body), "\n"), "\n")
+	lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
 	if len(lines) != len(want) {
 		t.Fatalf("printed %d lines, want %d:\n%s", len(lines), len(want), strings.Join(lines, "\n"))
 	}
@@ -54,9 +73,5 @@ func TestJudgeVerdictsCommand(t *testing.T) {
 		if got := cells.Split(line, -1); !slices.Equal(got, want[i]) {
 			t.Errorf("line %d: %q, want %q", i, got, want[i])
 		}
-	}
-
-	if got := printed(t, c, map[string]any{"judge": "helpful", "version": 2, "verdicts": []any{}}); got != "judge helpful v2 has no verdicts yet\n" {
-		t.Errorf("no verdict printed %q", got)
 	}
 }
