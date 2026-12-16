@@ -212,7 +212,7 @@ describe('inbox', () => {
     const price = rowOf('fake-a lowered the price of large-1: input $3 -> $2.4 per million tokens. You set this price by hand.');
     expect(within(price).getAllByRole('button').map((b) => b.textContent)).toEqual(['Apply price', 'Dismiss', 'Follow price']);
     expect(within(price).queryByRole('link', { name: 'Open model' })).toBeNull();
-    expect(within(rowOf('fake-a lists swift-latest, and no catalog model matches it.')).getByRole('link', { name: 'Open the review queue' })
+    expect(within(rowOf('fake-b lists mid-1-b, and no catalog model matches it.')).getByRole('link', { name: 'Open the review queue' })
       .getAttribute('href')).toBe('#/review');
     expect(within(price).getByText('support.reply')).toBeTruthy();
   });
@@ -455,6 +455,42 @@ describe('inbox', () => {
     expect(await screen.findByText('Nothing needs you')).toBeTruthy();
     expect(screen.getByText('bobr lists here what changed outside it and what needs a decision.')).toBeTruthy();
     expect(screen.queryByText(/a decision, newest first/)).toBeNull();
+  });
+
+  it('says under the list how many unmatched ids wait in the review queue, and links to it', async () => {
+    renderWithApp({ hash: '#/inbox', routes: inboxRoutes() });
+    await screen.findByRole('table', { name: 'Inbox' });
+    const line = document.querySelector('.ib-unrouted');
+    expect(line?.textContent).toBe(
+      '3 model ids at your vendors match no catalog model, and nothing routes to them. They wait in the review queue.');
+    expect(within(line as HTMLElement).getByRole('link', { name: 'review queue' }).getAttribute('href')).toBe('#/review');
+    expect(table().compareDocumentPosition(line!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The heading's count and the chips leave them out.
+    expect(screen.getByText('12 things need a decision, newest first. Nothing changes until you pick an action.')).toBeTruthy();
+    expect(within(screen.getByRole('group', { name: 'Show' })).getByRole('button', { name: /All/ }).textContent).toBe('All12');
+  });
+
+  it.each([
+    [1, '1 model id at your vendors matches no catalog model, and nothing routes to it. It waits in the review queue.'],
+    [0, undefined],
+  ])('says it of %i ids under the empty state too: one in the singular, none with no line', async (n, text) => {
+    const answer: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/inbox',
+      reply: () => ({ body: { items: [], counts: { open: 0, auto_applied: 0, dismissed: 0, by_kind: {}, by_group: {} }, next_cursor: '',
+        unavailable: [], truncated: false, review_unrouted: n } }),
+    };
+    renderWithApp({ hash: '#/inbox', routes: [answer] });
+    expect(await screen.findByText('Nothing needs you')).toBeTruthy();
+    expect(document.querySelector('.ib-unrouted')?.textContent).toBe(text);
+  });
+
+  it.each([
+    ['auto_applied', 'swift moved from swift-2 to large-1 on its own.'],
+    ['dismissed', "fake-a reports charging 14% more than bobr's price for mid-1 over the last 7 days."],
+  ])('says nothing of the review queue on %s', async (state, row) => {
+    renderWithApp({ hash: `#/inbox?state=${state}`, routes: inboxRoutes() });
+    expect(await screen.findByText(row)).toBeTruthy();
+    expect(document.querySelector('.ib-unrouted')).toBeNull();
   });
 
   it('says when a group filter leaves nothing', async () => {

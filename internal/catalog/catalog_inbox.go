@@ -88,13 +88,15 @@ type inboxPage struct {
 		Open        int `json:"open"`
 		AutoApplied int `json:"auto_applied"`
 	} `json:"counts"`
-	NextCursor  string   `json:"next_cursor"`
-	Unavailable []string `json:"unavailable"`
-	Truncated   bool     `json:"truncated"`
+	NextCursor     string   `json:"next_cursor"`
+	Unavailable    []string `json:"unavailable"`
+	Truncated      bool     `json:"truncated"`
+	ReviewUnrouted int      `json:"review_unrouted"`
 }
 
 // printInboxList prints the counts, then one line per item: kind, title, actions and id (last, as it is long), then
-// the kinds that could not be read, a cut line when the stored read reached its cap, and the next page's cursor.
+// how many unmatched ids wait in the review queue, the kinds that could not be read, a cut line when the stored read
+// reached its cap, and the next page's cursor.
 func printInboxList(w io.Writer, body []byte) error {
 	var ans inboxPage
 	if err := json.Unmarshal(body, &ans); err != nil {
@@ -118,6 +120,15 @@ func printInboxList(w io.Writer, body []byte) error {
 			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", it.Kind, it.Title, dash(strings.Join(it.Actions, ", ")), it.ID)
 		}
 		if err := tw.Flush(); err != nil {
+			return err
+		}
+	}
+	if n := ans.ReviewUnrouted; n > 0 {
+		ids := "ids"
+		if n == 1 {
+			ids = "id"
+		}
+		if _, err := fmt.Fprintf(w, "review queue: %d unmatched %s that nothing routes to (bobr catalog review list)\n", n, ids); err != nil {
 			return err
 		}
 	}

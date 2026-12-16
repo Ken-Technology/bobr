@@ -26,7 +26,7 @@ Each item has:
 | `limits_change` | models | a model's context window, max output, tool use or structured output changed | `apply_limits`, `dismiss` |
 | `retiring` | models | a model in use retires on a known date | `review_switch`, `dismiss` |
 | `gone` | models | a vendor no longer lists a model in use | `review_switch`, `dismiss` |
-| `catalog_review` | models | an item of the catalog's [review queue](catalog.md#the-review-queue) is open, unless it is an unmatched id a `new_model` or `new_version` item already names | `open`, `dismiss` |
+| `catalog_review` | models | an item of the catalog's [review queue](catalog.md#the-review-queue) is open. An unmatched id is listed only when a route of the project sends it; the rest wait in the review queue and the inbox counts them in one line. An unmatched id a `new_model` or `new_version` item already names is left out | `open`, `dismiss` |
 | `family_move` | models | a family set to follow the latest version moved on its own in the last 30 days, and is still on what it moved to | `undo` |
 | `source_failing` | vendors | a catalog source or a vendor's list keeps failing | `open`, `dismiss` |
 | `vendor_key` | vendors | a vendor answers bobr's calls with an authentication error | `open`, `dismiss` |
@@ -51,11 +51,13 @@ A person sees three states:
 
 The server keeps two more: `applied`, an item a person applied from the inbox, and `undone`, an applied item a person undid.
 
-The counts cover the whole project, whatever `state` and `kind` a list asks for.
+The counts cover the whole project, whatever `state` and `kind` a list asks for, and so does `review_unrouted`, the number of unmatched ids that wait in the review queue (see below).
 
 ## Where items come from
 
 Items of `price_change`, `new_version`, `new_model` and `limits_change` are stored when bobr detects them. Every other kind is derived: bobr computes it when the inbox is read, from the table that holds its cause (the review queue, the alerts, the budgets, the eval runs and the rest), at most every 20 seconds per project. A derived item shows while its cause lasts and leaves on its own when the cause ends: an alert that stops firing leaves the inbox. When one kind cannot be read, the list names it in `unavailable` and still answers every other kind. A list reads at most the newest 1,000 stored items of the state and kinds it asks for; `truncated` is true when it reached that. Asking for one `kind` lists more of that kind. Derived items are never cut.
+
+A `catalog_review` item is an open item of the review queue, with one rule for an unmatched id (a vendor lists an id no catalog model matches): an unmatched id is listed only when a route of the project sends it, that is, a route entry at that vendor has it as its `vendor_model`. The rest wait in the review queue and the inbox counts them in one line: the list answers `review_unrouted`, how many there are, whatever `state`, `kind` and `limit` it asks for. Nothing routes to those ids, so no call is priced or described by them, and a vendor that lists hundreds of models the project does not use, such as a gateway, does not fill the inbox. Add a route entry that sends one of them and the inbox lists it within 20 seconds. An unmatched id a `new_model` or `new_version` item names is left out and not counted: that item is the one with the action.
 
 A `price_drift` item is dated by bobr's first `price.drift` notice about that vendor, model and version in the last 30 days, or 7 days back when there is none, so it keeps its place in the newest-first list.
 
@@ -81,7 +83,7 @@ Applying many items at once (`POST /admin/v1/inbox/act-many`, up to 200) carries
 
 This section says what the web app shows of the inbox and what each button does.
 
-The Inbox is the first entry of the sidebar, with the number of items that need you, and the page the app opens on. Its tabs are **Needs you** (`open`), **Applied automatically** (counted over the last 7 days) and **Dismissed**. The chips under them show every item or one group at a time (Models, Vendors, Spend, Quality, Config), with a count each. A **Kind** menu next to them shows one kind of item; the address keeps it, such as `#/inbox?kind=price_change`, and the model and vendor pages link to the inbox that way. When the list holds the newest 1,000 stored items, a line under the chips says older ones are left out. **Rules** in the header opens Settings > Upstream changes. When a kind cannot be read, a line under the chips names it, and the rest still list.
+The Inbox is the first entry of the sidebar, with the number of items that need you, and the page the app opens on. Its tabs are **Needs you** (`open`), **Applied automatically** (counted over the last 7 days) and **Dismissed**. The chips under them show every item or one group at a time (Models, Vendors, Spend, Quality, Config), with a count each. A **Kind** menu next to them shows one kind of item; the address keeps it, such as `#/inbox?kind=price_change`, and the model and vendor pages link to the inbox that way. When the list holds the newest 1,000 stored items, a line under the chips says older ones are left out. **Rules** in the header opens Settings > Upstream changes. When a kind cannot be read, a line under the chips names it, and the rest still list. On Needs you, when unmatched ids that nothing routes to wait in the review queue, a line under the list says how many, such as `3 model ids at your vendors match no catalog model, and nothing routes to them. They wait in the review queue.`, with a link to the review queue. The count on the tab and on the chips leaves them out.
 
 Each row says what changed, when, and what acting on it touches, such as the operations and groups that use the model. An item about a model also says how many operations run it and how many calls they made last week: for a price change, what those calls would have cost at the new price; for any other kind, what they cost. Calls at an entry with a rate of its own, such as a batch price, keep their cost. A row also says when a retirement lands, when a newer version is only a guess from its name, when a price is not confirmed, when a new model has no price yet, and when a price was set by hand.
 
@@ -100,7 +102,7 @@ The buttons that write need the `change` role, and so does Review switch, as Rep
 
 | Command | MCP tool | What it does |
 | -- | -- | -- |
-| `bobr inbox list` | `inbox_list` | the counts, then one line per item, newest first; `--state`, `--kind` (repeat for more), `--limit`, `--cursor`; prints a `cut:` line when the list holds the newest 1,000 stored items |
+| `bobr inbox list` | `inbox_list` | the counts, then one line per item, newest first; `--state`, `--kind` (repeat for more), `--limit`, `--cursor`; prints a `review queue:` line when unmatched ids that nothing routes to wait there, and a `cut:` line when the list holds the newest 1,000 stored items |
 | `bobr inbox dismiss` | `inbox_dismiss` | dismiss items, all or none; `--id` (repeat for more) and `--undo` to restore |
 | `bobr inbox apply <id>` | `inbox_apply` | apply a `price_change` item's new price |
 | `bobr inbox follow-price <id>` | `inbox_follow_price` | apply a `price_change` item's new price and let the catalog keep it current; offered when a person set the price |
@@ -116,6 +118,7 @@ $ bobr inbox list
 KIND            TITLE                                                                      ACTIONS               ID
 price_change    fake-a lowered the price of small-1: input $3 -> $2.4 per million tokens.  apply_price, dismiss  price_change:small-1:fake-a:3f9a0c1b2d4e
 catalog_review  fake-a lists small-1-1214, and no catalog model matches it.                open, dismiss         catalog_review:12
+review queue: 12 unmatched ids that nothing routes to (bobr catalog review list)
 ```
 
 The routes are `GET /admin/v1/inbox`, `POST /admin/v1/inbox/dismiss`, `POST /admin/v1/inbox/act` and `POST /admin/v1/inbox/act-many`; the API reference has their fields.

@@ -3926,7 +3926,8 @@ export interface paths {
          *     alerts, budgets, eval runs and the rest) share one shape. `counts` covers the whole inbox, whatever the
          *     filters. A kind whose items could not be read is listed in `unavailable`; the other kinds still answer.
          *     The list reads at most the newest 1,000 stored items of the state and kinds asked; `truncated` says when it
-         *     reached that.
+         *     reached that. An unmatched id of the review queue is a `catalog_review` item only when a route of the project
+         *     sends it; `review_unrouted` counts the rest, which wait in the review queue.
          */
         get: operations["listInbox"];
         put?: never;
@@ -12763,6 +12764,13 @@ export interface components {
              *     these kinds may be left out. Ask for one `kind` to list more of that kind. Derived items are never cut.
              */
             truncated: boolean;
+            /**
+             * @description The open `unmatched` items of the catalog's review queue the project sees whose id no route of the
+             *     project sends at that vendor. The inbox leaves them out: they wait in the review queue
+             *     (`GET /admin/v1/catalog/review`). An id a `new_model` or `new_version` item names is not counted. 0 when
+             *     none, whatever `state`, `kind` and `limit` ask.
+             */
+            review_unrouted: number;
         };
         InboxDismissRequest: {
             ids: string[];

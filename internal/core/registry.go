@@ -558,6 +558,15 @@ func (rv RouteVendor) Retries() bool {
 	return false
 }
 
+// SentID is the vendor's model id a call at this entry sends: VendorModel, or model, the model's name, when that
+// is empty.
+func (rv RouteVendor) SentID(model string) string {
+	if rv.VendorModel == "" {
+		return model
+	}
+	return rv.VendorModel
+}
+
 // LaneOf is the entry's lane: LaneSync when Lane is "".
 func (rv RouteVendor) LaneOf() string {
 	if rv.Lane == "" {

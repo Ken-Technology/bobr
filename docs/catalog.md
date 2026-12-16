@@ -251,7 +251,7 @@ Accepting a `guard` item runs its source again with the guards skipped, then acc
 
 This section lists what bobr will not decide alone, and how a person decides it.
 
-Each open item also shows in [the inbox](inbox.md) as a `catalog_review` item. Dismissing it there hides it from the inbox only; the item stays open here.
+Each open item also shows in [the inbox](inbox.md) as a `catalog_review` item, except that the inbox lists only the `unmatched` ids a route of the project sends and counts the rest in one line. Dismissing an item there hides it from the inbox only; the item stays open here.
 
 | Kind | Opens when | Scope |
 | -- | -- | -- |

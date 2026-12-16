@@ -41,16 +41,14 @@ func (r Router) Do(ctx context.Context, snap *core.Snapshot, res *core.Resolved,
 
 // TargetFor builds the target for one route vendor, with no API key (the pipeline fills it in).
 // Project is snap.Project and Model is modelName. Adapter, BaseURL, KeyHeader, Headers and
-// MaxTokensField come from the vendor's spec. VendorModel is rv.VendorModel, or modelName when that is empty.
+// MaxTokensField come from the vendor's spec. VendorModel is rv.SentID(modelName): rv.VendorModel, or modelName
+// when that is empty.
 func TargetFor(snap *core.Snapshot, modelName string, tier int, rv core.RouteVendor) (core.Target, error) {
 	v, ok := snap.Vendors[rv.Vendor]
 	if !ok {
 		return core.Target{}, core.Errorf(core.ErrInvalid, "model %s routes to vendor %s, which is not registered", modelName, rv.Vendor)
 	}
-	vm := rv.VendorModel
-	if vm == "" {
-		vm = modelName
-	}
+	vm := rv.SentID(modelName)
 	// adapters: the capabilities are the route vendor's whole object when set, else the model's. VendorSpec's
 	// maps and slices are shared with the snapshot: an adapter never writes into them.
 	model := snap.Models[modelName].Capabilities

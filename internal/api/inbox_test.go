@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/inbox"
 	"github.com/Ken-Technology/bobr/internal/server/servertest"
@@ -166,10 +167,12 @@ func TestInboxListTruncatedField(t *testing.T) {
 	}
 }
 
-// An open item of the catalog review queue shows as one catalog_review item; dismissing it leaves the queue alone.
+// An open item of the catalog review queue shows as one catalog_review item (here an unmatched id a route sends);
+// dismissing it leaves the queue alone.
 func TestInboxCatalogReview(t *testing.T) {
 	srv := servertest.Start(t)
 	ctx := context.Background()
+	routeTo(t, srv, "fake-a", "small-1-1214")
 	at := time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)
 	details, _ := json.Marshal(map[string]string{"vendor": "fake-a", "id": "small-1-1214", "reason": "no catalog model has this id"})
 	r, _, err := srv.Store.AddReview(ctx, core.ReviewItem{Project: srv.Project, Kind: "unmatched", Subject: "fake-a/small-1-1214",
@@ -197,6 +200,57 @@ func TestInboxCatalogReview(t *testing.T) {
 	if q, _ := srv.Store.ListReview(ctx, core.ReviewQuery{Project: srv.Project, ID: r.ID}); len(q) != 1 || q[0].Status != "open" {
 		t.Fatalf("the review queue changed: %+v", q)
 	}
+}
+
+// An unmatched id no route of the project sends stays out of the inbox, and review_unrouted counts it whatever the
+// query; a route to one of them lists it at the next read. The review queue keeps every one open. Another project's
+// key sees its own count.
+func TestInboxReviewUnrouted(t *testing.T) {
+	srv := servertest.Start(t, func(p *api.Parts) { p.BootstrapToken = "tok" })
+	ctx := context.Background()
+	other := otherProjectKey(t, srv)
+	put(t, srv, "vendor", "fake-a", `{"adapter":"openai","base_url":"http://127.0.0.1:9/v1"}`)
+	opened := time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)
+	review := map[string]int64{}
+	for _, it := range []struct{ project, id string }{{srv.Project, "gw-1"}, {srv.Project, "gw-2"}, {srv.Project, "gw-3"}, {"other", "gw-9"}} {
+		details, _ := json.Marshal(map[string]string{"vendor": "fake-a", "id": it.id, "reason": "no catalog model has this id"})
+		r, _, err := srv.Store.AddReview(ctx, core.ReviewItem{Project: it.project, Kind: "unmatched", Subject: "fake-a/" + it.id,
+			Details: details, OpenedAt: opened})
+		if err != nil {
+			t.Fatal(err)
+		}
+		review[it.id] = r.ID
+	}
+	for _, q := range []string{"", "?kind=catalog_review", "?state=dismissed", "?limit=1"} {
+		if p := inboxList(t, srv, q); p.ReviewUnrouted != 3 || p.Counts.ByKind[core.InboxCatalogReview] != 0 {
+			t.Fatalf("%q: review_unrouted %d, %+v; want 3 and no catalog_review item", q, p.ReviewUnrouted, p.Counts)
+		}
+	}
+	resp, body := srv.Do(t, "GET", "/admin/v1/inbox", "", "Authorization", "Bearer "+other)
+	if resp.StatusCode != http.StatusOK || at(decode(t, body), "review_unrouted") != float64(1) {
+		t.Fatalf("other project: %d %s", resp.StatusCode, body)
+	}
+
+	put(t, srv, "model", "gw-1", `{"types":["chat"],"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"gw-1"}]}]}`)
+	srv.API.Inbox().Forget(srv.Project)
+	p := inboxList(t, srv, "?kind=catalog_review")
+	if !slices.Equal(inboxIDs(p.Items), []string{fmt.Sprintf("catalog_review:%d", review["gw-1"])}) || p.ReviewUnrouted != 2 {
+		t.Fatalf("after a route to gw-1: %v, review_unrouted %d; want gw-1's item and 2", inboxIDs(p.Items), p.ReviewUnrouted)
+	}
+	if q, err := srv.Store.ListReview(ctx, core.ReviewQuery{Project: srv.Project, Status: "open"}); err != nil || len(q) != 3 {
+		t.Fatalf("the review queue: %d open %v, want 3", len(q), err)
+	}
+	resp, body = srv.Do(t, "GET", "/admin/v1/inbox", "", "Authorization", "Bearer "+other)
+	if resp.StatusCode != http.StatusOK || at(decode(t, body), "review_unrouted") != float64(1) {
+		t.Fatalf("other project after demo's route: %d %s", resp.StatusCode, body)
+	}
+}
+
+// routeTo writes vendor (an OpenAI-format vendor nobody calls) and a model named id whose route sends id there.
+func routeTo(t *testing.T, srv *servertest.Server, vendor, id string) {
+	t.Helper()
+	put(t, srv, "vendor", vendor, `{"adapter":"openai","base_url":"http://127.0.0.1:9/v1"}`)
+	put(t, srv, "model", id, `{"types":["chat"],"route":[{"vendors":[{"vendor":"`+vendor+`","vendor_model":"`+id+`"}]}]}`)
 }
 
 // kind repeats, since keeps the items updated at or after it, the counts ignore every filter, and a dismissal

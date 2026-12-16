@@ -17,38 +17,76 @@ import (
 )
 
 // The catalog_review kind: each open item of the catalog's review queue the project sees (its own and the
-// server's) is one inbox item. Dismissing it hides it from the inbox only; the review queue keeps it open. An
-// unmatched id that a new_model or new_version item names is left out: one id is one inbox item.
+// server's) is one inbox item, except an unmatched id (reviewSplit has the rule). Dismissing it hides it from the
+// inbox only; the review queue keeps it open.
 func init() { addCollector(core.InboxCatalogReview, reviewCollector) }
 
 func reviewCollector(d Deps) Collector {
 	return func(ctx context.Context, project string, _ time.Time) ([]core.InboxItem, error) {
-		rows, err := d.Store.ListReview(ctx, core.ReviewQuery{Project: project, Status: "open"})
-		if err != nil {
-			return nil, err
-		}
-		all := make([]core.InboxItem, 0, len(rows))
-		vendors := map[string]bool{} // vendors with an unmatched id
-		for _, r := range rows {
-			it := reviewItem(r)
-			if r.Kind == "unmatched" && it.VendorModel != "" {
-				vendors[it.Vendor] = true
-			}
-			all = append(all, it)
-		}
-		named, err := upstreamNamed(ctx, d.Store, project, slices.Sorted(maps.Keys(vendors)))
-		if err != nil {
-			return nil, err
-		}
-		items := all[:0]
-		for _, it := range all {
-			if it.VendorModel != "" && named[it.Vendor+"/"+it.VendorModel] {
-				continue // the new_model or new_version item of this id is the one with the action
-			}
-			items = append(items, it)
-		}
-		return items, nil
+		items, _, err := reviewSplit(ctx, d, project)
+		return items, err
 	}
+}
+
+// reviewUnrouted counts the unmatched ids reviewCollector leaves in the review queue because no route of the
+// project sends them: the inbox answers it as review_unrouted.
+func reviewUnrouted(d Deps) func(ctx context.Context, project string) (int, error) {
+	return func(ctx context.Context, project string) (int, error) {
+		_, n, err := reviewSplit(ctx, d, project)
+		return n, err
+	}
+}
+
+// reviewSplit answers the inbox items of the project's open review items, and how many unmatched ids it left out
+// because no route of the project sends them. An unmatched id is an item only when a route entry of a model of the
+// project sends it at its vendor: an id nothing routes to prices and describes no call, so there is nothing to
+// decide, and a vendor that lists hundreds of models (a gateway) would bury the rest. An unmatched id a new_model or
+// new_version item names is left out and not counted: that item is the one with the action. Every other kind is an
+// item. It reads every open item of the review queue (not only the newest 500 the queue's page lists, so the count
+// is whole and a routed id is listed however many newer ids a gateway opened), the project's models once, and the
+// upstream items of each vendor with an unmatched id.
+func reviewSplit(ctx context.Context, d Deps, project string) ([]core.InboxItem, int, error) {
+	rows, err := d.Store.ListReview(ctx, core.ReviewQuery{Project: project, Status: "open", All: true})
+	if err != nil {
+		return nil, 0, err
+	}
+	all := make([]core.InboxItem, 0, len(rows))
+	vendors := map[string]bool{} // vendors with an unmatched id
+	for _, r := range rows {
+		it := reviewItem(r)
+		if it.VendorModel != "" { // only an unmatched item has one
+			vendors[it.Vendor] = true
+		}
+		all = append(all, it)
+	}
+	if len(vendors) == 0 {
+		return all, 0, nil
+	}
+	named, err := upstreamNamed(ctx, d.Store, project, slices.Sorted(maps.Keys(vendors)))
+	if err != nil {
+		return nil, 0, err
+	}
+	routed := map[[2]string][]string{} // no registry: no route sends anything
+	if d.Registry != nil {
+		snap, err := d.Registry.Snapshot(project)
+		if err != nil {
+			return nil, 0, err
+		}
+		routed = routedModels(snap)
+	}
+	items, unrouted := all[:0], 0
+	for _, it := range all {
+		switch {
+		case it.VendorModel == "":
+		case named[it.Vendor+"/"+it.VendorModel]:
+			continue // the new_model or new_version item of this id is the one with the action
+		case len(routed[[2]string{it.Vendor, it.VendorModel}]) == 0:
+			unrouted++
+			continue // it waits in the review queue
+		}
+		items = append(items, it)
+	}
+	return items, unrouted, nil
 }
 
 // upstreamNamed answers the vendor/id pairs that a stored new_model or new_version item of project names, in any

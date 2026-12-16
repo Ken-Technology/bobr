@@ -40,6 +40,9 @@ type Page struct {
 	NextCursor  string           `json:"next_cursor"` // "" on the last page
 	Unavailable []string         `json:"unavailable"` // the kinds whose items could not be read; never nil
 	Truncated   bool             `json:"truncated"`   // the stored read reached storedCap: older stored items may be left out
+	// ReviewUnrouted is how many open unmatched ids of the review queue the inbox leaves out because no route of the
+	// project sends them (reviewSplit), whatever the query.
+	ReviewUnrouted int `json:"review_unrouted"`
 }
 
 const (
@@ -59,7 +62,7 @@ const (
 //  4. sort newest first (UpdatedAt; a derived item's is its CreatedAt), then by id;
 //  5. cut the page at the cursor's offset, and run the enrichers on the page's items.
 //
-// The counts cover the whole project, whatever the filters.
+// The counts and ReviewUnrouted cover the whole project, whatever the filters.
 func (s *Service) List(ctx context.Context, project string, q ListQuery) (Page, error) {
 	state := cmp.Or(q.State, core.InboxOpen)
 	if !slices.Contains(core.InboxStates, state) {
@@ -80,8 +83,8 @@ func (s *Service) List(ctx context.Context, project string, q ListQuery) (Page, 
 		return Page{}, err
 	}
 
-	derived, unavailable := s.derived(ctx, project)
-	live, err := s.undismissed(ctx, project, derived)
+	set := s.collect(ctx, project)
+	live, err := s.undismissed(ctx, project, set.items)
 	if err != nil {
 		return Page{}, err
 	}
@@ -110,8 +113,8 @@ func (s *Service) List(ctx context.Context, project string, q ListQuery) (Page, 
 	if err != nil {
 		return Page{}, err
 	}
-	page := Page{Items: []core.InboxItem{}, Counts: counts, Unavailable: append([]string{}, unavailable...),
-		Truncated: len(stored) >= storedCap}
+	page := Page{Items: []core.InboxItem{}, Counts: counts, Unavailable: append([]string{}, set.unavailable...),
+		Truncated: len(stored) >= storedCap, ReviewUnrouted: set.unrouted}
 	if offset < len(all) {
 		end := min(offset+limit, len(all))
 		page.Items = slices.Clone(all[offset:end])

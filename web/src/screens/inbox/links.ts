@@ -15,8 +15,11 @@ const NOUN: Record<string, string> = {
   eval_run: 'run', family: 'family', settings: 'settings', source: 'sources',
 };
 
+// reviewQueueHref is the catalog's review queue, where a catalog_review item's Open leads.
+export const reviewQueueHref = (): string => href('review');
+
 export function openHref(it: InboxItem): string | undefined {
-  if (it.kind === 'catalog_review') return href('review');
+  if (it.kind === 'catalog_review') return reviewQueueHref();
   const { kind, name } = it.subject;
   const e = ENTITY[kind];
   if (e) return entityHref(e, name);

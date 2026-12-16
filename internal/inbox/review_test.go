@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
-	"github.com/Ken-Technology/bobr/internal/testdb"
 )
 
 func TestReviewItem(t *testing.T) {
@@ -50,21 +49,16 @@ func TestReviewItem(t *testing.T) {
 }
 
 // An unmatched id that a new_model or new_version item already names, in any state, stays out of the inbox: one id
-// is one item, the one with the action. The review queue keeps the review item open.
+// is one item, the one with the action. It is not counted as unrouted either. The review queue keeps the review item
+// open.
 func TestReviewCollectorLeavesOutIdsWithAnUpstreamItem(t *testing.T) {
 	ctx := context.Background()
-	st := testdb.Store(t)
-	admin := core.APIKey{ID: core.NewID(), Project: "demo", Name: "admin", Role: core.RoleAdmin, Prefix: "bobr_demo"}
-	if _, err := st.CreateProject(ctx, "demo", admin, "hash-demo", false); err != nil {
-		t.Fatal(err)
-	}
+	e := newCatEnv(t)
+	e.put(t, core.KindVendor, "fake-a", catVendor)
+	e.put(t, core.KindModel, "other-1", `{"types":["chat"],"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"other-1"}]}]}`)
 	at := time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)
 	for _, id := range []string{"large-1", "small-1-1214", "other-1"} {
-		details := fmt.Sprintf(`{"vendor":"fake-a","id":%q,"reason":"no catalog model has this id"}`, id)
-		if _, _, err := st.AddReview(ctx, core.ReviewItem{Project: "demo", Kind: "unmatched", Subject: "fake-a/" + id,
-			Details: []byte(details), OpenedAt: at}); err != nil {
-			t.Fatal(err)
-		}
+		addUnmatched(t, e.st, "demo", "fake-a", id, at)
 	}
 	for _, it := range []core.InboxItem{
 		{ID: "new_model:fake-a/large-1", Kind: core.InboxNewModel, Title: "fake-a lists large-1, a model this project does not use yet.",
@@ -74,11 +68,11 @@ func TestReviewCollectorLeavesOutIdsWithAnUpstreamItem(t *testing.T) {
 			Title: "fake-a lists small-1-1214, a newer version of small-1.", Subject: core.InboxRef{Kind: "model", Name: "small-1"},
 			Actions: []string{}, Vendor: "fake-a", Model: "small-1", VendorModel: "small-1-1214", CreatedAt: at},
 	} {
-		if _, _, err := st.AddInboxItem(ctx, "demo", it); err != nil {
+		if _, _, err := e.st.AddInboxItem(ctx, "demo", it); err != nil {
 			t.Fatal(err)
 		}
 	}
-	items, err := reviewCollector(Deps{Store: st})(ctx, "demo", at)
+	items, unrouted, err := reviewSplit(ctx, e.d, "demo")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,10 +80,10 @@ func TestReviewCollectorLeavesOutIdsWithAnUpstreamItem(t *testing.T) {
 	for _, it := range items {
 		got = append(got, it.VendorModel)
 	}
-	if !slices.Equal(got, []string{"other-1"}) {
-		t.Fatalf("catalog_review items for %v, want only other-1", got)
+	if !slices.Equal(got, []string{"other-1"}) || unrouted != 0 {
+		t.Fatalf("catalog_review items for %v, %d unrouted; want only other-1 and 0", got, unrouted)
 	}
-	open, err := st.ListReview(ctx, core.ReviewQuery{Project: "demo", Status: "open"})
+	open, err := e.st.ListReview(ctx, core.ReviewQuery{Project: "demo", Status: "open"})
 	if err != nil || len(open) != 3 {
 		t.Errorf("open review items %d %v, want all 3 still open", len(open), err)
 	}
@@ -99,23 +93,21 @@ func TestReviewCollectorLeavesOutIdsWithAnUpstreamItem(t *testing.T) {
 // items of other kinds all stay in the inbox.
 func TestReviewCollectorKeepsOtherIds(t *testing.T) {
 	ctx := context.Background()
-	st := testdb.Store(t)
-	for _, p := range []string{"demo", "other"} {
-		admin := core.APIKey{ID: core.NewID(), Project: p, Name: "admin", Role: core.RoleAdmin, Prefix: "bobr_" + p}
-		if _, err := st.CreateProject(ctx, p, admin, "hash-"+p, false); err != nil {
-			t.Fatal(err)
-		}
+	e := newCatEnv(t)
+	admin := core.APIKey{ID: core.NewID(), Project: "other", Name: "admin", Role: core.RoleAdmin, Prefix: "bobr_other"}
+	if _, err := e.st.CreateProject(ctx, "other", admin, "hash-other", false); err != nil {
+		t.Fatal(err)
 	}
+	e.put(t, core.KindVendor, "fake-a", catVendor)
+	e.put(t, core.KindVendor, "fake-b", catVendor)
+	e.put(t, core.KindModel, "large-1", `{"types":["chat"],"route":[{"vendors":[{"vendor":"fake-b","vendor_model":"large-1"},
+		{"vendor":"fake-a","vendor_model":"embed-1"}]}]}`)
 	at := time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)
-	for _, r := range []struct{ kind, subject, details string }{
-		{"unmatched", "fake-b/large-1", `{"vendor":"fake-b","id":"large-1","reason":"no catalog model has this id"}`},
-		{"unmatched", "fake-a/embed-1", `{"vendor":"fake-a","id":"embed-1","reason":"no catalog model has this id"}`},
-		{"tie", "family:small", `{"family":"small","model":"small-1"}`},
-	} {
-		if _, _, err := st.AddReview(ctx, core.ReviewItem{Project: "demo", Kind: r.kind, Subject: r.subject,
-			Details: []byte(r.details), OpenedAt: at}); err != nil {
-			t.Fatal(err)
-		}
+	addUnmatched(t, e.st, "demo", "fake-b", "large-1", at)
+	addUnmatched(t, e.st, "demo", "fake-a", "embed-1", at)
+	if _, _, err := e.st.AddReview(ctx, core.ReviewItem{Project: "demo", Kind: "tie", Subject: "family:small",
+		Details: []byte(`{"family":"small","model":"small-1"}`), OpenedAt: at}); err != nil {
+		t.Fatal(err)
 	}
 	// fake-a/large-1 at demo, and fake-a/embed-1 at another project: neither names an open review item of demo.
 	for _, add := range []struct {
@@ -129,14 +121,11 @@ func TestReviewCollectorKeepsOtherIds(t *testing.T) {
 			Subject: core.InboxRef{Kind: "vendor", Name: "fake-a"}, Actions: []string{core.InboxActAddModel, core.InboxActDismiss},
 			Vendor: "fake-a", VendorModel: "embed-1", CreatedAt: at}},
 	} {
-		if _, _, err := st.AddInboxItem(ctx, add.project, add.it); err != nil {
+		if _, _, err := e.st.AddInboxItem(ctx, add.project, add.it); err != nil {
 			t.Fatal(err)
 		}
 	}
-	items, err := reviewCollector(Deps{Store: st})(ctx, "demo", at)
-	if err != nil {
-		t.Fatal(err)
-	}
+	items := e.collect(t, reviewCollector)
 	var got []string
 	for _, it := range items {
 		got = append(got, it.Title)
@@ -146,5 +135,209 @@ func TestReviewCollectorKeepsOtherIds(t *testing.T) {
 		"fake-a lists embed-1, and no catalog model matches it.", "fake-b lists large-1, and no catalog model matches it."}
 	if !slices.Equal(got, want) {
 		t.Fatalf("catalog_review items %q, want %q", got, want)
+	}
+}
+
+// An unmatched id no route of the project sends waits in the review queue: the inbox leaves it out and counts it.
+// One a route sends is an item, and so is every review item of another kind. A route added later brings its id in.
+func TestReviewCollectorLeavesUnroutedIdsInTheQueue(t *testing.T) {
+	ctx := context.Background()
+	e := newCatEnv(t)
+	e.put(t, core.KindVendor, "fake-a", catVendor)
+	e.put(t, core.KindVendor, "fake-b", catVendor)
+	e.put(t, core.KindModel, "small-1", `{"types":["chat"],"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"small-1-v"}]}]}`)
+	at := time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)
+	for _, id := range []string{"gw-1", "gw-2", "small-1-v"} {
+		addUnmatched(t, e.st, "demo", "fake-a", id, at)
+	}
+	addUnmatched(t, e.st, "demo", "fake-b", "small-1-v", at) // the routed id, at a vendor that does not send it
+	for _, r := range []struct{ kind, subject, details string }{
+		{"conflict", "offer:fake-a/small-1", `{"kept":"acme/small-1","refused":"nimbus/small-1"}`},
+		{"tie", "family:small:acme/small-1-1214", `{"family":"small","model":"acme/small-1-1214"}`},
+		{"hold", "family:small:acme/small-1-1215", `{"family":"small","model":"acme/small-1-1215","reason":"it lacks tools"}`},
+		{"probe", "family:large:acme/large-2", `{"family":"large","identity":"acme/large-2","vendor":"fake-a"}`},
+		{"guard", "fake-src:churn", `{"source":"fake-src","text":"the run would create 90 models"}`},
+		{"hold", "family:small:x", `{}`}, // the fallback sentence
+	} {
+		if _, _, err := e.st.AddReview(ctx, core.ReviewItem{Project: "demo", Kind: r.kind, Subject: r.subject,
+			Details: []byte(r.details), OpenedAt: at}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	split := func() ([]string, int) {
+		t.Helper()
+		items, unrouted, err := reviewSplit(ctx, e.d, "demo")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, it := range items {
+			got = append(got, it.Title)
+		}
+		slices.Sort(got)
+		return got, unrouted
+	}
+	others := []string{
+		"Family large will not move to acme/large-2: its test calls on fake-a keep failing.",
+		"Family small waits for a person: acme/small-1-1214 came out the same day as another version.",
+		"Family small will not move to acme/small-1-1215 on its own: it lacks tools.",
+		"The catalog review queue has a hold item about family:small:x.",
+		"The catalog source fake-src needs a check: the run would create 90 models.",
+		"Two sources link fake-a/small-1 to different catalog models: bobr kept acme/small-1 and set nimbus/small-1 aside.",
+	}
+	got, unrouted := split()
+	want := slices.Sorted(slices.Values(append([]string{"fake-a lists small-1-v, and no catalog model matches it."}, others...)))
+	if !slices.Equal(got, want) || unrouted != 3 {
+		t.Fatalf("items %q, %d unrouted\nwant %q, 3", got, unrouted, want)
+	}
+	if c := e.collect(t, reviewCollector); len(c) != len(want) {
+		t.Fatalf("the collector answers %d items, want %d", len(c), len(want))
+	}
+
+	e.put(t, core.KindModel, "gw-1", `{"types":["chat"],"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"gw-1"}]}]}`)
+	got, unrouted = split()
+	want = slices.Sorted(slices.Values(append([]string{"fake-a lists gw-1, and no catalog model matches it.",
+		"fake-a lists small-1-v, and no catalog model matches it."}, others...)))
+	if !slices.Equal(got, want) || unrouted != 2 {
+		t.Fatalf("after a route to gw-1: items %q, %d unrouted\nwant %q, 2", got, unrouted, want)
+	}
+	if open, err := e.st.ListReview(ctx, core.ReviewQuery{Project: "demo", Status: "open"}); err != nil || len(open) != 10 {
+		t.Errorf("open review items %d %v, want all 10 still open", len(open), err)
+	}
+
+	// With no registry no route sends anything: every unmatched id waits.
+	if _, unrouted, err := reviewSplit(ctx, Deps{Store: e.st}, "demo"); err != nil || unrouted != 4 {
+		t.Fatalf("no registry: %d unrouted %v, want 4", unrouted, err)
+	}
+}
+
+// The inbox answers the count of unrouted ids whatever the state, kind and limit asked, with the items it read; a
+// planted catalog_review collector leaves nothing in the queue. Another project sees its own count.
+func TestListReviewUnrouted(t *testing.T) {
+	ctx := context.Background()
+	e := newCatEnv(t)
+	admin := core.APIKey{ID: core.NewID(), Project: "other", Name: "admin", Role: core.RoleAdmin, Prefix: "bobr_other"}
+	if _, err := e.st.CreateProject(ctx, "other", admin, "hash-other", false); err != nil {
+		t.Fatal(err)
+	}
+	e.put(t, core.KindVendor, "fake-a", catVendor)
+	e.put(t, core.KindModel, "small-1", `{"types":["chat"],"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"small-1-v"}]}]}`)
+	at := time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)
+	for _, id := range []string{"gw-1", "gw-2", "small-1-v"} {
+		addUnmatched(t, e.st, "demo", "fake-a", id, at)
+	}
+	s := New(e.d)
+	for _, q := range []ListQuery{{}, {State: core.InboxDismissed}, {Kinds: []string{core.InboxAlert}}, {Limit: 1}} {
+		page, err := s.List(ctx, "demo", q)
+		if err != nil || page.ReviewUnrouted != 2 {
+			t.Fatalf("%+v: review_unrouted %d %v, want 2", q, page.ReviewUnrouted, err)
+		}
+	}
+	page, err := s.List(ctx, "demo", ListQuery{Kinds: []string{core.InboxCatalogReview}})
+	if err != nil || len(page.Items) != 1 || page.Items[0].VendorModel != "small-1-v" || page.Counts.ByKind[core.InboxCatalogReview] != 1 {
+		t.Fatalf("catalog_review items %v %+v %v", itemIDs(page.Items), page.Counts, err)
+	}
+	if page, err := s.List(ctx, "other", ListQuery{}); err != nil || page.ReviewUnrouted != 0 {
+		t.Fatalf("other project: review_unrouted %d %v, want 0", page.ReviewUnrouted, err)
+	}
+	s.Register(core.InboxCatalogReview, func(context.Context, string, time.Time) ([]core.InboxItem, error) { return nil, nil })
+	if page, err := s.List(ctx, "demo", ListQuery{}); err != nil || page.ReviewUnrouted != 0 {
+		t.Fatalf("planted collector: review_unrouted %d %v, want 0", page.ReviewUnrouted, err)
+	}
+}
+
+// A route entry with no vendor_model sends the model's name, as a call does (core.RouteVendor.SentID): that id is
+// routed at its vendor.
+func TestRoutedModelsSendTheModelName(t *testing.T) {
+	snap := &core.Snapshot{Models: map[string]core.ModelSpec{
+		"small-1": {Route: []core.Tier{{Vendors: []core.RouteVendor{{Vendor: "fake-a"}, {Vendor: "fake-b", VendorModel: "b-small"}}}}},
+		"large-1": {Route: []core.Tier{{Vendors: []core.RouteVendor{{Vendor: "fake-b", VendorModel: "b-small"}}}}},
+	}}
+	got := routedModels(snap)
+	for k, v := range got {
+		slices.Sort(v)
+		got[k] = v
+	}
+	want := map[[2]string][]string{{"fake-a", "small-1"}: {"small-1"}, {"fake-b", "b-small"}: {"large-1", "small-1"}}
+	if len(got) != len(want) {
+		t.Fatalf("routed %v, want %v", got, want)
+	}
+	for k, v := range want {
+		if !slices.Equal(got[k], v) {
+			t.Fatalf("routed %v, want %v", got, want)
+		}
+	}
+}
+
+// addUnmatched opens an unmatched review item of project for id at vendor.
+func addUnmatched(t *testing.T, st core.Store, project, vendor, id string, at time.Time) {
+	t.Helper()
+	details := fmt.Sprintf(`{"vendor":%q,"id":%q,"reason":"no catalog model has this id"}`, vendor, id)
+	if _, _, err := st.AddReview(context.Background(), core.ReviewItem{Project: project, Kind: "unmatched", Subject: vendor + "/" + id,
+		Details: []byte(details), OpenedAt: at}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The count follows the items' scope: an unmatched id of the server's review queue (project "") is counted for a
+// project that does not route it and listed for one that does; a rejected unmatched id is not open, so it is
+// neither listed nor counted.
+func TestReviewSplitScope(t *testing.T) {
+	ctx := context.Background()
+	e := newCatEnv(t)
+	e.put(t, core.KindVendor, "fake-a", catVendor)
+	at := time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)
+	addUnmatched(t, e.st, "", "fake-a", "srv-1", at)
+	addUnmatched(t, e.st, "demo", "fake-a", "gw-1", at)
+	r, _, err := e.st.AddReview(ctx, core.ReviewItem{Project: "demo", Kind: "unmatched", Subject: "fake-a/gw-2",
+		Details: []byte(`{"vendor":"fake-a","id":"gw-2","reason":"no catalog model has this id"}`), OpenedAt: at})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.st.ResolveReview(ctx, "demo", r.ID, "rejected", "admin", "not a model", at); err != nil {
+		t.Fatal(err)
+	}
+	if items, unrouted, err := reviewSplit(ctx, e.d, "demo"); err != nil || len(items) != 0 || unrouted != 2 {
+		t.Fatalf("items %v, %d unrouted %v; want none and 2 (srv-1 and gw-1)", itemIDs(items), unrouted, err)
+	}
+	e.put(t, core.KindModel, "small-1", `{"types":["chat"],"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"srv-1"}]}]}`)
+	items, unrouted, err := reviewSplit(ctx, e.d, "demo")
+	if err != nil || len(items) != 1 || items[0].VendorModel != "srv-1" || unrouted != 1 {
+		t.Fatalf("after a route to srv-1: items %v, %d unrouted %v; want srv-1 and 1", itemIDs(items), unrouted, err)
+	}
+}
+
+// A vendor that lists more ids than one read of the review queue holds (a big gateway) is counted in full, and an
+// unmatched id a route sends is listed however many newer ids opened after it.
+func TestReviewSplitPastTheQueueCap(t *testing.T) {
+	ctx := context.Background()
+	e := newCatEnv(t)
+	e.put(t, core.KindVendor, "fake-a", catVendor)
+	e.put(t, core.KindModel, "small-1", `{"types":["chat"],"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"small-1-v"}]}]}`)
+	at := time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)
+	addUnmatched(t, e.st, "demo", "fake-a", "small-1-v", at) // the oldest
+	const n = 620
+	for i := range n {
+		addUnmatched(t, e.st, "demo", "fake-a", fmt.Sprintf("gw-%d", i), at.Add(time.Minute))
+	}
+	items, unrouted, err := reviewSplit(ctx, e.d, "demo")
+	if err != nil || len(items) != 1 || items[0].VendorModel != "small-1-v" || unrouted != n {
+		t.Fatalf("items %v, %d unrouted %v; want small-1-v and %d", itemIDs(items), unrouted, err, n)
+	}
+}
+
+// An unmatched item whose details lack its vendor or id gets the fallback sentence and stays an item, as before: the
+// route rule needs both, so it neither leaves the inbox nor is counted.
+func TestReviewSplitKeepsAnUnmatchedFallback(t *testing.T) {
+	ctx := context.Background()
+	e := newCatEnv(t)
+	at := time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)
+	if _, _, err := e.st.AddReview(ctx, core.ReviewItem{Project: "demo", Kind: "unmatched", Subject: "fake-a/odd",
+		Details: []byte(`{"vendor":"fake-a"}`), OpenedAt: at}); err != nil {
+		t.Fatal(err)
+	}
+	items, unrouted, err := reviewSplit(ctx, e.d, "demo")
+	if err != nil || len(items) != 1 || items[0].Title != "The catalog review queue has a unmatched item about fake-a/odd." || unrouted != 0 {
+		t.Fatalf("items %v, %d unrouted %v; want the fallback item and 0", items, unrouted, err)
 	}
 }
