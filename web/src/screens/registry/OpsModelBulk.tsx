@@ -64,7 +64,7 @@ export function ChangeModelDrawer({ picked, onClose, onApplied, r }: ActionProps
   const follow = picked.filter((v) => !v.spec.settings?.model && runModel(v) !== undefined);
   const groups = [...new Set(follow.map((v) => v.spec.group))].filter((g) => byName(r.groups, g)).sort();
   const own = picked.flatMap((v) => (v.spec.variants ?? []).filter((x) => x.settings?.model).map((x) => ({ v, x, model: x.settings!.model! })));
-  const problem = !model ? 'Pick a model.' : think.loading ? `Reading the thinking levels of ${model}.` : undefined;
+  const problem = !model ? 'Pick a model.' : think.loading ? "Reading the model's thinking levels." : undefined;
   const writes = model ? picked.map((v) => modelWrite(v, { model, spec, level: level || undefined, levels, picks })) : [];
   const facts = spec && [`Served by ${routeText(effectiveRoute(spec).tiers) || 'no vendor'}`, priceText(listPrices(spec).prices)].join(' · ');
   const choose = (m: string | null) => {
@@ -146,7 +146,8 @@ export function SetThinkingDrawer({ picked, onClose, onApplied }: ActionProps<Op
     : level ? picked.map((v) => levelWrite(v, level, of(v)?.levels, picks[v.name])) : [];
   let problem: string | undefined;
   if (mode === 'set') {
-    if (oneThinking && oneThinking.levels.length === 0) problem = `${one} has no thinking control. Clear the level instead.`;
+    // The level picker already says the model has no thinking control.
+    if (oneThinking && oneThinking.levels.length === 0) problem = 'Clear the level instead.';
     else if (!level) problem = 'Pick a level.';
     else if (all.loading) problem = "Reading each model's thinking levels.";
   }
