@@ -220,7 +220,8 @@ func TestUpstreamModelStatesRetiringAsTheInbox(t *testing.T) {
 	}
 }
 
-// The stats count the last 30 days of the four upstream kinds, by state.
+// The stats count the last 30 days of the four upstream kinds, each item once by where it stands; a dismissal with no
+// resolver is bobr's own close.
 func TestUpstreamStats(t *testing.T) {
 	ctx := context.Background()
 	srv := servertest.Start(t)
@@ -230,10 +231,13 @@ func TestUpstreamStats(t *testing.T) {
 		{ID: "price_change:small-1:fake-a:a1", Kind: core.InboxPriceChange, CreatedAt: now.Add(-time.Hour)},
 		{ID: "price_change:small-1:fake-a:a2", Kind: core.InboxPriceChange, State: core.InboxApplied, CreatedAt: now.Add(-day)},
 		{ID: "price_change:small-1:fake-a:a3", Kind: core.InboxPriceChange, State: core.InboxAutoApplied, CreatedAt: now.Add(-2 * day)},
-		{ID: "price_change:small-1:fake-a:a4", Kind: core.InboxPriceChange, State: core.InboxDismissed, CreatedAt: now.Add(-29 * day)},
+		{ID: "price_change:small-1:fake-a:a4", Kind: core.InboxPriceChange, State: core.InboxDismissed, ResolvedBy: "ana@example.com",
+			CreatedAt: now.Add(-29 * day)},
 		{ID: "price_change:small-1:fake-a:a5", Kind: core.InboxPriceChange, State: core.InboxUndone, CreatedAt: now.Add(-time.Hour)},
 		{ID: "price_change:small-1:fake-a:a6", Kind: core.InboxPriceChange, State: core.InboxApplied, CreatedAt: now.Add(-31 * day)},
+		{ID: "price_change:small-1:fake-a:a7", Kind: core.InboxPriceChange, State: core.InboxDismissed, CreatedAt: now.Add(-3 * day)}, // bobr closed it
 		{ID: "new_model:fake-a/embed-1", Kind: core.InboxNewModel, State: core.InboxAutoApplied, CreatedAt: now.Add(-time.Hour)},
+		{ID: "new_model:fake-a/swift-1", Kind: core.InboxNewModel, CreatedAt: now.Add(-time.Hour)},
 		{ID: "retiring:small-1:2027-01-31", Kind: core.InboxRetiring, State: core.InboxDismissed, CreatedAt: now.Add(-time.Hour)},
 	} {
 		it.Title = "an upstream change"
@@ -248,9 +252,9 @@ func TestUpstreamStats(t *testing.T) {
 		t.Fatalf("upstream stats: %d %s", resp.StatusCode, body)
 	}
 	want := api.UpstreamStats{Days: 30, Kinds: []api.UpstreamKindStats{
-		{Kind: "price_change", Seen: 5, Applied: 1, AutoApplied: 1, Dismissed: 1},
+		{Kind: "price_change", Seen: 6, Waiting: 1, Applied: 1, AutoApplied: 1, Dismissed: 1, ClosedByBobr: 1, Undone: 1},
 		{Kind: "new_version"},
-		{Kind: "new_model", Seen: 1, AutoApplied: 1},
+		{Kind: "new_model", Seen: 2, Waiting: 1, AutoApplied: 1},
 		{Kind: "limits_change"},
 	}}
 	if !reflect.DeepEqual(ans, want) {
@@ -332,8 +336,8 @@ func TestUpstreamModelsNewestItemNoCatalog(t *testing.T) {
 		t.Fatalf("upstream stats: %d %s", resp.StatusCode, body)
 	}
 	if wantStats := (api.UpstreamStats{Days: 30, Kinds: []api.UpstreamKindStats{
-		{Kind: "price_change", Seen: 3, Applied: 1},
-		{Kind: "new_version", Seen: 3, Dismissed: 1},
+		{Kind: "price_change", Seen: 3, Waiting: 2, Applied: 1},
+		{Kind: "new_version", Seen: 3, Waiting: 2, ClosedByBobr: 1},
 		{Kind: "new_model"},
 		{Kind: "limits_change"},
 	}}); !reflect.DeepEqual(stats, wantStats) {
@@ -407,6 +411,33 @@ func TestUpstreamVendors(t *testing.T) {
 	after, err := srv.Store.ListInboxItems(ctx, core.InboxQuery{Project: "demo"})
 	if err != nil || !reflect.DeepEqual(after, before) {
 		t.Errorf("the read changed the inbox: %+v, was %+v (%v)", after, before, err)
+	}
+}
+
+// Who resolved a vendor's last change goes with it: a person's address, or nothing when bobr closed it itself.
+func TestUpstreamVendorsSayWhoResolved(t *testing.T) {
+	ctx := context.Background()
+	srv := servertest.Start(t)
+	srv.RegisterSlice(t, fakevendor.Start(t), nil) // vendors fake-a and fake-b
+	now := time.Now().UTC().Truncate(time.Second)
+	for _, it := range []core.InboxItem{
+		{ID: "new_model:fake-a/swift-1", Kind: core.InboxNewModel, State: core.InboxDismissed, ResolvedBy: "ana@example.com",
+			Title: "fake-a lists swift-1.", Vendor: "fake-a", CreatedAt: now},
+		{ID: "new_version:fake-b/small-1-1214:small-1", Kind: core.InboxNewVersion, State: core.InboxDismissed,
+			Title: "fake-b lists small-1-1214, a newer version of small-1.", Vendor: "fake-b", CreatedAt: now},
+	} {
+		if _, _, err := srv.Store.AddInboxItem(ctx, "demo", it); err != nil {
+			t.Fatal(err)
+		}
+	}
+	resp, body := srv.Do(t, "GET", "/admin/v1/upstream/vendors", "")
+	var ans api.UpstreamVendorList
+	if err := json.Unmarshal(body, &ans); err != nil || resp.StatusCode != http.StatusOK || len(ans.Vendors) != 2 {
+		t.Fatalf("upstream vendors: %d %s", resp.StatusCode, body)
+	}
+	if a, b := ans.Vendors[0], ans.Vendors[1]; a.LastChangeResolvedBy != "ana@example.com" ||
+		b.LastChangeState != core.InboxDismissed || b.LastChangeResolvedBy != "" {
+		t.Errorf("vendors %+v, want fake-a's dismissed by ana@example.com and fake-b's closed by bobr", ans.Vendors)
 	}
 }
 

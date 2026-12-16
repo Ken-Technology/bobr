@@ -72,6 +72,11 @@ const (
 // InboxStates is every state.
 var InboxStates = []string{InboxOpen, InboxAutoApplied, InboxApplied, InboxDismissed, InboxUndone}
 
+// InboxClosedByBobr is not a state. CountInboxOutcomes counts under it the dismissed items with no resolver: the ones
+// bobr closed itself, because the change no longer asks anything (a model already sends the id, a newer change
+// replaced it).
+const InboxClosedByBobr = "closed_by_bobr"
+
 // Inbox actions, as an item lists them; the first is the main one. The server carries out apply_price,
 // follow_price, add_model, apply_limits and undo (POST /admin/v1/inbox/act) and dismiss (POST /admin/v1/inbox/dismiss); the web
 // app carries out review_switch (opens Replace with the new version chosen), open (opens the subject) and
@@ -155,13 +160,14 @@ type InboxQuery struct {
 }
 
 // UpstreamVendorSeen is a vendor and the newest upstream change bobr stored about it: the newest inbox item of the
-// kinds a rule governs that names the vendor, in any state. The four LastChange fields are zero when it has none.
+// kinds a rule governs that names the vendor, in any state. The LastChange fields are zero when it has none.
 type UpstreamVendorSeen struct {
-	Vendor          string    `json:"vendor"`
-	LastChangeAt    time.Time `json:"last_change_at,omitzero"`     // when bobr saw it: the item's created_at
-	LastChangeKind  string    `json:"last_change_kind,omitempty"`  // price_change, new_version, new_model or limits_change
-	LastChangeState string    `json:"last_change_state,omitempty"` // the item's state
-	LastChangeTitle string    `json:"last_change_title,omitempty"` // the item's sentence
+	Vendor               string    `json:"vendor"`
+	LastChangeAt         time.Time `json:"last_change_at,omitzero"`           // when bobr saw it: the item's created_at
+	LastChangeKind       string    `json:"last_change_kind,omitempty"`        // price_change, new_version, new_model or limits_change
+	LastChangeState      string    `json:"last_change_state,omitempty"`       // the item's state
+	LastChangeTitle      string    `json:"last_change_title,omitempty"`       // the item's sentence
+	LastChangeResolvedBy string    `json:"last_change_resolved_by,omitempty"` // who applied, dismissed or undid it; "" while open, and when bobr applied or closed it
 }
 
 // InboxMove moves stored items to another state, all or none.
@@ -211,6 +217,9 @@ type InboxStore interface {
 	DeleteInboxItems(ctx context.Context, project string, keys []string) error
 	// CountInboxItems counts the project's rows updated at or after since, by kind, then state.
 	CountInboxItems(ctx context.Context, project string, since time.Time) (map[string]map[string]int, error)
+	// CountInboxOutcomes is CountInboxItems with each dismissed row that has no resolver counted under
+	// InboxClosedByBobr instead of InboxDismissed.
+	CountInboxOutcomes(ctx context.Context, project string, since time.Time) (map[string]map[string]int, error)
 	// ApplyInboxDismissal writes d in one transaction and answers the rows of Move and Add as they are after it and
 	// the rows of Delete as they were, in no set order. All or none: a Move or Delete key with no row is ErrNotFound,
 	// one in a state other than From is ErrConflict, an Add key whose row exists in a state other than To is

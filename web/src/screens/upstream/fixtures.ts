@@ -40,10 +40,10 @@ export function upstreamStats(): Stats {
   return {
     days: 30,
     kinds: [
-      { kind: 'price_change', seen: 6, applied: 2, auto_applied: 1, dismissed: 1 },
-      { kind: 'new_version', seen: 2, applied: 0, auto_applied: 0, dismissed: 1 },
-      { kind: 'new_model', seen: 38, applied: 3, auto_applied: 0, dismissed: 30 },
-      { kind: 'limits_change', seen: 0, applied: 0, auto_applied: 0, dismissed: 0 },
+      { kind: 'price_change', seen: 6, waiting: 2, applied: 2, auto_applied: 1, dismissed: 1, closed_by_bobr: 0, undone: 0 },
+      { kind: 'new_version', seen: 2, waiting: 1, applied: 0, auto_applied: 0, dismissed: 0, closed_by_bobr: 1, undone: 0 },
+      { kind: 'new_model', seen: 38, waiting: 5, applied: 3, auto_applied: 0, dismissed: 4, closed_by_bobr: 26, undone: 0 },
+      { kind: 'limits_change', seen: 0, waiting: 0, applied: 0, auto_applied: 0, dismissed: 0, closed_by_bobr: 0, undone: 0 },
     ],
   };
 }

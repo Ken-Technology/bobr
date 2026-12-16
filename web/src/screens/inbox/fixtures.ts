@@ -211,7 +211,7 @@ export function inboxRoutes(seed?: InboxItem[]): FixtureRoute[] {
           if (!it) return err(404, 'not_found', `no inbox item "${id}"`);
           if (it.state !== from) return err(409, 'conflict', `inbox item "${id}" is ${it.state}, not ${from}`);
           if (undo && !it.resolved_by && STORED.has(it.kind)) {
-            return err(409, 'conflict', `inbox item "${id}" was dismissed by bobr, not a person: it no longer applies, such as a price change a newer one replaced, so it cannot be restored`);
+            return err(409, 'conflict', `inbox item "${id}" was closed by bobr, not dismissed by a person: it no longer applies, such as a price change a newer one replaced, so it cannot be restored`);
           }
         }
         const now = new Date().toISOString();

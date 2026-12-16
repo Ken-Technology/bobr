@@ -18,7 +18,7 @@ import { EntityLink } from '../../ui/EntityLink';
 import { ConfirmDialog } from '../../ui/form';
 import { Button, Card, CardHeader, ErrorState, Segmented } from '../../ui/kit';
 import { specOf } from '../registry/registry';
-import { followsCatalogPrices } from '../registry/VendorsBulk';
+import { followsCatalogPrices, noPriceWhy } from '../registry/VendorsBulk';
 import { type Rule, type RuleKind, RULE_KINDS, RULE_SHORT, RULE_WORDS, RULES, ruleOf, ruleSentence, withProjectRule } from './rules';
 import { SourcesCard } from './Sources';
 import { STATS, type Stats, statText } from './sources';
@@ -88,7 +88,10 @@ export function UpstreamPage() {
       key: k.kind,
       header: k.label,
       cell: (v) => {
-        const own = specOf<VendorSpec>(v).upstream?.[k.kind];
+        const spec = specOf<VendorSpec>(v);
+        const none = k.kind === 'price_change' ? noPriceWhy(spec) : undefined;
+        if (none) return <span className="faint" title={none.why}>{none.short}</span>;
+        const own = spec.upstream?.[k.kind];
         return own ? RULE_SHORT[own] : <span className="faint">Project's: {RULE_SHORT[ruleOf(rules, k.kind)]}</span>;
       },
     })),

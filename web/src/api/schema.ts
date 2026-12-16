@@ -3416,9 +3416,11 @@ export interface paths {
         };
         /**
          * What a vendor lists, and where the project stands with each id
-         * @description Needs the `read` role. One row per id the vendor lists or listed. `status` is the first that holds: `gone`,
-         *     `retiring` (a retire date today or later), `price_changed` (a model sends it here at another price),
-         *     `in_use`, `new` (first listed in the last 7 days), `available`.
+         * @description Needs the `read` role. One row per id the vendor lists or listed. `status` is the first that holds, by
+         *     the rules of `GET /admin/v1/upstream/models`: `gone`; `retiring` (a model something names sends the id,
+         *     and the offer or the vendor's list names a retire date at most 90 days away, past dates included);
+         *     `price_changed` (a model sends the id and a `price_change` item for that model at this vendor waits in
+         *     the inbox); `in_use` (a model sends it); `new` (first listed in the last 7 days); `available`.
          */
         get: operations["upstreamVendorModels"];
         put?: never;
@@ -3429,7 +3431,9 @@ export interface paths {
          *     step. With `from`, a copy of that model sending the id here (no aliases, no family); else built from the
          *     catalog. A price copied from `from` is `carried` and `price_confirmed` false. With no note, the change says
          *     `add small-1-1214 from fake-a`. A write dismisses, as bobr, each open `new_version` or `new_model` inbox item
-         *     whose id a model now sends at its vendor.
+         *     whose id a model now sends at its vendor. An id a model already sends at the vendor is refused with
+         *     `conflict`, as the inbox's Add model refuses it: a second model would send the same id. One id twice in
+         *     `models` is `invalid`.
          */
         post: operations["addVendorModels"];
         delete?: never;
@@ -3477,9 +3481,10 @@ export interface paths {
         /**
          * The last 30 days of upstream changes, per kind
          * @description Needs the `read` role. For `price_change`, `new_version`, `new_model` and `limits_change`, in that
-         *     order: the inbox items of that kind updated in the last 30 days (`seen`, in any state), and those
-         *     applied by a person (`applied`), applied by bobr under an automatic rule (`auto_applied`) and
-         *     dismissed (`dismissed`).
+         *     order: the inbox items of that kind updated in the last 30 days (`seen`), each counted once by where it
+         *     stands: waiting for a decision (`waiting`), applied by a person (`applied`), applied by bobr under an
+         *     automatic rule (`auto_applied`), dismissed by a person (`dismissed`), closed by bobr itself because it
+         *     no longer asks anything (`closed_by_bobr`), and undone (`undone`). `seen` is their sum.
          */
         get: operations["upstreamStats"];
         put?: never;
@@ -12561,13 +12566,20 @@ export interface components {
         UpstreamKindStats: {
             /** @enum {string} */
             kind: "price_change" | "new_version" | "new_model" | "limits_change";
-            /** @description Items of this kind updated in the window, in any state. */
+            /** @description Items of this kind updated in the window: the sum of the six counts. */
             seen: number;
+            /** @description Open, waiting for a decision. */
+            waiting: number;
             /** @description Applied by a person. */
             applied: number;
             /** @description Applied by bobr under an automatic rule. */
             auto_applied: number;
+            /** @description Dismissed by a person. */
             dismissed: number;
+            /** @description Closed by bobr itself, with no resolver, because the change no longer asks anything (a model already sends the id, or a newer change replaced it). */
+            closed_by_bobr: number;
+            /** @description Applied automatically, then undone by a person. */
+            undone: number;
         };
         UpstreamStats: {
             /** @description The window, in days back from now. */
@@ -12579,8 +12591,8 @@ export interface components {
             vendors: components["schemas"]["UpstreamVendorSeen"][];
         };
         /**
-         * @description A vendor and the newest upstream change bobr stored about it. The four `last_change_*` keys are absent
-         *     together when bobr stored none.
+         * @description A vendor and the newest upstream change bobr stored about it. The `last_change_*` keys are absent when
+         *     bobr stored none.
          */
         UpstreamVendorSeen: {
             vendor: string;
@@ -12594,6 +12606,8 @@ export interface components {
             last_change_state?: components["schemas"]["InboxState"];
             /** @description The item's sentence, as the inbox shows it. */
             last_change_title?: string;
+            /** @description Who applied, dismissed or undid the change. Absent while it is open, and when bobr applied it or closed it itself. */
+            last_change_resolved_by?: string;
         };
         ReviewList: {
             items: components["schemas"]["ReviewItem"][];

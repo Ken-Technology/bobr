@@ -5,6 +5,7 @@ package store
 
 import (
 	"context"
+	"reflect"
 	"testing"
 	"time"
 
@@ -31,7 +32,7 @@ func TestLatestVendorChanges(t *testing.T) {
 		{"demo", core.InboxItem{ID: "retiring:small-1:2027-01-31", Kind: core.InboxRetiring, State: core.InboxDismissed,
 			Title: "small-1 retires on Jan 31.", Vendor: "fake-a", CreatedAt: at.Add(3 * time.Hour)}},
 		{"demo", core.InboxItem{ID: "limits_change:large-1:fake-b", Kind: core.InboxLimitsChange, State: core.InboxDismissed,
-			Title: "fake-b raised the context window of large-1.", Vendor: "fake-b", CreatedAt: at.Add(time.Hour)}},
+			ResolvedBy: "ana@example.com", Title: "fake-b raised the context window of large-1.", Vendor: "fake-b", CreatedAt: at.Add(time.Hour)}},
 		// An item with no vendor is left out.
 		{"demo", core.InboxItem{ID: "price_change:embed-1::b1", Kind: core.InboxPriceChange,
 			Title: "embed-1's price changed.", CreatedAt: at.Add(4 * time.Hour)}},
@@ -52,7 +53,7 @@ func TestLatestVendorChanges(t *testing.T) {
 		{Vendor: "fake-a", LastChangeAt: at.Add(2 * time.Hour), LastChangeKind: core.InboxNewVersion, LastChangeState: core.InboxOpen,
 			LastChangeTitle: "fake-a lists small-1-1214, a newer version of small-1."},
 		{Vendor: "fake-b", LastChangeAt: at.Add(time.Hour), LastChangeKind: core.InboxLimitsChange, LastChangeState: core.InboxDismissed,
-			LastChangeTitle: "fake-b raised the context window of large-1."},
+			LastChangeTitle: "fake-b raised the context window of large-1.", LastChangeResolvedBy: "ana@example.com"},
 	}
 	if len(got) != len(want) {
 		t.Fatalf("got %+v, want %+v", got, want)
@@ -116,5 +117,41 @@ func TestLatestVendorChangesNewestByCreated(t *testing.T) {
 	}
 	if b := got[1]; b.Vendor != "fake-b" || b.LastChangeKind != core.InboxLimitsChange || !b.LastChangeAt.Equal(at) {
 		t.Errorf("fake-b: %+v, want the limit change stored second", b)
+	}
+}
+
+// Outcomes count as CountInboxItems does, except that a dismissal with no resolver, an item bobr closed itself, counts
+// under closed_by_bobr, and a person's dismissal under dismissed.
+func TestCountInboxOutcomes(t *testing.T) {
+	st := catalogTestStore(t)
+	ctx := context.Background()
+	at := time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)
+	for _, it := range []core.InboxItem{
+		{ID: "new_model:fake-a/swift-1", Kind: core.InboxNewModel, State: core.InboxDismissed, CreatedAt: at},
+		{ID: "new_model:fake-a/swift-2", Kind: core.InboxNewModel, State: core.InboxDismissed, ResolvedBy: "ana@example.com", CreatedAt: at},
+		{ID: "new_model:fake-a/swift-3", Kind: core.InboxNewModel, CreatedAt: at},
+		{ID: "price_change:small-1:fake-a:a1", Kind: core.InboxPriceChange, State: core.InboxApplied, ResolvedBy: "ana@example.com", CreatedAt: at},
+		// Updated before the window: left out.
+		{ID: "new_model:fake-a/swift-0", Kind: core.InboxNewModel, State: core.InboxDismissed, CreatedAt: at.Add(-time.Hour)},
+	} {
+		it.Vendor, it.Title = "fake-a", "an upstream change"
+		if _, _, err := st.AddInboxItem(ctx, "demo", it); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := st.CountInboxOutcomes(ctx, "demo", at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]map[string]int{
+		core.InboxNewModel:    {core.InboxClosedByBobr: 1, core.InboxDismissed: 1, core.InboxOpen: 1},
+		core.InboxPriceChange: {core.InboxApplied: 1},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("outcomes %v, want %v", got, want)
+	}
+	// The inbox's own counts still put both dismissals under dismissed.
+	if all, err := st.CountInboxItems(ctx, "demo", at); err != nil || all[core.InboxNewModel][core.InboxDismissed] != 2 {
+		t.Errorf("counts %v %v, want 2 dismissed new models", all, err)
 	}
 }

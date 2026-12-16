@@ -163,17 +163,17 @@ func TestUpstreamPrint(t *testing.T) {
 		})
 
 	check("upstream stats", printed([]string{"upstream", "stats"}, `{"days": 30, "kinds": [
-		{"kind": "price_change", "seen": 5, "applied": 1, "auto_applied": 1, "dismissed": 1},
-		{"kind": "new_version", "seen": 0, "applied": 0, "auto_applied": 0, "dismissed": 0},
-		{"kind": "new_model", "seen": 1, "applied": 0, "auto_applied": 1, "dismissed": 0},
-		{"kind": "limits_change", "seen": 0, "applied": 0, "auto_applied": 0, "dismissed": 0}]}`),
+		{"kind": "price_change", "seen": 5, "waiting": 1, "applied": 1, "auto_applied": 1, "dismissed": 1, "closed_by_bobr": 0, "undone": 1},
+		{"kind": "new_version", "seen": 2, "waiting": 0, "applied": 0, "auto_applied": 0, "dismissed": 0, "closed_by_bobr": 2, "undone": 0},
+		{"kind": "new_model", "seen": 1, "waiting": 0, "applied": 0, "auto_applied": 1, "dismissed": 0, "closed_by_bobr": 0, "undone": 0},
+		{"kind": "limits_change", "seen": 0, "waiting": 0, "applied": 0, "auto_applied": 0, "dismissed": 0, "closed_by_bobr": 0, "undone": 0}]}`),
 		[]string{
 			"Last 30 days:",
-			"KIND SEEN APPLIED AUTO DISMISSED",
-			"price_change 5 1 1 1",
-			"new_version 0 0 0 0",
-			"new_model 1 0 1 0",
-			"limits_change 0 0 0 0",
+			"KIND SEEN WAITING APPLIED AUTO DISMISSED BY_BOBR UNDONE",
+			"price_change 5 1 1 1 1 0 1",
+			"new_version 2 0 0 0 0 2 0",
+			"new_model 1 0 0 1 0 0 0",
+			"limits_change 0 0 0 0 0 0 0",
 		})
 
 	export := `[
