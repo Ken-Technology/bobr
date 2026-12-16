@@ -493,7 +493,7 @@ function CandidateRow({ at, label, value, nothing, operation, errorFor, onChange
       </div>
       {value && complete(value) && (
         <div className="sr-sent">
-          {value.kind === 'stable' && 'What the operation serves today. '}Sent as <span className="mono">{candidateString(value)}</span>
+          {value.kind === 'stable' && 'What the operation serves today. '}The run names it <span className="mono">{candidateString(value)}</span>.
         </div>
       )}
     </div>

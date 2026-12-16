@@ -41,11 +41,11 @@ describe('suites bulk edits', () => {
     expect(within(dialog).getByText('Change at least one field.')).toBeTruthy();
     expect((within(dialog).getByRole('button', { name: 'Review changes' }) as HTMLButtonElement).disabled).toBe(true);
     // The Now block names each ticked suite with its repeats and cap as a run reads them.
-    expect(within(dialog).getByText('support-smoke').closest('li')!.textContent).toContain("1 repeat, the project's cap");
-    expect((within(dialog).getByLabelText('Repeats') as HTMLInputElement).placeholder).toBe('Leave as is');
+    expect(within(dialog).getByText('support-smoke').closest('li')!.textContent).toContain("1 run of each case, the project's cap");
+    expect((within(dialog).getByLabelText('Runs each case') as HTMLInputElement).placeholder).toBe('Leave as is');
     expect(within(dialog).queryByLabelText('Cap per run')).toBeNull();
 
-    await user.type(within(dialog).getByLabelText('Repeats'), '3');
+    await user.type(within(dialog).getByLabelText('Runs each case'), '3');
     await user.selectOptions(within(dialog).getByLabelText('Spend cap'), 'set');
     expect(within(dialog).getByText('A spend cap is more than $0 and at most $1,000,000.00.')).toBeTruthy();
     await user.type(within(dialog).getByLabelText('Cap per run'), '5');
@@ -53,19 +53,19 @@ describe('suites bulk edits', () => {
 
     const list = await within(dialog).findByRole('list', { name: 'What changes' });
     const item = (name: string) => within(list).getByText(name).closest('li')!.textContent;
-    expect(item('support-quality')).toContain('Raised the repeats to 3 (was 1).');
+    expect(item('support-quality')).toContain('Raised how many times each case runs to 3 (was 1).');
     expect(item('support-quality')).toContain("Set a spend cap of $5.00 (was the project's cap).");
-    expect(item('support-smoke')).toContain('Raised the repeats to 3 (was 1).');
+    expect(item('support-smoke')).toContain('Raised how many times each case runs to 3 (was 1).');
     await user.click(within(dialog).getByRole('button', { name: 'Apply 2 changes' }));
 
     const status = await screen.findByRole('status');
-    expect(status.textContent).toContain('Set repeats to 3 and a spend cap of $5.00 on 2 suites.');
+    expect(status.textContent).toContain('Set 3 runs of each case and a spend cap of $5.00 on 2 suites.');
     expect(status.textContent).toContain('One entry in history.');
     expect(specOf('support-quality')).toMatchObject({ repeats: 3, cap_usd: 5 });
     expect(specOf('support-smoke')).toMatchObject({ repeats: 3, cap_usd: 5 });
     expect(specOf('support-pairwise')).not.toHaveProperty('repeats');
     const last = [...sets.values()].at(-1)!;
-    expect(last.set.title).toBe('Set repeats to 3 and a spend cap of $5.00 on 2 suites');
+    expect(last.set.title).toBe('Set 3 runs of each case and a spend cap of $5.00 on 2 suites');
     expect(last.changes.map((c) => c.name).sort()).toEqual(['support-quality', 'support-smoke']);
     expect(screen.queryByRole('group', { name: 'Selected suites' })).toBeNull();
   });
@@ -136,8 +136,8 @@ describe('suitePatch, suiteProblem and suiteEditWords', () => {
 
   it('holds the review back with the server bounds', () => {
     expect(suiteProblem(none)).toBe('Change at least one field.');
-    expect(suiteProblem({ ...none, repeats: 11 })).toBe('Repeats is a whole number from 1 to 10.');
-    expect(suiteProblem({ ...none, repeats: 0 })).toBe('Repeats is a whole number from 1 to 10.');
+    expect(suiteProblem({ ...none, repeats: 11 })).toBe('Runs each case takes a whole number from 1 to 10.');
+    expect(suiteProblem({ ...none, repeats: 0 })).toBe('Runs each case takes a whole number from 1 to 10.');
     expect(suiteProblem({ ...none, capMode: 'set', capUsd: null })).toBe('A spend cap is more than $0 and at most $1,000,000.00.');
     expect(suiteProblem({ ...none, capMode: 'set', capUsd: 0 })).toBe('A spend cap is more than $0 and at most $1,000,000.00.');
     expect(suiteProblem({ ...none, capMode: 'set', capUsd: 1_000_001 })).toBe('A spend cap is more than $0 and at most $1,000,000.00.');
@@ -147,7 +147,7 @@ describe('suitePatch, suiteProblem and suiteEditWords', () => {
 
   it('says what the edit sets', () => {
     expect(suiteEditWords(none)).toEqual([]);
-    expect(suiteEditWords({ repeats: 3, capMode: 'set', capUsd: 5 })).toEqual(['repeats to 3', 'a spend cap of $5.00']);
+    expect(suiteEditWords({ repeats: 3, capMode: 'set', capUsd: 5 })).toEqual(['3 runs of each case', 'a spend cap of $5.00']);
     expect(suiteEditWords({ ...none, capMode: 'project' })).toEqual(["the project's spend cap"]);
   });
 });
@@ -161,13 +161,13 @@ describe('describeSuite', () => {
 
   it('says repeats and the cap as a run reads them', () => {
     expect(describeSuite(change({ ...base, repeats: 4, cap_usd: 10 }, { ...base, repeats: 2, cap_usd: 20 }))).toEqual([
-      'Lowered the repeats to 2 (was 4).', 'Raised the spend cap to $20.00 (was $10.00).',
+      'Lowered how many times each case runs to 2 (was 4).', 'Raised the spend cap to $20.00 (was $10.00).',
     ]);
     expect(describeSuite(change({ ...base, cap_usd: 10 }, base))).toEqual(["Took the project's spend cap again (was $10.00)."]);
     // 0 or no repeats is 1, so writing 1 over it changes nothing a run sees, but the stored spec changes: the review
     // says so in words rather than the kit's bare "Changed.".
-    expect(describeSuite(change({ ...base, repeats: 0 }, { ...base, repeats: 1 }))).toEqual(['Set the repeats to 1, as runs already read it.']);
-    expect(describeSuite(change(base, { ...base, repeats: 1 }))).toEqual(['Set the repeats to 1, as runs already read it.']);
+    expect(describeSuite(change({ ...base, repeats: 0 }, { ...base, repeats: 1 }))).toEqual(['Set how many times each case runs to 1, as runs already read it.']);
+    expect(describeSuite(change(base, { ...base, repeats: 1 }))).toEqual(['Set how many times each case runs to 1, as runs already read it.']);
     expect(describeSuite(change({ ...base, cap_usd: 0 }, base))).toEqual(["Took the project's spend cap, as runs already read it."]);
     expect(describeSuite(change(base, base))).toEqual([]);
   });
@@ -184,12 +184,12 @@ describe('the edit review', () => {
     await user.click(await box('support-smoke'));
     await user.click(within(bar()).getByRole('button', { name: 'Edit settings' }));
     const dialog = screen.getByRole('dialog', { name: 'Edit settings · 2 suites' });
-    await user.type(within(dialog).getByLabelText('Repeats'), '1');
+    await user.type(within(dialog).getByLabelText('Runs each case'), '1');
     await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
     const list = await within(dialog).findByRole('list', { name: 'What changes' });
     const text = within(list).getByText('support-smoke').closest('li')!.textContent!;
     expect(text).not.toContain('Changed.');
-    expect(text).toContain('Set the repeats to 1, as runs already read it.');
+    expect(text).toContain('Set how many times each case runs to 1, as runs already read it.');
   });
 });
 
@@ -207,7 +207,7 @@ describe('suites bulk edits, more', () => {
     await user.click(await box('support-smoke'));
     await user.click(within(bar()).getByRole('button', { name: 'Edit settings' }));
     const dialog = screen.getByRole('dialog', { name: 'Edit settings · 2 suites' });
-    expect(within(dialog).getByText('support-smoke').closest('li')!.textContent).toContain('1 repeat, a cap of $10.00');
+    expect(within(dialog).getByText('support-smoke').closest('li')!.textContent).toContain('1 run of each case, a cap of $10.00');
     await user.selectOptions(within(dialog).getByLabelText('Spend cap'), 'project');
     await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
     const list = await within(dialog).findByRole('list', { name: 'What changes' });
@@ -225,14 +225,14 @@ describe('suites bulk edits, more', () => {
     await user.click(await box('support-smoke'));
     await user.click(within(bar()).getByRole('button', { name: 'Edit settings' }));
     const dialog = screen.getByRole('dialog', { name: 'Edit settings · 2 suites' });
-    await user.type(within(dialog).getByLabelText('Repeats'), '3');
+    await user.type(within(dialog).getByLabelText('Runs each case'), '3');
     await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
     const list = await within(dialog).findByRole('list', { name: 'What changes' });
     expect(within(list).queryByText('support-smoke')).toBeNull();
     expect(dialog.textContent).toContain('Already as asked, left as is: support-smoke.');
     await user.click(within(dialog).getByRole('button', { name: 'Apply 1 change' }));
     const status = await screen.findByRole('status');
-    expect(status.textContent).toContain('Set repeats to 3 on 1 suite.');
+    expect(status.textContent).toContain('Set 3 runs of each case on 1 suite.');
     expect(status.textContent).not.toContain('One entry in history.');
   });
 

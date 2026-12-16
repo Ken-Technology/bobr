@@ -12370,6 +12370,14 @@ export interface components {
             /** Format: date-time */
             listed_at: string | null;
             models: components["schemas"]["VendorListedModel"][];
+            /**
+             * @description Why bobr does not list this vendor's models, a phrase for a person:
+             *     `its catalog.list is off`, `this vendor's adapter cannot list
+             *     models; set catalog.list to a lister it serves, such as openai, to
+             *     list it`, or `it has no catalog block; add one to list it`. Absent
+             *     when bobr lists them. Ids listed before stay in `models`.
+             */
+            not_listed?: string;
         };
         AddVendorModelsRequest: {
             models: {

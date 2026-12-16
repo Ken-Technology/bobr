@@ -282,6 +282,12 @@ function nameOf(id: string, asked: string | undefined, vendor: string, taken: Se
   return err(409, 'exists', `models ${name} and ${name}-${vendor} exist: give the new model a name`);
 }
 
+// NOT_LISTED is why the server does not list a demo vendor (modelcat.NotListedReason): fake-j is on the mapped
+// adapter, which no lister serves.
+const NOT_LISTED: Record<string, string> = {
+  'fake-j': "this vendor's adapter cannot list models; set catalog.list to a lister it serves, such as openai, to list it",
+};
+
 // vendorModelRoutes answers GET and POST /admin/v1/upstream/vendors/<name>/models from one store of its own: a
 // real add turns each id "in_use" by its new model, as the server's next list would, and takes its name.
 export function vendorModelRoutes(now = new Date()): FixtureRoute[] {
@@ -294,7 +300,8 @@ export function vendorModelRoutes(now = new Date()): FixtureRoute[] {
       reply: (_req, m) => {
         const vendor = decodeURIComponent(m![1]);
         const models = store[vendor] ?? [];
-        return { body: { vendor, listed_at: models.length ? ago(now, 0.2) : null, models } };
+        const why = NOT_LISTED[vendor];
+        return { body: { vendor, listed_at: models.length ? ago(now, 0.2) : null, models, ...(why ? { not_listed: why } : {}) } };
       },
     },
     {
