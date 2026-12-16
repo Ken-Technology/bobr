@@ -8,6 +8,7 @@ type S = components['schemas'];
 export type InboxItem = S['InboxItem'];
 export type InboxList = S['InboxList'];
 export type InboxRef = S['InboxRef'];
+export type InboxActManyResult = S['InboxActManyResult'];
 
 // InboxState is a state a person sees as a sub-tab; the API has applied and undone too.
 export type InboxState = 'open' | 'auto_applied' | 'dismissed';

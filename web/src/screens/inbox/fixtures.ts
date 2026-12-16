@@ -6,6 +6,7 @@
 // each demo vendor lists, which the vendor page reads and adds models from, and each demo model's upstream state.
 import type { ApiRequest } from '../../api/client';
 import type { components } from '../../api/schema';
+import type { Change, ChangeSet } from '../../api/types';
 import type { FixtureRoute } from '../../fixtures/transport';
 import type { InboxItem } from './types';
 
@@ -126,14 +127,41 @@ export function inboxItems(now: Date): InboxItem[] {
 
 const err = (status: number, code: string, message: string) => ({ status, body: { error: { code, message } } });
 const WEEK = 7 * 24 * H;
+const BULK = ['apply_price', 'follow_price', 'add_model', 'apply_limits'];
 
-// inboxRoutes answers the list, dismiss and act from one store of its own, so each test starts fresh. A dismissed
+// specs sketch the model a bulk action writes, before and after, as far as the review reads them: a price at the
+// item's vendor, a new model routed to its vendor, or its new limits. reason is the sentence the server writes
+// when the request has no note.
+function specs(it: InboxItem, action: string): { name: string; before: unknown; after: unknown; reason: string } {
+  const at = (price: unknown) => ({ route: [{ vendors: [{ vendor: it.vendor, price }] }] });
+  const value = (v: string) => (v === 'true' || v === 'false' ? v === 'true' : v === '' ? undefined : Number(v));
+  switch (action) {
+    case 'add_model':
+      return { name: it.vendor_model ?? it.subject.name, before: null, reason: `add ${it.vendor_model} from ${it.vendor} (from the inbox)`,
+        after: { route: [{ vendors: [{ vendor: it.vendor, vendor_model: it.vendor_model }] }], price: it.price_after } };
+    case 'apply_limits': {
+      const pick = (side: 'before' | 'after') => Object.fromEntries((it.changes ?? []).map((c) => [c.field, value(c[side])]));
+      return { name: it.model ?? it.subject.name, before: { capabilities: pick('before') }, after: { capabilities: pick('after') },
+        reason: `apply the new limits of ${it.model} (from the inbox)` };
+    }
+    default: {
+      const follow = action === 'follow_price';
+      const source = follow ? 'catalog' : it.price_before?.source;
+      return { name: it.model ?? it.subject.name, before: at(it.price_before), after: at({ ...it.price_after, source }),
+        reason: follow ? `follow the ${it.vendor} price of ${it.model} (from the inbox)` : `apply the new ${it.vendor} price to ${it.model} (from the inbox)` };
+    }
+  }
+}
+
+// inboxRoutes answers the list, dismiss, act and act-many from one store of its own, so each test starts fresh. A dismissed
 // item offers no actions; a restored one gets back the actions it had, as on the server. One that was
 // dismissed before the store saw it comes back with Open and Dismiss, as the server's derived kinds do.
 export function inboxRoutes(seed?: InboxItem[]): FixtureRoute[] {
   const store = { items: seed ?? inboxItems(new Date()) };
   const kept = new Map<string, InboxItem['actions']>(); // the actions of each dismissed item
   const OPEN_ACTIONS: InboxItem['actions'] = ['open', 'dismiss'];
+  let nextSet = 9001; // the change sets act-many writes
+  let nextChange = 9100;
   const counts = () => {
     const open = store.items.filter((i) => i.state === 'open');
     const tally = (key: (i: InboxItem) => string) =>
@@ -207,6 +235,54 @@ export function inboxRoutes(seed?: InboxItem[]): FixtureRoute[] {
           });
         }
         return { body: { item: it, changes: [], warnings: [] } };
+      },
+    },
+    {
+      // act-many applies each pick's action as one change set, as the server does: every pick checked first, all
+      // or none, refused when two picks change one model. The changes sketch the model writes.
+      method: 'POST', path: '/admin/v1/inbox/act-many',
+      reply: (req: ApiRequest) => {
+        const { acts } = JSON.parse(req.body ?? '{}') as { acts: { id: string; action: string }[] };
+        const dry = req.query.get('dry_run') === 'true';
+        const note = req.headers['X-Bobr-Reason'] ?? '';
+        const owner = new Map<string, string>(); // model -> the item that writes it
+        const planned: ({ it: InboxItem } & ReturnType<typeof specs>)[] = [];
+        for (const a of acts) {
+          if (!BULK.includes(a.action)) return err(400, 'invalid', `action must be one of ${BULK.join(', ')}`);
+          const it = store.items.find((i) => i.id === a.id);
+          if (!it) return err(404, 'not_found', `no inbox item "${a.id}"`);
+          if (it.state !== 'open') return err(409, 'conflict', `inbox item "${a.id}" is ${it.state}: ${a.action} takes an item that is open`);
+          if (!(it.actions as string[]).includes(a.action)) {
+            return err(409, 'conflict', `inbox item "${a.id}" does not offer ${a.action}; it offers ${it.actions.join(', ')}`);
+          }
+          const plan = specs(it, a.action);
+          const other = owner.get(plan.name);
+          if (other) return err(400, 'invalid', `inbox items "${other}" and "${a.id}" both change model ${plan.name}; tick one of them`);
+          owner.set(plan.name, a.id);
+          planned.push({ it, ...plan });
+        }
+        const now = new Date().toISOString();
+        const sid = acts.length >= 2 && !dry ? nextSet++ : 0;
+        const changes = planned.map((p): Change => ({
+          id: dry ? 0 : nextChange++, project: 'demo', kind: 'model', name: p.name, version: p.before === null ? 1 : 2,
+          before: p.before as Change['before'], after: p.after as Change['after'],
+          reason: note || p.reason, actor: 'ana@example.com', actor_kind: 'user', created_at: now,
+          ...(sid ? { change_set: sid } : {}),
+        }));
+        const set: ChangeSet | null = acts.length >= 2 ? {
+          id: sid, project: 'demo', title: `Apply ${acts.length} inbox items`, note, actor: 'ana@example.com', actor_kind: 'user',
+          size: acts.length, created_at: now,
+        } : null;
+        const items = planned.map(({ it }, i) => {
+          const added = acts[i].action === 'add_model' ? it.vendor_model : undefined;
+          const next = {
+            ...it, state: 'applied', updated_at: now, resolved_by: 'ana@example.com', change_ids: dry ? [] : [changes[i].id],
+            new_model: added ?? it.new_model, actions: it.actions.includes('review_switch') ? ['review_switch', 'undo'] : ['undo'],
+          } as InboxItem;
+          if (!dry) Object.assign(it, next);
+          return next;
+        });
+        return { body: { items, changes, change_set: set, warnings: [] } };
       },
     },
   ];
