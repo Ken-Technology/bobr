@@ -1,0 +1,145 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// The form-first guard over every create and edit path in the app. Each row of PATHS is one path: the
+// screen folder it lives in, its route on the demo fixtures, and how to open it. The test draws the
+// whole app on every screen's fixtures (what `pnpm demo` serves), opens the path, and calls
+// expectFormFirst on what opened: the JSON editor, or a text area or code editor holding a JSON object
+// or array, fails it (a labelled code field is skipped). A path that does not open (a button renamed or
+// gone) fails too, since each open waits for the button and for what it opens.
+//
+// A new editor adds its row here: everyEditorCoverage.test.ts fails when a screen folder draws an
+// ObjectEditor or a modal Panel and no row names it.
+import { describe, expect, it } from 'vitest';
+import { screen, waitFor, within } from '@testing-library/react';
+import type { UserEvent } from '@testing-library/user-event';
+import type { FixtureRoute } from '../fixtures/transport';
+import { expectFormFirst } from './formFirst';
+import { renderSettled } from './render';
+
+// Path is one create or edit path. open presses what a person presses and returns what opened.
+type Path = { screen: string; name: string; route: string; open: (user: UserEvent) => Promise<HTMLElement> };
+
+// The demo's fixtures, in the order `pnpm demo` loads them (src/fixtures/install.ts).
+const DEMO: FixtureRoute[] = Object.values(import.meta.glob<{ fixtures?: FixtureRoute[] }>('../screens/*/fixtures.ts', { eager: true }))
+  .flatMap((m) => m.fixtures ?? []);
+
+const dialog = (name: string | RegExp) => screen.findByRole('dialog', { name });
+// aside is a panel beside the page (a Panel without modal), which is not a dialog.
+const aside = (name: string | RegExp) => screen.findByRole('complementary', { name });
+
+// press clicks the first button of that name (some sit both in a header and in an empty list), in
+// scope when given.
+async function press(user: UserEvent, name: string | RegExp, scope?: HTMLElement): Promise<void> {
+  const found = await (scope ? within(scope) : screen).findAllByRole('button', { name });
+  await user.click(found[0]);
+}
+
+// pressThen presses a button and returns the dialog it opens.
+async function pressThen(user: UserEvent, name: string | RegExp, opens: string | RegExp, scope?: HTMLElement): Promise<HTMLElement> {
+  await press(user, name, scope);
+  return dialog(opens);
+}
+
+// editor presses a button and returns the object editor it opens, once its form is drawn: a stored
+// object can show a loading panel of the same name first.
+async function editor(user: UserEvent, name: string | RegExp, opens: string | RegExp, scope?: HTMLElement): Promise<HTMLElement> {
+  await press(user, name, scope);
+  return waitFor(() => {
+    const drawer = screen.getByRole('dialog', { name: opens });
+    if (!drawer.querySelector('fieldset.oe-fields')) throw new Error(`The editor ${String(opens)} has not drawn its form yet.`);
+    return drawer;
+  });
+}
+
+const OP = /^operation support\.reply/;
+
+const PATHS: Path[] = [
+  // Operations, groups, overrides, models, routes, vendors and the project settings: web/src/screens/registry.
+  { screen: 'registry', name: 'new operation', route: '#/operations', open: (u) => editor(u, 'New operation', /^New operation/) },
+  { screen: 'registry', name: 'new group', route: '#/operations', open: (u) => editor(u, 'New group', /^New group/) },
+  { screen: 'registry', name: 'edit a group', route: '#/operations', open: (u) => editor(u, /^Edit group/, /group /) },
+  { screen: 'registry', name: 'edit an operation', route: '#/operations/support.reply', open: (u) => editor(u, 'Edit', OP) },
+  { screen: 'registry', name: "change an operation's model", route: '#/operations/support.reply', open: (u) => editor(u, 'Change model', OP) },
+  { screen: 'registry', name: "change an operation's thinking", route: '#/operations/support.reply', open: (u) => editor(u, 'Change thinking', OP) },
+  { screen: 'registry', name: "edit an operation's settings", route: '#/operations/support.reply',
+    open: (u) => editor(u, 'Edit settings of support.reply', OP) },
+  { screen: 'registry', name: "an operation's privacy and picks", route: '#/operations/support.reply',
+    open: (u) => editor(u, 'Edit privacy and picks of support.reply', /support\.reply/) },
+  { screen: 'registry', name: 'delete an operation, from its More menu', route: '#/operations/support.reply',
+    open: async (u) => {
+      const drawer = await editor(u, 'Edit', OP);
+      await press(u, 'More', drawer);
+      await u.click(await screen.findByRole('menuitem', { name: 'Delete operation' }));
+      return dialog('Delete operation support.reply?');
+    } },
+  { screen: 'registry', name: 'new override', route: '#/operations/support.reply', open: (u) => editor(u, 'New override', /^New override/) },
+  { screen: 'registry', name: 'edit an override', route: '#/operations/support.reply',
+    open: (u) => editor(u, 'Edit override tenant-7.support.reply', /^override tenant-7\.support\.reply/) },
+  { screen: 'registry', name: "revert an operation's change", route: '#/operations/support.reply/changes',
+    open: async (u) => {
+      await press(u, 'Revert');
+      const note = await screen.findByLabelText('Note (optional)');
+      return note.closest<HTMLElement>('form, [role="dialog"]') ?? screen.getByRole('main');
+    } },
+  { screen: 'registry', name: 'the route, from an operation', route: '#/operations/support.reply/route',
+    open: (u) => editor(u, 'Edit the route on the model', /large-1/) },
+  { screen: 'registry', name: 'edit a model', route: '#/models/large-1', open: (u) => editor(u, 'Edit', /^model large-1/) },
+  { screen: 'registry', name: "a model's route", route: '#/models/large-1', open: (u) => editor(u, 'Edit route', /large-1/) },
+  { screen: 'registry', name: 'duplicate a model', route: '#/models/large-1', open: (u) => pressThen(u, 'Duplicate', /^Duplicate large-1/) },
+  { screen: 'registry', name: 'new vendor', route: '#/vendors', open: (u) => editor(u, 'New vendor', /^New vendor/) },
+  { screen: 'registry', name: 'edit a vendor', route: '#/vendors', open: (u) => editor(u, 'Edit vendor fake-a', /^vendor fake-a/) },
+  { screen: 'registry', name: "a vendor's privacy", route: '#/vendors', open: (u) => editor(u, 'Edit privacy of vendor fake-a', /^vendor fake-a/) },
+  { screen: 'registry', name: "store a vendor's key from its form", route: '#/vendors',
+    open: async (u) => pressThen(u, 'Store a new one', 'Store a new secret', await editor(u, 'Edit vendor fake-a', /^vendor fake-a/)) },
+  { screen: 'registry', name: "a mapped vendor's mapping", route: '#/vendors', open: (u) => editor(u, 'Mapping of vendor fake-j', /fake-j/) },
+  { screen: 'registry', name: 'add a vendor from a preset', route: '#/vendors',
+    open: async (u) => {
+      await press(u, 'Add from preset');
+      return waitFor(() => screen.queryByRole('dialog', { name: /preset/i }) ?? screen.getByRole('complementary', { name: /preset/i }));
+    } },
+  { screen: 'registry', name: 'continue from a preset into the vendor form', route: '#/vendors',
+    open: async (u) => {
+      await press(u, 'Add from preset');
+      const panel = await aside('Add a vendor from a preset');
+      await u.type(await within(panel).findByLabelText('Name'), 'fake-new');
+      return editor(u, 'Continue', /^New vendor fake-new/, panel);
+    } },
+  { screen: 'registry', name: 'edit a vendor, from its page', route: '#/vendors/fake-a', open: (u) => editor(u, 'Edit vendor fake-a', /^vendor fake-a/) },
+  { screen: 'registry', name: "a vendor's privacy, from its page", route: '#/vendors/fake-a',
+    open: (u) => editor(u, 'Edit privacy of vendor fake-a', /^vendor fake-a/) },
+  { screen: 'registry', name: "a mapped vendor's mapping, from its page", route: '#/vendors/fake-j', open: (u) => editor(u, 'Mapping of vendor fake-j', /fake-j/) },
+  { screen: 'registry', name: "a vendor's price rule, from its page", route: '#/vendors/fake-a',
+    open: (u) => pressThen(u, 'Change', /^Price changes at fake-a/) },
+  { screen: 'registry', name: "rotate a vendor's key, from its page", route: '#/vendors/fake-a',
+    open: (u) => pressThen(u, 'Rotate key', /^Rotate key/) },
+  { screen: 'registry', name: 'the project settings', route: '#/settings', open: (u) => editor(u, 'Edit', /settings/i) },
+  { screen: 'registry', name: 'who signs in, from Access', route: '#/access', open: (u) => editor(u, 'Edit', /settings/i) },
+
+  // Budgets: web/src/screens/budgets and web/src/screens/budget.
+  { screen: 'budgets', name: 'new budget', route: '#/budgets', open: (u) => editor(u, 'New budget', /^New budget/) },
+  { screen: 'budgets', name: 'edit a budget', route: '#/budgets', open: (u) => editor(u, 'Edit fake-a-monthly', /^budget fake-a-monthly/) },
+  { screen: 'budget', name: 'edit a budget, from its page', route: '#/budget/fake-a-monthly', open: (u) => editor(u, 'Edit', /^budget fake-a-monthly/) },
+
+  // Alerts: web/src/screens/alerts.
+  { screen: 'alerts', name: 'new alert', route: '#/alerts', open: (u) => editor(u, 'New alert', /^New alert/) },
+  { screen: 'alerts', name: 'edit an alert', route: '#/alerts/support-errors',
+    open: async (u) => editor(u, 'Edit', /^alert support-errors/, await aside('support-errors')) },
+
+  // Eval suites: web/src/screens/evals.
+  { screen: 'evals', name: 'new suite', route: '#/suites', open: (u) => editor(u, 'New suite', /^New suite/) },
+  { screen: 'evals', name: 'edit a suite', route: '#/suites', open: (u) => editor(u, 'Edit support-quality', /^suite support-quality/) },
+];
+
+describe('every create and edit path opens on a form', () => {
+  it('keeps every path in the table', () => {
+    expect(PATHS.length).toBeGreaterThanOrEqual(37);
+  });
+
+  it.each(PATHS.map((p) => [`${p.screen}: ${p.name}`, p] as const))('%s', async (_label, p) => {
+    const { user } = await renderSettled({ routes: DEMO, hash: p.route });
+    const opened = await p.open(user);
+    expect(opened.isConnected).toBe(true);
+    expectFormFirst(opened);
+  });
+});

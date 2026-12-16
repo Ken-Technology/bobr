@@ -5,8 +5,9 @@ import { describe, expect, it } from 'vitest';
 import type { ApiObject, GroupSpec, ModelSpec, OperationSpec, SettingsSpec, Variant } from '../../api/types';
 import {
   changedPaths, changeLines, editRole, effectiveRoute, effectiveSettings, headerProblem, NAME, needWords, opView, priceUsd, type Registry, routeText,
-  TEMPLATES,
 } from './registry';
+import * as exported from './registry';
+import * as objects from '../../lib/objects';
 
 const model: ModelSpec = {
   types: ['chat'],
@@ -209,9 +210,18 @@ describe('editing rules', () => {
     expect(editRole('family')).toBe('change');
   });
 
-  it('starts each kind from a template and checks names', () => {
-    expect(TEMPLATES.operation).toEqual({ group: '', type: 'chat' });
-    expect(TEMPLATES.settings).toEqual({});
+  it('keeps no starting spec for a JSON editor', () => {
+    expect(Object.keys(exported)).not.toContain('TEMPLATES');
+  });
+
+  it('still hands on the change helpers of lib/objects, and keeps the thinking ladder', () => {
+    for (const n of ['changedPaths', 'changeLines', 'editRole', 'headerProblem', 'NAME', 'priceUsd', 'SETTING_KEYS', 'valueText'] as const) {
+      expect(exported[n], n).toBe(objects[n]);
+    }
+    expect(exported.THINKING_LADDER).toEqual(['none', 'minimal', 'low', 'medium', 'high', 'max']);
+  });
+
+  it('checks names', () => {
     expect(NAME.test('support.reply')).toBe(true);
     expect(NAME.test('Support')).toBe(false);
     expect(NAME.test('.x')).toBe(false);
