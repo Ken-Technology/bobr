@@ -240,20 +240,25 @@ export interface paths {
          *     the new one, so versions continue and a prompt's pinned versions keep
          *     working. A prompt's labels move with it. The old name becomes a former
          *     name: calls and prompt reads that name an operation, a model or a
-         *     prompt by it run on the renamed object, with `X-Bobr-Renamed`. A
-         *     budget that counts the renamed operation, model, group or vendor gets
-         *     a `former_names` entry, so its calls before the rename keep counting,
-         *     and a `bucket_limits` key of the old name, on a budget or rate limit
-         *     split by that field, moves to the new name. An alert whose `where`
-         *     names the old operation, model, group, vendor or prompt as an exact
-         *     value of that key names the new one.
-         *     Live state moves to the new name: picks and the active cache plan; a
-         *     vendor's learned capacity, holds, bills, catalog listings, tenant keys
-         *     and batches (its `key_ref` does not change); a budget's spend, which
-         *     the recount job then counts again from the ledger; an alert's state
-         *     and events. A rate limit's counters start empty. The call log,
-         *     captures, eval runs and cache entries keep the name they were written
-         *     with.
+         *     prompt by it run on the renamed object, with `X-Bobr-Renamed`, and
+         *     the picks routes take an operation's or a group's old name the same
+         *     way. A budget that counts the renamed operation, model, group or
+         *     vendor gets a `former_names` entry, so its calls before the rename
+         *     keep counting, and a `bucket_limits` key of the old name, on a budget
+         *     or rate limit split by that field, moves to the new name. An alert
+         *     whose `where` names the old operation, model, group, vendor or prompt
+         *     as an exact value of that key names the new one.
+         *     Live state moves to the new name: picks, the active cache plan, and
+         *     an operation's batch jobs and eval datasets; a vendor's learned
+         *     capacity, holds, bills, catalog listings, tenant keys and batches (its
+         *     `key_ref` does not change); a budget's spend, which the recount job
+         *     then counts again from the ledger; an alert's state and events. A rate
+         *     limit's counters start empty. The call log, captures, eval runs and
+         *     cache entries keep the name they were written with; the runs list
+         *     filtered by an operation also lists the runs made under its former
+         *     names. An open inbox item about a renamed model or vendor is dropped,
+         *     and the next catalog run opens it again under the new name if it
+         *     still applies.
          *     A `suite` and a `judge` rename too. A suite's runs move with it, its
          *     online runs and its gate's baseline among them. A judge's scores,
          *     calibrations and status changes move with it, so a calibrated judge
@@ -14755,6 +14760,11 @@ export interface components {
          *     run has no verdict. The run's cost is its `spent_usd`.
          */
         RunListItem: components["schemas"]["EvalRun"] & {
+            /**
+             * @description The operation its suite tests, under its current name: a run
+             *     made before the operation was renamed answers the new name,
+             *     while its `specs` keep the name it ran with.
+             */
             operation?: string;
             verdict?: components["schemas"]["RunVerdict"];
         };
@@ -17021,8 +17031,9 @@ export interface components {
          * @description Present when the request named an operation, a model or a prompt by
          *     a former name: one value each, like `operation support.reply is now
          *     support.answer`. The request ran on the current name. On every
-         *     answer of the call, an error and a stream's start included, and on a
-         *     prompt read.
+         *     answer of the call, an error and a stream's start included, on a
+         *     prompt read, and on a picks route, which also takes a group's former
+         *     name.
          */
         Renamed: string;
         /**
@@ -21261,7 +21272,10 @@ export interface operations {
         parameters: {
             query?: {
                 suite?: string;
-                /** @description Only the runs whose suite tests this operation. Not an object name is 400. */
+                /**
+                 * @description Only the runs whose suite tests this operation, under its name or a
+                 *     former name it was renamed from. Not an object name is 400.
+                 */
                 operation?: string;
                 kind?: components["schemas"]["RunKind"];
                 status?: components["schemas"]["RunStatus"];
@@ -23218,6 +23232,7 @@ export interface operations {
             /** @description One page of picks. */
             200: {
                 headers: {
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -23261,6 +23276,7 @@ export interface operations {
             /** @description The stored pick and its change. */
             200: {
                 headers: {
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -23305,6 +23321,7 @@ export interface operations {
             /** @description The removed pick and its change. */
             200: {
                 headers: {
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     [name: string]: unknown;
                 };
                 content: {

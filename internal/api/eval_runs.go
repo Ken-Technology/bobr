@@ -94,6 +94,14 @@ func (a *API) listRuns(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := principal(r)
+	// A run keeps the operation name its suite had when it ran: the filter follows the operation's former names, and
+	// the list answers each run's operation under its current name. A former name a live operation holds again
+	// stands for that operation (formerNamesOf), as in spend.
+	snap, _ := a.p.Registry.Snapshot(p.Project) // nil when it cannot be read: names filter and answer as stored
+	if f.Operation != "" {
+		f.Operation, _ = snap.CurrentName(core.KindOperation, f.Operation)
+		f.OperationFormers = formerNamesOf(snap, core.KindOperation, f.Operation)
+	}
 	runs, next, err := a.p.Store.ListEvalRuns(r.Context(), p.Project, f)
 	if err != nil {
 		a.writeEvalError(w, err)
@@ -103,6 +111,9 @@ func (a *API) listRuns(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		a.writeEvalError(w, err)
 		return
+	}
+	for i := range items {
+		items[i].Operation, _ = snap.CurrentName(core.KindOperation, items[i].Operation)
 	}
 	writeJSON(w, http.StatusOK, struct {
 		Runs       []core.RunListItem `json:"runs"`

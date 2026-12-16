@@ -27,17 +27,18 @@ import (
 // sideColumn is a column of a live table that holds an object's name.
 type sideColumn struct{ Table, Column string }
 
-// renameSideState is the live state that moves with a renamed object, by kind: for a vendor its learned capacity,
-// billing holds, imported bills, catalog listings, tenant keys, batch chunks and cache calibrations; for a budget
-// its counters, leases and fired alerts; for an alert its state and events. A batch chunk in flight carries its
-// model to the ledger rows it writes when it ends, so it follows a model rename too. History keeps the name each
-// row was written with: calls, calls_hourly, call_verdicts, verdict_daily, response_cache, cache_predictions,
-// cache_alerts, review_items and notices, as do spans, captures and eval runs. A budget's budget_defs rows are
-// dropped before they move (resetBudgetDefs reads the rename as a delete of the old name), so the recount job
-// counts the budget once more from the ledger. Table and column names come only from this list, never from a
-// request.
+// renameSideState is the live state that moves with a renamed object, by kind: for an operation its picks, its
+// cache plans and its batch jobs (a job's stored spec keeps the name it was created with; nothing reads it after
+// create); for a vendor its learned capacity, billing holds, imported bills, catalog listings, tenant keys, batch
+// chunks and cache calibrations; for a budget its counters, leases and fired alerts; for an alert its state and
+// events. A batch chunk in flight carries its model to the ledger rows it writes when it ends, so it follows a model
+// rename too. History keeps the name each row was written with: calls, calls_hourly, call_verdicts, verdict_daily,
+// response_cache, cache_predictions, cache_alerts, review_items and notices, as do spans, captures and eval runs. A
+// budget's budget_defs rows are dropped before they move (resetBudgetDefs reads the rename as a delete of the old
+// name), so the recount job counts the budget once more from the ledger. Table and column names come only from this
+// list, never from a request.
 var renameSideState = map[core.Kind][]sideColumn{
-	core.KindOperation: {{"picks", "operation"}, {"cache_plans", "operation"}},
+	core.KindOperation: {{"picks", "operation"}, {"cache_plans", "operation"}, {"batch_jobs", "operation"}},
 	core.KindModel:     {{"picks", "model"}, {"batch_chunks", "model"}},
 	core.KindGroup:     {{"picks", "group_name"}},
 	core.KindVendor: {{"vendor_capacity", "vendor"}, {"vendor_holds", "vendor"}, {"vendor_bills", "vendor"},
@@ -289,6 +290,9 @@ func (s *PG) moveObject(ctx context.Context, tx pgx.Tx, pl *planned, updatedAt *
 			o.Project, from, o.Name); err != nil {
 			return fmt.Errorf("move %s.%s: %w", c.Table, c.Column, err)
 		}
+	}
+	if err := dropRenamedInbox(ctx, tx, o.Project, o.Kind, from); err != nil {
+		return err
 	}
 	return moveRenamedEvals(ctx, tx, pl)
 }
