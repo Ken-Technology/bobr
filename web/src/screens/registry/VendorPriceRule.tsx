@@ -3,6 +3,9 @@
 
 // VendorPriceRule is the vendor page's price setting: what bobr does when this vendor changes a price (its own
 // upstream rule, else the project's), a dialog to change it, and how many of its price changes wait in the inbox.
+// A vendor bobr never writes a price for (no catalog block, or prices set by hand: newPrice in
+// internal/modelcat/pass_facts.go) reads Nothing happens and why, whatever rule it stores. The dialog sets the price
+// setting through withPriceSetting, as the vendor list's Price setting does.
 import { type ReactElement, useState } from 'react';
 import { ApiError } from '../../api/client';
 import type { ApiObject, SettingsSpec, VendorSpec } from '../../api/types';
@@ -17,17 +20,24 @@ import { NoteField } from '../../ui/NoteField';
 import { INBOX } from '../inbox/count';
 import { inboxHref } from '../inbox/links';
 import type { InboxList } from '../inbox/types';
-import { type Rule, RULE_WORDS, RULES, ruleOf, ruleSentence, withVendorRules } from '../upstream/rules';
+import { type Rule, RULE_WORDS, ruleOf, ruleSentence } from '../upstream/rules';
 import { type Registry, specOf } from './registry';
+import { noPriceWhy, priceSettingOf, priceSettingOptions, type VendorPriceChoice, withPriceSetting } from './VendorsBulk';
 
 // WAITING is the open price changes, every vendor's: the list has no vendor filter, so the block counts its own.
 const WAITING = { kind: 'price_change', limit: 200 };
 
 const CONFLICT = 'Someone else changed this vendor since you opened it. Save again to set this rule on its latest version.';
+const NOTHING = 'Nothing happens';
+const BACK = 'Pick a rule under Change to follow catalog prices again.';
+const BIND = 'To follow catalog prices, press Edit and set Provider under Catalog.';
+const MANUAL_ONE = 'bobr never writes a catalog price for this vendor and asks nothing when its prices change: they stay as people set them.';
 
 export function VendorPriceRule({ r, vendor }: { r: Registry; vendor: ApiObject }): ReactElement {
   const admin = can(useSession(), editRole('vendor'));
-  const own = specOf<VendorSpec>(vendor).upstream?.price_change;
+  const spec = specOf<VendorSpec>(vendor);
+  const own = spec.upstream?.price_change;
+  const none = noPriceWhy(spec);
   const project = ruleOf(specOf<SettingsSpec>(r.settings).catalog?.upstream, 'price_change');
   const [editing, setEditing] = useState(false);
   const inbox = useApi<InboxList>(INBOX, WAITING);
@@ -36,13 +46,14 @@ export function VendorPriceRule({ r, vendor }: { r: Registry; vendor: ApiObject 
     <div className="rg-rule">
       <div className="rg-rule-h">
         <span>
-          When <span className="mono">{vendor.name}</span> changes a price: <b>{RULE_WORDS[own ?? project]}</b>
-          {!own && <span className="muted"> (the project's rule)</span>}
+          When <span className="mono">{vendor.name}</span> changes a price: <b>{none ? NOTHING : RULE_WORDS[own ?? project]}</b>
+          {!none && !own && <span className="muted"> (the project's rule)</span>}
         </span>
-        {admin && <Button size="xs" variant="ghost" onClick={() => setEditing(true)}>Change</Button>}
+        {admin && spec.catalog && <Button size="xs" variant="ghost" onClick={() => setEditing(true)}>Change</Button>}
       </div>
       <div className="muted">
-        A price set by hand is never changed without asking. <a className="link" href={href('upstream')}>All rules</a>
+        {none ? `${none.why}${admin ? ` ${spec.catalog ? BACK : BIND}` : ''} ` : 'A price set by hand is never changed without asking. '}
+        <a className="link" href={href('upstream')}>All rules</a>
       </div>
       {waiting > 0 && (
         <div>
@@ -56,12 +67,13 @@ export function VendorPriceRule({ r, vendor }: { r: Registry; vendor: ApiObject 
   );
 }
 
-// PriceRuleDialog sets the vendor's own price_change rule, or removes it to follow the project's; the vendor's
-// other rules stay as they are. vendor is the registry's copy: reload reads it again after a save, and after a
+// PriceRuleDialog sets the vendor's price setting: its own price_change rule, the project's (no rule of its own) or
+// By hand (catalog.prices manual), through withPriceSetting; the vendor's other rules stay as they are. It opens only
+// for a vendor with a catalog block. vendor is the registry's copy: reload reads it again after a save, and after a
 // version conflict, so a second Save writes on the latest version.
 function PriceRuleDialog({ vendor, project, reload, onClose }: { vendor: ApiObject; project: Rule; reload(): void; onClose(): void }) {
   const spec = specOf<VendorSpec>(vendor);
-  const [rule, setRule] = useState<Rule | ''>(spec.upstream?.price_change ?? '');
+  const [choice, setChoice] = useState<VendorPriceChoice>(priceSettingOf(spec));
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -77,7 +89,7 @@ function PriceRuleDialog({ vendor, project, reload, onClose }: { vendor: ApiObje
     setError(undefined);
     try {
       // A write that changes nothing (the server's no_change) closes too.
-      await writeObject('vendor', vendor.name, withVendorRules(spec, { ...spec.upstream, price_change: rule || undefined }),
+      await writeObject('vendor', vendor.name, withPriceSetting(spec, choice || 'project'),
         { expectedVersion: vendor.version, reason: reason || undefined });
       reload();
       onClose();
@@ -99,15 +111,15 @@ function PriceRuleDialog({ vendor, project, reload, onClose }: { vendor: ApiObje
       actions={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" held={busy} onClick={save}>Save</Button></>}
     >
       <Field label={label}>
-        <Select<Rule | ''>
-          value={rule}
-          options={[{ value: '', label: `Project's rule (${RULE_WORDS[project]})` }, ...RULES.map((x) => ({ value: x, label: RULE_WORDS[x] }))]}
-          onChange={setRule}
-        />
+        <Select<VendorPriceChoice> value={choice} options={priceSettingOptions(project)} onChange={setChoice} />
       </Field>
       <div className="dlg-text">
-        <p>{ruleSentence('price_change', rule || project)}</p>
-        <p className="muted">A price set by hand still asks.</p>
+        {choice === 'manual' ? <p>{MANUAL_ONE}</p> : (
+          <>
+            <p>{ruleSentence('price_change', choice || project)}</p>
+            <p className="muted">A price set by hand still asks.</p>
+          </>
+        )}
       </div>
       <NoteField value={note} onChange={setNote} error={noteError} onEnter={save} />
       {error && <div className="dlg-err" role="alert">{error}</div>}

@@ -23,7 +23,8 @@ export const SEEN_KIND: Record<NonNullable<VendorSeen['last_change_kind']>, stri
   price_change: 'Price change', new_version: 'New version', new_model: 'New model', limits_change: 'Limit change',
 };
 
-// SEEN_STATE says what became of the change, in the inbox's words.
+// SEEN_STATE says what became of the change, in the inbox's words; a dismissal with no resolver is bobr's own close,
+// which seenWords says as Closed by bobr.
 export const SEEN_STATE: Record<NonNullable<VendorSeen['last_change_state']>, string> = {
   open: 'Needs you', applied: 'Applied', auto_applied: 'Applied automatically', dismissed: 'Dismissed', undone: 'Undone',
 };
@@ -34,8 +35,8 @@ export function modelCount(models: ApiObject[], vendor: string): number {
 }
 
 // seenWords is a vendor's last change seen in words: "New version, 38 min ago" (text), also as its kind and its
-// time so a tight list can put the time under the kind, what became of it ("Needs you"), and the item's own
-// sentence for a tooltip. Undefined when bobr saw none at the vendor.
+// time so a tight list can put the time under the kind, what became of it ("Needs you", "Closed by bobr"), and the
+// item's own sentence for a tooltip. Undefined when bobr saw none at the vendor.
 export function seenWords(s: VendorSeen | undefined, now: Date = new Date()):
   { text: string; kind: string; when: string; state: string; title: string } | undefined {
   if (!s?.last_change_at || !s.last_change_kind) return undefined;
@@ -43,7 +44,8 @@ export function seenWords(s: VendorSeen | undefined, now: Date = new Date()):
   const when = ago(s.last_change_at, now);
   return {
     text: `${kind}, ${when}`, kind, when,
-    state: s.last_change_state ? (SEEN_STATE[s.last_change_state] ?? s.last_change_state) : '',
+    state: s.last_change_state === 'dismissed' && !s.last_change_resolved_by ? 'Closed by bobr'
+      : s.last_change_state ? (SEEN_STATE[s.last_change_state] ?? s.last_change_state) : '',
     title: s.last_change_title ?? '',
   };
 }

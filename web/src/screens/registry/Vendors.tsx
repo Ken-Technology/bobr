@@ -23,7 +23,7 @@ import { claimBadges, editRole, type Registry, specOf, type VendorPrivacy } from
 import { VendorEditor } from './VendorForm';
 import { MappingEditor } from './VendorMapping';
 import { VendorPresetPanel } from './VendorPreset';
-import { priceRule, pricesByHand, projectPriceRule, RULE_SHORT, RULE_WORDS, vendorActions } from './VendorsBulk';
+import { noPriceWhy, priceRule, projectPriceRule, RULE_SHORT, RULE_WORDS, vendorActions } from './VendorsBulk';
 import { modelCount, seenWords, useUpstreamVendors } from './vendorSeen';
 
 // whereOf is a vendor's platform, auth and region, the ones set: "vertex · us-central1", "aws_sigv4 · us-east-1".
@@ -111,9 +111,9 @@ export function VendorList({ r, query }: { r: Registry; query: URLSearchParams }
       key: 'prices', header: 'Price changes', hidePhone: true,
       cell: (o) => {
         const spec = specOf<VendorSpec>(o);
-        if (pricesByHand(spec)) {
-          return <span className="vb-nw" title="Prices are set by hand: bobr never writes a catalog price for this vendor.">By hand</span>;
-        }
+        // No catalog reads faint, as the project's rule does: it is no setting of the vendor's, By hand is.
+        const none = noPriceWhy(spec);
+        if (none) return <span className={spec.catalog ? 'vb-nw' : 'faint vb-nw'} title={none.why}>{none.short}</span>;
         const own = priceRule(spec);
         return own
           ? <span className="vb-nw">{RULE_SHORT[own]}</span>

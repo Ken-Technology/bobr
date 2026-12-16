@@ -294,6 +294,9 @@ const VENDOR: Table = [
   ...under('privacy', PRIVACY),
   ['mapping.*', { label: 'the mapping for {*} calls', whole: true, say: () => undefined }],
   ['samples', { label: 'the sample requests', whole: true, say: () => undefined }],
+  // Absent is the catalog; manual means bobr never writes a catalog price there (newPrice in pass_facts.go).
+  ['catalog.prices', { label: 'where its prices come from', dflt: 'catalog', to: {
+    manual: 'Set its prices by hand: bobr never writes a catalog price for this vendor.', catalog: 'Its prices may come from the catalog again.' } }],
   ['catalog.*', { label: 'the catalog {*}', key: spaced }],
   // A vendor's own upstream rule wins over the project's; removing it leaves the project's in force.
   ...RULE_KINDS.map(({ kind, label }): [string, Field] => [`upstream.${kind}`, {

@@ -63,6 +63,31 @@ export function withPriceSetting(spec: VendorSpec, setting: PriceSetting): Vendo
   return withPriceRule(back, setting);
 }
 
+// VendorPriceChoice is one vendor's price setting in a select: '' takes the project's rule, 'manual' is By hand.
+export type VendorPriceChoice = PriceRule | 'manual' | '';
+
+// priceSettingOf is the vendor's price setting: By hand, its own rule, or '' for the project's.
+export const priceSettingOf = (spec: VendorSpec): VendorPriceChoice => (pricesByHand(spec) ? 'manual' : priceRule(spec) ?? '');
+
+// priceSettingOptions are one vendor's price settings, the project's rule named with what it is.
+export const priceSettingOptions = (project: PriceRule): { value: VendorPriceChoice; label: string }[] => [
+  { value: '', label: `Project's rule (${RULE_WORDS[project]})` },
+  ...RULES.map((x) => ({ value: x, label: RULE_WORDS[x] })),
+  { value: 'manual', label: 'By hand' },
+];
+
+// NoPrice is why bobr writes no price for a vendor: short for a list cell, why for its title and the vendor page.
+export interface NoPrice { short: string; why: string }
+
+// noPriceWhy: bobr never writes a price for a vendor with no catalog block, or with its prices set by hand (newPrice in
+// internal/modelcat/pass_facts.go), whatever price rule the vendor stores, so a rule there does nothing. Undefined
+// when a catalog price can reach the vendor.
+export function noPriceWhy(spec: VendorSpec | null | undefined): NoPrice | undefined {
+  if (!spec?.catalog) return { short: 'No catalog', why: 'bobr never writes a price for this vendor: it has no catalog settings.' };
+  if (pricesByHand(spec)) return { short: 'By hand', why: 'Prices are set by hand: bobr never writes a catalog price for this vendor.' };
+  return undefined;
+}
+
 // settingWords is a vendor's price setting in the Now list and the review: By hand, its own rule, or the project's.
 const settingWords = (spec: VendorSpec | null | undefined, project: PriceRule) => {
   if (pricesByHand(spec)) return 'By hand';
