@@ -1,11 +1,13 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// The judges list's writes in `pnpm demo` and the tests: change sets write judges into this screen's own list,
-// each write a new version that starts uncalibrated, and the rename route renames a judge with the suites that
-// name it, as the server does. fixtures.ts passes its own arrays in, so this part imports no data.
+// The judges' writes in `pnpm demo` and the tests: change sets write judges into this screen's own list,
+// each write a new version that starts uncalibrated, the rename route renames a judge with the suites that
+// name it, and one judge's write and delete (the judge drawer's) answer as the server does: a stale version
+// is refused (409), a dry run writes nothing and its change has id 0, a write of the stored spec is no change,
+// and a judge a suite names is not deleted. fixtures.ts passes its own arrays in, so this part imports no data.
 import type { ApiRequest } from '../../api/client';
-import type { ApiObject, Change, ChangeSet } from '../../api/types';
+import type { ApiObject, Change, ChangeSet, WriteResult } from '../../api/types';
 import { registerSetGuard, registerSetKind, sets } from '../../fixtures/changeSets';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { NAME } from '../../lib/objects';
@@ -22,6 +24,12 @@ function change(kind: Change['kind'], name: string, version: number, before: unk
 
 type Scorer = { judge?: string };
 const scorers = (s: ApiObject) => (s.spec as unknown as { scorers?: Scorer[] }).scorers ?? [];
+const ONE = /^\/admin\/v1\/objects\/judge\/([^/]+)$/;
+const stale = (name: string, stored: number, asked: unknown) => refuse(409, 'conflict', `judge ${name} is at version ${stored}, not ${String(asked)}`);
+// written is a write's answer: the judge as stored (its spec typed as a judge's, not the generic object's) and its change.
+const written = (object: JudgeObject & { deleted?: boolean }, c: Change): WriteResult => ({ object: object as unknown as ApiObject, change: c });
+// stillUsed is the server's refusal to delete a judge suites name: "judge helpful is still used by suite support-quality".
+const stillUsed = (name: string, users: ApiObject[]) => `judge ${name} is still used by ${users.map((s) => `suite ${s.name}`).sort().join(', ')}`;
 
 export function judgeBulkFixtures(judges: JudgeObject[], calibrations: Record<string, CalibrationAnswer>, suites: ApiObject[]): FixtureRoute[] {
   const at = (name: string) => judges.findIndex((j) => j.name === name);
@@ -65,8 +73,8 @@ export function judgeBulkFixtures(judges: JudgeObject[], calibrations: Record<st
   registerSetGuard((plan) => {
     const gone = plan.filter((p) => p.kind === 'judge' && p.after === null).map((p) => p.name).sort();
     const used = gone.flatMap((name) => {
-      const who = usersOf(name).map((s) => `suite ${s.name}`).sort();
-      return who.length ? [`judge ${name} is still used by ${who.join(', ')}`] : [];
+      const who = usersOf(name);
+      return who.length ? [stillUsed(name, who)] : [];
     });
     return used.length ? { status: 409, code: 'conflict', message: used.join('; ') } : undefined;
   });
@@ -110,5 +118,48 @@ export function judgeBulkFixtures(judges: JudgeObject[], calibrations: Record<st
     return { body: { change_set: set, changes, warnings: [] } };
   }
 
-  return [{ method: 'POST', path: /^\/admin\/v1\/objects\/judge\/([^/]+)\/rename$/, reply: (req, m) => rename(req, decodeURIComponent(m![1])) }];
+  // PUT /admin/v1/objects/judge/{name}: body { spec, expected_version } (0 for a new judge). Each write is a new
+  // version that starts uncalibrated.
+  function put(req: ApiRequest, name: string) {
+    const stored = judges[at(name)];
+    const body = JSON.parse(req.body ?? '{}') as { spec?: JudgeSpec; expected_version?: number };
+    if ((stored?.version ?? 0) !== body.expected_version) return stale(name, stored?.version ?? 0, body.expected_version);
+    if (stored && JSON.stringify(stored.spec) === JSON.stringify(body.spec)) {
+      return { body: { changed: false, error: { code: 'no_change', message: 'the spec is the same' }, object: stored } };
+    }
+    const version = (stored?.version ?? 0) + 1;
+    const c = change('judge', name, version, stored?.spec ?? null, body.spec, req.headers['X-Bobr-Reason'] ?? '');
+    const object: JudgeObject = { project: 'demo', kind: 'judge', name, version, spec: body.spec!, updated_at: c.created_at, updated_by: 'ana@example.com' };
+    if (req.query.get('dry_run') === 'true') return { body: written(object, { ...c, id: 0 }) };
+    if (stored) judges[at(name)] = object;
+    else {
+      judges.push(object);
+      sortJudges();
+    }
+    newVersion(name, version);
+    return { body: written(object, c) };
+  }
+
+  // DELETE /admin/v1/objects/judge/{name}?expected_version=: refused for a judge a suite names.
+  function remove(req: ApiRequest, name: string) {
+    const stored = judges[at(name)];
+    if (!stored) return refuse(404, 'not_found', `judge ${name} not found`);
+    const asked = req.query.get('expected_version');
+    if (Number(asked) !== stored.version) return stale(name, stored.version, asked);
+    const users = usersOf(name);
+    if (users.length) return refuse(409, 'conflict', stillUsed(name, users));
+    const version = stored.version + 1;
+    const c = change('judge', name, version, stored.spec, null, req.headers['X-Bobr-Reason'] ?? '');
+    const object = { ...stored, version, deleted: true };
+    if (req.query.get('dry_run') === 'true') return { body: written(object, { ...c, id: 0 }) };
+    judges.splice(at(name), 1);
+    delete calibrations[name];
+    return { body: written(object, c) };
+  }
+
+  return [
+    { method: 'POST', path: /^\/admin\/v1\/objects\/judge\/([^/]+)\/rename$/, reply: (req, m) => rename(req, decodeURIComponent(m![1])) },
+    { method: 'PUT', path: ONE, reply: (req, m) => put(req, decodeURIComponent(m![1])) },
+    { method: 'DELETE', path: ONE, reply: (req, m) => remove(req, decodeURIComponent(m![1])) },
+  ];
 }
