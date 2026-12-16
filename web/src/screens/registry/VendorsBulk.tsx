@@ -1,10 +1,11 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// The vendor list's bulk actions. Price setting sets what bobr does when a ticked vendor changes a price, on
-// every ticked vendor, as one change set. Rotate key stores a new key for one vendor, checked with the vendor
-// first; it is a secret change, so it has no undo. Rename renames one vendor everywhere it is named.
-import { type ReactElement, useRef, useState } from 'react';
+// The vendor list's bulk actions. Price setting sets what bobr does when a ticked vendor changes a price, or sets
+// its prices by hand, on every ticked vendor, as one change set. Rotate key stores a new key for one vendor,
+// checked with the vendor first; it is a secret change, so it has no undo. Rename renames one vendor everywhere
+// it is named.
+import { Fragment, type ReactElement, useRef, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import type { components } from '../../api/schema';
 import type { ApiObject, SettingsSpec, VendorSpec } from '../../api/types';
@@ -40,53 +41,101 @@ export function withPriceRule(spec: VendorSpec, choice: PriceChoice): VendorSpec
   return withVendorRules(spec, { ...spec.upstream, price_change: choice === 'project' ? undefined : choice });
 }
 
-// priceWords is a vendor's price rule in the Now list and the review: its own, or the project's it takes.
-const priceWords = (own: PriceRule | undefined, project: PriceRule) => (own ? RULE_WORDS[own] : `Project's rule (${RULE_WORDS[project]})`);
+export type PriceSetting = PriceChoice | 'manual';
+
+// pricesByHand: the vendor's catalog block says its prices are set by hand (catalog.prices manual), so bobr never
+// writes a catalog price for it and asks nothing when its prices change.
+export const pricesByHand = (spec: VendorSpec | null | undefined): boolean => spec?.catalog?.prices === 'manual';
+
+// followsCatalogPrices: a catalog price can reach the vendor's models. It needs a catalog block (the vendor is bound
+// to the catalog), prices not set by hand, and a price rule, its own or else the project's, that is not ignore.
+export function followsCatalogPrices(spec: VendorSpec | null | undefined, projectRule: PriceRule): boolean {
+  return !!spec?.catalog && !pricesByHand(spec) && (priceRule(spec) ?? projectRule) !== 'ignore';
+}
+
+// withPriceSetting is a copy of spec with its price setting set. 'manual' sets catalog.prices to manual and keeps
+// the vendor's rule; a vendor with no catalog block is returned as it is, since it takes no catalog price and a
+// block would bind it to the catalog. A rule or 'project' also takes a vendor off manual (catalog.prices catalog),
+// so it follows catalog prices by that rule again.
+export function withPriceSetting(spec: VendorSpec, setting: PriceSetting): VendorSpec {
+  if (setting === 'manual') return spec.catalog ? { ...spec, catalog: { ...spec.catalog, prices: 'manual' } } : spec;
+  const back = pricesByHand(spec) ? { ...spec, catalog: { ...spec.catalog, prices: 'catalog' as const } } : spec;
+  return withPriceRule(back, setting);
+}
+
+// settingWords is a vendor's price setting in the Now list and the review: By hand, its own rule, or the project's.
+const settingWords = (spec: VendorSpec | null | undefined, project: PriceRule) => {
+  if (pricesByHand(spec)) return 'By hand';
+  const own = priceRule(spec);
+  return own ? RULE_WORDS[own] : `Project's rule (${RULE_WORDS[project]})`;
+};
 
 const BY_HAND = 'A price set by hand is never changed without asking.';
 const TO_PROJECT = "Each vendor drops its own setting and takes the project's rule, now and whenever it changes.";
+const MANUAL = 'bobr never writes a catalog price for these vendors and asks nothing when their prices change: their prices stay as people set them.';
+const NONE_BOUND = 'None of these vendors takes its prices from the catalog, so there is nothing to set by hand.';
 
-// doneText is the banner after Price setting: "Price changes at 2 vendors are now ignored."
-function doneText(picked: ApiObject[], choice: PriceChoice): string {
+// settingTitle names a setting in the change set's title.
+const settingTitle = (s: PriceSetting) => (s === 'project' ? "project's rule" : s === 'manual' ? 'set by hand' : RULE_WORDS[s]);
+
+// doneText is the banner after Price setting: "Price changes at 2 vendors are now ignored.", "Prices at fake-a are now
+// set by hand."
+function doneText(picked: ApiObject[], choice: PriceSetting): string {
   const one = picked.length === 1;
   const who = one ? picked[0].name : howMany(picked.length, 'vendor');
+  if (choice === 'manual') return `Prices at ${who} are now set by hand.`;
   if (choice === 'project') return `${who} now ${one ? 'follows' : 'follow'} the project's rule for price changes.`;
   const does: Record<PriceRule, string> = { auto: 'now apply automatically', ask: 'now wait in the inbox', ignore: 'are now ignored' };
   return `Price changes at ${who} ${does[choice]}.`;
 }
 
 function PriceDrawer({ picked, onClose, onApplied, project }: ActionProps<ApiObject> & { project: PriceRule }): ReactElement {
-  const [choice, setChoice] = useState<PriceChoice | ''>('');
-  const options: { value: PriceChoice; label: string }[] = [
+  const [choice, setChoice] = useState<PriceSetting | ''>('');
+  const options: { value: PriceSetting; label: string }[] = [
     ...RULES.map((v) => ({ value: v, label: RULE_WORDS[v] })),
+    { value: 'manual', label: 'By hand' },
     { value: 'project', label: `Project's rule (${RULE_WORDS[project]})` },
   ];
-  const writes = choice ? picked.map((o) => specWrite(o, withPriceRule(specOf<VendorSpec>(o), choice))) : [];
-  const title = choice ? `Price changes at ${howMany(picked.length, 'vendor')}: ${choice === 'project' ? "project's rule" : RULE_WORDS[choice]}` : undefined;
-  const does = choice === 'project' ? TO_PROJECT : choice ? ruleSentence('price_change', choice) : '';
+  // By hand leaves a vendor with no catalog block as it is: it takes no catalog price to begin with.
+  const left = choice === 'manual' ? picked.filter((o) => !specOf<VendorSpec>(o).catalog) : [];
+  const changed = picked.filter((o) => !left.includes(o));
+  const writes = choice ? changed.map((o) => specWrite(o, withPriceSetting(specOf<VendorSpec>(o), choice))) : [];
+  const noun = choice === 'manual' ? 'Prices' : 'Price changes';
+  const title = choice ? `${noun} at ${howMany(changed.length, 'vendor')}: ${settingTitle(choice)}` : undefined;
+  const does = choice === 'manual' ? MANUAL : choice === 'project' ? `${TO_PROJECT} ${BY_HAND}` : choice ? `${ruleSentence('price_change', choice)} ${BY_HAND}` : BY_HAND;
+  let problem: string | undefined;
+  if (!choice) problem = 'Pick what bobr does when one of these vendors changes a price.';
+  else if (!writes.length) problem = NONE_BOUND;
   return (
     <BulkDrawer
       title="Price setting"
       noun={howMany(picked.length, 'vendor')}
-      problem={choice ? undefined : 'Pick what bobr does when one of these vendors changes a price.'}
+      problem={problem}
       send={sendWrites(writes, title)}
       describe={(c) => (c.kind === 'vendor'
-        ? [`Price changes: ${priceWords(priceRule(c.before as VendorSpec | null), project)} → ${priceWords(priceRule(c.after as VendorSpec | null), project)}.`]
+        ? [`Price changes: ${settingWords(c.before as VendorSpec | null, project)} → ${settingWords(c.after as VendorSpec | null, project)}.`]
         : undefined)}
       onClose={onClose}
-      onApplied={(res) => choice && onApplied(res, doneText(picked, choice))}
+      onApplied={(res) => choice && onApplied(res, doneText(changed, choice))}
     >
       <div className="vb-block">
         <p className="vb-l">Now</p>
         <ul className="vb-now" aria-label="Now">
           {picked.map((o) => (
-            <li key={o.name}><span className="mono">{o.name}</span><span>{priceWords(priceRule(specOf<VendorSpec>(o)), project)}</span></li>
+            <li key={o.name}><span className="mono">{o.name}</span><span>{settingWords(specOf<VendorSpec>(o), project)}</span></li>
           ))}
         </ul>
       </div>
-      <Field label="When a vendor changes a price" hint={does ? `${does} ${BY_HAND}` : BY_HAND}>
-        <Select<PriceChoice> value={choice} options={options} placeholder="Pick one" onChange={setChoice} />
+      <Field label="When a vendor changes a price" hint={does}>
+        <Select<PriceSetting> value={choice} options={options} placeholder="Pick one" onChange={setChoice} />
       </Field>
+      {/* With nothing to write, the problem already says it of every vendor. */}
+      {left.length > 0 && writes.length > 0 && (
+        <p className="vb-hint" role="note">
+          {left.map((o, i) => <Fragment key={o.name}>{i > 0 && ', '}<span className="mono">{o.name}</span></Fragment>)}
+          {left.length === 1 ? ' takes no price from the catalog, so By hand leaves it as it is.' : ' take no price from the catalog, so By hand leaves them as they are.'}
+        </p>
+      )}
     </BulkDrawer>
   );
 }
