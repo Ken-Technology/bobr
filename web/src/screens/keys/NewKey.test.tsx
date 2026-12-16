@@ -102,6 +102,19 @@ describe('new key', () => {
     expect(within(dialog).getByRole('button', { name: 'Create key' }).hasAttribute('disabled')).toBe(false);
   });
 
+  it("says when the name is another key's former name", async () => {
+    const former: FixtureRoute = {
+      method: 'POST', path: '/admin/v1/keys',
+      reply: () => ({ status: 409, body: { error: { code: 'conflict', message: 'key ci is a former name of key ci-2, and its calls count there; pick another name' } } }),
+    };
+    const { user } = await renderSettled({ routes: [former, ...routes()], hash: '#/keys' });
+    await user.click(screen.getByRole('button', { name: 'New key' }));
+    const dialog = screen.getByRole('dialog', { name: 'New key' });
+    await user.type(within(dialog).getByLabelText('Name'), 'ci');
+    await user.click(within(dialog).getByRole('button', { name: 'Create key' }));
+    expect(await within(dialog).findByText('Key ci is a former name of key ci-2, and its calls count there. Choose another name.')).toBeTruthy();
+  });
+
   it('refuses a note on two lines before sending', async () => {
     const { calls, user } = await renderSettled({ routes: routes(), hash: '#/keys' });
     await user.click(screen.getByRole('button', { name: 'New key' }));

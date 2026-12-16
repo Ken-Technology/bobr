@@ -172,6 +172,17 @@ describe('agents', () => {
     expect(name.getAttribute('aria-invalid')).toBe('true');
   });
 
+  it("a former name of another key says whose it is", async () => {
+    const former: FixtureRoute = {
+      method: 'POST', path: '/admin/v1/keys',
+      reply: () => ({ status: 409, body: { error: { code: 'conflict', message: 'key ci is a former name of key ci-2, and its calls count there; pick another name' } } }),
+    };
+    const { user } = renderWithApp({ routes: [former, ...agentFixtures()], hash: '#/keys/connect' });
+    await user.type(await screen.findByLabelText('Name'), 'ci');
+    await user.click(screen.getByRole('button', { name: 'Create key' }));
+    expect(await screen.findByText('Key ci is a former name of key ci-2, and its calls count there. Choose another name.')).toBeTruthy();
+  });
+
   it('shows any other error in the form', async () => {
     const refused: FixtureRoute = {
       method: 'POST', path: '/admin/v1/keys', reply: () => ({ status: 403, body: { error: { code: 'forbidden', message: 'this key cannot create keys' } } }),
