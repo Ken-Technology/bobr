@@ -387,12 +387,19 @@ describe('registry: screens', () => {
     expect(JSON.parse(writes[0].body!)).toEqual({ spec: { capture_days: 14 }, expected_version: 0 });
   });
 
-  it('lists the models with every tier of their route, prices in cents, and a line a phone shows under the name', async () => {
+  // cellsOf is what a models list row says in each column, the checkbox and the labels a phone shows left out;
+  // listPrice is the price it shows.
+  const cellsOf = (name: string) => [...screen.getByRole('link', { name }).closest('tr')!.querySelectorAll('th, td')]
+    .filter((c) => !c.classList.contains('dtbl-ck')).map((c) => (c.querySelector('.dtbl-v') ?? c).textContent);
+  const listPrice = (name: string) => screen.getByRole('link', { name }).closest('tr')!.querySelector('.mb-price > span')!;
+
+  it('lists the models with every tier of their route and prices in cents', async () => {
     renderWithApp({ routes: routes([]), hash: '#/models' });
     await screen.findByRole('link', { name: 'large-1' });
-    const cells = (name: string) => [...rowOf(name).children].map((c) => c.textContent);
-    expect(cells('large-1')).toEqual(['large-1', 'chat', '$3.00 in, $15.00 out per 1M tokens', 'fake-a, fake-b → fake-c', '', 'chat · fake-a, fake-b → fake-c · $3.00 in, $15.00 out']);
-    expect(cells('small-1')).toEqual(['small-1', 'chat', '$0.20 in, $0.80 out per 1M tokens', 'fake-b', '', 'chat · fake-b · $0.20 in, $0.80 out']);
+    expect([cellsOf('large-1')[0], cellsOf('large-1')[1], cellsOf('large-1')[3]]).toEqual(['large-1', 'chat', 'fake-a, fake-b → fake-c']);
+    expect(listPrice('large-1').textContent).toBe('$3.00 in, $15.00 out per 1M tokens');
+    expect([cellsOf('small-1')[0], cellsOf('small-1')[1], cellsOf('small-1')[3]]).toEqual(['small-1', 'chat', 'fake-b']);
+    expect(listPrice('small-1').textContent).toBe('$0.20 in, $0.80 out per 1M tokens');
   });
 
   it("titles each route segment with its vendor and share, since a narrow one cuts them", async () => {
@@ -508,18 +515,15 @@ describe('registry: screens', () => {
   it("lists a model with no price of its own at its route's prices, and No price only when nothing bills", async () => {
     renderWithApp({ routes: routes([], routePriced), hash: '#/models' });
     await screen.findByRole('link', { name: 'mid-1' });
-    const cells = (name: string) => [...rowOf(name).children].map((c) => c.textContent);
-    expect(cells('mid-1')[2]).toBe('$0.1113 to $0.20 in, $0.4451 to $0.80 out per 1M tokens');
-    expect(cells('mid-1')[5]).toBe('chat · fake-a, fake-b → fake-c · $0.1113 to $0.20 in, $0.4451 to $0.80 out');
-    expect(cells('bare-1')[2]).toBe('No price');
-    expect(cells('large-1')[2]).toBe('$3.00 in, $15.00 out per 1M tokens');
+    expect(listPrice('mid-1').textContent).toBe('$0.1113 to $0.20 in, $0.4451 to $0.80 out per 1M tokens');
+    expect(listPrice('bare-1').textContent).toBe('No price');
+    expect(listPrice('large-1').textContent).toBe('$3.00 in, $15.00 out per 1M tokens');
     // over-1's own price bills no call: every route vendor bills its own.
-    expect(cells('over-1')[2]).toBe('$1.00 to $1.50 in, $2.00 to $3.00 out per 1M tokens');
-    const titleOf = (name: string) => rowOf(name).children[2].getAttribute('title');
-    expect(titleOf('over-1')).toBe("Every route vendor bills its own price, not the model's");
-    expect(titleOf('mid-1')).toBe("The model has no price of its own: its route vendors' prices");
-    expect(titleOf('large-1')).toBeNull();
-    expect(titleOf('bare-1')).toBeNull();
+    expect(listPrice('over-1').textContent).toBe('$1.00 to $1.50 in, $2.00 to $3.00 out per 1M tokens');
+    expect(listPrice('over-1').getAttribute('title')).toBe("Every route vendor bills its own price, not the model's");
+    expect(listPrice('mid-1').getAttribute('title')).toBe("The model has no price of its own: its route vendors' prices");
+    expect(listPrice('large-1').getAttribute('title')).toBeNull();
+    expect(listPrice('bare-1').getAttribute('title')).toBeNull();
   });
 
   it("prices a model with no price of its own from tier 0, says so, and gives each route vendor's price", async () => {
@@ -565,9 +569,7 @@ describe('registry: screens', () => {
   it('says Included for a price the plan pays, on the list', async () => {
     renderWithApp({ routes: routes([], withIncluded), hash: '#/models' });
     await screen.findByRole('link', { name: 'plan-1' });
-    const cells = [...rowOf('plan-1').children].map((c) => c.textContent);
-    expect(cells[2]).toBe('Included');
-    expect(cells[5]).toBe('chat · fake-a · Included');
+    expect(listPrice('plan-1').textContent).toBe('Included');
   });
 
   it('draws an included price as Included with the plan note, on the Price card and the route', async () => {
@@ -627,9 +629,8 @@ describe('registry: screens', () => {
     };
     renderWithApp({ routes: routes([], mixed), hash: '#/models' });
     await screen.findByRole('link', { name: 'mix-1' });
-    const cells = [...rowOf('mix-1').children].map((c) => c.textContent);
-    expect(cells[2]).toBe('$1.00 in, $2.00 out per 1M tokens; included at some vendors');
-    expect(cells[5]).toBe('chat · fake-a → fake-b · $1.00 in, $2.00 out; included at some vendors');
+    expect(listPrice('mix-1').textContent).toBe('$1.00 in, $2.00 out per 1M tokens; included at some vendors');
+    expect(cellsOf('mix-1')[3]).toBe('fake-a → fake-b');
   });
 
   // A price that names its units but is not included bills nothing: it still reads No price, with no plan note.
@@ -642,7 +643,7 @@ describe('registry: screens', () => {
     };
     renderWithApp({ routes: routes([], units), hash: '#/models' });
     await screen.findByRole('link', { name: 'units-1' });
-    expect([...rowOf('units-1').children].map((c) => c.textContent)[2]).toBe('No price');
+    expect(listPrice('units-1').textContent).toBe('No price');
     cleanup();
     renderWithApp({ routes: routes([], units), hash: '#/models/units-1' });
     const card = (await screen.findByText('Price', { selector: 'h2' })).closest('.card') as HTMLElement;

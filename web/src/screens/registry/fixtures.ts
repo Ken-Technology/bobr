@@ -439,6 +439,38 @@ registerSetGuard((plan) => {
   return used.length ? { status: 409, code: 'conflict', message: used.sort().join('; ') } : undefined;
 });
 
+// modelsNamed is every model a spec names: a settings block's, a variant's or a pick's model, and a family's
+// current model. The demo's stand-in for the server's reference rules.
+function modelsNamed(v: unknown, out: string[] = []): string[] {
+  if (Array.isArray(v)) v.forEach((x) => modelsNamed(x, out));
+  else if (v !== null && typeof v === 'object') {
+    for (const [k, x] of Object.entries(v)) {
+      if ((k === 'model' || k === 'current') && typeof x === 'string') out.push(x);
+      else modelsNamed(x, out);
+    }
+  }
+  return out;
+}
+
+// The server refuses to delete a model something still names, reading the registry as the set leaves it: 409
+// conflict, "model large-1 is still used by operation agents.plan, operation support.reply". So does the demo.
+registerSetGuard((plan) => {
+  const gone = new Set(plan.filter((p) => p.kind === 'model' && p.after === null).map((p) => p.name));
+  if (!gone.size) return undefined;
+  const after = new Map([...store.values()].map((s) => [`${s.kind} ${s.name}`, s.spec as unknown]));
+  for (const p of plan) {
+    if (p.after === null) after.delete(`${p.kind} ${p.name}`);
+    else after.set(`${p.kind} ${p.name}`, p.after);
+  }
+  const users = new Map<string, Set<string>>();
+  for (const [who, spec] of after) {
+    for (const m of modelsNamed(spec)) if (gone.has(m)) users.set(m, (users.get(m) ?? new Set<string>()).add(who));
+  }
+  if (!users.size) return undefined;
+  const used = [...users].map(([m, who]) => `model ${m} is still used by ${[...who].sort().join(', ')}`).sort();
+  return { status: 409, code: 'conflict', message: used.join('; ') };
+});
+
 // EXPERIMENT_OPERATIONS are the experiments the experiments fixtures hold, by the operation each runs on,
 // drafts or running: the server refuses to delete an operation one of them names.
 const EXPERIMENT_OPERATIONS: Record<string, string> = { 'reply-thinking': 'support.reply', 'classify-small': 'support.classify' };
