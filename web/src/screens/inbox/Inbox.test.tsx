@@ -32,6 +32,13 @@ describe('inbox', () => {
     expect(link.getAttribute('aria-current')).toBe('page');
   });
 
+  it('heads the page with the section name alone: its one tab draws no tab row', async () => {
+    renderWithApp({ hash: '#/inbox', routes: inboxRoutes() });
+    expect(await screen.findByRole('table', { name: 'Inbox' })).toBeTruthy();
+    expect(screen.queryByRole('navigation', { name: 'Inbox' })).toBeNull();
+    expect(screen.getByRole('navigation', { name: 'Inbox states' })).toBeTruthy();
+  });
+
   it('reads the sidebar count again every minute, on any page', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
