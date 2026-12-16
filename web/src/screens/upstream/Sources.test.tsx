@@ -6,7 +6,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { renderWithApp } from '../../test/render';
-import { inboxItems } from '../inbox/fixtures';
+import { inboxItems, inboxRoutes } from '../inbox/fixtures';
 import { openHref, openLabel } from '../inbox/links';
 import type { InboxItem } from '../inbox/types';
 import { fixtures as registry } from '../registry/fixtures';
@@ -63,6 +63,16 @@ describe('sources in words', () => {
     expect(openHref(it0)).toBe('#/upstream');
     expect(openLabel(it0)).toBe('Open sources');
   });
+
+  it("still opens a failing vendor list on the vendor's page, and a catalog review on the queue", () => {
+    const base = inboxItems(new Date())[0];
+    const list = { ...base, kind: 'source_failing', subject: { kind: 'vendor', name: 'fake-c' } } as InboxItem;
+    expect(openHref(list)).toBe('#/vendors/fake-c');
+    expect(openLabel(list)).toBe('Open vendor');
+    const review = { ...base, kind: 'catalog_review', subject: { kind: 'source', name: 'modelsdev' } } as InboxItem;
+    expect(openHref(review)).toBe('#/review');
+    expect(openLabel(review)).toBe('Open the review queue');
+  });
 });
 
 describe('where bobr looks', () => {
@@ -101,6 +111,40 @@ describe('where bobr looks', () => {
     const { user } = renderWithApp({ hash: '#/upstream', routes: [...sourceRoutes({ limited: true }), ...registry] });
     await user.click(await screen.findByRole('button', { name: 'Check models.dev now' }));
     expect(await screen.findByText('catalog source modelsdev ran less than a minute ago; try again in 54s')).toBeTruthy();
+  });
+
+  it('reads the inbox count again after a sync, and not after a refusal', async () => {
+    const inboxReads = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'GET' && c.path === '/admin/v1/inbox').length;
+    const { user, calls } = renderWithApp({ hash: '#/upstream', routes: [...sourceRoutes(), ...inboxRoutes(), ...registry] });
+    const check = await screen.findByRole('button', { name: 'Check LiteLLM now' });
+    await waitFor(() => expect(inboxReads(calls)).toBeGreaterThan(0));
+    const before = inboxReads(calls);
+    await user.click(check);
+    expect(await screen.findByText('LiteLLM: no change since the last check.')).toBeTruthy();
+    await waitFor(() => expect(inboxReads(calls)).toBe(before + 1));
+  });
+
+  it('has no button for a source that is running now, and says so', async () => {
+    const running: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/catalog/sources',
+      reply: () => ({ body: { sources: sources().map((s) => (s.name === 'modelsdev' ? { ...s, last_status: 'running' as const } : s)) } }),
+    };
+    renderWithApp({ hash: '#/upstream', routes: [running, ...sourceRoutes(), ...registry] });
+    const catalogs = await screen.findByRole('table', { name: 'Catalog sources' });
+    const md = within(catalogs).getByText('models.dev').closest('tr') as HTMLElement;
+    expect(within(md).getByText('Checking now')).toBeTruthy();
+    expect(within(md).queryByRole('button')).toBeNull();
+    expect(within(within(catalogs).getByText('LiteLLM').closest('tr') as HTMLElement).getByRole('button', { name: 'Check LiteLLM now' })).toBeTruthy();
+  });
+
+  it("shows a role refusal's message", async () => {
+    const forbidden: FixtureRoute = {
+      method: 'POST', path: '/admin/v1/catalog/sync',
+      reply: () => ({ status: 403, body: { error: { code: 'forbidden', message: 'this needs the change role' } } }),
+    };
+    const { user } = renderWithApp({ hash: '#/upstream', routes: [forbidden, ...sourceRoutes(), ...registry] });
+    await user.click(await screen.findByRole('button', { name: 'Check everything now' }));
+    expect((await screen.findByRole('status')).textContent).toBe('this needs the change role');
   });
 
   it('has no check buttons for a reader, and counts 30 days per rule', async () => {
