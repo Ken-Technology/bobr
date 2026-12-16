@@ -39,6 +39,33 @@ export function every(seconds: number): string {
   return `Every ${seconds} seconds`;
 }
 
+// switchName is a source as a sentence names it: the vendors' lists, else its label (a file source's name).
+export const switchName = (s: { name: string; kind: string }) => (s.kind === 'vendors' ? "the vendors' lists" : sourceLabel(s));
+
+// THEIR_TERMS are the built-in sources fetched under their own terms: bobr reads their list and never ships it.
+const THEIR_TERMS = new Set(['openrouter', 'vercel']);
+
+// switchSentence says what turning s on or off does. A source is one for every project on the server.
+export function switchSentence(s: Source, on: boolean): string {
+  const often = every(s.every_seconds).toLowerCase();
+  if (s.kind === 'vendors') {
+    return on
+      ? `bobr reads every vendor's model list ${often} again, in every project on this server.`
+      : "bobr stops reading every vendor's model list, in every project on this server: no new model, newer version or gone id is found until they are on again. What bobr already found stays.";
+  }
+  const name = switchName(s);
+  const [does, stops] = s.kind === 'file' ? ['reads', 'reading'] : ['fetches', 'fetching'];
+  if (!on) return `bobr stops ${stops} ${name} for every project on this server. What it already wrote stays as it is.`;
+  const terms = THEIR_TERMS.has(s.kind) ? ` Read ${name}'s terms first: bobr fetches its list and never ships it.` : '';
+  return `bobr ${does} ${name} ${often}, for every project on this server.${terms}`;
+}
+
+// switchedText is the line after a switch: "models.dev is off.", "The vendors' lists are on."
+export function switchedText(s: Source, on: boolean): string {
+  const state = on ? 'on' : 'off';
+  return s.kind === 'vendors' ? `The vendors' lists are ${state}.` : `${switchName(s)} is ${state}.`;
+}
+
 const reason = (e: string | undefined) => (e || 'no reason given').replace(/\.$/, '');
 
 export function sourceState(s: Source, now = new Date()): Shown {
