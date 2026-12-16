@@ -64,7 +64,7 @@ describe('Rename from an object page', () => {
 
   it('puts Rename first on a model page', async () => {
     await renderSettled({ routes: demo, hash: '#/models/embed-1' });
-    expect(headerButtons()).toEqual(['Rename', 'Duplicate', 'Edit']);
+    expect(headerButtons()).toEqual(['Rename', 'Duplicate', 'Edit as JSON', 'Edit']);
   });
 
   it('says the change was a rename, on the page and in the history', async () => {

@@ -157,9 +157,9 @@ describe('Duplicate on the model page', () => {
   it('keeps Edit beside Duplicate, opening the editor and not the dialog', async () => {
     const { user } = await renderSettled({ routes: all, hash: '#/models/large-1' });
     const header = screen.getByRole('button', { name: 'Duplicate' }).parentElement!;
-    expect([...header.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Rename', 'Duplicate', 'Edit']);
+    expect([...header.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Rename', 'Duplicate', 'Edit as JSON', 'Edit']);
     await user.click(screen.getByRole('button', { name: 'Edit' }));
-    expect(screen.getByText('Edit model large-1', { selector: '.ph-t' })).toBeTruthy();
+    expect(await screen.findByRole('dialog', { name: 'model large-1' })).toBeTruthy();
     expect(screen.queryByRole('dialog', { name: 'Duplicate large-1' })).toBeNull();
   });
 });

@@ -16,6 +16,7 @@ import { Changes } from './Changes';
 import { DuplicateModelDialog } from './DuplicateModel';
 import { RouteLoad } from './Load';
 import { CatalogFactsCard, ModelUsedBy, ThinkingCard, useCatalogIdentity } from './ModelCards';
+import { ModelEditor } from './ModelForm';
 import { billsTokens, included, listPrices, type Price, priceSource, priceText, sourceText, span, unitRates } from './price';
 import { byName, editRole, priceUsd, type Registry, routeText, specOf } from './registry';
 import { SpecEditor } from './SpecEditor';
@@ -123,7 +124,7 @@ const yes = (b: boolean | undefined) => (b ? 'Yes' : 'No');
 
 export function ModelPage({ r, name }: { r: Registry; name: string }) {
   const session = useSession();
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState<'form' | 'json' | null>(null);
   const [duplicating, setDuplicating] = useState(false);
   const o = byName(r.models, name);
   const [renaming, setRenaming] = useState(false);
@@ -137,6 +138,8 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
   const facts = useCatalogIdentity(specOf<ModelSpec>(o).catalog);
   const use = useUsage('model');
   const crumbs = [{ label: 'Models', href: href('models') }];
+  // Removed once every route-entry field has a form.
+  const asJson = <Button size="sm" variant="ghost" onClick={() => setEditing('json')}>Edit as JSON</Button>;
   // The duplicate dialog rides with the header, so it stays open whatever the page under it draws: a reload
   // that fails after the copy is made must not close it before it opens the copy's page.
   const header = (
@@ -149,7 +152,8 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
           <>
             <Button size="sm" onClick={() => setRenaming(true)}>Rename</Button>
             <Button size="sm" icon="copy" onClick={() => setDuplicating(true)}>Duplicate</Button>
-            <Button size="sm" onClick={() => setEditing(true)}>Edit</Button>
+            {asJson}
+            <Button size="sm" onClick={() => setEditing('form')}>Edit</Button>
           </>
         )}
       />
@@ -247,7 +251,14 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
           </div>
         </div>
       </div>
-      {editing && <SpecEditor kind="model" object={o} onClose={() => setEditing(false)} onSaved={r.reload} />}
+      {editing === 'form' && (
+        <ModelEditor object={o} onClose={() => setEditing(null)}
+          onSaved={() => {
+            setEditing(null);
+            r.reload();
+          }} />
+      )}
+      {editing === 'json' && <SpecEditor kind="model" object={o} onClose={() => setEditing(null)} onSaved={r.reload} />}
     </>
   );
 }
