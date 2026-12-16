@@ -251,6 +251,36 @@ func TestReviewListBySource(t *testing.T) {
 	}
 }
 
+// With source the list has no cap: every guard item of that source, past the 500 a list without it reads, and none
+// of the unmatched ids or other sources' items around them.
+func TestReviewListBySourceListsEveryOne(t *testing.T) {
+	srv := startCatalog(t, config.Config{})
+	ctx := context.Background()
+	add := func(it core.ReviewItem) {
+		t.Helper()
+		it.OpenedAt = time.Now()
+		if _, _, err := srv.Store.AddReview(ctx, it); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := range 501 {
+		add(core.ReviewItem{Kind: "guard", Subject: fmt.Sprintf("demo:offer:demo-a/m-%d price.input", i),
+			Details: json.RawMessage(`{"run_id": 1, "source": "demo", "guard": "price", "text": "a price moved more than 3x"}`)})
+		if i%100 == 0 {
+			add(core.ReviewItem{Project: "demo", Kind: "unmatched", Subject: fmt.Sprintf("fake-a/odd-%d", i),
+				Details: json.RawMessage(`{"vendor": "fake-a", "id": "odd", "source": "demo"}`)})
+			add(core.ReviewItem{Kind: "guard", Subject: fmt.Sprintf("mirror:offer:demo-a/m-%d price.input", i),
+				Details: json.RawMessage(`{"run_id": 2, "source": "mirror", "guard": "price", "text": "a price moved more than 3x"}`)})
+		}
+	}
+	for _, q := range []string{"?source=demo", "?status=open&source=demo"} {
+		got := reviewList(t, srv, q, "")
+		if len(got) != 501 || slices.ContainsFunc(got, func(it core.ReviewItem) bool { return it.Kind != "guard" || !strings.HasPrefix(it.Subject, "demo:") }) {
+			t.Errorf("%s: %d items, want demo's 501 guard items alone", q, len(got))
+		}
+	}
+}
+
 func TestReviewAcceptUnmatchedWritesTheMap(t *testing.T) {
 	srv, _, items := step3(t)
 	it := bySubject(t, items, "fake-a/Swift-2")

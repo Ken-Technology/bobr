@@ -5,6 +5,7 @@ package api
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -57,7 +58,9 @@ func (a *API) catalogReview(w http.ResponseWriter, r *http.Request) {
 	project := principal(r).Project
 	query := core.ReviewQuery{Project: project, Status: status, Kind: kind}
 	if source != "" {
-		query.All = true // a held source's items, every one
+		// A held source's items, every one. Only a guard item names a source, so the read takes guard items alone,
+		// not every unmatched id of every gateway.
+		query.All, query.Kind = true, cmp.Or(kind, "guard")
 	}
 	items, err := a.p.Store.ListReview(r.Context(), query)
 	if err == nil && source != "" {
