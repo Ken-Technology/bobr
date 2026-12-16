@@ -147,6 +147,8 @@ type InboxQuery struct {
 	States  []string
 	Kinds   []string
 	Keys    []string
+	Model   string    // the item's model; "": any
+	Vendor  string    // the item's vendor; "": any
 	Since   time.Time // updated at or after; zero: any time
 	Limit   int       // 0, or more than 1000: 1000
 }

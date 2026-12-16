@@ -117,9 +117,9 @@ func (s *PG) ListInboxItems(ctx context.Context, q core.InboxQuery) ([]core.Inbo
 	rows, _ := s.pool.Query(ctx, `SELECT `+inboxColumns+` FROM inbox_items
 		WHERE project = $1 AND (cardinality($2::text[]) = 0 OR state = ANY($2))
 		  AND (cardinality($3::text[]) = 0 OR kind = ANY($3)) AND (cardinality($4::text[]) = 0 OR key = ANY($4))
-		  AND updated_at >= $5
+		  AND updated_at >= $5 AND ($7::text = '' OR item->>'model' = $7) AND ($8::text = '' OR item->>'vendor' = $8)
 		ORDER BY updated_at DESC, id DESC LIMIT $6`,
-		q.Project, nonNil(q.States), nonNil(q.Kinds), nonNil(q.Keys), q.Since, limit)
+		q.Project, nonNil(q.States), nonNil(q.Kinds), nonNil(q.Keys), q.Since, limit, q.Model, q.Vendor)
 	out, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (core.InboxItem, error) { return scanInbox(row) })
 	if err != nil {
 		return nil, err

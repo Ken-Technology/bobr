@@ -397,3 +397,33 @@ func TestBudgetBoundsExempt(t *testing.T) {
 		t.Fatalf("%+v, want in flight 5 and overshoot 5 x (99 - 95) = 20 from the small-1 tries alone", b)
 	}
 }
+
+// The overshoot estimate reads the tries written under a former name of a matched vendor: they count as the
+// current name, as MatchesRow reads them.
+func TestBudgetBoundsFormerNames(t *testing.T) {
+	ctx := context.Background()
+	now := time.Now().UTC()
+	st := leaseTestStore(t, `{"match":{"vendor":["fake-a"]},"limit":1000,"hard":true}`)
+	spec := core.BudgetSpec{Match: core.BudgetScope{Vendor: []string{"fake-b"}}, Limit: 1000, Hard: true,
+		FormerNames: core.BudgetFormerNames{"vendor": {"fake-a": "fake-b"}}}
+	start, _ := spec.WindowAt(now)
+	if _, err := st.pool.Exec(ctx, `
+		INSERT INTO budget_leases (project, budget, def_hash, window_start, bucket, node, amount, unused, in_flight, expires_at)
+		VALUES ('demo', 'b', $1, $2, '', 'n1', 4, 4, 5, now() + interval '30 seconds')`, spec.CountHash(), start); err != nil {
+		t.Fatal(err)
+	}
+	var rows []core.CallRow
+	for i := 1; i <= 100; i++ {
+		rows = append(rows, leaseRow("", float64(i), now.Add(time.Duration(i)*time.Millisecond))) // vendor fake-a
+	}
+	if _, err := st.InsertCalls(ctx, rows); err != nil {
+		t.Fatal(err)
+	}
+	b, err := st.BudgetBounds(ctx, "demo", "b", spec, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.InFlight != 5 || b.OvershootEstimate != 20 {
+		t.Fatalf("%+v, want in flight 5 and overshoot 5 x (99 - 95) = 20 from the fake-a tries", b)
+	}
+}

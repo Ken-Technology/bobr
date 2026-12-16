@@ -130,10 +130,11 @@ type BudgetSpec struct {
 	AlertAt      []float64          `json:"alert_at,omitempty"`      // empty means [0.8]
 	Notify       []string           `json:"notify,omitempty"`        // channel names
 	Hard         bool               `json:"hard,omitempty"`
-	Mode         BudgetMode         `json:"mode,omitempty"`      // default enforce
-	Fail         BudgetFail         `json:"fail,omitempty"`      // "" means open for soft, closed for hard
-	SwitchTo     string             `json:"switch_to,omitempty"` // a model: spent with no vendor left, calls run on it
-	Exempt       []BudgetExemption  `json:"exempt,omitempty"`    // models that do not count until a date
+	Mode         BudgetMode         `json:"mode,omitempty"`         // default enforce
+	Fail         BudgetFail         `json:"fail,omitempty"`         // "" means open for soft, closed for hard
+	SwitchTo     string             `json:"switch_to,omitempty"`    // a model: spent with no vendor left, calls run on it
+	Exempt       []BudgetExemption  `json:"exempt,omitempty"`       // models that do not count until a date
+	FormerNames  BudgetFormerNames  `json:"former_names,omitempty"` // renames: rows under a former name count as the current one
 	Note         string             `json:"note,omitempty"`
 }
 
@@ -325,6 +326,7 @@ func (s *BudgetSpec) validate(p *problems) {
 		}
 	}
 	s.validateExempt(p)
+	s.FormerNames.validate(p)
 }
 
 // zones holds the time zone names time.LoadLocation has loaded, so decoding a project's budgets does not read
