@@ -94,6 +94,31 @@ describe('model page', () => {
     expect(card('Thinking').querySelector('.card-h .rg-hint')).toBeNull();
   });
 
+  it('counts an operation under a level the route adds to the model, not under the level below it', async () => {
+    // agents.plan asks for max, which large-1's own capabilities lack but fake-a and fake-b take, so it is sent max.
+    const asks = operations([
+      ['support.reply', { group: 'agents', type: 'chat', settings: { model: 'large-1', thinking: 'medium' } }],
+      ['agents.plan', { group: 'agents', type: 'chat', settings: { model: 'large-1', thinking: 'max' } }],
+    ]);
+    await renderSettled({ routes: [thinkingOf(LARGE), asks, ...all], hash: '#/models/large-1' });
+    expect(levels()).toEqual(['LowNone', 'Medium1 operation', 'HighNone', 'Xhighfake-a gets Xhigh, fake-b gets Max1 operation']);
+  });
+
+  it('counts an operation under the level its route rounds to when no entry takes the level it asks for', async () => {
+    // fake-c's own capabilities, the route's only entry, have low and high: medium is sent high.
+    const narrow: ModelThinking = {
+      name: 'large-1', model: 'large-1', levels: ['low', 'high'],
+      vendors: [{
+        vendor: 'fake-c', vendor_model: 'c-large-1', tier: 1, lane: 'sync',
+        sends: (['none', 'minimal', 'low', 'medium', 'high', 'max'] as const).map((level, i) => (
+          i < 3 ? { level, sent: 'low', word: 'Low', wire: '' } : { level, sent: 'high', word: 'High', wire: '' })),
+      }],
+    };
+    const asks = operations([['support.reply', { group: 'agents', type: 'chat', settings: { model: 'large-1', thinking: 'medium' } }]]);
+    await renderSettled({ routes: [thinkingOf(narrow), asks, ...all], hash: '#/models/large-1' });
+    expect(levels()).toEqual(['LowNone', 'High1 operation']);
+  });
+
   it("lists the model's own levels in bobr's words when its route's levels cannot be read", async () => {
     const down = { method: 'GET', path: '/admin/v1/thinking/levels', reply: () => ({ status: 500, body: { error: { code: 'internal', message: 'down' } } }) };
     await renderSettled({ routes: [down, ...all], hash: '#/models/large-1' });

@@ -42,13 +42,13 @@ function arms(v: OpView) {
   return variants.length > 1 ? variants.map((x) => effectiveSettings(v.spec, v.group, v.project, x)) : [v.settings];
 }
 
-// sentLevel is the level the server sends for the level asked, by the levels a model declares (its MapThinking
-// rule): a declared level as it is, any other rounded up to the nearest declared level, or down to the highest
-// when none is above. None is sent only when it was asked and is declared. Undefined when nothing is sent.
-function sentLevel(declared: ThinkingLevel[], asked: unknown): ThinkingLevel | undefined {
+// sentLevel is the level the server sends for the level asked, by the levels a model has (its MapThinking rule):
+// a level it has as it is, any other rounded up to the nearest it has, or down to the highest when none is above.
+// None is sent only when it was asked and the model has it. Undefined when nothing is sent.
+function sentLevel(has: ThinkingLevel[], asked: unknown): ThinkingLevel | undefined {
   const want = THINKING_LADDER.indexOf(asked as ThinkingLevel);
   if (want < 0) return undefined;
-  const ranks = declared.map((l) => THINKING_LADDER.indexOf(l)).filter((i) => i > 0 || (i === 0 && asked === 'none'));
+  const ranks = has.map((l) => THINKING_LADDER.indexOf(l)).filter((i) => i > 0 || (i === 0 && asked === 'none'));
   const up = ranks.filter((i) => i >= want);
   if (up.length) return THINKING_LADDER[Math.min(...up)];
   return ranks.length ? THINKING_LADDER[Math.max(...ranks)] : undefined;
@@ -60,23 +60,24 @@ const UNSET = 'unset';
 // first entry is sent and, where the vendors are sent different words, what each gets. Until the server says
 // (and when it cannot), it lists the levels the model declares, in bobr's words. Each level has how many of the
 // operations that run the model use it: the level each call on the model is sent at, from the operation, its
-// group or the project, in every A/B arm that runs the model, mapped onto the declared levels as the server maps
-// it. An operation counts under each level one of its arms uses, and as unset when one sets no level at all.
+// group or the project, in every A/B arm that runs the model, mapped onto the levels the card lists as the server
+// rounds a level the model lacks. An operation counts under each level one of its arms uses, and as unset when one
+// sets no level at all.
 export function ThinkingCard({ r, name, levels }: { r: Registry; name: string; levels: ThinkingLevel[] | undefined }) {
-  const declared = levels ?? [];
+  const words = useModelThinking(name).data;
+  const shown = words?.levels ?? levels ?? [];
   const uses = users(r, name).map((v) => {
     const out = new Set<string>();
     for (const s of arms(v)) {
       if (s.model?.value !== name) continue;
-      const sent = s.thinking === undefined ? UNSET : sentLevel(declared, s.thinking.value);
+      const sent = s.thinking === undefined ? UNSET : sentLevel(shown, s.thinking.value);
       if (sent) out.add(sent);
     }
     return out;
   });
   const at = (l: string) => uses.filter((u) => u.has(l)).length;
   const unset = at(UNSET);
-  const words = useModelThinking(name).data;
-  const ordered = [...(words?.levels ?? declared)].sort((a, b) => THINKING_LADDER.indexOf(a) - THINKING_LADDER.indexOf(b));
+  const ordered = [...shown].sort((a, b) => THINKING_LADDER.indexOf(a) - THINKING_LADDER.indexOf(b));
   const labels = words ? levelLabels(words) : {};
   const label = (l: string) => labels[l] ?? LEVEL_WORD[l] ?? l;
   // apart is what each vendor gets for l, only when they are sent different words.
