@@ -5,6 +5,7 @@ package inbox
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"testing"
@@ -42,6 +43,11 @@ func TestReviewItem(t *testing.T) {
 			`{"source":"demo","guard":"price","text":"offer fake-b/swift-2 price.cache_read would be 0.0001: outside 0.001 to 1000 USD per million tokens"}`,
 			"The catalog source demo needs a check: offer fake-b/swift-2 cache read price would be $0.00010: outside 0.001 to 1000 USD per million tokens.",
 			core.InboxRef{Kind: "source", Name: "demo"}},
+		{"guard", "demo:offer:fake-a/swift-3 price",
+			`{"run_id":7,"source":"demo","guard":"price","text":"offer fake-a/swift-3 price.input would change from 3 to 30: more than 3x","scope":"price","offer":"fake-a/swift-3"}`,
+			"The catalog source demo held a price: offer fake-a/swift-3 input price would change from $3.00 to $30.00: more than 3x. " +
+				"The catalog keeps the stored price until an admin accepts the new one.",
+			core.InboxRef{Kind: "source", Name: "demo"}},
 		{"hold", "family:small:x", `{}`,
 			"The catalog review queue has a hold item about family:small:x.", core.InboxRef{Kind: "source", Name: "catalog"}},
 	} {
@@ -63,6 +69,8 @@ func TestGuardText(t *testing.T) {
 		"offer fake-a/swift-3 price.input would change from x to 2: why":  "offer fake-a/swift-3 input price would change from x to $2.00: why",
 		"offer fake-a/swift-3 price.input would change from NaN to 2":     "offer fake-a/swift-3 input price would change from NaN to $2.00",
 		"the source shrank from 4 to 2 models, below 80% of its last run": "the source shrank from 4 to 2 models, below 80% of its last run",
+		// A held price's text joins every refusal of its offer with "; ": each part is said on its own.
+		"offer fake-a/swift-3 price.input would change from 3 to 30: more than 3x; offer fake-a/swift-3 price.output would change from 15 to 150: more than 3x": "offer fake-a/swift-3 input price would change from $3.00 to $30.00: more than 3x; offer fake-a/swift-3 output price would change from $15.00 to $150.00: more than 3x",
 	} {
 		if got := guardText(in); got != want {
 			t.Errorf("guardText(%q)\n got %q\nwant %q", in, got, want)
@@ -436,5 +444,61 @@ func TestReviewSplitKeepsAnUnmatchedFallback(t *testing.T) {
 	items, unrouted, err := reviewSplit(ctx, e.d, "demo")
 	if err != nil || len(items) != 1 || items[0].Title != "The catalog review queue has a unmatched item about fake-a/odd." || unrouted != 0 {
 		t.Fatalf("items %v, %d unrouted %v; want the fallback item and 0", items, unrouted, err)
+	}
+}
+
+// addHeldPrice opens a server guard item of a price demo held at offer key.
+func addHeldPrice(t *testing.T, st core.Store, key string) core.ReviewItem {
+	t.Helper()
+	details, _ := json.Marshal(map[string]any{"run_id": 7, "source": "demo", "guard": "price", "scope": "price", "offer": key,
+		"text":   "offer " + key + " price.input would change from 1 to 10: more than 3x",
+		"stored": core.Price{Input: 1, Output: 4}, "price": core.Price{Input: 10, Output: 4}})
+	it, _, err := st.AddReview(context.Background(), core.ReviewItem{Kind: "guard", Subject: "demo:offer:" + key + " price", Details: details,
+		OpenedAt: time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return it
+}
+
+// A held price is an inbox item where a model's route uses its offer, touching that model; elsewhere the inbox counts
+// it in review_unrouted_prices. A run-wide guard item is listed as before.
+func TestReviewHeldPrices(t *testing.T) {
+	ctx := context.Background()
+	e := newCatEnv(t)
+	e.put(t, core.KindVendor, "fake-a", `{"adapter":"openai","base_url":"http://127.0.0.1:9/v1","catalog":{"provider":"demo-a"}}`)
+	e.put(t, core.KindModel, "small-1", `{"types":["chat"],"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"swift-h3"}]}]}`)
+	used := addHeldPrice(t, e.st, "demo-a/swift-h3")
+	addHeldPrice(t, e.st, "demo-a/swift-h7")
+	details, _ := json.Marshal(map[string]any{"run_id": 7, "source": "demo", "guard": "shrink", "scope": "run", "text": "the batch is empty: it has no models and no offers"})
+	size, _, err := e.st.AddReview(ctx, core.ReviewItem{Kind: "guard", Subject: "demo:size", Details: details, OpenedAt: time.Now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	items, left, err := reviewSplitLeft(ctx, e.d, "demo")
+	if err != nil || left != (reviewLeft{Prices: 1}) {
+		t.Fatalf("left %+v %v, want 1 price", left, err)
+	}
+	ids := catIDs(items)
+	slices.Sort(ids)
+	want := []string{fmt.Sprintf("catalog_review:%d", used.ID), fmt.Sprintf("catalog_review:%d", size.ID)}
+	slices.Sort(want)
+	if !slices.Equal(ids, want) {
+		t.Fatalf("items %v, want %v", ids, want)
+	}
+	for _, it := range items {
+		if it.ID != fmt.Sprintf("catalog_review:%d", used.ID) {
+			continue
+		}
+		if !slices.Equal(it.Touches, []core.InboxRef{{Kind: "model", Name: "small-1"}}) ||
+			it.Title != "The catalog source demo held a price: offer demo-a/swift-h3 input price would change from $1.00 to $10.00: more than 3x. "+
+				"The catalog keeps the stored price until an admin accepts the new one." {
+			t.Errorf("held item %+v", it)
+		}
+	}
+	page, err := New(e.d).List(ctx, "demo", ListQuery{})
+	if err != nil || page.ReviewUnroutedPrices != 1 || page.ReviewUnrouted != 0 {
+		t.Fatalf("page: prices %d, ids %d, %v; want 1 and 0", page.ReviewUnroutedPrices, page.ReviewUnrouted, err)
 	}
 }

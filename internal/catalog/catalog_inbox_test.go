@@ -148,6 +148,16 @@ func TestInboxPrint(t *testing.T) {
 	if got := render(func(w *bytes.Buffer) error { return printInboxList(w, []byte(zero)) }); strings.Contains(got, "review queue") {
 		t.Errorf("a list with no unrouted ids printed %q", got)
 	}
+	both := strings.Replace(empty, `"unavailable": []`, `"unavailable": [], "review_unrouted": 450, "review_unrouted_prices": 12`, 1)
+	if got := render(func(w *bytes.Buffer) error { return printInboxList(w, []byte(both)) }); got != "1 needs you, 0 applied automatically this week\nno inbox items\n"+
+		"review queue: 450 unmatched ids that nothing routes to, 12 held prices at offers no model uses (bobr catalog review list)\n" {
+		t.Errorf("a list with unrouted ids and prices printed %q", got)
+	}
+	onePrice := strings.Replace(empty, `"unavailable": []`, `"unavailable": [], "review_unrouted_prices": 1`, 1)
+	if got := render(func(w *bytes.Buffer) error { return printInboxList(w, []byte(onePrice)) }); got != "1 needs you, 0 applied automatically this week\nno inbox items\n"+
+		"review queue: 1 held price at an offer no model uses (bobr catalog review list)\n" {
+		t.Errorf("a list with one held price printed %q", got)
+	}
 
 	dismissed := `{"items": [{"id": "alert:slow:all:100", "state": "dismissed"}, {"id": "catalog_review:12", "state": "open"}]}`
 	if got := render(func(w *bytes.Buffer) error { return printInboxDismiss(w, []byte(dismissed)) }); got != "dismissed alert:slow:all:100\nrestored catalog_review:12\n" {

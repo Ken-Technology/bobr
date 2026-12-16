@@ -164,7 +164,8 @@ func (a *API) acceptReview(w http.ResponseWriter, r *http.Request) {
 	var err error
 	if item.Kind == "guard" {
 		var run core.CatalogRun
-		if run, res.Item, err = cat.AcceptGuard(r.Context(), act, item); err == nil {
+		// A held price's accept writes its price and makes no run: run stays null.
+		if run, res.Item, err = cat.AcceptGuard(r.Context(), act, item); err == nil && run.ID != 0 {
 			res.Run = &run
 		}
 	} else {

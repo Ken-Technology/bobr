@@ -118,8 +118,8 @@ type reviewResult struct {
 	Run    *core.CatalogRun `json:"run"`
 }
 
-// printReviewAccept prints "accepted review item <id>", then the map entry the change wrote or the run it made. A
-// dry run says what would be done and that nothing was written.
+// printReviewAccept prints "accepted review item <id>", then the map entry the change wrote, the run it made, or the
+// held price it wrote. A dry run says what would be done and that nothing was written.
 func printReviewAccept(w io.Writer, v Values, body []byte) error {
 	var ans reviewResult
 	if err := json.Unmarshal(body, &ans); err != nil {
@@ -146,6 +146,19 @@ func printReviewAccept(w io.Writer, v Values, body []byte) error {
 	case ans.Run != nil:
 		_, err := fmt.Fprintf(w, ran, ans.Run.Source, ans.Run.ID, ans.Run.Status)
 		return err
+	case ans.Item.Kind == "guard":
+		var d struct {
+			Scope string `json:"scope"`
+			Offer string `json:"offer"`
+		}
+		if json.Unmarshal(ans.Item.Details, &d) == nil && d.Scope == "price" && d.Offer != "" {
+			line := "wrote the held price of offer %s\n"
+			if dry {
+				line = "would write the held price of offer %s\n"
+			}
+			_, err := fmt.Fprintf(w, line, d.Offer)
+			return err
+		}
 	}
 	return nil
 }

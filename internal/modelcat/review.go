@@ -89,7 +89,13 @@ func guardSource(item core.ReviewItem) string {
 }
 
 // AcceptGuard runs the guard's source again with its guards skipped, then accepts every open guard item of that source.
+// A held price's item (scope price) runs nothing: it writes that price (acceptHeldPrice), and the run it answers is
+// the zero run.
 func (s *Service) AcceptGuard(ctx context.Context, act ReviewAction, item core.ReviewItem) (core.CatalogRun, core.ReviewItem, error) {
+	if heldScope(item) {
+		it, err := s.acceptHeldPrice(ctx, act, item)
+		return core.CatalogRun{}, it, err
+	}
 	source := guardSource(item)
 	if source == "" {
 		return core.CatalogRun{}, core.ReviewItem{}, core.Errorf(core.ErrConflict, "review item %d names no source; reject it instead", item.ID)

@@ -43,6 +43,9 @@ type Page struct {
 	// ReviewUnrouted is how many open unmatched ids of the review queue the inbox leaves out because no route of the
 	// project sends them (reviewSplit), whatever the query.
 	ReviewUnrouted int `json:"review_unrouted"`
+	// ReviewUnroutedPrices is how many open guard items about one offer's price a catalog source held the inbox leaves
+	// out because no model of the project uses the offer (reviewSplitLeft), whatever the query.
+	ReviewUnroutedPrices int `json:"review_unrouted_prices"`
 }
 
 const (
@@ -62,7 +65,7 @@ const (
 //  4. sort newest first (UpdatedAt; a derived item's is its CreatedAt), then by id;
 //  5. cut the page at the cursor's offset, and run the enrichers on the page's items.
 //
-// The counts and ReviewUnrouted cover the whole project, whatever the filters.
+// The counts, ReviewUnrouted and ReviewUnroutedPrices cover the whole project, whatever the filters.
 func (s *Service) List(ctx context.Context, project string, q ListQuery) (Page, error) {
 	state := cmp.Or(q.State, core.InboxOpen)
 	if !slices.Contains(core.InboxStates, state) {
@@ -114,7 +117,7 @@ func (s *Service) List(ctx context.Context, project string, q ListQuery) (Page, 
 		return Page{}, err
 	}
 	page := Page{Items: []core.InboxItem{}, Counts: counts, Unavailable: append([]string{}, set.unavailable...),
-		Truncated: len(stored) >= storedCap, ReviewUnrouted: set.unrouted}
+		Truncated: len(stored) >= storedCap, ReviewUnrouted: set.unrouted.IDs, ReviewUnroutedPrices: set.unrouted.Prices}
 	if offset < len(all) {
 		end := min(offset+limit, len(all))
 		page.Items = slices.Clone(all[offset:end])

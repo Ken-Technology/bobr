@@ -60,7 +60,7 @@ type derivedSet struct {
 	at          time.Time
 	items       []core.InboxItem
 	unavailable []string
-	unrouted    int // the review queue's unmatched ids no route sends (reviewUnrouted)
+	unrouted    reviewLeft // what the review queue keeps (reviewUnrouted)
 }
 
 // Service lists the inbox and moves its items.
@@ -72,9 +72,9 @@ type Service struct {
 	collectors map[string]Collector
 	cache      map[string]derivedSet // by project; read-only once stored
 	forgets    uint64                // Forget and Register calls: a read that overlapped one keeps nothing
-	// unrouted counts the review queue's unmatched ids no route sends (reviewUnrouted); nil once Register replaced
-	// the catalog_review collector.
-	unrouted func(ctx context.Context, project string) (int, error)
+	// unrouted counts what the review queue keeps: its unmatched ids no route sends and its held prices no model uses
+	// (reviewUnrouted); nil once Register replaced the catalog_review collector.
+	unrouted func(ctx context.Context, project string) (reviewLeft, error)
 }
 
 type wallClock struct{}
@@ -174,11 +174,11 @@ func (s *Service) collect(ctx context.Context, project string) derivedSet {
 	}
 	set := derivedSet{at: now, items: items, unavailable: unavailable}
 	if count != nil {
-		n, err := count(ctx, project)
+		left, err := count(ctx, project)
 		if err != nil {
-			s.d.Log.Warn("inbox: the unrouted ids of the review queue could not be counted", "project", project, "err", err)
+			s.d.Log.Warn("inbox: the review queue's unrouted ids and prices could not be counted", "project", project, "err", err)
 		}
-		set.unrouted = n
+		set.unrouted = left
 	}
 	// A cancelled read keeps nothing: its collectors may have stopped part way. Nor does a read that a Forget or a
 	// Register overlapped: it may hold what an action just changed, and Forget promises the next read runs again.

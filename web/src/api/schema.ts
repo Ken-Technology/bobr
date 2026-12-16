@@ -3669,8 +3669,13 @@ export interface paths {
         /**
          * Accept a review item
          * @description Needs the `admin` role. Does what the item proposes, such as linking
-         *     an unmatched id to `identity`, as an audited write. An item that is
-         *     not open answers `conflict`. With `dry_run=true`, nothing is written.
+         *     an unmatched id to `identity`, as an audited write. A `guard` item
+         *     runs its source again without its guards, then accepts every open
+         *     guard item of that source; a held price's `guard` item (details
+         *     `scope` `price`) runs nothing: it writes that price to its offer and
+         *     answers `run` null, or `conflict` when the offer's stored price
+         *     changed since. An item that is not open answers `conflict`. With
+         *     `dry_run=true`, nothing is written.
          */
         post: operations["acceptReview"];
         delete?: never;
@@ -3927,7 +3932,9 @@ export interface paths {
          *     filters. A kind whose items could not be read is listed in `unavailable`; the other kinds still answer.
          *     The list reads at most the newest 1,000 stored items of the state and kinds asked; `truncated` says when it
          *     reached that. An unmatched id of the review queue is a `catalog_review` item only when a route of the project
-         *     sends it; `review_unrouted` counts the rest, which wait in the review queue.
+         *     sends it; `review_unrouted` counts the rest, which wait in the review queue. A `guard` item about one offer's
+         *     price a catalog source held is listed only when a model of the project uses that offer;
+         *     `review_unrouted_prices` counts the rest.
          */
         get: operations["listInbox"];
         put?: never;
@@ -12067,7 +12074,10 @@ export interface components {
             payload_sha256?: string;
             /**
              * @description models, offers, models_created, models_changed, offers_created,
-             *     offers_changed, missing, listings, matched, unmatched.
+             *     offers_changed, missing, listings, matched, unmatched; and
+             *     prices_held for an ok or dry run: the offers whose price the price
+             *     guards held while the run wrote the rest. Each keeps its stored
+             *     price, under an open `guard` item.
              */
             counts?: {
                 [key: string]: number;
@@ -12541,7 +12551,7 @@ export interface components {
             item: components["schemas"]["ReviewItem"];
             /** @description The registry change accepting it made; null for none. */
             change: components["schemas"]["Change"] | null;
-            /** @description The run accepting it made; null for none. */
+            /** @description The run accepting it made; null for none (a held price's accept writes the price without a run). */
             run: components["schemas"]["CatalogRun"] | null;
             warnings?: components["schemas"]["ReloadWarnings"];
         };
@@ -12775,6 +12785,12 @@ export interface components {
              *     none, whatever `state`, `kind` and `limit` ask.
              */
             review_unrouted: number;
+            /**
+             * @description The open `guard` items of the catalog's review queue about one offer's price a catalog source held whose
+             *     offer no model of the project uses. The inbox leaves them out: they wait in the review queue. 0 when
+             *     none, whatever `state`, `kind` and `limit` ask.
+             */
+            review_unrouted_prices: number;
         };
         InboxDismissRequest: {
             ids: string[];

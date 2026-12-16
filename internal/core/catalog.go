@@ -432,6 +432,8 @@ type CatalogStore interface {
 	ListCatalogModels(ctx context.Context, q CatalogQuery) (models []CatalogModel, next string, err error)
 	FamilyMembers(ctx context.Context, family string) ([]CatalogModel, error) // oldest release first, then by id
 	OffersFor(ctx context.Context, provider, modelID string) ([]Offer, error) // "" means any; not both ""
+	// SetOfferPrice writes an accepted held price to one offer: ErrConflict when its stored price is no longer stored.
+	SetOfferPrice(ctx context.Context, runID int64, provider, providerModel string, stored, price Price) ([]CatalogChange, error)
 	AddHistory(ctx context.Context, runID int64, changes []CatalogChange) error
 	History(ctx context.Context, q HistoryQuery) ([]CatalogChange, error) // newest first
 	CatalogCounts(ctx context.Context) (models, offers int64, err error)  // the shared catalog's identities and offers

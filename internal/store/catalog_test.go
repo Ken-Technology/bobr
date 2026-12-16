@@ -480,6 +480,30 @@ func TestApplyBatchListingPriceKeeps(t *testing.T) {
 	}
 }
 
+// SetOfferPrice writes one offer's price when the stored price is still the one given, and answers the changes.
+func TestSetOfferPrice(t *testing.T) {
+	st := catalogTestStore(t)
+	ctx := context.Background()
+	run, _ := apply(t, st, "demo", demoBatch()) // demo-a/swift-1 at input 1, output 4
+	stored := core.Price{Input: 1, Output: 4, SourceURL: "https://example.com/acme/catalog"}
+	next := core.Price{Input: 10, Output: 4, SourceURL: "https://example.com/acme/catalog"}
+	changes, err := st.SetOfferPrice(ctx, run.ID, "demo-a", "swift-1", stored, next)
+	if err != nil || len(changes) != 1 || changes[0].Subject != "offer:demo-a/swift-1" || changes[0].Field != "price.input" ||
+		string(changes[0].Before) != "1" || string(changes[0].After) != "10" || changes[0].RunID != run.ID {
+		t.Fatalf("changes %+v %v", changes, err)
+	}
+	offers, err := st.OffersFor(ctx, "demo-a", "acme/swift-1")
+	if err != nil || len(offers) != 1 || offers[0].Price.Input != 10 || offers[0].Price.Output != 4 {
+		t.Fatalf("offers %+v %v", offers, err)
+	}
+	if _, err := st.SetOfferPrice(ctx, run.ID, "demo-a", "swift-1", stored, next); !errors.Is(err, core.ErrConflict) {
+		t.Errorf("a stored price that moved: %v, want a conflict", err)
+	}
+	if _, err := st.SetOfferPrice(ctx, run.ID, "demo-a", "swift-9", stored, next); !errors.Is(err, core.ErrNotFound) {
+		t.Errorf("no such offer: %v, want not found", err)
+	}
+}
+
 func TestPutListingsGoneAfterTwoMisses(t *testing.T) {
 	st := catalogTestStore(t)
 	ctx := context.Background()

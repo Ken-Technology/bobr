@@ -1,0 +1,388 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package modelcat
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Ken-Technology/bobr/internal/config"
+	"github.com/Ken-Technology/bobr/internal/core"
+)
+
+// heldFile writes file (demo.yaml when "") with n models acme/swift-h0 to acme/swift-h<n-1>, one offer each at demo-a,
+// priced input 1, output 4 unless prices names the offer's index ({input, output}).
+func heldFile(t *testing.T, e *dbEnv, file, sourceURL string, n int, prices map[int][2]float64) {
+	t.Helper()
+	var b strings.Builder
+	fmt.Fprintf(&b, "version: 1\nsource_url: %s\nmodels:\n", sourceURL)
+	for i := range n {
+		p, ok := prices[i]
+		if !ok {
+			p = [2]float64{1, 4}
+		}
+		fmt.Fprintf(&b, "  - id: acme/swift-h%d\n    release_date: \"2026-01-15\"\n    status: ga\n    input_modalities: [text]\n"+
+			"    output_modalities: [text]\n    offers:\n      - provider: demo-a\n        id: swift-h%d\n"+
+			"        price: {input: %s, output: %s}\n        context_window: 128000\n        max_output: 8192\n", i, i, guardNum(p[0]), guardNum(p[1]))
+	}
+	if err := os.WriteFile(filepath.Join(e.dir, cmp.Or(file, "demo.yaml")), []byte(b.String()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+const heldURL = "https://example.com/acme/catalog"
+
+// heldRun runs source a minute after the last run.
+func heldRun(t *testing.T, e *dbEnv, source string, opts RunOptions) RunResult {
+	t.Helper()
+	e.clock.Add(time.Minute)
+	rr, err := e.s.Run(context.Background(), source, "", opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rr
+}
+
+// heldPriceOf is the stored price of demo-a/<model>.
+func heldPriceOf(t *testing.T, e *dbEnv, model string) core.Price {
+	t.Helper()
+	offers, err := e.st.OffersFor(context.Background(), "demo-a", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, o := range offers {
+		if o.ProviderModel == model {
+			return o.Price
+		}
+	}
+	t.Fatalf("no offer demo-a/%s", model)
+	return core.Price{}
+}
+
+// heldItems is the server's guard items with status, by subject.
+func heldItems(t *testing.T, e *dbEnv, status string) map[string]core.ReviewItem {
+	t.Helper()
+	items, err := e.st.ListReview(context.Background(), core.ReviewQuery{Status: status, Kind: "guard", All: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]core.ReviewItem{}
+	for _, it := range items {
+		out[it.Subject] = it
+	}
+	return out
+}
+
+// heldNotices is the rendered catalog.guarded notices of rr.
+func heldNotices(rr RunResult) []string {
+	var out []string
+	for _, n := range rr.Notices {
+		if n.Type == "catalog.guarded" {
+			out = append(out, renderGuarded(n))
+		}
+	}
+	return out
+}
+
+// heldDemo runs demo once on 20 offers at input 1, output 4: its first good run.
+func heldDemo(t *testing.T) *dbEnv {
+	t.Helper()
+	e := newDBEnv(t, config.Config{})
+	heldFile(t, e, "", heldURL, 20, nil)
+	if rr := heldRun(t, e, "demo", RunOptions{}); rr.Run.Status != "ok" {
+		t.Fatalf("first run: %+v", rr.Run)
+	}
+	return e
+}
+
+const heldH3 = "offer demo-a/swift-h3 price.input would change from 1 to 10: more than 3x"
+
+// One refused price of twenty holds that price: the run writes the rest and ends ok, the offer keeps its stored price,
+// and one guard item and one catalog.guarded notice say so.
+func TestHeldPriceHoldsOnlyThatPrice(t *testing.T) {
+	e := heldDemo(t)
+	heldFile(t, e, "", heldURL, 20, map[int][2]float64{3: {10, 4}, 5: {1.5, 4}})
+	rr := heldRun(t, e, "demo", RunOptions{})
+	if r := rr.Run; r.Status != "ok" || r.Error != "" || r.Counts["prices_held"] != 1 || r.Counts["offers_changed"] != 1 {
+		t.Fatalf("run %+v, want ok, 1 price held and swift-h5's price written", r)
+	}
+	if p := heldPriceOf(t, e, "swift-h3"); p.Input != 1 || p.Output != 4 {
+		t.Errorf("swift-h3 price %+v, want 1 / 4 kept", p)
+	}
+	if p := heldPriceOf(t, e, "swift-h5"); p.Input != 1.5 {
+		t.Errorf("swift-h5 price %+v, want 1.5 written", p)
+	}
+	items := heldItems(t, e, "open")
+	it, ok := items["demo:offer:demo-a/swift-h3 price"]
+	if len(items) != 1 || !ok {
+		t.Fatalf("open guard items %v, want the held price alone", items)
+	}
+	var d struct {
+		RunID  int64      `json:"run_id"`
+		Source string     `json:"source"`
+		Guard  string     `json:"guard"`
+		Text   string     `json:"text"`
+		Scope  string     `json:"scope"`
+		Offer  string     `json:"offer"`
+		Stored core.Price `json:"stored"`
+		Price  core.Price `json:"price"`
+	}
+	if err := json.Unmarshal(it.Details, &d); err != nil || d.RunID != rr.Run.ID || d.Source != "demo" || d.Guard != "price" ||
+		d.Text != heldH3 || d.Scope != "price" || d.Offer != "demo-a/swift-h3" || d.Stored.Input != 1 || d.Price.Input != 10 || d.Price.Output != 4 {
+		t.Errorf("details %+v %v", d, err)
+	}
+	want := fmt.Sprintf("Catalog source demo held 1 price: run %d wrote the rest of its batch, and each held offer keeps its stored price.\n"+
+		"- %s\n"+
+		"Each held price is an open guard item (bobr catalog review list). Accepting one, as admin in the catalog admin project, writes that price.",
+		rr.Run.ID, heldH3)
+	if got := heldNotices(rr); len(got) != 1 || got[0] != want {
+		t.Errorf("catalog.guarded notices %q, want\n%s", got, want)
+	}
+
+	// A dry run says the same in its counts and opens nothing.
+	heldFile(t, e, "", heldURL, 20, map[int][2]float64{3: {10, 4}, 7: {1.2, 4}})
+	dry := heldRun(t, e, "demo", RunOptions{DryRun: true})
+	if dry.Run.Status != "dry_run" || dry.Run.Counts["prices_held"] != 1 || len(heldItems(t, e, "open")) != 1 || len(heldNotices(dry)) != 0 {
+		t.Errorf("dry run %+v", dry.Run)
+	}
+}
+
+// The held price's item stays while the source reads the same value; another value replaces it; the price coming
+// back closes it.
+func TestHeldPriceItemFollowsTheValue(t *testing.T) {
+	e := heldDemo(t)
+	ctx := context.Background()
+	heldFile(t, e, "", heldURL, 20, map[int][2]float64{3: {10, 4}})
+	heldRun(t, e, "demo", RunOptions{})
+	before := heldItems(t, e, "open")["demo:offer:demo-a/swift-h3 price"]
+
+	heldFile(t, e, "", heldURL, 20, map[int][2]float64{3: {10, 4}, 5: {2, 4}}) // another price moves, so the file differs
+	same := heldRun(t, e, "demo", RunOptions{})
+	after := heldItems(t, e, "open")["demo:offer:demo-a/swift-h3 price"]
+	if same.Run.Status != "ok" || same.Run.Counts["prices_held"] != 1 || after.ID != before.ID || len(heldNotices(same)) != 0 {
+		t.Fatalf("same value: run %+v, item %d (was %d), notices %v; want the item kept and no notice", same.Run, after.ID, before.ID, heldNotices(same))
+	}
+
+	heldFile(t, e, "", heldURL, 20, map[int][2]float64{3: {20, 4}, 5: {2, 4}})
+	other := heldRun(t, e, "demo", RunOptions{})
+	closed, err := e.s.Item(ctx, "demo", before.ID)
+	now := heldItems(t, e, "open")["demo:offer:demo-a/swift-h3 price"]
+	if err != nil || closed.Status != "closed" || closed.ResolvedBy != "catalog" ||
+		closed.Reason != fmt.Sprintf("run %d of source demo read another price", other.Run.ID) || now.ID == before.ID || len(heldNotices(other)) != 1 {
+		t.Fatalf("another value: closed %+v %v, open %+v, notices %v", closed, err, now, heldNotices(other))
+	}
+
+	heldFile(t, e, "", heldURL, 20, map[int][2]float64{5: {2, 4}})
+	back := heldRun(t, e, "demo", RunOptions{})
+	gone, err := e.s.Item(ctx, "demo", now.ID)
+	if back.Run.Status != "ok" || back.Run.Counts["prices_held"] != 0 || len(heldItems(t, e, "open")) != 0 || err != nil ||
+		gone.Status != "closed" || gone.Reason != fmt.Sprintf("run %d of source demo no longer finds it", back.Run.ID) {
+		t.Fatalf("back to the stored price: run %+v, item %+v %v", back.Run, gone, err)
+	}
+}
+
+// Accepting a held price writes that one price, as one catalog change under the run that held it, and runs nothing;
+// a stored price that moved since refuses it.
+func TestHeldPriceAccept(t *testing.T) {
+	e := heldDemo(t)
+	ctx := context.Background()
+	heldFile(t, e, "", heldURL, 20, map[int][2]float64{3: {10, 4}})
+	held := heldRun(t, e, "demo", RunOptions{})
+	it := heldItems(t, e, "open")["demo:offer:demo-a/swift-h3 price"]
+	runs := e.count(t, "catalog_runs", "")
+	act := ReviewAction{Project: "demo", Role: core.RoleAdmin, ID: it.ID, Actor: "ana@example.com", ActorKind: "user", Reason: "the new price is right"}
+
+	dry := act
+	dry.DryRun = true
+	if run, got, err := e.s.AcceptGuard(ctx, dry, it); err != nil || run.ID != 0 || got.Status != "accepted" || heldPriceOf(t, e, "swift-h3").Input != 1 {
+		t.Fatalf("dry run: %+v %+v %v", run, got, err)
+	}
+	run, got, err := e.s.AcceptGuard(ctx, act, it)
+	if err != nil || run.ID != 0 || got.Status != "accepted" || got.ResolvedBy != "ana@example.com" {
+		t.Fatalf("accept: %+v %+v %v", run, got, err)
+	}
+	if p := heldPriceOf(t, e, "swift-h3"); p.Input != 10 || p.Output != 4 {
+		t.Errorf("swift-h3 price %+v, want 10 / 4", p)
+	}
+	if n := e.count(t, "catalog_runs", ""); n != runs {
+		t.Errorf("the accept made %d runs, want none", n-runs)
+	}
+	hist, err := e.st.History(ctx, core.HistoryQuery{RunID: held.Run.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fields []string
+	for _, c := range hist {
+		if c.Subject == "offer:demo-a/swift-h3" {
+			fields = append(fields, c.Field+" "+string(c.Before)+" "+string(c.After))
+		}
+	}
+	if len(fields) != 1 || fields[0] != "price.input 1 10" {
+		t.Errorf("history of swift-h3 under run %d: %v, want price.input 1 10", held.Run.ID, fields)
+	}
+
+	// A stored price that moved since the run held it: nothing is written and the item stays open. swift-h3 stays at
+	// its accepted 10, so only swift-h4 moves.
+	heldFile(t, e, "", heldURL, 20, map[int][2]float64{3: {10, 4}, 4: {12, 4}})
+	again := heldRun(t, e, "demo", RunOptions{})
+	stale := heldItems(t, e, "open")["demo:offer:demo-a/swift-h4 price"]
+	heldFile(t, e, "", heldURL, 20, map[int][2]float64{3: {10, 4}, 4: {2, 4}})
+	heldRun(t, e, "demo", RunOptions{SkipGuards: true}) // writes 2; a run that skips the guards closes nothing
+	act.ID = stale.ID
+	_, _, err = e.s.AcceptGuard(ctx, act, stale)
+	if !errors.Is(err, core.ErrConflict) || err.Error() != fmt.Sprintf("the price of offer demo-a/swift-h4 changed since run %d held it; reject this item", again.Run.ID) {
+		t.Fatalf("a moved price: %v", err)
+	}
+	if p := heldPriceOf(t, e, "swift-h4"); p.Input != 2 {
+		t.Errorf("swift-h4 price %+v, want 2 kept", p)
+	}
+	if got, _ := e.s.Item(ctx, "demo", stale.ID); got.Status != "open" {
+		t.Errorf("the refused item is %s, want open", got.Status)
+	}
+}
+
+// Over a tenth of the prices the run writes: the whole run is held, as before, and the notice says why.
+func TestHeldPriceShareHoldsTheRun(t *testing.T) {
+	e := heldDemo(t)
+	heldFile(t, e, "", heldURL, 20, map[int][2]float64{1: {10, 4}, 2: {10, 4}, 3: {10, 4}})
+	rr := heldRun(t, e, "demo", RunOptions{})
+	if rr.Run.Status != "guarded" || rr.Run.Counts["prices_held"] != 0 || heldPriceOf(t, e, "swift-h1").Input != 1 {
+		t.Fatalf("3 of 20: run %+v, want guarded and nothing written", rr.Run)
+	}
+	items := heldItems(t, e, "open")
+	for _, i := range []int{1, 2, 3} {
+		it, ok := items[fmt.Sprintf("demo:offer:demo-a/swift-h%d price.input", i)]
+		if !ok || !strings.Contains(string(it.Details), `"scope":"run"`) && !strings.Contains(string(it.Details), `"scope": "run"`) {
+			t.Errorf("swift-h%d: item %+v, want a run item per price class", i, it)
+		}
+	}
+	if len(items) != 3 {
+		t.Errorf("open guard items %v, want 3", items)
+	}
+	if got := heldNotices(rr); len(got) != 1 || !strings.Contains(got[0], "wrote nothing") ||
+		!strings.Contains(got[0], "\nThe price guards refused 3 of the 20 offer prices this run writes, more than a tenth, so they hold the whole run.\n") {
+		t.Errorf("notice %q", got)
+	}
+}
+
+// A price out of range is held as a move of more than 3x is.
+func TestHeldPriceOutOfRange(t *testing.T) {
+	e := newDBEnv(t, config.Config{})
+	heldFile(t, e, "", heldURL, 20, map[int][2]float64{3: {900, 900}})
+	heldRun(t, e, "demo", RunOptions{})
+	heldFile(t, e, "", heldURL, 20, map[int][2]float64{3: {1200, 900}})
+	rr := heldRun(t, e, "demo", RunOptions{})
+	it := heldItems(t, e, "open")["demo:offer:demo-a/swift-h3 price"]
+	if rr.Run.Status != "ok" || rr.Run.Counts["prices_held"] != 1 || heldPriceOf(t, e, "swift-h3").Input != 900 ||
+		!strings.Contains(string(it.Details), "offer demo-a/swift-h3 price.input would change from 900 to 1200: outside 0.001 to 1000 USD per million tokens") {
+		t.Fatalf("run %+v, item %+v", rr.Run, it)
+	}
+}
+
+// A shrunk batch and a churning one still hold the whole run, with the refused prices among its problems.
+func TestHeldPriceShrinkAndChurnHoldTheRun(t *testing.T) {
+	e := newDBEnv(t, config.Config{})
+	heldFile(t, e, "", heldURL, 24, nil)
+	heldRun(t, e, "demo", RunOptions{})
+	heldFile(t, e, "", heldURL, 19, map[int][2]float64{3: {10, 4}})
+	rr := heldRun(t, e, "demo", RunOptions{})
+	items := heldItems(t, e, "open")
+	if _, size := items["demo:size"]; rr.Run.Status != "guarded" || !size || e.count(t, "catalog_offers", "") != 24 {
+		t.Fatalf("shrunk: run %+v, items %v", rr.Run, items)
+	}
+	if _, price := items["demo:offer:demo-a/swift-h3 price.input"]; !price {
+		t.Errorf("shrunk: items %v, want the refused price among them", items)
+	}
+
+	withSteps(t)
+	registerGuard(20, "churn", func(in guardInput) []guardProblem {
+		if in.LastOK.ID == 0 {
+			return nil
+		}
+		return []guardProblem{{Subject: "churn changed", Text: "the run would change 2 models and offers, more than 1 in one run of a public source"}}
+	})
+	registerGuard(30, "price", guardPrice)
+	registerGuard(40, "disagree", guardDisagree)
+	c := newDBEnv(t, config.Config{})
+	heldFile(t, c, "", heldURL, 20, nil)
+	heldRun(t, c, "demo", RunOptions{})
+	heldFile(t, c, "", heldURL, 20, map[int][2]float64{3: {10, 4}, 5: {1.5, 4}})
+	rr = heldRun(t, c, "demo", RunOptions{})
+	items = heldItems(t, c, "open")
+	if _, churn := items["demo:churn changed"]; rr.Run.Status != "guarded" || !churn || heldPriceOf(t, c, "swift-h5").Input != 1 {
+		t.Fatalf("churn: run %+v, items %v", rr.Run, items)
+	}
+	if _, price := items["demo:offer:demo-a/swift-h3 price.input"]; !price {
+		t.Errorf("churn: items %v, want the refused price among them", items)
+	}
+}
+
+// A price another source disagrees with by more than 25% is held as a refused price is.
+func TestHeldPriceDisagreement(t *testing.T) {
+	e := heldDemo(t)
+	e.put(t, "demo", "mirror", `{"kind":"file","location":"mirror.yaml"}`)
+	heldFile(t, e, "mirror.yaml", "https://example.com/acme/mirror", 20, map[int][2]float64{3: {2, 4}})
+	rr := heldRun(t, e, "mirror", RunOptions{})
+	it := heldItems(t, e, "open")["mirror:offer:demo-a/swift-h3 price"]
+	if rr.Run.Status != "ok" || rr.Run.Counts["prices_held"] != 1 || heldPriceOf(t, e, "swift-h3").Input != 1 ||
+		!strings.Contains(string(it.Details), `differs from the stored one by more than 25% on input (2 against 1)`) {
+		t.Fatalf("run %+v, item %+v", rr.Run, it)
+	}
+}
+
+func TestHoldPrices(t *testing.T) {
+	stored := map[string]core.Offer{
+		"demo-a/swift-1": guardOffer("demo-a/swift-1", core.Price{Input: 1, Output: 4, SourceURL: heldURL}),
+		"demo-a/swift-2": guardOffer("demo-a/swift-2", core.Price{Input: 2, Output: 8, SourceURL: heldURL}),
+		"demo-b/swift-3": guardOffer("demo-b/swift-3", core.Price{Input: 900, SourceURL: heldURL}),
+		"demo-b/swift-4": guardOffer("demo-b/swift-4", core.Price{Input: 1, SourceURL: "https://example.com/other"}),
+	}
+	in := guardInput{Source: "demo", LastOK: lastGood(40, 4, 8), Stored: stored, Batch: core.SourceBatch{Offers: []core.Offer{
+		guardOffer("demo-a/swift-1", core.Price{Input: 1, Output: 4, SourceURL: heldURL}),  // no change
+		guardOffer("demo-a/swift-2", core.Price{Input: 20, Output: 8, SourceURL: heldURL}), // more than 3x
+		guardOffer("demo-b/swift-3", core.Price{Input: 1200, SourceURL: heldURL}),          // out of range
+		guardOffer("demo-b/swift-4", core.Price{Input: 1.1, SourceURL: heldURL}),           // within 25% of another source's
+		guardOffer("demo-a/swift-9", core.Price{Input: 2000, SourceURL: heldURL}),          // a new offer, out of range
+		guardOffer("demo-a/swift-8", core.Price{}),                                         // no token price
+	}}}
+	held, written := holdPrices(in)
+	if written != 5 || len(held) != 3 || held["demo-a/swift-2"] == nil || held["demo-b/swift-3"] == nil || held["demo-a/swift-9"] == nil {
+		t.Fatalf("held %v of %d", held, written)
+	}
+	if h := held["demo-a/swift-2"]; h.Stored.Input != 2 || h.Price.Input != 20 || len(h.Problems) != 1 || h.Problems[0].guard != "price" {
+		t.Errorf("swift-2: %+v", h)
+	}
+	if h := held["demo-a/swift-9"]; !h.Stored.IsZero() || h.Price.Input != 2000 {
+		t.Errorf("swift-9: %+v, want no stored price", h)
+	}
+	kept := keepHeld(in.Batch, held)
+	if kept.Offers[1].Price.Input != 2 || !kept.Offers[4].Price.IsZero() || kept.Offers[3].Price.Input != 1.1 || in.Batch.Offers[1].Price.Input != 20 {
+		t.Errorf("keepHeld: %+v (the batch read: %+v)", kept.Offers, in.Batch.Offers)
+	}
+
+	// An attach-only batch writes no price of these: nothing is held, and a disagreement only warns.
+	in.Batch.AttachOnly = true
+	if held, written := holdPrices(in); len(held) != 0 || written != 0 {
+		t.Errorf("attach-only: held %v of %d, want none of 0", held, written)
+	}
+}
+
+func TestHeldShare(t *testing.T) {
+	for _, c := range []struct {
+		held, written int
+		whole         bool
+	}{{0, 0, false}, {1, 10, false}, {1, 9, true}, {2, 20, false}, {3, 20, true}, {1, 1, true}} {
+		if got := heldShare(c.held, c.written); got != c.whole {
+			t.Errorf("heldShare(%d, %d) = %v, want %v", c.held, c.written, got, c.whole)
+		}
+	}
+}

@@ -395,6 +395,19 @@ func TestGuardedText(t *testing.T) {
 	if got := renderGuarded(core.Notice{Type: "catalog.guarded", Subject: "source:demo", Data: data}); got != want {
 		t.Errorf("text:\n%s\nwant:\n%s", got, want)
 	}
+	held := "offer demo-a/swift-3 price.input would change from 2.4 to 24: more than 3x"
+	data, _ = json.Marshal(map[string]any{"run_id": 42, "source": "demo", "held": []string{held}})
+	want = "Catalog source demo held 1 price: run 42 wrote the rest of its batch, and each held offer keeps its stored price.\n" +
+		"- " + held + "\n" +
+		"Each held price is an open guard item (bobr catalog review list). Accepting one, as admin in the catalog admin project, writes that price."
+	if got := renderGuarded(core.Notice{Type: "catalog.guarded", Subject: "source:demo", Data: data}); got != want {
+		t.Errorf("held text:\n%s\nwant:\n%s", got, want)
+	}
+	data, _ = json.Marshal(map[string]any{"run_id": 43, "source": "demo", "problems": []string{price}, "refused": 1, "written": 1})
+	if got := renderGuarded(core.Notice{Type: "catalog.guarded", Subject: "source:demo", Data: data}); !strings.Contains(got,
+		"\nThe price guards refused the one offer price this run writes, so they hold the whole run.\n") {
+		t.Errorf("share text:\n%s", got)
+	}
 	for _, bad := range []string{`not json`, `{"run_id": "x"}`, `{"problems": 3}`, `{}`, ``} {
 		if got := renderGuarded(core.Notice{Type: "catalog.guarded", Subject: "source:demo", Data: json.RawMessage(bad)}); got != "catalog.guarded: source:demo" {
 			t.Errorf("data %q: text %q, want the plain text", bad, got)
