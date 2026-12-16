@@ -124,6 +124,10 @@ func (s *PG) moveObject(ctx context.Context, tx pgx.Tx, pl *planned, updatedAt *
 	if err := tx.QueryRow(ctx, `UPDATE registry_objects SET name = $4, version = $5, spec = $6, deleted = false, updated_at = now(), updated_by = $7
 		WHERE project = $1 AND kind = $2 AND name = $3 RETURNING updated_at`,
 		o.Project, string(o.Kind), from, o.Name, o.Version, []byte(o.Spec), o.UpdatedBy).Scan(updatedAt); err != nil {
+		// checkRename found the new name free: a writer that took it since is a version conflict, as for an insert.
+		if err = pgError(err, "", ""); errors.Is(err, core.ErrExists) {
+			err = core.Errorf(core.ErrVersionConflict, "%s %s was created by another write at the same time", o.Kind, o.Name)
+		}
 		return err
 	}
 	// The change webhook sends only ids above its cursor, so these rows are not sent again under the new name.
