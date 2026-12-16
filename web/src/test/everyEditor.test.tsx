@@ -126,6 +126,12 @@ const PATHS: Path[] = [
   { screen: 'alerts', name: 'edit an alert', route: '#/alerts/support-errors',
     open: async (u) => editor(u, 'Edit', /^alert support-errors/, await aside('support-errors')) },
 
+  // Rubrics: web/src/screens/judges (RubricEditor), opened from Labels and from a judge's page.
+  { screen: 'judges', name: 'new rubric, from Labels', route: '#/labels', open: (u) => editor(u, 'New rubric', /^New rubric/) },
+  { screen: 'judges', name: 'edit a rubric, from its label queue', route: '#/labels/tone', open: (u) => editor(u, 'Edit rubric', /^rubric tone/) },
+  { screen: 'judges', name: "edit a judge's rubric, from the judge's page", route: '#/judges/tone',
+    open: (u) => editor(u, 'Edit rubric', /^rubric tone/) },
+
   // Eval suites: web/src/screens/evals.
   { screen: 'evals', name: 'new suite', route: '#/suites', open: (u) => editor(u, 'New suite', /^New suite/) },
   { screen: 'evals', name: 'edit a suite', route: '#/suites', open: (u) => editor(u, 'Edit support-quality', /^suite support-quality/) },
