@@ -218,9 +218,10 @@ func TestRenameKeyRefusals(t *testing.T) {
 		!strings.Contains(err.Error(), "key gone-bot already exists") {
 		t.Errorf("the name of a revoked key: %v", err)
 	}
-	// A live budget under the new name's quota name is not overwritten: the rename is refused as a whole.
+	// A live budget under the new name's quota name, the quota of a caller already named so, is not overwritten:
+	// the rename is refused as a whole.
 	taken := core.PutObject{Project: "demo", Kind: core.KindBudget, Name: core.QuotaBudgetName("caller", "ci-taken"),
-		Spec: json.RawMessage(`{"limit":9,"match":{"caller":["nightly-job"]}}`), Reason: "test", Actor: "admin", ActorKind: "key"}
+		Spec: json.RawMessage(`{"limit":9,"match":{"caller":["ci-taken"]},"hard":true}`), Reason: "test", Actor: "admin", ActorKind: "key"}
 	if _, _, err := st.Put(ctx, taken); err != nil {
 		t.Fatal(err)
 	}

@@ -84,11 +84,14 @@ function EditDrawer({ picked, onClose, onApplied }: ActionProps<BudgetStatus>): 
     const r = x.spec.switch_to ? switchAllowed(x.spec) : { ok: true as const };
     return r.ok ? [] : [`${x.b.name} cannot run calls on a cheaper model. ${r.why}`];
   })[0];
+  // A quota keeps a quota's shape (the server refuses any other), so here it takes only a new limit.
+  const quotaEdit = after.some((x) => isQuota(x.b.name) && Object.keys(topPatch(x.b.spec, x.spec)).some((k) => k !== 'limit'));
   const problem = edit.limit !== undefined && edit.limit <= 0 ? 'The limit must be above 0.'
     : typeof shares === 'string' ? shares
       : noSwitch ? noSwitch
-        : Object.keys(edit).length === 0 ? 'Change at least one field.'
-          : undefined;
+        : quotaEdit ? 'A quota takes only a new limit here. Change its window, alert or action on Keys or Tenants.'
+          : Object.keys(edit).length === 0 ? 'Change at least one field.'
+            : undefined;
   const n = howMany(picked.length, 'budget');
   const writes = after.map(({ b, spec }): ChangeSetWriteItem => ({ kind: 'budget', name: b.name, patch: topPatch(b.spec, spec) as ChangeSetWriteItem['patch'] }));
   return (
