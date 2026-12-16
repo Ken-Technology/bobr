@@ -418,6 +418,8 @@ describe('experiment page', () => {
     expect(await screen.findByRole('button', { name: 'Conclude' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Ramp' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
+    // A stopped experiment is not edited: Conclude is all its header offers.
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
     expect(screen.getByText('stopped').className).toContain('am');
   });
 

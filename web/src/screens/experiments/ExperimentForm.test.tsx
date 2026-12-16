@@ -448,6 +448,43 @@ describe('experiment form', () => {
     expect(linesOf(drawer).at(-1)).toBe('If a guardrail breaks, the report says so, and the test goes on: stopping by itself is off.');
   });
 
+  it('takes a typed score: or outcome_value: name, and higher is better for it', async () => {
+    const { user, calls } = renderWithApp({ hash: '#/experiments', routes: routes() });
+    const drawer = await newOn(user, 'support.reply');
+    await pick(user, drawer, 'Primary measure', 'score:tone');
+    expect(within(drawer).getByRole('button', { name: 'Higher' }).getAttribute('aria-pressed')).toBe('true');
+    await pick(user, drawer, 'Also show', 'outcome_value:revenue');
+    await user.keyboard('{Escape}');
+    await review(user, drawer);
+    expect(specOf(calls)).toMatchObject({ primary: { metric: 'score:tone' }, metrics: ['outcome_value:revenue'] });
+  });
+
+  it('asks the planner once, 500 ms after the last change', async () => {
+    const { user, calls } = renderWithApp({ hash: '#/experiments', routes: routes() });
+    const drawer = await newOn(user, 'support.reply');
+    await waitFor(() => expect(plans(calls).length).toBeGreaterThan(0), SLOW);
+    const before = plans(calls).length;
+    const mde = within(drawer).getByRole('spinbutton', { name: 'Smallest change worth seeing' });
+    await user.clear(mde);
+    // 1 then 10: the planner hears 10 only.
+    await user.type(mde, '10');
+    await waitFor(() => expect(plans(calls).length).toBe(before + 1), SLOW);
+    await new Promise((r) => setTimeout(r, 700));
+    expect(plans(calls).slice(before).map((c) => c.query.get('mde'))).toEqual(['0.1']);
+  });
+
+  it('offers the metrics and saves when the outcomes cannot be read', async () => {
+    const down: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/outcomes', reply: () => ({ status: 500, body: { error: { code: 'internal', message: 'the outcomes are down.' } } }),
+    };
+    const { user, calls } = renderWithApp({ hash: '#/experiments', routes: routes([down]) });
+    const drawer = await newOn(user, 'support.reply');
+    await pick(user, drawer, 'Primary measure', 'Latency');
+    expect((within(drawer).getByRole('combobox', { name: 'Primary measure' }) as HTMLInputElement).value).toBe('Latency');
+    await review(user, drawer);
+    expect(specOf(calls).primary).toEqual({ metric: 'latency_ms' });
+  });
+
   it('Edit changes a guardrail and saves version 2', async () => {
     const { user, calls } = renderWithApp({ hash: '#/experiments/classify-small', routes: routes() });
     await user.click(await screen.findByRole('button', { name: 'Edit' }));
@@ -470,4 +507,5 @@ describe('experiment form', () => {
     await user.click(screen.getByRole('button', { name: 'Edit' }));
     expect(await screen.findByText('Version 2', { exact: false })).toBeTruthy();
   });
+
 });
