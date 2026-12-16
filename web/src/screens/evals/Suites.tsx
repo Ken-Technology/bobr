@@ -2,27 +2,23 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The Suites tab at #/suites: every suite in one table with its dataset, its checks in words, its last result
-// and gate answer, the trend of its runs and the status of its judges. A suite's name opens the runs list
-// filtered to it. New suite and Edit come from SuiteEditor.tsx, Start a run from StartRun.tsx; until those are
-// built they draw nothing, and suites are applied and run from the CLI and MCP.
+// (the newest done run's verdict), the trend of its runs and the status of its judges. A suite's name opens the
+// runs list filtered to it. New suite and Edit come from SuiteEditor.tsx, Start a run from StartRun.tsx; until
+// those are built they draw nothing, and suites are applied and run from the CLI and MCP.
 import { type ReactElement, type ReactNode, useEffect, useState } from 'react';
 import { api } from '../../api/client';
 import type { ApiObject } from '../../api/types';
 import { count, dateShort, NONE } from '../../lib/format';
 import { useObjects, useSharedGet } from '../../lib/objects';
-import { useApi } from '../../lib/useApi';
 import { SectionHeader } from '../../shell/SectionHeader';
 import { type Column, DataTable } from '../../ui/DataTable';
 import { EntityLink } from '../../ui/EntityLink';
 import { filterHref } from '../../ui/filter';
-import { Card, EmptyState, ErrorState, Pill, Status } from '../../ui/kit';
+import { Card, EmptyState, ErrorState, Pill } from '../../ui/kit';
 import {
   type CalibrationAnswer,
-  type EvalRun,
-  type GateDecision,
   fmtInterval,
   fmtScore,
-  gateCandidate,
   headline,
   judgesOf,
   lastDone,
@@ -32,7 +28,9 @@ import {
   trendPoints,
   trendText,
 } from './evals';
-import { GATE_TONE, runHref } from './RunState';
+import { ResultPill } from './RunResult';
+import type { RunListItem } from './runs';
+import { runHref } from './RunState';
 import { StartRunButton } from './StartRun';
 import { EditSuiteButton, NewSuiteButton } from './SuiteEditor';
 import './suites.css';
@@ -108,32 +106,6 @@ function Trend({ points }: { points: TrendPoint[] }) {
   );
 }
 
-function LastScore({ run }: { run: EvalRun }) {
-  const c = headline(run)!;
-  return (
-    <a className="ev-ls" href={runHref(run.id)} title={`Run ${run.id}`}>
-      <span className="ev-lsv">
-        <b>{fmtScore(c.score)}</b>
-        <span className="muted">{fmtInterval(c.low, c.high)}</span>
-      </span>
-      <span className="mono muted ev-ell ev-lsc">{c.candidate}</span>
-    </a>
-  );
-}
-
-function Gate({ run }: { run: EvalRun }) {
-  const { data, error } = useApi<GateDecision>(`/admin/v1/eval/runs/${encodeURIComponent(run.id)}/gate`);
-  if (error) return <span className="muted">-</span>;
-  if (!data) return null;
-  const reason = data.reasons?.[0];
-  return (
-    <span className="ev-g">
-      <Status tone={GATE_TONE[data.answer]}>{data.answer}</Status>
-      {reason && <a className="ev-gr muted" href={runHref(run.id)} title={reason}>{reason}</a>}
-    </span>
-  );
-}
-
 interface JudgeRead { data?: CalibrationAnswer; error?: unknown }
 
 // useCalibrations reads each judge's calibration once, however many suites name it.
@@ -177,20 +149,32 @@ function SuiteName({ obj }: { obj: ApiObject }) {
   );
 }
 
-// SuiteLast is the suite's newest done run's headline score with the last gate answer under it.
+// LastResult is a done run's result: its verdict's words, the score and interval it read, and the candidate it is
+// about, linking the run, with the verdict's sentence in the title. The words sit on a line of their own, so the
+// column stays as narrow as the score. A run an older server lists has no verdict: then the headline candidate's
+// score alone, as before.
+function LastResult({ run }: { run: RunListItem }) {
+  const v = run.verdict;
+  const c = headline(run);
+  return (
+    <a className="ev-ls su-res" href={runHref(run.id)} title={v?.sentence ?? `Run ${run.id}`}>
+      {v && <ResultPill verdict={v} />}
+      <span className="ev-lsv">
+        <b>{fmtScore(v ? v.score : c?.score)}</b>
+        <span className="muted">{v ? fmtInterval(v.low, v.high) : fmtInterval(c?.low, c?.high)}</span>
+      </span>
+      <span className="mono muted ev-ell ev-lsc">{v?.candidate ?? c?.candidate}</span>
+    </a>
+  );
+}
+
+// SuiteLast is the suite's newest done run's result, from the row's one read of its runs.
 function SuiteLast({ suite }: { suite: string }) {
   const { data, error } = useSuiteRuns(suite);
   if (error) return <Unread />;
   if (!data) return null;
-  const last = lastDone(data.runs);
-  if (!last) return <span className="muted">No runs yet</span>;
-  const gate = gateCandidate(data.runs);
-  return (
-    <span className="su-last">
-      <LastScore run={last} />
-      {gate ? <Gate run={gate} /> : <span className="muted su-sub">No gate yet</span>}
-    </span>
-  );
+  const last = lastDone(data.runs) as RunListItem | undefined;
+  return last ? <LastResult run={last} /> : <span className="muted">No runs yet</span>;
 }
 
 function SuiteTrend({ suite }: { suite: string }) {
@@ -199,8 +183,8 @@ function SuiteTrend({ suite }: { suite: string }) {
   return data ? <Trend points={trendPoints(data.runs)} /> : null;
 }
 
-// SuitesTable is the suites by name. Each drawn row reads its suite's newest runs once (for its Last result and
-// Trend cells) and its last gate; each judge's calibration is read once for the whole table.
+// SuitesTable is the suites by name. Each drawn row reads its suite's newest runs once, for its Last result and
+// Trend cells, and nothing else; each judge's calibration is read once for the whole table.
 export function SuitesTable({ suites, onChanged }: { suites: ApiObject[]; onChanged(): void }): ReactElement {
   const judges = useCalibrations([...new Set(suites.flatMap((o) => judgesOf(specOf(o))))]);
   const columns: Column<ApiObject>[] = [
