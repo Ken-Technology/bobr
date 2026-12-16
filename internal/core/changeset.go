@@ -12,7 +12,8 @@ import (
 )
 
 // ChangeSet is one bulk edit: the changes one write made together, all of them or none. History lists it as one
-// entry, and one undo reverts all of it. A write that changes fewer than two objects makes no set.
+// entry, and one undo reverts all of it. A write that changes fewer than two objects makes no set; an undo of a set
+// always makes one.
 type ChangeSet struct {
 	ID         int64     `json:"id"`
 	Project    string    `json:"project"`
@@ -73,9 +74,9 @@ type changeSetCtx struct {
 	out *ChangeSet
 }
 
-// WithChangeSet marks ctx so the next PutMany writes its changes as one change set when two or more objects change,
-// and fills *out with the set. It travels on the context so every store wrapper (the eval gate, the prompts guard,
-// the change webhook) still sees the write.
+// WithChangeSet marks ctx so the next PutMany writes its changes as one change set when two or more objects change
+// (one or more for an undo of a set), and fills *out with the set. It travels on the context so every store wrapper
+// (the eval gate, the prompts guard, the change webhook) still sees the write.
 func WithChangeSet(ctx context.Context, in ChangeSetInput, out *ChangeSet) context.Context {
 	return context.WithValue(ctx, changeSetKey{}, changeSetCtx{in, out})
 }
@@ -87,7 +88,8 @@ func ChangeSetOf(ctx context.Context) (ChangeSetInput, *ChangeSet, bool) {
 }
 
 // PutSet writes puts through st.PutMany as one change set: all of them or none. It returns the set, or nil when
-// fewer than two objects changed. A dry run returns the set it would write, with ID 0.
+// fewer than two objects changed; an undo of a set (in.RevertOf) always makes one, even of one change. A dry run
+// returns the set it would write, with ID 0.
 func PutSet(ctx context.Context, st Store, in ChangeSetInput, puts []PutObject) (*ChangeSet, []Object, []Change, error) {
 	if len(puts) > MaxChangeSetWrites {
 		return nil, nil, nil, Errorf(ErrInvalid, "a change set holds at most %d writes, not %d", MaxChangeSetWrites, len(puts))
@@ -100,7 +102,7 @@ func PutSet(ctx context.Context, st Store, in ChangeSetInput, puts []PutObject) 
 	switch {
 	case out.Size > 0:
 		return &out, objs, changes, nil
-	case len(changes) >= 2 && puts[0].DryRun:
+	case puts[0].DryRun && (len(changes) >= 2 || (len(changes) == 1 && in.RevertOf != nil)):
 		// A guard answered a dry run itself and the store never saw it: the preview set is built here.
 		title := in.Title
 		if title == "" {

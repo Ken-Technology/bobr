@@ -10,7 +10,8 @@ import { count } from './format';
 import { reloadKinds } from './objects';
 
 // BulkResult is what every bulk write answers: a change set's, a rename's, a quota's, a key batch's.
-// change_set is null (or absent) when the write changed fewer than two objects, so it made no set.
+// change_set is null (or absent) when the write changed fewer than two objects, so it made no set; an undo of a
+// set makes one even for one object.
 export interface BulkResult { change_set?: ChangeSet | null; changes: Change[]; unchanged?: string[]; warnings?: ApiCheck[] }
 // SendOptions are a write's: a dry run or not, the reason, the person or issue a change key writes for (onBehalfOf),
 // and on an apply the dry run's change count, which a title built from the count reads.
