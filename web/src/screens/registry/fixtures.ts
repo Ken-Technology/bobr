@@ -460,7 +460,8 @@ registerSetCheck((planned) => planned.flatMap((c) => {
   const spec = model ? (store.get(keyOf('model', model))?.spec as ModelSpec | undefined) : undefined;
   if (!level || !spec) return [];
   const levels: readonly string[] = spec.capabilities?.thinking_levels ?? [];
-  if (levels.includes(level)) return [];
+  // None asked of a model with no thinking control is no mismatch: no thinking is what it gets.
+  if (levels.includes(level) || (levels.length === 0 && level === 'none')) return [];
   const sent = nearestLevel(levels, level);
   const message = sent
     ? `operation ${c.name} asks for thinking ${level}, but model ${model} has only ${joined(levels)}: it is sent ${sent}`
