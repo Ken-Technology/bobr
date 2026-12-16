@@ -127,6 +127,68 @@ describe('budgets bulk', () => {
     await user.click(screen.getByRole('button', { name: 'Over 1' }));
     await waitFor(() => expect(screen.queryByRole('group', { name: 'Selected budgets' })).toBeNull());
   });
+
+  it('ticks only the shown rows from the header, under a filter', async () => {
+    const { user, seen } = open();
+    await screen.findByRole('link', { name: 'fc' });
+    await user.click(screen.getByRole('button', { name: 'Exhausted 2' }));
+    await user.click(await screen.findByRole('checkbox', { name: 'Select all shown rows' }));
+    expect(within(bar()).getByText('2 selected')).toBeTruthy();
+    await user.click(within(bar()).getByRole('button', { name: 'Delete' }));
+    const drawer = screen.getByRole('dialog', { name: 'Delete · 2 budgets' });
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
+    await within(drawer).findByRole('button', { name: 'Delete 2 budgets' });
+    expect(JSON.parse(seen[0].body!).writes.map((w: { name: string }) => w.name)).toEqual(['tenant-cap', 'watch']);
+  });
+
+  it('sends only what changes: the rest stays as stored, and a budget already so is left as is', async () => {
+    const { user, seen } = open();
+    await tick(user, 'tenant-cap', 'fc');
+    await user.click(within(bar()).getByRole('button', { name: 'Edit' }));
+    const drawer = screen.getByRole('dialog', { name: 'Edit · 2 budgets' });
+    await user.selectOptions(within(drawer).getByLabelText('When it is spent'), 'hard');
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
+    const review = await within(drawer).findByRole('list', { name: 'What changes' });
+    expect(JSON.parse(seen[0].body!).writes).toEqual([
+      { kind: 'budget', name: 'tenant-cap', patch: {} },
+      { kind: 'budget', name: 'fc', patch: { hard: true } },
+    ]);
+    expect(within(review).getByText('fc')).toBeTruthy();
+    expect(within(review).queryByText('tenant-cap')).toBeNull();
+    expect(within(drawer).getByText(/^Already as asked, left as is:/).textContent).toContain('tenant-cap');
+    await user.click(within(drawer).getByRole('button', { name: 'Apply 1 change' }));
+    expect(await screen.findByText(/^Edited 1 budget\./)).toBeTruthy();
+    const fc = () => within(screen.getByRole('link', { name: 'fc' }).closest('tr')!);
+    await waitFor(() => expect(fc().getByText('hard')).toBeTruthy());
+    expect(fc().getByText(/^total since .*, Europe\/Berlin$/)).toBeTruthy();
+  });
+
+  it('undoes a bulk edit in one step from the banner', async () => {
+    const { user } = open();
+    await tick(user, 'fake-a-monthly', 'new-one');
+    await user.click(within(bar()).getByRole('button', { name: 'Edit' }));
+    const drawer = screen.getByRole('dialog', { name: 'Edit · 2 budgets' });
+    await user.type(within(drawer).getByLabelText('Limit'), '50');
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
+    await user.click(await within(drawer).findByRole('button', { name: 'Apply 2 changes' }));
+    const used = (name: string) => within(screen.getByRole('link', { name }).closest('tr')!);
+    await waitFor(() => expect(used('new-one').getByText('$12.00 of $50.00')).toBeTruthy());
+
+    await user.click(screen.getByRole('button', { name: 'Undo all 2' }));
+    const undo = await screen.findByRole('dialog', { name: 'Undo · Edit 2 budgets' });
+    await user.click(await within(undo).findByRole('button', { name: 'Undo 2 changes' }));
+    await waitFor(() => expect(used('fake-a-monthly').getByText('$4.10 of $5.00')).toBeTruthy());
+    expect(used('new-one').getByText('$12.00 of $100.00')).toBeTruthy();
+  });
+
+  it("keeps a row's Edit as the whole form for that one budget, with rows ticked", async () => {
+    const { user } = open();
+    await tick(user, 'fake-a-monthly', 'new-one');
+    await user.click(screen.getByRole('button', { name: 'Edit watch' }));
+    const form = await screen.findByRole('dialog', { name: 'budget watch' });
+    expect(await within(form).findByRole('spinbutton', { name: 'Limit' })).toBeTruthy();
+    expect(screen.queryByRole('dialog', { name: /^Edit · / })).toBeNull();
+  });
 });
 
 const FILLED: BudgetSpec = {
