@@ -128,18 +128,23 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
   const facts = useCatalogIdentity(specOf<ModelSpec>(o).catalog);
   const use = useUsage('model');
   const crumbs = [{ label: 'Models', href: href('models') }];
+  // The duplicate dialog rides with the header, so it stays open whatever the page under it draws: a reload
+  // that fails after the copy is made must not close it before it opens the copy's page.
   const header = (
-    <PageHeader
-      icon="model"
-      crumbs={crumbs}
-      title={<span className="mono">{name}</span>}
-      actions={o && can(session, editRole('model')) && (
-        <>
-          <Button size="sm" icon="copy" onClick={() => setDuplicating(true)}>Duplicate</Button>
-          <Button size="sm" onClick={() => setEditing(true)}>Edit</Button>
-        </>
-      )}
-    />
+    <>
+      <PageHeader
+        icon="model"
+        crumbs={crumbs}
+        title={<span className="mono">{name}</span>}
+        actions={o && can(session, editRole('model')) && (
+          <>
+            <Button size="sm" icon="copy" onClick={() => setDuplicating(true)}>Duplicate</Button>
+            <Button size="sm" onClick={() => setEditing(true)}>Edit</Button>
+          </>
+        )}
+      />
+      {duplicating && <DuplicateModelDialog r={r} from={name} onClose={() => setDuplicating(false)} />}
+    </>
   );
   if (r.error) return <>{header}<ErrorState error={r.error} onRetry={r.reload} /></>;
   if (r.loading) return header;
@@ -225,7 +230,6 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
         </div>
       </div>
       {editing && <SpecEditor kind="model" object={o} onClose={() => setEditing(false)} onSaved={r.reload} />}
-      {duplicating && <DuplicateModelDialog r={r} from={name} onClose={() => setDuplicating(false)} />}
     </>
   );
 }

@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import { api, ApiError, setTransport } from '../../api/client';
 import type { WriteResult } from '../../api/types';
-import { fixtureTransport } from '../../fixtures/transport';
+import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
 import { renderSettled } from '../../test/render';
 import { fixtures as capacity } from '../capacity/fixtures';
 import { fixtures as catalog } from '../catalog/fixtures';
@@ -103,5 +103,34 @@ describe('Duplicate on the model page', () => {
     expect((await within(dialog()).findByRole('alert')).textContent).toBe('model large-4 already exists, at version 1; the write expected version 0');
     expect(location.hash).toBe('#/models/large-1');
     expect(confirm().hasAttribute('disabled')).toBe(false);
+  });
+
+  it("opens the copy's page when the registry cannot be read again, where Try again reads it", async () => {
+    // The model list answers once; after the copy is made its reload fails.
+    let failing = false;
+    const list = registry.find((f) => f.method === 'GET' && String(f.path).includes('objects\\/([a-z]+)$'))!;
+    const flaky: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/objects/model',
+      reply: (req) => (failing ? { status: 500, body: { error: { code: 'internal', message: 'the store is not answering' } } } : list.reply(req, req.path.match(list.path as RegExp))),
+    };
+    const dup = registry.find((f) => f.method === 'POST' && String(f.path).includes('duplicate'))!;
+    const done: FixtureRoute = {
+      ...dup,
+      reply: async (req, m) => {
+        const out = await dup.reply(req, m);
+        failing = true;
+        return out;
+      },
+    };
+    const { user } = await renderSettled({ routes: [flaky, done, ...all], hash: '#/models/large-1' });
+    await user.click(screen.getByRole('button', { name: 'Duplicate' }));
+    await user.type(nameField(), 'large-5');
+    await user.click(confirm());
+    await waitFor(() => expect(location.hash).toBe('#/models/large-5'));
+    expect(await screen.findByText('the store is not answering')).toBeTruthy();
+    failing = false;
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'large-5' })).toBeTruthy();
+    expect(screen.queryByText('No model named large-5.')).toBeNull();
   });
 });
