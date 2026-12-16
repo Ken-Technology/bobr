@@ -1,8 +1,8 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// The budgets screen: every budget, how far along its window it is, and for an admin the drawer that
-// creates and edits one. The state filter lives in the address, #/budgets?state=over, so a link
+// The budgets screen: every budget, how far along its window it is, and for an admin the budget form that
+// creates, edits and deletes one. The state filter lives in the address, #/budgets?state=over, so a link
 // keeps it. The rows are a grid that becomes one card per budget on a phone.
 import { useState } from 'react';
 import { count, dateShort, percent } from '../../lib/format';
@@ -15,7 +15,7 @@ import {
   badge, type BudgetLevel, type BudgetList, type BudgetStatus, fillTone, LEVEL_LABEL, scopeWords, sortBudgets, stateTone, ticks, usedText,
   windowWords,
 } from './budgets';
-import { EditDrawer } from './EditDrawer';
+import { BudgetEditor } from './BudgetForm';
 
 type Filter = 'all' | BudgetLevel;
 const FILTERS: Filter[] = ['all', 'ok', 'alert', 'exhausted', 'over', 'counting'];
@@ -95,11 +95,12 @@ export function Budgets({ query }: { query: URLSearchParams }) {
       <SectionHeader tab="budgets" actions={newButton} />
       {body}
       {editing && (
-        <EditDrawer
+        <BudgetEditor
           key={editing.name ?? '\u0000new'}
           name={editing.name}
           onClose={() => setEditing(null)}
-          onSaved={list.reload}
+          onSaved={() => list.reload()}
+          onDeleted={() => list.reload()}
         />
       )}
     </div>
