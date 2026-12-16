@@ -64,6 +64,7 @@ func TestNotListedReason(t *testing.T) {
 		{"listed", core.VendorSpec{Adapter: "openai"}, ""},
 		{"opted in", core.VendorSpec{Adapter: unlistable, Catalog: &core.VendorCatalog{List: "openai"}}, ""},
 		{"list off", core.VendorSpec{Adapter: "openai", Catalog: &core.VendorCatalog{List: "off"}}, "its catalog.list is off"},
+		{"list off, no lister", core.VendorSpec{Adapter: unlistable, Catalog: &core.VendorCatalog{List: "off"}}, "its catalog.list is off"},
 		{"no lister, a block that sets prices", core.VendorSpec{Adapter: unlistable, Catalog: &core.VendorCatalog{Prices: "manual"}}, noLister},
 		{"no lister, no block", core.VendorSpec{Adapter: unlistable}, noLister},
 		{"anthropic, no block", core.VendorSpec{Adapter: "anthropic"}, noBlock},
@@ -302,6 +303,37 @@ func TestVendorListsSkipVendorsNoListerServes(t *testing.T) {
 	}
 	if list, err := e.s.VendorListedModels(ctx, "demo", "fake-a"); err != nil || list.ListedAt == nil || list.NotListed != "" {
 		t.Errorf("fake-a's listed models %+v %v, want listed and no reason", list, err)
+	}
+}
+
+// A listed vendor's answer carries no not_listed key, as before the field existed. Once its catalog.list is off, the
+// answer says why and keeps the ids and the time of its last list.
+func TestVendorListedModelsAfterListOff(t *testing.T) {
+	withSteps(t)
+	e := newDBEnv(t, config.Config{})
+	ctx := context.Background()
+	a := fakevendor.Start(t)
+	a.SetModels(fakevendor.Model{ID: "small-1"})
+	factsPut(t, e, core.KindVendor, "fake-a", `{"adapter":"openai","base_url":"`+a.URL+`/v1","catalog":{"prices":"manual"}}`)
+	e.clock.Add(time.Hour)
+	if rr, err := e.s.Run(ctx, "vendors", "demo", RunOptions{}); err != nil || rr.Run.Status != "ok" || rr.Run.Counts["listings"] != 1 {
+		t.Fatalf("run: %+v %v, want fake-a's id listed", rr.Run, err)
+	}
+	list, err := e.s.VendorListedModels(ctx, "demo", "fake-a")
+	if err != nil || list.ListedAt == nil || len(list.Models) != 1 || list.NotListed != "" {
+		t.Fatalf("listed: %+v %v, want small-1 and no reason", list, err)
+	}
+	if raw, err := json.Marshal(list); err != nil || strings.Contains(string(raw), "not_listed") {
+		t.Errorf("listed answer %s %v, want no not_listed key", raw, err)
+	}
+
+	factsPut(t, e, core.KindVendor, "fake-a", `{"adapter":"openai","base_url":"`+a.URL+`/v1","catalog":{"list":"off","prices":"manual"}}`)
+	if err := e.s.registry.Refresh(ctx, "demo"); err != nil {
+		t.Fatal(err)
+	}
+	list, err = e.s.VendorListedModels(ctx, "demo", "fake-a")
+	if err != nil || list.ListedAt == nil || len(list.Models) != 1 || list.Models[0].ID != "small-1" || list.NotListed != "its catalog.list is off" {
+		t.Errorf("list off: %+v %v, want small-1 kept, the last list's time, and why", list, err)
 	}
 }
 
