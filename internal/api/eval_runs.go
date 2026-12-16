@@ -167,6 +167,14 @@ func (a *API) getRun(w http.ResponseWriter, r *http.Request) {
 		a.writeEvalError(w, err)
 		return
 	}
+	// A run keeps the operation name it ran under; operation_now names the operation as it is now, so the run page's
+	// actions (Make it the default, Add to a dataset) read it under the name it answers to.
+	if tested != nil && tested.Operation != "" {
+		snap, _ := a.p.Registry.Snapshot(p.Project) // nil when it cannot be read: no current name, as listRuns
+		if cur, renamed := snap.CurrentName(core.KindOperation, tested.Operation); renamed {
+			tested.OperationNow = cur
+		}
+	}
 	verdicts, err := a.runVerdicts(r.Context(), run)
 	if err != nil {
 		a.writeEvalError(w, err)

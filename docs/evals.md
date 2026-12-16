@@ -274,7 +274,7 @@ bar: a case passes at 0.500; the gate reads split holdout, at least 20 cases, a 
 - **checks** are the suite's scorers in order, each in words, with its kind and whether its scores count: a code check always counts; a judge counts only while every judge of the suite is at status `gate` (see [Which score counts](#which-score-counts)); a pairwise judge never does.
 - **bar** is what a case needs to pass (`item_pass`) and what the gate reads, its defaults filled. A gate with `max_drop` 0 reads `no drop allowed`.
 
-`GET /admin/v1/eval/runs/{id}` answers the same as `tested`, with `cases` and `dataset_cases`.
+`GET /admin/v1/eval/runs/{id}` answers the same as `tested`, with `cases` and `dataset_cases`, and `operation_now`, the operation's name now when it was renamed since the run (`operation` stays the name the run ran under).
 
 ### Explain
 
@@ -461,7 +461,7 @@ While the run is running, the page reads it again every 3 seconds, with its resu
 With the `change` role, on a run of a suite of calls, each row of **Cases** has a checkbox, and the header's ticks every case shown. A new choice of All, Changed, Failed or Errors clears the ticks. With cases ticked, the bar above the table offers:
 
 - **Ask people to label**: pick a call rubric, then Queue for labels puts every candidate's answer to the ticked cases into its queue, as `bobr label enqueue --from-run <run> --case <id>` does. An answer already queued, or with no stored output, is left out, and the line after it says how many were queued.
-- **Add to a dataset**: pick another cases dataset of the run's operation (or of none). Review reads the ticked cases as the run read them and shows what the dataset's own dry run says: how many it adds, how many it replaces because it holds a case with the same id, and how many are already there. Each copy keeps its id and its split, so a held-out case stays held out. The write is audited like `bobr dataset add`, with an optional note.
+- **Add to a dataset**: pick another cases dataset of the run's operation, under its name now when it was renamed since the run, or of none. Review reads the ticked cases as the run read them and shows what the dataset's own dry run says: how many it adds, how many it replaces because it holds a case with the same id, and how many are already there. Each copy keeps its id and its split, so a held-out case stays held out. The write is audited like `bobr dataset add`, with an optional note.
 
 Add to a dataset stays off on a run that read no dataset, such as an import, and Ask people to label on more than 1,000 ticked cases.
 
@@ -483,12 +483,12 @@ A `settings:`, `file:` or `runner:` candidate, `--precision` and `--fresh` stay 
 
 ### Make it the default
 
-When a run says a candidate passed, Make it the default, under the result's sentence (and at the end of every other passed candidate's line), makes that candidate what every call of the suite's operation runs. It needs the `change` role, a run of kind `run` or `rescore` of a suite of calls, and a `variant:` or `settings` candidate (`model:`, `settings:{...}` or `settings:<file>`):
+When a run says a candidate passed, Make it the default, under the result's sentence (and at the end of every other passed candidate's line), makes that candidate what every call of the suite's operation runs, under the operation's name now when it was renamed since the run. It needs the `change` role, a run of kind `run` or `rescore` of a suite of calls, and a `variant:` or `settings` candidate (`model:`, `settings:{...}` or `settings:<file>`):
 
 - A variant gets every call: its weight becomes 100 and every other variant's 0.
 - A settings candidate's settings are laid over the operation's, a field at a time, as a narrower level replaces a wider one; another model with no vendors of its own drops the operation's vendors. Its `eval_gate` is left out: a call never uses it, so the run did not test it.
 
-It refuses while an experiment runs on the operation (its split is the variants' weights: conclude or stop it first), and for a settings candidate when a variant that serves calls sets the same field (or its own `vendors`, under another model), since the variant's would win. It also refuses a `privacy` other than the operation's own: privacy only narrows, so the run tested both together. Review changes shows the server's dry run, with any check it runs, such as the operation's eval gate; the write is one entry in the operation's history, and Revert on its Changes tab undoes it.
+It refuses while an experiment runs on the operation (its split is the variants' weights: conclude or stop it first; the drawer links that experiment), and for a settings candidate when a variant that serves calls sets the same field (or its own `vendors`, under another model), since the variant's would win. It also refuses a `privacy` other than the operation's own: privacy only narrows, so the run tested both together. Review changes shows the server's dry run, with any check it runs, such as the operation's eval gate; the write is one entry in the operation's history, and Revert on its Changes tab undoes it.
 
 ### Suites in the app
 

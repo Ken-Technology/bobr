@@ -14461,6 +14461,11 @@ export interface components {
         /** @description What a run tested - the operation, the data, the checks and the sides. */
         RunTested: {
             operation?: string;
+            /**
+             * @description The operation's name now, when it was renamed since the run; absent when it keeps the name.
+             *     `operation` stays the name the run ran under. Only `GET /admin/v1/eval/runs/{id}` fills it.
+             */
+            operation_now?: string;
             subject?: components["schemas"]["EvalSubject"];
             dataset?: string;
             /** Format: date-time */

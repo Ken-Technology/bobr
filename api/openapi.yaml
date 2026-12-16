@@ -26964,6 +26964,11 @@ components:
       properties:
         operation:
           type: string
+        operation_now:
+          type: string
+          description: |
+            The operation's name now, when it was renamed since the run; absent when it keeps the name.
+            `operation` stays the name the run ran under. Only `GET /admin/v1/eval/runs/{id}` fills it.
         subject:
           $ref: "#/components/schemas/EvalSubject"
         dataset:
