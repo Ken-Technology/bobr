@@ -193,6 +193,13 @@ describe('route entry overrides', () => {
     expect((on('Own prompt cache rules') as HTMLButtonElement).disabled).toBe(false);
   });
 
+  it("says the claim and cache rules wait for the named vendor's settings, not for a pick", () => {
+    draw(BASE); // no vendor prop: the vendor list is loading or failed
+    expect((on('Own privacy claim') as HTMLButtonElement).disabled).toBe(true);
+    expect(hintOf('Own privacy claim')).toBe("The claim starts as a copy of fake-a's, so this waits until its settings are read.");
+    expect(hintOf('Own prompt cache rules')).toBe("The rules start as the defaults of fake-a's adapter, so this waits until its settings are read.");
+  });
+
   it("starts own prompt cache rules from the adapter's defaults, and shows the fields each mode reads", async () => {
     const { user, last } = draw(BASE, { adapter: ANTHROPIC, vendor: { adapter: 'anthropic', base_url: 'https://x.example.com' } });
     expect(hintOf('Own prompt cache rules')).toBe("Cache prediction at this entry reads the anthropic adapter's default rules. Turned on, they start as a copy of them.");

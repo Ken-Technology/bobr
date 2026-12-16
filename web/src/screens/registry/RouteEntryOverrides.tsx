@@ -214,7 +214,9 @@ export function RouteEntryOverrides({
             ? `Privacy checks at this entry read this claim, in place of ${named} whole claim. Declaring nothing here claims nothing.`
             : vendor
               ? `Privacy checks at this entry read ${named} claim. Turned on, it starts as a copy of it.`
-              : 'Pick the vendor first: the claim starts as a copy of its own.'}
+              : entry.vendor
+                ? `The claim starts as a copy of ${named}, so this waits until its settings are read.`
+                : 'Pick the vendor first: the claim starts as a copy of its own.'}
           onChange={(on) => put({ privacy: on ? { ...vendor?.privacy } : undefined })} />
         {ownClaim && (
           <PrivacyClaimFields value={entry.privacy} at={`${at}.privacy`} errorFor={errorFor} disabled={disabled} onChange={(p) => put({ privacy: p })} />
@@ -228,7 +230,9 @@ export function RouteEntryOverrides({
             ? `Cache prediction at this entry reads these rules, in place of the ${adapterName ? `${adapterName} adapter's` : "adapter's"} defaults.`
             : adapterName
               ? `Cache prediction at this entry reads the ${adapterName} adapter's default rules. Turned on, they start as a copy of them.`
-              : "Pick the vendor first: the rules start as its adapter's defaults."}
+              : entry.vendor
+                ? `The rules start as the defaults of ${named} adapter, so this waits until its settings are read.`
+                : "Pick the vendor first: the rules start as its adapter's defaults."}
           onChange={(on) => put({ prompt_cache_rules: on ? defaultCacheRules(adapterName) : undefined })} />
         {ownRules && (
           <CacheRulesFields value={entry.prompt_cache_rules!} at={`${at}.prompt_cache_rules`} errorFor={errorFor} disabled={disabled}

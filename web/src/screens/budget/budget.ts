@@ -268,13 +268,20 @@ export function isZero(n: number): boolean {
   return Math.abs(n) < 1e-9;
 }
 
-// lookupBucket is the bucket a search asks the server for: the text when it holds "=", else
-// "<dimension>=<text>" for a budget split by one dimension; null when the text cannot name one.
+// lookupBucket is the bucket a search asks the server for: the text when it holds "=", as the API writes a bucket;
+// the text read as the table writes it ("tenant t-new, vendor fake-a", "no tenant") when it gives a value for each
+// dimension the budget splits by; else "<dimension>=<text>" for a budget split by one dimension; null when the text
+// cannot name one.
 export function lookupBucket(text: string, spec: BudgetSpec): string | null {
   const t = text.trim();
   if (!t) return null;
   if (t.includes('=')) return t;
-  return spec.split_by?.length === 1 ? `${spec.split_by[0]}=${t}` : null;
+  const dims: readonly string[] = spec.split_by ?? [];
+  const parts = t.split(',').map((p) => /^no (\S+)$/.exec(p.trim()) ?? /^(\S+)\s+(.+)$/.exec(p.trim()));
+  if (parts.length === dims.length && parts.every((m) => m && dims.includes(m[1]))) {
+    return parts.map((m) => `${m![1]}=${(m![2] ?? '').trim()}`).join(',');
+  }
+  return dims.length === 1 ? `${dims[0]}=${t}` : null;
 }
 
 // sortBuckets orders buckets by used share, highest first, then by name.

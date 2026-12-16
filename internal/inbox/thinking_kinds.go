@@ -27,7 +27,8 @@ var tlKinds = []core.Kind{core.KindSettings, core.KindGroup, core.KindOperation,
 
 // thinkingLevelCollector answers one item per setting, model and level; an operation's variants that ask for the
 // same level of the same model fold into one item. Key thinking_level:<operation>:<model>:<level>, or
-// thinking_level:override/<override>:<model>:<level> (no name holds a /, so the two never collide).
+// thinking_level:override/<override>:<model>:<level> (no name holds a /, so the two never collide). A level a setting
+// only inherits raises no item on a model with no thinking control.
 func thinkingLevelCollector(d Deps) Collector {
 	return func(ctx context.Context, project string, now time.Time) ([]core.InboxItem, error) {
 		var objs []core.Object
@@ -47,16 +48,22 @@ func thinkingLevelCollector(d Deps) Collector {
 		asks := map[string]string{}          // id -> the title's first sentence
 		sent := map[string][]thinking.Sent{} // id -> what every folded run's entries are sent, in run and route order
 		for _, m := range thinking.Mismatches(thinking.FromObjects(objs)) {
-			holder, who := m.Name, m.Name
-			if m.Kind == core.KindOverride {
-				holder, who = "override/"+m.Name, "The override "+m.Name
-			}
-			id := fmt.Sprintf("%s:%s:%s:%s", core.InboxThinkingLevel, holder, m.Resolved, m.Level)
 			// A level the setting takes from above it says where it comes from, as thinking.Mismatch words it. A
 			// variant taking its operation's level is the operation asking: that level is the operation's own. An item
 			// says so only while every run it folds takes the level from above: one variant that sets it is the
 			// operation asking.
 			inherited := !m.OwnLevel && m.LevelFrom != ""
+			// A level the setting only takes from above never reaches a model with no thinking control, and the setting
+			// asks for nothing itself: no item (an embedding operation under project defaults that set a level). A model
+			// whose only level is none still raises one: none is a level it takes.
+			if inherited && len(m.Levels) == 0 {
+				continue
+			}
+			holder, who := m.Name, m.Name
+			if m.Kind == core.KindOverride {
+				holder, who = "override/"+m.Name, "The override "+m.Name
+			}
+			id := fmt.Sprintf("%s:%s:%s:%s", core.InboxThinkingLevel, holder, m.Resolved, m.Level)
 			i, ok := at[id]
 			if ok && !inherited {
 				asks[id] = fmt.Sprintf("%s asks for thinking level %s, which %s does not take.", who, m.Level, m.Resolved)

@@ -171,6 +171,17 @@ describe('budget detail rules', () => {
     expect(lookupBucket('t-1', { limit: 3, split_by: ['tenant', 'vendor'] })).toBeNull();
   });
 
+  it('reads a bucket written as the table writes it', () => {
+    const spec = { limit: 3, split_by: ['tenant' as const] };
+    expect(lookupBucket('tenant t-zzz', spec)).toBe('tenant=t-zzz');
+    expect(lookupBucket('no tenant', spec)).toBe('tenant=');
+    expect(lookupBucket('acme corp', spec)).toBe('tenant=acme corp'); // no dimension named: the text is the value
+    const two = { limit: 3, split_by: ['tenant' as const, 'vendor' as const] };
+    expect(lookupBucket('tenant t-1, vendor fake-a', two)).toBe('tenant=t-1,vendor=fake-a');
+    expect(lookupBucket('tenant t-1, no vendor', two)).toBe('tenant=t-1,vendor=');
+    expect(lookupBucket('tenant t-1', two)).toBeNull(); // a value for each dimension, or nothing to look up
+  });
+
   it('says each alert kind and where it went', () => {
     const a = (over: Partial<BudgetAlert>): BudgetAlert => ({
       id: 1, project: 'demo', budget: 'b', def_hash: 'h', bucket: '', window_start: '2026-11-01T00:00:00Z', kind: 'threshold',

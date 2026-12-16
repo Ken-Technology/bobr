@@ -22,7 +22,7 @@ import (
 	"github.com/Ken-Technology/bobr/internal/simple"
 )
 
-const guardrailReason = "error_rate +0.25 [+0.13, +0.37], limit +0.02"
+const guardrailReason = "error_rate +25.0% [+13.0%, +37.0%], limit +2.0%"
 
 func f(v float64) *float64 { return &v }
 
@@ -361,7 +361,7 @@ func TestAutoStopTwoGuardrails(t *testing.T) {
 	if weights(op.Variants) != "default=40,concise=0,terse=30" {
 		t.Fatalf("weights %s", weights(op.Variants))
 	}
-	if want := guardrailReason + "; latency_ms +30% [+27%, +33%], limit +25%"; calls[0][0].Reason != want {
+	if want := guardrailReason + "; latency_ms +30.0% [+27.0%, +33.0%], limit +25.0%"; calls[0][0].Reason != want {
 		t.Fatalf("reason %q, want %q", calls[0][0].Reason, want)
 	}
 }

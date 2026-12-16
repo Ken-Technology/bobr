@@ -171,6 +171,14 @@ describe('Replace page', () => {
     ]);
   });
 
+  it("writes a family's follow note with its names in mono", async () => {
+    await open('#/replace?from=large-1&to=small-2', [REPLY], { notes: ['family swift follows acme/swift: the catalog may move its current model again'] });
+    await screen.findByRole('button', { name: 'Apply 1 change' });
+    const [li] = within(screen.getByRole('heading', { name: 'bobr warns' }).parentElement!).getAllByRole('listitem');
+    expect(li.textContent).toBe('Family swift follows acme/swift: the catalog may move its current model again');
+    expect([...li.querySelectorAll('.mono')].map((e) => e.textContent)).toEqual(['swift', 'acme/swift']);
+  });
+
   it('starts over on another new model, and leaves the address as it is', async () => {
     const { sent, last, user } = await open('#/replace?from=large-1&to=small-2', [REPLY, PLAN]);
     await user.selectOptions(await screen.findByRole('combobox', { name: 'Thinking for support.reply (model)' }), 'none');

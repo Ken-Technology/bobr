@@ -3,8 +3,9 @@
 
 // What a change of model or of thinking level does to each ticked operation's own levels: which level the model
 // lacks, the nearest one it has, and the write that keeps the operation one the server takes. The server refuses
-// an own level the model lacks. On a model with no thinking control, an operation that would take a level from its
-// group or the project gets none instead, so nothing is left asking for a level the model lacks.
+// an own level the model lacks. On a model that is sent no level but none (no thinking control, or only none), an
+// operation that would take another level from its group or the project gets none instead, so nothing is left asking
+// for a level the model lacks.
 import type { ChangeSetWriteItem, ModelSpec } from '../../api/types';
 import { patchWrite } from '../../lib/changeSets';
 import { andList, code } from '../../lib/describeChange';
@@ -38,14 +39,19 @@ export function lacking(list: Asked[], levels: readonly string[]): Lack[] {
     .map((a) => ({ ...a, nearest: nearestLevel(levels, a.level) }));
 }
 
+// noLevelToSend is true for a model that is sent no level but none: one with no thinking control (no levels) or whose
+// only level is none. A level other than none never rounds to none (core.MapThinking), so on such a model none is the
+// only level that is ever sent.
+export const noLevelToSend = (levels: readonly string[]): boolean => levels.every((l) => l === 'none');
+
 // inheritedLevel is the level an operation takes from its group, else the project defaults, when it sets none itself.
 export function inheritedLevel(v: OpView): string | undefined {
   return v.group?.settings?.thinking || v.project?.defaults?.thinking || undefined;
 }
 
-// blankLevel is what an operation's level becomes on a model with no thinking control when it has no level to keep:
-// none when it would otherwise take a level from its group or the project (its calls get none either way, and none
-// asks for nothing the model lacks, so the inbox has nothing to raise), else null, which clears it.
+// blankLevel is what an operation's level becomes on a model that is sent no level but none (noLevelToSend) when it
+// has no level to keep: none when it would otherwise take a level from its group or the project (none asks for
+// nothing the model lacks, so nothing is left for the inbox to raise), else null, which clears it.
 export function blankLevel(v: OpView): 'none' | null {
   const up = inheritedLevel(v);
   return up && up !== 'none' ? 'none' : null;
@@ -72,14 +78,14 @@ export interface ModelEdit { model: string; spec?: ModelSpec; level?: string; le
 
 // modelWrite is one operation's write: its own model, no vendor order the new route lacks, and each own level the
 // model lacks moved to the level picked for it, else the nearest, else none when it would take a level from above
-// on a model with no thinking control, else cleared (null deletes it in a merge patch). An operation that sets no
+// on a model that is sent no level but none, else cleared (null deletes it in a merge patch). An operation that sets no
 // level but would take one other than none from above on such a model gets none too. A variant's own level the
 // model lacks goes the same way, except that it is cleared rather than set to none, so it takes the operation's. A
 // variant with a model of its own and no level keeps the level it ran when the model change moves the operation's.
 // A variant's changed level rewrites the variants whole, as a merge patch replaces a list.
 export function modelWrite(v: OpView, e: ModelEdit): ChangeSetWriteItem {
   const lacks = new Map((e.levels ? lacking(asked(v), e.levels) : []).map((l) => [l.key, l]));
-  const off = e.levels?.length === 0; // the model has no thinking control
+  const off = e.levels !== undefined && noLevelToSend(e.levels); // the model is sent no level but none
   const settings: Record<string, unknown> = { model: e.model };
   const order = v.spec.settings?.vendors;
   if (order?.length && effectiveRoute(e.spec, order).missing) settings.vendors = null;
@@ -105,10 +111,10 @@ export function modelWrite(v: OpView, e: ModelEdit): ChangeSetWriteItem {
 }
 
 // levelWrite sets one operation's own level: as asked when its model has it or its levels are not known, else the
-// pick, else the nearest; on a model with no thinking control, none when asked or when the operation would take a
-// level from above (blankLevel), else cleared. null clears it.
+// pick, else the nearest; on a model that is sent no level but none, none when asked or when the operation would
+// take a level from above (blankLevel), else cleared. null clears it.
 export function levelWrite(v: OpView, level: string | null, levels: readonly string[] | undefined, pick?: string): ChangeSetWriteItem {
-  const blank = levels?.length === 0 && (level === 'none' || blankLevel(v)) ? 'none' : null;
+  const blank = levels !== undefined && noLevelToSend(levels) && (level === 'none' || blankLevel(v)) ? 'none' : null;
   const sent = level === null || !levels || levels.includes(level) ? level : (pick ?? nearestLevel(levels, level) ?? blank);
   return patchWrite(v.object, { settings: { thinking: sent } });
 }
@@ -129,21 +135,25 @@ const words = (labels: Record<string, string>, levels: readonly string[]) => and
 const SET_NONE = 'its level is set to None, which is what its calls get.';
 
 // lackText is a row of the Change model drawer: "`support.reply` asks for Medium: `small-2` has only None and Low."
-// blank is the operation's blankLevel: on a model with no thinking control, none is set where it is 'none' (a
-// variant's level is cleared all the same, so it takes the operation's).
+// blank is the operation's blankLevel: on a model that is sent no level but none, none is set where it is 'none' (a
+// variant's level is cleared all the same, so it takes the operation's). Only on a model with no thinking control is
+// none what its calls get anyway: on one whose only level is none, its calls are sent none where they were sent nothing.
 export function lackText(a: Lack, model: string, labels: Record<string, string>, levels: readonly string[], blank?: 'none' | null): string {
   const who = a.variant ? `Variant ${code(a.variant)} of ${code(a.op)}` : code(a.op);
-  const off = blank === 'none' && !a.variant
-    ? `${code(model)} has no thinking control, so ${SET_NONE}`
-    : `${code(model)} has no thinking control, so the level is cleared.`;
-  return `${who} asks for ${LEVEL_WORDS[a.level] ?? a.level}: ${levels.length ? `${code(model)} has only ${words(labels, levels)}.` : off}`;
+  const toNone = blank === 'none' && !a.variant;
+  let has = `${code(model)} has only ${words(labels, levels)}.`;
+  if (!levels.length) has = `${code(model)} has no thinking control, so ${toNone ? SET_NONE : 'the level is cleared.'}`;
+  else if (noLevelToSend(levels)) {
+    has = `${code(model)} has only ${words(labels, levels)}, so ${toNone ? `its level is set to ${words(labels, ['none'])}.` : 'the level is cleared.'}`;
+  }
+  return `${who} asks for ${LEVEL_WORDS[a.level] ?? a.level}: ${has}`;
 }
 
 // runsText is a row of the Set thinking drawer: "`agents.plan` runs `large-1`, which has only Low, Medium and High."
 // blank is as lackText's.
 export function runsText(op: string, model: string, labels: Record<string, string>, levels: readonly string[], blank?: 'none' | null): string {
-  if (levels.length) return `${code(op)} runs ${code(model)}, which has only ${words(labels, levels)}.`;
-  return blank === 'none'
-    ? `${code(op)} runs ${code(model)}, which has no thinking control: ${SET_NONE}`
-    : `${code(op)} runs ${code(model)}, which has no thinking control: its level is cleared.`;
+  const runs = `${code(op)} runs ${code(model)}`;
+  if (!levels.length) return blank === 'none' ? `${runs}, which has no thinking control: ${SET_NONE}` : `${runs}, which has no thinking control: its level is cleared.`;
+  if (noLevelToSend(levels)) return `${runs}, which has only ${words(labels, levels)}, so its level is ${blank === 'none' ? `set to ${words(labels, ['none'])}` : 'cleared'}.`;
+  return `${runs}, which has only ${words(labels, levels)}.`;
 }

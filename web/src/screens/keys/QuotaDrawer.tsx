@@ -177,6 +177,7 @@ export function switchOptions(models: ApiObject[]): Option[] {
 }
 
 const OUT = 4096; // the output tokens a hold counts when nothing sets a maximum (internal/budget/estimator.go)
+const SEEN = 5; // the similar tries a hold needs before it is what they cost, not the worst case (internal/budget/estimator.go)
 const SHOWN = 3; // the warning names this many models, then "and N more"
 
 // leastHold is the least a call on the model holds before it runs, at its cheapest price: its max output tokens at the
@@ -188,19 +189,20 @@ function leastHold(spec: ModelSpec): number {
   return holds.length ? Math.min(...holds) : 0;
 }
 
-// holdWarning says when a hard quota of limitUsd refuses calls from the first one: the models whose least hold is
-// more than the limit, or undefined when none is.
+// holdWarning says when a hard quota of limitUsd refuses calls while bobr has seen fewer than SEEN similar ones: the
+// models whose least hold is more than the limit, or undefined when none is.
 export function holdWarning(models: ApiObject[], limitUsd: number): string | undefined {
   const withPrice = models.filter((o) => leastHold(specOf(o)) > 0);
   const over = withPrice.filter((o) => leastHold(specOf(o)) > limitUsd).map((o) => o.name);
   if (!over.length) return undefined;
-  const lead = `A quota that blocks holds what a call could cost at most before it runs: its input plus its max tokens of output, ${count(OUT)} tokens when nothing sets a maximum.`;
+  const lead = `A quota that blocks holds what a call could cost before it runs. Once bobr has seen ${count(SEEN)} similar calls, that is the most 95 in 100 of them cost; until then, it is the call's input plus its max tokens of output, ${count(OUT)} tokens when nothing sets a maximum.`;
+  const until = `while bobr has seen fewer than ${count(SEEN)} similar calls. A refused call does not count as one.`;
   const limit = limitText(limitUsd);
   if (over.length === withPrice.length && over.length > 1) {
-    return `${lead} On every model with a price that output alone costs more than ${limit}, so every call is refused from the first one.`;
+    return `${lead} On every model with a price that output alone costs more than ${limit}, so every call is refused ${until}`;
   }
   const names = over.length > SHOWN ? [...over.slice(0, SHOWN).map(code), `${count(over.length - SHOWN)} more`] : over.map(code);
-  return `${lead} On ${andList(names)} that output alone costs more than ${limit}, so ${over.length === 1 ? 'its' : 'their'} calls are refused from the first one.`;
+  return `${lead} On ${andList(names)} that output alone costs more than ${limit}, so ${over.length === 1 ? 'its' : 'their'} calls are refused ${until}`;
 }
 
 export function QuotaDrawer({ callers = [], tenants = [], quotas, onClose, onApplied }: {
