@@ -159,7 +159,8 @@ func TestMCPSwitchMatchesCLI(t *testing.T) {
 
 	// Step 14 as the spec words it, once the op set command is on main.
 	if _, _, ok := catalog.Find([]string{"op", "set", "support.reply"}); ok {
-		srv.MustCLI(t, "model", "add", "small-2", "--tier", "fake-a", "--price-input", "1", "--price-output", "2")
+		srv.MustCLI(t, "model", "add", "small-2", "--tier", "fake-a", "--price-input", "1", "--price-output", "2",
+			"--thinking-levels", "low,medium,high")
 		srv.MustCLI(t, "op", "set", "support.reply", "--model", "small-2", "--reason", "test")
 		cliRow = mcpNewestChange(t, srv, core.KindOperation, "support.reply")
 		res = mcpTool(t, srv, "op_set", map[string]any{"name": "support.reply", "model": "small-1", "reason": "test"})

@@ -244,12 +244,16 @@ describe('override form: the operation page', () => {
   it('offers the six thinking levels on an override with no model of its own, and asks for no model\'s levels', async () => {
     const { user, calls } = renderWithApp({ routes: [...serve(objects()), ...thinkingFixtures()], hash: '#/operations/support.reply' });
     await card('Overrides');
+    // The page's Thinking card reads the operation's model's levels; the drawer reads none.
+    const levels = (from = 0) => calls.slice(from).filter((c) => c.path === '/admin/v1/thinking/levels');
+    await waitFor(() => expect(levels().map((c) => c.query.get('model'))).toEqual(['large-1']));
+    const before = calls.length;
     await user.click(screen.getByRole('button', { name: 'Edit override tenant-7.support.reply' }));
     const drawer = await screen.findByRole('dialog', { name: 'override tenant-7.support.reply' });
     const select = within(drawer).getByRole('combobox', { name: 'Thinking' }) as HTMLSelectElement;
     expect([...select.options].map((o) => o.textContent)).toEqual(['Not set', 'None', 'Minimal', 'Low', 'Medium', 'High', 'Max']);
     expect(select.value).toBe('low');
-    expect(calls.filter((c) => c.path === '/admin/v1/thinking/levels')).toEqual([]);
+    expect(levels(before)).toEqual([]);
   });
 
   it('edits an override in the form, keeping its privacy and what the app does not know, then deletes it', async () => {

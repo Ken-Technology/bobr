@@ -62,7 +62,7 @@ const runnerRoutes: FixtureRoute[] = [
 // row is the list row of a judge, found by its name's link.
 async function row(name: string): Promise<HTMLElement> {
   const link = await screen.findByRole('link', { name });
-  return link.closest('.jg-tr') as HTMLElement;
+  return link.closest('tr') as HTMLElement;
 }
 
 // card is the card under a section's heading.
@@ -76,7 +76,7 @@ async function criterionRow(name: string): Promise<HTMLElement> {
   return within(agreement).getByText(name).closest('.jg-crit') as HTMLElement;
 }
 
-const rowNames = () => [...document.querySelectorAll('.jg-tr a.jg-name')].map((a) => a.textContent);
+const rowNames = () => [...document.querySelectorAll('tbody a.jg-name')].map((a) => a.textContent);
 
 describe('judges list', () => {
   it('lists each judge with its status and distance from the bar', async () => {
@@ -98,6 +98,14 @@ describe('judges list', () => {
     expect(within(pair).getByText('pairwise')).toBeTruthy();
     expect(within(pair).getByText('uncalibrated').className).toContain('ol');
     expect(within(pair).queryByText(/held-out labels/)).toBeNull();
+  });
+
+  it('draws the shared dash, not a blank, where a judge has no calibration to hold against the bar', async () => {
+    renderWithApp({ routes: fixtures, hash: '#/judges' });
+    const pair = await row('helpful-pair');
+    await within(pair).findByText('uncalibrated');
+    const dist = [...pair.querySelectorAll('td')].find((td) => td.querySelector('.dtbl-lbl')?.textContent === 'Against the bar')!;
+    expect(dist.querySelector('.dtbl-v')!.textContent).toBe('–');
   });
 
   it('links each judge to its page', async () => {

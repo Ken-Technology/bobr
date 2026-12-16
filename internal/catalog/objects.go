@@ -41,7 +41,8 @@ func getObject(kind core.Kind, name string) Request {
 // --no-picks and --tenant-keys, and the cache flags (cacheArgs).
 var settingsArgs = []Arg{
 	{Name: "model", Kind: ArgString, Help: "the model to run"},
-	{Name: "thinking", Kind: ArgString, Help: "how much the model reasons: none, minimal, low, medium, high or max"},
+	{Name: "thinking", Kind: ArgString, Help: "how much the model reasons: none, minimal, low, medium, high or max, among the levels the model has; " +
+		"on op set and variant set an empty value clears it"},
 	{Name: "max-tokens", Kind: ArgInt, Help: "the most output tokens a call may use"},
 	{Name: "temperature", Kind: ArgFloat, Help: "the sampling temperature"},
 	{Name: "privacy", Kind: ArgString, Help: "what the vendor must offer: zdr, no-training, region=<label>, comma-separated; none clears it"},
@@ -307,8 +308,9 @@ func printWrite(w io.Writer, body []byte) error {
 	return printWarnings(w, body)
 }
 
-// printWarnings prints one line "warn: <name>: <message>" per entry of the body's top-level warnings, the failed
-// checks of an advisory eval gate on a write that was applied; nothing when there is none.
+// printWarnings prints one line "warn: <name>: <message>" per entry of the body's top-level warnings on a write
+// that was applied, such as the failed checks of an advisory eval gate or a thinking_level; nothing when there is
+// none.
 func printWarnings(w io.Writer, body []byte) error {
 	var ans struct {
 		Warnings []core.CheckResult `json:"warnings"`

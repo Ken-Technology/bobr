@@ -90,10 +90,10 @@ The `source` is `gateway` because the call went through bobr. The cost comes fro
 
 ## Switch the model
 
-Every change to the config is stored with who made it and why, and you can revert it. Switch the operation to `small-2`, and keep the change's id:
+Every change to the config is stored with who made it and why, and you can revert it. Switch the operation to `small-2`, and keep the change's id. `small-2` has no thinking levels, so the switch also clears the operation's `low` (`--thinking ''`); bobr refuses to keep a level the new model does not have:
 
 ```sh test
-out=$(bobr op set support.triage --model small-2 --note "quickstart: try small-2" --json)
+out=$(bobr op set support.triage --model small-2 --thinking '' --note "quickstart: try small-2" --json)
 change=$(echo "$out" | jq -r .change.id)
 echo "$out" | jq -r .object.spec.settings.model
 ```

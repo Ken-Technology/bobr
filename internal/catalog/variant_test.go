@@ -101,6 +101,10 @@ func TestVariantSetBuild(t *testing.T) {
 		// A prompt replaces the stored one whole, so a label or version it does not give is removed.
 		{catalog.Values{"prompt": "p1"}, `{"settings":{"prompt":{"name":"p1","label":null,"version":null}}}`},
 		{catalog.Values{"privacy": "zdr"}, `{"settings":{"privacy":{"zdr":true,"no_training":null,"regions":null}}}`},
+		// --thinking '' is a null, which clears the variant's own level.
+		{catalog.Values{"thinking": ""}, `{"settings":{"thinking":null}}`},
+		{catalog.Values{"model": "small-2", "thinking": ""}, `{"settings":{"model":"small-2","thinking":null}}`},
+		{catalog.Values{"thinking": "high"}, `{"settings":{"thinking":"high"}}`},
 	} {
 		tc.values["op"], tc.values["name"] = "support.reply", "concise"
 		req, err := set.Prepare(tc.values)

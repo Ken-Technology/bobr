@@ -4,18 +4,22 @@
 // The judges list and one judge's page. The page leads with whether the judge's scores count and why,
 // then what it judges, where it disagreed with people and its recent verdicts; under "The numbers" it
 // shows the status of each version and, for its newest calibration, kappa per criterion against the bar,
-// the confusion matrix, the bias checks, the people's own agreement and the drift. Calibrating a judge is
-// the one write here: Calibrate on its page (Calibrate.tsx).
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+// the confusion matrix, the bias checks, the people's own agreement and the drift. The list edits many judges
+// at once (JudgesBulk.tsx); one judge's write is Calibrate on its page (Calibrate.tsx).
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import { count, dateShort, percent } from '../../lib/format';
+import { useSelection } from '../../lib/selection';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { href } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
+import { useBulk } from '../../ui/BulkBar';
+import { type Column, DataTable } from '../../ui/DataTable';
 import { Card, CardHeader, EmptyState, ErrorState, PageHeader, Pill, Status } from '../../ui/kit';
 import { WhereUsed } from '../../ui/WhereUsed';
 import { JudgeDisagreements } from './JudgeDisagreements';
+import { judgeActions } from './JudgesBulk';
 import { JudgeTrustCard } from './JudgeTrust';
 import { JudgeRecentVerdicts } from './JudgeVerdicts';
 import { JudgeWhatCard } from './JudgeWhat';
@@ -93,9 +97,10 @@ function useDetails(judges: JudgeObject[] | undefined): Details | undefined {
   return state && state.key === key ? state.details : undefined;
 }
 
-function ListRow({ j, index, details }: { j: JudgeObject; index: number; details?: Details }) {
-  let status;
-  let distance;
+// statusCells is a judge's Status and Against the bar cells, from its calibration. Past MAX_READS it is "-".
+function statusCells(j: JudgeObject, index: number, details?: Details): { status: ReactNode; distance: ReactNode } {
+  let status: ReactNode;
+  let distance: ReactNode;
   if (index >= MAX_READS) status = <span className="muted">-</span>;
   else if (details) {
     const a = details.cals.get(j.name);
@@ -120,52 +125,70 @@ function ListRow({ j, index, details }: { j: JudgeObject; index: number; details
       }
     }
   }
-  return (
-    <div className="jg-tr jg-judge">
-      <span className="jg-who">
-        <a className="mono jg-name" href={href('judges', j.name)}>{j.name}</a>
-        <span className="muted jg-v">v{j.version}</span>
-      </span>
-      <span className="muted jg-kind">{j.spec.kind}</span>
-      <span className="jg-runs">
-        <Runs spec={j.spec} />
-      </span>
-      <span className="mono jg-ell jg-rubric">{j.spec.rubric}</span>
-      <span className="jg-status">{status}</span>
-      <span className="jg-dist">{distance}</span>
-    </div>
-  );
+  return { status, distance };
+}
+
+// judgeColumns are the list's columns. order is each judge's place in the list, which decides whether its
+// calibration was read.
+function judgeColumns(order: Map<string, number>, details?: Details): Column<JudgeObject>[] {
+  const cells = (j: JudgeObject) => statusCells(j, order.get(j.name) ?? MAX_READS, details);
+  const wrap = (className: string, node: ReactNode) => (node === undefined ? undefined : <span className={className}>{node}</span>);
+  return [
+    {
+      // The space reads "helpful v2" to a screen reader and in the row's checkbox name; the flex row draws the gap.
+      key: 'judge', header: 'Judge', cell: (j) => (
+        <span className="jg-who">
+          <a className="mono jg-name" href={href('judges', j.name)}>{j.name}</a>{' '}
+          <span className="muted jg-v">v{j.version}</span>
+        </span>
+      ),
+    },
+    { key: 'kind', header: 'Kind', hidePhone: true, cell: (j) => <span className="muted">{j.spec.kind}</span> },
+    { key: 'runs', header: 'Runs', cell: (j) => <span className="jg-runs"><Runs spec={j.spec} /></span> },
+    { key: 'rubric', header: 'Rubric', mono: true, hidePhone: true, cell: (j) => <span className="jg-ell">{j.spec.rubric}</span> },
+    // A cell with nothing to show is left empty, so the table draws its dash rather than a blank under a label.
+    { key: 'status', header: 'Status', cell: (j) => wrap('jg-status', cells(j).status) },
+    { key: 'dist', header: 'Against the bar', cell: (j) => wrap('jg-dist', cells(j).distance) },
+  ];
 }
 
 export function JudgeList() {
-  const { data, error, loading, reload } = useApi<JudgeObject[]>('/admin/v1/objects/judge');
+  const { data, error, reload } = useApi<JudgeObject[]>('/admin/v1/objects/judge');
   const judges = useMemo(() => (data ? [...data].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)) : undefined), [data]);
   const details = useDetails(judges);
+  // A person with the change role ticks judges; the bar above the table holds the list's actions.
+  const changer = can(useSession(), 'change');
+  const sel = useSelection('judges', judges?.map((j) => j.name));
+  const picked = (judges ?? []).filter((j) => sel.selected.has(j.name));
+  const bulk = useBulk({ noun: 'judges', actions: judgeActions(), picked, onClear: sel.clear, reload });
+  const order = useMemo(() => new Map((judges ?? []).map((j, i) => [j.name, i])), [judges]);
+  const banner = changer ? bulk.banner : null;
+  const empty = (
+    <EmptyState title="No judges yet">
+      Write a judge in a file and run <code className="mono">bobr apply &lt;file&gt;</code>. Its shape:{' '}
+      <code className="mono jg-shape">{'kind: judge, spec: {rubric, kind: classify, model}'}</code>
+    </EmptyState>
+  );
   let body;
+  // A reload after a bulk write keeps the rows it has until the answer comes.
   if (error) body = <ErrorState error={error} onRetry={reload} />;
-  else if (loading || !judges) body = null;
-  else if (!judges.length) {
-    body = (
-      <EmptyState title="No judges yet">
-        Write a judge in a file and run <code className="mono">bobr apply &lt;file&gt;</code>. Its shape:{' '}
-        <code className="mono jg-shape">{'kind: judge, spec: {rubric, kind: classify, model}'}</code>
-      </EmptyState>
-    );
-  } else {
+  else if (!judges) body = null;
+  else if (!judges.length && !banner) body = empty;
+  else {
+    // A delete that emptied the list keeps its banner, and its undo, above the empty state. The banner stays in
+    // one place either way, so an undo that brings the rows back keeps what the banner says.
     body = (
       <div className="scroll">
         <div className="content">
-          <Card className="jg-list">
-            <div className="jg-tr jg-judge th">
-              <span>Judge</span>
-              <span className="jg-kind">Kind</span>
-              <span className="jg-runs">Runs</span>
-              <span className="jg-rubric">Rubric</span>
-              <span className="jg-status">Status</span>
-              <span className="jg-dist">Against the bar</span>
-            </div>
-            {judges.map((j, i) => <ListRow key={j.name} j={j} index={i} details={details} />)}
-          </Card>
+          {banner}
+          {judges.length ? (
+            <Card className="jg-list">
+              {changer && bulk.bar}
+              <DataTable label="Judges" rows={judges} columns={judgeColumns(order, details)} rowKey={(j) => j.name}
+                selected={changer ? sel.selected : undefined} onSelect={changer ? sel.onSelect : undefined} />
+            </Card>
+          ) : empty}
+          {bulk.drawer}
         </div>
       </div>
     );

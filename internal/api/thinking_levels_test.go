@@ -111,8 +111,10 @@ func TestThinkingLevelsAreWhatTheVendorGets(t *testing.T) {
 	srv.RegisterSlice(t, fakeA, nil)
 
 	sends := thinkingSends(t, srv, "small-1", 0)
+	// An operation's own level its model lacks is refused, so each level comes from the group: warned, not refused.
+	srv.MustCLI(t, "op", "set", "support.reply", "--thinking", "", "--reason", "t")
 	for i, l := range core.ThinkingLadder {
-		srv.MustCLI(t, "op", "set", "support.reply", "--thinking", string(l), "--reason", "t")
+		srv.MustCLI(t, "set", "group", "support", "--patch", `{"settings":{"thinking":"`+string(l)+`"}}`, "--reason", "t")
 		sent, row := thinkingCall(t, srv, fakeA, "support.reply")
 		s := sends[i]
 		if s["level"] != string(l) || s["sent"] != string(row.ThinkingSent) || s["wire"] != "reasoning_effort: "+fmt.Sprint(sent["reasoning_effort"]) {

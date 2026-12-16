@@ -197,10 +197,12 @@ describe('model form', () => {
     expect(lastSpec(writes).price).toEqual({ unit_kind: 'second' });
   });
 
-  it('keeps Edit as JSON beside Edit until every route-entry field has a form', async () => {
+  it('has no Edit as JSON: every field of the model has a form', async () => {
     const { user } = renderWithApp({ routes: routes([], seed()), hash: '#/models/large-1' });
-    await user.click(await screen.findByRole('button', { name: 'Edit as JSON' }));
-    expect(await screen.findByLabelText('Spec')).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Edit' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Edit as JSON' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(screen.queryByLabelText('Spec')).toBeNull();
   });
 
   it('shows a reader neither Edit nor Edit as JSON', async () => {
