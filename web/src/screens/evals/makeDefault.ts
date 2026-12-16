@@ -22,10 +22,11 @@ const code = (s: string) => `\`${s}\``;
 export const variantOf = (c: Candidate): string => c.variant ?? c.raw.slice('variant:'.length);
 
 // overrideOf is a settings candidate's own settings without its unset fields; undefined when it sets none. A
-// settings:<file> candidate has them too once the run read its file.
+// settings:<file> candidate has them too once the run read its file. Its eval_gate is left out: a call never
+// merges the gate (core.MergeSettings), so the run did not test it, and writing it would move the operation's gate.
 function overrideOf(c: Candidate): Settings | undefined {
   if (c.kind !== 'settings' || !c.override) return undefined;
-  const set = Object.fromEntries(Object.entries(c.override).filter(([, v]) => v !== undefined && v !== null)) as Settings;
+  const set = Object.fromEntries(Object.entries(c.override).filter(([k, v]) => k !== 'eval_gate' && v !== undefined && v !== null)) as Settings;
   return Object.keys(set).length > 0 ? set : undefined;
 }
 

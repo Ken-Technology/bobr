@@ -89,6 +89,14 @@ describe('defaultWrite: a settings candidate', () => {
     expect(settingsOf(plan)).toEqual({ ...base, max_tokens: 512 });
   });
 
+  it('leaves out the eval gate, which a call never merges, so the run did not test it', () => {
+    const gated = op({ settings: { ...base, eval_gate: 'required' } });
+    const plan = defaultWrite(gated, settings('settings:{...}', { eval_gate: 'off', max_tokens: 512 }), []);
+    expect(plan).toMatchObject({ kind: 'write', says: "Every call of `support.reply` then runs `settings:{...}`: the operation's `max_tokens` becomes the candidate's." });
+    expect(settingsOf(plan)).toEqual({ ...base, eval_gate: 'required', max_tokens: 512 });
+    expect(promotable(settings('settings:{...}', { eval_gate: 'off' }))).toBe(false);
+  });
+
   it('lays its settings over an operation that sets none, keeping its variants', () => {
     const plain = op({ variants: [{ name: 'default', weight: 100 }] });
     expect(defaultWrite(plain, settings('model:small-2', { model: 'small-2' }), [])).toMatchObject({
