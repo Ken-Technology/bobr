@@ -5,10 +5,11 @@
 // what the server works out from the judge's calibration in fixtures.data.ts: labels is the fewest
 // held-out labels of any criterion, agreed the diagonal of that criterion's confusion matrix, kappa the
 // lowest kappa lower bound, to_go min_labels minus labels. With no calibration, labels is the held-out
-// labels people gave so far. labels_now counts held-out and dev labels.
+// labels people gave so far. labels_now counts held-out and dev labels. A judge the record does not hold at
+// its version (a new judge, or a new version a write made) is worked out from the judge as it is now.
 import type { FixtureRoute } from '../../fixtures/transport';
-import { calibrations, nameOf, notFound, rubricObjects } from './fixtures.data';
-import type { JudgeOverview } from './judges';
+import { calibrations, judgeObjects, nameOf, notFound, rubricObjects } from './fixtures.data';
+import type { CalibrationAnswer, JudgeObject, JudgeOverview, JudgeSpec } from './judges';
 
 const criteriaOf = (rubric: string) => rubricObjects.find((r) => r.name === rubric)!.spec.criteria;
 
@@ -46,14 +47,37 @@ export const overviews = {
   },
 } satisfies Record<string, JudgeOverview>;
 
+// overviewOf is a judge's overview as the server works it out: the stored one while the judge is at its version,
+// else a fresh one from the judge as it is now (a new judge, or a new version made by a write), uncalibrated,
+// with its rubric's questions as they are now.
+function overviewOf(name: string): JudgeOverview | undefined {
+  const j = (judgeObjects as JudgeObject[]).find((o) => o.name === name);
+  if (!j) return undefined;
+  const stored = (overviews as Record<string, JudgeOverview>)[name];
+  if (stored && stored.version === j.version) return stored;
+  const rubric = rubricObjects.find((r) => r.name === j.spec.rubric);
+  const s: JudgeSpec = j.spec;
+  return {
+    judge: name, version: j.version, used_by: stored?.used_by ?? [],
+    trust: { counts: false, status: 'uncalibrated', reason: '', labels: 0, agreed: 0, min_labels: 30, kappa: null, min_kappa: 0.6, labels_now: 0, to_go: 30 },
+    what: {
+      rubric: s.rubric, rubric_version: rubric?.version ?? 1, criteria: rubric?.spec.criteria ?? [], kind: s.kind, reasoning: !!s.reasoning,
+      ...(s.model ? { model: s.model } : {}), ...(s.panel ? { panel: s.panel } : {}), ...(s.runner ? { runner: s.runner } : {}),
+      ...(s.thinking ? { thinking: s.thinking } : {}),
+    },
+    calibration: (calibrations as Record<string, CalibrationAnswer>)[name]
+      ?? { judge: name, version: j.version, status: 'uncalibrated', reason: '', calibration: null, history: [] },
+  };
+}
+
 // overviewFixtures answers GET /admin/v1/eval/judges/{name} (anchored with $, so it never answers a
-// path under it) for the judges above, and 404 for any other, as the server does.
+// path under it) for every judge in judgeObjects, and 404 for any other, as the server does.
 export const overviewFixtures: FixtureRoute[] = [
   {
     method: 'GET',
     path: /^\/admin\/v1\/eval\/judges\/([^/]+)$/,
     reply: (_req, m) => {
-      const o = (overviews as Record<string, JudgeOverview>)[nameOf(m)];
+      const o = overviewOf(nameOf(m));
       return o ? { body: o } : notFound(`judge ${nameOf(m)}`);
     },
   },
