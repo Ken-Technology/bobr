@@ -548,9 +548,9 @@ function Drift({ points, bar }: { points: DriftPoint[]; bar: Bar }) {
 
 // NotCalibrated stands in for the numbers while the judge has no calibration: why, and what to do. A session
 // that may change judges calibrates with Calibrate in the card at the top, so this card points there; one that
-// may only read is shown the command.
+// may only read is told who calibrates.
 function NotCalibrated({ overview }: { overview: JudgeOverview }) {
-  const { judge: name, what } = overview;
+  const { what } = overview;
   const mayCalibrate = can(useSession(), 'change');
   return (
     <Card>
@@ -570,7 +570,7 @@ function NotCalibrated({ overview }: { overview: JudgeOverview }) {
           {mayCalibrate ? (
             'calibrate it with Calibrate at the top of the page.'
           ) : (
-            <span className="muted">run <code className="mono jg-nw">bobr judge calibrate {name}</code> with a key that may change judges.</span>
+            <span className="muted">a person with the change role calibrates it with Calibrate at the top of the page.</span>
           )}
         </EmptyState>
       )}

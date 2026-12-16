@@ -91,7 +91,12 @@ describe('catalog list', () => {
     const empty: FixtureRoute = { method: 'GET', path: MODELS, reply: (req) => ({ body: modelsAnswer(req.query, 50, []) }) };
     renderWithApp({ routes: [empty, ...fixtures], hash: '#/catalog' });
     expect(await screen.findByText('The catalog is empty.')).toBeTruthy();
-    expect(screen.getByText('An admin loads it with bobr catalog sync.')).toBeTruthy();
+    const box = screen.getByText('The catalog is empty.').closest('.empty') as HTMLElement;
+    expect(box.textContent).toContain(
+      'The catalog fills when bobr checks its sources. Someone with the change role checks them now with Check everything now under Settings > Upstream changes.',
+    );
+    expect(within(box).getByRole('link', { name: 'Settings > Upstream changes' }).getAttribute('href')).toBe('#/upstream');
+    expect(box.textContent).not.toContain('bobr catalog');
     cleanup();
     renderWithApp({ routes: fixtures, hash: '#/catalog?q=nothing-like-it' });
     expect(await screen.findByText('Nothing in the catalog matches.')).toBeTruthy();

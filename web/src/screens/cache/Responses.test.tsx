@@ -295,7 +295,10 @@ describe('cache: responses', () => {
     // Every call of support.off was off and nothing is stored: it is not a use of the cache.
     renderWithApp({ routes: [stats([op('support.idle'), op('support.off', { calls: 10, statuses: { off: 10 } })])], hash: '#/cache' });
     expect(await screen.findByText('No call used the response cache in this window.')).toBeTruthy();
-    expect(screen.getByText('bobr op set <op> --cache-response on --note ...')).toBeTruthy();
+    const how = screen.getByText(/press Edit on its Settings card/);
+    expect(how.textContent).toBe('Open an operation under Operations, press Edit on its Settings card, and turn on Response cache under Cache.');
+    expect(within(how).getByRole('link', { name: 'Operations' }).getAttribute('href')).toBe('#/operations');
+    expect(document.body.textContent).not.toContain('bobr op set');
     expect(screen.queryByRole('list', { name: 'Operations' })).toBeNull();
   });
 
