@@ -60,6 +60,8 @@ pages:
   - {path: recipes/give-an-agent-access.md, section: Recipes, title: Give an agent access, owner: surfaces 13}
   - {path: recipes/survive-a-gateway-outage.md, section: Recipes, title: Survive a gateway outage, owner: surfaces 19}
   - {path: recipes/upgrade-a-model.md, section: Recipes, title: Upgrade a model, owner: surfaces 20}
+  - {path: recipes/replace-a-model-everywhere.md, section: Recipes, title: Replace a model everywhere, owner: bulk}
+  - {path: recipes/edit-many-at-once.md, section: Recipes, title: Edit many at once, owner: bulk}
   - {path: recipes/raise-the-prompt-cache-hit-rate.md, section: Recipes, title: Raise the prompt cache hit rate, owner: surfaces 24}
   - {path: recipes/run-an-eval.md, section: Recipes, title: Run an eval, owner: surfaces 21}
   - {path: recipes/hill-climb-an-operation.md, section: Recipes, title: Hill climb an operation, owner: surfaces 22}
