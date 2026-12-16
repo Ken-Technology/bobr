@@ -15031,10 +15031,15 @@ export interface components {
         LabelQueueList: {
             queues: components["schemas"]["LabelQueue"][];
         };
-        /** @description The outputs to label - a run's results, or the operation's calls. */
+        /** @description The outputs to label - a run's results (all, or those of some cases), the operation's calls, or traces. */
         EnqueueLabelsRequest: {
             rubric: string;
             run?: string;
+            /**
+             * @description With `run`: only the results of these case ids. A case id the run has no result for adds
+             *     nothing. Absent or empty: every result of the run.
+             */
+            cases?: string[];
             calls?: components["schemas"]["EnqueueCalls"];
             traces?: components["schemas"]["TraceLabelSource"];
         };

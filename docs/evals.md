@@ -360,9 +360,12 @@ People label answers in the app's **Labels** screen. Queue answers for them firs
 
 ```sh
 bobr label enqueue --rubric helpful --from-run <run>
+bobr label enqueue --rubric helpful --from-run <run> --case c03 --case c11
 bobr label enqueue --rubric helpful --from-calls --op support.reply --since 7d --n 50
 bobr label queues
 ```
+
+`--case` (the MCP tool `label_enqueue`'s `case`, the route's `cases`) queues only those cases' answers of the run, up to 1,000 case ids. A case id the run has no answer for adds nothing.
 
 The screen shows one answer at a time with its input and the rubric's questions, and hides the judge's choice until the person has answered, so it cannot sway them; after the answer, it shows the judge's choice and the agreement so far. Labels come only from people: a signed-in person with the role `change`, or an `admin` key on a server with no sign-in provider. A `change` key cannot take an item. Each label also becomes a labelled example in the dataset `labels.<rubric>`, which `bobr dataset show labels.helpful` counts.
 

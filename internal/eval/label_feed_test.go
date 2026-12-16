@@ -274,6 +274,35 @@ func TestEnqueueFromRun(t *testing.T) {
 	}
 }
 
+// TestEnqueueRunCases: cases narrows a run's enqueue to the results of those case ids, and goes only with run.
+func TestEnqueueRunCases(t *testing.T) {
+	le := newLabelEnv(t, 6, 0)
+	res, _ := le.enqueue(t, `{"rubric":"helpful","run":"`+le.run.ID+`","cases":["c02","c04"]}`, http.StatusOK)
+	if res != (api.EnqueueLabelsResult{Added: 2}) {
+		t.Fatalf("enqueue c02 and c04: %+v, want 2 added", res)
+	}
+	if items := le.items(t); len(items) != 2 {
+		t.Fatalf("%d items, want 2", len(items))
+	}
+	if res := le.enqueueRun(t, le.run.ID); res != (api.EnqueueLabelsResult{Added: 4, Duplicates: 2}) {
+		t.Fatalf("the whole run after: %+v, want 4 added and 2 duplicates", res)
+	}
+	// A case the run has no result for adds nothing and is not skipped.
+	if res, _ := le.enqueue(t, `{"rubric":"helpful","run":"`+le.run.ID+`","cases":["c99"]}`, http.StatusOK); res != (api.EnqueueLabelsResult{}) {
+		t.Fatalf("an unknown case: %+v, want nothing", res)
+	}
+	many := `["` + strings.TrimSuffix(strings.Repeat(`c01","`, 1001), `","`) + `"]`
+	for _, c := range []struct{ body, want string }{
+		{`{"rubric":"helpful","cases":["c01"],"calls":{"operation":"support.reply","since":"2026-01-01T00:00:00Z"}}`, "cases goes only with run"},
+		{`{"rubric":"helpful","run":"` + le.run.ID + `","cases":[""]}`, "a case id in cases is empty"},
+		{`{"rubric":"helpful","run":"` + le.run.ID + `","cases":` + many + `}`, "cases holds at most 1000 case ids"},
+	} {
+		if _, out := le.enqueue(t, c.body, http.StatusBadRequest); !strings.Contains(string(out), c.want) {
+			t.Errorf("%.80s: %s, want %q", c.body, out, c.want)
+		}
+	}
+}
+
 func TestEnqueuePanelSplitFirst(t *testing.T) {
 	ctx := context.Background()
 	le := newLabelEnv(t, 6, 0)
