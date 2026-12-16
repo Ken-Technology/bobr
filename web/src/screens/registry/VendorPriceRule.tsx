@@ -15,6 +15,7 @@ import { Dialog, Select } from '../../ui/form';
 import { Button, Field } from '../../ui/kit';
 import { NoteField } from '../../ui/NoteField';
 import { INBOX } from '../inbox/count';
+import { inboxHref } from '../inbox/links';
 import type { InboxList } from '../inbox/types';
 import { type Rule, RULE_WORDS, RULES, ruleOf, ruleSentence, withVendorRules } from '../upstream/rules';
 import { type Registry, specOf } from './registry';
@@ -45,7 +46,7 @@ export function VendorPriceRule({ r, vendor }: { r: Registry; vendor: ApiObject 
       </div>
       {waiting > 0 && (
         <div>
-          <a className="link" href={`${href('inbox')}?group=models`}>
+          <a className="link" href={inboxHref({ group: 'models', kind: 'price_change' })}>
             {waiting === 1 ? '1 price change waits' : `${count(waiting)} price changes wait`} in the inbox
           </a>
         </div>

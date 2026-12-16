@@ -32,6 +32,15 @@ export const KIND_WORDS: Record<string, string> = {
   eval_gate: 'undecided eval gates', judge_labels: 'judges short of labels', thinking_level: 'thinking levels',
 };
 
+// KIND_GROUP is each kind's group, as internal/core/inbox.go's inboxGroups.
+export const KIND_GROUP: Record<string, InboxGroup> = {
+  price_change: 'models', new_version: 'models', limits_change: 'models', retiring: 'models', gone: 'models',
+  catalog_review: 'models', family_move: 'models', new_model: 'vendors', source_failing: 'vendors', vendor_key: 'vendors',
+  price_drift: 'spend', budget: 'spend', alert: 'quality', eval_gate: 'quality', judge_labels: 'quality', thinking_level: 'config',
+};
+// KINDS is every kind, in the API's order.
+export const KINDS: string[] = Object.keys(KIND_WORDS);
+
 // andList joins words as a sentence does: "a", "a and b", "a, b and c".
 export function andList(words: string[]): string {
   return words.length < 2 ? (words[0] ?? '') : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`;
