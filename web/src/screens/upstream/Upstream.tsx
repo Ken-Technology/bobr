@@ -4,6 +4,7 @@
 // Settings > Upstream changes: what bobr does with each kind of change it finds upstream, for the project and
 // per vendor. The project's rules live on the settings object (catalog.upstream), a vendor's on the vendor.
 import { useState } from 'react';
+import { ApiError } from '../../api/client';
 import type { ApiObject, SettingsSpec, VendorSpec } from '../../api/types';
 import { editRole, headerProblem, useObjects, writeObject } from '../../lib/objects';
 import { can, useSession } from '../../session/session';
@@ -18,6 +19,8 @@ import { type Rule, type RuleKind, RULE_KINDS, RULE_SHORT, RULE_WORDS, RULES, ru
 import { VendorRulesDialog } from './VendorRules';
 
 const labelOf = (kind: RuleKind) => RULE_KINDS.find((k) => k.kind === kind)!.label;
+
+const CONFLICT = "Someone else changed the project's settings meanwhile. Change rule again to set it on their latest version.";
 
 export function UpstreamPage() {
   const session = useSession();
@@ -52,8 +55,11 @@ export function UpstreamPage() {
         { expectedVersion: project?.version ?? 0, reason: note || undefined });
       close();
     } catch (e) {
-      setError((e as Error).message);
-      settings.reload(); // a 409 means someone else wrote it: the next try uses the new version
+      // conflict is a version conflict: the reload gives the next try the new version and spec. A 409
+      // check_failed is a refusal its message explains.
+      const stale = e instanceof ApiError && e.status === 409 && e.code === 'conflict';
+      setError(stale ? CONFLICT : (e as Error).message);
+      settings.reload();
     } finally {
       setBusy(false);
     }

@@ -240,6 +240,50 @@ describe('upstream rules', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
+  it('after someone else saved the settings, says so and changes the rule on the latest version', async () => {
+    const writes: ApiRequest[] = [];
+    let version = 7;
+    let spec: Record<string, unknown> = SETTINGS_SPEC;
+    const { user } = renderWithApp({
+      hash: '#/upstream',
+      routes: [
+        { method: 'GET', path: '/admin/v1/objects/settings', reply: () => ({ body: [obj('settings', 'project', spec, version)] }) },
+        routes(writes)[1],
+        {
+          method: 'PUT', path: '/admin/v1/objects/settings/project',
+          reply: (req) => {
+            writes.push(req);
+            const body = sent(req);
+            if (writes.length === 1) {
+              spec = { ...spec, defaults: { thinking: 'high' } };
+              version = 8;
+            }
+            if (body.expected_version !== version) {
+              return { status: 409, body: { error: { code: 'conflict', message: `settings project is at version ${version}; the write expected version ${body.expected_version}` } } };
+            }
+            spec = body.spec;
+            version++;
+            return { body: { object: obj('settings', 'project', spec, version), change: { id: 9 } } };
+          },
+        },
+      ],
+    });
+    const price = await screen.findByRole('group', { name: 'Price changes' });
+    await user.click(within(price).getByRole('button', { name: 'Apply automatically' }));
+    const dialog = screen.getByRole('dialog', { name: 'Change the rule for price changes' });
+    await user.click(within(dialog).getByRole('button', { name: 'Change rule' }));
+    expect((await within(dialog).findByRole('alert')).textContent).toBe(
+      "Someone else changed the project's settings meanwhile. Change rule again to set it on their latest version.");
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Change rule' }).hasAttribute('disabled')).toBe(false));
+    await user.click(within(dialog).getByRole('button', { name: 'Change rule' }));
+    await waitFor(() => expect(writes).toHaveLength(2));
+    expect(sent(writes[1])).toEqual({
+      expected_version: 8,
+      spec: { defaults: { thinking: 'high' }, catalog: { probe: false, upstream: { new_model: 'ignore', price_change: 'auto' } } },
+    });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
   it('links the inbox to the rules', async () => {
     renderWithApp({ hash: '#/inbox', routes: inboxRoutes() });
     expect((await screen.findByRole('link', { name: 'Rules' })).getAttribute('href')).toBe('#/upstream');
