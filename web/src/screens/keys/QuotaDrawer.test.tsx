@@ -86,7 +86,7 @@ describe('quotas on keys and agents', () => {
     });
   });
 
-  it('warns that a quota that blocks below one call\'s hold refuses calls from the first one', async () => {
+  it("warns that a quota that blocks below one call's hold refuses calls until bobr has seen 5 similar ones", async () => {
     const { user } = await renderSettled({ routes: routes(), hash: '#/keys' });
     await tick(user, 'ci-deploy');
     await user.click(within(bar()).getByRole('button', { name: 'Set quota' }));
@@ -94,9 +94,10 @@ describe('quotas on keys and agents', () => {
     await user.type(within(dialog).getByLabelText('Quota'), '0.0001');
     const hold = () => dialog.querySelector('.qt-hold');
     await waitFor(() => expect(hold()).not.toBeNull());
-    expect(hold()!.textContent).toBe('A quota that blocks holds what a call could cost at most before it runs: its input plus its max tokens of ' +
-      'output, 4,096 tokens when nothing sets a maximum. On every model with a price that output alone costs more than $0.00010, so every ' +
-      'call is refused from the first one.');
+    expect(hold()!.textContent).toBe('A quota that blocks holds what a call could cost before it runs. Once bobr has seen 5 similar calls, that is ' +
+      "the most 95 in 100 of them cost; until then, it is the call's input plus its max tokens of output, 4,096 tokens when nothing sets a " +
+      'maximum. On every model with a price that output alone costs more than $0.00010, so every call is refused while bobr has seen fewer ' +
+      'than 5 similar calls. A refused call does not count as one.');
     await user.click(within(dialog).getByRole('button', { name: 'Only alert' }));
     expect(hold()).toBeNull();
     // The warning holds nothing back.
@@ -226,13 +227,14 @@ describe('holdWarning', () => {
   const small = model('small-1', { price: { input: 0.15, output: 0.6 } }); // 4,096 output tokens: $0.0025
   const large = model('large-1', { price: { input: 3, output: 15 }, capabilities: { max_output_tokens: 128000 } }); // $1.92
   const free = model('local-1', {});
-  const LEAD = 'A quota that blocks holds what a call could cost at most before it runs: its input plus its max tokens of output, ' +
-    '4,096 tokens when nothing sets a maximum.';
+  const LEAD = 'A quota that blocks holds what a call could cost before it runs. Once bobr has seen 5 similar calls, that is the most ' +
+    "95 in 100 of them cost; until then, it is the call's input plus its max tokens of output, 4,096 tokens when nothing sets a maximum.";
+  const UNTIL = 'while bobr has seen fewer than 5 similar calls. A refused call does not count as one.';
 
   it('names the models whose output alone costs more than the limit', () => {
-    expect(holdWarning([small, large, free], 1)).toBe(`${LEAD} On \`large-1\` that output alone costs more than $1, so its calls are refused from the first one.`);
+    expect(holdWarning([small, large, free], 1)).toBe(`${LEAD} On \`large-1\` that output alone costs more than $1, so its calls are refused ${UNTIL}`);
     expect(holdWarning([small, large, free], 0.0001)).toBe(
-      `${LEAD} On every model with a price that output alone costs more than $0.00010, so every call is refused from the first one.`);
+      `${LEAD} On every model with a price that output alone costs more than $0.00010, so every call is refused ${UNTIL}`);
     expect(holdWarning([small, large, free], 5)).toBeUndefined();
     expect(holdWarning([free], 0.0001)).toBeUndefined();
   });

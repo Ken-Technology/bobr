@@ -187,10 +187,16 @@ function Compare({ c }: { c: ReplaceResult['compare'] }) {
   );
 }
 
+// FOLLOWS is the note Replace gives a family that follows the catalog's latest model: "family swift follows
+// acme/swift: the catalog may move its current model again" (internal/modelops/replace.go).
+const FOLLOWS = /^family (\S+) follows (\S+): /;
+
 // placeNote is a note that starts with a place's id ("operation/agents.plan#/settings/model: ...") with the place
 // named as its row names it: "`agents.plan`, its model: ...". A note on a block no row lists, such as one whose
 // inherited thinking level moves ("operation/search.embed#/settings/thinking: ..."), names its object instead.
 function placeNote(m: string, refs: ReplaceRef[]): string {
+  const f = FOLLOWS.exec(m);
+  if (f) return `Family ${mono(f[1])} follows ${mono(f[2])}: ${m.slice(f[0].length)}`;
   const r = refs.find((x) => m.startsWith(`${x.id}: `));
   if (r) return `${mono(r.name)}, ${whereText(r).replace(/^./, (c) => c.toLowerCase())}: ${m.slice(r.id.length + 2)}`;
   const o = /^([a-z_]+)\/([^#\s]+)#(\S*): /.exec(m);

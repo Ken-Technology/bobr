@@ -132,13 +132,20 @@ describe('budget detail screen', () => {
     expect([...caption.querySelectorAll('.mono')].map((e) => e.textContent)).toEqual(['t-big', 't-new', 't-sw']);
 
     const search = screen.getByLabelText('Search buckets');
+    expect(search.getAttribute('placeholder')).toBe('Search buckets by tenant');
     await user.type(search, 't-new');
     expect(bucketLinks()).toEqual(['tenant t-new']);
 
     await user.clear(search);
     await user.type(search, 't-zzz{Enter}');
-    expect(await screen.findByText('No spend in tenant=t-zzz this window')).toBeTruthy();
+    const said = (text: string) => screen.findByText((_, el) => el?.tagName === 'P' && el.textContent === text);
+    expect(await said('No spend in tenant t-zzz this window')).toBeTruthy();
     expect(bucketGets(calls).some((c) => c.query.get('bucket') === 'tenant=t-zzz')).toBe(true);
+    // The table's words look up the same kind of bucket.
+    await user.clear(search);
+    await user.type(search, 'tenant t-yyy{Enter}');
+    expect(await said('No spend in tenant t-yyy this window')).toBeTruthy();
+    expect(bucketGets(calls).some((c) => c.query.get('bucket') === 'tenant=t-yyy')).toBe(true);
 
     await user.clear(search);
     await user.click(screen.getByRole('button', { name: 'Load more' }));

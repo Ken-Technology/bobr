@@ -129,6 +129,17 @@ describe('playground', () => {
     expect(sectionOf('playground')).toBeUndefined();
   });
 
+  it("draws a column's selects as the kit's select, as Thinking is", async () => {
+    const { user } = await opened(playgroundFixtures());
+    const col = column(1);
+    const kit = (label: string) => field<HTMLSelectElement>(label, col).classList.contains('sel-in');
+    expect([kit('Prompt'), kit('Model')]).toEqual([true, true]);
+    await user.click(button('Label', col));
+    expect(kit('Label')).toBe(true);
+    await user.click(button('Draft', col));
+    expect(kit('Start from')).toBe(true);
+  });
+
   it('opens on a label', async () => {
     const { calls } = await opened(playgroundFixtures(), '#/playground?prompt=support%2Freply-system&label=production');
     const col = column(1);
