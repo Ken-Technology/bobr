@@ -63,6 +63,25 @@ describe('POST /admin/v1/models/replace (demo fixture)', () => {
     expect(res.change_set).toMatchObject({ id: 0, size: 2 });
   });
 
+  it('sets none where an operation would take a level from above, as the server does, and keeps a variant on its own model at its level', async () => {
+    // agents.plan sets its own high; mid-1 takes no level, and the project defaults set low: it gets none.
+    const plan = 'operation/agents.plan#/settings/model';
+    const res = await replace({ from: ['large-1'], to: 'mid-1', refs: [plan] }, { dryRun: true });
+    const row = res.refs.find((r) => r.id === plan)!;
+    expect([row.thinking, row.new_thinking, row.thinking_note]).toEqual(['high', 'none', 'mid-1 takes no thinking level: thinking is set to none here, where it would take low from above']);
+    expect(res.changes.map((c) => (c.after as unknown as { settings: object }).settings)).toEqual([{ model: 'mid-1', vendors: ['fake-c', 'fake-a'], thinking: 'none' }]);
+    expect((res.warnings ?? []).filter((w) => w.name === 'thinking_level')).toEqual([]);
+
+    // support.classify sets no level and takes the project's low: it gets none, and its variant small, on small-2 with
+    // no level of its own, keeps the low it ran.
+    const classify = 'operation/support.classify#/settings/model';
+    const follow = await replace({ from: ['small-1'], to: 'mid-1', refs: [classify] }, { dryRun: true });
+    expect(follow.refs.find((r) => r.id === classify)?.thinking_note).toBe('mid-1 takes no thinking level: thinking is set to none here, where it would take low from above');
+    const after = follow.changes.find((c) => c.name === 'support.classify')!.after as unknown as { settings: object; variants: object[] };
+    expect(after.settings).toMatchObject({ model: 'mid-1', thinking: 'none' });
+    expect(after.variants).toEqual([{ name: 'default', weight: 100 }, { name: 'small', weight: 0, settings: { model: 'small-2', max_tokens: 64, thinking: 'low' } }]);
+  });
+
   it('refuses for an operation left out that a moved group would break, and says why on the dry run', async () => {
     const group = 'group/support#/settings/model';
     const want = 'operation/lead.fit#/settings/model: it takes its model from group support, which moves to included-1, and included-1 is ' +
