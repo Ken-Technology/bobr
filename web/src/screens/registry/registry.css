@@ -230,3 +230,6 @@
   .rg .rg-lh .seg{max-width:100%;overflow-x:auto}
   .rg-add-row{grid-template-columns:1fr}
 }
+/* a vendor's price setting, at the foot of its Prices card */
+.rg .rg-rule{display:grid;gap:4px;margin-top:12px;padding-top:12px;border-top:1px solid var(--line);font-size:13px}
+.rg .rg-rule-h{display:flex;align-items:center;justify-content:space-between;gap:8px}
