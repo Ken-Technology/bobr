@@ -26,9 +26,12 @@ const kinds = new Map<string, SetKindStore>();
 const checks: ((changes: Change[]) => ApiCheck[])[] = [];
 const guards: SetGuard[] = [];
 
-// registerSetKind lets a change set write kind through store. A later store for the same kind replaces it.
-export function registerSetKind(kind: string, store: SetKindStore): void {
+// registerSetKind lets a change set write kind through store. A later store for the same kind replaces it,
+// and gets the store it replaced, to pass on the objects it does not hold (the quotas' budgets do).
+export function registerSetKind(kind: string, store: SetKindStore): SetKindStore | undefined {
+  const was = kinds.get(kind);
   kinds.set(kind, store);
+  return was;
 }
 
 // registerSetCheck adds warnings the demo's server would give, such as a thinking level a model lacks.

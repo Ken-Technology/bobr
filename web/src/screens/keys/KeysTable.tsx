@@ -5,8 +5,9 @@
 // and the people the ledger names as callers, each with its spend this month and its calls in the last
 // 7 days, from spend by caller (`GET /admin/v1/spend?by=caller`). Listing keys and every key write need
 // the admin role on the server, so only an admin reads them and ticks rows to act on them (KeysBulk.tsx):
-// anyone else sees the callers and their spend, of no known kind. The API answers a key's first 12 characters, never the
-// key: a key is shown once, where it is made.
+// anyone else sees the callers and their spend, of no known kind. Each row shows its quota too
+// (`GET /admin/v1/quotas`), a budget limited to that caller. The API answers a key's first 12
+// characters, never the key: a key is shown once, where it is made.
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import type { APIKey, Change, Role4Key, SpendReport } from '../../api/types';
 import { ago, count, dateShort, money, timeOfDay, utcStamp } from '../../lib/format';
@@ -20,6 +21,7 @@ import { DataTable } from '../../ui/DataTable';
 import { Button, Card, ErrorState, Pill, Segmented } from '../../ui/kit';
 import { useAll } from '../tenants/tenants';
 import { keyActions } from './KeysBulk';
+import { type Quota, QuotaCell, useQuotas } from './quota';
 import { monthStart, revokedOf, type Spender, type SpenderKind, spendersOf, weekStart } from './spenders';
 
 // The role pills of the members list in Settings.
@@ -78,11 +80,14 @@ const USED_HINT = 'The last request the key authenticated, to about a minute. Pe
 // A value not known (undefined) sorts under every known one.
 const num = (v: number | undefined) => v ?? -1;
 
-// SPENDER_COLUMNS are the table's columns, in order. The quota track adds its column after "Spend this
-// month". Last used stays for someone who is not an admin, who sees no keys, so the table is the same for
+// SPENDER_COLUMNS are the table's columns, in order. The Quota column follows "Spend this month"; it shows
+// no value while the quotas load or when they could not be read. quotas are the callers' quotas by name.
+// Last used stays for someone who is not an admin, who sees no keys, so the table is the same for
 // everyone. who names who created and revoked each key; mine marks the key you are signed in with. Under
 // Revoked, an admin's last column says when and by whom each key was revoked.
-export const SPENDER_COLUMNS = (opts: { admin: boolean; who: Map<string, Authors>; mine?(k: APIKey): boolean; revoked?: boolean }): Column<Spender>[] => {
+export const SPENDER_COLUMNS = (opts: {
+  admin: boolean; who: Map<string, Authors>; mine?(k: APIKey): boolean; revoked?: boolean; quotas?: Map<string, Quota>;
+}): Column<Spender>[] => {
   const cols: Column<Spender>[] = [
     {
       key: 'name', header: 'Name', sort: (a, b) => a.name.localeCompare(b.name),
@@ -106,6 +111,12 @@ export const SPENDER_COLUMNS = (opts: { admin: boolean; who: Map<string, Authors
     {
       key: 'month', header: 'Spend this month', align: 'right', phoneAside: true,
       cell: (r) => (r.month_usd === undefined ? '-' : money(r.month_usd)), sort: (a, b) => num(a.month_usd) - num(b.month_usd),
+    },
+    {
+      // Sorted by the share used, a row with no quota under every row with one.
+      key: 'quota', header: 'Quota',
+      cell: (r) => (opts.quotas ? <QuotaCell q={opts.quotas.get(r.name)} /> : '-'),
+      sort: (a, b) => num(opts.quotas?.get(a.name)?.share) - num(opts.quotas?.get(b.name)?.share),
     },
     {
       key: 'calls', header: 'Calls, 7 days', align: 'right',
@@ -159,6 +170,7 @@ const EMPTY: Record<Show, string> = {
 const SORT = { key: 'month', dir: 'desc' } as const;
 
 type Spend = { data?: SpendReport; error?: unknown; loading: boolean; reload(): void };
+type Quotas = ReturnType<typeof useQuotas>;
 
 const TOP = 1000; // the callers one spend answer names; the rest sum into its others row
 
@@ -181,18 +193,23 @@ function spendLine(r: SpendReport): string {
 
 // Table draws the filter, the table and the lines under it. keys is undefined for someone who is not an
 // admin. An admin ticks rows outside Revoked, and the bar above the table holds the list's actions.
-function Table({ admin, keys, who, month, week, mine, reload }: {
-  admin: boolean; keys?: APIKey[]; who: Map<string, Authors>; month: Spend; week: Spend; mine?(k: APIKey): boolean; reload?(): void;
+function Table({ admin, keys, who, month, week, quotas, mine, reload }: {
+  admin: boolean; keys?: APIKey[]; who: Map<string, Authors>; month: Spend; week: Spend; quotas: Quotas; mine?(k: APIKey): boolean; reload?(): void;
 }) {
   const [show, setShow] = useState<Show>('all');
   const live = useMemo(() => spendersOf(keys, month.data, week.data), [keys, month.data, week.data]);
   const revoked = useMemo(() => revokedOf(keys, month.data, week.data), [keys, month.data, week.data]);
-  const columns = useMemo(() => SPENDER_COLUMNS({ admin, who, mine, revoked: show === 'revoked' }), [admin, who, mine, show]);
+  // A caller's quota by name; none while the quotas load or when they could not be read.
+  const byCaller = useMemo(
+    () => (quotas.data ? new Map(quotas.data.flatMap((q) => (q.caller !== undefined ? [[q.caller, q] as const] : []))) : undefined),
+    [quotas.data],
+  );
+  const columns = useMemo(() => SPENDER_COLUMNS({ admin, who, mine, revoked: show === 'revoked', quotas: byCaller }), [admin, who, mine, show, byCaller]);
   const shown = show === 'revoked' ? revoked : show === 'all' ? live : live.filter((r) => r.kind === show);
   // A revoked key takes no action, so Revoked has no boxes.
   const selectable = admin && show !== 'revoked';
   const sel = useSelection(show, shown.map((r) => r.id));
-  const actions = useMemo(() => keyActions({ admin }), [admin]);
+  const actions = useMemo(() => keyActions({ admin, quotas: quotas.data }), [admin, quotas.data]);
   const bulk = useBulk({ noun: 'keys and agents', actions, picked: shown.filter((r) => sel.selected.has(r.id)), onClear: sel.clear, reload });
   const failed = month.error !== undefined || week.error !== undefined;
   const folded = (month.data?.rows ?? []).some((r) => r.others) || (week.data?.rows ?? []).some((r) => r.others);
@@ -224,6 +241,11 @@ function Table({ admin, keys, who, month, week, mine, reload }: {
           <Button size="xs" onClick={() => { if (month.error !== undefined) month.reload(); if (week.error !== undefined) week.reload(); }}>Try again</Button>
         </p>
       )}
+      {quotas.error !== undefined && (
+        <p className="ky-foot ky-failed">
+          Could not read the quotas. <Button size="xs" onClick={quotas.reload}>Try again</Button>
+        </p>
+      )}
       {lines.map((l, i) => <p key={i} className="ky-foot">{l}</p>)}
       {bulk.drawer}
     </>
@@ -231,9 +253,9 @@ function Table({ admin, keys, who, month, week, mine, reload }: {
 }
 
 // AdminTable reads the keys and who made them. A new round reads both again, keeping the rows it has until
-// they answer. After a bulk write it reads the keys, their changes and both spend answers again: a rename
-// moves a key's spend to its new name.
-function AdminTable({ month, week, round }: { month: Spend; week: Spend; round: number }) {
+// they answer. After a bulk write it reads the keys, their changes, both spend answers and the quotas again:
+// a rename moves a key's spend and its quota to its new name.
+function AdminTable({ month, week, quotas, round }: { month: Spend; week: Spend; quotas: Quotas; round: number }) {
   const me = useSession().principal;
   const keys = useApi<APIKey[]>('/admin/v1/keys');
   // Who created and revoked each key comes from the change log; without it the rows only lose their "by".
@@ -252,13 +274,14 @@ function AdminTable({ month, week, round }: { month: Spend; week: Spend; round: 
     changes.reload();
     month.reload();
     week.reload();
+    quotas.reload();
   };
 
   if (keys.error !== undefined) return <ErrorState error={keys.error} onRetry={keys.reload} />;
   if (!keys.data) return <p className="ky-hint">Loading the keys...</p>;
   return (
     <>
-      <Table admin keys={Array.isArray(keys.data) ? keys.data : []} who={who} month={month} week={week} mine={mine} reload={reload} />
+      <Table admin keys={Array.isArray(keys.data) ? keys.data : []} who={who} month={month} week={week} quotas={quotas} mine={mine} reload={reload} />
       <p className="ky-hint">
         Create a <span className="mono">change</span> key for an agent on <a className="link" href={href('keys', 'connect')}>Connect an agent</a>,
         and a key of any role with New key.
@@ -280,10 +303,13 @@ export function KeysTable({ round = 0 }: { round?: number }) {
   });
   const month = useApi<SpendReport>('/admin/v1/spend', { by: 'caller', since: since.month, limit: TOP });
   const week = useApi<SpendReport>('/admin/v1/spend', { by: 'caller', since: since.week, limit: TOP });
+  const quotas = useQuotas();
   return (
     <div className="scroll">
       <div className="content">
-        {admin ? <AdminTable month={month} week={week} round={round} /> : <Table admin={false} who={NO_AUTHORS} month={month} week={week} />}
+        {admin
+          ? <AdminTable month={month} week={week} quotas={quotas} round={round} />
+          : <Table admin={false} who={NO_AUTHORS} month={month} week={week} quotas={quotas} />}
       </div>
     </div>
   );

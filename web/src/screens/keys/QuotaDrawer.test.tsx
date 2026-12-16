@@ -1,0 +1,156 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { screen, waitFor, within } from '@testing-library/react';
+import type { UserEvent } from '@testing-library/user-event';
+import { changeSetFixtures } from '../../fixtures/changeSets';
+import type { FixtureRoute } from '../../fixtures/transport';
+import { NONE } from '../../lib/format';
+import { renderSettled } from '../../test/render';
+import { fixtures as registryFixtures } from '../registry/fixtures';
+import { fixtures as spendFixtures } from '../spend/fixtures';
+import { keyFixtures } from './fixtures';
+
+const routes = () => [...keyFixtures(), ...spendFixtures, ...registryFixtures];
+const table = () => screen.getByRole('table', { name: 'Keys and agents' });
+const row = (name: string) => within(table()).getAllByRole('rowheader').find((h) => h.querySelector('.mono')?.textContent === name)!.closest('tr')!;
+const value = (name: string, header: string) => {
+  const headers = within(table()).getAllByRole('columnheader').map((h) => h.textContent);
+  const cell = row(name).children[headers.indexOf(header)] as HTMLElement;
+  return cell.querySelector('.dtbl-v')?.textContent ?? cell.textContent;
+};
+const tick = (user: UserEvent, name: string) => user.click(within(row(name)).getByRole('checkbox'));
+const bar = () => screen.getByRole('group', { name: 'Selected keys and agents' });
+
+describe('quotas on keys and agents', () => {
+  // The demo spend has rows only for hours gone this month: a fixed clock gives every run the same numbers.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-15T12:00:00Z'));
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it('shows each row its quota, after its spend', async () => {
+    await renderSettled({ routes: routes(), hash: '#/keys' });
+    const headers = within(table()).getAllByRole('columnheader').map((h) => h.textContent);
+    expect(headers.indexOf('Quota')).toBe(headers.indexOf('Spend this month') + 1);
+    expect(value('checkout-web', 'Quota')).toMatch(/^\$[\d,.]+ of \$8,000 a month$/);
+    expect(value('support-bot', 'Quota')).toMatch(/^\$[\d,.]+ of \$3,000 a month$/);
+    expect(value('ana@example.com', 'Quota')).toBe('No quota');
+  });
+
+  it('sets one quota on three callers in one set, and each row shows its new bar', async () => {
+    const { calls, user } = await renderSettled({ routes: routes(), hash: '#/keys' });
+    await tick(user, 'checkout-web');
+    await tick(user, 'support-bot');
+    await tick(user, 'ana@example.com');
+    expect([...bar().querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Set quota', 'Change role', 'Rename', 'Revoke', 'Clear']);
+    await user.click(within(bar()).getByRole('button', { name: 'Set quota' }));
+
+    const dialog = screen.getByRole('dialog', { name: 'Set quota · 3 callers' });
+    expect(dialog.textContent).toContain('Each one gets its own quota, a budget limited to it.');
+    expect(within(dialog).getByRole('link', { name: 'Budgets' }).getAttribute('href')).toBe('#/budgets');
+    expect(within(dialog).getByText('Enter a quota above $0.')).toBeTruthy();
+    expect(within(dialog).getByText('Calls get an error until the month starts over.')).toBeTruthy();
+    await user.type(within(dialog).getByLabelText('Quota'), '500');
+    await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
+
+    const list = await within(dialog).findByRole('list', { name: 'What changes' });
+    const item = (name: string) => within(list).getByText(name).closest('li')!.textContent ?? '';
+    expect(item('checkout-web')).toContain('Quota: $8,000 a month → $500 a month.');
+    expect(item('checkout-web')).not.toContain('At the limit');
+    expect(item('checkout-web')).toMatch(/Already spent \$[\d,.]+ this month, \d+% of the new quota\./);
+    expect(item('support-bot')).toContain('At the limit: switch to small-1 → block calls.');
+    expect(item('ana@example.com')).toContain('Quota: none → $500 a month.');
+    expect(item('ana@example.com')).toContain('At the limit: none → block calls.');
+    expect(item('ana@example.com')).toContain('Alert at: none → 80%.');
+    await user.click(within(dialog).getByRole('button', { name: 'Apply 3 changes' }));
+
+    expect((await screen.findByRole('status')).textContent).toContain('Set a quota of $500 a month on 3 callers. One entry in history.');
+    await waitFor(() => expect(value('ana@example.com', 'Quota')).toMatch(/ of \$500 a month$/));
+    expect(value('checkout-web', 'Quota')).toMatch(/ of \$500 a month$/);
+    const put = calls.filter((c) => c.method === 'PUT' && c.path === '/admin/v1/quotas');
+    expect(put.map((c) => c.query.get('dry_run'))).toEqual(['true', null]);
+    expect(JSON.parse(put[1].body!)).toEqual({
+      callers: ['checkout-web', 'support-bot', 'ana@example.com'], limit_usd: 500, window: 'month', alert_at: 0.8, at_limit: 'block',
+    });
+  });
+
+  it('starts from the quota every row has, when they all have the same', async () => {
+    const { user } = await renderSettled({ routes: routes(), hash: '#/keys' });
+    await tick(user, 'support-bot');
+    await user.click(within(bar()).getByRole('button', { name: 'Set quota' }));
+    const dialog = screen.getByRole('dialog', { name: 'Set quota · 1 caller' });
+    expect((within(dialog).getByLabelText('Quota') as HTMLInputElement).value).toBe('3000');
+    expect(within(dialog).getByRole('button', { name: 'Switch to a cheaper model' }).getAttribute('aria-pressed')).toBe('true');
+    expect((within(dialog).getByRole('combobox', { name: 'Switch to' }) as HTMLInputElement).value).toContain('small-1');
+  });
+
+  it('switches to a cheaper model only once one is picked, until the day starts over', async () => {
+    const { calls, user } = await renderSettled({ routes: routes(), hash: '#/keys' });
+    await tick(user, 'ana@example.com');
+    await user.click(within(bar()).getByRole('button', { name: 'Set quota' }));
+    const dialog = screen.getByRole('dialog', { name: 'Set quota · 1 caller' });
+    await user.type(within(dialog).getByLabelText('Quota'), '20');
+    await user.click(within(dialog).getByRole('button', { name: 'Switch to a cheaper model' }));
+    expect(within(dialog).getByText('Pick the model to switch to.')).toBeTruthy();
+    expect((within(dialog).getByRole('button', { name: 'Review changes' }) as HTMLButtonElement).disabled).toBe(true);
+    await user.click(within(dialog).getByRole('combobox', { name: 'Switch to' }));
+    await user.click(await screen.findByRole('option', { name: /^small-1/ }));
+    await user.click(within(dialog).getByRole('button', { name: 'Day' }));
+    expect(within(dialog).getByText('Calls go on, on the model below, until the day starts over.')).toBeTruthy();
+    await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
+
+    const list = await within(dialog).findByRole('list', { name: 'What changes' });
+    expect(list.textContent).toContain('Quota: none → $20 a day.');
+    expect(list.textContent).toContain('At the limit: none → switch to small-1.');
+    expect(list.textContent).toMatch(/Already spent \$[\d,.]+ today, \d+% of the new quota\./);
+    const dry = calls.filter((c) => c.method === 'PUT' && c.path === '/admin/v1/quotas').at(-1)!;
+    expect(JSON.parse(dry.body!)).toMatchObject({ callers: ['ana@example.com'], window: 'day', at_limit: 'switch', switch_to: 'small-1' });
+  });
+
+  it('undoes a set of quotas from the banner, and each row shows its quota from before', async () => {
+    const { user } = await renderSettled({ routes: [...changeSetFixtures, ...routes()], hash: '#/keys' });
+    await tick(user, 'checkout-web');
+    await tick(user, 'support-bot');
+    await tick(user, 'ana@example.com');
+    await user.click(within(bar()).getByRole('button', { name: 'Set quota' }));
+    const dialog = screen.getByRole('dialog', { name: 'Set quota · 3 callers' });
+    await user.type(within(dialog).getByLabelText('Quota'), '500');
+    await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
+    await user.click(await within(dialog).findByRole('button', { name: 'Apply 3 changes' }));
+    await waitFor(() => expect(value('ana@example.com', 'Quota')).toMatch(/ of \$500 a month$/));
+
+    await user.click(screen.getByRole('button', { name: 'Undo all 3' }));
+    const undo = await screen.findByRole('dialog', { name: 'Undo · Set quota for 3 callers' });
+    await user.click(await within(undo).findByRole('button', { name: 'Undo 3 changes' }));
+    await waitFor(() => expect(value('ana@example.com', 'Quota')).toBe('No quota'));
+    expect(value('checkout-web', 'Quota')).toMatch(/ of \$8,000 a month$/);
+    expect(value('support-bot', 'Quota')).toMatch(/ of \$3,000 a month$/);
+  });
+
+  it('shows someone who is not an admin each caller its quota, with nothing to tick', async () => {
+    const reader: FixtureRoute = { method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role: 'read' } }) };
+    const { calls } = await renderSettled({ routes: [reader, ...routes()], hash: '#/keys' });
+    expect(value('checkout-web', 'Quota')).toMatch(/^\$[\d,.]+ of \$8,000 a month$/);
+    expect(value('ana@example.com', 'Quota')).toBe('No quota');
+    expect(within(table()).queryAllByRole('checkbox')).toHaveLength(0);
+    expect(calls.some((c) => c.method === 'PUT' && c.path === '/admin/v1/quotas')).toBe(false);
+  });
+
+  it('says when the quotas cannot be read, and tries again', async () => {
+    let fail = true;
+    const flaky: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/quotas',
+      reply: () => (fail ? { status: 500, body: { error: { code: 'internal', message: 'no quotas' } } } : { body: { quotas: [] } }),
+    };
+    const { user } = await renderSettled({ routes: [flaky, ...routes()], hash: '#/keys' });
+    expect(value('checkout-web', 'Quota')).toBe(NONE);
+    expect(screen.getByText(/Could not read the quotas\./)).toBeTruthy();
+    fail = false;
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(value('checkout-web', 'Quota')).toBe('No quota'));
+    expect(screen.queryByText(/Could not read the quotas\./)).toBeNull();
+  });
+});
