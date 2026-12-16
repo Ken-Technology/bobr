@@ -478,3 +478,45 @@ func TestReplaceModelPreviewNamesTheGroupWhoseOrderBreaks(t *testing.T) {
 	wantError(t, resp, raw, http.StatusBadRequest, "invalid", want)
 }
 
+// Below admin, an apply runs the store's dry run first too: a refusal there still answers 400 and writes nothing,
+// as before; only a dry run carries it in refusal. An apply that goes through carries none.
+func TestReplaceModelBelowAdminApplyStillRefuses(t *testing.T) {
+	srv := servertest.Start(t)
+	srv.RegisterSlice(t, fakevendor.Start(t), nil)
+	put(t, srv, "model", "large-1", `{"types":["chat"],"capabilities":{"thinking_levels":["low","medium","high"]},`+
+		`"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"large-1"}]}]}`)
+	put(t, srv, "override", "t1", `{"tenant":"t1","operation":"support.reply","settings":{"vendors":["fake-b"]}}`)
+	ctx := context.Background()
+	before, err := srv.Store.GetObject(ctx, srv.Project, core.KindOperation, "support.reply")
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := "Bearer " + tenancyKey(t, srv, "ops-1", core.RoleChange)
+	want := "override t1: vendors names fake-b, which is not in the route of model large-1"
+	body := `{"from":["small-1"],"to":"large-1","refs":["operation/support.reply#/settings/model"]}`
+	replace := func(query string) (*http.Response, []byte) {
+		return srv.Do(t, "POST", "/admin/v1/models/replace"+query, body,
+			core.HeaderReason, "move", core.HeaderOnBehalf, "ops-1", "Authorization", key)
+	}
+
+	resp, raw := replace("?dry_run=true")
+	var ans replaceAnswer
+	if resp.StatusCode != http.StatusOK || json.Unmarshal(raw, &ans) != nil || ans.Refusal != want {
+		t.Fatalf("dry run below admin: %d %s, want refusal %q", resp.StatusCode, raw, want)
+	}
+	resp, raw = replace("")
+	wantError(t, resp, raw, http.StatusBadRequest, "invalid", want)
+	if after, err := srv.Store.GetObject(ctx, srv.Project, core.KindOperation, "support.reply"); err != nil || after.Version != before.Version {
+		t.Fatalf("a refused replace wrote operation support.reply: %+v %v", after, err)
+	}
+
+	if resp, raw := srv.Do(t, "DELETE", "/admin/v1/objects/override/t1", "", core.HeaderReason, "test"); resp.StatusCode != http.StatusOK {
+		t.Fatalf("delete override t1: %d %s", resp.StatusCode, raw)
+	}
+	resp, raw = replace("")
+	ans = replaceAnswer{}
+	if resp.StatusCode != http.StatusOK || json.Unmarshal(raw, &ans) != nil || ans.Refusal != "" || len(ans.Changes) != 1 ||
+		strings.Contains(string(raw), `"refusal"`) {
+		t.Fatalf("apply below admin: %d %s", resp.StatusCode, raw)
+	}
+}
