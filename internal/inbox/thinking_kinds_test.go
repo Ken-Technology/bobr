@@ -52,7 +52,7 @@ func TestThinkingLevelKind(t *testing.T) {
 		"variants":[{"name":"a","weight":50,"settings":{"thinking":"high"}},{"name":"b","weight":50,"settings":{"thinking":"high"}}]}`)
 	tlPut(t, st, core.KindOperation, "agents.plan", `{"group":"agents","type":"chat","settings":{"model":"small","thinking":"high"}}`)
 	tlPut(t, st, core.KindOverride, "pin-t1", `{"tenant":"t-1","settings":{"model":"small-1","thinking":"high"}}`)
-	// small-1 loses high: a write that leaves others mismatched goes through with a warning.
+	// small-1 loses high, and the settings that ask for it stay as they are.
 	model := tlPut(t, st, core.KindModel, "small-1", tlModel("low", "medium"))
 
 	items, err := thinkingLevelCollector(Deps{Store: st})(ctx, "demo", time.Now())
