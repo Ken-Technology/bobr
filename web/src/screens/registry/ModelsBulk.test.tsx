@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
 import type { ApiRequest } from '../../api/client';
 import type { ModelSpec } from '../../api/types';
@@ -235,5 +235,62 @@ describe('models list', () => {
       { kind: 'model', name: 'embed-1', delete: true, expected_version: 7 },
       { kind: 'model', name: 'mid-1', delete: true, expected_version: 2 },
     ]);
+  });
+});
+
+describe('models list: what the filter shows and ticks', () => {
+  // ALIASED answers one more model, found only by its alias.
+  const ALIASED: FixtureRoute = {
+    method: 'GET', path: '/admin/v1/objects/model',
+    reply: () => ({ body: [...MODELS, model('small-9', 1, { types: ['chat'], aliases: ['acme-fast'], route: [{ vendors: [{ vendor: 'fake-b', vendor_model: 'b-small' }] }] })] }),
+  };
+  const shown = () => within(screen.getByRole('table', { name: 'Models' })).getAllByRole('link').map((a) => a.textContent);
+
+  it('matches free text against the name, the catalog id and the aliases, and the vendor facet against the route', async () => {
+    renderWithApp({ routes: [ALIASED, ...routes([])], hash: '#/models?q=swift' });
+    await screen.findByRole('table', { name: 'Models' });
+    expect(shown()).toEqual(['large-1']);
+    cleanup();
+    renderWithApp({ routes: [ALIASED, ...routes([])], hash: '#/models?q=acme-fast' });
+    await screen.findByRole('table', { name: 'Models' });
+    expect(shown()).toEqual(['small-9']);
+    cleanup();
+    renderWithApp({ routes: [ALIASED, ...routes([])], hash: '#/models?vendor=fake-c' });
+    await screen.findByRole('table', { name: 'Models' });
+    expect(shown()).toEqual(['mid-1']);
+  });
+
+  it('forgets the ticks when the filter changes, and the header box ticks only the rows shown', async () => {
+    const { user } = renderWithApp({ routes: routes([]), hash: '#/models' });
+    await tick(user, 'embed-1');
+    expect(within(bar()).getByText('1 selected')).toBeTruthy();
+    await user.click(within(screen.getByRole('navigation', { name: 'Types' })).getByRole('link', { name: 'Chat 2' }));
+    await waitFor(() => expect(shown()).toEqual(['large-1', 'mid-1']));
+    expect(screen.queryByRole('group', { name: 'Selected models' })).toBeNull();
+    await user.click(screen.getByRole('checkbox', { name: 'Select all shown rows' }));
+    expect(within(bar()).getByText('2 selected')).toBeTruthy();
+  });
+
+  it('renames one model from the bar', async () => {
+    const { user } = renderWithApp({ routes: routes([]), hash: '#/models' });
+    await tick(user, 'mid-1');
+    const rename = within(bar()).getByRole('button', { name: 'Rename' }) as HTMLButtonElement;
+    expect(rename.disabled).toBe(false);
+    await user.click(rename);
+    expect(screen.getByRole('dialog', { name: 'Rename · model mid-1' })).toBeTruthy();
+  });
+
+  it('keeps a single edit a single entry: one model, one write, no change set', async () => {
+    const posts: ApiRequest[] = [];
+    const { user } = renderWithApp({ routes: routes(posts), hash: '#/models' });
+    await tick(user, 'large-1');
+    await user.click(within(bar()).getByRole('button', { name: 'Follow vendor prices' }));
+    const dialog = screen.getByRole('dialog', { name: 'Follow vendor prices · 1 model' });
+    expect(dialog.textContent).not.toContain('not linked to the catalog');
+    await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
+    await user.click(await within(dialog).findByRole('button', { name: 'Apply 1 change' }));
+    const done = await screen.findByText(/Set 1 model to follow vendor prices\./);
+    expect(done.closest('[role="status"]')!.textContent).not.toContain('One entry in history.');
+    expect(JSON.parse(posts[1].body!).writes).toHaveLength(1);
   });
 });
