@@ -425,3 +425,50 @@ func TestRenameRunningExperiment(t *testing.T) {
 		t.Fatalf("the experiment stopped: %+v", d)
 	}
 }
+
+// TestRenameMovesBucketLimits: a budget or rate limit split by operation keeps the renamed operation's own limit,
+// under its new name, and the set's undo puts it back under the old one.
+func TestRenameMovesBucketLimits(t *testing.T) {
+	srv := renameSlice(t)
+	for path, spec := range map[string]string{
+		"budget/op-split":     `{"split_by":["operation"],"limit":100,"bucket_limits":{"support.reply":5,"support.classify":7}}`,
+		"rate_limit/op-rpm":   `{"split_by":["operation"],"rpm":60,"bucket_limits":{"support.reply":0}}`,
+		"rate_limit/by-model": `{"split_by":["model"],"rpm":60,"bucket_limits":{"support.reply":3}}`,
+	} {
+		if resp, got := srv.Do(t, "PUT", "/admin/v1/objects/"+path, `{"spec":`+spec+`}`, core.HeaderReason, "rename test"); resp.StatusCode != http.StatusOK {
+			t.Fatalf("put %s: %d %s", path, resp.StatusCode, got)
+		}
+	}
+	code, ans, raw := rename(t, srv, "operation", "support.reply", "support.answer", "")
+	if code != http.StatusOK || ans.ChangeSet == nil {
+		t.Fatalf("rename: %d %s", code, raw)
+	}
+	var b core.BudgetSpec
+	if specOf(t, srv, core.KindBudget, "op-split", &b); b.BucketLimits["support.answer"] != 5 || b.BucketLimits["support.classify"] != 7 ||
+		len(b.BucketLimits) != 2 || b.LimitFor("operation=support.answer") != 5 {
+		t.Fatalf("budget after the rename: %+v", b)
+	}
+	var rl core.RateLimitSpec
+	if specOf(t, srv, core.KindRateLimit, "op-rpm", &rl); len(rl.BucketLimits) != 1 {
+		t.Fatalf("rate limit after the rename: %+v", rl)
+	} else if v, ok := rl.BucketLimits["support.answer"]; !ok || v != 0 {
+		t.Fatalf("rate limit after the rename: %+v", rl)
+	}
+	// A limit split by another dimension keeps a key that only looks like the name.
+	var other core.RateLimitSpec
+	if specOf(t, srv, core.KindRateLimit, "by-model", &other); other.BucketLimits["support.reply"] != 3 {
+		t.Fatalf("a model split moved: %+v", other)
+	}
+	if code, _, raw := undo(t, srv, ans.ChangeSet.ID, ""); code != http.StatusOK {
+		t.Fatalf("undo: %d %s", code, raw)
+	}
+	b, rl = core.BudgetSpec{}, core.RateLimitSpec{}
+	if specOf(t, srv, core.KindBudget, "op-split", &b); b.BucketLimits["support.reply"] != 5 || len(b.BucketLimits) != 2 {
+		t.Fatalf("budget after the undo: %+v", b)
+	}
+	if specOf(t, srv, core.KindRateLimit, "op-rpm", &rl); len(rl.BucketLimits) != 1 {
+		t.Fatalf("rate limit after the undo: %+v", rl)
+	} else if _, ok := rl.BucketLimits["support.reply"]; !ok {
+		t.Fatalf("rate limit after the undo: %+v", rl)
+	}
+}

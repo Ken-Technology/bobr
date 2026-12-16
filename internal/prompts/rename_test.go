@@ -54,6 +54,12 @@ func TestGuardRename(t *testing.T) {
 		t.Fatal("the old name is still a live prompt")
 	}
 
+	// A rename that leaves the prompt's labels behind, as a revert of a rename made before the labels, is refused.
+	write(t, w, admin(text("l", "L1")), admin(labels("l", `{"production":1}`)))
+	wantRefused(t, put(w, admin(moved("l", text("m", "L1")))), core.ErrConflict,
+		"prompt l has labels production, which this write would leave behind; "+
+			"rename it with bobr rename prompt l m, which moves its labels with it")
+
 	// A lock on either name holds the prompt below admin.
 	write(t, w, admin(text("x", "X1")), admin(putObj(core.KindSettings, "project", `{"prompts":{"locked":["x","z"]}}`)))
 	wantRefused(t, put(w, as(core.RoleChange, moved("x", text("y", "X1")))), core.ErrForbidden,

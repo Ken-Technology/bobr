@@ -141,7 +141,8 @@ type objectKey struct {
 
 // planRename plans the writes of renaming the object of kind called from to to, each from base: the rename itself
 // (and, for a prompt, the rename of its labels), then one write per object whose spec names from, every such field
-// rewritten to to (refs.Find), and every budget that counts the renamed field by to given the former name. Each write
+// rewritten to to (refs.Find), every budget that counts the renamed field by to given the former name, and every
+// bucket_limits entry of a budget or rate limit split by that field moved to to. Each write
 // expects the version it was planned on. The rename writes come first, the rest by kind, then name.
 func (a *API) planRename(ctx context.Context, project string, kind core.Kind, from, to string, base core.PutObject) ([]core.PutObject, error) {
 	objs, versions, err := a.loadObjects(ctx, project)
@@ -175,6 +176,16 @@ func (a *API) planRename(ctx context.Context, project string, kind core.Kind, fr
 				return nil, err
 			}
 			if counts {
+				specs[k] = spec
+			}
+		}
+		for _, name := range slices.Sorted(maps.Keys(objs[core.KindRateLimit])) {
+			k := objectKey{core.KindRateLimit, name}
+			spec, moved, err := rateLimitWithBucket(specOf(k), field, from, to)
+			if err != nil {
+				return nil, err
+			}
+			if moved {
 				specs[k] = spec
 			}
 		}
@@ -237,9 +248,44 @@ func budgetWithFormerName(spec json.RawMessage, field, from, to string) (json.Ra
 		return spec, false, nil
 	}
 	b.AddFormerName(field, from, to)
+	moveBucketLimit(b.BucketLimits, b.SplitBy, field, from, to)
 	out, err := json.Marshal(b)
 	if err != nil {
 		return nil, false, err
 	}
 	return out, true, nil
+}
+
+// rateLimitWithBucket is a rate limit spec with its bucket_limits entry for from moved to to, when it splits by
+// field's dimension (moveBucketLimit). moved is false, and spec as it was, when there is no such entry.
+func rateLimitWithBucket(spec json.RawMessage, field, from, to string) (json.RawMessage, bool, error) {
+	v, err := core.DecodeSpec(core.KindRateLimit, spec)
+	if err != nil {
+		return spec, false, nil
+	}
+	rl, ok := v.(*core.RateLimitSpec)
+	if !ok || !moveBucketLimit(rl.BucketLimits, rl.SplitBy, field, from, to) {
+		return spec, false, nil
+	}
+	out, err := json.Marshal(rl)
+	if err != nil {
+		return nil, false, err
+	}
+	return out, true, nil
+}
+
+// moveBucketLimit moves limits[from] to limits[to] when splitBy is exactly field's dimension: a bucket_limits key is
+// the bare value of that dimension, and the renamed object's calls fall in the bucket of to. It reports whether it
+// moved an entry.
+func moveBucketLimit[V any](limits map[string]V, splitBy []core.BudgetDim, field, from, to string) bool {
+	if len(splitBy) != 1 || splitBy[0].FieldOf() != field {
+		return false
+	}
+	v, ok := limits[from]
+	if !ok {
+		return false
+	}
+	delete(limits, from)
+	limits[to] = v
+	return true
 }

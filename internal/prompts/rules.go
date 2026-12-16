@@ -165,14 +165,20 @@ func (b *batch) includerRule() error {
 }
 
 // deleteRule refuses deleting a prompt that still has labels, or that a held version of a live prompt includes. A
-// rename ends its old name, so an include of that name refuses it too. It reads the includes once, however many
-// prompts the batch deletes.
+// rename ends its old name, so an include of that name refuses it too, and so do labels left under that name: a
+// rename that does not move the prompt's labels with it, as a revert of a rename made before the labels, would
+// leave them with no prompt. It reads the includes once, however many prompts the batch deletes.
 func (b *batch) deleteRule() error {
 	var msgs []string
 	deleted := map[string]bool{}
 	for _, c := range b.changed(core.KindPrompt) {
 		if c.RenamedFrom != "" {
 			deleted[c.RenamedFrom] = true // a rename ends its old name, which an include may still use
+			if obj, ok := b.after.objects[core.KindPromptLabels][c.RenamedFrom]; ok && len(labelsOf(obj.Spec)) > 0 {
+				msgs = append(msgs, fmt.Sprintf("prompt %s has labels %s, which this write would leave behind; "+
+					"rename it with bobr rename prompt %s %s, which moves its labels with it",
+					c.RenamedFrom, strings.Join(sortedKeys(labelsOf(obj.Spec)), ", "), c.RenamedFrom, c.Name))
+			}
 			continue
 		}
 		if !absent(c.After) {
