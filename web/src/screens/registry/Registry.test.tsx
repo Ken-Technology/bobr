@@ -702,8 +702,9 @@ describe('registry: screens', () => {
     const support = screen.getByRole('link', { name: 'support.reply' }).closest('.card') as HTMLElement;
     expect(within(support).queryByText('No group object')).toBeNull();
     await user.click(within(card).getByRole('button', { name: 'Edit group' }));
-    expect(screen.getByText('New group search', { selector: '.ph-t' })).toBeTruthy();
+    expect(await screen.findByRole('dialog', { name: 'New group search' })).toBeTruthy();
     await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New group search' })).toBeNull());
 
     window.location.hash = '#/operations?q=nothing';
     expect(await screen.findByText('No operations match.')).toBeTruthy();
@@ -1055,21 +1056,32 @@ describe('registry: editing', () => {
     expect(screen.getByRole('button', { name: 'Save' }).hasAttribute('disabled')).toBe(true);
   });
 
-  it('creates an operation: checks the name first, then writes with expected version 0', async () => {
+  it('creates an operation in a form: checks the name first, then writes with expected version 0 and no note', async () => {
     const writes: ApiRequest[] = [];
     const { user } = renderWithApp({ routes: routes(writes), hash: '#/operations' });
     await user.click(await screen.findByRole('button', { name: 'New operation' }));
-    expect(screen.getByText('New operation', { selector: '.ph-t' })).toBeTruthy();
-    await user.type(screen.getByLabelText('Name'), 'Bad Name');
-    await user.click(screen.getByRole('button', { name: 'Check' }));
-    expect(await screen.findByText(/A name is 1 to 128 characters/)).toBeTruthy();
+    const drawer = await screen.findByRole('dialog', { name: 'New operation' });
+    expectFormFirst(drawer);
+    expect(within(drawer).queryByLabelText('Spec')).toBeNull();
+    await user.type(within(drawer).getByLabelText('Name'), 'Bad Name');
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
+    // The name's problem shows under the field and in the footer.
+    expect((await within(drawer).findAllByText(/A name is 1 to 128 characters/)).length).toBeGreaterThan(0);
     expect(writes).toHaveLength(0);
-    await user.clear(screen.getByLabelText('Name'));
-    await user.type(screen.getByLabelText('Name'), 'support.summarize');
-    await user.click(screen.getByRole('button', { name: 'Check' }));
-    expect(await screen.findByText('Created')).toBeTruthy();
+    await user.clear(within(drawer).getByLabelText('Name'));
+    await user.type(within(drawer).getByLabelText('Name'), 'support.summarize');
+    await user.click(within(drawer).getByRole('combobox', { name: 'Group' }));
+    await user.click(await within(drawer).findByRole('option', { name: /^support/ }));
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
+    await within(drawer).findByText(/dry run/);
     expect(writes[0].path).toBe('/admin/v1/objects/operation/support.summarize');
-    expect(JSON.parse(writes[0].body!)).toEqual({ spec: { group: '', type: 'chat' }, expected_version: 0 });
+    expect(writes[0].query.get('dry_run')).toBe('true');
+    expect(JSON.parse(writes[0].body!)).toEqual({ spec: { group: 'support', type: 'chat' }, expected_version: 0 });
+    await user.click(within(drawer).getByRole('button', { name: 'Create operation' }));
+    await waitFor(() => expect(writes).toHaveLength(2));
+    expect(writes[1].query.get('dry_run')).toBeNull();
+    expect(writes[1].headers['X-Bobr-Reason']).toBeUndefined();
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New operation' })).toBeNull());
   });
 
   it('closes the editor on Escape without saving', async () => {
