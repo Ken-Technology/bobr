@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, describe, expect, it } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
 import type { ApiRequest } from '../../api/client';
 import type { components } from '../../api/schema';
@@ -73,10 +73,17 @@ async function openSuite(name: string, extra: FixtureRoute[] = []) {
   return { ...app, drawer: await screen.findByRole('dialog', { name: `suite ${name}` }) };
 }
 
+// openNew opens New suite from the Suites tab's header.
+async function openNew(extra: FixtureRoute[] = []) {
+  const app = at('#/suites', extra);
+  await app.user.click(await screen.findByRole('button', { name: 'New suite' }));
+  return { ...app, drawer: await screen.findByRole('dialog', { name: 'New suite' }) };
+}
+
 const button = (in_: HTMLElement, name: string | RegExp) => within(in_).getByRole('button', { name }) as HTMLButtonElement;
 const scores = (drawer: HTMLElement) => within(drawer).getByRole('group', { name: 'It scores' });
-// checkLines are the read-only checks: each line's name, type and what it passes on.
-const checkLines = (drawer: HTMLElement) => [...drawer.querySelectorAll('.se-list li')].map((li) => [...li.children].map((c) => c.textContent));
+const cards = (drawer: HTMLElement) => [...drawer.querySelectorAll<HTMLElement>('.se-card')];
+const names = (drawer: HTMLElement) => cards(drawer).map((c) => (within(c).getByLabelText('Check name') as HTMLInputElement).value);
 const puts = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'PUT');
 const saved = (calls: ApiRequest[]) => puts(calls).filter((c) => c.query.get('dry_run') !== 'true');
 const bodyOf = (req: ApiRequest) => JSON.parse(req.body!) as { spec: SuiteSpec & Record<string, unknown>; expected_version: number };
@@ -90,6 +97,12 @@ async function pick(user: UserEvent, in_: HTMLElement, label: string | RegExp, v
   const box = within(in_).getByRole('combobox', { name: label });
   await user.type(box, value);
   await user.keyboard('{Enter}');
+}
+
+async function addCheck(user: UserEvent, drawer: HTMLElement, item: string): Promise<HTMLElement> {
+  await user.click(button(drawer, 'Add a check'));
+  await user.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: item }));
+  return cards(drawer).at(-1)!;
 }
 
 async function typeNumber(user: UserEvent, in_: HTMLElement, label: string, text: string) {
@@ -109,16 +122,315 @@ async function save(user: UserEvent, drawer: HTMLElement, verb: string) {
 }
 
 describe('suite editor', () => {
-  it('draws Edit only for a role that may write suites', async () => {
+  it('draws New suite and Edit only for a role that may write suites', async () => {
     at('#/suites', [asPerson('read')]);
     expect(await screen.findByRole('link', { name: 'support-quality' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'New suite' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Edit support-quality' })).toBeNull();
   });
 
-  it('draws Edit for the change role, and no New suite while the form cannot add checks', async () => {
+  it('draws New suite and Edit for the change role', async () => {
     at('#/suites', [asPerson('change')]);
     expect(await screen.findByRole('button', { name: 'Edit support-quality' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'New suite' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'New suite' })).toBeTruthy();
+  });
+
+  it('opens New suite on the form', async () => {
+    const { drawer } = await openNew();
+    await within(drawer).findByRole('combobox', { name: 'Operation' });
+    expectFormFirst(drawer);
+    expect(within(drawer).getByText('Lowercase letters, digits, dots and dashes. It cannot change later.')).toBeTruthy();
+    expect(within(drawer).getByRole('heading', { name: 'What it tests' })).toBeTruthy();
+    expect(within(drawer).getByRole('heading', { name: 'Checks' })).toBeTruthy();
+    expect(within(drawer).getByText(/No checks yet\. Most suites start with a cheap pattern or JSON check/)).toBeTruthy();
+    expect(within(drawer).getByText('One request and its answer.')).toBeTruthy();
+  });
+
+  it('adds a pattern check with only its own fields, named and focused', async () => {
+    const { user, drawer } = await openNew();
+    const card = await addCheck(user, drawer, 'Matches a pattern');
+    expect(names(drawer)).toEqual(['pattern']);
+    expect(document.activeElement).toBe(within(card).getByLabelText('Check name'));
+    const body = card.querySelector('.se-cb') as HTMLElement;
+    expect(within(body).getAllByRole('textbox').map((i) => i.getAttribute('id') && document.querySelector(`label[for="${i.id}"]`)?.textContent))
+      .toEqual(['Pattern', 'Try it on']);
+    expect(within(drawer).getByRole('heading', { name: 'Checks' }).closest('section')!.textContent).toContain('1');
+
+    // A second one takes the next free name.
+    await addCheck(user, drawer, 'Matches a pattern');
+    expect(names(drawer)).toEqual(['pattern', 'pattern-2']);
+  });
+
+  it('tries a pattern in the browser', async () => {
+    const { user, drawer } = await openNew();
+    const card = await addCheck(user, drawer, 'Matches a pattern');
+    await user.type(within(card).getByLabelText('Pattern'), '^Hello');
+    await user.type(within(card).getByLabelText('Try it on'), 'Hello there');
+    expect(within(card).getByText('Matches')).toBeTruthy();
+    await user.clear(within(card).getByLabelText('Try it on'));
+    await user.type(within(card).getByLabelText('Try it on'), 'Hi there');
+    expect(within(card).getByText('Does not match')).toBeTruthy();
+    await user.type(within(card).getByLabelText('Pattern'), '(');
+    expect(within(card).getByText('Not a valid pattern')).toBeTruthy();
+    expect(within(card).getByText('Checked in your browser. bobr checks the pattern itself when you review.')).toBeTruthy();
+  });
+
+  it('keeps the trace checks off a calls suite, and the menu works by keyboard', async () => {
+    const { user, drawer } = await openNew();
+    await user.click(button(drawer, 'Add a check'));
+    const menu = screen.getByRole('menu');
+    const tools = within(menu).getByRole('menuitem', { name: 'Used the right tools' });
+    expect(tools.getAttribute('aria-disabled')).toBe('true');
+    expect(tools.textContent).toContain('Needs a suite that scores agent traces or sessions.');
+    expect(within(menu).getByRole('group', { name: /Judged by a model/ })).toBeTruthy();
+    // The first item has the focus; Down, Down, Enter adds the third, Contains.
+    expect(document.activeElement).toBe(within(menu).getByRole('menuitem', { name: 'Matches a pattern' }));
+    await user.click(tools);
+    expect(cards(drawer)).toHaveLength(0);
+    expect(screen.getByRole('menu')).toBeTruthy();
+
+    await user.keyboard('{Home}{ArrowDown}{ArrowDown}{Enter}');
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(names(drawer)).toEqual(['contains']);
+    // Escape closes the menu and keeps the drawer open.
+    await user.click(button(drawer, 'Add a check'));
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(button(drawer, 'Add a check'));
+    expect(screen.getByRole('dialog', { name: 'New suite' })).toBeTruthy();
+  });
+
+  it('writes only the fields of each check type', async () => {
+    const { user, drawer, calls } = await openNew();
+    await user.type(within(drawer).getByLabelText('Name'), 'all-types');
+    await pick(user, drawer, 'Operation', 'support.reply');
+    await pick(user, drawer, /^Dataset/, 'support-gold');
+
+    await user.type(within(await addCheck(user, drawer, 'Matches a pattern')).getByLabelText('Pattern'), 'x');
+    await user.type(within(await addCheck(user, drawer, 'Equals')).getByLabelText(/^The answer must equal/), 'yes');
+    await user.type(within(await addCheck(user, drawer, 'Contains')).getByLabelText(/^The answer must contain/), 'order');
+    const length = await addCheck(user, drawer, 'Length');
+    await typeNumber(user, length, 'Shortest', '1');
+    await typeNumber(user, length, 'Longest', '600');
+    const json = await addCheck(user, drawer, 'Valid JSON');
+    expect(within(json).getByText('Nothing to set. It passes when the whole answer parses as JSON.')).toBeTruthy();
+    await addCheck(user, drawer, 'Matches a schema');
+    const fields = await addCheck(user, drawer, 'Has fields');
+    await user.type(within(fields).getByRole('combobox', { name: /^Fields to compare/ }), 'category');
+    await user.keyboard('{Enter}');
+    const range = await addCheck(user, drawer, 'Number in range');
+    await typeNumber(user, range, 'Lowest', '1');
+    await typeNumber(user, range, 'Highest', '5');
+    await pick(user, await addCheck(user, drawer, 'A judge scores it'), 'Judge', 'helpful');
+    const pair = await addCheck(user, drawer, 'Compare two answers');
+    expect(within(pair).getByText(/Needs a baseline in the run\. Scores 1 when the judge prefers the candidate\./)).toBeTruthy();
+    await pick(user, pair, 'Judge', 'helpful-pair');
+    // The footer's fields on the first card.
+    const first = cards(drawer)[0];
+    await user.click(within(first).getByRole('switch', { name: 'Required' }));
+    await user.click(within(first).getByRole('switch', { name: 'Enough by itself' }));
+    await typeNumber(user, first, 'Weight', '2');
+
+    await review(user, drawer);
+    await save(user, drawer, 'Create suite');
+    await waitFor(() => expect(saved(calls)).toHaveLength(1));
+    const { spec, expected_version } = bodyOf(saved(calls)[0]);
+    expect(expected_version).toBe(0);
+    expect(spec.scorers.map((s) => Object.keys(s).sort())).toEqual([
+      ['name', 'pattern', 'required', 'sufficient', 'type', 'weight'],
+      ['name', 'type', 'value'],
+      ['name', 'type', 'value'],
+      ['max', 'min', 'name', 'type'],
+      ['name', 'type'],
+      ['name', 'schema', 'type'],
+      ['fields', 'name', 'type'],
+      ['max', 'min', 'name', 'type'],
+      ['judge', 'name', 'type'],
+      ['judge', 'name', 'type'],
+    ]);
+    expect(spec.scorers[0]).toEqual({ name: 'pattern', type: 'regex', pattern: 'x', required: true, sufficient: true, weight: 2 });
+    expect(spec.scorers[3]).toEqual({ name: 'length', type: 'length', min: 1, max: 600 });
+    expect(spec.scorers[5].schema).toEqual({ type: 'object' });
+    expect(spec.scorers[6].fields).toEqual(['category']);
+    expect(spec.scorers[9].judge).toBe('helpful-pair');
+  });
+
+  it('writes only the fields of each trace check', async () => {
+    const { user, drawer, calls } = await openNew();
+    await user.type(within(drawer).getByLabelText('Name'), 'agent-checks');
+    await user.click(button(within(drawer).getByRole('group', { name: 'It scores' }), 'Agent traces'));
+    const tools = await addCheck(user, drawer, 'Used the right tools');
+    await user.type(within(tools).getByRole('combobox', { name: 'Tools' }), 'lookup_order');
+    await user.keyboard('{Enter}');
+    await user.selectOptions(within(tools).getByLabelText('Passes when the agent'), 'These in order');
+    const loops = await addCheck(user, drawer, 'Did not loop');
+    expect(within(loops).getByRole('spinbutton', { name: 'Most runs of a step under one parent' }).getAttribute('placeholder')).toBe('9');
+    await typeNumber(user, loops, 'Most runs of a step in a row', '3');
+    const limits = await addCheck(user, drawer, 'Stayed within limits');
+    await typeNumber(user, limits, 'Steps', '20');
+    await typeNumber(user, limits, 'Cost', '0.5');
+
+    await review(user, drawer);
+    await save(user, drawer, 'Create suite');
+    await waitFor(() => expect(saved(calls)).toHaveLength(1));
+    expect(bodyOf(saved(calls)[0]).spec).toEqual({
+      subject: 'trace',
+      scorers: [
+        { name: 'tools', type: 'trace_tools', tools: ['lookup_order'], match: 'in_order' },
+        { name: 'no-loops', type: 'trace_loops', limits: { max_in_a_row: 3 } },
+        { name: 'limits', type: 'trace_limits', limits: { max_steps: 20, max_cost_usd: 0.5 } },
+      ],
+    });
+  });
+
+  it('reorders and removes checks', async () => {
+    const { user, drawer, calls } = await openSuite('support-quality');
+    const stored = SEED.find((o) => o.name === 'support-quality')!.spec;
+    await waitFor(() => expect(names(drawer)).toEqual(['format', 'helpful']));
+    const [format] = cards(drawer);
+    expect(button(format, 'Run earlier').disabled).toBe(true);
+    await user.click(button(format, 'Run later'));
+    expect(names(drawer)).toEqual(['helpful', 'format']);
+    expect(document.activeElement).toBe(button(cards(drawer)[1], 'Run earlier'));
+    await user.click(button(cards(drawer)[1], 'Run earlier'));
+    expect(names(drawer)).toEqual(['format', 'helpful']);
+    await user.click(button(cards(drawer)[1], 'Run earlier'));
+    await review(user, drawer);
+    expect(reviewLines(drawer)).toEqual(describeChange('suite', stored, bodyOf(puts(calls).at(-1)!).spec).map(plain));
+    expect(within(drawer).getByText('The next run uses these checks. Past runs keep their scores.')).toBeTruthy();
+    await user.click(button(drawer, 'Back'));
+    await user.click(button(cards(drawer)[0], 'Remove'));
+    expect(names(drawer)).toEqual(['format']);
+    await review(user, drawer);
+    expect(reviewLines(drawer)).toEqual(describeChange('suite', stored, bodyOf(puts(calls).at(-1)!).spec).map(plain));
+    expect(bodyOf(puts(calls).at(-1)!).spec.scorers).toEqual([{ name: 'format', type: 'regex', pattern: '^GOOD' }]);
+  });
+
+  it('creates a suite: name, operation, dataset and a pattern, then it lists and opens again', async () => {
+    const { user, drawer, calls } = await openNew();
+    await user.type(within(drawer).getByLabelText('Name'), 'demo-suite');
+    await pick(user, drawer, 'Operation', 'agents.plan');
+    await pick(user, drawer, /^Dataset/, 'plan-cases');
+    const card = await addCheck(user, drawer, 'Matches a pattern');
+    await user.type(within(card).getByLabelText('Pattern'), '\\S');
+    await review(user, drawer);
+    expect(reviewLines(drawer)).toEqual(describeChange('suite', null, bodyOf(puts(calls).at(-1)!).spec).map(plain));
+    await save(user, drawer, 'Create suite');
+    await waitFor(() => expect(saved(calls)).toHaveLength(1));
+    const put = saved(calls)[0];
+    expect(put.path).toBe('/admin/v1/objects/suite/demo-suite');
+    expect(put.headers['X-Bobr-Reason']).toBeUndefined();
+    expect(bodyOf(put)).toEqual({
+      spec: { operation: 'agents.plan', dataset: 'plan-cases', scorers: [{ name: 'pattern', type: 'regex', pattern: '\\S' }] },
+      expected_version: 0,
+    });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(location.hash).toBe('#/suites');
+    expect(await screen.findByRole('link', { name: 'demo-suite' })).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Edit demo-suite' }));
+    const again = await screen.findByRole('dialog', { name: 'suite demo-suite' });
+    await waitFor(() => expect(names(again)).toEqual(['pattern']));
+    expect((within(cards(again)[0]).getByLabelText('Pattern') as HTMLInputElement).value).toBe('\\S');
+  });
+
+  it("shows a judge's status and the line for it", async () => {
+    const { user, drawer } = await openNew();
+    const card = await addCheck(user, drawer, 'A judge scores it');
+    await user.click(within(card).getByRole('combobox', { name: 'Judge' }));
+    expect(optionValues()).toEqual(['helpful']);
+    expect(screen.getByText('rubric helpful · large-1')).toBeTruthy();
+    await user.keyboard('{ArrowDown}{Enter}');
+    expect(await within(card).findByText('Calibrated, below the bar: its scores do not count yet.')).toBeTruthy();
+    expect(within(card).getByRole('link', { name: 'Open judge' }).getAttribute('href')).toBe('#/judges/helpful');
+    const pair = await addCheck(user, drawer, 'Compare two answers');
+    await pick(user, pair, 'Judge', 'helpful-pair');
+    expect(await within(pair).findByText('Its scores show on runs but do not count in a gate yet.')).toBeTruthy();
+  });
+
+  it('says when there is no judge yet', async () => {
+    const { user, drawer } = await openNew([answer('/admin/v1/objects/judge', [])]);
+    const card = await addCheck(user, drawer, 'A judge scores it');
+    expect(await within(card).findByText(/No judges yet\./)).toBeTruthy();
+    expect(within(card).getByRole('link', { name: 'Make one on the Judges page' }).getAttribute('href')).toBe('#/judges');
+  });
+
+  it('shows every problem of a new suite at once, the missing check among them', async () => {
+    const { user, drawer, calls } = await openNew();
+    await user.type(within(drawer).getByLabelText('Name'), 'demo-suite');
+    await user.click(button(drawer, 'Review changes'));
+    const alert = await within(drawer).findByRole('alert');
+    expect(alert.textContent).toContain('Pick the operation this suite tests.');
+    expect(alert.textContent).toContain('2 more problems to fix.');
+    expect(within(drawer).getByRole('combobox', { name: 'Operation' }).getAttribute('aria-invalid')).toBe('true');
+    expect(within(drawer).getByRole('combobox', { name: /^Dataset/ }).getAttribute('aria-invalid')).toBe('true');
+    expect(within(drawer).getAllByText('Add at least one check.').length).toBeGreaterThan(0);
+    expect(document.activeElement).toBe(within(drawer).getByRole('combobox', { name: 'Operation' }));
+    await pick(user, drawer, 'Operation', 'agents.plan');
+    await pick(user, drawer, /^Dataset/, 'plan-cases');
+    await user.click(button(drawer, 'Review changes'));
+    expect((await within(drawer).findByRole('alert')).textContent).toBe('Add at least one check.');
+    await addCheck(user, drawer, 'Matches a pattern');
+    await user.click(button(drawer, 'Review changes'));
+    expect((await within(drawer).findByRole('alert')).textContent).toBe('pattern: write a pattern.');
+    expect(document.activeElement).toBe(within(cards(drawer)[0]).getByLabelText('Pattern'));
+    expect(puts(calls)).toHaveLength(0);
+  });
+
+  it('refuses a weight of 0, which bobr would count as 1', async () => {
+    const { user, drawer, calls } = await openSuite('support-quality');
+    const card = await waitFor(() => cards(drawer)[0]);
+    await typeNumber(user, card, 'Weight', '0');
+    const weight = within(card).getByRole('spinbutton', { name: 'Weight' });
+    expect(weight.closest('.numf')!.classList.contains('bad')).toBe(true);
+    await user.click(button(drawer, 'Review changes'));
+    expect((await within(drawer).findByRole('alert')).textContent).toBe('format: a weight is more than 0. Empty counts as 1.');
+    expect(document.activeElement).toBe(weight);
+    expect(puts(calls)).toHaveLength(0);
+  });
+
+  it('offers on a judge check only the judges whose rubric scores what the suite scores', async () => {
+    const rubrics = answer('/admin/v1/objects/rubric', [
+      obj('rubric', 'helpful', { criteria: [] }),
+      obj('rubric', 'agent-steps', { criteria: [], subject: 'trace' }),
+    ]);
+    const judges = answer('/admin/v1/objects/judge', [...JUDGES, obj('judge', 'steps', { rubric: 'agent-steps', kind: 'classify', model: 'large-1' })]);
+    const { user, drawer } = await openNew([rubrics, judges]);
+    let card = await addCheck(user, drawer, 'A judge scores it');
+    await user.click(within(card).getByRole('combobox', { name: 'Judge' }));
+    await waitFor(() => expect(optionValues()).toEqual(['helpful']));
+    await user.keyboard('{Escape}');
+
+    await user.click(button(within(drawer).getByRole('group', { name: 'It scores' }), 'Agent traces'));
+    card = cards(drawer)[0];
+    await user.click(within(card).getByRole('combobox', { name: 'Judge' }));
+    await waitFor(() => expect(optionValues()).toEqual(['steps']));
+  });
+
+  it('says a stored judge cannot score the suite, and holds the review', async () => {
+    const rubrics = answer('/admin/v1/objects/rubric', [obj('rubric', 'helpful', { criteria: [] })]);
+    suiteObjects.push(obj('suite', 'agent-judged', { subject: 'trace', scorers: [{ name: 'judged', type: 'judge', judge: 'helpful' }] }));
+    const { user, drawer, calls } = await openSuite('agent-judged', [rubrics]);
+    const message = 'helpful answers the rubric helpful, which scores calls, so it cannot score agent traces: every run of this suite would be refused. '
+      + 'Pick a judge whose rubric scores agent traces.';
+    const card = await waitFor(() => cards(drawer)[0]);
+    expect(await within(card).findByText(message)).toBeTruthy();
+    expect((within(card).getByRole('combobox', { name: 'Judge' }) as HTMLInputElement).value).toBe('helpful');
+    await user.click(button(drawer, 'Review changes'));
+    await waitFor(() => expect(within(drawer).getAllByText(message).length).toBeGreaterThan(1));
+    expect(puts(calls)).toHaveLength(0);
+  });
+
+  it('says a call suite whose judge scores traces would find no transcript, not that its runs are refused', async () => {
+    // The server refuses such a judge only on a trace or session suite; on a call suite each case reads as
+    // having no transcript (internal/eval/score_judge.go).
+    const rubrics = answer('/admin/v1/objects/rubric', [obj('rubric', 'agent-steps', { criteria: [], subject: 'trace' })]);
+    const judges = answer('/admin/v1/objects/judge', [obj('judge', 'steps', { rubric: 'agent-steps', kind: 'classify', model: 'large-1' })]);
+    suiteObjects.push(obj('suite', 'reply-judged', { operation: 'support.reply', scorers: [{ name: 'judged', type: 'judge', judge: 'steps' }] }));
+    const { drawer } = await openSuite('reply-judged', [rubrics, judges]);
+    const card = await waitFor(() => cards(drawer)[0]);
+    expect(await within(card).findByText('steps answers the rubric agent-steps, which scores agent traces, so it cannot score calls: '
+      + 'it would find no transcript to score in any case. Pick a judge whose rubric scores calls.')).toBeTruthy();
   });
 
   it('opens a stored suite filled in, on the form', async () => {
@@ -133,23 +445,6 @@ describe('suite editor', () => {
     expect((within(drawer).getByRole('combobox', { name: /^Dataset/ }) as HTMLInputElement).value).toBe('support-gold');
     const split = within(drawer).getByRole('group', { name: 'Cases the gate counts' });
     expect(within(split).getByRole('button', { name: 'Dev' }).getAttribute('aria-pressed')).toBe('true');
-  });
-
-  it('shows its checks one line each, and keeps them as they are', async () => {
-    const { user, drawer, calls } = await openSuite('support-quality');
-    expect(checkLines(drawer)).toEqual([
-      ['format', 'Matches a pattern', 'matches ^GOOD'],
-      ['helpful', 'A judge scores it', 'scored by the judge helpful'],
-    ]);
-    expect(within(drawer).getByRole('heading', { name: 'Checks' }).closest('section')!.querySelector('.se-n')?.textContent).toBe('2');
-    expect(within(drawer).getByText('Each check scores an answer from 0 to 1, in this order. This form does not change them yet: saving keeps them as they are.')).toBeTruthy();
-    expect(within(drawer).queryByRole('button', { name: 'Add a check' })).toBeNull();
-    expect(within(drawer).queryByLabelText('Check name')).toBeNull();
-    await typeNumber(user, drawer, 'Runs each case', '2');
-    await review(user, drawer);
-    await save(user, drawer, 'Save suite');
-    await waitFor(() => expect(saved(calls)).toHaveLength(1));
-    expect(bodyOf(saved(calls)[0]).spec.scorers).toEqual([FORMAT, { name: 'helpful', type: 'judge', judge: 'helpful' }]);
   });
 
   it('shows the fields of what it scores, and drops the operation of a trace suite', async () => {
@@ -380,9 +675,9 @@ describe('suite editor', () => {
   });
 
   it('says which parts of a suite this form does not show yet', async () => {
-    const { drawer } = await openSuite('support-smoke');
+    const { drawer } = await openNew();
     expect(drawer.querySelector('.se-rest')?.textContent).toBe(
-      "This form does not show the pass mark, the gate's limits, what the suite guards or live scoring yet. Saving keeps what the suite has for them.",
+      "This form does not show the pass mark, the gate's limits, what the suite guards or live scoring yet. Saving keeps what the suite has for them, and a new suite starts on bobr's defaults.",
     );
   });
 
@@ -407,6 +702,61 @@ describe('suite editor', () => {
     expect(del?.path).toBe('/admin/v1/objects/suite/support-smoke');
     expect(del?.query.get('expected_version')).toBe('3');
     await waitFor(() => expect(screen.queryByRole('link', { name: 'support-smoke' })).toBeNull());
+  });
+  it('opens a stored suite with its checks as cards', async () => {
+    const { drawer } = await openSuite('support-quality');
+    await waitFor(() => expect(names(drawer)).toEqual(['format', 'helpful']));
+    // No read-only list of the checks any more: the cards are the checks.
+    expect(drawer.querySelector('ol')).toBeNull();
+    expect((within(cards(drawer)[0]).getByLabelText('Pattern') as HTMLInputElement).value).toBe('^GOOD');
+    expect(within(drawer).getByText('Each check scores an answer from 0 to 1. They run in this order, so put cheap ones first: a broken answer never pays for a judge.')).toBeTruthy();
+    expect(await within(cards(drawer)[1]).findByText('Calibrated, below the bar: its scores do not count yet.')).toBeTruthy();
+    expect(within(cards(drawer)[1]).getByRole('link', { name: 'Open judge' }).getAttribute('href')).toBe('#/judges/helpful');
+  });
+});
+
+describe('a schema check', () => {
+  it('shows its JSON Schema as a code field, the one JSON in the form', async () => {
+    const { user, drawer } = await openNew();
+    const card = await addCheck(user, drawer, 'Matches a schema');
+    const field = within(card).getByLabelText('JSON Schema') as HTMLTextAreaElement;
+    expect(field.value).toBe('{\n  "type": "object"\n}');
+    expect(field.closest('[data-code-field]')).toBeTruthy();
+    expect(field.closest('[data-field="scorers.0.schema"]')).toBeTruthy();
+    expectFormFirst(drawer);
+  });
+
+  it('says why text is not a JSON Schema, and holds the review until it is one', async () => {
+    const { user, drawer, calls } = await openNew();
+    await user.type(within(drawer).getByLabelText('Name'), 'support-shape');
+    await pick(user, drawer, 'Operation', 'support.reply');
+    await pick(user, drawer, /^Dataset/, 'support-gold');
+    const card = await addCheck(user, drawer, 'Matches a schema');
+    const field = () => within(card).getByLabelText('JSON Schema') as HTMLTextAreaElement;
+
+    fireEvent.change(field(), { target: { value: '{"type": ' } });
+    expect(within(card).getByText(/^This is not valid JSON/)).toBeTruthy();
+    await user.click(button(drawer, 'Review changes'));
+    expect((await within(drawer).findByRole('alert')).textContent).toMatch(/^JSON Schema: This is not valid JSON/);
+    expect(puts(calls)).toHaveLength(0);
+
+    fireEvent.change(field(), { target: { value: '[1, 2]' } });
+    await user.click(button(drawer, 'Review changes'));
+    expect((await within(drawer).findByRole('alert')).textContent).toBe('schema: A JSON Schema is a JSON object, such as {"type": "object"}.');
+    expect(puts(calls)).toHaveLength(0);
+
+    fireEvent.change(field(), { target: { value: '' } });
+    await user.click(button(drawer, 'Review changes'));
+    expect((await within(drawer).findByRole('alert')).textContent).toBe('schema: write a JSON Schema.');
+    expect(puts(calls)).toHaveLength(0);
+
+    fireEvent.change(field(), { target: { value: '{"type": "object", "required": ["answer"]}' } });
+    // The person's own text stays as typed while it holds the schema.
+    expect(field().value).toBe('{"type": "object", "required": ["answer"]}');
+    await review(user, drawer);
+    expect(bodyOf(puts(calls).at(-1)!).spec.scorers).toEqual([
+      { name: 'schema', type: 'json_schema', schema: { type: 'object', required: ['answer'] } },
+    ]);
   });
 });
 
