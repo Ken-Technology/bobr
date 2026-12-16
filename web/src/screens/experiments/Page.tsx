@@ -14,6 +14,7 @@ import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { href, navigate, useRoute } from '../../shell/route';
 import { Button, Card, CardHeader, EmptyState, ErrorState, Field, PageHeader, Panel, Pill, Segmented, Tabs } from '../../ui/kit';
+import { NoteField } from '../../ui/NoteField';
 import { headerProblem } from '../registry/registry';
 import { History } from './History';
 import { fixed, places } from './places';
@@ -514,7 +515,7 @@ function ReplayCard({ r, name }: { r: Report; name: string }) {
   );
 }
 
-// ActionForm ramps, stops or concludes the experiment, with a reason in X-Bobr-Reason. A refusal
+// ActionForm ramps, stops or concludes the experiment, with an optional note in X-Bobr-Reason. A refusal
 // stays in the form; success closes it and the page reads the experiment and the report again. A write
 // an advisory eval gate let through answers its failed checks: the panel shows them in place of the form
 // until Done, or its close, which also reads the page again, since the write was applied.
@@ -549,12 +550,12 @@ function ActionForm({ action, d, onClose, onDone }: { action: Action; d: Detail;
       if (!ship) return setError('Pick the variant to ship.');
       payload = { ship };
     }
-    const why = reason.trim() ? headerProblem(reason) : `Say why you ${action} this experiment.`;
+    const why = reason.trim() ? headerProblem(reason) : undefined;
     if (why) return setError(why);
     setBusy(true);
     setError(undefined);
     try {
-      const res = await api.send<S['ABWriteResult']>('POST', `/admin/v1/experiments/${encodeURIComponent(d.name)}/${action}`, payload, { reason: reason.trim() });
+      const res = await api.send<S['ABWriteResult']>('POST', `/admin/v1/experiments/${encodeURIComponent(d.name)}/${action}`, payload, { reason: reason.trim() || undefined });
       if (res.warnings?.length) return setWarnings(res.warnings);
       onDone();
     } catch (e) {
@@ -606,9 +607,7 @@ function ActionForm({ action, d, onClose, onDone }: { action: Action; d: Detail;
               </select>
             </Field>
           )}
-          <Field label="Reason">
-            <input className="input" value={reason} autoComplete="off" autoFocus onChange={(e) => setReason(e.target.value)} />
-          </Field>
+          <NoteField value={reason} onChange={setReason} autoFocus />
           <div className="exp-acts">
             <Button type="submit" variant="primary" disabled={busy}>{VERB[action]}</Button>
             <Button variant="ghost" onClick={onClose}>Cancel</Button>

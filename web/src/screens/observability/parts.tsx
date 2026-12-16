@@ -1,22 +1,15 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// The pieces the exporter and channel tabs share: the Reason field, a write that shows its
-// refusal, Send test, and the delete form.
+// The pieces the exporter and channel tabs share: a write that shows its refusal, Send test, and the
+// delete form.
 import { type FormEvent, type ReactNode, useState } from 'react';
 import { api } from '../../api/client';
-import { Button, Field, Panel } from '../../ui/kit';
+import { Button, Panel } from '../../ui/kit';
+import { NoteField } from '../../ui/NoteField';
 import { type ChannelTest, type ExportTest, messageOf, type Obs, type ObservabilitySettings, reasonProblem, testAnswer } from './observability';
 
 type Change = (o: ObservabilitySettings) => ObservabilitySettings;
-
-export function ReasonField({ value, error, onChange }: { value: string; error?: string; onChange(v: string): void }) {
-  return (
-    <Field label="Reason" error={error}>
-      <input className="input" value={value} autoComplete="off" onChange={(e) => onChange(e.target.value)} />
-    </Field>
-  );
-}
 
 // useWrite runs one write through o and keeps what the server said when it refused.
 export function useWrite(o: Obs, onDone: () => void) {
@@ -55,7 +48,7 @@ export function TestLine({ ok, text }: { ok?: boolean; text?: string }) {
   return text ? <div className={ok ? 'obs-test ok' : 'obs-test fail'} role="status">{text}</div> : null;
 }
 
-// FormPanel is a form in a panel with Save and Cancel, the Reason field last and the server's
+// FormPanel is a form in a panel with Save and Cancel, the note field last and the server's
 // refusal under the buttons. onSubmit returns the change to write, or undefined when the form
 // refused it.
 export function FormPanel({ title, o, onClose, onSubmit, children, save = 'Save' }: {
@@ -80,7 +73,7 @@ export function FormPanel({ title, o, onClose, onSubmit, children, save = 'Save'
     <Panel title={title} onClose={onClose}>
       <form className="obs-fields" onSubmit={submit} noValidate>
         {children}
-        <ReasonField value={reason} error={reasonError} onChange={setReason} />
+        <NoteField value={reason} error={reasonError} onChange={setReason} />
         <div className="obs-acts">
           <Button type="submit" variant="primary" disabled={w.busy}>{save}</Button>
           <Button onClick={onClose}>Cancel</Button>

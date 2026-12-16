@@ -2,18 +2,18 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The follow switch, and the three panels that write a family: follow, move and revert. Each
-// asks for a reason, and shows the server's answer when it refuses.
+// takes an optional note, and shows the server's answer when it refuses.
 import { type ReactNode, useState } from 'react';
 import { api, ApiError, type WriteOptions } from '../../api/client';
 import { can, useSession } from '../../session/session';
 import { Button, Field, Panel, Segmented } from '../../ui/kit';
+import { NoteField } from '../../ui/NoteField';
 import { headerProblem } from '../registry/registry';
 import { editRole, familyPath, familySpec, followOf, objectPath } from './families';
 import type { ApiObject, FamilySpec, Follow, Move, MoveList, NoChange, WriteResult } from './types';
 
 const CONFLICT = 'This family changed since you opened it. Close this and open it again to see the new version.';
 const SAME = 'Nothing to change: the family already does this.';
-const NO_REASON = 'Say why you make this change.';
 const MOVED_SINCE = 'This family moved since you opened this. Close this and open Revert again to see its last move.';
 
 // FollowSwitch is the follow state: a switch for a user who may change the family, else text.
@@ -32,7 +32,7 @@ export function FollowSwitch({ name, spec, onPick }: { name: string; spec: Famil
   );
 }
 
-// WritePanel is a panel with a form: the fields in children, then Reason and On behalf of, and
+// WritePanel is a panel with a form: the fields in children, then the note and On behalf of, and
 // the button. run sends the write; a text it returns stays in the panel, else the panel closes
 // and onDone runs. check returns false when one of the children's fields is wrong.
 function WritePanel({ title, label, children, check, run, conflict, onClose, onDone }: {
@@ -52,14 +52,14 @@ function WritePanel({ title, label, children, check, run, conflict, onClose, onD
   const [busy, setBusy] = useState(false);
 
   async function submit() {
-    const e = { reason: reason.trim() ? headerProblem(reason) : NO_REASON, onBehalfOf: headerProblem(onBehalfOf) };
+    const e = { reason: reason.trim() ? headerProblem(reason) : undefined, onBehalfOf: headerProblem(onBehalfOf) };
     const fields = check ? check() : true;
     setErrors(e);
     setAnswer(undefined);
     if (e.reason || e.onBehalfOf || !fields) return;
     setBusy(true);
     try {
-      const said = await run({ reason: reason.trim(), onBehalfOf: onBehalfOf.trim() || undefined });
+      const said = await run({ reason: reason.trim() || undefined, onBehalfOf: onBehalfOf.trim() || undefined });
       if (said === undefined) {
         onDone();
         onClose();
@@ -83,9 +83,7 @@ function WritePanel({ title, label, children, check, run, conflict, onClose, onD
         }}
       >
         {children}
-        <Field label="Reason" error={errors.reason}>
-          <input className="input" value={reason} autoComplete="off" onChange={(e) => setReason(e.target.value)} />
-        </Field>
+        <NoteField value={reason} onChange={setReason} error={errors.reason} />
         <Field label="On behalf of" error={errors.onBehalfOf} hint="Optional: the person or ticket you act for">
           <input className="input" value={onBehalfOf} autoComplete="off" onChange={(e) => setOnBehalfOf(e.target.value)} />
         </Field>
