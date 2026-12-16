@@ -2,11 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Live load: what the gateway sees of each vendor's model now (GET /admin/v1/capacity, read again
-// every 30 seconds), drawn next to the limits a model's route sets, with a note on what each column is.
-// Limits are edited in the route; this only shows them.
+// every 30 seconds), drawn next to the limits a model's route sets, with the circuits open now and a note on
+// what each column is. Limits are edited in the route; this only shows them.
 import { type ReactNode, useEffect, useRef } from 'react';
 import { ApiError } from '../../api/client';
 import type { ModelSpec, RouteVendor } from '../../api/types';
+import { circuitOf, circuitWords, type OpenCircuit } from '../../lib/breaker';
 import { ago, count } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { href } from '../../shell/route';
@@ -87,6 +88,13 @@ function HoldText({ hold, now }: { hold: VendorHold; now: Date }) {
   );
 }
 
+// CircuitText is a route entry's open circuit as its Load now cell shows it, after the meter: red while bobr sends
+// nothing there, amber once the next call tries the vendor again. Nothing when none is open.
+export function CircuitText({ c, now }: { c?: OpenCircuit; now: Date }) {
+  if (!c) return null;
+  return <Status tone={c.trial ? 'warn' : 'fail'}>{circuitWords(c, now.getTime())}</Status>;
+}
+
 // ratesOf is a member's requests and tokens a minute, "600 rpm, 90,000 tpm", the ones it knows.
 function ratesOf(m: Pick<CapacityMember, 'rpm' | 'tpm'>): string {
   return [m.rpm > 0 && rateText(m.rpm, 'rpm'), m.tpm > 0 && rateText(m.tpm, 'tpm')].filter(Boolean).join(', ');
@@ -117,10 +125,11 @@ export const LOAD_NOTE =
   "Route limits are set on each model's route. Load now is the calls in flight against how many at once bobr has learned " +
   'the vendor takes. Limit a minute is the requests and tokens a minute bobr holds the vendor to, and where that number came from.';
 
-interface Row { tier: number; v: RouteVendor; m?: CapacityMember; hold?: VendorHold }
+interface Row { tier: number; v: RouteVendor; m?: CapacityMember; hold?: VendorHold; c?: OpenCircuit }
 
 // RouteLoad is one row per vendor of the model's live (sync) route, in route order: its place, the limits the
-// route entry sets, and the load the gateway sees now. A route entry the gateway does not pool is not measured.
+// route entry sets, and the load the gateway sees now, with the entry's open circuit after it. A route entry the
+// gateway does not pool is not measured.
 export function RouteLoad({ model, spec }: { model: string; spec: ModelSpec }) {
   const cap = useCapacity({ model });
   if (cap.error !== undefined && isNotBuilt(cap.error)) return <p className="ld-note">This server does not report live load.</p>;
@@ -133,12 +142,14 @@ export function RouteLoad({ model, spec }: { model: string; spec: ModelSpec }) {
   );
   if (!cap.data) return failed || null;
   const { members, holds } = cap.data;
+  const circuits = cap.data.circuits ?? []; // an older server sends none
   const rows: Row[] = syncRoute(spec.route ?? []).flatMap((t, tier) =>
     (t.vendors ?? []).map((v) => ({
       tier,
       v,
       m: members.find((x) => x.vendor === v.vendor && x.vendor_model === v.vendor_model),
       hold: holdOf(v.vendor, holds),
+      c: circuitOf(circuits, model, v.vendor),
     })),
   );
   if (!rows.length) return null;
@@ -147,7 +158,13 @@ export function RouteLoad({ model, spec }: { model: string; spec: ModelSpec }) {
     { key: 'vendor', header: 'Vendor', mono: true, cell: (r) => <a href={href('vendors', r.v.vendor)}>{r.v.vendor}</a> },
     { key: 'place', header: 'Place', cell: (r) => <span className="ld-nw">{tierName(r.tier)}</span> },
     { key: 'limits', header: 'Route limits', cell: (r) => limitsText(r.v.limits) },
-    { key: 'load', header: 'Load now', cell: (r) => (r.m ? <LoadMeter m={r.m} /> : <span className="muted">Not measured</span>) },
+    {
+      key: 'load', header: 'Load now',
+      cell: (r) => {
+        const load = r.m ? <LoadMeter m={r.m} /> : <span className="muted">Not measured</span>;
+        return r.c ? <span className="ld-load">{load}<CircuitText c={r.c} now={now} /></span> : load;
+      },
+    },
     { key: 'rates', header: 'Limit a minute', hidePhone: true, cell: (r) => (r.m ? rateLimitText(r.m) : '') },
     { key: '429', header: 'Last 429', cell: (r) => (r.m ? last429Text(r.m, now) : '') },
     { key: 'hold', header: 'Hold', cell: (r) => (r.hold ? <HoldText hold={r.hold} now={now} /> : '') },
