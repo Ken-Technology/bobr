@@ -12,7 +12,8 @@ import { fixtures } from './fixtures';
 const rename = (kind: string, name: string, to: string, o: { dryRun?: boolean; reason?: string } = {}) =>
   api.send<BulkResult>('POST', `/admin/v1/objects/${kind}/${encodeURIComponent(name)}/rename`, { to }, o);
 const get = (kind: string, name: string) => api.get<ApiObject>(`/admin/v1/objects/${kind}/${name}`);
-type Spec = { group?: string; operation?: string; settings?: { model?: string; picks?: { models?: { model: string }[] } } };
+type Settings = { model?: string; picks?: { models?: { model: string }[] } };
+type Spec = { group?: string; operation?: string; settings?: Settings; variants?: { name: string; settings?: Settings }[] };
 const specOf = async (kind: string, name: string) => (await get(kind, name)).spec as Spec;
 
 beforeAll(() => setTransport(fixtureTransport([...changeSetFixtures, ...fixtures])));
@@ -20,8 +21,10 @@ beforeAll(() => setTransport(fixtureTransport([...changeSetFixtures, ...fixtures
 describe('POST /admin/v1/objects/{kind}/{name}/rename (fixture)', () => {
   it('previews a model rename with ids 0 and writes nothing', async () => {
     const dry = await rename('model', 'small-2', 'small-3', { dryRun: true });
-    expect(dry.change_set).toMatchObject({ id: 0, title: 'Rename model small-2 to small-3', size: 3 });
-    expect(dry.changes.map((c) => [c.kind, c.name, c.id])).toEqual([['model', 'small-3', 0], ['operation', 'support.reply', 0], ['operation', 'search.rerank', 0]]);
+    expect(dry.change_set).toMatchObject({ id: 0, title: 'Rename model small-2 to small-3', size: 4 });
+    expect(dry.changes.map((c) => [c.kind, c.name, c.id])).toEqual([
+      ['model', 'small-3', 0], ['operation', 'support.reply', 0], ['operation', 'support.classify', 0], ['operation', 'search.rerank', 0],
+    ]);
     expect(dry.changes[0].renamed_from).toBe('small-2');
     expect((await get('model', 'small-2')).name).toBe('small-2');
     expect((await specOf('operation', 'search.rerank')).settings?.model).toBe('small-2');
@@ -38,14 +41,15 @@ describe('POST /admin/v1/objects/{kind}/{name}/rename (fixture)', () => {
     await expect(get('model', 'small-2')).rejects.toMatchObject({ status: 404 });
     expect((await specOf('operation', 'search.rerank')).settings?.model).toBe('small-3');
     expect((await specOf('operation', 'support.reply')).settings?.picks?.models).toEqual([{ model: 'small-3' }]);
+    expect((await specOf('operation', 'support.classify')).variants?.[1].settings?.model).toBe('small-3');
     const log = await api.get<ChangeList>('/admin/v1/changes', { kind: 'model', name: 'small-3', limit: 50 });
     expect(log.changes[0]).toMatchObject({ renamed_from: 'small-2', change_set: id, reason: 'clearer name', version: before.version + 1 });
     expect(log.changes.every((c) => c.name === 'small-3')).toBe(true);
     expect(log.changes.map((c) => c.version)).toEqual([5, 4, 3, 2, 1]);
     expect((await api.get<ChangeList>('/admin/v1/changes', { kind: 'model', name: 'small-2' })).changes).toEqual([]);
     const set = await api.get<ChangeSetDetail>(`/admin/v1/change-sets/${id}`);
-    expect(set.change_set).toMatchObject({ title: 'Rename model small-2 to small-3', size: 3 });
-    expect(set.changes.map((c) => c.name)).toEqual(['small-3', 'support.reply', 'search.rerank']);
+    expect(set.change_set).toMatchObject({ title: 'Rename model small-2 to small-3', size: 4 });
+    expect(set.changes.map((c) => c.name)).toEqual(['small-3', 'support.reply', 'support.classify', 'search.rerank']);
   });
 
   it('points the overrides of a renamed operation at its new name', async () => {
@@ -73,7 +77,8 @@ describe('POST /admin/v1/objects/{kind}/{name}/rename (fixture)', () => {
     expect((await get('operation', 'support.classify')).version).toBe(lone.version + 1);
     await expect(get('operation', 'support.triage')).rejects.toMatchObject({ status: 404 });
     const log = await api.get<ChangeList>('/admin/v1/changes', { kind: 'operation', name: 'support.classify', limit: 50 });
-    expect(log.changes.map((c) => c.version)).toEqual([6, 5, 4, 3, 2, 1]);
+    // Version 5 is the small-2 rename above, which rewrote its variant small.
+    expect(log.changes.map((c) => c.version)).toEqual([7, 6, 5, 4, 3, 2, 1]);
 
     const res = await rename('model', 'small-1', 'small-9');
     expect(res.change_set).not.toBeNull();
