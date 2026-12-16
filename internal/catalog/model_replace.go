@@ -224,7 +224,6 @@ func countObjects(n int) string {
 	return fmt.Sprintf("%d objects", n)
 }
 
-// listOr is list joined by ", ", or none when it is empty.
 // rateRange is one rate across prices: "0.2", or "0.11-0.2" when they differ; rates of 0 are left out.
 func rateRange(prices []core.Price, rate func(core.Price) float64) string {
 	lo, hi := 0.0, 0.0
@@ -242,6 +241,7 @@ func rateRange(prices []core.Price, rate func(core.Price) float64) string {
 	return fmt.Sprintf("%g-%g", lo, hi)
 }
 
+// listOr is list joined by ", ", or none when it is empty.
 func listOr(list []string, none string) string {
 	if len(list) == 0 {
 		return none
