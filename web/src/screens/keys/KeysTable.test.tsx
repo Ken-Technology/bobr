@@ -106,6 +106,28 @@ describe('keys and agents', () => {
     expect(names().slice(4).sort()).toEqual(['ana@example.com', 'ci-deploy']);
   });
 
+  it('gives the year of a last use in another year', async () => {
+    // A key nothing has sent for over a year must not read as a date of this year: "Nov 20" on Dec 15
+    // reads as last month. Created beside it already gives the year.
+    const used: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/keys',
+      reply: () => ({ body: [
+        { id: 'k1', project: 'demo', name: 'old-cron', role: 'call', prefix: 'bobr_aaaaaaa', created_at: '2025-01-10T09:00:00Z', last_used_at: '2025-11-20T09:00:00Z' },
+        { id: 'k2', project: 'demo', name: 'nightly', role: 'call', prefix: 'bobr_bbbbbbb', created_at: '2025-01-10T09:00:00Z', last_used_at: '2026-01-05T09:00:00Z' },
+      ] }),
+    };
+    await renderSettled({ routes: [used, ...routes()], hash: '#/keys' });
+    expect(value('old-cron', 'Last used')).toBe('Nov 20, 2025');
+    expect(value('nightly', 'Last used')).toBe('Jan 5');
+  });
+
+  it('leaves Last used out on a phone', async () => {
+    await renderSettled({ routes: routes(), hash: '#/keys' });
+    expect(within(table()).getByRole('columnheader', { name: /Last used/ }).classList.contains('hide-phone')).toBe(true);
+    expect(cell('support-bot', 'Last used').classList.contains('hide-phone')).toBe(true);
+    expect(within(table()).getByRole('columnheader', { name: /Created/ }).classList.contains('hide-phone')).toBe(false);
+  });
+
   it('keeps Last used for someone who is not an admin, with no value', async () => {
     await renderSettled({ routes: [me('read'), ...routes()], hash: '#/keys' });
     expect(within(table()).getByRole('columnheader', { name: /Last used/ })).toBeTruthy();

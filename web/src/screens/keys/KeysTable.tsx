@@ -167,9 +167,9 @@ export const SPENDER_COLUMNS = (opts: { admin: boolean; who: Map<string, Authors
     },
     {
       // A key not used since the server started recording, and a person, have no last use: newest first
-      // lists them last.
+      // lists them last. stamp, as Created: a last use in another year gives its year.
       key: 'used', header: <span title={USED_HINT}>Last used</span>, hidePhone: true,
-      cell: (r) => (r.key?.last_used_at ? <span className="ky-nw" title={`${utcStamp(r.key.last_used_at)} UTC`}>{ago(r.key.last_used_at)}</span> : '-'),
+      cell: (r) => (r.key?.last_used_at ? <span className="ky-nw" title={`${utcStamp(r.key.last_used_at)} UTC`}>{stamp(r.key.last_used_at)}</span> : '-'),
       sort: (a, b) => (a.key?.last_used_at ?? '').localeCompare(b.key?.last_used_at ?? ''),
     },
   ];
