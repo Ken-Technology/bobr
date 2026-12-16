@@ -52,12 +52,18 @@ func thinkingLevelCollector(d Deps) Collector {
 				holder, who = "override/"+m.Name, "The override "+m.Name
 			}
 			id := fmt.Sprintf("%s:%s:%s:%s", core.InboxThinkingLevel, holder, m.Resolved, m.Level)
+			// A level the setting takes from above it says where it comes from, as thinking.Mismatch words it. A
+			// variant taking its operation's level is the operation asking: that level is the operation's own. An item
+			// says so only while every run it folds takes the level from above: one variant that sets it is the
+			// operation asking.
+			inherited := !m.OwnLevel && m.LevelFrom != ""
 			i, ok := at[id]
+			if ok && !inherited {
+				asks[id] = fmt.Sprintf("%s asks for thinking level %s, which %s does not take.", who, m.Level, m.Resolved)
+			}
 			if !ok {
 				i, at[id] = len(out), len(out)
-				// A level the setting takes from above it says where it comes from, as thinking.Mismatch words it. A
-				// variant taking its operation's level is the operation asking: that level is the operation's own.
-				if !m.OwnLevel && m.LevelFrom != "" {
+				if inherited {
 					asks[id] = fmt.Sprintf("%s takes thinking level %s from %s, which %s does not take.", who, m.Level, m.LevelFrom, m.Resolved)
 				} else {
 					asks[id] = fmt.Sprintf("%s asks for thinking level %s, which %s does not take.", who, m.Level, m.Resolved)

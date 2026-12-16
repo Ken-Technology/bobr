@@ -172,6 +172,29 @@ func TestThinkingLevelSaysAnInheritedLevel(t *testing.T) {
 	}
 }
 
+// An item that folds a variant taking the level from above with one that sets it itself says the operation asks for
+// it, whichever variant comes first: the level is not only inherited.
+func TestThinkingLevelFoldAsksWhenOneVariantSetsTheLevel(t *testing.T) {
+	st := tlProject(t)
+	ctx := context.Background()
+	tlPut(t, st, core.KindModel, "small-1", tlModel("low"))
+	tlPut(t, st, core.KindSettings, "project", `{"defaults":{"thinking":"low"}}`)
+	tlPut(t, st, core.KindGroup, "support", `{}`)
+	// Variant a takes the project's low, variant b sets low itself; then small-1 loses its levels.
+	tlPut(t, st, core.KindOperation, "support.reply", `{"group":"support","type":"chat","settings":{"model":"small-1"},`+
+		`"variants":[{"name":"a","weight":50},{"name":"b","weight":50,"settings":{"thinking":"low"}}]}`)
+	tlPut(t, st, core.KindModel, "small-1", `{"types":["chat"],"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"small-1"}]}]}`)
+
+	items, err := thinkingLevelCollector(Deps{Store: st})(ctx, "demo", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "support.reply asks for thinking level low, which small-1 does not take. Calls are sent no thinking level instead."
+	if len(items) != 1 || items[0].Title != want {
+		t.Fatalf("items %+v, want one titled %q", items, want)
+	}
+}
+
 // The variants of one operation fold into one item, and the item still tells all of them: each level their calls
 // are sent, and the family one of them names.
 func TestThinkingLevelFoldTellsEveryVariant(t *testing.T) {
