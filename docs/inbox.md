@@ -27,7 +27,7 @@ Each item has:
 | `retiring` | models | a model in use retires on a known date | `review_switch`, `dismiss` |
 | `gone` | models | a vendor no longer lists a model in use | `review_switch`, `dismiss` |
 | `catalog_review` | models | an item of the catalog's [review queue](catalog.md#the-review-queue) is open, unless it is an unmatched id a `new_model` or `new_version` item already names | `open`, `dismiss` |
-| `family_move` | models | a family set to follow the latest version moved on its own in the last 30 days | `undo` |
+| `family_move` | models | a family set to follow the latest version moved on its own in the last 30 days, and is still on what it moved to | `undo` |
 | `source_failing` | vendors | a catalog source or a vendor's list keeps failing | `open`, `dismiss` |
 | `vendor_key` | vendors | a vendor answers bobr's calls with an authentication error | `open`, `dismiss` |
 | `price_drift` | spend | what a vendor reports it charged drifts from its list price | `open`, `dismiss` |
@@ -63,13 +63,15 @@ A `price_drift` item is dated by bobr's first `price.drift` notice about that ve
 
 Dismissing hides an item, all or none for up to 200 ids. It changes no config, so it writes no change row and takes no note. A dismissed item does not come back while its id lasts; a new change of the same cause gets a new id and shows. Restoring a dismissed item (`undo: true`, or `bobr inbox dismiss --undo`) opens a stored item again, and lets a derived item show again while its cause lasts.
 
+The inbox takes one write at a time per project: a dismiss or an action waits up to 2 seconds for the one before it, then answers `conflict` (`busy: ...`). A dismiss of many items lands all or none, also when the database fails part way.
+
 Acting on an item writes through the audited path, as any change to the registry does: it needs the `change` role (and `admin` where the object routes need it, such as for a locked family), and its change row says who and why. Over the API the note (`X-Bobr-Reason`) is optional on this route: with none, the change says what the action did, such as `apply the new fake-a price to small-1 (from the inbox)`.
 
 - `apply_price` makes the item's new price what calls at its vendor bill on its model. A price a person set stays marked as set by a person. Other vendors' bills never change.
 - `follow_price` does the same and marks the price as the catalog's, so the catalog keeps it current from now on.
 - `apply_limits` writes the item's new context window, max output, tool use or structured output onto its model, in one change, such as `apply the new limits of small-1 (from the inbox)`.
 - `add_model` adds the model the vendor lists. A newer version copies the model it replaces; its price is marked as copied until a catalog lists one.
-- `undo` reverts what an applied item changed, newest change first, each as a change marked as a revert. For a `family_move`, it moves the family back. An undone item never opens again. One change can apply several items (an automatic price change of one model at two vendors is one change): undoing one of them marks all of them undone. An item whose change was already reverted elsewhere, such as with `POST /admin/v1/changes/{id}/revert`, answers `conflict`: there is nothing to undo.
+- `undo` reverts what an applied item changed, newest change first, each as a change marked as a revert. For a `family_move`, it moves the family back. An undone item never opens again. One change can apply several items (an automatic price change of one model at two vendors is one change): undoing one of them marks all of them undone. An item whose change was already reverted elsewhere, such as with `POST /admin/v1/changes/{id}/revert`, answers `conflict`: there is nothing to undo. A `family_move` leaves the inbox as soon as its move can no longer be undone (a newer move replaced it, or the family was put back elsewhere), so its undo answers `not_found`.
 
 ## In the web app
 

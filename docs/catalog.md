@@ -430,7 +430,7 @@ This report does not move or revert swift. Undo the move: bobr family revert swi
 
 This section lists the notices, how to read them, and how they reach a person.
 
-A family the catalog moved on its own also shows in [the inbox](inbox.md) as a `family_move` item, applied automatically, with undo.
+A family the catalog moved on its own also shows in [the inbox](inbox.md) as a `family_move` item, applied automatically, with undo, while that move can still be undone: no newer move replaced it and the family is still on what it moved to.
 
 The types:
 
