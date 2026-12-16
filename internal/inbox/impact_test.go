@@ -285,6 +285,23 @@ func TestImpactTouchesReadOnce(t *testing.T) {
 	}
 }
 
+// A new_model item is about a model the project does not use yet: adding it changes no object that exists, so it
+// touches nothing, and a page of only new models reads no where-used.
+func TestImpactNewModelTouchesNothing(t *testing.T) {
+	d := newImpactDeps(t, true)
+	lists := 0
+	d.Store = impactCountingStore{Store: d.Store, lists: &lists}
+	items := []core.InboxItem{{ID: "new_model:fake-b/embed-2", Kind: core.InboxNewModel, Subject: core.InboxRef{Kind: "vendor", Name: "fake-b"},
+		Vendor: "fake-b", VendorModel: "embed-2", Touches: []core.InboxRef{}}}
+	impactEnricher(d)(context.Background(), "demo", items)
+	if len(items[0].Touches) != 0 || items[0].Impact != nil {
+		t.Fatalf("new model item %+v", items[0])
+	}
+	if lists != 0 {
+		t.Fatalf("a page of one new model listed objects %d times, want 0", lists)
+	}
+}
+
 // impactFailingStore fails every usage read and, with objects set, every object list.
 type impactFailingStore struct {
 	core.Store

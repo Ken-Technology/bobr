@@ -352,6 +352,30 @@ func TestPriceDriftKind(t *testing.T) {
 		!slices.Equal(it.Actions, []string{core.InboxActOpen, core.InboxActDismiss}) {
 		t.Fatalf("item %+v", it)
 	}
+	// With no notice yet, the item is dated at the start of the 7 days the drift is measured over.
+	if !it.CreatedAt.Equal(catNow.Add(-7 * 24 * time.Hour)) {
+		t.Fatalf("created_at with no notice %s", it.CreatedAt)
+	}
+	// With notices, it is dated by the oldest of the last 30 days about this vendor, model and version.
+	notice := func(vendor string, version int64, at time.Time) {
+		t.Helper()
+		data := fmt.Sprintf(`{"vendor":%q,"model":"small-1","model_version":%d,"days":7}`, vendor, version)
+		if _, err := e.st.AddNotice(ctx, core.Notice{Project: "demo", Type: "price.drift", Subject: "model:small-1",
+			Text: vendor + " drifts on small-1.", Data: json.RawMessage(data), CreatedAt: at, Delivery: "off"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	notice("fake-a", version, catNow.Add(-40*24*time.Hour))   // older than 30 days: not read
+	notice("fake-a", version, catNow.Add(-10*24*time.Hour))   // the first in the window
+	notice("fake-a", version, catNow.Add(-3*24*time.Hour))    // a later reminder
+	notice("fake-a", version+1, catNow.Add(-20*24*time.Hour)) // another version
+	notice("fake-b", version, catNow.Add(-25*24*time.Hour))   // another vendor
+	for range 2 {
+		items = e.collect(t, priceDriftCollector)
+		if len(items) != 1 || !items[0].CreatedAt.Equal(catNow.Add(-10*24*time.Hour)) {
+			t.Fatalf("created_at with notices: %+v", items)
+		}
+	}
 }
 
 // TestCatTitles covers the title wordings the collector tests do not reach.
