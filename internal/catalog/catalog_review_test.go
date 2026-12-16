@@ -150,3 +150,21 @@ func TestCatalogReviewPrint(t *testing.T) {
 		}
 	}
 }
+
+// The accept command's summary, which the CLI help, the MCP tool and the CLI reference show, names each thing an
+// accept does, a held price's write too.
+func TestCatalogReviewAcceptSummary(t *testing.T) {
+	found := false
+	for _, c := range All() {
+		if strings.Join(c.Path, " ") != "catalog review accept" {
+			continue
+		}
+		found = true
+		if want := "map an unmatched id to an identity, write a held price, or run a guarded source again"; !strings.Contains(c.Summary, want) {
+			t.Errorf("summary %q, want it to say %q", c.Summary, want)
+		}
+	}
+	if !found {
+		t.Fatal("no command catalog review accept")
+	}
+}

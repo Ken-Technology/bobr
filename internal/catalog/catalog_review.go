@@ -36,7 +36,7 @@ func init() {
 	})
 	register(Command{
 		Path:    []string{"catalog", "review", "accept"},
-		Summary: "Accept a catalog review item: map an unmatched id to an identity, or run a guarded source again",
+		Summary: "Accept a catalog review item: map an unmatched id to an identity, write a held price, or run a guarded source again",
 		Args: []Arg{
 			{Name: "id", Kind: ArgString, Positional: true, Required: true, Help: "the item's id, from bobr catalog review list"},
 			{Name: "identity", Kind: ArgString, Help: "for an unmatched id: the identity it is, <lab>/<model>"},
