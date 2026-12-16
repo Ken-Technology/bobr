@@ -129,7 +129,8 @@ function PriceDrawer({ picked, onClose, onApplied, project }: ActionProps<ApiObj
       <Field label="When a vendor changes a price" hint={does}>
         <Select<PriceSetting> value={choice} options={options} placeholder="Pick one" onChange={setChoice} />
       </Field>
-      {left.length > 0 && (
+      {/* With nothing to write, the problem already says it of every vendor. */}
+      {left.length > 0 && writes.length > 0 && (
         <p className="vb-hint" role="note">
           {left.map((o, i) => <Fragment key={o.name}>{i > 0 && ', '}<span className="mono">{o.name}</span></Fragment>)}
           {left.length === 1 ? ' takes no price from the catalog, so By hand leaves it as it is.' : ' take no price from the catalog, so By hand leaves them as they are.'}

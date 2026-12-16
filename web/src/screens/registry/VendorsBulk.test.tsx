@@ -228,6 +228,8 @@ describe('Price setting', () => {
     const dialog = screen.getByRole('dialog', { name: 'Price setting · 1 vendor' });
     await user.selectOptions(within(dialog).getByLabelText('When a vendor changes a price'), 'manual');
     expect(within(dialog).getByText('None of these vendors takes its prices from the catalog, so there is nothing to set by hand.')).toBeTruthy();
+    // The problem says it: no second note under the select saying the same of fake-c.
+    expect(within(dialog).queryByRole('note')).toBeNull();
     expect((within(dialog).getByRole('button', { name: 'Review changes' }) as HTMLButtonElement).disabled).toBe(true);
   });
 });
