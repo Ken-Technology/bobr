@@ -40,7 +40,13 @@ type checkRun struct {
 // by a caller below admin that is not a revert, and pins every put. A write that lands between the check and the
 // write then fails with a version conflict instead of slipping past the check.
 func (w *store) guard(ctx context.Context, puts []core.PutObject) (*dryAnswer, error) {
-	dry, err := w.dryRun(ctx, puts)
+	dryCtx := ctx
+	if !dryRunOnly(puts) {
+		// The write that follows runs the store's checks again and answers their warnings, so the dry run's go
+		// nowhere: each warning is answered once.
+		dryCtx = core.CollectWarnings(ctx, new([]core.CheckResult))
+	}
+	dry, err := w.dryRun(dryCtx, puts)
 	if err != nil {
 		return nil, err
 	}

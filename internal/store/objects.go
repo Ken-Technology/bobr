@@ -174,6 +174,9 @@ func (s *PG) PutMany(ctx context.Context, puts []core.PutObject) ([]core.Object,
 		if err := s.checkTenancy(ctx, tx, changed); err != nil {
 			return err
 		}
+		if err := s.checkThinking(ctx, tx, changed); err != nil {
+			return err
+		}
 		if inSet {
 			if err := s.stampChangeSet(ctx, tx, puts[0], setIn, setOut, plans); err != nil {
 				return err
@@ -232,6 +235,9 @@ func (s *PG) put(ctx context.Context, tx pgx.Tx, in core.PutObject) (*core.Objec
 		return nil, nil, err
 	}
 	if err := s.checkTenancy(ctx, tx, []core.PutObject{in}); err != nil {
+		return nil, nil, err
+	}
+	if err := s.checkThinking(ctx, tx, []core.PutObject{in}); err != nil {
 		return nil, nil, err
 	}
 	return s.write(ctx, tx, pl)

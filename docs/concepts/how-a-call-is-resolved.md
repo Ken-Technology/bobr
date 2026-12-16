@@ -47,9 +47,10 @@ bobr override add pin-t1 --tenant t1 --op support.triage --model small-2 --note 
 
 ```text output
 override pin-t1 is now version 1 (change <any>)
+warn: thinking_level: override pin-t1 asks for thinking low, but model small-2 has no thinking control: no level is sent
 ```
 
-Its calls now resolve to `small-2`, and every other tenant's stay on `small-1`:
+The override takes its level from the operation, `low`, which `small-2` does not have: the write saves and warns that no level is sent ([Thinking levels](thinking-levels.md#a-level-the-model-does-not-have)). Its calls now resolve to `small-2`, and every other tenant's stay on `small-1`:
 
 ```sh test
 bobr resolve --op support.triage --tenant t1

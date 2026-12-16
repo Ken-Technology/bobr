@@ -206,7 +206,7 @@ func TestOpSetEmptyPatch(t *testing.T) {
 	for _, v := range []Values{
 		{"name": "support.reply", "max-tokens": 0},
 		{"name": "support.reply", "model": ""},
-		{"name": "support.reply", "model": "", "thinking": "", "max-tokens": 0},
+		{"name": "support.reply", "model": "", "max-tokens": 0}, // --thinking '' is a change: TestOpSetThinkingEmptyClears
 	} {
 		if _, err := set.Build(v); err == nil || err.Error() != want {
 			t.Errorf("op set Build(%v) = %v, want %q", v, err, want)
@@ -224,6 +224,30 @@ func TestOpSetEmptyPatch(t *testing.T) {
 	body, _ := json.Marshal(req.Body)
 	if want := `{"patch":{"settings":{"temperature":0}}}`; string(body) != want {
 		t.Fatalf("op set --temperature 0 body:\n got %s\nwant %s", body, want)
+	}
+}
+
+// op set with an empty --thinking sends a null, which clears the level: a switch to a model with no thinking control
+// needs it.
+func TestOpSetThinkingEmptyClears(t *testing.T) {
+	set := mustFind(t, "op", "set")
+	for _, c := range []struct {
+		v    Values
+		want string
+	}{
+		{Values{"name": "support.reply", "thinking": ""}, `{"patch":{"settings":{"thinking":null}}}`},
+		{Values{"name": "support.reply", "model": "", "thinking": "", "max-tokens": 0}, `{"patch":{"settings":{"thinking":null}}}`},
+		{Values{"name": "support.reply", "model": "small-2", "thinking": ""}, `{"patch":{"settings":{"model":"small-2","thinking":null}}}`},
+		{Values{"name": "support.reply", "thinking": "high"}, `{"patch":{"settings":{"thinking":"high"}}}`},
+	} {
+		req, err := set.Build(c.v)
+		if err != nil {
+			t.Errorf("op set %v: %v", c.v, err)
+			continue
+		}
+		if b, _ := json.Marshal(req.Body); string(b) != c.want {
+			t.Errorf("op set %v body:\n got %s\nwant %s", c.v, b, c.want)
+		}
 	}
 }
 

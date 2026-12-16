@@ -44,7 +44,7 @@ func TestEvalRunCommand(t *testing.T) {
 	for _, args := range [][]string{
 		{"vendor", "add", "fake-a", "--adapter", "openai", "--base-url", fake.URL + "/v1"},
 		{"vendor", "add", "fake-b", "--adapter", "anthropic", "--base-url", fake.URL},
-		{"model", "add", "small-1", "--tier", "fake-a", "--price-input", "1", "--price-output", "2"},
+		{"model", "add", "small-1", "--tier", "fake-a", "--price-input", "1", "--price-output", "2", "--thinking-levels", "low,medium,high"},
 		{"group", "add", "support"},
 		{"op", "add", "support.reply", "--group", "support", "--model", "small-1", "--thinking", "low", "--max-tokens", "512"},
 		{"apply", filepath.Join("..", "..", "examples", "evals", "demo.yaml"), "--reason", "eval demo"},
