@@ -112,6 +112,27 @@ describe('vendor page', () => {
     expect(rows.find((r) => r.startsWith('large-1'))).not.toMatch(/Stopped|Trying again/);
   });
 
+  it("says on every model row when the vendor's own circuit stops them all, until its hold is released", async () => {
+    const { user } = await renderSettled({ routes: all, hash: '#/vendors/fake-c' });
+    const rows = rowsOf('Limits and load');
+    expect(rows.length).toBeGreaterThan(1);
+    for (const r of rows) expect(r).toMatch(/Load now.*Stopped for every model, 3 min left/);
+    const chips = within(screen.getByRole('table', { name: 'Limits and load' })).getAllByText('Stopped for every model, 3 min left');
+    expect(chips.every((c) => c.classList.contains('fail'))).toBe(true);
+    // Releasing the operator key's hold ends the vendor's circuit, as the server's release does.
+    await user.click(within(card('Limits and load')).getByRole('button', { name: 'Release hold' }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Release' }));
+    await waitFor(() => expect(screen.queryByText(/^Stopped for every model/)).toBeNull());
+  });
+
+  it("keeps a model's circuit when a tenant key's hold is released", async () => {
+    const { user } = await renderSettled({ routes: all, hash: '#/vendors/fake-a' });
+    await user.click(within(card('Limits and load')).getByRole('button', { name: 'Release hold' }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Release' }));
+    await waitFor(() => expect(within(card('Limits and load')).queryByRole('list', { name: 'Holds' })).toBeNull());
+    expect(rowsOf('Limits and load').find((r) => r.startsWith('small-2'))).toMatch(/Trying again with the next call/);
+  });
+
   it('asks for this vendor\'s load only', async () => {
     const { calls } = await renderSettled({ routes: all, hash: '#/vendors/fake-a' });
     const asked = calls.filter((c) => c.path === '/admin/v1/capacity');
