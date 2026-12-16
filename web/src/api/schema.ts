@@ -1945,8 +1945,8 @@ export interface paths {
          *     A new name that breaks the name rule, or starts with `labels.`,
          *     answers `invalid`, and one a dataset holds, live or deleted, answers
          *     `conflict`. A labels dataset keeps its name, `labels.<rubric>`, which
-         *     is how its rubric finds it: renaming one needs an admin key, as
-         *     deleting one does, and then answers `invalid`. With `dry_run=true`,
+         *     is how its rubric finds it: renaming one answers `invalid`, whatever
+         *     the key's role. With `dry_run=true`,
          *     nothing is written and the answer holds what the rename would write,
          *     with ids 0. To undo a dataset rename, rename it back: undoing its
          *     change set is refused, as for every change set that holds a change

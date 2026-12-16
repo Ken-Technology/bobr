@@ -101,18 +101,23 @@ func TestRenameDatasetRoute(t *testing.T) {
 		dsWant(t, tc.name+" "+tc.body, resp, body, tc.status, tc.want)
 	}
 
-	// A labels dataset: a change key is refused as for a delete; an admin key is told it keeps its name.
+	// A labels dataset keeps its name, which is how its rubric finds it: every key is told so, the change key too,
+	// rather than sent to find an admin key that would be refused as well.
 	audit := core.Audit{Reason: "test", Actor: "label-queue", ActorKind: "system"}
 	if _, _, err := srv.Store.CreateDataset(context.Background(), "demo",
 		core.Dataset{Name: "labels.helpful", Kind: core.DatasetLabels, Rubric: "helpful"}, audit, false); err != nil {
 		t.Fatal(err)
 	}
 	labels := "/admin/v1/eval/datasets/labels.helpful/rename"
+	const keeps = "dataset labels.helpful holds the labelled examples of rubric helpful and keeps its name"
 	resp, body = srv.Do(t, "POST", labels, `{"to":"old-labels"}`, core.HeaderReason, "x", "Authorization", "Bearer "+changeKey,
 		core.HeaderOnBehalf, "OPS-1")
-	dsWant(t, "labels with a change key", resp, body, http.StatusForbidden, `"forbidden"`, "renaming a labels dataset needs an admin key")
+	dsWant(t, "labels with a change key", resp, body, http.StatusBadRequest, `"invalid"`, keeps)
 	resp, body = srv.Do(t, "POST", labels, `{"to":"old-labels"}`, core.HeaderReason, "x")
-	dsWant(t, "labels with an admin key", resp, body, http.StatusBadRequest, "keeps its name")
+	dsWant(t, "labels with an admin key", resp, body, http.StatusBadRequest, `"invalid"`, keeps)
+	if _, err := srv.Store.GetDataset(context.Background(), "demo", "labels.helpful"); err != nil {
+		t.Fatalf("the labels dataset after the refusals: %v", err)
+	}
 
 	// A change key renames a cases dataset; it needs X-Bobr-On-Behalf-Of, as every change key write does.
 	resp, body = srv.Do(t, "POST", "/admin/v1/eval/datasets/support-silver/rename", `{"to":"support-bronze"}`, core.HeaderReason, "x",
