@@ -156,7 +156,9 @@ func liveListing(listings []core.Listing, vendor, id string) (core.Listing, bool
 }
 
 // routedAt is the first model of snap, by name, whose route sends id at vendor; "" when none.
-func routedAt(snap *core.Snapshot, vendor, id string) string { return routedAtOther(snap, vendor, id, "") }
+func routedAt(snap *core.Snapshot, vendor, id string) string {
+	return routedAtOther(snap, vendor, id, "")
+}
 
 // routedAtOther is the first model of snap other than except, by name, whose route sends id at vendor; "" when none.
 func routedAtOther(snap *core.Snapshot, vendor, id, except string) string {
