@@ -82,7 +82,7 @@ The buttons on a row are its actions:
 - **Apply price**, **Follow price**, **Add model**, **Apply limits** and **Undo** carry out the server's actions, after a dialog that says what changes and takes an optional note. Next to Review switch, Add model reads **Add model only**. The line that confirms an action has **Undo** when the action wrote a change.
 - **Review switch** opens the model's page. Nothing moves on its own: moving what uses the model to the new version is a person's change, such as [`bobr model replace`](concepts/models-vendors-and-routes.md#replace-a-model-everywhere).
 - **Fix levels** sets each setting that asks for a thinking level its model lacks to the nearest level the model takes, one change per object, after a dialog that lists them and takes an optional note.
-- **Open model**, **Open vendor** and the other Open buttons open the item's subject: the model, the vendor, the family, the budget, the alert, the judge, the eval run, the review queue, or Settings > Upstream changes for a failing source. A row with no other button that leads anywhere gets one.
+- **Open model**, **Open vendor** and the other Open buttons open the item's subject: the model, the vendor, the operation, the family, the budget, the alert, the judge, the eval run, the review queue, or Settings > Upstream changes for a failing source. A row with no other button that leads anywhere gets one.
 - **Dismiss** hides the row. Tick several rows to dismiss them at once; the line that confirms it has **Undo**, and the Dismissed tab has **Restore**, for one row or the ones ticked.
 
 The buttons that write need the `change` role. Someone with only `read` sees the inbox, the Open buttons and Review switch.
