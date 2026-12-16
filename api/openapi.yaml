@@ -21865,7 +21865,7 @@ components:
           description: The catalog provider whose offers this vendor serves, such as `demo-a`.
         list:
           type: string
-          description: The lister. Absent means the one named like the adapter; `off` means none.
+          description: The lister. Absent means the one named like the adapter, and none when no lister has that name; `off` means none. Any other value names a lister (`openai` and `anthropic` ship), and a write that names one that does not exist is refused.
         prices:
           type: string
           description: Absent or `catalog` lets prices come from the catalog; `manual` never writes them.

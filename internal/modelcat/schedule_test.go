@@ -357,7 +357,7 @@ func TestFetchDueStaleVendorsGoToTheirProject(t *testing.T) {
 	e := fetchEnv(t, false)
 	createProject(t, e.st, "other")
 	if _, _, err := e.st.Put(context.Background(), core.PutObject{Project: "other", Kind: core.KindVendor, Name: "v1",
-		Spec:   json.RawMessage(`{"adapter":"openai","base_url":"http://127.0.0.1:9/v1","catalog":{"provider":"demo-a","list":"nolister"}}`),
+		Spec:   json.RawMessage(`{"adapter":"openai","base_url":"http://127.0.0.1:9/v1","catalog":{"provider":"demo-a"}}`),
 		Reason: "test", Actor: "admin", ActorKind: "key"}); err != nil {
 		t.Fatal(err)
 	}

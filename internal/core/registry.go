@@ -2015,7 +2015,7 @@ type CatalogSourceSpec struct {
 // VendorCatalog binds a vendor to the catalog.
 type VendorCatalog struct {
 	Provider  string            `json:"provider,omitempty"`  // the catalog provider whose offers this vendor serves, such as "demo-a"
-	List      string            `json:"list,omitempty"`      // the lister: "" the one named like the adapter, "off" none, else a lister's name
+	List      string            `json:"list,omitempty"`      // the lister: "" the one named like the adapter (none when no lister is), "off" none, else a lister's name
 	Prices    string            `json:"prices,omitempty"`    // "" or "catalog": prices may come from the catalog; "manual": never written
 	Templates []IDTemplate      `json:"templates,omitempty"` // declared id rules, for vendors that serve lab ids verbatim or with a prefix
 	Map       map[string]string `json:"map,omitempty"`       // listed id to identity, set by a person; wins over every other rule

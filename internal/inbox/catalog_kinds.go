@@ -205,7 +205,8 @@ func sourceFailingCollector(d Deps) Collector {
 }
 
 // catVendorLists answers the items of the vendors of project whose own list is stale, by name. A vendor the vendors
-// source no longer lists is left out: its old state stays as it was, and nothing would ever clear it.
+// source does not list (modelcat.ListsVendor: its list is off, or no lister serves its adapter) or that is gone is
+// left out, so its open item goes from the next read on: its old state stays as it was, and nothing would clear it.
 func catVendorLists(ctx context.Context, d Deps, project string, now time.Time, every time.Duration) ([]core.InboxItem, error) {
 	if d.Registry == nil {
 		return nil, nil
