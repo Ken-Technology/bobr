@@ -20,6 +20,7 @@ import {
   runStatus,
   seesHoldout,
   trendPoints,
+  trendText,
 } from './evals';
 import { runs as fixtureRuns } from './fixtures';
 
@@ -56,12 +57,34 @@ describe('trendPoints', () => {
     expect(trendPoints([q2]).map((p) => [p.id, p.score, p.low, p.high])).toEqual([['run-q2', 0.97, 0.847, 0.995]]);
   });
 
+  it("reads the run's verdict when the list carries one, and marks a code checks score", () => {
+    const withVerdict = { ...run('v', { summary: summaryWith(0.9) }), verdict: { score: 1, low: 0.898, high: 1, measure: 'code_score' as const } };
+    const fullScore = { ...run('f', { summary: summaryWith(0.9) }), verdict: { score: 0.8, low: 0.7, high: 0.9, measure: 'score' as const } };
+    const noScore = { ...run('n', { summary: summaryWith(0.6) }), verdict: { score: null, low: null, high: null, measure: 'code_score' as const } };
+    expect(trendPoints([withVerdict, fullScore, noScore]).map((p) => [p.id, p.score, p.low, p.high, p.codeChecks])).toEqual([
+      ['n', 0.6, 0.6, 0.6, false],
+      ['f', 0.8, 0.7, 0.9, false],
+      ['v', 1, 0.898, 1, true],
+    ]);
+  });
+
   it('keeps at most the newest 20', () => {
     const rs = Array.from({ length: 25 }, (_, i) => run(`r${i}`, { summary: summaryWith(0.5) }));
     const ids = trendPoints(rs).map((p) => p.id);
     expect(ids).toHaveLength(20);
     expect(ids[0]).toBe('r19');
     expect(ids[19]).toBe('r0');
+  });
+});
+
+describe('trendText', () => {
+  const pt = (score: number, codeChecks: boolean) => ({ score, codeChecks });
+  it('says when the scores are on the code checks', () => {
+    expect(trendText([pt(0.9, false), pt(0.97, false)])).toBe('0.970, 0.900-0.970 over 2 runs');
+    expect(trendText([pt(1, true), pt(1, true), pt(1, true)])).toBe('1.000, 1.000-1.000 over 3 runs, on the code checks');
+    expect(trendText([pt(0.9, false), pt(1, true), pt(1, true)])).toBe('1.000, 0.900-1.000 over 3 runs, 2 of them on the code checks');
+    expect(trendText([pt(1, true)])).toBe('1.000, on the code checks');
+    expect(trendText([pt(1, false)])).toBe('1.000');
   });
 });
 

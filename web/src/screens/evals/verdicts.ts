@@ -79,8 +79,13 @@ const WORDS: Record<VerdictReason['code'], (r: VerdictReason) => string | undefi
   code_checks: () => "The result reads the code checks only, because no judge's scores count yet.",
   diff: (r) => {
     if (r.value === undefined || r.limit === undefined) return undefined;
-    if (r.effect === 'fails') return `The score is ${fmtScore(-r.value)} below the baseline's, more than the drop of ${fmtScore(r.limit)} allowed.`;
-    const allowed = `a drop of at most ${fmtScore(r.limit)} is allowed`;
+    const none = r.limit === 0;
+    if (r.effect === 'fails') {
+      return none
+        ? `The score is ${fmtScore(-r.value)} below the baseline's, and this suite's gate allows no drop.`
+        : `The score is ${fmtScore(-r.value)} below the baseline's, more than the drop of ${fmtScore(r.limit)} allowed.`;
+    }
+    const allowed = none ? "this suite's gate allows no drop" : `a drop of at most ${fmtScore(r.limit)} is allowed`;
     if (Math.abs(r.value) < 0.0005) return `The score is the same as the baseline's; ${allowed}.`;
     return r.value > 0
       ? `The score is ${fmtScore(r.value)} above the baseline's; ${allowed}.`
