@@ -1,0 +1,60 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* The operation form (OperationForm.tsx). Every rule sits under .of, the form's root, or names an of- class, so
+   nothing reaches another screen. */
+.of{display:flex;flex-direction:column;min-width:0}
+.of .of-g2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start}
+.of .of-cell{display:flex;flex-direction:column;gap:6px;min-width:0}
+.of .of-note{font-size:12.5px;line-height:1.4;color:var(--amber)}
+.of .of-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+
+/* the variants: a row each, then the weight's hint and Add variant */
+.of .of-vars{display:flex;flex-direction:column;align-items:flex-start;gap:8px;min-width:0}
+.of .of-vars > *{max-width:100%}
+.of .of-empty{margin:0;font-size:13px;color:var(--muted)}
+.of .of-vt{width:100%;border-collapse:collapse;table-layout:fixed;font-size:13px}
+.of .of-c-weight{width:132px}
+.of .of-c-share{width:60px}
+.of .of-c-acts{width:122px}
+.of .of-vt th{padding:0 10px 6px 0;text-align:left;font-size:12px;font-weight:500;color:var(--muted)}
+.of .of-vt td{padding:6px 10px 6px 0;border-top:1px solid var(--line);vertical-align:middle;min-width:0}
+.of .of-vt .of-num{padding-right:14px;text-align:right;font-variant-numeric:tabular-nums}
+.of .of-name .input{width:100%;min-width:0}
+.of .of-weight .numf{width:100%}
+.of .of-set{line-height:1.4;overflow-wrap:anywhere}
+.of .of-set.muted{color:var(--muted)}
+.of .of-acts{padding-right:0;text-align:right;white-space:nowrap}
+.of .of-acts > *{vertical-align:middle}
+.of .of-tog.on{background:var(--sel);box-shadow:inset 0 0 0 1px var(--text-2)}
+.of .of-row.on td{border-bottom:0}
+.of .of-ownrow td{padding:2px 0 16px;border-top:0}
+.of .of-own{padding:12px 0 4px 14px;border-left:2px solid var(--violet-tint)}
+.of .of-add{align-self:flex-start}
+
+/* the review's notices, one paragraph each */
+.of-notes{display:flex;flex-direction:column;gap:6px}
+
+/* a phone: the Operation fields one under the other, and each variant a block of its own, its cells labelled */
+@media (max-width:767px){
+  .of .of-g2{grid-template-columns:minmax(0,1fr)}
+  .of .of-vt,.of .of-vt tbody{display:block}
+  .of .of-vt thead,.of .of-vt colgroup{display:none}
+  .of .of-row{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"name name" "weight share" "set set" "acts acts";
+    gap:8px 12px;padding:12px 0;border-top:1px solid var(--line)}
+  .of .of-row:first-child{border-top:0;padding-top:0}
+  .of .of-vt td{display:block;padding:0;border:0}
+  .of .of-vt td[data-k]::before{content:attr(data-k);display:block;margin-bottom:3px;font-size:11.5px;color:var(--faint)}
+  .of .of-name{grid-area:name}
+  .of .of-weight{grid-area:weight}
+  .of .of-vt .of-share{grid-area:share;padding:0;text-align:left}
+  .of .of-set{grid-area:set}
+  .of .of-acts{grid-area:acts;display:flex;justify-content:space-between;align-items:center}
+  .of .of-ownrow{display:block}
+  .of .of-ownrow td{display:block;padding:0 0 12px}
+  .of .of-own{padding-left:10px}
+}
+
+/* The operation page's status line (Operation.tsx): what the last save from a drawer did, under the tabs. */
+.rg .rg-done{position:sticky;top:0;z-index:2;margin:0;padding:6px 0;background:var(--surface);font-size:13.5px;font-weight:500;color:var(--text)}
+.rg .rg-done:empty{display:none}
