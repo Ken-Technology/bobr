@@ -151,7 +151,7 @@ describe('renameAction', () => {
     await user.click(screen.getByRole('button', { name: 'Review changes' }));
     await screen.findByRole('list', { name: 'What changes' });
     await user.click(screen.getByRole('button', { name: 'Apply 2 changes' }));
-    await waitFor(() => expect(onApplied).toHaveBeenCalledWith(expect.objectContaining({ changes: expect.any(Array) }), 'Renamed model small-2 to small-3.'));
+    await waitFor(() => expect(onApplied).toHaveBeenCalledWith(expect.objectContaining({ changes: expect.any(Array) }), 'Renamed model `small-2` to `small-3`.'));
     expect(onRenamed).toHaveBeenCalledWith('small-3');
   });
 });

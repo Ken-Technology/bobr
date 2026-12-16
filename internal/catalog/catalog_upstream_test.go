@@ -211,6 +211,18 @@ func TestUpstreamPrint(t *testing.T) {
 		})
 	check("vendor models, never listed", printed([]string{"vendor", "models"}, `{"vendor": "fake-c", "listed_at": null, "models": []}`),
 		[]string{"fake-c has not been listed yet."})
+	check("vendor models, not listed", printed([]string{"vendor", "models"},
+		`{"vendor": "fake-b", "listed_at": null, "models": [], "not_listed": "it has no catalog block; add one to list it"}`),
+		[]string{"bobr does not list fake-b: it has no catalog block; add one to list it."})
+	// A vendor bobr listed before and no longer lists says why first, then keeps the ids it listed.
+	check("vendor models, not listed with ids listed before", printed([]string{"vendor", "models"},
+		`{"vendor": "fake-a", "listed_at": "2026-11-20T09:30:00Z", "not_listed": "its catalog.list is off", "models": [
+		{"id": "small-1-1017", "model": "small-1", "status": "in_use", "first_seen": "2026-10-17T09:00:00Z", "price": null, "context_window": 0}]}`),
+		[]string{
+			"bobr does not list fake-a: its catalog.list is off.",
+			"ID MODEL STATUS PRICE CONTEXT",
+			"small-1-1017 small-1 in_use - -",
+		})
 
 	check("vendor add-models", printed([]string{"vendor", "add-models"}, `{"created": [
 		{"name": "small-1-1214", "vendor_model": "small-1-1214", "price_confirmed": false},

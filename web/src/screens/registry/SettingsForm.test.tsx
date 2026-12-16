@@ -210,7 +210,7 @@ describe('SettingsForm', () => {
     await waitFor(() => expect(thinking().disabled).toBe(true));
     expect(thinking().value).toBe('low');
     expect(within(fieldOf('thinking')).getByText(
-      'small-1 has no thinking control, so bobr sends it no thinking level. Pick a model that lists thinking levels to set one.',
+      'bobr sends small-1 no thinking level. Pick a model that lists thinking levels to set one.',
     )).toBeTruthy();
     expect(sourceOf('thinking')).toBe('Set here: Low, but this model ignores it');
     await user.click(screen.getByRole('button', { name: 'Clear Thinking' }));
@@ -460,9 +460,9 @@ describe('SettingsForm: the thinking select', () => {
     render(<Harness start={{ model: 'small-1', thinking: 'low' }} level="operation" inherited={{}} admin />);
     const field = fieldOf('thinking');
     await waitFor(() => expect(field.querySelector('.th-none')?.textContent).toBe('small-1 has no thinking control.'));
-    expect(within(field).getByText(
-      'small-1 has no thinking control, so bobr sends it no thinking level. Pick a model that lists thinking levels to set one.',
-    )).toBeTruthy();
+    expect(within(field).getByText('bobr sends small-1 no thinking level. Pick a model that lists thinking levels to set one.')).toBeTruthy();
+    // The select's line says it; the note does not say it again.
+    expect(within(field).getAllByText(/has no thinking control/)).toHaveLength(1);
     expect(within(field).queryByText(/takes no thinking level/)).toBeNull();
     expect(within(field).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Clear Thinking']);
   });

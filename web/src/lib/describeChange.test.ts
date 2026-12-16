@@ -4,6 +4,19 @@
 import { describe, expect, it } from 'vitest';
 import { andList, code, describeChange, ordinal, timeSpan } from './describeChange';
 
+// withTZ runs f in time zone tz: the tests run on Node, which reads TZ again when it is set.
+function withTZ<T>(tz: string, f: () => T): T {
+  const env = (globalThis as unknown as { process: { env: Record<string, string | undefined> } }).process.env;
+  const was = env.TZ;
+  env.TZ = tz;
+  try {
+    return f();
+  } finally {
+    if (was === undefined) delete env.TZ;
+    else env.TZ = was;
+  }
+}
+
 describe('describeChange', () => {
   it('says an operation that was created', () => {
     expect(describeChange('operation', null, {group: 'support', type: 'chat'})).toEqual([
@@ -216,13 +229,15 @@ describe('describeChange', () => {
   });
 
   it('says an alert', () => {
-    expect(describeChange('alert', {measure: 'error_rate', window: '5m', condition: {op: '>', value: 0.05}}, {measure: 'error_rate', window: '15m', condition: {op: '>=', value: 0.1}, severity: 'critical', disabled: true, muted_until: '2026-12-20T00:00:00Z'})).toEqual([
-      'Changed the window to `15m` (was `5m`).',
-      'Changed the condition to at or above 0.1 (was above 0.05).',
-      'Set the severity to critical.',
-      "Set the mute's end to `2026-12-20T00:00:00Z`.",
-      'Turned the alert off.',
-    ]);
+    withTZ('Europe/Berlin', () => {
+      expect(describeChange('alert', {measure: 'error_rate', window: '5m', condition: {op: '>', value: 0.05}}, {measure: 'error_rate', window: '15m', condition: {op: '>=', value: 0.1}, severity: 'critical', disabled: true, muted_until: '2026-12-20T00:00:00Z'})).toEqual([
+        'Muted until Dec 20, 01:00.',
+        'Changed the window to 15 minutes (was 5 minutes).',
+        'Changed the condition to at or above 10% (was above 5.0%).',
+        'Set the severity to critical.',
+        'Turned the alert off.',
+      ]);
+    });
   });
 
   it('says a rate limit', () => {
@@ -349,5 +364,61 @@ describe('describeChange on an empty vendor order', () => {
   it('reads an empty vendor order as none set, as the server does', () => {
     expect(describeChange('operation', { settings: { vendors: [] } }, { settings: { vendors: ['fake-a'] } })).toEqual(['Set the vendor order to `fake-a`.']);
     expect(describeChange('operation', { settings: { vendors: ['fake-a', 'fake-b'] } }, { settings: { vendors: [] } })).toEqual(['Cleared the vendor order (was `fake-a`, then `fake-b`).']);
+  });
+});
+
+describe('describeChange in the words of the forms', () => {
+  const A = {measure: 'error_rate', window: '10m', condition: {op: '>', value: 0.05}};
+
+  it("says an alert's times in words and its mute's end in the person's time", () => {
+    withTZ('Europe/Berlin', () => {
+      expect(describeChange('alert', A, {...A, for: '2m', repeat: '1h', muted_until: '2026-12-18T23:00:00Z', mute_reason: 'planned backfill'})).toEqual([
+        'Muted until Dec 19, 00:00.',
+        'Set how long the condition must hold to 2 minutes.',
+        'Set how often it notifies again to 1 hour.',
+        'Set the mute note to "planned backfill".',
+      ]);
+      expect(describeChange('alert', {...A, muted_until: '2026-12-18T23:00:00Z'}, {...A, muted_until: '2026-12-20T23:00:00Z'})).toEqual([
+        'Muted until Dec 21, 00:00 (was until Dec 19, 00:00).',
+      ]);
+      expect(describeChange('alert', {...A, muted_until: '2026-12-18T23:00:00Z'}, A)).toEqual(['Unmuted.']);
+    });
+  });
+
+  it("says a compare alert's threshold as a change, and a window it cannot read as written", () => {
+    expect(describeChange('alert', null, {measure: 'cost_usd', window: '1h30m', compare: 'previous', condition: {op: '>', value: 50}})).toEqual([
+      'Created the alert.',
+      'Set the measure to `cost_usd`.',
+      'Set the window to `1h30m`.',
+      'Set the condition to above 50%.',
+      'Set what it compares with to the window before.',
+    ]);
+  });
+
+  it("says a vendor's and the project's upstream rules as the forms offer them", () => {
+    const v = {adapter: 'openai', base_url: 'https://api.fake-a.example/v1'};
+    expect(describeChange('vendor', v, {...v, upstream: {new_model: 'ignore', price_change: 'auto'}})).toEqual([
+      'Set its own rule for price changes to apply automatically.',
+      'Set its own rule for new models to ignore.',
+    ]);
+    expect(describeChange('vendor', {...v, upstream: {price_change: 'auto'}}, v)).toEqual([
+      "Now follows the project's rule for price changes.",
+    ]);
+    expect(describeChange('settings', {catalog: {upstream: {price_change: 'ask'}}}, {catalog: {upstream: {price_change: 'auto', limits_change: 'ignore'}}})).toEqual([
+      'Changed the rule for price changes to apply automatically (was ask me in the inbox).',
+      'Set the rule for limit changes to ignore.',
+    ]);
+  });
+
+  it("says a suite's checks and runs as the suite editor names them", () => {
+    const s = {operation: 'support.reply', dataset: 'support-gold', scorers: [{name: 'exact', type: 'exact'}]};
+    expect(describeChange('suite', s, {...s, scorers: [...s.scorers, {name: 'tone', type: 'judge', judge: 'helpful'}], repeats: 3, cap_usd: 5})).toEqual([
+      'Changed the checks.',
+      'Set how many times each case runs to 3.',
+      'Set the spend cap to $5.00.',
+    ]);
+    expect(describeChange('suite', null, s)).toEqual([
+      'Created the suite.', 'Set the operation to `support.reply`.', 'Set the dataset to `support-gold`.', 'Set the checks.',
+    ]);
   });
 });

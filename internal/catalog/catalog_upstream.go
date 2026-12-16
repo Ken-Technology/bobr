@@ -264,12 +264,14 @@ func printUpstreamRules(w io.Writer, body []byte) error {
 	return tw.Flush()
 }
 
-// printVendorModels prints one line per id the vendor lists or listed, or that it was never listed.
+// printVendorModels prints one line per id the vendor lists or listed, or that it was never listed, or why bobr
+// does not list it: that line comes first, and the ids it listed before follow it.
 func printVendorModels(w io.Writer, body []byte) error {
 	var ans struct {
-		Vendor   string     `json:"vendor"`
-		ListedAt *time.Time `json:"listed_at"`
-		Models   []struct {
+		Vendor    string     `json:"vendor"`
+		ListedAt  *time.Time `json:"listed_at"`
+		NotListed string     `json:"not_listed"`
+		Models    []struct {
 			ID            string      `json:"id"`
 			Model         string      `json:"model"`
 			Status        string      `json:"status"`
@@ -279,6 +281,14 @@ func printVendorModels(w io.Writer, body []byte) error {
 	}
 	if err := json.Unmarshal(body, &ans); err != nil {
 		return err
+	}
+	if ans.NotListed != "" {
+		if _, err := fmt.Fprintf(w, "bobr does not list %s: %s.\n", ans.Vendor, ans.NotListed); err != nil {
+			return err
+		}
+		if ans.ListedAt == nil {
+			return nil
+		}
 	}
 	if ans.ListedAt == nil {
 		_, err := fmt.Fprintf(w, "%s has not been listed yet.\n", ans.Vendor)

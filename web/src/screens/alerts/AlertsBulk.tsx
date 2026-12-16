@@ -8,8 +8,7 @@
 import { type ReactElement, useState } from 'react';
 import type { Change, ChangeSetWriteItem } from '../../api/types';
 import { howMany, sendWrites } from '../../lib/changeSets';
-import { describeChange } from '../../lib/describeChange';
-import { dateShort, timeOfDay } from '../../lib/format';
+import { describeChange, muteEnd } from '../../lib/describeChange';
 import { patch, specKey, useObjects } from '../../lib/objects';
 import type { ActionProps, ListAction } from '../../ui/BulkBar';
 import { BulkDrawer } from '../../ui/BulkDrawer';
@@ -50,18 +49,15 @@ function topPatch(before: object, after: object): Record<string, unknown> {
   return out;
 }
 
-// when is a time as the alert panel says it, in the person's time zone: "Dec 19, 00:00".
-const when = (t: string) => `${dateShort(t)}, ${timeOfDay(t).slice(0, 5)}`;
-
-// describeEdit words an alert's change in the review as describeChange does, but says the mute's end in the
-// person's time, as they picked the day, rather than as the UTC time the spec stores.
+// describeEdit words an alert's change in the review as describeChange does, but leaves out the end of a mute
+// that already ended: History cannot know that, the review can.
 function describeEdit(c: Change): string[] | undefined {
   const b = (c.before ?? {}) as unknown as AlertSpec;
   const a = (c.after ?? {}) as unknown as AlertSpec;
   if ((b.muted_until ?? null) === (a.muted_until ?? null)) return undefined;
   const rest = describeChange(c.kind, { ...b, muted_until: undefined }, { ...a, muted_until: undefined });
-  const was = b.muted_until && isMuted(b, new Date()) ? ` (was until ${when(b.muted_until)})` : '';
-  return [a.muted_until ? `Muted until ${when(a.muted_until)}${was}.` : 'Unmuted.', ...rest];
+  const was = b.muted_until && isMuted(b, new Date()) ? ` (was until ${muteEnd(b.muted_until)})` : '';
+  return [a.muted_until ? `Muted until ${muteEnd(a.muted_until)}${was}.` : 'Unmuted.', ...rest];
 }
 
 const LEAVE = 'Leave as is';
