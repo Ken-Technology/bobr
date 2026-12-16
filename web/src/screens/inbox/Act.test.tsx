@@ -80,6 +80,23 @@ describe('inbox actions', () => {
     expect(acts(calls)[0].headers['X-Bobr-Reason']).toBeUndefined();
   });
 
+  it('drops Review switch from the line once the add is undone, and never offers it after a plain Add model', async () => {
+    const { user } = renderWithApp({ hash: '#/inbox', routes: inboxRoutes() });
+    await screen.findByText(VERSION);
+    await user.click(within(rowOf(VERSION)).getByRole('button', { name: 'Add model only' }));
+    await user.click(within(screen.getByRole('dialog', { name: 'Add small-1-1214' })).getByRole('button', { name: 'Add model only' }));
+    await screen.findByText('Added small-1-1214. Nothing uses it yet.');
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    const undone = (await screen.findByText('Undone. bobr put back what the change replaced.')).closest('.ib-notice') as HTMLElement;
+    expect(within(undone).queryByRole('link')).toBeNull();
+    const MODEL = 'fake-a lists nimbus-2, a model this project does not use yet.';
+    await user.click(within(rowOf(MODEL)).getByRole('button', { name: 'Add model' }));
+    await user.click(within(screen.getByRole('dialog', { name: 'Add nimbus-2' })).getByRole('button', { name: 'Add model' }));
+    const added = (await screen.findByText(/^Added nimbus-2\./)).closest('.ib-notice') as HTMLElement;
+    expect(within(added).getByRole('button', { name: 'Undo' })).toBeTruthy();
+    expect(within(added).queryByRole('link')).toBeNull();
+  });
+
   it('follows a price and applies limits, each with its own words', async () => {
     const { user, calls } = renderWithApp({ hash: '#/inbox', routes: inboxRoutes() });
     await screen.findByText(PRICE);

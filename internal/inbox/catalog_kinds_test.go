@@ -416,6 +416,46 @@ func TestCatTitles(t *testing.T) {
 	}
 }
 
+// The HTTP answers TestCatTitles leaves out: a catalog's refused 403, a vendor's list that answered another code, an
+// answer inside a longer error, and text that names a URL with no HTTP answer, which stays as written.
+func TestCatErrorWords(t *testing.T) {
+	for _, c := range []struct {
+		in   string
+		key  bool
+		want string
+	}{
+		{"GET https://litellm.example.com/prices.json: HTTP 403", false, "access was refused (HTTP 403)"},
+		{"GET https://fake-a.example.com/v1/models: HTTP 429", true, "could not be read (HTTP 429)"},
+		{"fetch prices: GET https://litellm.example.com/prices.json: HTTP 404", false, "fetch prices: could not be read (HTTP 404)"},
+		{"GET https://fake-a.example.com/v1/models: context deadline exceeded", true, "GET https://fake-a.example.com/v1/models: context deadline exceeded"},
+		{"", true, ""},
+	} {
+		if got := catErrorWords(c.in, c.key); got != c.want {
+			t.Errorf("catErrorWords(%q, %v) = %q, want %q", c.in, c.key, got, c.want)
+		}
+	}
+}
+
+// What the words leave alone: a failing source's item keeps its id, subject and touches by the source's name, the
+// two built-in catalogs TestCatTitles does not name go by their labels, and a vendor list goes by its vendor even
+// when the vendor shares a built-in source's name.
+func TestCatSourceItemKeepsNames(t *testing.T) {
+	st := core.SourceState{Failures: 3, LastError: "GET https://openrouter.example.com/api/v1/models: HTTP 403"}
+	for name, label := range map[string]string{"openrouter": "The OpenRouter catalog", "vercel": "The Vercel AI Gateway catalog"} {
+		it := catSourceItem("source", name, name, st, catNow)
+		ref := core.InboxRef{Kind: "source", Name: name}
+		if it.ID != "source_failing:"+name+":0" || it.Subject != ref || !slices.Equal(it.Touches, []core.InboxRef{ref}) ||
+			it.Title != label+" has failed 3 times in a row and never worked: access was refused (HTTP 403)." {
+			t.Errorf("%s: %+v", name, it)
+		}
+	}
+	v := catSourceItem("vendor", "openrouter", "vendors/openrouter", st, catNow)
+	if v.ID != "source_failing:vendors/openrouter:0" || v.Vendor != "openrouter" ||
+		v.Title != "Listing openrouter's models has failed 3 times in a row and never worked: the key was refused (HTTP 403)." {
+		t.Errorf("vendor openrouter: %+v", v)
+	}
+}
+
 // catCalls are n production calls of model small-1 at one version on one vendor, each 1000 input tokens that the
 // vendor reported at the cost given.
 func catCalls(vendor string, version int64, n int, reported float64) []core.CallRow {

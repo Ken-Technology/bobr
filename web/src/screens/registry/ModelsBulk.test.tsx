@@ -96,6 +96,8 @@ describe('priceKeeping and withPriceSource', () => {
     expect(withPriceSource(LARGE, 'catalog').price).toEqual({ input: 3, output: 15, source: 'catalog' });
     expect(withPriceSource(LARGE, 'catalog').route).toEqual(LARGE.route);
     expect(withPriceSource(EMBED, 'catalog')).toEqual(EMBED);
+    // A copied price is one the price pass keeps current already: Follow vendor prices leaves it as it is.
+    expect(withPriceSource(COPIED, 'catalog')).toEqual(COPIED);
   });
 
   it("by hand: each price that follows turns manual, and one with no source is a person's already", () => {
