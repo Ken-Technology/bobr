@@ -6,14 +6,15 @@
 import type { ApiRequest } from '../../api/client';
 import type { components } from '../../api/schema';
 import type {
-  ApiObject, Change, ChangeList, ChangeSet, GroupSpec, ModelSpec, NoChange, ObjectKind, OperationSpec, ReferenceList, SettingsSpec, WriteResult,
+  ApiObject, Change, ChangeList, ChangeSet, GroupSpec, ModelSpec, NoChange, ObjectKind, OperationSpec, OverrideSpec, ReferenceList, SettingsSpec,
+  WriteResult,
 } from '../../api/types';
 import { registerSetCheck, registerSetGuard, registerSetKind, sets, type SetWriteMeta } from '../../fixtures/changeSets';
 import { type FixtureObjects, findReferences } from '../../fixtures/references';
 import type { FixtureRoute } from '../../fixtures/transport';
 import type { BulkResult } from '../../lib/changeSets';
 import { NAME } from '../../lib/objects';
-import { nearestLevel } from '../../lib/thinking';
+import { levelsOf, type LevelSource, nearestLevel, operationRefusals, overrideRefusals, refusalText } from '../../lib/thinking';
 import { storedBudgets } from '../budgets/fixtures';
 import { listingsAt, OFFERS } from '../catalog/fixtures';
 import { suiteObjects } from '../evals/fixtures.data';
@@ -525,6 +526,27 @@ registerSetCheck((planned) => planned.flatMap((c) => {
   return [{ name: 'thinking_level', ok: false, advisory: true, message }];
 }));
 
+// storeLevels is the demo's registry as the thinking refusal rule reads it. A family name as a model is not in the
+// store as a model, so the rule skips it, as the set check above does: the demo's operations name models.
+const storeLevels: LevelSource = {
+  group: (name) => (store.get(keyOf('group', name))?.spec as GroupSpec | undefined)?.settings,
+  defaults: () => (store.get(keyOf('settings', 'project'))?.spec as SettingsSpec | undefined)?.defaults,
+  levels: (name) => {
+    const spec = store.get(keyOf('model', name))?.spec as ModelSpec | undefined;
+    return spec ? { model: name, levels: levelsOf(spec) } : undefined;
+  },
+  operation: (name) => store.get(keyOf('operation', name))?.spec as OperationSpec | undefined,
+};
+
+// thinkingRefusal is the store's refusal of a PUT that makes an operation or an override ask for its own level of a
+// model that lacks it (internal/store/thinking_check.go), in the server's words, or undefined.
+function thinkingRefusal(kind: ObjectKind, name: string, spec: unknown) {
+  const before = store.get(keyOf(kind, name))?.spec;
+  const refused = kind === 'operation' ? operationRefusals(storeLevels, name, spec as OperationSpec, before as OperationSpec | undefined)
+    : kind === 'override' ? overrideRefusals(storeLevels, name, spec as OverrideSpec, before as OverrideSpec | undefined) : [];
+  return refused.length ? invalid(refused.map(refusalText).join('; ')) : undefined;
+}
+
 // modelsNamed is every model a spec names: a settings block's, a variant's or a pick's model, and a family's
 // current model. The demo's stand-in for the server's reference rules.
 function modelsNamed(v: unknown, out: string[] = []): string[] {
@@ -666,6 +688,8 @@ export const fixtures: FixtureRoute[] = [
       if (body.expected_version !== undefined && body.expected_version !== stored) {
         return { status: 409, body: { error: { code: 'conflict', message: `${kind} ${name} is at version ${stored}, not ${body.expected_version}` } } };
       }
+      const refused = thinkingRefusal(kind, name, body.spec);
+      if (refused) return refused;
       return write(req, kind, name, body.spec);
     },
   },
