@@ -435,6 +435,70 @@ func TestVendorListedModelsOffers(t *testing.T) {
 	}
 }
 
+// TestVendorListedModelsWindowAndVendor pins the edges of the model states' rules on a vendor's list: a retire date
+// in the past or exactly 90 days away makes an id in use retiring and 91 days does not; a price item waiting for the
+// model at another vendor does not make the id price_changed here; and gone still wins over both.
+func TestVendorListedModelsWindowAndVendor(t *testing.T) {
+	e := listingEnv(t) // the clock is 2026-11-20, so 90 days on is 2027-02-18
+	ctx := context.Background()
+	retirePut(t, e, core.KindGroup, "support", `{"settings":{"model":"small-1"}}`)
+	// fake-b has no offers, so only the listing's own date counts there.
+	at := func(date string) string {
+		t.Helper()
+		if _, err := e.st.PutListings(ctx, "demo", "fake-b", []core.Listing{{VendorModel: "small-1-1017",
+			Facts: json.RawMessage(`{"retires_at":"` + date + `"}`)}, {VendorModel: "small-1-1214"}}, e.clock.Now()); err != nil {
+			t.Fatal(err)
+		}
+		list, err := e.s.VendorListedModels(ctx, "demo", "fake-b")
+		if err != nil || len(list.Models) != 2 || list.Models[0].ID != "small-1-1017" || list.Models[0].Model != "small-1" {
+			t.Fatalf("fake-b: %+v %v", list, err)
+		}
+		return list.Models[0].Status
+	}
+	for date, want := range map[string]string{"2026-11-01": ListedRetiring, "2027-02-18": ListedRetiring, "2027-02-19": ListedInUse} {
+		if got := at(date); got != want {
+			t.Errorf("small-1-1017 at fake-b retiring on %s: %s, want %s", date, got, want)
+		}
+	}
+
+	// A price item for small-1 at fake-a waits: fake-a's small-1-1017 reads price_changed, fake-b's does not.
+	if _, _, err := e.st.AddInboxItem(ctx, "demo", core.InboxItem{ID: "price_change:small-1:fake-a:0123456789ab",
+		Kind: core.InboxPriceChange, Vendor: "fake-a", Model: "small-1", Title: "fake-a raised the price of small-1-1017."}); err != nil {
+		t.Fatal(err)
+	}
+	listed := func(vendor string) map[string]string {
+		t.Helper()
+		list, err := e.s.VendorListedModels(ctx, "demo", vendor)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]string{}
+		for _, m := range list.Models {
+			out[m.ID] = m.Status
+		}
+		return out
+	}
+	if got := listed("fake-a")["small-1-1017"]; got != ListedPriceChanged {
+		t.Errorf("fake-a small-1-1017 with its price item waiting: %s, want price_changed", got)
+	}
+	if got := at(""); got != ListedInUse {
+		t.Errorf("fake-b small-1-1017 with a price item waiting at fake-a only: %s, want in_use", got)
+	}
+
+	// Gone wins over both: over a past retire date at fake-b, and over the waiting price item at fake-a.
+	if got := at("2026-11-01"); got != ListedRetiring {
+		t.Fatalf("fake-b small-1-1017 before it is gone: %s", got)
+	}
+	for _, vendor := range []string{"fake-a", "fake-b"} {
+		if _, err := e.st.MarkGone(ctx, "demo", vendor, "small-1-1017", "listing", e.clock.Now()); err != nil {
+			t.Fatal(err)
+		}
+		if got := listed(vendor)["small-1-1017"]; got != ListedGone {
+			t.Errorf("%s small-1-1017 gone: %s, want gone", vendor, got)
+		}
+	}
+}
+
 // TestModelFromListingEdges pins the made name (leading "-._" dropped, cut to 128, an id with none refused, a family's
 // name taken), and that another vendor whose listing of the id is gone is not kept.
 func TestModelFromListingEdges(t *testing.T) {
