@@ -73,6 +73,10 @@ export function undoable(changes: readonly { kind: string }[]): boolean {
   return changes.length > 0 && !changes.some((c) => NO_UNDO_KINDS.has(c.kind));
 }
 
+// setUndoable is whether Undo is offered for a stored set: the server marks a set that holds a change it never
+// reverts (no_undo) and a set an undo already undid (undone_by). To put an undone edit back, undo its undo.
+export const setUndoable = (s: ChangeSet): boolean => s.id > 0 && !s.no_undo && !s.undone_by;
+
 // revertChangeSet undoes change set id: each object goes back to how it was before the set, as one new
 // set titled "Undo: <title>". force writes that over changes made after the set. A real undo reads again
 // every shared list of a kind it wrote.

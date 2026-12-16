@@ -14588,6 +14588,16 @@ components:
         created_at:
           type: string
           format: date-time
+        no_undo:
+          type: boolean
+          description: |
+            True when the set holds a change bobr records but never reverts (a key's,
+            a secret's, a dataset's and the other kinds only the change log keeps),
+            so its undo is refused. Left out when false.
+        undone_by:
+          type: integer
+          format: int64
+          description: The newest change set that undoes this one; left out while none does.
     ChangeSetWrite:
       type: object
       additionalProperties: false
@@ -23236,6 +23246,14 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/VendorListedModel"
+        not_listed:
+          type: string
+          description: |
+            Why bobr does not list this vendor's models, a phrase for a person:
+            `its catalog.list is off`, `this vendor's adapter cannot list
+            models; set catalog.list to a lister it serves, such as openai, to
+            list it`, or `it has no catalog block; add one to list it`. Absent
+            when bobr lists them. Ids listed before stay in `models`.
     AddVendorModelsRequest:
       type: object
       required: [models]

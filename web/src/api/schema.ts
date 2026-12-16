@@ -7125,6 +7125,17 @@ export interface components {
             size: number;
             /** Format: date-time */
             created_at: string;
+            /**
+             * @description True when the set holds a change bobr records but never reverts (a key's,
+             *     a secret's, a dataset's and the other kinds only the change log keeps),
+             *     so its undo is refused. Left out when false.
+             */
+            no_undo?: boolean;
+            /**
+             * Format: int64
+             * @description The newest change set that undoes this one; left out while none does.
+             */
+            undone_by?: number;
         };
         ChangeSetWrite: {
             /** @description What the set does, shown in history. Without it the title is made from the changes, like "Edit 5 operations". */
@@ -12377,6 +12388,14 @@ export interface components {
             /** Format: date-time */
             listed_at: string | null;
             models: components["schemas"]["VendorListedModel"][];
+            /**
+             * @description Why bobr does not list this vendor's models, a phrase for a person:
+             *     `its catalog.list is off`, `this vendor's adapter cannot list
+             *     models; set catalog.list to a lister it serves, such as openai, to
+             *     list it`, or `it has no catalog block; add one to list it`. Absent
+             *     when bobr lists them. Ids listed before stay in `models`.
+             */
+            not_listed?: string;
         };
         AddVendorModelsRequest: {
             models: {

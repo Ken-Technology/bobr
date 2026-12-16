@@ -226,6 +226,7 @@ describe('keys and agents in bulk', () => {
 
     const done = await screen.findByRole('status');
     expect(done.textContent).toContain('Renamed key checkout-web to checkout-app.');
+    expect([...done.querySelectorAll('.mono')].map((e) => e.textContent)).toEqual(['checkout-web', 'checkout-app']);
     expect(within(done).queryByRole('button', { name: /undo/i })).toBeNull();
     expect(screen.queryByRole('dialog')).toBeNull();
     // The keys and the spend are read again: the row has the new name and the same spend, and the old name

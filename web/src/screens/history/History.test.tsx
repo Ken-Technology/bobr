@@ -157,6 +157,24 @@ describe('Settings > History: the rest of what it says', () => {
     expect(calls.some((c) => c.path.includes('/revert'))).toBe(false);
   });
 
+  it('marks a set an undo undid, links the undo, and offers no Undo for it', async () => {
+    const UNDO: ChangeSet = { ...MOVE, id: 15, title: 'Undo: Move 2 operations to search', note: '', revert_of: 12 };
+    const undone = change(302, 'operation', 'agents.plan', { group: 'search' }, { group: 'agents' }, { change_set: 15, revert_of: 202 });
+    await renderSettled({ routes: [pageOf({ changes: [undone, MOVED[0]], next_cursor: '', change_sets: [{ ...MOVE, undone_by: 15 }, UNDO] })], hash: '#/history' });
+    const row = entry('Move 2 operations to search');
+    expect(within(row).getByRole('link', { name: 'Undone by change set 15' }).getAttribute('href')).toBe('#/history?set=15');
+    expect(within(row).queryByRole('button', { name: 'Undo' })).toBeNull();
+    expect(within(entry('Undo: Move 2 operations to search')).getByRole('button', { name: 'Undo' })).toBeTruthy();
+  });
+
+  it('offers no Undo for a set the server never undoes, whatever change the list shows of it', async () => {
+    const RENAME: ChangeSet = { ...MOVE, id: 17, title: 'Rename key ci-bot to deploy-bot', note: '', no_undo: true };
+    const budget = change(320, 'budget', 'ci-bot-month', { match: { caller: ['ci-bot'] } }, { match: { caller: ['deploy-bot'] } }, { change_set: 17 });
+    await renderSettled({ routes: [pageOf({ changes: [budget], next_cursor: '', change_sets: [RENAME] })], hash: '#/history' });
+    expect(within(entry('Rename key ci-bot to deploy-bot')).queryByRole('button', { name: 'Undo' })).toBeNull();
+    expect(within(entry('Rename key ci-bot to deploy-bot')).getByRole('button', { name: 'Show changes' })).toBeTruthy();
+  });
+
   it('loads the next page with the cursor and adds it under the first', async () => {
     const older = change(90, 'model', 'large-1', { price: { input: 1 } }, { price: { input: 2 } }, { reason: 'older price' });
     const { calls, user } = await renderSettled({ routes: [pageOf({ ...PAGE, next_cursor: '150' }, { changes: [older], next_cursor: '', change_sets: [] })], hash: '#/history' });

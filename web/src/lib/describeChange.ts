@@ -6,7 +6,9 @@
 // draws in mono. A value it cannot say in a few words is never written as JSON: its line says only what changed
 // ("Changed the mapping for `chat` calls."). Tiers count from 0 everywhere in bobr, so a sentence names a tier by
 // its place instead of its number: tier 0 is "the first tier".
-import { count, duration, money, percent } from './format';
+import { type AlertSpec, valueText, windowWords } from '../screens/alerts/alerts';
+import { RULE_KINDS, RULE_WORDS } from '../screens/upstream/rules';
+import { count, dateShort, duration, money, percent, timeOfDay } from './format';
 import { priceUsd, specKey } from './objects';
 
 type Obj = Record<string, unknown>;
@@ -99,6 +101,17 @@ const ms = num(timeSpan);
 const secs = num((s) => timeSpan(s * 1000));
 const days = num((d) => `${count(d)} ${d === 1 ? 'day' : 'days'}`);
 const usd = num(priceUsd);
+// muteEnd is when a mute ends, in the person's time zone, as the alerts panel and its bulk review say it:
+// "Dec 19, 00:00". A value that is not a time stays as written, as a name.
+export const muteEnd = (t: string): string => (Number.isNaN(Date.parse(t)) ? code(t) : `${dateShort(t)}, ${timeOfDay(t).slice(0, 5)}`);
+// alertTime is an alert's window, hold or repeat in words, as the alert list says it: "10 minutes". A value the
+// form would not write ("1h30m") stays as written.
+const alertTime: Say = (v) => (typeof v !== 'string' ? undefined : /^\d+[smh]$/.test(v) ? windowWords(v) : code(v));
+// threshold is an alert's condition value in the unit of that side's measure, or a percent change with compare.
+const threshold: Say = (v, s) => (typeof v === 'number' && typeof s.measure === 'string' ? valueText(v, s as unknown as AlertSpec) : plain(v, s));
+// The upstream rules as the vendor form and Settings > Upstream changes offer them, in a sentence: "apply automatically".
+const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
+const rule = words(Object.fromEntries(Object.entries(RULE_WORDS).map(([k, w]) => [k, lower(w)])));
 const levels = words({ none: 'none', minimal: 'minimal', low: 'low', medium: 'medium', high: 'high', max: 'max' });
 const TYPES = words(Object.fromEntries(['chat', 'embedding', 'rerank', 'transcription', 'speech', 'image', 'video', 'ocr', 'evaluation', 'external', 'realtime'].map((t) => [t, t])));
 const DIMS: Record<string, string> = { vendor: 'vendors', model: 'models', group: 'groups', operation: 'operations', tenant: 'tenants', payer: 'payers' };
@@ -243,6 +256,7 @@ const OVERRIDE: Table = [
 
 const PROJECT: Table = [
   ...under('defaults', SETTINGS, asDefault),
+  ...RULE_KINDS.map(({ kind, label }): [string, Field] => [`catalog.upstream.${kind}`, { label: `the rule for ${lower(label)}`, say: rule }]),
   ['members.*', { label: 'the role of {*}', say: words({ read: 'read', change: 'change', admin: 'admin' }) }],
   ['admin_only', { label: 'the operations and groups only an admin may change' }],
   ['capture_days', { label: 'how long captures are kept', zero: true, say: days }],
@@ -281,6 +295,10 @@ const VENDOR: Table = [
   ['mapping.*', { label: 'the mapping for {*} calls', whole: true, say: () => undefined }],
   ['samples', { label: 'the sample requests', whole: true, say: () => undefined }],
   ['catalog.*', { label: 'the catalog {*}', key: spaced }],
+  // A vendor's own upstream rule wins over the project's; removing it leaves the project's in force.
+  ...RULE_KINDS.map(({ kind, label }): [string, Field] => [`upstream.${kind}`, {
+    label: `its own rule for ${lower(label)}`, say: rule, to: { '': `Now follows the project's rule for ${lower(label)}.` },
+  }]),
   ['batch.*', { label: 'the batch {*}', key: spaced }],
   ['otel_provider', { label: 'the provider name in traces' }],
 ];
@@ -314,14 +332,13 @@ const BUDGET: Table = [
 const OPS: Record<string, string> = { '>': 'above', '>=': 'at or above', '<': 'below', '<=': 'at or below' };
 const ALERT: Table = [
   ['measure', { label: 'the measure' }], ['where', { label: 'the filter' }], ['by', { label: 'what it splits by' }],
-  ['window', { label: 'the window' }],
-  ['condition', { label: 'the condition', whole: true, say: (v) => (isObj(v) ? `${OPS[String(v.op)] ?? plain(v.op, {})} ${plain(v.value, {})}` : undefined) }],
+  ['window', { label: 'the window', say: alertTime }],
+  ['condition', { label: 'the condition', whole: true, say: (v, s) => (isObj(v) ? `${OPS[String(v.op)] ?? plain(v.op, {})} ${threshold(v.value, s)}` : undefined) }],
   ['compare', { label: 'what it compares with', say: words({ previous: 'the window before', week: 'the same window a week earlier' }) }],
   ['min_calls', { label: 'the fewest calls it decides on' }],
-  ['for', { label: 'how long the condition must hold' }], ['repeat', { label: 'how often it notifies again' }],
+  ['for', { label: 'how long the condition must hold', say: alertTime }], ['repeat', { label: 'how often it notifies again', say: alertTime }],
   ['notify', { label: 'the channels it notifies' }],
   ['severity', { label: 'the severity', dflt: 'warning', say: words({ warning: 'warning', critical: 'critical' }) }],
-  ['muted_until', { label: "the mute's end" }],
   ['mute_reason', { label: 'the mute note', say: text }],
   ['disabled', { label: 'disabled', dflt: false, to: { true: 'Turned the alert off.', false: 'Turned the alert back on.' } }],
 ];
@@ -338,9 +355,18 @@ const RATE_LIMIT: Table = [
   ['note', { label: 'the note', say: text }],
 ];
 
+// SUITE names a suite's fields as the suite editor does: its scorers are its checks, its repeats how many times each
+// case runs. The rest read by their own words.
+const SUITE: Table = [
+  ['operation', { label: 'the operation' }], ['dataset', { label: 'the dataset' }],
+  ['scorers', { label: 'the checks', whole: true, say: () => undefined }],
+  ['repeats', { label: 'how many times each case runs', zero: true }],
+  ['cap_usd', { label: 'the spend cap', zero: true, say: num(money) }],
+];
+
 const TABLES: Record<string, Table> = {
   operation: OPERATION, group: GROUP, override: OVERRIDE, settings: PROJECT, model: MODEL, vendor: VENDOR,
-  budget: BUDGET, alert: ALERT, rate_limit: RATE_LIMIT,
+  budget: BUDGET, alert: ALERT, rate_limit: RATE_LIMIT, suite: SUITE,
 };
 
 const NOUNS: Record<string, string> = { settings: 'project settings', rate_limit: 'rate limit', prompt_labels: 'prompt labels', catalog_source: 'catalog source' };
@@ -481,6 +507,16 @@ function vendorLines(b: Obj, a: Obj): string[] {
   return [...lines, turned('batch jobs').true, ...tableLines(VENDOR, { batch: {} }, { batch: a.batch })];
 }
 
+// alertLines says an alert's change, its mute first and as the alerts panel says it: "Muted until Dec 19, 00:00.".
+// ALERT leaves muted_until out: this one line says it.
+function alertLines(b: Obj, a: Obj): string[] {
+  const end = (o: Obj) => (typeof o.muted_until === 'string' && o.muted_until ? o.muted_until : undefined);
+  const lines = tableLines(ALERT, without(b, ['muted_until']), without(a, ['muted_until']));
+  const [was, now] = [end(b), end(a)];
+  if (was === now) return lines;
+  return [now ? `Muted until ${muteEnd(now)}${was ? ` (was until ${muteEnd(was)})` : ''}.` : 'Unmuted.', ...lines];
+}
+
 // variantLines says an operation's A/B variants by name: added, removed, reordered, and each one's weight and settings.
 function variantLines(before: unknown, after: unknown): string[] {
   const list = (v: unknown) => (Array.isArray(v) ? v.filter(isObj) : []);
@@ -514,6 +550,7 @@ export function describeChange(kind: string, before: unknown, after: unknown): s
   if (kind === 'model') lines = [...routeLines(b.route, a.route), ...tableLines(MODEL, without(b, ['route']), without(a, ['route']))];
   else if (kind === 'operation') lines = [...tableLines(OPERATION, without(b, ['variants']), without(a, ['variants'])), ...variantLines(b.variants, a.variants)];
   else if (kind === 'vendor') lines = vendorLines(b, a);
+  else if (kind === 'alert') lines = alertLines(b, a);
   else lines = tableLines(TABLES[kind] ?? [], b, a);
   if (created) return [`Created the ${noun}.`, ...lines];
   return lines.length || same(b, a) ? lines : [`Changed the ${noun}.`];

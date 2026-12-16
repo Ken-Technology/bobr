@@ -8,7 +8,7 @@
 import { type ReactElement, useEffect, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import type { Change, ChangeList, ChangeSet, ChangeSetDetail } from '../../api/types';
-import { type BulkResult, getChangeSet, historyHref, howMany, NO_UNDO_KINDS, undoable } from '../../lib/changeSets';
+import { type BulkResult, getChangeSet, historyHref, howMany, NO_UNDO_KINDS, setUndoable, undoable } from '../../lib/changeSets';
 import { ago, count } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
@@ -81,10 +81,10 @@ function SetEntry({ set, kind, detail: read, open: opened = false, onUndone }: {
       live = false;
     };
   }, [open, detail, error, set.id]);
-  // A set that holds a key change cannot be undone. Until the set is read, the list knows the kind of one
-  // change of it: a set of key changes (revoking keys) shows no Undo; a mixed one is refused by the undo's
-  // review, which then says why.
-  const canUndo = can(session, 'change') && (detail ? undoable(detail.changes) : !NO_UNDO_KINDS.has(kind ?? ''));
+  // A set the server marks as never undone (no_undo: it holds a key's change, say) or already undone (undone_by)
+  // shows no Undo. Until the set is read, the kind of the one change the list shows of it covers a server that
+  // marks nothing; a set read in full is checked change by change.
+  const canUndo = can(session, 'change') && setUndoable(set) && (detail ? undoable(detail.changes) : !NO_UNDO_KINDS.has(kind ?? ''));
   return (
     <>
       <div className="chg hs-set">
@@ -95,6 +95,7 @@ function SetEntry({ set, kind, detail: read, open: opened = false, onUndone }: {
             <Who c={set} />
             <span>{howMany(set.size, 'change')}</span>
             {set.revert_of ? <a className="link hs-of" href={historyHref({ set: set.revert_of })}>Undoes change set {set.revert_of}</a> : null}
+            {set.undone_by ? <a className="link hs-of" href={historyHref({ set: set.undone_by })}>Undone by change set {set.undone_by}</a> : null}
           </div>
           {set.note && <div className="why"><span>Note: </span>{set.note}</div>}
           {open && (error !== undefined

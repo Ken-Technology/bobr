@@ -174,6 +174,8 @@ A change set is undone as a whole: `bobr audit undo-set 12` writes every object 
 
 The undo is all or none, and its own set points at the set it undid, so undoing the undo puts the edit back. An object the set created is deleted. A single change of a set can still be reverted alone with `bobr audit revert`.
 
+Every read of a set says whether it can be undone: the API marks a set that holds a change bobr never reverts, such as a key's, with `no_undo: true`, and a set an undo undid with `undone_by`, the id of the newest set that undid it. Settings > History offers Undo for neither; to put an undone edit back, undo its undo.
+
 ```sh
 bobr audit undo-set 12 --note "back to small-1"
 ```
