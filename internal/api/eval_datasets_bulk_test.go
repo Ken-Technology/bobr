@@ -5,6 +5,7 @@ package api_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
@@ -165,4 +166,67 @@ func TestUpdateDatasetsRoute(t *testing.T) {
 	// Creating silver again with its old description is a conflict now, as any other difference is.
 	resp, body = srv.Do(t, "PUT", "/admin/v1/eval/datasets/silver", `{"kind":"cases","operation":"support.reply","description":"old"}`, dsReason, "test")
 	dsWant(t, "create with the old description", resp, body, http.StatusConflict, `"conflict"`)
+}
+
+// TestDatasetBatchLimitsAndOrder: more than core.MaxChangeSetWrites names refuse either batch; changes follow the
+// order of names, not of creation; a cleared description titles the set "Clear the description of N datasets"; and
+// the set keeps the person a change key wrote for.
+func TestDatasetBatchLimitsAndOrder(t *testing.T) {
+	srv, changeKey := dsStart(t)
+	dsCreate(t, srv, "old", "gold", "silver")
+	names := make([]string, core.MaxChangeSetWrites+1)
+	for i := range names {
+		names[i] = fmt.Sprintf("d%04d", i)
+	}
+	for route, body := range map[string]any{
+		"delete": map[string]any{"names": names},
+		"update": map[string]any{"names": names, "description": "x"},
+	} {
+		raw, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, got := srv.Do(t, "POST", "/admin/v1/eval/datasets/"+route, string(raw), dsReason, "test")
+		dsWant(t, route+" of 1001 names", resp, got, http.StatusBadRequest, `"invalid"`, "names must name 1 to 1000 datasets")
+	}
+
+	resp, body := srv.Do(t, "POST", "/admin/v1/eval/datasets/update", `{"names":["silver","gold"],"description":""}`, dsReason, "tidy",
+		"Authorization", "Bearer "+changeKey, core.HeaderOnBehalf, "OPS-1")
+	dsWant(t, "clear two", resp, body, http.StatusOK, `"unchanged":[]`)
+	got := dsDecode[dsBatch](t, body)
+	if got.ChangeSet == nil || got.ChangeSet.Title != "Clear the description of 2 datasets" || got.ChangeSet.OnBehalfOf != "OPS-1" ||
+		!got.ChangeSet.NoUndo || len(got.Changes) != 2 || got.Changes[0].Name != "silver" || got.Changes[1].Name != "gold" {
+		t.Fatalf("clear two: %s", body)
+	}
+	for _, c := range got.Changes {
+		if c.OnBehalfOf != "OPS-1" || strings.Contains(string(c.After), `"description"`) || !strings.Contains(string(c.Before), `"description":"old"`) {
+			t.Fatalf("change of %s: %+v", c.Name, c)
+		}
+	}
+}
+
+// TestDatasetNamedLikeABatchKeepsItsRoutes: the batch routes take only POST, so a dataset named delete or update still
+// answers its own GET, PUT and DELETE, and the single DELETE still answers one change and no set.
+func TestDatasetNamedLikeABatchKeepsItsRoutes(t *testing.T) {
+	srv, _ := dsStart(t)
+	dsCreate(t, srv, "", "delete", "update")
+	resp, body := srv.Do(t, "GET", "/admin/v1/eval/datasets/delete", "")
+	dsWant(t, "get delete", resp, body, http.StatusOK, `"name":"delete"`)
+	resp, body = srv.Do(t, "PUT", "/admin/v1/eval/datasets/update", `{"kind":"cases","operation":"support.reply"}`, dsReason, "test")
+	dsWant(t, "put update again", resp, body, http.StatusOK, `"change":null`)
+
+	resp, body = srv.Do(t, "DELETE", "/admin/v1/eval/datasets/delete", "", dsReason, "test")
+	dsWant(t, "DELETE delete", resp, body, http.StatusOK, `"change":{`, `"name":"delete"`)
+	if strings.Contains(string(body), `"change_set"`) || strings.Contains(string(body), `"changes"`) {
+		t.Fatalf("the single delete answers a batch's shape: %s", body)
+	}
+	resp, body = srv.Do(t, "GET", "/admin/v1/eval/datasets/delete", "")
+	dsWant(t, "delete after its DELETE", resp, body, http.StatusNotFound)
+	resp, body = srv.Do(t, "GET", "/admin/v1/eval/datasets/update", "")
+	dsWant(t, "update after delete's DELETE", resp, body, http.StatusOK, `"name":"update"`)
+
+	resp, body = srv.Do(t, "POST", "/admin/v1/eval/datasets/delete", `{"names":["update"]}`, dsReason, "test")
+	dsWant(t, "batch delete of update", resp, body, http.StatusOK, `"change_set":null`, `"name":"update"`)
+	resp, body = srv.Do(t, "GET", "/admin/v1/eval/datasets/update", "")
+	dsWant(t, "update after the batch", resp, body, http.StatusNotFound)
 }
