@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it, vi } from 'vitest';
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
 import type { ApiRequest } from '../../api/client';
 import { thinkingFixtures } from '../../fixtures/thinking';
-import type { FixtureRoute } from '../../fixtures/transport';
+import type { FixtureReply, FixtureRoute } from '../../fixtures/transport';
 import { describeChange } from '../../lib/describeChange';
 import { LADDER } from '../../lib/thinking';
 import { expectFormFirst } from '../../test/formFirst';
@@ -612,6 +612,51 @@ describe('operation page in words', () => {
     expect(steps(card)).toEqual(['None', 'Minimal', 'Low', 'Medium', 'High', 'Max']);
     expect(card.querySelectorAll('.ladder i.f')).toHaveLength(5);
     expect(within(card).queryByText(/Sent as|gets/)).toBeNull();
+  });
+
+  it("keeps the Thinking card's source hint and Change on the model's levels, and Change opens the level", async () => {
+    // support.classify takes large-1 from its group here, and thinking low from the project.
+    const store = objects();
+    store.group[0] = obj('group', 'support', { settings: { model: 'large-1' } }, 2);
+    const { user } = await renderSettled({ routes: [levelsRoute(), ...serve(store)], hash: '#/operations/support.classify' });
+    const card = (await screen.findByText('Thinking', { selector: 'h2' })).closest('.card') as HTMLElement;
+    await waitFor(() => expect(steps(card)).toEqual(['Low', 'Medium', 'High', 'Xhigh']));
+    expect(within(card).getByText('from project')).toBeTruthy();
+    expect(card.querySelector('.rg-level')?.textContent).toBe('Low');
+    expect(within(card).getByText('Sent as Low')).toBeTruthy();
+    await user.click(within(card).getByRole('button', { name: 'Change thinking' }));
+    const drawer = await screen.findByRole('dialog', { name: 'operation support.classify' });
+    await waitFor(() => expect(document.activeElement).toBe(within(drawer).getByRole('combobox', { name: 'Thinking' })));
+  });
+
+  it("draws bobr's six levels on the Thinking card while the model's levels load, then the model's", async () => {
+    let answer: (() => void) | undefined;
+    const slow: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/thinking/levels',
+      reply: (req) => new Promise((done) => {
+        answer = () => done(levelsRoute().reply(req, null) as FixtureReply);
+      }),
+    };
+    const { card } = await thinkingCard('small-1', 'medium', slow);
+    await waitFor(() => expect(answer).toBeDefined());
+    expect(steps(card)).toEqual(['None', 'Minimal', 'Low', 'Medium', 'High', 'Max']);
+    expect(card.querySelector('.rg-level')?.textContent).toBe('Medium');
+    await act(async () => answer!());
+    // The card is drawn anew once the levels come.
+    const now = () => (screen.getByText('Thinking', { selector: 'h2' }).closest('.card') as HTMLElement);
+    await waitFor(() => expect(steps(now())).toEqual(['Low', 'High']));
+    expect(now().querySelector('.rg-level')?.textContent).toBe('High');
+  });
+
+  it('asks for no levels and keeps bobr\'s six levels on the Thinking card when the operation names no model', async () => {
+    const store = objects();
+    store.operation.push(obj('operation', 'agents.plan', { group: 'demo', type: 'chat', settings: { thinking: 'max' } }));
+    const { calls } = await renderSettled({ routes: [levelsRoute(), ...serve(store)], hash: '#/operations/agents.plan' });
+    const card = (await screen.findByText('Thinking', { selector: 'h2' })).closest('.card') as HTMLElement;
+    expect(steps(card)).toEqual(['None', 'Minimal', 'Low', 'Medium', 'High', 'Max']);
+    expect(card.querySelector('.rg-level')?.textContent).toBe('Max');
+    expect(card.querySelectorAll('.ladder i.f')).toHaveLength(6);
+    expect(calls.filter((c) => c.path === '/admin/v1/thinking/levels')).toEqual([]);
   });
 
   it('says the Settings rows, the A/B card and the type in words, with no JSON', async () => {
