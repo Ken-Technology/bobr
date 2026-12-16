@@ -102,7 +102,10 @@ export function reviewRoutes(opts: { items?: ReviewItem[]; rows?: RetiringRow[];
       reply: (req) => {
         const status = req.query.get('status') || 'all';
         if (!STATUSES.includes(status)) return err(400, 'invalid', 'status must be open, accepted, rejected, closed or all');
-        return { body: { items: items.filter((i) => status === 'all' || i.status === status) } };
+        // source lists only that source's guard items, as the server does.
+        const source = req.query.get('source');
+        const ofSource = (i: ReviewItem) => !source || (i.kind === 'guard' && (i.details as { source?: string } | undefined)?.source === source);
+        return { body: { items: items.filter((i) => (status === 'all' || i.status === status) && ofSource(i)) } };
       },
     },
     {

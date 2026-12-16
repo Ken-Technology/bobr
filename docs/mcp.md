@@ -400,7 +400,7 @@ The trace tools are `traces_list`, `traces_show`, `traces_graph`, `traces_send`,
 
 `traces_graph` takes `trace-id` and `mode` (`aggregated`, the default, or `expanded`), and `traces_settings` takes `search-text` (`on` or `off`). The trace evals add arguments to three tools. `dataset_create` takes `subject`: `call`, `trace` or `session`. `dataset_add` takes `from-traces`, with `trace` (an array of trace ids) or `where`, `since` and `until`, and `sample` and `expected`. `label_enqueue` takes `from-traces`, with `trace` or `where`, `since` and `until`, and `n`. `eval_backfill` on a trace or session suite starts a `trace_backfill` run. [Evals](evals.md#whole-traces-and-sessions) explains them.
 
-The inbox tools are `inbox_list`, `inbox_dismiss`, `inbox_apply`, `inbox_follow_price`, `inbox_add_model`, `inbox_apply_limits` and `inbox_undo`. `inbox_dismiss` takes `id`, an array of item ids, and `undo`; it stores a dismissal without changing config. [The inbox](inbox.md) explains them.
+The inbox tools are `inbox_list`, `inbox_dismiss`, `inbox_apply`, `inbox_follow_price`, `inbox_add_model`, `inbox_apply_limits`, `inbox_release` and `inbox_undo`. `inbox_dismiss` takes `id`, an array of item ids, and `undo`; it stores a dismissal without changing config. [The inbox](inbox.md) explains them.
 
 A tool never reads a file or standard input: a value is taken as given. `apply` takes the registry file's content itself in `file`, not a path to it, and `-` is refused, because on the CLI it means "read standard input".
 

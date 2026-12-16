@@ -38,6 +38,7 @@ examples/otel/ internal/api:TestOTLPRoute internal/otel internal/otlp
 examples/prompt-defaults/ internal/cli
 examples/traces/ examples/traces/post internal/api internal/catalog internal/core:TestTraceSuiteValidate internal/eval internal/otlp
 testdata/ internal/api internal/modelcat internal/pricing internal/server sdk/testcases/runner
+testdata/catalog/demo-v1.yaml internal/inbox
 sdk/testcases/ sdk/testcases/runner
 sdk/testcases/prompts/render.json internal/core internal/prompts
 compose.yaml internal/cli internal/config internal/doctest

@@ -575,15 +575,16 @@ The inbox lists what needs a decision in a project, and what bobr did on its own
 
 | Command | Flags | What it does |
 | -- | -- | -- |
-| `bobr inbox list` | `--state` (default `open`), `--kind` (repeat for more), `--limit` (default 50, at most 500), `--cursor` | the counts, then one line per item, newest first: kind, title, actions and id; `more: --cursor <c>` reads the next page |
+| `bobr inbox list` | `--state` (default `open`), `--kind` (repeat for more), `--limit` (default 50, at most 500), `--cursor` | the counts, then one line per item, newest first: kind, title (a held catalog source's item adds its lines after it), actions and id; `more: --cursor <c>` reads the next page |
 | `bobr inbox dismiss` | `--id`, required, repeat for more (at most 200); `--undo` | dismiss items, all or none; with `--undo`, restore dismissed ones |
 | `bobr inbox apply <id>` | | apply a `price_change` item's new price, keeping who set the price |
 | `bobr inbox follow-price <id>` | | apply a `price_change` item's new price and let the catalog keep it current; offered when a person set the price |
 | `bobr inbox add-model <id>` | | add the model a `new_version` or `new_model` item names |
 | `bobr inbox apply-limits <id>` | | apply a `limits_change` item's new limits to its model |
+| `bobr inbox release <id>` | | release a held catalog source's item: run the source once without its guards and accept its guard items |
 | `bobr inbox undo <id>` | | revert what an applied item changed |
 
-The last five are audited writes: each takes the note flag every write takes, `--on-behalf-of` and `--dry-run`. `bobr inbox dismiss` changes no config: it writes no change row and takes no note.
+The last six are audited writes: each takes the note flag every write takes, `--on-behalf-of` and `--dry-run`. `bobr inbox dismiss` changes no config: it writes no change row and takes no note.
 
 ## Observability commands
 

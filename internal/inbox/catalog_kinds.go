@@ -191,6 +191,10 @@ func sourceFailingCollector(d Deps) Collector {
 		if err != nil {
 			return nil, err
 		}
+		held, err := heldSources(ctx, d, project, infos) // a held source's stale notice is part of its held item
+		if err != nil {
+			return nil, err
+		}
 		var out []core.InboxItem
 		for _, in := range infos {
 			// As the fetch round's candidates (internal/modelcat/schedule.go:65): a source that does not run is left out.
@@ -198,7 +202,7 @@ func sourceFailingCollector(d Deps) Collector {
 				continue
 			}
 			every := time.Duration(cmp.Or(max(in.EverySeconds, 0), catDefaultEvery)) * time.Second
-			if catStale(in.State, now, every) {
+			if _, isHeld := held[in.Name]; !isHeld && catStale(in.State, now, every) {
 				since, err := catFailingSince(ctx, d.Store, in.Name, project, in.State, now)
 				if err != nil {
 					return nil, err

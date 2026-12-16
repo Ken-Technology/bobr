@@ -143,6 +143,8 @@ export type StatusChoice = 'open' | 'all';
 
 export const viewOf = (q: URLSearchParams): View => (q.get('view') === 'retiring' ? 'retiring' : 'queue');
 export const statusOf = (q: URLSearchParams): StatusChoice => (q.get('status') === 'all' ? 'all' : 'open');
+// sourceOf is the one catalog source whose guard items the queue shows, from ?source=; undefined for all.
+export const sourceOf = (q: URLSearchParams): string | undefined => q.get('source') || undefined;
 export const WITHIN = [30, 90, 365] as const;
 export function withinOf(q: URLSearchParams): number {
   const n = Number(q.get('within'));
