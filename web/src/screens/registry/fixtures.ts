@@ -10,6 +10,7 @@ import type {
   WriteResult,
 } from '../../api/types';
 import { registerSetCheck, registerSetGuard, registerSetKind, registerSetMover, sets, setKindObject, setOf, type SetWriteMeta } from '../../fixtures/changeSets';
+import { registerRenamer } from '../../fixtures/renames';
 import { type FixtureObjects, findReferences } from '../../fixtures/references';
 import type { FixtureRoute } from '../../fixtures/transport';
 import type { BulkResult } from '../../lib/changeSets';
@@ -485,6 +486,9 @@ for (const kind of ['vendor', 'model', 'group', 'operation', 'override'] as cons
 
 // An undo of a rename set renames the object back through move first, as the server's undo does.
 registerSetMover((kind, from, to, spec, meta) => move(kind as ObjectKind, from, to, spec, meta));
+
+// A bulk rename of these kinds renames each object as their one-at-a-time rename does.
+for (const kind of ['operation', 'model', 'group', 'vendor'] as const) registerRenamer(kind, (req, name) => rename(req, kind, name));
 
 // allChanges is what GET /admin/v1/changes lists with no name: every object's changes, newest first (the
 // same moment by id), kind's only when given. A change set's changes count too: a set can hold a kind whose

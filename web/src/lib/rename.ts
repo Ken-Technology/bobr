@@ -1,12 +1,13 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// Renames, one object at a time, each its own change set. The server renames the object, keeps its
-// history and versions, and rewrites every object that names it in the same step. A dataset and a key
-// have routes of their own; everything else is a registry object.
+// Renames, one object at a time, or many of one kind at once, each call one change set. The server renames
+// each object, keeps its history and versions, and rewrites every object that names it in the same step. A
+// dataset and a key rename one at a time on routes of their own; everything else is a registry object.
 import { api } from '../api/client';
-import type { ObjectKind } from '../api/types';
+import type { Change, ObjectKind } from '../api/types';
 import type { BulkResult, SendOptions } from './changeSets';
+import { describeChange } from './describeChange';
 import { reloadKinds } from './objects';
 
 export type RenameTarget = { kind: ObjectKind; name: string } | { kind: 'dataset'; name: string } | { kind: 'key'; id: string; name: string };
@@ -29,4 +30,25 @@ export function sendRename(t: RenameTarget, to: string): (o: SendOptions) => Pro
     if (!o.dryRun) reloadKinds([t.kind, ...res.changes.map((c) => c.kind)]);
     return { change_set: res.change_set ?? null, changes: res.changes, warnings: res.warnings };
   };
+}
+
+// sendRenames is a BulkDrawer's send for renaming many objects of kind at once (POST /admin/v1/renames): one change
+// set. A real rename reads again every shared list of a kind it wrote.
+export function sendRenames(kind: ObjectKind, pairs: { from: string; to: string }[]): (o: SendOptions) => Promise<BulkResult> {
+  return async (o) => {
+    const res = await api.send<BulkResult>('POST', '/admin/v1/renames', { kind, renames: pairs },
+      { dryRun: o.dryRun, reason: o.reason, onBehalfOf: o.onBehalfOf });
+    if (!o.dryRun) reloadKinds([kind, ...res.changes.map((c) => c.kind)]);
+    return { change_set: res.change_set ?? null, changes: res.changes, warnings: res.warnings };
+  };
+}
+
+// describeRename words a renamed object's own change in a rename's review: what it keeps (reviewItems puts
+// "Renamed from" before it). Every other change is an object that named it, worded by describeChange.
+export function describeRename(c: Change): string[] | undefined {
+  if (!c.renamed_from) return undefined;
+  if (c.kind === 'key') return ['Keeps its secret, its role and its spend.'];
+  if (c.kind === 'dataset') return ['Keeps its cases and its runs.'];
+  const lines = describeChange(c.kind, c.before, c.after);
+  return lines.length ? lines : ['Keeps its settings and its history.'];
 }

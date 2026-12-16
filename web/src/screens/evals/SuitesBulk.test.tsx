@@ -70,13 +70,13 @@ describe('suites bulk edits', () => {
     expect(screen.queryByRole('group', { name: 'Selected suites' })).toBeNull();
   });
 
-  it('greys Rename unless one suite is ticked, and opens it on the one', async () => {
+  it('takes Rename for two suites, and opens it on one', async () => {
     const { user } = renderWithApp({ routes, hash: '#/suites' });
     await user.click(await box('support-quality'));
     await user.click(await box('support-smoke'));
     const rename = within(bar()).getByRole('button', { name: 'Rename' }) as HTMLButtonElement;
-    expect(rename.disabled).toBe(true);
-    expect(rename.title).toBe('Rename one at a time');
+    expect(rename.disabled).toBe(false);
+    expect(rename.title).toBe('');
     await user.click(await box('support-quality'));
     expect(rename.disabled).toBe(false);
     await user.click(rename);

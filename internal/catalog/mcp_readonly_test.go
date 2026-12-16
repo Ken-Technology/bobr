@@ -51,6 +51,7 @@ var walkExtra = map[string]catalog.Values{
 	"prompt run":        {"op": "x"},
 	"prompt set":        {"text": "hi"},
 	"query":             {"measure": "calls"},
+	"rename-many":       {"pair": []string{"x=y"}},
 	"quota set":         {"caller": []string{"ci-bot"}},
 	"score add":         {"call": "c1"},
 	"score list":        {"call": "c1"},

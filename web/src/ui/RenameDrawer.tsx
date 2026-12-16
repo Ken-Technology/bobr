@@ -3,17 +3,19 @@
 
 // RenameDrawer renames one object. Its review is the rename's own dry run: the object under its new name,
 // then every object that named it, rewritten. One button applies it, as one change set when more than
-// one object changes. renameAction puts the same drawer in a list's bulk bar, for one picked row.
+// one object changes. renameAction puts the same drawer in a list's bulk bar for one picked row, and
+// RenameManyDrawer for more.
 import { type ReactElement, useState } from 'react';
-import type { Change } from '../api/types';
-import type { BulkResult } from '../lib/changeSets';
-import { code, describeChange } from '../lib/describeChange';
+import type { ObjectKind } from '../api/types';
+import { type BulkResult, howMany } from '../lib/changeSets';
+import { code } from '../lib/describeChange';
 import { NAME } from '../lib/objects';
-import { KEEPS_ANSWERING, type RenameTarget, sendRename } from '../lib/rename';
+import { describeRename, KEEPS_ANSWERING, type RenameTarget, sendRename } from '../lib/rename';
 import type { ListAction } from './BulkBar';
 import { BulkDrawer } from './BulkDrawer';
 import { ChangeLine } from './ChangeLine';
 import { Field } from './kit';
+import { RenameManyDrawer } from './RenameManyDrawer';
 import '../styles/rename.css';
 
 // The kinds Analytics groups calls by: past calls stay under the old name until their window passes.
@@ -43,16 +45,6 @@ function notes(t: RenameTarget): string[] {
   return out;
 }
 
-// describeRename words the renamed object's own change: what it keeps (reviewItems puts "Renamed from"
-// before it). Every other change is an object that named it, worded by describeChange.
-function describeRename(c: Change): string[] | undefined {
-  if (!c.renamed_from) return undefined;
-  if (c.kind === 'key') return ['Keeps its secret, its role and its spend.'];
-  if (c.kind === 'dataset') return ['Keeps its cases and its runs.'];
-  const lines = describeChange(c.kind, c.before, c.after);
-  return lines.length ? lines : ['Keeps its settings and its history.'];
-}
-
 export function RenameDrawer({ target, onClose, onRenamed }: {
   target: RenameTarget; onClose(): void; onRenamed(to: string, res: BulkResult): void;
 }): ReactElement {
@@ -80,15 +72,25 @@ export function RenameDrawer({ target, onClose, onRenamed }: {
   );
 }
 
-// renameAction is a list's Rename: greyed unless exactly one row is picked, then the drawer on that row.
-// The bar's banner says what was renamed; onRenamed lets the list follow the new name.
-export function renameAction<T>(o: { target(t: T): RenameTarget; onRenamed?(to: string): void }): ListAction<T> {
+// renameAction is a list's Rename: the drawer on one picked row, and with more, RenameManyDrawer on all of them, as one
+// change set. oneAtATime keeps it to one row: a key and a dataset rename on routes of their own, and are undone by
+// renaming back. The bar's banner says what was renamed; onRenamed lets the list follow one row's new name.
+export function renameAction<T>(o: { target(t: T): RenameTarget; onRenamed?(to: string): void; oneAtATime?: boolean }): ListAction<T> {
   return {
     key: 'rename',
     label: 'Rename',
-    why: (picked) => (picked.length === 1 ? undefined : 'Rename one at a time'),
+    why: (picked) => (picked.length === 1 || (picked.length > 1 && !o.oneAtATime) ? undefined : 'Rename one at a time'),
     Drawer: ({ picked, onClose, onApplied }) => {
-      if (picked.length !== 1) return null;
+      if (picked.length === 0 || (picked.length > 1 && o.oneAtATime)) return null;
+      if (picked.length > 1) {
+        // Only registry objects rename many at once: a key's and a dataset's list passes oneAtATime.
+        const targets = picked.map((t) => o.target(t)) as { kind: ObjectKind; name: string }[];
+        const kind = targets[0].kind;
+        return (
+          <RenameManyDrawer kind={kind} names={targets.map((t) => t.name)} onClose={onClose}
+            onRenamed={(res) => onApplied(res, `Renamed ${howMany(targets.length, word(kind))}.`)} />
+        );
+      }
       const t = o.target(picked[0]);
       return (
         <RenameDrawer target={t} onClose={onClose}

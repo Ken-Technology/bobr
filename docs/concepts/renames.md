@@ -22,6 +22,16 @@ updated budget triage-month to version 2 (change <any>)
 
 `--dry-run` shows the same lines and writes nothing. The route is `POST /admin/v1/objects/{kind}/{name}/rename` with `{"to": "<new name>"}`, and the MCP tool is `rename`.
 
+## Many at once
+
+`bobr rename-many <kind> --pair <name>=<to>`, with `--pair` once per object, renames many objects of one kind in one change set: each moves as `bobr rename` moves one, an object several of them rewrite is written once, and `bobr audit undo-set` puts every name back in one step. One rename that would be refused refuses them all, and nothing is written.
+
+```sh
+bobr rename-many operation --pair support.reply=help.reply --pair support.classify=help.classify --note "help desk names"
+```
+
+The route is `POST /admin/v1/renames` with `{"kind": "operation", "renames": [{"from": "support.reply", "to": "help.reply"}, {"from": "support.classify", "to": "help.classify"}]}`, at most 200 pairs, and the MCP tool is `rename_many`. A new name may not be one another rename of the list moves away from: rename in two steps. In the web app, tick rows on a list and pick Rename: Find and Replace with, Add a prefix and Add a suffix give every row its new name, a table shows each old name beside its new one with anything that stops it, and Review changes shows what the server will write. Keys and datasets rename one at a time.
+
 ## What moves with it
 
 - **The object and its history.** Its versions continue under the new name: a rename of `support.triage` at version 3 makes `support.sort` version 4, every earlier change is listed under `support.sort`, and a prompt's pinned versions (`support/greeting@v2` renamed to `support/welcome@v2`) keep working. A prompt's labels move with it.

@@ -519,6 +519,75 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
 
+  /admin/v1/renames:
+    post:
+      operationId: renameObjects
+      tags: [admin]
+      summary: Rename many objects of one kind at once
+      description: |
+        Renames the object called each `from` of `renames` to its `to`, all
+        of one `kind`, and rewrites every field of every live object that
+        names any of them, all in one change set titled `Rename <n> <kinds>`
+        (`Rename <kind> <from> to <to>` for one). Each rename does what
+        `POST /admin/v1/objects/{kind}/{name}/rename` does for one object,
+        and the route takes the same kinds. The renames' own changes come
+        first in `changes`, in the order of `renames`, then each other
+        change by kind and name; an object several renames change is
+        written once. All or none: when one rename would be refused, the
+        route refuses them all and writes nothing. A dataset and a key
+        rename one at a time on routes of their own. With `dry_run=true`,
+        nothing is written. To undo the renames, undo the change set: it
+        renames each object back, and each budget that counts one keeps
+        counting the calls made under its new name.
+      x-bobr-role: change
+      parameters:
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RenameManyRequest"
+      responses:
+        "200":
+          description: The renames' change set and changes, or on a dry run, what they would write.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RenameResult"
+        "400":
+          description: |
+            `kind` is missing or not a kind the route takes, `renames` is
+            empty or holds more than 200 pairs, an object is renamed twice,
+            two renames give one name, a new name is one another rename
+            moves away from (`operation support.reply would be named
+            support.draft, which another rename moves away: rename in two
+            steps`), or one rename is refused as the one-object route refuses
+            it, its message after `renaming <kind> <from> to "<to>": `. Code
+            `invalid`. Nothing was written.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: |
+            A new name is taken (live, deleted, or a former name of another
+            live object), a write expected another version, or a vendor holds
+            tenant keys that are not revoked, as the one-object route answers
+            them. Code `conflict`. Nothing was written.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
   /admin/v1/models/{name}/duplicate:
     parameters:
       - $ref: "#/components/parameters/ObjectName"
@@ -20576,6 +20645,36 @@ components:
             $ref: "#/components/schemas/Change"
         warnings:
           $ref: "#/components/schemas/ReloadWarnings"
+    RenameManyRequest:
+      type: object
+      description: The renames of `POST /admin/v1/renames`, every object of one kind.
+      additionalProperties: false
+      required: [kind, renames]
+      properties:
+        kind:
+          $ref: "#/components/schemas/ObjectKind"
+        renames:
+          type: array
+          minItems: 1
+          maxItems: 200
+          items:
+            $ref: "#/components/schemas/RenamePair"
+    RenamePair:
+      type: object
+      description: One rename of a bulk rename.
+      additionalProperties: false
+      required: [from, to]
+      properties:
+        from:
+          type: string
+          minLength: 1
+          maxLength: 256
+          description: The object's name now.
+        to:
+          type: string
+          minLength: 1
+          maxLength: 256
+          description: Its new name, under the name rule of its kind, as on a create.
     RenameRequest:
       type: object
       description: The new name of what a rename renames.

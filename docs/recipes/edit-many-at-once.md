@@ -23,7 +23,7 @@ Every list is the same table: a checkbox on each row, one in the header that tic
 
 ## 2. Pick an action
 
-With rows ticked, a bar above the table says how many (`4 selected`) and holds the list's actions, with Delete last, in red, and `Clear`. An action that cannot run on what you ticked is greyed, and its reason shows when you point at it: "Rename one at a time" with two rows ticked, or "Only keys have a role" with a person ticked on Keys and agents.
+With rows ticked, a bar above the table says how many (`4 selected`) and holds the list's actions, with Delete last, in red, and `Clear`. An action that cannot run on what you ticked is greyed, and its reason shows when you point at it: "Rename one at a time" with two keys ticked, or "Only keys have a role" with a person ticked on Keys and agents.
 
 ## 3. Fill in the drawer
 
@@ -77,7 +77,7 @@ Replace with... opens a page of its own: [Replace a model everywhere](replace-a-
 
 ## Rename
 
-Rename takes one object at a time, from the bar with one row ticked, or from the page of an operation, a model or a vendor, or a group's card on Operations. It changes the name everywhere it is used, in the same step: renaming a model rewrites every operation, override, budget and judge that names it, and the review lists each one. For an operation, a model or a prompt, the old name keeps answering calls, so no caller breaks. Spend and budgets keep counting across the rename: a budget that counts the object remembers its old name, and a key's quota moves with the key. Analytics keeps the old name on the hours before the rename until their window passes.
+Rename takes one object, from the bar with one row ticked, or from the page of an operation, a model or a vendor, or a group's card on Operations, or many rows of one list at once: Find and Replace with, a prefix or a suffix, and a table of each new name, applied as one change set with one Undo. Keys and datasets rename one at a time. It changes the name everywhere it is used, in the same step: renaming a model rewrites every operation, override, budget and judge that names it, and the review lists each one. For an operation, a model or a prompt, the old name keeps answering calls, so no caller breaks. Spend and budgets keep counting across the rename: a budget that counts the object remembers its old name, and a key's quota moves with the key. Analytics keeps the old name on the hours before the rename until their window passes.
 
 A rename that rewrites other objects is one change set and undoes in one step. [Renames](../concepts/renames.md) has the rules, and what answers to the old name.
 
@@ -108,7 +108,7 @@ would update model judge-1 to version <any>
 dry run: change set "Raise two input prices" would hold 2 changes; nothing was written
 ```
 
-Without `--dry-run` it writes them as one change set. `bobr audit sets` lists the change sets, `bobr audit undo-set` undoes one, `bobr rename` renames an object, `bobr dataset rename` a dataset, and `bobr quota set` sets quotas. [Roles and the audit trail](../concepts/roles-and-the-audit-trail.md#change-sets) has the details.
+Without `--dry-run` it writes them as one change set. `bobr audit sets` lists the change sets, `bobr audit undo-set` undoes one, `bobr rename` renames an object, `bobr rename-many` many of one kind, `bobr dataset rename` a dataset, and `bobr quota set` sets quotas. [Roles and the audit trail](../concepts/roles-and-the-audit-trail.md#change-sets) has the details.
 
 ## See also
 

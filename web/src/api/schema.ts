@@ -287,6 +287,39 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/renames": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rename many objects of one kind at once
+         * @description Renames the object called each `from` of `renames` to its `to`, all
+         *     of one `kind`, and rewrites every field of every live object that
+         *     names any of them, all in one change set titled `Rename <n> <kinds>`
+         *     (`Rename <kind> <from> to <to>` for one). Each rename does what
+         *     `POST /admin/v1/objects/{kind}/{name}/rename` does for one object,
+         *     and the route takes the same kinds. The renames' own changes come
+         *     first in `changes`, in the order of `renames`, then each other
+         *     change by kind and name; an object several renames change is
+         *     written once. All or none: when one rename would be refused, the
+         *     route refuses them all and writes nothing. A dataset and a key
+         *     rename one at a time on routes of their own. With `dry_run=true`,
+         *     nothing is written. To undo the renames, undo the change set: it
+         *     renames each object back, and each budget that counts one keeps
+         *     counting the calls made under its new name.
+         */
+        post: operations["renameObjects"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/models/{name}/duplicate": {
         parameters: {
             query?: never;
@@ -10893,6 +10926,18 @@ export interface components {
             changes: components["schemas"]["Change"][];
             warnings?: components["schemas"]["ReloadWarnings"];
         };
+        /** @description The renames of `POST /admin/v1/renames`, every object of one kind. */
+        RenameManyRequest: {
+            kind: components["schemas"]["ObjectKind"];
+            renames: components["schemas"]["RenamePair"][];
+        };
+        /** @description One rename of a bulk rename. */
+        RenamePair: {
+            /** @description The object's name now. */
+            from: string;
+            /** @description Its new name, under the name rule of its kind, as on a create. */
+            to: string;
+        };
         /** @description The new name of what a rename renames. */
         RenameRequest: {
             /**
@@ -17862,6 +17907,80 @@ export interface operations {
              *     vendor's name (`vendor fake-a holds 2 tenant keys, each sealed to
              *     the vendor's name; revoke them, rename the vendor, then add them
              *     again under the new name`). Code `conflict`. Nothing was written.
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    renameObjects: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RenameManyRequest"];
+            };
+        };
+        responses: {
+            /** @description The renames' change set and changes, or on a dry run, what they would write. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RenameResult"];
+                };
+            };
+            /**
+             * @description `kind` is missing or not a kind the route takes, `renames` is
+             *     empty or holds more than 200 pairs, an object is renamed twice,
+             *     two renames give one name, a new name is one another rename
+             *     moves away from (`operation support.reply would be named
+             *     support.draft, which another rename moves away: rename in two
+             *     steps`), or one rename is refused as the one-object route refuses
+             *     it, its message after `renaming <kind> <from> to "<to>": `. Code
+             *     `invalid`. Nothing was written.
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /**
+             * @description A new name is taken (live, deleted, or a former name of another
+             *     live object), a write expected another version, or a vendor holds
+             *     tenant keys that are not revoked, as the one-object route answers
+             *     them. Code `conflict`. Nothing was written.
              */
             409: {
                 headers: {

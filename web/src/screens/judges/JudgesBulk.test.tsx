@@ -102,15 +102,13 @@ describe('judges bulk edits', () => {
     expect((within(dialog).getByRole('button', { name: 'Review changes' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it('greys Rename unless one judge is ticked', async () => {
+  it('takes Rename for two judges', async () => {
     const { user } = renderWithApp({ routes, hash: '#/judges' });
     await user.click(await box(/^Select helpful v/));
     await user.click(await box(/^Select tone v/));
     const rename = within(bar()).getByRole('button', { name: 'Rename' }) as HTMLButtonElement;
-    expect(rename.disabled).toBe(true);
-    expect(rename.title).toBe('Rename one at a time');
-    await user.click(await box(/^Select helpful v/));
     expect(rename.disabled).toBe(false);
+    expect(rename.title).toBe('');
   });
 
   it('renames one judge with the suite that names it, as one change set', async () => {

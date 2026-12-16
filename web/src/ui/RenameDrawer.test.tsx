@@ -134,13 +134,13 @@ describe('RenameDrawer', () => {
 });
 
 describe('renameAction', () => {
-  it('greys Rename unless one row is picked, and opens the drawer on that row', async () => {
+  it('greys Rename with no row picked, and opens the drawer on one row', async () => {
     const onRenamed = vi.fn();
     const action = renameAction<{ name: string }>({ target: (m) => ({ kind: 'model', name: m.name }), onRenamed });
     expect(action.key).toBe('rename');
     expect(action.label).toBe('Rename');
     expect(action.why!([])).toBe('Rename one at a time');
-    expect(action.why!([{ name: 'small-1' }, { name: 'small-2' }])).toBe('Rename one at a time');
+    expect(action.why!([{ name: 'small-1' }, { name: 'small-2' }])).toBeUndefined();
     expect(action.why!([{ name: 'small-2' }])).toBeUndefined();
     const onApplied = vi.fn();
     const Drawer = action.Drawer;
@@ -153,5 +153,39 @@ describe('renameAction', () => {
     await user.click(screen.getByRole('button', { name: 'Apply 2 changes' }));
     await waitFor(() => expect(onApplied).toHaveBeenCalledWith(expect.objectContaining({ changes: expect.any(Array) }), 'Renamed model `small-2` to `small-3`.'));
     expect(onRenamed).toHaveBeenCalledWith('small-3');
+  });
+
+  it('takes many rows, unless the list renames one at a time', async () => {
+    serve([{ method: 'GET', path: '/admin/v1/objects/alert', reply: () => ({ body: [] }) }]);
+    const many = renameAction<{ name: string }>({ target: (r) => ({ kind: 'alert', name: r.name }) });
+    const keys = renameAction<{ name: string }>({ target: (r) => ({ kind: 'key', id: r.name, name: r.name }), oneAtATime: true });
+    expect(many.why!([{ name: 'a' }, { name: 'b' }])).toBeUndefined();
+    expect(keys.why!([])).toBe('Rename one at a time');
+    expect(keys.why!([{ name: 'a' }])).toBeUndefined();
+    expect(keys.why!([{ name: 'a' }, { name: 'b' }])).toBe('Rename one at a time');
+    const { container } = render(<keys.Drawer picked={[{ name: 'a' }, { name: 'b' }]} onClose={() => {}} onApplied={() => {}} />);
+    expect(container.textContent).toBe('');
+    render(<many.Drawer picked={[{ name: 'support-errors' }, { name: 'support-latency' }]} onClose={() => {}} onApplied={() => {}} />);
+    expect(screen.getByRole('dialog', { name: 'Rename · 2 alerts' })).toBeTruthy();
+    expect(screen.getByRole('table', { name: 'New names' })).toBeTruthy();
+  });
+
+  it('says how many were renamed in the banner', async () => {
+    serve([
+      { method: 'GET', path: '/admin/v1/objects/alert', reply: () => ({ body: [] }) },
+      { method: 'POST', path: '/admin/v1/renames', reply: () => ({ body: {
+        change_set: { id: 0, project: 'demo', title: 'Rename 3 alerts', note: '', actor: 'ana@example.com', actor_kind: 'user', size: 3, created_at: '2026-12-15T10:00:00Z' },
+        changes: ['a', 'b', 'c'].map((n) => change('alert', `shop-${n}`, {}, {}, { renamed_from: n })), warnings: [],
+      } }) },
+    ]);
+    const onApplied = vi.fn();
+    const many = renameAction<{ name: string }>({ target: (r) => ({ kind: 'alert', name: r.name }) });
+    render(<many.Drawer picked={[{ name: 'a' }, { name: 'b' }, { name: 'c' }]} onClose={() => {}} onApplied={onApplied} />);
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText('Add a prefix'), 'shop-');
+    await user.click(screen.getByRole('button', { name: 'Review changes' }));
+    await screen.findByRole('list', { name: 'What changes' });
+    await user.click(screen.getByRole('button', { name: 'Apply 3 changes' }));
+    await waitFor(() => expect(onApplied).toHaveBeenCalledWith(expect.objectContaining({ changes: expect.any(Array) }), 'Renamed 3 alerts.'));
   });
 });
