@@ -654,6 +654,42 @@ describe('route editor drawer', () => {
     expect(puts(writes)).toHaveLength(1);
   });
 
+  it('lets a stored pair of waits out of order through while it is unchanged, and refuses a changed one', async () => {
+    const writes: ApiRequest[] = [];
+    const odd = { ...FULL, first_token_ms: 8000 };
+    const { user } = renderWithApp({ routes: appRoutes(writes, seed({ ...STORED, route: [{ vendors: [odd, B_LARGE] }, TIER1] })), hash: '#/models/large-1' });
+    const drawer = await openRoute(user);
+    await user.type(spin(entry(0, 2, drawer), 'Weight'), '2');
+    await review(user, drawer);
+    expect(bodyOf(puts(writes)[0]).spec.route[0].vendors[0]).toEqual(odd);
+    await user.click(within(drawer).getByRole('button', { name: 'Back' }));
+    await setNumber(user, spin(entry(0, 1, drawer), 'First token wait'), '7');
+    await user.click(button(drawer, 'Review changes'));
+    expect(alertOf(drawer).textContent).toBe(
+      'Tier 0, vendor 1: the first token wait must be shorter than the first answer wait: the first answer wait would end the wait first.',
+    );
+    expect(puts(writes)).toHaveLength(1);
+  });
+
+  it('opens More for an entry that sets only a call option, and leaves an entry with nothing under it closed and as stored', async () => {
+    const writes: ApiRequest[] = [];
+    const waits = { ...B_LARGE, idle_ms: 9000 };
+    const stored = { ...STORED, route: [{ vendors: [FULL, waits] }, TIER1] };
+    const { user } = renderWithApp({ routes: appRoutes(writes, seed(stored)), hash: '#/models/large-1' });
+    const drawer = await openRoute(user);
+    expect(within(entry(0, 2, drawer)).getByRole('button', { name: 'More' }).getAttribute('aria-expanded')).toBe('true');
+    expect(spin(entry(0, 2, drawer), 'Idle wait').value).toBe('9');
+    const bare = entry(1, 1, drawer);
+    const more = within(bare).getByRole('button', { name: 'More' });
+    expect(more.getAttribute('aria-expanded')).toBe('false');
+    // Opening More draws every field over an entry that sets none of them: none of them writes a key.
+    await user.click(more);
+    expect(within(bare).getByRole('switch', { name: 'Fast mode' }).getAttribute('aria-checked')).toBe('false');
+    await user.type(spin(bare, 'Weight'), '2');
+    await review(user, drawer);
+    expect(bodyOf(puts(writes)[0]).spec).toEqual({ ...stored, route: [stored.route[0], { ...TIER1, vendors: [{ ...TIER1.vendors[0], weight: 2 }, TIER1.vendors[1]] }] });
+  });
+
   it('opens a closed More again on a problem inside it, and marks the field', async () => {
     const writes: ApiRequest[] = [];
     const { user } = renderWithApp({ routes: appRoutes(writes, seed()), hash: '#/models/large-1' });

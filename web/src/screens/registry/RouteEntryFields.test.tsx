@@ -133,6 +133,45 @@ describe('route entry fields', () => {
     expect(screen.queryByRole('combobox', { name: 'Thinking level' })).toBeNull();
   });
 
+  it('removes the retry time when it is emptied', async () => {
+    const { user, last } = draw({ ...RETRYING, retry_ms: 30000 });
+    expect(spin('Retry time').value).toBe('30');
+    await user.clear(spin('Retry time'));
+    expect(last()).toEqual(RETRYING);
+  });
+
+  it('offers the chat bridge only to models whose types it can serve, and shows a stored one', () => {
+    for (const types of [['chat'], ['evaluation', 'embedding'], ['embedding']]) {
+      draw(A, { types });
+      expect(screen.queryByRole('switch', { name: 'Serve through chat' })).toBeNull();
+      cleanup();
+    }
+    for (const types of [['ocr'], ['chat', 'evaluation']]) {
+      draw(A, { types });
+      expect(toggle('Serve through chat').disabled).toBe(false);
+      cleanup();
+    }
+    draw({ ...A, via: 'chat' }, { types: ['chat'] });
+    expect(toggle('Serve through chat').getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('keeps a field the lane or the tier cannot use on while it holds a value, so it can be cleared', async () => {
+    const { user, last } = draw({ ...A, lane: 'batch', max_input_tokens: 9000, rate_limit: 'per-tenant-entry' });
+    expect(spin('Max input tokens').disabled).toBe(false);
+    expect((screen.getByRole('combobox', { name: 'Rate limit' }) as HTMLInputElement).disabled).toBe(false);
+    await user.clear(spin('Max input tokens'));
+    expect(last()).toEqual({ ...A, lane: 'batch', rate_limit: 'per-tenant-entry' });
+    await user.click(screen.getByRole('button', { name: 'Clear' }));
+    expect(last()).toEqual({ ...A, lane: 'batch' });
+    cleanup();
+    const flex = draw({ ...A, lane: 'flex', speed: 'fast' });
+    expect(toggle('Fast mode').disabled).toBe(false);
+    expect(screen.getByText('Live lane only: fast mode serves live calls.')).toBeTruthy();
+    await flex.user.click(toggle('Fast mode'));
+    expect(flex.last()).toEqual({ ...A, lane: 'flex' });
+    expect(toggle('Fast mode').disabled).toBe(true);
+  });
+
   it('turns off what a Batch entry or a pool tier cannot use, and says why', () => {
     draw({ ...A, lane: 'batch' });
     expect(spin('Max input tokens').disabled).toBe(true);
