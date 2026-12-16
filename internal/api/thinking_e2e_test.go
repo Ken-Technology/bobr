@@ -44,9 +44,12 @@ func TestThinkingLadderEndToEnd(t *testing.T) {
 	srv := servertest.Start(t)
 	fakeA := fakevendor.Start(t)
 	srv.RegisterSlice(t, fakeA, nil) // small-1 declares low, medium and high
-	srv.MustCLI(t, "op", "add", "support.think", "--group", "support", "--model", "small-1", "--thinking", "none")
+	// An operation's own level its model lacks is refused; a group level that reaches it is warned and saved.
+	srv.MustCLI(t, "group", "add", "think", "--thinking", "none")
+	srv.MustCLI(t, "op", "add", "support.think", "--group", "think", "--model", "small-1")
 	srv.MustCLI(t, "model", "add", "plain-1", "--tier", "fake-a", "--price-input", "1", "--price-output", "2")
-	srv.MustCLI(t, "op", "add", "support.plain", "--group", "support", "--model", "plain-1", "--thinking", "high")
+	srv.MustCLI(t, "group", "add", "plain", "--thinking", "high")
+	srv.MustCLI(t, "op", "add", "support.plain", "--group", "plain", "--model", "plain-1")
 
 	sent, row := thinkingCall(t, srv, fakeA, "support.think")
 	if sent["reasoning_effort"] != "low" || row.ThinkingAsked != core.ThinkingNone || row.ThinkingSent != core.ThinkingLow {

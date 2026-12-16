@@ -18,13 +18,7 @@
 /* a section heading on a judge's page: "The numbers", and the sections that draw their own */
 .jg .jg-h2{margin:8px 0 -6px;font-size:14px;font-weight:600;color:var(--text-2)}
 
-/* the list, rows edge to edge as the registry's */
-.jg .jg-tr{display:grid;align-items:center;gap:12px;min-height:48px;padding:6px 16px;border-top:1px solid var(--line);font-size:13.5px;transition:background-color 150ms var(--ease)}
-.jg .jg-tr:not(.th):hover{background:var(--hover)}
-.jg .jg-tr.th{min-height:34px;padding:0 16px;font-size:12px;color:var(--muted);border-top:0}
-.jg .jg-list > .jg-tr:last-child{border-radius:0 0 10px 10px}
-.jg .jg-tr > *{min-width:0}
-.jg .jg-judge{grid-template-columns:minmax(0,1.2fr) 72px minmax(0,1fr) minmax(0,.8fr) minmax(0,1.4fr) minmax(0,1.2fr)}
+/* the list's cells, in the shared table */
 .jg .jg-who{display:flex;align-items:baseline;gap:8px}
 .jg .jg-name{font-weight:500;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .jg a.jg-name:hover{color:var(--violet)}
@@ -90,12 +84,6 @@
   .jg .card-h{flex-wrap:wrap;padding:12px 14px 4px}
   .jg .jg-body{padding:4px 14px 14px}
   .jg .jg-note{padding:4px 14px 14px}
-  .jg .jg-tr{padding:8px 14px;row-gap:4px}
-  .jg .jg-judge{grid-template-columns:minmax(0,1fr) auto}
-  .jg .jg-judge.th{display:none}
-  .jg .jg-judge > .jg-kind,.jg .jg-judge > .jg-rubric{display:none}
-  .jg .jg-judge > .jg-runs,.jg .jg-judge > .jg-dist{grid-column:1 / -1}
-  .jg .jg-judge > .jg-status{grid-column:1 / -1}
   .jg .jg-cm th,.jg .jg-cm td{padding:6px 8px}
   .jg .jg-cm thead th{white-space:normal}
   .jg .jg-cm td{min-width:40px}

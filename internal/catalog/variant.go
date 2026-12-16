@@ -130,7 +130,7 @@ func variantSettings(v Values) (core.Settings, error) {
 
 // variantSettingsPatch is the settings the flags give, as a merge patch on the variant's settings: only the fields
 // given. --prompt and --privacy each replace the stored value whole, so every key of theirs is in the patch, an
-// unset one null.
+// unset one null. An empty --thinking is a null, which clears the variant's level.
 func variantSettingsPatch(v Values) (map[string]any, error) {
 	s, err := variantSettings(v)
 	if err != nil {
@@ -147,6 +147,9 @@ func variantSettingsPatch(v Values) (map[string]any, error) {
 	patch := map[string]any{}
 	for k, x := range fields {
 		patch[k] = x
+	}
+	if v.Has("thinking") && v.String("thinking") == "" {
+		patch["thinking"] = nil // --thinking '' clears the variant's own level
 	}
 	if p := s.Prompt; p != nil {
 		ref := map[string]any{"name": p.Name, "label": nil, "version": nil}

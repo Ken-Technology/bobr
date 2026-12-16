@@ -1,0 +1,7 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* The datasets list's delete drawer (DatasetsBulk.tsx): what it deletes, then the suites that still name the
+   dataset, in an amber note. The dsb- prefix is this drawer's alone. */
+.dsb-p{margin:0;font-size:13.5px;overflow-wrap:anywhere}
+.dsb-warn{margin:0;padding:10px 12px;border-radius:8px;background:var(--amber-bg);color:var(--text);font-size:13px;line-height:1.45;overflow-wrap:anywhere}
