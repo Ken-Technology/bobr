@@ -91,7 +91,7 @@ func TestBudgetFormerNamesHash(t *testing.T) {
 
 func TestBudgetFormerNamesValidate(t *testing.T) {
 	for spec, msg := range map[string]string{
-		`{"limit":1,"former_names":{"tenant":{"a":"b"}}}`:                                `former_names may only hold vendor, model, group and operation, not "tenant"`,
+		`{"limit":1,"former_names":{"tenant":{"a":"b"}}}`:                                `former_names may only hold vendor, model, group, operation and caller, not "tenant"`,
 		`{"limit":1,"former_names":{"model":{"small-1":"small-1"}}}`:                     "former_names.model: small-1 cannot be its own former name",
 		`{"limit":1,"former_names":{"model":{"Bad Name":"small-1"}}}`:                    "former_names.model",
 		`{"limit":1,"former_names":{"operation":{"support.reply":"a b"}}}`:               "former_names.operation",
@@ -168,4 +168,44 @@ func mustJSON(t *testing.T, v any) json.RawMessage {
 		t.Fatal(err)
 	}
 	return b
+}
+
+func TestBudgetFormerNamesCaller(t *testing.T) {
+	raw := `{"limit":5,"match":{"caller":["ci-runner"]},"former_names":{"caller":{"ci-bot":"ci-runner"}}}`
+	if _, err := DecodeSpec(KindBudget, json.RawMessage(raw)); err != nil {
+		t.Fatalf("a caller former name is refused: %v", err)
+	}
+	s := budgetOf(t, raw)
+	if !s.Counts("caller", "ci-runner") || s.Counts("caller", "nightly-job") {
+		t.Fatal("Counts(caller) is wrong")
+	}
+	if ex := budgetOf(t, `{"limit":5,"exclude":{"caller":["ci-bot"]}}`); !ex.Counts("caller", "ci-bot") {
+		t.Fatal("Counts(caller) does not read exclude")
+	}
+	if !s.MatchesRow(CallRow{Trusted: true, Caller: "ci-bot"}) {
+		t.Fatal("a row of the former caller does not count")
+	}
+	if !s.MatchesCall(CallScope{Caller: "ci-bot"}, "fake-a", "") {
+		t.Fatal("a call under the former caller name does not count")
+	}
+	if s.MatchesRow(CallRow{Trusted: true, Caller: "nightly-job"}) {
+		t.Fatal("another caller counts")
+	}
+	// A caller name need not be an object name: an email or a name with a space is a caller.
+	if _, err := DecodeSpec(KindBudget, json.RawMessage(`{"limit":5,"former_names":{"caller":{"Ops Bot":"ops@acme.example"}}}`)); err != nil {
+		t.Fatalf("a caller former name that is no object name is refused: %v", err)
+	}
+	s.AddFormerName("caller", "ci-runner", "ci-main")
+	if got := s.FormerNames["caller"]; got["ci-bot"] != "ci-main" || got["ci-runner"] != "ci-main" {
+		t.Fatalf("former names after a second rename: %v", got)
+	}
+	for spec, msg := range map[string]string{
+		`{"limit":5,"former_names":{"caller":{"a,b":"c"}}}`: `former_names.caller: "a,b" is not a valid caller name`,
+		`{"limit":5,"former_names":{"caller":{"":"c"}}}`:    `former_names.caller: "" is not a valid caller name`,
+		`{"limit":5,"former_names":{"caller":{"a":"b,c"}}}`: `former_names.caller: "b,c" is not a valid caller name`,
+	} {
+		if _, err := DecodeSpec(KindBudget, json.RawMessage(spec)); err == nil || !strings.Contains(err.Error(), msg) {
+			t.Errorf("%s: %v, want %q", spec, err, msg)
+		}
+	}
 }

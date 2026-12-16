@@ -1,0 +1,291 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+import { describe, expect, it } from 'vitest';
+import { screen, waitFor, within } from '@testing-library/react';
+import type { ApiRequest } from '../../api/client';
+import type { FixtureRoute } from '../../fixtures/transport';
+import { SETTINGS } from '../../shell/sections';
+import { renderWithApp } from '../../test/render';
+import { inboxRoutes } from '../inbox/fixtures';
+import { ruleOf, ruleSentence, withProjectRule, withVendorRules } from './rules';
+
+const signedInAs = (role: 'read' | 'change' | 'admin'): FixtureRoute => ({
+  method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role } }),
+});
+const obj = (kind: string, name: string, spec: unknown, version: number) =>
+  ({ project: 'demo', kind, name, version, spec, updated_at: '2026-12-01T10:00:00Z', updated_by: 'ana@example.com' });
+
+const SETTINGS_SPEC = { defaults: { thinking: 'low' }, catalog: { probe: false, upstream: { new_model: 'ignore' } } };
+
+// routes answers the settings and vendor lists and records every PUT. settings null: no settings object yet.
+function routes(writes: ApiRequest[], settings: unknown = SETTINGS_SPEC): FixtureRoute[] {
+  const vendors = [
+    obj('vendor', 'fake-a', { adapter: 'openai', base_url: 'https://fake-a.example.com/v1' }, 3),
+    obj('vendor', 'fake-b', { adapter: 'openai', base_url: 'https://fake-b.example.com/v1', upstream: { price_change: 'auto' } }, 5),
+  ];
+  return [
+    { method: 'GET', path: '/admin/v1/objects/settings', reply: () => ({ body: settings === null ? [] : [obj('settings', 'project', settings, 7)] }) },
+    { method: 'GET', path: '/admin/v1/objects/vendor', reply: () => ({ body: vendors }) },
+    {
+      method: 'PUT', path: /^\/admin\/v1\/objects\/(settings|vendor)\/([^/]+)$/,
+      reply: (req, m) => {
+        writes.push(req);
+        const body = JSON.parse(req.body!) as { spec: unknown; expected_version: number };
+        return { body: { object: obj(m![1], m![2], body.spec, body.expected_version + 1), change: { id: 9 } } };
+      },
+    },
+  ];
+}
+const sent = (w: ApiRequest) => JSON.parse(w.body!) as { spec: Record<string, unknown>; expected_version: number };
+
+describe('upstream rules', () => {
+  it('sets one kind and keeps every other field', () => {
+    expect(withProjectRule({ defaults: { thinking: 'low' }, catalog: { probe: false } } as never, 'price_change', 'auto')).toEqual({
+      defaults: { thinking: 'low' }, catalog: { probe: false, upstream: { price_change: 'auto' } },
+    });
+    expect(withProjectRule({} as never, 'new_version', 'ask')).toEqual({ catalog: { upstream: { new_version: 'ask' } } });
+  });
+
+  it('keeps only the vendor rules that are set, and drops an empty block', () => {
+    const v = { adapter: 'openai', upstream: { price_change: 'auto' } } as never;
+    expect(withVendorRules(v, {})).toEqual({ adapter: 'openai' });
+    expect(withVendorRules(v, { price_change: undefined, new_version: 'ask' })).toEqual({ adapter: 'openai', upstream: { new_version: 'ask' } });
+  });
+
+  it('reads an unset rule as ask and says what a rule does', () => {
+    expect(ruleOf(undefined, 'price_change')).toBe('ask');
+    expect(ruleOf({ new_model: 'ignore' }, 'new_model')).toBe('ignore');
+    expect(ruleSentence('price_change', 'auto')).toBe(
+      'When a vendor changes a price, bobr applies it by itself and lists it in the inbox under Applied automatically, with an undo.');
+    expect(ruleSentence('new_version', 'auto')).toBe(
+      'When a vendor lists a newer version of a model you use, bobr adds it to your models by itself and lists it in the inbox under Applied automatically, with an undo. Nothing moves to it until someone picks it in Replace.');
+    expect(ruleSentence('new_model', 'ignore')).toBe('When a vendor lists a model it did not list before, bobr does nothing and lists nothing.');
+  });
+
+  it('is a Settings tab after Access', () => {
+    expect(SETTINGS.tabs.map((t) => t.label).slice(0, 3)).toEqual(['Project', 'Access', 'Upstream changes']);
+  });
+
+  it('shows the project rule per kind and the retirement row', async () => {
+    renderWithApp({ hash: '#/upstream', routes: routes([]) });
+    const price = await screen.findByRole('group', { name: 'Price changes' });
+    expect(within(price).getByRole('button', { name: 'Ask me in the inbox' }).getAttribute('aria-pressed')).toBe('true');
+    const models = screen.getByRole('group', { name: 'New models' });
+    expect(within(models).getByRole('button', { name: 'Ignore' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByText('A price you set by hand is never changed without asking.')).toBeTruthy();
+    expect(screen.getByText('Always in the inbox')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Applied automatically' }).getAttribute('href')).toBe('#/inbox?state=auto_applied');
+  });
+
+  it('writes the project rule with the note, after a confirm', async () => {
+    const writes: ApiRequest[] = [];
+    const { user } = renderWithApp({ hash: '#/upstream', routes: routes(writes) });
+    const price = await screen.findByRole('group', { name: 'Price changes' });
+    await user.click(within(price).getByRole('button', { name: 'Apply automatically' }));
+    const dialog = screen.getByRole('dialog', { name: 'Change the rule for price changes' });
+    expect(within(dialog).getByText(ruleSentence('price_change', 'auto'))).toBeTruthy();
+    expect(writes).toHaveLength(0);
+    await user.type(within(dialog).getByLabelText('Note (optional)'), 'Prices move weekly');
+    await user.click(within(dialog).getByRole('button', { name: 'Change rule' }));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0].path).toBe('/admin/v1/objects/settings/project');
+    expect(sent(writes[0])).toEqual({
+      expected_version: 7,
+      spec: { defaults: { thinking: 'low' }, catalog: { probe: false, upstream: { new_model: 'ignore', price_change: 'auto' } } },
+    });
+    expect(writes[0].headers['X-Bobr-Reason']).toBe('Prices move weekly');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('sends no note header when the note is empty, and creates the settings when there are none', async () => {
+    const writes: ApiRequest[] = [];
+    const { user } = renderWithApp({ hash: '#/upstream', routes: routes(writes, null) });
+    const limits = await screen.findByRole('group', { name: 'Limit changes' });
+    await user.click(within(limits).getByRole('button', { name: 'Ignore' }));
+    await user.click(screen.getByRole('button', { name: 'Change rule' }));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(sent(writes[0])).toEqual({ expected_version: 0, spec: { catalog: { upstream: { limits_change: 'ignore' } } } });
+    expect(writes[0].headers['X-Bobr-Reason']).toBeUndefined();
+  });
+
+  it('asks nothing when the rule picked is the one in force', async () => {
+    const { user } = renderWithApp({ hash: '#/upstream', routes: routes([]) });
+    const price = await screen.findByRole('group', { name: 'Price changes' });
+    await user.click(within(price).getByRole('button', { name: 'Ask me in the inbox' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('shows each vendor rule or the project rule it follows, and edits one vendor', async () => {
+    const writes: ApiRequest[] = [];
+    const { user } = renderWithApp({ hash: '#/upstream', routes: routes(writes) });
+    const table = await screen.findByRole('table', { name: 'Vendor rules' });
+    const b = within(table).getByText('fake-b').closest('tr') as HTMLElement;
+    expect(within(b).getByText('Automatic')).toBeTruthy();
+    const a = within(table).getByText('fake-a').closest('tr') as HTMLElement;
+    expect(within(a).getByText("Project's: Ignore")).toBeTruthy(); // new models: the project ignores them
+    await user.click(within(b).getByRole('button', { name: 'Edit rules for fake-b' }));
+    const dialog = screen.getByRole('dialog', { name: 'Rules for fake-b' });
+    expect(within(dialog).getByRole('option', { name: "Project's rule (Ignore)" })).toBeTruthy(); // new models
+    await user.selectOptions(within(dialog).getByLabelText('Price changes'), '');
+    await user.selectOptions(within(dialog).getByLabelText('New versions'), 'ask');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0].path).toBe('/admin/v1/objects/vendor/fake-b');
+    expect(sent(writes[0])).toEqual({
+      expected_version: 5,
+      spec: { adapter: 'openai', base_url: 'https://fake-b.example.com/v1', upstream: { new_version: 'ask' } },
+    });
+    expect(writes[0].headers['X-Bobr-Reason']).toBeUndefined();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('removes the upstream block of a vendor that sets no rule, with the note', async () => {
+    const writes: ApiRequest[] = [];
+    const { user } = renderWithApp({ hash: '#/upstream', routes: routes(writes) });
+    const table = await screen.findByRole('table', { name: 'Vendor rules' });
+    await user.click(within(table).getByRole('button', { name: 'Edit rules for fake-b' }));
+    const dialog = screen.getByRole('dialog', { name: 'Rules for fake-b' });
+    await user.selectOptions(within(dialog).getByLabelText('Price changes'), '');
+    await user.type(within(dialog).getByLabelText('Note (optional)'), 'Follow the project');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(sent(writes[0]).spec).toEqual({ adapter: 'openai', base_url: 'https://fake-b.example.com/v1' });
+    expect(writes[0].headers['X-Bobr-Reason']).toBe('Follow the project');
+  });
+
+  it('shows the rules as words to someone who cannot change them', async () => {
+    renderWithApp({ hash: '#/upstream', routes: [signedInAs('change'), ...routes([])] });
+    await screen.findByRole('table', { name: 'Vendor rules' });
+    expect(screen.queryByRole('group', { name: 'Price changes' })).toBeNull();
+    expect(screen.getAllByText('Ask me in the inbox').length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: /^Edit rules for/ })).toBeNull();
+  });
+
+  it('writes nothing when the confirm is cancelled, and keeps the rule in force', async () => {
+    const writes: ApiRequest[] = [];
+    const { user } = renderWithApp({ hash: '#/upstream', routes: routes(writes) });
+    const price = await screen.findByRole('group', { name: 'Price changes' });
+    await user.click(within(price).getByRole('button', { name: 'Ignore' }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(writes).toHaveLength(0);
+    expect(within(price).getByRole('button', { name: 'Ask me in the inbox' }).getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('keeps every vendor field the page does not show', async () => {
+    const writes: ApiRequest[] = [];
+    const rich = {
+      adapter: 'openai', base_url: 'https://fake-c.example.com/v1', key_ref: 'fake-c', headers: { 'X-Region': 'one' },
+      privacy: { zdr: 'request', regions: ['us'] },
+    };
+    const vendor = obj('vendor', 'fake-c', rich, 2);
+    const base = routes(writes);
+    const { user } = renderWithApp({
+      hash: '#/upstream',
+      routes: [base[0], { method: 'GET', path: '/admin/v1/objects/vendor', reply: () => ({ body: [vendor] }) }, base[2]],
+    });
+    const table = await screen.findByRole('table', { name: 'Vendor rules' });
+    await user.click(within(table).getByRole('button', { name: 'Edit rules for fake-c' }));
+    const dialog = screen.getByRole('dialog', { name: 'Rules for fake-c' });
+    await user.selectOptions(within(dialog).getByLabelText('Limit changes'), 'ignore');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0].path).toBe('/admin/v1/objects/vendor/fake-c');
+    expect(sent(writes[0])).toEqual({ expected_version: 2, spec: { ...rich, upstream: { limits_change: 'ignore' } } });
+  });
+
+  it('after someone else saved the vendor, says so and saves on the latest version', async () => {
+    const writes: ApiRequest[] = [];
+    let version = 5;
+    let spec: Record<string, unknown> = { adapter: 'openai', base_url: 'https://fake-b.example.com/v1', upstream: { price_change: 'auto' } };
+    const { user } = renderWithApp({
+      hash: '#/upstream',
+      routes: [
+        routes(writes)[0],
+        { method: 'GET', path: '/admin/v1/objects/vendor', reply: () => ({ body: [obj('vendor', 'fake-b', spec, version)] }) },
+        {
+          method: 'PUT', path: '/admin/v1/objects/vendor/fake-b',
+          reply: (req) => {
+            writes.push(req);
+            const body = sent(req);
+            if (writes.length === 1) {
+              // Someone else saved fake-b meanwhile: a new header, version 6.
+              spec = { ...spec, headers: { 'X-Region': 'two' } };
+              version = 6;
+            }
+            if (body.expected_version !== version) {
+              return { status: 409, body: { error: { code: 'conflict', message: `vendor fake-b is at version ${version}; the write expected version ${body.expected_version}` } } };
+            }
+            spec = body.spec;
+            version++;
+            return { body: { object: obj('vendor', 'fake-b', spec, version), change: { id: 9 } } };
+          },
+        },
+      ],
+    });
+    const table = await screen.findByRole('table', { name: 'Vendor rules' });
+    await user.click(within(table).getByRole('button', { name: 'Edit rules for fake-b' }));
+    const dialog = screen.getByRole('dialog', { name: 'Rules for fake-b' });
+    await user.selectOptions(within(dialog).getByLabelText('New versions'), 'ignore');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect((await within(dialog).findByRole('alert')).textContent).toBe(
+      'Someone else changed this vendor since you opened it. Save again to set these rules on its latest version.');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(writes).toHaveLength(2));
+    expect(sent(writes[1])).toEqual({
+      expected_version: 6,
+      spec: { adapter: 'openai', base_url: 'https://fake-b.example.com/v1', headers: { 'X-Region': 'two' }, upstream: { price_change: 'auto', new_version: 'ignore' } },
+    });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('after someone else saved the settings, says so and changes the rule on the latest version', async () => {
+    const writes: ApiRequest[] = [];
+    let version = 7;
+    let spec: Record<string, unknown> = SETTINGS_SPEC;
+    const { user } = renderWithApp({
+      hash: '#/upstream',
+      routes: [
+        { method: 'GET', path: '/admin/v1/objects/settings', reply: () => ({ body: [obj('settings', 'project', spec, version)] }) },
+        routes(writes)[1],
+        {
+          method: 'PUT', path: '/admin/v1/objects/settings/project',
+          reply: (req) => {
+            writes.push(req);
+            const body = sent(req);
+            if (writes.length === 1) {
+              spec = { ...spec, defaults: { thinking: 'high' } };
+              version = 8;
+            }
+            if (body.expected_version !== version) {
+              return { status: 409, body: { error: { code: 'conflict', message: `settings project is at version ${version}; the write expected version ${body.expected_version}` } } };
+            }
+            spec = body.spec;
+            version++;
+            return { body: { object: obj('settings', 'project', spec, version), change: { id: 9 } } };
+          },
+        },
+      ],
+    });
+    const price = await screen.findByRole('group', { name: 'Price changes' });
+    await user.click(within(price).getByRole('button', { name: 'Apply automatically' }));
+    const dialog = screen.getByRole('dialog', { name: 'Change the rule for price changes' });
+    await user.click(within(dialog).getByRole('button', { name: 'Change rule' }));
+    expect((await within(dialog).findByRole('alert')).textContent).toBe(
+      "Someone else changed the project's settings meanwhile. Change rule again to set it on their latest version.");
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Change rule' }).hasAttribute('disabled')).toBe(false));
+    await user.click(within(dialog).getByRole('button', { name: 'Change rule' }));
+    await waitFor(() => expect(writes).toHaveLength(2));
+    expect(sent(writes[1])).toEqual({
+      expected_version: 8,
+      spec: { defaults: { thinking: 'high' }, catalog: { probe: false, upstream: { new_model: 'ignore', price_change: 'auto' } } },
+    });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('links the inbox to the rules', async () => {
+    renderWithApp({ hash: '#/inbox', routes: inboxRoutes() });
+    expect((await screen.findByRole('link', { name: 'Rules' })).getAttribute('href')).toBe('#/upstream');
+  });
+});

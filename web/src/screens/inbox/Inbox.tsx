@@ -165,7 +165,7 @@ export function Inbox({ query }: { query: URLSearchParams }) {
 
   return (
     <div className="ib">
-      <SectionHeader tab="inbox" />
+      <SectionHeader tab="inbox" actions={<a className="btn out sm" href={href('upstream')}>Rules</a>} />
       <Tabs className="subnav" role="navigation" aria-label="Inbox states" value={state}
         tabs={STATES.map((s) => ({ value: s.value, href: address(s.value, group),
           label: <>{s.label}{counts && <span className="ib-n">{count(counts[s.value])}</span>}</> }))} />

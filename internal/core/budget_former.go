@@ -11,19 +11,36 @@ import (
 )
 
 // budgets: renames. The ledger keeps the name each row was written with, and rows are never rewritten, so a
-// budget carries the renames it counts across: each row's (and each call's) vendor, model, group and operation
-// are mapped to their current names before match, exclude, exempt and bucket read them. The store's SQL selects
-// the same rows (Preimage) and buckets them under the same names, so the counter and the ledger agree.
+// budget carries the renames it counts across: each row's (and each call's) vendor, model, group, operation and
+// caller are mapped to their current names before match, exclude, exempt and bucket read them. The store's SQL
+// selects the same rows (Preimage) and buckets them under the same names, so the counter and the ledger agree.
 
 // BudgetFormerNames is a budget's own record of renames: scope field -> former name -> current name. Ledger rows
 // written before a rename hold the former name; the budget counts them as the current one.
 type BudgetFormerNames map[string]map[string]string
 
-// BudgetRenameFields are the scope fields whose values can be renamed.
-var BudgetRenameFields = []string{"vendor", "model", "group", "operation"}
+// BudgetRenameFields are the scope fields whose values can be renamed. A caller is renamed with its key.
+var BudgetRenameFields = []string{"vendor", "model", "group", "operation", "caller"}
 
-// budgetFieldKind is the registry kind of each renamable field's values, for the name rule.
+// budgetFieldKind is the registry kind of each renamable field's values, for the name rule. A caller has none: its
+// names follow the bucket value rule, as match.caller does.
 var budgetFieldKind = map[string]Kind{"vendor": KindVendor, "model": KindModel, "group": KindGroup, "operation": KindOperation}
+
+// validFormerName reports whether x may be a name of field in former_names.
+func validFormerName(field, x string) bool {
+	if field == "caller" {
+		return x != "" && ValidBucketValue(x)
+	}
+	return ValidObjectName(budgetFieldKind[field], x)
+}
+
+// formerNameNoun is what an invalid name of field is not: "a model name", "a valid caller name".
+func formerNameNoun(field string) string {
+	if field == "caller" {
+		return "a valid caller name"
+	}
+	return "a " + field + " name"
+}
 
 // budgetFieldDim is the split_by dimension of each field.
 var budgetFieldDim = map[string]BudgetDim{"vendor": BudgetDimVendor, "model": BudgetDimModel, "group": BudgetDimGroup, "operation": BudgetDimOperation}
@@ -42,7 +59,6 @@ func (f BudgetFormerNames) validate(p *problems) {
 				strings.Join(BudgetRenameFields[:last], ", "), BudgetRenameFields[last], field))
 			continue
 		}
-		kind := budgetFieldKind[field]
 		m := f[field]
 		n += len(m)
 		for _, former := range slices.Sorted(maps.Keys(m)) {
@@ -52,10 +68,10 @@ func (f BudgetFormerNames) validate(p *problems) {
 			switch {
 			case former == cur:
 				p.add(name, "%s cannot be its own former name", former)
-			case !ValidObjectName(kind, former):
-				p.add(name, "%q is not a %s name", former, field)
-			case !ValidObjectName(kind, cur):
-				p.add(name, "%q is not a %s name", cur, field)
+			case !validFormerName(field, former):
+				p.add(name, "%q is not %s", former, formerNameNoun(field))
+			case !validFormerName(field, cur):
+				p.add(name, "%q is not %s", cur, formerNameNoun(field))
 			case chained:
 				p.add(name, "%s is a current name, so it cannot be a former name too: %s leads to %s, and %s to %s",
 					cur, former, cur, cur, next)
@@ -78,8 +94,10 @@ func (f BudgetFormerNames) apply(v budgetValues) budgetValues {
 		}
 		return x
 	}
-	v.vendor, v.model, v.group, v.operation = cur("vendor", v.vendor), cur("model", v.model), cur("group", v.group), cur("operation", v.operation)
-	return v
+	return budgetValues{
+		vendor: cur("vendor", v.vendor), model: cur("model", v.model), group: cur("group", v.group),
+		operation: cur("operation", v.operation), tenant: v.tenant, caller: cur("caller", v.caller),
+	}
 }
 
 // Preimage is every name of field whose rows count as one of values, sorted: each value that is no former name,
@@ -140,8 +158,8 @@ func (d BudgetDim) FieldOf() string {
 }
 
 // Counts reports whether the budget counts field's values by name: match, exclude or an exempt entry names name in
-// that field, or split_by holds the field's dimension. A rename adds a former name to such a budget only. A field
-// out of BudgetRenameFields is never counted by name.
+// that field, or split_by holds the field's dimension (none splits by caller). A rename adds a former name to such
+// a budget only. A field out of BudgetRenameFields is never counted by name.
 func (s BudgetSpec) Counts(field, name string) bool {
 	if !slices.Contains(BudgetRenameFields, field) {
 		return false
