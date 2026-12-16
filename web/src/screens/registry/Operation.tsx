@@ -240,6 +240,7 @@ function TenancyCard({ v, onEdit }: { v: OpView; onEdit?: () => void }) {
   const privacy = effectivePrivacy(v, only);
   const picks = effectivePicks(v, only);
   const use = effectiveUse(v, only);
+  const keys = USE_WORDS[use.use || 'use']; // as the form's list names it; effectiveUse never returns "", which the type allows
   const need = privacyText(privacy.need);
   const model = typeof v.settings.model?.value === 'string' ? v.settings.model.value : undefined;
   const line = (text: ReactNode, key?: string) => <div key={key} className="muted rg-hint rg-zero">{text}</div>;
@@ -266,7 +267,7 @@ function TenancyCard({ v, onEdit }: { v: OpView; onEdit?: () => void }) {
           <div className="rg-kvr">
             <dt>Tenant keys</dt>
             <dd>
-              <span>{use.source ? USE_WORDS[use.use] : `${USE_WORDS[use.use]} (the default)`}</span>
+              <span>{use.source ? keys : `${keys} (the default)`}</span>
               {TENANT_KEYS_TEXT[use.use] && line(TENANT_KEYS_TEXT[use.use])}
               {line("Each key's mode is set on the Tenants screen.")}
             </dd>
