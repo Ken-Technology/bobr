@@ -460,3 +460,42 @@ func TestInboxLockHoldsAcrossProcesses(t *testing.T) {
 		unlock()
 	}
 }
+
+// TestRestoreRefusesBobrsDismissal: a stored item bobr dismissed itself (no resolver), such as a price change a newer
+// one replaced, no longer applies. Restoring it answers conflict and changes nothing, all or none; a person's
+// dismissal restores.
+func TestRestoreRefusesBobrsDismissal(t *testing.T) {
+	st := testdb.Store(t)
+	ctx := context.Background()
+	clk := &testClock{now: time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)}
+	s := New(Deps{Store: st, Clock: clk})
+	older := core.InboxItem{ID: "price_change:small-1:fake-a:00000000000a", Kind: core.InboxPriceChange,
+		Title: "fake-a lowered the price of small-1.", Subject: core.InboxRef{Kind: "model", Name: "small-1"},
+		Actions: []string{core.InboxActApplyPrice, core.InboxActDismiss}, CreatedAt: clk.Now().Add(-2 * time.Hour)}
+	mine := older
+	mine.ID = "price_change:small-1:fake-a:00000000000b"
+	for _, it := range []core.InboxItem{older, mine} {
+		if _, _, err := st.AddInboxItem(ctx, "demo", it); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// bobr dismisses the older one, as the catalog does when a newer price replaces it: no resolver.
+	if _, err := st.MoveInboxItems(ctx, core.InboxMove{Project: "demo", Keys: []string{older.ID}, From: []string{core.InboxOpen},
+		To: core.InboxDismissed, At: clk.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Dismiss(ctx, "demo", []string{mine.ID}, false, "ana@example.com"); err != nil {
+		t.Fatal(err)
+	}
+	_, err := s.Dismiss(ctx, "demo", []string{mine.ID, older.ID}, true, "ana@example.com")
+	want := `inbox item "` + older.ID + `" was dismissed by bobr, not a person: it no longer applies, such as a price change a newer one replaced, so it cannot be restored`
+	if !errors.Is(err, core.ErrConflict) || !strings.Contains(err.Error(), want) {
+		t.Fatalf("restore bobr's dismissal: %v", err)
+	}
+	if got, _ := s.Get(ctx, "demo", mine.ID); got.State != core.InboxDismissed {
+		t.Fatalf("all or none: the person's dismissal moved: %+v", got)
+	}
+	if got, err := s.Dismiss(ctx, "demo", []string{mine.ID}, true, "ana@example.com"); err != nil || got[0].State != core.InboxOpen {
+		t.Fatalf("restore the person's dismissal: %+v %v", got, err)
+	}
+}
