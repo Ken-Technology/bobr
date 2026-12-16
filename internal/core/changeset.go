@@ -139,11 +139,11 @@ func DefaultChangeSetTitle(changes []Change) string {
 	case deletes:
 		verb = "Delete"
 	}
-	return fmt.Sprintf("%s %d %s", verb, len(changes), kindPlural(kind))
+	return fmt.Sprintf("%s %d %s", verb, len(changes), KindPlural(kind))
 }
 
-// kindPlural is a kind as plural words: "rate_limit" -> "rate limits", "family" -> "families".
-func kindPlural(k Kind) string {
+// KindPlural is a kind as plural words: "rate_limit" -> "rate limits", "family" -> "families".
+func KindPlural(k Kind) string {
 	w := strings.ReplaceAll(string(k), "_", " ")
 	switch {
 	case strings.HasSuffix(w, "y"):
