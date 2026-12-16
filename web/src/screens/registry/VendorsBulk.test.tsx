@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
 import { api, type ApiRequest, setTransport } from '../../api/client';
-import type { Change, ChangeSetWrite, ModelSpec, VendorSpec } from '../../api/types';
+import type { ApiObject, Change, ChangeSetWrite, ModelSpec, VendorSpec } from '../../api/types';
 import { changeSetFixtures } from '../../fixtures/changeSets';
 import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
 import { renderSettled } from '../../test/render';
@@ -27,6 +27,16 @@ const tick = (user: UserEvent, name: string) => user.click(screen.getByRole('che
 const bar = () => screen.getByRole('group', { name: 'Selected vendors' });
 const rowText = (name: string) => screen.getByRole('link', { name }).closest('tr')?.textContent ?? '';
 const posts = (calls: ApiRequest[], path: string) => calls.filter((c) => c.method === 'POST' && c.path === path);
+
+// onProjectRule puts vendors back on the project's price rule, with catalog prices where they have a catalog
+// block, in the fixture store the tests share, so a test starts there whatever the tests before it set.
+async function onProjectRule(...names: string[]) {
+  setTransport(fixtureTransport(all));
+  for (const name of names) {
+    const o = await api.get<ApiObject>(`/admin/v1/objects/vendor/${name}`);
+    await api.send('PUT', `/admin/v1/objects/vendor/${name}`, { spec: withPriceSetting(o.spec as unknown as VendorSpec, 'project'), expected_version: o.version });
+  }
+}
 
 describe('vendor list: selection and the bar', () => {
   it('ticks vendors and offers Set limits, Price setting, Rotate key and Rename', async () => {
@@ -140,8 +150,8 @@ describe('Price setting', () => {
     expect(followsCatalogPrices(undefined, 'auto')).toBe(false);
   });
 
-  // The test above left fake-a and fake-c on Ignore in the shared fixture store: By hand keeps that rule.
   it('sets prices by hand on the ticked vendor bound to the catalog, and says it leaves the other', async () => {
+    await onProjectRule('fake-a', 'fake-c');
     const { user, calls } = await renderSettled({ routes: all, hash: '#/vendors' });
     await tick(user, 'fake-a');
     await tick(user, 'fake-c');
@@ -156,17 +166,19 @@ describe('Price setting', () => {
     expect(within(dialog).getByRole('note').textContent).toBe('fake-c takes no price from the catalog, so By hand leaves it as it is.');
     await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
     const list = await within(dialog).findByRole('list', { name: 'What changes' });
-    expect(list.textContent).toContain('Price changes: Ignore → By hand.');
+    expect(list.textContent).toContain("Price changes: Project's rule (Ask me in the inbox) → By hand.");
     await user.click(within(dialog).getByRole('button', { name: 'Apply 1 change' }));
     expect(await screen.findByText(/^Prices at fake-a are now set by hand\./)).toBeTruthy();
     const sets = posts(calls, '/admin/v1/change-sets');
     const body = JSON.parse(sets[sets.length - 1].body!) as ChangeSetWrite;
     expect(body.title).toBe('Prices at 1 vendor: set by hand');
     expect(body.writes.map((w) => [w.name, (w.spec as unknown as VendorSpec).catalog, (w.spec as unknown as VendorSpec).upstream])).toEqual([
-      ['fake-a', { provider: 'fake-a', prices: 'manual' }, { price_change: 'ignore' }],
+      ['fake-a', { provider: 'fake-a', prices: 'manual' }, undefined],
     ]);
     await waitFor(() => expect(rowText('fake-a')).toContain('By hand'));
-    expect(rowText('fake-c')).toContain('Ignore');
+    expect(within(screen.getByRole('link', { name: 'fake-a' }).closest('tr')!).getByText('By hand').title)
+      .toBe('Prices are set by hand: bobr never writes a catalog price for this vendor.');
+    expect(rowText('fake-c')).toContain("Project's rule");
 
     // A rule takes fake-a back to catalog prices.
     await tick(user, 'fake-a');
