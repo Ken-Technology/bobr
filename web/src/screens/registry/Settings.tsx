@@ -7,6 +7,7 @@
 import { useState } from 'react';
 import type { Settings as SettingsT, SettingsSpec } from '../../api/types';
 import { count } from '../../lib/format';
+import { valueLine } from '../../lib/valueWords';
 import { can, useSession } from '../../session/session';
 import { SectionHeader } from '../../shell/SectionHeader';
 import { Button, Card, CardHeader, ErrorState } from '../../ui/kit';
@@ -17,11 +18,6 @@ type PromptRef = NonNullable<SettingsT['prompt']>;
 
 export const FROM_LABEL: Record<string, string> = { variant: 'from variant', group: 'from group', project: 'from project' };
 
-// specValue writes a setting as the spec holds it, in JSON: "small-1" in quotes, 1024, true.
-export function specValue(v: unknown): string {
-  return JSON.stringify(v);
-}
-
 // SETTING_LABEL names each setting in words.
 export const SETTING_LABEL: Record<SettingKey, string> = {
   model: 'Model', vendors: 'Vendors', thinking: 'Thinking', max_tokens: 'Max tokens', temperature: 'Temperature',
@@ -30,7 +26,7 @@ export const SETTING_LABEL: Record<SettingKey, string> = {
 
 // settingText writes a setting's value to read: a string as it is, a list of names joined, a max_tokens with
 // commas ("1,024"), a prompt as the server names it ("support/reply-system@production", "support/tone@v2"; no
-// label and no version is production), anything else (an object, a number, a boolean) as JSON.
+// label and no version is production), anything else (an object, a number, a boolean) in words (valueLine).
 export function settingText(key: SettingKey, v: unknown): string {
   if (typeof v === 'string') return v;
   if (key === 'prompt' && typeof v === 'object' && v !== null && typeof (v as PromptRef).name === 'string') {
@@ -39,7 +35,7 @@ export function settingText(key: SettingKey, v: unknown): string {
   }
   if (Array.isArray(v) && v.every((x) => typeof x === 'string')) return v.join(', ');
   if (key === 'max_tokens' && typeof v === 'number') return count(v);
-  return JSON.stringify(v);
+  return valueLine(v);
 }
 
 // SettingsRows lists every Settings field in words: its value, or "Not set", and, when given

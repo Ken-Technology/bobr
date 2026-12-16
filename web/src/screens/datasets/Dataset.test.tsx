@@ -88,12 +88,12 @@ describe('dataset page', () => {
     expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
   });
 
-  it('shows a case on one line: the input cut at 120 characters, the expected answer as text, labels, JSON or "-"', async () => {
+  it('shows a case on one line: the input cut at 120 characters, the expected answer as text, labels, words or "-"', async () => {
     renderWithApp({ routes: [{ method: 'GET', path: `${GOLD}/cases`, reply: () => ({ body: { cases: ODD } }) }, ...fixtures], hash: '#/datasets/support-gold' });
     await screen.findByText('x1');
     const cell = (id: string, part: string) => rowOf(id).querySelector(part)!.textContent;
     expect(cell('x1', '.ds-in')).toBe(`${'a'.repeat(119)}\u{1F600}...`);
-    expect(cell('x1', '.ds-ex')).toBe('{"best":"doc-2"}');
+    expect(cell('x1', '.ds-ex')).toBe('best: doc-2');
     expect(cell('x2', '.ds-in')).toBe('Hi, where is it?');
     expect(cell('x2', '.ds-ex')).toBe('-');
     // Labels read as each person's name before the @ and their choices, not as JSON.
@@ -123,7 +123,9 @@ describe('dataset page', () => {
     const detail = () => rowOf('x1').parentElement!.querySelector('.ds-detail') as HTMLElement;
     const part = (name: string) => within(detail()).getByText(name, { selector: 'dt' }).nextElementSibling!.textContent;
     expect(part('Input')).toBe(`System${'s'.repeat(300)}User${'a'.repeat(119)}\u{1F600}${'b'.repeat(10)}`);
-    expect(part('Expected')).toBe('{\n  "best": "doc-2"\n}');
+    // An expected answer that is not text reads as rows of its keys and values, never as JSON.
+    expect(part('Expected')).toBe('bestdoc-2');
+    expect(within(detail()).getByText('best', { selector: 'dt' }).nextElementSibling!.textContent).toBe('doc-2');
     expect(part('Output')).toBe('AssistantThe best match is doc-2.');
     expect(caseRows()).toHaveLength(ODD.length);
 

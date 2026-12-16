@@ -5,6 +5,7 @@
 // it as React text, never as HTML.
 import { ApiError } from '../../api/client';
 import { money } from '../../lib/format';
+import { valueLine } from '../../lib/valueWords';
 import { href } from '../../shell/route';
 import type { CatalogChange } from './types';
 
@@ -29,16 +30,12 @@ export function subjectText(subject: string): { text: string; identity?: string 
 
 const MAX_VALUE = 60;
 
-// valueText is a history value as text: a string as it is, anything else as compact JSON, cut to
-// 60 characters, the last three of them "...".
-function valueText(v: unknown): string {
-  const s = typeof v === 'string' ? v : (JSON.stringify(v) ?? 'null');
-  return s.length > MAX_VALUE ? s.slice(0, MAX_VALUE - 3) + '...' : s;
-}
+// valueText is a history value in words (valueLine), cut to 60 characters, the last three of them "...".
+const valueText = (v: unknown): string => valueLine(v, MAX_VALUE);
 
 // changeText is one line of the catalog diff: "acme/swift-4 added" for a row a run created, and for a
-// field it changed the field in words, "_" and "." as spaces: "acme/swift-3 context window: 128000 to
-// 200000". A price with a number is "<name> price" in dollars: "demo-a/swift-3 input price: $3.00 to $2.40".
+// field it changed the field in words, "_" and "." as spaces: "acme/swift-3 context window: 128,000 to
+// 200,000". A price with a number is "<name> price" in dollars: "demo-a/swift-3 input price: $3.00 to $2.40".
 export function changeText(c: Pick<CatalogChange, 'subject' | 'field' | 'before' | 'after'>): string {
   const { text } = subjectText(c.subject);
   if (c.field === '*') return `${text} added`;

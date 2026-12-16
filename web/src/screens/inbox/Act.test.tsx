@@ -186,7 +186,20 @@ describe('inbox actions', () => {
     expect(within(rowOf(PRICE)).getByRole('link', { name: 'Open model' }).getAttribute('href')).toBe('#/models/large-1');
     expect(within(rowOf('fake-a lists nimbus-2, a model this project does not use yet.')).getByRole('link', { name: 'Open vendor' })
       .getAttribute('href')).toBe('#/vendors/fake-a');
-    expect(within(rowOf(VERSION)).getByRole('link', { name: 'Review switch' })).toBeTruthy();
+    // Review switch opens Replace, which needs the change role: a read person gets the model's page instead.
+    expect(within(rowOf(VERSION)).queryByRole('link', { name: 'Review switch' })).toBeNull();
+    expect(within(rowOf(VERSION)).getByRole('link', { name: 'Open model' }).getAttribute('href')).toBe('#/models/small-1');
+    const retiring = screen.getByText(/^mid-1 retires on /).closest('tr') as HTMLElement;
+    expect(within(retiring).queryByRole('link', { name: 'Review switch' })).toBeNull();
+    expect(within(retiring).getByRole('link', { name: 'Open model' }).getAttribute('href')).toBe('#/models/mid-1');
+  });
+
+  it('gives a change person Review switch to Replace', async () => {
+    renderWithApp({ hash: '#/inbox', routes: [signedInAs('change'), ...inboxRoutes()] });
+    await screen.findByText(VERSION);
+    expect(within(rowOf(VERSION)).getByRole('link', { name: 'Review switch' }).getAttribute('href'))
+      .toBe('#/replace?from=small-1&vendor=fake-b&vendor_model=small-1-1214');
+    expect(within(rowOf(VERSION)).queryByRole('link', { name: 'Open model' })).toBeNull();
   });
 
   it('still leads a read person from what bobr applied by itself', async () => {
