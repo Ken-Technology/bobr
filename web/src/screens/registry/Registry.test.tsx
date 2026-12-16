@@ -685,7 +685,8 @@ describe('registry: screens', () => {
     renderWithApp({ routes: routes([], overrides), hash: '#/operations/support.reply' });
     expect(await screen.findByText('Overrides')).toBeTruthy();
     const rows = [...document.querySelectorAll('.rg-ov')].map((r) => r.textContent);
-    expect(rows).toEqual(['Tenant tenant-7thinking: "low"Edit', 'entity ticket-7 for group supportmax_tokens: 256Edit']);
+    expect(rows).toEqual(['Tenant tenant-7thinking lowEdit', 'entity ticket-7 for group supportmax tokens 256Edit']);
+    expect(screen.getByRole('button', { name: 'New override' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Edit override tenant-7.support.reply' })).toBeTruthy();
     expect(screen.queryByText('tenant-9')).toBeNull();
     expect(screen.queryByText('No overrides.')).toBeNull();
