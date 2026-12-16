@@ -10,7 +10,7 @@
 import { type ReactNode, useMemo, useState } from 'react';
 import { api } from '../../api/client';
 import type { APIKey, Change, Role4Key, SpendReport } from '../../api/types';
-import { ago, count, dateShort, money, timeOfDay } from '../../lib/format';
+import { ago, count, dateShort, money, timeOfDay, utcStamp } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { href } from '../../shell/route';
@@ -111,11 +111,15 @@ export function Revoke({ k, mine, onClose, onDone }: { k: APIKey; mine: boolean;
 
 const KIND_WORD: Record<SpenderKind, string> = { key: 'API key', agent: 'Agent', person: 'Person' };
 
+// USED_HINT is the Last used header's hover.
+const USED_HINT = 'The last request the key authenticated, to about a minute. People signed in to the app are not keys.';
+
 // A value not known (undefined) sorts under every known one.
 const num = (v: number | undefined) => v ?? -1;
 
 // SPENDER_COLUMNS are the table's columns, in order. The quota track adds its column after "Spend this
-// month". who names who created and revoked each key; mine marks the key you are signed in with. Only an
+// month". Last used stays for someone who is not an admin, who sees no keys, so the table is the same for
+// everyone. who names who created and revoked each key; mine marks the key you are signed in with. Only an
 // admin has the last column: Revoke on a live key, and when a revoked key was revoked.
 export const SPENDER_COLUMNS = (opts: { admin: boolean; who: Map<string, Authors>; onRevoke(k: APIKey): void; mine?(k: APIKey): boolean }): Column<Spender>[] => {
   const cols: Column<Spender>[] = [
@@ -148,12 +152,25 @@ export const SPENDER_COLUMNS = (opts: { admin: boolean; who: Map<string, Authors
     },
     {
       key: 'created', header: 'Created',
+      // The date, and who under it, so the table keeps to its card at 1280 px with Last used beside it.
       cell: (r) => {
         if (!r.key) return '-';
-        const c = when(r.key.created_at, opts.who.get(r.name)?.created);
-        return <span className="ky-ell ky-when" title={c.title}>{c.text}</span>;
+        const by = opts.who.get(r.name)?.created;
+        return (
+          <span className="ky-when" title={when(r.key.created_at, by).title}>
+            <span className="ky-ell">{stamp(r.key.created_at)}</span>
+            {by && <> <span className="ky-ell ky-by">by {by}</span></>}
+          </span>
+        );
       },
       sort: (a, b) => (a.key?.created_at ?? '').localeCompare(b.key?.created_at ?? ''),
+    },
+    {
+      // A key not used since the server started recording, and a person, have no last use: newest first
+      // lists them last.
+      key: 'used', header: <span title={USED_HINT}>Last used</span>, hidePhone: true,
+      cell: (r) => (r.key?.last_used_at ? <span className="ky-nw" title={`${utcStamp(r.key.last_used_at)} UTC`}>{ago(r.key.last_used_at)}</span> : '-'),
+      sort: (a, b) => (a.key?.last_used_at ?? '').localeCompare(b.key?.last_used_at ?? ''),
     },
   ];
   if (opts.admin) {

@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, within } from '@testing-library/react';
 import type { FixtureRoute } from '../../fixtures/transport';
-import { money } from '../../lib/format';
+import { money, NONE } from '../../lib/format';
 import { renderSettled } from '../../test/render';
 import { fixtures as spendFixtures } from '../spend/fixtures';
 import { keyFixtures } from './fixtures';
@@ -76,6 +76,40 @@ describe('keys and agents', () => {
     expect(screen.queryByText(/top 1,000/)).toBeNull();
     // Never a whole key: "bobr_" and 40 base62 characters.
     expect(document.body.textContent).not.toMatch(/bobr_[A-Za-z0-9]{40}/);
+  });
+
+  it('says when each key was last used, and sorts by it', async () => {
+    // The fixture's keys: admin used 3 minutes ago, support-bot an hour ago, checkout-web 5 hours ago,
+    // dashboard-reader 12 days ago, ci-deploy never.
+    const { user } = await renderSettled({ routes: routes(), hash: '#/keys' });
+    const header = within(table()).getByRole('columnheader', { name: /Last used/ });
+    expect(header.querySelector('[title]')?.getAttribute('title')).toBe(
+      'The last request the key authenticated, to about a minute. People signed in to the app are not keys.',
+    );
+    // Right after Created.
+    const headers = within(table()).getAllByRole('columnheader').map((h) => h.textContent);
+    expect(headers.indexOf('Last used')).toBe(headers.indexOf('Created') + 1);
+
+    expect(value('support-bot', 'Last used')).toBe('1 h ago');
+    expect(cell('support-bot', 'Last used').querySelector('.dtbl-v [title]')?.getAttribute('title')).toBe('Dec 15, 11:00 UTC');
+    expect(value('admin', 'Last used')).toBe('3 min ago');
+    expect(value('dashboard-reader', 'Last used')).toBe('Dec 3');
+    expect(value('ci-deploy', 'Last used')).toBe(NONE);
+    // A person is not a key.
+    expect(value('ana@example.com', 'Last used')).toBe(NONE);
+
+    // Newest first puts the keys never used last.
+    const head = within(within(table()).getByRole('columnheader', { name: /Last used/ })).getByRole('button');
+    await user.click(head);
+    await user.click(head);
+    expect(names().slice(0, 4)).toEqual(['admin', 'support-bot', 'checkout-web', 'dashboard-reader']);
+    expect(names().slice(4).sort()).toEqual(['ana@example.com', 'ci-deploy']);
+  });
+
+  it('keeps Last used for someone who is not an admin, with no value', async () => {
+    await renderSettled({ routes: [me('read'), ...routes()], hash: '#/keys' });
+    expect(within(table()).getByRole('columnheader', { name: /Last used/ })).toBeTruthy();
+    expect(names().map((n) => value(n!, 'Last used'))).toEqual([NONE, NONE, NONE]);
   });
 
   it('narrows to one kind', async () => {
