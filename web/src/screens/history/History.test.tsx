@@ -192,7 +192,7 @@ describe('Settings > History: the rest of what it says', () => {
     const same = change(160, 'model', 'small-1', { price: { input: 0.25 } }, { price: { input: 0.25 } }, { actor: 'bo@example.com' });
     await renderSettled({ routes: [pageOf({ changes: [same], next_cursor: '', change_sets: [] })], hash: '#/history' });
     expect(screen.getByText('Saved again with no change to its settings.')).toBeTruthy();
-    expect(screen.queryByText(/No change to the spec/)).toBeNull();
+    expect(document.body.textContent).not.toMatch(/the spec/); // the old words named a spec
   });
 
   it('says when there is nothing to list', async () => {

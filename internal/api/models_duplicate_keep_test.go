@@ -59,7 +59,7 @@ func TestDuplicateModelLeavesTheSource(t *testing.T) {
 		t.Fatalf("duplicate over a deleted name: %d %s", resp.StatusCode, body)
 	}
 
-	// An empty id in vendor_models is refused in its own words, and nothing is written.
+	// An empty vendor model id is refused in its own words, and nothing is written.
 	resp, body = srv.Do(t, "POST", "/admin/v1/models/small-1/duplicate", `{"to":"small-3","vendor_models":{"fake-a":""}}`,
 		core.HeaderReason, "test")
 	wantError(t, resp, body, http.StatusBadRequest, "invalid", "vendor_models gives fake-a an empty id: give the new model's id at fake-a")
