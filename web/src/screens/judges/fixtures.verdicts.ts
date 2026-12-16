@@ -8,7 +8,7 @@
 // opaque to the page; here it is "v" and the index the next page starts at.
 import type { components } from '../../api/schema';
 import type { FixtureRoute } from '../../fixtures/transport';
-import { at, nameOf, notFound } from './fixtures.data';
+import { at, judgeObjects, nameOf, notFound } from './fixtures.data';
 
 type Verdict = components['schemas']['JudgeVerdict'];
 
@@ -78,14 +78,15 @@ export const verdicts: Record<string, { version: number; verdicts: Verdict[] }> 
 };
 
 // verdictFixtures answers each judge above a page at a time (?limit=, ?cursor=), no verdicts for a version
-// it is not at, and 404 for any other judge.
+// it is not at, none for a judge of judgeObjects it does not hold (a new one), and 404 for any other judge.
 export const verdictFixtures: FixtureRoute[] = [
   {
     method: 'GET',
     path: /^\/admin\/v1\/eval\/judges\/([^/]+)\/verdicts$/,
     reply: (req, m) => {
       const name = nameOf(m);
-      const j = verdicts[name];
+      const stored = judgeObjects.find((o) => o.name === name);
+      const j = verdicts[name] ?? (stored && { version: stored.version, verdicts: [] });
       if (!j) return notFound(`judge ${name}`);
       const version = Number(req.query.get('version') ?? j.version);
       const list = version === j.version ? j.verdicts : [];
