@@ -71,3 +71,21 @@ func TestEvalShowWithoutTested(t *testing.T) {
 		t.Errorf("eval show printed tested lines with no tested:\n%s", out.String())
 	}
 }
+
+// TestEvalShowSaysAGateThatAllowsNoDrop: a gate with max_drop 0 reads "no drop allowed" on the bar line.
+func TestEvalShowSaysAGateThatAllowsNoDrop(t *testing.T) {
+	show, _, ok := catalog.Find([]string{"eval", "show"})
+	if !ok {
+		t.Fatal("no command eval show")
+	}
+	body := `{"id":"r1","kind":"run","suite":"smoke","status":"done","spent_usd":0,"cap_usd":1,"tested":{
+		"operation":"support.reply","dataset":"gold","split":"holdout","cases":20,"dataset_cases":20,"repeats":1,"item_pass":0.5,
+		"gate":{"split":"holdout","max_drop":0,"min_n":20},"checks":[],"sides":[]}}`
+	var out bytes.Buffer
+	if err := show.Print(&out, []byte(body)); err != nil {
+		t.Fatal(err)
+	}
+	if want := "the gate reads split holdout, at least 20 cases, no drop allowed\n"; !strings.Contains(out.String(), want) {
+		t.Errorf("eval show printed\n%s\nwant it to hold %q", out.String(), want)
+	}
+}

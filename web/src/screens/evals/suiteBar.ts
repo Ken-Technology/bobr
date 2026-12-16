@@ -42,13 +42,14 @@ export function passingWords(spec: SuiteSpec, projectCap?: number): string[] {
 }
 
 // gateWords is the Gate section's bar: when a candidate passes and fails against its baseline, and when the
-// gate answers undecided.
+// gate answers undecided; a gate with no drop says a tie passes only when every case ties.
 export function gateWords(spec: SuiteSpec): string[] {
   const g = spec.gate ?? {};
   const drop = isNum(g.max_drop) && g.max_drop > 0 ? g.max_drop : 0;
   const out = [drop > 0
     ? `A candidate passes when bobr is sure its score is at most ${decimal(drop)} below the baseline's, and fails when bobr is sure it is more than ${decimal(drop)} below.`
-    : "A candidate passes when bobr is sure its score is not below the baseline's, and fails when bobr is sure it is below."];
+    : "A candidate passes when bobr is sure its score is not below the baseline's, and fails when bobr is sure it is below. "
+      + 'With no drop allowed, a candidate that scores the same as its baseline passes only when it scores the same on every case: set Largest drop allowed to a small number, such as 0.02, to let it pass.'];
   if (isNum(g.min)) {
     out.push(`It also needs its own score: it fails when bobr is sure that is below ${decimal(g.min)}, and passes only when bobr is sure it is at least ${decimal(g.min)}.`);
   }

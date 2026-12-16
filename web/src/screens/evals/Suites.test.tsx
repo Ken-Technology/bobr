@@ -109,6 +109,7 @@ describe('suites tab', () => {
     expect(await within(last).findByText('0.970', { selector: '.ev-lsv b' })).toBeTruthy();
     expect(within(last).getByText('[0.847, 0.995]')).toBeTruthy();
     expect(within(last).queryByText(/^(Passed|Failed|Undecided)$/)).toBeNull();
+    expect(within(last).queryByText('on the code checks')).toBeNull();
   });
 
   it('reads no gate: the verdict is the result', async () => {
@@ -128,15 +129,15 @@ describe('suites tab', () => {
     expect(reads[0].query.get('limit')).toBe('20');
   });
 
-  it('draws the trend of done runs', async () => {
+  it('draws the trend of done runs, on the score their result reads', async () => {
     at('#/suites');
     const quality = await findSuite('support-quality');
     await waitFor(() => expect(quality.querySelectorAll('svg.ev-trend circle')).toHaveLength(3));
     const titles = [...quality.querySelectorAll('svg.ev-trend title')].map((t) => t.textContent ?? '');
     expect(titles.map((t) => t.split(' · ')[0])).toEqual(['run-q0', 'run-q1', 'run-q2']);
-    expect(titles[1]).toContain('0.939');
-    // run-q2's point is its challenger's score, not its baseline's 0.939.
-    expect(titles[2]).toContain('0.970');
+    // run-q2's point is its verdict's score, the code checks' 1.000, as its Last result reads.
+    expect(titles[2]).toMatch(/1\.000 on the code checks$/);
+    expect(quality.querySelector('svg.ev-trend')!.getAttribute('aria-label')).toBe('Trend of 3 runs, on the code checks');
     const xs = [...quality.querySelectorAll('svg.ev-trend circle')].map((c) => Number(c.getAttribute('cx')));
     expect(xs).toEqual([...xs].sort((a, b) => a - b));
   });
@@ -149,9 +150,12 @@ describe('suites tab', () => {
       return cell.querySelector('.ev-tr') as HTMLElement;
     };
     const quality = await trend('support-quality');
-    expect(quality.querySelector('.ev-tv')!.textContent).toBe('0.970');
-    expect(quality.getAttribute('title')).toBe('0.970, 0.909-0.970 over 3 runs');
-    // One run: only its score, no lone dot.
+    expect(quality.querySelector('.ev-tv')!.textContent).toBe('1.000');
+    expect(quality.getAttribute('title')).toBe('1.000, 1.000-1.000 over 3 runs, on the code checks');
+    const last = value(await findSuite('support-quality'), 'Last result');
+    expect(within(last).getByText('1.000', { selector: '.ev-lsv b' })).toBeTruthy();
+    expect(within(last).getByText('on the code checks')).toBeTruthy();
+    // One run: only its score, no lone dot. Its verdict reads the full score.
     const smoke = await trend('support-smoke');
     expect(smoke.textContent).toBe('1.000');
     expect(smoke.getAttribute('title')).toBe('1.000');

@@ -20,6 +20,7 @@ import { filterHref } from '../../ui/filter';
 import { Card, EmptyState, ErrorState, Pill } from '../../ui/kit';
 import {
   type CalibrationAnswer,
+  codeChecksWords,
   fmtInterval,
   fmtScore,
   headline,
@@ -83,7 +84,8 @@ function useSuiteRuns(suite: string) {
 }
 
 // Trend draws up to 20 runs' scores, oldest left: a point per run and its interval as a thin line,
-// then the latest score, with the range over the runs in the title. One run shows only its score.
+// then the latest score, with the range over the runs in the title. One run shows only its score. Each score is
+// the one its result reads, as Last result does, and the title and each point say when it is the code checks'.
 function Trend({ points }: { points: TrendPoint[] }) {
   if (!points.length) return null;
   const latest = <span className="ev-tv">{fmtScore(points[points.length - 1].score)}</span>;
@@ -102,11 +104,11 @@ function Trend({ points }: { points: TrendPoint[] }) {
   const y = (v: number) => PAD + ((hi - v) / (hi - lo)) * (H - 2 * PAD);
   return (
     <span className="ev-tr" title={trendText(points)}>
-      <svg className="ev-trend" width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Trend of ${points.length} runs`}>
+      <svg className="ev-trend" width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Trend of ${points.length} runs${codeChecksWords(points)}`}>
         <polyline className="ev-tl" points={points.map((p, i) => `${x(i)},${y(p.score)}`).join(' ')} />
         {points.map((p, i) => (
           <g key={p.id} className="ev-tp">
-            <title>{`${p.id} · ${dateShort(p.at)} · ${fmtScore(p.score)}`}</title>
+            <title>{`${p.id} · ${dateShort(p.at)} · ${fmtScore(p.score)}${p.codeChecks ? ' on the code checks' : ''}`}</title>
             {p.low !== null && p.high !== null && <line className="ev-ti" x1={x(i)} x2={x(i)} y1={y(p.low)} y2={y(p.high)} />}
             <circle cx={x(i)} cy={y(p.score)} r={2.5} />
           </g>
@@ -160,10 +162,11 @@ function SuiteName({ obj }: { obj: ApiObject }) {
   );
 }
 
-// LastResult is a done run's result: its verdict's words, the score and interval it read, and the candidate it is
-// about, linking the run, with the verdict's sentence in the title. The words sit on a line of their own, so the
-// column stays as narrow as the score. A run an older server lists has no verdict: then the headline candidate's
-// score alone, as before.
+// LastResult is a done run's result: its verdict's words, the score and interval it read (with "on the code checks"
+// under it when that score is the code checks', as the Trend beside it says too), and the candidate it is about,
+// linking the run, with the verdict's sentence in the title. The words sit on a line of their own, so the column
+// stays as narrow as the score. A run an older server lists has no verdict: then the headline candidate's score
+// alone, as before.
 function LastResult({ run }: { run: RunListItem }) {
   const v = run.verdict;
   const c = headline(run);
@@ -174,6 +177,7 @@ function LastResult({ run }: { run: RunListItem }) {
         <b>{fmtScore(v ? v.score : c?.score)}</b>
         <span className="muted">{v ? fmtInterval(v.low, v.high) : fmtInterval(c?.low, c?.high)}</span>
       </span>
+      {v?.measure === 'code_score' && <span className="muted ev-lsm">on the code checks</span>}
       <span className="mono muted ev-ell ev-lsc">{v?.candidate ?? c?.candidate}</span>
     </a>
   );
