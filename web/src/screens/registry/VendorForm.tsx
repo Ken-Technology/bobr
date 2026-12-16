@@ -4,10 +4,11 @@
 // The vendor form: New vendor and Edit in one drawer (ObjectEditor), with every field of a vendor: where
 // its calls go and how they are signed, its key as a secret, static headers and query, the dialect of an
 // OpenAI-compatible host, its privacy claim, and the catalog, upstream, batch and traces blocks, which start
-// closed. A mapped vendor's call types and samples are not drawn here (the Mapping drawer edits them): they
-// are written back as stored. Every change goes through patch, so a field the form does not show (a key a
-// later release adds) is written back as it was. DialectFields and PrivacyClaimFields are exported for a
-// route entry's own dialect and claim. Styled by vendor-form.css.
+// closed. A mapped vendor's call types and samples are the Mapping drawer's form part (MappingFields in
+// VendorMapping.tsx), drawn here too, so a new mapped vendor gets its first call type in the same form. Every
+// change goes through patch, so a field the form does not show (a key a later release adds) is written back as
+// it was. DialectFields and PrivacyClaimFields are exported for a route entry's own dialect and claim. Styled
+// by vendor-form.css.
 import './vendor-form.css';
 import { type ReactElement, type ReactNode, type RefObject, useEffect, useId, useRef, useState } from 'react';
 import { ApiError } from '../../api/client';
@@ -23,6 +24,7 @@ import { type FormContext, ObjectEditor, type Problem, useFormProblem } from '..
 import { SecretField } from '../../ui/pickers';
 import { RULE_KINDS, RULE_WORDS, RULES } from '../upstream/rules';
 import type { VendorPrivacy } from './registry';
+import { MappingFields, mappingProblems } from './VendorMapping';
 import type { AdapterInfo } from './VendorPreset';
 import { AUTH_WORDS, CLAIM_LEVELS, DIALECT, DIALECT_LABEL, PLATFORM_WORDS, PLATFORMS } from './vendorWords';
 
@@ -127,8 +129,9 @@ export function vendorProblem(d: VendorSpec, adapters: AdapterInfo[]): Problem[]
   const info = adapters.find((a) => a.name === d.adapter);
   if (!d.adapter) add('adapter', 'Pick the adapter: the API format the vendor speaks.');
   if (d.adapter && d.adapter !== 'mapped' && hasMapped(d)) {
-    add('adapter', "Adapter: this vendor's call types and samples work only with the mapped adapter. Pick mapped again.");
+    add('adapter', "Adapter: this vendor's call types and samples work only with the mapped adapter. Pick mapped again, or remove each call type under Call types.");
   }
+  if (d.adapter === 'mapped') for (const q of mappingProblems(d)) add(q.field, q.message);
   // A preset's base URL holds {region} until the region fills it. Once the person edits the base URL it no
   // longer follows the region, so with a region set, a {region} left in it is the base URL's to fix.
   const templated = (d.base_url ?? '').includes('{region}');
@@ -296,9 +299,6 @@ function VendorFields({ draft, set, ctx, adapters, listError }: {
   const c = draft.catalog ?? {};
   const u = draft.upstream ?? {};
   const b = draft.batch ?? {};
-  // The mapped adapter takes a vendor's call types, which this form does not draw: a vendor stored as mapped
-  // keeps it, and no other vendor is offered it, so no save is refused for a missing call type.
-  const choices = adapters.filter((a) => a.name !== 'mapped' || ctx.stored?.adapter === 'mapped');
 
   const up = (changes: Partial<VendorSpec>) => set(patch(draft, changes));
   // retidy is up for the adapter, signing and platform, which decide what the other fields may hold.
@@ -321,10 +321,9 @@ function VendorFields({ draft, set, ctx, adapters, listError }: {
         <Field label="Adapter" data-field="adapter" error={err('adapter')}
           hint={listError === undefined ? 'The API format the vendor speaks.'
             : `The API format the vendor speaks. The adapter list could not be read (${listError instanceof ApiError ? listError.message : 'no answer'}).`}>
-          <Select value={draft.adapter} options={choices.map((a) => ({ value: a.name, label: `${a.name} (${typesOf(a)})` }))}
+          <Select value={draft.adapter} options={adapters.map((a) => ({ value: a.name, label: `${a.name} (${typesOf(a)})` }))}
             onChange={(v) => retidy({ adapter: v })} />
         </Field>
-        {hasMapped(draft) && <p className="vf-hint">This vendor's call types and samples are kept as they are. Edit them with Mapping on the Vendors screen.</p>}
         <Field label="Base URL" hint="Like https://api.example.com/v1." data-field="base_url" error={err('base_url')}>
           <input className="input mono" value={draft.base_url ?? ''} placeholder="https://" autoComplete="off" spellCheck={false}
             onChange={(e) => up({ base_url: e.target.value.trim() })} />
@@ -369,6 +368,9 @@ function VendorFields({ draft, set, ctx, adapters, listError }: {
           </div>
         )}
       </Section>
+
+      {/* A mapped vendor's call types and samples; also shown while another adapter is picked, to remove them. */}
+      {(draft.adapter === 'mapped' || hasMapped(draft)) && <MappingFields draft={draft} set={set} ctx={ctx} />}
 
       {info?.dialects && (
         <Section title="Dialect" hint="How an OpenAI-compatible host differs from OpenAI. Each field starts at its default.">

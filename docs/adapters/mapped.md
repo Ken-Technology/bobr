@@ -265,7 +265,7 @@ Two pairs bill two credits at 0.01 each. `bobr calls verdicts 01a21713-5ed8-7dfc
 
 ## In the app
 
-On the Vendors screen and on the vendor's own page, a `mapped` vendor has a **Mapping** button. It opens the mapping editor: pick the type, then edit its method, path, request, response, usage and error, and its samples (**Add sample**). **Run samples** runs that type's samples on the server against the form as it is, unsaved, and shows each sample's mapped request, canonical answer and usage. No vendor is called. The save bar writes the vendor. See [docs/web.md](../web.md) for the app's screens.
+On the Vendors screen and on the vendor's own page, a `mapped` vendor has a **Mapping** button. It opens the vendor's call types and samples in a form: each call type's method, path and its request, response, usage, error and refuse expressions, and each sample's status, response headers, and request and answer bodies as JSON. **Add a call type** and **Add a sample** add them. **Run samples** runs every sample on the server against the form as it is, unsaved, and shows each sample's request to the vendor, bobr's answer and usage. No vendor is called. **Review changes** says what changes, and the note is optional. New vendor with the `mapped` adapter draws the same call types and samples. See [docs/web.md](../web.md) for the app's screens.
 
 ## Next
 
