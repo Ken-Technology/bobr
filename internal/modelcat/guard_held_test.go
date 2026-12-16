@@ -246,8 +246,14 @@ func TestHeldPriceAccept(t *testing.T) {
 	heldFile(t, e, "", heldURL, 20, map[int][2]float64{3: {10, 4}, 4: {2, 4}})
 	heldRun(t, e, "demo", RunOptions{SkipGuards: true}) // writes 2; a run that skips the guards closes nothing
 	act.ID = stale.ID
+	moved := fmt.Sprintf("the price of offer demo-a/swift-h4 changed since run %d held it; reject this item", again.Run.ID)
+	dryStale := act
+	dryStale.DryRun = true
+	if _, _, err := e.s.AcceptGuard(ctx, dryStale, stale); !errors.Is(err, core.ErrConflict) || err.Error() != moved {
+		t.Fatalf("a dry run of a moved price: %v, want the conflict the accept answers", err)
+	}
 	_, _, err = e.s.AcceptGuard(ctx, act, stale)
-	if !errors.Is(err, core.ErrConflict) || err.Error() != fmt.Sprintf("the price of offer demo-a/swift-h4 changed since run %d held it; reject this item", again.Run.ID) {
+	if !errors.Is(err, core.ErrConflict) || err.Error() != moved {
 		t.Fatalf("a moved price: %v", err)
 	}
 	if p := heldPriceOf(t, e, "swift-h4"); p.Input != 2 {

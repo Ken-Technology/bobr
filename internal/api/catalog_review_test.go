@@ -623,3 +623,53 @@ func TestReviewAcceptGuardSkipsTheGuards(t *testing.T) {
 		t.Errorf("guards still open after the accept: %+v", open)
 	}
 }
+
+// heldCatalog writes demo.yaml with twelve models acme/swift-h0 to acme/swift-h11, one offer each at demo-a, priced
+// input 1, output 4 except swift-h3 at input h3.
+func heldCatalog(t *testing.T, srv *catalogServer, h3 float64) {
+	t.Helper()
+	var b strings.Builder
+	b.WriteString("version: 1\nsource_url: https://example.com/acme/catalog\nmodels:\n")
+	for i := range 12 {
+		input := 1.0
+		if i == 3 {
+			input = h3
+		}
+		fmt.Fprintf(&b, "  - id: acme/swift-h%d\n    release_date: \"2026-01-15\"\n    status: ga\n    input_modalities: [text]\n"+
+			"    output_modalities: [text]\n    offers:\n      - provider: demo-a\n        id: swift-h%d\n"+
+			"        price: {input: %s, output: 4}\n        context_window: 128000\n        max_output: 8192\n", i, i, strconv.FormatFloat(input, 'f', -1, 64))
+	}
+	if err := os.WriteFile(filepath.Join(srv.dir, "demo.yaml"), []byte(b.String()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// One refused price of twelve holds that price, the run ends ok, and accepting its item writes that price, runs
+// nothing and answers run null.
+func TestReviewAcceptHeldPrice(t *testing.T) {
+	srv := startCatalog(t, config.Config{})
+	heldCatalog(t, srv, 1)
+	if res := srv.demoSource(t); len(res.Runs) != 1 || res.Runs[0].Status != "ok" {
+		t.Fatalf("the first run: %+v", res.Runs)
+	}
+	heldCatalog(t, srv, 10) // from 1 to 10: more than 3x
+	srv.clock.Add(time.Minute)
+	res := srv.syncCLI(t, "demo")
+	if len(res.Runs) != 1 || res.Runs[0].Status != "ok" || res.Runs[0].Counts["prices_held"] != 1 {
+		t.Fatalf("the held price: %+v, want ok with 1 price held", res.Runs)
+	}
+	held := bySubject(t, reviewList(t, srv, "?status=open&kind=guard", ""), "demo:offer:demo-a/swift-h3 price")
+	resp, raw := reviewPost(t, srv, held.ID, "accept", "", "", core.HeaderReason, "the new price is right")
+	var ans map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &ans); err != nil || resp.StatusCode != http.StatusOK || string(ans["run"]) != "null" {
+		t.Fatalf("accept: %d %s, want 200 with run null", resp.StatusCode, raw)
+	}
+	d := srv.show(t, "acme/swift-h3")
+	if len(d.Offers) != 1 || d.Offers[0].Price.Input != 10 {
+		t.Fatalf("acme/swift-h3 offers %+v, want demo-a at input 10", d.Offers)
+	}
+	srv.clock.Add(time.Minute)
+	if runs := srv.syncCLI(t, "demo").Runs; len(runs) != 1 || runs[0].ID != res.Runs[0].ID+1 {
+		t.Errorf("the next run %+v, want the one after the held run: the accept ran nothing", runs)
+	}
+}
