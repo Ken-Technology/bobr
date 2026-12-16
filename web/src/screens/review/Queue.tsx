@@ -14,7 +14,7 @@ import { useApi } from '../../lib/useApi';
 import { href } from '../../shell/route';
 import { headerProblem } from '../registry/registry';
 import {
-  cut, detailsOf, HOW, kindTone, kindWords, LINE, NOT_ROUTED, reasonLines, REOPEN_NOTE, ROUTED, sortItems, STATUS_WORDS, type StatusChoice, statusOf,
+  cut, detailsOf, HOW, kindTone, kindWords, LINE, reasonLines, REOPEN_NOTE, routedLine, sortItems, STATUS_WORDS, type StatusChoice, statusOf,
   suggestionsOf, UNDO,
 } from './review';
 import type { ReviewItem, ReviewList, ReviewResult } from './types';
@@ -233,6 +233,7 @@ function Item({ item, admin, editor, onDone }: { item: ReviewItem; admin: boolea
   const isOpen = item.status === 'open';
   const reopenable = item.status === 'rejected' && item.kind === 'unmatched';
   const buttons = (isOpen && (admin || editor)) || (reopenable && editor);
+  const routed = routedLine(item);
   return (
     <div className="rv-item">
       <div className="rv-row">
@@ -245,7 +246,7 @@ function Item({ item, admin, editor, onDone }: { item: ReviewItem; admin: boolea
           </div>
           <span className="mono muted rv-subject">{cut(item.subject)}</span>
           {reasonLines(item).map((l, i) => <div key={i} className="muted rv-line">{l}</div>)}
-          {item.routed !== undefined && <div className="muted rv-line rv-routed">{item.routed ? ROUTED : NOT_ROUTED}</div>}
+          {routed && <div className="muted rv-line rv-routed">{routed}</div>}
           {!isOpen && (
             <div className="rv-res">
               <Status tone={STATUS_TONE[item.status] ?? 'none'}>{STATUS_WORDS[item.status] ?? item.status}</Status>

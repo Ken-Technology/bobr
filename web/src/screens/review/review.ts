@@ -31,9 +31,18 @@ export const HOW =
   'Accept does what an item asks: it maps an unmatched id to the identity you pick, or runs a guarded source again without its guards; ' +
   'for any other kind it only closes the item. Reject closes an item and changes nothing else.';
 
-// ROUTED and NOT_ROUTED say an unmatched item's routed: whether a route of the project sends the id.
+// ROUTED and NOT_ROUTED say an unmatched item's routed: whether a route of the project sends the id. A decided
+// item says only NOT_SENT: the inbox reads open items only, so it neither lists nor counts a decided one.
 export const ROUTED = 'A route of this project sends this id, so mapping it lets the catalog price and describe those calls.';
-export const NOT_ROUTED = 'No route of this project sends this id, so it prices no call. The inbox leaves it out and counts it in one line.';
+export const NOT_SENT = 'No route of this project sends this id, so it prices no call.';
+export const NOT_ROUTED = `${NOT_SENT} The inbox leaves it out and counts it in one line.`;
+
+// routedLine is the line an unmatched item's routed gives; undefined when the list did not say.
+export function routedLine(item: ReviewItem): string | undefined {
+  if (item.routed === undefined) return undefined;
+  if (item.routed) return ROUTED;
+  return item.status === 'open' ? NOT_ROUTED : NOT_SENT;
+}
 
 // UNDO is under a rejected unmatched item; REOPEN_NOTE heads its Reopen form.
 export const UNDO = 'A later catalog run does not open this id again, so it stays rejected until someone reopens it.';

@@ -4,8 +4,8 @@
 import { describe, expect, it } from 'vitest';
 import { retiringRows, reviewItems } from './fixtures';
 import {
-  cut, daysTone, kindTone, kindWords, objectHref, reasonLines, reviewHref, signedMoney, sortItems, sortRetiring, statusOf, suggestionsOf, viewOf,
-  withinOf,
+  cut, daysTone, kindTone, kindWords, NOT_ROUTED, NOT_SENT, objectHref, reasonLines, reviewHref, ROUTED, routedLine, signedMoney, sortItems,
+  sortRetiring, statusOf, suggestionsOf, viewOf, withinOf,
 } from './review';
 import type { ReviewItem, RetiringRow } from './types';
 
@@ -41,6 +41,16 @@ describe('kindWords', () => {
     expect(['unmatched', 'conflict', 'tie', 'hold', 'probe', 'guard', 'other'].map(kindWords)).toEqual([
       'No catalog match', 'Sources disagree', 'Versions tie', 'Family held', 'Test calls fail', 'Source to check', 'other',
     ]);
+  });
+});
+
+describe('routedLine', () => {
+  it('says whether a route sends the id, and names the inbox only for an open item', () => {
+    expect(routedLine(byId(14))).toBe(ROUTED);
+    expect(routedLine(byId(12))).toBe(NOT_ROUTED);
+    expect(routedLine(byId(5))).toBe(NOT_SENT);
+    expect(routedLine({ ...byId(5), routed: true })).toBe(ROUTED);
+    expect(routedLine(byId(31))).toBeUndefined();
   });
 });
 

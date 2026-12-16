@@ -90,6 +90,8 @@ describe('review screen', () => {
     expect(within(resolved).getByText('not a real model')).toBeTruthy();
     expect(within(resolved).getByText('by ana@example.com')).toBeTruthy();
     expect(resolved.querySelector('.rv-undo')?.textContent).toBe(UNDO);
+    // The inbox reads open items only, so a decided id does not say the inbox counts it.
+    expect(resolved.querySelector('.rv-routed')?.textContent).toBe('No route of this project sends this id, so it prices no call.');
     expect(within(resolved).getAllByRole('button').map((b) => b.textContent)).toEqual(['Reopen']);
     expect(location.hash).toContain('status=all');
   });
