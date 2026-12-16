@@ -68,6 +68,13 @@ async function review(user: UserEvent, dialog: HTMLElement) {
   await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
   await within(dialog).findByRole('list', { name: 'What changes' });
 }
+// banner is the status line an applied action leaves over the list, found by the words its message starts with.
+// Its vendor is a name, drawn in mono.
+async function banner(start: RegExp) {
+  const status = (await screen.findByText(start)).closest('[role="status"]') as HTMLElement;
+  expect(status.querySelector('.mono')?.textContent).toMatch(/^fake-[abc]$/);
+  return status;
+}
 const choices = (select: HTMLElement) => [...(select as HTMLSelectElement).options].filter((o) => o.value).map((o) => o.value);
 
 describe('models: change vendors and set limits', () => {
@@ -99,7 +106,7 @@ describe('models: change vendors and set limits', () => {
       ],
     });
     await user.click(within(dialog).getByRole('button', { name: 'Apply 2 changes' }));
-    expect((await screen.findByText(/Removed fake-b from 2 models\./)).closest('[role="status"]')).toBeTruthy();
+    expect((await banner(/^Removed/)).textContent).toContain('Removed fake-b from 2 models. One entry in history.');
   });
 
   it('holds the review when a model would have no vendor left for calls', async () => {
@@ -152,7 +159,7 @@ describe('models: change vendors and set limits', () => {
       writes: [{ kind: 'model', name: 'large-1', expected_version: 4, spec: { ...LARGE, route: [LARGE.route[1], LARGE.route[0]] } }],
     });
     await user.click(within(dialog).getByRole('button', { name: 'Apply 1 change' }));
-    expect(await screen.findByText(/Calls to 1 model now try fake-c first\./)).toBeTruthy();
+    expect((await banner(/^Calls to 1 model now try/)).textContent).toContain('Calls to 1 model now try fake-c first.');
   });
 
   it('holds the order when every model already tries the vendor there', async () => {
@@ -187,7 +194,7 @@ describe('models: change vendors and set limits', () => {
       }],
     });
     await user.click(within(dialog).getByRole('button', { name: 'Apply 1 change' }));
-    expect(await screen.findByText(/Set the limits at fake-b on 1 model\./)).toBeTruthy();
+    expect((await banner(/^Set the limits at/)).textContent).toContain('Set the limits at fake-b on 1 model.');
   });
 
   it('leaves a model whose limits at the vendor are already as asked', async () => {

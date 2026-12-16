@@ -120,8 +120,8 @@ function VendorsDrawer({ picked, onClose, onApplied, r }: ActionProps<ApiObject>
 
   const n = howMany(touched.length, 'model');
   const title = what === 'add' ? `Add ${vendor} to ${n}` : what === 'remove' ? `Remove ${vendor} from ${n}` : `Try ${vendor} ${end} on ${n}`;
-  const done = (k: string) => (what === 'add' ? `Added ${vendor} to ${k}.`
-    : what === 'remove' ? `Removed ${vendor} from ${k}.` : `Calls to ${k} now try ${vendor} ${end}.`);
+  const done = (k: string) => (what === 'add' ? `Added ${v} to ${k}.`
+    : what === 'remove' ? `Removed ${v} from ${k}.` : `Calls to ${k} now try ${v} ${end}.`);
   return (
     <BulkDrawer title="Change vendors" noun={howMany(picked.length, 'model')} problem={problem} onClose={onClose}
       send={sendWrites(touched.map((x) => specWrite(x.o, x.after)), title)}
@@ -174,7 +174,7 @@ function LimitsDrawer({ picked, onClose, onApplied }: ActionProps<ApiObject>) {
   return (
     <BulkDrawer title="Set limits" noun={howMany(picked.length, 'model')} problem={problem} onClose={onClose}
       send={sendWrites(touched.map((x) => specWrite(x.o, x.after)), title)}
-      onApplied={(res) => onApplied(res, `Set the limits at ${vendor} on ${howMany(res.changes.length, 'model')}.`)}>
+      onApplied={(res) => onApplied(res, `Set the limits at ${v} on ${howMany(res.changes.length, 'model')}.`)}>
       <Field label="Vendor">
         <Select value={vendor} options={asOptions(choices)} onChange={setVendor} placeholder="Pick a vendor" />
       </Field>
