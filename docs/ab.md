@@ -179,6 +179,8 @@ Each metric is computed per unit, then per arm. Clustering by unit keeps the int
 
 p50 and p95 latencies are descriptive: they are shown and never decide.
 
+In the app, an experiment's page (Operations > Experiments, then its name: `#/experiments/<name>`) reads in the same order: the result sentence first, with the numbers it reads under it, then What each variant ran, each `sent` group with its share of the arm's calls (Not recorded on an older report), then the Results tab for the phase the picker shows: the split check, each metric with its interval, the guardrails and the newest replay.
+
 ### Read an interval
 
 An interval is the range the true change lies in, at the experiment's `alpha`. When the whole interval is on the good side of 0, the treatment is `better`; on the bad side, `worse`. When it crosses 0, the test cannot tell yet: `undecided`, with the units per arm it would need.

@@ -3,7 +3,7 @@ test: none
 ---
 # Evals
 
-An eval runs one operation on a set of saved cases, scores every answer, and tells you whether a change makes the answers better or worse, before any real call sees it. This page explains the parts of an eval in bobr, how to run one, how to make an AI judge trustworthy enough to count, and how to gate a pull request on the result. Every name here is invented: the operation `support.reply`, the dataset `support-gold`, the rubric and judge `helpful`.
+An eval runs one operation on a set of saved cases, scores every answer, and tells you whether a change makes the answers better or worse, before any real call sees it. This page explains the parts of an eval in bobr, how to run one from the CLI or the app, how to make an AI judge trustworthy enough to count, and how to gate a pull request on the result. Every name here is invented: the operation `support.reply`, the dataset `support-gold`, the rubric and judge `helpful`.
 
 ## What evals are and when to use them
 
@@ -430,6 +430,58 @@ bobr judge verdicts helpful --version 2
 ### Grader errors
 
 A judge that fails, times out or answers outside the rubric's choices gives a **grader error** for that answer, never a fail and never a pass. Grader errors are counted on their own, and the gate refuses to decide when there are too many of them.
+
+## In the app
+
+The app's Evals section has the tabs Runs, Suites, Judges, Labels and Datasets. Every screen reads with the role `read`. Starting and stopping a run, creating and editing a suite and calibrating a judge need `change`, as the same commands do, and the app draws none of those buttons for a lower role. Each action calls the same admin API as the CLI, with the same checks.
+
+### The runs list
+
+Evals > Runs (`#/evals`) lists the runs of every kind, newest first, 50 at a time: each run's id, suite, operation, kind, result, cost, when it started and its status. Show older runs adds the next 50. The filter above the list narrows it by suite, operation, kind and status (type `suite:`, `operation:`, `kind:` or `status:` and a value) and keeps what it picked in the address, such as `#/evals?suite=support-quality&status=done`, so a link opens the same list. A run's id opens its page. Start a run and Verdict drift are in the tab's header.
+
+### A run's page
+
+A run's page (`#/evals/runs/<id>`) has the run's status and its actions in its header, and reads from the answer down:
+
+1. The result for every candidate, with no heading of its own: passed, failed or undecided. The lead candidate's result is one sentence, with what else kept it from passing and its numbers beside the baseline's; every other candidate gets a line ([The result](#the-result)).
+2. **What was tested**: the operation, the dataset and its cases, who started the run and what it cost, what each side ran, the checks on every case and the bar to pass ([What was tested](#what-was-tested)).
+3. **Results by check**: how many cases each candidate passed on each check, side by side, with the difference when the run has two ([Results by check](#results-by-check)).
+4. **Cases**: one row per case with its input, the expected answer and the first line of each answer with its score, 50 at a time. The choices beside its heading, All, Changed, Failed and Errors, each with its count, pick which cases it shows. A row opens in place with the case's input, the expected answer, each candidate's answer with its checks marked passed or failed, and why the judge scored it the way it did. `?case=<case id>` in the address opens that case's row, so a link to a flipped case keeps working.
+5. **The numbers**: each candidate's score with its interval, and the paired diff with its flips ([Reading the summary](#reading-the-summary)).
+
+### Start, stop and run again
+
+To start a run from the app:
+
+1. Open Evals > Suites and click Start a run on the suite's row. Start a run in the header of Evals > Runs opens the same form with the suite to pick first, and Run again, on the page of a finished run of a suite, opens it on that run's suite.
+2. Under What to test, pick a candidate: a variant of the suite's operation, a model with a thinking level, or the stable setup. Add a candidate adds another. A trace or session suite runs `recorded`, the recorded traces of its dataset.
+3. Under Compare with, pick the baseline: the stable setup unless you change it, or Nothing. Under Which cases, pick Dev, Held out or All (the default), and set Only some cases, Runs each case and Spend cap if you need them.
+4. Click Preview. bobr checks the run as `bobr eval start --dry-run` does, writes and spends nothing, and shows what will be tested, how many answers the run makes and the cap it stops at. When today's test spend has reached the project's daily cap, the preview says the run would start paused.
+5. Click Start run. It starts the run the preview showed and opens the run's page. A change to the form after a preview clears it: preview again before you start.
+
+Stop, on the page of a running or paused run, asks first, then stops the run as `bobr eval stop` does: it skips the items it has not run and keeps the answers and scores it has. A rescore, a `settings:`, `file:` or `runner:` candidate, a model's max tokens or temperature, another dataset, a seed, `--precision` and `--fresh` stay in the CLI ([start and run](#start-and-run)).
+
+### Suites in the app
+
+Evals > Suites (`#/suites`) lists every suite with the operation it tests, its dataset, its checks, its last result (passed, failed or undecided, with its score), the trend of its runs and its judges with their status. A suite's name opens the runs list filtered to it.
+
+New suite, in the tab's header, and Edit, on a suite's row, open the suite form:
+
+- **What it tests**: what it scores (calls, agent traces or sessions), the operation or which traces, the dataset, the cases the gate counts and how many times each case runs.
+- **Checks**: one card per check, in the order they run. Add a check adds one of any type; on a suite of calls, the types that need agent traces or sessions are off. Run earlier and Run later move a card, and Remove drops it. A schema check takes its JSON Schema in a code field labelled JSON Schema, the one value of a suite written as JSON; a judge check names its judge.
+- **Passing**, **Gate**, **What it guards** (on a suite of calls) and **Scoring live traffic**: the bar. Each section starts with its bar in sentences, which follow the numbers as you change them.
+
+Review changes says in sentences what will change, then Save suite (Create suite for a new one) writes it with an optional note. The write is audited like `bobr apply`, and `bobr revert suite` undoes it. Delete suite is in the form's More menu ([Suites and scorers](#suites-and-scorers)).
+
+### A judge's page
+
+Evals > Judges lists the judges with their kind, rubric and status, and how far each is from its bar. A judge's page (`#/judges/<name>`) reads from whether to trust it down; [Read a judge](#read-a-judge) has the same facts from the CLI:
+
+1. Whether its scores count, with no heading of its own: one sentence, such as Trusted: its scores count, or Not trusted yet: it has not been calibrated, then why and the next step, over a bar of its held-out labels against the rubric's bar. Label answers (Label N more after a calibration that had too few) opens the rubric's label queue (`#/labels/<rubric>`), and is the next step while the judge has fewer held-out labels than the bar, before its first calibration too. Once the rubric has labelled answers, Calibrate does what `bobr judge calibrate` does: it first says how many labelled answers the judge runs on and about how many judge calls that makes, then the page follows the calibration until it ends. A pairwise or runner judge has neither button: the server does not calibrate it.
+2. **What it judges**: its rubric's questions and choices with each choice's score, the model or panel it runs on, the suites that use it and its version.
+3. **Where it disagreed with people**: up to 10 answers of its newest calibration where its choice and people's differ, with what was asked, both choices, its reason and a link to the case. A held-out answer is listed for a person signed in with single sign-on and for an `admin` key; a `read` or `change` key sees it only counted as left out ([Where it disagreed with people](#where-it-disagreed-with-people)).
+4. **Recent verdicts**: its current version's newest verdicts across every run, 20 at a time ([Recent verdicts](#recent-verdicts)).
+5. **The numbers**: its versions, its agreement by criterion with the kappa's interval against the bar, the confusion matrix, the bias checks, people's agreement, the dev labels and drift.
 
 ## Whole traces and sessions
 
@@ -975,5 +1027,7 @@ People's labels from before can come too: `bobr label import --file labels.csv`,
 | `change` | everything `read` may, and `bobr eval start`, `bobr eval run`, `bobr eval gate`, `bobr eval stop`, `bobr eval rescore`, `bobr eval backfill`, `bobr eval import`, `bobr dataset create`, `bobr dataset add`, `bobr dataset revert`, `bobr dataset rm`, `bobr label enqueue`, `bobr judge calibrate`, and writing rubrics, judges and suites |
 | `admin` | everything, and: held-out case text and ids, `--include-holdout`, a run cap above `tests.run_cap_usd`, the `tests` settings, lowering an `eval_gate`, `bobr label import` and `bobr eval import langfuse` |
 | `call` | calls, and `POST /v1/scores` from the SDKs |
+
+The app follows this table: Start a run, Stop, Run again, New suite, Edit and Calibrate are drawn only for `change` and `admin`.
 
 Labelling in the app needs a signed-in person with `change`, or an `admin` key on a server with no sign-in provider. A `read` or `change` key never labels, and on a server with a sign-in provider no key does.

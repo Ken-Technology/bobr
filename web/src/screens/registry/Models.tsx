@@ -3,13 +3,14 @@
 
 // The models: a list, and one model's page: its price, thinking levels, route, capabilities, the catalog's
 // facts, the operations that run it, its week of use and its history.
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { ModelSpec } from '../../api/types';
 import { can, useSession } from '../../session/session';
-import { href } from '../../shell/route';
+import { href, replaceHash } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
 import { ago, count, money } from '../../lib/format';
 import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader } from '../../ui/kit';
+import { RenameDrawer } from '../../ui/RenameDrawer';
 import { RouteLanes } from '../../ui/RouteView';
 import { Changes } from './Changes';
 import { DuplicateModelDialog } from './DuplicateModel';
@@ -128,6 +129,15 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
   const [duplicating, setDuplicating] = useState(false);
   const [routeOpen, setRouteOpen] = useState(false);
   const o = byName(r.models, name);
+  const [renaming, setRenaming] = useState(false);
+  // movedTo is the name a rename, or the revert of one, gave the model. The page waits until the list holds
+  // it, then opens it there, in place of this address, which names nothing now. A failed reload opens it too:
+  // that page offers Try again.
+  const [movedTo, setMovedTo] = useState<string>();
+  const arrived = movedTo !== undefined && (byName(r.models, movedTo) !== undefined || r.error !== undefined);
+  useEffect(() => {
+    if (arrived && movedTo) replaceHash(href('models', movedTo));
+  }, [arrived, movedTo]);
   const facts = useCatalogIdentity(specOf<ModelSpec>(o).catalog);
   const use = useUsage('model');
   const crumbs = [{ label: 'Models', href: href('models') }];
@@ -143,6 +153,7 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
         title={<span className="mono">{name}</span>}
         actions={o && can(session, editRole('model')) && (
           <>
+            <Button size="sm" onClick={() => setRenaming(true)}>Rename</Button>
             <Button size="sm" icon="copy" onClick={() => setDuplicating(true)}>Duplicate</Button>
             {asJson}
             <Button size="sm" onClick={() => setEditing('form')}>Edit</Button>
@@ -150,10 +161,18 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
         )}
       />
       {duplicating && <DuplicateModelDialog r={r} from={name} onClose={() => setDuplicating(false)} />}
+      {renaming && (
+        <RenameDrawer target={{ kind: 'model', name }} onClose={() => setRenaming(false)}
+          onRenamed={(to) => {
+            setRenaming(false);
+            setMovedTo(to);
+            r.reload();
+          }} />
+      )}
     </>
   );
   if (r.error) return <>{header}<ErrorState error={r.error} onRetry={r.reload} /></>;
-  if (r.loading) return header;
+  if (r.loading || movedTo !== undefined) return header;
   if (!o) {
     return (
       <>
@@ -233,7 +252,11 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
           </div>
           <ModelUsedBy name={name} />
           <div className="rg-gap">
-            <Changes kind="model" name={name} title="History" version={o.version} onReverted={r.reload} />
+            <Changes kind="model" name={name} title="History" version={o.version}
+              onReverted={(renamedTo) => {
+                if (renamedTo) setMovedTo(renamedTo);
+                r.reload();
+              }} />
           </div>
         </div>
       </div>
