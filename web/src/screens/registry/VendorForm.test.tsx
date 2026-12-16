@@ -381,6 +381,21 @@ describe('vendor form', () => {
     const off = { adapter: 'openai', base_url: 'https://fake-t.example.com/v1' };
     expect(specOf(puts(writes)[1])).toEqual(off);
     expect(linesOf(drawer)).toEqual(said(VENDORS[4].spec, off));
+    expect(linesOf(drawer)).toEqual(['Turned off batch jobs.']);
+  });
+
+  it('says in the review that batch jobs turn on, with no batch field set and next to another change', async () => {
+    const writes: ApiRequest[] = [];
+    const { user } = renderWithApp({ routes: routes(writes), hash: '#/vendors' });
+    const drawer = await openEdit(user, 'fake-b');
+    await user.selectOptions(within(drawer).getByLabelText('Fast mode'), 'provider_options');
+    await openSection(user, drawer, 'Batch');
+    await user.click(within(drawer).getByRole('switch', { name: 'Takes batch jobs' }));
+    await review(user, drawer);
+    const after = { ...VENDORS[1].spec as object, dialect: { speed: 'provider_options' }, batch: {} };
+    expect(specOf(puts(writes)[0])).toEqual(after);
+    expect(linesOf(drawer)).toEqual(['Set the speed dialect to provider_options.', 'Turned on batch jobs.']);
+    expect(linesOf(drawer)).toEqual(said(VENDORS[1].spec, after));
   });
 
   it('writes the openai batch fields, and refuses them for the anthropic batch API', async () => {
