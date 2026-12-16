@@ -270,8 +270,18 @@ func (s *PG) DeleteInboxItems(ctx context.Context, project string, keys []string
 }
 
 func (s *PG) CountInboxItems(ctx context.Context, project string, since time.Time) (map[string]map[string]int, error) {
-	rows, _ := s.pool.Query(ctx, `SELECT kind, state, count(*) FROM inbox_items WHERE project = $1 AND updated_at >= $2
+	return s.countInbox(ctx, `SELECT kind, state, count(*) FROM inbox_items WHERE project = $1 AND updated_at >= $2
 		GROUP BY kind, state`, project, since)
+}
+
+func (s *PG) CountInboxOutcomes(ctx context.Context, project string, since time.Time) (map[string]map[string]int, error) {
+	return s.countInbox(ctx, `SELECT kind, CASE WHEN state = $3 AND resolved_by = '' THEN $4::text ELSE state END, count(*)
+		FROM inbox_items WHERE project = $1 AND updated_at >= $2 GROUP BY 1, 2`, project, since, core.InboxDismissed, core.InboxClosedByBobr)
+}
+
+// countInbox runs a (kind, state, count) query into counts by kind, then state.
+func (s *PG) countInbox(ctx context.Context, sql string, args ...any) (map[string]map[string]int, error) {
+	rows, _ := s.pool.Query(ctx, sql, args...)
 	out := map[string]map[string]int{}
 	var kind, state string
 	var n int
@@ -289,17 +299,17 @@ func (s *PG) CountInboxItems(ctx context.Context, project string, since time.Tim
 }
 
 func (s *PG) LatestVendorChanges(ctx context.Context, project string, kinds []string) ([]core.UpstreamVendorSeen, error) {
-	rows, _ := s.pool.Query(ctx, `SELECT DISTINCT ON (item->>'vendor') item->>'vendor', kind, state, coalesce(item->>'title', ''), created_at
+	rows, _ := s.pool.Query(ctx, `SELECT DISTINCT ON (item->>'vendor') item->>'vendor', kind, state, coalesce(item->>'title', ''), resolved_by, created_at
 		FROM inbox_items WHERE project = $1 AND kind = ANY($2) AND coalesce(item->>'vendor', '') <> ''
 		ORDER BY item->>'vendor', created_at DESC, id DESC`, project, nonNil(kinds))
 	out := []core.UpstreamVendorSeen{}
 	var seen core.UpstreamVendorSeen
-	_, err := pgx.ForEachRow(rows, []any{&seen.Vendor, &seen.LastChangeKind, &seen.LastChangeState, &seen.LastChangeTitle, &seen.LastChangeAt},
-		func() error {
-			seen.LastChangeAt = seen.LastChangeAt.UTC()
-			out = append(out, seen)
-			return nil
-		})
+	_, err := pgx.ForEachRow(rows, []any{&seen.Vendor, &seen.LastChangeKind, &seen.LastChangeState, &seen.LastChangeTitle,
+		&seen.LastChangeResolvedBy, &seen.LastChangeAt}, func() error {
+		seen.LastChangeAt = seen.LastChangeAt.UTC()
+		out = append(out, seen)
+		return nil
+	})
 	if err != nil {
 		return nil, err
 	}

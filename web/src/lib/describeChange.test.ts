@@ -448,6 +448,16 @@ describe('describeChange in the words of the forms', () => {
     ]);
   });
 
+  it("says binding a vendor to the catalog and where its prices come from", () => {
+    const v = {adapter: 'openai', base_url: 'https://api.fake-a.example/v1'};
+    const bound = {...v, catalog: {provider: 'fake-a'}};
+    const manual = {...v, catalog: {provider: 'fake-a', prices: 'manual'}};
+    expect(describeChange('vendor', v, bound)).toEqual(['Set the catalog provider to `fake-a`.']);
+    expect(describeChange('vendor', bound, manual)).toEqual(['Set its prices by hand: bobr never writes a catalog price for this vendor.']);
+    expect(describeChange('vendor', manual, {...v, catalog: {provider: 'fake-a', prices: 'catalog'}})).toEqual(['Its prices may come from the catalog again.']);
+    expect(describeChange('vendor', manual, bound)).toEqual(['Its prices may come from the catalog again.']);
+  });
+
   it("says a suite's checks and runs as the suite editor names them", () => {
     const s = {operation: 'support.reply', dataset: 'support-gold', scorers: [{name: 'exact', type: 'exact'}]};
     expect(describeChange('suite', s, {...s, scorers: [...s.scorers, {name: 'tone', type: 'judge', judge: 'helpful'}], repeats: 3, cap_usd: 5})).toEqual([

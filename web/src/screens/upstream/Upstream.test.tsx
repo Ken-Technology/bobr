@@ -9,7 +9,7 @@ import { SETTINGS } from '../../shell/sections';
 import { renderWithApp } from '../../test/render';
 import { inboxRoutes } from '../inbox/fixtures';
 import { sourceRoutes } from './fixtures';
-import { ruleOf, ruleSentence, withProjectRule, withVendorRules } from './rules';
+import { RULE_SHORT, ruleOf, ruleSentence, withProjectRule, withVendorRules } from './rules';
 
 const signedInAs = (role: 'read' | 'change' | 'admin'): FixtureRoute => ({
   method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role } }),
@@ -21,7 +21,7 @@ const SETTINGS_SPEC = { defaults: { thinking: 'low' }, catalog: { probe: false, 
 
 const VENDORS = [
   obj('vendor', 'fake-a', { adapter: 'openai', base_url: 'https://fake-a.example.com/v1' }, 3),
-  obj('vendor', 'fake-b', { adapter: 'openai', base_url: 'https://fake-b.example.com/v1', upstream: { price_change: 'auto' } }, 5),
+  obj('vendor', 'fake-b', { adapter: 'openai', base_url: 'https://fake-b.example.com/v1', catalog: { provider: 'fake-b' }, upstream: { price_change: 'auto' } }, 5),
 ];
 
 // routes answers the settings and vendor lists and records every PUT. settings null: no settings object yet.
@@ -152,7 +152,7 @@ describe('upstream rules', () => {
     expect(writes[0].path).toBe('/admin/v1/objects/vendor/fake-b');
     expect(sent(writes[0])).toEqual({
       expected_version: 5,
-      spec: { adapter: 'openai', base_url: 'https://fake-b.example.com/v1', upstream: { new_version: 'ask' } },
+      spec: { adapter: 'openai', base_url: 'https://fake-b.example.com/v1', catalog: { provider: 'fake-b' }, upstream: { new_version: 'ask' } },
     });
     expect(writes[0].headers['X-Bobr-Reason']).toBeUndefined();
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -168,7 +168,7 @@ describe('upstream rules', () => {
     await user.type(within(dialog).getByLabelText('Note (optional)'), 'Follow the project');
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(writes).toHaveLength(1));
-    expect(sent(writes[0]).spec).toEqual({ adapter: 'openai', base_url: 'https://fake-b.example.com/v1' });
+    expect(sent(writes[0]).spec).toEqual({ adapter: 'openai', base_url: 'https://fake-b.example.com/v1', catalog: { provider: 'fake-b' } });
     expect(writes[0].headers['X-Bobr-Reason']).toBe('Follow the project');
   });
 
@@ -302,6 +302,39 @@ describe('upstream rules', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
+  it('says a vendor with no catalog settings has no price rule, and keeps the one it stores', async () => {
+    const writes: ApiRequest[] = [];
+    const vendors = [obj('vendor', 'fake-c', { adapter: 'anthropic', base_url: 'https://fake-c.example.com', upstream: { price_change: 'auto' } }, 2)];
+    const { user } = renderWithApp({ hash: '#/upstream', routes: routes(writes, SETTINGS_SPEC, vendors) });
+    const table = await screen.findByRole('table', { name: 'Vendor rules' });
+    const c = within(table).getByText('fake-c').closest('tr') as HTMLElement;
+    expect(within(c).getByText('No catalog').title).toBe('bobr never writes a price for this vendor: it has no catalog settings.');
+    expect(within(c).queryByText(RULE_SHORT.auto)).toBeNull();
+    await user.click(within(c).getByRole('button', { name: 'Edit rules for fake-c' }));
+    const dialog = screen.getByRole('dialog', { name: 'Rules for fake-c' });
+    expect(within(dialog).queryByLabelText('Price changes')).toBeNull();
+    expect(within(dialog).getByText(/^Price changes: nothing to set\. bobr never writes a price/)).toBeTruthy();
+    await user.selectOptions(within(dialog).getByLabelText('New versions'), 'ask');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(sent(writes[0]).spec).toEqual({ adapter: 'anthropic', base_url: 'https://fake-c.example.com', upstream: { price_change: 'auto', new_version: 'ask' } });
+  });
+
+  it("sets a bound vendor's prices by hand from its rules", async () => {
+    const writes: ApiRequest[] = [];
+    const { user } = renderWithApp({ hash: '#/upstream', routes: routes(writes) });
+    const table = await screen.findByRole('table', { name: 'Vendor rules' });
+    expect(within(within(table).getByText('fake-a').closest('tr') as HTMLElement).getByText('No catalog')).toBeTruthy();
+    await user.click(within(table).getByRole('button', { name: 'Edit rules for fake-b' }));
+    const dialog = screen.getByRole('dialog', { name: 'Rules for fake-b' });
+    await user.selectOptions(within(dialog).getByLabelText('Price changes'), 'manual');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(sent(writes[0]).spec).toEqual({
+      adapter: 'openai', base_url: 'https://fake-b.example.com/v1', catalog: { provider: 'fake-b', prices: 'manual' }, upstream: { price_change: 'auto' },
+    });
+  });
+
   it('links the inbox to the rules', async () => {
     renderWithApp({ hash: '#/inbox', routes: inboxRoutes() });
     expect((await screen.findByRole('link', { name: 'Rules' })).getAttribute('href')).toBe('#/upstream');
@@ -312,7 +345,7 @@ describe('whether any vendor follows catalog prices', () => {
   const line = async () => (await screen.findByText(/^No vendor follows catalog prices/)).closest('[role="note"]') as HTMLElement;
 
   it('says none is bound to the catalog, and where to bind one', async () => {
-    renderWithApp({ hash: '#/upstream', routes: routes([]) });
+    renderWithApp({ hash: '#/upstream', routes: routes([], SETTINGS_SPEC, [VENDORS[0]]) });
     const note = await line();
     expect(note.textContent).toBe(
       'No vendor follows catalog prices: none is bound to the catalog. To follow them, give a vendor a catalog provider in its form on Vendors.');

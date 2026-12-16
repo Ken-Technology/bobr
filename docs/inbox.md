@@ -67,7 +67,7 @@ A `new_version` or `new_model` item closes once a model sends its id at its vend
 
 ## Dismiss and undo
 
-Dismissing hides an item, all or none for up to 200 ids. It changes no config, so it writes no change row and takes no note. A dismissed item does not come back while its id lasts; a new change of the same cause gets a new id and shows. Restoring a dismissed item (`undo: true`, or `bobr inbox dismiss --undo`) opens a stored item again, and lets a derived item show again while its cause lasts. An item bobr dismissed itself, such as a price change a newer one replaced, cannot be restored: it no longer applies, and a restore answers `conflict`.
+Dismissing hides an item, all or none for up to 200 ids. It changes no config, so it writes no change row and takes no note. A dismissed item does not come back while its id lasts; a new change of the same cause gets a new id and shows. Restoring a dismissed item (`undo: true`, or `bobr inbox dismiss --undo`) opens a stored item again, and lets a derived item show again while its cause lasts. An item bobr closed itself, such as a price change a newer one replaced, cannot be restored: it no longer applies, and a restore answers `conflict`.
 
 The inbox takes one write at a time per project: a dismiss, an action or a bulk apply waits up to 2 seconds for the one before it, then answers `conflict` (`busy: ...`). A dismiss of many items lands all or none, also when the database fails part way.
 
@@ -97,7 +97,7 @@ The buttons on a row are its actions:
 - **Release**, on a held catalog source's item, runs that source once without its guards and accepts its guard items, after a dialog that says what its last run would have written, what release does, and that nothing is accepted when the run fails; it takes an optional note. Only an admin of the catalog admin project sees it.
 - **Open model**, **Open vendor** and the other Open buttons open the item's subject: the model, the vendor, the operation, the family, the budget, the alert, the judge, the eval run, the review queue (a held source's item opens it at that source's guard items, **Open its guard items**), or Settings > Upstream changes for a failing source. A row with no other button that leads anywhere gets one.
 - **Apply**, on the bar over ticked rows in Needs you, carries out each ticked item's first action when it is Apply price, Follow price, Add model or Apply limits, as one change set, after a review of what each object becomes and an optional note. The drawer says what each item's action does and names the ticked items it leaves out, those whose first action opens a page, is Fix levels or is Release; Apply is off when it would leave out every one. The line that confirms it has **Undo**, which undoes the whole set.
-- **Dismiss** hides the row. Tick several rows to dismiss them at once; the line that confirms it has **Undo**, and the Dismissed tab has **Restore**, for one row or the ones ticked. A row bobr dismissed itself reads **Dismissed by bobr** and has no Restore.
+- **Dismiss** hides the row. Tick several rows to dismiss them at once; the line that confirms it has **Undo**, and the Dismissed tab has **Restore**, for one row or the ones ticked. A row bobr closed itself reads **Closed by bobr** and has no Restore.
 
 The buttons that write need the `change` role, and so does Review switch, as Replace does. Someone with only `read` sees the inbox and the Open buttons.
 

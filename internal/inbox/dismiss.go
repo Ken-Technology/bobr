@@ -76,7 +76,7 @@ func (s *Service) Dismiss(ctx context.Context, project string, ids []string, und
 			return nil, core.Errorf(core.ErrConflict, "inbox item %q is %s, not %s", id, st, from)
 		}
 		if undo && it.ResolvedBy == "" && slices.Contains(storedKinds, it.Kind) {
-			return nil, core.Errorf(core.ErrConflict, "inbox item %q was dismissed by bobr, not a person: it no longer applies, such as a price change a newer one replaced, so it cannot be restored", id)
+			return nil, core.Errorf(core.ErrConflict, "inbox item %q was closed by bobr, not dismissed by a person: it no longer applies, such as a price change a newer one replaced, so it cannot be restored", id)
 		}
 	}
 

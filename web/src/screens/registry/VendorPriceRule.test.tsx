@@ -7,7 +7,7 @@ import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { renderSettled } from '../../test/render';
 import { inboxItems, inboxRoutes } from '../inbox/fixtures';
-import { ruleSentence } from '../upstream/rules';
+import { RULE_WORDS, ruleSentence } from '../upstream/rules';
 
 const signedInAs = (role: 'read' | 'change' | 'admin'): FixtureRoute => ({
   method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role } }),
@@ -16,12 +16,13 @@ const obj = (kind: string, name: string, spec: unknown, version: number) =>
   ({ project: 'demo', kind, name, version, spec, updated_at: '2026-12-01T10:00:00Z', updated_by: 'ana@example.com' });
 
 // routes answers the registry lists the vendor page reads, with fake-a following the project and fake-b applying
-// prices itself, and records each PUT.
+// prices itself, both bound to the catalog, and fake-c storing a rule with no catalog block, and records each PUT.
 function routes(writes: ApiRequest[]): FixtureRoute[] {
   const lists: Record<string, unknown[]> = {
     vendor: [
-      obj('vendor', 'fake-a', { adapter: 'openai', base_url: 'https://fake-a.example.com/v1', upstream: { new_model: 'ignore' } }, 3),
-      obj('vendor', 'fake-b', { adapter: 'openai', base_url: 'https://fake-b.example.com/v1', upstream: { price_change: 'auto' } }, 5),
+      obj('vendor', 'fake-a', { adapter: 'openai', base_url: 'https://fake-a.example.com/v1', catalog: { provider: 'fake-a' }, upstream: { new_model: 'ignore' } }, 3),
+      obj('vendor', 'fake-b', { adapter: 'openai', base_url: 'https://fake-b.example.com/v1', catalog: { provider: 'fake-b' }, upstream: { price_change: 'auto' } }, 5),
+      obj('vendor', 'fake-c', { adapter: 'anthropic', base_url: 'https://fake-c.example.com', upstream: { price_change: 'auto' } }, 1),
     ],
     settings: [obj('settings', 'project', { catalog: { upstream: { price_change: 'ask' } } }, 2)],
   };
@@ -74,7 +75,7 @@ describe('a vendor price setting', () => {
     await waitFor(() => expect(writes).toHaveLength(1));
     expect(JSON.parse(writes[0].body!)).toEqual({
       expected_version: 3,
-      spec: { adapter: 'openai', base_url: 'https://fake-a.example.com/v1', upstream: { new_model: 'ignore', price_change: 'ignore' } },
+      spec: { adapter: 'openai', base_url: 'https://fake-a.example.com/v1', catalog: { provider: 'fake-a' }, upstream: { new_model: 'ignore', price_change: 'ignore' } },
     });
     expect(writes[0].headers['X-Bobr-Reason']).toBe('fake-a reprices daily');
   });
@@ -88,7 +89,7 @@ describe('a vendor price setting', () => {
     await user.selectOptions(within(dialog).getByLabelText('When fake-b changes a price'), '');
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(writes).toHaveLength(1));
-    expect(JSON.parse(writes[0].body!).spec).toEqual({ adapter: 'openai', base_url: 'https://fake-b.example.com/v1' });
+    expect(JSON.parse(writes[0].body!).spec).toEqual({ adapter: 'openai', base_url: 'https://fake-b.example.com/v1', catalog: { provider: 'fake-b' } });
     expect(writes[0].headers['X-Bobr-Reason']).toBeUndefined();
   });
 
@@ -109,7 +110,7 @@ describe('a vendor price setting', () => {
   it('after a conflict, a second Save writes on the latest version and keeps the other change', async () => {
     const writes: ApiRequest[] = [];
     let version = 3;
-    let spec: Record<string, unknown> = { adapter: 'openai', base_url: 'https://fake-a.example.com/v1', upstream: { new_model: 'ignore' } };
+    let spec: Record<string, unknown> = { adapter: 'openai', base_url: 'https://fake-a.example.com/v1', catalog: { provider: 'fake-a' }, upstream: { new_model: 'ignore' } };
     const { user } = await renderSettled({
       hash: '#/vendors/fake-a',
       routes: [
@@ -144,7 +145,7 @@ describe('a vendor price setting', () => {
     await waitFor(() => expect(writes).toHaveLength(2));
     expect(JSON.parse(writes[1].body!)).toEqual({
       expected_version: 4,
-      spec: { adapter: 'openai', base_url: 'https://fake-a.example.com/v1', headers: { 'X-Region': 'two' }, upstream: { new_model: 'ignore', price_change: 'auto' } },
+      spec: { adapter: 'openai', base_url: 'https://fake-a.example.com/v1', catalog: { provider: 'fake-a' }, headers: { 'X-Region': 'two' }, upstream: { new_model: 'ignore', price_change: 'auto' } },
     });
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await waitFor(() => expect(block().textContent).toContain('Apply automatically'));
@@ -196,6 +197,50 @@ describe('a vendor price setting', () => {
     await renderSettled({ hash: '#/vendors/fake-a', routes: [refused, ...routes([])] });
     expect(block().textContent).toContain("Ask me in the inbox (the project's rule)");
     expect(within(block()).queryByRole('link', { name: /in the inbox/ })).toBeNull();
+  });
+
+  it('says nothing happens at a vendor with no catalog settings, whatever rule it stores, and has no Change', async () => {
+    await renderSettled({ hash: '#/vendors/fake-c', routes: routes([]) });
+    expect(block().textContent).toMatch(/^When fake-c changes a price: Nothing happens/);
+    expect(block().textContent).not.toContain(RULE_WORDS.auto);
+    expect(block().textContent).toContain(
+      'bobr never writes a price for this vendor: it has no catalog settings. To follow catalog prices, press Edit and set Provider under Catalog.');
+    expect(within(block()).queryByRole('button', { name: 'Change' })).toBeNull();
+  });
+
+  it('opens on By hand for a vendor whose prices are set by hand, and a rule takes it back to catalog prices', async () => {
+    const writes: ApiRequest[] = [];
+    const manual = { adapter: 'openai', base_url: 'https://fake-a.example.com/v1', catalog: { provider: 'fake-a', prices: 'manual' } };
+    const { user } = await renderSettled({
+      hash: '#/vendors/fake-a',
+      routes: [{ method: 'GET', path: '/admin/v1/objects/vendor', reply: () => ({ body: [obj('vendor', 'fake-a', manual, 3)] }) }, ...routes(writes)],
+    });
+    expect(block().textContent).toMatch(/^When fake-a changes a price: Nothing happens/);
+    expect(block().textContent).toContain(
+      'Prices are set by hand: bobr never writes a catalog price for this vendor. Pick a rule under Change to follow catalog prices again.');
+    await user.click(within(block()).getByRole('button', { name: 'Change' }));
+    const dialog = screen.getByRole('dialog', { name: 'Price changes at fake-a' });
+    const select = within(dialog).getByLabelText('When fake-a changes a price') as HTMLSelectElement;
+    expect(select.value).toBe('manual');
+    expect([...select.options].map((o) => o.value)).toEqual(['', 'auto', 'ask', 'ignore', 'manual']);
+    expect(within(dialog).getByText('bobr never writes a catalog price for this vendor and asks nothing when its prices change: they stay as people set them.')).toBeTruthy();
+    await user.selectOptions(select, '');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(JSON.parse(writes[0].body!).spec).toEqual({ ...manual, catalog: { provider: 'fake-a', prices: 'catalog' } });
+  });
+
+  it('sets prices by hand and keeps the stored rule', async () => {
+    const writes: ApiRequest[] = [];
+    const { user } = await renderSettled({ hash: '#/vendors/fake-b', routes: routes(writes) });
+    await user.click(within(block()).getByRole('button', { name: 'Change' }));
+    const dialog = screen.getByRole('dialog', { name: 'Price changes at fake-b' });
+    await user.selectOptions(within(dialog).getByLabelText('When fake-b changes a price'), 'manual');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(JSON.parse(writes[0].body!).spec).toEqual({
+      adapter: 'openai', base_url: 'https://fake-b.example.com/v1', catalog: { provider: 'fake-b', prices: 'manual' }, upstream: { price_change: 'auto' },
+    });
   });
 
   it('has no Change for someone who may not edit vendors', async () => {

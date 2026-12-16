@@ -15,7 +15,7 @@ import { fixtures as spend } from '../spend/fixtures';
 import { fixtures as tenants } from '../tenants/fixtures';
 import { fixtures as registry } from './fixtures';
 import { ruleSentence } from '../upstream/rules';
-import { followsCatalogPrices, pricesByHand, withPriceRule, withPriceSetting } from './VendorsBulk';
+import { followsCatalogPrices, noPriceWhy, priceSettingOf, pricesByHand, withPriceRule, withPriceSetting } from './VendorsBulk';
 
 const all = [...changeSetFixtures, ...registry, ...tenants, ...capacity, ...catalog, ...spend];
 
@@ -97,6 +97,17 @@ describe('Price setting', () => {
     expect(withPriceRule({ ...base, upstream: { new_model: 'ignore' } }, 'auto')).toEqual({ ...base, upstream: { new_model: 'ignore', price_change: 'auto' } });
   });
 
+  it('says why bobr writes no price for a vendor, and reads its setting', () => {
+    const base = { adapter: 'openai', base_url: 'https://fake-a.example.com/v1' } as VendorSpec;
+    expect(noPriceWhy({ ...base, upstream: { price_change: 'auto' } })).toEqual(
+      { short: 'No catalog', why: 'bobr never writes a price for this vendor: it has no catalog settings.' });
+    expect(noPriceWhy({ ...base, catalog: { provider: 'fake-a', prices: 'manual' } })?.short).toBe('By hand');
+    expect(noPriceWhy({ ...base, catalog: { provider: 'fake-a' } })).toBeUndefined();
+    expect(priceSettingOf({ ...base, catalog: { provider: 'fake-a', prices: 'manual' }, upstream: { price_change: 'auto' } })).toBe('manual');
+    expect(priceSettingOf({ ...base, catalog: { provider: 'fake-a' }, upstream: { price_change: 'auto' } })).toBe('auto');
+    expect(priceSettingOf({ ...base, catalog: { provider: 'fake-a' } })).toBe('');
+  });
+
   it('sets the price setting of two vendors in one change set', async () => {
     const { user, calls } = await renderSettled({ routes: all, hash: '#/vendors' });
     expect(rowText('fake-a')).toContain("Project's rule");
@@ -123,7 +134,8 @@ describe('Price setting', () => {
       ['vendor', 'fake-c', 4, { price_change: 'ignore' }],
     ]);
     await waitFor(() => expect(rowText('fake-a')).toContain('Ignore'));
-    expect(rowText('fake-c')).toContain('Ignore');
+    // fake-c stores the rule, but with no catalog block bobr writes no price there, and its cell says so.
+    expect(rowText('fake-c')).toContain('No catalog');
   });
 
   it('sets prices by hand on a vendor bound to the catalog only, and a rule takes them back', () => {
@@ -185,7 +197,8 @@ describe('Price setting', () => {
     await waitFor(() => expect(rowText('fake-a')).toContain('By hand'));
     expect(within(screen.getByRole('link', { name: 'fake-a' }).closest('tr')!).getByText('By hand').title)
       .toBe('Prices are set by hand: bobr never writes a catalog price for this vendor.');
-    expect(rowText('fake-c')).toContain("Project's rule");
+    expect(within(screen.getByRole('link', { name: 'fake-c' }).closest('tr')!).getByText('No catalog').title)
+      .toBe('bobr never writes a price for this vendor: it has no catalog settings.');
 
     // A rule takes fake-a back to catalog prices.
     await tick(user, 'fake-a');

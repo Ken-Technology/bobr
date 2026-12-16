@@ -118,15 +118,20 @@ export function syncText(res: SyncResult): string {
 // KindStats is one kind's counts; kind is a string so a caller can ask about any row of the rules table.
 type KindStats = Omit<S['UpstreamKindStats'], 'kind'> & { kind: string };
 
-// statText is a rule row's last 30 days: the faint dash while the counts load or for a kind they leave out.
+// statText is a rule row's last 30 days: "38 seen: 5 waiting, 3 applied, 4 dismissed, 26 closed by bobr". Each item
+// counts once, so the parts add up to seen; dismissed is a person's, closed by bobr is an item bobr closed itself. The
+// faint dash while the counts load or for a kind they leave out.
 export function statText(stats: { kinds: KindStats[] } | undefined, kind: string): string {
   const s = stats?.kinds.find((k) => k.kind === kind);
   if (!s) return NONE;
   if (!s.seen) return 'None';
-  return [
-    `${count(s.seen)} seen`,
+  const parts = [
+    s.waiting ? `${count(s.waiting)} waiting` : '',
     s.applied ? `${count(s.applied)} applied` : '',
     s.auto_applied ? `${count(s.auto_applied)} applied automatically` : '',
     s.dismissed ? `${count(s.dismissed)} dismissed` : '',
-  ].filter(Boolean).join(', ');
+    s.closed_by_bobr ? `${count(s.closed_by_bobr)} closed by bobr` : '',
+    s.undone ? `${count(s.undone)} undone` : '',
+  ].filter(Boolean);
+  return `${count(s.seen)} seen: ${parts.join(', ')}`;
 }

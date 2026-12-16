@@ -39,7 +39,7 @@ const upstreamPath = "/admin/v1/upstream/vendors/fake-a/models"
 
 func TestUpstreamVendorModels(t *testing.T) {
 	srv, v := vendorSlice(t)
-	setList(v, "small-1", "small-1-1214", "swift-1")
+	setList(v, "small-1", "small-1-1214", "swift-1", "swift-2", "swift-3")
 	if res := srv.syncCLI(t, "vendors"); len(res.Runs) != 1 || res.Runs[0].Status != "ok" {
 		t.Fatalf("vendors run %+v", res.Runs)
 	}
@@ -57,7 +57,7 @@ func TestUpstreamVendorModels(t *testing.T) {
 		return out
 	}
 	got := list()
-	if m := got["small-1"]; len(got) != 3 || m.Model != "small-1" || m.Status != "in_use" {
+	if m := got["small-1"]; len(got) != 5 || m.Model != "small-1" || m.Status != "in_use" {
 		t.Errorf("small-1: %+v of %d rows", m, len(got))
 	}
 	if m := got["small-1-1214"]; m.Model != "" || m.Status != "new" || m.Price != nil {
@@ -121,8 +121,8 @@ func TestUpstreamVendorModels(t *testing.T) {
 		t.Errorf("add two: change set %+v, changes %+v", res.ChangeSet, res.Changes)
 	}
 	// A dry run of two answers the set it would write, with id 0, and writes nothing.
-	code, res, body = add(upstreamPath+"?dry_run=true", `{"models":[{"id":"swift-1","name":"swift-1-d"},{"id":"swift-1","name":"swift-1-e"}]}`)
-	if code != http.StatusOK || res.ChangeSet == nil || res.ChangeSet.ID != 0 || res.ChangeSet.Size != 2 || exists("swift-1-d") {
+	code, res, body = add(upstreamPath+"?dry_run=true", `{"models":[{"id":"swift-2","from":"small-1"},{"id":"swift-3","from":"small-1"}]}`)
+	if code != http.StatusOK || res.ChangeSet == nil || res.ChangeSet.ID != 0 || res.ChangeSet.Size != 2 || exists("swift-2") {
 		t.Errorf("dry run of two: %d %s", code, body)
 	}
 	small := spec("small-1-1214") // fake-b lists nothing, so only fake-a is kept; small-1's price is carried
@@ -135,16 +135,8 @@ func TestUpstreamVendorModels(t *testing.T) {
 	if swift := spec("swift-1"); swift.Catalog != "acme/swift-1" || swift.Price.Source != "catalog" || swift.Price.Input != 1 || swift.Price.Output != 4 {
 		t.Errorf("swift-1: %+v", swift)
 	}
-	// A note is kept; one model's own sentence names it.
-	if code, res, body := add(upstreamPath, `{"models":[{"id":"swift-1","name":"swift-1-b"}]}`, core.HeaderReason, "try swift"); code != http.StatusOK ||
-		res.Changes[0].Reason != "try swift" || res.ChangeSet != nil {
-		t.Errorf("with a note: %d %s", code, body)
-	}
-	if code, res, body := add(upstreamPath, `{"models":[{"id":"swift-1","name":"swift-1-c"}]}`); code != http.StatusOK ||
-		res.Changes[0].Reason != "add swift-1-c from fake-a" {
-		t.Errorf("one model, no note: %d %s", code, body)
-	}
-	// Refused: two models of one name, a taken name, no models, more than 50.
+	// Refused: an id a model already sends (as the inbox's Add model refuses it), an id twice, two models of one name,
+	// a taken name, no models, more than 50.
 	many := make([]string, 51)
 	for i := range many {
 		many[i] = fmt.Sprintf(`{"id":"m-%d"}`, i)
@@ -153,8 +145,10 @@ func TestUpstreamVendorModels(t *testing.T) {
 		body string
 		want int
 	}{
-		{`{"models":[{"id":"swift-1","name":"x-1"},{"id":"small-1-1214","name":"x-1"}]}`, http.StatusBadRequest},
-		{`{"models":[{"id":"swift-1","name":"swift-1"}]}`, http.StatusConflict},
+		{`{"models":[{"id":"swift-1","name":"x-1"}]}`, http.StatusConflict},
+		{`{"models":[{"id":"swift-2","from":"small-1"},{"id":"swift-2","from":"small-1","name":"x-1"}]}`, http.StatusBadRequest},
+		{`{"models":[{"id":"swift-2","from":"small-1","name":"x-1"},{"id":"swift-3","from":"small-1","name":"x-1"}]}`, http.StatusBadRequest},
+		{`{"models":[{"id":"swift-2","from":"small-1","name":"swift-1"}]}`, http.StatusConflict},
 		{`{"models":[]}`, http.StatusBadRequest},
 		{`{"models":[` + strings.Join(many, ",") + `]}`, http.StatusBadRequest},
 	} {
@@ -162,8 +156,17 @@ func TestUpstreamVendorModels(t *testing.T) {
 			t.Errorf("%.60s: %d %s, want %d", c.body, code, body, c.want)
 		}
 	}
-	if exists("x-1") {
-		t.Error("a refused add wrote x-1")
+	if exists("x-1") || exists("swift-2") {
+		t.Error("a refused add wrote a model")
+	}
+	// A note is kept; one model's own sentence names it.
+	if code, res, body := add(upstreamPath, `{"models":[{"id":"swift-2","from":"small-1","name":"swift-2-b"}]}`, core.HeaderReason, "try swift"); code != http.StatusOK ||
+		res.Changes[0].Reason != "try swift" || res.ChangeSet != nil {
+		t.Errorf("with a note: %d %s", code, body)
+	}
+	if code, res, body := add(upstreamPath, `{"models":[{"id":"swift-3","from":"small-1","name":"swift-3-c"}]}`); code != http.StatusOK ||
+		res.Changes[0].Reason != "add swift-3-c from fake-a" {
+		t.Errorf("one model, no note: %d %s", code, body)
 	}
 
 	// The list now shows small-1-1214 in use by the model just added.
@@ -203,6 +206,48 @@ func TestAddVendorModelsClosesItsItems(t *testing.T) {
 	}
 	if got["new_version:fake-a/small-1-1214:small-1"] != "dismissed/" || got["new_model:fake-a/swift-1"] != "open/" {
 		t.Fatalf("items %v: want the version item dismissed by bobr and swift-1 open", got)
+	}
+}
+
+// An id a model already sends at the vendor is refused with 409, dry run or not, as the inbox's Add model refuses it:
+// a second model would send the same id. Nothing of the request is written.
+func TestAddVendorModelsRefusesAnIDInUse(t *testing.T) {
+	srv, v := vendorSlice(t)
+	setList(v, "small-1", "swift-1")
+	if res := srv.syncCLI(t, "vendors"); len(res.Runs) != 1 || res.Runs[0].Status != "ok" {
+		t.Fatalf("vendors run %+v", res.Runs)
+	}
+	for _, path := range []string{upstreamPath, upstreamPath + "?dry_run=true"} {
+		resp, body := srv.Do(t, "POST", path, `{"models":[{"id":"swift-1"},{"id":"small-1","name":"small-1-again"}]}`)
+		if resp.StatusCode != http.StatusConflict ||
+			!strings.Contains(string(body), "model small-1 already sends small-1 at fake-a: a second model would send the same id") {
+			t.Errorf("%s: %d %s, want 409 naming small-1", path, resp.StatusCode, body)
+		}
+	}
+	for _, name := range []string{"swift-1", "small-1-again"} {
+		if resp, _ := srv.Do(t, "GET", "/admin/v1/objects/model/"+name, ""); resp.StatusCode != http.StatusNotFound {
+			t.Errorf("a refused add wrote %s: %d", name, resp.StatusCode)
+		}
+	}
+}
+
+// The refusal is per vendor, as RoutedAt is: an id a model sends only at another vendor is still added here.
+func TestAddVendorModelsIDSentElsewhere(t *testing.T) {
+	srv, v := vendorSlice(t)
+	setList(v, "small-1", "swift-1")
+	if res := srv.syncCLI(t, "vendors"); len(res.Runs) != 1 || res.Runs[0].Status != "ok" {
+		t.Fatalf("vendors run %+v", res.Runs)
+	}
+	resp, body := srv.Do(t, "PUT", "/admin/v1/objects/model/swift-b", `{"spec":{"types":["chat"],"price":{"input":1,"output":2},`+
+		`"route":[{"vendors":[{"vendor":"fake-b","vendor_model":"swift-1"}]}]}}`, core.HeaderReason, "swift-1 at fake-b")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("put swift-b: %d %s", resp.StatusCode, body)
+	}
+	if resp, body := srv.Do(t, "POST", upstreamPath, `{"models":[{"id":"swift-1"}]}`); resp.StatusCode != http.StatusOK {
+		t.Errorf("swift-1 at fake-a, sent only at fake-b: %d %s, want 200", resp.StatusCode, body)
+	}
+	if resp, _ := srv.Do(t, "GET", "/admin/v1/objects/model/swift-1", ""); resp.StatusCode != http.StatusOK {
+		t.Errorf("swift-1 was not written: %d", resp.StatusCode)
 	}
 }
 

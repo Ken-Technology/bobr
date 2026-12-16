@@ -564,7 +564,7 @@ func TestRestoreRefusesBobrsDismissal(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err := s.Dismiss(ctx, "demo", []string{mine.ID, older.ID}, true, "ana@example.com")
-	want := `inbox item "` + older.ID + `" was dismissed by bobr, not a person: it no longer applies, such as a price change a newer one replaced, so it cannot be restored`
+	want := `inbox item "` + older.ID + `" was closed by bobr, not dismissed by a person: it no longer applies, such as a price change a newer one replaced, so it cannot be restored`
 	if !errors.Is(err, core.ErrConflict) || !strings.Contains(err.Error(), want) {
 		t.Fatalf("restore bobr's dismissal: %v", err)
 	}

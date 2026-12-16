@@ -88,11 +88,11 @@ func TestUpstreamCLI(t *testing.T) {
 	}
 	if got, want := upstreamLines(srv.MustCLI(t, "upstream", "stats")), []string{
 		"Last 30 days:",
-		"KIND SEEN APPLIED AUTO DISMISSED",
-		"price_change 0 0 0 0",
-		"new_version 0 0 0 0",
-		"new_model 0 0 0 0",
-		"limits_change 0 0 0 0",
+		"KIND SEEN WAITING APPLIED AUTO DISMISSED BY_BOBR UNDONE",
+		"price_change 0 0 0 0 0 0 0",
+		"new_version 0 0 0 0 0 0 0",
+		"new_model 0 0 0 0 0 0 0",
+		"limits_change 0 0 0 0 0 0 0",
 	}; !slices.Equal(got, want) {
 		t.Errorf("upstream stats printed %q, want %q", got, want)
 	}
