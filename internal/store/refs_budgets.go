@@ -23,7 +23,8 @@ var maxBudgets = core.MaxBudgetsPerProject // a var so a test can lower it
 // checkBudgetCap refuses a write that leaves a project with more than maxBudgets live budgets.
 // It reads the live budget names of each project in puts, applies the puts in memory, and
 // refuses only when the count rises above the cap. First it refuses an exempt entry that has
-// passed (checkExemptUntil), then deletes the budget_defs rows the puts leave stale (resetBudgetDefs).
+// passed (checkExemptUntil), then refuses a quota name out of a quota's shape (checkQuotaShape), then
+// deletes the budget_defs rows the puts leave stale (resetBudgetDefs).
 func (s *PG) checkBudgetCap(ctx context.Context, tx pgx.Tx, puts []core.PutObject) error {
 	var projects []string
 	for _, p := range puts {
@@ -35,6 +36,9 @@ func (s *PG) checkBudgetCap(ctx context.Context, tx pgx.Tx, puts []core.PutObjec
 		return nil
 	}
 	if err := s.checkExemptUntil(ctx, tx, puts, time.Now()); err != nil {
+		return err
+	}
+	if err := checkQuotaShape(ctx, tx, puts); err != nil {
 		return err
 	}
 	if err := resetBudgetDefs(ctx, tx, puts); err != nil {

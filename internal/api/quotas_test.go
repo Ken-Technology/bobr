@@ -216,13 +216,18 @@ func TestQuotaSpendAsTheBudgetCounts(t *testing.T) {
 	}
 }
 
-// TestQuotaLeavesPlainBudgets: a budget that is not a quota, even one on the same caller or one named like a
-// quota but edited out of its shape, is not listed, and a quota write leaves it as it was, still enforcing.
+// TestQuotaLeavesPlainBudgets: a budget that is not a quota, even one on the same caller, is not listed, and a quota
+// write leaves it as it was, still enforcing. A budget named as a quota is refused out of a quota's shape, so a
+// quota never stops showing while it still counts.
 func TestQuotaLeavesPlainBudgets(t *testing.T) {
 	srv, _, _ := budgetSlice(t)
 	bot := newCallKey(t, srv, "ci-bot")
 	putBudget(t, srv, "ci-bot-cap", `{"match":{"caller":["ci-bot"]},"limit":1,"hard":true}`)
-	putBudget(t, srv, "quota.caller.nightly-job", `{"match":{"caller":["nightly-job"]},"split_by":["model"],"limit":5,"hard":true}`)
+	resp, body := srv.Do(t, "PUT", "/admin/v1/objects/budget/quota.caller.nightly-job",
+		`{"spec":{"match":{"caller":["nightly-job"]},"split_by":["model"],"limit":5,"hard":true}}`, core.HeaderReason, "budget test")
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(body), "budget quota.caller.nightly-job is named as a quota") {
+		t.Fatalf("a quota name out of shape: %d %s", resp.StatusCode, body)
+	}
 	budgetSpec := func(name string) string {
 		t.Helper()
 		resp, raw := srv.Do(t, "GET", "/admin/v1/objects/budget/"+name, "")
@@ -237,7 +242,7 @@ func TestQuotaLeavesPlainBudgets(t *testing.T) {
 		}
 		return string(obj.Spec)
 	}
-	capBefore, splitBefore := budgetSpec("ci-bot-cap"), budgetSpec("quota.caller.nightly-job")
+	capBefore := budgetSpec("ci-bot-cap")
 	if q := getQuotas(t, srv); len(q) != 0 {
 		t.Fatalf("plain budgets listed as quotas: %+v", q)
 	}
@@ -248,8 +253,11 @@ func TestQuotaLeavesPlainBudgets(t *testing.T) {
 	if got := budgetSpec("ci-bot-cap"); got != capBefore {
 		t.Fatalf("ci-bot-cap changed: %s, was %s", got, capBefore)
 	}
-	if got := budgetSpec("quota.caller.nightly-job"); got != splitBefore {
-		t.Fatalf("quota.caller.nightly-job changed: %s, was %s", got, splitBefore)
+	// An edit that takes the quota out of its shape is refused: it stays listed.
+	resp, body = srv.Do(t, "PUT", "/admin/v1/objects/budget/quota.caller.ci-bot",
+		`{"spec":{"match":{"caller":["ci-bot"]},"limit":50,"window":"week","mode":"observe"}}`, core.HeaderReason, "budget test")
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(body), "budget quota.caller.ci-bot is named as a quota") {
+		t.Fatalf("a week window on a quota: %d %s", resp.StatusCode, body)
 	}
 	if q := getQuotas(t, srv); len(q) != 1 || q[0].Budget != "quota.caller.ci-bot" {
 		t.Fatalf("quotas %+v, want quota.caller.ci-bot alone", q)
@@ -258,7 +266,7 @@ func TestQuotaLeavesPlainBudgets(t *testing.T) {
 	if resp, body := callAs(t, srv, bot); resp.StatusCode != http.StatusOK {
 		t.Fatalf("ci-bot call 1: %d %s", resp.StatusCode, body)
 	}
-	resp, body := callAs(t, srv, bot)
+	resp, body = callAs(t, srv, bot)
 	if resp.StatusCode != http.StatusTooManyRequests || !strings.Contains(string(body), "ci-bot-cap") {
 		t.Fatalf("ci-bot call 2: %d %s, want the plain budget ci-bot-cap still to block it", resp.StatusCode, body)
 	}
