@@ -452,6 +452,15 @@ A run's page (`#/evals/runs/<id>`) has the run's status and its actions in its h
 4. **Cases**: one row per case with its input, the expected answer and the first line of each answer with its score, 50 at a time. The choices beside its heading, All, Changed, Failed and Errors, each with its count, pick which cases it shows. While a judge does not count, a case passes or fails on the code checks, as the result does, and the heading says Pass and fail on the code checks. A row opens in place with the case's input, the expected answer, each candidate's answer with its checks marked passed or failed, and why the judge scored it the way it did. `?case=<case id>` in the address opens that case's row, so a link to a flipped case keeps working.
 5. **The numbers**: each candidate's score with its interval, and the paired diff with its flips ([Reading the summary](#reading-the-summary)).
 
+### Ticked cases
+
+With the `change` role, on a run of a suite of calls, each row of **Cases** has a checkbox, and the header's ticks every case shown. A new choice of All, Changed, Failed or Errors clears the ticks. With cases ticked, the bar above the table offers:
+
+- **Ask people to label**: pick a call rubric, then Queue for labels puts every candidate's answer to the ticked cases into its queue, as `bobr label enqueue --from-run <run> --case <id>` does. An answer already queued, or with no stored output, is left out, and the line after it says how many were queued.
+- **Add to a dataset**: pick another cases dataset of the run's operation (or of none). Review reads the ticked cases as the run read them and shows what the dataset's own dry run says: how many it adds, how many it replaces because it holds a case with the same id, and how many are already there. Each copy keeps its id and its split, so a held-out case stays held out. The write is audited like `bobr dataset add`, with an optional note.
+
+Add to a dataset stays off on a run that read no dataset, such as an import, and Ask people to label on more than 1,000 ticked cases.
+
 ### Start, stop and run again
 
 To start a run from the app:
