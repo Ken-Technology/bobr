@@ -27,7 +27,8 @@ import (
 // factsHistoryMax is the most catalog changes the pass reads of one run, the most History answers.
 const factsHistoryMax = 5000
 
-// factsPairMax is the most price items of one model at one vendor priceKey reads, the most ListInboxItems answers.
+// factsPairMax is the most price items of one model at one vendor priceKey reads, and the most limits items of one
+// model limitsKey reads: the most ListInboxItems answers.
 const factsPairMax = 1000
 
 // factsTracked reports whether a price follows an upstream rule: one the catalog or a listing set, or a carried one
@@ -81,11 +82,17 @@ func factsPriceKey(model, vendor string, p core.Price) string {
 func factsPriceKeyAt(model, vendor string, p core.Price, n int) string {
 	p.Source, p.SourceURL, p.AsOf = "", "", ""
 	raw, _ := json.Marshal(p) // a Price always marshals
+	return factsKey(core.InboxPriceChange+":"+model+":"+vendor, raw, n)
+}
+
+// factsKey is "<prefix>:<first 12 hex of the sha256 of raw>", for n > 0 of raw followed by "#<n>": the key of a change
+// the n-th time it comes back.
+func factsKey(prefix string, raw []byte, n int) string {
 	if n > 0 {
 		raw = fmt.Appendf(raw, "#%d", n)
 	}
 	sum := sha256.Sum256(raw)
-	return core.InboxPriceChange + ":" + model + ":" + vendor + ":" + hex.EncodeToString(sum[:])[:12]
+	return prefix + ":" + hex.EncodeToString(sum[:])[:12]
 }
 
 // priceKey is the key of p, a new price for model at vendor, and whether a stored item holds it already (held): then
@@ -102,29 +109,39 @@ func (f *factsRun) priceKey(ctx context.Context, model, vendor string, p core.Pr
 		f.s.log.Warn("catalog facts read only the latest price items of a model at a vendor: an older price may come back as new",
 			"project", f.project, "model", model, "vendor", vendor, "items", factsPairMax)
 	}
+	key, held := factsLatestKey(items, func(n int) string { return factsPriceKeyAt(model, vendor, p, n) })
+	return key, held, nil
+}
+
+// factsLatestKey is the key of a change, of items, the stored items whose keys it may share and that can end what
+// one holds, and whether a stored item holds it already (held). keyAt is the change's key the n-th time it comes
+// back. It finds the latest stored time the change came (keyAt 0, 1, ...): none, and the key is keyAt(0); one whose
+// item holds it (factsHolds), and the key is that item's; else the next, a new change.
+func factsLatestKey(items []core.InboxItem, keyAt func(n int) string) (string, bool) {
 	byKey := make(map[string]core.InboxItem, len(items))
 	for _, it := range items {
 		byKey[it.ID] = it
 	}
 	n := 0
 	for {
-		if _, ok := byKey[factsPriceKeyAt(model, vendor, p, n)]; !ok {
+		if _, ok := byKey[keyAt(n)]; !ok {
 			break
 		}
 		n++
 	}
 	if n > 0 {
-		if last := byKey[factsPriceKeyAt(model, vendor, p, n-1)]; factsHolds(last, items) {
-			return last.ID, true, nil
+		if last := byKey[keyAt(n-1)]; factsHolds(last, items) {
+			return last.ID, true
 		}
 	}
-	return factsPriceKeyAt(model, vendor, p, n), false, nil
+	return keyAt(n), false
 }
 
 // factsHolds reports whether a stored price item still holds its price, of items, the price items of its model and
 // vendor. An open item waits for a person. One bobr dismissed (settle) ended when a newer price replaced it or the
 // entry came to bill it. Any other (applied, auto_applied, dismissed by a person, undone) holds until a price of the
-// same model and vendor is applied (applied or auto_applied) after the item last moved.
+// same model and vendor is applied (applied or auto_applied) after the item last moved. A limits item holds the same
+// way, of the model's limits items that change one of its fields (limitsKey).
 func factsHolds(it core.InboxItem, items []core.InboxItem) bool {
 	switch {
 	case it.State == core.InboxOpen:

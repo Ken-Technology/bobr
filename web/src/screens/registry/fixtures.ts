@@ -95,7 +95,7 @@ const SEEDS: [ObjectKind, string, unknown][] = [
     catalog: { provider: 'fake-a', prices: 'catalog' },
   }],
   ['vendor', 'fake-b', {
-    ...vendor('b', 'openai'), headers: { 'X-Region': 'one' },
+    ...vendor('b', 'openai'), headers: { 'X-Region': 'one' }, upstream: { price_change: 'auto' },
     privacy: { zdr: 'request', no_training: 'request', regions: ['us'], request: { body: { zdr: true } } },
   }],
   ['vendor', 'fake-c', vendor('c', 'anthropic')],

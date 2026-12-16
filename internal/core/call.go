@@ -206,8 +206,9 @@ type SpendFilter struct {
 	Caller string // only rows of this caller: the key or person that made the call
 
 	// FormerNames are former names to count under their current names; the API fills it from the snapshot.
-	// By group, operation, model or vendor, a former name's rows are summed into its current name's row, and
-	// Group and Operation also match the rows written under a former name of theirs. Not JSON.
+	// By group, operation, model, vendor or caller (a key's former names), a former name's rows are summed into its
+	// current name's row, and Group, Operation and Caller also match the rows written under a former name of theirs.
+	// Not JSON.
 	FormerNames FormerNames
 }
 
@@ -271,6 +272,16 @@ type APIKey struct {
 	// tenancy: the tenant the key is bound to ("" for none), and its grants, such as "tenant_keys".
 	Tenant string   `json:"tenant,omitempty"`
 	Grants []string `json:"grants,omitempty"`
+}
+
+// KeyNameRule is what a key's name must be (ValidName), on a create and on a rename. A name in the rule is a caller
+// value too, and never an email, so a key's calls are never counted as a person's.
+const KeyNameRule = "a key name is 1-128 characters of a-z, 0-9, '.', '_' and '-', starting with a letter or digit"
+
+// FormerKeyNameError refuses name for a key: it is a former name of key current, whose budgets count the calls made
+// under it. ErrConflict.
+func FormerKeyNameError(name, current string) error {
+	return Errorf(ErrConflict, "key %s is a former name of key %s, and its calls count there; pick another name", name, current)
 }
 
 // KeyPrefix starts every key. Key format: "bobr_" + 40 chars of base62. Only its SHA-256 is stored.

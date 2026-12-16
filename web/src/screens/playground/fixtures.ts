@@ -229,13 +229,12 @@ export function playgroundFixtures(opts: { refuse?: Record<number, ColumnError>;
       path: /^\/admin\/v1\/objects\/prompt\/([^/]+)$/,
       reply: (req, m) => {
         const name = decodeURIComponent(m![1]);
-        if (!req.headers['X-Bobr-Reason']) return problem(400, 'invalid', 'X-Bobr-Reason is required');
         const body = JSON.parse(req.body ?? '{}') as { spec: PromptSpec; expected_version: number };
         const p = prompts[name];
         if (!p) return problem(404, 'not_found', `prompt ${name} does not exist`);
         if (body.expected_version !== p.versions.length) return problem(409, 'conflict', `${name} is at v${p.versions.length}, not v${body.expected_version}`);
         const before = p.versions.at(-1)!.spec;
-        p.versions.push({ spec: body.spec, reason: req.headers['X-Bobr-Reason'], created_at: new Date().toISOString() });
+        p.versions.push({ spec: body.spec, reason: req.headers['X-Bobr-Reason'] ?? '', created_at: new Date().toISOString() });
         const version = p.versions.length;
         return { body: { object: object(name, version, body.spec), change: change(name, version, req, before, body.spec) } satisfies ObjectWrite };
       },

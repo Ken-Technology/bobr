@@ -1,0 +1,45 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* Start a run (StartRun.tsx), in a Dialog. Every rule sits under .sr, so nothing reaches the other screens. */
+.sr .sr-form{display:flex;flex-direction:column;gap:18px}
+.sr .sr-lede{margin:0;font-size:13px;color:var(--muted);line-height:1.45}
+.sr .sr-lbl{font-size:13px;font-weight:500;color:var(--text-2)}
+.sr .field > .seg{align-self:flex-start;max-width:100%}
+.sr .sr-n{color:var(--muted);font-variant-numeric:tabular-nums}
+.sr .seg .on .sr-n{color:inherit}
+.sr .sr-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
+/* the suite a suite's row or Run again fixed: its name, then its line */
+.sr .sr-fixed{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;font-size:13px}
+
+/* a candidate: its kind and that kind's fields, then the string it sends */
+.sr .rowlist{display:flex;flex-direction:column;gap:8px}
+.sr .rowlist-add{align-self:flex-start}
+/* a candidate's remove sits inside its box, at the top right, so every box spans the form's width */
+.sr .rowlist-row{position:relative}
+.sr .rowlist-acts{position:absolute;top:6px;right:6px}
+.sr [data-field="baseline"] .sr-cand{padding-right:12px}
+.sr .sr-cand{display:flex;flex-direction:column;gap:8px;min-width:0;padding:10px 44px 10px 12px;border-radius:10px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line)}
+.sr .sr-cgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px;align-items:start}
+.sr .sr-cgrid > .field{min-width:0}
+.sr .sr-sent{font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+.sr .sr-sent .mono{color:var(--text-2)}
+/* what a trace or session suite tests: its recorded traces */
+.sr .sr-rec{margin:0;padding:10px 12px;border-radius:10px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);font-size:13px;color:var(--text-2);line-height:1.45}
+
+/* the dialog is wider than a short form's, so a candidate's two fields and the preview's card fit */
+.dlg.sr{width:600px}
+/* the preview, under the form */
+.sr .sr-pv{display:flex;flex-direction:column;gap:10px;padding-top:16px;border-top:1px solid var(--line)}
+.sr .sr-h{margin:0;font-size:14px;font-weight:600;color:var(--text)}
+.sr .sr-pvl p{margin:0;font-size:13px;line-height:1.5;color:var(--text-2)}
+/* the preview's card stacks what each side ran over the checks, as on a phone: side by side they do not fit */
+.sr .rt-two{grid-template-columns:minmax(0,1fr)}
+.sr .rt-two > div + div{border-left:0;border-top:1px solid var(--line)}
+
+@media (max-width:767px){
+  .dlg.sr{width:100%}
+  .sr .sr-grid,.sr .sr-cgrid{grid-template-columns:minmax(0,1fr)}
+}
+/* the one candidate a run needs cannot go: its Remove is left out until there are two */
+.sr .rowlist-rm:disabled{visibility:hidden}

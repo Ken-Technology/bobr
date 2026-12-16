@@ -173,7 +173,7 @@ describe('observability', () => {
     const form = panel('New exporter');
     await user.type(within(form).getByLabelText('Name'), 'jaeger');
     await user.type(within(form).getByLabelText('Endpoint'), 'http://jaeger:4318/v1/traces');
-    await user.type(within(form).getByLabelText('Reason'), 'send to jaeger');
+    await user.type(within(form).getByLabelText('Note (optional)'), 'send to jaeger');
     await user.click(within(form).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(s.puts).toHaveLength(1));
     expect(putBody(s)).toEqual({
@@ -193,13 +193,13 @@ describe('observability', () => {
     const form = panel('New exporter');
     await user.type(within(form).getByLabelText('Name'), 'local');
     await user.type(within(form).getByLabelText('Endpoint'), 'http://collector:4318/v1/traces');
-    await user.type(within(form).getByLabelText('Reason'), 'first exporter');
+    await user.type(within(form).getByLabelText('Note (optional)'), 'first exporter');
     await user.click(within(form).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(s.puts).toHaveLength(1));
     expect(putBody(s)).toEqual({ spec: { observability: { exporters: { local: { endpoint: 'http://collector:4318/v1/traces' } } } }, expected_version: 0 });
   });
 
-  it('checks the exporter form before sending', async () => {
+  it('checks the exporter form before sending, and sends an empty note as no header', async () => {
     const s = server();
     const { user } = renderWithApp({ routes: routes(s), hash: '#/observability' });
     await user.click(within(await row('tempo')).getByRole('button', { name: 'Edit' }));
@@ -213,13 +213,13 @@ describe('observability', () => {
     expect(form.textContent).toContain('call text leaves bobr');
     await user.click(within(form).getByRole('button', { name: 'Save' }));
     expect(within(form).getByText('The sample is a number more than 0 and at most 1.')).toBeTruthy();
-    expect(within(form).getByText('Say why you make this change.')).toBeTruthy();
     expect(s.puts).toHaveLength(0);
+    expect(within(form).getByLabelText('Note (optional)').getAttribute('placeholder')).toBe('Why, for whoever reads the history');
     await user.clear(within(form).getByLabelText('Sample'));
     await user.type(within(form).getByLabelText('Sample'), '0.5');
-    await user.type(within(form).getByLabelText('Reason'), 'more spans');
     await user.click(within(form).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(s.puts).toHaveLength(1));
+    expect(s.puts[0].headers).not.toHaveProperty('X-Bobr-Reason');
     expect(putBody(s).spec.observability.exporters.tempo).toEqual({ ...SEED.observability.exporters.tempo, content: 'full', sample: 0.5 });
   });
 
@@ -228,7 +228,7 @@ describe('observability', () => {
     const { user } = renderWithApp({ routes: routes(s), hash: '#/observability' });
     await user.click(within(await row('tempo')).getByRole('button', { name: 'Delete' }));
     const form = panel('Delete exporter tempo');
-    await user.type(within(form).getByLabelText('Reason'), 'tempo is gone');
+    await user.type(within(form).getByLabelText('Note (optional)'), 'tempo is gone');
     await user.click(within(form).getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(s.puts).toHaveLength(1));
     expect(putBody(s).spec.observability.exporters).toEqual({ local: SEED.observability.exporters.local });
@@ -242,7 +242,7 @@ describe('observability', () => {
     await user.click(within(await row('local')).getByRole('button', { name: 'Edit' }));
     s.version = 5; // someone else saved meanwhile
     const form = panel('Edit exporter local');
-    await user.type(within(form).getByLabelText('Reason'), 'json please');
+    await user.type(within(form).getByLabelText('Note (optional)'), 'json please');
     await user.selectOptions(within(form).getByLabelText('Protocol'), 'http/json');
     const reads = calls.filter((c) => c.method === 'GET' && c.path === SETTINGS).length;
     await user.click(within(form).getByRole('button', { name: 'Save' }));
@@ -251,6 +251,19 @@ describe('observability', () => {
     await user.click(within(form).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(s.puts).toHaveLength(2));
     expect(putBody(s, 1).expected_version).toBe(5);
+  });
+
+  it('saves the trace link with an empty note, sent as no header', async () => {
+    const s = server();
+    const { user } = renderWithApp({ routes: routes(s), hash: '#/observability' });
+    const link = await screen.findByLabelText('Trace link');
+    await waitFor(() => expect((link as HTMLInputElement).value).toBe('http://localhost:16686/trace/{trace_id}'));
+    const card = link.closest('form')!;
+    await user.clear(link);
+    await user.click(within(card).getByRole('button', { name: 'Save link' }));
+    await waitFor(() => expect(s.puts).toHaveLength(1));
+    expect(s.puts[0].headers).not.toHaveProperty('X-Bobr-Reason');
+    expect('trace_url' in putBody(s).spec.observability).toBe(false);
   });
 
   it('a second save before the reload is back builds on the first', async () => {
@@ -266,12 +279,12 @@ describe('observability', () => {
     const form = panel('New exporter');
     await user.type(within(form).getByLabelText('Name'), 'jaeger');
     await user.type(within(form).getByLabelText('Endpoint'), 'http://jaeger:4318/v1/traces');
-    await user.type(within(form).getByLabelText('Reason'), 'send to jaeger');
+    await user.type(within(form).getByLabelText('Note (optional)'), 'send to jaeger');
     await user.click(within(form).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(screen.queryByRole('complementary', { name: 'New exporter' })).toBeNull());
     const card = link.closest('form')!;
     await user.clear(link);
-    await user.type(within(card).getByLabelText('Reason'), 'no trace tool');
+    await user.type(within(card).getByLabelText('Note (optional)'), 'no trace tool');
     await user.click(within(card).getByRole('button', { name: 'Save link' }));
     await waitFor(() => expect(s.puts).toHaveLength(2));
     // The second save starts from the version and spec the first one answered, not the old read.
@@ -288,7 +301,7 @@ describe('observability', () => {
     await user.click(await screen.findByRole('button', { name: 'Add exporter' }));
     const form = panel('New exporter');
     await user.type(within(form).getByLabelText('Endpoint'), 'http://x:4318/v1/traces');
-    await user.type(within(form).getByLabelText('Reason'), 'check the name');
+    await user.type(within(form).getByLabelText('Note (optional)'), 'check the name');
     await user.type(within(form).getByLabelText('Name'), 'Bad Name');
     await user.click(within(form).getByRole('button', { name: 'Save' }));
     expect(within(form).getByText('A name is 1 to 128 characters of a-z, 0-9, dot, dash and underscore, and starts with a letter or digit.')).toBeTruthy();
@@ -303,7 +316,7 @@ describe('observability', () => {
     const ch = panel('New channel');
     await user.type(within(ch).getByLabelText('Name'), 'ops-hook');
     await user.type(within(ch).getByLabelText('URL'), 'https://hooks.example.com/other');
-    await user.type(within(ch).getByLabelText('Reason'), 'check the name');
+    await user.type(within(ch).getByLabelText('Note (optional)'), 'check the name');
     await user.click(within(ch).getByRole('button', { name: 'Save' }));
     expect(within(ch).getByText('There is a channel named ops-hook already.')).toBeTruthy();
     expect(s.puts).toHaveLength(0);
@@ -316,7 +329,7 @@ describe('observability', () => {
     const form = panel('New exporter');
     await user.type(within(form).getByLabelText('Name'), 'constructor');
     await user.type(within(form).getByLabelText('Endpoint'), 'http://c:4318/v1/traces');
-    await user.type(within(form).getByLabelText('Reason'), 'odd name');
+    await user.type(within(form).getByLabelText('Note (optional)'), 'odd name');
     await user.click(within(form).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(s.puts).toHaveLength(1));
     expect(Object.hasOwn(putBody(s).spec.observability.exporters, 'constructor')).toBe(true);
@@ -330,7 +343,7 @@ describe('observability', () => {
     const ch = panel('New channel');
     await user.type(within(ch).getByLabelText('Name'), 'constructor');
     await user.type(within(ch).getByLabelText('URL'), 'https://hooks.example.com/c');
-    await user.type(within(ch).getByLabelText('Reason'), 'odd name');
+    await user.type(within(ch).getByLabelText('Note (optional)'), 'odd name');
     await user.click(within(ch).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(s.puts).toHaveLength(2));
     expect(putBody(s, 1).spec.observability.channels.constructor).toEqual({ type: 'webhook', url: 'https://hooks.example.com/c' });
@@ -351,7 +364,7 @@ describe('observability', () => {
     const { user } = renderWithApp({ routes: routes(s), hash: '#/observability' });
     await user.click(within(await row('local')).getByRole('button', { name: 'Edit' }));
     const form = panel('Edit exporter local');
-    await user.type(within(form).getByLabelText('Reason'), 'try it');
+    await user.type(within(form).getByLabelText('Note (optional)'), 'try it');
     await user.click(within(form).getByRole('button', { name: 'Save' }));
     expect(await within(form).findByText('observability.exporters.local.endpoint: the host is not allowed')).toBeTruthy();
   });
@@ -366,7 +379,7 @@ describe('observability', () => {
     await waitFor(() => expect((link as HTMLInputElement).value).toBe('http://localhost:16686/trace/{trace_id}'));
     await user.clear(link);
     await user.type(link, 'http://localhost:16686/trace/');
-    await user.type(within(card).getByLabelText('Reason'), 'new tool');
+    await user.type(within(card).getByLabelText('Note (optional)'), 'new tool');
     await user.click(within(card).getByRole('button', { name: 'Save link' }));
     expect(await within(card).findByText('The link must hold {trace_id}')).toBeTruthy();
     expect(s.puts).toHaveLength(0);
@@ -422,7 +435,7 @@ describe('observability', () => {
     const form = panel('New channel');
     await user.type(within(form).getByLabelText('Name'), 'alerts-slack');
     await user.selectOptions(within(form).getByLabelText('Type'), 'slack');
-    await user.type(within(form).getByLabelText('Reason'), 'team alerts');
+    await user.type(within(form).getByLabelText('Note (optional)'), 'team alerts');
     await user.click(within(form).getByRole('button', { name: 'Save' }));
     expect(within(form).getByText('A Slack channel needs a URL secret.')).toBeTruthy();
     expect(s.puts).toHaveLength(0);
@@ -438,7 +451,7 @@ describe('observability', () => {
     const { user } = renderWithApp({ routes: routes(s), hash: '#/channels' });
     await user.click(within(await row('ops-hook')).getByRole('button', { name: 'Delete' }));
     const form = panel('Delete channel ops-hook');
-    await user.type(within(form).getByLabelText('Reason'), 'not used');
+    await user.type(within(form).getByLabelText('Note (optional)'), 'not used');
     await user.click(within(form).getByRole('button', { name: 'Delete' }));
     expect(await within(form).findByText('channel ops-hook is named by alert error-spike')).toBeTruthy();
     expect(putBody(s).spec.observability.channels).toEqual({ 'team-slack': SEED.observability.channels['team-slack'] });

@@ -231,7 +231,7 @@ describe('connect an agent', () => {
     const { user } = await renderSettled({ routes: [held, ...store], hash: '#/keys/connect' });
     const panel = await screen.findByRole('complementary', { name: 'Connect an agent' });
     await user.type(within(panel).getByLabelText('Name'), 'late-agent');
-    await user.type(within(panel).getByLabelText('Reason'), 'for the release agent');
+    await user.type(within(panel).getByLabelText('Note (optional)'), 'for the release agent');
     await user.click(within(panel).getByRole('button', { name: 'Create key' }));
     await waitFor(() => expect(answer).toBeDefined());
     await user.click(within(panel).getByRole('button', { name: 'Close' }));

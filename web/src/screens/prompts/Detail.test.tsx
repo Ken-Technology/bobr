@@ -219,24 +219,23 @@ describe('prompt detail', () => {
     expect(await screen.findByText('prompt support/nope does not exist')).toBeTruthy();
   });
 
-  it('removes a label with a reason, and shows why the server refused one', async () => {
+  it('removes a label with an empty note, sent as no header', async () => {
     const { user, calls } = renderWithApp({ routes: promptFixtures(), hash: '#/prompts/onboarding%2Fwelcome?tab=labels' });
     await user.click(await screen.findByRole('button', { name: 'Remove staging' }));
-    await user.click(screen.getByRole('button', { name: 'Remove' }));
-    expect(await screen.findByText('Say why you make this change.')).toBeTruthy();
-    await user.type(screen.getByLabelText('Reason'), 'Not sent yet');
+    expect(screen.getByLabelText('Note (optional)').getAttribute('placeholder')).toBe('Why, for whoever reads the history');
     await user.click(screen.getByRole('button', { name: 'Remove' }));
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Remove staging' })).toBeNull());
     const del = calls.find((c) => c.method === 'DELETE')!;
     expect(del.path).toBe('/admin/v1/prompts/onboarding%2Fwelcome/labels/staging');
-    expect(del.headers['X-Bobr-Reason']).toBe('Not sent yet');
+    expect(del.headers).not.toHaveProperty('X-Bobr-Reason');
   });
 
-  it('shows the server\'s refusal to remove a label a binding uses', async () => {
-    const { user } = renderWithApp({ routes: promptFixtures(), hash: `${REPLY}?tab=labels` });
+  it('sends a note that is given, and shows the server\'s refusal to remove a label a binding uses', async () => {
+    const { user, calls } = renderWithApp({ routes: promptFixtures(), hash: `${REPLY}?tab=labels` });
     await user.click(await screen.findByRole('button', { name: 'Remove production' }));
-    await user.type(screen.getByLabelText('Reason'), 'Clean up');
+    await user.type(screen.getByLabelText('Note (optional)'), 'Clean up');
     await user.click(screen.getByRole('button', { name: 'Remove' }));
     expect(await screen.findByText('operation support.reply binds support/reply-system@production')).toBeTruthy();
+    expect(calls.find((c) => c.method === 'DELETE')!.headers['X-Bobr-Reason']).toBe('Clean up');
   });
 });
