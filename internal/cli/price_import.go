@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"math"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -39,7 +38,7 @@ import (
 func init() {
 	registerLocal(localCommand{
 		path:    []string{"price", "import"},
-		usage:   "price import <file> [--force] [--reason R] [--on-behalf-of X] [--dry-run] [--json]",
+		usage:   "price import <file> [--force] [--note N] [--on-behalf-of X] [--dry-run] [--json]",
 		summary: "Set the prices of many models from a YAML or JSON file",
 		run:     runPriceImport,
 	})
@@ -146,7 +145,7 @@ func runPriceImport(ctx context.Context, env Env, args []string) int {
 	c, _, _ := findLocal([]string{"price", "import"})
 	fs := flag.NewFlagSet("bobr price import", flag.ContinueOnError)
 	force := fs.Bool("force", false, "accept a token rate above 1000 USD per million tokens")
-	reason := fs.String("reason", "", "why this change is made; it is stored on each change (default: bobr price import <file name>)")
+	note := localNote(fs, "an optional note on the changes, kept on each one: why they are made")
 	onBehalfOf := fs.String("on-behalf-of", "", catalog.OnBehalfHelp)
 	dryRun := fs.Bool("dry-run", false, "check the changes and show them, without writing anything")
 	jsonOut := fs.Bool("json", false, "print the answer as JSON")
@@ -326,10 +325,7 @@ func runPriceImport(ctx context.Context, env Env, args []string) int {
 	}
 
 	// Write each model whose prices change.
-	why := strings.TrimSpace(*reason)
-	if why == "" {
-		why = "bobr price import " + filepath.Base(file)
-	}
+	why := note()
 	toWrite := 0
 	for _, p := range plans {
 		if now, _ := json.Marshal(p.spec); !bytes.Equal(now, p.old) {

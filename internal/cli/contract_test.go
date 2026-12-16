@@ -632,9 +632,9 @@ func TestCLIContractDetails(t *testing.T) {
 
 	// --curl quotes every value for the shell and names the key only as $BOBR_KEY.
 	srv.answer(http.StatusOK, `{"ok": true}`)
-	out, _, code = contractRun(t, srv.URL, "group", "add", "it's", "--owner", "a b", "--on-behalf-of", "QX-1", "--curl")
+	out, _, code = contractRun(t, srv.URL, "group", "add", "it's", "--owner", "a b", "--on-behalf-of", "QX-1", "--note", "it's new", "--curl")
 	want := `curl -sS -X PUT '` + srv.URL + `/admin/v1/objects/group/it%27s' -H "Authorization: Bearer $BOBR_KEY" ` +
-		`-H 'X-Bobr-On-Behalf-Of: QX-1' -H 'X-Bobr-Reason: bobr group add it'\''s' ` +
+		`-H 'X-Bobr-On-Behalf-Of: QX-1' -H 'X-Bobr-Reason: it'\''s new' ` +
 		`-H 'Content-Type: application/json' --data-binary '{"expected_version":0,"spec":{"owners":["a b"]}}'` + "\n"
 	if code != cli.ExitOK || out != want {
 		t.Errorf("group add --curl: exit %d\n got %q\nwant %q", code, out, want)

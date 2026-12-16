@@ -35,7 +35,7 @@ Each kind takes one rule: `ask` (the change waits in the inbox, and nothing chan
 | `price_change` | A vendor's price for a model you send there | Writes the new price for that vendor's route entry only; what calls at other vendors bill stays |
 | `new_version` | A vendor lists a newer version of a model you use | Adds the newer version as a model of its own, copied from the one in use with the new id at that vendor, as `bobr vendor add-models --from` does: at the catalog's price, else the old model's, marked not confirmed. [Newer versions](catalog.md#retirement-gone-and-drift) says how bobr finds one |
 | `new_model` | A vendor lists an id it did not list before | Adds a model for the id, built from the catalog, as `bobr vendor add-models` without `--from` does |
-| `limits_change` | A model's context window or max output | Not read yet: limits follow on their own, as [Prices and limits kept current](catalog.md#prices-and-limits-kept-current) says |
+| `limits_change` | A model's context window or max output, or a feature such as tool use | Writes the new context window and max output, as [Prices and limits kept current](catalog.md#prices-and-limits-kept-current) says. A change of tool use or structured output always asks |
 
 `ignore` on `price_change` leaves the price as it is; on `new_version` and `new_model` it keeps that vendor's newer versions or new ids out of the inbox.
 
@@ -62,7 +62,9 @@ vendor fake-b  -             -            ignore     -
 
 A `-` takes the project's rule. `default` removes a setting: `bobr upstream set new_model default --vendor fake-b` gives `fake-b` the project's rule for new models again, and `bobr upstream set price_change default` makes the project ask again. A kind or rule other than these is refused before anything is sent.
 
-Each `upstream set` is one audited merge patch of the settings object or the vendor, so it needs `admin`, takes `--reason` (by default the command line), `--on-behalf-of` and `--dry-run`, and shows in the change history. [Upstream rules](catalog.md#upstream-rules) lists which rules the catalog reads today.
+Each `upstream set` is one audited merge patch of the settings object or the vendor, so it needs `admin`, takes `--note` (optional), `--on-behalf-of` and `--dry-run`, and shows in the change history. [Upstream rules](catalog.md#upstream-rules) lists which rules the catalog reads today.
+
+In the web app, Settings > Upstream changes (`#/upstream`) shows the same rules: the project's rule for each kind, and each vendor's own rules next to the project's it follows. An admin changes the project's rule there, which asks first and takes an optional note, and sets a vendor's own rules with Edit on its row. The inbox links to it from its header.
 
 ## Each model's state
 
@@ -107,7 +109,7 @@ MODEL         ID            PRICE
 small-1-1214  small-1-1214  not confirmed
 ```
 
-Adding models needs `change`, and takes `--reason`, `--on-behalf-of` and `--dry-run`.
+Adding models needs `change`, and takes `--note`, `--on-behalf-of` and `--dry-run`.
 
 In the app, a vendor's page (`#/vendors/<name>`) shows the same list under Models `<vendor>` lists: each id with the model that sends it, the price and context at the vendor, when bobr first saw it and its status, filtered by All, New, Not in this project, In this project or Gone. Someone with the `change` role ticks ids and adds them: each gets a name (blank makes one from the id) and a model to copy, or none to build it from the catalog. Review runs the write as a dry run and lists what it would create, marking each price that is not confirmed; Add then writes them all or none.
 

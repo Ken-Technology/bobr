@@ -4,7 +4,7 @@
 #
 # check.sh [prefix] renders each prompt in this folder through `bobr prompt render` with the values in
 # its .vars file and compares the output with the .txt file after substituting those values, byte for
-# byte. Push the folder first: bobr prompt push --dir examples/prompt-defaults --prefix defaults/ --reason defaults
+# byte. Push the folder first: bobr prompt push --dir examples/prompt-defaults --prefix defaults/ --note defaults
 # BOBR names the bobr binary (default: bobr); BOBR_URL and BOBR_KEY reach the server as for any command.
 
 set -u

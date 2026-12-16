@@ -23,6 +23,7 @@ pages:
   - {path: concepts/operations-groups-and-variants.md, section: Concepts, title: "Operations, groups and variants", owner: surfaces 09}
   - {path: concepts/models-vendors-and-routes.md, section: Concepts, title: "Models, vendors and routes", owner: surfaces 09}
   - {path: concepts/how-a-call-is-resolved.md, section: Concepts, title: How a call is resolved, owner: surfaces 09}
+  - {path: concepts/thinking-levels.md, section: Concepts, title: Thinking levels, owner: thinking}
   - {path: concepts/the-ledger.md, section: Concepts, title: The ledger, owner: surfaces 09}
   - {path: concepts/capture-and-sensitive-calls.md, section: Concepts, title: "Capture, sensitive and zero-retention calls", owner: surfaces 09}
   - {path: concepts/roles-and-the-audit-trail.md, section: Concepts, title: Roles and the audit trail, owner: surfaces 09}

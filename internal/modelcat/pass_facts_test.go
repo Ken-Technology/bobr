@@ -32,7 +32,7 @@ const (
 // factsEnv is a dbEnv whose catalog file is demo-v3, with pass 10 the only pass and the basic gates and the build
 // gate the only gates, so a step another file adds does not change what these tests see. Project demo has vendor
 // fake-a (bound to demo-a), vendor fake-b (bound to demo-b) and vendor fake-m (bound to demo-a, its prices manual).
-// The project's price_change rule is auto.
+// The project's price_change and limits_change rules are auto.
 func factsEnv(t *testing.T) *dbEnv {
 	t.Helper()
 	onlyGates(t, basicAndBuild)
@@ -44,9 +44,9 @@ func factsEnv(t *testing.T) *dbEnv {
 	factsPut(t, e, core.KindVendor, "fake-b", `{"adapter":"openai","base_url":"http://127.0.0.1:9/v1","catalog":{"provider":"demo-b","list":"off"}}`)
 	factsPut(t, e, core.KindVendor, "fake-m",
 		`{"adapter":"openai","base_url":"http://127.0.0.1:9/v1","catalog":{"provider":"demo-a","list":"off","prices":"manual"}}`)
-	// The tests written before upstream rules see prices follow on their own: the project's price_change rule is
-	// auto. A test of another rule writes its own with factsRule.
-	factsPut(t, e, core.KindSettings, "project", `{"catalog":{"upstream":{"price_change":"auto"}}}`)
+	// The tests written before upstream rules see prices and limits follow on their own: the project's price_change
+	// and limits_change rules are auto. A test of another rule writes its own.
+	factsPut(t, e, core.KindSettings, "project", `{"catalog":{"upstream":{"price_change":"auto","limits_change":"auto"}}}`)
 	return e
 }
 

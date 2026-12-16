@@ -1,18 +1,17 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// Connect an agent: what a coding agent needs to drive bobr. The MCP URL with a setup block per client,
-// the skills the server carries with the command that installs them, and for an admin, a change key made
-// for the agent and shown once.
+// Connect an agent: a panel over Spend > Keys and agents with what a coding agent needs to drive bobr.
+// The MCP URL with a setup block per client, the skills the server carries with the command that
+// installs them, and for an admin, a change key made for the agent and shown once.
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import type { components } from '../../api/schema';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { href } from '../../shell/route';
-import { SectionHeader, SubTabs } from '../../shell/SectionHeader';
-import { Button, Card, CardHeader, EmptyState, ErrorState, Field, Pill, Segmented } from '../../ui/kit';
-import { KEYS_TABS } from '../keys/Keys';
+import { Button, Card, CardHeader, EmptyState, ErrorState, Field, Panel, Pill, Segmented } from '../../ui/kit';
+import { NoteField } from '../../ui/NoteField';
 import { headerProblem, NAME } from '../registry/registry';
 
 type SkillList = components['schemas']['SkillList'];
@@ -176,11 +175,22 @@ function SkillsCard() {
   );
 }
 
+// ShownOnce is a key just made, with a Copy button and the warning that it is not shown again. The
+// caller holds the key in its own state only, and drops it on Done.
+export function ShownOnce({ value }: { value: string }) {
+  return (
+    <div className="ag-shown">
+      <Copyable text={value} label="the new key" />
+      <p className="ag-plain ag-once">bobr shows a key once. Copy it now.</p>
+    </div>
+  );
+}
+
 interface Problems { name?: string; reason?: string; form?: string }
 
 // KeyCard makes a change key. The key lives only in this component's state: it is shown once, and
-// gone on Done or when the screen closes.
-function KeyCard() {
+// gone on Done or when the panel closes. onCreated runs once the key is made.
+function KeyCard({ onCreated }: { onCreated(): void }) {
   const [name, setName] = useState('');
   const [reason, setReason] = useState('');
   const [problems, setProblems] = useState<Problems>({});
@@ -202,14 +212,16 @@ function KeyCard() {
     if (!NAME.test(n)) {
       found.name = 'Use 1 to 128 lowercase letters, digits, dots, dashes or underscores, starting with a letter or digit.';
     }
-    if (!why) found.reason = 'Say why you create this key.';
-    else found.reason = headerProblem(why);
+    if (why) found.reason = headerProblem(why);
     setProblems(found);
     if (found.name || found.reason) return;
     setBusy(true);
     try {
-      const made = await api.send<CreateKeyResponse>('POST', '/admin/v1/keys', { name: n, role: 'change' }, { reason: why });
-      if (live.current) setKey(made.key);
+      const made = await api.send<CreateKeyResponse>('POST', '/admin/v1/keys', { name: n, role: 'change' }, { reason: why || undefined });
+      // The table lists the key even when the panel closed while it was made.
+      onCreated();
+      if (!live.current) return;
+      setKey(made.key);
     } catch (err) {
       if (!live.current) return;
       if (err instanceof ApiError && err.code === 'conflict') setProblems({ name: `A key named ${n} already exists. Choose another name.` });
@@ -231,8 +243,7 @@ function KeyCard() {
       <CardHeader title="Create an agent key"><Pill tone="neutral">change</Pill></CardHeader>
       {key !== undefined ? (
         <div className="ag-cb">
-          <Copyable text={key} label="the new key" />
-          <p className="ag-plain ag-once">Copy this key now. bobr shows a key only once.</p>
+          <ShownOnce value={key} />
           <div className="ag-acts">
             <Button variant="primary" onClick={done}>Done</Button>
           </div>
@@ -242,15 +253,13 @@ function KeyCard() {
           <Field label="Name" error={problems.name} hint="Like ci-agent or release-bot.">
             <input className="input mono" value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" spellCheck={false} />
           </Field>
-          <Field label="Reason" error={problems.reason}>
-            <input className="input" value={reason} onChange={(e) => setReason(e.target.value)} autoComplete="off" />
-          </Field>
+          <NoteField value={reason} onChange={setReason} error={problems.reason} />
           {problems.form && <p className="ag-err" role="alert">{problems.form}</p>}
           <div className="ag-acts">
             <Button type="submit" variant="primary" disabled={busy}>{busy ? 'Creating...' : 'Create key'}</Button>
           </div>
           <p className="ag-hint">
-            Revoke a key under <a className="link" href={href('keys')}>API keys</a> when its agent is done.
+            Revoke a key under <a className="link" href={href('keys')}>Keys and agents</a> when its agent is done.
           </p>
         </form>
       )}
@@ -258,25 +267,23 @@ function KeyCard() {
   );
 }
 
-export function Agents() {
+// ConnectPanel draws the setup over the keys table: onClose goes back to the table, and onCreated runs when
+// the key card made a key, so the table under the panel lists it.
+export function ConnectPanel({ onClose, onCreated }: { onClose(): void; onCreated(): void }) {
   const admin = can(useSession(), 'admin');
   return (
-    <div className="ag">
-      <SectionHeader tab="keys" />
-      <SubTabs label="Keys and agents" value="connect" tabs={KEYS_TABS} />
-      <div className="scroll">
-        <div className="content ag-stack">
-          <McpCard />
-          <SkillsCard />
-          {admin ? (
-            <KeyCard />
-          ) : (
-            <Card>
-              <p className="ag-cb ag-top ag-plain">Ask an admin for a <span className="mono">change</span> key for your agent.</p>
-            </Card>
-          )}
-        </div>
+    <Panel title="Connect an agent" onClose={onClose} size="wide" className="ag">
+      <div className="ag-stack">
+        <McpCard />
+        <SkillsCard />
+        {admin ? (
+          <KeyCard onCreated={onCreated} />
+        ) : (
+          <Card>
+            <p className="ag-cb ag-top ag-plain">Ask an admin for a <span className="mono">change</span> key for your agent.</p>
+          </Card>
+        )}
       </div>
-    </div>
+    </Panel>
   );
 }

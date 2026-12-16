@@ -32,10 +32,9 @@ func init() {
 			{Name: "url-secret", Kind: ArgString, Help: "a secret holding the URL; a slack channel's URL always goes here"},
 			{Name: "secret", Kind: ArgString, Help: "webhook only: a secret that signs each post (X-Bobr-Signature)"},
 		},
-		Write:       true,
-		NeedsReason: true,
-		Build:       buildChannelSet,
-		Print:       printWrite,
+		Write: true,
+		Build: buildChannelSet,
+		Print: printWrite,
 	})
 	register(Command{
 		Path:    []string{"channel", "list"},
@@ -64,11 +63,10 @@ func init() {
 		Print: printChannelTest,
 	})
 	register(Command{
-		Path:        []string{"channel", "delete"},
-		Summary:     "Remove a channel; refused while an alert sends to it",
-		Args:        []Arg{channelNameArg},
-		Write:       true,
-		NeedsReason: true,
+		Path:    []string{"channel", "delete"},
+		Summary: "Remove a channel; refused while an alert sends to it",
+		Args:    []Arg{channelNameArg},
+		Write:   true,
 		Build: func(v Values) (Request, error) {
 			return observabilityPatch(map[string]any{"channels": map[string]any{v.String("name"): nil}}), nil
 		},

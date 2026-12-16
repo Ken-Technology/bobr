@@ -95,8 +95,8 @@ func TestCacheCalibrateRoute(t *testing.T) {
 	keys := rolesKeys(t, srv)
 	const path = "/admin/v1/cache/calibrate"
 
-	resp, body := srv.Do(t, "POST", path, "")
-	wantError(t, resp, body, http.StatusBadRequest, "invalid", core.HeaderReason+" is required")
+	resp, body := srv.Do(t, "POST", path, "", core.HeaderReason, longNote)
+	wantError(t, resp, body, http.StatusBadRequest, "invalid", tooLongNote)
 
 	resp, body = srv.Do(t, "POST", path, "", "Authorization", "Bearer "+keys[core.RoleRead], core.HeaderReason, "test")
 	wantError(t, resp, body, http.StatusForbidden, "forbidden", "")

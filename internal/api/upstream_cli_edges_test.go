@@ -70,11 +70,11 @@ func TestUpstreamCLIEdges(t *testing.T) {
 	if !maps.Equal(before, after) {
 		t.Errorf("fake-a changed past its upstream:\nbefore %v\nafter  %v", before, after)
 	}
-	if c := mcpNewestChange(t, srv.Server, core.KindVendor, "fake-a"); c.Reason != "bobr upstream set new_model ignore" {
-		t.Errorf("fake-a's newest change has reason %q, want the command line", c.Reason)
+	// Neither command was given a note, so neither change keeps one; the on-behalf-of still lands.
+	if c := mcpNewestChange(t, srv.Server, core.KindVendor, "fake-a"); c.Reason != "" {
+		t.Errorf("fake-a's newest change has note %q, want none", c.Reason)
 	}
-	if c := mcpNewestChange(t, srv.Server, core.KindSettings, "project"); c.Reason != "bobr upstream set price_change auto" ||
-		c.OnBehalfOf != "ops review" {
+	if c := mcpNewestChange(t, srv.Server, core.KindSettings, "project"); c.Reason != "" || c.OnBehalfOf != "ops review" {
 		t.Errorf("the settings' newest change: reason %q, on behalf of %q", c.Reason, c.OnBehalfOf)
 	}
 

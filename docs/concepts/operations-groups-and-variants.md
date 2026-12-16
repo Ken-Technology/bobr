@@ -69,7 +69,7 @@ bobr picks a variant for each call by weighted rendezvous hashing of the call's 
 Add a candidate variant, `cand-1`, that thinks harder, at weight 0:
 
 ```sh test
-bobr apply examples/demo/cand-1.yaml --reason "docs: add a candidate"
+bobr apply examples/demo/cand-1.yaml --note "docs: add a candidate"
 ```
 
 ```text output

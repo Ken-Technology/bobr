@@ -173,7 +173,7 @@ func pricesFile(t *testing.T, content string) string {
 }
 
 // price set: --dry-run writes nothing, --clear with --vendor and no other price flag removes the
-// override, and the reason defaults to the command.
+// override, and with no --note the change has no note.
 func TestPriceSetDryRunClearAndReason(t *testing.T) {
 	srv := servertest.Start(t)
 	srv.RegisterSlice(t, fakevendor.Start(t), nil)
@@ -191,8 +191,8 @@ func TestPriceSetDryRunClearAndReason(t *testing.T) {
 		t.Fatalf("an override starts from a copy of the model's price:\n%s", show)
 	}
 	changes, err := srv.Store.ListChanges(context.Background(), srv.Project, core.KindModel, "small-1", 0, 1)
-	if err != nil || len(changes) != 1 || changes[0].Version != 2 || changes[0].Reason != "bobr price set small-1" {
-		t.Fatalf("the newest change of small-1: %+v, %v; want version 2 with reason %q", changes, err, "bobr price set small-1")
+	if err != nil || len(changes) != 1 || changes[0].Version != 2 || changes[0].Reason != "" {
+		t.Fatalf("the newest change of small-1: %+v, %v; want version 2 with no note", changes, err)
 	}
 
 	if out := srv.MustCLI(t, "price", "set", "small-1", "--vendor", "fake-a", "--clear"); !strings.Contains(out, "model small-1 is now version 3") {
@@ -239,8 +239,8 @@ func TestPriceSetConflict(t *testing.T) {
 		t.Fatalf("price set on a 409: exit %d, stderr %q", code, stderr)
 	}
 	mu.Lock()
-	if reason != "bobr price set small-1" || put.ExpectedVersion != 2 {
-		t.Errorf("the PUT: reason %q, expected_version %d; want %q and 2", reason, put.ExpectedVersion, "bobr price set small-1")
+	if reason != "" || put.ExpectedVersion != 2 {
+		t.Errorf("the PUT: note %q, expected_version %d; want no note and 2", reason, put.ExpectedVersion)
 	}
 	mu.Unlock()
 

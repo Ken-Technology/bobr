@@ -20,7 +20,7 @@ scripts/demo.sh up &&
 Every route takes a bobr key in `Authorization: Bearer <key>`. A key of any role works: `call`, `read`, `change` or `admin`. `POST /v1/messages` also takes the key in `x-api-key`, the header Anthropic's clients send. Give each app its own `call` key: the lowest role, enough to make calls and report rows. The examples below use `$BOBR_KEY`, the demo's admin key; a `call` key works the same on every route of this page, except for `settings` on the native route.
 
 ```sh test
-APP_KEY=$(bobr key create my-app --role call --reason "the support app's key" --json | jq -r .key)
+APP_KEY=$(bobr key create my-app --role call --note "the support app's key" --json | jq -r .key)
 curl -s -o /dev/null -w '%{http_code}\n' "$BOBR_URL/v1/chat/completions" \
   -H "Authorization: Bearer $APP_KEY" -H "Content-Type: application/json" \
   -H "X-Bobr-Operation: support.triage" \

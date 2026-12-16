@@ -165,8 +165,8 @@ func TestCatalogImportDryRunWritesNothing(t *testing.T) {
 
 func TestCatalogImportRefuses(t *testing.T) {
 	srv := importServer(t)
-	resp, body := srv.Do(t, "POST", importPath, `{"name": "swift-1", "tiers": [["fake-a"]]}`)
-	wantError(t, resp, body, http.StatusBadRequest, "invalid", core.HeaderReason+" is required")
+	resp, body := srv.Do(t, "POST", importPath, `{"name": "swift-1", "tiers": [["fake-a"]]}`, core.HeaderReason, longNote)
+	wantError(t, resp, body, http.StatusBadRequest, "invalid", tooLongNote)
 	resp, body = srv.Do(t, "POST", importPath, `{"name": "swift-1", "tiers": [["fake-a"]], "family": "swift"}`, core.HeaderReason, "r")
 	wantError(t, resp, body, http.StatusBadRequest, "invalid", "")
 	resp, body = srv.Do(t, "POST", importPath, `{"name": "swift-1", "tiers": [["fake-a"]]`, core.HeaderReason, "r")

@@ -149,8 +149,9 @@ func TestReplaceModelOneSetOneUndo(t *testing.T) {
 	wantError(t, resp, body, http.StatusBadRequest, "invalid", "override/t9#/settings/model does not name small-1")
 	resp, body = replace("", `{"from":["small-1"],"to":"large-1","colour":"red"}`)
 	wantError(t, resp, body, http.StatusBadRequest, "invalid", "")
-	resp, body = srv.Do(t, "POST", "/admin/v1/models/replace", all)
-	wantError(t, resp, body, http.StatusBadRequest, "invalid", core.HeaderReason+" is required")
+	// The note is optional, but one given is checked: a note over the limit refuses the whole replace.
+	resp, body = srv.Do(t, "POST", "/admin/v1/models/replace", all, core.HeaderReason, longNote)
+	wantError(t, resp, body, http.StatusBadRequest, "invalid", tooLongNote)
 
 	// A place that cannot take the model: the preview names it and writes nothing; the apply refuses.
 	put(t, srv, "operation", "support.classify", `{"group":"support","type":"chat","settings":{"model":"small-1","vendors":["fake-b"]}}`)

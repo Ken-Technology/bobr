@@ -345,11 +345,11 @@ func TestPriceSetVendorLane(t *testing.T) {
 	}
 }
 
-// TestPriceReasonWithALineBreak checks that a reason HTTP cannot carry is a usage error that names the command
+// TestPriceReasonWithALineBreak checks that a note HTTP cannot carry is a usage error that names the command
 // and the flags, as a catalog command's is, and that price import then does not say running it again finishes it.
 func TestPriceReasonWithALineBreak(t *testing.T) {
 	const problem = "X-Bobr-Reason cannot hold a line break or another control character: " +
-		"check --reason, --on-behalf-of, and the name, which a default reason repeats"
+		"check --note, --on-behalf-of and the name"
 	s := priceSetStart(t, priceSetModel)
 	_, errOut, code := s.run(t, "--per-unit", "0.05", "--reason", "a\nb")
 	if n, _ := s.put(t); code != cli.ExitUsage || errOut != "bobr price set: "+problem+"\n" || n != 0 {

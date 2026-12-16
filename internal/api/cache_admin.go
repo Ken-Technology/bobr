@@ -51,7 +51,8 @@ func (a *API) cacheStats(w http.ResponseWriter, r *http.Request) {
 }
 
 // cachePurge serves POST /admin/v1/cache/purge: it deletes the entries of one operation, one tenant or the
-// whole project, or with dry_run=true counts them, and answers {deleted, change_id}. It needs X-Bobr-Reason.
+// whole project, or with dry_run=true counts them, and answers {deleted, change_id}. It takes an optional
+// note in X-Bobr-Reason.
 // Not built while CacheAdmin is nil.
 func (a *API) cachePurge(w http.ResponseWriter, r *http.Request) {
 	if a.p.CacheAdmin == nil {

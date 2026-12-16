@@ -24,8 +24,8 @@ The demo runs `support.triage` on `small-1` with thinking `low`. This page moves
 The demo's admin key makes two keys and does nothing else on this page: a `call` key for the app that sends calls, and a `change` key for the upgrade. Every step after this one runs with the `change` key, as an agent would. The skill refuses an `admin` key, because an admin key can change vendors, keys, secrets and locked objects, which an upgrade never needs.
 
 ```sh test
-export APP_KEY=$(bobr key create triage-app --role call --reason "upgrade recipe" --json | jq -r .key)
-export BOBR_KEY=$(bobr key create upgrade-agent --role change --reason "upgrade recipe" --json | jq -r .key)
+export APP_KEY=$(bobr key create triage-app --role call --note "upgrade recipe" --json | jq -r .key)
+export BOBR_KEY=$(bobr key create upgrade-agent --role change --note "upgrade recipe" --json | jq -r .key)
 bobr whoami --json | jq -r .role
 ```
 
@@ -93,7 +93,7 @@ The canary is a scope override: calls of `support.triage` for tenant `t-canary` 
 
 ```sh test
 bobr override add triage-canary --tenant t-canary --op support.triage --model small-2 \
-  --reason "canary small-2 for one tenant" --on-behalf-of "recipe reader" --dry-run --json |
+  --note "canary small-2 for one tenant" --on-behalf-of "recipe reader" --dry-run --json |
   jq -c '{change: .change.id, tenant: .change.after.tenant, op: .change.after.operation, settings: .change.after.settings}'
 ```
 
@@ -105,7 +105,7 @@ Then for real. Check that the write answered with a change id, and keep it with 
 
 ```sh test
 bobr override add triage-canary --tenant t-canary --op support.triage --model small-2 \
-  --reason "canary small-2 for one tenant" --on-behalf-of "recipe reader" --json > "$RECEIPTS/canary.json"
+  --note "canary small-2 for one tenant" --on-behalf-of "recipe reader" --json > "$RECEIPTS/canary.json"
 jq -e '.change.id > 0' "$RECEIPTS/canary.json"
 export CANARY_CHANGE=$(jq -r .change.id "$RECEIPTS/canary.json")
 export CANARY_AT=$(jq -r .change.created_at "$RECEIPTS/canary.json")
@@ -173,7 +173,7 @@ The person decides how many calls are enough. A few dozen calls is a smoke test 
 With the person's written yes, switch the operation. The dry run first:
 
 ```sh test
-bobr op set support.triage --model small-2 --reason "upgrade to small-2" --on-behalf-of "recipe reader" --dry-run --json |
+bobr op set support.triage --model small-2 --note "upgrade to small-2" --on-behalf-of "recipe reader" --dry-run --json |
   jq -c '{change: .change.id, before: .change.before.settings.model, after: .change.after.settings.model}'
 ```
 
@@ -184,11 +184,11 @@ bobr op set support.triage --model small-2 --reason "upgrade to small-2" --on-be
 Then for real, checking each write's change id and keeping the switch's id and time. The canary has done its job, so delete the override this page created:
 
 ```sh test
-bobr op set support.triage --model small-2 --reason "upgrade to small-2" --on-behalf-of "recipe reader" --json > "$RECEIPTS/switch.json"
+bobr op set support.triage --model small-2 --note "upgrade to small-2" --on-behalf-of "recipe reader" --json > "$RECEIPTS/switch.json"
 export SWITCH_CHANGE=$(jq -r .change.id "$RECEIPTS/switch.json")
 export SWITCH_AT=$(jq -r .change.created_at "$RECEIPTS/switch.json")
 echo "switch change $SWITCH_CHANGE, revert: bobr audit revert $SWITCH_CHANGE"
-bobr override delete triage-canary --reason "canary done" --on-behalf-of "recipe reader" --json > "$RECEIPTS/canary-delete.json"
+bobr override delete triage-canary --note "canary done" --on-behalf-of "recipe reader" --json > "$RECEIPTS/canary-delete.json"
 jq -r '"deleted \(.object.name) in change \(.change.id)"' "$RECEIPTS/canary-delete.json"
 jq -e -s 'all(.[]; .change.id > 0)' "$RECEIPTS/switch.json" "$RECEIPTS/canary-delete.json"
 ```
@@ -235,9 +235,9 @@ jq '.calls | length' "$RECEIPTS/errors-after.json"
 When a guardrail the person set breaks (errors, cost per call, latency), revert the switch by its change id. This page reverts anyway, to leave the demo as it found it:
 
 ```sh test
-bobr audit revert "$SWITCH_CHANGE" --reason "back to small-1" --on-behalf-of "recipe reader" --dry-run --json |
+bobr audit revert "$SWITCH_CHANGE" --note "back to small-1" --on-behalf-of "recipe reader" --dry-run --json |
   jq -r '"change \(.change.id): \(.change.before.settings.model) -> \(.change.after.settings.model)"'
-bobr audit revert "$SWITCH_CHANGE" --reason "back to small-1" --on-behalf-of "recipe reader" --json > "$RECEIPTS/revert.json"
+bobr audit revert "$SWITCH_CHANGE" --note "back to small-1" --on-behalf-of "recipe reader" --json > "$RECEIPTS/revert.json"
 bobr op show support.triage --json | jq -r .spec.settings.model
 ```
 
@@ -294,7 +294,7 @@ Step 9 put `support.triage` back on `small-1`, and step 7 deleted the canary ove
 
 ```sh
 BOBR_KEY=$(cat .bobr-demo/admin.key) bobr key list
-BOBR_KEY=$(cat .bobr-demo/admin.key) bobr key revoke <id> --reason "upgrade recipe done"
+BOBR_KEY=$(cat .bobr-demo/admin.key) bobr key revoke <id> --note "upgrade recipe done"
 ```
 
 ## See also

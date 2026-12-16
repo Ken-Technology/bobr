@@ -134,7 +134,7 @@ type PutObject struct {
 
 // Audit is who makes a key or secret write, and why. The store writes it on the change row.
 type Audit struct {
-	Reason     string // X-Bobr-Reason, required
+	Reason     string // X-Bobr-Reason: the change's note; "" when none
 	Actor      string // key name, user email, or the part of bobr that writes, like "gateway"
 	ActorKind  string // "key" | "user" | "system"
 	OnBehalfOf string // X-Bobr-On-Behalf-Of, optional
@@ -260,6 +260,11 @@ type Store interface {
 	// ("this is the project's last admin key"), decided inside the write's
 	// transaction, so two revokes at once cannot both pass.
 	RevokeKey(ctx context.Context, project, id string, a Audit) (*APIKey, *Change, error)
+	// RenameKey renames a key, relabels its history, records its former name and rewrites the budgets and the quota
+	// that name it as a caller, in one transaction; two or more changes share a change set. The key's secret, role
+	// and grants stay. A revoked key and a name out of KeyNameRule are ErrInvalid; a name another key has, revoked keys
+	// included, or a former name of another key is ErrConflict. A dry run writes nothing and answers ids 0.
+	RenameKey(ctx context.Context, project, id, to string, a Audit, dryRun bool) (*ChangeSet, *APIKey, []Change, error)
 	// RevokeKeys revokes every live key of ids in one transaction, one change row each; two or more changes share a
 	// change set. A key already revoked is answered as it is. An unknown id is ErrNotFound, a batch that leaves no live
 	// admin key ErrConflict; either writes nothing. A dry run answers ids 0 and writes nothing. The keys come back in

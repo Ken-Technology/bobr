@@ -25,9 +25,9 @@ export function privacyHeader(p?: PrivacyNeed): string {
   return items.join(", ");
 }
 
-// Every admin write carries a reason (X-Bobr-Reason), and may name who it acts for and ask for a dry run.
+// Every admin write may carry a note (X-Bobr-Reason), and may name who it acts for and ask for a dry run.
 export interface AuditOptions {
-  reason: string;
+  reason?: string; // the change's note, sent as X-Bobr-Reason; optional
   onBehalfOf?: string; // sent as X-Bobr-On-Behalf-Of
   dryRun?: boolean; // sent as ?dry_run=true: bobr checks the write and stores nothing
 }
@@ -97,7 +97,7 @@ function keyPath(tenant: string, vendor: string): string {
   return `/admin/v1/tenants/${segment("tenant", tenant)}/keys/${segment("vendor", vendor)}`;
 }
 
-// A write's audit options; a caller with none gets the "a reason is required" refusal.
+// A write's audit options; a caller with none sends no note.
 function audit(o: AuditOptions | undefined): AuditOptions {
   return { reason: o?.reason ?? "", onBehalfOf: o?.onBehalfOf, dryRun: o?.dryRun };
 }

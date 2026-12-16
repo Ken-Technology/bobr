@@ -136,9 +136,10 @@ func TestUndoChangeSet(t *testing.T) {
 		core.HeaderReason, "t"); resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(got), "force must be true or false") {
 		t.Fatalf("bad force: %d %s", resp.StatusCode, got)
 	}
-	if resp, got := srv.Do(t, "POST", fmt.Sprintf("/admin/v1/change-sets/%d/revert", set.ID), ""); resp.StatusCode != http.StatusBadRequest ||
-		!strings.Contains(string(got), core.HeaderReason+" is required") {
-		t.Fatalf("no reason: %d %s", resp.StatusCode, got)
+	// The note is optional, but one given is checked: a note over the limit refuses the undo.
+	if resp, got := srv.Do(t, "POST", fmt.Sprintf("/admin/v1/change-sets/%d/revert", set.ID), "", core.HeaderReason, longNote); resp.StatusCode != http.StatusBadRequest ||
+		!strings.Contains(string(got), tooLongNote) {
+		t.Fatalf("a note over the limit: %d %s", resp.StatusCode, got)
 	}
 }
 

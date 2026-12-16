@@ -294,8 +294,8 @@ func TestCatalogSyncLimited(t *testing.T) {
 	if n, err := strconv.Atoi(resp.Header.Get("Retry-After")); err != nil || n < 1 || n > 60 {
 		t.Fatalf("Retry-After %q, want 1 to 60", resp.Header.Get("Retry-After"))
 	}
-	resp, body = srv.Do(t, "POST", "/admin/v1/catalog/sync?source=demo", "")
-	wantError(t, resp, body, http.StatusBadRequest, "invalid", "")
+	resp, body = srv.Do(t, "POST", "/admin/v1/catalog/sync?source=demo", "", core.HeaderReason, longNote)
+	wantError(t, resp, body, http.StatusBadRequest, "invalid", tooLongNote)
 }
 
 func TestCatalogSyncRoles(t *testing.T) {

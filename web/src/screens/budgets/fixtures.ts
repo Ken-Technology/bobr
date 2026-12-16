@@ -169,8 +169,8 @@ function levelOf(spec: BudgetSpec, used: number): BudgetLevel {
 }
 
 // budgetFixtures answers the list, the objects, their writes and the preview from a fresh store.
-// A PUT answers as the server does: a reason is required, a stale expected_version is 409, the same
-// spec is no change, and a dry run writes nothing.
+// A PUT answers as the server does: the note is optional (none stores an empty reason), a stale
+// expected_version is 409, the same spec is no change, and a dry run writes nothing.
 export function budgetFixtures(now = new Date()): FixtureRoute[] {
   const objects = new Map(Object.entries(storedBudgets(now)));
   const list = budgetList(now);
@@ -194,7 +194,6 @@ export function budgetFixtures(now = new Date()): FixtureRoute[] {
       reply: (req: ApiRequest, m) => {
         const name = nameOf(m);
         const reason = req.headers['X-Bobr-Reason'] ?? '';
-        if (!reason.trim()) return invalid('X-Bobr-Reason is required');
         const body = JSON.parse(req.body ?? '{}') as { spec?: BudgetSpec; expected_version?: number };
         const spec = body.spec;
         if (typeof spec !== 'object' || spec === null || Array.isArray(spec)) return invalid('spec must be an object');

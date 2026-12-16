@@ -26,8 +26,8 @@ Start from the top: a preset when there is one, then a built-in adapter, then `m
 Whatever the way, the key is stored apart from the spec, from standard input:
 
 ```sh
-bobr vendor add fake-a --preset openai --base-url http://127.0.0.1:9901/v1 --reason "a test vendor"
-printf k-a | bobr vendor key set fake-a --value - --reason "the fake-a key"
+bobr vendor add fake-a --preset openai --base-url http://127.0.0.1:9901/v1 --note "a test vendor"
+printf k-a | bobr vendor key set fake-a --value - --note "the fake-a key"
 ```
 
 ## What this server has

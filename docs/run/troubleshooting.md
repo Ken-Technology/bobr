@@ -219,7 +219,7 @@ NAME            VERSION  UPDATED_AT            UPDATED_BY
 support.triage  1        <any>  admin
 ```
 
-Fix the name in the app, then delete the stray operation with `bobr delete operation <name> --reason ...`.
+Fix the name in the app, then delete the stray operation with `bobr delete operation <name> --note ...`.
 
 ### A vendor failing
 

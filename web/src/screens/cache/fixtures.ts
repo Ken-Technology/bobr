@@ -135,7 +135,6 @@ export const fixtures: FixtureRoute[] = [
     method: 'POST',
     path: '/admin/v1/cache/purge',
     reply: (req) => {
-      if (!req.headers['X-Bobr-Reason']) return invalid('say why: X-Bobr-Reason is required');
       const body = JSON.parse(req.body ?? '{}') as CachePurgeRequest;
       if ([body.operation !== undefined, body.tenant !== undefined, body.all === true].filter(Boolean).length !== 1) {
         return invalid('name exactly one of operation, tenant or all');

@@ -78,8 +78,8 @@ func TestVariantAddBuild(t *testing.T) {
 		if got := variantBody(t, req); !reflect.DeepEqual(got, jsonValue(t, tc.body)) {
 			t.Errorf("%v: body %v, want %s", tc.values, got, tc.body)
 		}
-		if req.Header[core.HeaderReason] != "bobr variant add support.reply concise" {
-			t.Errorf("%v: reason %q, want the command line", tc.values, req.Header[core.HeaderReason])
+		if req.Header[core.HeaderReason] != "" {
+			t.Errorf("%v: note %q, want none", tc.values, req.Header[core.HeaderReason])
 		}
 	}
 	for _, bad := range []string{"@x", "P1@x"} {
@@ -115,8 +115,8 @@ func TestVariantSetBuild(t *testing.T) {
 		}
 	}
 	req, err := set.Prepare(catalog.Values{"op": "support.reply", "name": "concise", "weight": 10, "dry-run": true})
-	if err != nil || req.Query.Get("dry_run") != "true" || req.Header[core.HeaderReason] != "bobr variant set support.reply concise" {
-		t.Errorf("set --weight 10 --dry-run: %+v, %v; want dry_run=true and the command line as the reason", req, err)
+	if err != nil || req.Query.Get("dry_run") != "true" || req.Header[core.HeaderReason] != "" {
+		t.Errorf("set --weight 10 --dry-run: %+v, %v; want dry_run=true and no note", req, err)
 	}
 	_, err = set.Prepare(catalog.Values{"op": "support.reply", "name": "concise"})
 	if err == nil || !strings.Contains(err.Error(), "--weight") || !strings.Contains(err.Error(), "--model") || !strings.Contains(err.Error(), "--prompt") {
@@ -129,8 +129,8 @@ func TestVariantRmBuild(t *testing.T) {
 	if err != nil || req.Method != "DELETE" || req.Path != "/admin/v1/operations/support.reply/variants/concise" || req.Body != nil {
 		t.Fatalf("rm: %+v, %v", req, err)
 	}
-	if req.Header[core.HeaderReason] != "bobr variant rm support.reply concise" {
-		t.Errorf("rm reason %q", req.Header[core.HeaderReason])
+	if req.Header[core.HeaderReason] != "" {
+		t.Errorf("rm note %q, want none", req.Header[core.HeaderReason])
 	}
 }
 
@@ -172,9 +172,9 @@ func TestVariantListPrint(t *testing.T) {
 func TestVariantToolNames(t *testing.T) {
 	for word, write := range map[string]bool{"add": true, "set": true, "rm": true, "list": false} {
 		c := variantCommand(t, word)
-		if got := catalog.ToolName(c); got != "variant_"+word || c.CLIOnly || c.Write != write || c.NeedsReason {
-			t.Errorf("variant %s: tool %q, CLIOnly %v, Write %v, NeedsReason %v; want tool variant_%s, served over MCP, Write %v, no NeedsReason",
-				word, got, c.CLIOnly, c.Write, c.NeedsReason, word, write)
+		if got := catalog.ToolName(c); got != "variant_"+word || c.CLIOnly || c.Write != write {
+			t.Errorf("variant %s: tool %q, CLIOnly %v, Write %v; want tool variant_%s, served over MCP, Write %v",
+				word, got, c.CLIOnly, c.Write, word, write)
 		}
 	}
 }
@@ -217,8 +217,8 @@ func TestVariantCLI(t *testing.T) {
 
 	srv.MustCLI(t, "variant", "set", "support.reply", "concise", "--weight", "10")
 	chs, err := srv.Store.ListChanges(ctx, "demo", core.KindOperation, "support.reply", 0, 1)
-	if err != nil || len(chs) != 1 || chs[0].Reason != "bobr variant set support.reply concise" {
-		t.Fatalf("the newest change: %+v, %v; want the command line as its reason", chs, err)
+	if err != nil || len(chs) != 1 || chs[0].Reason != "" {
+		t.Fatalf("the newest change: %+v, %v; want no note", chs, err)
 	}
 	list := srv.MustCLI(t, "variant", "list", "support.reply")
 	if !strings.Contains(list, "concise") || !strings.Contains(list, "9.1%") || !strings.Contains(list, "90.9%") {

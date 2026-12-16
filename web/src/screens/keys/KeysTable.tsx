@@ -7,7 +7,7 @@
 // admin role on the server (GET and DELETE /admin/v1/keys), so only an admin reads them: anyone else sees
 // the callers and their spend, of no known kind. The API answers a key's first 12 characters, never the
 // key: a key is shown once, where it is made.
-import { type ReactNode, useMemo, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { api } from '../../api/client';
 import type { APIKey, Change, Role4Key, SpendReport } from '../../api/types';
 import { ago, count, dateShort, money, timeOfDay, utcStamp } from '../../lib/format';
@@ -16,7 +16,8 @@ import { can, useSession } from '../../session/session';
 import { href } from '../../shell/route';
 import type { Column } from '../../ui/DataTable';
 import { DataTable } from '../../ui/DataTable';
-import { Button, Card, ErrorState, Field, Panel, Pill, Segmented } from '../../ui/kit';
+import { Button, Card, ErrorState, Panel, Pill, Segmented } from '../../ui/kit';
+import { NoteField } from '../../ui/NoteField';
 import { headerProblem } from '../registry/registry';
 import { refusal, useAll } from '../tenants/tenants';
 import { monthStart, revokedOf, type Spender, type SpenderKind, spendersOf, weekStart } from './spenders';
@@ -69,19 +70,19 @@ function Bound({ k }: { k: APIKey }) {
   );
 }
 
-// Revoke names the key, says what revoking does, and asks why: the server stores the reason on the
+// Revoke names the key, says what revoking does, and takes an optional note: the server stores it on the
 // change. A refusal, such as for the project's last admin key, shows its message and keeps the panel open.
 export function Revoke({ k, mine, onClose, onDone }: { k: APIKey; mine: boolean; onClose(): void; onDone(): void }) {
   const [reason, setReason] = useState('');
   const [problem, setProblem] = useState<string>();
   const [busy, setBusy] = useState(false);
   const go = async () => {
-    const p = reason.trim() ? headerProblem(reason) : 'Say why you revoke this key.';
+    const p = reason.trim() ? headerProblem(reason) : undefined;
     setProblem(p);
     if (p) return;
     setBusy(true);
     try {
-      await api.send<APIKey>('DELETE', `/admin/v1/keys/${encodeURIComponent(k.id)}`, undefined, { reason: reason.trim() });
+      await api.send<APIKey>('DELETE', `/admin/v1/keys/${encodeURIComponent(k.id)}`, undefined, { reason: reason.trim() || undefined });
       onDone();
     } catch (e) {
       setProblem(refusal(e));
@@ -97,9 +98,7 @@ export function Revoke({ k, mine, onClose, onDone }: { k: APIKey; mine: boolean;
           name is never used again.
         </p>
         {mine && <p className="ky-warn">You are signed in with this key. Revoking it signs you out.</p>}
-        <Field label="Reason" error={problem}>
-          <input className="input" value={reason} autoComplete="off" autoFocus onChange={(e) => setReason(e.target.value)} />
-        </Field>
+        <NoteField value={reason} onChange={setReason} error={problem} autoFocus />
         <div className="ky-acts">
           <Button variant="primary" type="submit" disabled={busy}>{busy ? 'Revoking...' : 'Revoke key'}</Button>
           <Button onClick={onClose}>Cancel</Button>
@@ -262,12 +261,20 @@ function Table({ admin, keys, who, month, week, onRevoke, mine }: {
   );
 }
 
-// AdminTable reads the keys and who made them, and opens the revoke panel from a row.
-function AdminTable({ month, week }: { month: Spend; week: Spend }) {
+// AdminTable reads the keys and who made them, and opens the revoke panel from a row. A new round reads
+// both again, keeping the rows it has until they answer.
+function AdminTable({ month, week, round }: { month: Spend; week: Spend; round: number }) {
   const me = useSession().principal;
   const keys = useApi<APIKey[]>('/admin/v1/keys');
   // Who created and revoked each key comes from the change log; without it the rows only lose their "by".
   const changes = useAll<Change>('/admin/v1/changes', 'changes', { kind: 'key' });
+  const { reload: reloadKeys } = keys;
+  const { reload: reloadChanges } = changes;
+  useEffect(() => {
+    if (!round) return;
+    reloadKeys();
+    reloadChanges();
+  }, [round, reloadKeys, reloadChanges]);
   const [open, setOpen] = useState<APIKey | null>(null);
   const who = useMemo(() => authors(changes.items), [changes.items]);
   const mine = useMemo(() => (k: APIKey) => me?.kind === 'key' && me.name === k.name, [me]);
@@ -278,8 +285,8 @@ function AdminTable({ month, week }: { month: Spend; week: Spend }) {
     <>
       <Table admin keys={Array.isArray(keys.data) ? keys.data : []} who={who} month={month} week={week} onRevoke={setOpen} mine={mine} />
       <p className="ky-hint">
-        Create a <span className="mono">change</span> key for an agent under <a className="link" href={href('keys', 'connect')}>Connect an agent</a>,
-        and any other key with <span className="mono">bobr key create</span>.
+        Create a <span className="mono">change</span> key for an agent on <a className="link" href={href('keys', 'connect')}>Connect an agent</a>,
+        and a key of any role with New key.
       </p>
       {open && (
         <Revoke
@@ -302,7 +309,8 @@ const NO_AUTHORS = new Map<string, Authors>();
 const noRevoke = () => {};
 
 // KeysTable is the Keys and agents table: for an admin every key and person, else the callers and their spend.
-export function KeysTable() {
+// round counts the keys made since the page opened: each new one reads the keys again.
+export function KeysTable({ round = 0 }: { round?: number }) {
   const admin = can(useSession(), 'admin');
   // The month and the week start where the page opened, so the two reads stay the same.
   const [since] = useState(() => {
@@ -314,7 +322,7 @@ export function KeysTable() {
   return (
     <div className="scroll">
       <div className="content">
-        {admin ? <AdminTable month={month} week={week} /> : <Table admin={false} who={NO_AUTHORS} month={month} week={week} onRevoke={noRevoke} />}
+        {admin ? <AdminTable month={month} week={week} round={round} /> : <Table admin={false} who={NO_AUTHORS} month={month} week={week} onRevoke={noRevoke} />}
       </div>
     </div>
   );

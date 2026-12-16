@@ -48,8 +48,8 @@ func TestChangeOrigin(t *testing.T) {
 	}
 	later := at.Add(time.Hour)
 	audit := core.Audit{Reason: "set the origin", Actor: "k-admin", ActorKind: "key"}
-	if _, err := st.SetChangeOrigin(ctx, "demo", second.ID, later, "git:bob", core.Audit{Actor: "k-admin", ActorKind: "key"}); !errors.Is(err, core.ErrInvalid) {
-		t.Fatalf("a stamp with no reason: %v, want invalid", err)
+	if _, err := st.SetChangeOrigin(ctx, "demo", second.ID, later, "git:bob", core.Audit{Reason: "set the origin", ActorKind: "key"}); !errors.Is(err, core.ErrInvalid) {
+		t.Fatalf("a stamp with no actor: %v, want invalid", err)
 	}
 	stamped, err := st.SetChangeOrigin(ctx, "demo", second.ID, later, "git:bob", audit)
 	if err != nil || stamped.OriginAt == nil || !stamped.OriginAt.Equal(later) || stamped.OriginBy != "git:bob" || stamped.ID != second.ID {

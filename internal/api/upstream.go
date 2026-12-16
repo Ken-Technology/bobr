@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
-	"strings"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/modelcat"
@@ -44,7 +43,7 @@ func (a *API) addVendorModels(w http.ResponseWriter, r *http.Request) {
 	if cat == nil {
 		return
 	}
-	reason, onBehalfOf, dryRun, err := upstreamNote(r)
+	reason, onBehalfOf, dryRun, err := audited(r)
 	if err != nil {
 		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", err.Error())
 		return
@@ -117,15 +116,4 @@ func (a *API) addVendorModels(w http.ResponseWriter, r *http.Request) {
 		Changes  []core.Change      `json:"changes"`
 		Warnings []core.CheckResult `json:"warnings,omitempty"`
 	}{created, changes, warnings})
-}
-
-// upstreamNote is audited with the note optional: a sent note is checked as audited checks it; none answers "".
-func upstreamNote(r *http.Request) (reason, onBehalfOf string, dryRun bool, err error) {
-	if strings.TrimSpace(r.Header.Get(core.HeaderReason)) != "" {
-		return audited(r)
-	}
-	r = r.Clone(r.Context()) // Clone copies the headers: the caller's request keeps none
-	r.Header.Set(core.HeaderReason, "none")
-	_, onBehalfOf, dryRun, err = audited(r)
-	return "", onBehalfOf, dryRun, err
 }

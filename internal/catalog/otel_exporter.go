@@ -41,10 +41,9 @@ func init() {
 			{Name: "legacy", Kind: ArgBool, Help: "also write gen_ai.system and the older usage names"},
 			{Name: "disable", Kind: ArgBool, Help: "keep the exporter but send it nothing"},
 		},
-		Write:       true,
-		NeedsReason: true,
-		Build:       buildExporterSet,
-		Print:       printWrite,
+		Write: true,
+		Build: buildExporterSet,
+		Print: printWrite,
 	})
 	register(Command{
 		Path: []string{"otel", "test"},
@@ -64,8 +63,7 @@ func init() {
 		Summary: "Set the link to one trace in your trace tool, which the web app shows on each call",
 		Args: []Arg{{Name: "template", Kind: ArgString, Positional: true, Required: true,
 			Help: "a URL holding {trace_id}, like https://traces.example.com/trace/{trace_id}"}},
-		Write:       true,
-		NeedsReason: true,
+		Write: true,
 		Build: func(v Values) (Request, error) {
 			t := v.String("template")
 			if !strings.Contains(t, "{trace_id}") {

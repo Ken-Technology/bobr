@@ -24,7 +24,7 @@ The rows are `examples/batch/rows-20.jsonl`: 20 chat requests, one per line, eac
 A vendor's `batch` block says it takes batches. `expected_minutes` is the turnaround bobr assumes until it has measured 10 of the vendor's batches. Without it, bobr assumes the whole 24-hour window and sends no batch work for a deadline under a day. The demo's fake vendor ends a batch at once, so one minute is honest here:
 
 ```sh test
-bobr set vendor fake-a --patch '{"batch": {"expected_minutes": 1, "cancel_minutes": 1}}' --reason "fake-a takes batches"
+bobr set vendor fake-a --patch '{"batch": {"expected_minutes": 1, "cancel_minutes": 1}}' --note "fake-a takes batches"
 ```
 
 ```text output
@@ -36,7 +36,7 @@ vendor fake-a is now version <any> (change <any>)
 A lane is one more entry in the model's route, with its own price. Add `fake-a` on the `batch` lane, in the model's first tier, at half the sync price. `bobr model lane add` reads the model, adds the entry and writes it back with the version it read:
 
 ```sh test
-bobr model lane add small-1 --vendor fake-a --lane batch --tier 0 --price-input 0.5 --price-output 1 --reason "batch at half price"
+bobr model lane add small-1 --vendor fake-a --lane batch --tier 0 --price-input 0.5 --price-output 1 --note "batch at half price"
 bobr get model small-1 --json | jq -c .spec.route
 ```
 

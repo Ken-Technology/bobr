@@ -495,9 +495,9 @@ func TestFactsPriceCarriedAsk(t *testing.T) {
 	}
 }
 
-// The price rule leaves the limits as they were: under ask and under ignore, a model with a catalog price still
-// takes the catalog's new context window in a write of its own, its price unchanged and no notice sent. A vendor
-// whose catalog prices are manual asks nothing, even about a price a person set.
+// The price rule leaves the limits to their own rule: under price ask and price ignore, with limits on auto, a model
+// with a catalog price still takes the catalog's new context window in a write of its own, its price unchanged and
+// no notice sent. A vendor whose catalog prices are manual asks nothing, even about a price a person set.
 func TestFactsPriceRuleKeepsLimits(t *testing.T) {
 	for _, c := range []struct {
 		rule  string
@@ -505,7 +505,7 @@ func TestFactsPriceRuleKeepsLimits(t *testing.T) {
 	}{{"ask", 1}, {"ignore", 0}} {
 		t.Run(c.rule, func(t *testing.T) {
 			e := factsEnv(t)
-			factsRule(t, e, c.rule)
+			factsPut(t, e, core.KindSettings, "project", `{"catalog":{"upstream":{"price_change":"`+c.rule+`","limits_change":"auto"}}}`)
 			factsPut(t, e, core.KindModel, "swift-3", factsSwift3(factsCatalogPrice))
 			factsPut(t, e, core.KindModel, "hand-m3", `{"catalog":"acme/swift-3","types":["chat"],`+
 				`"capabilities":{"context_window":128000,"max_output_tokens":8192},"price":{"input":3.5,"output":12},`+

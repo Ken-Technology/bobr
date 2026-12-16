@@ -387,7 +387,7 @@ func TestTenantKeyBadInput(t *testing.T) {
 		{"the region none", tkPath("acme", "fake-a"), `{"key":"acme-1","privacy":{"regions":["none"]}}`, nil, http.StatusBadRequest, "invalid"},
 		{"mode maybe", tkPath("acme", "fake-a"), `{"key":"acme-1","mode":"maybe"}`, nil, http.StatusBadRequest, "invalid"},
 		{"an unknown field", tkPath("acme", "fake-a"), `{"key":"acme-1","base_url":"http://x"}`, nil, http.StatusBadRequest, "invalid"},
-		{"no reason", tkPath("acme", "fake-a"), `{"key":"acme-1"}`, []string{core.HeaderReason, ""}, http.StatusBadRequest, "invalid"},
+		{"a note over 1,000 bytes", tkPath("acme", "fake-a"), `{"key":"acme-1"}`, []string{core.HeaderReason, longNote}, http.StatusBadRequest, "invalid"},
 		{"a tenant of 257 bytes", tkPath(strings.Repeat("t", 257), "fake-a"), `{"key":"acme-1"}`, nil, http.StatusBadRequest, "invalid"},
 		{"a tenant with a space", tkPath(" acme", "fake-a"), `{"key":"acme-1"}`, nil, http.StatusBadRequest, "invalid"},
 		{"a tenant ending in a space", tkPath("acme ", "fake-a"), `{"key":"acme-1"}`, nil, http.StatusBadRequest, "invalid"},

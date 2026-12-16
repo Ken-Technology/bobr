@@ -11,7 +11,8 @@ import { ago, count, money } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { href } from '../../shell/route';
-import { Button, Card, CardHeader, ErrorState, Field, PageHeader, Pill, Status } from '../../ui/kit';
+import { Button, Card, CardHeader, ErrorState, PageHeader, Pill, Status } from '../../ui/kit';
+import { NoteField } from '../../ui/NoteField';
 import { headerProblem } from '../registry/registry';
 import {
   failing, isNotBuilt, overridesFor, overrideSpec, type Pick, pickId, refusal, scopeText, send, since30,
@@ -21,15 +22,16 @@ import {
 const MODE_TITLE = { fallback: "calls move to the operator's key when this key fails", exclusive: 'this key or an error' };
 const LEVEL = { account: 'account', request: 'on request' } as const;
 
-// ReasonForm asks why, then sends; a refusal shows its message and keeps the form open.
-function ReasonForm({ note, button, empty, onSend, onDone, onCancel }: {
-  note: string; button: string; empty: string; onSend(reason: string): Promise<unknown>; onDone(): void; onCancel(): void;
+// ReasonForm takes an optional note, then sends; an empty note is sent as none. A refusal shows its
+// message and keeps the form open.
+function ReasonForm({ note, button, onSend, onDone, onCancel }: {
+  note: string; button: string; onSend(reason: string | undefined): Promise<unknown>; onDone(): void; onCancel(): void;
 }) {
   const [reason, setReason] = useState('');
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const go = async () => {
-    const why = reason.trim() ? headerProblem(reason) : empty;
+    const why = reason.trim() ? headerProblem(reason) : undefined;
     if (why) {
       setError(why);
       return;
@@ -37,7 +39,7 @@ function ReasonForm({ note, button, empty, onSend, onDone, onCancel }: {
     setBusy(true);
     setError(undefined);
     try {
-      await onSend(reason.trim());
+      await onSend(reason.trim() || undefined);
       onDone();
     } catch (e) {
       setError(refusal(e));
@@ -53,9 +55,7 @@ function ReasonForm({ note, button, empty, onSend, onDone, onCancel }: {
       }}
     >
       <p className="tn-line">{note}</p>
-      <Field label="Reason">
-        <input className="input" value={reason} autoComplete="off" autoFocus onChange={(e) => setReason(e.target.value)} />
-      </Field>
+      <NoteField value={reason} onChange={setReason} autoFocus />
       <div className="tn-acts">
         <Button type="submit" variant="primary" size="sm" disabled={busy}>{button}</Button>
         <Button size="sm" variant="ghost" onClick={onCancel}>Cancel</Button>
@@ -157,7 +157,6 @@ function KeysCard({ tenant }: { tenant: string }) {
                         key="mode"
                         note="With fallback, this tenant's calls move to the operator's key when this key fails, and the operator pays for them. With exclusive, they fail instead."
                         button={`Set to ${other}`}
-                        empty="Say why you change this key's mode."
                         onSend={(reason) => send('PATCH', vendorPath, { mode: other }, { reason })}
                         onDone={done}
                         onCancel={() => setOpen(null)}
@@ -168,7 +167,6 @@ function KeysCard({ tenant }: { tenant: string }) {
                         key="revoke"
                         note={`Revoking deletes the key. Calls for this tenant on ${k.vendor} go back to the operator's key or are refused, as the operation's tenant_keys setting says. This cannot be undone.`}
                         button="Revoke"
-                        empty="Say why you revoke this key."
                         onSend={(reason) => send('DELETE', vendorPath, undefined, { reason })}
                         onDone={done}
                         onCancel={() => setOpen(null)}
@@ -250,7 +248,6 @@ function PicksCard({ tenant }: { tenant: string }) {
                     <ReasonForm
                       note="Deleting the pick sends this tenant's calls to the operation's model, or to a narrower pick. This cannot be undone."
                       button="Delete"
-                      empty="Say why you delete this pick."
                       onSend={(reason) => api.send('DELETE', deletePickPath(p), undefined, { reason })}
                       onDone={() => {
                         setOpen(null);

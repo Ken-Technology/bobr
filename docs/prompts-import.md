@@ -4,7 +4,7 @@ test: none
 
 # Import prompts from Langfuse
 
-`bobr prompt import langfuse` copies every prompt of a Langfuse project into bobr: every version, in order, and every label. It reads Langfuse through Langfuse's public API and writes through bobr's admin API, so every version it writes is an audited change with a reason, like any other write.
+`bobr prompt import langfuse` copies every prompt of a Langfuse project into bobr: every version, in order, and every label. It reads Langfuse through Langfuse's public API and writes through bobr's admin API, so every version it writes is an audited change with a note, like any other write.
 
 ```sh
 export LANGFUSE_SECRET_KEY=sk-lf-...
@@ -23,7 +23,7 @@ renamed Onboarding/Welcome to onboarding/welcome
 | `--url` | The address of Langfuse, `http://` or `https://`. Required. |
 | `--public-key` | The Langfuse project's public key. Required. |
 | `--rename old=new` | The bobr name of one Langfuse prompt. Give it once per prompt. |
-| `--reason` | Why the import is made. It is added to the reason of every change. |
+| `--reason` | Why the import is made. It is added to the note of every change. This command has no `--note`. |
 | `--on-behalf-of` | The issue or person the import is made for. |
 | `--dry-run` | Read Langfuse and print what would be written, without writing anything. |
 | `--json` | Print the summary as JSON. |
@@ -46,7 +46,7 @@ Then it converts every version and checks it as bobr would. A name bobr does not
 - **Placeholders** in a chat prompt are kept by name. bobr fills only a placeholder named `messages` with the messages the caller sends. A Langfuse placeholder by another name, like `history`, should be renamed `messages` in bobr after the import, or the caller's messages will not go there.
 - **Tags** are kept.
 - **Config** is kept as it is, in the version's `config`. An empty config (`{}`) is left out.
-- **Commit messages** go into the reason of the change that writes the version.
+- **Commit messages** go into the note of the change that writes the version.
 - **Dependency tags** become includes. `@@@langfusePrompt:name=shared/footer|label=production@@@` becomes `{{> shared/footer@production}}`. A tag pinned to a version, `|version=2`, becomes `{{> shared/footer@vN}}`, where N is the bobr version that Langfuse version 2 became. Prompts are written children first, so a prompt's includes are always there when it is written.
 
 ## Names and labels
@@ -67,7 +67,7 @@ bobr numbers a prompt's versions from 1, whatever Langfuse's numbers were. A Lan
 
 ## Running it again
 
-Every version's reason starts with a marker: `langfuse import <Langfuse name> v<N>`, then the commit message and your `--reason`, like `langfuse import Onboarding/Welcome v1: first draft (move prompts to bobr)`. A second run reads the reasons of each prompt's changes, finds every version it wrote, and writes nothing again:
+Every version's note starts with a marker: `langfuse import <Langfuse name> v<N>`, then the commit message and your `--reason`, like `langfuse import Onboarding/Welcome v1: first draft (move prompts to bobr)`. A second run reads the notes of each prompt's changes, finds every version it wrote, and writes nothing again:
 
 ```text
 3 prompts read, 0 versions imported, 0 labels moved, 0 origins stamped

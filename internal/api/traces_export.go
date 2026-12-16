@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -180,7 +181,7 @@ func (a *API) deleteTraces(w http.ResponseWriter, r *http.Request) {
 		bad(err.Error())
 		return
 	}
-	if r.Header.Get(core.HeaderReason) == "" {
+	if strings.TrimSpace(r.Header.Get(core.HeaderReason)) == "" {
 		r.Header.Set(core.HeaderReason, in.Reason) // so audited checks the body's reason as it checks the header
 	}
 	reason, onBehalfOf, dryRun, err := audited(r)

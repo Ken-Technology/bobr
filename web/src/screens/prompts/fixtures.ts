@@ -311,7 +311,6 @@ export function promptFixtures(): FixtureRoute[] {
         const { name, p } = lookup(m);
         const label = decodeURIComponent(m![2]);
         if (!p) return notFound(`prompt ${name} does not exist`);
-        if (!req.headers['X-Bobr-Reason']) return invalid('X-Bobr-Reason is required');
         const body = JSON.parse(req.body ?? '{}') as { version: number; force?: boolean };
         if (!p.versions[body.version - 1]?.spec) return invalid(`${name} has no version ${body.version} to move a label to`);
         const list = checks(name, p, label, body.version);
@@ -342,7 +341,6 @@ export function promptFixtures(): FixtureRoute[] {
         const { name, p } = lookup(m);
         const label = decodeURIComponent(m![2]);
         if (!p || !(label in p.labels)) return notFound(`prompt ${name} has no label ${label}`);
-        if (!req.headers['X-Bobr-Reason']) return invalid('X-Bobr-Reason is required');
         const binder = p.bindings.find((b) => b.label === label || (!b.label && !b.version && label === 'production'));
         if (binder) return { status: 409, body: { error: { code: 'conflict', message: `${binder.kind} ${binder.name} binds ${name}@${label}` } } };
         const before = { labels: { ...p.labels } };
@@ -360,7 +358,6 @@ export function promptFixtures(): FixtureRoute[] {
       path: /^\/admin\/v1\/objects\/prompt\/([^/]+)$/,
       reply: (req, m) => {
         const name = decodeURIComponent(m![1]);
-        if (!req.headers['X-Bobr-Reason']) return invalid('X-Bobr-Reason is required');
         const body = JSON.parse(req.body ?? '{}') as { spec: PromptSpec; expected_version: number };
         const p = prompts[name] ?? (prompts[name] = { versions: [], labels: {}, bindings: [], stats: [] });
         if (body.expected_version !== p.versions.length) {
@@ -373,7 +370,7 @@ export function promptFixtures(): FixtureRoute[] {
         if (newest?.spec && JSON.stringify(newest.spec) === JSON.stringify(body.spec)) {
           return { body: { changed: false, error: { code: 'no_change', message: 'the spec is the same' }, object: object(p.versions.length, newest.spec) } satisfies ObjectWrite };
         }
-        p.versions.push({ spec: body.spec, reason: req.headers['X-Bobr-Reason'], actor: 'ana@example.com', on_behalf_of: req.headers['X-Bobr-On-Behalf-Of'], created_at: new Date().toISOString() });
+        p.versions.push({ spec: body.spec, reason: req.headers['X-Bobr-Reason'] ?? '', actor: 'ana@example.com', on_behalf_of: req.headers['X-Bobr-On-Behalf-Of'], created_at: new Date().toISOString() });
         const version = p.versions.length;
         return { body: { object: object(version, body.spec), change: change(name, 'prompt', version, req, newest?.spec ?? null, body.spec) } satisfies ObjectWrite };
       },

@@ -96,7 +96,7 @@ There is no pool command: the pool is part of the model object. Read the route w
 
 ```sh
 bobr get model chat-1 --json | jq -c .spec.route
-bobr set model chat-1 --reason "spread chat-1 over fake-a and fake-b" --patch '{"route": [
+bobr set model chat-1 --note "spread chat-1 over fake-a and fake-b" --patch '{"route": [
   {"pool": {"initial": 2, "min": 1, "queue_ms": 2000},
    "vendors": [{"vendor": "fake-a", "vendor_model": "m-1", "limits": {"concurrency": 16}},
                {"vendor": "fake-b", "vendor_model": "m-1", "weight": 2, "limits": {"concurrency": 8}}]},
@@ -216,7 +216,7 @@ The app's Capacity screen (`#/capacity`) shows the same, by model or by vendor, 
 When a vendor raises your limits, forget what bobr learned so it learns again from the pool's `initial`. It needs the `admin` role, is audited as kind `capacity`, and applies in every process:
 
 ```sh
-bobr capacity reset --vendor fake-a --vendor-model m-1 --reason "fake-a raised our limits"
+bobr capacity reset --vendor fake-a --vendor-model m-1 --note "fake-a raised our limits"
 ```
 
 ```json
@@ -286,7 +286,7 @@ vendor fake-c held until 2026-11-26T13:48:38Z: billing
 Once the account is paid, end the hold early. It needs the `admin` role and is audited as kind `hold`; add `--key-id <id>` for a tenant's key:
 
 ```sh
-bobr capacity release --vendor fake-c --reason "topped up"
+bobr capacity release --vendor fake-c --note "topped up"
 ```
 
 ```text

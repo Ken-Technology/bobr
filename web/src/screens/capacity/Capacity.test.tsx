@@ -136,7 +136,7 @@ describe('capacity', () => {
     expect(a.textContent).toContain(TENANT_B_KEY);
     expect(a.textContent).toContain('4 min left');
 
-    expect(holds.getByText('bobr capacity release --vendor <vendor> --reason <why>')).toBeTruthy();
+    expect(holds.getByText('bobr capacity release --vendor <vendor> --note <why>')).toBeTruthy();
     expect(holds.queryAllByRole('button')).toHaveLength(0);
   });
 

@@ -63,7 +63,7 @@ Pull writes only inside its folder. A prompt name cannot hold `..`, an empty seg
 ## Pushing
 
 ```sh
-bobr prompt push --dir prompts --reason "Import the support prompts"
+bobr prompt push --dir prompts --note "Import the support prompts"
 ```
 
 sends every file in one request, `POST /admin/v1/prompts/push` (role `change`, or a `call` key with the grant `prompts:<entry>` for the prompts that entry covers ([Locks](prompts-promotion.md#locks))), which writes them in one transaction: all of them or none. For each prompt:
@@ -75,14 +75,14 @@ sends every file in one request, `POST /admin/v1/prompts/push` (role `change`, o
 | new content, and bobr has a newer version than `version` | a conflict: nothing at all is written |
 | a prompt bobr does not have | created, whatever `version` says: v1 for a name never used |
 
-The labels in a file move to the version the push leaves. Each prompt and each label move is a change row, with the reason, and the change webhook fires once for each: a push of 40 prompts sends 40 events. Push and pull make no model call.
+The labels in a file move to the version the push leaves. Each prompt and each label move is a change row, with the note, and the change webhook fires once for each: a push of 40 prompts sends 40 events. Push and pull make no model call.
 
 - `--file F` instead of `--dir` pushes one file. Its name is the front matter's `name`, else the file name without its suffix.
 - `--prefix app/` puts `app/` before every name the folder gives.
 - `--prune`, with `--prefix`, also deletes each prompt under that prefix that has no file, and its labels. The prefix is the scope of the prune: nothing outside it is deleted. A prompt that an operation binds or another prompt includes is not deleted, and then nothing in the push is written. An empty or wrong folder deletes every prompt under the prefix, so run a prune with `--dry-run` first.
 - `--dry-run` prints a unified diff for each prompt that would change and writes nothing. It runs every check a real push runs.
 - `--force` writes over a conflict. It needs an admin key.
-- `--reason` is the audit reason; without it, the reason is the command line. `--on-behalf-of` names who the change is for.
+- `--note` is an optional note on each change, kept in its history: why it is made. `--reason` is its older name. Without either, the changes have no note. `--on-behalf-of` names who the change is for.
 
 | Exit code | Meaning |
 | -- | -- |
@@ -98,8 +98,8 @@ The labels in a file move to the version the push leaves. Each prompt and each l
 
 1. Pull: `bobr prompt pull --dir prompts`.
 2. Edit the body or the front matter of a file.
-3. Look at the change: `bobr prompt push --dir prompts --dry-run --reason "Shorter greeting"`.
-4. Push it: `bobr prompt push --dir prompts --reason "Shorter greeting"`.
+3. Look at the change: `bobr prompt push --dir prompts --dry-run --note "Shorter greeting"`.
+4. Push it: `bobr prompt push --dir prompts --note "Shorter greeting"`.
 5. Pull again before the next edit. The file still says the version it was pulled at, so pushing it again after another edit is a conflict with your own push.
 
 When someone changed the prompt in bobr after your pull, the push is a conflict (exit 5) that names the version your file was pulled at and bobr's newer one, and nothing is written. Pull again, merge your edit into the new file, and push. `--force` writes over the newer version instead, and needs an admin key.
@@ -109,7 +109,7 @@ When someone changed the prompt in bobr after your pull, the push is a conflict 
 An app that ships default prompts keeps them as files and pushes them once:
 
 ```sh
-bobr prompt push --dir defaults --prefix app/ --reason "Default prompts"
+bobr prompt push --dir defaults --prefix app/ --note "Default prompts"
 ```
 
 `.txt` files are taken as written, except that `\r\n` line endings become `\n`. A `.prompt.md` file's front matter can declare the variables each prompt allows, so a folder of defaults and their variables becomes versions in one step.
@@ -117,7 +117,7 @@ bobr prompt push --dir defaults --prefix app/ --reason "Default prompts"
 `examples/prompt-defaults/` in the bobr repository holds ten such `.txt` prompts for an invented tea shop, a `.vars` file of sample values beside each, and `check.sh`. After the push below, `check.sh` renders each prompt with its values and compares the result with the `.txt` file after the same substitution, byte for byte:
 
 ```sh
-bobr prompt push --dir examples/prompt-defaults --prefix defaults/ --reason "defaults"
+bobr prompt push --dir examples/prompt-defaults --prefix defaults/ --note "defaults"
 examples/prompt-defaults/check.sh defaults/
 ```
 
@@ -127,7 +127,7 @@ Copy through files: pull with the first project's key, then push with the other 
 
 ```sh
 bobr prompt pull --dir copy --label production --prefix support/
-BOBR_URL=https://bobr.example.com BOBR_KEY="$OTHER_ADMIN_KEY" bobr prompt push --dir copy --reason "Copy the support prompts"
+BOBR_URL=https://bobr.example.com BOBR_KEY="$OTHER_ADMIN_KEY" bobr prompt push --dir copy --note "Copy the support prompts"
 ```
 
 Each prompt starts again at v1 in the new place, with the labels its file names. An include pinned to a version, such as `@v3`, names that number in the new place too, where it may be another text or not exist; pin includes by label in prompts you copy.

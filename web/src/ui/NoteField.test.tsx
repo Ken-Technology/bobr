@@ -54,6 +54,14 @@ describe('NoteField', () => {
     expect(note.getAttribute('aria-describedby')).toBeNull();
   });
 
+  it('takes focus when it shows with autoFocus, and not without', () => {
+    const { unmount } = render(<NoteField value="" onChange={() => undefined} autoFocus />);
+    expect(document.activeElement).toBe(screen.getByLabelText('Note (optional)'));
+    unmount();
+    render(<NoteField value="" onChange={() => undefined} />);
+    expect(document.activeElement).not.toBe(screen.getByLabelText('Note (optional)'));
+  });
+
   it('types Enter as nothing without onEnter', async () => {
     const user = userEvent.setup();
     const seen: string[] = [];

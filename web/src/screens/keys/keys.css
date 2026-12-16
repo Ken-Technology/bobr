@@ -1,7 +1,8 @@
 /* Copyright 2026 The bobr Authors */
 /* SPDX-License-Identifier: Apache-2.0 */
 
-/* Keys and agents. Every rule sits under .ky, the screen's root, or .ky-dialog, its revoke panel, so nothing reaches another screen.
+/* Keys and agents. Every rule sits under .ky, the screen's root, .ky-dialog, its revoke panel, or .nk-form, the
+   New key dialog's form, so nothing reaches another screen.
    The table itself is the shared DataTable (styles/datatable.css). */
 .ky{display:flex;flex-direction:column;flex:1;min-height:0}
 .ky .ky-filter{display:flex;gap:12px;align-items:center;margin-bottom:12px}
@@ -34,3 +35,15 @@
   .ky .ky-when > .ky-ell{white-space:normal;overflow-wrap:anywhere}
   .ky .ky-filter .seg{overflow-x:auto;max-width:100%}
 }
+
+/* the New key dialog: the roles are choices with their line, the chosen one outlined in violet */
+.nk-form{display:flex;flex-direction:column;gap:16px}
+.nk-form .nk-roles{display:flex;flex-direction:column;gap:8px;min-width:0;margin:0;padding:0;border:0}
+.nk-form .nk-roles legend{padding:0;margin-bottom:6px;font-size:13px;font-weight:500;color:var(--text-2)}
+.nk-form .nk-role{display:flex;gap:10px;align-items:flex-start;padding:8px 10px;border:1px solid var(--line);border-radius:8px;cursor:pointer}
+.nk-form .nk-role:has(input:checked){border-color:var(--violet)}
+.nk-form .nk-role input{margin:3px 0 0;flex:none;accent-color:var(--violet)}
+.nk-form .nk-role-b{display:flex;flex-direction:column;gap:2px;min-width:0}
+.nk-form .nk-role-t{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:500}
+.nk-form .nk-role-d{font-size:12.5px;color:var(--muted)}
+.nk-form .nk-err{margin:0;font-size:12.5px;color:var(--red)}

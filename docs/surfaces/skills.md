@@ -9,7 +9,7 @@ bobr carries six skills, each as it ships:
 
 | Skill | What it does |
 | -- | -- |
-| `bobr` | operates a bobr server safely: finds an operation, reads its config, calls and spend, switches a model or thinking level with a reason, checks the result and reverts |
+| `bobr` | operates a bobr server safely: finds an operation, reads its config, calls and spend, switches a model or thinking level with a note that says why, checks the result and reverts |
 | `bobr-evals` | builds and runs an eval for an operation |
 | `bobr-hill-climb` | improves an operation in rounds against an eval |
 | `bobr-judge-calibration` | checks a judge model against labels people gave |
@@ -51,7 +51,7 @@ It is safe to run again. Each skill folder gets a stamp, `.bobr-skill.json`, wit
 ## The rules every skill follows
 
 1. It checks the key first (`bobr whoami --json`) and works with a `change` key. A `read` key only reads; an `admin` key is refused.
-2. Every write carries a reason and who it is for, runs as a dry run first, and has its change id written down with the command that reverts it.
+2. Every write carries a note that says why (bobr does not require one; the skills always give it) and who it is for, runs as a dry run first, and has its change id written down with the command that reverts it.
 3. It reads failures from `error.code` in the JSON and the exit code, retries only exits 4 and 6, and stops at a 403 or `budget_exceeded`. It never works around a refusal.
 4. It asks the person for a written yes before it raises production traffic or deletes anything it did not create.
 5. Captured text never leaves bobr: a skill never asks for the text of calls.

@@ -42,10 +42,10 @@ The server checks the role on every request, so the CLI, the MCP server and the 
 
 ## Keys
 
-Create a key for an agent that may change operations but not vendors or keys. The answer holds the key this once: bobr stores only its SHA-256.
+Create a key for an agent that may change operations but not vendors or keys. The answer holds the key this once: bobr stores only its SHA-256. In the app, an admin makes a key of any role with New key on Spend > Keys and agents, or an agent's `change` key with Connect an agent there; the app also shows the key only once.
 
 ```sh test
-out=$(bobr key create agent-1 --role change --reason "docs: a key for an agent" --json)
+out=$(bobr key create agent-1 --role change --note "docs: a key for an agent" --json)
 agent_key=$(echo "$out" | jq -r .key)
 agent_id=$(echo "$out" | jq -r .api_key.id)
 echo "$out" | jq -r '.api_key.name, .api_key.role, (.key | startswith("bobr_"))'
@@ -84,7 +84,7 @@ ID<any>NAME<any>ROLE<any>PREFIX<any>
 A key name is never reused in the project, not even after its key is revoked, so a name in the audit trail always means one key:
 
 ```sh test exit=5
-bobr key create agent-1 --role read --reason "docs: the same name again" --json
+bobr key create agent-1 --role read --note "docs: the same name again" --json
 ```
 
 ```text output
@@ -96,7 +96,7 @@ bobr key create agent-1 --role read --reason "docs: the same name again" --json
 `bobr key revoke <id>` stops a key at once, as does Revoke on the key's row of the app's [Keys and agents](../surfaces/app.md) table, under Spend, which lists the same keys for an admin, each with its spend this month. Revoke the agent's key, with the id the create printed:
 
 ```sh test
-bobr key revoke "$agent_id" --reason "docs: the agent is done"
+bobr key revoke "$agent_id" --note "docs: the agent is done"
 ```
 
 ```text output
@@ -116,9 +116,9 @@ BOBR_KEY="$agent_key" bobr whoami
 `bobr key set-role` gives several keys one role, and `bobr key revoke-many` revokes several keys. Each runs as one write: every key changes, or none does, and when two or more keys change, their changes share one change set in the audit trail, whose note is the reason. Give each key's id with its own `--id`:
 
 ```sh test
-build_1=$(bobr key create build-1 --role change --reason "docs: a build bot" --json | jq -r .api_key.id)
-build_2=$(bobr key create build-2 --role change --reason "docs: a build bot" --json | jq -r .api_key.id)
-bobr key set-role --id "$build_1" --id "$build_2" --role read --reason "docs: read only from now"
+build_1=$(bobr key create build-1 --role change --note "docs: a build bot" --json | jq -r .api_key.id)
+build_2=$(bobr key create build-2 --role change --note "docs: a build bot" --json | jq -r .api_key.id)
+bobr key set-role --id "$build_1" --id "$build_2" --role read --note "docs: read only from now"
 ```
 
 ```text output
@@ -131,7 +131,7 @@ With `--dry-run`, either command checks the batch and says what it would change,
 
 ```sh test
 bobr key revoke-many --id "$build_1" --id "$build_2" --dry-run
-bobr key revoke-many --id "$build_1" --id "$build_2" --reason "docs: rotating the build bots"
+bobr key revoke-many --id "$build_1" --id "$build_2" --note "docs: rotating the build bots"
 ```
 
 ```text output
@@ -143,13 +143,41 @@ change set <any>
 
 A key already revoked, or already at the role, is left as it is. A revoked key keeps its role, and a key bound to a tenant or holding grants takes only the `call` or `change` role: either refuses the whole batch. Neither command leaves the project without a live admin key. The new role holds from each key's next request, on every process, as a revoke does. The API routes are `POST /admin/v1/keys/revoke` and `POST /admin/v1/keys/update`, and the MCP tools `key_revoke_many` and `key_set_role`.
 
+### Renaming a key
+
+`bobr key rename <id> <to>` renames a key. The key keeps working: its secret, role, tenant and grants stay as they are, and its history moves to the new name. A key's name is the caller of every call it makes, so the rename also rewrites each budget that names it as a caller, and moves its [quota](../budgets.md#quotas) to the new name. Those budgets remember the old name (`former_names.caller`), so the calls made before the rename keep counting, and spend by caller shows them under the new name. When a rename writes two or more changes, they share one change set:
+
+```sh test
+ci_bot=$(bobr key create ci-bot --role call --reason "docs: a pipeline's key" --json | jq -r .api_key.id)
+bobr quota set --caller ci-bot --limit-usd 50 --window month --at-limit block --reason "docs: a monthly cap" > /dev/null
+bobr key rename "$ci_bot" ci-runner --dry-run
+bobr key rename "$ci_bot" ci-runner --reason "docs: one name per pipeline"
+```
+
+```text output
+dry run: renaming key ci-bot to ci-runner would write 3 changes; nothing was written
+renamed key ci-bot to ci-runner (change set <any>, 3 changes)
+```
+
+The three changes are the key's, the delete of the quota budget `quota.caller.ci-bot`, and the same quota written again as `quota.caller.ci-runner`. A new name follows the rule a new key's name does: 1 to 128 characters of `a-z`, `0-9`, `.`, `_` and `-`, starting with a letter or digit. The old name cannot be given to another key while the renamed key exists, since its calls count there:
+
+```sh test exit=5
+bobr key create ci-bot --role call --reason "docs: the old name again" 2>&1
+```
+
+```text output
+<any>key ci-bot is a former name of key ci-runner, and its calls count there; pick another name<any>
+```
+
+A revoked key keeps its name. Calls keep the caller name they were made with, and alert filters on `caller:` are not rewritten. The API route is `POST /admin/v1/keys/{id}/rename`, and the MCP tool `key_rename`.
+
 ## People
 
 People sign in to the web app with the admin key or, once OpenID Connect is set up, as members. A member is an email or a whole email domain with a role in the project, `read`, `change` or `admin`; an email's own entry wins over its domain's. Members live in the project settings, so only an admin sets them:
 
 ```sh
-bobr member set ana@example.com --role change --reason "joins the support team"
-bobr member set @example.com --role read --reason "everyone at example.com may look"
+bobr member set ana@example.com --role change --note "joins the support team"
+bobr member set @example.com --role read --note "everyone at example.com may look"
 ```
 
 Someone no entry matches cannot sign in to the project. [Security](../run/security.md) shows how to set up the sign-in.

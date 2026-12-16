@@ -146,7 +146,7 @@ describe('tenancy: vendor privacy form', () => {
     expect(specOfEditor()).toEqual({ adapter: 'openai', base_url: 'https://fake-a.example.com/v1', privacy });
     expect(writes).toHaveLength(0);
 
-    await user.type(screen.getByLabelText('Reason'), 'signed the DPA');
+    await user.type(screen.getByLabelText('Note (optional)'), 'signed the DPA');
     await user.click(screen.getByRole('button', { name: 'Check' }));
     await waitFor(() => expect(writes).toHaveLength(1));
     expect(writes[0].path).toBe('/admin/v1/objects/vendor/fake-a');
@@ -214,7 +214,7 @@ describe('tenancy: vendor privacy form', () => {
     await user.click(await screen.findByRole('button', { name: 'Edit privacy of vendor fake-a' }));
     await user.selectOptions(screen.getByLabelText('Zero data retention'), 'account');
     await user.click(screen.getByRole('button', { name: 'Continue' }));
-    await user.type(screen.getByLabelText('Reason'), 'claim zdr');
+    await user.type(screen.getByLabelText('Note (optional)'), 'claim zdr');
     await user.click(screen.getByRole('button', { name: 'Check' }));
     expect(await screen.findByText('privacy.evidence: an account claim needs evidence')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Save' }).hasAttribute('disabled')).toBe(true);

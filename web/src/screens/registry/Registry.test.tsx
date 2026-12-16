@@ -269,7 +269,7 @@ describe('registry: screens', () => {
     expect(screen.getByRole('link', { name: 'Spend > Keys and agents' }).getAttribute('href')).toBe('#/keys');
     const header = document.querySelector('header.hdr') as HTMLElement;
     expect(within(header).getByRole('link', { name: 'Access' }).getAttribute('aria-current')).toBe('page');
-    expect(within(header).getAllByRole('link').map((a) => a.textContent)).toEqual(['Project', 'Access', 'Notifications', 'Integrations', 'Export']);
+    expect(within(header).getAllByRole('link').map((a) => a.textContent)).toEqual(['Project', 'Access', 'Upstream changes', 'Notifications', 'Integrations', 'Export']);
     await user.click(within(header).getByRole('button', { name: 'Edit' }));
     expect(screen.getByText('Edit project settings', { selector: '.ph-t' })).toBeTruthy();
   });
@@ -310,7 +310,7 @@ describe('registry: screens', () => {
     await user.clear(spec);
     spec.focus();
     await user.paste(JSON.stringify({ members: { 'ana@example.com': 'admin', 'bo@example.com': 'change' } }));
-    await user.type(screen.getByLabelText('Reason'), 'add bo');
+    await user.type(screen.getByLabelText('Note (optional)'), 'add bo');
     await user.click(screen.getByRole('button', { name: 'Check' }));
     expect(await screen.findByText('members.bo@example.com: set to change')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Save' }));
@@ -356,7 +356,6 @@ describe('registry: screens', () => {
     await user.click(screen.getByRole('button', { name: 'Edit' }));
     expect(screen.getByText('New project settings', { selector: '.ph-t' })).toBeTruthy();
     expect(screen.queryByLabelText('Name')).toBeNull();
-    await user.type(screen.getByLabelText('Reason'), 'first settings');
     await user.click(screen.getByRole('button', { name: 'Check' }));
     await waitFor(() => expect(writes).toHaveLength(1));
     expect(writes[0].path).toBe('/admin/v1/objects/settings/project');
@@ -760,16 +759,31 @@ const changesRoute: FixtureRoute = { method: 'GET', path: '/admin/v1/changes', r
 describe('registry: changes', () => {
   it('lists an operation\'s changes with what changed, who, on whose behalf and why', async () => {
     const { calls } = renderWithApp({ routes: [changesRoute, ...routes([])], hash: '#/operations/support.reply/changes' });
-    expect(await screen.findByText('max tokens: 256 to 512')).toBeTruthy();
-    expect(screen.getByText('longer answers')).toBeTruthy();
+    expect(await screen.findByText('Raised the max tokens to 512 (was 256).')).toBeTruthy();
+    expect(screen.getByText('longer answers').closest('.why')?.textContent).toBe('Note: longer answers');
     expect(screen.getByText('TASK-7')).toBeTruthy();
     expect(screen.getByText('gateway')).toBeTruthy();
-    expect(screen.getByText('Created')).toBeTruthy();
+    expect(screen.getByText('Created the operation.')).toBeTruthy();
+    expect(screen.getByText('Set the type to chat.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
     const asked = calls.find((c) => c.path === '/admin/v1/changes')!;
     expect(asked.query.get('kind')).toBe('operation');
     expect(asked.query.get('name')).toBe('support.reply');
     expect(asked.query.get('limit')).toBe('20');
+  });
+
+  it('shows a change\'s note only when it has one', async () => {
+    const mixed: FixtureRoute = {
+      method: 'GET',
+      path: '/admin/v1/changes',
+      reply: () => ({ body: { changes: [{ ...CHANGES.changes[0], reason: '' }, CHANGES.changes[1]], next_cursor: '' } }),
+    };
+    renderWithApp({ routes: [mixed, ...routes([])], hash: '#/operations/support.reply/changes' });
+    const bare = (await screen.findByText('Raised the max tokens to 512 (was 256).')).closest('.chg') as HTMLElement;
+    expect(bare.querySelector('.why')).toBeNull();
+    expect(within(bare).queryByText(/Note:/)).toBeNull();
+    const noted = screen.getByText('Created the operation.').closest('.chg') as HTMLElement;
+    expect(noted.querySelector('.why')?.textContent).toBe('Note: registered on its first call');
   });
 
   it('loads the next page while there is one', async () => {
@@ -781,10 +795,10 @@ describe('registry: changes', () => {
         : { body: { changes: [CHANGES.changes[0]], next_cursor: 'p2' } }),
     };
     const { user } = renderWithApp({ routes: [paged, ...routes([])], hash: '#/operations/support.reply/changes' });
-    expect(await screen.findByText('max tokens: 256 to 512')).toBeTruthy();
-    expect(screen.queryByText('Created')).toBeNull();
+    expect(await screen.findByText('Raised the max tokens to 512 (was 256).')).toBeTruthy();
+    expect(screen.queryByText('Created the operation.')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Load more' }));
-    expect(await screen.findByText('Created')).toBeTruthy();
+    expect(await screen.findByText('Created the operation.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
   });
 
@@ -820,18 +834,19 @@ describe('registry: changes', () => {
       },
     };
     const { user } = renderWithApp({ routes: [paged, revert, ...routes([])], hash: '#/operations/support.reply/changes' });
-    const entry = (await screen.findByText('max tokens: 256 to 512')).closest('.chg') as HTMLElement;
+    const entry = (await screen.findByText('Raised the max tokens to 512 (was 256).')).closest('.chg') as HTMLElement;
     await user.click(screen.getByRole('button', { name: 'Load more' }));
     await user.click(within(entry).getByRole('button', { name: 'Revert' }));
-    await user.type(within(entry).getByLabelText('Reason'), 'too long');
     await user.click(within(entry).getByRole('button', { name: 'Revert' }));
-    expect(await screen.findByText('max tokens: 512 to 256')).toBeTruthy();
-    expect(screen.getAllByText('Created')).toHaveLength(1);
+    // While Revert is open its preview says the same sentence, so wait for the reverted entry first.
+    expect(await screen.findByText('Reverted change 12.')).toBeTruthy();
+    expect(screen.getByText('Lowered the max tokens to 256 (was 512).')).toBeTruthy();
+    expect(screen.getAllByText('Created the operation.')).toHaveLength(1);
 
     release();
     // Load more turns back on once the held page has answered.
     await waitFor(() => expect(screen.getByRole('button', { name: 'Load more' }).hasAttribute('disabled')).toBe(false));
-    expect(screen.getAllByText('Created')).toHaveLength(1);
+    expect(screen.getAllByText('Created the operation.')).toHaveLength(1);
   });
 
   it('shows an unknown operation as an empty state with a way back', async () => {
@@ -848,6 +863,56 @@ describe('registry: changes', () => {
     expect(await screen.findByText('the store is down')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
   });
+
+  it('says what a revert writes back, and that reverting an older change undoes the later ones', async () => {
+    const back = {
+      ...CHANGES.changes[0], id: 13, version: 4, revert_of: 12, reason: '', on_behalf_of: undefined,
+      before: { settings: { max_tokens: 512 } }, after: { settings: { max_tokens: 256 } }, created_at: '2026-11-23T10:00:00Z',
+    };
+    const three: FixtureRoute = { method: 'GET', path: '/admin/v1/changes', reply: () => ({ body: { changes: [back, ...CHANGES.changes], next_cursor: '' } }) };
+    const { user } = renderWithApp({ routes: [three, ...routes([])], hash: '#/operations/support.reply/changes' });
+    const newest = (await screen.findByText('Reverted change 12.')).closest('.chg') as HTMLElement;
+    expect(within(newest).getByText('Lowered the max tokens to 256 (was 512).')).toBeTruthy();
+
+    // The newest change: reverting it writes back 512, and undoes nothing else.
+    await user.click(within(newest).getByRole('button', { name: 'Revert' }));
+    expect(within(newest).getByText('Reverting makes these changes:')).toBeTruthy();
+    expect([...newest.querySelectorAll('.rg-rv li')].map((l) => l.textContent)).toEqual(['Raised the max tokens to 512 (was 256).']);
+    expect(within(newest).queryByText(/not the newest change/)).toBeNull();
+
+    // Change 12: the object already holds 256, its before, and the revert above it would be undone too.
+    const edit = screen.getByText('Raised the max tokens to 512 (was 256).', { selector: '.what' }).closest('.chg') as HTMLElement;
+    await user.click(within(edit).getByRole('button', { name: 'Revert' }));
+    expect(within(edit).getByText('This is not the newest change: reverting it also undoes the later change above.')).toBeTruthy();
+    expect(edit.querySelector('.rg-revert')?.textContent).toContain('Nothing to change: operation support.reply already holds the state before this change.');
+    expect(within(edit).getByRole('button', { name: 'Revert' })).toBeTruthy(); // still allowed
+  });
+
+  it('counts the later changes a revert undoes, and keeps the delete warning on the change that created the object', async () => {
+    const back = {
+      ...CHANGES.changes[0], id: 13, version: 4, revert_of: 12, reason: '', on_behalf_of: undefined,
+      before: { settings: { max_tokens: 512 } }, after: { settings: { max_tokens: 256 } }, created_at: '2026-11-23T10:00:00Z',
+    };
+    const warm = {
+      ...back, id: 14, version: 5, revert_of: undefined,
+      before: { settings: { max_tokens: 256 } }, after: { settings: { max_tokens: 256, temperature: 0.2 } }, created_at: '2026-11-24T10:00:00Z',
+    };
+    const four: FixtureRoute = { method: 'GET', path: '/admin/v1/changes', reply: () => ({ body: { changes: [warm, back, ...CHANGES.changes], next_cursor: '' } }) };
+    const { user } = renderWithApp({ routes: [four, ...routes([])], hash: '#/operations/support.reply/changes' });
+
+    // Change 12 has two changes above it: reverting it writes back its before, which drops the temperature set since.
+    const edit = (await screen.findByText('Raised the max tokens to 512 (was 256).', { selector: '.what' })).closest('.chg') as HTMLElement;
+    await user.click(within(edit).getByRole('button', { name: 'Revert' }));
+    expect(within(edit).getByText('This is not the newest change: reverting it also undoes the 2 later changes above.')).toBeTruthy();
+    expect([...edit.querySelectorAll('.rg-rv li')].map((l) => l.textContent)).toEqual(['Cleared the temperature (was 0.2).']);
+
+    // The change that created the object: reverting it deletes it, said as before, with no list of changes.
+    const created = screen.getByText('Created the operation.').closest('.chg') as HTMLElement;
+    await user.click(within(created).getByRole('button', { name: 'Revert' }));
+    expect(within(created).getByText('This change created operation support.reply, so reverting it deletes the operation.')).toBeTruthy();
+    expect(created.querySelector('.rg-rv')).toBeNull();
+    expect(within(created).queryByText('Reverting makes these changes:')).toBeNull();
+  });
 });
 
 describe('registry: editing', () => {
@@ -860,7 +925,7 @@ describe('registry: editing', () => {
     await user.clear(spec);
     spec.focus();
     await user.paste(JSON.stringify({ group: 'support', type: 'chat', settings: { model: 'large-1', thinking: 'medium', max_tokens: 1024 } }));
-    await user.type(screen.getByLabelText('Reason'), 'longer replies');
+    await user.type(screen.getByLabelText('Note (optional)'), 'longer replies');
     expect(screen.getByRole('button', { name: 'Save' }).hasAttribute('disabled')).toBe(true);
 
     await user.click(screen.getByRole('button', { name: 'Check' }));
@@ -881,7 +946,6 @@ describe('registry: editing', () => {
     await user.click(await screen.findByRole('button', { name: 'Edit' }));
     await user.clear(screen.getByLabelText('Spec'));
     await user.type(screen.getByLabelText('Spec'), 'nope');
-    await user.type(screen.getByLabelText('Reason'), 'x');
     await user.click(screen.getByRole('button', { name: 'Check' }));
     expect(await screen.findByText(/The spec is not valid JSON/)).toBeTruthy();
     expect(writes).toHaveLength(0);
@@ -902,7 +966,6 @@ describe('registry: editing', () => {
     };
     const { user } = renderWithApp({ routes: [forbidden, ...routes([])], hash: '#/operations/support.reply' });
     await user.click(await screen.findByRole('button', { name: 'Edit' }));
-    await user.type(screen.getByLabelText('Reason'), 'hide it');
     await user.click(screen.getByRole('button', { name: 'Check' }));
     expect(await screen.findByText('changing sensitive needs the admin role')).toBeTruthy();
   });
@@ -915,7 +978,6 @@ describe('registry: editing', () => {
     };
     const { user } = renderWithApp({ routes: [conflict, ...routes([])], hash: '#/operations/support.reply' });
     await user.click(await screen.findByRole('button', { name: 'Edit' }));
-    await user.type(screen.getByLabelText('Reason'), 'x');
     await user.click(screen.getByRole('button', { name: 'Check' }));
     expect(await screen.findByText('This object changed since you opened it. Close the editor and open it again to see the new version.')).toBeTruthy();
   });
@@ -928,7 +990,6 @@ describe('registry: editing', () => {
     };
     const { user } = renderWithApp({ routes: [same, ...routes([])], hash: '#/operations/support.reply' });
     await user.click(await screen.findByRole('button', { name: 'Edit' }));
-    await user.type(screen.getByLabelText('Reason'), 'x');
     await user.click(screen.getByRole('button', { name: 'Check' }));
     expect(await screen.findByText('Nothing to change: the spec is the same.')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Save' }).hasAttribute('disabled')).toBe(true);
@@ -938,10 +999,9 @@ describe('registry: editing', () => {
     const writes: ApiRequest[] = [];
     const { user } = renderWithApp({ routes: routes(writes), hash: '#/operations/support.reply' });
     await user.click(await screen.findByRole('button', { name: 'Edit' }));
-    await user.type(screen.getByLabelText('Reason'), 'x');
     await user.click(screen.getByRole('button', { name: 'Check' }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Save' }).hasAttribute('disabled')).toBe(false));
-    await user.type(screen.getByLabelText('Reason'), 'y');
+    await user.type(screen.getByLabelText('Note (optional)'), 'y');
     expect(screen.getByRole('button', { name: 'Save' }).hasAttribute('disabled')).toBe(true);
   });
 
@@ -951,7 +1011,6 @@ describe('registry: editing', () => {
     await user.click(await screen.findByRole('button', { name: 'New operation' }));
     expect(screen.getByText('New operation', { selector: '.ph-t' })).toBeTruthy();
     await user.type(screen.getByLabelText('Name'), 'Bad Name');
-    await user.type(screen.getByLabelText('Reason'), 'new flow');
     await user.click(screen.getByRole('button', { name: 'Check' }));
     expect(await screen.findByText(/A name is 1 to 128 characters/)).toBeTruthy();
     expect(writes).toHaveLength(0);
@@ -989,7 +1048,6 @@ describe('registry: editing', () => {
     };
     const { user } = renderWithApp({ routes: [slow, ...routes(writes)], hash: '#/operations/support.reply' });
     await user.click(await screen.findByRole('button', { name: 'Edit' }));
-    await user.type(screen.getByLabelText('Reason'), 'x');
     await user.click(screen.getByRole('button', { name: 'Check' }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Save' }).hasAttribute('disabled')).toBe(false));
     await user.click(screen.getByRole('button', { name: 'Save' }));
@@ -1004,7 +1062,7 @@ describe('registry: editing', () => {
     expect(writes).toHaveLength(2);
   });
 
-  it('reverts a change with a reason, then loads the list again', async () => {
+  it('reverts a change with a note, then loads the list again', async () => {
     const reverts: ApiRequest[] = [];
     const revert: FixtureRoute = {
       method: 'POST',
@@ -1015,10 +1073,10 @@ describe('registry: editing', () => {
       },
     };
     const { user, calls } = renderWithApp({ routes: [changesRoute, revert, ...routes([])], hash: '#/operations/support.reply/changes' });
-    const line = await screen.findByText('max tokens: 256 to 512');
+    const line = await screen.findByText('Raised the max tokens to 512 (was 256).');
     const entry = line.closest('.chg') as HTMLElement;
     await user.click(within(entry).getByRole('button', { name: 'Revert' }));
-    await user.type(within(entry).getByLabelText('Reason'), 'too long');
+    await user.type(within(entry).getByLabelText('Note (optional)'), 'too long');
     const listsBefore = calls.filter((c) => c.path === '/admin/v1/changes').length;
     await user.click(within(entry).getByRole('button', { name: 'Revert' }));
     await waitFor(() => expect(reverts).toHaveLength(1));
@@ -1026,10 +1084,30 @@ describe('registry: editing', () => {
     await waitFor(() => expect(calls.filter((c) => c.path === '/admin/v1/changes').length).toBe(listsBefore + 1));
   });
 
+  it('reverts a change with no note, and sends no note header', async () => {
+    const reverts: ApiRequest[] = [];
+    const revert: FixtureRoute = {
+      method: 'POST',
+      path: '/admin/v1/changes/12/revert',
+      reply: (req) => {
+        reverts.push(req);
+        return { body: { object: OBJECTS.operation[1], change: { ...CHANGES.changes[0], id: 13, revert_of: 12, reason: '' } } };
+      },
+    };
+    const { user } = renderWithApp({ routes: [changesRoute, revert, ...routes([])], hash: '#/operations/support.reply/changes' });
+    const entry = (await screen.findByText('Raised the max tokens to 512 (was 256).')).closest('.chg') as HTMLElement;
+    await user.click(within(entry).getByRole('button', { name: 'Revert' }));
+    expect((within(entry).getByLabelText('Note (optional)') as HTMLInputElement).value).toBe('');
+    await user.click(within(entry).getByRole('button', { name: 'Revert' }));
+    await waitFor(() => expect(reverts).toHaveLength(1));
+    expect(reverts[0].headers['X-Bobr-Reason']).toBeUndefined();
+    expect(screen.queryByText(/Say why/)).toBeNull();
+  });
+
   it('says that reverting the change that created the object deletes it', async () => {
     const { user } = renderWithApp({ routes: [changesRoute, ...routes([])], hash: '#/operations/support.reply/changes' });
-    const created = (await screen.findByText('Created')).closest('.chg') as HTMLElement;
-    const edit = screen.getByText('max tokens: 256 to 512').closest('.chg') as HTMLElement;
+    const created = (await screen.findByText('Created the operation.')).closest('.chg') as HTMLElement;
+    const edit = screen.getByText('Raised the max tokens to 512 (was 256).').closest('.chg') as HTMLElement;
     await user.click(within(created).getByRole('button', { name: 'Revert' }));
     expect(within(created).getByText('This change created operation support.reply, so reverting it deletes the operation.')).toBeTruthy();
     await user.click(within(edit).getByRole('button', { name: 'Revert' }));
@@ -1043,9 +1121,8 @@ describe('registry: editing', () => {
       reply: () => ({ status: 403, body: { error: { code: 'forbidden', message: 'reverting a capture change needs the admin role' } } }),
     };
     const { user } = renderWithApp({ routes: [changesRoute, forbidden, ...routes([])], hash: '#/operations/support.reply/changes' });
-    const entry = (await screen.findByText('max tokens: 256 to 512')).closest('.chg') as HTMLElement;
+    const entry = (await screen.findByText('Raised the max tokens to 512 (was 256).')).closest('.chg') as HTMLElement;
     await user.click(within(entry).getByRole('button', { name: 'Revert' }));
-    await user.type(within(entry).getByLabelText('Reason'), 'undo');
     await user.click(within(entry).getByRole('button', { name: 'Revert' }));
     expect(await within(entry).findByText('reverting a capture change needs the admin role')).toBeTruthy();
   });
@@ -1057,25 +1134,56 @@ describe('registry: demo fixtures', () => {
     expect((await screen.findByText('Prompt', { selector: 'dt' })).parentElement?.textContent).toBe('Promptsupport/reply-system@production');
   });
 
-  it("give each model change a reason that fits it", async () => {
+  it("give each model change a note that fits it", async () => {
     renderWithApp({ routes: fixtures, hash: '#/models/large-1' });
     const why = async (line: string) => ((await screen.findByText(line)).closest('.chg') as HTMLElement).querySelector('.why')?.textContent;
-    expect(await why('output price: $12.00 to $15.00')).toContain('Vendor raised its output price');
-    expect(await why('types: set to chat')).toContain('Added chat');
+    expect(await why('Raised the output price to $15.00 (was $12.00).')).toContain('Vendor raised its output price');
+    expect(await why('Set the types to chat.')).toContain('Added chat');
     cleanup();
     renderWithApp({ routes: fixtures, hash: '#/models/embed-1' });
-    expect(await why('input price: $0.016 to $0.022')).toContain('Vendor raised its input price');
+    expect(await why('Raised the input price to $0.022 (was $0.016).')).toContain('Vendor raised its input price');
     cleanup();
     // mid-1 is priced only on its route vendors: its last change removed its own price, which no call billed.
     renderWithApp({ routes: fixtures, hash: '#/models/mid-1' });
-    expect(await why('output price: $0.3561 to $0.4451')).toContain('Vendor raised its output price');
-    expect(await why('input price: removed (was $0.1113)')).toContain("Removed the model's own price: each route vendor has its own");
+    expect(await why('Raised the output price to $0.4451 (was $0.3561).')).toContain('Vendor raised its output price');
+    expect(await why('Cleared the input price (was $0.1113).')).toContain("Removed the model's own price: each route vendor has its own");
     expect(priceOf('Input')).toBe('$0.1113');
+  });
+
+  it('check and save a change with no note: no note header goes out, and the history shows no note line', async () => {
+    const { user, calls } = renderWithApp({ routes: fixtures, hash: '#/operations/support.classify/changes' });
+    await user.click(await screen.findByRole('button', { name: 'Edit' }));
+    expect((screen.getByLabelText('Note (optional)') as HTMLInputElement).value).toBe('');
+    const spec = screen.getByLabelText('Spec') as HTMLTextAreaElement;
+    const edited = JSON.parse(spec.value);
+    edited.settings = { ...edited.settings, max_tokens: 777 };
+    await user.clear(spec);
+    spec.focus();
+    await user.paste(JSON.stringify(edited));
+
+    await user.click(screen.getByRole('button', { name: 'Check' }));
+    expect(await screen.findByText('Save makes this change')).toBeTruthy();
+    expect(screen.getByText('max tokens: set to 777')).toBeTruthy();
+    expect(screen.queryByText(/Say why/)).toBeNull();
+    const puts = () => calls.filter((c) => c.method === 'PUT' && c.path === '/admin/v1/objects/operation/support.classify');
+    expect(puts()).toHaveLength(1);
+    expect(puts()[0].query.get('dry_run')).toBe('true');
+    expect(puts()[0].headers['X-Bobr-Reason']).toBeUndefined();
+
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByLabelText('Spec')).toBeNull());
+    expect(puts()).toHaveLength(2);
+    expect(puts()[1].query.get('dry_run')).toBeNull();
+    expect(puts()[1].headers['X-Bobr-Reason']).toBeUndefined();
+    // The new change has no note line; the ones before it keep theirs.
+    const entry = (await screen.findByText('Set the max tokens to 777.')).closest('.chg') as HTMLElement;
+    expect(entry.querySelector('.why')).toBeNull();
+    expect(screen.getByText('Registered on its first call').closest('.why')?.textContent).toBe('Note: Registered on its first call');
   });
 
   it('answer a check, a save and a revert as the server would', async () => {
     const { user, calls } = renderWithApp({ routes: fixtures, hash: '#/operations/support.reply/changes' });
-    expect(await screen.findByText('temperature: removed (was 0.7)')).toBeTruthy();
+    expect(await screen.findByText('Cleared the temperature (was 0.7).')).toBeTruthy();
     expect(screen.getByText('TASK-7')).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: 'Edit' }));
@@ -1085,23 +1193,23 @@ describe('registry: demo fixtures', () => {
     await user.clear(spec);
     spec.focus();
     await user.paste(JSON.stringify(edited));
-    await user.type(screen.getByLabelText('Reason'), 'room for longer replies');
+    await user.type(screen.getByLabelText('Note (optional)'), 'room for longer replies');
     await user.click(screen.getByRole('button', { name: 'Check' }));
     expect(await screen.findByText('max tokens: 1,024 to 2,048')).toBeTruthy();
     const dry = calls.filter((c) => c.method === 'PUT').at(-1)!;
     expect(dry.query.get('dry_run')).toBe('true');
     await user.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(screen.queryByLabelText('Spec')).toBeNull());
-    const saved = (await screen.findAllByText('max tokens: 1,024 to 2,048'))[0];
+    const saved = await screen.findByText('Raised the max tokens to 2,048 (was 1,024).');
     const entry = saved.closest('.chg') as HTMLElement;
     expect(within(entry).getByText('v5')).toBeTruthy();
 
     await user.click(within(entry).getByRole('button', { name: 'Revert' }));
-    await user.type(within(entry).getByLabelText('Reason'), 'back to the old limit');
+    await user.type(within(entry).getByLabelText('Note (optional)'), 'back to the old limit');
     await user.click(within(entry).getByRole('button', { name: 'Revert' }));
-    expect(await screen.findByText(/^Reverted change \d+$/)).toBeTruthy();
-    const reverted = screen.getByText('max tokens: 2,048 to 1,024').closest('.chg') as HTMLElement;
+    expect(await screen.findByText(/^Reverted change \d+\.$/)).toBeTruthy();
+    const reverted = screen.getByText('Lowered the max tokens to 1,024 (was 2,048).').closest('.chg') as HTMLElement;
     expect(within(reverted).getByText('v6')).toBeTruthy();
-    expect(within(reverted).getByText(/^Reverted change \d+$/)).toBeTruthy();
+    expect(within(reverted).getByText(/^Reverted change \d+\.$/)).toBeTruthy();
   });
 });
