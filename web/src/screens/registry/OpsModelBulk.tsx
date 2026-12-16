@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Change model and Set thinking for many operations. Each writes the operations' own setting; every own thinking
-// level the model has stays, and each one it lacks gets a row that names it and proposes the nearest. The review is
-// the server's dry run, where a level an operation only inherits shows as a warning.
+// level the model has stays, and each one it lacks gets a row that names it and proposes the nearest. On a model
+// with no thinking control, an operation that would take a level from its group or the project gets none. The
+// review is the server's dry run, where a level an operation only inherits shows as a warning.
 import { type ReactElement, useCallback, useState } from 'react';
-import type { ApiObject, ModelSpec, ThinkingLevels } from '../../api/types';
+import type { ApiObject, ModelSpec, ThinkingLevels, Variant } from '../../api/types';
 import { howMany, sendWrites } from '../../lib/changeSets';
 import { andList, code } from '../../lib/describeChange';
 import { levelLabels, nearestLevel, useModelThinking } from '../../lib/thinking';
@@ -18,7 +19,7 @@ import { Field, Icon, Segmented } from '../../ui/kit';
 import { ModelPicker } from '../../ui/pickers';
 import { LEVEL_WORDS, ThinkingSelect } from '../../ui/ThinkingSelect';
 import { namesText } from './OpsBulk';
-import { asked, type Lack, lacking, lackText, levelWrite, modelWrite, runModel, runsText } from './opsThinking';
+import { asked, blankLevel, type Lack, lacking, lackText, levelWrite, modelWrite, runModel, runsText } from './opsThinking';
 import { listPrices, priceText } from './price';
 import { byName, effectiveRoute, type OpView, type Registry, routeText, served, specOf } from './registry';
 import './ops-model.css';
@@ -32,7 +33,7 @@ const optionsOf = (levels: readonly string[], labels: Record<string, string>): C
   levels.map((l) => ({ value: l, label: labels[l] ?? LEVEL_WORDS[l] ?? l }));
 
 // Remap is one row: a level the model lacks in a sentence, and, when the model has levels, a picker set to the
-// nearest. A model with no level gets the sentence alone: the level is cleared.
+// nearest. A model with no level gets the sentence alone: the level is set to none or cleared.
 function Remap({ text, label, value, options, onChange }: {
   text: string; label: string; value: string; options: Choice[]; onChange(v: string): void;
 }) {
@@ -46,8 +47,9 @@ function Remap({ text, label, value, options, onChange }: {
 }
 
 // ChangeModelDrawer writes one model on every ticked operation. A level an operation sets itself that the model
-// lacks gets a row; a vendor order the model's route lacks is removed; an operation that followed its group's
-// or the project's model keeps its own from now on, and a variant with a model of its own keeps it.
+// lacks gets a row; on a model with no thinking control, an operation that would take a level from above gets none;
+// a vendor order the model's route lacks is removed; an operation that followed its group's or the project's model
+// keeps its own from now on, and a variant with a model of its own keeps it, and the level it ran.
 export function ChangeModelDrawer({ picked, onClose, onApplied, r }: ActionProps<OpView> & { r: Registry }): ReactElement {
   const [model, setModel] = useState<string | null>(null);
   const [level, setLevel] = useState(KEEP);
@@ -60,12 +62,23 @@ export function ChangeModelDrawer({ picked, onClose, onApplied, r }: ActionProps
   const noun = howMany(picked.length, 'operation');
   // With one level for all, only variants still need a row.
   const lacks: Lack[] = levels ? picked.flatMap((v) => lacking(asked(v), levels)).filter((l) => !level || l.variant) : [];
+  const blankOf = new Map(picked.map((v) => [v.name, blankLevel(v)]));
   const dropped = model ? picked.filter((v) => v.spec.settings?.vendors?.length && effectiveRoute(spec, v.spec.settings.vendors).missing) : [];
   const follow = picked.filter((v) => !v.spec.settings?.model && runModel(v) !== undefined);
   const groups = [...new Set(follow.map((v) => v.spec.group))].filter((g) => byName(r.groups, g)).sort();
   const own = picked.flatMap((v) => (v.spec.variants ?? []).filter((x) => x.settings?.model).map((x) => ({ v, x, model: x.settings!.model! })));
+  // On a model with no thinking control, the operations that set no level and would take one other than none from
+  // their group or the project: each gets none.
+  const toNone = levels?.length === 0 ? picked.filter((v) => !v.spec.settings?.thinking && blankLevel(v) === 'none') : [];
   const problem = !model ? 'Pick a model.' : think.loading ? "Reading the model's thinking levels." : undefined;
   const writes = model ? picked.map((v) => modelWrite(v, { model, spec, level: level || undefined, levels, picks })) : [];
+  // keptLevel is the level the write gives a variant with a model of its own that set none: the one it ran.
+  const writeOf = new Map(writes.map((w, i) => [picked[i].name, w]));
+  const keptLevel = (v: OpView, x: Variant) => {
+    if (x.settings?.thinking) return undefined;
+    const after = ((writeOf.get(v.name)?.patch as { variants?: Variant[] } | undefined)?.variants ?? []).find((y) => y.name === x.name);
+    return after?.settings?.thinking || undefined;
+  };
   const facts = spec && [`Served by ${routeText(effectiveRoute(spec).tiers) || 'no vendor'}`, priceText(listPrices(spec).prices)].join(' · ');
   const choose = (m: string | null) => {
     setModel(m);
@@ -96,8 +109,13 @@ export function ChangeModelDrawer({ picked, onClose, onApplied, r }: ActionProps
       ) : (
         <p className="om-say muted"><ChangeLine text={`${code(model)} has no thinking control.`} /></p>
       ))}
+      {model && toNone.length > 0 && (
+        <p className="om-say">
+          <ChangeLine text={`${namesText(toNone.map((v) => v.name))} ${toNone.length === 1 ? 'takes a thinking level from its' : 'take a thinking level from their'} group or the project, which ${code(model)} cannot take: ${toNone.length === 1 ? 'its level is' : 'their levels are'} set to None, which is what ${toNone.length === 1 ? 'its' : 'their'} calls get.`} />
+        </p>
+      )}
       {model && levels && lacks.map((l) => (
-        <Remap key={l.key} text={lackText(l, model, labels, levels)} options={options}
+        <Remap key={l.key} text={lackText(l, model, labels, levels, blankOf.get(l.op))} options={options}
           label={l.variant ? `Level for ${l.op} variant ${l.variant}` : `Level for ${l.op}`}
           value={picks[l.key] ?? l.nearest ?? ''} onChange={(x) => setPicks({ ...picks, [l.key]: x })} />
       ))}
@@ -106,11 +124,15 @@ export function ChangeModelDrawer({ picked, onClose, onApplied, r }: ActionProps
           <ChangeLine text={`${namesText(dropped.map((v) => v.name))} ${dropped.length === 1 ? 'sets its' : 'set their'} own vendor order, which the route of ${code(model)} lacks: the order is removed.`} />
         </p>
       )}
-      {model && own.map(({ v, x, model: m }) => (
-        <p key={`${v.name}/${x.name}`} className="om-say muted">
-          <ChangeLine text={`Variant ${code(x.name)} of ${code(v.name)} runs its own model, ${code(m)}, and keeps it.`} />
-        </p>
-      ))}
+      {model && own.map(({ v, x, model: m }) => {
+        const kept = keptLevel(v, x);
+        const tail = kept ? `, and its thinking level, ${LEVEL_WORDS[kept] ?? kept}.` : '.';
+        return (
+          <p key={`${v.name}/${x.name}`} className="om-say muted">
+            <ChangeLine text={`Variant ${code(x.name)} of ${code(v.name)} runs its own model, ${code(m)}, and keeps it${tail}`} />
+          </p>
+        );
+      })}
       {model && follow.length > 0 && (
         <p className="om-say">
           <ChangeLine text={`${namesText(follow.map((v) => v.name))} ${one ? 'takes its' : 'take their'} model from ${one ? 'its' : 'their'} group or the project today. After this ${one ? 'it keeps its' : 'they keep their'} own, so a later change there skips ${one ? 'it' : 'them'}.`} />
@@ -146,7 +168,8 @@ export function SetThinkingDrawer({ picked, onClose, onApplied }: ActionProps<Op
   const rows = mode === 'set' && level
     ? picked.flatMap((v) => {
       const m = of(v);
-      return m && !(m.levels as readonly string[]).includes(level) ? [{ v, m }] : [];
+      // None on a model with no thinking control is what its calls get: no row.
+      return m && !(m.levels as readonly string[]).includes(level) && !(m.levels.length === 0 && level === 'none') ? [{ v, m }] : [];
     })
     : [];
   const writes = mode === 'clear'
@@ -183,7 +206,7 @@ export function SetThinkingDrawer({ picked, onClose, onApplied }: ActionProps<Op
           {rows.map(({ v, m }) => {
             const labels = levelLabels(m);
             return (
-              <Remap key={v.name} text={runsText(v.name, m.name, labels, m.levels)} options={optionsOf(m.levels, labels)}
+              <Remap key={v.name} text={runsText(v.name, m.name, labels, m.levels, blankLevel(v))} options={optionsOf(m.levels, labels)}
                 label={`Level for ${v.name}`} value={picks[v.name] ?? nearestLevel(m.levels, level!) ?? ''}
                 onChange={(x) => setPicks({ ...picks, [v.name]: x })} />
             );

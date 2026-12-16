@@ -260,10 +260,16 @@ export async function replaceReply(req: ApiRequest, objects: () => FixtureObject
       const now = own ?? (inherit(key, base, 'thinking', false) as Level | undefined);
       const asked = body.thinking?.[r.id];
       if (now) r.thinking = now;
-      const next = asked ?? (now ? (nearestLevel(levels, now) as Level | undefined) : undefined);
-      if (next) r.new_thinking = next;
-      if (!asked && now && !next) r.thinking_note = `${to} takes no thinking level: thinking is left out here`;
+      let next = asked ?? (now ? (nearestLevel(levels, now) as Level | undefined) : undefined);
+      // An operation's block that would still take a level from above, as the plan leaves the blocks above, gets none:
+      // what its calls get. A group and the project defaults reach other models, and the rest inherit nothing here.
+      const up = !asked && now && !next && r.kind === 'operation' ? (inherit(key, base, 'thinking', true) as Level | undefined) : undefined;
+      if (up && up !== 'none') {
+        next = 'none';
+        r.thinking_note = `${to} takes no thinking level: thinking is set to none here, where it would take ${up} from above`;
+      } else if (!asked && now && !next) r.thinking_note = `${to} takes no thinking level: thinking is left out here`;
       else if (!asked && now && next !== now) r.thinking_note = `${now} is not a level of ${to}: it will use ${next}`;
+      if (next) r.new_thinking = next;
       if (!next) removeLevel = own !== undefined;
       else if (next !== (own ?? inherit(key, base, 'thinking', true))) level = next;
     }
@@ -279,6 +285,20 @@ export async function replaceReply(req: ApiRequest, objects: () => FixtureObject
     }
     if (removeLevel) put(s, `${base}/thinking`, undefined);
     if (level) put(s, `${base}/thinking`, level);
+  }
+
+  // Each variant of an operation the replace changes that runs a model of its own other than to and sets no level keeps
+  // the level it took from above before the replace, when the replace changes it: it keeps its model, and the level it
+  // ran with it (keepVariantLevels on the server).
+  for (const [key, s] of [...after].filter(([k]) => k.startsWith('operation/')).sort(([a], [b]) => (a < b ? -1 : 1))) {
+    const variants = (at(s, '/variants') as unknown[] | undefined) ?? [];
+    variants.forEach((_, i) => {
+      const base = `/variants/${i}/settings`;
+      const m = at(s, `${base}/model`);
+      if (typeof m !== 'string' || !m || m === to || at(s, `${base}/thinking`) !== undefined) return;
+      const was = inherit(key, base, 'thinking', false);
+      if (was !== undefined && was !== inherit(key, base, 'thinking', true)) put(s, `${base}/thinking`, was);
+    });
   }
 
   // An operation left out that takes its model from a default this replace moves (ticked, with no problem) and
