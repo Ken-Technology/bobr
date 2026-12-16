@@ -214,7 +214,9 @@ export function JudgeList() {
               <div className="jg-filter">
                 <FilterBar facets={facets} value={filter.filters} free={filter.q} placeholder="Filter judges" onChange={filter.onChange} />
                 {filter.filters.status && judges.length > MAX_READS && (
-                  <p className="jg-fnote">Status is read for the first 50 judges by name; a judge past them never matches a status filter.</p>
+                  <p className="jg-fnote">
+                    Status is read for the first {count(MAX_READS)} judges by name; a judge past them never matches a status filter.
+                  </p>
                 )}
               </div>
               <Card className="jg-list">

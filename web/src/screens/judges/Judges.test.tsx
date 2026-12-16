@@ -216,6 +216,48 @@ describe('judges list', () => {
     await waitFor(() => expect(rowNames()).not.toContain('judge-50'));
   });
 
+  it('reads status for the first 50 judges of the whole list, whatever else the filter holds', async () => {
+    const many: JudgeObject[] = Array.from({ length: 51 }, (_, i) => ({
+      ...judgeObjects[0], name: `judge-${String(i).padStart(2, '0')}`,
+    }));
+    // Every judge-NN calibration answers advisory, so only the cap on reads keeps a judge out.
+    const advisory: FixtureRoute = {
+      method: 'GET', path: /^\/admin\/v1\/eval\/judges\/(judge-\d\d)\/calibration$/,
+      reply: (_req, m) => ({ body: { ...calibrations.helpful, judge: m![1] } }),
+    };
+    renderWithApp({
+      routes: [{ method: 'GET', path: '/admin/v1/objects/judge', reply: () => ({ body: many }) }, advisory, ...fixtures],
+      hash: '#/judges?status=advisory',
+    });
+    await waitFor(() => expect(rowNames()).toHaveLength(50));
+    expect(rowNames()).toContain('judge-49');
+    expect(rowNames()).not.toContain('judge-50');
+    // judge-50 holds the text too, but it is past the first 50 of the whole list, so its status is never read.
+    window.location.hash = '#/judges?status=advisory&q=5';
+    await waitFor(() => expect(rowNames()).toEqual(['judge-05', 'judge-15', 'judge-25', 'judge-35', 'judge-45']));
+  });
+
+  it('waits for the calibrations before a status filter says no judge matches', async () => {
+    let answer = () => {};
+    const held = new Promise<void>((r) => {
+      answer = r;
+    });
+    const slow: FixtureRoute = {
+      method: 'GET', path: /^\/admin\/v1\/eval\/judges\/[^/]+\/calibration$/,
+      reply: async () => {
+        await held;
+        return { status: 404, body: { error: { code: 'not_found', message: 'no calibration' } } };
+      },
+    };
+    renderWithApp({ routes: [slow, ...fixtures], hash: '#/judges?status=gate' });
+    await screen.findByLabelText('Filter judges');
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByText('No judges match.')).toBeNull();
+    expect(screen.queryByRole('table', { name: 'Judges' })).toBeNull();
+    answer();
+    expect(await screen.findByText('No judges match.')).toBeTruthy();
+  });
+
   it('ticks only the judges a filter shows', async () => {
     const { user } = renderWithApp({ routes: fixtures, hash: '#/judges?rubric=helpful' });
     await waitFor(() => expect(rowNames()).toEqual(['helpful', 'helpful-pair']));
