@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { type BudgetStatus, dateTime } from '../budgets/budgets';
 import {
   alertWords, type BudgetAlert, type BudgetPreview, burnPoints, chartLabel, dayEnd, dayStart, DAY, delivery, focusOn, forecastLine, lookupBucket,
-  windowEnd, windowText,
+  windowEnd, windowText, bucketParts, bucketText,
 } from './budget';
 
 const T = (iso: string) => Date.parse(iso);
@@ -187,5 +187,15 @@ describe('budget detail rules', () => {
     expect(delivery(a({ delivery_error: 'channel hook does not exist' }), []).text).toBe('channel hook does not exist');
     expect(delivery(a({}), [])).toEqual({ text: 'Kept, no channel named', tone: 'muted' });
     expect(delivery(a({}), ['hook']).text).toBe('Not delivered yet');
+  });
+});
+
+describe('bucket names', () => {
+  it('says a bucket in words, each dimension then its value, and an empty value as none', () => {
+    expect(bucketParts('tenant=t1,vendor=fake-a')).toEqual([['tenant', 't1'], ['vendor', 'fake-a']]);
+    expect(bucketText('tenant=t-new')).toBe('tenant t-new');
+    expect(bucketText('tenant=t1,vendor=fake-a')).toBe('tenant t1, vendor fake-a');
+    expect(bucketText('tenant=')).toBe('no tenant');
+    expect(bucketText('')).toBe('');
   });
 });

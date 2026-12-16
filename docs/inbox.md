@@ -115,9 +115,9 @@ The five commands that act are audited writes: each takes the note flag every wr
 ```text
 $ bobr inbox list
 2 need you, 2 applied automatically this week
-KIND            TITLE                                                                      ACTIONS               ID
-price_change    fake-a lowered the price of small-1: input $3 -> $2.4 per million tokens.  apply_price, dismiss  price_change:small-1:fake-a:3f9a0c1b2d4e
-catalog_review  fake-a lists small-1-1214, and no catalog model matches it.                open, dismiss         catalog_review:12
+KIND            TITLE                                                                     ACTIONS               ID
+price_change    fake-a lowered the price of small-1: input $3.00 -> $2.40 per 1M tokens.  apply_price, dismiss  price_change:small-1:fake-a:3f9a0c1b2d4e
+catalog_review  fake-a lists small-1-1214, and no catalog model matches it.               open, dismiss         catalog_review:12
 review queue: 12 unmatched ids that nothing routes to (bobr catalog review list)
 ```
 

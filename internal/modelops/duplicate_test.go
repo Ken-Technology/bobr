@@ -41,8 +41,8 @@ func TestDuplicate(t *testing.T) {
 	}
 	want := []string{
 		"the prices and capabilities are small-1's: check them for acme/large-1",
-		"fake-b keeps vendor model b-small-1 from small-1: give its id for large-1 in vendor_models",
-		"fake-a is asked for large-1, the new name, in place of small-1: give its id for large-1 in vendor_models if fake-a calls it something else",
+		"fake-b keeps vendor model b-small-1 from small-1: give its id for large-1 as the vendor model",
+		"fake-a is asked for large-1, the new name, in place of small-1: give its id for large-1 as the vendor model if fake-a calls it something else",
 	}
 	if !slices.Equal(warnings, want) {
 		t.Fatalf("warnings %q, want %q", warnings, want)
@@ -72,7 +72,7 @@ func TestDuplicateNamesTheVendorsItRenames(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, warnings := modelops.Duplicate(src, modelops.DuplicateOptions{From: "small-1", Name: "large-2", VendorModels: map[string]string{"fake-c": "c-large-2"}})
-	want := []string{"fake-a and fake-b are asked for large-2, the new name, in place of small-1: give their ids for large-2 in vendor_models if they call it something else"}
+	want := []string{"fake-a and fake-b are asked for large-2, the new name, in place of small-1: give their ids for large-2 as the vendor model if they call it something else"}
 	if !slices.Equal(warnings, want) {
 		t.Fatalf("warnings %q, want %q", warnings, want)
 	}

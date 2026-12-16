@@ -11,7 +11,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"math"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -157,11 +159,10 @@ func factsHolds(it core.InboxItem, items []core.InboxItem) bool {
 	return true
 }
 
-// factsPriceTitle is an item's sentence: "fake-a lowered the price of small-1: input $2 -> $1, output $8 -> $4 per
-// million tokens." It says raised when every amount bills higher, lowered when every one bills lower (factsBillsAt),
-// else changed. For a
-// carried price: "A catalog now lists the price of small-1 at fake-a: ...". A person's price ends " You set this
-// price by hand."
+// factsPriceTitle is an item's sentence: "fake-a lowered the price of small-1: input $2.00 -> $1.00, output $8.00 ->
+// $4.00 per 1M tokens.", each amount as the app writes a price (factsTitleAmount). It says raised when every amount
+// bills higher, lowered when every one bills lower (factsBillsAt), else changed. For a carried price: "A catalog now
+// lists the price of small-1 at fake-a: ...". A person's price ends " You set this price by hand."
 func factsPriceTitle(model, vendor string, before, after core.Price, hand bool) string {
 	changes := factsAmountChanges("", before, after)
 	if before.UnitKind != after.UnitKind {
@@ -179,14 +180,14 @@ func factsPriceTitle(model, vendor string, before, after core.Price, hand bool) 
 			down++
 		}
 		if priceTextPerUnit(c) {
-			units = append(units, priceTextAmount(c, true))
+			units = append(units, factsTitleAmount(c))
 		} else {
-			tokens = append(tokens, priceTextAmount(c, true))
+			tokens = append(tokens, factsTitleAmount(c))
 		}
 	}
 	var parts []string
 	if len(tokens) > 0 {
-		parts = append(parts, strings.Join(tokens, ", ")+" per million tokens")
+		parts = append(parts, strings.Join(tokens, ", ")+" per 1M tokens")
 	}
 	if len(units) > 0 {
 		parts = append(parts, strings.Join(units, ", "))
@@ -207,6 +208,45 @@ func factsPriceTitle(model, vendor string, before, after core.Price, hand bool) 
 		title += " You set this price by hand."
 	}
 	return title
+}
+
+// factsTitleAmount is one change in an item's title, each amount as the app writes a price (rateUSD): "input
+// $3.00 -> $2.40", "cache read $0.50 -> unset", "per unit $0.01 -> $0.005", "unit kind image -> second".
+func factsTitleAmount(c priceTextChange) string {
+	if c.Field == priceTextUnitKind {
+		return priceTextAmount(c, true)
+	}
+	value := func(v float64) string {
+		if v == 0 && priceTextUnset[c.Field] {
+			return "unset"
+		}
+		return rateUSD(v)
+	}
+	name := c.Field
+	if l, ok := priceTextLabels[c.Field]; ok {
+		name = l
+	}
+	return name + " " + value(c.Before) + " -> " + value(c.After)
+}
+
+// rateUSD is a price per 1M tokens or per unit as the web app's priceUsd writes it: two decimals from a cent up,
+// more (to four) only when the price has them, "$2.40", "$0.075"; under a cent three significant digits,
+// "$0.0042"; 0 is "$0.00". No thousands separator: a rate above $1,000 needs --force.
+func rateUSD(x float64) string {
+	a := math.Abs(x)
+	var s string
+	if a == 0 || a >= 0.01 {
+		s = strings.TrimRight(strconv.FormatFloat(a, 'f', 4, 64), "0")
+		if dot := strings.IndexByte(s, '.'); len(s)-dot < 3 {
+			s += strings.Repeat("0", 3-(len(s)-dot))
+		}
+	} else {
+		s = strings.TrimRight(strconv.FormatFloat(a, 'f', 2-int(math.Floor(math.Log10(a))), 64), "0")
+	}
+	if x < 0 {
+		return "-$" + s
+	}
+	return "$" + s
 }
 
 // priceItem is the inbox item of after, the new price for model at rv's vendor under key, whose entry bills at

@@ -836,7 +836,7 @@ export const fixtures: FixtureRoute[] = [
           warned.add(`${v.vendor} ${v.vendor_model}`);
           warnings.push({
             name: 'duplicate', ok: false, advisory: true,
-            message: `${v.vendor} keeps vendor model ${v.vendor_model} from ${from}: give its id for ${to} in vendor_models`,
+            message: `${v.vendor} keeps vendor model ${v.vendor_model} from ${from}: give its id for ${to} as the vendor model`,
           });
         }
       }

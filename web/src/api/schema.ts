@@ -2021,6 +2021,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/eval/datasets/delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Delete many datasets at once
+         * @description Deletes every dataset named, in one transaction: every one is
+         *     deleted, or none is. Each delete closes the dataset's live cases and
+         *     writes a change of kind `dataset` whose `before` holds its settings
+         *     and counts and whose `after` is null, as `DELETE
+         *     /admin/v1/eval/datasets/{name}` does. When two or more datasets are
+         *     deleted, the changes share one change set, titled like "Delete 3
+         *     datasets", whose note is the request's reason. Like every set that
+         *     holds a dataset change, it cannot be undone, and a deleted dataset's
+         *     cases stay closed: a new dataset of the same name starts empty.
+         *     Nothing checks the suites that name a dataset; a run of such a suite
+         *     is refused until it names another dataset. A labels dataset needs an
+         *     admin key, as a single delete does. With `dry_run=true`, nothing is
+         *     written and the answer is the same, with change and set ids 0.
+         */
+        post: operations["deleteDatasets"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/eval/datasets/update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Give many datasets one description
+         * @description Sets the description of every dataset named, in one transaction:
+         *     every one changes, or none does. An empty description clears it. A
+         *     dataset that already has the description writes no change and is
+         *     named in `unchanged`. Each change is of kind `dataset`, with the
+         *     dataset's settings and counts before and after. When two or more
+         *     datasets change, the changes share one change set, titled like "Set
+         *     the description of 3 datasets", whose note is the request's reason;
+         *     like every set that holds a dataset change, it cannot be undone: put
+         *     a description back by setting it again. A labels dataset is written
+         *     only by the label queue and label import, so naming one is refused.
+         *     Once a description changes, `PUT /admin/v1/eval/datasets/{name}` with
+         *     the old one answers `conflict`. With `dry_run=true`, nothing is
+         *     written and the answer is the same, with change and set ids 0.
+         */
+        post: operations["updateDatasets"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/eval/runs": {
         parameters: {
             query?: never;
@@ -14926,6 +14990,27 @@ export interface components {
             /** @description The write's change, with `id` 0 on a dry run; null when nothing changed. */
             change: components["schemas"]["Change"] | null;
         };
+        /** @description The datasets a batch deletes. */
+        DatasetNames: {
+            /** @description The datasets' names, each named once. */
+            names: string[];
+        };
+        /** @description The description a batch gives every dataset it names. */
+        DatasetDescriptionUpdate: {
+            /** @description The datasets' names, each named once. A labels dataset is refused. */
+            names: string[];
+            /** @description The new description, text with no control characters but newline and tab. Empty clears it. */
+            description: string;
+        };
+        /** @description The answer of a dataset batch. */
+        DatasetBatchResult: {
+            /** @description The set the changes share when two or more datasets changed, with `id` 0 on a dry run; null otherwise. It cannot be undone. */
+            change_set: components["schemas"]["ChangeSet"] | null;
+            /** @description One change per dataset that changed, in the order of `names`; `id` 0 on a dry run. */
+            changes: components["schemas"]["Change"][];
+            /** @description Each dataset already as asked, left as it was, as "dataset <name>". Always empty on a delete. */
+            unchanged: string[];
+        };
         CaseList: {
             cases: components["schemas"]["Case"][];
             /** @description Pass as `cursor` for the next page; absent on the last. */
@@ -21589,6 +21674,114 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+        };
+    };
+    deleteDatasets: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DatasetNames"];
+            };
+        };
+        responses: {
+            /** @description The changes the delete made, and their set. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatasetBatchResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /**
+             * @description A dataset named does not exist. Code `not_found`. Nothing was
+             *     written.
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    updateDatasets: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DatasetDescriptionUpdate"];
+            };
+        };
+        responses: {
+            /** @description The changes the write made, their set, and the datasets already as asked. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatasetBatchResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /**
+             * @description A dataset named does not exist. Code `not_found`. Nothing was
+             *     written.
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     listRuns: {

@@ -58,7 +58,7 @@ func Duplicate(src core.ModelSpec, opt DuplicateOptions) (core.ModelSpec, []stri
 				}
 			case !warned[key]:
 				warned[key] = true
-				warnings = append(warnings, fmt.Sprintf("%s keeps vendor model %s from %s: give its id for %s in vendor_models",
+				warnings = append(warnings, fmt.Sprintf("%s keeps vendor model %s from %s: give its id for %s as the vendor model",
 					rv.Vendor, rv.VendorModel, opt.From, opt.Name))
 			}
 		}
@@ -68,7 +68,7 @@ func Duplicate(src core.ModelSpec, opt DuplicateOptions) (core.ModelSpec, []stri
 		if len(renamed) > 1 {
 			verb, ids, calls = "are", "their ids", "they call"
 		}
-		warnings = append(warnings, fmt.Sprintf("%s %s asked for %s, the new name, in place of %s: give %s for %s in vendor_models if %s it something else",
+		warnings = append(warnings, fmt.Sprintf("%s %s asked for %s, the new name, in place of %s: give %s for %s as the vendor model if %s it something else",
 			andList(renamed), verb, opt.Name, opt.From, ids, opt.Name, calls))
 	}
 	return out, warnings

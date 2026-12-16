@@ -202,6 +202,10 @@ export function errorWords(kind: string): string {
   return Object.hasOwn(ERROR_WORDS, kind) ? ERROR_WORDS[kind] : kind;
 }
 
+// zeroRetention reports whether a row's privacy requirement, as the ledger writes it, holds zdr: such a call
+// keeps no text though its operation may not be sensitive.
+export const zeroRetention = (r: CallRow) => (r.privacy ?? '').split(', ').includes('zdr');
+
 // statusOf is how a row's status shows: its tone and its words.
 export function statusOf(r: CallRow): { tone: 'ok' | 'fail' | 'warn'; text: string } {
   if (r.status === 'ok') return { tone: 'ok', text: 'Success' };

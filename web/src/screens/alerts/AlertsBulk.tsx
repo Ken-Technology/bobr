@@ -109,7 +109,7 @@ function EditDrawer({ picked, onClose, onApplied }: ActionProps<AlertStatus>): R
     kind: 'alert', name: a.name, patch: topPatch(a.spec, editAlert(a.spec, edit, now)) as ChangeSetWriteItem['patch'], expected_version: a.version,
   }));
   return (
-    <BulkDrawer title="Edit" noun={n} problem={problem} send={sendWrites(writes, `Edit ${n}`)} describe={describeEdit} onClose={onClose}
+    <BulkDrawer title="Edit settings" noun={n} problem={problem} send={sendWrites(writes, `Edit ${n}`)} describe={describeEdit} onClose={onClose}
       onApplied={(res) => onApplied(res, `Edited ${howMany(res.changes.length, 'alert')}.`)}>
       <p className="al-bulk-hint">Each field is left as it is until you change it.</p>
       <Field label="Add a channel" hint={channelHint}>
@@ -161,7 +161,7 @@ function DeleteDrawer({ picked, onClose, onApplied }: ActionProps<AlertStatus>):
 // alertActions are the bar's actions on ticked alerts. onRenamed hears the new name after a rename.
 export function alertActions(o: { onRenamed?(to: string): void } = {}): ListAction<AlertStatus>[] {
   return [
-    { key: 'edit', label: 'Edit', Drawer: EditDrawer },
+    { key: 'edit', label: 'Edit settings', Drawer: EditDrawer },
     renameAction<AlertStatus>({ target: (a) => ({ kind: 'alert', name: a.name }), onRenamed: o.onRenamed }),
     { key: 'delete', label: 'Delete', icon: 'trash', danger: true, Drawer: DeleteDrawer },
   ];

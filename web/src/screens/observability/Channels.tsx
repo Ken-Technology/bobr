@@ -24,7 +24,7 @@ export function Channels({ o }: { o: Obs }) {
         <div className="content obs-stack">
           <Card>
             <CardHeader title="Channels">{admin && <Button size="sm" onClick={() => setEdit({})}>Add channel</Button>}</CardHeader>
-            <p className="obs-note">Alerts and health notifications go to these. Alerts name them in notify.</p>
+            <p className="obs-note">Alerts and health notifications go to these. An alert rule picks its channels in its Notify field, a budget in its Send alerts to field.</p>
             {names.length ? (
               <div className="obs-rows">
                 {names.map((n) => (

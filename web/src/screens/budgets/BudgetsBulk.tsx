@@ -95,7 +95,7 @@ function EditDrawer({ picked, onClose, onApplied }: ActionProps<BudgetStatus>): 
   const n = howMany(picked.length, 'budget');
   const writes = after.map(({ b, spec }): ChangeSetWriteItem => ({ kind: 'budget', name: b.name, patch: topPatch(b.spec, spec) as ChangeSetWriteItem['patch'] }));
   return (
-    <BulkDrawer title="Edit" noun={n} problem={problem} send={sendWrites(writes, `Edit ${n}`)} onClose={onClose}
+    <BulkDrawer title="Edit settings" noun={n} problem={problem} send={sendWrites(writes, `Edit ${n}`)} onClose={onClose}
       onApplied={(res) => onApplied(res, `Edited ${howMany(res.changes.length, 'budget')}.`)}>
       <p className="bud-bulk-hint">Each field is left as it is until you change it.</p>
       <Field label="Limit" hint={oneUnit ? 'Each budget gets this limit. A split budget holds it per bucket.' : 'These budgets count in different units, so set their limits one at a time.'}>
@@ -147,7 +147,7 @@ function DeleteDrawer({ picked, onClose, onApplied }: ActionProps<BudgetStatus>)
 export function budgetActions(): ListAction<BudgetStatus>[] {
   const rename = renameAction<BudgetStatus>({ target: (b) => ({ kind: 'budget', name: b.name }) });
   return [
-    { key: 'edit', label: 'Edit', Drawer: EditDrawer },
+    { key: 'edit', label: 'Edit settings', Drawer: EditDrawer },
     { ...rename, why: (picked) => rename.why?.(picked) ?? (picked.some((b) => isQuota(b.name)) ? 'A quota keeps its name' : undefined) },
     { key: 'delete', label: 'Delete', icon: 'trash', danger: true, Drawer: DeleteDrawer },
   ];

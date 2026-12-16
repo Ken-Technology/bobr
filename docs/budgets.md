@@ -545,7 +545,7 @@ bobr budget explain support-tenants | head -3
 ```
 
 ```text
-dollars of trusted attempts in group support except vendor fake-b, split by tenant, month of November 2026, UTC
+dollars of calls through bobr in group support except vendor fake-b, split by tenant, month of November 2026, UTC
 counter 0.15422  ledger 0.15422  drift 0
 ```
 

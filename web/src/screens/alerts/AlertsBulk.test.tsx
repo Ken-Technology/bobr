@@ -47,8 +47,8 @@ describe('alerts bulk', () => {
   it('holds the review until a field changes, and when add and remove name one channel', async () => {
     const { user } = open();
     await tick(user, 'support-errors', 'nightly-traffic');
-    await user.click(within(bar()).getByRole('button', { name: 'Edit' }));
-    const drawer = screen.getByRole('dialog', { name: 'Edit · 2 alerts' });
+    await user.click(within(bar()).getByRole('button', { name: 'Edit settings' }));
+    const drawer = screen.getByRole('dialog', { name: 'Edit settings · 2 alerts' });
     expect(within(drawer).getByText('Change at least one field.')).toBeTruthy();
     await waitFor(() => expect(within(within(drawer).getByLabelText('Add a channel')).getByRole('option', { name: 'pager' })).toBeTruthy());
     // Remove offers the channels these alerts send to.
@@ -62,8 +62,8 @@ describe('alerts bulk', () => {
   it('mutes two alerts until a day, with a reason', async () => {
     const { user, seen } = open();
     await tick(user, 'cost-spike', 'shop-latency');
-    await user.click(within(bar()).getByRole('button', { name: 'Edit' }));
-    const drawer = screen.getByRole('dialog', { name: 'Edit · 2 alerts' });
+    await user.click(within(bar()).getByRole('button', { name: 'Edit settings' }));
+    const drawer = screen.getByRole('dialog', { name: 'Edit settings · 2 alerts' });
     await user.selectOptions(within(drawer).getByLabelText('Mute'), 'until');
     expect(within(drawer).getByText('Pick the day the mute ends.')).toBeTruthy();
     fireEvent.change(within(drawer).getByLabelText('Until'), { target: { value: dayOf(new Date()) } });
@@ -92,8 +92,8 @@ describe('alerts bulk', () => {
   it('unmutes only the muted alert, and removing its last channel sends null', async () => {
     const { user, seen } = open();
     await tick(user, 'cost-spike', 'shop-latency');
-    await user.click(within(bar()).getByRole('button', { name: 'Edit' }));
-    const drawer = screen.getByRole('dialog', { name: 'Edit · 2 alerts' });
+    await user.click(within(bar()).getByRole('button', { name: 'Edit settings' }));
+    const drawer = screen.getByRole('dialog', { name: 'Edit settings · 2 alerts' });
     await user.selectOptions(within(drawer).getByLabelText('Mute'), 'off');
     await user.selectOptions(within(drawer).getByLabelText('Remove a channel'), 'team-slack');
     await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
@@ -138,8 +138,8 @@ describe('alerts bulk', () => {
     };
     const drawerOf = async (user: ReturnType<typeof answer>) => {
       await tick(user, 'shop-latency');
-      await user.click(within(bar()).getByRole('button', { name: 'Edit' }));
-      return screen.getByRole('dialog', { name: 'Edit · 1 alert' });
+      await user.click(within(bar()).getByRole('button', { name: 'Edit settings' }));
+      return screen.getByRole('dialog', { name: 'Edit settings · 1 alert' });
     };
 
     // Still reading: no hint yet.
@@ -165,8 +165,8 @@ describe('alerts bulk', () => {
     const { user, seen } = open();
     await tick(user, 'support-errors', 'shop-latency');
     expect(within(bar()).getByText('2 selected')).toBeTruthy();
-    await user.click(within(bar()).getByRole('button', { name: 'Edit' }));
-    const drawer = screen.getByRole('dialog', { name: 'Edit · 2 alerts' });
+    await user.click(within(bar()).getByRole('button', { name: 'Edit settings' }));
+    const drawer = screen.getByRole('dialog', { name: 'Edit settings · 2 alerts' });
     await waitFor(() => expect(within(within(drawer).getByLabelText('Add a channel')).getByRole('option', { name: 'team-slack' })).toBeTruthy());
     await user.selectOptions(within(drawer).getByLabelText('Add a channel'), 'team-slack');
     await user.selectOptions(within(drawer).getByLabelText('Severity'), 'critical');

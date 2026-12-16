@@ -96,7 +96,7 @@ func TestExplainAgreesWithLedger(t *testing.T) {
 
 	e := explainCounted(t, srv, "b1", want)
 	month := time.Now().UTC().Format("January 2006")
-	if e.Name != "b1" || e.Drift != 0 || e.Sentence != "dollars of trusted attempts sent to vendor fake-a, month of "+month+", UTC" {
+	if e.Name != "b1" || e.Drift != 0 || e.Sentence != "dollars of calls through bobr sent to vendor fake-a, month of "+month+", UTC" {
 		t.Errorf("explain %+v", e)
 	}
 	if wantStart := time.Date(time.Now().UTC().Year(), time.Now().UTC().Month(), 1, 0, 0, 0, 0, time.UTC); !e.WindowStart.Equal(wantStart) {

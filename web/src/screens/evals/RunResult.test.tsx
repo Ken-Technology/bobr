@@ -211,7 +211,7 @@ describe('a run: the result', () => {
   it("leads a lone candidate's run with its own sentence, its own numbers and no other line", async () => {
     at('#/evals/runs/run-q1');
     const b = await banner();
-    expect(title(b).textContent).toBe('variant:default has no result: the run has no other candidate and the suite sets no min.');
+    expect(title(b).textContent).toBe('variant:default has no result: the run has no other candidate to compare it with, and the suite sets no minimum score.');
     expect(b.querySelector('.rr-hl')!.className).toContain('warn');
     expect(b.querySelector('.rr-why')).toBeNull();
     expect(tiles(b)).toEqual([
@@ -226,7 +226,7 @@ describe('a run: the result', () => {
   it('lists what else blocks a lone candidate, not the missing bar its sentence says', async () => {
     at('#/evals/runs/run-smoke-1');
     const b = await banner();
-    expect(title(b).textContent).toBe('variant:default has no result: the run has no other candidate and the suite sets no min.');
+    expect(title(b).textContent).toBe('variant:default has no result: the run has no other candidate to compare it with, and the suite sets no minimum score.');
     expect(texts(b, '.rr-why li')).toEqual(['The run used the dev split, and the result reads the holdout split.']);
   });
 
