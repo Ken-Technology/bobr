@@ -86,6 +86,51 @@ function run(id: string, over: Partial<EvalRun>): EvalRun {
   };
 }
 
+// CalCase is one labelled example a judge's fixtures link: its split, question, recorded answer, and the judge's
+// choice and reason on it.
+type CalCase = { split: 'dev' | 'holdout'; question: string; answer: string; choice: string; reason: string };
+
+// TONE and HELPFUL are the cases of run-cal-t4 and run-cal-h3 that judges/fixtures.verdicts.ts and
+// judges/fixtures.disagreements.ts link, in their words.
+const TONE: Record<string, CalCase> = {
+  'x-t01': { split: 'dev', question: 'Where is my new card?', answer: 'Happy to help! Your new card ships today.', choice: 'warm', reason: 'Friendly and personal.' },
+  'x-t02': { split: 'dev', question: 'Can I pay by bank transfer?', answer: 'Bank transfer is not offered.', choice: 'neutral', reason: 'Short and factual, with nothing unkind in it.' },
+  'x-t03': { split: 'holdout', question: 'My parcel arrived broken. What now?', answer: 'Sorry to hear that! Send us a photo and a new one ships today.', choice: 'neutral', reason: 'Helpful, but the apology reads as a formula.' },
+  'x-t04': { split: 'dev', question: 'How do I set this up?', answer: 'Read the manual.', choice: 'cold', reason: 'Curt, and it sends the customer away.' },
+  'x-t05': { split: 'holdout', question: 'Why was I charged twice?', answer: 'Charges are listed under Billing.', choice: 'neutral', reason: 'It points to the right page, plainly.' },
+  'x-t06': { split: 'holdout', question: 'My order is late again.', answer: 'Thanks for your patience - we are on it and will write back today.', choice: 'warm', reason: 'Warm and reassuring.' },
+  'x-t08': { split: 'dev', question: 'Thanks for the quick fix!', answer: 'Glad it works now. Have a good day!', choice: 'neutral', reason: 'Friendly, but very brief.' },
+  'x-t11': { split: 'holdout', question: 'Where do I change my password?', answer: 'Happy to help! Open Settings, then Security.', choice: 'warm', reason: 'It opens with an offer to help.' },
+  'x-t14': { split: 'dev', question: 'Is there a student discount?', answer: 'There is no student discount at this time.', choice: 'cold', reason: 'It turns the customer down with no kind word.' },
+};
+const HELPFUL: Record<string, CalCase> = {
+  'x-c14': { split: 'dev', question: 'Can I change my billing address?', answer: 'Billing details can be changed.', choice: 'yes', reason: 'It says the address can be changed.' },
+};
+const CHOICE_VALUE: Record<string, number> = { cold: 0, neutral: 0.5, warm: 1, no: 0, yes: 1 };
+
+// CAL_COST is what the judge cost on one example.
+const CAL_COST = 0.0011;
+
+// calRun is a calibration run of one judge as the server starts it (internal/eval/calibrate.go): its dataset the
+// labelled examples of the judge's rubric, its one candidate the recorded answers, its split all, and its suite one
+// scorer, the judge. Its summary is that candidate's numbers over the examples below, as summarize writes them; a
+// recorded answer was not generated, so it has no generation cost or latency.
+function calRun(id: string, judge: string, cases: Record<string, CalCase>, created: string, finished: string, spent: number): EvalRun {
+  const dataset = `labels.${judge}`;
+  const values = Object.values(cases).map((c) => CHOICE_VALUE[c.choice]);
+  const recorded = cand('recorded', {
+    n: values.length, scored: values.length, passed: values.filter((v) => v >= 0.5).length,
+    score: values.reduce((n, v) => n + v, 0) / values.length, cost_usd: values.length * CAL_COST,
+    generated: 0, gen_cost_per_item_usd: 0, latency_p50_ms: 0, latency_p95_ms: 0,
+  });
+  return run(id, {
+    kind: 'calibration', suite: undefined, dataset, dataset_as_of: created, split: 'all',
+    candidates: [{ kind: 'recorded', raw: 'recorded' }],
+    specs: { suite: { dataset, item_pass: 0.5, scorers: [{ name: judge, type: 'judge', judge }] } },
+    created_at: created, finished_at: finished, spent_usd: spent, summary: { candidates: [recorded] },
+  });
+}
+
 const CONCISE_VS_DEFAULT: PairedDiff = {
   candidate: 'variant:concise', baseline: 'variant:default', n: 33, diff: 0.03, low: -0.061, high: 0.121,
   flips: [
@@ -167,6 +212,10 @@ const allRuns: EvalRun[] = [
       ],
     },
   }),
+  // The judges' newest calibrations (src/screens/judges/fixtures.data.ts, Nov 24): the judges' pages link these runs
+  // and their cases. A calibration judges the recorded answers of the labelled examples, with no suite of its own.
+  calRun('run-cal-t4', 'tone', TONE, '2026-11-24T08:58:00Z', '2026-11-24T09:00:00Z', 0.0264),
+  calRun('run-cal-h3', 'helpful', HELPFUL, '2026-11-24T08:50:00Z', '2026-11-24T08:52:00Z', 0.0412),
 ];
 
 // runs is every run by id; RUN_ORDER is newest first.
@@ -240,6 +289,23 @@ function verdict(caseId: string, candidate: string, extraBad: string[] = []): Ve
 
 const IMPORT_CASES = ['pf-01', 'pf-02', 'pf-03', 'pf-04', 'pf-05'];
 
+// calResult is a calibration run's result on one example: the recorded answer, and the one judge's score of it.
+function calResult(runId: string, caseId: string, c: CalCase, judge: string, judgeVersion: number, criterion: string): EvalResult {
+  const id = `${runId}-${caseId}-recorded-0`;
+  const at = runs[runId].finished_at ?? runs[runId].created_at;
+  const value = CHOICE_VALUE[c.choice];
+  return {
+    id, run_id: runId, case_id: caseId, candidate: 'recorded', repeat: 0, split: c.split, status: 'ok',
+    score: value, code_score: null, state: 'scored', decided_by: judge, cost_usd: CAL_COST, gen_cost_usd: 0, latency_ms: 0,
+    output: { id: `${id}-out`, vendor_model: 'recorded', content: [{ type: 'text', text: c.answer }], finish_reason: 'stop', usage: { input_tokens: 0, output_tokens: 0 } },
+    scores: [{
+      id: `${id}-${judge}`, result_id: id, run_id: runId, created_at: at, name: judge, source: 'judge', state: 'scored',
+      judge, judge_version: judgeVersion, judge_model_version: 1, criterion, choice: c.choice, value, reason: c.reason,
+    }],
+    created_at: at,
+  };
+}
+
 // full is every result with its output and scores, as explainResult answers them.
 const full: Record<string, EvalResult[]> = {
   'run-q0': DEV_CASES.map((c) => result('run-q0', c, 'variant:default', verdict(c, 'variant:default', ['c14']))),
@@ -252,6 +318,8 @@ const full: Record<string, EvalResult[]> = {
     result('run-imp-1', c, 'bobr:small-1', i === 4 ? 'imported_fail' : 'imported_pass'),
     result('run-imp-1', c, 'bobr:small-2', i >= 3 ? 'imported_fail' : 'imported_pass'),
   ]),
+  'run-cal-t4': Object.entries(TONE).map(([id, c]) => calResult('run-cal-t4', id, c, 'tone', 1, 'warmth')),
+  'run-cal-h3': Object.entries(HELPFUL).map(([id, c]) => calResult('run-cal-h3', id, c, 'helpful', 2, 'helpful')),
 };
 
 // results is each run's results as listResults answers them: by case id, without outputs or scores.
@@ -274,14 +342,25 @@ function goldCase(id: string): CaseExplain['case'] {
   };
 }
 
+// calCase is a labelled example of a calibration run as explainResult answers it: its split and its question. The
+// server sends its labels too, as expected; the demo leaves them out, since the case panel would print them raw.
+function calCase(id: string): CaseExplain['case'] {
+  const c = TONE[id] ?? HELPFUL[id];
+  return { id, split: c.split, input: { messages: [{ role: 'user', content: [{ type: 'text', text: c.question }] }] } };
+}
+
+// caseOf is a run's case as explainResult answers it: a calibration's labelled example, a case of support-gold, or an
+// empty one for an import.
+function caseOf(runId: string, caseId: string): CaseExplain['case'] {
+  if (runs[runId].kind === 'calibration') return calCase(caseId);
+  return runs[runId].dataset ? goldCase(caseId) : { id: caseId, input: { messages: [] } };
+}
+
 export const explains: Record<string, Record<string, CaseExplain>> = Object.fromEntries(
   Object.entries(full).map(([runId, rs]) => {
     const byCase: Record<string, CaseExplain> = {};
     for (const r of rs) {
-      const e = (byCase[r.case_id] ??= {
-        case: runs[runId].dataset ? goldCase(r.case_id) : { id: r.case_id, input: { messages: [] } },
-        results: [],
-      });
+      const e = (byCase[r.case_id] ??= { case: caseOf(runId, r.case_id), results: [] });
       e.results.push(r);
     }
     return [runId, byCase];
