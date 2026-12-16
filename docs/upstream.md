@@ -18,7 +18,7 @@ This section lists where bobr finds upstream changes and how to see that each so
 | Vercel (off unless an admin turns it on) | Release dates and prices, as a cross-check only |
 | A catalog file | Your own models, offers and prices |
 
-bobr lists the models of every vendor on the `openai` adapter whose key goes in a header, and of each vendor bound to the catalog. A vendor on another adapter opts in with `{"catalog": {"list": "openai"}}`, and `{"catalog": {"list": "off"}}` turns any vendor's list off. [The model catalog](catalog.md#sources) says what each source gives and how often it runs.
+bobr lists the models of every vendor on the `openai` adapter whose key goes in a header, and of each vendor bound to the catalog that a lister serves: the one named like its adapter (`openai`, `anthropic`), or the one its `catalog.list` names. A vendor on an adapter no lister serves is not listed, even with a `catalog` block, and its list never shows as failing; it opts in with `{"catalog": {"list": "openai"}}` when it serves that list, and `{"catalog": {"list": "off"}}` turns any vendor's list off. [The model catalog](catalog.md#sources) says what each source gives and how often it runs.
 
 `bobr catalog source list` shows each source, how its last run ended and when. Each listed vendor keeps its own status: `bobr catalog source list --json` shows it under the `vendors` source, as `vendors: [{"vendor", "last_run", "last_ok_at", "failures", "last_error", "listed"}]`.
 

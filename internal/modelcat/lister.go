@@ -5,6 +5,7 @@ package modelcat
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 
@@ -15,13 +16,15 @@ import (
 // listers are the registered listers, by name. A vendor's lister is its catalog.list, else its adapter's name.
 var listers = map[string]func(s *Service) core.Lister{}
 
-// registerLister adds a lister. The factory gets the service, so the lister fetches with s.fetchListing.
+// registerLister adds a lister, and its name to core's (core.RegisterLister), which a vendor write checks its
+// catalog.list against. The factory gets the service, so the lister fetches with s.fetchListing.
 // Call it from init(); a second registration of one name panics.
 func registerLister(name string, f func(s *Service) core.Lister) {
 	if _, ok := listers[name]; ok {
 		panic("modelcat: registerLister called twice for " + name)
 	}
 	listers[name] = f
+	core.RegisterLister(name)
 }
 
 // listerName is the lister a listed vendor uses: its catalog.list when set ("off" means none), else its adapter.
@@ -39,12 +42,21 @@ func vendorTarget(project, vendor string, spec core.VendorSpec) core.Target {
 }
 
 // ListsVendor reports whether the vendors source lists a vendor with this spec. A vendor with a catalog block is
-// listed unless its catalog.list is off, by that lister or its adapter's. A vendor with none is listed when it is
-// on the openai adapter, whose GET <base_url>/models gives its ids, its key goes in a header and it is on no
-// platform: another adapter opts in with catalog.list openai.
+// listed by the lister its catalog.list names, unless that is off; with no catalog.list, only when a lister is
+// named like its adapter: a vendor whose adapter cannot list models (its block may set only prices) is not listed,
+// so it never fails a run. A vendor with no catalog block is listed when it is on the openai adapter, whose
+// GET <base_url>/models gives its ids, its key goes in a header and it is on no platform: another adapter opts in
+// with catalog.list openai.
 func ListsVendor(spec core.VendorSpec) bool {
 	if spec.Catalog != nil {
-		return spec.Catalog.List != "off"
+		switch spec.Catalog.List {
+		case "off":
+			return false
+		case "":
+			_, ok := listers[spec.Adapter]
+			return ok
+		}
+		return true
 	}
 	return spec.Adapter == "openai" && (spec.Auth == "" || spec.Auth == core.AuthHeader) && spec.Platform == ""
 }
@@ -99,7 +111,7 @@ type vendorsSource struct {
 func (v *vendorsSource) Name() string { return v.name }
 
 // Fetch lists every vendor ListsVendor names, one after another, each with its own 20-second limit.
-// A vendor whose list fails, or whose lister is not registered, goes into Failed with the error.
+// A vendor whose list fails, or whose catalog.list names no lister, goes into Failed with the error.
 func (v *vendorsSource) Fetch(ctx context.Context, _ core.SourceState) (core.SourceBatch, error) {
 	s := v.s
 	if err := s.registry.Refresh(ctx, v.project); err != nil {
@@ -133,8 +145,8 @@ func (v *vendorsSource) list(ctx context.Context, snap *core.Snapshot, vendor st
 	s := v.s
 	ln := listerName(snap.Vendors[vendor])
 	newLister, ok := listers[ln]
-	if !ok {
-		return nil, fmt.Errorf("no lister named %s", ln)
+	if !ok { // a catalog.list stored before vendor writes refused one that names no lister
+		return nil, errors.New(core.CatalogListProblem(ln))
 	}
 	t, err := s.target(snap, vendor)
 	if err != nil {

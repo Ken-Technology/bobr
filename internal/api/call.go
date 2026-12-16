@@ -21,6 +21,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/Ken-Technology/bobr/internal/adapter/base"
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/ledger"
 	"github.com/Ken-Technology/bobr/internal/redact"
@@ -709,6 +710,14 @@ func (a *API) attempt(ctx context.Context, snap *core.Snapshot, t core.Target, h
 			}
 		}
 		t.ExtraBody = send.Body
+	}
+	if len(t.Route.Body) > 0 { // the route entry's own body fields, the claim's merged in: a leaf that differs fails closed
+		body, err := base.MergeBody(t.Route.Body, t.ExtraBody)
+		if err != nil {
+			return core.Usage{}, &core.VendorError{Kind: core.ErrPrivacy, NotSent: true,
+				Message: "bobr: the route entry's body " + err.Error() + ": the call was not sent"}
+		}
+		t.ExtraBody = body
 	}
 	t.Headers = headers
 
