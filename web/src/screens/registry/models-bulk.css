@@ -1,0 +1,43 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* The Models list's toolbar and price line (under .rg), and the fields the registry's bulk drawers share. A
+   drawer is a modal outside .rg, so its rules are not scoped to it. */
+
+/* The toolbar: the filter field, then the type chips. The current chip is grey: violet is for selection. */
+.rg .mb-tb{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.rg .mb-tb .filter{flex:0 1 320px}
+.rg .mb-chips{display:flex;gap:6px}
+.rg .mb-chip{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 11px;border-radius:999px;box-shadow:inset 0 0 0 1px var(--line);color:var(--text-2);font-size:12.5px;font-weight:500;text-decoration:none;white-space:nowrap}
+.rg .mb-chip:hover{background:var(--hover)}
+.rg .mb-chip[aria-current="true"]{background:var(--sel);box-shadow:none;color:var(--text)}
+.rg .mb-chip .n{color:var(--faint);font-weight:400;font-variant-numeric:tabular-nums}
+
+/* The price cell: the price, and how it is kept on a small line under it. */
+.rg .mb-price{display:flex;flex-direction:column;gap:2px;line-height:1.3}
+.rg .mb-price small{font-size:11.5px;color:var(--muted)}
+
+/* One pick among a few, each a card; the picked one has a violet ring, as it is a selection. */
+.mb-choice{display:flex;flex-direction:column;gap:6px;margin:0;padding:0;border:0}
+.mb-choice legend{margin-bottom:6px;padding:0;font-size:12.5px;font-weight:500;color:var(--text-2)}
+.mb-opt{display:flex;align-items:flex-start;gap:10px;padding:10px 12px;border-radius:8px;box-shadow:inset 0 0 0 1px var(--line);cursor:pointer}
+.mb-opt input{margin:2px 0 0}
+.mb-opt b{display:block;font-size:13px;font-weight:500}
+.mb-opt small{display:block;font-size:12.5px;color:var(--muted)}
+.mb-opt.on{box-shadow:inset 0 0 0 1.5px var(--violet);background:var(--violet-row)}
+
+/* The names a drawer was opened on. */
+.mb-picked{display:flex;flex-direction:column;gap:6px}
+.mb-label{font-size:12.5px;font-weight:500;color:var(--text-2)}
+.mb-who{display:flex;flex-wrap:wrap;gap:6px}
+
+/* A muted line in a drawer, and an amber box. */
+.mb-hint{margin:0;font-size:12.5px;color:var(--muted)}
+.mb-warn{margin:0;padding:10px 12px;border-radius:8px;background:var(--amber-bg);color:var(--text);font-size:13px}
+
+@media (max-width:640px){
+  /* In a column the field's width basis would be its height. */
+  .rg .mb-tb{flex-direction:column;align-items:stretch}
+  .rg .mb-tb .filter{flex:none}
+  .rg .mb-chips{overflow-x:auto}
+}

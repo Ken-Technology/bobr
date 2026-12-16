@@ -24,9 +24,9 @@ function OperationsScreen({ rest, query }: { rest: string[]; query: URLSearchPar
   return <OperationPage key={rest[0]} r={r} name={rest[0]} tab={tab} />;
 }
 
-function ModelsScreen({ rest }: { rest: string[] }) {
+function ModelsScreen({ rest, query }: { rest: string[]; query: URLSearchParams }) {
   const r = useRegistry();
-  return rest.length ? <ModelPage key={rest[0]} r={r} name={rest[0]} /> : <ModelList r={r} />;
+  return rest.length ? <ModelPage key={rest[0]} r={r} name={rest[0]} /> : <ModelList r={r} query={query} />;
 }
 
 function VendorsScreen({ rest }: { rest: string[] }) {
@@ -44,7 +44,7 @@ function AccessScreen() {
 
 export const screens: ScreenDef[] = [
   { path: 'operations', render: (rest, query) => <div className="rg"><OperationsScreen rest={rest} query={query} /></div> },
-  { path: 'models', render: (rest) => <div className="rg"><ModelsScreen rest={rest} /></div> },
+  { path: 'models', render: (rest, query) => <div className="rg"><ModelsScreen rest={rest} query={query} /></div> },
   { path: 'vendors', render: (rest) => <div className="rg"><VendorsScreen rest={rest} /></div> },
   { path: 'settings', render: () => <div className="rg"><SettingsScreen /></div> },
   { path: 'access', render: () => <div className="rg"><AccessScreen /></div> },
