@@ -172,6 +172,33 @@ func TestReviewStep3NeverANearMatch(t *testing.T) {
 	}
 }
 
+// The list says each item in the inbox's sentence, and of an unmatched id whether a route of the project sends it.
+func TestReviewListSaysEachItem(t *testing.T) {
+	srv, _, _ := step3(t)
+	put(t, srv.Server, "model", "near-2", `{"types":["chat"],"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"Swift-2"}]}]}`)
+	if _, _, err := srv.Store.AddReview(context.Background(), core.ReviewItem{Project: "demo", Kind: "hold", Subject: "family:swift",
+		OpenedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	routed := func(b *bool) string {
+		if b == nil {
+			return "unset"
+		}
+		return strconv.FormatBool(*b)
+	}
+	items := reviewList(t, srv, "?status=open", "")
+	for _, c := range []struct{ subject, sentence, routed string }{
+		{"fake-a/Swift-2", "fake-a lists Swift-2, and no catalog model matches it.", "true"},
+		{"fake-a/swift-2-0611", "fake-a lists swift-2-0611, and no catalog model matches it.", "false"},
+		{"family:swift", "The catalog review queue has a hold item about family:swift.", "unset"},
+	} {
+		it := bySubject(t, items, c.subject)
+		if it.Sentence != c.sentence || routed(it.Routed) != c.routed {
+			t.Errorf("%s: %q routed %s, want %q routed %s", c.subject, it.Sentence, routed(it.Routed), c.sentence, c.routed)
+		}
+	}
+}
+
 func TestReviewAcceptUnmatchedWritesTheMap(t *testing.T) {
 	srv, _, items := step3(t)
 	it := bySubject(t, items, "fake-a/Swift-2")

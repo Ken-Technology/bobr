@@ -34,6 +34,14 @@ func TestReviewItem(t *testing.T) {
 		{"guard", "openrouter:churn", `{"run_id":7,"source":"openrouter","guard":"churn","text":"the run would create 90 models, more than 50 in one run of a public source"}`,
 			"The catalog source openrouter needs a check: the run would create 90 models, more than 50 in one run of a public source.",
 			core.InboxRef{Kind: "source", Name: "openrouter"}},
+		{"guard", "demo:offer:fake-a/swift-3 price.input",
+			`{"run_id":7,"source":"demo","guard":"price","text":"offer fake-a/swift-3 price.input would change from 3 to 3000: more than 3x, and outside 0.001 to 1000 USD per million tokens"}`,
+			"The catalog source demo needs a check: offer fake-a/swift-3 input price would change from $3.00 to $3000.00: more than 3x, and outside 0.001 to 1000 USD per million tokens.",
+			core.InboxRef{Kind: "source", Name: "demo"}},
+		{"guard", "demo:offer:fake-b/swift-2 price.cache_read",
+			`{"source":"demo","guard":"price","text":"offer fake-b/swift-2 price.cache_read would be 0.0001: outside 0.001 to 1000 USD per million tokens"}`,
+			"The catalog source demo needs a check: offer fake-b/swift-2 cache read price would be $0.00010: outside 0.001 to 1000 USD per million tokens.",
+			core.InboxRef{Kind: "source", Name: "demo"}},
 		{"hold", "family:small:x", `{}`,
 			"The catalog review queue has a hold item about family:small:x.", core.InboxRef{Kind: "source", Name: "catalog"}},
 	} {
@@ -45,6 +53,61 @@ func TestReviewItem(t *testing.T) {
 			len(it.Actions) != 2 || it.Actions[0] != core.InboxActOpen || it.Actions[1] != core.InboxActDismiss {
 			t.Errorf("%s: %+v", c.kind, it)
 		}
+	}
+}
+
+// guardText says a price guard's prices in dollars and its price class in words; any other text stays as it is.
+func TestGuardText(t *testing.T) {
+	for in, want := range map[string]string{
+		"offer fake-a/swift-3 price.output would change from 15 to 2":     "offer fake-a/swift-3 output price would change from $15.00 to $2.00",
+		"offer fake-a/swift-3 price.input would change from x to 2: why":  "offer fake-a/swift-3 input price would change from x to $2.00: why",
+		"offer fake-a/swift-3 price.input would change from NaN to 2":     "offer fake-a/swift-3 input price would change from NaN to $2.00",
+		"the source shrank from 4 to 2 models, below 80% of its last run": "the source shrank from 4 to 2 models, below 80% of its last run",
+	} {
+		if got := guardText(in); got != want {
+			t.Errorf("guardText(%q)\n got %q\nwant %q", in, got, want)
+		}
+	}
+}
+
+// DescribeReview gives each item the inbox's sentence and says of an unmatched id whether a route of the project
+// sends it; with no snapshot it says nothing about routes.
+func TestDescribeReview(t *testing.T) {
+	e := newCatEnv(t)
+	e.put(t, core.KindVendor, "fake-a", catVendor)
+	e.put(t, core.KindModel, "other-1", `{"types":["chat"],"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"other-1"}]}]}`)
+	snap, err := e.reg.Snapshot("demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	items := func() []core.ReviewItem {
+		return []core.ReviewItem{
+			{ID: 1, Kind: "unmatched", Subject: "fake-a/other-1", Details: []byte(`{"vendor":"fake-a","id":"other-1"}`)},
+			{ID: 2, Kind: "unmatched", Subject: "fake-a/gw-1", Details: []byte(`{"vendor":"fake-a","id":"gw-1"}`)},
+			{ID: 3, Kind: "hold", Subject: "family:small:x", Details: []byte(`{}`)},
+		}
+	}
+	routed := func(b *bool) string {
+		if b == nil {
+			return "unset"
+		}
+		return fmt.Sprint(*b)
+	}
+	got := items()
+	DescribeReview(got, snap)
+	for i, want := range []struct{ sentence, routed string }{
+		{"fake-a lists other-1, and no catalog model matches it.", "true"},
+		{"fake-a lists gw-1, and no catalog model matches it.", "false"},
+		{"The catalog review queue has a hold item about family:small:x.", "unset"},
+	} {
+		if got[i].Sentence != want.sentence || routed(got[i].Routed) != want.routed {
+			t.Errorf("item %d: %q routed %s, want %q routed %s", got[i].ID, got[i].Sentence, routed(got[i].Routed), want.sentence, want.routed)
+		}
+	}
+	got = items()
+	DescribeReview(got, nil)
+	if got[0].Sentence == "" || got[0].Routed != nil || got[1].Routed != nil {
+		t.Errorf("with no snapshot: %+v", got)
 	}
 }
 
