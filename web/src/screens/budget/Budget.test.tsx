@@ -146,6 +146,11 @@ describe('budget detail screen', () => {
     await user.type(search, 'tenant t-yyy{Enter}');
     expect(await said('No spend in tenant t-yyy this window')).toBeTruthy();
     expect(bucketGets(calls).some((c) => c.query.get('bucket') === 'tenant=t-yyy')).toBe(true);
+    // "no tenant", as the table writes an empty value, looks up the bucket with no tenant.
+    await user.clear(search);
+    await user.type(search, 'no tenant{Enter}');
+    expect(await said('No spend in no tenant this window')).toBeTruthy();
+    expect(bucketGets(calls).some((c) => c.query.get('bucket') === 'tenant=')).toBe(true);
 
     await user.clear(search);
     await user.click(screen.getByRole('button', { name: 'Load more' }));
