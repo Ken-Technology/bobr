@@ -271,7 +271,11 @@ describe('vendor page', () => {
     expect(within(header()).getByRole('button', { name: 'Edit vendor fake-a' })).toBeTruthy();
     expect(within(header()).queryByRole('button', { name: 'Mapping of vendor fake-a' })).toBeNull();
     await user.click(within(header()).getByRole('button', { name: 'Edit privacy of vendor fake-a' }));
-    expect(screen.getByText('Privacy of fake-a', { selector: '.ph-t' })).toBeTruthy();
+    // Privacy opens the vendor form on its Privacy section.
+    const drawer = await screen.findByRole('dialog', { name: 'vendor fake-a' });
+    const zdr = await within(drawer).findByLabelText('Zero data retention');
+    await waitFor(() => expect(document.activeElement).toBe(zdr));
+    expect(within(drawer).queryByLabelText('Spec')).toBeNull();
   });
 
   it('shows Mapping for a mapped vendor', async () => {

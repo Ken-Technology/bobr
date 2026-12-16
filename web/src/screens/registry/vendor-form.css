@@ -1,0 +1,18 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* The vendor form (VendorForm.tsx): its rows of fields, two selects side by side, the closed sections and an id
+   template row. Under .rg like registry.css. */
+.rg .vf{display:flex;flex-direction:column;min-width:0}
+.rg .vf-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+/* The dialect selects hold long option words: two a row, so none is cut. */
+.rg .vf-row.vf-two-up{grid-template-columns:repeat(2,minmax(0,1fr))}
+.rg .vf-hint{margin:0;font-size:12.5px;color:var(--muted)}
+.rg .vf-two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.rg .vf-fold:not(.open) .fsec-body{display:none}
+.rg .vf-fold-b{display:flex;flex-direction:column;gap:16px;min-width:0}
+.rg .vf-set{font-size:12px;color:var(--muted)}
+.rg .vf-tpl{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;align-items:start}
+@media (max-width:767px){
+  .rg .vf-row,.rg .vf-row.vf-two-up,.rg .vf-two,.rg .vf-tpl{grid-template-columns:1fr}
+}
