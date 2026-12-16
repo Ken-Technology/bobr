@@ -251,3 +251,31 @@ func TestResultInUnits(t *testing.T) {
 		}
 	}
 }
+
+// TestResultSentenceInUnit: the sentence writes the primary metric's absolute change and interval in the metric's
+// unit, and a relative change stays in percent whatever the metric's unit.
+func TestResultSentenceInUnit(t *testing.T) {
+	onMetric := func(metric, better string, c core.Comparison) *core.Report {
+		r := &core.Report{Control: "ctl", SplitCheck: core.SplitCheck{Status: core.SplitOK}, Metrics: []core.MetricResult{
+			{Metric: metric, Better: better, Role: core.MetricDecides, Comparisons: []core.Comparison{c}}}}
+		r.Verdict = Decide(r)
+		return r
+	}
+	latency := cmpOf("b", core.VerdictUndecided, -60, -180, 60)
+	latency.Alpha = 0.05
+	cost := rel(cmpOf("b", core.VerdictBetter, -0.0003, -0.0005, -0.0001), 0.05, -0.08, -0.121, -0.039)
+	for _, c := range []struct {
+		name string
+		r    *core.Report
+		want string
+	}{
+		{"absolute on a duration", onMetric("latency_ms", core.BetterLower, latency),
+			"Undecided: b against control ctl on latency_ms is -60 ms (95% interval -180 ms to +60 ms)."},
+		{"relative on a cost", onMetric("cost_per_call", core.BetterLower, cost),
+			"b is better than control ctl on cost_per_call: -8.0% (95% interval -12.1% to -3.9%)."},
+	} {
+		if got := Result(c.r).Sentence; got != c.want {
+			t.Errorf("%s:\n got %q\nwant %q", c.name, got, c.want)
+		}
+	}
+}
