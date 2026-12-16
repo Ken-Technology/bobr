@@ -29,7 +29,10 @@ export function UpstreamPage() {
   const spec = specOf<SettingsSpec>(project);
   const rules = spec.catalog?.upstream;
   const [pending, setPending] = useState<{ kind: RuleKind; rule: Rule }>();
-  const [editing, setEditing] = useState<ApiObject>();
+  // editing is the vendor's name, so the dialog gets the vendor as the list reads it now: after a reload, its
+  // latest version.
+  const [editing, setEditing] = useState<string>();
+  const editingVendor = editing === undefined ? undefined : vendors.data?.find((v) => v.name === editing);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
 
@@ -70,7 +73,7 @@ export function UpstreamPage() {
   if (vendorAdmin) {
     columns.push({
       key: 'edit', header: '', align: 'right',
-      cell: (v) => <Button size="sm" variant="ghost" aria-label={`Edit rules for ${v.name}`} onClick={() => setEditing(v)}>Edit</Button>,
+      cell: (v) => <Button size="sm" variant="ghost" aria-label={`Edit rules for ${v.name}`} onClick={() => setEditing(v.name)}>Edit</Button>,
     });
   }
 
@@ -149,7 +152,9 @@ export function UpstreamPage() {
           <p className="muted">Today: {RULE_WORDS[ruleOf(rules, pending.kind)]}. This is the project's rule; a vendor's own rule still wins.</p>
         </ConfirmDialog>
       )}
-      {editing && <VendorRulesDialog vendor={editing} project={rules} onClose={() => setEditing(undefined)} />}
+      {editingVendor && (
+        <VendorRulesDialog vendor={editingVendor} project={rules} onStale={vendors.reload} onClose={() => setEditing(undefined)} />
+      )}
     </>
   );
 }

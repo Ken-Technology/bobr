@@ -162,6 +162,84 @@ describe('upstream rules', () => {
     expect(screen.queryByRole('button', { name: /^Edit rules for/ })).toBeNull();
   });
 
+  it('writes nothing when the confirm is cancelled, and keeps the rule in force', async () => {
+    const writes: ApiRequest[] = [];
+    const { user } = renderWithApp({ hash: '#/upstream', routes: routes(writes) });
+    const price = await screen.findByRole('group', { name: 'Price changes' });
+    await user.click(within(price).getByRole('button', { name: 'Ignore' }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(writes).toHaveLength(0);
+    expect(within(price).getByRole('button', { name: 'Ask me in the inbox' }).getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('keeps every vendor field the page does not show', async () => {
+    const writes: ApiRequest[] = [];
+    const rich = {
+      adapter: 'openai', base_url: 'https://fake-c.example.com/v1', key_ref: 'fake-c', headers: { 'X-Region': 'one' },
+      privacy: { zdr: 'request', regions: ['us'] },
+    };
+    const vendor = obj('vendor', 'fake-c', rich, 2);
+    const base = routes(writes);
+    const { user } = renderWithApp({
+      hash: '#/upstream',
+      routes: [base[0], { method: 'GET', path: '/admin/v1/objects/vendor', reply: () => ({ body: [vendor] }) }, base[2]],
+    });
+    const table = await screen.findByRole('table', { name: 'Vendor rules' });
+    await user.click(within(table).getByRole('button', { name: 'Edit rules for fake-c' }));
+    const dialog = screen.getByRole('dialog', { name: 'Rules for fake-c' });
+    await user.selectOptions(within(dialog).getByLabelText('Limit changes'), 'ignore');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0].path).toBe('/admin/v1/objects/vendor/fake-c');
+    expect(sent(writes[0])).toEqual({ expected_version: 2, spec: { ...rich, upstream: { limits_change: 'ignore' } } });
+  });
+
+  it('after someone else saved the vendor, says so and saves on the latest version', async () => {
+    const writes: ApiRequest[] = [];
+    let version = 5;
+    let spec: Record<string, unknown> = { adapter: 'openai', base_url: 'https://fake-b.example.com/v1', upstream: { price_change: 'auto' } };
+    const { user } = renderWithApp({
+      hash: '#/upstream',
+      routes: [
+        routes(writes)[0],
+        { method: 'GET', path: '/admin/v1/objects/vendor', reply: () => ({ body: [obj('vendor', 'fake-b', spec, version)] }) },
+        {
+          method: 'PUT', path: '/admin/v1/objects/vendor/fake-b',
+          reply: (req) => {
+            writes.push(req);
+            const body = sent(req);
+            if (writes.length === 1) {
+              // Someone else saved fake-b meanwhile: a new header, version 6.
+              spec = { ...spec, headers: { 'X-Region': 'two' } };
+              version = 6;
+            }
+            if (body.expected_version !== version) {
+              return { status: 409, body: { error: { code: 'conflict', message: `vendor fake-b is at version ${version}; the write expected version ${body.expected_version}` } } };
+            }
+            spec = body.spec;
+            version++;
+            return { body: { object: obj('vendor', 'fake-b', spec, version), change: { id: 9 } } };
+          },
+        },
+      ],
+    });
+    const table = await screen.findByRole('table', { name: 'Vendor rules' });
+    await user.click(within(table).getByRole('button', { name: 'Edit rules for fake-b' }));
+    const dialog = screen.getByRole('dialog', { name: 'Rules for fake-b' });
+    await user.selectOptions(within(dialog).getByLabelText('New versions'), 'ignore');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect((await within(dialog).findByRole('alert')).textContent).toBe(
+      'Someone else changed this vendor since you opened it. Save again to set these rules on its latest version.');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(writes).toHaveLength(2));
+    expect(sent(writes[1])).toEqual({
+      expected_version: 6,
+      spec: { adapter: 'openai', base_url: 'https://fake-b.example.com/v1', headers: { 'X-Region': 'two' }, upstream: { price_change: 'auto', new_version: 'ignore' } },
+    });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
   it('links the inbox to the rules', async () => {
     renderWithApp({ hash: '#/inbox', routes: inboxRoutes() });
     expect((await screen.findByRole('link', { name: 'Rules' })).getAttribute('href')).toBe('#/upstream');

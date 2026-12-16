@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // VendorRulesDialog edits one vendor's own upstream rules. Each kind is the project's rule (the vendor sets none)
-// or one of the three; Save writes the vendor with only the rules it sets.
+// or one of the three; Save writes the vendor with only the rules it sets. vendor is the list's copy, so after
+// onStale reloads the list, a second Save writes on the latest version.
 import { useState } from 'react';
+import { ApiError } from '../../api/client';
 import type { ApiObject, VendorSpec } from '../../api/types';
 import { headerProblem, writeObject } from '../../lib/objects';
 import { Dialog, Select } from '../../ui/form';
@@ -12,7 +14,14 @@ import { NoteField } from '../../ui/NoteField';
 import { specOf } from '../registry/registry';
 import { type Rule, type Rules, RULE_KINDS, RULE_WORDS, RULES, ruleOf, withVendorRules } from './rules';
 
-export function VendorRulesDialog({ vendor, project, onClose }: { vendor: ApiObject; project: Rules | undefined; onClose(): void }) {
+const CONFLICT = 'Someone else changed this vendor since you opened it. Save again to set these rules on its latest version.';
+
+export function VendorRulesDialog({ vendor, project, onStale, onClose }: {
+  vendor: ApiObject;
+  project: Rules | undefined;
+  onStale(): void;
+  onClose(): void;
+}) {
   const spec = specOf<VendorSpec>(vendor);
   const [rules, setRules] = useState<Rules>(spec.upstream ?? {});
   const [note, setNote] = useState('');
@@ -32,7 +41,10 @@ export function VendorRulesDialog({ vendor, project, onClose }: { vendor: ApiObj
       await writeObject('vendor', vendor.name, withVendorRules(spec, rules), { expectedVersion: vendor.version, reason: reason || undefined });
       onClose();
     } catch (e) {
-      setError((e as Error).message);
+      // conflict is a version conflict here; a 409 check_failed is a refusal its message explains.
+      const stale = e instanceof ApiError && e.status === 409 && e.code === 'conflict';
+      setError(stale ? CONFLICT : (e as Error).message);
+      if (stale) onStale();
     } finally {
       setBusy(false);
     }
