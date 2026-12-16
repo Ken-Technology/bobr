@@ -160,27 +160,32 @@ export function JudgeList() {
   const picked = (judges ?? []).filter((j) => sel.selected.has(j.name));
   const bulk = useBulk({ noun: 'judges', actions: judgeActions(), picked, onClear: sel.clear, reload });
   const order = useMemo(() => new Map((judges ?? []).map((j, i) => [j.name, i])), [judges]);
+  const banner = changer ? bulk.banner : null;
+  const empty = (
+    <EmptyState title="No judges yet">
+      Write a judge in a file and run <code className="mono">bobr apply &lt;file&gt;</code>. Its shape:{' '}
+      <code className="mono jg-shape">{'kind: judge, spec: {rubric, kind: classify, model}'}</code>
+    </EmptyState>
+  );
   let body;
   // A reload after a bulk write keeps the rows it has until the answer comes.
   if (error) body = <ErrorState error={error} onRetry={reload} />;
   else if (!judges) body = null;
-  else if (!judges.length) {
-    body = (
-      <EmptyState title="No judges yet">
-        Write a judge in a file and run <code className="mono">bobr apply &lt;file&gt;</code>. Its shape:{' '}
-        <code className="mono jg-shape">{'kind: judge, spec: {rubric, kind: classify, model}'}</code>
-      </EmptyState>
-    );
-  } else {
+  else if (!judges.length && !banner) body = empty;
+  else {
+    // A delete that emptied the list keeps its banner, and its undo, above the empty state. The banner stays in
+    // one place either way, so an undo that brings the rows back keeps what the banner says.
     body = (
       <div className="scroll">
         <div className="content">
-          {changer && bulk.banner}
-          <Card className="jg-list">
-            {changer && bulk.bar}
-            <DataTable label="Judges" rows={judges} columns={judgeColumns(order, details)} rowKey={(j) => j.name}
-              selected={changer ? sel.selected : undefined} onSelect={changer ? sel.onSelect : undefined} />
-          </Card>
+          {banner}
+          {judges.length ? (
+            <Card className="jg-list">
+              {changer && bulk.bar}
+              <DataTable label="Judges" rows={judges} columns={judgeColumns(order, details)} rowKey={(j) => j.name}
+                selected={changer ? sel.selected : undefined} onSelect={changer ? sel.onSelect : undefined} />
+            </Card>
+          ) : empty}
           {bulk.drawer}
         </div>
       </div>

@@ -145,6 +145,30 @@ describe('judges bulk edits', () => {
     expect(judgeObjects.map((j) => j.name)).toEqual(['helpful', 'helpful-pair']);
   });
 
+  it('keeps the banner and its undo when the last judges are deleted', async () => {
+    // Only judges no suite names: deleting them empties the list.
+    const tone = judge('tone')!;
+    (judgeObjects as JudgeObject[]).splice(0, judgeObjects.length, tone, { ...tone, name: 'spare' });
+    (calibrations as Record<string, unknown>).spare = { judge: 'spare', version: 1, status: 'uncalibrated', reason: '', calibration: null, history: [] };
+    const { user } = renderWithApp({ routes, hash: '#/judges' });
+    await user.click(await box(/^Select spare v/));
+    await user.click(await box(/^Select tone v/));
+    await user.click(within(bar()).getByRole('button', { name: 'Delete' }));
+    const dialog = screen.getByRole('dialog', { name: 'Delete · 2 judges' });
+    await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
+    await user.click(await within(dialog).findByRole('button', { name: 'Delete 2 judges' }));
+    expect(await screen.findByText('No judges yet')).toBeTruthy();
+    const status = screen.getByRole('status');
+    expect(status.textContent).toContain('Deleted 2 judges. One entry in history.');
+    await user.click(within(status).getByRole('button', { name: 'Undo all 2' }));
+    const undo = await screen.findByRole('dialog', { name: 'Undo · Delete 2 judges' });
+    await user.click(await within(undo).findByRole('button', { name: 'Undo 2 changes' }));
+    // The rows come back under the same banner, which now says what the undo did and offers no second undo.
+    expect(await screen.findByRole('link', { name: 'spare' })).toBeTruthy();
+    expect(screen.getByRole('status').textContent).toContain('Undid 2 changes.');
+    expect(screen.queryByRole('button', { name: 'Undo all 2' })).toBeNull();
+  });
+
   it("shows the server's refusal of a judge a suite still names", async () => {
     const used: FixtureRoute = { method: 'POST', path: '/admin/v1/change-sets', reply: () => ({ status: 409, body: { error: { code: 'conflict', message: 'judge helpful is still used by suite support-quality' } } }) };
     const { user } = renderWithApp({ routes: [used, ...routes], hash: '#/judges' });
