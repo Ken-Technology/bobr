@@ -41,7 +41,7 @@ func TestObjectReferences(t *testing.T) {
 		t.Fatalf("references of model small-1 %q, want %q", got, want)
 	}
 	if got, want := references("/admin/v1/objects/vendor/fake-b/references"), []string{
-		"model/small-1#/route/1/vendors/0/vendor route route tier 2",
+		"model/small-1#/route/1/vendors/0/vendor route route tier 1",
 	}; !slices.Equal(got, want) {
 		t.Fatalf("references of vendor fake-b %q, want %q", got, want)
 	}

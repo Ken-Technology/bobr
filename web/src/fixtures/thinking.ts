@@ -41,9 +41,9 @@ const nothing = (vendor: string, vendorModel: string, tier: number) => entry(ven
 const large1: Omit<S['ModelThinking'], 'name'> = {
   model: 'large-1', levels: ['low', 'medium', 'high'],
   vendors: [
-    entry('fake-a', 'fake-a/large-1', 1, [OPENAI.low, OPENAI.low, OPENAI.low, OPENAI.medium, OPENAI.high, OPENAI.high]),
-    entry('fake-b', 'large-1-b', 1, [OPENAI.low, OPENAI.low, OPENAI.low, OPENAI.medium, OPENAI.high, OPENAI.high]),
-    entry('fake-c', 'c-large-1', 2, [ANTHROPIC.low, ANTHROPIC.low, ANTHROPIC.low, ANTHROPIC.high, ANTHROPIC.high, ANTHROPIC.high]),
+    entry('fake-a', 'fake-a/large-1', 0, [OPENAI.low, OPENAI.low, OPENAI.low, OPENAI.medium, OPENAI.high, OPENAI.high]),
+    entry('fake-b', 'large-1-b', 0, [OPENAI.low, OPENAI.low, OPENAI.low, OPENAI.medium, OPENAI.high, OPENAI.high]),
+    entry('fake-c', 'c-large-1', 1, [ANTHROPIC.low, ANTHROPIC.low, ANTHROPIC.low, ANTHROPIC.high, ANTHROPIC.high, ANTHROPIC.high]),
   ],
 };
 
@@ -52,17 +52,17 @@ const small2Rows = [OPENAI.none, OPENAI.low, OPENAI.low, OPENAI.low, OPENAI.low,
 
 // Every chat model and family, sorted by name. embed-1 serves no chat.
 const MODELS: S['ModelThinking'][] = [
-  { name: 'included-1', model: 'included-1', levels: [], vendors: [nothing('fake-c', 'c-included', 1)] },
+  { name: 'included-1', model: 'included-1', levels: [], vendors: [nothing('fake-c', 'c-included', 0)] },
   { name: 'large-1', ...large1 },
   { name: 'locked-swift', ...large1 },
   {
     name: 'mid-1', model: 'mid-1', levels: [],
-    vendors: [nothing('fake-a', 'fake-a/mid-1', 1), nothing('fake-b', 'mid-1-b', 1), nothing('fake-c', 'c-mid-1', 2)],
+    vendors: [nothing('fake-a', 'fake-a/mid-1', 0), nothing('fake-b', 'mid-1-b', 0), nothing('fake-c', 'c-mid-1', 1)],
   },
-  { name: 'small-1', model: 'small-1', levels: [], vendors: [nothing('fake-b', 'small-1-b', 1), nothing('fake-a', 'fake-a/small-1', 2)] },
+  { name: 'small-1', model: 'small-1', levels: [], vendors: [nothing('fake-b', 'small-1-b', 0), nothing('fake-a', 'fake-a/small-1', 1)] },
   {
     name: 'small-2', model: 'small-2', levels: ['none', 'low'],
-    vendors: [entry('fake-a', 'fake-a/small-2', 1, small2Rows), entry('fake-b', 'small-2-b', 1, small2Rows)],
+    vendors: [entry('fake-a', 'fake-a/small-2', 0, small2Rows), entry('fake-b', 'small-2-b', 0, small2Rows)],
   },
   { name: 'swift', ...large1 },
 ];

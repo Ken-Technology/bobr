@@ -3817,7 +3817,9 @@ export interface paths {
          *     object first when `to` is an identity the project has no model for.
          *     A target the family's catalog family does not have answers `invalid`;
          *     a family that changed meanwhile answers `conflict`. With
-         *     `dry_run=true`, nothing is written.
+         *     `dry_run=true`, nothing is written. The answer's `warnings` lists
+         *     each setting the write leaves asking for a thinking level the new
+         *     model lacks.
          */
         post: operations["moveFamily"];
         delete?: never;
@@ -3844,7 +3846,9 @@ export interface paths {
          *     no move to revert answers `conflict`. With `expected_move`, a family
          *     whose last move to revert is another one (a newer move landed, or
          *     that one is reverted already) answers `conflict` and nothing changes.
-         *     With `dry_run=true`, nothing is written.
+         *     With `dry_run=true`, nothing is written. The answer's `warnings`
+         *     lists each setting the write leaves asking for a thinking level the
+         *     new model lacks.
          */
         post: operations["revertFamily"];
         delete?: never;
@@ -8225,7 +8229,7 @@ export interface components {
             vendor: string;
             /** @description The model's name at the vendor. */
             vendor_model: string;
-            /** @description The entry's tier, 1 for the route's first. */
+            /** @description The entry's tier, 0 for the route's first, as call rows count it. */
             tier: number;
             /** @description The entry's lane, such as `sync`. */
             lane: string;
@@ -12529,6 +12533,13 @@ export interface components {
             change: components["schemas"]["Change"];
             notice: components["schemas"]["Notice"] | null;
             would_hold: string[];
+            /**
+             * @description The store's advisory checks of the family write, a dry run's too:
+             *     one `thinking_level` for each setting the move leaves asking for a
+             *     thinking level the family's new model lacks, with what is sent
+             *     instead. Empty when there are none.
+             */
+            warnings: components["schemas"]["CheckResult"][];
         };
         NoticeList: {
             /** @description Newest first. */
@@ -12715,7 +12726,7 @@ export interface components {
         ThinkingSent: {
             vendor: string;
             vendor_model: string;
-            /** @description The entry's tier, 1 for the route's first. */
+            /** @description The entry's tier, 0 for the route's first, as call rows count it. */
             tier: number;
             /** @description The level sent; empty when no thinking control is sent. */
             level: string;

@@ -40,8 +40,8 @@ The word is the vendor's name for the level an entry is sent, after rounding to 
 
 ```text
 model large-1: none, low, medium, high and max
-  fake-a, tier 1: none -> None, minimal -> Low, low -> Low, medium -> Medium, high -> High, max -> Xhigh
-  fake-b, tier 2: none -> Off, minimal -> Low, low -> Low, medium -> Medium, high -> High, max -> Max
+  fake-a, tier 0: none -> None, minimal -> Low, low -> Low, medium -> Medium, high -> High, max -> Xhigh
+  fake-b, tier 1: none -> Off, minimal -> Low, low -> Low, medium -> Medium, high -> High, max -> Max
 ```
 
 The same answer is `GET /admin/v1/thinking/levels` (`?model=` for one model or family), which also gives the request fields of each level as `path: value` pairs, like `reasoning_effort: xhigh`, and the MCP tool `thinking_levels`. What is sent is worked out with no max tokens of a call's own: an entry's own `max_tokens` steps down a level whose thinking budget is at or above it, and the answer shows that, as every call there is sent it. A call whose own max tokens is at or below its level's budget steps down too, and its attempt's `thinking_sent` shows the level it was sent.
