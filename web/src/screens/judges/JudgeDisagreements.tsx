@@ -30,12 +30,12 @@ const TITLE = 'Where it disagreed with people';
 const labelled = (n: number) => `${count(n)} labelled ${n === 1 ? 'answer' : 'answers'}`;
 
 // disagreementLines are the lines above the table: how many answers were compared and agreed (or that it
-// agreed on all of them), then, when the calibration read measured another version than the page shows,
+// agreed on all of them; compared counts both splits, the trust card above counts held-out answers only), then, when the calibration read measured another version than the page shows,
 // a note that says so.
 export function disagreementLines(d: DisagreementsAnswer, version: number): string[] {
   const out = [d.compared > 0 && d.agreed === d.compared
-    ? 'It agreed with people on every labelled answer.'
-    : `Compared on ${labelled(d.compared)}, it agreed on ${count(d.agreed)}.`];
+    ? 'It agreed with people on every labelled answer, dev and held out.'
+    : `Compared on ${labelled(d.compared)}, dev and held out, it agreed on ${count(d.agreed)}.`];
   if (d.version !== version) {
     out.push(`These are from version ${d.version}, its newest calibration: version ${version} has not been calibrated yet.`);
   }

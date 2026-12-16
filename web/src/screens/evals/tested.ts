@@ -22,9 +22,10 @@ export function splitWords(split: RunTested['split']): string {
 
 // casesWords is the data the run read: "33 of 120 cases, the dev split, as of Dec 10". The dataset's own count
 // is left out when there is none (no dataset, or one deleted since); a sample and repeats are said when set:
-// "20 of 1,200 cases, a sample of 20, the held-out split, each run 3 times".
-export function casesWords(t: Pick<RunTested, 'cases' | 'dataset_cases' | 'sample_n' | 'split' | 'dataset_as_of' | 'repeats'>): string {
-  const parts = [t.dataset_cases !== undefined ? `${count(t.cases)} of ${plural(t.dataset_cases, 'case')}` : plural(t.cases, 'case')];
+// "20 of 1,200 cases, a sample of 20, the held-out split, each run 3 times". While the run is running or paused
+// (running), the count is the cases with a result so far: "9 of 40 cases so far, the dev split".
+export function casesWords(t: Pick<RunTested, 'cases' | 'dataset_cases' | 'sample_n' | 'split' | 'dataset_as_of' | 'repeats'>, running = false): string {
+  const parts = [(t.dataset_cases !== undefined ? `${count(t.cases)} of ${plural(t.dataset_cases, 'case')}` : plural(t.cases, 'case')) + (running ? ' so far' : '')];
   if (t.sample_n) parts.push(`a sample of ${count(t.sample_n)}`);
   parts.push(splitWords(t.split));
   if (t.dataset_as_of) parts.push(`as of ${dateShort(t.dataset_as_of)}`);

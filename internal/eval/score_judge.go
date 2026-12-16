@@ -58,7 +58,7 @@ func newJudgeScorer(x *Exec, spec core.ScorerSpec) (Scorer, error) {
 	case rj.Spec.Kind != core.JudgeClassify:
 		return nil, fmt.Errorf("scorer %s: judge %s is %s; a judge scorer runs classify judges", spec.Name, spec.Judge, rj.Spec.Kind)
 	case rj.Spec.Runner != "":
-		return nil, fmt.Errorf("scorer %s: judge %s runs on a subscription runner, which only bobr eval run can start", spec.Name, spec.Judge)
+		return nil, fmt.Errorf("scorer %s: judge %s runs on a subscription runner, which this version does not run", spec.Name, spec.Judge)
 	case len(rj.Rubric.Criteria) == 0:
 		return nil, fmt.Errorf("scorer %s: the rubric %s of judge %s has no criteria", spec.Name, rj.Spec.Rubric, spec.Judge)
 	case len(rj.Rubric.Codes) > 0 && slices.ContainsFunc(rj.Rubric.Criteria, func(c core.Criterion) bool { return c.Name == "codes" }):
