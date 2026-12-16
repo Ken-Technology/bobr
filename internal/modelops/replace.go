@@ -366,8 +366,9 @@ func (pl *planner) vendors(r *ReplaceRef, k objKey, base string) error {
 
 // thinking proposes the level the block at base runs on To: the one asked for, else the level it runs now as To's
 // levels map it, the rule a call uses. The block holds it as its own level when what it would otherwise run
-// differs, so it is always a level To declares. When To has no level to send, an operation's block that would still
-// take a level other than none from above gets none, what its calls get; any other block's own level is removed.
+// differs, so it is always a level To declares. When To has no level to send for it (no thinking control, or only
+// none), an operation's block that would still take a level other than none from above gets none; any other block's
+// own level is removed.
 func (pl *planner) thinking(r *ReplaceRef, k objKey, base string, asked core.ThinkingLevel) error {
 	own := level(at(pl.objs[k.kind][k.name], base+"/thinking"))
 	now := own
@@ -381,16 +382,22 @@ func (pl *planner) thinking(r *ReplaceRef, k objKey, base string, asked core.Thi
 		return nil
 	default:
 		// To's levels are its route entries' (thinking.LevelsOf), as the store's refusal counts them.
-		switch r.NewThinking = core.MapThinking(core.Capabilities{ThinkingLevels: thinking.LevelsOf(pl.model)}, now); r.NewThinking {
+		levels := thinking.LevelsOf(pl.model)
+		switch r.NewThinking = core.MapThinking(core.Capabilities{ThinkingLevels: levels}, now); r.NewThinking {
 		case "":
-			// An operation's block that would still take a level from above (as the plan leaves the blocks above) is set
-			// to none, what its calls get, so nothing is left asking for a level To lacks. A group and the project defaults
+			// To sends no level for now: it has no thinking control, or only none, which no other level rounds to. An
+			// operation's block that would still take a level other than none from above (as the plan leaves the blocks
+			// above) is set to none, so nothing is left asking for a level To lacks. A group and the project defaults
 			// reach other models, and an override and a judge inherit nothing here: those lose their level.
+			why := fmt.Sprintf("%s takes no thinking level", pl.p.to)
+			if len(levels) > 0 {
+				why = fmt.Sprintf("%s has only none", pl.p.to)
+			}
 			if up := level(pl.inherit(k, base, "thinking", true)); k.kind == core.KindOperation && up != "" && up != core.ThinkingNone {
 				r.NewThinking = core.ThinkingNone
-				r.ThinkingNote = fmt.Sprintf("%s takes no thinking level: thinking is set to none here, where it would take %s from above", pl.p.to, up)
+				r.ThinkingNote = fmt.Sprintf("%s: thinking is set to none here, where it would take %s from above", why, up)
 			} else {
-				r.ThinkingNote = fmt.Sprintf("%s takes no thinking level: thinking is left out here", pl.p.to)
+				r.ThinkingNote = why + ": thinking is left out here"
 			}
 		case now:
 		default:

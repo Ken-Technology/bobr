@@ -35,7 +35,7 @@ Each item has:
 | `alert` | quality | an alert is firing | `open`, `dismiss` |
 | `eval_gate` | quality | an eval run's gate could not decide | `open`, `dismiss` |
 | `judge_labels` | quality | a judge needs more labels before it can gate | `open`, `dismiss` |
-| `thinking_level` | config | an operation or override asks for a thinking level its model does not take, as [the mismatch list](concepts/thinking-levels.md#settings-whose-model-lacks-their-level) shows; the title says what calls are sent instead | `fix_levels`, `dismiss` |
+| `thinking_level` | config | an operation or override asks for a thinking level its model does not take, as [the mismatch list](concepts/thinking-levels.md#settings-whose-model-lacks-their-level) shows, except a level it only inherits on a model with no thinking control; the title says what calls are sent instead | `fix_levels`, `dismiss` |
 
 The actions above are an open item's. An item bobr applied on its own, or a person applied, offers `undo` in their place when it wrote a change, and keeps `review_switch` when it had it. A dismissed or undone item offers nothing.
 
