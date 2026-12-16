@@ -6,7 +6,7 @@
 // with dry_run=true, built from the run as the start's preview is, and a started rescore without it (the
 // fixture rescore run-q0). Nothing is stored: a start answers the fixture run run-q3 (running, on
 // support-quality), so the page it opens exists, and a stop answers the run as stopped and leaves it as it
-// was. Every name is invented.
+// was. A preview on another dataset names it, and keeps support-gold's counts. Every name is invented.
 import type { components } from '../../api/schema';
 import type { FixtureRoute } from '../../fixtures/transport';
 import type { CandidateRan, EvalRun, RunCheck, RunSide, RunTested, SuiteSpec } from './evals';
@@ -35,7 +35,7 @@ function kindOf(raw: string): RunSide['kind'] {
 // ranOf is what a candidate runs on support.reply, as the run fixtures say it: stable and the default
 // variant small-1 at thinking low on the production prompt (v1), concise large-1 on prompt v3, another
 // variant the default's settings under its own name, and a model: candidate its model, at its thinking
-// level when set.
+// level, max tokens and temperature when set.
 function ranOf(raw: string): CandidateRan {
   const base: CandidateRan = {
     source: 'gateway', operation: 'support.reply', variant: 'default', model: 'small-1', model_version: 3, vendors: ['fake-a', 'fake-b'],
@@ -45,10 +45,13 @@ function ranOf(raw: string): CandidateRan {
     return { ...base, variant: 'concise', model: 'large-1', model_version: 1, thinking: 'max', thinking_sent: 'high', prompt_version: 3, prompt_label: undefined };
   }
   if (raw.startsWith('variant:')) return { ...base, variant: raw.slice('variant:'.length) };
-  const m = /^model:([^,]+)(?:,thinking=([a-z]+))?/.exec(raw);
+  const m = /^model:([^,]+)(?:,thinking=([a-z]+))?(?:,max_tokens=(\d+))?(?:,temperature=([\d.]+))?/.exec(raw);
   if (!m) return base;
   const thinking = (m[2] ?? base.thinking) as CandidateRan['thinking'];
-  return { ...base, model: m[1], model_version: 1, thinking, thinking_sent: thinking };
+  return {
+    ...base, model: m[1], model_version: 1, thinking, thinking_sent: thinking,
+    ...(m[3] && { max_tokens: Number(m[3]) }), ...(m[4] && { temperature: Number(m[4]) }),
+  };
 }
 
 // checkOf is a suite's scorer as a run's check. A judge counts only at gate, and no fixture judge is; a
@@ -85,13 +88,13 @@ function preview(body: StartBody): { status?: number; body?: unknown } {
     candidate: raw, role: !!body.baseline && i === 0 ? 'baseline' : 'candidate', kind: kindOf(raw), ran: ranOf(raw),
   }));
   const tested: RunTested = {
-    operation: spec.operation, dataset: spec.dataset, split, cases, dataset_cases: CASES.all, repeats, item_pass: spec.item_pass ?? 0.5,
+    operation: spec.operation, dataset: body.dataset ?? spec.dataset, split, cases, dataset_cases: CASES.all, repeats, item_pass: spec.item_pass ?? 0.5,
     suite_version: 1, gate: { split: 'holdout', min_n: 20, max_grader_errors: 0.1, max_errors: 0.1, ...spec.gate },
     checks: spec.scorers.map(checkOf), sides,
     ...(body.sample !== undefined && { sample_n: body.sample }),
   };
   const run: EvalRun = {
-    ...runs['run-q3'], id: '', suite: body.suite, split, repeats, sample_n: body.sample, baseline: body.baseline,
+    ...runs['run-q3'], id: '', suite: body.suite, dataset: body.dataset ?? spec.dataset, split, repeats, sample_n: body.sample, baseline: body.baseline,
     candidates: sides.map((s) => ({ kind: s.kind, raw: s.candidate, ran: s.ran })),
     status: 'running', cap_usd: body.cap_usd ?? spec.cap_usd ?? DEFAULT_CAP, spent_usd: 0, summary: null, finished_at: null,
   };

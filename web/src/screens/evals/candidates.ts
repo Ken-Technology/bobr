@@ -2,15 +2,15 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // A run's candidates as the Start a run dialog builds them: a variant of the suite's operation, a model
-// with a thinking level, or the stable setup. candidateString writes one as the server reads it
-// (internal/core/eval_candidate.go). A model candidate takes a thinking level and nothing else here: max
-// tokens and temperature stay in the CLI, and so do runner:, file: and settings: candidates, which run on
-// a person's machine or need a file.
+// with its settings, or the stable setup. candidateString writes one as the server reads it
+// (internal/core/eval_candidate.go). A model candidate takes a thinking level, a longest reply (max_tokens)
+// and a temperature; runner:, file: and settings: candidates stay in the CLI, as they run on a person's
+// machine or need a file.
 import type { ApiObject, ThinkingLevel } from '../../api/types';
 
 export type CandidateDraft =
   | { kind: 'variant'; variant: string }
-  | { kind: 'model'; model: string; thinking?: ThinkingLevel }
+  | { kind: 'model'; model: string; thinking?: ThinkingLevel; maxTokens?: number; temperature?: number }
   | { kind: 'stable' };
 
 export type CandidateKind = CandidateDraft['kind'];
@@ -23,15 +23,20 @@ export const CANDIDATE_KINDS: { value: CandidateKind; label: string }[] = [
 ];
 
 // candidateString is a candidate as the server reads it: variant:<name>, stable, or model:<name> with
-// ,thinking=<level> when one is set.
+// ,thinking=<level>, ,max_tokens=<n> and ,temperature=<t> for each one set, in that order.
 export function candidateString(c: CandidateDraft): string {
   switch (c.kind) {
     case 'variant':
       return `variant:${c.variant}`;
     case 'stable':
       return 'stable';
-    case 'model':
-      return c.thinking ? `model:${c.model},thinking=${c.thinking}` : `model:${c.model}`;
+    case 'model': {
+      let s = `model:${c.model}`;
+      if (c.thinking) s += `,thinking=${c.thinking}`;
+      if (c.maxTokens !== undefined) s += `,max_tokens=${c.maxTokens}`;
+      if (c.temperature !== undefined) s += `,temperature=${c.temperature}`;
+      return s;
+    }
   }
 }
 
