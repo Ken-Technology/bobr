@@ -196,7 +196,7 @@ describe('Price setting', () => {
     await user.click(within(again).getByRole('button', { name: 'Review changes' }));
     expect((await within(again).findByRole('list', { name: 'What changes' })).textContent).toContain('Price changes: By hand → Apply automatically.');
     await user.click(within(again).getByRole('button', { name: 'Apply 1 change' }));
-    await waitFor(() => expect(rowText('fake-a')).toContain('Automatic'));
+    await waitFor(() => expect(rowText('fake-a')).toContain('Apply automatically'));
     const all2 = posts(calls, '/admin/v1/change-sets');
     const last = JSON.parse(all2[all2.length - 1].body!) as ChangeSetWrite;
     const spec = last.writes[0].spec as unknown as VendorSpec;
