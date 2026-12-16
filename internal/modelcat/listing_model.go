@@ -178,9 +178,10 @@ func OwnRate(rv core.RouteVendor) bool {
 
 // WithPrice answers spec with p as what calls at vendor bill, and whether anything changed. Each route entry at
 // vendor with a price of its own takes p, except one with a rate of its own (OwnRate: the batch or flex lane, a
-// service tier, a speed), which keeps it: p is the vendor's standard price. The model's own price takes p when an entry at vendor bills at it and no
-// entry at another vendor does; when one does, each entry at vendor that bills at the model's price takes p as its
-// own. Other vendors' bills never change. spec is not changed: the answer has its own route.
+// service tier, a speed), which keeps it: p is the vendor's standard price. The model's own price takes p when an
+// entry at vendor bills at it and no entry at another vendor does; when one does, each entry at vendor that bills at
+// the model's price takes p as its own. Other vendors' bills never change. spec is not changed: the answer has its
+// own route.
 func WithPrice(spec core.ModelSpec, vendor string, p core.Price) (core.ModelSpec, bool) {
 	p.UnitRules = slices.Clone(p.UnitRules)
 	shared, atVendor := false, false // an entry at another vendor, and one at vendor, bills at the model's price

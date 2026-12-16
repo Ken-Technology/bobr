@@ -116,8 +116,8 @@ func addModel(ctx context.Context, d Deps, it core.InboxItem, in ActInput) (ActD
 // undo reverts the item's changes, newest first: each change's before is written back, or the object deleted when
 // before is null, marked as a revert of it. A change already reverted refuses the whole undo before anything is
 // written. So does an object changed after the item's last change to it and not put back (changedSince): writing back
-// what the change replaced would undo that later change too. The other stored items that hold one of these changes come back in Also, so they read undone too. A
-// family_move item undoes through the family's revert.
+// what the change replaced would undo that later change too. The other stored items that hold one of these changes
+// come back in Also, so they read undone too. A family_move item undoes through the family's revert.
 func undo(ctx context.Context, d Deps, it core.InboxItem, in ActInput) (ActDone, error) {
 	ids := slices.Clone(it.ChangeIDs)
 	slices.Sort(ids)

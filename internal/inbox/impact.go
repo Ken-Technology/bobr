@@ -155,8 +155,12 @@ func impactFill(it *core.InboxItem, m *impactModel, snap *core.Snapshot) {
 func impactNewCost(spec core.ModelSpec, vendor string, after core.Price, sums []core.UsageSum) *float64 {
 	total := 0.0
 	for _, s := range sums {
+		if s.Vendor != vendor {
+			total += s.CostUSD
+			continue
+		}
 		rv, billed := impactEntry(spec, vendor, s.Lane, after)
-		if s.Vendor != vendor || !billed {
+		if !billed {
 			total += s.CostUSD
 			continue
 		}
