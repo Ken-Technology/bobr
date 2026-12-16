@@ -22,7 +22,7 @@ import { claimBadges, editRole, type Registry, specOf, type VendorPrivacy } from
 import { VendorEditor } from './VendorForm';
 import { MappingEditor } from './VendorMapping';
 import { VendorPresetPanel } from './VendorPreset';
-import { priceRule, projectPriceRule, RULE_SHORT, RULE_WORDS, vendorActions } from './VendorsBulk';
+import { priceRule, pricesByHand, projectPriceRule, RULE_SHORT, RULE_WORDS, vendorActions } from './VendorsBulk';
 
 // whereOf is a vendor's platform, auth and region, the ones set: "vertex · us-central1", "aws_sigv4 · us-east-1".
 export function whereOf(v: VendorSpec): string {
@@ -96,7 +96,11 @@ export function VendorList({ r, query }: { r: Registry; query: URLSearchParams }
     {
       key: 'prices', header: 'Price changes', hidePhone: true,
       cell: (o) => {
-        const own = priceRule(specOf<VendorSpec>(o));
+        const spec = specOf<VendorSpec>(o);
+        if (pricesByHand(spec)) {
+          return <span className="vb-nw" title="Prices are set by hand: bobr never writes a catalog price for this vendor.">By hand</span>;
+        }
+        const own = priceRule(spec);
         return own
           ? <span className="vb-nw">{RULE_SHORT[own]}</span>
           : <span className="faint vb-nw" title={`The project's rule: ${RULE_WORDS[project]}`}>Project's rule</span>;

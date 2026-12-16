@@ -136,6 +136,12 @@ describe('vendors: the Mapping drawer', () => {
     expect(tests[0].headers['X-Bobr-Reason']).toBeUndefined();
     expect(JSON.parse(pre(pane(), 'Request to the vendor')).subjects[0].ref).toBe('a');
     expect(pre(pane(), "bobr's answer")).toContain('"boolean": true');
+    // The usage the mapping read is rows of its keys and values, as a call's usage is; only the two bodies stay JSON.
+    const usage = within(pane()).getByText('Usage').parentElement!;
+    expect(usage.querySelector('pre')).toBeNull();
+    expect(within(usage).getByText('units', { selector: 'dt' }).nextElementSibling!.textContent).toBe('1');
+    expect(within(usage).getByText('unit_kind', { selector: 'dt' }).nextElementSibling!.textContent).toBe('vendor_unit');
+    expect(usage.textContent).not.toMatch(/[{}]|":/);
     expect(within(pane()).queryByText(/The mapping changed since this run/)).toBeNull();
   });
 

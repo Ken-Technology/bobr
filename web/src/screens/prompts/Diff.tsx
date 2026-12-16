@@ -13,17 +13,16 @@ import { detailHref, perCall } from './Detail';
 import { loadCodeMirror, NOT_LOADED, shadowParent } from './shared/CodeEditor';
 import type { PromptDiff, PromptSpec, PromptStats, PromptVersion } from './shared/types';
 
-// sorted is v with every object's keys in order, so the JSON of two versions lines up.
-function sorted(v: unknown): unknown {
-  if (Array.isArray(v)) return v.map(sorted);
-  if (v && typeof v === 'object') return Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted((v as Record<string, unknown>)[k])]));
-  return v;
-}
+const ROLE_WORDS: Record<string, string> = { system: 'System', user: 'User', assistant: 'Assistant' };
 
-// diffDocument is what the diff compares: a text prompt's text, a chat prompt's messages as
-// indented JSON with sorted keys.
+// diffDocument is what the side-by-side diff compares: a text prompt's text; a chat prompt's messages as
+// blocks split by a blank line, each its role ("System:", "User:", "Assistant:") on a line and its template
+// under it, or "Placeholder: <name>".
 export function diffDocument(spec: PromptSpec): string {
-  return spec.type === 'chat' ? JSON.stringify(sorted(spec.messages ?? []), null, 2) : (spec.text ?? '');
+  if (spec.type !== 'chat') return spec.text ?? '';
+  return (spec.messages ?? [])
+    .map((m) => (m.placeholder !== undefined ? `Placeholder: ${m.placeholder}` : `${ROLE_WORDS[m.role ?? 'user'] ?? m.role}:\n${m.content ?? ''}`))
+    .join('\n\n');
 }
 
 // MergeDiff is a read-only MergeView of a and b, mounted in a shadow root as every editor is.

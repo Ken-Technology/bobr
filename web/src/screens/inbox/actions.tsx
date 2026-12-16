@@ -71,9 +71,10 @@ export const ACTIONS: Record<string, ActionButton | undefined> = {
   fix_levels: FixLevelsAction,
 };
 
-// WRITES are the actions only a person with the change role is drawn. For anyone else they draw nothing, so
-// they do not count as leading anywhere: a read person still gets Open.
-const WRITES = new Set(['apply_price', 'follow_price', 'add_model', 'apply_limits', 'undo', 'dismiss', 'fix_levels']);
+// WRITES are the actions only a person with the change role is drawn: the writes, and Review switch, whose
+// Replace page needs that role too. For anyone else they draw nothing, so they do not count as leading
+// anywhere: a read person still gets Open.
+const WRITES = new Set(['apply_price', 'follow_price', 'add_model', 'apply_limits', 'undo', 'dismiss', 'fix_levels', 'review_switch']);
 
 export function ItemActions(p: ActionProps) {
   const drawn = p.item.actions.flatMap((a) => {
