@@ -16,7 +16,6 @@ import { RenameDrawer } from '../../ui/RenameDrawer';
 import { RouteView } from '../../ui/RouteView';
 import { LEVEL_WORDS } from '../../ui/ThinkingSelect';
 import { WhereUsed } from '../../ui/WhereUsed';
-import { type CachePolicy, cacheText } from './CacheFields';
 import { Changes } from './Changes';
 import { Sensitive } from './Operations';
 import { OperationEditor, ownText, PrivacyEditor, TYPE_LABEL } from './OperationForm';
@@ -29,7 +28,7 @@ import {
   effectivePicks, effectivePrivacy, effectiveUse, isNotBuilt, type PickPolicy, type PrivacyCheck, privacyText, type Source,
 } from './registry';
 import { RouteEditorDrawer } from './RouteEditor';
-import { FROM_LABEL, SETTING_LABEL, settingText } from './Settings';
+import { FROM_LABEL, SETTING_LABEL, settingWords } from './Settings';
 
 export type OpTab = 'overview' | 'route' | 'changes';
 
@@ -284,23 +283,8 @@ function TenancyCard({ v, onEdit }: { v: OpView; onEdit?: () => void }) {
   );
 }
 
-// GATE_WORDS are the eval gate's values in words, as the settings form says them.
-const GATE_WORDS: Record<string, string> = { required: 'Required', advisory: 'Advisory', off: 'Off' };
-
 // UNSET says what an unset setting means where "Not set" alone would not.
 const UNSET: Partial<Record<SettingKey, string>> = { vendors: "Not set: the model's route", eval_gate: 'Not set (off)' };
-
-// settingWords is one setting of the operation in words: names in mono, the cache block as a sentence, capture
-// and the eval gate as the form says them. A value of a shape the server does not store falls back to settingText.
-function settingWords(k: SettingKey, v: unknown): ReactNode {
-  if (k === 'vendors' && Array.isArray(v)) return <span className="mono">{v.join(', ')}</span>;
-  if (k === 'prompt') return <span className="mono">{settingText(k, v)}</span>;
-  if (k === 'cache' && v && typeof v === 'object') return cap(cacheText(v as CachePolicy));
-  if (k === 'capture' && typeof v === 'boolean') return v ? 'On' : 'Off';
-  if (k === 'eval_gate' && typeof v === 'string') return GATE_WORDS[v] ?? v;
-  if (k === 'temperature' && typeof v === 'number') return String(v);
-  return settingText(k, v);
-}
 
 // OperationSettings lists the settings the operation's calls run with, but the model and the thinking level,
 // which the cards above show: each value in words, or what no value means, and the level it comes from.
