@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
 import { api, type ApiRequest, setTransport } from '../../api/client';
-import type { Change, ChangeSetWrite, ModelSpec, VendorSpec } from '../../api/types';
+import type { ApiObject, Change, ChangeSetWrite, ModelSpec, VendorSpec } from '../../api/types';
 import { changeSetFixtures } from '../../fixtures/changeSets';
 import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
 import { renderSettled } from '../../test/render';
@@ -14,7 +14,8 @@ import { fixtures as catalog } from '../catalog/fixtures';
 import { fixtures as spend } from '../spend/fixtures';
 import { fixtures as tenants } from '../tenants/fixtures';
 import { fixtures as registry } from './fixtures';
-import { withPriceRule } from './VendorsBulk';
+import { ruleSentence } from '../upstream/rules';
+import { followsCatalogPrices, pricesByHand, withPriceRule, withPriceSetting } from './VendorsBulk';
 
 const all = [...changeSetFixtures, ...registry, ...tenants, ...capacity, ...catalog, ...spend];
 
@@ -27,6 +28,16 @@ const tick = (user: UserEvent, name: string) => user.click(screen.getByRole('che
 const bar = () => screen.getByRole('group', { name: 'Selected vendors' });
 const rowText = (name: string) => screen.getByRole('link', { name }).closest('tr')?.textContent ?? '';
 const posts = (calls: ApiRequest[], path: string) => calls.filter((c) => c.method === 'POST' && c.path === path);
+
+// onProjectRule puts vendors back on the project's price rule, with catalog prices where they have a catalog
+// block, in the fixture store the tests share, so a test starts there whatever the tests before it set.
+async function onProjectRule(...names: string[]) {
+  setTransport(fixtureTransport(all));
+  for (const name of names) {
+    const o = await api.get<ApiObject>(`/admin/v1/objects/vendor/${name}`);
+    await api.send('PUT', `/admin/v1/objects/vendor/${name}`, { spec: withPriceSetting(o.spec as unknown as VendorSpec, 'project'), expected_version: o.version });
+  }
+}
 
 describe('vendor list: selection and the bar', () => {
   it('ticks vendors and offers Set limits, Price setting, Rotate key and Rename', async () => {
@@ -113,6 +124,113 @@ describe('Price setting', () => {
     ]);
     await waitFor(() => expect(rowText('fake-a')).toContain('Ignore'));
     expect(rowText('fake-c')).toContain('Ignore');
+  });
+
+  it('sets prices by hand on a vendor bound to the catalog only, and a rule takes them back', () => {
+    const bound = { adapter: 'openai', base_url: 'https://fake-a.example.com/v1', catalog: { provider: 'fake-a', prices: 'catalog' } } as VendorSpec;
+    const unbound = { adapter: 'anthropic', base_url: 'https://fake-c.example.com/v1' } as VendorSpec;
+    const byHand = withPriceSetting(bound, 'manual');
+    expect(byHand).toEqual({ ...bound, catalog: { provider: 'fake-a', prices: 'manual' } });
+    expect(pricesByHand(byHand)).toBe(true);
+    expect(pricesByHand(bound)).toBe(false);
+    expect(withPriceSetting(unbound, 'manual')).toBe(unbound);
+    expect(withPriceSetting({ ...byHand, upstream: { price_change: 'ignore' } }, 'manual')).toEqual({ ...byHand, upstream: { price_change: 'ignore' } });
+    expect(withPriceSetting(byHand, 'auto')).toEqual({ ...bound, upstream: { price_change: 'auto' } });
+    expect(withPriceSetting({ ...byHand, upstream: { price_change: 'ignore' } }, 'project')).toEqual(bound);
+    expect(withPriceSetting(unbound, 'ask')).toEqual(withPriceRule(unbound, 'ask'));
+  });
+
+  it('leaves the catalog block of a vendor not set by hand as it is when a rule is picked', () => {
+    const bound = { adapter: 'openai', catalog: { provider: 'fake-a' } } as VendorSpec;
+    expect(withPriceSetting(bound, 'auto')).toEqual({ ...bound, upstream: { price_change: 'auto' } });
+    expect(withPriceSetting({ ...bound, upstream: { price_change: 'ask' } }, 'project')).toEqual(bound);
+  });
+
+  it('says whether a vendor follows catalog prices', () => {
+    const bound = { adapter: 'openai', catalog: { provider: 'fake-a' } } as VendorSpec;
+    expect(followsCatalogPrices(bound, 'ask')).toBe(true);
+    expect(followsCatalogPrices(bound, 'ignore')).toBe(false);
+    expect(followsCatalogPrices({ ...bound, upstream: { price_change: 'auto' } }, 'ignore')).toBe(true);
+    expect(followsCatalogPrices({ ...bound, upstream: { price_change: 'ignore' } }, 'auto')).toBe(false);
+    expect(followsCatalogPrices({ ...bound, catalog: { provider: 'fake-a', prices: 'manual' } }, 'auto')).toBe(false);
+    expect(followsCatalogPrices({ adapter: 'openai' } as VendorSpec, 'auto')).toBe(false);
+    expect(followsCatalogPrices(undefined, 'auto')).toBe(false);
+  });
+
+  it('sets prices by hand on the ticked vendor bound to the catalog, and says it leaves the other', async () => {
+    await onProjectRule('fake-a', 'fake-c');
+    const { user, calls } = await renderSettled({ routes: all, hash: '#/vendors' });
+    await tick(user, 'fake-a');
+    await tick(user, 'fake-c');
+    await user.click(within(bar()).getByRole('button', { name: 'Price setting' }));
+    const dialog = screen.getByRole('dialog', { name: 'Price setting · 2 vendors' });
+    const select = within(dialog).getByLabelText('When a vendor changes a price') as HTMLSelectElement;
+    expect([...select.options].map((o) => o.textContent)).toEqual([
+      'Pick one', 'Apply automatically', 'Ask me in the inbox', 'Ignore', 'By hand', "Project's rule (Ask me in the inbox)",
+    ]);
+    await user.selectOptions(select, 'manual');
+    expect(within(dialog).getByText(/^bobr never writes a catalog price for these vendors/)).toBeTruthy();
+    expect(within(dialog).getByRole('note').textContent).toBe('fake-c takes no price from the catalog, so By hand leaves it as it is.');
+    await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
+    const list = await within(dialog).findByRole('list', { name: 'What changes' });
+    expect(list.textContent).toContain("Price changes: Project's rule (Ask me in the inbox) → By hand.");
+    await user.click(within(dialog).getByRole('button', { name: 'Apply 1 change' }));
+    expect(await screen.findByText(/^Prices at fake-a are now set by hand\./)).toBeTruthy();
+    const sets = posts(calls, '/admin/v1/change-sets');
+    const body = JSON.parse(sets[sets.length - 1].body!) as ChangeSetWrite;
+    expect(body.title).toBe('Prices at 1 vendor: set by hand');
+    expect(body.writes.map((w) => [w.name, (w.spec as unknown as VendorSpec).catalog, (w.spec as unknown as VendorSpec).upstream])).toEqual([
+      ['fake-a', { provider: 'fake-a', prices: 'manual' }, undefined],
+    ]);
+    await waitFor(() => expect(rowText('fake-a')).toContain('By hand'));
+    expect(within(screen.getByRole('link', { name: 'fake-a' }).closest('tr')!).getByText('By hand').title)
+      .toBe('Prices are set by hand: bobr never writes a catalog price for this vendor.');
+    expect(rowText('fake-c')).toContain("Project's rule");
+
+    // A rule takes fake-a back to catalog prices.
+    await tick(user, 'fake-a');
+    await user.click(within(bar()).getByRole('button', { name: 'Price setting' }));
+    const again = screen.getByRole('dialog', { name: 'Price setting · 1 vendor' });
+    expect(within(again).getByRole('list', { name: 'Now' }).textContent).toBe('fake-aBy hand');
+    await user.selectOptions(within(again).getByLabelText('When a vendor changes a price'), 'auto');
+    await user.click(within(again).getByRole('button', { name: 'Review changes' }));
+    expect((await within(again).findByRole('list', { name: 'What changes' })).textContent).toContain('Price changes: By hand → Apply automatically.');
+    await user.click(within(again).getByRole('button', { name: 'Apply 1 change' }));
+    await waitFor(() => expect(rowText('fake-a')).toContain('Automatic'));
+    const all2 = posts(calls, '/admin/v1/change-sets');
+    const last = JSON.parse(all2[all2.length - 1].body!) as ChangeSetWrite;
+    const spec = last.writes[0].spec as unknown as VendorSpec;
+    expect([spec.catalog, spec.upstream]).toEqual([{ provider: 'fake-a', prices: 'catalog' }, { price_change: 'auto' }]);
+  });
+
+  it('names every ticked vendor By hand leaves, and keeps the hint of a rule as it was', async () => {
+    const { user } = await renderSettled({ routes: all, hash: '#/vendors' });
+    await tick(user, 'fake-a');
+    await tick(user, 'fake-b');
+    await tick(user, 'fake-c');
+    await user.click(within(bar()).getByRole('button', { name: 'Price setting' }));
+    const dialog = screen.getByRole('dialog', { name: 'Price setting · 3 vendors' });
+    const select = within(dialog).getByLabelText('When a vendor changes a price');
+    await user.selectOptions(select, 'manual');
+    expect(within(dialog).getByRole('note').textContent).toBe('fake-b, fake-c take no price from the catalog, so By hand leaves them as they are.');
+    await user.selectOptions(select, 'ignore');
+    expect(within(dialog).getByText(`${ruleSentence('price_change', 'ignore')} A price set by hand is never changed without asking.`)).toBeTruthy();
+    expect(within(dialog).queryByRole('note')).toBeNull();
+    await user.selectOptions(select, 'project');
+    expect(within(dialog).getByText(
+      "Each vendor drops its own setting and takes the project's rule, now and whenever it changes. A price set by hand is never changed without asking.")).toBeTruthy();
+  });
+
+  it('holds By hand when no ticked vendor takes its prices from the catalog', async () => {
+    const { user } = await renderSettled({ routes: all, hash: '#/vendors' });
+    await tick(user, 'fake-c');
+    await user.click(within(bar()).getByRole('button', { name: 'Price setting' }));
+    const dialog = screen.getByRole('dialog', { name: 'Price setting · 1 vendor' });
+    await user.selectOptions(within(dialog).getByLabelText('When a vendor changes a price'), 'manual');
+    expect(within(dialog).getByText('None of these vendors takes its prices from the catalog, so there is nothing to set by hand.')).toBeTruthy();
+    // The problem says it: no second note under the select saying the same of fake-c.
+    expect(within(dialog).queryByRole('note')).toBeNull();
+    expect((within(dialog).getByRole('button', { name: 'Review changes' }) as HTMLButtonElement).disabled).toBe(true);
   });
 });
 
