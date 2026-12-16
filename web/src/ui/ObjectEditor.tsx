@@ -17,7 +17,7 @@ import type { ApiObject, ObjectKind, Principal } from '../api/types';
 import { describeChange } from '../lib/describeChange';
 import { dateShort } from '../lib/format';
 import { deleteObject, editRole, getObject, headerProblem, isNoChange, NAME, rebase, specKey, writeObject } from '../lib/objects';
-import { can, useSession } from '../session/session';
+import { can, useOptionalSession, useSession } from '../session/session';
 import { guardNavigation } from '../shell/route';
 import '../styles/object-editor.css';
 import { ChangeLine } from './ChangeLine';
@@ -141,7 +141,7 @@ export interface Behalf {
 // useBehalf holds the On behalf of of one write outside the editor, on the editor's rule: shown for a
 // change key or once the server asks, with the editor's label, hint and problem.
 export function useBehalf(): Behalf {
-  const changeKey = isChangeKey(useSession().principal);
+  const changeKey = isChangeKey(useOptionalSession()?.principal);
   const [value, setValue] = useState('');
   const [asked, setAsked] = useState(false);
   const [error, setError] = useState<string>();

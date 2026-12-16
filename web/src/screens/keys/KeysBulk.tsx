@@ -45,7 +45,7 @@ export function describeKey(c: Change): string[] | undefined {
 // (already revoked, already at the role) is "already as asked".
 export function sendKeys(path: '/admin/v1/keys/revoke' | '/admin/v1/keys/update', body: { ids: string[]; role?: Role4Key }): (o: SendOptions) => Promise<BulkResult> {
   return async (o) => {
-    const r = await api.send<KeyBatchResult>('POST', path, body, { dryRun: o.dryRun, reason: o.reason });
+    const r = await api.send<KeyBatchResult>('POST', path, body, { dryRun: o.dryRun, reason: o.reason, onBehalfOf: o.onBehalfOf });
     const changed = new Set(r.changes.map((c) => c.name));
     return {
       change_set: r.change_set, changes: r.changes, warnings: r.warnings,

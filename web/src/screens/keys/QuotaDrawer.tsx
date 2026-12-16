@@ -101,7 +101,7 @@ export function describeQuota(c: Change): string[] | undefined {
 // sendQuota is the drawer's send: the quota route, read as a bulk result. A real write reads the budgets again.
 export function sendQuota(req: QuotaRequest): (o: SendOptions) => Promise<BulkResult> {
   return async (o) => {
-    const r = await api.send<QuotaSetResult>('PUT', '/admin/v1/quotas', req, { dryRun: o.dryRun, reason: o.reason });
+    const r = await api.send<QuotaSetResult>('PUT', '/admin/v1/quotas', req, { dryRun: o.dryRun, reason: o.reason, onBehalfOf: o.onBehalfOf });
     if (!o.dryRun) reloadKinds(['budget']);
     return quotaResult(r);
   };
