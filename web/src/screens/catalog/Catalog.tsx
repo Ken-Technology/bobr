@@ -12,7 +12,7 @@ import { SectionHeader, SubTabs } from '../../shell/SectionHeader';
 import { FilterBar } from '../../ui/FilterBar';
 import { type Facet, type Filters, filtersFrom } from '../../ui/filter';
 import { Button, Card, CardHeader, EmptyState, ErrorState, Status } from '../../ui/kit';
-import { CATALOG_TABS, changeText, identityHref, notBuilt, retryable, statusTone, subjectText } from './catalog';
+import { CATALOG_TABS, changeText, identityHref, notBuilt, retryable, statusTone, statusWord, subjectText } from './catalog';
 import type { CatalogDiff, CatalogModel, CatalogModelList } from './types';
 
 const PATH = '/admin/v1/catalog/models';
@@ -26,10 +26,10 @@ const FACETS: Facet[] = [
   { key: 'status', label: 'status' },
 ];
 
-// StatusText is a catalog status with its dot, or "-" with none.
+// StatusText is a catalog status in words with its dot and the status as stored on hover, or "-" with none.
 export function StatusText({ status }: { status?: string }) {
   const tone = statusTone(status);
-  return tone === 'none' ? <span className="muted">-</span> : <Status tone={tone}>{status}</Status>;
+  return tone === 'none' || !status ? <span className="muted">-</span> : <Status tone={tone} title={status}>{statusWord(status)}</Status>;
 }
 
 // WeekChanges is the catalog diff of the last seven days. A server without the diff route shows nothing.
