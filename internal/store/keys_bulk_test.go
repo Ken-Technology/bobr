@@ -380,3 +380,23 @@ func TestKeyLocksInIDOrder(t *testing.T) {
 		}
 	}
 }
+
+// TestKeyBatchAnswersInTheOrderAsked: the keys lock in id order, and the answer and its change rows still follow the
+// order of the ids asked.
+func TestKeyBatchAnswersInTheOrderAsked(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	newProject(t, st, "demo")
+	const lo, hi = "00000000-0000-0000-0000-00000000000a", "00000000-0000-0000-0000-00000000000b"
+	for i, id := range []string{lo, hi} {
+		key := core.APIKey{ID: id, Project: "demo", Name: fmt.Sprintf("bot-%d", i+1), Role: core.RoleChange, Prefix: fmt.Sprintf("bobr_bot%d", i+1)}
+		if _, err := st.CreateKey(ctx, key, fmt.Sprintf("%064x", 500+i), keyAudit); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, keys, changes, err := st.RevokeKeys(ctx, "demo", []string{hi, lo}, keyAudit, false)
+	if err != nil || len(keys) != 2 || keys[0].ID != hi || keys[1].ID != lo || keys[0].RevokedAt == nil ||
+		len(changes) != 2 || changes[0].Name != "bot-2" || changes[1].Name != "bot-1" {
+		t.Fatalf("revoke hi, lo: %+v %+v %v", keys, changes, err)
+	}
+}

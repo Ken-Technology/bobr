@@ -198,3 +198,26 @@ func TestOwnCallerNamesAreNoKeys(t *testing.T) {
 		t.Fatalf("rename to catalog: %d %s", resp.StatusCode, body)
 	}
 }
+
+// TestOwnCallerNamesOnlyThemselves: only evals and catalog themselves are kept, on a dry run as on the write; a key
+// named like them is made and renamed as before, and a quota on bobr's own caller is set as any caller's.
+func TestOwnCallerNamesOnlyThemselves(t *testing.T) {
+	srv, _, _ := budgetSlice(t)
+	resp, body := srv.Do(t, "POST", "/admin/v1/keys?dry_run=true", `{"name":"evals","role":"call"}`, core.HeaderReason, "test")
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(body), "key name evals is kept for bobr's own calls") {
+		t.Fatalf("a dry run of evals: %d %s", resp.StatusCode, body)
+	}
+	_, row := rolesNewKey(t, srv, "evals-bot", core.RoleCall)
+	rolesNewKey(t, srv, "catalog-sync", core.RoleRead)
+	resp, body = srv.Do(t, "POST", "/admin/v1/keys/"+row.ID+"/rename?dry_run=true", `{"to":"evals"}`, core.HeaderReason, "test")
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(body), "key name evals is kept for bobr's own calls") {
+		t.Fatalf("a dry run of a rename to evals: %d %s", resp.StatusCode, body)
+	}
+	if resp, body := srv.Do(t, "POST", "/admin/v1/keys/"+row.ID+"/rename", `{"to":"evals.runner"}`, core.HeaderReason, "test"); resp.StatusCode != http.StatusOK {
+		t.Fatalf("a rename to evals.runner: %d %s", resp.StatusCode, body)
+	}
+	ans, _ := putQuotas(t, srv, "", `{"callers":["evals","catalog"],"limit_usd":50,"window":"day","at_limit":"alert"}`, http.StatusOK)
+	if len(ans.Changes) != 2 {
+		t.Fatalf("quotas on bobr's own callers: %+v", ans.Changes)
+	}
+}
