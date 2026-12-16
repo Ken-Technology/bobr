@@ -57,7 +57,11 @@ func (s *PG) checkVendors(ctx context.Context, tx pgx.Tx, in core.PutObject, bat
 		return nil // check already refused it
 	}
 	if _, ok := decoded.(*core.ModelSpec); ok {
-		stored, err := s.storedModel(ctx, tx, in.Project, in.Name)
+		name := in.Name
+		if in.RenameFrom != "" {
+			name = in.RenameFrom // a rename keeps the model's own timeouts: compare with it under its old name
+		}
+		stored, err := s.storedModel(ctx, tx, in.Project, name)
 		if err != nil {
 			return err
 		}

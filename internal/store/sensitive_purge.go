@@ -16,22 +16,27 @@ import (
 // purgeSensitive deletes the text already stored for an operation that pl marks sensitive: its captures (by their
 // operation, and through its calls for captures stored before captures had one) and its response cache entries, in
 // tx, so they go with the write that sets the flag. It runs when the operation was not sensitive before, a new or
-// re-created one included; clearing the flag later brings nothing back. Any other write deletes nothing. A capture
-// or cache entry written after it checks the flag in its own transaction (lockTextWrites, sensitiveIn), so a call
-// still running, or one another process resolved on an older snapshot, stores nothing either.
+// re-created one included; a rename deletes the text stored under its old name too. Clearing the flag later brings
+// nothing back. Any other write deletes nothing. A capture or cache entry written after it checks the flag in its
+// own transaction (lockTextWrites, sensitiveIn), so a call still running, or one another process resolved on an
+// older snapshot, stores nothing either.
 func purgeSensitive(ctx context.Context, tx pgx.Tx, pl *planned) error {
 	obj := pl.obj
 	if obj.Kind != core.KindOperation || obj.Deleted || !specSensitive(obj.Spec) || specSensitive(pl.change.Before) {
 		return nil
 	}
-	if _, err := tx.Exec(ctx, `DELETE FROM captures WHERE project = $1 AND operation = $2`, obj.Project, obj.Name); err != nil {
+	names := []string{obj.Name}
+	if pl.renameFrom != "" {
+		names = append(names, pl.renameFrom) // a rename's text was stored under the name it leaves
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM captures WHERE project = $1 AND operation = ANY($2)`, obj.Project, names); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM captures WHERE project = $1 AND call_id IN (
-		SELECT call_id FROM calls WHERE project = $1 AND operation = $2)`, obj.Project, obj.Name); err != nil {
+		SELECT call_id FROM calls WHERE project = $1 AND operation = ANY($2))`, obj.Project, names); err != nil {
 		return err
 	}
-	_, err := tx.Exec(ctx, `DELETE FROM response_cache WHERE project = $1 AND operation = $2`, obj.Project, obj.Name)
+	_, err := tx.Exec(ctx, `DELETE FROM response_cache WHERE project = $1 AND operation = ANY($2)`, obj.Project, names)
 	return err
 }
 

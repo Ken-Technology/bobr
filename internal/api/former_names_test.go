@@ -17,8 +17,9 @@ import (
 	"github.com/Ken-Technology/bobr/internal/wsproto"
 )
 
-// fakeRename stands in for a rename, which no route does yet: it writes kind to with from's spec, runs repoint
+// fakeRename sets up former names without the rename route: it writes kind to with from's spec, runs repoint
 // (which moves whatever names from over to to), deletes from, records the former name and reloads the snapshot.
+// Unlike a rename, it leaves from's history and its deleted row under from.
 func fakeRename(t *testing.T, srv *servertest.Server, kind core.Kind, from, to string, repoint ...func()) {
 	t.Helper()
 	ctx := context.Background()
@@ -39,6 +40,31 @@ func fakeRename(t *testing.T, srv *servertest.Server, kind core.Kind, from, to s
 	}
 	if err := srv.Store.RecordRename(ctx, "demo", kind, from, to); err != nil {
 		t.Fatal(err)
+	}
+	if err := srv.Parts.Registry.Refresh(ctx, "demo"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// holdAgain makes a live operation hold name, a former name of the live operation cur, again. A write cannot create
+// an object under a former name of a live object, so cur is deleted, name is created on small-1, and cur is created
+// again with its spec.
+func holdAgain(t *testing.T, srv *servertest.Server, name, cur string) {
+	t.Helper()
+	ctx := context.Background()
+	obj, err := srv.Store.GetObject(ctx, "demo", core.KindOperation, cur)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, in := range []core.PutObject{
+		{Kind: core.KindOperation, Name: cur, Delete: true},
+		{Kind: core.KindOperation, Name: name, Spec: json.RawMessage(`{"group":"support","type":"chat","settings":{"model":"small-1"}}`)},
+		{Kind: core.KindOperation, Name: cur, Spec: obj.Spec},
+	} {
+		in.Project, in.Reason, in.Actor, in.ActorKind = "demo", "hold again", "admin", "key"
+		if _, _, err := srv.Store.Put(ctx, in); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := srv.Parts.Registry.Refresh(ctx, "demo"); err != nil {
 		t.Fatal(err)
@@ -259,7 +285,7 @@ func TestFormerNameLiveNameWins(t *testing.T) {
 	srv := servertest.Start(t)
 	srv.RegisterSlice(t, fakevendor.Start(t), nil)
 	fakeRename(t, srv, core.KindOperation, "support.reply", "support.answer")
-	srv.MustCLI(t, "op", "add", "support.reply", "--group", "support", "--model", "small-1")
+	holdAgain(t, srv, "support.reply", "support.answer")
 
 	resp, body := srv.Do(t, "POST", "/v1/calls", `{"operation":"support.reply",`+formerNamesTurn+`}`)
 	if resp.StatusCode != http.StatusOK {
