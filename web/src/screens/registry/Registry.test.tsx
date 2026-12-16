@@ -925,6 +925,26 @@ describe('registry: changes', () => {
     expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
   });
 
+  it('asks a change key on whose behalf it reverts a change, and sends it', async () => {
+    const changeKey: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'ci-bot', kind: 'key', role: 'change' } }),
+    };
+    const back = { ...CHANGES.changes[0], id: 13, version: 4, revert_of: 12, before: { settings: { max_tokens: 512 } }, after: { settings: { max_tokens: 256 } } };
+    const revert: FixtureRoute = { method: 'POST', path: '/admin/v1/changes/12/revert', reply: () => ({ body: { object: OBJECTS.operation[1], change: back } }) };
+    const { user, calls } = renderWithApp({ routes: [changeKey, changesRoute, revert, ...routes([])], hash: '#/operations/support.reply/changes' });
+    const entry = (await screen.findByText('Raised the max tokens to 512 (was 256).')).closest('.chg') as HTMLElement;
+    await user.click(within(entry).getByRole('button', { name: 'Revert' }));
+    const field = await within(entry).findByLabelText('On behalf of');
+    const reverts = () => calls.filter((c) => c.method === 'POST' && c.path === '/admin/v1/changes/12/revert');
+    await user.click(within(entry).getByRole('button', { name: 'Revert' }));
+    expect(reverts()).toHaveLength(0);
+    expect(document.activeElement).toBe(field);
+    await user.type(field, 'OPS-142');
+    await user.click(within(entry).getByRole('button', { name: 'Revert' }));
+    await waitFor(() => expect(reverts()).toHaveLength(1));
+    expect(reverts()[0].headers['X-Bobr-On-Behalf-Of']).toBe('OPS-142');
+  });
+
   it('says what a revert writes back, and that reverting an older change undoes the later ones', async () => {
     const back = {
       ...CHANGES.changes[0], id: 13, version: 4, revert_of: 12, reason: '', on_behalf_of: undefined,

@@ -16,6 +16,11 @@ const rowOf = (title: string) => screen.getByText(title).closest('tr') as HTMLEl
 const acts = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'POST' && c.path === '/admin/v1/inbox/act');
 const byId = (id: string) => inboxItems(new Date()).find((i) => i.id === id)!;
 const one = (over: Partial<InboxItem>) => ({ ...byId('price_change:large-1:fake-a:3f9a0c1b2d4e'), ...over }) as InboxItem;
+// changeKey answers GET /admin/v1/me as a change key: the server asks it on whose behalf it writes.
+const changeKey: FixtureRoute = {
+  method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'ci-bot', kind: 'key', role: 'change' } }),
+};
+const behalfOf = (r: ApiRequest) => r.headers['X-Bobr-On-Behalf-Of'];
 const signedInAs = (role: 'read' | 'change'): FixtureRoute => ({
   method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role } }),
 });
@@ -66,6 +71,25 @@ describe('inbox actions', () => {
     expect(JSON.parse(acts(calls)[1].body!)).toEqual({ id: 'price_change:large-1:fake-a:3f9a0c1b2d4e', action: 'undo' });
     expect(acts(calls)[1].headers['X-Bobr-Reason']).toBeUndefined();
     expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+  });
+
+  it('asks a change key on whose behalf it applies a price, and undoes for the same', async () => {
+    const { user, calls } = renderWithApp({ hash: '#/inbox', routes: [changeKey, ...inboxRoutes()] });
+    await screen.findByText(PRICE);
+    await user.click(within(rowOf(PRICE)).getByRole('button', { name: 'Apply price' }));
+    const dialog = screen.getByRole('dialog', { name: 'Apply price to large-1' });
+    const field = within(dialog).getByLabelText('On behalf of');
+    await user.click(within(dialog).getByRole('button', { name: 'Apply price' }));
+    expect(acts(calls)).toHaveLength(0);
+    expect(document.activeElement).toBe(field);
+    await user.type(field, 'OPS-142');
+    await user.click(within(dialog).getByRole('button', { name: 'Apply price' }));
+    expect(await screen.findByText('Applied the new price to large-1.')).toBeTruthy();
+    expect(behalfOf(acts(calls)[0])).toBe('OPS-142');
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(await screen.findByText('Undone. bobr put back what the change replaced.')).toBeTruthy();
+    expect(JSON.parse(acts(calls)[1].body!)).toEqual({ id: 'price_change:large-1:fake-a:3f9a0c1b2d4e', action: 'undo' });
+    expect(behalfOf(acts(calls)[1])).toBe('OPS-142');
   });
 
   it('sends no note header when none is typed, and says Add model only beside Review switch', async () => {

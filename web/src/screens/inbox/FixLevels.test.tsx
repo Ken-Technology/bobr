@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { screen, within } from '@testing-library/react';
-import { type ApiRequest, setTransport } from '../../api/client';
+import { ApiError, type ApiRequest, setTransport } from '../../api/client';
 import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
 import { renderWithApp } from '../../test/render';
 import { inboxItems, inboxRoutes, levelItem, levelRoutes, mismatches } from './fixtures';
@@ -16,6 +16,11 @@ const rowOf = (title: string) => screen.getByText(title).closest('tr') as HTMLEl
 const puts = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'PUT');
 // line matches a row of the dialog's list by its whole text, names in mono spans included.
 const line = (s: string) => (_: string, el: Element | null) => el?.tagName === 'LI' && el.textContent === s;
+// changeKey answers GET /admin/v1/me as a change key: the server asks it on whose behalf it writes.
+const changeKey: FixtureRoute = {
+  method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'ci-bot', kind: 'key', role: 'change' } }),
+};
+const behalfOf = (r: ApiRequest) => r.headers['X-Bobr-On-Behalf-Of'];
 const signedInAs = (role: 'read' | 'change'): FixtureRoute => ({
   method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role } }),
 });
@@ -79,6 +84,25 @@ describe('fix levels', () => {
     expect(put.path).toBe('/admin/v1/objects/operation/agents.plan');
     expect(JSON.parse(put.body!)).toEqual({ spec: { group: 'agents', type: 'chat', settings: { model: 'large-1', thinking: 'high' } }, expected_version: 4 });
     expect(put.headers['X-Bobr-Reason']).toBeUndefined();
+  });
+
+  it('asks a change key on whose behalf it fixes the levels, and sends it', async () => {
+    const item: InboxItem = { ...levelItem(new Date()), id: 'thinking_level:support.reply:large-1:max', subject: { kind: 'operation', name: 'support.reply' },
+      title: 'support.reply asks for thinking level max, which large-1 does not take. Calls are sent high instead.' };
+    const rows = [mismatch({ name: 'support.reply', variant: '' })];
+    const spec = { group: 'support', settings: { model: 'large-1', thinking: 'max' } };
+    const { user, calls } = renderWithApp({
+      hash: '#/inbox?group=config', routes: [changeKey, ...objects({ 'operation/support.reply': { version: 4, spec } }), ...levelRoutes(rows), ...inboxRoutes([item])],
+    });
+    await user.click(await screen.findByRole('button', { name: 'Fix levels' }));
+    const dialog = screen.getByRole('dialog', { name: 'Fix thinking levels' });
+    await within(dialog).findByLabelText('On behalf of');
+    await user.click(within(dialog).getByRole('button', { name: 'Fix levels' }));
+    expect(puts(calls)).toHaveLength(0);
+    await user.type(within(dialog).getByLabelText('On behalf of'), 'OPS-142');
+    await user.click(within(dialog).getByRole('button', { name: 'Fix levels' }));
+    expect(await screen.findByText('Fixed the thinking level of support.reply.')).toBeTruthy();
+    expect(behalfOf(puts(calls)[0])).toBe('OPS-142');
   });
 
   it('writes the rows of one object in one write, with the note, and says where a level goes', async () => {
@@ -172,7 +196,7 @@ describe('fix levels', () => {
     });
     const rows = [mismatch({ name: 'a' }), mismatch({ name: 'b' }), mismatch({ name: 'c', nearest: '' })];
     const res = await writeLevels(rows, '');
-    expect(res).toEqual({ written: ['a'], failed: { name: 'b', message: 'the object is at version 5, not 4' } });
+    expect(res).toEqual({ written: ['a'], failed: { name: 'b', message: 'the object is at version 5, not 4', error: expect.any(ApiError) } });
     expect(plain(problemParts(res))).toBe('Fixed a. b was not changed: the object is at version 5, not 4');
     expect(plain(problemParts({ written: [], failed: { name: 'b', message: 'refused' } }))).toBe('refused');
     expect(calls.filter((c) => c.method === 'PUT').map((c) => c.path)).toEqual(['/admin/v1/objects/operation/a', '/admin/v1/objects/operation/b']);

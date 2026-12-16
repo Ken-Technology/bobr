@@ -19,6 +19,11 @@ const dialog = () => screen.getByRole('dialog', { name: 'Duplicate large-1' });
 const nameField = () => within(dialog()).getByLabelText('New name');
 const confirm = () => within(dialog()).getByRole('button', { name: 'Duplicate' });
 
+// changeKey answers GET /admin/v1/me as a change key: the server asks it on whose behalf it writes.
+const changeKey: FixtureRoute = {
+  method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'ci-bot', kind: 'key', role: 'change' } }),
+};
+
 type Spec = { aliases?: string[]; route: { vendors: { vendor: string; vendor_model: string }[] }[] };
 
 describe('the duplicate route in the demo', () => {
@@ -74,6 +79,21 @@ describe('Duplicate on the model page', () => {
     await user.type(within(dialog()).getByLabelText('Note (optional)'), 'a copy to try{Enter}');
     await waitFor(() => expect(location.hash).toBe('#/models/large-3'));
     expect(calls.find((c) => c.method === 'POST' && c.path === DUP)!.headers['X-Bobr-Reason']).toBe('a copy to try');
+  });
+
+  it('asks a change key on whose behalf it copies the model, and sends it', async () => {
+    const { calls, user } = await renderSettled({ routes: [changeKey, ...all], hash: '#/models/large-1' });
+    await user.click(screen.getByRole('button', { name: 'Duplicate' }));
+    await user.type(nameField(), 'large-behalf');
+    await user.click(confirm());
+    const sent = () => calls.filter((c) => c.method === 'POST' && c.path === DUP);
+    expect(sent()).toHaveLength(0);
+    const field = within(dialog()).getByLabelText('On behalf of');
+    expect(document.activeElement).toBe(field);
+    await user.type(field, 'OPS-142');
+    await user.click(confirm());
+    await waitFor(() => expect(location.hash).toBe('#/models/large-behalf'));
+    expect(sent()[0].headers['X-Bobr-On-Behalf-Of']).toBe('OPS-142');
   });
 
   it('checks the name as it is typed', async () => {

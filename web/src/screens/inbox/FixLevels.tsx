@@ -13,6 +13,7 @@ import { useApi } from '../../lib/useApi';
 import { Dialog } from '../../ui/form';
 import { Button, ErrorState } from '../../ui/kit';
 import { NoteField } from '../../ui/NoteField';
+import { useBehalf } from '../../ui/ObjectEditor';
 import type { ActionProps } from './actions';
 import { andList, type InboxItem } from './types';
 
@@ -39,7 +40,8 @@ export function withLevel(spec: unknown, kind: 'operation' | 'override', variant
   return out;
 }
 
-export interface Written { written: string[]; failed?: { name: string; message: string } }
+// failed.error is what the write threw, for a dialog that reads it (the server asking on whose behalf).
+export interface Written { written: string[]; failed?: { name: string; message: string; error?: unknown } }
 
 // levelFor is the level Fix levels writes for a row: the nearest level the model takes, else none, which is what
 // calls get on a model with no thinking control (the server takes it there: thinking.Mismatches skips it) or with
@@ -48,8 +50,9 @@ export const levelFor = (m: ThinkingMismatch): string => m.nearest || (m.levels.
 
 // writeLevels writes each row's level (levelFor), one write per object (an operation's own row and its variants'
 // together), in turn, each on the object as it is now. A write the server answers "no change" counts as
-// written. It stops at the first error: the objects written before it stay written.
-export async function writeLevels(rows: ThinkingMismatch[], note: string): Promise<Written> {
+// written. It stops at the first error: the objects written before it stay written. onBehalfOf is the person or issue
+// a change key writes for.
+export async function writeLevels(rows: ThinkingMismatch[], note: string, onBehalfOf?: string): Promise<Written> {
   const objects = new Map<string, ThinkingMismatch[]>();
   for (const m of rows.filter((r) => levelFor(r))) {
     const key = `${m.kind}/${m.name}`;
@@ -61,9 +64,9 @@ export async function writeLevels(rows: ThinkingMismatch[], note: string): Promi
     try {
       const o = await getObject(kind, name);
       const spec = [first, ...rest].reduce<unknown>((s, m) => withLevel(s, kind, m.variant, levelFor(m)), o.spec);
-      await writeObject(kind, name, spec, { expectedVersion: o.version, reason: note || undefined });
+      await writeObject(kind, name, spec, { expectedVersion: o.version, reason: note || undefined, onBehalfOf });
     } catch (e) {
-      return { written, failed: { name, message: e instanceof Error ? e.message : 'Something went wrong.' } };
+      return { written, failed: { name, message: e instanceof Error ? e.message : 'Something went wrong.', error: e } };
     }
     written.push(name);
   }
@@ -105,6 +108,7 @@ function FixDialog({ item, notify, done, onClose }: ActionProps & { onClose(): v
   const [noteError, setNoteError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<Written>();
+  const behalf = useBehalf();
   const rows = read.data ? rowsFor(item, read.data.mismatches) : [];
   const writable = rows.filter((m) => levelFor(m));
   const close = () => {
@@ -117,15 +121,15 @@ function FixDialog({ item, notify, done, onClose }: ActionProps & { onClose(): v
     const reason = note.trim();
     const bad = reason ? headerProblem(reason) : undefined;
     setNoteError(bad);
-    if (bad) return;
+    if (bad || !behalf.check()) return;
     setBusy(true);
     setProblem(undefined);
-    const res = await writeLevels(writable, reason);
+    const res = await writeLevels(writable, reason, behalf.value);
     setBusy(false);
     // The dialog stays open on an error: done would hide the row, and the dialog with it. When it closes after
     // some objects were written, the list reads again (close).
     if (res.failed) {
-      setProblem(res);
+      if (!behalf.failed(res.failed.error)) setProblem(res);
       return;
     }
     onClose();
@@ -143,6 +147,7 @@ function FixDialog({ item, notify, done, onClose }: ActionProps & { onClose(): v
       <>
         <ul className="dlg-text ib-fix-rows">{rows.map((m) => <li key={m.variant}><Words parts={rowParts(m)} /></li>)}</ul>
         <NoteField value={note} onChange={setNote} error={noteError} onEnter={() => void fix()} />
+        {behalf.field}
         {problem && <div className="dlg-err" role="alert"><Words parts={problemParts(problem)} /></div>}
       </>
     );
