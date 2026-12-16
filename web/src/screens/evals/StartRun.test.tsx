@@ -67,6 +67,11 @@ describe('previewLines', () => {
     expect(previewLines(pvOf({ cases: 0, items: 0 }))[0]).toBe('Nothing to run: the dataset has no case on this split.');
   });
 
+  it("says the server's notes as sentences, after the counts", () => {
+    const notes = ['this run is on the all split, and the result reads the holdout split: the run will read undecided'];
+    expect(previewLines({ ...pvOf(), notes }).at(-1)).toBe('This run is on the all split, and the result reads the holdout split: the run will read undecided.');
+  });
+
   it('says a run starts paused when today\'s test spend has reached the daily cap', () => {
     const paused = pvOf({ run: { status: 'paused', stop_reason: 'daily_cap', resume_at: '2026-01-02T00:00:00Z' } });
     expect(previewLines(paused)[2]).toBe("It starts paused until Jan 2, 00:00 UTC: today's test spend has reached the project's daily cap.");
@@ -86,7 +91,7 @@ describe('Start a run', () => {
     const [pv] = starts(calls);
     expect(pv.query.get('dry_run')).toBe('true');
     expect(JSON.parse(pv.body!)).toEqual({ kind: 'run', suite: 'support-quality', candidates: ['variant:concise'], baseline: 'stable' });
-    expect(within(dialog).getByText('40 cases, 2 candidates: 80 answers to make and score.')).toBeTruthy();
+    expect(within(dialog).getByText('34 cases, 2 candidates: 68 answers to make and score.')).toBeTruthy();
     expect(within(dialog).getByText('It stops when it has spent $5.00.')).toBeTruthy();
     expect(button(dialog, 'Start run').disabled).toBe(false);
   });
@@ -159,6 +164,31 @@ describe('Start a run', () => {
     expect(button(dialog, 'Start run').disabled).toBe(true);
   });
 
+  // support-quality's gate reads dev: the form opens there and leaves the split to the server, which picks the same.
+  it("opens on the split the suite's result reads and sends none", async () => {
+    const { calls, user } = at('#/evals/runs/run-q2');
+    const dialog = await openOnQuality(user);
+    const split = within(dialog).getByRole('group', { name: 'Which cases' });
+    expect(within(split).getByRole('button', { name: /^Dev/ }).getAttribute('aria-pressed')).toBe('true');
+    expect(within(dialog).getByText('Tune on dev. Held out gives the honest score.')).toBeTruthy();
+    await user.click(button(dialog, 'Preview'));
+    await within(dialog).findByText('What will be tested');
+    expect(JSON.parse(starts(calls)[0].body!)).not.toHaveProperty('split');
+    expect(within(dialog).queryByText(/the run will read undecided/)).toBeNull();
+  });
+
+  it('says a run on another split will read undecided, and the preview says it too', async () => {
+    const { calls, user } = at('#/evals/runs/run-q2');
+    const dialog = await openOnQuality(user);
+    await user.click(within(within(dialog).getByRole('group', { name: 'Which cases' })).getByRole('button', { name: /^All/ }));
+    const line = 'This run is on the all split, and the result reads the dev split: the run will read undecided.';
+    expect(within(dialog).getByText(line, { selector: '.field-hint' })).toBeTruthy();
+    await user.click(button(dialog, 'Preview'));
+    const pv = within(dialog).getByRole('region', { name: 'Preview' });
+    expect(await within(pv).findByText(line)).toBeTruthy();
+    expect(JSON.parse(starts(calls)[0].body!).split).toBe('all');
+  });
+
   it('keeps Start run off when the preview has nothing to run', async () => {
     const empty: FixtureRoute = { method: 'POST', path: '/admin/v1/eval/runs', reply: () => ({ body: pvOf({ cases: 0, items: 0 }) }) };
     const { user } = at('#/evals/runs/run-q2', 'change', [empty]);
@@ -176,6 +206,9 @@ describe('Start a run on the Suites tab', () => {
     await user.click(within(row).getByRole('button', { name: 'Start a run' }));
     const dialog = await screen.findByRole('dialog', { name: 'Start a run' });
     expect(within(dialog).getByText('support-smoke')).toBeTruthy();
+    // support-smoke sets no gate: its result reads the held-out cases, so the form opens on them.
+    const split = within(dialog).getByRole('group', { name: 'Which cases' });
+    expect(within(split).getByRole('button', { name: /^Held out/ }).getAttribute('aria-pressed')).toBe('true');
     // A click in the dialog stays in the dialog: the row under it does not open.
     await user.click(within(dialog).getByText(/^Runs every case/));
     expect(location.hash).toBe('#/suites');

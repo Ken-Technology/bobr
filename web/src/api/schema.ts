@@ -13914,7 +13914,11 @@ export interface components {
         };
         /**
          * @description What starting a run asks for. `files` holds, by name, the text of each
-         *     file a candidate names (`file:` and `settings:<file>`).
+         *     file a candidate names (`file:` and `settings:<file>`). A split it names
+         *     is used as it is. A run of kind `run` that names none runs on the split
+         *     its suite's gate reads (`gate.split`, default `holdout`), so its result
+         *     can be decided, or on `all` when the dataset has no case on that split;
+         *     every other kind that names none runs on `all`.
          */
         StartRun: {
             kind?: components["schemas"]["RunKind"];
@@ -13946,13 +13950,19 @@ export interface components {
         /**
          * @description What starting a run would do, answered by `POST /admin/v1/eval/runs?dry_run=true`: the run as it
          *     would start (not stored, `id` empty), what it would test with `cases` the cases it would score (on
-         *     the run's split, at most its sample, 0 for a run that reads calls), and `items`, the cases times the
-         *     candidates times the repeats.
+         *     the run's split, at most its sample, 0 for a run that reads calls), `items`, the cases times the
+         *     candidates times the repeats, and `notes`, what a person should know before starting it.
          */
         EvalRunPreview: {
             run: components["schemas"]["EvalRun"];
             tested: components["schemas"]["RunTested"];
             items: number;
+            /**
+             * @description Lines in plain words, absent when there is none: that the dataset has no case on the split the
+             *     suite's gate reads, so a run that named no split runs on `all`, and that the run's split is not
+             *     the gate's, so its result will read undecided.
+             */
+            notes?: string[];
         };
         /** @description The calls a backfill or online run scores. */
         RunCalls: {
@@ -14724,6 +14734,12 @@ export interface components {
         };
         /** @description One page of a run's cases, by case id, and the counts of every case the caller sees. */
         RunCasePage: {
+            /**
+             * @description The score each answer's `score` and `passed`, the counts and `show` read, as the run's verdicts read it:
+             *     the full score, or the code checks alone while a judge does not count and the suite has a code check.
+             * @enum {string}
+             */
+            measure: "score" | "code_score";
             counts: components["schemas"]["RunCaseCounts"];
             cases: components["schemas"]["RunCaseRow"][];
             /** @description Pass it as `cursor` for the next page; absent on the last page. */
@@ -14762,7 +14778,7 @@ export interface components {
             status: components["schemas"]["ResultStatus"];
             /** @description The first line of the answer; empty when it has none or its output expired. */
             first_line: string;
-            /** @description The mean of its scored repeats. */
+            /** @description The mean of its scored repeats, on the page's `measure`. */
             score: number | null;
             /** @description The score is at least the suite's item_pass; null when no repeat scored. */
             passed: boolean | null;
