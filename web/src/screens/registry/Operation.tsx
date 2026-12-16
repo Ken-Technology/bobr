@@ -118,7 +118,8 @@ function ModelCard({ v, run, onChange }: { v: OpView; run: Served; onChange?: ()
 // ThinkingCard is the operation's thinking level on its model's ladder. Once the levels of the model the operation
 // names are read (GET /admin/v1/thinking/levels), it draws only that model's levels, each in the word its route's
 // first vendor is sent, with what each vendor gets, and says when the level set is one the model lacks and what
-// calls send instead. While they load, when they cannot be read, and with no model, it is LadderCard.
+// calls send instead, or that no level is sent (a model with only none, asked another: core.MapThinking never
+// turns thinking off). While they load, when they cannot be read, and with no model, it is LadderCard.
 function ThinkingCard({ v, model, onChange }: { v: OpView; model?: ModelSpec; onChange?: () => void }) {
   const t = v.settings.thinking;
   const level = t?.value as ThinkingLevel | undefined;
@@ -146,9 +147,10 @@ function ThinkingCard({ v, model, onChange }: { v: OpView; model?: ModelSpec; on
             <div className="lad-l" style={n}>
               {levels.map((l, i) => <span key={l} className={cx(i === at && 'on')}>{labels[l]}</span>)}
             </div>
-            {level && sent && sent !== level && (
+            {level && sent !== level && (
               <div className="foot rg-warn">
-                <span className="mono">{name}</span> does not have {LEVEL_WORDS[level]}. Calls send {labels[sent]}.
+                <span className="mono">{name}</span> does not have {LEVEL_WORDS[level] ?? level}.{' '}
+                {sent ? <>Calls send {labels[sent]}.</> : 'No level is sent.'}
               </div>
             )}
             {sent && <div className="foot">{sentLine(m, sent)}</div>}

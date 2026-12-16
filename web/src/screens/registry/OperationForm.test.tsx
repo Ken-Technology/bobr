@@ -533,7 +533,8 @@ describe('operation form', () => {
 });
 
 // LEVELS is this file's own answer of GET /admin/v1/thinking/levels, so the words on the Thinking card are these
-// and not the demo's: large-1 has four levels and its two vendors word max apart, small-1 has two, mid-1 none.
+// and not the demo's: large-1 has four levels and its two vendors word max apart, small-1 has two, mid-1 none,
+// off-1 only none.
 // send words each level asked as the vendor does, a level it lacks as high.
 const send = (words: Record<string, string>) =>
   LADDER.map((level) => ({ level, sent: level in words ? level : 'high', word: words[level] ?? words.high ?? '', wire: '' }));
@@ -551,6 +552,13 @@ const LEVELS = {
       ],
     },
     { name: 'mid-1', model: 'mid-1', levels: [], vendors: [{ vendor: 'fake-a', vendor_model: 'a-mid', tier: 1, lane: 'sync', sends: send({}) }] },
+    {
+      name: 'off-1', model: 'off-1', levels: ['none'], vendors: [{
+        vendor: 'fake-a', vendor_model: 'a-off', tier: 1, lane: 'sync',
+        sends: LADDER.map((level) => (level === 'none'
+          ? { level, sent: 'none', word: 'None', wire: '' } : { level, sent: '', word: '', wire: '' })),
+      }],
+    },
   ],
 };
 const levelsRoute = (status = 200): FixtureRoute => ({
@@ -657,6 +665,14 @@ describe('operation page in words', () => {
     expect(card.querySelector('.rg-level')?.textContent).toBe('Max');
     expect(card.querySelectorAll('.ladder i.f')).toHaveLength(6);
     expect(calls.filter((c) => c.path === '/admin/v1/thinking/levels')).toEqual([]);
+  });
+
+  it('warns on the Thinking card that no level is sent when the model has only none and the level set is another', async () => {
+    const { card } = await thinkingCard('off-1', 'high');
+    await within(card).findByText((_, el) => el?.textContent === 'off-1 does not have High. No level is sent.');
+    expect(steps(card)).toEqual(['None']);
+    expect(card.querySelectorAll('.ladder i.f')).toHaveLength(0);
+    expect(within(card).queryByText(/Sent as|gets/)).toBeNull();
   });
 
   it('says the Settings rows, the A/B card and the type in words, with no JSON', async () => {
