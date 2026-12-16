@@ -40,6 +40,25 @@ describe('CallRoute', () => {
     expect(rows[2].querySelector('.st')?.textContent).toBe('Answered');
   });
 
+  it('marks a vendor bobr refused to send to as refused, as the attempts below say, not as failed', async () => {
+    setTransport(fixtureTransport([{ method: 'GET', path: '/admin/v1/objects/model/large-1', reply: () => ({ body: LARGE }) }]));
+    render(
+      <CallRoute
+        attempts={[
+          row({ vendor: 'fake-a', vendor_model: 'a-large', tier: 0, status: 'refused', error_kind: 'limited' }),
+          row({ vendor: 'fake-b', vendor_model: 'b-large', tier: 0, status: 'error', error_kind: 'timeout' }),
+          row({ vendor: 'fake-c', vendor_model: 'c-large', tier: 1, status: 'ok' }),
+        ]}
+      />,
+    );
+    await screen.findByRole('heading', { name: 'Route' });
+    const [a, b] = [...document.querySelectorAll('.vrow .st')] as HTMLElement[];
+    expect(a.textContent).toBe("Refused: Over bobr's limit");
+    expect(a.classList.contains('warn')).toBe(true);
+    expect(b.textContent).toBe('Failed: Timeout');
+    expect(b.classList.contains('fail')).toBe(true);
+  });
+
   it('draws nothing when the model is gone', async () => {
     const asked: string[] = [];
     setTransport(fixtureTransport([{

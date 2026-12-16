@@ -176,20 +176,24 @@ function capabilitiesText(c: Capabilities): string {
 type Attempt = NonNullable<RouteViewProps['attempts']>[number];
 
 // tryWords says what a call's tries at one vendor came to: "Answered", "Answered on try 3", "Failed: Timeout",
-// "Failed 3 times: Server error".
+// "Failed 3 times: Server error", or "Refused: Over bobr's limit" when bobr sent none of them, as the call's
+// attempts say it. tryTone is its dot: amber for a vendor bobr only refused, as the attempts draw a refusal.
 function tryWords(tries: Attempt[]): string {
   const last = tries[tries.length - 1];
   if (last.ok) return tries.length === 1 ? 'Answered' : `Answered on try ${count(tries.length)}`;
-  const times = tries.length === 1 ? 'Failed' : `Failed ${count(tries.length)} times`;
+  const word = tries.every((t) => t.refused) ? 'Refused' : 'Failed';
+  const times = tries.length === 1 ? word : `${word} ${count(tries.length)} times`;
   return last.error ? `${times}: ${last.error}` : times;
 }
+const tryTone = (tries: Attempt[]) => (tries[tries.length - 1].ok ? 'ok' : tries.every((t) => t.refused) ? 'warn' : 'fail');
 
 export interface RouteViewProps {
   route: Tier[];
   model?: string;
   lane?: 'sync' | 'flex' | 'batch';
   vendors?: string[];
-  attempts?: { vendor: string; vendor_model?: string; tier?: number; ok: boolean; error?: string }[];
+  // refused: bobr did not send the try (a limit, an open circuit, a budget), as a call row's status refused says.
+  attempts?: { vendor: string; vendor_model?: string; tier?: number; ok: boolean; error?: string; refused?: boolean }[];
   load?: (entry: RouteVendor, at: { tier: number; lane: string }) => ReactNode;
   compact?: boolean;
   modelPrice?: Price; // the model's own price: a row with no price of its own bills at it
@@ -211,7 +215,7 @@ function Entry({ v, tier, lane, share, p }: { v: RouteVendor; tier: number; lane
         {own && <Pill tone="neutral" title="This vendor's price replaces the model's">Own price</Pill>}
         {claimBadges(v.privacy).map((b, i) => <Pill key={`${i}-${b.text}`} tone="neutral" title={b.title}>{b.text}</Pill>)}
         {p.attempts && (tries.length
-          ? <Status tone={tries[tries.length - 1].ok ? 'ok' : 'fail'}>{tryWords(tries)}</Status>
+          ? <Status tone={tryTone(tries)}>{tryWords(tries)}</Status>
           : <span className="rv-untried">Not tried</span>)}
       </span>
       <span className="lim">{limitsWords(v.limits)}</span>

@@ -23,6 +23,7 @@ export function CallRoute({ attempts }: { attempts: CallRow[] }) {
     vendor_model: a.vendor_model,
     tier: a.tier,
     ok: a.status === 'ok',
+    refused: a.status === 'refused',
     error: a.status === 'ok' || !a.error_kind ? undefined : errorWords(a.error_kind),
   }));
   return (
