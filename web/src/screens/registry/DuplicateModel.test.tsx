@@ -1,0 +1,165 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+import { describe, expect, it } from 'vitest';
+import { screen, waitFor, within } from '@testing-library/react';
+import { api, ApiError, setTransport } from '../../api/client';
+import type { WriteResult } from '../../api/types';
+import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
+import { renderSettled } from '../../test/render';
+import { fixtures as capacity } from '../capacity/fixtures';
+import { fixtures as catalog } from '../catalog/fixtures';
+import { fixtures as spend } from '../spend/fixtures';
+import { fixtures as registry } from './fixtures';
+
+const all = [...registry, ...capacity, ...catalog, ...spend];
+const DUP = '/admin/v1/models/large-1/duplicate';
+const dialog = () => screen.getByRole('dialog', { name: 'Duplicate large-1' });
+const nameField = () => within(dialog()).getByLabelText('New name');
+const confirm = () => within(dialog()).getByRole('button', { name: 'Duplicate' });
+
+type Spec = { aliases?: string[]; route: { vendors: { vendor: string; vendor_model: string }[] }[] };
+
+describe('the duplicate route in the demo', () => {
+  const post = (from: string, body: unknown) => {
+    setTransport(fixtureTransport(registry));
+    return api.send<WriteResult>('POST', `/admin/v1/models/${from}/duplicate`, body);
+  };
+
+  it("copies the model's spec under the new name, keeps the vendors' ids and says so", async () => {
+    const out = await post('small-1', { to: 'small-9' });
+    expect(out.object.name).toBe('small-9');
+    const spec = out.object.spec as unknown as Spec;
+    expect(spec.aliases).toBeUndefined();
+    expect(spec.route.map((t) => t.vendors.map((v) => `${v.vendor} ${v.vendor_model}`))).toEqual([['fake-b small-1-b'], ['fake-a fake-a/small-1']]);
+    expect(out.warnings?.map((w) => w.message)).toEqual([
+      'fake-b keeps vendor model small-1-b from small-1: give its id for small-9 in vendor_models',
+      'fake-a keeps vendor model fake-a/small-1 from small-1: give its id for small-9 in vendor_models',
+    ]);
+    expect((await api.get<{ name: string }>('/admin/v1/objects/model/small-9')).name).toBe('small-9');
+  });
+
+  it('refuses as the server does', async () => {
+    const refusal = (p: Promise<unknown>) => p.then(() => undefined, (e: ApiError) => `${e.status} ${e.message}`);
+    await post('small-1', { to: 'small-8' });
+    expect(await refusal(post('small-1', { to: 'small-8' }))).toBe('409 model small-8 already exists, at version 1; the write expected version 0');
+    expect(await refusal(post('small-1', {}))).toBe("400 to is required: the new model's name");
+    expect(await refusal(post('small-1', { to: 'small-1' }))).toBe('400 to must differ from small-1');
+    expect(await refusal(post('nope-9', { to: 'x-1' }))).toBe('404 model nope-9 does not exist');
+  });
+});
+
+describe('Duplicate on the model page', () => {
+  it('copies the model under a new name and opens its page', async () => {
+    const { calls, user } = await renderSettled({ routes: all, hash: '#/models/large-1' });
+    await user.click(screen.getByRole('button', { name: 'Duplicate' }));
+    expect(document.activeElement).toBe(nameField());
+    expect(dialog().textContent).toContain('The new model gets the route, limits, prices and capabilities of large-1');
+    await user.type(nameField(), 'large-2');
+    await user.click(confirm());
+    await waitFor(() => expect(location.hash).toBe('#/models/large-2'));
+    expect(await screen.findByRole('heading', { level: 1, name: 'large-2' })).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByText('No model named large-2.')).toBeNull();
+    const sent = calls.find((c) => c.method === 'POST' && c.path === DUP)!;
+    expect(JSON.parse(sent.body!)).toEqual({ to: 'large-2' });
+    expect(sent.headers['X-Bobr-Reason']).toBeUndefined();
+  });
+
+  it('sends the note when one is given, and confirms on Enter', async () => {
+    const { calls, user } = await renderSettled({ routes: all, hash: '#/models/large-1' });
+    await user.click(screen.getByRole('button', { name: 'Duplicate' }));
+    await user.type(nameField(), 'large-3');
+    await user.type(within(dialog()).getByLabelText('Note (optional)'), 'a copy to try{Enter}');
+    await waitFor(() => expect(location.hash).toBe('#/models/large-3'));
+    expect(calls.find((c) => c.method === 'POST' && c.path === DUP)!.headers['X-Bobr-Reason']).toBe('a copy to try');
+  });
+
+  it('checks the name as it is typed', async () => {
+    const { calls, user } = await renderSettled({ routes: all, hash: '#/models/large-1' });
+    await user.click(screen.getByRole('button', { name: 'Duplicate' }));
+    expect(confirm().hasAttribute('disabled')).toBe(true);
+    await user.type(nameField(), 'Large 2');
+    expect(within(dialog()).getByText('A name is 1 to 128 characters of a-z, 0-9, dot, dash and underscore, and starts with a letter or digit.')).toBeTruthy();
+    expect(confirm().hasAttribute('disabled')).toBe(true);
+    await user.clear(nameField());
+    await user.type(nameField(), 'large-1');
+    expect(within(dialog()).getByText('Pick a name other than large-1.')).toBeTruthy();
+    await user.clear(nameField());
+    await user.type(nameField(), 'small-1{Enter}');
+    expect(within(dialog()).getByText('A model named small-1 already exists.')).toBeTruthy();
+    expect(calls.some((c) => c.method === 'POST' && c.path === DUP)).toBe(false);
+    await user.click(within(dialog()).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(location.hash).toBe('#/models/large-1');
+  });
+
+  it("shows the server's refusal and stays open", async () => {
+    const taken = { method: 'POST', path: DUP, reply: () => ({ status: 409, body: { error: { code: 'conflict', message: 'model large-4 already exists, at version 1; the write expected version 0' } } }) };
+    const { user } = await renderSettled({ routes: [taken, ...all], hash: '#/models/large-1' });
+    await user.click(screen.getByRole('button', { name: 'Duplicate' }));
+    await user.type(nameField(), 'large-4');
+    await user.click(confirm());
+    expect((await within(dialog()).findByRole('alert')).textContent).toBe('model large-4 already exists, at version 1; the write expected version 0');
+    expect(location.hash).toBe('#/models/large-1');
+    expect(confirm().hasAttribute('disabled')).toBe(false);
+  });
+
+  it("opens the copy's page when the registry cannot be read again, where Try again reads it", async () => {
+    // The model list answers once; after the copy is made its reload fails.
+    let failing = false;
+    const list = registry.find((f) => f.method === 'GET' && String(f.path).includes('objects\\/([a-z]+)$'))!;
+    const flaky: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/objects/model',
+      reply: (req) => (failing ? { status: 500, body: { error: { code: 'internal', message: 'the store is not answering' } } } : list.reply(req, req.path.match(list.path as RegExp))),
+    };
+    const dup = registry.find((f) => f.method === 'POST' && String(f.path).includes('duplicate'))!;
+    const done: FixtureRoute = {
+      ...dup,
+      reply: async (req, m) => {
+        const out = await dup.reply(req, m);
+        failing = true;
+        return out;
+      },
+    };
+    const { user } = await renderSettled({ routes: [flaky, done, ...all], hash: '#/models/large-1' });
+    await user.click(screen.getByRole('button', { name: 'Duplicate' }));
+    await user.type(nameField(), 'large-5');
+    await user.click(confirm());
+    await waitFor(() => expect(location.hash).toBe('#/models/large-5'));
+    expect(await screen.findByText('the store is not answering')).toBeTruthy();
+    failing = false;
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'large-5' })).toBeTruthy();
+    expect(screen.queryByText('No model named large-5.')).toBeNull();
+  });
+
+  it('refuses a note that cannot travel with the write, and sends nothing', async () => {
+    const { calls, user } = await renderSettled({ routes: all, hash: '#/models/large-1' });
+    await user.click(screen.getByRole('button', { name: 'Duplicate' }));
+    await user.type(nameField(), 'large-6');
+    await user.click(within(dialog()).getByLabelText('Note (optional)'));
+    await user.paste('x'.repeat(1001));
+    await user.click(confirm());
+    expect(within(dialog()).getByText(/1,000 bytes/)).toBeTruthy();
+    expect(calls.some((c) => c.method === 'POST' && c.path === DUP)).toBe(false);
+    expect(location.hash).toBe('#/models/large-1');
+  });
+
+  it('shows neither Duplicate nor Edit to a person who can only read, and Edit still opens the editor', async () => {
+    const reader: FixtureRoute = { method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role: 'read' } }) };
+    await renderSettled({ routes: [reader, ...all], hash: '#/models/large-1' });
+    expect(screen.getByRole('heading', { level: 1, name: 'large-1' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Duplicate' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+  });
+
+  it('keeps Edit beside Duplicate, opening the editor and not the dialog', async () => {
+    const { user } = await renderSettled({ routes: all, hash: '#/models/large-1' });
+    const header = screen.getByRole('button', { name: 'Duplicate' }).parentElement!;
+    expect([...header.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Duplicate', 'Edit']);
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(screen.getByText('Edit model large-1', { selector: '.ph-t' })).toBeTruthy();
+    expect(screen.queryByRole('dialog', { name: 'Duplicate large-1' })).toBeNull();
+  });
+});
