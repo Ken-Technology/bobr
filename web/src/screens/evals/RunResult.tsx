@@ -75,7 +75,8 @@ function tiles(v: RunVerdict): Tile[] {
   if (vsBase && v.baseline_score !== undefined) {
     out.push({
       label: `${what}, against the baseline`, value: fmtScore(v.score), versus: fmtScore(v.baseline_score),
-      sub: v.diff === undefined ? undefined : `${fmtDiff(v.diff)} ${fmtInterval(v.diff_low, v.diff_high)}, a drop of at most ${fmtScore(v.max_drop)} allowed`,
+      sub: v.diff === undefined ? undefined
+        : `${fmtDiff(v.diff)} ${fmtInterval(v.diff_low, v.diff_high)}, ${v.max_drop === 0 ? 'no drop allowed' : `a drop of at most ${fmtScore(v.max_drop)} allowed`}`,
     });
   } else if (v.against === 'min' && v.min !== undefined) {
     out.push({ label: `${what}, against the suite's minimum`, value: fmtScore(v.score), versus: fmtScore(v.min), sub: fmtInterval(v.low, v.high) });

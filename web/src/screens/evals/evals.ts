@@ -117,13 +117,24 @@ export function recorded(n: number | null | undefined, imported: boolean): n is 
   return n !== null && n !== undefined && !(imported && n === 0);
 }
 
-// trendText is a trend's latest score, then the range of its scores over its runs: "0.970, 0.909-0.970
-// over 3 runs"; just the score with one run.
-export function trendText(points: Pick<TrendPoint, 'score'>[]): string {
+// codeChecksWords says which of a trend's scores read the code checks alone: "" when none does, ", on the code
+// checks" when all do, else ", 2 of them on the code checks".
+export function codeChecksWords(points: Pick<TrendPoint, 'codeChecks'>[]): string {
+  const code = points.filter((p) => p.codeChecks).length;
+  if (code === 0) return '';
+  return code === points.length ? ', on the code checks' : `, ${count(code)} of them on the code checks`;
+}
+
+// trendText is a trend's latest score, then the range of its scores over its runs, then which of them read the code
+// checks alone: "0.970, 0.909-0.970 over 3 runs", "1.000, 1.000-1.000 over 3 runs, on the code checks", "1.000,
+// 0.900-1.000 over 3 runs, 2 of them on the code checks"; just the score with one run, and ", on the code checks"
+// when it does.
+export function trendText(points: Pick<TrendPoint, 'score' | 'codeChecks'>[]): string {
   const latest = fmtScore(points[points.length - 1]?.score);
-  if (points.length < 2) return latest;
+  const which = codeChecksWords(points);
+  if (points.length < 2) return latest + which;
   const scores = points.map((p) => p.score);
-  return `${latest}, ${fmtScore(Math.min(...scores))}-${fmtScore(Math.max(...scores))} over ${points.length} runs`;
+  return `${latest}, ${fmtScore(Math.min(...scores))}-${fmtScore(Math.max(...scores))} over ${points.length} runs${which}`;
 }
 
 // judgesBelowGate is each judge the gate leaves out, by name, with its status, read from the gate's
@@ -164,20 +175,27 @@ export function gateCandidate(runs: EvalRun[]): EvalRun | undefined {
   return runs.find((r) => r.status === 'done' && !!r.baseline && r.kind !== 'import');
 }
 
-export interface TrendPoint { id: string; at: string; score: number; low: number | null; high: number | null }
+// TrendPoint is one run's score on the trend; codeChecks says it is the code checks' score, read while no judge counted.
+export interface TrendPoint { id: string; at: string; score: number; low: number | null; high: number | null; codeChecks: boolean }
 
 const TREND = 20;
 
-// trendPoints is up to the newest 20 done runs of kind run or rescore that have a score, oldest
-// first, each with its headline candidate's score and interval.
-export function trendPoints(runs: EvalRun[]): TrendPoint[] {
+// trendPoints is up to the newest 20 done runs of kind run or rescore that have a score, oldest first. Each reads the
+// score its result reads: the listed verdict's, which is the code checks' while no judge counts, else (a run an older
+// server lists with no verdict, or a verdict with no score) its headline candidate's score and interval.
+export function trendPoints(runs: (EvalRun & { verdict?: Pick<RunVerdict, 'score' | 'low' | 'high' | 'measure'> })[]): TrendPoint[] {
   const out: TrendPoint[] = [];
   for (const r of runs) {
     if (out.length === TREND) break;
     if (r.status !== 'done' || (r.kind !== 'run' && r.kind !== 'rescore')) continue;
+    const v = r.verdict;
+    if (v && v.score !== null) {
+      out.push({ id: r.id, at: r.created_at, score: v.score, low: v.low, high: v.high, codeChecks: v.measure === 'code_score' });
+      continue;
+    }
     const c = headline(r);
     if (!c || c.score === null) continue;
-    out.push({ id: r.id, at: r.created_at, score: c.score, low: c.low, high: c.high });
+    out.push({ id: r.id, at: r.created_at, score: c.score, low: c.low, high: c.high, codeChecks: false });
   }
   return out.reverse();
 }
