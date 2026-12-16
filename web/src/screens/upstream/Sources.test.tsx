@@ -70,6 +70,13 @@ describe('sources in words', () => {
     })).toBe('LiteLLM: failed, could not be read (HTTP 502).');
   });
 
+  it('says how many prices an ok run held back', () => {
+    const run = (n: number) => ({ id: 5, source: 'demo', project: '', started_at: at(0), status: 'ok' as const, counts: { prices_held: n } });
+    expect(syncText({ runs: [run(2)], moves: [], notices: [], running: [] })).toBe('demo: checked, 2 prices held back.');
+    expect(syncText({ runs: [run(1)], moves: [], notices: [], running: [] })).toBe('demo: checked, 1 price held back.');
+    expect(syncText({ runs: [run(0)], moves: [], notices: [], running: [] })).toBe('demo: checked.');
+  });
+
   it('says what turning a source on or off does', () => {
     expect(switchSentence(named('modelsdev'), false)).toBe(
       'bobr stops fetching models.dev for every project on this server. What it already wrote stays as it is.');

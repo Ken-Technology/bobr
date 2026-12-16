@@ -93,11 +93,13 @@ type inboxPage struct {
 	Unavailable    []string `json:"unavailable"`
 	Truncated      bool     `json:"truncated"`
 	ReviewUnrouted int      `json:"review_unrouted"`
+	// ReviewUnroutedPrices is how many held prices at offers no model uses wait in the review queue.
+	ReviewUnroutedPrices int `json:"review_unrouted_prices"`
 }
 
-// printInboxList prints the counts, then one line per item: kind, title (and its lines), actions and id (last, as it is long), then
-// how many unmatched ids wait in the review queue, the kinds that could not be read, a cut line when the stored read
-// reached its cap, and the next page's cursor.
+// printInboxList prints the counts, then one line per item: kind, title (and its lines), actions and id (last, as it
+// is long), then how many unmatched ids and held prices wait in the review queue, the kinds that could not be read, a
+// cut line when the stored read reached its cap, and the next page's cursor.
 func printInboxList(w io.Writer, body []byte) error {
 	var ans inboxPage
 	if err := json.Unmarshal(body, &ans); err != nil {
@@ -125,12 +127,21 @@ func printInboxList(w io.Writer, body []byte) error {
 			return err
 		}
 	}
-	if n := ans.ReviewUnrouted; n > 0 {
-		ids := "ids"
-		if n == 1 {
-			ids = "id"
+	if ids, prices := ans.ReviewUnrouted, ans.ReviewUnroutedPrices; ids > 0 || prices > 0 {
+		var parts []string
+		switch {
+		case ids == 1:
+			parts = append(parts, "1 unmatched id that nothing routes to")
+		case ids > 1:
+			parts = append(parts, fmt.Sprintf("%d unmatched ids that nothing routes to", ids))
 		}
-		if _, err := fmt.Fprintf(w, "review queue: %d unmatched %s that nothing routes to (bobr catalog review list)\n", n, ids); err != nil {
+		switch {
+		case prices == 1:
+			parts = append(parts, "1 held price at an offer no model uses")
+		case prices > 1:
+			parts = append(parts, fmt.Sprintf("%d held prices at offers no model uses", prices))
+		}
+		if _, err := fmt.Fprintf(w, "review queue: %s (bobr catalog review list)\n", strings.Join(parts, ", ")); err != nil {
 			return err
 		}
 	}

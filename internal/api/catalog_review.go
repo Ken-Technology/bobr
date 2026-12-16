@@ -146,8 +146,8 @@ func (a *API) openItem(w http.ResponseWriter, r *http.Request, cat *modelcat.Ser
 }
 
 // acceptReview does what an item proposes: POST /admin/v1/catalog/review/{id}/accept. An unmatched id gets the
-// vendor's map entry (one audited vendor write), a guard runs its source again with the guards skipped, and any
-// other kind is only closed.
+// vendor's map entry (one audited vendor write), a guard runs its source again with the guards skipped (a held
+// price's writes that price and answers no run), and any other kind is only closed.
 func (a *API) acceptReview(w http.ResponseWriter, r *http.Request) {
 	cat := a.catalogService(w, r)
 	if cat == nil {
@@ -184,7 +184,8 @@ func (a *API) acceptReview(w http.ResponseWriter, r *http.Request) {
 	var err error
 	if item.Kind == "guard" {
 		var run core.CatalogRun
-		if run, res.Item, err = cat.AcceptGuard(r.Context(), act, item); err == nil {
+		// A held price's accept writes its price and makes no run: run stays null.
+		if run, res.Item, err = cat.AcceptGuard(r.Context(), act, item); err == nil && run.ID != 0 {
 			res.Run = &run
 		}
 	} else {

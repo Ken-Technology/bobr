@@ -290,9 +290,29 @@ func (s *Service) applyCatalog(ctx context.Context, rr *RunResult, st *core.Sour
 		lastOK = run
 	}
 	var problems, warnings []foundProblem
-	diff, err := s.store.ApplyBatch(ctx, rr.Run, batch, func(d core.CatalogDiff) error {
+	// The price guards first, on the batch as read: under the share, each refused price is held and the run writes
+	// the rest; over it, the batch is written whole or not at all, and the same guards below hold the run.
+	var held map[string]*heldPrice
+	refused, writes := 0, 0
+	write := batch
+	if !opts.SkipGuards {
+		in := guardInput{Source: name, Kind: kind, Public: isPublic(kind), Batch: batch, LastOK: lastOK, Stored: stored}
+		var n int
+		held, n = holdPrices(in)
+		switch {
+		case heldShare(len(held), n):
+			refused, writes, held = len(held), n, nil
+		case len(held) > 0:
+			write = keepHeld(batch, held)
+		}
+	}
+	var moved string
+	diff, err := s.store.ApplyBatch(ctx, rr.Run, write, func(d core.CatalogDiff) error {
+		if moved = heldMoved(d, held); moved != "" {
+			return errHeldMoved
+		}
 		if !opts.SkipGuards {
-			in := guardInput{Source: name, Kind: kind, Public: isPublic(kind), Batch: batch, Diff: d, LastOK: lastOK, Stored: stored}
+			in := guardInput{Source: name, Kind: kind, Public: isPublic(kind), Batch: write, Diff: d, LastOK: lastOK, Stored: stored}
 			for _, g := range guards {
 				for _, p := range g.check(in) {
 					if p.Warn {
@@ -303,6 +323,10 @@ func (s *Service) applyCatalog(ctx context.Context, rr *RunResult, st *core.Sour
 				}
 			}
 			if len(problems) > 0 {
+				// The run is held whole: the prices it would have held are among its problems, as before.
+				for _, h := range heldList(held) {
+					problems = append(problems, h.Problems...)
+				}
 				return errGuarded
 			}
 		}
@@ -311,15 +335,23 @@ func (s *Service) applyCatalog(ctx context.Context, rr *RunResult, st *core.Sour
 		}
 		return nil
 	})
+	if errors.Is(err, errHeldMoved) {
+		// Rare: another source or a person wrote the offer's price meanwhile. The next run reads it again.
+		s.fail(rr, st, fmt.Errorf("the stored price of offer %s changed while the run read it; the next run reads it again", moved))
+		return nil
+	}
 	if err != nil && !errors.Is(err, errGuarded) && !errors.Is(err, errDryRun) {
 		return err
 	}
 	rr.Run.Counts = catalogCounts(batch, diff)
-	switch {
-	case len(problems) > 0:
+	if len(problems) > 0 {
 		rr.Run.Status = "guarded"
-		return s.guarded(ctx, rr, name, problems)
-	case opts.DryRun:
+		return s.guarded(ctx, rr, name, problems, refused, writes)
+	}
+	if len(held) > 0 {
+		rr.Run.Counts["prices_held"] = len(held)
+	}
+	if opts.DryRun {
 		rr.Run.Status = "dry_run"
 		return nil
 	}
@@ -332,15 +364,28 @@ func (s *Service) applyCatalog(ctx context.Context, rr *RunResult, st *core.Sour
 			return err
 		}
 	}
-	if _, err := s.openGuardItems(ctx, rr.Run.ID, name, warnings); err != nil {
+	if _, err := s.openGuardItems(ctx, rr.Run.ID, name, "kept", warnings); err != nil {
 		return err
 	}
+	fresh, err := s.openHeldItems(ctx, rr.Run.ID, name, held)
+	if err != nil {
+		return err
+	}
+	if !opts.SkipGuards {
+		if err := s.closeGuardItems(ctx, rr.Run.ID, name, warnings, held); err != nil {
+			return err
+		}
+	}
 	s.succeed(rr, st, batch)
+	if fresh {
+		s.heldNotice(ctx, rr, name, held)
+	}
 	return nil
 }
 
 // catalogCounts counts a server run: the batch's rows, the created and changed subjects, the missing ones and,
-// for an attach-only batch, the rows it names that do not exist.
+// for an attach-only batch, the rows it names that do not exist; and, set by applyCatalog, prices_held: the offers
+// whose price the run held.
 func catalogCounts(batch core.SourceBatch, diff core.CatalogDiff) map[string]int {
 	counts := map[string]int{"models": len(batch.Models), "offers": len(batch.Offers), "models_created": 0, "models_changed": 0,
 		"offers_created": 0, "offers_changed": 0, "missing": len(diff.Missing), "unattached": diff.Unattached}
@@ -358,12 +403,13 @@ func catalogCounts(batch core.SourceBatch, diff core.CatalogDiff) map[string]int
 	return counts
 }
 
-// openGuardItems opens one guard review item per problem of run runID of source name, and returns their texts.
-func (s *Service) openGuardItems(ctx context.Context, runID int64, name string, problems []foundProblem) ([]string, error) {
+// openGuardItems opens one guard review item per problem of run runID of source name, with scope "run" (the problem
+// held the run) or "kept" (a warning: the run wrote, keeping a stored price), and returns their texts.
+func (s *Service) openGuardItems(ctx context.Context, runID int64, name, scope string, problems []foundProblem) ([]string, error) {
 	texts := make([]string, 0, len(problems))
 	for _, p := range problems {
 		texts = append(texts, p.Text)
-		details, err := json.Marshal(map[string]any{"run_id": runID, "source": name, "guard": p.guard, "text": p.Text})
+		details, err := json.Marshal(map[string]any{"run_id": runID, "source": name, "guard": p.guard, "text": p.Text, "scope": scope})
 		if err != nil {
 			return nil, err
 		}
@@ -376,9 +422,10 @@ func (s *Service) openGuardItems(ctx context.Context, runID int64, name string, 
 }
 
 // guarded opens one guard review item per problem and sends one catalog.guarded notice to the catalog admin
-// project. Nothing else is written.
-func (s *Service) guarded(ctx context.Context, rr *RunResult, name string, problems []foundProblem) error {
-	texts, err := s.openGuardItems(ctx, rr.Run.ID, name, problems)
+// project. Nothing else is written. refused > 0: the price guards refused that many of the written offer prices,
+// more than the share, which held the whole run.
+func (s *Service) guarded(ctx context.Context, rr *RunResult, name string, problems []foundProblem, refused, written int) error {
+	texts, err := s.openGuardItems(ctx, rr.Run.ID, name, "run", problems)
 	if err != nil {
 		return err
 	}
@@ -388,7 +435,11 @@ func (s *Service) guarded(ctx context.Context, rr *RunResult, name string, probl
 		s.log.Warn("catalog.guarded notice not sent: no catalog admin project", "run", rr.Run.ID, "err", err)
 		return nil
 	}
-	data, err := json.Marshal(map[string]any{"run_id": rr.Run.ID, "source": name, "problems": texts})
+	d := map[string]any{"run_id": rr.Run.ID, "source": name, "problems": texts}
+	if refused > 0 {
+		d["refused"], d["written"] = refused, written
+	}
+	data, err := json.Marshal(d)
 	if err != nil {
 		return err
 	}
