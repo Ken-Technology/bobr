@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { screen } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { renderWithApp } from '../../test/render';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { fixtures } from './fixtures';
@@ -32,6 +32,22 @@ describe('datasets', () => {
     // A phone shows the counts by side on a second line under the name.
     expect(labels.querySelector('.ds-sub')!.textContent).toBe('15 dev · 19 held out');
     expect(calls.some((c) => c.path === '/admin/v1/eval/datasets')).toBe(true);
+  });
+
+  it('filters by kind, operation and text, in the address', async () => {
+    const { user } = renderWithApp({ routes: fixtures, hash: '#/datasets' });
+    await screen.findByText('support-gold');
+    const shown = () => within(screen.getByRole('table', { name: 'Datasets' })).getAllByRole('rowheader').map((h) => h.querySelector('a')?.textContent);
+    await user.type(screen.getByLabelText('Filter datasets'), 'kind:labels{Enter}');
+    await waitFor(() => expect(shown()).toEqual(['labels.helpful']));
+    expect(window.location.hash).toBe('#/datasets?kind=labels');
+    window.location.hash = '#/datasets?operation=support.reply';
+    await waitFor(() => expect(shown().sort()).toEqual(['from-prod', 'support-gold']));
+    window.location.hash = '#/datasets?q=production';
+    await waitFor(() => expect(shown()).toEqual(['from-prod']));
+    window.location.hash = '#/datasets?q=nothing-like-this';
+    expect(await screen.findByText('No datasets match.')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Clear the filter' }).getAttribute('href')).toBe('#/datasets');
   });
 
   it('says how to create the first dataset when there is none', async () => {

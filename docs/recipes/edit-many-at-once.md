@@ -19,7 +19,7 @@ scripts/demo.sh up &&
 
 ## 1. Tick the rows
 
-Every list is the same table: a checkbox on each row, one in the header that ticks every row shown, and Shift+click to tick the run of rows from the last one you ticked. On a list with a filter, changing the filter clears what you ticked, so an action only reaches rows you can see.
+Every list is the same table: a checkbox on each row, one in the header that ticks every row shown, and Shift+click to tick the run of rows from the last one you ticked (on Operations, across the group cards too). On a list with a filter, changing the filter clears what you ticked, so an action only reaches rows you can see.
 
 ## 2. Pick an action
 

@@ -3,7 +3,8 @@
 
 // The datasets list: every dataset of the project with its counts of live cases by side. Counts are
 // aggregates, so every reader sees them; case text is never shown here. A person with the change role
-// ticks one dataset to rename or delete it (DatasetsBulk.tsx).
+// ticks one dataset to rename or delete it (DatasetsBulk.tsx). A filter in the address narrows it by kind,
+// operation or text.
 import type { components } from '../../api/schema';
 import { count } from '../../lib/format';
 import { useSelection } from '../../lib/selection';
@@ -13,7 +14,10 @@ import { href } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
 import { useBulk } from '../../ui/BulkBar';
 import { type Column, DataTable } from '../../ui/DataTable';
+import type { Facet } from '../../ui/filter';
+import { FilterBar } from '../../ui/FilterBar';
 import { Card, EmptyState, ErrorState } from '../../ui/kit';
+import { matchesText, useListFilter } from '../../ui/listFilter';
 import { type Dataset, datasetActions } from './DatasetsBulk';
 
 type DatasetList = components['schemas']['DatasetList'];
@@ -45,8 +49,16 @@ export function Datasets() {
   const session = useSession();
   const changer = can(session, 'change');
   const list = data?.datasets ?? [];
-  const sel = useSelection('datasets', list.map((d) => d.name));
-  const picked = list.filter((d) => sel.selected.has(d.name));
+  const facets: Facet[] = [
+    { key: 'kind', label: 'kind', values: ['cases', 'labels'] },
+    { key: 'operation', label: 'operation', values: [...new Set(list.flatMap((d) => (d.operation ? [d.operation] : [])))].sort() },
+  ];
+  const filter = useListFilter('datasets', facets);
+  const shown = list.filter((d) => (!filter.filters.kind || d.kind === filter.filters.kind)
+    && (!filter.filters.operation || d.operation === filter.filters.operation)
+    && matchesText(filter.q, d.name, d.description, d.operation, d.rubric));
+  const sel = useSelection(filter.scope, shown.map((d) => d.name));
+  const picked = shown.filter((d) => sel.selected.has(d.name));
   const bulk = useBulk({ noun: 'datasets', actions: datasetActions({ admin: can(session, 'admin') }), picked, onClear: sel.clear, reload });
   let body;
   // A reload after a write keeps the rows it has until the answer comes.
@@ -56,11 +68,17 @@ export function Datasets() {
     body = <EmptyState title="No datasets yet">Create one with bobr dataset create &lt;name&gt; --op &lt;operation&gt;.</EmptyState>;
   } else {
     body = (
-      <Card className="ds-list">
-        {changer && bulk.bar}
-        <DataTable label="Datasets" rows={list} columns={COLUMNS} rowKey={(d) => d.name}
-          selected={changer ? sel.selected : undefined} onSelect={changer ? sel.onSelect : undefined} />
-      </Card>
+      <>
+        <div className="ds-filter">
+          <FilterBar facets={facets} value={filter.filters} free={filter.q} placeholder="Filter datasets" onChange={filter.onChange} />
+        </div>
+        <Card className="ds-list">
+          {changer && bulk.bar}
+          <DataTable label="Datasets" rows={shown} columns={COLUMNS} rowKey={(d) => d.name}
+            selected={changer ? sel.selected : undefined} onSelect={changer ? sel.onSelect : undefined}
+            empty={<EmptyState title="No datasets match." action={<a className="link" href={filter.clear}>Clear the filter</a>} />} />
+        </Card>
+      </>
     );
   }
   // The banner and the drawer sit outside body, so deleting the last dataset still says so above the empty state.
