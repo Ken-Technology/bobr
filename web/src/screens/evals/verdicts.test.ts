@@ -65,6 +65,12 @@ describe('reasonWords', () => {
       .toBe("The score is 0.012 below the baseline's; a drop of at most 0.020 is allowed.");
     expect(reasonWords(full('diff', { effect: 'info', value: 0, limit: 0.02 })))
       .toBe("The score is the same as the baseline's; a drop of at most 0.020 is allowed.");
+    expect(reasonWords(full('diff', { effect: 'fails', value: -0.06, limit: 0 })))
+      .toBe("The score is 0.060 below the baseline's, and this suite's gate allows no drop.");
+    expect(reasonWords(full('diff', { effect: 'info', value: 0.031, limit: 0 })))
+      .toBe("The score is 0.031 above the baseline's; this suite's gate allows no drop.");
+    expect(reasonWords(full('diff', { effect: 'info', value: 0, limit: 0 })))
+      .toBe("The score is the same as the baseline's; this suite's gate allows no drop.");
     expect(reasonWords(full('score_vs_min', { effect: 'fails', value: 0.71, limit: 0.8 })))
       .toBe("The score 0.710 is below the suite's minimum of 0.800.");
     expect(reasonWords(full('score_vs_min', { effect: 'info', value: 0.85, limit: 0.8 })))

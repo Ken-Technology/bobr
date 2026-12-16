@@ -324,7 +324,7 @@ describe('the bar in words', () => {
 
   it('says the gate on the defaults', () => {
     expect(gateWords(suiteOf())).toEqual([
-      "A candidate passes when bobr is sure its score is not below the baseline's, and fails when bobr is sure it is below.",
+      "A candidate passes when bobr is sure its score is not below the baseline's, and fails when bobr is sure it is below. With no drop allowed, a candidate that scores the same as its baseline passes only when it scores the same on every case: set Largest drop allowed to a small number, such as 0.02, to let it pass.",
       "When bobr is not sure either way, the answer is undecided, and so it is when fewer than 20 cases are scored on both sides or more than 10% of either side's calls fail.",
       "More than 10% of either side's cases that a check could not score also makes it undecided.",
     ]);
@@ -375,7 +375,7 @@ describe('the bar in each section', () => {
     expect(bar(p)[0]).toBe('A case passes when its score is at least 0.7.');
 
     const g = section('Gate');
-    expect(bar(g)[0]).toBe("A candidate passes when bobr is sure its score is not below the baseline's, and fails when bobr is sure it is below.");
+    expect(bar(g)[0]).toBe("A candidate passes when bobr is sure its score is not below the baseline's, and fails when bobr is sure it is below. With no drop allowed, a candidate that scores the same as its baseline passes only when it scores the same on every case: set Largest drop allowed to a small number, such as 0.02, to let it pass.");
     await retype(user, num(g, 'Largest drop allowed'), '0.02');
     expect(bar(g)[0]).toBe("A candidate passes when bobr is sure its score is at most 0.02 below the baseline's, and fails when bobr is sure it is more than 0.02 below.");
 

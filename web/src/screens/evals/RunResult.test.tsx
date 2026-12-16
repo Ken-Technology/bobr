@@ -84,6 +84,20 @@ describe('a run: the result', () => {
     ]);
   });
 
+  it('says a gate that allows no drop under the score', async () => {
+    const tie: RunVerdict = {
+      candidate: 'variant:concise', role: 'candidate', result: 'undecided', against: 'baseline', baseline: 'variant:default',
+      measure: 'score', n: 40, score: 0.9, low: 0.8, high: 0.95, baseline_score: 0.9, diff: 0, diff_low: -0.03,
+      diff_high: 0.03, max_drop: 0, min_n: 20, need_more: 0,
+      sentence: "variant:concise is undecided: the difference +0.000 [-0.030, +0.030] on 40 cases could still be a drop, and this suite's gate allows no drop; more cases will not settle a tie: allow a small drop with max_drop in the suite's gate, such as 0.02.",
+      reasons: [{ code: 'diff', effect: 'info', value: 0, limit: 0, text: 'diff +0.000 [-0.030, +0.030] on 40 cases, max_drop 0.000' }],
+    };
+    at('#/evals/runs/run-q2', [runAnswer({ ...runs['run-q2'], verdicts: [BASELINE, tie] })]);
+    const b = await banner();
+    expect(title(b).textContent).toBe(tie.sentence);
+    expect(tiles(b)[0]).toEqual(['Score, against the baseline', '0.900 vs 0.900', '+0.000 [-0.030, 0.030], no drop allowed']);
+  });
+
   it('gives every other candidate a line with its result, and the baseline a muted line', async () => {
     const passed: RunVerdict = {
       candidate: 'model:small-2', role: 'candidate', result: 'passed', against: 'baseline', baseline: 'variant:default',
