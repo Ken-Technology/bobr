@@ -26,6 +26,7 @@ type Capabilities = NonNullable<RouteVendor['capabilities']>;
 type CacheRules = NonNullable<RouteVendor['prompt_cache_rules']>;
 type CacheMode = CacheRules['mode'];
 type CacheNumber = 'block_tokens' | 'min_tokens' | 'ttl_seconds' | 'long_ttl_seconds' | 'max_breakpoints' | 'lookback_blocks' | 'overflow_rpm';
+type CacheKey = CacheNumber | 'readable_at' | 'affinity';
 type Affinity = 'none' | 'prompt_cache_key' | 'header';
 
 // OVERRIDE_KEYS are the keys these fields draw.
@@ -62,6 +63,12 @@ const AFFINITY: { value: Affinity; label: string }[] = [
   { value: 'prompt_cache_key', label: 'Body field' },
   { value: 'header', label: 'Body field and a header' },
 ];
+// READS are the fields cache prediction reads in each mode.
+const READS: Record<CacheMode, CacheKey[]> = {
+  auto: ['block_tokens', 'min_tokens', 'ttl_seconds', 'long_ttl_seconds', 'readable_at', 'affinity', 'overflow_rpm'],
+  breakpoints: ['min_tokens', 'max_breakpoints', 'lookback_blocks', 'ttl_seconds', 'long_ttl_seconds', 'readable_at', 'affinity', 'overflow_rpm'],
+  none: [],
+};
 // NUMBER_WORDS name each number of the rules in a problem.
 const NUMBER_WORDS: Record<CacheNumber, string> = {
   block_tokens: 'The block size', min_tokens: 'The shortest prefix', ttl_seconds: 'The lifetime', long_ttl_seconds: 'The longer lifetime',
@@ -154,8 +161,12 @@ export function RouteEntryOverrides({
   const showDialect = !!adapter?.dialects || entry.dialect !== undefined;
   const noDialect = entryDialectProblem(entry, adapter, at, label);
 
+  // A fast entry bills its own price only for an answer that says it ran fast; the rest bill the model's
+  // (RouteVendor.BilledAs). Fast mode takes the sync lane, so it never meets a lane's price.
   const priceHint = ownPrice
-    ? `${lane ? `${lane} calls` : 'Calls'} at this entry bill this price, in place of the model's whole price.`
+    ? entry.speed === 'fast'
+      ? "Calls here that ran in fast mode bill this price; the rest bill the model's."
+      : `${lane ? `${lane} calls` : 'Calls'} at this entry bill this price, in place of the model's whole price.`
     : entry.speed === 'fast'
       ? "A fast entry needs its own price, the vendor's fast-mode rate. Turned on, it starts as a copy of the model's."
       : lane
@@ -228,8 +239,9 @@ export function RouteEntryOverrides({
   );
 }
 
-// CacheRulesFields are prompt cache rules, with the fields the mode reads. A number left empty is absent, which
-// the server reads as 0. A field the mode does not read stays in the rules as it is, hidden.
+// CacheRulesFields are prompt cache rules, with the fields the mode reads (READS). A number left empty is absent,
+// which the server reads as 0. A field the mode does not read stays in the rules as it is, hidden, unless a problem
+// names it: the server checks every field whatever the mode, so the field stays where it can be fixed.
 function CacheRulesFields({ value, onChange, at, errorFor, disabled }: {
   value: CacheRules;
   onChange(next: CacheRules): void;
@@ -238,11 +250,14 @@ function CacheRulesFields({ value, onChange, at, errorFor, disabled }: {
   disabled?: boolean;
 }): ReactElement {
   const set = (changes: Partial<CacheRules>) => onChange(patch(value, changes));
-  const num = (key: CacheNumber, label: string, hint: string, unit?: string) => (
-    <Field label={label} hint={hint} data-field={`${at}.${key}`} error={errorFor(`${at}.${key}`)}>
+  const shows = (key: CacheKey) => (READS[value.mode] ?? []).includes(key) || !!errorFor(`${at}.${key}`);
+  const num = (key: CacheNumber, label: string, hint: string, unit?: string) => shows(key) && (
+    <Field key={key} label={label} hint={hint} data-field={`${at}.${key}`} error={errorFor(`${at}.${key}`)}>
       <NumberField value={value[key] ?? null} integer min={0} unit={unit} disabled={disabled} onChange={(n) => set({ [key]: n ?? undefined })} />
     </Field>
   );
+  // row lays out the fields of one line that show; a line with none is left out.
+  const row = (fields: (ReactElement | false)[]) => fields.some(Boolean) && <div className="re-grid re-three">{fields}</div>;
   const affinity = value.affinity ?? '';
   const header = affinity.startsWith(HEADER_PREFIX);
   const kind = header ? 'header' : (affinity || 'none') as Affinity;
@@ -252,39 +267,40 @@ function CacheRulesFields({ value, onChange, at, errorFor, disabled }: {
       <Field label="Cache mode" data-field={`${at}.mode`} error={errorFor(`${at}.mode`)}>
         <Select<CacheMode> value={value.mode} options={MODES} disabled={disabled} onChange={(mode) => set({ mode })} />
       </Field>
-      {value.mode !== 'none' && (
-        <>
-          <div className="re-grid re-three">
-            {value.mode === 'auto' && num('block_tokens', 'Block size', 'How finely the vendor caches a prompt.', 'tokens')}
-            {num('min_tokens', 'Shortest prefix', 'The shortest prompt start the vendor caches.', 'tokens')}
-            {value.mode === 'breakpoints' && num('max_breakpoints', 'Marks per call', 'The most marked positions a call may send.')}
-            {value.mode === 'breakpoints' && num('lookback_blocks', 'Look back', 'How many blocks before a mark the vendor looks for an entry.', 'blocks')}
-          </div>
-          <div className="re-grid re-three">
-            {num('ttl_seconds', 'Lifetime', 'How long the vendor keeps an entry.', 'seconds')}
-            {num('long_ttl_seconds', 'Longer lifetime', 'Priced as a long cache write. Empty means none.', 'seconds')}
-            <Field label="Readable" hint="When the next call can read a new entry." data-field={`${at}.readable_at`} error={errorFor(`${at}.readable_at`)}>
-              <Select value={value.readable_at || 'end'} options={READABLE} disabled={disabled} onChange={(r) => set({ readable_at: r })} />
-            </Field>
-          </div>
-          <div className="re-grid re-three">
-            {/* With a header, a problem with the affinity is the header's name: it marks that field. */}
-            <Field label="Affinity" hint="How a caller keeps its calls on one cache: the prompt_cache_key body field, alone or with a header."
-              data-field={header ? undefined : `${at}.affinity`} error={header ? undefined : errorFor(`${at}.affinity`)}>
-              <Select<string> value={kind} options={AFFINITY} disabled={disabled}
-                onChange={(k) => set({ affinity: k === 'header' ? `${HEADER_PREFIX}${name}` : k })} />
-            </Field>
-            {header && (
-              <Field label="Affinity header" hint="The header the key goes in, besides the body field." data-field={`${at}.affinity`}
-                error={errorFor(`${at}.affinity`)}>
-                <input className="input mono" value={name} autoComplete="off" spellCheck={false} disabled={disabled}
-                  onChange={(e) => set({ affinity: `${HEADER_PREFIX}${e.target.value.trim()}` })} />
-              </Field>
-            )}
-            {num('overflow_rpm', 'Spread above', 'Calls a minute on one key above which the vendor spreads them. Empty means never.', 'a minute')}
-          </div>
-        </>
-      )}
+      {row([
+        num('block_tokens', 'Block size', 'How finely the vendor caches a prompt.', 'tokens'),
+        num('min_tokens', 'Shortest prefix', 'The shortest prompt start the vendor caches.', 'tokens'),
+        num('max_breakpoints', 'Marks per call', 'The most marked positions a call may send.'),
+        num('lookback_blocks', 'Look back', 'How many blocks before a mark the vendor looks for an entry.', 'blocks'),
+      ])}
+      {row([
+        num('ttl_seconds', 'Lifetime', 'How long the vendor keeps an entry.', 'seconds'),
+        num('long_ttl_seconds', 'Longer lifetime', 'Priced as a long cache write. Empty means none.', 'seconds'),
+        shows('readable_at') && (
+          <Field key="readable_at" label="Readable" hint="When the next call can read a new entry." data-field={`${at}.readable_at`}
+            error={errorFor(`${at}.readable_at`)}>
+            <Select value={value.readable_at || 'end'} options={READABLE} disabled={disabled} onChange={(r) => set({ readable_at: r })} />
+          </Field>
+        ),
+      ])}
+      {row([
+        // With a header, a problem with the affinity is the header's name: it marks that field.
+        shows('affinity') && (
+          <Field key="affinity" label="Affinity" hint="How a caller keeps its calls on one cache: the prompt_cache_key body field, alone or with a header."
+            data-field={header ? undefined : `${at}.affinity`} error={header ? undefined : errorFor(`${at}.affinity`)}>
+            <Select<string> value={kind} options={AFFINITY} disabled={disabled}
+              onChange={(k) => set({ affinity: k === 'header' ? `${HEADER_PREFIX}${name}` : k })} />
+          </Field>
+        ),
+        shows('affinity') && header && (
+          <Field key="header" label="Affinity header" hint="The header the key goes in, besides the body field." data-field={`${at}.affinity`}
+            error={errorFor(`${at}.affinity`)}>
+            <input className="input mono" value={name} autoComplete="off" spellCheck={false} disabled={disabled}
+              onChange={(e) => set({ affinity: `${HEADER_PREFIX}${e.target.value.trim()}` })} />
+          </Field>
+        ),
+        num('overflow_rpm', 'Spread above', 'Calls a minute on one key above which the vendor spreads them. Empty means never.', 'a minute'),
+      ])}
     </>
   );
 }

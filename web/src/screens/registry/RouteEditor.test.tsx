@@ -279,9 +279,16 @@ describe('route editor', () => {
   });
 
   it("keeps an entry's keys it does not draw, names them, and writes them back with a change", async () => {
-    const kept = { vendor: 'fake-a', vendor_model: 'a-large', price: { input: 2 }, body: { provider: { order: ['fake-a'] } } };
+    const kept = {
+      vendor: 'fake-a', vendor_model: 'a-large', price: { input: 2 }, capabilities: { tools: true }, privacy: { regions: ['eu-west-1'] },
+      body: { provider: { order: ['fake-a'] } },
+    };
     const { user, last } = draw([{ vendors: [kept] }]);
     expect(within(entry(0, 1)).getByText('Also set on this entry, kept as they are: body fields.')).toBeTruthy();
+    // Its own price, capabilities and claim are drawn, so they are not named there.
+    for (const name of ['Own price', 'Own capabilities', 'Own privacy claim']) {
+      expect(within(entry(0, 1)).getByRole('switch', { name }).getAttribute('aria-checked'), name).toBe('true');
+    }
     await user.type(spin(entry(0, 1), 'Weight'), '2');
     expect(last()).toEqual([{ vendors: [{ ...kept, weight: 2 }] }]);
   });
@@ -633,6 +640,10 @@ describe('route editor drawer', () => {
     expect(within(full).getByRole('switch', { name: 'Fast mode' }).getAttribute('aria-checked')).toBe('true');
     expect(within(full).getByRole('switch', { name: 'Serve through chat' }).getAttribute('aria-checked')).toBe('true');
     await waitFor(() => expect((within(full).getByRole('combobox', { name: 'Rate limit' }) as HTMLInputElement).value).toBe('per-tenant-entry'));
+    for (const name of ['Own price', 'Own capabilities', 'Own privacy claim', 'Own prompt cache rules']) {
+      expect(within(full).getByRole('switch', { name }).getAttribute('aria-checked'), name).toBe('true');
+    }
+    expect((within(full).getByRole('combobox', { name: 'Thinking field' }) as HTMLSelectElement).value).toBe('reasoning_effort');
     expect(within(full).getByText('Also set on this entry, kept as they are: body fields.')).toBeTruthy();
     await setNumber(user, spin(full, 'First answer wait'), '7');
     await review(user, drawer);

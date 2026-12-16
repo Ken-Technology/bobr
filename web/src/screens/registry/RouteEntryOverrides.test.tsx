@@ -111,6 +111,10 @@ describe('route entry overrides', () => {
     cleanup();
     draw({ ...BASE, speed: 'fast' });
     expect(hintOf('Own price')).toBe("A fast entry needs its own price, the vendor's fast-mode rate. Turned on, it starts as a copy of the model's.");
+    cleanup();
+    // A fast entry bills its own price only for an answer that ran fast (BilledAs).
+    draw({ ...BASE, speed: 'fast', price: { input: 6 } });
+    expect(hintOf('Own price')).toBe("Calls here that ran in fast mode bill this price; the rest bill the model's.");
   });
 
   it("shows each dialect field as Same as the vendor with the vendor's value, and writes only the fields set here", async () => {
@@ -175,6 +179,11 @@ describe('route entry overrides', () => {
     expect((on('Own prompt cache rules') as HTMLButtonElement).disabled).toBe(true);
     expect(hintOf('Own prompt cache rules')).toBe("Pick the vendor first: the rules start as its adapter's defaults.");
     expect((on('Own price') as HTMLButtonElement).disabled).toBe(false);
+    cleanup();
+    // One the entry already holds can always be turned off.
+    draw({ ...BASE, vendor: '', privacy: {}, prompt_cache_rules: { mode: 'none' } });
+    expect((on('Own privacy claim') as HTMLButtonElement).disabled).toBe(false);
+    expect((on('Own prompt cache rules') as HTMLButtonElement).disabled).toBe(false);
   });
 
   it("starts own prompt cache rules from the adapter's defaults, and shows the fields each mode reads", async () => {
@@ -193,6 +202,22 @@ describe('route entry overrides', () => {
     expect(screen.queryByLabelText('Shortest prefix')).toBeNull();
     await user.click(on('Own prompt cache rules'));
     expect(last()).toEqual(BASE);
+  });
+
+  it('keeps a field the mode does not read on screen while a problem names it, as the server checks it in every mode', async () => {
+    const rules = { mode: 'none' as const, ttl_seconds: 300, long_ttl_seconds: 60, affinity: 'header:' };
+    const errors: Record<string, string> = {
+      'route.0.vendors.0.prompt_cache_rules.long_ttl_seconds': 'The longer lifetime is empty or at least the lifetime, 300 seconds.',
+      'route.0.vendors.0.prompt_cache_rules.affinity': 'Affinity header: name a header.',
+    };
+    const { user, last } = draw({ ...BASE, prompt_cache_rules: rules }, { adapter: OPENAI, errorFor: (f) => errors[f] });
+    expect(screen.getByRole('spinbutton', { name: 'Longer lifetime' }).getAttribute('aria-invalid')).toBe('true');
+    expect(screen.getByLabelText('Affinity header').getAttribute('aria-invalid')).toBe('true');
+    // The fields no problem names stay hidden in None.
+    expect(screen.queryByLabelText('Lifetime')).toBeNull();
+    expect(screen.queryByLabelText('Shortest prefix')).toBeNull();
+    await user.clear(screen.getByRole('spinbutton', { name: 'Longer lifetime' }));
+    expect(last().prompt_cache_rules).toEqual({ mode: 'none', ttl_seconds: 300, affinity: 'header:' });
   });
 
   it('writes an emptied number as absent, and the readable point and affinity by their values', async () => {
@@ -292,6 +317,24 @@ describe('route entry overrides in the route drawer', () => {
     });
     expect(spec.route[0].vendors[0]).toEqual({
       vendor: 'fake-a', vendor_model: 'fake-a/large-1', weight: 3, timeout_ms: 30000, first_token_ms: 3000, first_answer_ms: 6000, idle_ms: 10000,
+    });
+  });
+
+  it("draws an openai entry's dialect as Same as the vendor, and starts its own price from the model's", async () => {
+    const { user, calls } = renderWithApp({ routes: fixtures, hash: '#/models/large-1' });
+    await user.click(await screen.findByRole('button', { name: 'Edit route' }));
+    const drawer = await screen.findByRole('dialog', { name: 'Route of large-1' });
+    const entry = within(drawer).getByRole('group', { name: 'Tier 0, vendor 2' });
+    await user.click(within(entry).getByRole('button', { name: 'More' }));
+    const thinking = (await within(entry).findByRole('combobox', { name: 'Thinking field' })) as HTMLSelectElement;
+    expect(thinking.selectedOptions[0].textContent).toMatch(/^Same as the vendor: /);
+    await user.click(within(entry).getByRole('switch', { name: 'Own price' }));
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
+    await within(drawer).findByRole('heading', { name: 'What changes' });
+    const put = calls.filter((c) => c.method === 'PUT' && c.path === '/admin/v1/objects/model/large-1').at(-1)!;
+    expect(JSON.parse(put.body!).spec.route[0].vendors[1]).toEqual({
+      vendor: 'fake-b', vendor_model: 'large-1-b', weight: 1, limits: { concurrency: 10, rpm: 600, tpm: 90000 },
+      price: { input: 3, output: 15, cache_write: 3.75, cache_write_long: 6 },
     });
   });
 });
