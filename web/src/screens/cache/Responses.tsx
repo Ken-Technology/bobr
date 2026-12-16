@@ -146,9 +146,9 @@ function Table({ rows, open, onOpen }: { rows: CrRow[]; open?: string; onOpen(op
               <span data-k="Calls">{count(r.calls)}</span>
               <span data-k="Hits">{count(r.hits)}</span>
               <span data-k="Misses">{count(r.misses)}</span>
-              <span data-k="Bypasses">
+              <span className="cr-by" data-k="Bypasses">
                 {count(r.bypasses)}
-                {r.topReason && <small className="cr-note" title={r.topReason}> · {reasonWords(r.topReason)}</small>}
+                {r.topReason && <small className="cr-note cr-why" title={r.topReason}>{reasonWords(r.topReason)}</small>}
               </span>
               <span data-k="Refreshes">{count(r.refreshes)}</span>
               <span data-k="Partial">

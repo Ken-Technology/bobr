@@ -91,8 +91,11 @@ describe('cache: responses', () => {
 
     const rows = within(table).getAllByRole('button');
     expect(rows.map((r) => r.querySelector('.cr-op')!.textContent)).toEqual(['support.reply', 'support.classify']);
-    expect(rows[0].textContent).toContain('10 · the request has tools');
-    expect(rows[1].textContent).toContain('8 · the request samples above temperature 0');
+    // The reason is a line of its own under the count, so its words wrap in the column instead of running into the next.
+    expect(rows.map((r) => [r.querySelector('[data-k="Bypasses"]')!.textContent, r.querySelector('.cr-why')!.textContent])).toEqual([
+      ['10the request has tools', 'the request has tools'],
+      ['8the request samples above temperature 0', 'the request samples above temperature 0'],
+    ]);
     expect(rows[0].textContent).toContain('$4.50');
     expect(rows[0].textContent).toContain('25%');    // 10 of 10 + 30
 
