@@ -104,6 +104,7 @@ describe('POST /admin/v1/models/replace (demo fixture)', () => {
     const dry = await replace({ from: ['small-2'], to: 'embed-1' }, { dryRun: true });
     expect(dry.refs.map((r) => [r.id, r.action, r.problem])).toEqual([
       ['operation/search.rerank#/settings/model', 'swap', 'embed-1 is routed to none of the vendors this setting orders: fake-b'],
+      ['operation/support.classify#/variants/1/settings/model', 'swap', undefined],
       ['operation/support.reply#/settings/picks/models/0/model', 'add', undefined],
     ]);
     expect([dry.change_set, dry.changes]).toEqual([null, []]);

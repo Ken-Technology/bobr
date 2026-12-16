@@ -168,11 +168,11 @@ describe('model page', () => {
   });
 
   it('says how many operations leave the level unset when no level above them sets one', async () => {
-    // With no project settings, search.rerank asks for no level at all.
+    // With no project settings, search.rerank and support.classify's variant small ask for no level at all.
     const bare = { method: 'GET', path: '/admin/v1/objects/settings', reply: () => ({ body: [] }) };
     await renderSettled({ routes: [bare, ...all], hash: '#/models/small-2' });
     const rows = within(card('Thinking')).getAllByRole('listitem').map((li) => li.textContent);
-    expect(rows).toEqual(['NoneNone', 'LowNone', '1 operation leaves it unset']);
+    expect(rows).toEqual(['NoneNone', 'LowNone', '2 operations leave it unset']);
   });
 
   it('says so for a model with no thinking control and no catalog link', async () => {
@@ -184,11 +184,12 @@ describe('model page', () => {
   });
 
   it('counts the operations that inherit their level under the level they run at', async () => {
-    // search.rerank runs small-2 with no thinking of its own: the project's default, low, is what it runs.
+    // search.rerank and support.classify's variant small run small-2 with no thinking of their own: the project's
+    // default, low, is what they run.
     await renderSettled({ routes: all, hash: '#/models/small-2' });
     const rows = within(card('Thinking')).getAllByRole('listitem').map((li) => li.textContent);
     expect(rows[0]).toMatch(/^None.*None$/);
-    expect(rows[1]).toMatch(/^Low.*1 operation$/);
+    expect(rows[1]).toMatch(/^Low.*2 operations$/);
   });
 
   it('shows the catalog facts with a link to the catalog page', async () => {
