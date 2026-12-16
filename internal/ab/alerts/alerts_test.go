@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"strings"
 	"sync"
 	"testing"
@@ -290,10 +291,32 @@ func TestGuardrailTextNumbers(t *testing.T) {
 			"error_rate - [-, -], limit +2.0%"},
 		{core.GuardrailResult{Metric: "outcome:reply", MaxWorse: 0.1, Relative: true, Change: f(-0.2), Low: f(-0.3), High: f(-0.1)}, core.BetterHigher,
 			"outcome:reply -20.0% [-30.0%, -10.0%], limit -10.0%"},
+		// A number that is not finite prints as "-", as a missing one does.
+		{core.GuardrailResult{Metric: "cost_per_call", MaxWorse: 0.001, Change: f(math.NaN()), Low: f(math.Inf(-1)), High: f(0.002)}, core.BetterLower,
+			"cost_per_call - [-, +$0.002], limit +$0.001"},
+		{core.GuardrailResult{Metric: "latency_ms", MaxWorse: 0.25, Relative: true, Change: f(math.Inf(1)), Low: f(0.1), High: f(math.NaN())}, core.BetterLower,
+			"latency_ms - [+10.0%, -], limit +25.0%"},
 	} {
 		if got := guardrailText(c.g, c.better); got != c.want {
 			t.Errorf("guardrailText(%+v, %q) = %q, want %q", c.g, c.better, got, c.want)
 		}
+	}
+}
+
+// A decided arm with a relative change is written in percent of the control's value, as the experiment page's
+// sentence writes it (report changeText); its absolute change is not written then.
+func TestDecidedAlertRelative(t *testing.T) {
+	rec := &recNotifier{}
+	r := baseReport()
+	r.Metrics[0].Comparisons = []core.Comparison{
+		{Variant: "concise", Verdict: core.VerdictBetter, Change: f(-0.0012), Low: f(-0.0019), High: f(-0.0005),
+			Relative: f(-0.2), RelativeLow: f(-0.3), RelativeHigh: f(-0.1)},
+		{Variant: "terse", Verdict: core.VerdictWorse, Change: f(0.0004), Low: f(0.0001), High: f(0.0007), Relative: f(0.05)},
+	}
+	run(t, env(settingsStore{notify: []string{"ops"}}, rec), r)
+	want := "Experiment exp1 on support.draft, phase 2: cost_per_call concise better -20.0% [-30.0%, -10.0%]; terse worse +5.0% [-, -]"
+	if got := rec.calls(); len(got) != 1 || got[0].n.Text != want {
+		t.Fatalf("sent %+v, want text %q", got, want)
 	}
 }
 
