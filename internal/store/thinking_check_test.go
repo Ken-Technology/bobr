@@ -306,3 +306,54 @@ func TestThinkingRenameCarriesMismatch(t *testing.T) {
 		t.Fatalf("a rename with a new level: got %v, want invalid %q", err, want)
 	}
 }
+
+// TestThinkingFamily: an operation that names a family has the family's current model as its own: a level that model
+// lacks is refused, naming the family. A family that moves reaches every operation that names it, so its write is
+// warned, not refused.
+func TestThinkingFamily(t *testing.T) {
+	ctx := context.Background()
+	st := thinkingStore(t)
+	if _, _, err := st.Put(ctx, putSpec(core.KindFamily, "small", `{"catalog_family":"acme/small","current":"small-1"}`)); err != nil {
+		t.Fatal(err)
+	}
+	_, _, err := st.Put(ctx, putSpec(core.KindOperation, "support.fam", `{"group":"support","type":"chat","settings":{"model":"small","thinking":"max"}}`))
+	if want := "operation support.fam asks for thinking max, but family small (now model small-1) has only low and high"; !errors.Is(err, core.ErrInvalid) || err.Error() != want {
+		t.Fatalf("a level the family's model lacks: got %v, want invalid %q", err, want)
+	}
+	if _, _, err := st.Put(ctx, putSpec(core.KindOperation, "support.fam", `{"group":"support","type":"chat","settings":{"model":"small","thinking":"high"}}`)); err != nil {
+		t.Fatal(err)
+	}
+	var warnings []core.CheckResult
+	if _, _, err := st.Put(core.CollectWarnings(ctx, &warnings), putSpec(core.KindFamily, "small", `{"catalog_family":"acme/small","current":"small-2"}`)); err != nil {
+		t.Fatalf("the family moves: %v", err)
+	}
+	want := core.CheckResult{Name: "thinking_level", Advisory: true,
+		Message: "operation support.fam asks for thinking high, but family small (now model small-2) has no thinking control: no level is sent"}
+	if len(warnings) != 1 || warnings[0] != want {
+		t.Fatalf("family move warnings %+v, want %+v", warnings, want)
+	}
+}
+
+// TestThinkingOtherWritesUnchanged: beside a stored mismatch, a write of a kind the level rules do not read, and a
+// delete of the object that holds the mismatch, save as they always did, without a word.
+func TestThinkingOtherWritesUnchanged(t *testing.T) {
+	ctx := context.Background()
+	st := thinkingStore(t)
+	if _, err := st.Pool().Exec(ctx, `UPDATE registry_objects SET spec = '{"group":"support","type":"chat","settings":{"model":"small-1","thinking":"max"}}'
+		WHERE project = 'demo' AND kind = 'operation' AND name = 'support.reply'`); err != nil {
+		t.Fatal(err)
+	}
+	var warnings []core.CheckResult
+	wctx := core.CollectWarnings(ctx, &warnings)
+	if _, _, err := st.Put(wctx, putSpec(core.KindVendor, "fake-b", `{"adapter":"openai","base_url":"http://127.0.0.1:9/v1"}`)); err != nil {
+		t.Fatalf("vendor: %v", err)
+	}
+	del := putSpec(core.KindOperation, "support.reply", "")
+	del.Spec, del.Delete = nil, true
+	if _, _, err := st.Put(wctx, del); err != nil {
+		t.Fatalf("delete support.reply: %v", err)
+	}
+	if len(warnings) != 0 {
+		t.Fatalf("warnings %+v, want none", warnings)
+	}
+}
