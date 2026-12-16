@@ -612,6 +612,42 @@ describe('operation page in words', () => {
     expect(card.querySelector('.ladder')).toBeNull();
   });
 
+  it('says on the Thinking card that an inherited level on a model with no thinking control is not sent', async () => {
+    // agents.plan sets no level of its own: the project defaults' low reaches it.
+    const store = objects();
+    store.model.push(obj('model', 'mid-1', { types: ['chat'], route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'a-mid' }] }] }));
+    store.operation.push(obj('operation', 'agents.plan', { group: 'support', type: 'chat', settings: { model: 'mid-1' } }));
+    await renderSettled({ routes: [levelsRoute(), ...serve(store)], hash: '#/operations/agents.plan' });
+    const card = (await screen.findByText('Thinking', { selector: 'h2' })).closest('.card') as HTMLElement;
+    await within(card).findByText('This model has no thinking control. The level it inherits is not sent.');
+  });
+
+  it("draws the Thinking card in the operation's vendor order: the first vendor's words, and only the vendors it calls", async () => {
+    // fake-b first: its word for max is Max, where fake-a's is Xhigh.
+    const store = objects();
+    store.model[0] = obj('model', 'large-1', {
+      types: ['chat'], capabilities: { thinking_levels: ['low', 'medium', 'high', 'max'] },
+      route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'a-large' }, { vendor: 'fake-b', vendor_model: 'b-large' }] }],
+    });
+    store.operation.push(obj('operation', 'agents.plan', {
+      group: 'support', type: 'chat', settings: { model: 'large-1', vendors: ['fake-b', 'fake-a'], thinking: 'max' },
+    }));
+    await renderSettled({ routes: [levelsRoute(), ...serve(store)], hash: '#/operations/agents.plan' });
+    const card = (await screen.findByText('Thinking', { selector: 'h2' })).closest('.card') as HTMLElement;
+    await waitFor(() => expect(steps(card)).toEqual(['Low', 'Medium', 'High', 'Max']));
+    expect(card.querySelector('.rg-level')?.textContent).toBe('Max');
+    expect(within(card).getByText('fake-b gets Max, fake-a gets Xhigh')).toBeTruthy();
+  });
+
+  it("names on the demo's agents.plan Thinking card only the vendors its order calls", async () => {
+    // agents.plan sets fake-c, then fake-a: fake-c words medium and high both High, and both are sent High.
+    await renderSettled({ routes: [...fixtures, ...thinkingFixtures()], hash: '#/operations/agents.plan' });
+    const card = (await screen.findByText('Thinking', { selector: 'h2' })).closest('.card') as HTMLElement;
+    await waitFor(() => expect(steps(card)).toEqual(['Low', 'High (medium)', 'High (high)']));
+    expect(within(card).getByText('Sent as High')).toBeTruthy();
+    expect(card.textContent).not.toContain('fake-b');
+  });
+
   it("keeps bobr's six levels on the Thinking card while the levels cannot be read", async () => {
     const { card, asked } = await thinkingCard('large-1', 'high', levelsRoute(500));
     // The levels were asked for and refused before the card is read.
