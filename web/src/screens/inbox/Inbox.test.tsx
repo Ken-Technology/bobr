@@ -19,6 +19,7 @@ const signedInAs = (role: 'read' | 'change' | 'admin'): FixtureRoute => ({
 });
 const table = () => screen.getByRole('table', { name: 'Inbox' });
 const rowOf = (title: string) => screen.getByText(title).closest('tr') as HTMLElement;
+const BOBR = 'fake-a lowered the price of small-1: input $1 -> $0.9 per million tokens.';
 const dismissCalls = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'POST' && c.path === '/admin/v1/inbox/dismiss');
 const one = (over: Partial<InboxItem>) => ({ ...inboxItems(new Date())[0], ...over }) as InboxItem;
 // holdList is the fixture routes with each list read that matches held until the test calls the release it is given.
@@ -84,7 +85,7 @@ describe('inbox', () => {
     renderWithApp({ hash: '#/inbox', routes: inboxRoutes() });
     expect(await screen.findByText('12 things need a decision, newest first. Nothing changes until you pick an action.')).toBeTruthy();
     const tabs = screen.getByRole('navigation', { name: 'Inbox states' });
-    expect(within(tabs).getAllByRole('link').map((a) => a.textContent)).toEqual(['Needs you12', 'Applied automatically3', 'Dismissed1']);
+    expect(within(tabs).getAllByRole('link').map((a) => a.textContent)).toEqual(['Needs you12', 'Applied automatically3', 'Dismissed2']);
     const titles = within(table()).getAllByRole('row').slice(1).map((r) => r.querySelector('.ib-title')?.textContent);
     expect(titles[0]).toBe('fake-b lists small-1-1214, which looks like a newer version of small-1 (a guess from its name).');
     expect(titles).toHaveLength(12);
@@ -242,7 +243,7 @@ describe('inbox', () => {
     expect(screen.queryByText(title)).toBeNull();
     await waitFor(() => expect(badge()).toBe('11'));
     const tabs = screen.getByRole('navigation', { name: 'Inbox states' });
-    await waitFor(() => expect(within(tabs).getAllByRole('link').map((a) => a.textContent)).toEqual(['Needs you11', 'Applied automatically3', 'Dismissed2']));
+    await waitFor(() => expect(within(tabs).getAllByRole('link').map((a) => a.textContent)).toEqual(['Needs you11', 'Applied automatically3', 'Dismissed3']));
     await user.click(screen.getByRole('button', { name: 'Undo' }));
     expect(await screen.findByText(title)).toBeTruthy();
     await waitFor(() => expect(badge()).toBe('12'));
@@ -414,7 +415,39 @@ describe('inbox', () => {
     await user.click(screen.getByRole('button', { name: 'Restore 3' }));
     expect(await screen.findByText('3 restored.')).toBeTruthy();
     expect(JSON.parse(dismissCalls(calls)[0].body!).undo).toBe(true);
-    expect(await screen.findByText('Nothing dismissed')).toBeTruthy();
+    // bobr's own dismissal stays: it cannot be restored.
+    await waitFor(() => expect(within(table()).getAllByRole('row').slice(1).map((r) => r.querySelector('.ib-title')?.textContent)).toEqual([BOBR]));
+  });
+
+  it('shows what bobr dismissed itself with no Restore, and leaves it out of a bulk Restore', async () => {
+    const { user, calls } = renderWithApp({ hash: '#/inbox?state=dismissed', routes: inboxRoutes() });
+    await screen.findByText(BOBR);
+    expect(within(rowOf(BOBR)).queryByRole('button', { name: 'Restore' })).toBeNull();
+    expect(within(rowOf(BOBR)).getByText('Dismissed by bobr')).toBeTruthy();
+    // Its box takes no tick, and Select all leaves it out: the header box then reads all ticked, and clears again.
+    const box = within(rowOf(BOBR)).getByRole('checkbox') as HTMLInputElement;
+    expect(box.disabled).toBe(true);
+    await user.click(box);
+    expect(screen.queryByText('1 selected')).toBeNull();
+    const all = screen.getByRole('checkbox', { name: 'Select all shown rows' }) as HTMLInputElement;
+    await user.click(all);
+    expect(screen.getByText('1 selected')).toBeTruthy();
+    expect(all.checked).toBe(true);
+    await user.click(all);
+    expect(screen.queryByText('1 selected')).toBeNull();
+    await user.click(all);
+    await user.click(screen.getByRole('button', { name: 'Restore 1' }));
+    expect(await screen.findByText('1 restored.')).toBeTruthy();
+    expect(JSON.parse(dismissCalls(calls)[0].body!).ids).toEqual(['price_drift:fake-a/mid-1:3']);
+    expect(await screen.findByText(BOBR)).toBeTruthy();
+  });
+
+  it('refuses, in the demo as on the server, to restore what bobr dismissed', async () => {
+    const bobr = inboxItems(new Date()).find((it) => it.title === BOBR)!;
+    const dismiss = inboxRoutes().find((r) => r.method === 'POST' && r.path === '/admin/v1/inbox/dismiss')!;
+    const answer = await dismiss.reply({ method: 'POST', path: '/admin/v1/inbox/dismiss', query: new URLSearchParams(), headers: {},
+      body: JSON.stringify({ ids: [bobr.id], undo: true }) }, null);
+    expect(answer).toMatchObject({ status: 409, body: { error: { code: 'conflict' } } });
   });
 
   it('says when nothing needs you, with no lede', async () => {

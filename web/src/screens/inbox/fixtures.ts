@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Invented inbox items for `pnpm demo` and the tests: twelve that need a decision (at least one of most
-// kinds), three bobr applied by itself and one dismissed. Names are the demo registry's. Next to them, what
-// each demo vendor lists, which the vendor page reads and adds models from, and each demo model's upstream state.
+// kinds), three bobr applied by itself and two dismissed: one by a person, one by bobr (a price change a newer one
+// replaced). Names are the demo registry's. Next to them, what each demo vendor lists, which the vendor page reads
+// and adds models from, and each demo model's upstream state.
 import type { ApiRequest } from '../../api/client';
 import type { components } from '../../api/schema';
 import type { Change, ChangeSet } from '../../api/types';
@@ -122,11 +123,19 @@ export function inboxItems(now: Date): InboxItem[] {
       title: "fake-a reports charging 14% more than bobr's price for mid-1 over the last 7 days.",
       subject: { kind: 'model', name: 'mid-1' }, actions: [],
     }),
+    // No resolved_by: bobr dismissed it when a newer price replaced it.
+    item(now, {
+      id: 'price_change:small-1:fake-a:1a2b3c4d5e6f', kind: 'price_change', hours: 30, state: 'dismissed',
+      title: 'fake-a lowered the price of small-1: input $1 -> $0.9 per million tokens.',
+      subject: { kind: 'model', name: 'small-1' }, actions: [], vendor: 'fake-a', model: 'small-1', vendor_model: 'fake-a/small-1',
+      price_before: { input: 1, output: 4 }, price_after: { input: 0.9, output: 4, source: 'catalog' },
+    }),
   ];
 }
 
 const err = (status: number, code: string, message: string) => ({ status, body: { error: { code, message } } });
 const WEEK = 7 * 24 * H;
+const STORED = new Set(['price_change', 'new_version', 'new_model', 'limits_change']); // the kinds the server stores
 const BULK = ['apply_price', 'follow_price', 'add_model', 'apply_limits'];
 
 // specs sketch the model a bulk action writes, before and after, as far as the review reads them: a price at the
@@ -196,6 +205,9 @@ export function inboxRoutes(seed?: InboxItem[]): FixtureRoute[] {
           const it = store.items.find((i) => i.id === id);
           if (!it) return err(404, 'not_found', `no inbox item "${id}"`);
           if (it.state !== from) return err(409, 'conflict', `inbox item "${id}" is ${it.state}, not ${from}`);
+          if (undo && !it.resolved_by && STORED.has(it.kind)) {
+            return err(409, 'conflict', `inbox item "${id}" was dismissed by bobr, not a person: it no longer applies, such as a price change a newer one replaced, so it cannot be restored`);
+          }
         }
         const now = new Date().toISOString();
         const items = ids.map((id) => {

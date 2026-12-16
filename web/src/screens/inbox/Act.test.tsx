@@ -39,7 +39,7 @@ describe('inbox actions', () => {
       { field: 'json_schema', before: 'true', after: 'false' }, { field: 'vision', before: 'no', after: 'yes' },
     ] }), 'apply_limits')).toBe('large-1 gets context window 128,000 -> 200,000 tokens, tools off -> on, JSON schema on -> off and vision no -> yes.');
     expect(actSentence(one({ model: undefined, price_before: undefined }), 'apply_price')).toMatch(/^Calls to large-1 at fake-a bill .* in place of no price\./);
-    expect(actSentence(price, 'undo')).toBe('bobr puts back what this change replaced, as one change in history. This item will not open again.');
+    expect(actSentence(price, 'undo')).toBe('bobr puts back what this change replaced, as one change in history. This item will not open again. If something changed the same object since, bobr changes nothing and says what changed.');
   });
 
   it('applies a price after asking, then undoes it from the status line', async () => {
@@ -96,7 +96,7 @@ describe('inbox actions', () => {
     expect(undo.classList.contains('gh')).toBe(true);
     await user.click(undo);
     const dialog = screen.getByRole('dialog', { name: 'Undo: swift moved from swift-2 to large-1 on its own' });
-    expect(within(dialog).getByText('bobr puts back what this change replaced, as one change in history. This item will not open again.')).toBeTruthy();
+    expect(within(dialog).getByText('bobr puts back what this change replaced, as one change in history. This item will not open again. If something changed the same object since, bobr changes nothing and says what changed.')).toBeTruthy();
     await user.click(within(dialog).getByRole('button', { name: 'Undo' }));
     expect(await screen.findByText('Undone. bobr put back what the change replaced.')).toBeTruthy();
     expect(JSON.parse(acts(calls)[0].body!)).toEqual({ id: 'family_move:4', action: 'undo' });

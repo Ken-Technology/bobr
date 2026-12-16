@@ -18,7 +18,8 @@ import (
 )
 
 // The impact of an item about a model: the operations that run the model now, its calls and spend over the last 7
-// days, and for a price change what those calls would have cost at the new price. Read once per model per page.
+// days, and for a price change what those calls would have cost at the new price, by lane: calls at an entry with a
+// rate of its own keep their cost. Read once per model per page.
 // The same enricher sets the touches of an item about a model or a vendor from where-used (internal/refs), each object
 // decoded once per page, so the inbox names what the replace and rename flows would rewrite. A new model touches
 // nothing.
@@ -32,7 +33,7 @@ const impactWindow = 7 * 24 * time.Hour
 // impactModel is what one page reads of one model.
 type impactModel struct {
 	ops    []string        // the operations whose stable variant runs it, by name
-	sums   []core.UsageSum // its production calls over the window, by operation, vendor and payer
+	sums   []core.UsageSum // its production calls over the window, by operation, vendor, payer and lane
 	failed bool            // the usage read failed: its items get no impact
 }
 
@@ -123,7 +124,7 @@ func impactOperations(snap *core.Snapshot, project string) map[string][]string {
 
 // impactRead reads one model's calls.
 func impactRead(ctx context.Context, d Deps, log *slog.Logger, project, model string, ops []string, now time.Time) *impactModel {
-	sums, err := d.Store.UsageSums(ctx, core.UsageQuery{Project: project, Model: model, Since: now.Add(-impactWindow), Until: now})
+	sums, err := d.Store.UsageSums(ctx, core.UsageQuery{Project: project, Model: model, Since: now.Add(-impactWindow), Until: now, ByLane: true})
 	if err != nil {
 		log.Warn("inbox impact: usage", "project", project, "model", model, "err", err)
 		return &impactModel{failed: true}
@@ -146,14 +147,20 @@ func impactFill(it *core.InboxItem, m *impactModel, snap *core.Snapshot) {
 	it.Impact = imp
 }
 
-// impactNewCost is the window's cost with vendor's rows priced at after and every other vendor's rows at their
-// recorded cost; nil when after bills a row that used tokens or units nothing (no rate for what it used), unless the
-// price is a subscription's.
+// impactNewCost is the window's cost with the calls the new price bills priced at after, and every other row at its
+// recorded cost: another vendor's, and vendor's on a lane whose entries there all keep a rate of their own
+// (modelcat.OwnRate), as Apply price leaves them. Calls record their lane but not their speed or service tier, so a
+// fast or tiered call on the sync lane is priced at after like a standard one. nil when after bills a row that used
+// tokens or units nothing (no rate for what it used), unless the price is a subscription's.
 func impactNewCost(spec core.ModelSpec, vendor string, after core.Price, sums []core.UsageSum) *float64 {
-	rv := core.RouteVendor{Vendor: vendor, Price: &after} // an entry's own price replaces the model's whole
 	total := 0.0
 	for _, s := range sums {
 		if s.Vendor != vendor {
+			total += s.CostUSD
+			continue
+		}
+		rv, billed := impactEntry(spec, vendor, s.Lane, after)
+		if !billed {
 			total += s.CostUSD
 			continue
 		}
@@ -167,6 +174,29 @@ func impactNewCost(spec core.ModelSpec, vendor string, after core.Price, sums []
 		total += usd
 	}
 	return &total
+}
+
+// impactEntry is the route entry at vendor that bills lane's calls once the new price is applied: the first one on
+// that lane ("" is sync) without a rate of its own, carrying after as its own price, which replaces the model's
+// whole. false when every entry at vendor on that lane keeps a rate of its own: Apply price leaves their calls'
+// bill as it is.
+func impactEntry(spec core.ModelSpec, vendor, lane string, after core.Price) (core.RouteVendor, bool) {
+	lane = cmp.Or(lane, core.LaneSync)
+	seen := false
+	for _, tier := range spec.Route {
+		for _, rv := range tier.Vendors {
+			if rv.Vendor != vendor || rv.LaneOf() != lane {
+				continue
+			}
+			seen = true
+			if !modelcat.OwnRate(rv) {
+				rv.Price = &after
+				return rv, true
+			}
+		}
+	}
+	// No entry on that lane at all (the route changed since): price the calls at after, as before.
+	return core.RouteVendor{Vendor: vendor, Price: &after}, !seen
 }
 
 // impactTouches is own, the operations that run the item's model, and the holder of every reference in found, each

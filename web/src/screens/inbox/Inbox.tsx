@@ -49,6 +49,12 @@ const LEDE: Record<Exclude<InboxState, 'open'>, string> = {
   dismissed: 'Restore an item to see it under Needs you again while its cause lasts.',
 };
 
+// STORED are the kinds bobr stores when it detects them. One bobr dismissed itself (no resolved_by), such as a price
+// change a newer one replaced, no longer applies, and the server refuses to restore it.
+const STORED = new Set<string>(['price_change', 'new_version', 'new_model', 'limits_change']);
+const byBobr = (it: InboxItem) => it.state === 'dismissed' && !it.resolved_by && STORED.has(it.kind);
+const canPick = (it: InboxItem) => !byBobr(it);
+
 function Empty({ state }: { state: InboxState }) {
   if (state === 'auto_applied') return <EmptyState title="bobr has applied nothing by itself" />;
   if (state === 'dismissed') return <EmptyState title="Nothing dismissed" />;
@@ -187,7 +193,11 @@ export function Inbox({ query }: { query: URLSearchParams }) {
         const to = openHref(it);
         return (
           <div className="ib-acts">
-            {canChange && <Button size="sm" disabled={busy} onClick={() => void change([it.id], true)}>Restore</Button>}
+            {byBobr(it) ? (
+              <span className="ib-by" title="bobr dismissed it: it no longer applies, such as a price change a newer one replaced. It cannot be restored.">
+                Dismissed by bobr
+              </span>
+            ) : canChange && <Button size="sm" disabled={busy} onClick={() => void change([it.id], true)}>Restore</Button>}
             {to && <a className="btn out sm" href={to}>{openLabel(it)}</a>}
           </div>
         );
@@ -263,7 +273,7 @@ export function Inbox({ query }: { query: URLSearchParams }) {
             )}
             <Card className="ib-card">
               <DataTable label="Inbox" rows={rows} columns={columns} rowKey={(it) => it.id}
-                selected={selectable ? selected : undefined} onSelect={selectable ? setSelected : undefined}
+                selected={selectable ? selected : undefined} onSelect={selectable ? setSelected : undefined} canSelect={canPick}
                 empty={kind && listed.length === 0 ? <EmptyState title="Nothing of this kind" />
                   : listed.length ? <EmptyState title="Nothing in this group" /> : <Empty state={state} />} />
             </Card>

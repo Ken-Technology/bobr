@@ -479,3 +479,85 @@ func TestImpactLeavesTheCacheAlone(t *testing.T) {
 		}
 	}
 }
+
+// TestImpactNewCostByLane: a new price bills the calls of the entries it changes. Batch calls at an entry with its
+// own batch price keep their recorded cost; batch calls at an entry that bills at the model's price take the new one.
+func TestImpactNewCostByLane(t *testing.T) {
+	spec := core.ModelSpec{Types: []core.OperationType{core.TypeChat}, Price: core.Price{Input: 2, Output: 8},
+		Route: []core.Tier{{Vendors: []core.RouteVendor{
+			{Vendor: "fake-a", VendorModel: "small-1"},
+			{Vendor: "fake-a", VendorModel: "small-1", Lane: core.LaneBatch, Price: &core.Price{Input: 1, Output: 4}},
+			{Vendor: "fake-b", VendorModel: "small-1"},
+		}}}}
+	after := core.Price{Input: 1.5, Output: 6}
+	sums := []core.UsageSum{
+		{Operation: "support.reply", Vendor: "fake-a", Lane: core.LaneSync, Calls: 1, InputTokens: 1_000_000, CostUSD: 2},
+		{Operation: "support.reply", Vendor: "fake-a", Lane: core.LaneBatch, Calls: 1, InputTokens: 1_000_000, CostUSD: 1},
+		{Operation: "support.reply", Vendor: "fake-b", Lane: core.LaneSync, Calls: 1, InputTokens: 1_000_000, CostUSD: 2},
+	}
+	// fake-a sync at $1.5, fake-a batch keeps its $1, fake-b keeps its $2.
+	if got := impactNewCost(spec, "fake-a", after, sums); !impactNear(got, 4.5) {
+		t.Errorf("own batch price: %v, want 4.5", got)
+	}
+	// The batch entry bills at the model's price: its calls take the new price too. The pricer applies no batch
+	// discount of its own (an entry's price is what it bills), so that is $1.5 + $1.5 + fake-b's $2.
+	spec.Route[0].Vendors[1].Price = nil
+	if got := impactNewCost(spec, "fake-a", after, sums); !impactNear(got, 5) {
+		t.Errorf("batch at the model's price: %v, want 5", got)
+	}
+	// A row with no lane (an older read) is a sync row.
+	sums[0].Lane = ""
+	if got := impactNewCost(spec, "fake-a", after, sums); !impactNear(got, 5) {
+		t.Errorf("no lane: %v, want 5", got)
+	}
+}
+
+// TestImpactKeepsOwnBatchCalls: the enricher reads the calls by lane, so batch calls at an entry with a batch price of
+// its own keep their recorded cost in the new cost, as Apply price leaves that entry. The read without lanes would
+// reprice them at the new standard price.
+func TestImpactKeepsOwnBatchCalls(t *testing.T) {
+	d := newImpactDeps(t, true)
+	ctx := context.Background()
+	obj, err := d.Store.GetObject(ctx, "demo", core.KindModel, "small-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := obj.Version
+	if _, _, err := d.Store.Put(ctx, core.PutObject{Project: "demo", Kind: core.KindModel, Name: "small-1", ExpectedVersion: &v,
+		Spec: json.RawMessage(`{"types":["chat"],"price":{"input":2,"output":8},"route":[{"vendors":[
+			{"vendor":"fake-a","vendor_model":"small-1"},
+			{"vendor":"fake-a","vendor_model":"small-1","lane":"batch","price":{"input":1,"output":4}},
+			{"vendor":"fake-b","vendor_model":"small-1"}]}]}`), Reason: "test", Actor: "admin", ActorKind: "key"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Registry.Refresh(ctx, "demo"); err != nil {
+		t.Fatal(err)
+	}
+	// Three batch calls at fake-a, each of 1,000,000 input tokens recorded at the batch price's $1.
+	var rows []core.CallRow
+	for day := range 3 {
+		id := core.NewID()
+		rows = append(rows, core.CallRow{ID: id, CallID: id, Attempt: 1, Project: "demo",
+			StartedAt: impactNow.Add(-time.Duration(day)*24*time.Hour - 2*time.Hour), Operation: "support.reply", Group: "support",
+			Variant: "default", Type: core.TypeChat, Model: "small-1", Vendor: "fake-a", VendorModel: "small-1", Lane: core.LaneBatch,
+			Status: "ok", Usage: core.Usage{InputTokens: 1_000_000}, CostSource: core.CostPriceTable, CostUSD: 1, Trusted: true,
+			Source: core.SourceGateway, Payer: core.PayerOperator})
+	}
+	if _, err := d.Store.InsertCalls(ctx, rows); err != nil {
+		t.Fatal(err)
+	}
+	items := []core.InboxItem{{ID: "price_change:t-3", Kind: core.InboxPriceChange, Model: "small-1", Vendor: "fake-a",
+		PriceBefore: &core.Price{Input: 2, Output: 8}, PriceAfter: &core.Price{Input: 1.5, Output: 6}, Touches: []core.InboxRef{}}}
+	impactEnricher(d)(ctx, "demo", items)
+	imp := items[0].Impact
+	if imp == nil || imp.Calls7d != 17 || !impactNear(imp.CostUSD7d, 31) {
+		t.Fatalf("impact %+v, want 17 calls and $31", imp)
+	}
+	// fake-a's 7 standard calls at $1.5 each, its 3 batch calls keep their $1, fake-b's 7 keep their $2.
+	if got := imp.NewCostUSD7d; !impactNear(got, 10.5+3+14) {
+		if got == nil {
+			t.Fatal("new cost absent, want 27.5")
+		}
+		t.Fatalf("new cost %v, want 27.5", *got)
+	}
+}
