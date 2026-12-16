@@ -9,7 +9,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"math"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -145,11 +148,55 @@ func reviewItem(r core.ReviewItem) core.InboxItem {
 		it.Title = fmt.Sprintf("Family %s will not move to %s: its test calls on %s keep failing.", d.Family, cmp.Or(d.Identity, d.Model), d.Vendor)
 		it.Subject = family
 	case r.Kind == "guard" && d.Source != "" && d.Text != "":
-		it.Title = fmt.Sprintf("The catalog source %s needs a check: %s.", d.Source, strings.TrimSuffix(d.Text, "."))
+		it.Title = fmt.Sprintf("The catalog source %s needs a check: %s.", d.Source, strings.TrimSuffix(guardText(d.Text), "."))
 		it.Subject = core.InboxRef{Kind: "source", Name: d.Source}
 	default:
 		it.Title = fmt.Sprintf("The catalog review queue has a %s item about %s.", r.Kind, r.Subject)
 		it.Subject = core.InboxRef{Kind: "source", Name: "catalog"}
 	}
 	return it
+}
+
+// reviewPrice is a price guard's text as internal/modelcat/guard_price.go writes it: "offer <key> price.<class> would
+// change from <old> to <new>: <why>", or "would be <new>" when there was no price.
+var reviewPrice = regexp.MustCompile(`(?s)^offer (\S+) price\.([a-z_]+) would (?:change from (\S+) to (\S+)|be (\S+))(:.*)?$`)
+
+// guardText says a guard's text for a person: a price guard's class in words and its prices in dollars, "offer
+// fake-a/swift-3 input price would change from $3.00 to $3000.00: more than 3x". Any other text, and a price that is
+// not a number, stays as it is.
+func guardText(text string) string {
+	m := reviewPrice.FindStringSubmatch(text)
+	if m == nil {
+		return text
+	}
+	usd := func(s string) string {
+		v, err := strconv.ParseFloat(s, 64)
+		if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
+			return s
+		}
+		return opsUSD(v)
+	}
+	what := "offer " + m[1] + " " + strings.ReplaceAll(m[2], "_", " ") + " price"
+	if m[5] != "" {
+		return what + " would be " + usd(m[5]) + m[6]
+	}
+	return what + " would change from " + usd(m[3]) + " to " + usd(m[4]) + m[6]
+}
+
+// DescribeReview gives each review item the sentence its inbox item shows (reviewItem's title), so the review queue
+// and the inbox say an item in the same words. When snap is set, it also says of each unmatched item whether a route
+// entry of snap sends its id at its vendor, by the rule the inbox lists them by (routedModels). Nothing is stored:
+// the review list fills both fields as it answers.
+func DescribeReview(items []core.ReviewItem, snap *core.Snapshot) {
+	var routed map[[2]string][]string
+	if snap != nil {
+		routed = routedModels(snap)
+	}
+	for i := range items {
+		it := reviewItem(items[i])
+		items[i].Sentence = it.Title
+		if it.VendorModel != "" && routed != nil { // only an unmatched item has a VendorModel
+			items[i].Routed = new(len(routed[[2]string{it.Vendor, it.VendorModel}]) > 0)
+		}
+	}
 }
