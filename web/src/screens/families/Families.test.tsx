@@ -7,6 +7,7 @@ import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { findScreen } from '../../shell/screens';
 import { sectionOf } from '../../shell/sections';
+import { expectFormFirst } from '../../test/formFirst';
 import { renderSettled, renderWithApp } from '../../test/render';
 import {
   familyData, familyRoutes, MANUAL_TEXT, MEASURED_TEXT, move, MOVED_TEXT, OTHER_TEXT, PRICE_TEXT, REVERTED_TEXT, WAITING_TEXT,
@@ -27,6 +28,13 @@ const rowOf = (name: string) => screen.getByRole('link', { name }).closest('.fm-
 const panelOf = (title: string) => screen.getByRole('complementary', { name: title });
 const gets = (calls: ApiRequest[], path: string) => calls.filter((c) => c.method === 'GET' && c.path === path).length;
 const messages = (el: ParentNode) => [...el.querySelectorAll('pre.fm-msg')].map((p) => p.textContent);
+
+// models answers the model list the family form's picker reads.
+const modelObject = (name: string) => ({
+  project: 'demo', kind: 'model', name, version: 1, spec: { types: ['chat'] }, updated_at: '2026-11-20T15:10:00Z', updated_by: 'ana@example.com',
+});
+const models: FixtureRoute = { method: 'GET', path: '/admin/v1/objects/model', reply: () => ({ body: [modelObject('large-1'), modelObject('small-1')] }) };
+const reviewLines = (drawer: HTMLElement) => [...drawer.querySelectorAll('.oe-lines li')].map((li) => li.textContent);
 
 describe('families', () => {
   it('lights Models > Catalog and is not a tab of its own', () => {
@@ -59,10 +67,65 @@ describe('families', () => {
     expect(within(rowOf('swift')).getByText('Waiting: acme/swift-4 lacks tools, which large-1 has')).toBeTruthy();
   });
 
-  it('says how to create a family when there is none', async () => {
-    renderWithApp({ routes: familyRoutes({ ...familyData(), objects: [] }), hash: '#/families' });
-    expect(await screen.findByText('No families yet.')).toBeTruthy();
-    expect(screen.getByText(/^bobr set family <name> --spec/).className).toContain('mono');
+  it('offers New family when there is none, and names the button to a reader', async () => {
+    renderWithApp({ routes: [signedInAs('change'), models, ...familyRoutes({ ...familyData(), objects: [] })], hash: '#/families' });
+    const empty = (await screen.findByText('No families yet.')).closest('.empty') as HTMLElement;
+    expect(empty.textContent).toContain(
+      'A family follows a catalog family, such as acme/swift, and can move its model to each newer release that passes the checks. Add one with New family.',
+    );
+    expect(within(empty).getByRole('button', { name: 'New family' })).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/bobr set|--spec|\{"/);
+    cleanup();
+    renderWithApp({ routes: [signedInAs('read'), ...familyRoutes({ ...familyData(), objects: [] })], hash: '#/families' });
+    const read = (await screen.findByText('No families yet.')).closest('.empty') as HTMLElement;
+    expect(read.textContent).toContain('A person with the change role adds one with New family.');
+    expect(screen.queryByRole('button', { name: 'New family' })).toBeNull();
+  });
+
+  it('creates a family in a form: a dry run, then the write with version 0', async () => {
+    const data = { ...familyData(), objects: [] };
+    const writes: ApiRequest[] = [];
+    const { user } = renderWithApp({ routes: [signedInAs('change'), models, ...familyRoutes(data, writes)], hash: '#/families' });
+    await user.click((await screen.findAllByRole('button', { name: 'New family' }))[0]);
+    const drawer = await screen.findByRole('dialog', { name: 'New family' });
+    expectFormFirst(drawer);
+    await user.type(within(drawer).getByLabelText('Name'), 'swift-2');
+    await user.type(within(drawer).getByLabelText('Catalog family'), 'acme/swift');
+    await user.click(within(drawer).getByRole('combobox', { name: 'Model it runs' }));
+    await user.click(await within(drawer).findByRole('option', { name: /^small-1/ }));
+    expect((within(drawer).getByLabelText('Follow') as HTMLSelectElement).value).toBe('latest');
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
+    await within(drawer).findByText(/dry run/);
+    expect(reviewLines(drawer)).toEqual([
+      'Created the family.',
+      'Set the catalog family to acme/swift.',
+      'Set the model it runs to small-1.',
+      'Now follows each new release that passes the checks.',
+    ]);
+    const spec = { catalog_family: 'acme/swift', current: 'small-1', follow: 'latest' };
+    expect(writes.map((w) => [w.path, w.query.get('dry_run'), JSON.parse(w.body!)])).toEqual([
+      ['/admin/v1/objects/family/swift-2', 'true', { spec, expected_version: 0 }],
+    ]);
+    expect(data.objects).toHaveLength(0);
+    await user.click(within(drawer).getByRole('button', { name: 'Create family' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(writes).toHaveLength(2);
+    expect(writes[1].query.get('dry_run')).toBeNull();
+    expect(await screen.findByRole('link', { name: 'swift-2' })).toBeTruthy();
+    expect(within(rowOf('swift-2')).getByRole('link', { name: 'small-1' }).getAttribute('href')).toBe('#/models/small-1');
+  });
+
+  it('checks the catalog family and the model before the dry run', async () => {
+    const writes: ApiRequest[] = [];
+    const { user } = renderWithApp({ routes: [signedInAs('change'), models, ...familyRoutes(familyData(), writes)], hash: '#/families' });
+    await user.click(await screen.findByRole('button', { name: 'New family' }));
+    const drawer = await screen.findByRole('dialog', { name: 'New family' });
+    await user.type(within(drawer).getByLabelText('Name'), 'bad');
+    await user.type(within(drawer).getByLabelText('Catalog family'), 'swift');
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
+    expect((await within(drawer).findAllByText('Write the catalog family as lab/line, like acme/swift.')).length).toBeGreaterThan(0);
+    expect(within(drawer).getAllByText('Pick the model the family runs now.').length).toBeGreaterThan(0);
+    expect(writes).toHaveLength(0);
   });
 
   it('turns following off with an empty note, sent as no header', async () => {
