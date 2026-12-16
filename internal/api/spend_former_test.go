@@ -59,7 +59,7 @@ func TestSpendByFormerName(t *testing.T) {
 	}
 
 	// A live operation called support.reply again: the name means it, in spend and in the call list.
-	srv.MustCLI(t, "op", "add", "support.reply", "--group", "support", "--model", "small-1")
+	holdAgain(t, srv, "support.reply", "support.answer")
 	if rows := spendGet(t, srv, "?by=operation"); len(rows) != 1 || rows[0].Key != "support.reply" || rows[0].Calls != 2 {
 		t.Fatalf("spend by operation once support.reply is live again: %+v, want one support.reply row with 2 calls", rows)
 	}
