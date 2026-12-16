@@ -168,7 +168,7 @@ func renderMoved(n core.Notice) string {
 		}
 	}
 
-	add(`Undo: bobr family revert %s --reason "<why>"`, m.Family)
+	add(`Undo: bobr family revert %s --note "<why>"`, m.Family)
 	return strings.Join(lines, "\n")
 }
 
