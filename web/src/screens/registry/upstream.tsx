@@ -7,8 +7,10 @@ import { type ReactElement, useMemo } from 'react';
 import type { components } from '../../api/schema';
 import { dateShort } from '../../lib/format';
 import { useSharedGet } from '../../lib/objects';
+import { can, useSession } from '../../session/session';
 import { Pill } from '../../ui/kit';
 import { inboxHref } from '../inbox/links';
+import { replaceHref } from '../replace/replace';
 
 export type ModelState = components['schemas']['ModelUpstreamState'];
 export const UPSTREAM_MODELS = '/admin/v1/upstream/models';
@@ -38,7 +40,10 @@ export function stateText(s: ModelState, now = new Date()): string {
 
 export function stateTitle(s: ModelState, now = new Date()): string {
   switch (s.state) {
-    case 'newer_version': return s.newer ? `A newer version is out: ${s.newer}` : 'A newer version is out';
+    case 'newer_version':
+      if (!s.newer) return 'A newer version is out';
+      return s.new_model ? `A newer version is out: ${s.newer}, added as ${s.new_model}. Operations still use this model.`
+        : `A newer version is out: ${s.newer}`;
     case 'price_changed': return 'A vendor changed the price calls to this model bill';
     case 'retiring':
       if (!s.retires_at) return 'Retiring';
@@ -61,8 +66,15 @@ export function UpstreamState({ s }: { s?: ModelState }): ReactElement | null {
 // INBOX_KIND is the inbox kind behind each state that needs a look.
 const INBOX_KIND: Record<string, string> = { newer_version: 'new_version', price_changed: 'price_change', retiring: 'retiring' };
 
-// UpstreamRow is the model page's Upstream property: the state, and Open in inbox when it needs a look.
+// switchHref is Replace from this model to its newer version: the model that sends it already, else the vendor's id,
+// which Replace adds as a model when you apply.
+const switchHref = (name: string, s: ModelState) =>
+  (s.new_model ? replaceHref({ from: [name], to: s.new_model }) : replaceHref({ from: [name], vendor: s.vendor, vendorModel: s.newer }));
+
+// UpstreamRow is the model page's Upstream property: the state; Review switch on a newer version, for a person who may
+// change the registry (Replace needs it); and Open in inbox while an item waits, or for a retirement.
 export function UpstreamRow({ name }: { name: string }): ReactElement | null {
+  const canChange = can(useSession(), 'change');
   const s = useUpstreamStates()?.get(name);
   if (!s) return null;
   return (
@@ -70,7 +82,10 @@ export function UpstreamRow({ name }: { name: string }): ReactElement | null {
       <dt>Upstream</dt>
       <dd className="rg-up">
         <UpstreamState s={s} />
-        {needsLook(s) && <a className="link" href={inboxHref({ group: 'models', kind: INBOX_KIND[s.state] })}>Open in inbox</a>}
+        {s.state === 'newer_version' && canChange && <a className="link" href={switchHref(name, s)}>Review switch</a>}
+        {needsLook(s) && (s.item_id !== '' || s.state === 'retiring') && (
+          <a className="link" href={inboxHref({ group: 'models', kind: INBOX_KIND[s.state] })}>Open in inbox</a>
+        )}
       </dd>
     </div>
   );

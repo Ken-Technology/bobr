@@ -81,12 +81,23 @@ func writePrice(ctx context.Context, d Deps, it core.InboxItem, in ActInput, fol
 // addModel creates the model the vendor lists, named as ModelFromListing names it: a new_version copies the item's
 // model, a new_model is built from the catalog. The write is create only: a model created under that name in
 // between answers conflict. A listing gone, or a model to copy gone, is a conflict too: what the item names changed.
+// An id a model already sends at the vendor is a conflict too.
 func addModel(ctx context.Context, d Deps, it core.InboxItem, in ActInput) (ActDone, error) {
 	if d.Catalog == nil {
 		return ActDone{}, core.Errorf(core.ErrConflict, "the catalog is not built on this server")
 	}
 	if it.Vendor == "" || it.VendorModel == "" {
 		return ActDone{}, core.Errorf(core.ErrConflict, "inbox item %q names no vendor and vendor model", it.ID)
+	}
+	// A model that sends the id already makes the item moot: a second one would send the same id twice.
+	if d.Registry != nil {
+		snap, err := d.Registry.Snapshot(in.Project)
+		if err != nil {
+			return ActDone{}, err
+		}
+		if name := modelcat.RoutedAt(snap, it.Vendor, it.VendorModel); name != "" {
+			return ActDone{}, core.Errorf(core.ErrConflict, "model %s already sends %s at %s: dismiss this item", name, it.VendorModel, it.Vendor)
+		}
 	}
 	from := ""
 	if it.Kind == core.InboxNewVersion {

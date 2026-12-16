@@ -152,6 +152,7 @@ func (a *API) replaceModel(w http.ResponseWriter, r *http.Request) {
 		}
 		if len(changes) > 0 {
 			collected = append(collected, a.refresh(r, p.Project)...)
+			a.closeUsedItems(r, p.Project)
 		}
 	}
 	ans.ChangeSet, ans.Changes = set, append(ans.Changes, changes...)

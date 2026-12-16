@@ -580,9 +580,10 @@ The inbox lists what needs a decision in a project, and what bobr did on its own
 | `bobr inbox apply <id>` | | apply a `price_change` item's new price, keeping who set the price |
 | `bobr inbox follow-price <id>` | | apply a `price_change` item's new price and let the catalog keep it current; offered when a person set the price |
 | `bobr inbox add-model <id>` | | add the model a `new_version` or `new_model` item names |
+| `bobr inbox apply-limits <id>` | | apply a `limits_change` item's new limits to its model |
 | `bobr inbox undo <id>` | | revert what an applied item changed |
 
-The last four are audited writes: each takes the note flag every write takes, `--on-behalf-of` and `--dry-run`. `bobr inbox dismiss` changes no config: it writes no change row and takes no note.
+The last five are audited writes: each takes the note flag every write takes, `--on-behalf-of` and `--dry-run`. `bobr inbox dismiss` changes no config: it writes no change row and takes no note.
 
 ## Observability commands
 

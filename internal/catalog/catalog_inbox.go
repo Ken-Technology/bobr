@@ -15,8 +15,9 @@ import (
 	"github.com/Ken-Technology/bobr/internal/core"
 )
 
-// The inbox commands: bobr inbox list, dismiss, apply, follow-price, add-model and undo. Each is an MCP tool too:
-// inbox_list, inbox_dismiss, inbox_apply, inbox_follow_price, inbox_add_model and inbox_undo.
+// The inbox commands: bobr inbox list, dismiss, apply, follow-price, add-model, apply-limits and undo. Each is an MCP
+// tool too: inbox_list, inbox_dismiss, inbox_apply, inbox_follow_price, inbox_add_model, inbox_apply_limits and
+// inbox_undo.
 func init() {
 	register(Command{
 		Path:    []string{"inbox", "list"},
@@ -64,6 +65,7 @@ func init() {
 		{"apply", core.InboxActApplyPrice, "Apply an inbox item's new price to its model, keeping who set the price"},
 		{"follow-price", core.InboxActFollowPrice, "Apply an inbox item's new price and let the catalog keep it current"},
 		{"add-model", core.InboxActAddModel, "Add the model an inbox item names, as the vendor lists it"},
+		{"apply-limits", core.InboxActApplyLimits, "Apply an inbox item's new limits to its model"},
 		{"undo", core.InboxActUndo, "Undo what an applied inbox item changed"},
 	} {
 		register(Command{

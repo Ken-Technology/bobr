@@ -10,7 +10,11 @@ import { fixtures as registry } from './fixtures';
 import { type ModelState, stateText, stateTitle } from './upstream';
 
 const s = (over: Partial<ModelState>): ModelState => ({
-  model: 'small-1', state: 'up_to_date', item_id: '', retires_at: '', newer: '', price: 'follows', price_vendor: 'fake-b', ...over,
+  model: 'small-1', state: 'up_to_date', item_id: '', retires_at: '', newer: '', price: 'follows', price_vendor: 'fake-b', vendor: '', new_model: '',
+  ...over,
+});
+const signedInAs = (role: 'read' | 'change' | 'admin'): FixtureRoute => ({
+  method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role } }),
 });
 const NOW = new Date('2026-12-16T10:00:00Z');
 const rowOf = (name: string) => screen.getByRole('link', { name }).closest('tr') as HTMLElement;
@@ -22,6 +26,8 @@ describe('model upstream states', () => {
     expect(stateText(s({}))).toBe('Up to date');
     expect(stateText(s({ state: 'newer_version', newer: 'small-1-1214' }))).toBe('Newer version');
     expect(stateTitle(s({ state: 'newer_version', newer: 'small-1-1214', price_vendor: 'fake-b' }))).toBe('A newer version is out: small-1-1214');
+    expect(stateTitle(s({ state: 'newer_version', newer: 'small-1-1214', vendor: 'fake-b', new_model: 'small-1-1214' })))
+      .toBe('A newer version is out: small-1-1214, added as small-1-1214. Operations still use this model.');
     expect(stateText(s({ state: 'price_changed' }))).toBe('Price changed');
     expect(stateTitle(s({ state: 'price_changed' }))).toBe('A vendor changed the price calls to this model bill');
     expect(stateText(s({ state: 'retiring', retires_at: '2027-01-04' }), NOW)).toBe('Retiring Jan 4');
@@ -58,6 +64,33 @@ describe('model upstream states', () => {
     const row = pill.closest('div') as HTMLElement;
     expect(within(row).getByText('Upstream')).toBeTruthy();
     expect(within(row).getByRole('link', { name: 'Open in inbox' }).getAttribute('href')).toBe(`#/inbox?group=models&kind=${kind}`);
+  });
+
+  it('gives a change person Review switch to the newer version, and the inbox only while an item waits', async () => {
+    renderWithApp({ hash: '#/models/small-1', routes: [signedInAs('change'), ...upstreamModelRoutes(), ...registry] });
+    const row = (await screen.findByText('Newer version')).closest('div') as HTMLElement;
+    expect((await within(row).findByRole('link', { name: 'Review switch' })).getAttribute('href'))
+      .toBe('#/replace?from=small-1&vendor=fake-b&vendor_model=small-1-1214');
+    expect(within(row).getByRole('link', { name: 'Open in inbox' })).toBeTruthy();
+  });
+
+  it('switches to the model added for the newer version, with no inbox link once no item waits', async () => {
+    const added: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/upstream/models',
+      reply: () => ({ body: { models: [s({ state: 'newer_version', newer: 'small-1-1214', vendor: 'fake-b', new_model: 'small-1-1214',
+        price: 'set_by_hand', price_vendor: '' })] } }),
+    };
+    renderWithApp({ hash: '#/models/small-1', routes: [signedInAs('change'), added, ...registry] });
+    const row = (await screen.findByText('Newer version')).closest('div') as HTMLElement;
+    expect((await within(row).findByRole('link', { name: 'Review switch' })).getAttribute('href')).toBe('#/replace?from=small-1&to=small-1-1214');
+    expect(within(row).queryByRole('link', { name: 'Open in inbox' })).toBeNull();
+  });
+
+  it('gives a read person no Review switch', async () => {
+    renderWithApp({ hash: '#/models/small-1', routes: [signedInAs('read'), ...upstreamModelRoutes(), ...registry] });
+    const row = (await screen.findByText('Newer version')).closest('div') as HTMLElement;
+    expect(within(row).getByRole('link', { name: 'Open in inbox' })).toBeTruthy();
+    expect(within(row).queryByRole('link', { name: 'Review switch' })).toBeNull();
   });
 
   it('leaves the column empty when the route fails', async () => {

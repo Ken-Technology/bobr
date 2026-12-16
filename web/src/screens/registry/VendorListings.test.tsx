@@ -75,6 +75,33 @@ describe('models a vendor lists', () => {
     expect(within(table()).queryAllByRole('checkbox', { checked: true })).toHaveLength(0);
   });
 
+  it('offers one undo for models added together', async () => {
+    const set = { id: 41, project: 'demo', title: 'Add 2 models from fake-a', note: '', actor: 'bo@example.com', actor_kind: 'user', size: 2,
+      created_at: new Date().toISOString() };
+    const created = [{ name: 'nimbus-2', vendor_model: 'fake-a/nimbus-2', price_confirmed: true },
+      { name: 'fake-a-small-3', vendor_model: 'fake-a/small-3', price_confirmed: true }];
+    const change = (id: number, name: string) => ({ id, project: 'demo', kind: 'model', name, version: 1, before: null, after: {},
+      reason: 'add 2 models from fake-a', actor: 'bo@example.com', actor_kind: 'user', change_set: 41, created_at: new Date().toISOString() });
+    const asSet: FixtureRoute = {
+      method: 'POST', path: '/admin/v1/upstream/vendors/fake-a/models',
+      reply: (req) => ({ body: req.query.get('dry_run') === 'true'
+        ? { created, change_set: { ...set, id: 0 }, changes: [] }
+        : { created, change_set: set, changes: [change(501, 'nimbus-2'), change(502, 'fake-a-small-3')] } }),
+    };
+    const { user } = renderWithApp({ hash: '#/vendors/fake-a', routes: [asSet, ...routes()] });
+    await screen.findByRole('table', { name: 'Models fake-a lists' });
+    await user.click(pick('fake-a/nimbus-2'));
+    await user.click(pick('fake-a/small-3'));
+    await user.click(screen.getByRole('button', { name: 'Add 2 to project' }));
+    const dialog = screen.getByRole('dialog', { name: 'Add 2 models from fake-a' });
+    await user.click(within(dialog).getByRole('button', { name: 'Review' }));
+    await user.click(await within(dialog).findByRole('button', { name: 'Add 2 models' }));
+    const status = await screen.findByRole('status');
+    expect(status.textContent).toContain('Added 2 models: nimbus-2, fake-a-small-3. Nothing uses them yet.');
+    expect(status.textContent).toContain('One entry in history.');
+    expect(within(status).getByRole('button', { name: 'Undo all 2' })).toBeTruthy();
+  });
+
   it('sends the note with the write, and goes back to the form from the review', async () => {
     const { user, calls } = renderWithApp({ hash: '#/vendors/fake-a', routes: routes() });
     await screen.findByRole('table', { name: 'Models fake-a lists' });

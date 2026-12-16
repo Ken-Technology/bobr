@@ -192,12 +192,16 @@ func sourceFailingCollector(d Deps) Collector {
 			}
 			every := time.Duration(cmp.Or(max(in.EverySeconds, 0), catDefaultEvery)) * time.Second
 			if catStale(in.State, now, every) {
-				out = append(out, catSourceItem("source", in.Name, in.Name, in.State, now))
+				since, err := catFailingSince(ctx, d.Store, in.Name, project, in.State, now)
+				if err != nil {
+					return nil, err
+				}
+				out = append(out, catSourceItem("source", in.Name, in.Name, in.State, since))
 			}
 			if in.Kind != "vendors" {
 				continue
 			}
-			vendors, err := catVendorLists(ctx, d, project, now, every)
+			vendors, err := catVendorLists(ctx, d, project, in.Name, now, every)
 			if err != nil {
 				return nil, err
 			}
@@ -210,7 +214,8 @@ func sourceFailingCollector(d Deps) Collector {
 // catVendorLists answers the items of the vendors of project whose own list is stale, by name. A vendor the vendors
 // source does not list (modelcat.ListsVendor: its list is off, or no lister serves its adapter) or that is gone is
 // left out, so its open item goes from the next read on: its old state stays as it was, and nothing would clear it.
-func catVendorLists(ctx context.Context, d Deps, project string, now time.Time, every time.Duration) ([]core.InboxItem, error) {
+// source is the vendors source's name, whose runs date a list that never worked (catFailingSince).
+func catVendorLists(ctx context.Context, d Deps, project, source string, now time.Time, every time.Duration) ([]core.InboxItem, error) {
 	if d.Registry == nil {
 		return nil, nil
 	}
@@ -228,7 +233,11 @@ func catVendorLists(ctx context.Context, d Deps, project string, now time.Time, 
 			return nil, err
 		}
 		if catStale(st, now, every) {
-			out = append(out, catSourceItem("vendor", vendor, "vendors/"+vendor, st, now))
+			since, err := catFailingSince(ctx, d.Store, source, project, st, now)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, catSourceItem("vendor", vendor, "vendors/"+vendor, st, since))
 		}
 	}
 	return out, nil
@@ -239,11 +248,40 @@ func catStale(st core.SourceState, now time.Time, every time.Duration) bool {
 	return st.Failures >= catStaleFailures || (!st.LastOKAt.IsZero() && now.Sub(st.LastOKAt) >= max(catStaleAfter, 2*every))
 }
 
+// catFailingRuns is the most runs catFailingSince reads back.
+const catFailingRuns = 200
+
+// catFailingSince dates the item of a source or vendor list that never had a good run: the start of the oldest of
+// its source's newest st.Failures runs that finished (one run of the vendors source reads each vendor's list once),
+// at most catFailingRuns back. now when it had a good run (catSourceItem dates it by that run), has no failure, or
+// no run is found.
+func catFailingSince(ctx context.Context, store core.Store, source, project string, st core.SourceState, now time.Time) (time.Time, error) {
+	if !st.LastOKAt.IsZero() || st.Failures < 1 {
+		return now, nil
+	}
+	runs, err := store.ListRuns(ctx, source, project, 0, catFailingRuns)
+	if err != nil {
+		return time.Time{}, err
+	}
+	at, n := now, 0
+	for _, r := range runs {
+		if r.Status == "running" || r.Status == "dry_run" {
+			continue
+		}
+		at, n = r.StartedAt, n+1
+		if n == st.Failures {
+			break
+		}
+	}
+	return at, nil
+}
+
 // catSourceItem is the item of one stale source (kind "source") or vendor list (kind "vendor"); keyName is the
-// <source> part of its key. The episode is the last good run: a good run, then failures again, is a new item.
-func catSourceItem(kind, name, keyName string, st core.SourceState, now time.Time) core.InboxItem {
+// <source> part of its key. The episode is the last good run: a good run, then failures again, is a new item. It is
+// dated by that run; since dates an item with no good run (catFailingSince).
+func catSourceItem(kind, name, keyName string, st core.SourceState, since time.Time) core.InboxItem {
 	var okUnix int64
-	created := now
+	created := since
 	if !st.LastOKAt.IsZero() {
 		okUnix, created = st.LastOKAt.Unix(), st.LastOKAt
 	}

@@ -290,6 +290,39 @@ func TestReplaceModelTwoModelsAndAdd(t *testing.T) {
 	wantError(t, resp, body, http.StatusBadRequest, "invalid", "model large-2 exists: leave out create")
 }
 
+// A replace that adds a model for a vendor's newer id closes, as bobr, the open inbox item that offered that id; an
+// item about another id stays open.
+func TestReplaceModelClosesItsItems(t *testing.T) {
+	srv := servertest.Start(t)
+	srv.RegisterSlice(t, fakevendor.Start(t), nil)
+	ctx := context.Background()
+	for _, it := range []core.InboxItem{
+		{ID: "new_version:fake-b/small-1-1214:small-1", Kind: core.InboxNewVersion, Vendor: "fake-b", Model: "small-1", VendorModel: "small-1-1214"},
+		{ID: "new_model:fake-a/swift-1", Kind: core.InboxNewModel, Vendor: "fake-a", VendorModel: "swift-1"},
+	} {
+		it.Title = "an upstream change"
+		if _, _, err := srv.Store.AddInboxItem(ctx, srv.Project, it); err != nil {
+			t.Fatal(err)
+		}
+	}
+	resp, body := srv.Do(t, "POST", "/admin/v1/models/replace",
+		`{"from":["small-1"],"to":"small-1-1214","create":{"vendor_models":{"fake-b":"small-1-1214"}}}`, core.HeaderReason, "move")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("replace: %d %s", resp.StatusCode, body)
+	}
+	items, err := srv.Store.ListInboxItems(ctx, core.InboxQuery{Project: srv.Project, Kinds: []string{core.InboxNewVersion, core.InboxNewModel}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, it := range items {
+		got[it.ID] = it.State + "/" + it.ResolvedBy
+	}
+	if got["new_version:fake-b/small-1-1214:small-1"] != "dismissed/" || got["new_model:fake-a/swift-1"] != "open/" {
+		t.Fatalf("items %v: want the version item dismissed by bobr and swift-1 open", got)
+	}
+}
+
 // An operation that takes its model from its group's default is listed, but a replace that does not name it leaves it
 // as it is: it keeps following the group, which now runs the new model.
 func TestReplaceModelLeavesFollowersAlone(t *testing.T) {

@@ -37,7 +37,9 @@ type vendorModelAdded struct {
 }
 
 // addVendorModels is POST /admin/v1/upstream/vendors/{name}/models: one model per id (ModelFromListing), written
-// create only in one PutMany, all or none. With no note: "add <model> from <vendor>" or "add <n> models from <vendor>".
+// create only in one write, all or none: two or more are one change set, titled "Add <n> models from <vendor>" with
+// the note as its note. With no note, each change says "add <model> from <vendor>" or "add <n> models from <vendor>".
+// A write closes the open inbox items whose id a model now sends (closeUsedItems).
 func (a *API) addVendorModels(w http.ResponseWriter, r *http.Request) {
 	cat := a.catalogService(w, r)
 	if cat == nil {
@@ -90,6 +92,7 @@ func (a *API) addVendorModels(w http.ResponseWriter, r *http.Request) {
 			ActorKind: p.Kind, ActorRole: p.Role, OnBehalfOf: onBehalfOf, DryRun: dryRun, ExpectedVersion: &zero})
 		created = append(created, vendorModelAdded{Name: b.Name, VendorModel: m.ID, PriceConfirmed: b.PriceConfirmed})
 	}
+	note := reason // the set's note is the person's own; each change gets bobr's sentence when there is none
 	if reason == "" {
 		reason = fmt.Sprintf("add %d models from %s", len(created), vendor)
 		if len(created) == 1 {
@@ -102,7 +105,9 @@ func (a *API) addVendorModels(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	_, changes, err := a.p.Store.PutMany(r.Context(), puts)
+	set, _, changes, err := core.PutSet(r.Context(), a.p.Store, core.ChangeSetInput{
+		Title: fmt.Sprintf("Add %d models from %s", len(created), vendor), Note: note,
+		Actor: p.Name, ActorKind: p.Kind, OnBehalfOf: onBehalfOf}, puts)
 	if err != nil {
 		a.writeStoreError(w, FormatAdmin, err)
 		return
@@ -110,10 +115,23 @@ func (a *API) addVendorModels(w http.ResponseWriter, r *http.Request) {
 	var warnings []core.CheckResult
 	if !dryRun {
 		warnings = a.refresh(r, p.Project) // registry_reload when this process could not reload; the poll retries it
+		a.closeUsedItems(r, p.Project)
 	}
 	writeJSON(w, http.StatusOK, struct {
-		Created  []vendorModelAdded `json:"created"`
-		Changes  []core.Change      `json:"changes"`
-		Warnings []core.CheckResult `json:"warnings,omitempty"`
-	}{created, changes, warnings})
+		Created   []vendorModelAdded `json:"created"`
+		ChangeSet *core.ChangeSet    `json:"change_set"`
+		Changes   []core.Change      `json:"changes"`
+		Warnings  []core.CheckResult `json:"warnings,omitempty"`
+	}{created, set, changes, warnings})
+}
+
+// closeUsedItems closes the open new_version and new_model items whose id a model of project now sends, after a
+// write that may have added one (modelcat.CloseRoutedItems). A failure is logged: the catalog's next run closes them.
+func (a *API) closeUsedItems(r *http.Request, project string) {
+	if a.p.Catalog == nil {
+		return
+	}
+	if _, err := a.p.Catalog.CloseRoutedItems(r.Context(), project); err != nil {
+		a.p.Log.Warn("inbox items for ids in use not closed", "project", project, "err", err)
+	}
 }
