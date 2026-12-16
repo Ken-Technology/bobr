@@ -1,9 +1,10 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// Where an item's actions lead: the page of what it is about, and the model page with the newer version.
+// Where an item's actions lead: the page of what it is about, and Replace with the newer version.
 import { href } from '../../shell/route';
 import { type EntityKind, entityHref } from '../../ui/EntityLink';
+import { replaceHref as replacePage } from '../replace/replace';
 import type { InboxItem } from './types';
 
 const ENTITY: Partial<Record<string, EntityKind>> = {
@@ -30,15 +31,14 @@ export function openLabel(it: InboxItem): string {
   return `Open ${NOUN[it.subject.kind] ?? it.subject.kind}`;
 }
 
-// replaceHref is the model page with the version to switch to: ?replace=<model> once bobr added it, else
-// ?replace_vendor=<vendor>&replace_id=<vendor's id>. The Replace screen reads them; until it exists the
-// model page opens.
+// replaceHref is the Replace page with the item's model as the one to replace and the new version as
+// the one to switch to: the model bobr added, else a newer version's id at its vendor (Replace creates
+// it), else none. A gone item's vendor id is the one the vendor dropped, so it proposes nothing.
 export function replaceHref(it: InboxItem): string {
-  const from = it.model ?? it.subject.name;
-  const page = href('models', from);
-  if (it.new_model) return `${page}?replace=${encodeURIComponent(it.new_model)}`;
-  if (it.vendor && it.vendor_model) {
-    return `${page}?replace_vendor=${encodeURIComponent(it.vendor)}&replace_id=${encodeURIComponent(it.vendor_model)}`;
+  const from = [it.model ?? it.subject.name];
+  if (it.new_model) return replacePage({ from, to: it.new_model });
+  if (it.kind === 'new_version' && it.vendor && it.vendor_model) {
+    return replacePage({ from, vendor: it.vendor, vendorModel: it.vendor_model });
   }
-  return page;
+  return replacePage({ from });
 }
