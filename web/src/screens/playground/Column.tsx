@@ -5,6 +5,7 @@
 // operation's own prompt), its overrides, and its answer.
 import { useState } from 'react';
 import { Button, Card, CardHeader, Field, IconButton, Segmented } from '../../ui/kit';
+import { Select } from '../../ui/form';
 import { ThinkingSelect } from '../../ui/ThinkingSelect';
 import { ChatRows } from '../prompt-editor/ChatRows';
 import { CodeEditor } from '../prompts/shared/CodeEditor';
@@ -86,10 +87,7 @@ export function Column({ n, col, spec, detail, summaries, models, opModel, resul
 
         {col.source !== 'none' && (
           <Field label="Prompt" error={errorOf('prompt')}>
-            <select className="input" value={col.prompt} onChange={(e) => setPrompt(e.target.value)}>
-              {!col.prompt && <option value="">Pick a prompt</option>}
-              {names.map((p) => <option key={p} value={p}>{p}</option>)}
-            </select>
+            <Select value={col.prompt} placeholder="Pick a prompt" options={names.map((p) => ({ value: p, label: p }))} onChange={setPrompt} />
           </Field>
         )}
         {col.source === 'version' && col.prompt && (
@@ -99,23 +97,22 @@ export function Column({ n, col, spec, detail, summaries, models, opModel, resul
         )}
         {col.source === 'label' && col.prompt && (
           <Field label="Label">
-            <select className="input" value={col.label ?? ''} onChange={(e) => set({ ...col, label: e.target.value })}>
-              {labelOptions.map((l) => (
-                <option key={l} value={l}>{summary && l in summary.labels ? `${l} (v${summary.labels[l]})` : l}</option>
-              ))}
-            </select>
+            <Select value={col.label ?? ''} onChange={(label) => set({ ...col, label })}
+              options={labelOptions.map((l) => ({ value: l, label: summary && l in summary.labels ? `${l} (v${summary.labels[l]})` : l }))} />
           </Field>
         )}
         {col.source === 'draft' && col.prompt && (
           <>
             <Field label="Start from">
-              <select className="input" value={col.baseVersion ?? ''} onChange={(e) => set({ ...col, baseVersion: Number(e.target.value), draft: undefined })}>
-                {col.baseVersion === undefined && <option value="">the newest version</option>}
-                {versions.map((v) => {
-                  const labels = labelsAt(v);
-                  return <option key={v} value={v}>{`v${v}` + (labels.length ? ` (${labels.join(', ')})` : '')}</option>;
-                })}
-              </select>
+              <Select value={col.baseVersion === undefined ? '' : String(col.baseVersion)}
+                onChange={(v) => set({ ...col, baseVersion: Number(v), draft: undefined })}
+                options={[
+                  ...(col.baseVersion === undefined ? [{ value: '', label: 'the newest version' }] : []),
+                  ...versions.map((v) => {
+                    const labels = labelsAt(v);
+                    return { value: String(v), label: `v${v}` + (labels.length ? ` (${labels.join(', ')})` : '') };
+                  }),
+                ]} />
             </Field>
             {spec?.type === 'chat' && (
               <ChatRows key={editorKey} messages={spec.messages ?? []} onChange={(messages) => set({ ...col, draft: { ...spec, messages } })} />
@@ -149,10 +146,9 @@ export function Column({ n, col, spec, detail, summaries, models, opModel, resul
         </Field>
         <div className="pg-pair">
           <Field label="Model">
-            <select className="input" value={col.model} onChange={(e) => set({ ...col, model: e.target.value })}>
-              <option value="">the operation's model</option>
-              {(col.model && !models.includes(col.model) ? [col.model, ...models] : models).map((m) => <option key={m} value={m}>{m}</option>)}
-            </select>
+            <Select value={col.model} onChange={(model) => set({ ...col, model })}
+              options={[{ value: '', label: "the operation's model" },
+                ...(col.model && !models.includes(col.model) ? [col.model, ...models] : models).map((m) => ({ value: m, label: m }))]} />
           </Field>
           <Field label="Thinking">
             <ThinkingSelect model={col.model || opModel} value={col.thinking || undefined} unsetLabel="the operation's"

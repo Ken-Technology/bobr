@@ -627,6 +627,13 @@ describe('operation page in words', () => {
     expect(card.querySelector('.ladder')).toBeNull();
   });
 
+  it('says nothing is unsent on the Thinking card for none on a model with no thinking control', async () => {
+    // None is what such a model gets, as the Operations list says (levelShown in web/src/lib/thinking.ts).
+    const { card } = await thinkingCard('mid-1', 'none');
+    await within(card).findByText('This model has no thinking control.');
+    expect(card.textContent).not.toContain('not sent');
+  });
+
   it('says on the Thinking card that an inherited level on a model with no thinking control is not sent', async () => {
     // agents.plan sets no level of its own: the project defaults' low reaches it.
     const store = objects();

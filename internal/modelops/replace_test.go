@@ -380,9 +380,23 @@ func TestPlanReplaceNoThinkingLevel(t *testing.T) {
 	// Its group is left out and still sets minimal, so support.reply would take it: it gets none.
 	for _, r := range p.Refs {
 		if r.ID == reply && (r.NewThinking != "none" ||
-			r.ThinkingNote != "small-3 takes no thinking level: thinking is set to none here, where it would take minimal from above") {
+			r.ThinkingNote != "small-3 has only none: thinking is set to none here, where it would take minimal from above") {
 			t.Fatalf("%+v", r)
 		}
+	}
+	// A judge inherits nothing: on small-3 its own level is left out, and the note says small-3 has only none.
+	p = plan(t, objs, modelops.ReplaceRequest{From: []string{"small-1"}, To: "small-3", Refs: []string{"judge/helpful#/model"}})
+	judged := false
+	for _, r := range p.Refs {
+		if r.ID == "judge/helpful#/model" {
+			judged = true
+			if r.NewThinking != "" || r.ThinkingNote != "small-3 has only none: thinking is left out here" {
+				t.Fatalf("%+v", r)
+			}
+		}
+	}
+	if !judged {
+		t.Fatalf("no judge/helpful#/model in %+v", p.Refs)
 	}
 
 	_, err := modelops.PlanReplace(fixture(), snapOf(t, fixture()), modelops.ReplaceRequest{From: []string{"small-1"}, To: "small-2",

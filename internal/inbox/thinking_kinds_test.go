@@ -6,6 +6,7 @@ package inbox
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -141,7 +142,7 @@ func tlProject(t *testing.T) *store.PG {
 func TestThinkingLevelSaysAnInheritedLevel(t *testing.T) {
 	st := tlProject(t)
 	ctx := context.Background()
-	tlPut(t, st, core.KindModel, "small-1", `{"types":["chat"],"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"small-1"}]}]}`)
+	tlPut(t, st, core.KindModel, "small-1", tlModel("medium"))
 	tlPut(t, st, core.KindSettings, "project", `{"defaults":{"thinking":"low"}}`)
 	tlPut(t, st, core.KindGroup, "support", `{"settings":{"model":"small-1"}}`)
 	tlPut(t, st, core.KindGroup, "agents", `{}`)
@@ -159,9 +160,9 @@ func TestThinkingLevelSaysAnInheritedLevel(t *testing.T) {
 	}
 	for id, want := range map[string]string{
 		"thinking_level:support.classify:small-1:low": "support.classify takes thinking level low from the project defaults, which small-1 does not take. " +
-			"Calls are sent no thinking level instead.",
+			"Calls are sent medium instead.",
 		"thinking_level:override/pin-t1:small-1:high": "The override pin-t1 takes thinking level high from operation agents.plan, " +
-			"which small-1 does not take. Calls are sent no thinking level instead.",
+			"which small-1 does not take. Calls are sent medium instead.",
 	} {
 		if got := byID[id].Title; got != want {
 			t.Errorf("%s: title %q, want %q", id, got, want)
@@ -180,18 +181,93 @@ func TestThinkingLevelFoldAsksWhenOneVariantSetsTheLevel(t *testing.T) {
 	tlPut(t, st, core.KindModel, "small-1", tlModel("low"))
 	tlPut(t, st, core.KindSettings, "project", `{"defaults":{"thinking":"low"}}`)
 	tlPut(t, st, core.KindGroup, "support", `{}`)
-	// Variant a takes the project's low, variant b sets low itself; then small-1 loses its levels.
+	// Variant a takes the project's low, variant b sets low itself; then small-1 loses low.
 	tlPut(t, st, core.KindOperation, "support.reply", `{"group":"support","type":"chat","settings":{"model":"small-1"},`+
 		`"variants":[{"name":"a","weight":50},{"name":"b","weight":50,"settings":{"thinking":"low"}}]}`)
-	tlPut(t, st, core.KindModel, "small-1", `{"types":["chat"],"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"small-1"}]}]}`)
+	tlPut(t, st, core.KindModel, "small-1", tlModel("medium"))
 
 	items, err := thinkingLevelCollector(Deps{Store: st})(ctx, "demo", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "support.reply asks for thinking level low, which small-1 does not take. Calls are sent no thinking level instead."
+	want := "support.reply asks for thinking level low, which small-1 does not take. Calls are sent medium instead."
 	if len(items) != 1 || items[0].Title != want {
 		t.Fatalf("items %+v, want one titled %q", items, want)
+	}
+}
+
+// A level a setting only inherits raises no item on a model with no thinking control: no level reaches that model
+// whatever is asked, and the setting asks for nothing itself, so an embedding operation under project defaults that
+// set a level is no task. A level the setting sets itself still raises one, and so does an inherited level on a model
+// whose only level is none.
+func TestThinkingLevelNoInheritedItemWithoutThinkingControl(t *testing.T) {
+	st := tlProject(t)
+	ctx := context.Background()
+	tlPut(t, st, core.KindModel, "embed-1", `{"types":["embedding"],"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"embed-1"}]}]}`)
+	tlPut(t, st, core.KindModel, "small-1", `{"types":["chat"],"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"small-1"}]}]}`)
+	tlPut(t, st, core.KindModel, "large-1", tlModel("low", "high"))
+	tlPut(t, st, core.KindModel, "off-1", tlModel("none"))
+	tlPut(t, st, core.KindSettings, "project", `{"defaults":{"thinking":"low"}}`)
+	tlPut(t, st, core.KindGroup, "search", `{}`)
+	tlPut(t, st, core.KindGroup, "support", `{}`)
+	tlPut(t, st, core.KindOperation, "search.embed", `{"group":"search","type":"embedding","settings":{"model":"embed-1"}}`)
+	tlPut(t, st, core.KindOperation, "support.classify", `{"group":"support","type":"chat","settings":{"model":"small-1"}}`)
+	tlPut(t, st, core.KindOperation, "support.reply", `{"group":"support","type":"chat","settings":{"model":"large-1","thinking":"high"}}`)
+	tlPut(t, st, core.KindOperation, "agents.plan", `{"group":"support","type":"chat","settings":{"model":"off-1"}}`)
+	// large-1 loses its levels: support.reply's own high is no longer sent.
+	tlPut(t, st, core.KindModel, "large-1", `{"types":["chat"],"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"large-1"}]}]}`)
+
+	items, err := thinkingLevelCollector(Deps{Store: st})(ctx, "demo", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, it := range items {
+		got[it.ID] = it.Title
+	}
+	want := map[string]string{
+		"thinking_level:support.reply:large-1:high": "support.reply asks for thinking level high, which large-1 does not take. " +
+			"Calls are sent no thinking level instead.",
+		"thinking_level:agents.plan:off-1:low": "agents.plan takes thinking level low from the project defaults, which off-1 does not take. " +
+			"Calls are sent no thinking level instead.",
+	}
+	if !maps.Equal(got, want) {
+		t.Fatalf("items %v, want %v", got, want)
+	}
+}
+
+// A variant that runs its own model with no thinking control and takes its operation's own level still raises an
+// item: that level is the operation's, so the operation asks for it. So does an override with its own model that
+// sets a level itself; one that only takes its operation's level raises none.
+func TestThinkingLevelOperationsOwnLevelOnAVariantStillRaises(t *testing.T) {
+	st := tlProject(t)
+	ctx := context.Background()
+	tlPut(t, st, core.KindModel, "small-1", tlModel("low"))
+	tlPut(t, st, core.KindModel, "mid-1", tlModel("low"))
+	tlPut(t, st, core.KindGroup, "support", `{}`)
+	tlPut(t, st, core.KindOperation, "support.reply", `{"group":"support","type":"chat","settings":{"model":"small-1","thinking":"low"},`+
+		`"variants":[{"name":"a","weight":50},{"name":"b","weight":50,"settings":{"model":"mid-1"}}]}`)
+	tlPut(t, st, core.KindOverride, "pin-t1", `{"tenant":"t-1","operation":"support.reply","settings":{"model":"mid-1","thinking":"low"}}`)
+	tlPut(t, st, core.KindOverride, "pin-t2", `{"tenant":"t-2","operation":"support.reply","settings":{"model":"mid-1"}}`)
+	// mid-1 loses its levels.
+	tlPut(t, st, core.KindModel, "mid-1", `{"types":["chat"],"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"mid-1"}]}]}`)
+
+	items, err := thinkingLevelCollector(Deps{Store: st})(ctx, "demo", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, it := range items {
+		got[it.ID] = it.Title
+	}
+	want := map[string]string{
+		"thinking_level:support.reply:mid-1:low": "support.reply asks for thinking level low, which mid-1 does not take. " +
+			"Calls are sent no thinking level instead.",
+		"thinking_level:override/pin-t1:mid-1:low": "The override pin-t1 asks for thinking level low, which mid-1 does not take. " +
+			"Calls are sent no thinking level instead.",
+	}
+	if !maps.Equal(got, want) {
+		t.Fatalf("items %v, want %v", got, want)
 	}
 }
 

@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import type { ApiObject, GroupSpec, ModelSpec, OperationSpec, SettingsSpec } from '../../api/types';
-import { asked, blankLevel, keptLevels, lacking, lackText, levelWrite, modelWrite, runModel, runsText } from './opsThinking';
+import { asked, blankLevel, keptLevels, lacking, lackText, levelWrite, modelWrite, noLevelToSend, runModel, runsText } from './opsThinking';
 import { effectiveSettings, type OpView } from './registry';
 
 function view(name: string, spec: OperationSpec, group?: GroupSpec, project?: SettingsSpec): OpView {
@@ -149,6 +149,52 @@ describe('a model with no thinking control', () => {
     expect(keptLevels(INHERITS, 'medium')).toEqual({});
     expect(keptLevels(INHERITS, undefined)).toEqual({});
     expect(keptLevels(INHERITS, null)).toEqual({ own: 'medium' }); // cleared: it would take the group's low
+  });
+});
+
+// OFF1 is a model whose only level is none: no other level is ever sent to it, as on a model with no thinking
+// control, and none is sent as asked.
+const OFF1 = { types: ['chat'], route: route('fake-a') } as ModelSpec;
+
+describe('a model whose only level is none', () => {
+  it('sets none where the operation would take a level from above, as Replace does', () => {
+    expect(modelWrite(INHERITS, { model: 'off-1', spec: OFF1, levels: ['none'], picks: {} }).patch).toEqual({
+      settings: { model: 'off-1', thinking: 'none' },
+      variants: [
+        { name: 'default', weight: 60 },
+        { name: 'low-thinking', weight: 20, settings: {} },
+        { name: 'own', weight: 20, settings: { model: 'small-1', thinking: 'medium' } },
+      ],
+    });
+    expect(modelWrite(CLASSIFY, { model: 'off-1', spec: OFF1, levels: ['none'], picks: {} }).patch).toEqual({ settings: { model: 'off-1', thinking: 'none' } });
+    expect(levelWrite(CLASSIFY, 'high', ['none']).patch).toEqual({ settings: { thinking: 'none' } });
+    expect(levelWrite(REPLY, 'high', ['none']).patch).toEqual({ settings: { thinking: null } }); // nothing above: cleared
+    expect(levelWrite(REPLY, 'none', ['none']).patch).toEqual({ settings: { thinking: 'none' } });
+  });
+
+  it('says what is written, and never that none is what its calls get', () => {
+    expect(lackText({ key: 'support.reply', op: 'support.reply', level: 'medium' }, 'off-1', { none: 'None' }, ['none'], 'none'))
+      .toBe('`support.reply` asks for Medium: `off-1` has only None, so its level is set to None.');
+    expect(lackText({ key: 'support.reply', op: 'support.reply', level: 'medium' }, 'off-1', { none: 'None' }, ['none'], null))
+      .toBe('`support.reply` asks for Medium: `off-1` has only None, so the level is cleared.');
+    expect(lackText({ key: 'support.reply/low-thinking', op: 'support.reply', variant: 'low-thinking', level: 'low' }, 'off-1', {}, ['none'], 'none'))
+      .toBe('Variant `low-thinking` of `support.reply` asks for Low: `off-1` has only None, so the level is cleared.');
+    expect(runsText('agents.plan', 'off-1', { none: 'None' }, ['none'], 'none')).toBe('`agents.plan` runs `off-1`, which has only None, so its level is set to None.');
+    expect(runsText('agents.plan', 'off-1', {}, ['none'], null)).toBe('`agents.plan` runs `off-1`, which has only None, so its level is cleared.');
+  });
+});
+
+describe('noLevelToSend', () => {
+  it('is true for no levels or only none, and false once the model has another level', () => {
+    expect([[], ['none'], ['none', 'low'], ['low']].map(noLevelToSend)).toEqual([true, true, false, false]);
+  });
+
+  it('leaves a model with none and another level as it was: the level from above rounds to the other one', () => {
+    expect(modelWrite(CLASSIFY, { model: 'small-2', spec: SMALL2, levels: ['none', 'low'], picks: {} }).patch).toEqual({ settings: { model: 'small-2' } });
+    expect(levelWrite(CLASSIFY, 'high', ['none', 'low']).patch).toEqual({ settings: { thinking: 'low' } });
+    expect(lackText({ key: 'support.reply', op: 'support.reply', level: 'medium' }, 'small-2', { none: 'None', low: 'Low' }, ['none', 'low'], 'none'))
+      .toBe('`support.reply` asks for Medium: `small-2` has only None and Low.');
+    expect(runsText('agents.plan', 'small-2', { none: 'None', low: 'Low' }, ['none', 'low'], 'none')).toBe('`agents.plan` runs `small-2`, which has only None and Low.');
   });
 });
 
