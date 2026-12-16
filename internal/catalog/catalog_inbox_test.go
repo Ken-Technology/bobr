@@ -132,6 +132,22 @@ func TestInboxPrint(t *testing.T) {
 	if got := render(func(w *bytes.Buffer) error { return printInboxList(w, []byte(empty)) }); got != "1 needs you, 0 applied automatically this week\nno inbox items\n" {
 		t.Errorf("an empty list printed %q", got)
 	}
+	// The unmatched ids no route sends: one line after the rows, only above 0, before the other lines.
+	waiting := strings.Replace(list, `"truncated": true`, `"truncated": true, "review_unrouted": 450`, 1)
+	got = render(func(w *bytes.Buffer) error { return printInboxList(w, []byte(waiting)) })
+	if want := strings.Join(append(append(append([]string{}, lines[:4]...),
+		"review queue: 450 unmatched ids that nothing routes to (bobr catalog review list)"), lines[4:]...), "\n") + "\n"; got != want {
+		t.Errorf("a list with unrouted ids printed:\n%s\nwant:\n%s", got, want)
+	}
+	one := strings.Replace(empty, `"unavailable": []`, `"unavailable": [], "review_unrouted": 1`, 1)
+	if got := render(func(w *bytes.Buffer) error { return printInboxList(w, []byte(one)) }); got !=
+		"1 needs you, 0 applied automatically this week\nno inbox items\nreview queue: 1 unmatched id that nothing routes to (bobr catalog review list)\n" {
+		t.Errorf("an empty list with one unrouted id printed %q", got)
+	}
+	zero := strings.Replace(empty, `"unavailable": []`, `"unavailable": [], "review_unrouted": 0`, 1)
+	if got := render(func(w *bytes.Buffer) error { return printInboxList(w, []byte(zero)) }); strings.Contains(got, "review queue") {
+		t.Errorf("a list with no unrouted ids printed %q", got)
+	}
 
 	dismissed := `{"items": [{"id": "alert:slow:all:100", "state": "dismissed"}, {"id": "catalog_review:12", "state": "open"}]}`
 	if got := render(func(w *bytes.Buffer) error { return printInboxDismiss(w, []byte(dismissed)) }); got != "dismissed alert:slow:all:100\nrestored catalog_review:12\n" {
