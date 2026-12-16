@@ -5,6 +5,7 @@
 // job's chunks, and an event's detail in plain words.
 import type { components } from '../../api/schema';
 import { count, dateShort, money, timeOfDay } from '../../lib/format';
+import { valueLine } from '../../lib/valueWords';
 
 type S = components['schemas'];
 export type Job = S['BatchJob'];
@@ -150,6 +151,13 @@ export function timelineOf(job: Job, explain: Explain, now: Date): Timeline {
 const HIDDEN = new Set(['text', 'request', 'response']);
 const MAX_VALUE = 200;
 
+// shown is v with every HIDDEN key left out, at any depth.
+function shown(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(shown);
+  if (v === null || typeof v !== 'object') return v;
+  return Object.fromEntries(Object.entries(v).filter(([k]) => !HIDDEN.has(k)).map(([k, x]) => [k, shown(x)]));
+}
+
 function value(key: string, v: unknown): string {
   if (typeof v === 'number') {
     if (key.endsWith('_usd')) return money(v);
@@ -157,8 +165,7 @@ function value(key: string, v: unknown): string {
   }
   if (typeof v === 'string') return v.length > MAX_VALUE ? v.slice(0, MAX_VALUE) + '...' : v;
   if (typeof v === 'boolean') return v ? 'yes' : 'no';
-  const json = JSON.stringify(v, (k, x: unknown) => (HIDDEN.has(k) ? undefined : x)) ?? '';
-  return json.length > MAX_VALUE ? json.slice(0, MAX_VALUE) + '...' : json;
+  return valueLine(shown(v), MAX_VALUE);
 }
 
 const plural = (n: number, one: string) => `${count(n)} ${n === 1 ? one : `${one}s`}`;

@@ -14,6 +14,7 @@ import { useApi } from '../../lib/useApi';
 import { href } from '../../shell/route';
 import { EmptyState, ErrorState, Pill, Status } from '../../ui/kit';
 import { Transcript } from '../../ui/Transcript';
+import { ValueRows } from '../../ui/ValueRows';
 import { type CaseExplain, candidatesOf, decidedText, type EvalResult, type EvalRunDetail, fmtScore, type GateDecision, recorded, type Score } from './evals';
 
 type Part = components['schemas']['ContentPart'];
@@ -51,7 +52,7 @@ function Expected({ value }: { value: unknown }) {
     <section className="ev-sec ev-expected">
       <h3>Expected</h3>
       <div className="ev-box">
-        {typeof value === 'string' ? <div className="ev-text ev-pad">{value}</div> : <pre className="ev-text ev-pad">{JSON.stringify(value, null, 2)}</pre>}
+        {typeof value === 'string' ? <div className="ev-text ev-pad">{value}</div> : <div className="ev-pad"><ValueRows value={value} /></div>}
       </div>
     </section>
   );

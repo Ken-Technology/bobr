@@ -739,8 +739,16 @@ describe('call panel details', () => {
     expect(screen.getByText('tenant-a')).toBeTruthy();
     expect(screen.getByText('Cache writes')).toBeTruthy();
     expect(screen.getByText('1.5k')).toBeTruthy();
-    expect(screen.getByText("Vendor's usage").closest('details')?.open).toBe(false);
-    expect(screen.getByText('Tool result')).toBeTruthy();
+    const usage = screen.getByText("Vendor's usage").closest('details')!;
+    expect(usage.open).toBe(false);
+    // The vendor's usage reads as rows of its keys and values, never as JSON.
+    expect(within(usage).getByText('prompt_tokens', { selector: 'dt' }).nextElementSibling!.textContent).toBe('2,400');
+    expect(usage.textContent).not.toMatch(/[{}]|":/);
+    // A tool call's arguments read as rows too; a tool result stays exactly as it was sent.
+    const call = screen.getByText('lookup_order').closest('.tool')!;
+    expect(within(call as HTMLElement).getByText('id', { selector: 'dt' }).nextElementSibling!.textContent).toBe('7');
+    expect(call.querySelector('pre')).toBeNull();
+    expect(screen.getByText('Tool result').closest('.tool')!.querySelector('pre')!.textContent).toBe('{"status":"lost"}');
     expect(screen.getByText('Cut at 20,000 characters.')).toBeTruthy();
     expect(screen.queryByText('Cut to the capture size limit: the start was kept.')).toBeNull();
     expect(screen.queryByText('Left out')).toBeNull();
