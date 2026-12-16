@@ -156,7 +156,7 @@ export function inboxRoutes(seed?: InboxItem[]): FixtureRoute[] {
         const all = store.items.filter((i) => i.state === state && (!kinds.length || kinds.includes(i.kind)))
           .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
         const items = all.slice(from, from + limit);
-        return { body: { items, counts: counts(), next_cursor: from + limit < all.length ? String(from + limit) : '', unavailable: [] } };
+        return { body: { items, counts: counts(), next_cursor: from + limit < all.length ? String(from + limit) : '', unavailable: [], truncated: false } };
       },
     },
     {

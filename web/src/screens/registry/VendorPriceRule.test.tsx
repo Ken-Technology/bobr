@@ -48,7 +48,7 @@ describe('a vendor price setting', () => {
     const read = calls.find((c) => c.path === '/admin/v1/inbox' && c.query.get('kind') === 'price_change');
     expect(read?.query.get('limit')).toBe('200');
     expect(block().textContent).toContain("Ask me in the inbox (the project's rule)");
-    expect(within(block()).getByRole('link', { name: '1 price change waits in the inbox' }).getAttribute('href')).toBe('#/inbox?group=models');
+    expect(within(block()).getByRole('link', { name: '1 price change waits in the inbox' }).getAttribute('href')).toBe('#/inbox?group=models&kind=price_change');
     expect(within(block()).getByRole('link', { name: 'All rules' }).getAttribute('href')).toBe('#/upstream');
   });
 
@@ -161,7 +161,7 @@ describe('a vendor price setting', () => {
       { ...base, id: 'price_change:small-1:fake-a:1', model: 'small-1', state: 'dismissed' as const },
     ];
     await renderSettled({ hash: '#/vendors/fake-a', routes: [...inboxRoutes(seed), ...routes([])] });
-    expect(within(block()).getByRole('link', { name: '2 price changes wait in the inbox' }).getAttribute('href')).toBe('#/inbox?group=models');
+    expect(within(block()).getByRole('link', { name: '2 price changes wait in the inbox' }).getAttribute('href')).toBe('#/inbox?group=models&kind=price_change');
   });
 
   it('keeps every other field of the vendor and writes nothing but the vendor', async () => {
