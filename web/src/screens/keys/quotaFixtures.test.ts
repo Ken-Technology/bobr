@@ -34,13 +34,17 @@ describe('the demo quota routes', () => {
     setTransport(fixtureTransport(quotaFixtures()));
     const qs = await list();
     expect(qs.map((q) => [q.budget, q.limit_usd, q.at_limit])).toEqual([
-      ['quota.caller.checkout-web', 8000, 'block'], ['quota.caller.support-bot', 3000, 'switch'], ['quota.tenant.tenant-7', 2000, 'alert'],
+      [quotaBudgetName('caller', 'ana@example.com'), 5, 'block'], ['quota.caller.checkout-web', 8000, 'block'], ['quota.caller.evals', 50, 'alert'],
+      ['quota.caller.support-bot', 3000, 'switch'], ['quota.tenant.tenant-7', 2000, 'alert'], ['quota.tenant.tenant-9', 500, 'block'],
     ]);
-    const web = qs[0];
+    const web = qs.find((q) => q.caller === 'checkout-web')!;
     expect(web.spent_usd).toBeCloseTo(operatorSpend('caller', 'checkout-web', MONTH), 6);
     expect(web.share).toBeCloseTo(web.spent_usd / 8000, 9);
-    expect(qs[1].switch_to).toBe('small-1');
-    expect(qs[2].tenant).toBe('tenant-7');
+    expect(qs.find((q) => q.caller === 'support-bot')!.switch_to).toBe('small-1');
+    // A person past a small quota, and bobr's own eval caller and a tenant with no calls.
+    expect(qs.find((q) => q.caller === 'ana@example.com')!.share).toBeGreaterThanOrEqual(1);
+    expect(qs.find((q) => q.caller === 'evals')).toMatchObject({ window: 'day', spent_usd: 0 });
+    expect(qs.find((q) => q.tenant === 'tenant-9')).toMatchObject({ spent_usd: 0, share: 0 });
   });
 
   it('write one set for many, nothing on a dry run, and leave a quota already as asked', async () => {
@@ -64,12 +68,12 @@ describe('the demo quota routes', () => {
 
   it('undo a set of quotas in one step', async () => {
     setTransport(fixtureTransport([...changeSetFixtures, ...quotaFixtures()]));
-    const res = await put({ callers: ['checkout-web', 'ana@example.com'], limit_usd: 500, window: 'day', at_limit: 'block' });
+    const res = await put({ callers: ['checkout-web', 'ops@example.com'], limit_usd: 500, window: 'day', at_limit: 'block' });
     const undo = await api.send<ChangeSetResult>('POST', `/admin/v1/change-sets/${res.change_set!.id}/revert`, undefined, { reason: 'too low' });
     expect(undo.change_set).toMatchObject({ title: 'Undo: Set quota for 2 callers', size: 2 });
     const qs = await list();
     expect(qs.find((q) => q.caller === 'checkout-web')).toMatchObject({ limit_usd: 8000, window: 'month' });
-    expect(qs.find((q) => q.caller === 'ana@example.com')).toBeUndefined();
+    expect(qs.find((q) => q.caller === 'ops@example.com')).toBeUndefined();
   });
 
   it('leave every other budget of a change set to the Budgets screen', async () => {

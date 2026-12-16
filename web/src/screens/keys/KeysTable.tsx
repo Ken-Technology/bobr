@@ -1,9 +1,9 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// Keys and agents: one table of everything that can spend in the project, its live API keys and agents
-// and the people the ledger names as callers, each with its spend this month and its calls in the last
-// 7 days, from spend by caller (`GET /admin/v1/spend?by=caller`). Listing keys and every key write need
+// Keys and agents: one table of everything that can spend in the project, its live API keys and agents,
+// the people the ledger names as callers, bobr's own callers and every caller with a quota, each with its
+// spend this month and its calls in the last 7 days, from spend by caller (`GET /admin/v1/spend?by=caller`). Listing keys and every key write need
 // the admin role on the server, so only an admin reads them and ticks rows to act on them (KeysBulk.tsx):
 // anyone else sees the callers and their spend, of no known kind. Each row shows its quota too
 // (`GET /admin/v1/quotas`), a budget limited to that caller. The API answers a key's first 12
@@ -72,7 +72,13 @@ function Bound({ k }: { k: APIKey }) {
   );
 }
 
-const KIND_WORD: Record<SpenderKind, string> = { key: 'API key', agent: 'Agent', person: 'Person' };
+const KIND_WORD: Record<SpenderKind, string> = { key: 'API key', agent: 'Agent', person: 'Person', bobr: 'bobr itself' };
+
+// BOBR_HINT is the hover of the kind of bobr's own callers.
+const BOBR_HINT = 'Calls bobr makes on its own: evals for its eval runs, catalog for its catalog probes.';
+
+// QUOTA_LINE is the line under the table when a row has a quota: why its bar and Spend this month differ.
+export const QUOTA_LINE = "A quota counts only the calls this project pays for with its own vendor keys, in its own day or month. Spend this month counts every call, a tenant's own key included.";
 
 // USED_HINT is the Last used header's hover.
 const USED_HINT = 'The last request the key authenticated, to about a minute. People signed in to the app are not keys.';
@@ -98,7 +104,7 @@ export const SPENDER_COLUMNS = (opts: {
         </span>
       ),
     },
-    { key: 'kind', header: 'Kind', cell: (r) => (r.kind ? <span className="ky-nw">{KIND_WORD[r.kind]}</span> : '-'), sort: (a, b) => (a.kind ? KIND_WORD[a.kind] : '').localeCompare(b.kind ? KIND_WORD[b.kind] : '') },
+    { key: 'kind', header: 'Kind', cell: (r) => (r.kind ? <span className="ky-nw" title={r.kind === 'bobr' ? BOBR_HINT : undefined}>{KIND_WORD[r.kind]}</span> : '-'), sort: (a, b) => (a.kind ? KIND_WORD[a.kind] : '').localeCompare(b.kind ? KIND_WORD[b.kind] : '') },
     {
       key: 'role', header: 'Role',
       cell: (r) => r.key ? (
@@ -158,7 +164,8 @@ export const SPENDER_COLUMNS = (opts: {
   return cols;
 };
 
-type Show = 'all' | SpenderKind | 'revoked';
+// bobr's own callers show under All only.
+type Show = 'all' | Exclude<SpenderKind, 'bobr'> | 'revoked';
 const SHOW: { value: Show; label: string }[] = [
   { value: 'all', label: 'All' }, { value: 'key', label: 'API keys' }, { value: 'agent', label: 'Agents' },
   { value: 'person', label: 'People' }, { value: 'revoked', label: 'Revoked' },
@@ -197,13 +204,14 @@ function Table({ admin, keys, who, month, week, quotas, mine, reload }: {
   admin: boolean; keys?: APIKey[]; who: Map<string, Authors>; month: Spend; week: Spend; quotas: Quotas; mine?(k: APIKey): boolean; reload?(): void;
 }) {
   const [show, setShow] = useState<Show>('all');
-  const live = useMemo(() => spendersOf(keys, month.data, week.data), [keys, month.data, week.data]);
-  const revoked = useMemo(() => revokedOf(keys, month.data, week.data), [keys, month.data, week.data]);
-  // A caller's quota by name; none while the quotas load or when they could not be read.
+  // A caller's quota by name; none while the quotas load or when they could not be read. Each caller with
+  // a quota has a row, with calls or not.
   const byCaller = useMemo(
     () => (quotas.data ? new Map(quotas.data.flatMap((q) => (q.caller !== undefined ? [[q.caller, q] as const] : []))) : undefined),
     [quotas.data],
   );
+  const live = useMemo(() => spendersOf(keys, month.data, week.data, [...(byCaller?.keys() ?? [])]), [keys, month.data, week.data, byCaller]);
+  const revoked = useMemo(() => revokedOf(keys, month.data, week.data), [keys, month.data, week.data]);
   const columns = useMemo(() => SPENDER_COLUMNS({ admin, who, mine, revoked: show === 'revoked', quotas: byCaller }), [admin, who, mine, show, byCaller]);
   const shown = show === 'revoked' ? revoked : show === 'all' ? live : live.filter((r) => r.kind === show);
   // A revoked key takes no action, so Revoked has no boxes.
@@ -221,6 +229,7 @@ function Table({ admin, keys, who, month, week, quotas, mine, reload }: {
   if (month.data) lines.push(spendLine(month.data));
   if (folded) lines.push(`Spend of callers past the top ${count(TOP)} is summed into one row.`);
   if (revoked.length > 0 && show !== 'revoked') lines.push(`${plural(revoked.length, 'revoked key is', 'revoked keys are')} under Revoked.`);
+  if (byCaller && byCaller.size > 0) lines.push(QUOTA_LINE);
   if (!admin) lines.push('Only an admin sees which callers are keys.');
 
   return (

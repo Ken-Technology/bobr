@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/store"
@@ -310,5 +311,72 @@ func TestRevokeKeyBesideBatches(t *testing.T) {
 	if _, _, err := st.RevokeKey(ctx, "demo", ids["admin"], keyAudit); !errors.Is(err, core.ErrConflict) ||
 		err.Error() != "this is the project's last admin key" {
 		t.Fatalf("single revoke of the last admin key: %v", err)
+	}
+}
+
+// TestKeyLocksInIDOrder: a bulk key write and the minute's last-used write lock keys in id order, so a write that
+// waits for one key holds no lock on a key after it, and two such writes never wait on each other.
+func TestKeyLocksInIDOrder(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	newProject(t, st, "demo")
+	const lo, hi = "00000000-0000-0000-0000-00000000000a", "00000000-0000-0000-0000-00000000000b"
+	for i, id := range []string{hi, lo} { // hi first, so a scan in stored order meets it first
+		key := core.APIKey{ID: id, Project: "demo", Name: fmt.Sprintf("bot-%d", i+1), Role: core.RoleChange, Prefix: fmt.Sprintf("bobr_bot%d", i+1)}
+		if _, err := st.CreateKey(ctx, key, fmt.Sprintf("%064x", 300+i), keyAudit); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := st.Pool().Exec(ctx, `ANALYZE api_keys`); err != nil { // a 1-page table: the planner scans it in stored order
+		t.Fatal(err)
+	}
+	waiting := func() {
+		t.Helper()
+		for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+			var n int
+			if err := st.Pool().QueryRow(ctx, `SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`).Scan(&n); err != nil {
+				t.Fatal(err)
+			}
+			if n > 0 {
+				return
+			}
+		}
+		t.Fatal("the write never waited for the held key")
+	}
+	for _, w := range []struct {
+		what string
+		run  func() error
+	}{
+		{"a bulk role change", func() error {
+			_, _, _, err := st.UpdateKeyRoles(ctx, "demo", []string{hi, lo}, core.RoleRead, keyAudit, false)
+			return err
+		}},
+		{"the last-used write", func() error {
+			return st.TouchKeys(ctx, map[string]time.Time{hi: time.Now(), lo: time.Now()})
+		}},
+	} {
+		holder, err := st.Pool().Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := holder.Exec(ctx, `SELECT 1 FROM api_keys WHERE id = $1 FOR UPDATE`, lo); err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan error, 1)
+		go func() { done <- w.run() }()
+		waiting()
+		probe, err := st.Pool().Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = probe.Exec(ctx, `SELECT 1 FROM api_keys WHERE id = $1 FOR UPDATE NOWAIT`, hi)
+		_ = probe.Rollback(ctx)
+		_ = holder.Rollback(ctx)
+		if werr := <-done; werr != nil {
+			t.Fatalf("%s: %v", w.what, werr)
+		}
+		if err != nil {
+			t.Errorf("%s locked %s before %s, whose lock it waited for: %v", w.what, hi, lo, err)
+		}
 	}
 }

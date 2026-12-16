@@ -248,7 +248,7 @@ describe('tenants', () => {
     expect(listCell('acme', 'Quota')).toBe(NONE);
   });
 
-  it('shows each tenant its own quota, never a caller quota of the same name', async () => {
+  it('shows each tenant its own quota, never a caller quota of the same name, and lists a tenant with only a quota', async () => {
     const quotas: FixtureRoute = {
       method: 'GET', path: '/admin/v1/quotas',
       reply: () => ({
@@ -256,6 +256,7 @@ describe('tenants', () => {
           quotas: [
             { budget: 'quota.caller.acme', caller: 'acme', limit_usd: 50, window: 'month', alert_at: 0.8, at_limit: 'block', spent_usd: 4, share: 0.08 },
             { budget: 'quota.tenant.beta', tenant: 'beta', limit_usd: 10, window: 'day', alert_at: 0.8, at_limit: 'alert', spent_usd: 1.5, share: 0.15 },
+            { budget: 'quota.tenant.tenant-9', tenant: 'tenant-9', limit_usd: 500, window: 'month', alert_at: 0.8, at_limit: 'block', spent_usd: 0, share: 0 },
           ],
         },
       }),
@@ -264,6 +265,10 @@ describe('tenants', () => {
     await waitFor(() => expect(listCell('beta', 'Quota')).toBe('$1.50 of $10 a day'));
     expect(listCell('acme', 'Quota')).toBe('No quota');
     expect(listCell('t2', 'Quota')).toBe('No quota');
+    // A caller quota makes no tenant row; a tenant quota with no calls, keys or picks does.
+    expect(within(listTable()).queryByRole('link', { name: 'tenant-9' })).toBeTruthy();
+    expect(listCell('tenant-9', 'Quota')).toBe('$0.00 of $500 a month');
+    expect(listCell('tenant-9', 'Spend, 30 days')).toBe('$0.00');
   });
 
   it('undoes the set from the banner, and the tenants show no quota again', async () => {

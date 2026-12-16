@@ -93,6 +93,8 @@ bobr key create agent-1 --role read --note "docs: the same name again" --json
 ...
 ```
 
+Two names are bobr's own and never a key's: `evals` and `catalog`, the callers of its eval runs and catalog probes.
+
 `bobr key revoke <id>` stops a key at once, as does ticking the key in the app's [Keys and agents](../surfaces/app.md) table, under Spend, and choosing Revoke; that table lists the same keys for an admin, each with its spend this month. Revoke the agent's key, with the id the create printed:
 
 ```sh test

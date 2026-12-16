@@ -96,7 +96,7 @@ export function Tenants() {
   const loading = spend.loading || paid.loading || keys.loading || picks.loading || overrides.loading;
   const ready = !failed.length && !loading;
   // The rows once every read answered; none while one reads or when one failed. The quotas are not waited
-  // for: their column shows no value until they come.
+  // for: their column shows no value until they come, and a tenant with only a quota joins then.
   const rows = useMemo(() => (ready ? summarize({
     spend: spend.error ? undefined : (spend.data?.rows ?? []),
     tenantPaid: paid.error ? undefined : (paid.data?.rows ?? []),
@@ -104,7 +104,8 @@ export function Tenants() {
     picks: picks.items,
     overrides: overrides.data ?? [],
     stale,
-  }) : []), [ready, spend.error, spend.data, paid.error, paid.data, keys.items, picks.items, overrides.data, stale]);
+    quotaTenants: quotas.data?.flatMap((q) => (q.tenant !== undefined ? [q.tenant] : [])),
+  }) : []), [ready, spend.error, spend.data, paid.error, paid.data, keys.items, picks.items, overrides.data, stale, quotas.data]);
   const byTenant = useMemo(
     () => (quotas.data ? new Map(quotas.data.flatMap((q) => (q.tenant !== undefined ? [[q.tenant, q] as const] : []))) : undefined),
     [quotas.data],

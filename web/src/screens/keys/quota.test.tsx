@@ -22,14 +22,23 @@ describe('a quota in words', () => {
     expect(atLimitWords(q({ at_limit: 'switch', switch_to: 'small-1' }), true)).toBe('switch to `small-1`');
   });
 
-  it('draws a bar, amber from the alert on and full past the limit, or says there is none', () => {
+  it('draws a bar, amber from the alert on and red past the limit with what that does, or says there is none', () => {
     const { container, rerender } = render(<QuotaCell q={q()} />);
     expect(container.querySelector('.qt')!.classList.contains('warn')).toBe(false);
     expect((container.querySelector('.qt-fill') as HTMLElement).style.width).toBe('50%');
     expect(container.textContent).toBe('$412.06 of $1,000 a month');
-    rerender(<QuotaCell q={q({ share: 1.4, spent_usd: 1400 })} />);
+    rerender(<QuotaCell q={q({ share: 0.85, spent_usd: 850 })} />);
     expect(container.querySelector('.qt')!.classList.contains('warn')).toBe(true);
+    expect(container.querySelector('.qt-over')).toBeNull();
+    rerender(<QuotaCell q={q({ share: 1.4, spent_usd: 1400 })} />);
+    expect(container.querySelector('.qt')!.classList.contains('over')).toBe(true);
+    expect(container.querySelector('.qt')!.classList.contains('warn')).toBe(false);
     expect((container.querySelector('.qt-fill') as HTMLElement).style.width).toBe('100%');
+    expect(container.querySelector('.qt-over')!.textContent).toBe('Blocked');
+    rerender(<QuotaCell q={q({ share: 1, spent_usd: 1000, at_limit: 'switch', switch_to: 'small-1' })} />);
+    expect(container.querySelector('.qt-over')!.textContent).toBe('Switched to small-1');
+    rerender(<QuotaCell q={q({ share: 2, spent_usd: 2000, at_limit: 'alert' })} />);
+    expect(container.querySelector('.qt-over')!.textContent).toBe('Over, alerting only');
     rerender(<QuotaCell />);
     expect(container.textContent).toBe('No quota');
   });
@@ -66,6 +75,22 @@ describe('the quota review', () => {
       'Alert at: none → 80%.',
       'Already spent $18.00 today, 90% of the new quota.',
     ]);
+  });
+
+  it('says what starts at apply when the holder is already past the new quota', () => {
+    const cases: [Partial<Quota>, string][] = [
+      [{ at_limit: 'block' }, 'Already spent $4,041.74 this month, over the new quota of $5: once it applies, its calls are refused until the month starts over.'],
+      [{ at_limit: 'switch', switch_to: 'small-1' }, 'Already spent $4,041.74 this month, over the new quota of $5: once it applies, its calls run on `small-1` until the month starts over.'],
+      [{ at_limit: 'alert' }, 'Already spent $4,041.74 this month, over the new quota of $5: once it applies, it alerts, and its calls go ahead.'],
+      [{ at_limit: 'block', window: 'day' }, 'Already spent $4,041.74 today, over the new quota of $5: once it applies, its calls are refused until the day starts over.'],
+    ];
+    for (const [more, line] of cases) {
+      const r = quotaResult(answer(
+        [{ name: 'quota.caller.ci-bot', version: 1, before: null, after: { ...spec, limit: 5 } as never }],
+        [q({ limit_usd: 5, spent_usd: 4041.74, share: 808.348, ...more })],
+      ));
+      expect(describeQuota(r.changes[0])!.at(-1)).toBe(line);
+    }
   });
 
   it('leaves other kinds to describeChange', () => {

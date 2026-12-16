@@ -223,11 +223,10 @@ func (s *PG) ListKeys(ctx context.Context, project string) ([]core.APIKey, error
 	return keys, nil
 }
 
-// TouchKeys sets each key's last_used_at to the later of the stored time and the given one, in one statement. An
-// id no key has is skipped. GREATEST ignores a NULL, so a key's first use sets it. The ids go in sorted, so two
-// processes that write the same keys at once on the same plan lock their rows in one order. The plan can differ
-// with the number of ids, so a deadlock is rare, not impossible: Postgres then fails one of the writes, which the
-// caller logs and drops like any failed write.
+// TouchKeys sets each key's last_used_at to the later of the stored time and the given one. An id no key has is
+// skipped. GREATEST ignores a NULL, so a key's first use sets it. It locks the rows in id order first, as lockKeys
+// does, so it never deadlocks with a bulk key write or another TouchKeys: it waits for one instead, rather than
+// skip a locked key and drop its minute of last use.
 func (s *PG) TouchKeys(ctx context.Context, used map[string]time.Time) error {
 	if len(used) == 0 {
 		return nil
@@ -237,9 +236,14 @@ func (s *PG) TouchKeys(ctx context.Context, used map[string]time.Time) error {
 	for i, id := range ids {
 		ats[i] = used[id]
 	}
-	_, err := s.pool.Exec(ctx, `UPDATE api_keys AS k SET last_used_at = GREATEST(k.last_used_at, u.at)
-		FROM unnest($1::text[], $2::timestamptz[]) AS u(id, at) WHERE k.id = u.id`, ids, ats)
-	return err
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SELECT 1 FROM api_keys WHERE id = ANY($1) ORDER BY id FOR UPDATE`, ids); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `UPDATE api_keys AS k SET last_used_at = GREATEST(k.last_used_at, u.at)
+			FROM unnest($1::text[], $2::timestamptz[]) AS u(id, at) WHERE k.id = u.id`, ids, ats)
+		return err
+	})
 }
 
 // RevokeKey revokes a key and writes its change row. A key already revoked is returned as it is, with no change.
