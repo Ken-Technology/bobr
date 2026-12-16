@@ -271,11 +271,13 @@ export function StartRun({ suite, onClose, onStarted }: { suite?: string; onClos
   };
   const set = (part: Partial<Draft>) => update({ ...draft, ...part });
   // Another suite may run another operation: its variants start over, and so does the dataset, back to the suite's.
+  // A dataset picked that is the next suite's own goes back to the suite's too: Cases from lists it as that.
   const pickSuite = (name: string | null) => {
-    const same = specFor(name)?.operation === spec?.operation;
+    const next = specFor(name);
+    const same = next?.operation === spec?.operation;
     const clear = (c: CandidateDraft): CandidateDraft => (c.kind === 'variant' && !same ? blankCandidate('variant') : c);
     update({
-      ...draft, suite: name, dataset: same ? draft.dataset : null, candidates: draft.candidates.map(clear),
+      ...draft, suite: name, dataset: same && draft.dataset !== next?.dataset ? draft.dataset : null, candidates: draft.candidates.map(clear),
       baseline: draft.baseline ? clear(draft.baseline) : draft.baseline,
     });
   };

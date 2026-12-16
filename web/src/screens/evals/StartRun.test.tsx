@@ -462,4 +462,39 @@ describe('Start a run: dataset, seed and a model options', () => {
     expect(await within(dialog).findByText('recorded')).toBeTruthy();
     expect(within(dialog).queryByLabelText('Cases from')).toBeNull();
   });
+
+  it("goes back to the suite's dataset when the one picked is the next suite's own", async () => {
+    const suite = (name: string, dataset: string) => ({
+      project: 'demo', kind: 'suite', name, version: 1, updated_at: '2026-01-01T00:00:00Z', updated_by: 'ana@example.com',
+      spec: { operation: 'support.reply', dataset, scorers: [] },
+    });
+    const SUITES: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/objects/suite',
+      reply: () => ({ body: [suite('support-fresh', 'from-prod'), suite('support-quality', 'support-gold')] }),
+    };
+    const PREVIEW: FixtureRoute = { method: 'POST', path: '/admin/v1/eval/runs', reply: () => ({ body: pvOf() }) };
+    const { calls, user } = at('#/evals', 'change', [SUITES, DATASETS, PREVIEW]);
+    await user.click(await screen.findByRole('button', { name: 'Start a run' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Start a run' });
+    const pick = async (name: string) => {
+      const box = within(dialog).getByRole('combobox', { name: 'Suite' });
+      await user.click(box);
+      await user.clear(box);
+      await user.type(box, name);
+      await user.keyboard('{Enter}');
+    };
+    const from = () => within(dialog).getByLabelText<HTMLSelectElement>('Cases from');
+
+    await pick('support-quality');
+    await within(dialog).findByRole('option', { name: 'from-prod' });
+    await user.selectOptions(from(), 'from-prod');
+    await pick('support-fresh');
+    await within(dialog).findByRole('option', { name: "The suite's dataset (from-prod)" });
+    expect(from().value).toBe('');
+    expect([...from().options].map((o) => o.textContent)).toEqual(["The suite's dataset (from-prod)", 'support-gold', 'scratch']);
+    await user.selectOptions(within(dialog).getByLabelText('Variant'), 'default');
+    await user.click(button(dialog, 'Preview'));
+    await waitFor(() => expect(starts(calls)).toHaveLength(1));
+    expect(JSON.parse(starts(calls)[0].body!)).not.toHaveProperty('dataset');
+  });
 });
