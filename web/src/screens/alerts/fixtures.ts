@@ -319,6 +319,8 @@ export const fixtures: FixtureRoute[] = [
       return { body: { events: (EVENTS.get(a.name) ?? []).filter((e) => e.id < before).slice(0, limit) } };
     },
   },
+  // The alerts as registry objects, by name: the bulk rename drawer reads them to mark a new name in use.
+  { method: 'GET', path: '/admin/v1/objects/alert', reply: () => ({ body: [...ALERTS].sort((a, b) => (a.name < b.name ? -1 : 1)).map(objectOf) }) },
   {
     method: 'GET',
     path: /^\/admin\/v1\/objects\/alert\/([^/]+)$/,
