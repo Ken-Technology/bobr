@@ -130,7 +130,7 @@ describe('models list', () => {
     const { user } = renderWithApp({ routes: routes([]), hash: '#/models' });
     await tick(user, 'large-1', 'mid-1');
     expect(within(bar()).getByText('2 selected')).toBeTruthy();
-    expect(within(bar()).getAllByRole('button').map((b) => b.textContent)).toEqual(['Follow vendor prices', 'Rename', 'Delete', 'Clear']);
+    expect(within(bar()).getAllByRole('button').map((b) => b.textContent)).toEqual(['Change vendors', 'Set limits', 'Follow vendor prices', 'Rename', 'Delete', 'Clear']);
     const rename = within(bar()).getByRole('button', { name: 'Rename' }) as HTMLButtonElement;
     expect(rename.disabled).toBe(true);
     expect(rename.title).toBe('Rename one at a time');

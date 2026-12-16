@@ -555,6 +555,42 @@ registerSetGuard((plan) => {
   return { status: 409, code: 'conflict', message: used.join('; ') };
 });
 
+// ordersIn is every settings block in a spec that names its model and a vendor order together.
+function ordersIn(v: unknown, out: { model: string; vendors: string[] }[] = []): { model: string; vendors: string[] }[] {
+  if (Array.isArray(v)) v.forEach((x) => ordersIn(x, out));
+  else if (v !== null && typeof v === 'object') {
+    const o = v as Record<string, unknown>;
+    if (typeof o.model === 'string' && Array.isArray(o.vendors)) {
+      out.push({ model: o.model, vendors: o.vendors.filter((x): x is string => typeof x === 'string') });
+    }
+    Object.values(o).forEach((x) => ordersIn(x, out));
+  }
+  return out;
+}
+
+// The server refuses a model write that takes out of its route a vendor an operation, a group or an override still
+// orders, reading the registry as the set leaves it: 400 invalid, "operation agents.plan: vendors names fake-c,
+// which is not in the route of model large-1". So does the demo, for a block that names its model and its order
+// together.
+registerSetGuard((plan) => {
+  const routes = new Map(plan.filter((p) => p.kind === 'model' && p.after !== null)
+    .map((p) => [p.name, (p.after as { route?: { vendors?: { vendor: string }[] }[] }).route ?? []]));
+  if (!routes.size) return undefined;
+  const after = new Map([...store.values()].map((s) => [`${s.kind} ${s.name}`, s.spec as unknown]));
+  for (const p of plan) {
+    if (p.after === null) after.delete(`${p.kind} ${p.name}`);
+    else after.set(`${p.kind} ${p.name}`, p.after);
+  }
+  for (const [who, spec] of after) {
+    for (const { model, vendors } of ordersIn(spec)) {
+      const route = routes.get(model);
+      const gone = route && vendors.find((name) => !route.some((t) => (t.vendors ?? []).some((e) => e.vendor === name)));
+      if (gone) return { status: 400, code: 'invalid', message: `${who}: vendors names ${gone}, which is not in the route of model ${model}` };
+    }
+  }
+  return undefined;
+});
+
 // EXPERIMENT_OPERATIONS are the experiments the experiments fixtures hold, by the operation each runs on,
 // drafts or running: the server refuses to delete an operation one of them names.
 const EXPERIMENT_OPERATIONS: Record<string, string> = { 'reply-thinking': 'support.reply', 'classify-small': 'support.classify' };
