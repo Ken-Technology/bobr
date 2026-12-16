@@ -4,9 +4,11 @@
 import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
+import { expectFormFirst } from '../../test/formFirst';
 import { renderWithApp } from '../../test/render';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
+import { describeChange } from '../../lib/describeChange';
 
 const obj = (kind: string, name: string, spec: unknown, version = 1) => ({
   project: 'demo', kind, name, version, spec, updated_at: '2026-11-20T10:00:00Z', updated_by: 'ana@example.com',
@@ -387,47 +389,64 @@ describe('tenancy: the operation card', () => {
   });
 });
 
+// said is what the review and the history say for a change, as describeChange words it, with the backticks
+// ChangeLine draws as mono taken out.
+const said = (kind: Parameters<typeof describeChange>[0], before: unknown, after: unknown) =>
+  describeChange(kind, before, after).map((l) => l.replace(/`/g, ''));
+
 describe('tenancy: the operation form', () => {
   const open = async (user: UserEvent) => {
     await user.click(await screen.findByRole('button', { name: 'Edit privacy and picks of support.private' }));
-    expect(screen.getByText('Privacy and picks of support.private', { selector: '.ph-t' })).toBeTruthy();
+    const drawer = await screen.findByRole('dialog', { name: 'operation support.private' });
+    expectFormFirst(drawer);
+    // Opening the drawer clears what the last save said.
+    expect(document.querySelector('.rg-done')?.textContent).toBe('');
+    return drawer;
   };
-  const next = async (user: UserEvent) => {
-    await user.click(screen.getByRole('button', { name: 'Continue' }));
-    expect(screen.getByText('Edit operation support.private', { selector: '.ph-t' })).toBeTruthy();
-    const spec = specOfEditor();
-    await user.keyboard('{Escape}');
-    return spec;
+  // save reviews the change and saves it with no note; it answers the review's lines.
+  const save = async (user: UserEvent, drawer: HTMLElement) => {
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
+    await within(drawer).findByText(/dry run/);
+    const lines = [...drawer.querySelectorAll('.oe-lines li')].map((li) => li.textContent);
+    expect(lines.length).toBeGreaterThan(0);
+    expect(drawer.textContent).not.toMatch(/[{}]|"\w+":/);
+    await user.click(within(drawer).getByRole('button', { name: 'Save operation' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    // The page says what was saved, and the card's Edit has the focus back.
+    expect(screen.getByRole('status').textContent).toBe('Saved the privacy and picks of support.private.');
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Edit privacy and picks of support.private' }));
+    return lines;
   };
-  const box = (label: string) => screen.getByLabelText(label) as HTMLInputElement;
+  const sw = (drawer: HTMLElement, name: string | RegExp) => within(drawer).getByRole('switch', { name }) as HTMLButtonElement;
+  const sel = (drawer: HTMLElement, name: string) => within(drawer).getByRole('combobox', { name }) as HTMLSelectElement;
+  const puts = (writes: ApiRequest[]) => writes.filter((w) => w.method === 'PUT');
+  const bodyOf = (w: ApiRequest) => JSON.parse(w.body!) as { spec: { settings?: Record<string, unknown> }; expected_version: number };
 
-  it('a change user tightens but cannot loosen', async () => {
+  it('a change user tightens, and saves through a dry run with no note', async () => {
     const writes: ApiRequest[] = [];
     const { user } = renderWithApp({ routes: [signedInAs('change'), ...routes(writes)], hash: '#/operations/support.private' });
-    await open(user);
-    expect(box('Require zero data retention').checked).toBe(false); // the group requires it, the operation does not
-    expect(box('Require zero data retention').disabled).toBe(false);
-    expect(box('Require no training').disabled).toBe(false);
-    expect(box('Allowed regions').value).toBe('eu');
-    expect(screen.getByText(/Removing or widening one needs the admin role/)).toBeTruthy();
-    const options = [...(screen.getByLabelText('Tenant keys') as HTMLSelectElement).options];
-    expect(options.map((o) => o.value)).toEqual(['', 'use', 'required', 'off']);
-    expect(options.every((o) => !o.disabled)).toBe(true);
+    const drawer = await open(user);
+    expect(within(drawer).getByText('Required above: zero data retention, from group support')).toBeTruthy();
+    expect(sw(drawer, 'Require zero data retention').getAttribute('aria-checked')).toBe('false'); // the group requires it, the operation does not
+    expect(sw(drawer, 'Require zero data retention').disabled).toBe(false);
+    expect(sw(drawer, 'Require no training').disabled).toBe(false);
+    expect(within(drawer).getByRole('button', { name: 'Remove eu' })).toBeTruthy();
+    expect([...sel(drawer, 'Tenant keys').options].map((o) => o.value)).toEqual(['inherit', 'use', 'required', 'off']);
+    // The drawer draws only this block: the model and the rest stay as they are.
+    expect(within(drawer).queryByRole('combobox', { name: 'Model' })).toBeNull();
 
-    await user.click(box('Require no training'));
-    const spec = await next(user);
-    expect(spec.settings.privacy).toEqual({ no_training: true, regions: ['eu'] });
-    expect(spec.settings.picks).toEqual(PRIVATE.settings.picks);
-    expect(spec.settings.model).toBe('private-1');
-    expect(spec.settings.tenant_keys).toBeUndefined();
-
-    await open(user);
-    await user.click(box('Require no training'));
-    await user.selectOptions(screen.getByLabelText('Tenant keys'), 'required');
-    const required = await next(user);
-    expect(required.settings.tenant_keys).toBe('required');
-    expect(required.settings.privacy).toEqual({ no_training: true, regions: ['eu'] });
-    expect(writes).toHaveLength(0);
+    await user.click(sw(drawer, 'Require no training'));
+    await user.selectOptions(sel(drawer, 'Tenant keys'), 'required');
+    const lines = await save(user, drawer);
+    const [dry, real] = puts(writes);
+    expect(lines).toEqual(said('operation', PRIVATE, bodyOf(real).spec));
+    expect(dry.query.get('dry_run')).toBe('true');
+    expect(real.query.has('dry_run')).toBe(false);
+    expect(real.headers['X-Bobr-Reason'] ?? '').toBe('');
+    expect(bodyOf(real)).toEqual({
+      spec: { ...PRIVATE, settings: { ...PRIVATE.settings, privacy: { regions: ['eu'], no_training: true }, tenant_keys: 'required' } },
+      expected_version: 1,
+    });
   });
 
   it('keeps a change user from removing a requirement the operation sets', async () => {
@@ -436,73 +455,96 @@ describe('tenancy: the operation form', () => {
       operation: [obj('operation', 'support.private', { ...PRIVATE, settings: { ...PRIVATE.settings, privacy: { zdr: true, regions: ['eu'] } } })],
     };
     const { user } = renderWithApp({ routes: [signedInAs('change'), ...routes([], strict)], hash: '#/operations/support.private' });
-    await open(user);
-    expect(box('Require zero data retention').checked).toBe(true);
-    expect(box('Require zero data retention').disabled).toBe(true);
-    expect(box('Require zero data retention').closest('label')?.getAttribute('title')).toBe('Removing a requirement needs the admin role');
-    expect(box('Require no training').disabled).toBe(false);
-    expect(box('Allowed regions').disabled).toBe(false);
+    const drawer = await open(user);
+    expect(sw(drawer, 'Require zero data retention').getAttribute('aria-checked')).toBe('true');
+    expect(sw(drawer, 'Require zero data retention').disabled).toBe(true);
+    expect(within(drawer).getByText('Removing a requirement needs the admin role.')).toBeTruthy();
+    expect(sw(drawer, 'Require no training').disabled).toBe(false);
+    expect(within(drawer).getByText('Adding a region or emptying the list needs the admin role.')).toBeTruthy();
+  });
+
+  it("shows the server's refusal when a change user loosens a requirement", async () => {
+    const writes: ApiRequest[] = [];
+    const refuse: FixtureRoute = {
+      method: 'PUT', path: '/admin/v1/objects/operation/support.private',
+      reply: (req) => {
+        writes.push(req);
+        return { status: 403, body: { error: { code: 'forbidden', message: 'loosening a privacy requirement needs the admin role' } } };
+      },
+    };
+    const { user } = renderWithApp({ routes: [signedInAs('change'), refuse, ...routes([])], hash: '#/operations/support.private' });
+    const drawer = await open(user);
+    await user.click(within(drawer).getByRole('button', { name: 'Remove eu' }));
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
+    const foot = drawer.querySelector('.oe-foot') as HTMLElement;
+    expect((await within(foot).findByRole('alert')).textContent).toBe('loosening a privacy requirement needs the admin role');
+    expect(writes).toHaveLength(1);
+    expect(writes[0].query.get('dry_run')).toBe('true');
   });
 
   it('lets an admin remove a requirement, and drops an empty privacy', async () => {
-    const strict: Objects = {
-      ...OBJECTS,
-      operation: [obj('operation', 'support.private', { ...PRIVATE, settings: { ...PRIVATE.settings, privacy: { zdr: true } } })],
-    };
-    const { user } = renderWithApp({ routes: routes([], strict), hash: '#/operations/support.private' });
-    await open(user);
-    expect(box('Require zero data retention').disabled).toBe(false);
-    expect(screen.queryByText(/Removing or widening one needs the admin role/)).toBeNull();
-    await user.click(box('Require zero data retention'));
-    const spec = await next(user);
-    expect(spec.settings.privacy).toBeUndefined();
-    expect(spec.settings.model).toBe('private-1');
+    const writes: ApiRequest[] = [];
+    const spec = { ...PRIVATE, settings: { ...PRIVATE.settings, privacy: { zdr: true } } };
+    const strict: Objects = { ...OBJECTS, operation: [obj('operation', 'support.private', spec)] };
+    const { user } = renderWithApp({ routes: routes(writes, strict), hash: '#/operations/support.private' });
+    const drawer = await open(user);
+    expect(sw(drawer, 'Require zero data retention').disabled).toBe(false);
+    expect(within(drawer).queryByText('Removing a requirement needs the admin role.')).toBeNull();
+    await user.click(sw(drawer, 'Require zero data retention'));
+    const lines = await save(user, drawer);
+    expect(lines).toEqual(said('operation', spec, bodyOf(puts(writes).at(-1)!).spec));
+    const { settings } = bodyOf(puts(writes).at(-1)!).spec;
+    expect(settings).toEqual({ model: 'private-1', picks: PRIVATE.settings.picks });
   });
 
   it('the list edits', async () => {
-    const { user } = renderWithApp({ routes: [signedInAs('change'), ...routes([])], hash: '#/operations/support.private' });
-    await open(user);
-    expect((screen.getByLabelText('This list') as HTMLInputElement).checked).toBe(true);
-    const list = () => screen.getByLabelText('Models callers may pick') as HTMLTextAreaElement;
-    expect(list().value).toBe('alt-1\nown-1 own-key');
-    await user.clear(list());
-    await user.type(list(), 'alt-1{Enter}own-1 own-key{Enter}');
-    expect((await next(user)).settings.picks).toEqual({ models: [{ model: 'alt-1' }, { model: 'own-1', own_key: true }] });
+    const writes: ApiRequest[] = [];
+    const { user } = renderWithApp({ routes: [signedInAs('change'), ...routes(writes)], hash: '#/operations/support.private' });
+    let drawer = await open(user);
+    expect(sel(drawer, 'Models callers may pick').value).toBe('list');
+    const list = () => within(drawer).getByRole('group', { name: 'Models callers may pick' });
+    expect((within(list()).getByRole('combobox', { name: 'Model 1' }) as HTMLInputElement).value).toBe('alt-1');
+    expect(sw(drawer, "Model 2 only on the tenant's own key").getAttribute('aria-checked')).toBe('true');
+    await user.click(within(list()).getByRole('button', { name: 'Add a model' }));
+    await user.click(within(list()).getByRole('combobox', { name: 'Model 3' }));
+    await user.click(await screen.findByRole('option', { name: /^private-1/ }));
+    let lines = await save(user, drawer);
+    expect(lines).toEqual(said('operation', PRIVATE, bodyOf(puts(writes).at(-1)!).spec));
+    expect(bodyOf(puts(writes).at(-1)!).spec.settings!.picks).toEqual({ models: [{ model: 'alt-1' }, { model: 'own-1', own_key: true }, { model: 'private-1' }] });
 
-    await open(user);
-    await user.clear(list());
-    expect((await next(user)).settings.picks).toEqual({ models: [] });
+    drawer = await open(user);
+    await user.click(within(list()).getByRole('button', { name: 'Remove row 2' }));
+    await user.click(within(list()).getByRole('button', { name: 'Remove row 1' }));
+    lines = await save(user, drawer);
+    expect(lines).toEqual(said('operation', PRIVATE, bodyOf(puts(writes).at(-1)!).spec));
+    expect(bodyOf(puts(writes).at(-1)!).spec.settings!.picks).toEqual({ models: [] });
 
-    await open(user);
-    await user.click(screen.getByLabelText('Inherit'));
-    expect(list().disabled).toBe(true);
-    expect((await next(user)).settings.picks).toBeUndefined();
-
-    await open(user);
-    await user.clear(list());
-    await user.type(list(), 'alt-1{Enter}Bad Name');
-    await user.click(screen.getByRole('button', { name: 'Continue' }));
-    expect(screen.getByText('One model per line, like alt-1, or own-1 own-key')).toBeTruthy();
-    expect(screen.queryByLabelText('Spec')).toBeNull();
+    drawer = await open(user);
+    await user.selectOptions(sel(drawer, 'Models callers may pick'), 'inherit');
+    expect(within(drawer).queryByRole('group', { name: 'Models callers may pick' })).toBeNull();
+    lines = await save(user, drawer);
+    expect(lines).toEqual(said('operation', PRIVATE, bodyOf(puts(writes).at(-1)!).spec));
+    expect(bodyOf(puts(writes).at(-1)!).spec.settings!.picks).toBeUndefined();
   });
 
   it('starts on Inherit when the operation sets no list', async () => {
+    const writes: ApiRequest[] = [];
     const plain: Objects = {
       ...OBJECTS,
       operation: [obj('operation', 'support.private', { group: 'support', type: 'chat' })],
     };
-    const { user } = renderWithApp({ routes: routes([], plain), hash: '#/operations/support.private' });
-    await open(user);
-    expect((screen.getByLabelText('Inherit') as HTMLInputElement).checked).toBe(true);
-    await user.click(screen.getByLabelText('This list'));
-    await user.type(screen.getByLabelText('Models callers may pick'), 'alt-1');
-    await user.selectOptions(screen.getByLabelText('Tenant keys'), 'off');
-    const spec = await next(user);
-    expect(spec).toEqual({ group: 'support', type: 'chat', settings: { picks: { models: [{ model: 'alt-1' }] }, tenant_keys: 'off' } });
-
-    await open(user);
-    const none = await next(user);
-    expect(none).toEqual({ group: 'support', type: 'chat' });
+    const { user } = renderWithApp({ routes: routes(writes, plain), hash: '#/operations/support.private' });
+    const drawer = await open(user);
+    expect(sel(drawer, 'Models callers may pick').value).toBe('inherit');
+    await user.selectOptions(sel(drawer, 'Models callers may pick'), 'list');
+    await user.click(within(drawer).getByRole('button', { name: 'Add a model' }));
+    await user.click(within(drawer).getByRole('combobox', { name: 'Model 1' }));
+    await user.click(await screen.findByRole('option', { name: /^private-1/ }));
+    await user.selectOptions(sel(drawer, 'Tenant keys'), 'off');
+    await save(user, drawer);
+    expect(bodyOf(puts(writes).at(-1)!).spec).toEqual({
+      group: 'support', type: 'chat', settings: { picks: { models: [{ model: 'private-1' }] }, tenant_keys: 'off' },
+    });
   });
 });
 

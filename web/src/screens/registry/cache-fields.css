@@ -1,0 +1,14 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* KeepAnswers (CacheFields.tsx): the choices, and on Custom a number and its unit beside them, wrapping
+   under them where the row is narrow. */
+.cf-keep{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}
+.cf-keep > .sel-in{flex:1 1 140px;min-width:0}
+.cf-keep-c{display:flex;flex:1 1 200px;gap:8px;min-width:0}
+.cf-keep-c .cf-keep-n{flex:1 1 72px;width:auto}
+.cf-keep-c .cf-keep-u{flex:1 1 104px;width:auto;min-width:0}
+
+/* The response cache's own fields, in a fieldset that turns them off while the response cache is off. */
+.cf-resp{display:flex;flex-direction:column;gap:18px;min-width:0;min-inline-size:0;margin:0;padding:0;border:0}
+.cf-resp:disabled > :not(.sf-note){opacity:.55}
