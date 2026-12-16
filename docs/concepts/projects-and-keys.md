@@ -42,7 +42,7 @@ The server checks the role on every request, so the CLI, the MCP server and the 
 
 ## Keys
 
-Create a key for an agent that may change operations but not vendors or keys. The answer holds the key this once: bobr stores only its SHA-256.
+Create a key for an agent that may change operations but not vendors or keys. The answer holds the key this once: bobr stores only its SHA-256. In the app, an admin makes a key of any role with New key on Spend > Keys and agents, or an agent's `change` key with Connect an agent there; the app also shows the key only once.
 
 ```sh test
 out=$(bobr key create agent-1 --role change --note "docs: a key for an agent" --json)

@@ -1,8 +1,8 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// Invented API keys for `pnpm demo` and the tests: one store answers the list, the create the Agents
-// screen sends and the revoke, so a key made on Agents is listed on Keys. Each key write also writes
+// Invented API keys for `pnpm demo` and the tests: one store answers the list, the create New key and
+// Connect an agent send and the revoke, so a key made there is listed in the table. Each key write also writes
 // its change row, as the server does, and the change list answers them for kind=key. Every other change
 // read goes on to the observability fixture, which hands it to the registry's.
 import type { components } from '../../api/schema';
@@ -93,15 +93,16 @@ export function keyFixtures(): FixtureRoute[] {
       method: 'POST',
       path: '/admin/v1/keys',
       reply: (req) => {
-        const body = JSON.parse(req.body ?? '{}') as { name?: string; role?: Role4Key };
+        const body = JSON.parse(req.body ?? '{}') as { name?: string; role?: Role4Key; tenant?: string };
         const name = body.name ?? '';
-        const reason = req.headers['X-Bobr-Reason'];
-        if (!reason) return error(400, 'invalid', 'a key write needs X-Bobr-Reason');
+        // The note is optional, as on the server.
+        const reason = req.headers['X-Bobr-Reason'] ?? '';
         if (!NAME.test(name)) return error(400, 'invalid', `invalid key name "${name}"`);
         if (!body.role || !ROLES.includes(body.role)) return error(400, 'invalid', 'role must be call, read, change or admin');
         if (keys.some((k) => k.name === name)) return error(409, 'conflict', `key "${name}" already exists`);
         const key: APIKey = {
           id: `key-${nextId++}`, project: 'demo', name, role: body.role, prefix: DEMO_KEY.slice(0, 12), created_at: new Date().toISOString(),
+          ...(body.tenant ? { tenant: body.tenant } : {}),
         };
         keys.push(key);
         log(key, true, 'ana@example.com', reason, key.created_at);

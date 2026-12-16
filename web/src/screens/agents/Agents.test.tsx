@@ -21,18 +21,18 @@ const posts = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'POST' &
 describe('agents', () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it('opens under Spend > Keys and agents > Connect an agent', async () => {
+  it('opens as a panel over Spend > Keys and agents', async () => {
     renderWithApp({ routes: agentFixtures(), hash: '#/keys/connect' });
     const side = await screen.findByRole('navigation', { name: 'Sections' });
     expect(within(side).getByRole('link', { name: 'Spend' }).getAttribute('aria-current')).toBe('page');
-    // The header is the section's; the row under it lights this part; the first card says what the page is for.
+    // The header is the section's, with Keys and agents lit; the panel sits over the table, and its first card
+    // says what it is for.
     expect(screen.getByRole('heading', { level: 1, name: 'Spend' })).toBeTruthy();
     const header = document.querySelector('header.hdr') as HTMLElement;
     expect(within(header).getByRole('link', { name: 'Keys and agents' }).getAttribute('aria-current')).toBe('page');
-    const parts = screen.getByRole('navigation', { name: 'Keys and agents' });
-    expect(within(parts).getByRole('link', { name: 'Connect an agent' }).getAttribute('aria-current')).toBe('page');
-    expect(within(parts).getByRole('link', { name: 'API keys' }).getAttribute('href')).toBe('#/keys');
-    expect(screen.getByRole('heading', { level: 2, name: 'Connect an agent' })).toBeTruthy();
+    const panel = await screen.findByRole('complementary', { name: 'Connect an agent' });
+    expect(within(panel).getByRole('heading', { level: 2, name: 'Connect an agent' })).toBeTruthy();
+    expect(await screen.findByRole('table', { name: 'Keys and agents' })).toBeTruthy();
   });
 
   it('shows the MCP URL and a setup block per client', async () => {
@@ -112,7 +112,9 @@ describe('agents', () => {
     const { calls, user } = renderWithApp({ routes: [flaky, ...agentFixtures()], hash: '#/keys/connect' });
     expect(await screen.findByText('the skills did not load')).toBeTruthy();
     fail = false;
-    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    // The panel's own Try again: the table under it has its own reads.
+    const panel = screen.getByRole('complementary', { name: 'Connect an agent' });
+    await user.click(within(panel).getByRole('button', { name: 'Try again' }));
     expect(await screen.findByText('bobr-one')).toBeTruthy();
     expect(calls.filter((c) => c.method === 'GET' && c.path === '/admin/v1/skills')).toHaveLength(2);
   });
@@ -124,7 +126,7 @@ describe('agents', () => {
     await user.click(screen.getByRole('button', { name: 'Create key' }));
 
     expect(await screen.findByText(DEMO_KEY)).toBeTruthy();
-    expect(screen.getByText('Copy this key now. bobr shows a key only once.')).toBeTruthy();
+    expect(screen.getByText('bobr shows a key once. Copy it now.')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Copy the new key' })).toBeTruthy();
     const sent = posts(calls);
     expect(sent).toHaveLength(1);
