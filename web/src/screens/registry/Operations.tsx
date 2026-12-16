@@ -95,7 +95,7 @@ export function OperationList({ r, query }: { r: Registry; query: URLSearchParam
   const [creating, setCreating] = useState(false);
   // renaming is the group the rename drawer renames; done is what the last rename did, for the line above the cards.
   const [renaming, setRenaming] = useState<string | null>(null);
-  const [done, setDone] = useState<{ message: string; result: BulkResult }>();
+  const [done, setDone] = useState<{ message: string; result: BulkResult; from: string; to: string }>();
   const views = r.operations.map((o) => opView(r, o));
   const groups = sorted([...r.groups.map((g) => g.name), ...views.map((v) => v.spec.group)]);
   const facets: Facet[] = [
@@ -117,6 +117,12 @@ export function OperationList({ r, query }: { r: Registry; query: URLSearchParam
     noun: 'operations', actions: opsActions(r), picked: shown.filter((v) => sel.selected.has(v.name)),
     onClear: sel.clear, reload: r.reload,
   });
+  // follow reads the registry again after group from became to, by a rename or its undo. A filter on from would
+  // show nothing, so it follows the group to to, keeping the rest of the filter.
+  const follow = (from: string, to: string) => {
+    r.reload();
+    if (filters.group === from) navigate(filterHref('operations', { ...filters, group: to, q }));
+  };
 
   let body;
   if (r.error) body = <ErrorState error={r.error} onRetry={r.reload} />;
@@ -128,7 +134,10 @@ export function OperationList({ r, query }: { r: Registry; query: URLSearchParam
       <div className="scroll">
         <div className="content rg-stack">
           {canEdit && bulk.banner}
-          {done && <SetApplied message={done.message} result={done.result} onClose={() => setDone(undefined)} />}
+          {done && (
+            <SetApplied message={done.message} result={done.result} onClose={() => setDone(undefined)}
+              onUndone={() => follow(done.to, done.from)} />
+          )}
           <FilterBar
             facets={facets}
             value={filters}
@@ -194,10 +203,8 @@ export function OperationList({ r, query }: { r: Registry; query: URLSearchParam
           onRenamed={(to, res) => {
             const from = renaming;
             setRenaming(null);
-            setDone({ message: `Renamed group \`${from}\` to \`${to}\`.`, result: res });
-            r.reload();
-            // A filter on the old name would show nothing: follow the group to its new name.
-            if (filters.group === from) navigate(filterHref('operations', { ...filters, group: to, q }));
+            setDone({ message: `Renamed group \`${from}\` to \`${to}\`.`, result: res, from, to });
+            follow(from, to);
           }} />
       )}
     </>

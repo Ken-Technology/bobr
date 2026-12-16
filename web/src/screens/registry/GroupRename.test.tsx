@@ -15,6 +15,17 @@ const cardOf = (g: string) => screen.getByRole('heading', { level: 2, name: g })
 const signedInAs = (role: 'read' | 'change' | 'admin'): FixtureRoute => ({
   method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role } }),
 });
+// undoRename answers a change set's undo as the server does for a rename's set, which the demo refuses: it renames
+// group from back to to, through the demo's own rename route, so the store and its answer are the server's.
+const RENAME = fixtures.find((f) => f.method === 'POST' && f.path instanceof RegExp && f.path.test('/admin/v1/objects/group/x/rename'))!;
+const undoRename = (from: string, to: string): FixtureRoute => ({
+  method: 'POST',
+  path: /^\/admin\/v1\/change-sets\/\d+\/revert$/,
+  reply: (req) => {
+    const path = `/admin/v1/objects/group/${from}/rename`;
+    return RENAME.reply({ ...req, path, body: JSON.stringify({ to }) }, path.match(RENAME.path as RegExp));
+  },
+});
 
 describe('operations: renaming a group', () => {
   it('offers no rename to a person who may not edit groups', async () => {
@@ -38,6 +49,43 @@ describe('operations: renaming a group', () => {
       const buttons = within(cardOf(g)).getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent);
       expect(buttons.slice(-2)).toEqual(['Edit group', `Rename group ${g}`]);
     }
+  });
+
+  it('undo puts the group back on the page, and the filter follows it back', async () => {
+    const { user } = renderWithApp({ routes: [undoRename('lookup', 'search'), ...ROUTES], hash: '#/operations?group=search' });
+    await user.click(await screen.findByRole('button', { name: 'Rename group search' }));
+    const drawer = await screen.findByRole('dialog', { name: /Rename · group search/ });
+    const field = within(drawer).getByLabelText('New name');
+    await user.clear(field);
+    await user.type(field, 'lookup');
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
+    await user.click(await within(drawer).findByRole('button', { name: 'Apply 3 changes' }));
+    await waitFor(() => expect(location.hash).toBe('#/operations?group=lookup'));
+    await waitFor(() => cardOf('lookup'));
+
+    await user.click(within(await screen.findByRole('status')).getByRole('button', { name: /^Undo all/ }));
+    const undo = await screen.findByRole('dialog', { name: /^Undo/ });
+    await user.click(await within(undo).findByRole('button', { name: 'Undo 3 changes' }));
+
+    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('Undid 3 changes.'));
+    await waitFor(() => expect(location.hash).toBe('#/operations?group=search'));
+    expect(within(await waitFor(() => cardOf('search'))).getByRole('link', { name: 'search.embed' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { level: 2, name: 'lookup' })).toBeNull();
+  });
+
+  it('leaves a filter that is not on the renamed group as it is', async () => {
+    const { user } = renderWithApp({ routes: ROUTES, hash: '#/operations?q=support' });
+    await user.click(await screen.findByRole('button', { name: 'Rename group support' }));
+    const drawer = await screen.findByRole('dialog', { name: /Rename · group support/ });
+    const field = within(drawer).getByLabelText('New name');
+    await user.clear(field);
+    await user.type(field, 'help');
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
+    await user.click(await within(drawer).findByRole('button', { name: /^Apply \d+ changes$/ }));
+
+    expect((await screen.findByRole('status')).textContent).toContain('Renamed group support to help.');
+    expect(within(await waitFor(() => cardOf('help'))).getByRole('link', { name: 'support.reply' })).toBeTruthy();
+    expect(location.hash).toBe('#/operations?q=support');
   });
 
   it('renames a group and everything that names it, then says so with undo', async () => {
