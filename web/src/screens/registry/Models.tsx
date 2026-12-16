@@ -17,6 +17,11 @@ import { type Facet, filterHref, type Filters, filtersFrom, formatFilter } from 
 import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader, Pill } from '../../ui/kit';
 import { RenameDrawer } from '../../ui/RenameDrawer';
 import { RouteLanes } from '../../ui/RouteView';
+import type { BulkResult } from '../../lib/changeSets';
+import {
+  backWords, FORMER_TITLE, formerOwner, formerWords, leaveNotice, NO_RESULT, renamedBack, renamedWords, usePageNotice,
+} from '../../lib/renames';
+import { SetApplied } from '../../ui/SetApplied';
 import { ReplaceButton } from '../replace/links';
 import { Changes } from './Changes';
 import { DuplicateModelDialog } from './DuplicateModel';
@@ -197,14 +202,35 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
   const [routeOpen, setRouteOpen] = useState(false);
   const o = byName(r.models, name);
   const [renaming, setRenaming] = useState(false);
-  // movedTo is the name a rename, or the revert of one, gave the model. The page waits until the list holds
-  // it, then opens it there, in place of this address, which names nothing now. A failed reload opens it too:
-  // that page offers Try again.
+  // movedTo is the name a rename, or a revert or an undo of one, gave the model. The page waits until the list
+  // holds it, then opens it there, in place of this address, which names nothing now. A failed reload opens it
+  // too: that page offers Try again.
   const [movedTo, setMovedTo] = useState<string>();
   const arrived = movedTo !== undefined && (byName(r.models, movedTo) !== undefined || r.error !== undefined);
   useEffect(() => {
     if (arrived && movedTo) replaceHash(href('models', movedTo));
   }, [arrived, movedTo]);
+  // notice is the line a page left for this one: what a rename did, with Undo all for its set.
+  const [notice, setNotice] = usePageNotice('model', name);
+  // follow opens the model under to once the list holds it, with message over it.
+  const follow = (to: string, message: string, result: BulkResult = NO_RESULT) => {
+    leaveNotice('model', to, { message, result });
+    setMovedTo(to);
+    r.reload();
+  };
+  // undone follows the name an undo gave back, else reads the lists again.
+  const undone = (res: BulkResult) => {
+    const back = renamedBack(res, 'model', name);
+    if (back) follow(back, backWords('model', name, back), res);
+    else r.reload();
+  };
+  // nowNamed is the model's name now when this address names a former name of it: the page opens there.
+  const nowNamed = !r.loading && r.error === undefined && !o && movedTo === undefined ? formerOwner(r.models, name)?.name : undefined;
+  useEffect(() => {
+    if (!nowNamed) return;
+    leaveNotice('model', nowNamed, { message: formerWords('model', name, nowNamed), result: NO_RESULT });
+    replaceHash(href('models', nowNamed));
+  }, [nowNamed, name]);
   const facts = useCatalogIdentity(specOf<ModelSpec>(o).catalog);
   const use = useUsage('model');
   const crumbs = [{ label: 'Models', href: href('models') }];
@@ -228,16 +254,15 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
       {duplicating && <DuplicateModelDialog r={r} from={name} onClose={() => setDuplicating(false)} />}
       {renaming && (
         <RenameDrawer target={{ kind: 'model', name }} onClose={() => setRenaming(false)}
-          onRenamed={(to) => {
+          onRenamed={(to, res) => {
             setRenaming(false);
-            setMovedTo(to);
-            r.reload();
+            follow(to, renamedWords('model', name, to, res, 'under History'), res);
           }} />
       )}
     </>
   );
   if (r.error) return <>{header}<ErrorState error={r.error} onRetry={r.reload} /></>;
-  if (r.loading || movedTo !== undefined) return header;
+  if (r.loading || movedTo !== undefined || nowNamed !== undefined) return header;
   if (!o) {
     return (
       <>
@@ -261,6 +286,7 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
           <dl className="props">
             {m.family && <div><dt>Family</dt><dd className="mono">{m.family}</dd></div>}
             <div><dt>Types</dt><dd>{(m.types ?? []).join(', ')}</dd></div>
+            {o.former_names?.length ? <div><dt>Formerly</dt><dd className="mono" title={FORMER_TITLE}>{o.former_names.join(', ')}</dd></div> : null}
             <UpstreamRow name={name} />
             {known?.context_window ? <div><dt>Context</dt><dd>{count(known.context_window)}</dd></div> : null}
             {known?.release_date ? <div><dt>Released</dt><dd>{known.release_date}</dd></div> : null}
@@ -273,6 +299,7 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
             <div><dt>Version</dt><dd>v{o.version}</dd></div>
             <div><dt>Updated</dt><dd>{o.updated_by}, {ago(o.updated_at)}</dd></div>
           </dl>
+          {notice && <SetApplied message={notice.message} result={notice.result} onClose={() => setNotice(undefined)} onUndone={undone} />}
           <div className="two rg-top">
             <Card>
               <CardHeader title="Price">
@@ -321,10 +348,7 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
           <ModelUsedBy name={name} action={can(session, editRole('model')) ? <ReplaceButton from={[name]} /> : undefined} />
           <div className="rg-gap">
             <Changes kind="model" name={name} title="History" version={o.version}
-              onReverted={(renamedTo) => {
-                if (renamedTo) setMovedTo(renamedTo);
-                r.reload();
-              }} />
+              onReverted={(renamedTo) => (renamedTo ? follow(renamedTo, backWords('model', name, renamedTo)) : r.reload())} />
           </div>
         </div>
       </div>

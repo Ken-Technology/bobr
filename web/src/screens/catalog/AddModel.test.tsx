@@ -80,6 +80,18 @@ describe('add a catalog model to the project', () => {
     expect(await within(dialog).findByText('A family named swift-4 already exists. Choose another name.')).toBeTruthy();
   });
 
+  it("says when the name is another model's former name", async () => {
+    const former: FixtureRoute = {
+      method: 'POST', path: IMPORT,
+      reply: () => ({ status: 409, body: { error: { code: 'conflict', message: 'model small-0 is a former name of model small-1, and calls to it run there; pick another name' } } }),
+    };
+    const { user, dialog } = await open('#/catalog/acme/swift-4', [former, ...all]);
+    await user.clear(within(dialog).getByLabelText('Name'));
+    await user.type(within(dialog).getByLabelText('Name'), 'small-0');
+    await user.click(within(dialog).getByRole('button', { name: 'Add model' }));
+    expect(await within(dialog).findByText('Model small-0 is a former name of model small-1, and calls to it run there. Choose another name.')).toBeTruthy();
+  });
+
   it('says a model has a taken name that holds the word family', async () => {
     const taken: FixtureRoute = {
       method: 'POST', path: IMPORT,

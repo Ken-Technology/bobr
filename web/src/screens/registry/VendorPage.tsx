@@ -5,14 +5,14 @@
 // to it, the models it lists, how its prices are set and what bobr does when it changes one, and its history.
 // Limits are set on each model's route; this page only shows them, with a note on what each column is. An admin
 // releases a billing hold here. A key's value is never shown, only the secret it comes from.
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import type { ApiObject, ModelSpec, RouteVendor, VendorSpec } from '../../api/types';
 import { circuitOf, type OpenCircuit } from '../../lib/breaker';
 import type { BulkResult } from '../../lib/changeSets';
 import { ago, count, money } from '../../lib/format';
 import { can, useSession } from '../../session/session';
-import { href, navigate } from '../../shell/route';
+import { href, navigate, replaceHash } from '../../shell/route';
 import { type Column, DataTable } from '../../ui/DataTable';
 import { callsHref } from '../../ui/EntityLink';
 import { ConfirmDialog } from '../../ui/form';
@@ -33,6 +33,7 @@ import { MappingEditor } from './VendorMapping';
 import { VendorPriceRule } from './VendorPriceRule';
 import { headersText, PrivacyBadges, whereOf } from './Vendors';
 import { noKeyWhy, RotateKeyDrawer } from './VendorsBulk';
+import { backWords, formerOwner, formerWords, leaveNotice, NO_RESULT, renamedBack, renamedWords, usePageNotice } from '../../lib/renames';
 
 // Entry is one route entry of a project model on this vendor: the model, the entry's place in the model's live
 // route, and the entry.
@@ -62,6 +63,7 @@ function VendorProps({ o, name, models }: { o: ApiObject; name: string; models: 
         </>
       )}
       <div><dt>Models</dt><dd>{models ? `${count(models)} in this project` : 'None in this project'}</dd></div>
+      {o.former_names?.length ? <div><dt>Formerly</dt><dd className="mono">{o.former_names.join(', ')}</dd></div> : null}
       <div><dt>Version</dt><dd>v{o.version}</dd></div>
       <div><dt>Updated</dt><dd>{o.updated_by}, {ago(o.updated_at)}</dd></div>
     </dl>
@@ -220,17 +222,44 @@ function LimitsAndLoad({ r, name }: { r: Registry; name: string }) {
 // VendorPage is one vendor. A person who may edit vendors gets the vendor list's buttons: Edit and Privacy open
 // the vendor form (VendorForm.tsx), Privacy on its Privacy section. A vendor deleted from the form leaves the
 // page for the list. Rotate key and Rename are the list's bulk actions for this one vendor (VendorsBulk.tsx); a
-// renamed vendor's page opens under its new name.
+// renamed vendor's page opens under its new name, and so does an address that names one of its former names.
 export function VendorPage({ r, name }: { r: Registry; name: string }) {
   const session = useSession();
   const [edit, setEdit] = useState<{ object: ApiObject; focus?: 'privacy' } | null>(null);
   const [mappingOf, setMappingOf] = useState<ApiObject | null>(null);
   const [rotating, setRotating] = useState(false);
   const [renaming, setRenaming] = useState(false);
-  // done is the line the page shows after a key was stored.
-  const [done, setDone] = useState<{ message: string; result: BulkResult }>();
+  // done is the line over the page: after a key was stored, a rename, or an undo that gave the vendor its name back.
+  const [done, setDone] = usePageNotice('vendor', name);
   const o = byName(r.vendors, name);
   const v = specOf<VendorSpec>(o);
+  // movedTo is the name a rename, or a revert or an undo of one, gave the vendor. The page waits until the list holds
+  // it, then opens it there, in place of this address, which names nothing now. A failed reload opens it too: that
+  // page offers Try again.
+  const [movedTo, setMovedTo] = useState<string>();
+  const arrived = movedTo !== undefined && (byName(r.vendors, movedTo) !== undefined || r.error !== undefined);
+  useEffect(() => {
+    if (arrived && movedTo) replaceHash(href('vendors', movedTo));
+  }, [arrived, movedTo]);
+  // follow opens the vendor under to once the list holds it, with message over it.
+  const follow = (to: string, message: string, result: BulkResult = NO_RESULT) => {
+    leaveNotice('vendor', to, { message, result });
+    setMovedTo(to);
+    r.reload();
+  };
+  // undone follows the name an undo gave back, else reads the lists again.
+  const undone = (res: BulkResult) => {
+    const back = renamedBack(res, 'vendor', name);
+    if (back) follow(back, backWords('vendor', name, back), res);
+    else r.reload();
+  };
+  // nowNamed is the vendor's name now when this address names a former name of it: the page opens there.
+  const nowNamed = !r.loading && r.error === undefined && !o && movedTo === undefined ? formerOwner(r.vendors, name)?.name : undefined;
+  useEffect(() => {
+    if (!nowNamed) return;
+    leaveNotice('vendor', nowNamed, { message: formerWords('vendor', name, nowNamed), result: NO_RESULT });
+    replaceHash(href('vendors', nowNamed));
+  }, [nowNamed, name]);
   const actions = o && can(session, editRole('vendor')) ? (
     <>
       <Button size="sm" aria-label={`Edit privacy of vendor ${name}`} onClick={() => setEdit({ object: o, focus: 'privacy' })}>Privacy</Button>
@@ -245,7 +274,7 @@ export function VendorPage({ r, name }: { r: Registry; name: string }) {
   ) : undefined;
   const header = <PageHeader icon="vendor" crumbs={[{ label: 'Vendors', href: href('vendors') }]} title={<span className="mono">{name}</span>} actions={actions} />;
   if (r.error) return <>{header}<ErrorState error={r.error} onRetry={r.reload} /></>;
-  if (r.loading) return header;
+  if (r.loading || movedTo !== undefined || nowNamed !== undefined) return header;
   if (!o) {
     return (
       <>
@@ -261,7 +290,7 @@ export function VendorPage({ r, name }: { r: Registry; name: string }) {
       <div className="scroll">
         <div className="content">
           <VendorProps o={o} name={name} models={models} />
-          {done && <SetApplied message={done.message} result={done.result} onClose={() => setDone(undefined)} />}
+          {done && <SetApplied message={done.message} result={done.result} onClose={() => setDone(undefined)} onUndone={undone} />}
           <div className="two rg-top">
             <Connection v={v} />
             <Prices r={r} o={o} />
@@ -273,7 +302,7 @@ export function VendorPage({ r, name }: { r: Registry; name: string }) {
             <WhereUsed kind="vendor" name={name} />
           </div>
           <div className="rg-gap">
-            <Changes kind="vendor" name={name} title="History" version={o.version} onReverted={r.reload} />
+            <Changes kind="vendor" name={name} title="History" version={o.version} onReverted={(to) => (to ? follow(to, backWords('vendor', name, to)) : r.reload())} />
           </div>
         </div>
       </div>
@@ -294,10 +323,9 @@ export function VendorPage({ r, name }: { r: Registry; name: string }) {
       )}
       {renaming && (
         <RenameDrawer target={{ kind: 'vendor', name }} onClose={() => setRenaming(false)}
-          onRenamed={(to) => {
+          onRenamed={(to, res) => {
             setRenaming(false);
-            r.reload();
-            navigate(href('vendors', to));
+            follow(to, renamedWords('vendor', name, to, res, 'under History'), res);
           }} />
       )}
     </>

@@ -26,6 +26,16 @@ const kinds = new Map<string, SetKindStore>();
 const checks: ((changes: Change[]) => ApiCheck[])[] = [];
 const guards: SetGuard[] = [];
 
+// A SetMover renames an object back for an undo: the object of kind called from takes the name to and the spec spec,
+// with its history, and answers the change. The registry's fixtures register theirs.
+type SetMover = (kind: string, from: string, to: string, spec: unknown, meta: { reason: string; change_set?: number; revert_of?: number }) => Change;
+let mover: SetMover | undefined;
+
+// registerSetMover lets an undo rename an object back first, as the server's undo of a rename set does.
+export function registerSetMover(m: SetMover): void {
+  mover = m;
+}
+
 // registerSetKind lets a change set write kind through store. A later store for the same kind replaces it,
 // and gets the store it replaced, to pass on the objects it does not hold (the quotas' budgets do).
 export function registerSetKind(kind: string, store: SetKindStore): SetKindStore | undefined {
@@ -61,6 +71,12 @@ export function mergePatch(target: unknown, patch: unknown): unknown {
 }
 
 export const sets = new Map<number, { set: ChangeSet; changes: Change[] }>();
+
+// setOf is a stored set as the server answers it: marked no_undo when it holds a change the server never reverts.
+// An undo marks the set it undid with undone_by itself (undoSet).
+export function setOf(s: { set: ChangeSet; changes: Change[] }): ChangeSet {
+  return s.changes.some((c) => NO_UNDO_KINDS.has(c.kind)) ? { ...s.set, no_undo: true } : s.set;
+}
 let nextSet = 10;
 
 const refuse = (status: number, code: string, message: string) => ({ status, body: { error: { code, message } } });
@@ -154,19 +170,22 @@ function writeSet(req: ApiRequest) {
 // aKindChange names a change of kind with its article, as the server's AKindChange: "a key change", "an origin change".
 const aKindChange = (kind: string) => `${/^[aeiou]/.test(kind) ? 'an' : 'a'} ${kind} change`;
 
-interface Undo { kind: string; name: string; store: SetKindStore; before?: { version: number; spec: unknown }; after: unknown; of: number }
+// back is the name a rename is undone to.
+interface Undo { kind: string; name: string; store: SetKindStore; before?: { version: number; spec: unknown }; after: unknown; of: number; back?: string }
 
 // undoSet answers POST /admin/v1/change-sets/{id}/revert as the server does: each object of the set goes
 // back to its state before the set (deleted when the set created it), all or none, as one new set titled
-// "Undo: <title>" whose revert_of is the set. An object changed after the set refuses the whole undo
-// unless force=true. A set that holds a change the server never reverts, or a rename, is refused.
+// "Undo: <title>" whose revert_of is the set, and the set is marked undone_by it. A rename is undone first, by
+// renaming the object back (registerSetMover). An object changed after the set refuses the whole undo unless
+// force=true. A set that holds a change the server never reverts is refused.
 function undoSet(req: ApiRequest, m: RegExpMatchArray | null) {
   const id = Number(m![1]);
   const s = sets.get(id);
   if (!s) return refuse(404, 'not_found', `change set ${id} does not exist`);
   const blocked = s.changes.find((c) => NO_UNDO_KINDS.has(c.kind) || !kinds.has(c.kind));
   if (blocked) return refuse(400, 'invalid', `change set ${id} cannot be undone: it holds ${aKindChange(blocked.kind)}, which cannot be reverted`);
-  if (s.changes.some((c) => c.renamed_from)) return refuse(400, 'invalid', `change set ${id} renames an object, and undoing a rename is not supported yet`);
+  const renamed = (c: Change) => Boolean(c.renamed_from) && c.renamed_from !== c.name;
+  if (!mover && s.changes.some(renamed)) return refuse(400, 'invalid', `change set ${id} renames an object, and undoing a rename is not supported yet`);
   const dry = req.query.get('dry_run') === 'true';
   const force = req.query.get('force') === 'true';
   const reason = req.headers['X-Bobr-Reason'] ?? '';
@@ -183,31 +202,40 @@ function undoSet(req: ApiRequest, m: RegExpMatchArray | null) {
       continue;
     }
     const after = c.before ?? null;
-    if (after === null ? live === undefined : live !== undefined && stable(live.spec) === stable(after)) {
+    const back = renamed(c) ? c.renamed_from : undefined;
+    if (back && store.get(back)) return refuse(409, 'conflict', `${c.kind} ${back} already exists`);
+    if (!back && (after === null ? live === undefined : live !== undefined && stable(live.spec) === stable(after))) {
       unchanged.push(`${c.kind} ${c.name}`);
       continue;
     }
-    plan.push({ kind: c.kind, name: c.name, store, before: live, after, of: c.id });
+    plan.push({ kind: c.kind, name: c.name, store, before: live, after, of: c.id, back });
   }
   if (since.length) {
     return refuse(409, 'conflict', `change set ${id} cannot be undone as it is: ${since.join(', ')}. Undo with force=true to write their state from before the set anyway.`);
   }
+  // A rename goes back first, so the other writes find the object under its old name.
+  const ordered = [...plan.filter((x) => x.back), ...plan.filter((x) => !x.back)];
   const now = new Date().toISOString();
   const set = (sid: number): ChangeSet => ({
     id: sid, project: 'demo', title: `Undo: ${s.set.title}`, note: reason,
     actor: 'ana@example.com', actor_kind: 'user', revert_of: id, size: plan.length, created_at: now,
   });
   if (dry) {
-    const preview = plan.map((x): Change => ({
-      id: 0, project: 'demo', kind: x.kind as Change['kind'], name: x.name, version: (x.before?.version ?? 0) + 1,
+    const preview = ordered.map((x): Change => ({
+      id: 0, project: 'demo', kind: x.kind as Change['kind'], name: x.back ?? x.name, version: (x.before?.version ?? 0) + 1,
       before: (x.before?.spec ?? null) as Change['before'], after: x.after as Change['after'], reason,
-      actor: 'ana@example.com', actor_kind: 'user', revert_of: x.of, created_at: now,
+      actor: 'ana@example.com', actor_kind: 'user', revert_of: x.of, created_at: now, ...(x.back ? { renamed_from: x.name } : {}),
     }));
     return { body: { change_set: plan.length >= 2 ? set(0) : null, changes: preview, unchanged, warnings: [] } satisfies ChangeSetResult };
   }
   const sid = plan.length >= 2 ? nextSet++ : undefined;
-  const changes = plan.map((x) => x.store.write(x.name, x.after, { reason, changeSet: sid, revertOf: x.of }));
-  if (sid) sets.set(sid, { set: set(sid), changes });
+  const changes = ordered.map((x) => (x.back
+    ? mover!(x.kind, x.name, x.back, x.after, { reason, revert_of: x.of, ...(sid ? { change_set: sid } : {}) })
+    : x.store.write(x.name, x.after, { reason, changeSet: sid, revertOf: x.of })));
+  if (sid) {
+    sets.set(sid, { set: set(sid), changes });
+    s.set.undone_by = sid;
+  }
   return { body: { change_set: sid ? set(sid) : null, changes, unchanged, warnings: [] } satisfies ChangeSetResult };
 }
 
@@ -218,7 +246,7 @@ export const changeSetFixtures: FixtureRoute[] = [
     path: /^\/admin\/v1\/change-sets\/(\d+)$/,
     reply: (_req, m) => {
       const s = sets.get(Number(m![1]));
-      return s ? { body: { change_set: s.set, changes: s.changes } satisfies ChangeSetDetail } : refuse(404, 'not_found', `change set ${m![1]} does not exist`);
+      return s ? { body: { change_set: setOf(s), changes: s.changes } satisfies ChangeSetDetail } : refuse(404, 'not_found', `change set ${m![1]} does not exist`);
     },
   },
   { method: 'POST', path: /^\/admin\/v1\/change-sets\/(\d+)\/revert$/, reply: undoSet },

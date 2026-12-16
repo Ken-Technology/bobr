@@ -8,6 +8,7 @@ import { api, ApiError } from '../../api/client';
 import type { components } from '../../api/schema';
 import type { Role4Key } from '../../api/types';
 import { headerProblem, NAME } from '../../lib/objects';
+import { formerNameProblem } from '../../lib/renames';
 import { Dialog } from '../../ui/form';
 import { Button, Field, Pill } from '../../ui/kit';
 import { NoteField } from '../../ui/NoteField';
@@ -67,7 +68,7 @@ export function NewKeyDialog({ onClose, onCreated }: { onClose(): void; onCreate
       else onCreated();
     } catch (err) {
       if (!live.current) return;
-      if (err instanceof ApiError && err.code === 'conflict') setProblems({ name: `A key named ${n} already exists. Choose another name.` });
+      if (err instanceof ApiError && err.code === 'conflict') setProblems({ name: formerNameProblem(err) ?? `A key named ${n} already exists. Choose another name.` });
       else setProblems({ form: err instanceof ApiError ? err.message : 'bobr did not answer. Try again.' });
     } finally {
       if (live.current) setBusy(false);
