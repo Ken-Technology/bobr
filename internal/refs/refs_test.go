@@ -5,7 +5,9 @@ package refs_test
 
 import (
 	"encoding/json"
+	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -107,6 +109,39 @@ func TestFindModel(t *testing.T) {
 			slices.Equal(a.Follows, b.Follows)
 	}) {
 		t.Fatalf("Find(model, small-1):\n got %+v\nwant %+v", got, want)
+	}
+}
+
+// An Index answers what Find answers, and decodes each spec once: after its first Find, a change to the raw objects
+// does not reach it, while Find reads them again.
+func TestIndex(t *testing.T) {
+	objs := fixture()
+	x := refs.NewIndex(objs)
+	for _, q := range []struct {
+		kind core.Kind
+		name string
+	}{
+		{core.KindModel, "small-1"}, {core.KindModel, "large-1"}, {core.KindVendor, "fake-a"}, {core.KindGroup, "support"},
+		{core.KindOperation, "support.reply"}, {core.KindFamily, "swift"},
+	} {
+		if got, want := x.Find(q.kind, q.name), refs.Find(objs, q.kind, q.name); !reflect.DeepEqual(got, want) {
+			t.Errorf("Index.Find(%s, %s) = %+v, want %+v", q.kind, q.name, got, want)
+		}
+	}
+	// The group support no longer names small-1 in the raw objects; the index decoded it already.
+	objs[core.KindGroup]["support"] = json.RawMessage(`{}`)
+	names := func(rs []core.Reference) []string {
+		var out []string
+		for _, r := range rs {
+			out = append(out, r.ID)
+		}
+		return out
+	}
+	if got := names(x.Find(core.KindModel, "small-1")); !slices.Contains(got, "group/support#/settings/model") {
+		t.Fatalf("the index read the raw spec again: %v", got)
+	}
+	if got := names(refs.Find(objs, core.KindModel, "small-1")); slices.ContainsFunc(got, func(id string) bool { return strings.HasPrefix(id, "group/support#") }) {
+		t.Fatalf("Find kept an old decode: %v", got)
 	}
 }
 
