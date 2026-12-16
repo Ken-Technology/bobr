@@ -268,6 +268,7 @@ func (a *API) putPick(w http.ResponseWriter, r *http.Request) {
 		bad.write(w)
 		return
 	}
+	pickRenamed(w, snap, &pk)
 	if bad := pickStored(pk); bad != nil {
 		bad.write(w)
 		return
@@ -333,7 +334,26 @@ func pickQuery(p core.Principal, q url.Values) core.Pick {
 	return core.Pick{Project: p.Project, Operation: q.Get("operation"), Group: q.Get("group"), Tenant: q.Get("tenant"), Entity: q.Get("entity")}
 }
 
+// pickRenamed maps the operation and the group a picks request names to their current names, as a call reads them,
+// and notes each former name on the answer with X-Bobr-Renamed. A name nothing holds stays as it is, so a delete of
+// a pick whose operation is gone still finds it.
+func pickRenamed(w http.ResponseWriter, snap *core.Snapshot, pk *core.Pick) {
+	for _, f := range []struct {
+		kind core.Kind
+		name *string
+	}{{core.KindOperation, &pk.Operation}, {core.KindGroup, &pk.Group}} {
+		if *f.name == "" {
+			continue
+		}
+		if cur, renamed := snap.CurrentName(f.kind, *f.name); renamed {
+			w.Header().Add(core.HeaderRenamed, core.RenamedNote(f.kind, *f.name, cur))
+			*f.name = cur
+		}
+	}
+}
+
 // deletePick serves DELETE /admin/v1/picks: deletes one stored pick. The operation or group need not exist any more.
+// A former name of a renamed operation or group finds the pick under its current name (pickRenamed).
 func (a *API) deletePick(w http.ResponseWriter, r *http.Request) {
 	reason, onBehalfOf, dryRun, err := audited(r)
 	if err != nil {
@@ -346,6 +366,12 @@ func (a *API) deletePick(w http.ResponseWriter, r *http.Request) {
 		bad.write(w)
 		return
 	}
+	snap, err := a.p.Registry.Snapshot(p.Project)
+	if err != nil {
+		a.writeStoreError(w, FormatAdmin, err)
+		return
+	}
+	pickRenamed(w, snap, &pk)
 	if bad := pickScope(pk); bad != nil {
 		bad.write(w)
 		return
@@ -353,11 +379,6 @@ func (a *API) deletePick(w http.ResponseWriter, r *http.Request) {
 	audit := core.Audit{Reason: reason, Actor: p.Name, ActorKind: p.Kind, OnBehalfOf: onBehalfOf}
 
 	if dryRun {
-		snap, err := a.p.Registry.Snapshot(p.Project)
-		if err != nil {
-			a.writeStoreError(w, FormatAdmin, err)
-			return
-		}
 		cur, ok := snap.Picks[core.PickKey(pk.Operation, pk.Group, pk.Tenant, pk.Entity)]
 		if !ok {
 			writeError(w, FormatAdmin, http.StatusNotFound, "not_found", "there is no stored pick for this scope")
@@ -382,7 +403,8 @@ func (a *API) deletePick(w http.ResponseWriter, r *http.Request) {
 }
 
 // listPicks serves GET /admin/v1/picks: the stored picks, a page at a time. A key bound to a tenant lists only its
-// own tenant's picks.
+// own tenant's picks. A former name of a renamed operation or group lists the picks under its current name
+// (pickRenamed).
 func (a *API) listPicks(w http.ResponseWriter, r *http.Request) {
 	p := principal(r)
 	q := r.URL.Query()
@@ -391,6 +413,12 @@ func (a *API) listPicks(w http.ResponseWriter, r *http.Request) {
 		bad.write(w)
 		return
 	}
+	snap, err := a.p.Registry.Snapshot(p.Project)
+	if err != nil {
+		a.writeStoreError(w, FormatAdmin, err)
+		return
+	}
+	pickRenamed(w, snap, &pk)
 	limit := 100
 	if s := q.Get("limit"); s != "" {
 		n, err := strconv.Atoi(s)

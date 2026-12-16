@@ -561,7 +561,7 @@ A pick also keeps a vendor out of some calls. Add a second model whose route lea
 
 ### Stored picks
 
-A stored pick remembers a choice for a tenant, an entity or both, on an operation or a group. It names exactly one of `operation` and `group`, at least one of `tenant` and `entity`, and a `model` that is in the effective allow-list when written. The commands are `bobr pick set`, `bobr pick list` and `bobr pick delete`, each with `--op` or `--group`, `--tenant` and `--entity`; their routes are `PUT`, `GET` and `DELETE /admin/v1/picks`. They need only `call`: a stored pick gives no more power than a per-call pick.
+A stored pick remembers a choice for a tenant, an entity or both, on an operation or a group. It names exactly one of `operation` and `group`, at least one of `tenant` and `entity`, and a `model` that is in the effective allow-list when written. The commands are `bobr pick set`, `bobr pick list` and `bobr pick delete`, each with `--op` or `--group`, `--tenant` and `--entity`; their routes are `PUT`, `GET` and `DELETE /admin/v1/picks`. They need only `call`: a stored pick gives no more power than a per-call pick. After an operation or a group is [renamed](concepts/renames.md), the three routes take its old name as a call does: they act on the current name, and the answer says so in `X-Bobr-Renamed`.
 
 ```sh
 BOBR_KEY=$CALL_KEY bobr pick set --op support.pickable --tenant t2 --model alt-1

@@ -13,11 +13,12 @@ import (
 )
 
 // evals: a suite's runs (its online runs and its gate's baseline among them) and a judge's scores and calibrations
-// move with a rename. Added here rather than in renameSideState's literal so each workstream's kinds stay in its own
-// file.
+// move with a rename, and an operation's datasets with the operation. Added here rather than in renameSideState's
+// literal so each workstream's kinds stay in its own file.
 func init() {
 	renameSideState[core.KindSuite] = []sideColumn{{"eval_runs", "suite"}}
 	renameSideState[core.KindJudge] = []sideColumn{{"eval_scores", "judge"}, {"eval_calibrations", "judge"}}
+	renameSideState[core.KindOperation] = append(renameSideState[core.KindOperation], sideColumn{"eval_datasets", "operation"})
 }
 
 // renameChangeKinds are change rows of other kinds that carry an object's name: a rename relabels them with the
