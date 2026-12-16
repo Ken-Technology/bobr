@@ -356,6 +356,52 @@ func TestCatalogSourcesAdminProject(t *testing.T) {
 	wantError(t, resp, body, http.StatusBadRequest, "invalid", "")
 }
 
+// editable says whether the caller may turn a source on or off: an admin of the catalog admin project, no one else.
+func TestCatalogSourcesEditable(t *testing.T) {
+	srv := startCatalog(t, config.Config{}, func(p *api.Parts) { p.BootstrapToken = "tok" })
+	resp, body := srv.Do(t, "POST", "/admin/v1/projects", `{"name":"other"}`, "Authorization", "Bearer tok")
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("project other: %d %s", resp.StatusCode, body)
+	}
+	otherKey, _ := decode(t, body)["key"].(string)
+	change := registryChangeKey(t, srv.Server)
+	reader, _ := rolesNewKey(t, srv.Server, "reader", core.RoleRead)
+
+	editable := func(who string, header ...string) map[string]bool {
+		t.Helper()
+		resp, body := srv.Do(t, "GET", "/admin/v1/catalog/sources", "", header...)
+		var list struct {
+			Sources []modelcat.SourceInfo `json:"sources"`
+		}
+		if err := json.Unmarshal(body, &list); err != nil || resp.StatusCode != http.StatusOK {
+			t.Fatalf("%s: sources %d %s", who, resp.StatusCode, body)
+		}
+		out := map[string]bool{}
+		for _, s := range list.Sources {
+			out[s.Name] = s.Editable
+		}
+		return out
+	}
+	if got := editable("admin of demo"); !got["modelsdev"] || !got["openrouter"] || !got["vendors"] {
+		t.Errorf("admin of demo: %v, want every source editable", got)
+	}
+	for who, header := range map[string][]string{
+		"change key of demo": rolesAs(change),
+		"read key of demo":   rolesAs(reader),
+		"admin of other":     {"Authorization", "Bearer " + otherKey},
+	} {
+		for name, ok := range editable(who, header...) {
+			if ok {
+				t.Errorf("%s: source %s is editable", who, name)
+			}
+		}
+	}
+	resp, body = srv.Do(t, "GET", "/admin/v1/catalog/status", "")
+	if resp.StatusCode != http.StatusOK || strings.Contains(string(body), `"editable":true`) {
+		t.Errorf("catalog status: %d %s, want editable false on every source", resp.StatusCode, body)
+	}
+}
+
 func TestCatalogSyncOfflinePublic(t *testing.T) {
 	srv := startCatalog(t, config.Config{CatalogOffline: true})
 	resp, body := srv.Do(t, "POST", "/admin/v1/catalog/sync?source=modelsdev", "", core.HeaderReason, "r")
