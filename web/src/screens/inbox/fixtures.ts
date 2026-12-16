@@ -3,8 +3,9 @@
 
 // Invented inbox items for `pnpm demo` and the tests: twelve that need a decision (at least one of most
 // kinds), three bobr applied by itself and two dismissed: one by a person, one by bobr (a price change a newer one
-// replaced). The list also says three unmatched ids no route sends wait in the review queue. Names are the demo registry's. Next to them, what each demo vendor lists, which the vendor page reads
-// and adds models from, and each demo model's upstream state.
+// replaced). The list also says three unmatched ids no route sends wait in the review queue. Names are the demo
+// registry's. Next to them, what each demo vendor lists, which the vendor page reads and adds models from, and each
+// demo model's upstream state.
 import type { ApiRequest } from '../../api/client';
 import type { components } from '../../api/schema';
 import type { Change, ChangeSet } from '../../api/types';
