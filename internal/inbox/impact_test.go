@@ -285,6 +285,50 @@ func TestImpactTouchesReadOnce(t *testing.T) {
 	}
 }
 
+// A new_model item is about a model the project does not use yet: adding it changes no object that exists, so it
+// touches nothing, and a page of only new models reads no where-used.
+func TestImpactNewModelTouchesNothing(t *testing.T) {
+	d := newImpactDeps(t, true)
+	lists := 0
+	d.Store = impactCountingStore{Store: d.Store, lists: &lists}
+	items := []core.InboxItem{{ID: "new_model:fake-b/embed-2", Kind: core.InboxNewModel, Subject: core.InboxRef{Kind: "vendor", Name: "fake-b"},
+		Vendor: "fake-b", VendorModel: "embed-2", Touches: []core.InboxRef{}}}
+	impactEnricher(d)(context.Background(), "demo", items)
+	if len(items[0].Touches) != 0 || items[0].Impact != nil {
+		t.Fatalf("new model item %+v", items[0])
+	}
+	if lists != 0 {
+		t.Fatalf("a page of one new model listed objects %d times, want 0", lists)
+	}
+}
+
+// Only new_model leaves where-used out: on one page with a new model at fake-b, the other items about fake-b still
+// gain the models that route to it, from one read of the objects.
+func TestImpactNewModelBesideVendorItems(t *testing.T) {
+	d := newImpactDeps(t, true)
+	lists := 0
+	d.Store = impactCountingStore{Store: d.Store, lists: &lists}
+	fakeB := core.InboxRef{Kind: "vendor", Name: "fake-b"}
+	items := []core.InboxItem{
+		{ID: "new_model:fake-b/embed-2", Kind: core.InboxNewModel, Subject: fakeB, Vendor: "fake-b", VendorModel: "embed-2", Touches: []core.InboxRef{}},
+		{ID: "vendor_key:fake-b:1", Kind: core.InboxVendorKey, Subject: fakeB, Vendor: "fake-b", Touches: []core.InboxRef{fakeB}},
+		{ID: "source_failing:vendors/fake-b:0", Kind: core.InboxSourceFailing, Subject: fakeB, Touches: []core.InboxRef{}},
+	}
+	impactEnricher(d)(context.Background(), "demo", items)
+	if len(items[0].Touches) != 0 {
+		t.Fatalf("new model touches %+v, want none", items[0].Touches)
+	}
+	if want := []core.InboxRef{{Kind: "model", Name: "small-1"}, fakeB}; !slices.Equal(items[1].Touches, want) {
+		t.Fatalf("vendor key touches %+v, want %+v", items[1].Touches, want)
+	}
+	if want := []core.InboxRef{{Kind: "model", Name: "small-1"}}; !slices.Equal(items[2].Touches, want) {
+		t.Fatalf("source failing touches %+v, want %+v", items[2].Touches, want)
+	}
+	if lists != len(core.AllKinds) {
+		t.Fatalf("listed objects %d times, want %d (one read of every kind)", lists, len(core.AllKinds))
+	}
+}
+
 // impactFailingStore fails every usage read and, with objects set, every object list.
 type impactFailingStore struct {
 	core.Store
