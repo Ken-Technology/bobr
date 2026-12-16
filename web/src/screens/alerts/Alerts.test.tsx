@@ -496,4 +496,45 @@ describe('alert panel', () => {
     expect(await p.findByText('alert support-errors does not exist')).toBeTruthy();
     expect(screen.queryByRole('dialog', { name: 'alert support-errors' })).toBeNull();
   });
+
+  it('a save in the alert form reloads the list and the events, and the panel stays open', async () => {
+    const put = (req: ApiRequest) => {
+      const spec = (JSON.parse(req.body!) as { spec: AlertSpec }).spec;
+      const object = { project: 'demo', kind: 'alert', name: 'support-errors', version: 8, spec };
+      return { body: { object, change: { id: 0, project: 'demo', kind: 'alert', name: 'support-errors', version: 8, before: SUPPORT_SPEC, after: spec, reason: '' } } };
+    };
+    const { calls, user } = renderWithApp({ routes: routes({ put }), hash: '#/alerts/support-errors' });
+    const p = await panel();
+    await p.findByRole('list', { name: 'Events' });
+    await user.click(p.getByRole('button', { name: 'Edit' }));
+    const drawer = await screen.findByRole('dialog', { name: 'alert support-errors' });
+    const over = within(drawer).getByRole('spinbutton', { name: 'Over the last' });
+    await user.clear(over);
+    await user.type(over, '10');
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
+    const save = await screen.findByRole('button', { name: 'Save alert' });
+    const listsBefore = lists(calls).length;
+    const eventsBefore = calls.filter((c) => c.path.endsWith('/events')).length;
+    await user.click(save);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    const saved = puts(calls).filter((c) => c.query.get('dry_run') !== 'true');
+    expect(saved).toHaveLength(1);
+    expect(JSON.parse(saved[0].body!)).toEqual({ spec: { ...SUPPORT_SPEC, window: '10m' }, expected_version: 7 });
+    await waitFor(() => expect(lists(calls).length).toBeGreaterThan(listsBefore));
+    await waitFor(() => expect(calls.filter((c) => c.path.endsWith('/events')).length).toBeGreaterThan(eventsBefore));
+    expect(await panel()).toBeTruthy();
+    expect(window.location.hash).toBe('#/alerts/support-errors');
+  });
+
+  it('Escape closes the alert form and leaves the panel open', async () => {
+    const { calls, user } = renderWithApp({ routes: routes(), hash: '#/alerts/support-errors' });
+    const p = await panel();
+    await user.click(p.getByRole('button', { name: 'Edit' }));
+    await screen.findByRole('dialog', { name: 'alert support-errors' });
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'alert support-errors' })).toBeNull());
+    expect(await panel()).toBeTruthy();
+    expect(window.location.hash).toBe('#/alerts/support-errors');
+    expect(puts(calls)).toHaveLength(0);
+  });
 });
