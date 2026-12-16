@@ -24,7 +24,7 @@ func init() {
 //	swift-2: score 0.82 (0.71 to 0.90), $0.0012 per call, p50 840 ms.
 //	swift-3: score 0.86 (0.76 to 0.93), $0.0018 per call, p50 910 ms.
 //	Spend: $0.0123. Gate: pass.
-//	This report does not move or revert swift. Undo the move: bobr family revert swift --reason "<why>"
+//	This report does not move or revert swift. Undo the move: bobr family revert swift --note "<why>"
 func evalRenderReported(n core.Notice) string {
 	var d evalReport
 	if err := json.Unmarshal(n.Data, &d); err != nil || d.Family == "" || d.Operation == "" {
@@ -44,7 +44,7 @@ func evalRenderReported(n core.Notice) string {
 	if r.Gate != "" {
 		spend += " Gate: " + r.Gate + "."
 	}
-	lines = append(lines, spend, fmt.Sprintf(`This report does not move or revert %s. Undo the move: bobr family revert %s --reason "<why>"`,
+	lines = append(lines, spend, fmt.Sprintf(`This report does not move or revert %s. Undo the move: bobr family revert %s --note "<why>"`,
 		d.Family, d.Family))
 	return strings.Join(lines, "\n")
 }

@@ -53,7 +53,9 @@ func init() {
 // learned concurrency), CEILING, IN_FLIGHT, RPM, TPM, SOURCE, 429S_1H, SHARE (of the tier's tries in the
 // last hour, two decimals) and SAVED (the UTC time of the newest save, - when nothing is saved), one line
 // per member, or "no pool members". Then one line per hold: "vendor <v> held until <time>: <reason>",
-// with "key <id>" after the vendor when the hold has one.
+// with "key <id>" after the vendor when the hold has one. Then one line per open circuit: "vendor <v> stopped
+// for model <m> until <time>", "for every model" when it stops all of the vendor's, or ", the next call tries it
+// again" in place of the time once its wait is over.
 func printCapacity(w io.Writer, body []byte) error {
 	var ans core.CapacityList
 	if err := json.Unmarshal(body, &ans); err != nil {
@@ -85,6 +87,19 @@ func printCapacity(w io.Writer, body []byte) error {
 			key = " key " + h.KeyID
 		}
 		if _, err := fmt.Fprintf(w, "vendor %s%s held until %s: %s\n", h.Vendor, key, h.HeldUntil.UTC().Format(time.RFC3339), h.Reason); err != nil {
+			return err
+		}
+	}
+	for _, c := range ans.Circuits {
+		what := "for every model"
+		if c.Model != "" {
+			what = "for model " + c.Model
+		}
+		line := fmt.Sprintf("vendor %s stopped %s until %s", c.Vendor, what, c.Until.UTC().Format(time.RFC3339))
+		if c.Trial {
+			line = fmt.Sprintf("vendor %s stopped %s, the next call tries it again", c.Vendor, what)
+		}
+		if _, err := fmt.Fprintln(w, line); err != nil {
 			return err
 		}
 	}

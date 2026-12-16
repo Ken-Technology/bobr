@@ -2,11 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Invented capacity for `pnpm demo` and the tests: the pool members of the registry's demo routes
-// (src/screens/registry/fixtures.ts) and two billing holds, one on the operator's fake-c key and one on
-// tenant-b's fake-a key (src/screens/tenants/fixtures.ts). Times are set from the clock at each answer,
-// so the demo always reads "2 min ago".
+// (src/screens/registry/fixtures.ts), two billing holds, one on the operator's fake-c key and one on
+// tenant-b's fake-a key (src/screens/tenants/fixtures.ts), and three open circuits, one of each kind.
+// Times are set from the clock at each answer, so the demo always reads "2 min ago".
 import type { components } from '../../api/schema';
 import type { FixtureReply, FixtureRoute } from '../../fixtures/transport';
+import type { OpenCircuit } from '../../lib/breaker';
 import type { CapacityList, CapacityMember, VendorHold } from './capacity';
 
 const MIN = 60_000;
@@ -62,17 +63,27 @@ export function capacityAt(now: number): CapacityList {
     { project: 'demo', vendor: 'fake-c', key_id: '', reason: 'billing', held_until: at(8 * MIN), set_at: at(-2 * MIN) },
     { project: 'demo', vendor: 'fake-a', key_id: TENANT_B_KEY, reason: 'billing', held_until: at(4 * MIN), set_at: at(-6 * MIN) },
   ];
-  return { members, holds };
+  // In the server's order, by vendor then model: small-2's fake-a waited out its cool-down and its next call tries
+  // it again; large-1's fake-b failed five times in a row 10 s ago; fake-c's account failed (its hold above).
+  // small-1 routes to fake-b and fake-a only, so its page shows none.
+  const circuits: OpenCircuit[] = [
+    { model: 'small-2', vendor: 'fake-a', until: at(-5_000), trial: true },
+    { model: 'large-1', vendor: 'fake-b', until: at(20_000), trial: false },
+    { vendor: 'fake-c', until: at(3 * MIN), trial: false },
+  ];
+  return { members, holds, circuits };
 }
 
 // filterCapacity keeps what the server would for the query: members of the model and the vendor,
-// and holds of the vendor.
+// holds of the vendor, and circuits of the vendor and of the model, with the vendor-wide ones that
+// stop the model too.
 export function filterCapacity(list: CapacityList, query: URLSearchParams): CapacityList {
   const model = query.get('model');
   const vendor = query.get('vendor');
   return {
     members: list.members.filter((m) => (!model || m.model === model) && (!vendor || m.vendor === vendor)),
     holds: list.holds.filter((h) => !vendor || h.vendor === vendor),
+    circuits: (list.circuits ?? []).filter((c) => (!vendor || c.vendor === vendor) && (!model || !c.model || c.model === model)),
   };
 }
 
@@ -109,7 +120,9 @@ export const fixtures: FixtureRoute[] = [
     reply: (req) => {
       const list = capacityAt(Date.now());
       const holds = list.holds.filter((h) => !released.has(holdKey(h.vendor, h.key_id)));
-      return { body: filterCapacity({ ...list, holds }, req.query) };
+      // Releasing the operator key's hold closes the vendor's own circuit, as the server's release does.
+      const circuits = list.circuits.filter((c) => c.model || !released.has(holdKey(c.vendor)));
+      return { body: filterCapacity({ ...list, holds, circuits }, req.query) };
     },
   },
   { method: 'POST', path: '/admin/v1/capacity/release', reply: (req) => release(req.body, req.headers['X-Bobr-Reason'] ?? '') },

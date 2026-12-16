@@ -54,5 +54,5 @@ func waitingRenderHeld(n core.Notice) string {
 	return d.Family + " stays on " + d.Current + ": " + d.Reason + ".\n" +
 		"Calls through " + d.Family + " would fail on " + d.Model + ", so bobr holds the move. " +
 		"The hold is open in the review queue: bobr catalog review list --kind hold\n" +
-		"To move anyway: bobr family move " + d.Family + " --to " + d.Model + ` --reason "<why>"`
+		"To move anyway: bobr family move " + d.Family + " --to " + d.Model + ` --note "<why>"`
 }
