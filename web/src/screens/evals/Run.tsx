@@ -37,8 +37,14 @@ function Title({ run, id }: { run?: EvalRunDetail; id: string }) {
 
 export function RunPage({ id, openCase }: { id: string; openCase?: string }) {
   const runAnswer = useApi<EvalRunDetail>(`/admin/v1/eval/runs/${encodeURIComponent(id)}`);
-  const diff = useApi<RunDiff>(runAnswer.data ? `/admin/v1/eval/runs/${encodeURIComponent(id)}/diff` : null);
-  const run = runAnswer.data;
+  // kept is the run as last read. A read again that fails, such as one tick of following a running run, keeps it
+  // on the page and the next tick reads again; only a first read that fails, or a run gone, replaces the page.
+  const kept = useRef<EvalRunDetail | undefined>(undefined);
+  if (runAnswer.data) kept.current = runAnswer.data;
+  else if (kept.current?.id !== id) kept.current = undefined;
+  const gone = runAnswer.error instanceof ApiError && runAnswer.error.status === 404;
+  const run = runAnswer.data ?? (gone ? undefined : kept.current);
+  const diff = useApi<RunDiff>(run ? `/admin/v1/eval/runs/${encodeURIComponent(id)}/diff` : null);
   // A run with more than one candidate has a gate, its first candidate the baseline when it names none; an
   // imported one never decides it. The case panel reads it to say when a judge the gate leaves out scored a case.
   const gated = !!run && run.candidates.length > 1 && run.kind !== 'import';
@@ -63,9 +69,9 @@ export function RunPage({ id, openCase }: { id: string; openCase?: string }) {
   });
 
   let body;
-  if (runAnswer.error instanceof ApiError && runAnswer.error.status === 404) {
+  if (gone) {
     body = <EmptyState title={`No run ${id}`} action={<a className="link" href="#/evals">All evals</a>} />;
-  } else if (runAnswer.error) {
+  } else if (runAnswer.error && !run) {
     body = <ErrorState error={runAnswer.error} onRetry={runAnswer.reload} />;
   } else if (run) {
     body = (

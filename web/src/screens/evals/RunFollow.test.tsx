@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, screen } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { renderWithApp } from '../../test/render';
 import type { EvalRunDetail } from './evals';
@@ -47,5 +47,54 @@ describe('a running run', () => {
     await act(() => vi.advanceTimersByTimeAsync(RUN_POLL * 3));
     expect(run.reads()).toBe(ended);
     expect(screen.queryByText(/so far/)).toBeNull();
+  });
+
+  it('keeps an open case and a picked filter while it follows the run', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const run = ending(99);
+    const { user } = renderWithApp({ hash: '#/evals/runs/run-q3?case=c01', routes: [run.route, ...fixtures, calibrationRoute] });
+    const panel = await screen.findByRole('region', { name: 'Case c01' });
+    await act(() => vi.advanceTimersByTimeAsync(RUN_POLL));
+    await act(() => vi.advanceTimersByTimeAsync(RUN_POLL));
+    expect(run.reads()).toBeGreaterThanOrEqual(3);
+    expect(panel.isConnected).toBe(true);
+    expect(within(panel).getAllByText('variant:concise').length).toBeGreaterThan(0);
+    await user.click(screen.getByRole('button', { name: /^Errors/ }));
+    await act(() => vi.advanceTimersByTimeAsync(RUN_POLL));
+    await act(() => vi.advanceTimersByTimeAsync(RUN_POLL));
+    expect(screen.getByRole('button', { name: /^Errors/ }).getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('keeps the page and goes on following it when one read fails', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let n = 0;
+    const flaky: FixtureRoute = {
+      method: 'GET', path: PATH,
+      reply: async (req) => {
+        n++;
+        if (n === 2) return { status: 503, body: { error: { code: 'unavailable', message: 'the server is restarting' } } };
+        return detail.reply(req, PATH.match(detail.path as RegExp));
+      },
+    };
+    const { calls } = renderWithApp({ hash: '#/evals/runs/run-q3', routes: [flaky, ...fixtures, calibrationRoute] });
+    const tested = await screen.findByRole('region', { name: 'What was tested' });
+    await act(() => vi.advanceTimersByTimeAsync(RUN_POLL));
+    expect(n).toBe(2);
+    expect(tested.isConnected).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    const cases = calls.filter((c) => c.method === 'GET' && c.path === `${PATH}/cases`).length;
+    await act(() => vi.advanceTimersByTimeAsync(RUN_POLL));
+    expect(n).toBe(3);
+    expect(tested.isConnected).toBe(true);
+    expect(calls.filter((c) => c.method === 'GET' && c.path === `${PATH}/cases`).length).toBeGreaterThan(cases);
+  });
+
+  it('still shows the error when the first read fails, and no page', async () => {
+    renderWithApp({
+      hash: '#/evals/runs/run-q3',
+      routes: [{ method: 'GET', path: PATH, reply: () => ({ status: 503, body: { error: { code: 'unavailable', message: 'the server is restarting' } } }) }, ...fixtures],
+    });
+    expect(await screen.findByRole('button', { name: 'Try again' })).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'What was tested' })).toBeNull();
   });
 });
