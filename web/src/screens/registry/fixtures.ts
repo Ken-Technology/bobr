@@ -18,6 +18,7 @@ import { experiments } from '../experiments/fixtures.page';
 import { familyData } from '../families/fixtures';
 import { judgeObjects } from '../judges/fixtures';
 import type { PrivacyCheck } from './registry';
+import { type FixtureObject, replaceReply } from './replaceFixture';
 
 const HOUR = 3600e3;
 const LOADED = Date.now();
@@ -555,6 +556,8 @@ export const fixtures: FixtureRoute[] = [
       return write(req, c.kind as ObjectKind, c.name, c.before ?? null, c.id);
     },
   },
+  // Replace a model everywhere: the demo's planner over this store, writing one change set through the change-set fixture.
+  { method: 'POST', path: '/admin/v1/models/replace', reply: (req) => replaceReply(req, (): FixtureObject[] => [...store.values()]) },
   // Import a catalog model: each vendor needs a current listing of the identity, and the model's route is
   // the tiers, each vendor at its own id for the model. As on the server, a taken name is a conflict, the
   // model's price is the first priced vendor's offer, and a vendor whose offer differs keeps its own.

@@ -17,6 +17,7 @@ import { type Facet, filterHref, type Filters, filtersFrom, formatFilter } from 
 import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader } from '../../ui/kit';
 import { RenameDrawer } from '../../ui/RenameDrawer';
 import { RouteLanes } from '../../ui/RouteView';
+import { ReplaceButton } from '../replace/links';
 import { Changes } from './Changes';
 import { DuplicateModelDialog } from './DuplicateModel';
 import { RouteLoad } from './Load';
@@ -214,6 +215,7 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
             <Button size="sm" icon="copy" onClick={() => setDuplicating(true)}>Duplicate</Button>
             {asJson}
             <Button size="sm" onClick={() => setEditing('form')}>Edit</Button>
+            <ReplaceButton from={[name]} primary />
           </>
         )}
       />
@@ -307,7 +309,7 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
             </Card>
             <CatalogFactsCard id={m.catalog} detail={facts} />
           </div>
-          <ModelUsedBy name={name} />
+          <ModelUsedBy name={name} action={can(session, editRole('model')) ? <ReplaceButton from={[name]} /> : undefined} />
           <div className="rg-gap">
             <Changes kind="model" name={name} title="History" version={o.version}
               onReverted={(renamedTo) => {

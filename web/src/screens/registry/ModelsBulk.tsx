@@ -13,6 +13,7 @@ import type { ActionProps, ListAction } from '../../ui/BulkBar';
 import { BulkDrawer } from '../../ui/BulkDrawer';
 import { ChangeLine } from '../../ui/ChangeLine';
 import { renameAction } from '../../ui/RenameDrawer';
+import { replaceAction } from '../replace/links';
 import { Choice, type ChoiceOption, PickedNames } from './bulkFields';
 import type { Price } from './price';
 import { type Registry, specOf } from './registry';
@@ -149,6 +150,7 @@ function DeleteDrawer({ picked, onClose, onApplied }: ActionProps<ApiObject>): R
 // its drawer beside it.
 export function modelActions(_r: Registry): ListAction<ApiObject>[] {
   return [
+    replaceAction,
     { key: 'prices', label: 'Follow vendor prices', icon: 'spend', Drawer: PricesDrawer },
     renameAction<ApiObject>({ target: (o) => ({ kind: 'model', name: o.name }) }),
     { key: 'delete', label: 'Delete', icon: 'trash', danger: true, Drawer: DeleteDrawer },
