@@ -179,6 +179,23 @@ describe('add a catalog model to the project', () => {
     expect(screen.getByText("The vendors' lists could not be read. Reload the page to try again.")).toBeTruthy();
   });
 
+  it('does not offer a listing the vendor has dropped', async () => {
+    // fake-a's only id for acme/swift-2 is gone since yesterday.
+    await renderSettled({ routes: all, hash: '#/catalog/acme/swift-2' });
+    expect((screen.getByRole('button', { name: 'Add to project' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(line('No vendor in this project lists acme/swift-2.')).toBeTruthy();
+  });
+
+  it('sends nothing on Cancel and stays on the page', async () => {
+    const { calls, user, dialog } = await open('#/catalog/acme/swift-4');
+    await user.type(within(dialog).getByLabelText('Note (optional)'), 'not now');
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(imports(calls)).toHaveLength(0);
+    expect(window.location.hash).toBe('#/catalog/acme/swift-4');
+    expect((screen.getByRole('button', { name: 'Add to project' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
   it('lists the models that are it next to the button', async () => {
     await renderSettled({ routes: all, hash: '#/catalog/acme/swift-3' });
     expect(screen.getByRole('link', { name: 'large-1' }).getAttribute('href')).toBe('#/models/large-1');
