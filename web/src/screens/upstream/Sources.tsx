@@ -2,18 +2,21 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // SourcesCard is "Where bobr looks": each vendor's own model list and the public catalogs, with their last check,
-// and a sync of one source, of every vendor, or of everything.
+// and a sync of one source, of every vendor, or of everything. An admin of the catalog admin project turns a source
+// on or off with its switch.
 import { type ReactElement, useState } from 'react';
 import { api } from '../../api/client';
 import { count } from '../../lib/format';
+import { headerProblem } from '../../lib/objects';
 import { useApi } from '../../lib/useApi';
 import { type Column, DataTable } from '../../ui/DataTable';
 import { EntityLink } from '../../ui/EntityLink';
+import { ConfirmDialog, Switch } from '../../ui/form';
 import { Button, Card, CardHeader, ErrorState, Status } from '../../ui/kit';
 import { useReloadInbox } from '../inbox/count';
 import {
-  checkable, every, type Shown, type Source, SOURCES, sourceGives, sourceLabel, sourceState, SYNC, type SyncResult, syncText,
-  type VendorList, vendorState,
+  checkable, every, type Shown, type Source, SOURCES, sourceGives, sourceLabel, sourceState, switchedText, switchName, switchSentence,
+  SYNC, type SyncResult, syncText, type VendorList, vendorState,
 } from './sources';
 
 const lastCheck = (st: Shown) => <Status tone={st.tone}>{st.text}</Status>;
@@ -48,6 +51,38 @@ export function SourcesCard({ canCheck }: { canCheck: boolean }): ReactElement {
     }
   };
 
+  // turning is the source whose switch was clicked and the state it would go to; the dialog asks before the write.
+  const [turning, setTurning] = useState<{ source: Source; on: boolean }>();
+  const [sending, setSending] = useState(false);
+  const [turnError, setTurnError] = useState<string>();
+  const closeTurn = () => {
+    setTurning(undefined);
+    setTurnError(undefined);
+  };
+  // turn writes the source's catalog_source object with enabled alone: an audited registry write, with the note.
+  const turn = async (note: string) => {
+    if (!turning || sending) return;
+    const problem = note ? headerProblem(note) : undefined;
+    if (problem) return setTurnError(problem);
+    setSending(true);
+    setTurnError(undefined);
+    try {
+      await api.send('PUT', `${SOURCES}/${encodeURIComponent(turning.source.name)}`, { enabled: turning.on }, { reason: note || undefined });
+      setSaid({ text: switchedText(turning.source, turning.on) });
+      closeTurn();
+      list.reload();
+    } catch (e) {
+      setTurnError((e as Error).message);
+    } finally {
+      setSending(false);
+    }
+  };
+  // onOff is a source's switch: only where the server says the caller may change it, never for the snapshot, which
+  // loads once into an empty catalog. Its label is hidden and names it for a screen reader.
+  const onOff = (s: Source) => s.editable && s.kind !== 'seed' && (
+    <Switch className="up-swt" label={`${sourceLabel(s)} on`} checked={s.enabled} onChange={(on) => setTurning({ source: s, on })} />
+  );
+
   const all = list.data?.sources ?? [];
   const vendors = all.find((s) => s.kind === 'vendors');
   const catalogs = all.filter((s) => s.kind !== 'vendors');
@@ -79,6 +114,7 @@ export function SourcesCard({ canCheck }: { canCheck: boolean }): ReactElement {
       ),
     });
   }
+  if (catalogs.some((s) => s.editable)) sourceCols.push({ key: 'on', header: '', align: 'right', cell: onOff });
 
   return (
     <Card className="up-src">
@@ -100,12 +136,26 @@ export function SourcesCard({ canCheck }: { canCheck: boolean }): ReactElement {
             {canCheck && vendors && checkable(vendors) && (
               <Button size="sm" variant="ghost" held={held} onClick={() => check('vendors')}>{label('vendors', 'Check every vendor now')}</Button>
             )}
+            {vendors && onOff(vendors)}
           </div>
           <DataTable label="Vendor lists" rows={vendors?.vendors ?? []} rowKey={(v) => v.vendor} columns={vendorCols}
             empty="No vendor of this project has a list bobr can read." />
           <div className="up-h"><h3>Public catalogs and files</h3></div>
           <DataTable label="Catalog sources" rows={catalogs} rowKey={(s) => s.name} columns={sourceCols} />
         </>
+      )}
+      {turning && (
+        <ConfirmDialog
+          title={`Turn ${turning.on ? 'on' : 'off'} ${switchName(turning.source)}?`}
+          confirmLabel={turning.on ? 'Turn on' : 'Turn off'}
+          note
+          busy={sending}
+          error={turnError}
+          onConfirm={turn}
+          onClose={closeTurn}
+        >
+          <p>{switchSentence(turning.source, turning.on)}</p>
+        </ConfirmDialog>
       )}
     </Card>
   );
