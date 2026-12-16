@@ -5,10 +5,11 @@
 // loaded. Only fixtures mode imports this file; the production bundle leaves it out.
 import type { ApiRequest } from '../../api/client';
 import type { components } from '../../api/schema';
-import type { ApiObject, Change, ChangeList, NoChange, ObjectKind, ReferenceList, WriteResult } from '../../api/types';
+import type { ApiObject, Change, ChangeList, ChangeSet, NoChange, ObjectKind, ReferenceList, WriteResult } from '../../api/types';
 import { registerSetGuard, registerSetKind, sets, type SetWriteMeta } from '../../fixtures/changeSets';
 import { type FixtureObjects, findReferences } from '../../fixtures/references';
 import type { FixtureRoute } from '../../fixtures/transport';
+import type { BulkResult } from '../../lib/changeSets';
 import { NAME } from '../../lib/objects';
 import { storedBudgets } from '../budgets/fixtures';
 import { listingsAt, OFFERS } from '../catalog/fixtures';
@@ -283,6 +284,100 @@ function record(kind: ObjectKind, name: string, spec: unknown, meta: SetWriteMet
   return c;
 }
 
+// What a rename rewrites in the demo: every value of field equal to the old name, at any depth, in the
+// specs of these kinds (a model is named by settings.model and picks.models[].model, a group by group, an
+// operation by an override's operation).
+const RENAMES: Partial<Record<ObjectKind, { field: string; in: ObjectKind[] }>> = {
+  operation: { field: 'operation', in: ['override'] },
+  model: { field: 'model', in: ['operation', 'group', 'override', 'settings'] },
+  group: { field: 'group', in: ['operation'] },
+};
+
+function swap(v: unknown, field: string, from: string, to: string): unknown {
+  if (Array.isArray(v)) return v.map((x) => swap(x, field, from, to));
+  if (v === null || typeof v !== 'object') return v;
+  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === field && x === from ? to : swap(x, field, from, to)]));
+}
+
+let nextRenameSet = 900; // the demo's rename sets; the change-set fixtures number theirs from 10
+
+// rename answers POST /admin/v1/objects/{kind}/{name}/rename as the server does for operations, models
+// and groups, refusing in its order (internal/api/rename.go): the object takes the new name with its
+// history (versions go on), every object that named it is rewritten, and two or more changes are one
+// change set. A dry run answers the same with ids 0 and writes nothing.
+function rename(req: ApiRequest, kind: ObjectKind, name: string) {
+  const plan = RENAMES[kind];
+  if (!plan) return invalid(`${/^[aeiou]/.test(kind) ? 'an' : 'a'} ${kind.replace(/_/g, ' ')} cannot be renamed yet`);
+  const to = String((JSON.parse(req.body || '{}') as { to?: unknown }).to ?? '');
+  if (!to) return invalid("to is required: the object's new name");
+  if (!NAME.test(to)) return invalid(`${kind} name "${to}" must be 1-128 characters of a-z, 0-9, '.', '_' and '-', starting with a letter or digit`);
+  if (to === name) return invalid(`${kind} ${name} is already named ${name}`);
+  const current = store.get(keyOf(kind, name));
+  if (!current) return notFound(`${kind} ${name}`);
+  if (store.has(keyOf(kind, to))) return { status: 409, body: { error: { code: 'conflict', message: `${kind} ${to} already exists` } } };
+  const holders = [...store.values()].filter((s) => plan.in.includes(s.kind))
+    .map((s) => ({ s, spec: swap(s.spec, plan.field, name, to) })).filter((h) => !same(h.s.spec, h.spec));
+  const reason = req.headers['X-Bobr-Reason'] ?? '';
+  const now = new Date().toISOString();
+  const size = 1 + holders.length;
+  const set = (id: number): ChangeSet => ({
+    id, project: 'demo', title: `Rename ${kind} ${name} to ${to}`, note: reason, actor: 'ana@example.com', actor_kind: 'user', size, created_at: now,
+  });
+  const version = current.version + 1;
+  const own = { kind, name: to, version, before: current.spec as never, after: current.spec as never, reason, actor: 'ana@example.com',
+    actor_kind: 'user' as const, created_at: now, renamed_from: name };
+  if (req.query.get('dry_run') === 'true') {
+    const changes = [{ id: 0, project: 'demo', ...own }, ...holders.map((h) => ({ id: 0, project: 'demo', ...draft(h.s.kind, h.s.name, h.spec, { reason }).fields }))];
+    return { body: { change_set: size >= 2 ? set(0) : null, changes, warnings: [] } satisfies BulkResult };
+  }
+  const id = size >= 2 ? nextRenameSet++ : undefined;
+  const moved = move(kind, name, to, current.spec, { reason, ...(id ? { change_set: id } : {}) });
+  const changes = [moved, ...holders.map((h) => record(h.s.kind, h.s.name, h.spec, { reason, changeSet: id }))];
+  if (id) sets.set(id, { set: set(id), changes });
+  return { body: { change_set: id ? set(id) : null, changes, warnings: [] } satisfies BulkResult };
+}
+
+// move gives the stored kind/name the name to and the spec spec, with its history: its changes take the new
+// name and its versions go on. The old name keeps an empty log, as logOf would invent one for a name it has
+// none for. more is the moving change's reason and its set or the change it reverts.
+function move(kind: ObjectKind, name: string, to: string, spec: unknown, more: { reason: string; change_set?: number; revert_of?: number }): Change {
+  const current = store.get(keyOf(kind, name))!;
+  const now = new Date().toISOString();
+  const version = current.version + 1;
+  const log = logOf(kind, name);
+  for (const c of log) c.name = to;
+  logs.set(keyOf(kind, to), log);
+  logs.set(keyOf(kind, name), []);
+  store.delete(keyOf(kind, name));
+  store.set(keyOf(kind, to), { ...current, name: to, version, spec: clone(spec), updated_at: now, updated_by: 'ana@example.com' });
+  const moved = change({ kind, name: to, version, before: current.spec as never, after: spec as never, actor: 'ana@example.com',
+    actor_kind: 'user', created_at: now, renamed_from: name, ...more });
+  log.unshift(moved);
+  return moved;
+}
+
+// revertRename answers the revert of a rename as the server does (internal/api/changes.go): a rename made
+// alone is reverted by renaming the object back, with its spec from before; one made in a change set is
+// refused, as only the set's undo also puts back what it rewrote.
+function revertRename(req: ApiRequest, c: Change & { renamed_from: string }) {
+  if (c.change_set) return invalid(`change ${c.id} renamed ${c.kind} ${c.renamed_from}; undo its change set ${c.change_set} to rename it back`);
+  const kind = c.kind as ObjectKind;
+  const current = store.get(keyOf(kind, c.name));
+  if (!current) return notFound(`${kind} ${c.name}`);
+  if (store.has(keyOf(kind, c.renamed_from))) return { status: 409, body: { error: { code: 'conflict', message: `${kind} ${c.renamed_from} already exists` } } };
+  const reason = req.headers['X-Bobr-Reason'] ?? '';
+  if (req.query.get('dry_run') === 'true') {
+    const version = current.version + 1;
+    const now = new Date().toISOString();
+    return { body: { object: asObject({ ...current, name: c.renamed_from, version, spec: c.before, updated_at: now }), change: {
+      id: 0, project: 'demo', kind, name: c.renamed_from, version, before: current.spec as never, after: c.before, reason, actor: 'ana@example.com',
+      actor_kind: 'user', created_at: now, renamed_from: c.name, revert_of: c.id,
+    } } satisfies WriteResult };
+  }
+  const back = move(kind, c.name, c.renamed_from, c.before, { reason, revert_of: c.id });
+  return { body: { object: asObject(store.get(keyOf(kind, back.name))!), change: back } satisfies WriteResult };
+}
+
 // write answers a PUT or a revert as the server would: a dry run writes nothing and its change
 // has id 0; a real write stores the new version and adds the change to the object's history. The
 // note is optional: a write with none stores an empty reason.
@@ -390,6 +485,11 @@ export const fixtures: FixtureRoute[] = [
     },
   },
   {
+    method: 'POST',
+    path: /^\/admin\/v1\/objects\/([a-z_]+)\/([^/]+)\/rename$/,
+    reply: (req, m) => rename(req, m![1] as ObjectKind, decodeURIComponent(m![2])),
+  },
+  {
     // A delete keeps the deleted version in the history, as a write of null. A group an operation still uses
     // is refused, as the server refuses it, naming the operations.
     method: 'DELETE',
@@ -418,6 +518,7 @@ export const fixtures: FixtureRoute[] = [
       const c = changes.get(Number(m![1]));
       if (!c) return notFound(`change ${m![1]}`);
       if (c.kind === 'key' || c.kind === 'secret') return invalid(`a ${c.kind} change cannot be reverted`);
+      if (c.renamed_from && c.renamed_from !== c.name) return revertRename(req, { ...c, renamed_from: c.renamed_from });
       if (c.before === null && !store.has(keyOf(c.kind, c.name))) return invalid(`${c.kind} ${c.name} is already gone`);
       return write(req, c.kind as ObjectKind, c.name, c.before ?? null, c.id);
     },

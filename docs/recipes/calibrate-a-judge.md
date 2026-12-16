@@ -188,6 +188,15 @@ gate
 
 The status belongs to version 1 of the judge, on the current version of `judge-1` and the rubric's current choices. bobr wrote the change row itself, with actor kind `system`: no key set the status.
 
+### The same in the app
+
+Steps 5 and 6 work from the app too, for a person with the role `change`:
+
+1. Open Evals > Judges and click `triage-label`. Before step 5 its page leads with Not trusted yet: it has not been calibrated.
+2. The import brought 32 held-out labels, more than the bar's 20, so the page says it has the held-out labels it needs, and the next step it offers is Calibrate. With fewer than 20, Label answers would come first: it opens the rubric's label queue, where people label answers without seeing the judge's choice.
+3. Click Calibrate. It asks first, with the 60 labelled answers the judge runs on and about 60 judge calls; confirm, and the page follows the calibration until it ends.
+4. The page now leads with Trusted: its scores count. Where it disagreed with people has the one held-out answer where the person and the judge differ: listed for a person signed in with single sign-on or with an `admin` key, and only counted as left out for a `read` or `change` key. The numbers shows the kappa with its interval against the bar, and the confusion matrix of step 5.
+
 ## 7. The gate again
 
 The same gate as in step 3:
