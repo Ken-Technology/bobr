@@ -23,9 +23,6 @@
 .se-form .se-sec .fsec-h h3{flex:none}
 .se-form .se-n{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:var(--sel);color:var(--text-2);font-size:12px;font-weight:500;font-variant-numeric:tabular-nums}
 
-/* what this form does not show yet */
-.se-form .se-rest{margin:4px 0 0;font-size:13px;color:var(--muted)}
-
 @media (max-width:767px){
   .se-form .se-grid,.se-form .se-grid.three{grid-template-columns:minmax(0,1fr)}
 }

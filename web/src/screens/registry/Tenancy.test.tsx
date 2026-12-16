@@ -9,6 +9,7 @@ import { renderWithApp } from '../../test/render';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { describeChange } from '../../lib/describeChange';
+import { ADAPTERS } from './fixtures';
 
 const obj = (kind: string, name: string, spec: unknown, version = 1) => ({
   project: 'demo', kind, name, version, spec, updated_at: '2026-11-20T10:00:00Z', updated_by: 'ana@example.com',
@@ -77,6 +78,7 @@ function routes(writes: ApiRequest[], objects: Objects = OBJECTS): FixtureRoute[
       },
     },
     { method: 'GET', path: '/admin/v1/privacy/check', reply: () => ({ body: NO_CHECK }) },
+    { method: 'GET', path: '/admin/v1/adapters', reply: () => ({ body: ADAPTERS }) },
   ];
 }
 
@@ -96,9 +98,6 @@ const rowIn = (c: HTMLElement, label: string) => {
   const dt = within(c).getByText(label, { selector: 'dt' });
   return dt.parentElement as HTMLElement;
 };
-
-// specOfEditor is the JSON the open spec editor holds.
-const specOfEditor = () => JSON.parse((screen.getByLabelText('Spec') as HTMLTextAreaElement).value);
 
 describe('tenancy: vendor badges', () => {
   it('shows privacy badges on vendors, with evidence on hover', async () => {
@@ -131,95 +130,82 @@ describe('tenancy: vendor badges', () => {
 });
 
 describe('tenancy: vendor privacy form', () => {
-  it('edits a vendor\'s privacy through the spec editor', async () => {
+  // drawerOf opens the vendor form on Privacy from the list.
+  async function drawerOf(user: UserEvent, name: string): Promise<HTMLElement> {
+    await user.click(await screen.findByRole('button', { name: `Edit privacy of vendor ${name}` }));
+    const drawer = await screen.findByRole('dialog', { name: `vendor ${name}` });
+    await within(drawer).findByLabelText('Zero data retention');
+    return drawer;
+  }
+
+  it("edits a vendor's privacy in the vendor form and saves it with no note", async () => {
     const writes: ApiRequest[] = [];
     const { user } = renderWithApp({ routes: routes(writes), hash: '#/vendors' });
-    await user.click(await screen.findByRole('button', { name: 'Edit privacy of vendor fake-a' }));
-    expect(screen.getByText('Privacy of fake-a', { selector: '.ph-t' })).toBeTruthy();
-    expect(screen.queryByLabelText('Request body')).toBeNull(); // only for an on-request claim
-    await user.selectOptions(screen.getByLabelText('Zero data retention'), 'account');
-    await user.type(screen.getByLabelText('Evidence'), 'test DPA');
-    await user.type(screen.getByLabelText('Regions'), 'eu-west-1');
-    await user.click(screen.getByRole('button', { name: 'Continue' }));
-
-    expect(screen.getByText('Edit vendor fake-a', { selector: '.ph-t' })).toBeTruthy();
-    expect(screen.queryByText('Privacy of fake-a', { selector: '.ph-t' })).toBeNull();
-    const privacy = { zdr: 'account', regions: ['eu-west-1'], evidence: 'test DPA' };
-    expect(specOfEditor()).toEqual({ adapter: 'openai', base_url: 'https://fake-a.example.com/v1', privacy });
-    expect(writes).toHaveLength(0);
-
-    await user.type(screen.getByLabelText('Note (optional)'), 'signed the DPA');
-    await user.click(screen.getByRole('button', { name: 'Check' }));
+    const drawer = await drawerOf(user, 'fake-a');
+    expect(within(drawer).queryByLabelText('Request body')).toBeNull(); // only for an On request claim
+    expect(within(drawer).queryByLabelText('Spec')).toBeNull();
+    await user.selectOptions(within(drawer).getByLabelText('Zero data retention'), 'account');
+    await user.type(within(drawer).getByLabelText('Evidence'), 'test DPA');
+    await user.type(within(drawer).getByLabelText('Regions'), 'eu-west-1');
+    await user.keyboard('{Enter}');
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
     await waitFor(() => expect(writes).toHaveLength(1));
     expect(writes[0].path).toBe('/admin/v1/objects/vendor/fake-a');
     expect(writes[0].query.get('dry_run')).toBe('true');
+    const privacy = { zdr: 'account', regions: ['eu-west-1'], evidence: 'test DPA' };
     const dry = JSON.parse(writes[0].body!);
-    expect(dry.expected_version).toBe(1);
-    expect(dry.spec.privacy).toEqual(privacy);
-    expect(await screen.findByText('privacy.zdr: set to account')).toBeTruthy();
+    expect(dry).toEqual({ spec: { adapter: 'openai', base_url: 'https://fake-a.example.com/v1', privacy }, expected_version: 1 });
 
-    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await user.click(await within(drawer).findByRole('button', { name: 'Save vendor' }));
     await waitFor(() => expect(writes).toHaveLength(2));
     expect(writes[1].query.get('dry_run')).toBeNull();
-    expect(writes[1].headers['X-Bobr-Reason']).toBe('signed the DPA');
+    expect(writes[1].headers['X-Bobr-Reason']).toBeUndefined();
     expect(JSON.parse(writes[1].body!)).toEqual(dry);
-    await waitFor(() => expect(screen.queryByLabelText('Spec')).toBeNull());
   });
 
-  it('starts from the vendor\'s privacy, writes the request fields, and drops privacy when nothing is set', async () => {
-    const { user } = renderWithApp({ routes: routes([]), hash: '#/vendors' });
-    await user.click(await screen.findByRole('button', { name: 'Edit privacy of vendor fake-r' }));
-    expect((screen.getByLabelText('Zero data retention') as HTMLSelectElement).value).toBe('request');
-    expect((screen.getByLabelText('Regions') as HTMLInputElement).value).toBe('us');
-    expect(JSON.parse((screen.getByLabelText('Request body') as HTMLTextAreaElement).value)).toEqual({ zdr: true });
-    await user.clear(screen.getByLabelText('Regions'));
-    await user.type(screen.getByLabelText('Regions'), 'us-east-1, us-west-2 ');
-    await user.click(screen.getByRole('button', { name: 'Continue' }));
-    expect(specOfEditor().privacy).toEqual({
-      zdr: 'request', no_training: 'request', regions: ['us-east-1', 'us-west-2'], request: { body: { zdr: true } },
-    });
-
-    await user.keyboard('{Escape}');
-    await user.click(screen.getByRole('button', { name: 'Edit privacy of vendor fake-r' }));
-    await user.selectOptions(screen.getByLabelText('Zero data retention'), '');
-    await user.selectOptions(screen.getByLabelText('No training'), '');
-    await user.clear(screen.getByLabelText('Regions'));
-    expect(screen.queryByLabelText('Request body')).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Continue' }));
-    expect(specOfEditor()).toEqual({ adapter: 'openai', base_url: 'https://fake-r.example.com/v1' });
-  });
-
-  it('a bad request object stays in the form', async () => {
+  it("starts from the vendor's claim and drops the request fields when no claim is On request", async () => {
     const writes: ApiRequest[] = [];
     const { user } = renderWithApp({ routes: routes(writes), hash: '#/vendors' });
-    await user.click(await screen.findByRole('button', { name: 'Edit privacy of vendor fake-a' }));
-    await user.selectOptions(screen.getByLabelText('Zero data retention'), 'request');
-    await user.type(screen.getByLabelText('Request body'), 'not json');
-    await user.click(screen.getByRole('button', { name: 'Continue' }));
-    expect(screen.getByText(/Write a JSON object/)).toBeTruthy();
-    expect(screen.getByText('Privacy of fake-a', { selector: '.ph-t' })).toBeTruthy();
-    expect(screen.queryByLabelText('Spec')).toBeNull();
+    const drawer = await drawerOf(user, 'fake-r');
+    expect((within(drawer).getByLabelText('Zero data retention') as HTMLSelectElement).value).toBe('request');
+    expect(JSON.parse((within(drawer).getByLabelText('Request body') as HTMLTextAreaElement).value)).toEqual({ zdr: true });
+    await user.selectOptions(within(drawer).getByLabelText('Zero data retention'), '-');
+    await user.selectOptions(within(drawer).getByLabelText('No training'), '-');
+    expect(within(drawer).queryByLabelText('Request body')).toBeNull();
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(JSON.parse(writes[0].body!).spec.privacy).toEqual({ regions: ['us'] });
+  });
+
+  it('a request body that is not a JSON object stays in the form and sends nothing', async () => {
+    const writes: ApiRequest[] = [];
+    const { user } = renderWithApp({ routes: routes(writes), hash: '#/vendors' });
+    const drawer = await drawerOf(user, 'fake-a');
+    await user.selectOptions(within(drawer).getByLabelText('Zero data retention'), 'request');
+    await user.type(within(drawer).getByLabelText('Request body'), 'not json');
+    expect(within(drawer).getByText(/^This is not valid JSON/)).toBeTruthy();
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
     expect(writes).toHaveLength(0);
   });
 
-  it('the server\'s refusal shows in the editor', async () => {
+  it("the server's refusal shows in the drawer", async () => {
     const writes: ApiRequest[] = [];
     const refuse: FixtureRoute = {
       method: 'PUT',
       path: /^\/admin\/v1\/objects\//,
       reply: (req) => {
         writes.push(req);
-        return { status: 400, body: { error: { code: 'invalid', message: 'privacy.evidence: an account claim needs evidence' } } };
+        return { status: 400, body: { error: { code: 'invalid', message: 'privacy.regions: "Bad" is not a region' } } };
       },
     };
     const { user } = renderWithApp({ routes: [refuse, ...routes([])], hash: '#/vendors' });
-    await user.click(await screen.findByRole('button', { name: 'Edit privacy of vendor fake-a' }));
-    await user.selectOptions(screen.getByLabelText('Zero data retention'), 'account');
-    await user.click(screen.getByRole('button', { name: 'Continue' }));
-    await user.type(screen.getByLabelText('Note (optional)'), 'claim zdr');
-    await user.click(screen.getByRole('button', { name: 'Check' }));
-    expect(await screen.findByText('privacy.evidence: an account claim needs evidence')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Save' }).hasAttribute('disabled')).toBe(true);
+    const drawer = await drawerOf(user, 'fake-a');
+    await user.type(within(drawer).getByLabelText('Regions'), 'Bad');
+    await user.keyboard('{Enter}');
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
+    // The editor may say it in the footer and under the field: at least once.
+    expect((await within(drawer).findAllByText(/is not a region/)).length).toBeGreaterThan(0);
+    expect(within(drawer).queryByRole('button', { name: 'Save vendor' })).toBeNull();
     expect(writes).toHaveLength(1);
     expect(writes[0].query.get('dry_run')).toBe('true');
   });
@@ -560,6 +546,6 @@ describe('tenancy: overrides', () => {
     renderWithApp({ routes: routes([], withOverride), hash: '#/operations/support.private' });
     expect(await screen.findByText('Overrides')).toBeTruthy();
     const rows = [...document.querySelectorAll('.rg-ov')].map((r) => r.textContent);
-    expect(rows).toEqual(['Tenant t-eu for every operationprivacy: {"regions":["eu"]}Edit']);
+    expect(rows).toEqual(['Tenant t-eu for every operationrequires region euEdit']);
   });
 });

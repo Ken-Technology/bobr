@@ -4,8 +4,9 @@
 // Every operation, in one card per group, with a filter kept in the hash query. Each card is a table; a person
 // who may edit operations ticks rows in any of them, one selection for the page: a card's header box ticks its
 // group, and a new filter starts from nothing. The bar above the cards holds the actions (OpsBulk.tsx).
+// A group is added, edited and deleted in GroupEditor, and New operation opens OperationEditor.
 import { useState } from 'react';
-import type { GroupSpec, OperationSpec } from '../../api/types';
+import type { ApiObject, GroupSpec, OperationSpec } from '../../api/types';
 import { useSelection } from '../../lib/selection';
 import { can, useSession } from '../../session/session';
 import { href, navigate } from '../../shell/route';
@@ -15,10 +16,11 @@ import { type Column, DataTable } from '../../ui/DataTable';
 import { FilterBar } from '../../ui/FilterBar';
 import { type Facet, filterHref, type Filters, filtersFrom } from '../../ui/filter';
 import { Button, Card, CardHeader, EmptyState, ErrorState, Icon, IconButton, Pill } from '../../ui/kit';
+import { GroupEditor } from './GroupForm';
+import { OperationEditor } from './OperationForm';
 import { opsActions } from './OpsBulk';
 import { byName, editRole, modelsRun, type OpView, opView, type Registry, specOf } from './registry';
 import { FROM_LABEL } from './Settings';
-import { type EditTarget, SpecEditor } from './SpecEditor';
 
 export const TYPES: OperationSpec['type'][] = ['chat', 'embedding', 'rerank', 'transcription', 'speech', 'image', 'video', 'ocr', 'evaluation', 'external', 'realtime'];
 
@@ -81,7 +83,12 @@ const nameOf = (v: OpView) => v.name;
 
 export function OperationList({ r, query }: { r: Registry; query: URLSearchParams }) {
   const session = useSession();
-  const [edit, setEdit] = useState<EditTarget | null>(null);
+  const canGroup = can(session, editRole('group'));
+  const canEdit = can(session, editRole('operation'));
+  // group is the group the drawer edits: a stored one, a new one an operation already names, or a new one.
+  const [group, setGroup] = useState<{ object?: ApiObject; name?: string } | null>(null);
+  // creating: the new operation's drawer is open.
+  const [creating, setCreating] = useState(false);
   const views = r.operations.map((o) => opView(r, o));
   const groups = sorted([...r.groups.map((g) => g.name), ...views.map((v) => v.spec.group)]);
   const facets: Facet[] = [
@@ -96,7 +103,6 @@ export function OperationList({ r, query }: { r: Registry; query: URLSearchParam
   const cards = groups
     .map((g) => ({ name: g, object: byName(r.groups, g), ops: shown.filter((v) => v.spec.group === g) }))
     .filter((c) => c.ops.length > 0 || !filtering);
-  const canEdit = can(session, editRole('operation'));
   // One selection for every card, scoped by the filter: a new filter starts from nothing, and a row the filter
   // hides or a reload drops leaves it.
   const sel = useSelection(JSON.stringify([filters, q]), shown.map(nameOf));
@@ -133,11 +139,11 @@ export function OperationList({ r, query }: { r: Registry; query: URLSearchParam
                   <CardHeader title={<span className="mono">{c.name}</span>}>
                     {model && <span className="muted rg-gm">Model <span className="mono">{model}</span></span>}
                     {!c.object && <span className="faint rg-hint">No group object</span>}
-                    {can(session, editRole('group')) && (
+                    {canGroup && (
                       <IconButton
                         icon="settings"
                         label="Edit group"
-                        onClick={() => setEdit(c.object ? { kind: 'group', object: c.object } : { kind: 'group', name: c.name })}
+                        onClick={() => setGroup(c.object ? { object: c.object } : { name: c.name })}
                       />
                     )}
                   </CardHeader>
@@ -159,13 +165,19 @@ export function OperationList({ r, query }: { r: Registry; query: URLSearchParam
     <>
       <SectionHeader
         tab="operations"
-        actions={can(session, editRole('operation')) && (
-          <Button size="sm" onClick={() => setEdit({ kind: 'operation' })}>New operation</Button>
+        actions={(canGroup || canEdit) && (
+          <>
+            {canGroup && <Button size="sm" onClick={() => setGroup({})}>New group</Button>}
+            {canEdit && <Button size="sm" onClick={() => setCreating(true)}>New operation</Button>}
+          </>
         )}
       />
       {body}
       {bulk.drawer}
-      {edit && <SpecEditor {...edit} onClose={() => setEdit(null)} onSaved={r.reload} />}
+      {creating && <OperationEditor r={r} onClose={() => setCreating(false)} onSaved={() => r.reload()} />}
+      {group && (
+        <GroupEditor r={r} {...group} onClose={() => setGroup(null)} onSaved={() => r.reload()} onDeleted={() => r.reload()} />
+      )}
     </>
   );
 }

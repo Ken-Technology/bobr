@@ -37,30 +37,20 @@
 .bud .bud-fill.fail{background:var(--red-dot)}
 .bud .bud-tick{position:absolute;top:-3px;bottom:-3px;width:1.5px;margin-left:-.75px;border-radius:1px;background:var(--text);opacity:.45}
 
-/* the drawer */
-.bud .bud-form{display:flex;flex-direction:column;gap:14px}
-.bud .bud-acts-row{display:flex;align-items:center;gap:8px}
-.bud textarea.bud-spec{min-height:280px;resize:vertical;font-size:12.5px;line-height:1.55;white-space:pre;tab-size:2}
-.bud .bud-note{margin:0;font-size:13px;color:var(--muted)}
+/* the review's preview (the form's rules are in budget-form.css, the side-by-side table's in preview.css) */
 .bud .bud-answer{margin:0;padding:10px 12px;border-radius:8px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);font-size:13px}
 .bud .bud-answer.stale{opacity:.6}
 .bud .bud-answer-h{margin-bottom:6px;font-size:12.5px;color:var(--muted)}
-.bud .bud-lines{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:4px;overflow-wrap:anywhere}
 .bud .bud-answer.bud-err{background:var(--red-bg);box-shadow:none;color:var(--red)}
 .bud .bud-pw + .bud-pw{margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
 .bud .bud-pw h3{margin:0 0 6px;font-size:13px;font-weight:500}
 .bud .bud-pw ul{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:8px}
 .bud .bud-pw p{margin:6px 0 0}
-.bud .bud-exempt h3{margin:0 0 6px;font-size:13px;font-weight:500}
-.bud .bud-exempt-table{width:100%;border-collapse:collapse;font-size:12.5px}
-.bud .bud-exempt-table th{text-align:left;font-weight:500;color:var(--muted)}
-.bud .bud-exempt-table th,.bud .bud-exempt-table td{padding:4px 8px 4px 0;border-bottom:1px solid var(--line)}
 .bud .bud-pl{display:flex;justify-content:space-between;gap:10px;overflow-wrap:anywhere}
 
 /* a phone: one card per budget, with its name, state, scope, window, bar, badge and run-out date */
 @media (max-width:767px){
   .bud .bud-filter{border-radius:14px}
-  .bud textarea.bud-spec{white-space:pre-wrap}
   .bud .bud-table{background:transparent;box-shadow:none}
   .bud .bud-th{display:none}
   .bud .bud-tr,.bud .bud-table.admin .bud-tr{

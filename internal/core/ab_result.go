@@ -23,11 +23,12 @@ type ExperimentResult struct {
 }
 
 // ArmSent is one group of an arm's calls by what they sent: the model, thinking level and prompt version of each
-// call's last attempt.
+// call's last attempt. A call row holds version 0 both for a draft and for no prompt at all, so PromptVersion is
+// set exactly when Prompt is: nil for no prompt, 0 for a draft, which the JSON then carries as 0.
 type ArmSent struct {
 	Model         string        `json:"model"`
 	Thinking      ThinkingLevel `json:"thinking,omitempty"` // the level sent (calls.thinking_sent); "" when none was sent
 	Prompt        string        `json:"prompt,omitempty"`
-	PromptVersion int64         `json:"prompt_version,omitempty"` // 0 for a draft
+	PromptVersion *int64        `json:"prompt_version,omitempty"` // nil with no prompt; 0 for a draft
 	Calls         int64         `json:"calls"`
 }
