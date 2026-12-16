@@ -22,7 +22,7 @@ function warmth(n: number, split: 'dev' | 'holdout', input: string, answer: stri
 
 export const disagreements: Record<string, DisagreementsAnswer> = {
   tone: {
-    judge: 'tone', version: 1, run: 'run-cal-t4', calibrated_at: calibrations.tone.calibration.created_at,
+    judge: 'tone', version: 1, current_version: 1, run: 'run-cal-t4', calibrated_at: calibrations.tone.calibration.created_at,
     compared: 22, agreed: 16, hidden: 0,
     examples: [
       warmth(2, 'dev', 'Can I pay by bank transfer?', 'Bank transfer is not offered.', 'cold', 'neutral', 'Short and factual, with nothing unkind in it.'),
@@ -34,14 +34,14 @@ export const disagreements: Record<string, DisagreementsAnswer> = {
     ],
   },
   helpful: {
-    judge: 'helpful', version: 2, run: 'run-cal-h3', calibrated_at: calibrations.helpful.calibration.created_at,
+    judge: 'helpful', version: 2, current_version: 2, run: 'run-cal-h3', calibrated_at: calibrations.helpful.calibration.created_at,
     compared: 34, agreed: 33, hidden: 0,
     examples: [{
       case: 'x-c14', split: 'dev', criterion: 'helpful', input: 'Can I change my billing address?', answer: 'Billing details can be changed.',
       people_choice: 'no', judge_choice: 'yes', reason: 'It says the address can be changed.', result: 'res-x-c14',
     }],
   },
-  'helpful-pair': { judge: 'helpful-pair', version: 1, compared: 0, agreed: 0, hidden: 0, examples: [] },
+  'helpful-pair': { judge: 'helpful-pair', version: 1, current_version: 1, compared: 0, agreed: 0, hidden: 0, examples: [] },
 };
 
 // disagreementFixtures answers each judge above, keeping at most ?limit= examples, and 404 for any other.

@@ -362,6 +362,30 @@ describe('judge page', () => {
     expect([...drift.querySelectorAll('svg text.jg-date')].map((t) => t.textContent)).toEqual([dateShort(calibrations.helpful.calibration.created_at)]);
   });
 
+  // before is helpful before its first calibration as the server answers it: the held-out labels people already
+  // gave count toward to_go.
+  const before = (labels: number, toGo: number): JudgeOverview => ({
+    ...overviews.helpful,
+    trust: { ...overviews.helpful.trust, status: 'uncalibrated', reason: '', labels, agreed: 0, kappa: null, to_go: toGo, calibrated_at: undefined, run: undefined },
+    calibration: { ...overviews.helpful.calibration, status: 'uncalibrated', calibration: null, history: [] },
+  });
+
+  it('before the first calibration, makes labelling the next step while held-out labels are short', async () => {
+    renderWithApp({ routes: [overviewRoute('helpful', { body: before(19, 11) }), ...fixtures], hash: '#/judges/helpful' });
+    const trust = (await screen.findByRole('heading', { name: 'Not trusted yet: it has not been calibrated' })).closest('section') as HTMLElement;
+    for (const text of ['19 of 30 held-out labels', '11 to go', 'Never calibrated']) expect(trust.textContent).toContain(text);
+    expect(within(trust).getByRole('link', { name: 'Label answers' }).className).toContain('pri');
+    expect(within(trust).getByRole('button', { name: 'Calibrate' }).className).toContain('out');
+  });
+
+  it('before the first calibration, makes calibrating the next step once the held-out labels are enough', async () => {
+    renderWithApp({ routes: [overviewRoute('helpful', { body: before(31, 0) }), ...fixtures], hash: '#/judges/helpful' });
+    const trust = (await screen.findByRole('heading', { name: 'Not trusted yet: it has not been calibrated' })).closest('section') as HTMLElement;
+    for (const text of ['It has the held-out labels it needs. Calibrate it against them.', 'Enough labels']) expect(trust.textContent).toContain(text);
+    expect(within(trust).getByRole('link', { name: 'Label answers' }).className).toContain('out');
+    expect(within(trust).getByRole('button', { name: 'Calibrate' }).className).toContain('pri');
+  });
+
   it('explains a judge that is not calibrated yet', async () => {
     const fresh: JudgeOverview = {
       ...overviews.helpful, judge: 'fresh', version: 1,
@@ -521,7 +545,8 @@ describe('the demo', () => {
       expect(res.status).toBe(200);
       const o = JSON.parse(res.body) as JudgeOverview;
       const c = calibrations[name].calibration;
-      expect(o.trust.labels).toBe(c ? fewestLabels(c) : 0);
+      // helpful-pair is never calibrated: its labels are its rubric's held-out labels, which helpful's calibration counted.
+      expect(o.trust.labels).toBe(fewestLabels(c ?? calibrations.helpful.calibration));
       expect(o.trust.kappa).toBe(c ? lowestBound(c) : null);
       expect(o.trust.to_go).toBe(Math.max(0, o.trust.min_labels - o.trust.labels));
       if (c) {

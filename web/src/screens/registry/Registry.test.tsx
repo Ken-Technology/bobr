@@ -265,7 +265,10 @@ describe('registry: screens', () => {
     expect(within(defaults).getByText('Eval gate', { selector: 'dt' }).parentElement?.textContent).toBe('Eval gateNot set (off)');
     expect(within(defaults).getByText('Thinking', { selector: 'dt' }).parentElement?.textContent).toBe('Thinkinglow');
     await user.click(screen.getByRole('button', { name: 'Edit' }));
-    expect(screen.getByText('Edit project settings', { selector: '.ph-t' })).toBeTruthy();
+    const drawer = await screen.findByRole('dialog', { name: 'Project settings' });
+    expectFormFirst(drawer);
+    expect([...drawer.querySelectorAll<HTMLInputElement>('[aria-label^="Email or domain"]')].map((i) => i.value))
+      .toEqual(['bo@example.com', 'ana@example.com', '@example.com']);
   });
 
   it('lists the members on Settings > Access, with a way to the keys', async () => {
@@ -283,7 +286,9 @@ describe('registry: screens', () => {
     expect(within(header).getByRole('link', { name: 'Access' }).getAttribute('aria-current')).toBe('page');
     expect(within(header).getAllByRole('link').map((a) => a.textContent)).toEqual(['Project', 'Access', 'Upstream changes', 'Notifications', 'Integrations', 'Export', 'History']);
     await user.click(within(header).getByRole('button', { name: 'Edit' }));
-    expect(screen.getByText('Edit project settings', { selector: '.ph-t' })).toBeTruthy();
+    const drawer = await screen.findByRole('dialog', { name: 'Project settings' });
+    expectFormFirst(drawer);
+    expect([...drawer.querySelectorAll('.fsec h3')].map((h) => h.textContent)).toEqual(['Members', 'Only admins may change']);
   });
 
   it('shows no Edit on Settings > Access below admin', async () => {
@@ -318,18 +323,22 @@ describe('registry: screens', () => {
     };
     const { user } = renderWithApp({ routes: [list, save], hash: '#/access' });
     await user.click(await screen.findByRole('button', { name: 'Edit' }));
-    const spec = screen.getByLabelText('Spec');
-    await user.clear(spec);
-    spec.focus();
-    await user.paste(JSON.stringify({ members: { 'ana@example.com': 'admin', 'bo@example.com': 'change' } }));
-    await user.type(screen.getByLabelText('Note (optional)'), 'add bo');
-    await user.click(screen.getByRole('button', { name: 'Check' }));
-    expect(await screen.findByText('members.bo@example.com: set to change')).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(screen.queryByLabelText('Spec')).toBeNull());
+    const drawer = await screen.findByRole('dialog', { name: 'Project settings' });
+    const members = within(drawer).getByRole('region', { name: 'Members' });
+    await user.click(within(members).getByRole('button', { name: 'Add a member' }));
+    await user.type(within(members).getByRole('textbox', { name: 'Email or domain 2' }), 'bo@example.com');
+    await user.selectOptions(within(members).getByRole('combobox', { name: 'Role 2' }), 'change');
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
+    await within(drawer).findByText(/dry run/);
+    const after = { members: { 'ana@example.com': 'admin', 'bo@example.com': 'change' } };
+    expect([...drawer.querySelectorAll('.oe-lines li')].map((li) => li.textContent)).toEqual(said('settings', { members: { 'ana@example.com': 'admin' } }, after));
+    await user.type(within(drawer).getByLabelText('Note (optional)'), 'add bo');
+    await user.click(within(drawer).getByRole('button', { name: 'Save project settings' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await waitFor(() => expect([...document.querySelectorAll('.rg-member')].map((m) => m.textContent)).toEqual(['ana@example.comadmin', 'bo@example.comchange']));
     expect(writes.map((w) => w.path)).toEqual(['/admin/v1/objects/settings/project', '/admin/v1/objects/settings/project']);
-    expect(JSON.parse(writes[1].body!).expected_version).toBe(1);
+    expect(JSON.parse(writes[1].body!)).toEqual({ spec: after, expected_version: 1 });
+    expect(writes[1].headers['X-Bobr-Reason']).toBe('add bo');
   });
 
   it('says the members wait for single sign-on on a server that signs in with keys only', async () => {
@@ -358,7 +367,9 @@ describe('registry: screens', () => {
     expect(await screen.findByText('No one can sign in to this project yet.')).toBeTruthy();
     expect(screen.queryByText('No members yet.')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Edit' }));
-    expect(screen.getByText('New project settings', { selector: '.ph-t' })).toBeTruthy();
+    const drawer = await screen.findByRole('dialog', { name: 'Project settings' });
+    expect(within(drawer).queryByLabelText('Name')).toBeNull();
+    expect(within(within(drawer).getByRole('region', { name: 'Members' })).getByText('No one can sign in to this project yet.')).toBeTruthy();
   });
 
   it('Edit creates the settings object when there is none', async () => {
@@ -366,12 +377,14 @@ describe('registry: screens', () => {
     const { user } = renderWithApp({ routes: routes(writes), hash: '#/settings' });
     expect(await screen.findByText('Captured text is kept for 30 days')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Edit' }));
-    expect(screen.getByText('New project settings', { selector: '.ph-t' })).toBeTruthy();
-    expect(screen.queryByLabelText('Name')).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Check' }));
+    const drawer = await screen.findByRole('dialog', { name: 'Project settings' });
+    expect(within(drawer).queryByLabelText('Name')).toBeNull();
+    await user.type(within(drawer).getByRole('spinbutton', { name: 'Keep captured text for' }), '14');
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
     await waitFor(() => expect(writes).toHaveLength(1));
     expect(writes[0].path).toBe('/admin/v1/objects/settings/project');
-    expect(JSON.parse(writes[0].body!)).toEqual({ spec: {}, expected_version: 0 });
+    expect(writes[0].query.get('dry_run')).toBe('true');
+    expect(JSON.parse(writes[0].body!)).toEqual({ spec: { capture_days: 14 }, expected_version: 0 });
   });
 
   it('lists the models with every tier of their route, prices in cents, and a line a phone shows under the name', async () => {
@@ -685,7 +698,8 @@ describe('registry: screens', () => {
     renderWithApp({ routes: routes([], overrides), hash: '#/operations/support.reply' });
     expect(await screen.findByText('Overrides')).toBeTruthy();
     const rows = [...document.querySelectorAll('.rg-ov')].map((r) => r.textContent);
-    expect(rows).toEqual(['Tenant tenant-7thinking: "low"Edit', 'entity ticket-7 for group supportmax_tokens: 256Edit']);
+    expect(rows).toEqual(['Tenant tenant-7thinking lowEdit', 'entity ticket-7 for group supportmax tokens 256Edit']);
+    expect(screen.getByRole('button', { name: 'New override' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Edit override tenant-7.support.reply' })).toBeTruthy();
     expect(screen.queryByText('tenant-9')).toBeNull();
     expect(screen.queryByText('No overrides.')).toBeNull();
@@ -702,8 +716,9 @@ describe('registry: screens', () => {
     const support = screen.getByRole('link', { name: 'support.reply' }).closest('.card') as HTMLElement;
     expect(within(support).queryByText('No group object')).toBeNull();
     await user.click(within(card).getByRole('button', { name: 'Edit group' }));
-    expect(screen.getByText('New group search', { selector: '.ph-t' })).toBeTruthy();
+    expect(await screen.findByRole('dialog', { name: 'New group search' })).toBeTruthy();
     await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New group search' })).toBeNull());
 
     window.location.hash = '#/operations?q=nothing';
     expect(await screen.findByText('No operations match.')).toBeTruthy();
@@ -987,11 +1002,11 @@ describe('registry: editing', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
-  // The JSON editor stays on the model page until the model has its form.
+  // The JSON editor stays on the model page, behind Edit as JSON, until every route-entry field has a form.
   it('refuses JSON that does not parse without sending anything', async () => {
     const writes: ApiRequest[] = [];
     const { user } = renderWithApp({ routes: routes(writes), hash: '#/models/large-1' });
-    await user.click(await screen.findByRole('button', { name: 'Edit' }));
+    await user.click(await screen.findByRole('button', { name: 'Edit as JSON' }));
     await user.clear(screen.getByLabelText('Spec'));
     await user.type(screen.getByLabelText('Spec'), 'nope');
     await user.click(screen.getByRole('button', { name: 'Check' }));
@@ -1015,7 +1030,7 @@ describe('registry: editing', () => {
       reply: () => ({ status: 403, body: { error: { code: 'forbidden', message: 'changing sensitive needs the admin role' } } }),
     };
     const { user } = renderWithApp({ routes: [forbidden, ...routes([])], hash: '#/models/large-1' });
-    await user.click(await screen.findByRole('button', { name: 'Edit' }));
+    await user.click(await screen.findByRole('button', { name: 'Edit as JSON' }));
     await user.click(screen.getByRole('button', { name: 'Check' }));
     expect(await screen.findByText('changing sensitive needs the admin role')).toBeTruthy();
   });
@@ -1027,7 +1042,7 @@ describe('registry: editing', () => {
       reply: () => ({ status: 409, body: { error: { code: 'conflict', message: 'version 4 is stored' } } }),
     };
     const { user } = renderWithApp({ routes: [conflict, ...routes([])], hash: '#/models/large-1' });
-    await user.click(await screen.findByRole('button', { name: 'Edit' }));
+    await user.click(await screen.findByRole('button', { name: 'Edit as JSON' }));
     await user.click(screen.getByRole('button', { name: 'Check' }));
     expect(await screen.findByText('This object changed since you opened it. Close the editor and open it again to see the new version.')).toBeTruthy();
   });
@@ -1039,7 +1054,7 @@ describe('registry: editing', () => {
       reply: () => ({ body: { changed: false, error: { code: 'no_change', message: 'the spec is the same' }, object: OBJECTS.model[0] } }),
     };
     const { user } = renderWithApp({ routes: [same, ...routes([])], hash: '#/models/large-1' });
-    await user.click(await screen.findByRole('button', { name: 'Edit' }));
+    await user.click(await screen.findByRole('button', { name: 'Edit as JSON' }));
     await user.click(screen.getByRole('button', { name: 'Check' }));
     expect(await screen.findByText('Nothing to change: the spec is the same.')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Save' }).hasAttribute('disabled')).toBe(true);
@@ -1048,34 +1063,45 @@ describe('registry: editing', () => {
   it('turns Save off again when the text changes after a check', async () => {
     const writes: ApiRequest[] = [];
     const { user } = renderWithApp({ routes: routes(writes), hash: '#/models/large-1' });
-    await user.click(await screen.findByRole('button', { name: 'Edit' }));
+    await user.click(await screen.findByRole('button', { name: 'Edit as JSON' }));
     await user.click(screen.getByRole('button', { name: 'Check' }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Save' }).hasAttribute('disabled')).toBe(false));
     await user.type(screen.getByLabelText('Note (optional)'), 'y');
     expect(screen.getByRole('button', { name: 'Save' }).hasAttribute('disabled')).toBe(true);
   });
 
-  it('creates an operation: checks the name first, then writes with expected version 0', async () => {
+  it('creates an operation in a form: checks the name first, then writes with expected version 0 and no note', async () => {
     const writes: ApiRequest[] = [];
     const { user } = renderWithApp({ routes: routes(writes), hash: '#/operations' });
     await user.click(await screen.findByRole('button', { name: 'New operation' }));
-    expect(screen.getByText('New operation', { selector: '.ph-t' })).toBeTruthy();
-    await user.type(screen.getByLabelText('Name'), 'Bad Name');
-    await user.click(screen.getByRole('button', { name: 'Check' }));
-    expect(await screen.findByText(/A name is 1 to 128 characters/)).toBeTruthy();
+    const drawer = await screen.findByRole('dialog', { name: 'New operation' });
+    expectFormFirst(drawer);
+    expect(within(drawer).queryByLabelText('Spec')).toBeNull();
+    await user.type(within(drawer).getByLabelText('Name'), 'Bad Name');
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
+    // The name's problem shows under the field and in the footer.
+    expect((await within(drawer).findAllByText(/A name is 1 to 128 characters/)).length).toBeGreaterThan(0);
     expect(writes).toHaveLength(0);
-    await user.clear(screen.getByLabelText('Name'));
-    await user.type(screen.getByLabelText('Name'), 'support.summarize');
-    await user.click(screen.getByRole('button', { name: 'Check' }));
-    expect(await screen.findByText('Created')).toBeTruthy();
+    await user.clear(within(drawer).getByLabelText('Name'));
+    await user.type(within(drawer).getByLabelText('Name'), 'support.summarize');
+    await user.click(within(drawer).getByRole('combobox', { name: 'Group' }));
+    await user.click(await within(drawer).findByRole('option', { name: /^support/ }));
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
+    await within(drawer).findByText(/dry run/);
     expect(writes[0].path).toBe('/admin/v1/objects/operation/support.summarize');
-    expect(JSON.parse(writes[0].body!)).toEqual({ spec: { group: '', type: 'chat' }, expected_version: 0 });
+    expect(writes[0].query.get('dry_run')).toBe('true');
+    expect(JSON.parse(writes[0].body!)).toEqual({ spec: { group: 'support', type: 'chat' }, expected_version: 0 });
+    await user.click(within(drawer).getByRole('button', { name: 'Create operation' }));
+    await waitFor(() => expect(writes).toHaveLength(2));
+    expect(writes[1].query.get('dry_run')).toBeNull();
+    expect(writes[1].headers['X-Bobr-Reason']).toBeUndefined();
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New operation' })).toBeNull());
   });
 
   it('closes the editor on Escape without saving', async () => {
     const writes: ApiRequest[] = [];
     const { user } = renderWithApp({ routes: routes(writes), hash: '#/models/large-1' });
-    await user.click(await screen.findByRole('button', { name: 'Edit' }));
+    await user.click(await screen.findByRole('button', { name: 'Edit as JSON' }));
     expect(screen.getByLabelText('Spec')).toBeTruthy();
     await user.keyboard('{Escape}');
     expect(screen.queryByLabelText('Spec')).toBeNull();
@@ -1097,7 +1123,7 @@ describe('registry: editing', () => {
       },
     };
     const { user } = renderWithApp({ routes: [slow, ...routes(writes)], hash: '#/models/large-1' });
-    await user.click(await screen.findByRole('button', { name: 'Edit' }));
+    await user.click(await screen.findByRole('button', { name: 'Edit as JSON' }));
     await user.click(screen.getByRole('button', { name: 'Check' }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Save' }).hasAttribute('disabled')).toBe(false));
     await user.click(screen.getByRole('button', { name: 'Save' }));

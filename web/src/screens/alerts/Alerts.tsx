@@ -2,12 +2,18 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The alerts screen: #/alerts lists the project's alerts, #/alerts/<name> opens one in the side
-// panel. The table and the phone's list are both drawn; the stylesheet shows one.
+// panel. The table and the phone's list are both drawn; the stylesheet shows one. An admin or the
+// change role creates an alert with New alert, in the alert form's drawer; a saved alert opens in its panel.
+import { useState } from 'react';
+import type { ApiObject } from '../../api/types';
 import { ago } from '../../lib/format';
+import { editRole } from '../../lib/objects';
 import { useApi } from '../../lib/useApi';
+import { can, useSession } from '../../session/session';
 import { href, navigate } from '../../shell/route';
 import { SectionHeader, SubTabs } from '../../shell/SectionHeader';
-import { EmptyState, ErrorState } from '../../ui/kit';
+import { Button, EmptyState, ErrorState } from '../../ui/kit';
+import { AlertEditor } from './AlertForm';
 import { AlertPanel, State } from './AlertPanel';
 import { type AlertList, type AlertStatus, lastChange, ruleText, sortAlerts, valueText, worstSeries } from './alerts';
 import './alerts.css';
@@ -34,6 +40,9 @@ function cells(a: AlertStatus, now: Date) {
 
 export function Alerts({ openName }: { openName?: string }) {
   const list = useApi<AlertList>('/admin/v1/alerts');
+  const may = can(useSession(), editRole('alert'));
+  const [creating, setCreating] = useState(false);
+  const newButton = may && <Button size="sm" onClick={() => setCreating(true)}>New alert</Button>;
   const now = new Date();
   const alerts = sortAlerts(list.data?.alerts ?? [], now);
 
@@ -44,9 +53,9 @@ export function Alerts({ openName }: { openName?: string }) {
     body = null;
   } else if (!alerts.length) {
     body = (
-      <EmptyState title="No alerts yet">
-        Alerts are written with <code className="mono">{"bobr set alert NAME --spec '{...}'"}</code> or the matching MCP tool, and are
-        listed with <code className="mono">bobr list alert</code>.
+      <EmptyState title="No alerts yet" action={newButton}>
+        An alert watches a number, such as an operation's error rate, and tells your channels when it crosses a line. Alerts can also be
+        written with <code className="mono">bobr set alert</code> and listed with <code className="mono">bobr list alert</code>.
       </EmptyState>
     );
   } else {
@@ -96,15 +105,22 @@ export function Alerts({ openName }: { openName?: string }) {
 
   return (
     <div className="al">
-      <SectionHeader tab="alerts" />
+      <SectionHeader tab="alerts" actions={newButton} />
       <SubTabs label="Notifications" value="alerts" tabs={NOTIFICATION_TABS} />
       {body}
-      {openName && (
+      {creating && (
+        <AlertEditor onClose={() => setCreating(false)}
+          onSaved={(saved: ApiObject) => {
+            list.reload();
+            navigate(href('alerts', saved.name));
+          }} />
+      )}
+      {openName && !creating && (
         <AlertPanel
           key={openName}
           name={openName}
           alert={alerts.find((a) => a.name === openName)}
-          loaded={list.data !== undefined}
+          loaded={list.data !== undefined && !list.loading}
           onClose={() => navigate('#/alerts')}
           onChanged={list.reload}
         />

@@ -208,6 +208,14 @@ describe('trustWords', () => {
       detail: 'Label answers, then calibrate it against them.',
       tone: 'warn',
     });
+    // The held-out labels people already gave count toward to_go: short of the bar, label more.
+    expect(trustWords({ ...never, labels: 19, to_go: 11 }, what()).detail).toBe('Label answers, then calibrate it against them.');
+    // At the bar, calibrating is the next step.
+    expect(trustWords({ ...never, labels: 31, to_go: 0, labels_now: 64 }, what())).toEqual({
+      title: 'Not trusted yet: it has not been calibrated',
+      detail: 'It has the held-out labels it needs. Calibrate it against them.',
+      tone: 'warn',
+    });
   });
 
   it('says a judge changed since its last calibration', () => {
