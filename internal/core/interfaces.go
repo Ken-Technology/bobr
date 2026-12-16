@@ -478,8 +478,9 @@ type Target struct {
 	ThinkingBudgets map[ThinkingLevel]int // the route vendor's capabilities when set, else the model's
 	NoTemperature   bool                  // RouteVendor.DropsTemperature of the entry: no codec writes a temperature
 
-	// tenancy: ExtraBody holds top-level body fields the adapter adds, never over a field it wrote. An adapter sends
-	// a field it wrote only when it holds the claim's value, and else fails with kind privacy, sending nothing.
+	// tenancy: ExtraBody holds top-level body fields the adapter adds, never over a field it wrote: a privacy claim's
+	// (Route.Send), merged into the route entry's own (Route.Body) when it sets any. An adapter sends a field it wrote
+	// only when it holds the value here, and else fails with kind privacy, sending nothing.
 	ExtraBody map[string]json.RawMessage
 }
 

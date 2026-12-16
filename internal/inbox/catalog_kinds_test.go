@@ -85,6 +85,13 @@ func catIDs(items []core.InboxItem) []string {
 
 const catVendor = `{"adapter":"openai","base_url":"http://127.0.0.1:9/v1"}`
 
+// catUnlistable is an adapter no lister serves, as a speech or a mapped adapter is.
+const catUnlistable = "unlistable"
+
+func init() {
+	core.RegisterAdapter(core.AdapterInfo{Name: catUnlistable, Types: []core.OperationType{core.TypeChat}})
+}
+
 func TestRetiringKind(t *testing.T) {
 	e := newCatEnv(t)
 	ctx := context.Background()
@@ -247,6 +254,67 @@ func TestSourceFailingKind(t *testing.T) {
 	}
 	if items, err := sourceFailingCollector(Deps{Store: e.st, Registry: e.reg})(ctx, "demo", catNow); err != nil || items != nil {
 		t.Fatalf("no catalog: %+v %v", items, err)
+	}
+}
+
+// A vendor the vendors source does not list opens no source_failing item, and an open item goes by the next run
+// once its vendor stops being listed. fake-b is on an adapter no lister serves, with a catalog block that sets only
+// prices: three runs leave it out. fake-c's and fake-d's lists fail three times, which opens their items; then
+// fake-c's list is turned off and fake-d is deleted.
+func TestSourceFailingKindUnlistedVendors(t *testing.T) {
+	e := newCatEnv(t)
+	ctx := context.Background()
+	e.put(t, core.KindVendor, "fake-b", `{"adapter":"`+catUnlistable+`","base_url":"http://127.0.0.1:9/v1","catalog":{"prices":"manual"}}`)
+	e.put(t, core.KindVendor, "fake-c", catVendor)
+	e.put(t, core.KindVendor, "fake-d", catVendor)
+	run := func(failed int) {
+		t.Helper()
+		rr, err := e.d.Catalog.Run(ctx, "vendors", "demo", modelcat.RunOptions{})
+		if err != nil || rr.Run.Counts["failed_vendors"] != failed || strings.Contains(rr.Run.Error, "fake-b") {
+			t.Fatalf("vendors run %+v %v, want %d failed and fake-b not tried", rr.Run, err, failed)
+		}
+	}
+	for range 3 {
+		run(2)
+	}
+	if ids := catIDs(e.collect(t, sourceFailingCollector)); !slices.Equal(ids, []string{"source_failing:vendors/fake-c:0", "source_failing:vendors/fake-d:0"}) {
+		t.Fatalf("after three runs: ids %v, want fake-c's and fake-d's lists only", ids)
+	}
+	if st, err := e.st.GetSourceState(ctx, modelcat.VendorStateName("demo", "fake-b")); err != nil || st.LastRun != 0 {
+		t.Fatalf("fake-b state %+v %v, want none", st, err)
+	}
+
+	e.put(t, core.KindVendor, "fake-c", `{"adapter":"openai","base_url":"http://127.0.0.1:9/v1","catalog":{"list":"off"}}`)
+	if _, _, err := e.st.Put(ctx, core.PutObject{Project: "demo", Kind: core.KindVendor, Name: "fake-d", Delete: true,
+		Reason: "test", Actor: "admin", ActorKind: "key"}); err != nil {
+		t.Fatal(err)
+	}
+	run(0)
+	if ids := catIDs(e.collect(t, sourceFailingCollector)); len(ids) != 0 {
+		t.Fatalf("after fake-c's list was turned off and fake-d deleted: ids %v, want none", ids)
+	}
+}
+
+// A server that ran before vendors on an adapter no lister serves were left out keeps their failing state rows. The
+// item such a row opened goes on the next read, with no run in between; a vendor on that adapter that names a lister
+// in catalog.list is listed, so the same state still opens its item.
+func TestSourceFailingKindOldStateOfUnlistedVendor(t *testing.T) {
+	e := newCatEnv(t)
+	ctx := context.Background()
+	e.put(t, core.KindVendor, "fake-b", `{"adapter":"`+catUnlistable+`","base_url":"http://127.0.0.1:9/v1","catalog":{"prices":"manual"}}`)
+	e.put(t, core.KindVendor, "fake-c", `{"adapter":"`+catUnlistable+`","base_url":"http://127.0.0.1:9/v1","catalog":{"list":"openai"}}`)
+	for _, vendor := range []string{"fake-b", "fake-c"} {
+		if err := e.st.PutSourceState(ctx, core.SourceState{Name: modelcat.VendorStateName("demo", vendor), Failures: 3,
+			LastError: "no lister named " + catUnlistable}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if ids := catIDs(e.collect(t, sourceFailingCollector)); !slices.Equal(ids, []string{"source_failing:vendors/fake-c:0"}) {
+		t.Fatalf("ids %v, want fake-c's list only", ids)
+	}
+	states, err := e.d.Catalog.VendorStates(ctx, "demo")
+	if err != nil || len(states) != 1 || states[0].Vendor != "fake-c" || states[0].Failures != 3 {
+		t.Fatalf("VendorStates %+v %v, want fake-c's only", states, err)
 	}
 }
 
