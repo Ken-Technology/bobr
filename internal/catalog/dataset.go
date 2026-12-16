@@ -153,6 +153,24 @@ func init() {
 		},
 	})
 	register(Command{
+		Path:    []string{"dataset", "rename"},
+		Summary: "Rename a dataset; its cases, runs and history move with it, and every suite that names it follows",
+		Args: []Arg{
+			{Name: "name", Kind: ArgString, Positional: true, Required: true, Help: "dataset name, from bobr dataset list"},
+			{Name: "to", Kind: ArgString, Positional: true, Required: true, Help: "the dataset's new name"},
+		},
+		Write: true,
+		Build: func(v Values) (Request, error) {
+			return Request{Method: "POST", Path: datasetPath(v.String("name")) + "/rename", Body: map[string]string{"to": v.String("to")}}, nil
+		},
+		// The answer is the object rename's: printRename prints it, with the kind this command leaves out.
+		PrintArgs: func(w io.Writer, v Values, body []byte) error {
+			withKind := maps.Clone(v)
+			withKind["kind"] = string(core.KindDataset)
+			return printRename(w, withKind, body)
+		},
+	})
+	register(Command{
 		Path:    []string{"dataset", "show"},
 		Summary: "Show a dataset and how many of its cases are on the dev and the held-out side",
 		Args: []Arg{

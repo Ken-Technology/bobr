@@ -254,6 +254,12 @@ export interface paths {
          *     and events. A rate limit's counters start empty. The call log,
          *     captures, eval runs and cache entries keep the name they were written
          *     with.
+         *     A `suite` and a `judge` rename too. A suite's runs move with it, its
+         *     online runs and its gate's baseline among them. A judge's scores,
+         *     calibrations and status changes move with it, so a calibrated judge
+         *     stays calibrated and its verdicts are reused, and every suite scorer
+         *     that names it is rewritten. A dataset renames with
+         *     `POST /admin/v1/eval/datasets/{name}/rename`.
          *     Any other kind answers `invalid`. A new name that is live, was
          *     deleted, or is a former name of another live object answers
          *     `conflict`, as does a vendor that holds tenant keys that are not
@@ -1917,6 +1923,46 @@ export interface paths {
          *     the answer holds the counts the revert would make.
          */
         post: operations["revertDataset"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/eval/datasets/{name}/rename": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The dataset's name. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rename a dataset and every suite that names it
+         * @description Renames a dataset to `to`, in one transaction. Its cases, the runs
+         *     and A/B replays that read it, and its change history move to the new
+         *     name, and the old name becomes a former name. It writes one change of
+         *     kind `dataset`, named after the new name, with `renamed_from`; then
+         *     every live suite whose `dataset` is the old name is rewritten to the
+         *     new one, one change each. Two or more changes share a change set
+         *     titled `Rename dataset <name> to <to>`. The old name answers
+         *     `not_found` afterwards, as any unknown dataset does; eval results and
+         *     A/B reports keep the name they were written with.
+         *     A new name that breaks the name rule, or starts with `labels.`,
+         *     answers `invalid`, and one a dataset holds, live or deleted, answers
+         *     `conflict`. A labels dataset keeps its name, `labels.<rubric>`, which
+         *     is how its rubric finds it: renaming one answers `invalid`, whatever
+         *     the key's role. With `dry_run=true`,
+         *     nothing is written and the answer holds what the rename would write,
+         *     with ids 0. To undo a dataset rename, rename it back: undoing its
+         *     change set is refused, as for every change set that holds a change
+         *     of kind `dataset`.
+         */
+        post: operations["renameDataset"];
         delete?: never;
         options?: never;
         head?: never;
@@ -21074,6 +21120,53 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    renameDataset: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path: {
+                /** @description The dataset's name. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RenameRequest"];
+            };
+        };
+        responses: {
+            /** @description The rename's change set and changes, or on a dry run, what it would write. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RenameResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
         };
     };
     listRuns: {

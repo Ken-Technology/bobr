@@ -19,7 +19,6 @@ const me = (role: string, kind = 'user', name = 'bo@example.com'): FixtureRoute 
 });
 
 const reads = (calls: ApiRequest[], path: string) => calls.filter((c) => c.method === 'GET' && c.path === path);
-const deletes = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'DELETE');
 const table = () => screen.getByRole('table', { name: 'Keys and agents' });
 const shown = () => screen.findByRole('table', { name: 'Keys and agents' });
 // names are the table's rows by name, top to bottom; a row's first cell is its header.
@@ -83,7 +82,6 @@ describe('keys', () => {
     expect(within(ci).getByText('ci-deploy').getAttribute('title')).toBe('ci-deploy, bobr_Zp81mKr…');
     expect(within(ci).getByText('change')).toBeTruthy();
     expect(within(ci).getByText('Agent')).toBeTruthy();
-    expect(within(ci).getByRole('button', { name: 'Revoke key ci-deploy' })).toBeTruthy();
     expect(within(row('admin')).getByText('by bootstrap', { selector: '.ky-by' })).toBeTruthy();
     // What a key is bound to: its tenant and its grants, beside its role.
     expect(within(row('checkout-web')).getByText('tenant tenant-a')).toBeTruthy();
@@ -113,60 +111,26 @@ describe('keys', () => {
     expect(reads(calls, '/admin/v1/changes')[0].query.get('kind')).toBe('key');
   });
 
-  it('revokes a key after a confirm that names it, and the table moves it under Revoked', async () => {
+  it('Cancel and Escape close the revoke drawer and send nothing', async () => {
     const { calls, user } = renderWithApp({ routes: keyFixtures(), hash: '#/keys' });
-    await user.click(await screen.findByRole('button', { name: 'Revoke key ci-deploy' }));
-    const panel = screen.getByRole('complementary', { name: 'Revoke key ci-deploy' });
-    expect(panel.textContent).toContain('Revoking ci-deploy (bobr_Zp81mKr…, role change) stops it at once');
-    expect(within(panel).queryByText(/signs you out/)).toBeNull();
-
-    // The note is optional: an empty one is sent as no header.
-    expect(within(panel).getByLabelText('Note (optional)').getAttribute('placeholder')).toBe('Why, for whoever reads the history');
-    await user.click(within(panel).getByRole('button', { name: 'Revoke key' }));
-    expect(await screen.findByText('3 revoked keys are under Revoked.')).toBeTruthy();
-    expect(screen.queryByRole('complementary', { name: 'Revoke key ci-deploy' })).toBeNull();
-    const sent = deletes(calls);
-    expect(sent).toHaveLength(1);
-    expect(sent[0].path).toBe('/admin/v1/keys/key-3');
-    expect(sent[0].headers).not.toHaveProperty('X-Bobr-Reason');
-    expect(names()).not.toContain('ci-deploy');
-    await filter(user, 'Revoked');
-    expect(names()).toContain('ci-deploy');
-    expect(await within(row('ci-deploy')).findByText(/^Revoked just now by ana@example\.com$/, { selector: '.ky-when' })).toBeTruthy();
-  });
-
-  it('Cancel and Escape close the confirm and send nothing', async () => {
-    const { calls, user } = renderWithApp({ routes: keyFixtures(), hash: '#/keys' });
-    await user.click(await screen.findByRole('button', { name: 'Revoke key ci-deploy' }));
+    await shown();
+    await user.click(within(row('ci-deploy')).getByRole('checkbox'));
+    await user.click(screen.getByRole('button', { name: 'Revoke' }));
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(screen.queryByRole('complementary', { name: 'Revoke key ci-deploy' })).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Revoke key dashboard-reader' }));
-    expect(screen.getByRole('complementary', { name: 'Revoke key dashboard-reader' })).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Revoke' }));
+    expect(screen.getByRole('dialog', { name: 'Revoke · 1 key' })).toBeTruthy();
     await user.keyboard('{Escape}');
-    expect(screen.queryByRole('complementary', { name: 'Revoke key dashboard-reader' })).toBeNull();
-    expect(deletes(calls)).toHaveLength(0);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(calls.filter((c) => c.method !== 'GET')).toHaveLength(0);
     expect(names()).toContain('ci-deploy');
   });
 
-  it("sends a note that is given, shows the server's refusal and keeps the confirm open", async () => {
-    const { calls, user } = renderWithApp({ routes: keyFixtures(), hash: '#/keys' });
-    await user.click(await screen.findByRole('button', { name: 'Revoke key admin' }));
-    const panel = screen.getByRole('complementary', { name: 'Revoke key admin' });
-    await user.type(within(panel).getByLabelText('Note (optional)'), 'try the last admin key');
-    await user.click(within(panel).getByRole('button', { name: 'Revoke key' }));
-    expect(await within(panel).findByText("this is the project's last admin key")).toBeTruthy();
-    expect(deletes(calls)[0].headers['X-Bobr-Reason']).toBe('try the last admin key');
-    expect(within(panel).getByRole('button', { name: 'Revoke key' }).hasAttribute('disabled')).toBe(false);
-    expect(names()).toContain('admin');
-  });
-
-  it('marks the key you are signed in with, and warns before revoking it', async () => {
-    const { user } = renderWithApp({ routes: [me('admin', 'key', 'admin'), ...keyFixtures()], hash: '#/keys' });
+  it('marks the key you are signed in with', async () => {
+    renderWithApp({ routes: [me('admin', 'key', 'admin'), ...keyFixtures()], hash: '#/keys' });
     await shown();
     expect(within(row('admin')).getByText('you')).toBeTruthy();
     expect(within(row('ci-deploy')).queryByText('you')).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Revoke key admin' }));
-    expect(screen.getByText('You are signed in with this key. Revoking it signs you out.')).toBeTruthy();
   });
 
   it('lists a key made on Connect an agent', async () => {

@@ -3,23 +3,23 @@
 
 // Keys and agents: one table of everything that can spend in the project, its live API keys and agents
 // and the people the ledger names as callers, each with its spend this month and its calls in the last
-// 7 days, from spend by caller (`GET /admin/v1/spend?by=caller`). Listing and revoking keys need the
-// admin role on the server (GET and DELETE /admin/v1/keys), so only an admin reads them: anyone else sees
-// the callers and their spend, of no known kind. The API answers a key's first 12 characters, never the
+// 7 days, from spend by caller (`GET /admin/v1/spend?by=caller`). Listing keys and every key write need
+// the admin role on the server, so only an admin reads them and ticks rows to act on them (KeysBulk.tsx):
+// anyone else sees the callers and their spend, of no known kind. The API answers a key's first 12 characters, never the
 // key: a key is shown once, where it is made.
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
-import { api } from '../../api/client';
 import type { APIKey, Change, Role4Key, SpendReport } from '../../api/types';
 import { ago, count, dateShort, money, timeOfDay, utcStamp } from '../../lib/format';
+import { useSelection } from '../../lib/selection';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { href } from '../../shell/route';
+import { useBulk } from '../../ui/BulkBar';
 import type { Column } from '../../ui/DataTable';
 import { DataTable } from '../../ui/DataTable';
-import { Button, Card, ErrorState, Panel, Pill, Segmented } from '../../ui/kit';
-import { NoteField } from '../../ui/NoteField';
-import { headerProblem } from '../registry/registry';
-import { refusal, useAll } from '../tenants/tenants';
+import { Button, Card, ErrorState, Pill, Segmented } from '../../ui/kit';
+import { useAll } from '../tenants/tenants';
+import { keyActions } from './KeysBulk';
 import { monthStart, revokedOf, type Spender, type SpenderKind, spendersOf, weekStart } from './spenders';
 
 // The role pills of the members list in Settings.
@@ -70,44 +70,6 @@ function Bound({ k }: { k: APIKey }) {
   );
 }
 
-// Revoke names the key, says what revoking does, and takes an optional note: the server stores it on the
-// change. A refusal, such as for the project's last admin key, shows its message and keeps the panel open.
-export function Revoke({ k, mine, onClose, onDone }: { k: APIKey; mine: boolean; onClose(): void; onDone(): void }) {
-  const [reason, setReason] = useState('');
-  const [problem, setProblem] = useState<string>();
-  const [busy, setBusy] = useState(false);
-  const go = async () => {
-    const p = reason.trim() ? headerProblem(reason) : undefined;
-    setProblem(p);
-    if (p) return;
-    setBusy(true);
-    try {
-      await api.send<APIKey>('DELETE', `/admin/v1/keys/${encodeURIComponent(k.id)}`, undefined, { reason: reason.trim() || undefined });
-      onDone();
-    } catch (e) {
-      setProblem(refusal(e));
-      setBusy(false);
-    }
-  };
-  return (
-    <Panel title={`Revoke key ${k.name}`} onClose={onClose} className="ky-dialog">
-      <form className="ky-form" onSubmit={(e) => { e.preventDefault(); void go(); }} noValidate>
-        <p className="ky-plain">
-          Revoking <span className="mono">{k.name}</span> (<span className="mono">{k.prefix}…</span>, role{' '}
-          <span className="mono">{k.role}</span>) stops it at once: its next request gets 401. This cannot be undone, and the
-          name is never used again.
-        </p>
-        {mine && <p className="ky-warn">You are signed in with this key. Revoking it signs you out.</p>}
-        <NoteField value={reason} onChange={setReason} error={problem} autoFocus />
-        <div className="ky-acts">
-          <Button variant="primary" type="submit" disabled={busy}>{busy ? 'Revoking...' : 'Revoke key'}</Button>
-          <Button onClick={onClose}>Cancel</Button>
-        </div>
-      </form>
-    </Panel>
-  );
-}
-
 const KIND_WORD: Record<SpenderKind, string> = { key: 'API key', agent: 'Agent', person: 'Person' };
 
 // USED_HINT is the Last used header's hover.
@@ -118,9 +80,9 @@ const num = (v: number | undefined) => v ?? -1;
 
 // SPENDER_COLUMNS are the table's columns, in order. The quota track adds its column after "Spend this
 // month". Last used stays for someone who is not an admin, who sees no keys, so the table is the same for
-// everyone. who names who created and revoked each key; mine marks the key you are signed in with. Only an
-// admin has the last column: Revoke on a live key, and when a revoked key was revoked.
-export const SPENDER_COLUMNS = (opts: { admin: boolean; who: Map<string, Authors>; onRevoke(k: APIKey): void; mine?(k: APIKey): boolean }): Column<Spender>[] => {
+// everyone. who names who created and revoked each key; mine marks the key you are signed in with. Under
+// Revoked, an admin's last column says when and by whom each key was revoked.
+export const SPENDER_COLUMNS = (opts: { admin: boolean; who: Map<string, Authors>; mine?(k: APIKey): boolean; revoked?: boolean }): Column<Spender>[] => {
   const cols: Column<Spender>[] = [
     {
       key: 'name', header: 'Name', sort: (a, b) => a.name.localeCompare(b.name),
@@ -172,17 +134,13 @@ export const SPENDER_COLUMNS = (opts: { admin: boolean; who: Map<string, Authors
       sort: (a, b) => (a.key?.last_used_at ?? '').localeCompare(b.key?.last_used_at ?? ''),
     },
   ];
-  if (opts.admin) {
+  if (opts.admin && opts.revoked) {
     cols.push({
-      key: 'actions', header: '', align: 'right',
+      key: 'revoked', header: '', align: 'right',
       cell: (r) => {
-        const k = r.key;
-        if (!k) return <span />;
-        if (k.revoked_at) {
-          const v = when(k.revoked_at, opts.who.get(k.name)?.revoked);
-          return <span className="ky-when muted" title={`Revoked ${v.title}`}>Revoked {v.text}</span>;
-        }
-        return <Button size="xs" aria-label={`Revoke key ${k.name}`} onClick={() => opts.onRevoke(k)}>Revoke</Button>;
+        if (!r.key?.revoked_at) return <span />;
+        const v = when(r.key.revoked_at, opts.who.get(r.key.name)?.revoked);
+        return <span className="ky-when muted" title={`Revoked ${v.title}`}>Revoked {v.text}</span>;
       },
     });
   }
@@ -221,15 +179,21 @@ function spendLine(r: SpendReport): string {
   return `${who} spent ${money(total)} this month.`;
 }
 
-// Table draws the filter, the table and the lines under it. keys is undefined for someone who is not an admin.
-function Table({ admin, keys, who, month, week, onRevoke, mine }: {
-  admin: boolean; keys?: APIKey[]; who: Map<string, Authors>; month: Spend; week: Spend; onRevoke(k: APIKey): void; mine?(k: APIKey): boolean;
+// Table draws the filter, the table and the lines under it. keys is undefined for someone who is not an
+// admin. An admin ticks rows outside Revoked, and the bar above the table holds the list's actions.
+function Table({ admin, keys, who, month, week, mine, reload }: {
+  admin: boolean; keys?: APIKey[]; who: Map<string, Authors>; month: Spend; week: Spend; mine?(k: APIKey): boolean; reload?(): void;
 }) {
   const [show, setShow] = useState<Show>('all');
   const live = useMemo(() => spendersOf(keys, month.data, week.data), [keys, month.data, week.data]);
   const revoked = useMemo(() => revokedOf(keys, month.data, week.data), [keys, month.data, week.data]);
-  const columns = useMemo(() => SPENDER_COLUMNS({ admin, who, onRevoke, mine }), [admin, who, onRevoke, mine]);
+  const columns = useMemo(() => SPENDER_COLUMNS({ admin, who, mine, revoked: show === 'revoked' }), [admin, who, mine, show]);
   const shown = show === 'revoked' ? revoked : show === 'all' ? live : live.filter((r) => r.kind === show);
+  // A revoked key takes no action, so Revoked has no boxes.
+  const selectable = admin && show !== 'revoked';
+  const sel = useSelection(show, shown.map((r) => r.id));
+  const actions = useMemo(() => keyActions({ admin }), [admin]);
+  const bulk = useBulk({ noun: 'keys and agents', actions, picked: shown.filter((r) => sel.selected.has(r.id)), onClear: sel.clear, reload });
   const failed = month.error !== undefined || week.error !== undefined;
   const folded = (month.data?.rows ?? []).some((r) => r.others) || (week.data?.rows ?? []).some((r) => r.others);
   // All and People list callers too: an empty one says nobody made calls only once both answers came.
@@ -244,11 +208,15 @@ function Table({ admin, keys, who, month, week, onRevoke, mine }: {
 
   return (
     <>
+      {bulk.banner}
       <div className="ky-filter">
         <Segmented<Show> label="Show" value={show} options={admin ? SHOW : SHOW.slice(0, 1)} onChange={setShow} />
       </div>
       <Card className="ky-card">
-        <DataTable label="Keys and agents" rows={shown} columns={columns} rowKey={(r) => r.id} sort={SORT} empty={reading ? 'Reading spend...' : callers && failed ? 'Could not read the callers.' : EMPTY[show]} />
+        {selectable && bulk.bar}
+        <DataTable label="Keys and agents" rows={shown} columns={columns} rowKey={(r) => r.id} sort={SORT}
+          selected={selectable ? sel.selected : undefined} onSelect={selectable ? sel.onSelect : undefined}
+          empty={reading ? 'Reading spend...' : callers && failed ? 'Could not read the callers.' : EMPTY[show]} />
       </Card>
       {failed && (
         <p className="ky-foot ky-failed">
@@ -257,12 +225,14 @@ function Table({ admin, keys, who, month, week, onRevoke, mine }: {
         </p>
       )}
       {lines.map((l, i) => <p key={i} className="ky-foot">{l}</p>)}
+      {bulk.drawer}
     </>
   );
 }
 
-// AdminTable reads the keys and who made them, and opens the revoke panel from a row. A new round reads
-// both again, keeping the rows it has until they answer.
+// AdminTable reads the keys and who made them. A new round reads both again, keeping the rows it has until
+// they answer. After a bulk write it reads the keys, their changes and both spend answers again: a rename
+// moves a key's spend to its new name.
 function AdminTable({ month, week, round }: { month: Spend; week: Spend; round: number }) {
   const me = useSession().principal;
   const keys = useApi<APIKey[]>('/admin/v1/keys');
@@ -275,38 +245,29 @@ function AdminTable({ month, week, round }: { month: Spend; week: Spend; round: 
     reloadKeys();
     reloadChanges();
   }, [round, reloadKeys, reloadChanges]);
-  const [open, setOpen] = useState<APIKey | null>(null);
   const who = useMemo(() => authors(changes.items), [changes.items]);
   const mine = useMemo(() => (k: APIKey) => me?.kind === 'key' && me.name === k.name, [me]);
+  const reload = () => {
+    keys.reload();
+    changes.reload();
+    month.reload();
+    week.reload();
+  };
 
   if (keys.error !== undefined) return <ErrorState error={keys.error} onRetry={keys.reload} />;
   if (!keys.data) return <p className="ky-hint">Loading the keys...</p>;
   return (
     <>
-      <Table admin keys={Array.isArray(keys.data) ? keys.data : []} who={who} month={month} week={week} onRevoke={setOpen} mine={mine} />
+      <Table admin keys={Array.isArray(keys.data) ? keys.data : []} who={who} month={month} week={week} mine={mine} reload={reload} />
       <p className="ky-hint">
         Create a <span className="mono">change</span> key for an agent on <a className="link" href={href('keys', 'connect')}>Connect an agent</a>,
         and a key of any role with New key.
       </p>
-      {open && (
-        <Revoke
-          key={open.id}
-          k={open}
-          mine={mine(open)}
-          onClose={() => setOpen(null)}
-          onDone={() => {
-            setOpen(null);
-            keys.reload();
-            changes.reload();
-          }}
-        />
-      )}
     </>
   );
 }
 
 const NO_AUTHORS = new Map<string, Authors>();
-const noRevoke = () => {};
 
 // KeysTable is the Keys and agents table: for an admin every key and person, else the callers and their spend.
 // round counts the keys made since the page opened: each new one reads the keys again.
@@ -322,7 +283,7 @@ export function KeysTable({ round = 0 }: { round?: number }) {
   return (
     <div className="scroll">
       <div className="content">
-        {admin ? <AdminTable month={month} week={week} round={round} /> : <Table admin={false} who={NO_AUTHORS} month={month} week={week} onRevoke={noRevoke} />}
+        {admin ? <AdminTable month={month} week={week} round={round} /> : <Table admin={false} who={NO_AUTHORS} month={month} week={week} />}
       </div>
     </div>
   );
