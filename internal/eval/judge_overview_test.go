@@ -250,3 +250,29 @@ func TestLabelQueuesSayWhatTheJudgeNeeds(t *testing.T) {
 		t.Errorf("bobr label queues at the bar printed\n%s\nwant no judge line", out)
 	}
 }
+
+// TestLabelQueuesNameOnlyTheRubricsClassifyJudges: under a label queue, a pairwise judge of its rubric, a judge run by
+// a runner and a classify judge of another rubric are never named, however many labels they lack.
+func TestLabelQueuesNameOnlyTheRubricsClassifyJudges(t *testing.T) {
+	ce := newCalEnv(t, 30)
+	ce.Put(t, core.KindJudge, "versus", core.JudgeSpec{Rubric: "helpful", Kind: core.JudgePairwise, Model: "judge-1"})
+	ce.Put(t, core.KindJudge, "by-runner", core.JudgeSpec{Rubric: "helpful", Kind: core.JudgeClassify, Runner: "claude/sonnet"})
+	ce.Put(t, core.KindRubric, "other", calRubric(30))
+	elsewhere := helpfulJudge()
+	elsewhere.Rubric = "other"
+	ce.Put(t, core.KindJudge, "elsewhere", elsewhere)
+	run := ce.judgeRun(t)
+	if status, out := ce.do(t, "POST", "/admin/v1/eval/labels/enqueue", `{"rubric":"helpful","run":"`+run.ID+`"}`); status != http.StatusOK {
+		t.Fatalf("enqueue: %d %s", status, out)
+	}
+	status, out := ce.do(t, "GET", "/admin/v1/eval/labels", "")
+	var ans struct {
+		Queues []core.LabelQueue `json:"queues"`
+	}
+	if status != http.StatusOK || json.Unmarshal(out, &ans) != nil || len(ans.Queues) != 1 {
+		t.Fatalf("queues: %d %s, want the one queue of helpful", status, out)
+	}
+	if got, want := ans.Queues[0].Judges, []core.LabelQueueJudge{{Judge: "helpful", ToGo: 30}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("judges %+v, want only %+v", got, want)
+	}
+}

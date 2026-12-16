@@ -448,6 +448,15 @@ describe('labels', () => {
     expect(document.querySelector('.lb-needs')!.textContent).toBe('Judge helpful needs 1 more held-out label.');
   });
 
+  it("says a judge's need under the done queue's message too", async () => {
+    const { user } = await open();
+    await user.keyboard('s');
+    await screen.findByText(SECOND);
+    await user.keyboard('s');
+    const done = (await screen.findByText('Nothing left to label in helpful.')).closest('.empty') as HTMLElement;
+    expect(done.querySelector('.lb-needs')!.textContent).toBe('Judge helpful needs 11 more held-out labels.');
+  });
+
   it('names no judge when none needs labels', async () => {
     await open('helpful', [queueList([{ rubric: 'helpful', pending: 34 }]), ...labelRoutes()]);
     expect(document.querySelector('.lb-needs')).toBeNull();

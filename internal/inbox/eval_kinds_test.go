@@ -185,6 +185,35 @@ func TestJudgeLabelsKind(t *testing.T) {
 	}
 }
 
+// TestJudgeLabelsKindCountsTheCriterionWithTheFewest: with several criteria the count is the bar less the held-out
+// labels of the criterion with the fewest, as the inbox counted before the rule moved to core; a judge whose every
+// criterion is at the bar makes no item.
+func TestJudgeLabelsKindCountsTheCriterionWithTheFewest(t *testing.T) {
+	st := newEvalStore(t)
+	calibrate := func(name string, held ...int) *core.Object {
+		j := evalPut(t, st, core.KindJudge, name, `{"rubric":"tone","kind":"classify","model":"large-1"}`)
+		c := core.Calibration{ID: core.NewID(), Project: "demo", Judge: j.Name, JudgeVersion: j.Version, RubricVersion: 1, Status: core.JudgeAdvisory}
+		for i, h := range held {
+			c.Metrics.Criteria = append(c.Metrics.Criteria, core.CriterionMetrics{Criterion: fmt.Sprintf("c%d", i), HeldOut: h})
+		}
+		if err := st.PutCalibration(context.Background(), c, "", nil); err != nil {
+			t.Fatal(err)
+		}
+		return j
+	}
+	mixed := calibrate("mixed-check", 25, 7) // the bar is 20
+	calibrate("full-check", 20, 31)
+
+	got := evalCollect(t, st, judgeLabelsCollector, time.Now())
+	mixedID := fmt.Sprintf("judge_labels:mixed-check:%d", mixed.Version)
+	if ids := evalIDs(got); !slices.Equal(ids, []string{mixedID}) {
+		t.Fatalf("ids %v, want only %s", ids, mixedID)
+	}
+	if it := got[mixedID]; it.Title != "The judge mixed-check needs 13 more labels before it can gate." {
+		t.Fatalf("mixed-check %+v", it)
+	}
+}
+
 // A suite whose judge is not calibrated is decided on its code checks. The judge's line says why the gate read those,
 // not why it could not decide: the title gives the reason that held the gate back. With no code scorer, the judge's
 // line is the reason and stays the title.
