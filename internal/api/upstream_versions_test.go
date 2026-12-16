@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -164,5 +165,34 @@ func TestUpstreamNewVersionAddedAutomaticallyStaysBehind(t *testing.T) {
 	}
 	if added := upstreamModelState(t, srv, s.NewModel); added.State != "up_to_date" {
 		t.Errorf("%s = %+v, want up_to_date", s.NewModel, added)
+	}
+}
+
+// Undoing the add that closed an item opens it again at the next catalog run: the id is offered again, and small-1
+// reads behind with the item to open, as before the add.
+func TestUpstreamNewVersionOpensAgainAfterAnUndo(t *testing.T) {
+	srv, item := newVersionOpen(t)
+	if res := srv.syncCLI(t, "vendors"); len(res.Runs) != 1 || res.Runs[0].Status != "ok" {
+		t.Fatalf("second check %+v", res.Runs)
+	}
+	resp, body := srv.Do(t, "POST", upstreamPath, `{"models":[{"id":"small-1-1214","from":"small-1"},{"id":"small-1-1214","name":"small-1-b"}]}`)
+	var added upstreamAdded
+	if resp.StatusCode != http.StatusOK || json.Unmarshal(body, &added) != nil || added.ChangeSet == nil || added.ChangeSet.ID == 0 {
+		t.Fatalf("add: %d %s", resp.StatusCode, body)
+	}
+	if it := item(); it.State != core.InboxDismissed || it.ResolvedBy != "" {
+		t.Fatalf("after the add: %+v, want dismissed by bobr", it)
+	}
+	srv.MustCLI(t, "audit", "undo-set", strconv.FormatInt(added.ChangeSet.ID, 10), "--reason", "not yet")
+	srv.clock.Add(time.Minute)
+	if res := srv.syncCLI(t, "vendors"); len(res.Runs) != 1 || res.Runs[0].Status != "ok" {
+		t.Fatalf("third check %+v", res.Runs)
+	}
+	it := item()
+	if it.State != core.InboxOpen || it.ResolvedBy != "" {
+		t.Fatalf("after the undo and a run: %+v, want open again", it)
+	}
+	if s := upstreamModelState(t, srv, "small-1"); s.State != "newer_version" || s.ItemID != it.ID || s.NewModel != "" {
+		t.Errorf("small-1 = %+v, want newer_version with its item", s)
 	}
 }

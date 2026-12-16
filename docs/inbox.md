@@ -59,7 +59,7 @@ Items of `price_change`, `new_version`, `new_model` and `limits_change` are stor
 
 A `price_drift` item is dated by bobr's first `price.drift` notice about that vendor, model and version in the last 30 days, or 7 days back when there is none, so it keeps its place in the newest-first list.
 
-A `new_version` or `new_model` item closes once a model sends its id at its vendor: bobr dismisses it, as bobr, right after the vendor page, `bobr vendor add-models` or Replace adds that model, and at the next catalog run after any other edit. Until then, `add_model` on it answers `conflict` and names the model that sends the id. A `source_failing` item of a source or vendor list that never had a good run is dated by the first run of its failing streak.
+A `new_version` or `new_model` item closes once a model sends its id at its vendor: bobr dismisses it, as bobr, right after the vendor page, `bobr vendor add-models` or Replace adds that model, and at the next catalog run after any other edit. Until then, `add_model` on it answers `conflict` and names the model that sends the id. An item bobr closed this way opens again at the next catalog run once no model sends the id while the vendor still lists it, as after you undo the add. A `source_failing` item of a source or vendor list that never had a good run is dated by the first run of its failing streak.
 
 ## Dismiss and undo
 

@@ -119,7 +119,7 @@ MODEL         ID            PRICE
 small-1-1214  small-1-1214  not confirmed
 ```
 
-Adding models needs `change`, and takes `--note`, `--on-behalf-of` and `--dry-run`. Adding an id closes the inbox item that offered it.
+Adding models needs `change`, and takes `--note`, `--on-behalf-of` and `--dry-run`. Adding an id closes the inbox item that offered it; undoing the add opens it again at the next catalog run.
 
 A vendor's page in the web app shows the same list and adds models from it ([In the web app](#in-the-web-app)).
 
