@@ -121,6 +121,12 @@ func TestInboxPrint(t *testing.T) {
 			t.Errorf("row %d: %q, want %q", i, line, want)
 		}
 	}
+	// A list that was not cut prints what it printed before truncated existed: no cut line.
+	whole := strings.Replace(list, `"truncated": true`, `"truncated": false`, 1)
+	if got := render(func(w *bytes.Buffer) error { return printInboxList(w, []byte(whole)) }); got !=
+		strings.Join(append(append([]string{}, lines[:5]...), lines[6]), "\n")+"\n" {
+		t.Errorf("a whole list printed:\n%s", got)
+	}
 	empty := `{"items": [], "counts": {"open": 1, "auto_applied": 0, "dismissed": 0, "by_kind": {}, "by_group": {}}, "next_cursor": "", "unavailable": []}`
 	if got := render(func(w *bytes.Buffer) error { return printInboxList(w, []byte(empty)) }); got != "1 needs you, 0 applied automatically this week\nno inbox items\n" {
 		t.Errorf("an empty list printed %q", got)
