@@ -220,7 +220,8 @@ function ExperimentPage({ name, query }: { name: string; query: URLSearchParams 
           }} />
       )}
       {replaying !== null && (
-        <ReplayPanel name={name} phase={replaying} operation={d.spec.operation} onClose={() => setReplaying(null)} onStarted={report.reload} />
+        // Keyed by the phase: Replay on another phase's card starts a new review, so a plan never starts a phase it was not asked for.
+        <ReplayPanel key={replaying} name={name} phase={replaying} operation={d.spec.operation} onClose={() => setReplaying(null)} onStarted={report.reload} />
       )}
     </div>
   );

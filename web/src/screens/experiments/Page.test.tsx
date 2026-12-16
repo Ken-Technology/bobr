@@ -426,6 +426,25 @@ describe('experiment page', () => {
     expect(within(form).queryByRole('button', { name: 'Review' })).toBeNull();
   });
 
+  it('reviews again when Replay opens for another phase: a plan is for the phase it was asked for', async () => {
+    const { user, calls } = open('#/experiments/draft-concise?phase=1', [suitesOf(suiteObject('draft-quality', 'support.draft'))]);
+    await user.click(within(await card('Replay')).getByRole('button', { name: 'Replay' }));
+    const first = panel('Replay phase 1 of draft-concise');
+    await waitFor(() => expect((within(first).getByLabelText('Suite') as HTMLSelectElement).value).toBe('draft-quality'));
+    await user.click(within(first).getByRole('button', { name: 'Review' }));
+    expect(await within(first).findByText(/^Takes calls captured in phase 1/)).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Phase 2' }));
+    await waitFor(() => expect(reports(calls).at(-1)!.query.get('phase')).toBe('2'));
+    const replay = await card('Replay');
+    await within(replay).findByText('Got worse');
+    await user.click(within(replay).getByRole('button', { name: 'Replay' }));
+    const second = panel('Replay phase 2 of draft-concise');
+    expect(within(second).queryByText(/^Takes calls captured/)).toBeNull();
+    expect(within(second).queryByRole('button', { name: 'Start replay' })).toBeNull();
+    expect(within(second).getByRole('button', { name: 'Review' })).toBeTruthy();
+    expect(replays(calls).filter((c) => c.query.get('dry_run') !== 'true')).toEqual([]);
+  });
+
   it('shows the report state lines', async () => {
     const odd = patched<S['Report']>('GET', '/admin/v1/experiments/reply-thinking/report', (r) => ({ ...r, stale: true, no_control: true, not_in_force: true }));
     open('#/experiments/reply-thinking', [odd]);
