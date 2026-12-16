@@ -59,6 +59,7 @@ describe('POST /admin/v1/experiments/{name}/start (demo fixture)', () => {
     expect(d.phases.map((p) => [p.number, p.weights, p.arms])).toEqual([[1, { default: 90, small: 10 }, ['default', 'small']]]);
     const report = await api.get<S['Report']>(`/admin/v1/experiments/${NAME}/report`);
     expect([report.phase, report.state, report.split_check.status, report.split_check.expected]).toEqual([1, 'running', 'too_few', { default: 0.9, small: 0.1 }]);
+    expect(report.result).toEqual({ status: 'no_control', control: 'default', sentence: 'No result yet: control default has had no units in this phase.' });
     // A second start is refused: it runs now.
     expect(await refusal(start({ default: 50, small: 50 }))).toEqual({ status: 409, message: `running: experiment ${NAME} is already running` });
     expect(await weightsOf()).toEqual([['default', 90], ['small', 10]]);
