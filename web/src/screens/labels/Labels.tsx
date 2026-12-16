@@ -47,7 +47,7 @@ export function LabelQueues() {
   } else if (data && open.length === 0) {
     body = (
       <EmptyState title="Nothing to label">
-        Put outputs in a queue with <code className="mono">bobr label enqueue --rubric &lt;rubric&gt; --from-run &lt;run&gt;</code>
+        Outputs reach a queue from an <a className="link" href={href('evals')}>eval run</a>: tick its cases, then Ask people to label. A trace can be sent too, with Send to labels.
       </EmptyState>
     );
   } else if (data && !only) {

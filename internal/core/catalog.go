@@ -182,6 +182,8 @@ type ReviewItem struct {
 	ResolvedAt time.Time       `json:"resolved_at,omitzero"`
 	ResolvedBy string          `json:"resolved_by,omitempty"`
 	Reason     string          `json:"reason,omitempty"`
+	Sentence   string          `json:"sentence,omitempty"` // the list's answer only, never stored: the inbox's sentence for the item
+	Routed     *bool           `json:"routed,omitempty"`   // the list's answer only, unmatched items: whether a route of the caller's project sends the id
 }
 
 // Move is one family switch.

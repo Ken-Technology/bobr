@@ -54,7 +54,7 @@ function paged(list: RunListItem[]): FixtureRoute {
 const many: RunListItem[] = Array.from({ length: 120 }, (_, i) => ({ ...runs['run-q1'], id: `run-${String(i + 1).padStart(3, '0')}` }));
 
 describe('evals list', () => {
-  it('shows the empty state: Start a run for a person who may, the CLI line for one who may only read', async () => {
+  it('shows the empty state: Start a run for a person who may, who may for one who may only read', async () => {
     at('#/evals', [answer('GET', '/admin/v1/eval/runs', { runs: [] })]);
     const empty = (await screen.findByText('No runs yet')).closest('.empty') as HTMLElement;
     expect(await within(empty).findByRole('button', { name: 'Start a run' })).toBeTruthy();
@@ -63,7 +63,8 @@ describe('evals list', () => {
     cleanup();
     at('#/evals', [READER, answer('GET', '/admin/v1/eval/runs', { runs: [] })]);
     expect(await screen.findByText('No runs yet')).toBeTruthy();
-    expect(screen.getByText('bobr eval run --suite <name> --candidate variant:default')).toBeTruthy();
+    expect(screen.getByText('A person with the change role starts a run here with Start a run.')).toBeTruthy();
+    expect(screen.queryByText(/bobr eval run/)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Start a run' })).toBeNull();
   });
 

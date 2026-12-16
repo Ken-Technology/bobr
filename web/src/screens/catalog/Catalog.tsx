@@ -117,7 +117,12 @@ export function CatalogList({ query }: { query: URLSearchParams }) {
   } else if (first.data && !models.length) {
     body = q || Object.keys(filters).length
       ? <EmptyState title="Nothing in the catalog matches." action={<a className="link" href={href('catalog')}>Clear search</a>} />
-      : <EmptyState title="The catalog is empty.">An admin loads it with bobr catalog sync.</EmptyState>;
+      : (
+        <EmptyState title="The catalog is empty.">
+          The catalog fills when bobr checks its sources. Someone with the change role checks them now with Check everything now
+          under <a className="link" href={href('upstream')}>Settings &gt; Upstream changes</a>.
+        </EmptyState>
+      );
   } else if (first.data) {
     body = (
       <Card className="ct-list">
