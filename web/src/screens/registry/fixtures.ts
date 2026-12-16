@@ -344,6 +344,18 @@ registerSetGuard((plan) => {
   return used.length ? { status: 409, code: 'conflict', message: used.sort().join('; ') } : undefined;
 });
 
+// EXPERIMENT_OPERATIONS are the experiments the experiments fixtures hold, by the operation each runs on,
+// drafts or running: the server refuses to delete an operation one of them names.
+const EXPERIMENT_OPERATIONS: Record<string, string> = { 'reply-thinking': 'support.reply', 'classify-small': 'support.classify' };
+
+// operationUsers names what still uses an operation, as the server's refusal of its delete names them.
+function operationUsers(name: string): string[] {
+  const overrides = [...store.values()].filter((s) => s.kind === 'override' && (s.spec as { operation?: string }).operation === name)
+    .map((s) => `override ${s.name}`);
+  const experiments = Object.entries(EXPERIMENT_OPERATIONS).filter(([, op]) => op === name).map(([e]) => `experiment ${e}`);
+  return [...experiments, ...overrides].sort();
+}
+
 export const fixtures: FixtureRoute[] = [
   {
     method: 'GET',
@@ -373,6 +385,28 @@ export const fixtures: FixtureRoute[] = [
         return { status: 409, body: { error: { code: 'conflict', message: `${kind} ${name} is at version ${stored}, not ${body.expected_version}` } } };
       }
       return write(req, kind, name, body.spec);
+    },
+  },
+  {
+    // A delete keeps the deleted version in the history, as a write of null. A group an operation still uses
+    // is refused, as the server refuses it, naming the operations.
+    method: 'DELETE',
+    path: /^\/admin\/v1\/objects\/([a-z]+)\/([^/]+)$/,
+    reply: (req, m) => {
+      const kind = m![1] as ObjectKind;
+      const name = decodeURIComponent(m![2]);
+      const current = store.get(keyOf(kind, name));
+      if (!current) return notFound(`${kind} ${name}`);
+      const expected = req.query.get('expected_version');
+      if (expected !== null && Number(expected) !== current.version) {
+        return { status: 409, body: { error: { code: 'conflict', message: `${kind} ${name} is at version ${current.version}, not ${expected}` } } };
+      }
+      const users = kind === 'group'
+        ? [...store.values()].filter((s) => s.kind === 'operation' && (s.spec as { group?: string }).group === name).map((s) => `operation ${s.name}`).sort()
+        : [];
+      if (kind === 'operation') users.push(...operationUsers(name));
+      if (users.length) return { status: 409, body: { error: { code: 'conflict', message: `${kind} ${name} is still used by ${users.join(', ')}` } } };
+      return write(req, kind, name, null);
     },
   },
   {

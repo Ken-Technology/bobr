@@ -4,9 +4,11 @@
 import { describe, expect, it } from 'vitest';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
+import { expectFormFirst } from '../../test/formFirst';
 import { renderWithApp } from '../../test/render';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
+import { describeChange } from '../../lib/describeChange';
 import { fixtures } from './fixtures';
 
 const obj = (kind: string, name: string, spec: unknown, version = 1) => ({
@@ -66,6 +68,11 @@ function routes(writes: ApiRequest[], objects: Objects = OBJECTS): FixtureRoute[
   ];
 }
 
+// said is what the review and the history say for a change, as describeChange words it, with the backticks
+// ChangeLine draws as mono taken out.
+const said = (kind: Parameters<typeof describeChange>[0], before: unknown, after: unknown) =>
+  describeChange(kind, before, after).map((l) => l.replace(/`/g, ''));
+
 describe('registry', () => {
   it('shows what an operation runs, inherited values named by their source', async () => {
     renderWithApp({ routes: routes([]), hash: '#/operations/support.classify' });
@@ -98,10 +105,10 @@ describe('registry', () => {
     };
     const gateRow = async () => (await screen.findByText('Eval gate', { selector: 'dt' })).parentElement?.textContent;
     renderWithApp({ routes: routes([], gated), hash: '#/operations/support.classify' });
-    expect(await gateRow()).toBe('Eval gaterequiredfrom group');
+    expect(await gateRow()).toBe('Eval gateRequiredfrom group');
     cleanup();
     renderWithApp({ routes: routes([], gated), hash: '#/operations/support.loose' });
-    expect(await gateRow()).toBe('Eval gateoff');
+    expect(await gateRow()).toBe('Eval gateOff');
     cleanup();
     renderWithApp({ routes: routes([], gated), hash: '#/operations/search.embed' });
     expect(await gateRow()).toBe('Eval gateNot set (off)');
@@ -958,33 +965,32 @@ describe('registry: changes', () => {
 });
 
 describe('registry: editing', () => {
-  it('edits an operation: a dry run shows the change, then save writes it with the version it read', async () => {
+  it('edits an operation in its form: a dry run says the change, then save writes it with the version it read', async () => {
     const writes: ApiRequest[] = [];
     const { user } = renderWithApp({ routes: routes(writes), hash: '#/operations/support.reply' });
-
     await user.click(await screen.findByRole('button', { name: 'Edit' }));
-    const spec = screen.getByLabelText('Spec');
-    await user.clear(spec);
-    spec.focus();
-    await user.paste(JSON.stringify({ group: 'support', type: 'chat', settings: { model: 'large-1', thinking: 'medium', max_tokens: 1024 } }));
-    await user.type(screen.getByLabelText('Note (optional)'), 'longer replies');
-    expect(screen.getByRole('button', { name: 'Save' }).hasAttribute('disabled')).toBe(true);
-
-    await user.click(screen.getByRole('button', { name: 'Check' }));
-    expect(await screen.findByText('max tokens: 512 to 1,024')).toBeTruthy();
+    const drawer = await screen.findByRole('dialog', { name: 'operation support.reply' });
+    expectFormFirst(drawer);
+    const max = within(drawer).getByRole('spinbutton', { name: 'Max tokens' });
+    await user.clear(max);
+    await user.type(max, '1024');
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
+    await within(drawer).findByText(/dry run/);
+    const before = OBJECTS.operation[1].spec as { settings: Record<string, unknown> };
+    const after = { ...before, settings: { ...before.settings, max_tokens: 1024 } };
+    expect([...drawer.querySelectorAll('.oe-lines li')].map((li) => li.textContent)).toEqual(said('operation', before, after));
     expect(writes[0].query.get('dry_run')).toBe('true');
-    expect(writes[0].headers['X-Bobr-Reason']).toBe('longer replies');
-
-    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await user.click(within(drawer).getByRole('button', { name: 'Save operation' }));
     await waitFor(() => expect(writes).toHaveLength(2));
     expect(writes[1].query.get('dry_run')).toBeNull();
-    expect(JSON.parse(writes[1].body!).expected_version).toBe(3);
-    await waitFor(() => expect(screen.queryByLabelText('Spec')).toBeNull());
+    expect(JSON.parse(writes[1].body!)).toEqual({ spec: after, expected_version: 3 });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
+  // The JSON editor stays on the model page until the model has its form.
   it('refuses JSON that does not parse without sending anything', async () => {
     const writes: ApiRequest[] = [];
-    const { user } = renderWithApp({ routes: routes(writes), hash: '#/operations/support.reply' });
+    const { user } = renderWithApp({ routes: routes(writes), hash: '#/models/large-1' });
     await user.click(await screen.findByRole('button', { name: 'Edit' }));
     await user.clear(screen.getByLabelText('Spec'));
     await user.type(screen.getByLabelText('Spec'), 'nope');
@@ -998,6 +1004,8 @@ describe('registry: editing', () => {
     renderWithApp({ routes: [reader, ...routes([])], hash: '#/operations/support.reply' });
     expect(await screen.findByRole('link', { name: 'large-1' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Change model' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Edit privacy and picks of support.reply' })).toBeNull();
   });
 
   it('shows why the server refused a write', async () => {
@@ -1006,7 +1014,7 @@ describe('registry: editing', () => {
       path: /^\/admin\/v1\/objects\//,
       reply: () => ({ status: 403, body: { error: { code: 'forbidden', message: 'changing sensitive needs the admin role' } } }),
     };
-    const { user } = renderWithApp({ routes: [forbidden, ...routes([])], hash: '#/operations/support.reply' });
+    const { user } = renderWithApp({ routes: [forbidden, ...routes([])], hash: '#/models/large-1' });
     await user.click(await screen.findByRole('button', { name: 'Edit' }));
     await user.click(screen.getByRole('button', { name: 'Check' }));
     expect(await screen.findByText('changing sensitive needs the admin role')).toBeTruthy();
@@ -1018,7 +1026,7 @@ describe('registry: editing', () => {
       path: /^\/admin\/v1\/objects\//,
       reply: () => ({ status: 409, body: { error: { code: 'conflict', message: 'version 4 is stored' } } }),
     };
-    const { user } = renderWithApp({ routes: [conflict, ...routes([])], hash: '#/operations/support.reply' });
+    const { user } = renderWithApp({ routes: [conflict, ...routes([])], hash: '#/models/large-1' });
     await user.click(await screen.findByRole('button', { name: 'Edit' }));
     await user.click(screen.getByRole('button', { name: 'Check' }));
     expect(await screen.findByText('This object changed since you opened it. Close the editor and open it again to see the new version.')).toBeTruthy();
@@ -1028,9 +1036,9 @@ describe('registry: editing', () => {
     const same: FixtureRoute = {
       method: 'PUT',
       path: /^\/admin\/v1\/objects\//,
-      reply: () => ({ body: { changed: false, error: { code: 'no_change', message: 'the spec is the same' }, object: OBJECTS.operation[1] } }),
+      reply: () => ({ body: { changed: false, error: { code: 'no_change', message: 'the spec is the same' }, object: OBJECTS.model[0] } }),
     };
-    const { user } = renderWithApp({ routes: [same, ...routes([])], hash: '#/operations/support.reply' });
+    const { user } = renderWithApp({ routes: [same, ...routes([])], hash: '#/models/large-1' });
     await user.click(await screen.findByRole('button', { name: 'Edit' }));
     await user.click(screen.getByRole('button', { name: 'Check' }));
     expect(await screen.findByText('Nothing to change: the spec is the same.')).toBeTruthy();
@@ -1039,7 +1047,7 @@ describe('registry: editing', () => {
 
   it('turns Save off again when the text changes after a check', async () => {
     const writes: ApiRequest[] = [];
-    const { user } = renderWithApp({ routes: routes(writes), hash: '#/operations/support.reply' });
+    const { user } = renderWithApp({ routes: routes(writes), hash: '#/models/large-1' });
     await user.click(await screen.findByRole('button', { name: 'Edit' }));
     await user.click(screen.getByRole('button', { name: 'Check' }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Save' }).hasAttribute('disabled')).toBe(false));
@@ -1066,7 +1074,7 @@ describe('registry: editing', () => {
 
   it('closes the editor on Escape without saving', async () => {
     const writes: ApiRequest[] = [];
-    const { user } = renderWithApp({ routes: routes(writes), hash: '#/operations/support.reply' });
+    const { user } = renderWithApp({ routes: routes(writes), hash: '#/models/large-1' });
     await user.click(await screen.findByRole('button', { name: 'Edit' }));
     expect(screen.getByLabelText('Spec')).toBeTruthy();
     await user.keyboard('{Escape}');
@@ -1088,7 +1096,7 @@ describe('registry: editing', () => {
         return put.reply(req, m);
       },
     };
-    const { user } = renderWithApp({ routes: [slow, ...routes(writes)], hash: '#/operations/support.reply' });
+    const { user } = renderWithApp({ routes: [slow, ...routes(writes)], hash: '#/models/large-1' });
     await user.click(await screen.findByRole('button', { name: 'Edit' }));
     await user.click(screen.getByRole('button', { name: 'Check' }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Save' }).hasAttribute('disabled')).toBe(false));
@@ -1192,66 +1200,54 @@ describe('registry: demo fixtures', () => {
     expect(priceOf('Input')).toBe('$0.1113');
   });
 
-  it('check and save a change with no note: no note header goes out, and the history shows no note line', async () => {
+  it('check and save a change with no note in the form: no note header goes out, and the history shows no note line', async () => {
     const { user, calls } = renderWithApp({ routes: fixtures, hash: '#/operations/support.classify/changes' });
     await user.click(await screen.findByRole('button', { name: 'Edit' }));
-    expect((screen.getByLabelText('Note (optional)') as HTMLInputElement).value).toBe('');
-    const spec = screen.getByLabelText('Spec') as HTMLTextAreaElement;
-    const edited = JSON.parse(spec.value);
-    edited.settings = { ...edited.settings, max_tokens: 777 };
-    await user.clear(spec);
-    spec.focus();
-    await user.paste(JSON.stringify(edited));
-
-    await user.click(screen.getByRole('button', { name: 'Check' }));
-    expect(await screen.findByText('Save makes this change')).toBeTruthy();
-    expect(screen.getByText('max tokens: set to 777')).toBeTruthy();
-    expect(screen.queryByText(/Say why/)).toBeNull();
+    const drawer = await screen.findByRole('dialog', { name: 'operation support.classify' });
+    await user.type(within(drawer).getByRole('spinbutton', { name: 'Max tokens' }), '777');
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
+    await within(drawer).findByText(/dry run/);
+    expect((within(drawer).getByLabelText('Note (optional)') as HTMLInputElement).value).toBe('');
+    expect([...drawer.querySelectorAll('.oe-lines li')].map((li) => li.textContent)).toEqual(['Set the max tokens to 777.']);
     const puts = () => calls.filter((c) => c.method === 'PUT' && c.path === '/admin/v1/objects/operation/support.classify');
     expect(puts()).toHaveLength(1);
     expect(puts()[0].query.get('dry_run')).toBe('true');
     expect(puts()[0].headers['X-Bobr-Reason']).toBeUndefined();
 
-    await user.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(screen.queryByLabelText('Spec')).toBeNull());
+    await user.click(within(drawer).getByRole('button', { name: 'Save operation' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(puts()).toHaveLength(2);
     expect(puts()[1].query.get('dry_run')).toBeNull();
     expect(puts()[1].headers['X-Bobr-Reason']).toBeUndefined();
     // The new change has no note line; the ones before it keep theirs.
-    const entry = (await screen.findByText('Set the max tokens to 777.')).closest('.chg') as HTMLElement;
+    const entry = (await screen.findByText('Set the max tokens to 777.', { selector: '.chg *' })).closest('.chg') as HTMLElement;
     expect(entry.querySelector('.why')).toBeNull();
     expect(screen.getByText('Registered on its first call').closest('.why')?.textContent).toBe('Note: Registered on its first call');
   });
 
-  it('answer a check, a save and a revert as the server would', async () => {
+  it('answer a save and a revert as the server would, with no note', async () => {
     const { user, calls } = renderWithApp({ routes: fixtures, hash: '#/operations/support.reply/changes' });
-    expect(await screen.findByText('Cleared the temperature (was 0.7).')).toBeTruthy();
-    expect(screen.getByText('TASK-7')).toBeTruthy();
-
-    await user.click(screen.getByRole('button', { name: 'Edit' }));
-    const spec = screen.getByLabelText('Spec') as HTMLTextAreaElement;
-    const edited = JSON.parse(spec.value);
-    edited.settings.max_tokens = 2048;
-    await user.clear(spec);
-    spec.focus();
-    await user.paste(JSON.stringify(edited));
-    await user.type(screen.getByLabelText('Note (optional)'), 'room for longer replies');
-    await user.click(screen.getByRole('button', { name: 'Check' }));
-    expect(await screen.findByText('max tokens: 1,024 to 2,048')).toBeTruthy();
-    const dry = calls.filter((c) => c.method === 'PUT').at(-1)!;
-    expect(dry.query.get('dry_run')).toBe('true');
-    await user.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(screen.queryByLabelText('Spec')).toBeNull());
-    const saved = await screen.findByText('Raised the max tokens to 2,048 (was 1,024).');
-    const entry = saved.closest('.chg') as HTMLElement;
-    expect(within(entry).getByText('v5')).toBeTruthy();
+    await user.click(await screen.findByRole('button', { name: 'Edit' }));
+    const drawer = await screen.findByRole('dialog', { name: 'operation support.reply' });
+    const max = within(drawer).getByRole('spinbutton', { name: 'Max tokens' });
+    await user.clear(max);
+    await user.type(max, '2048');
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
+    await within(drawer).findByText(/dry run/);
+    const after = JSON.parse(calls.filter((c) => c.method === 'PUT').at(-1)!.body!).spec;
+    const before = { ...after, settings: { ...after.settings, max_tokens: 1024 } };
+    const lines = said('operation', before, after);
+    expect([...drawer.querySelectorAll('.oe-lines li')].map((li) => li.textContent)).toEqual(lines);
+    await user.click(within(drawer).getByRole('button', { name: 'Save operation' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(document.querySelector('.chg')?.textContent).toContain('v5'));
+    const entry = document.querySelector('.chg') as HTMLElement;
+    for (const l of lines) expect(entry.textContent).toContain(l);
 
     await user.click(within(entry).getByRole('button', { name: 'Revert' }));
-    await user.type(within(entry).getByLabelText('Note (optional)'), 'back to the old limit');
     await user.click(within(entry).getByRole('button', { name: 'Revert' }));
     expect(await screen.findByText(/^Reverted change \d+\.$/)).toBeTruthy();
-    const reverted = screen.getByText('Lowered the max tokens to 1,024 (was 2,048).').closest('.chg') as HTMLElement;
-    expect(within(reverted).getByText('v6')).toBeTruthy();
-    expect(within(reverted).getByText(/^Reverted change \d+\.$/)).toBeTruthy();
+    await waitFor(() => expect(document.querySelector('.chg')?.textContent).toContain('v6'));
+    for (const l of said('operation', after, before)) expect(document.querySelector('.chg')?.textContent).toContain(l);
   });
 });
