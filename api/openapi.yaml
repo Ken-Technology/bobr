@@ -435,6 +435,12 @@ paths:
         Picks and the active cache plan move to the new name; the call log,
         captures, eval runs and cache entries keep the name they were written
         with.
+        A `suite` and a `judge` rename too. A suite's runs move with it, its
+        online runs and its gate's baseline among them. A judge's scores,
+        calibrations and status changes move with it, so a calibrated judge
+        stays calibrated and its verdicts are reused, and every suite scorer
+        that names it is rewritten. A dataset renames with
+        `POST /admin/v1/eval/datasets/{name}/rename`.
         Any other kind answers `invalid`. A new name that is live, was
         deleted, or is a former name of another live object answers
         `conflict`; renaming an object back to one of its own former names is
@@ -4175,6 +4181,66 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+
+  /admin/v1/eval/datasets/{name}/rename:
+    parameters:
+      - name: name
+        in: path
+        required: true
+        description: The dataset's name.
+        schema:
+          type: string
+    post:
+      operationId: renameDataset
+      tags: [admin]
+      summary: Rename a dataset and every suite that names it
+      description: |
+        Renames a dataset to `to`, in one transaction. Its cases, the runs
+        and A/B replays that read it, and its change history move to the new
+        name, and the old name becomes a former name. It writes one change of
+        kind `dataset`, named after the new name, with `renamed_from`; then
+        every live suite whose `dataset` is the old name is rewritten to the
+        new one, one change each. Two or more changes share a change set
+        titled `Rename dataset <name> to <to>`. The old name answers
+        `not_found` afterwards, as any unknown dataset does; eval results and
+        A/B reports keep the name they were written with.
+        A new name that breaks the name rule, or starts with `labels.`,
+        answers `invalid`, and one a dataset holds, live or deleted, answers
+        `conflict`. A labels dataset keeps its name, `labels.<rubric>`, which
+        is how its rubric finds it: renaming one needs an admin key, as
+        deleting one does, and then answers `invalid`. With `dry_run=true`,
+        nothing is written and the answer holds what the rename would write,
+        with ids 0. To undo a dataset rename, rename it back: undoing its
+        change set is refused, as for every change set that holds a change
+        of kind `dataset`.
+      x-bobr-role: change
+      parameters:
+        - $ref: "#/components/parameters/Reason"
+        - $ref: "#/components/parameters/OnBehalfOf"
+        - $ref: "#/components/parameters/DryRun"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RenameRequest"
+      responses:
+        "200":
+          description: The rename's change set and changes, or on a dry run, what it would write.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RenameResult"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
 
   /admin/v1/eval/runs:
     get:

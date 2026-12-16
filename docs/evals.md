@@ -81,6 +81,16 @@ bobr dataset revert support-gold --to 24h --note "undo the bad import"
 
 `bobr dataset export` prints the dev cases as JSON lines, in the format `bobr dataset add` reads; `--include-holdout` adds the held-out ones and needs an `admin` key or a signed-in person. `bobr dataset revert` puts the cases back as they were at a time; with no `--to`, it undoes the newest write.
 
+### Rename
+
+```sh
+bobr dataset rename support-gold support-gold-v2 --reason "split by product"
+```
+
+`bobr dataset rename <name> <to>` renames a dataset. Its cases, the runs and A/B replays that read it, and its history move to the new name, and every suite that names it follows, in one change set titled `Rename dataset support-gold to support-gold-v2`. The old name answers nothing afterwards, as any unknown dataset does; eval results keep the name they were written with. A new name that a dataset holds, live or deleted, is refused. A labels dataset keeps its name, `labels.<rubric>`, which is how its rubric finds it. To undo a dataset rename, rename it back: undoing its change set is refused, as for every set that holds a dataset change.
+
+Suites and judges rename with `bobr rename suite <name> <to>` and `bobr rename judge <name> <to>`. A suite keeps its runs, its online runs and its gate's baseline. A judge keeps its scores, its calibrations and its status, so a calibrated judge stays calibrated and its stored verdicts are still reused, and every suite scorer that names it follows.
+
 ## Suites and scorers
 
 A suite is a registry object of kind `suite`: one operation's dataset, the scorers that score each answer, and the gate's rule. Like every registry object it is written with `bobr apply`, `bobr set suite`, read with `bobr get suite` and `bobr list suite`, undone with `bobr revert suite`, and included in `bobr export`.
