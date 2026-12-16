@@ -423,7 +423,8 @@ describe('inbox', () => {
     const { user, calls } = renderWithApp({ hash: '#/inbox?state=dismissed', routes: inboxRoutes() });
     await screen.findByText(BOBR);
     expect(within(rowOf(BOBR)).queryByRole('button', { name: 'Restore' })).toBeNull();
-    expect(within(rowOf(BOBR)).getByText('Dismissed by bobr')).toBeTruthy();
+    expect(within(rowOf(BOBR)).getByText('Closed by bobr')).toBeTruthy();
+    expect(within(rowOf(BOBR)).queryByText(/dismissed by bobr/i)).toBeNull();
     // Its box takes no tick, and Select all leaves it out: the header box then reads all ticked, and clears again.
     const box = within(rowOf(BOBR)).getByRole('checkbox') as HTMLInputElement;
     expect(box.disabled).toBe(true);

@@ -203,8 +203,8 @@ export function Inbox({ query }: { query: URLSearchParams }) {
         return (
           <div className="ib-acts">
             {byBobr(it) ? (
-              <span className="ib-by" title="bobr dismissed it: it no longer applies, such as a price change a newer one replaced. It cannot be restored.">
-                Dismissed by bobr
+              <span className="ib-by" title="bobr closed it: it no longer applies, such as a price change a newer one replaced. It cannot be restored.">
+                Closed by bobr
               </span>
             ) : canChange && <Button size="sm" disabled={busy} onClick={() => void change([it.id], true)}>Restore</Button>}
             {to && <a className="btn out sm" href={to}>{openLabel(it)}</a>}
