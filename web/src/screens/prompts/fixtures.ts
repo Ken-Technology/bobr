@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Invented prompts for `pnpm demo` and the tests: three folders, their versions, diffs, stats,
-// promotion checks and label writes. Times are relative to when the page loaded. Only fixtures
-// mode and the tests import this file; the production bundle leaves it out.
+// promotion checks, label writes, renames and change sets. Times are relative to when the page loaded.
+// Only fixtures mode and the tests import this file; the production bundle leaves it out.
 import type { ApiObject, Change, WriteResult } from '../../api/types';
 import type { ApiRequest } from '../../api/client';
+import { registerSetKind, type SetWriteMeta } from '../../fixtures/changeSets';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { declaredOrInferred } from './shared/template';
 import type {
@@ -17,6 +18,8 @@ const HOUR = 3600e3;
 const LOADED = Date.now();
 const at = (hoursAgo: number) => new Date(LOADED - hoursAgo * HOUR).toISOString();
 const PROTECTED = ['production'];
+// PROMPT_NAME is the server's prompt name rule (core.ValidObjectName), less its length and its "..".
+const PROMPT_NAME = /^[a-z0-9][a-z0-9._-]*(\/[a-z0-9][a-z0-9._-]*)*$/;
 
 interface Stored {
   spec?: PromptSpec; // absent on a delete
@@ -112,6 +115,7 @@ function seed(): Record<string, Prompt> {
 
 const notFound = (message: string) => ({ status: 404, body: { error: { code: 'not_found', message } } });
 const invalid = (message: string) => ({ status: 400, body: { error: { code: 'invalid', message } } });
+const conflict = (message: string) => ({ status: 409, body: { error: { code: 'conflict', message } } });
 // opaque is a spec as the generated Object type holds it.
 const opaque = (v: unknown) => v as ApiObject['spec'];
 const labelsOf = (p: Prompt, version: number) => Object.keys(p.labels).filter((l) => p.labels[l] === version).sort();
@@ -154,12 +158,55 @@ function labelsObject(name: string, p: Prompt, version: number): ApiObject {
 // versions are saved in the demo. Each test takes a fresh copy.
 export function promptFixtures(): FixtureRoute[] {
   const prompts = seed();
-  let labelWrites = 0;
+  // Each prompt's labels are one object with its own version, which every label write adds one to. A
+  // seeded prompt with labels starts at version 1; one that never had any has no labels object.
+  const labelVersions = new Map(Object.entries(prompts).map(([name, p]) => [name, Object.keys(p.labels).length ? 1 : 0]));
+  const labelsAt = (name: string) => labelVersions.get(name) ?? 0;
+  const bumpLabels = (name: string) => {
+    labelVersions.set(name, labelsAt(name) + 1);
+    return labelsAt(name);
+  };
   const lookup = (m: RegExpMatchArray | null) => {
     const name = decodeURIComponent(m![1]);
     return { name, p: prompts[name] as Prompt | undefined };
   };
-  const live = (p: Prompt) => p.versions.at(-1)!.spec !== undefined;
+  // A change set's labels write for a prompt the store lacks makes an entry with no versions yet.
+  const live = (p: Prompt) => p.versions.at(-1)?.spec !== undefined;
+
+  // The demo's change sets write prompts and their labels here, so a bulk edit shows in the list and on
+  // each prompt's page. A prompt's version is how many versions it holds (a delete is one). Each
+  // promptFixtures() registers its own copy, replacing the one before.
+  let setChange = 90_000;
+  const setChangeOf = (name: string, kind: 'prompt' | 'prompt_labels', version: number, before: unknown, after: unknown, meta: SetWriteMeta): Change => ({
+    id: setChange++, project: 'demo', kind, name, version, before: opaque(before), after: opaque(after),
+    reason: meta.reason, actor: 'ana@example.com', actor_kind: 'user', created_at: new Date().toISOString(),
+    ...(meta.changeSet ? { change_set: meta.changeSet } : {}), ...(meta.revertOf ? { revert_of: meta.revertOf } : {}),
+  });
+  const entry = (name: string) => prompts[name] ?? (prompts[name] = { versions: [], labels: {}, bindings: [], stats: [] });
+  registerSetKind('prompt', {
+    get: (name) => {
+      const p = prompts[name];
+      return p && live(p) ? { version: p.versions.length, spec: p.versions.at(-1)!.spec } : undefined;
+    },
+    write: (name, spec, meta) => {
+      const p = entry(name);
+      const before = p.versions.at(-1)?.spec ?? null;
+      p.versions.push({ ...(spec === null ? {} : { spec: spec as PromptSpec }), reason: meta.reason, actor: 'ana@example.com', created_at: new Date().toISOString() });
+      return setChangeOf(name, 'prompt', p.versions.length, before, spec, meta);
+    },
+  });
+  registerSetKind('prompt_labels', {
+    get: (name) => {
+      const p = prompts[name];
+      return p && live(p) && labelsAt(name) > 0 ? { version: labelsAt(name), spec: { labels: { ...p.labels } } } : undefined;
+    },
+    write: (name, spec, meta) => {
+      const p = entry(name);
+      const before = labelsAt(name) > 0 ? { labels: { ...p.labels } } : null;
+      p.labels = spec === null ? {} : { ...(spec as { labels?: Record<string, number> }).labels };
+      return setChangeOf(name, 'prompt_labels', bumpLabels(name), before, spec === null ? null : { labels: p.labels }, meta);
+    },
+  });
 
   return [
     {
@@ -319,16 +366,16 @@ export function promptFixtures(): FixtureRoute[] {
         }
         if (p.labels[label] === body.version) {
           return {
-            body: { changed: false, error: { code: 'no_change', message: `${label} already names v${body.version}` }, object: labelsObject(name, p, labelWrites) } satisfies LabelMove,
+            body: { changed: false, error: { code: 'no_change', message: `${label} already names v${body.version}` }, object: labelsObject(name, p, labelsAt(name)) } satisfies LabelMove,
           };
         }
         const before = { labels: { ...p.labels } };
         p.labels = { ...p.labels, [label]: body.version };
-        labelWrites++;
+        const version = bumpLabels(name);
         const warnings = list.filter((c) => !c.ok && c.advisory);
         return {
           body: {
-            object: labelsObject(name, p, labelWrites), change: change(name, 'prompt_labels', labelWrites, req, before, { labels: p.labels }),
+            object: labelsObject(name, p, version), change: change(name, 'prompt_labels', version, req, before, { labels: p.labels }),
             warnings: warnings.length ? warnings : undefined,
           } satisfies LabelMove,
         };
@@ -347,9 +394,9 @@ export function promptFixtures(): FixtureRoute[] {
         const rest = { ...p.labels };
         delete rest[label];
         p.labels = rest;
-        labelWrites++;
+        const version = bumpLabels(name);
         return {
-          body: { object: labelsObject(name, p, labelWrites), change: change(name, 'prompt_labels', labelWrites, req, before, { labels: p.labels }) } satisfies WriteResult,
+          body: { object: labelsObject(name, p, version), change: change(name, 'prompt_labels', version, req, before, { labels: p.labels }) } satisfies WriteResult,
         };
       },
     },
@@ -373,6 +420,37 @@ export function promptFixtures(): FixtureRoute[] {
         p.versions.push({ spec: body.spec, reason: req.headers['X-Bobr-Reason'] ?? '', actor: 'ana@example.com', on_behalf_of: req.headers['X-Bobr-On-Behalf-Of'], created_at: new Date().toISOString() });
         const version = p.versions.length;
         return { body: { object: object(version, body.spec), change: change(name, 'prompt', version, req, newest?.spec ?? null, body.spec) } satisfies ObjectWrite };
+      },
+    },
+    {
+      // A rename as the server answers it (internal/api/rename.go), in its order of checks: the prompt
+      // keeps its versions, labels, bindings and stats under the new name, with one more version. A
+      // deleted prompt's history keeps its name.
+      method: 'POST',
+      path: /^\/admin\/v1\/objects\/prompt\/([^/]+)\/rename$/,
+      reply: (req, m) => {
+        const { name, p } = lookup(m);
+        const to = String((JSON.parse(req.body ?? '{}') as { to?: unknown }).to ?? '');
+        if (!to) return invalid("to is required: the object's new name");
+        if (!PROMPT_NAME.test(to) || to.length > 256 || to.includes('..')) {
+          return invalid(`prompt name "${to}" must be 1-256 characters: segments of a-z, 0-9, '.', '_' and '-', each starting with a letter or digit, joined by '/', with no '..'`);
+        }
+        if (to === name) return invalid(`prompt ${name} is already named ${to}`);
+        if (!p || !live(p)) return notFound(`prompt ${name} does not exist`);
+        const there = prompts[to];
+        if (there && live(there)) return conflict(`prompt ${to} already exists`);
+        if (there) return conflict(`prompt ${to} was deleted, and its history keeps the name; pick another name`);
+        const dry = req.query.get('dry_run') === 'true';
+        const spec = p.versions.at(-1)!.spec!;
+        const c = change(to, 'prompt', p.versions.length + 1, req, spec, spec);
+        if (!dry) {
+          p.versions.push({ spec, reason: req.headers['X-Bobr-Reason'] ?? '', actor: 'ana@example.com', created_at: new Date().toISOString() });
+          delete prompts[name];
+          prompts[to] = p;
+          labelVersions.set(to, labelsAt(name));
+          labelVersions.delete(name);
+        }
+        return { body: { change_set: null, changes: [{ ...c, id: dry ? 0 : c.id, renamed_from: name }], warnings: [] } };
       },
     },
   ];
