@@ -39,7 +39,7 @@ Each item has:
 
 The actions above are an open item's. An item bobr applied on its own, or a person applied, offers `undo` in their place when it wrote a change, and keeps `review_switch` when it had it. A dismissed or undone item offers nothing.
 
-The server carries out `apply_price`, `follow_price`, `add_model`, `apply_limits` and `undo` (`POST /admin/v1/inbox/act`) and `dismiss` (`POST /admin/v1/inbox/dismiss`). The other three are the web app's: `open` opens the item's subject, `review_switch` opens Replace with the new version chosen, and `fix_levels` opens the operations to fix.
+The server carries out `apply_price`, `follow_price`, `add_model`, `apply_limits` and `undo` (`POST /admin/v1/inbox/act`) and `dismiss` (`POST /admin/v1/inbox/dismiss`). The other three are the web app's: `open` opens the item's subject, `review_switch` opens Replace with the new version chosen, and `fix_levels` writes the nearest level the model takes in place of the one it lacks (see [Settings whose model lacks their level](concepts/thinking-levels.md#settings-whose-model-lacks-their-level)).
 
 ## States
 
