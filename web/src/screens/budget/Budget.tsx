@@ -9,11 +9,11 @@ import { Fragment, type KeyboardEvent, useEffect, useMemo, useRef, useState } fr
 import { api, ApiError } from '../../api/client';
 import { count, percent } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
-import { href } from '../../shell/route';
+import { href, navigate } from '../../shell/route';
 import { can, useSession } from '../../session/session';
 import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader, Pill, Status } from '../../ui/kit';
 import { amount, badge, type BudgetSpec, type BudgetStatus, dateTime, fillTone, stateTone, ticks, usedText } from '../budgets/budgets';
-import { EditDrawer } from '../budgets/EditDrawer';
+import { BudgetEditor } from '../budgets/BudgetForm';
 import { isNotBuilt } from '../registry/registry';
 import {
   alertWords, amountOf, type BudgetAlertList, type BudgetBucket, type BudgetExplain, type BudgetPreview, burnPoints, chartLabel, delivery,
@@ -149,7 +149,7 @@ export function Budget({ name, query }: { name: string; query: URLSearchParams }
         </div>
       </div>
       {editing && (
-        <EditDrawer
+        <BudgetEditor
           name={name}
           onClose={() => setEditing(false)}
           onSaved={() => {
@@ -157,6 +157,7 @@ export function Budget({ name, query }: { name: string; query: URLSearchParams }
             explain.reload();
             if (asked) whole.reload();
           }}
+          onDeleted={() => navigate('#/budgets')}
         />
       )}
     </div>
