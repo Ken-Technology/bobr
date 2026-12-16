@@ -298,3 +298,91 @@ describe('override form: the operation page', () => {
     expect(screen.queryByRole('button', { name: /^Edit override/ })).toBeNull();
   });
 });
+
+describe('override form: who may edit, the other checks, and what the card lists', () => {
+  it('shows a change user New override and Edit on every row', async () => {
+    renderWithApp({ routes: [signedInAs('change'), ...serve(objects())], hash: '#/operations/support.reply' });
+    const overrides = await card('Overrides');
+    expect(within(overrides).getByRole('button', { name: 'New override' }).closest('.card-h')).toBeTruthy();
+    expect(within(overrides).getByRole('button', { name: 'Edit override tenant-7.support.reply' })).toBeTruthy();
+    expect(within(overrides).getByRole('button', { name: 'Edit override acme.support' })).toBeTruthy();
+  });
+
+  it('says the other problems before any request: the operation to pick, a stored tenant with a space, operation and group both', async () => {
+    const store = objects();
+    store.override.push(
+      obj('override', 'spaced.reply', { tenant: 'acme ', operation: 'support.reply' }),
+      obj('override', 'both.support', { tenant: 'acme', operation: 'support.reply', group: 'support' }),
+    );
+    const { user, calls } = renderWithApp({ routes: serve(store), hash: '#/operations/support.reply' });
+    await user.click(within(await card('Overrides')).getByRole('button', { name: 'New override' }));
+    let drawer = await screen.findByRole('dialog', { name: 'New override' });
+    await user.type(within(drawer).getByLabelText('Name'), 'acme-any');
+    // The tenant picker trims what is typed, so the form gets the name with no space at either end.
+    await user.type(within(drawer).getByRole('combobox', { name: 'Tenant' }), 'acme {Enter}');
+    expect(wordsOf(drawer)).toBe('For tenant acme on operation support.reply: sets nothing yet.');
+
+    // Every operation, then One operation again: the operation is to pick, and nothing is filled in for it.
+    await user.selectOptions(within(drawer).getByRole('combobox', { name: 'Applies to' }), 'Every operation');
+    await user.selectOptions(within(drawer).getByRole('combobox', { name: 'Applies to' }), 'One operation');
+    expect((within(drawer).getByRole('combobox', { name: 'Operation' }) as HTMLInputElement).value).toBe('');
+    expect(wordsOf(drawer)).toBe('For tenant acme on an operation not picked yet: sets nothing yet.');
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
+    expect(alertOf(drawer)).toBe('Pick the operation.');
+    expect(drawer.querySelector('[data-field="operation"] .field-err')?.textContent).toBe('Pick the operation.');
+    await user.click(within(drawer).getByRole('button', { name: 'Cancel' }));
+    const discard = screen.queryByRole('button', { name: /^Discard/ });
+    if (discard) await user.click(discard);
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New override' })).toBeNull());
+
+    // Stored overrides the server would now refuse are said under their field.
+    await user.click(screen.getByRole('button', { name: 'Edit override spaced.reply' }));
+    drawer = await screen.findByRole('dialog', { name: 'override spaced.reply' });
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
+    expect(alertOf(drawer)).toBe('A tenant is at most 256 bytes, with no space at either end.');
+    expect(drawer.querySelector('[data-field="tenant"] .field-err')?.textContent).toBe('A tenant is at most 256 bytes, with no space at either end.');
+    await user.click(within(drawer).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'override spaced.reply' })).toBeNull());
+
+    await user.click(screen.getByRole('button', { name: 'Edit override both.support' }));
+    drawer = await screen.findByRole('dialog', { name: 'override both.support' });
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
+    expect(alertOf(drawer)).toBe('An override applies to one operation or one group, not both. Pick one.');
+    expect(drawer.querySelector('[data-field="scope"] .field-err')?.textContent)
+      .toBe('An override applies to one operation or one group, not both. Pick one.');
+    expect(puts(calls)).toHaveLength(0);
+  });
+
+  it('creates an override for an entity alone, with no tenant, and says it in words', async () => {
+    const store = objects();
+    const { user, calls } = renderWithApp({ routes: serve(store), hash: '#/operations/support.reply' });
+    await user.click(within(await card('Overrides')).getByRole('button', { name: 'New override' }));
+    const drawer = await screen.findByRole('dialog', { name: 'New override' });
+    await user.type(within(drawer).getByLabelText('Name'), 'user-42-reply');
+    await user.type(within(drawer).getByLabelText('Entity'), 'user-42');
+    await user.type(within(drawer).getByRole('spinbutton', { name: 'Max tokens' }), '512');
+    expect(wordsOf(drawer)).toBe('For entity user-42 on operation support.reply: max tokens 512.');
+    expectWords(await review(user, drawer));
+    const spec = bodyOf(puts(calls).at(-1)!).spec as Record<string, unknown>;
+    expect(spec).toMatchObject({ entity: 'user-42', operation: 'support.reply', settings: { max_tokens: 512 } });
+    expect(spec.tenant ?? '').toBe('');
+    await user.click(within(drawer).getByRole('button', { name: 'Create override' }));
+    await waitFor(() => expect(opRows()).toContain('entity user-42max tokens 512Edit'));
+  });
+
+  it('keeps the card to what reaches this operation, and says Sets nothing for an override with no settings', async () => {
+    const store = objects();
+    store.override.push(
+      obj('override', 'acme.classify', { tenant: 'acme', operation: 'support.classify', settings: { thinking: 'high' } }),
+      obj('override', 'acme.other', { tenant: 'acme', group: 'search', settings: { thinking: 'high' } }),
+      obj('override', 'acme.every', { tenant: 'acme' }),
+    );
+    renderWithApp({ routes: serve(store), hash: '#/operations/support.reply' });
+    await card('Overrides');
+    expect(opRows()).toEqual([
+      'Tenant tenant-7thinking low, requires zero data retention, future_knob setEdit',
+      'Tenant acme, entity user-42 for group supportmax tokens 512Edit',
+      'Tenant acme for every operationSets nothingEdit',
+    ]);
+  });
+});
