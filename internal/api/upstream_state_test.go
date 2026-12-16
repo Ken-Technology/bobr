@@ -233,3 +233,88 @@ func TestUpstreamModelsNewestItemNoCatalog(t *testing.T) {
 		t.Errorf("reading the upstream routes changed the inbox:\n%+v\nwas\n%+v", after, before)
 	}
 }
+
+// Every vendor of the project, by name, with its newest item of the four upstream kinds in any state; a vendor with
+// none has its name alone. Another kind, a vendor the project lacks and another project's items are left out.
+func TestUpstreamVendors(t *testing.T) {
+	ctx := context.Background()
+	srv := servertest.Start(t)
+	srv.RegisterSlice(t, fakevendor.Start(t), nil) // vendors fake-a and fake-b
+	now := time.Now().UTC().Truncate(time.Second)
+	for _, add := range []struct {
+		project string
+		it      core.InboxItem
+	}{
+		{"demo", core.InboxItem{ID: "price_change:small-1:fake-a:a1", Kind: core.InboxPriceChange, State: core.InboxApplied,
+			Title: "fake-a lowered the price of small-1.", Vendor: "fake-a", CreatedAt: now.Add(-48 * time.Hour)}},
+		{"demo", core.InboxItem{ID: "new_version:fake-a/small-1-1214:small-1", Kind: core.InboxNewVersion,
+			Title: "fake-a lists small-1-1214, a newer version of small-1.", Vendor: "fake-a", CreatedAt: now.Add(-time.Hour)}},
+		{"demo", core.InboxItem{ID: "retiring:small-1:2027-01-31", Kind: core.InboxRetiring, State: core.InboxDismissed,
+			Title: "small-1 retires on Jan 31.", Vendor: "fake-a", CreatedAt: now}},
+		{"demo", core.InboxItem{ID: "new_model:fake-c/large-1", Kind: core.InboxNewModel,
+			Title: "fake-c lists large-1.", Vendor: "fake-c", CreatedAt: now}},
+		{"other", core.InboxItem{ID: "new_model:fake-b/large-1", Kind: core.InboxNewModel,
+			Title: "fake-b lists large-1.", Vendor: "fake-b", CreatedAt: now}},
+	} {
+		if _, _, err := srv.Store.AddInboxItem(ctx, add.project, add.it); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before, err := srv.Store.ListInboxItems(ctx, core.InboxQuery{Project: "demo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	reader, _ := rolesNewKey(t, srv, "reader", core.RoleRead)
+	resp, body := srv.Do(t, "GET", "/admin/v1/upstream/vendors", "", rolesAs(reader)...)
+	var ans api.UpstreamVendorList
+	if err := json.Unmarshal(body, &ans); err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("upstream vendors: %d %s", resp.StatusCode, body)
+	}
+	if len(ans.Vendors) != 2 || !ans.Vendors[0].LastChangeAt.Equal(now.Add(-time.Hour)) {
+		t.Fatalf("vendors %+v, want fake-a seen an hour ago and fake-b", ans.Vendors)
+	}
+	ans.Vendors[0].LastChangeAt = time.Time{}
+	want := api.UpstreamVendorList{Vendors: []core.UpstreamVendorSeen{
+		{Vendor: "fake-a", LastChangeKind: core.InboxNewVersion, LastChangeState: core.InboxOpen,
+			LastChangeTitle: "fake-a lists small-1-1214, a newer version of small-1."},
+		{Vendor: "fake-b"},
+	}}
+	if !reflect.DeepEqual(ans, want) {
+		t.Errorf("vendors %+v, want %+v", ans, want)
+	}
+	var raw struct{ Vendors []map[string]any }
+	if err := json.Unmarshal(body, &raw); err != nil || len(raw.Vendors) != 2 || len(raw.Vendors[1]) != 1 {
+		t.Errorf("a vendor with no change has its name alone: %s", body)
+	}
+
+	// Reading writes nothing.
+	after, err := srv.Store.ListInboxItems(ctx, core.InboxQuery{Project: "demo"})
+	if err != nil || !reflect.DeepEqual(after, before) {
+		t.Errorf("the read changed the inbox: %+v, was %+v (%v)", after, before, err)
+	}
+}
+
+// A project with no vendors answers an empty list, not null, and the route beside it, a vendor's listed models under
+// /admin/v1/upstream/vendors/{name}/models, still answers its own shape.
+func TestUpstreamVendorsEmptyAndNeighbour(t *testing.T) {
+	srv := servertest.Start(t)
+	resp, body := srv.Do(t, "GET", "/admin/v1/upstream/vendors", "")
+	var empty map[string]json.RawMessage
+	if err := json.Unmarshal(body, &empty); err != nil || resp.StatusCode != http.StatusOK || string(empty["vendors"]) != "[]" {
+		t.Errorf("no vendors: %d %s", resp.StatusCode, body)
+	}
+
+	srv.RegisterSlice(t, fakevendor.Start(t), nil) // vendors fake-a and fake-b
+	resp, body = srv.Do(t, "GET", "/admin/v1/upstream/vendors/fake-a/models", "")
+	var listed modelcat.VendorListedModelList
+	if err := json.Unmarshal(body, &listed); err != nil || resp.StatusCode != http.StatusOK || listed.Vendor != "fake-a" {
+		t.Errorf("fake-a's listed models: %d %s", resp.StatusCode, body)
+	}
+	resp, body = srv.Do(t, "GET", "/admin/v1/upstream/vendors", "")
+	var ans api.UpstreamVendorList
+	if err := json.Unmarshal(body, &ans); err != nil || resp.StatusCode != http.StatusOK ||
+		!reflect.DeepEqual(ans, api.UpstreamVendorList{Vendors: []core.UpstreamVendorSeen{{Vendor: "fake-a"}, {Vendor: "fake-b"}}}) {
+		t.Errorf("two vendors, nothing seen: %d %s", resp.StatusCode, body)
+	}
+}
