@@ -71,6 +71,67 @@ func TestWithPrice(t *testing.T) {
 	}
 }
 
+// TestWithPriceKeepsOwnRates: Apply price writes the vendor's standard price. An entry at the vendor with a rate of
+// its own (the batch or flex lane, a service tier, fast speed) keeps it, as the catalog's automatic write does.
+func TestWithPriceKeepsOwnRates(t *testing.T) {
+	batch := &core.Price{Input: 0.5, Output: 2}
+	flex := &core.Price{Input: 0.6, Output: 2.4}
+	fast := &core.Price{Input: 3, Output: 12}
+	tier := &core.Price{Input: 1.5, Output: 6}
+	spec := core.ModelSpec{Types: []core.OperationType{core.TypeChat}, Price: core.Price{Input: 1, Output: 4},
+		Route: []core.Tier{{Vendors: []core.RouteVendor{
+			{Vendor: "fake-a", VendorModel: "small-1"},
+			{Vendor: "fake-a", VendorModel: "small-1", Lane: core.LaneBatch, Price: batch},
+			{Vendor: "fake-a", VendorModel: "small-1", Lane: core.LaneFlex, Price: flex},
+			{Vendor: "fake-a", VendorModel: "small-1", Speed: core.SpeedFast, Price: fast},
+			{Vendor: "fake-a", VendorModel: "small-1", ServiceTier: "priority", Price: tier},
+		}}}}
+	p := core.Price{Input: 0.8, Output: 3.2, Source: "catalog"}
+	got, changed := WithPrice(spec, "fake-a", p)
+	if !changed || !reflect.DeepEqual(got.Price, p) || got.Route[0].Vendors[0].Price != nil {
+		t.Fatalf("the standard entry: %+v %v", got, changed)
+	}
+	for i, want := range []*core.Price{batch, flex, fast, tier} {
+		if rv := got.Route[0].Vendors[i+1]; rv.Price == nil || !reflect.DeepEqual(*rv.Price, *want) {
+			t.Errorf("entry %d (lane %q, speed %q, tier %q) bills %+v, want its own %+v", i+1, rv.Lane, rv.Speed, rv.ServiceTier, rv.Price, *want)
+		}
+	}
+	// A sync entry with a price of its own and no speed or tier is the vendor's standard entry: it takes p.
+	sync := core.ModelSpec{Types: spec.Types, Price: spec.Price, Route: []core.Tier{{Vendors: []core.RouteVendor{
+		{Vendor: "fake-a", VendorModel: "small-1", Price: &core.Price{Input: 2, Output: 5}}}}}}
+	if got, changed := WithPrice(sync, "fake-a", p); !changed || !reflect.DeepEqual(*got.Route[0].Vendors[0].Price, p) {
+		t.Errorf("own sync price: %+v %v", got.Route[0].Vendors[0].Price, changed)
+	}
+	// A vendor whose only entry keeps a rate of its own: nothing changes, and another vendor's bill stays.
+	only := core.ModelSpec{Types: spec.Types, Price: spec.Price, Route: []core.Tier{{Vendors: []core.RouteVendor{
+		{Vendor: "fake-b", VendorModel: "small-1"},
+		{Vendor: "fake-a", VendorModel: "small-1", Lane: core.LaneBatch, Price: batch}}}}}
+	if _, changed := WithPrice(only, "fake-a", p); changed {
+		t.Error("a vendor with only a batch price of its own changed")
+	}
+}
+
+func TestOwnRate(t *testing.T) {
+	own := &core.Price{Input: 1}
+	for _, tc := range []struct {
+		rv   core.RouteVendor
+		want bool
+	}{
+		{core.RouteVendor{Vendor: "fake-a"}, false},
+		{core.RouteVendor{Vendor: "fake-a", Price: own}, false},
+		{core.RouteVendor{Vendor: "fake-a", Lane: core.LaneSync, Price: own}, false},
+		{core.RouteVendor{Vendor: "fake-a", Lane: core.LaneBatch}, false}, // bills the model's price
+		{core.RouteVendor{Vendor: "fake-a", Lane: core.LaneBatch, Price: own}, true},
+		{core.RouteVendor{Vendor: "fake-a", Lane: core.LaneFlex, Price: own}, true},
+		{core.RouteVendor{Vendor: "fake-a", Speed: core.SpeedFast, Price: own}, true},
+		{core.RouteVendor{Vendor: "fake-a", ServiceTier: "priority", Price: own}, true},
+	} {
+		if got := OwnRate(tc.rv); got != tc.want {
+			t.Errorf("OwnRate(%+v) = %v, want %v", tc.rv, got, tc.want)
+		}
+	}
+}
+
 // routeIDs is spec's route as vendor=vendor_model, tier by tier.
 func routeIDs(spec core.ModelSpec) []string {
 	var out []string

@@ -57,8 +57,8 @@ function runs<R>(columns: Column<R>[]): { group?: string; columns: Column<R>[] }
 
 // A real <table>. Sorting is kept by the table unless sort and onSort are given. With selected and
 // onSelect each row has a checkbox and the header has one for all shown rows (Shift+click selects a
-// span, across the tables that share a range). onRowClick makes a row a button (Enter and Space too)
-// and activeKey marks the open one.
+// span, across the tables that share a range). canSelect leaves a row out: its box is off, and the header box and
+// a Shift+click span skip it. onRowClick makes a row a button (Enter and Space too) and activeKey marks the open one.
 // On a phone each row is a card: the first column is its title, the others label and value lines. A column
 // with phoneAside sits at the right of the title line instead, as a count or a state beside a name.
 //
@@ -68,7 +68,7 @@ function runs<R>(columns: Column<R>[]): { group?: string; columns: Column<R>[] }
 export function DataTable<R>(p: {
   rows: R[]; columns: Column<R>[]; rowKey(row: R): string; label: string;
   sort?: Sort; onSort?(s: Sort): void;
-  selected?: Set<string>; onSelect?(keys: Set<string>): void;
+  selected?: Set<string>; onSelect?(keys: Set<string>): void; canSelect?(row: R): boolean;
   // range is for one list drawn as several tables (a card per group): keys is the whole list in the order the
   // tables draw it, and anchor the last row clicked in any of them, so Shift+click spans the tables.
   range?: { keys: readonly string[]; anchor: { current: string | undefined } };
@@ -95,12 +95,16 @@ export function DataTable<R>(p: {
   }, [rows, by, desc]);
   const shown = useMemo(() => (sorted.length > limit ? sorted.slice(0, limit) : sorted), [sorted, limit]);
   const keys = useMemo(() => shown.map(rowKey), [shown, rowKey]);
+  // refused are the shown keys canSelect leaves out; pickable the others, the ones the header box ticks.
+  const { canSelect } = p;
+  const refused = useMemo(() => new Set(canSelect ? shown.filter((r) => !canSelect(r)).map(rowKey) : []), [shown, rowKey, canSelect]);
+  const pickable = useMemo(() => (refused.size ? keys.filter((k) => !refused.has(k)) : keys), [keys, refused]);
 
   const selectable = !!selected;
-  const picked = selected ? keys.filter((k) => selected.has(k)).length : 0;
+  const picked = selected ? pickable.filter((k) => selected.has(k)).length : 0;
   const allBox = useRef<HTMLInputElement>(null);
   useEffect(() => {
-    if (allBox.current) allBox.current.indeterminate = picked > 0 && picked < keys.length;
+    if (allBox.current) allBox.current.indeterminate = picked > 0 && picked < pickable.length;
   });
 
   const groups = columns.some((c) => c.group) ? runs(columns) : undefined;
@@ -117,7 +121,7 @@ export function DataTable<R>(p: {
   }
 
   function toggle(key: string, shift: boolean) {
-    if (!selected || !onSelect) return;
+    if (!selected || !onSelect || refused.has(key)) return;
     const on = !selected.has(key);
     const next = new Set(selected);
     const from = last.current;
@@ -127,6 +131,7 @@ export function DataTable<R>(p: {
     const b = order.indexOf(key);
     const span = a >= 0 && b >= 0 ? order.slice(Math.min(a, b), Math.max(a, b) + 1) : [key];
     for (const k of span) {
+      if (refused.has(k)) continue;
       if (on) next.add(k);
       else next.delete(k);
     }
@@ -137,8 +142,8 @@ export function DataTable<R>(p: {
   function toggleAll() {
     if (!selected || !onSelect) return;
     const next = new Set(selected);
-    const on = picked < keys.length;
-    for (const k of keys) {
+    const on = picked < pickable.length;
+    for (const k of pickable) {
       if (on) next.add(k);
       else next.delete(k);
     }
@@ -209,8 +214,8 @@ export function DataTable<R>(p: {
                   ref={allBox}
                   type="checkbox"
                   aria-label="Select all shown rows"
-                  checked={keys.length > 0 && picked === keys.length}
-                  disabled={keys.length === 0}
+                  checked={pickable.length > 0 && picked === pickable.length}
+                  disabled={pickable.length === 0}
                   onChange={toggleAll}
                 />
               </th>
@@ -257,6 +262,7 @@ export function DataTable<R>(p: {
                       type="checkbox"
                       aria-labelledby={`${selId} ${titleId}`}
                       checked={isSel}
+                      disabled={refused.has(key)}
                       onChange={(e: ChangeEvent<HTMLInputElement>) => toggle(key, (e.nativeEvent as MouseEvent).shiftKey === true)}
                     />
                   </td>

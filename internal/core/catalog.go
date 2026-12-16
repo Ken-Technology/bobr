@@ -291,6 +291,7 @@ type UsageQuery struct {
 	Family  string // "" means any
 	Since   time.Time
 	Until   time.Time
+	ByLane  bool // one sum per lane too (UsageSum.Lane); false sums every lane into one
 }
 
 // UsageSum is a sum of call rows, grouped as the reading method says.
@@ -300,6 +301,7 @@ type UsageSum struct {
 	Model                string
 	ModelVersion         int64
 	Payer                string // operator or tenant
+	Lane                 string // the calls' lane (LaneSync, LaneFlex, LaneBatch) when the query asked ByLane; else ""
 	Calls                int64
 	InputTokens          int64
 	CacheReadTokens      int64

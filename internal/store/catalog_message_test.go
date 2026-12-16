@@ -102,6 +102,32 @@ func TestUsageSumsFilters(t *testing.T) {
 		t.Errorf("without family and end: %d calls, want 8", calls)
 	}
 
+	// ByLane splits the sums by the call's lane; without it every lane is one sum, and Lane is "".
+	batch := usageRow("b", "fake-a", t1, 40, 10)
+	batch.Lane = core.LaneBatch
+	if _, err := st.InsertCalls(ctx, []core.CallRow{usageRow("b", "fake-a", t1, 20, 5), batch}); err != nil {
+		t.Fatal(err)
+	}
+	got, err = st.UsageSums(ctx, core.UsageQuery{Project: "demo", Model: "swift-2", Since: since, ByLane: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lanes := map[string]int64{}
+	for _, s := range got {
+		if s.Operation == "b" {
+			lanes[s.Lane] += s.InputTokens
+		}
+	}
+	if !reflect.DeepEqual(lanes, map[string]int64{core.LaneSync: 20, core.LaneBatch: 40}) {
+		t.Errorf("by lane: %v", lanes)
+	}
+	got, _ = st.UsageSums(ctx, core.UsageQuery{Project: "demo", Model: "swift-2", Since: since})
+	for _, s := range got {
+		if s.Operation == "b" && (s.Lane != "" || s.InputTokens != 60) {
+			t.Errorf("not by lane: %+v", s)
+		}
+	}
+
 	for _, q := range []core.UsageQuery{{Project: "demo", Since: since}, {Project: "demo", Model: "swift-2"}} {
 		if _, err := st.UsageSums(ctx, q); !errors.Is(err, core.ErrInvalid) {
 			t.Errorf("UsageSums(%+v) = %v, want invalid", q, err)
