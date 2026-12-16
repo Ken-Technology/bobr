@@ -152,8 +152,7 @@ describe('alerts table', () => {
   it('no alerts shows the empty state', async () => {
     renderWithApp({ routes: routes({ list: [] }), hash: '#/alerts' });
     const empty = (await screen.findByText('No alerts yet')).closest('.empty')!;
-    expect(empty.textContent).toContain('bobr set alert');
-    expect(empty.textContent).toContain('bobr list alert');
+    expect(empty.querySelector('.empty-b')!.textContent).toBe("An alert watches a number, such as an operation's error rate, and tells your channels when it crosses a line.");
     expect(empty.textContent).not.toMatch(/[{}]/);
     expect(screen.getAllByRole('button', { name: 'New alert' })).toHaveLength(2);
     expect(screen.getByRole('heading', { name: 'Settings' })).toBeTruthy();

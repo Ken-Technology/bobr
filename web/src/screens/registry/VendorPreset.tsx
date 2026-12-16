@@ -204,10 +204,7 @@ function PresetFields({ presets, adapters, onContinue }: { presets: Preset[]; ad
           ))}
         </div>
       )}
-      <p className="vf-note">
-        The vendor's key is the secret named after it, as <span className="mono">bobr vendor add</span> sets it. Store it in the next step,
-        or from the CLI: <span className="mono">bobr vendor key set {name || '<name>'} --value -</span>.
-      </p>
+      <p className="vf-note">The vendor's key is a stored secret: pick it or store a new one in the Key field of the next step.</p>
       {problem?.at === now && <p className="field-err" role="alert">{problem.message}</p>}
       <div className="rg-acts">
         <Button variant="primary" onClick={go}>Continue</Button>
