@@ -457,3 +457,74 @@ func TestRenameModelMovesBatchChunks(t *testing.T) {
 		t.Fatalf("the chunk's model after the rename: %q %v", model, err)
 	}
 }
+
+// TestRenameBackOverStaleRows: a process that has not read a rename yet can still write live state under the old
+// name (a lease renewal, an alert evaluation). Renaming the object back to that name, as an undo does, keeps the
+// object's own rows and drops the stale ones they would collide with, instead of failing.
+func TestRenameBackOverStaleRows(t *testing.T) {
+	ctx := context.Background()
+	st := renameStore(t)
+	const vendorSpec = `{"adapter":"openai","base_url":"http://127.0.0.1:9/v1"}`
+	const budgetSpec = `{"limit":100}`
+	const alertSpec = `{"measure":"errors","window":"5m","condition":{"op":">=","value":3}}`
+	for _, p := range []core.PutObject{objPut(core.KindVendor, "fake-a", vendorSpec), objPut(core.KindBudget, "support-month", budgetSpec),
+		objPut(core.KindAlert, "errors", alertSpec)} {
+		if _, _, err := st.Put(ctx, p); err != nil {
+			t.Fatalf("put %s %s: %v", p.Kind, p.Name, err)
+		}
+	}
+	own := []string{
+		`INSERT INTO vendor_holds (project, vendor, key_id, reason, held_until) VALUES ('demo', 'fake-a', '', 'own', now() + interval '1 hour')`,
+		`INSERT INTO vendor_listings (project, vendor, vendor_model, first_seen, last_seen, matched_by) VALUES ('demo', 'fake-a', 'a-1', now(), now(), 'own')`,
+		`INSERT INTO budget_spend (project, budget, def_hash, window_start, bucket, spent) VALUES ('demo', 'support-month', 'h1', date_trunc('month', now()), '', 5)`,
+		`INSERT INTO budget_leases (project, budget, def_hash, window_start, bucket, node, amount, expires_at)
+			VALUES ('demo', 'support-month', 'h1', date_trunc('month', now()), '', 'n1', 2, now() + interval '1 minute')`,
+		`INSERT INTO alert_states (project, alert, series, state, since) VALUES ('demo', 'errors', '', 'firing', now())`,
+	}
+	for _, q := range own {
+		if _, err := st.Pool().Exec(ctx, q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	renames := []core.PutObject{renamePut(core.KindVendor, "fake-a", "fake-c", vendorSpec),
+		renamePut(core.KindBudget, "support-month", "help-month", budgetSpec), renamePut(core.KindAlert, "errors", "support-errors", alertSpec)}
+	for _, p := range renames {
+		if _, _, err := st.PutMany(ctx, []core.PutObject{p}); err != nil {
+			t.Fatalf("rename %s %s: %v", p.Kind, p.RenameFrom, err)
+		}
+	}
+	// A process still on the old snapshot writes the same keys under the old names.
+	for _, q := range own {
+		q = strings.ReplaceAll(strings.ReplaceAll(q, "'own'", "'stale'"), ", 5)", ", 0)")
+		if _, err := st.Pool().Exec(ctx, q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	for _, p := range renames {
+		back := renamePut(p.Kind, p.Name, p.RenameFrom, string(p.Spec))
+		if _, _, err := st.PutMany(ctx, []core.PutObject{back}); err != nil {
+			t.Fatalf("rename %s %s back: %v", p.Kind, p.Name, err)
+		}
+	}
+	count := func(q string) int {
+		t.Helper()
+		var n int
+		if err := st.Pool().QueryRow(ctx, q).Scan(&n); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+		return n
+	}
+	for q, want := range map[string]int{
+		`SELECT count(*) FROM vendor_holds WHERE project = 'demo' AND vendor = 'fake-a' AND reason = 'own'`:        1,
+		`SELECT count(*) FROM vendor_holds WHERE project = 'demo'`:                                                 1,
+		`SELECT count(*) FROM vendor_listings WHERE project = 'demo' AND vendor = 'fake-a' AND matched_by = 'own'`: 1,
+		`SELECT count(*) FROM budget_spend WHERE project = 'demo' AND budget = 'support-month' AND spent = 5`:      1,
+		`SELECT count(*) FROM budget_spend WHERE project = 'demo'`:                                                 1,
+		`SELECT count(*) FROM budget_leases WHERE project = 'demo' AND budget = 'support-month' AND amount = 2`:    1,
+		`SELECT count(*) FROM alert_states WHERE project = 'demo' AND alert = 'errors'`:                            1,
+	} {
+		if got := count(q); got != want {
+			t.Errorf("%s = %d, want %d", q, got, want)
+		}
+	}
+}

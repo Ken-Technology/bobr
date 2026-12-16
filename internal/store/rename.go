@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -43,6 +44,25 @@ var renameSideState = map[core.Kind][]sideColumn{
 		{"vendor_listings", "vendor"}, {"tenant_keys", "vendor"}, {"batch_chunks", "vendor"}, {"cache_calibrations", "vendor"}},
 	core.KindBudget: {{"budget_defs", "budget"}, {"budget_spend", "budget"}, {"budget_leases", "budget"}, {"budget_alerts", "budget"}},
 	core.KindAlert:  {{"alert_states", "alert"}, {"alert_events", "alert"}},
+}
+
+// renameSideKeys are, for each column of renameSideState that is part of a unique key, the key's other columns
+// (project aside). A process that has not read a rename yet can still write rows under the old name: a lease, an
+// alert evaluation, a hold. When the object is renamed back to that name, as an undo does, each of its own rows
+// takes the place of the stale row it would collide with; a budget's stale spend comes back with its recount, and
+// the stale rows that collide with nothing stay. A column in no unique key is not listed, and its rows under both
+// names are all kept.
+var renameSideKeys = map[sideColumn][]string{
+	{"picks", "operation"}:        {"group_name", "tenant", "entity"},
+	{"picks", "group_name"}:       {"operation", "tenant", "entity"},
+	{"vendor_holds", "vendor"}:    {"key_id"},
+	{"vendor_bills", "vendor"}:    {"day"},
+	{"vendor_listings", "vendor"}: {"vendor_model"},
+	{"budget_defs", "budget"}:     {"def_hash"},
+	{"budget_spend", "budget"}:    {"def_hash", "window_start", "bucket"},
+	{"budget_leases", "budget"}:   {"def_hash", "window_start", "bucket", "node"},
+	{"budget_alerts", "budget"}:   {"def_hash", "bucket", "window_start", "kind", "threshold"},
+	{"alert_states", "alert"}:     {"series"},
 }
 
 // renameGuards refuse a rename whose live state cannot follow it, by kind. They run in checkRename, so a dry run
@@ -238,6 +258,17 @@ func (s *PG) moveObject(ctx context.Context, tx pgx.Tx, pl *planned, updatedAt *
 		return err
 	}
 	for _, c := range renameSideState[o.Kind] {
+		if key := renameSideKeys[c]; len(key) > 0 {
+			same := make([]string, len(key))
+			for i, k := range key {
+				same[i] = fmt.Sprintf("o.%s = n.%s", k, k)
+			}
+			if _, err := tx.Exec(ctx, fmt.Sprintf(`DELETE FROM %s n WHERE n.project = $1 AND n.%s = $3
+				AND EXISTS (SELECT 1 FROM %s o WHERE o.project = $1 AND o.%s = $2 AND %s)`,
+				c.Table, c.Column, c.Table, c.Column, strings.Join(same, " AND ")), o.Project, from, o.Name); err != nil {
+				return fmt.Errorf("clear %s.%s: %w", c.Table, c.Column, err)
+			}
+		}
 		if _, err := tx.Exec(ctx, fmt.Sprintf(`UPDATE %s SET %s = $3 WHERE project = $1 AND %s = $2`, c.Table, c.Column, c.Column),
 			o.Project, from, o.Name); err != nil {
 			return fmt.Errorf("move %s.%s: %w", c.Table, c.Column, err)
