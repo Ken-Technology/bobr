@@ -27,7 +27,7 @@ import (
 func init() {
 	registerLocal(localCommand{
 		path: []string{"eval", "run"},
-		usage: "eval run --suite <s> --candidate <c>... [--baseline B] [--split S] [--repeat N] [--cap USD] " +
+		usage: "eval run --suite <s> --candidate <c>... [--baseline B] [--split S] [--dataset D] [--repeat N] [--cap USD] " +
 			"[--sample N] [--seed N] [--precision P] [--fresh] [--json], or eval run --resume <run> [--json]",
 		summary: "Start an eval run, wait until it ends and print it; a candidate's settings or prompt file is read and sent; " +
 			"a run with a runner: candidate runs on this machine, and --resume continues one",
