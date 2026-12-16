@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { ago, money, NONE, utcStamp } from '../../lib/format';
@@ -139,6 +139,41 @@ describe('evals list', () => {
     await user.type(screen.getByRole('textbox', { name: 'Filter runs' }), 'kind:weekly{Enter}');
     expect((await screen.findByRole('alert')).textContent).toContain('"weekly" is not a kind.');
     expect(window.location.hash).toBe('#/evals');
+  });
+
+  it('goes back to every run with Back, the field emptied', async () => {
+    const { user } = at('#/evals');
+    await runRow('run-q2');
+    await user.type(screen.getByRole('textbox', { name: 'Filter runs' }), 'suite:support-smoke{Enter}');
+    await waitFor(() => expect(runIds()).toEqual(['run-smoke-1']));
+    act(() => history.back());
+    await waitFor(() => expect(window.location.hash).toBe('#/evals'));
+    await waitFor(() => expect(runIds()).toHaveLength(7));
+    expect((screen.getByRole('textbox', { name: 'Filter runs' }) as HTMLInputElement).value).toBe('');
+  });
+
+  it("opens a suite's runs from its name in the list", async () => {
+    const { user } = at('#/evals');
+    await user.click(within(cell(await runRow('run-smoke-1'), 'Suite')).getByRole('link', { name: 'support-smoke' }));
+    await waitFor(() => expect(window.location.hash).toBe('#/evals?suite=support-smoke'));
+    await waitFor(() => expect(runIds()).toEqual(['run-smoke-1']));
+    expect((screen.getByRole('textbox', { name: 'Filter runs' }) as HTMLInputElement).value).toBe('suite:support-smoke');
+  });
+
+  it('asks older runs under the same filter', async () => {
+    const { calls, user } = at('#/evals?status=done&kind=run', [paged(many)]);
+    await runRow('run-050');
+    await user.click(screen.getByRole('button', { name: 'Show older runs' }));
+    await runRow('run-100');
+    const q = listCalls(calls).at(-1)!.query;
+    expect([q.get('status'), q.get('kind'), q.get('cursor'), q.get('limit')]).toEqual(['done', 'run', 'run-050', '50']);
+  });
+
+  it('keeps Verdict drift in the header', async () => {
+    at('#/evals');
+    await runRow('run-q2');
+    const header = screen.getByRole('heading', { name: 'Evals' }).closest('header') as HTMLElement;
+    expect(within(header).getByRole('link', { name: 'Verdict drift' }).getAttribute('href')).toBe('#/drift');
   });
 
   it('says when no run matches the filter', async () => {
