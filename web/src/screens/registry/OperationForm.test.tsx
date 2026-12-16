@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it, vi } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
@@ -507,5 +507,73 @@ describe('operation form', () => {
     await waitFor(() => expect(location.hash).toBe('#/operations'));
     await screen.findByRole('link', { name: 'support.reply' });
     expect(screen.queryByRole('link', { name: 'search.embed' })).toBeNull();
+    // The history keeps the delete as a change to nothing, with no note, so it can be reverted.
+    const log = fixtures.find((f) => f.method === 'GET' && f.path === '/admin/v1/changes')!;
+    const query = new URLSearchParams({ kind: 'operation', name: 'search.embed' });
+    const { body } = await log.reply({ method: 'GET', path: '/admin/v1/changes', query, headers: {} }, null) as { body: { changes: { after: unknown; reason?: string }[] } };
+    expect(body.changes[0].after).toBeNull();
+    expect(body.changes[0].reason ?? '').toBe('');
+  });
+});
+
+describe('operation page in words', () => {
+  it('says the Settings rows, the A/B card and the type in words, with no JSON', async () => {
+    const store = objects();
+    store.operation.push(
+      obj('operation', 'support.tag', {
+        group: 'support', type: 'transcription',
+        settings: {
+          vendors: ['fake-a', 'fake-b'], max_tokens: 2048, temperature: 0.7, capture: false,
+          cache: { response: true, ttl_seconds: 3600, scope: 'project' },
+        },
+        variants: [
+          { name: 'default', weight: 1 },
+          { name: 'small', weight: 1, settings: { model: 'small-1', capture: false } },
+          { name: 'cached', weight: 1, settings: { cache: { response: true } } },
+        ],
+      }),
+      obj('operation', 'support.live', { group: 'support', type: 'realtime' }),
+    );
+    renderWithApp({ routes: serve(store), hash: '#/operations/support.tag' });
+    const settings = (await screen.findByRole('heading', { name: 'Settings' })).closest('.card') as HTMLElement;
+    // The model and the thinking level are the cards above; every other row is said in words.
+    expect([...settings.querySelectorAll('.rg-kvr')].map((row) => row.textContent)).toEqual([
+      'Vendorsfake-a, fake-b', 'Max tokens2,048', 'Temperature0.7', 'PromptNot set',
+      'CacheResponse cache on, kept 1 hour, shared by every tenant', 'CaptureOff', 'Eval gateNot set (off)',
+    ]);
+    expect(settings.querySelector('.rg-kvr dd .mono')?.textContent).toBe('fake-a, fake-b');
+    noJson(settings);
+    const ab = screen.getByText('A/B test').closest('.card') as HTMLElement;
+    expect([...ab.querySelectorAll('.var .spec')].map((s) => s.textContent)).toEqual([
+      "Runs the operation's settings.", 'Model small-1, Capture off', 'Cache set',
+    ]);
+    noJson(ab);
+    const type = () => [...document.querySelectorAll('.props > div')].find((d) => d.querySelector('dt')?.textContent === 'Type')?.querySelector('dd')?.textContent;
+    expect(type()).toBe('Transcription (speech to text)');
+    cleanup();
+
+    renderWithApp({ routes: serve(store), hash: '#/operations/support.live' });
+    const vendors = (await screen.findByText('Vendors', { selector: 'dt' })).parentElement as HTMLElement;
+    expect(vendors.textContent).toBe("VendorsNot set: the model's route");
+    expect(type()).toBe('Realtime');
+  });
+
+  it("shows a reader none of the operation's edit buttons", async () => {
+    renderWithApp({ routes: [signedInAs('read'), ...serve(objects())], hash: '#/operations/support.reply' });
+    expect(await screen.findByText('A/B test')).toBeTruthy();
+    for (const name of ['Edit', 'Change model', 'Change thinking', 'Edit variants', 'Edit settings of support.reply',
+      'Edit privacy and picks of support.reply']) {
+      expect(screen.queryByRole('button', { name })).toBeNull();
+    }
+  });
+
+  it("keeps an override's Edit on the JSON editor, not the operation's form", async () => {
+    const store = objects();
+    store.override = [obj('override', 'tenant-7.support.reply', { tenant: 'tenant-7', operation: 'support.reply', settings: { thinking: 'low' } })];
+    const { user } = renderWithApp({ routes: serve(store), hash: '#/operations/support.reply' });
+    await user.click(await screen.findByRole('button', { name: 'Edit override tenant-7.support.reply' }));
+    expect(JSON.parse((await screen.findByLabelText('Spec') as HTMLTextAreaElement).value))
+      .toEqual({ tenant: 'tenant-7', operation: 'support.reply', settings: { thinking: 'low' } });
+    expect(screen.queryByRole('dialog', { name: 'operation support.reply' })).toBeNull();
   });
 });
