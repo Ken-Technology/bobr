@@ -266,31 +266,57 @@ export const fixtures: FixtureRoute[] = [
     },
   },
   {
-    // A PUT as the server answers it: the note is optional, a stale expected_version is 409, the
-    // same spec is no change, and a dry run writes nothing.
+    // A PUT as the server answers it: a write to a new name creates the alert at version 1, a stale
+    // expected_version is 409, the same spec is no change, and a dry run writes nothing.
     method: 'PUT',
     path: /^\/admin\/v1\/objects\/alert\/([^/]+)$/,
     reply: (req, m) => {
-      const a = find(m);
-      if (!a) return notFound(m![1]);
       const reason = req.headers['X-Bobr-Reason'] ?? '';
       const body = JSON.parse(req.body ?? '{}') as { spec?: AlertSpec; expected_version?: number };
       const spec = body.spec;
       if (typeof spec !== 'object' || spec === null || Array.isArray(spec)) return invalid('spec must be an object');
       if (!spec.measure || !spec.window || !spec.condition) return invalid('an alert needs measure, window and condition');
-      if (body.expected_version !== undefined && body.expected_version !== a.version) {
-        return { status: 409, body: { error: { code: 'conflict', message: `alert ${a.name} is at version ${a.version}, not ${body.expected_version}` } } };
+      const name = decodeURIComponent(m![1]);
+      const found = find(m);
+      if (!found && body.expected_version) return notFound(name);
+      if (found && body.expected_version !== undefined && body.expected_version !== found.version) {
+        const message = body.expected_version ? `alert ${name} is at version ${found.version}, not ${body.expected_version}` : `alert ${name} already exists`;
+        return { status: 409, body: { error: { code: 'conflict', message } } };
       }
+      // A new alert is version 0 until this write, with no series yet.
+      const a: Stored = found ?? { name, version: 0, spec: {} as AlertSpec, states: [], updated_at: '', updated_by: '' };
       if (same(a.spec, spec)) return { body: { changed: false, error: { code: 'no_change', message: 'the spec is the same' }, object: objectOf(a) } };
       const dry = req.query.get('dry_run') === 'true';
       const now = new Date().toISOString();
       const next: Stored = { ...a, version: a.version + 1, spec: clone(spec), updated_at: now, updated_by: 'ana@example.com' };
       const change = {
-        id: dry ? 0 : nextChange++, project: 'demo', kind: 'alert', name: a.name, version: next.version, before: clone(a.spec), after: clone(spec),
-        reason, actor: 'ana@example.com', actor_kind: 'user', created_at: now,
+        id: dry ? 0 : nextChange++, project: 'demo', kind: 'alert', name: a.name, version: next.version, before: found ? clone(found.spec) : null,
+        after: clone(spec), reason, actor: 'ana@example.com', actor_kind: 'user', created_at: now,
       };
-      if (!dry) ALERTS[ALERTS.indexOf(a)] = next;
+      if (!dry && found) ALERTS[ALERTS.indexOf(found)] = next;
+      else if (!dry) ALERTS.push(next);
       return { body: { object: objectOf(next), change } };
+    },
+  },
+  {
+    // A DELETE as the server answers it: at the version it was read at; the alert leaves the list.
+    method: 'DELETE',
+    path: /^\/admin\/v1\/objects\/alert\/([^/]+)$/,
+    reply: (req, m) => {
+      const a = find(m);
+      if (!a) return notFound(decodeURIComponent(m![1]));
+      const reason = req.headers['X-Bobr-Reason'] ?? '';
+      const expected = Number(req.query.get('expected_version') ?? a.version);
+      if (expected !== a.version) {
+        return { status: 409, body: { error: { code: 'conflict', message: `alert ${a.name} is at version ${a.version}, not ${expected}` } } };
+      }
+      const now = new Date().toISOString();
+      const change = {
+        id: nextChange++, project: 'demo', kind: 'alert', name: a.name, version: a.version + 1, before: clone(a.spec), after: null, reason,
+        actor: 'ana@example.com', actor_kind: 'user', created_at: now,
+      };
+      if (req.query.get('dry_run') !== 'true') ALERTS.splice(ALERTS.indexOf(a), 1);
+      return { body: { object: objectOf(a), change } };
     },
   },
 ];

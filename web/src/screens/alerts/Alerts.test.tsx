@@ -3,6 +3,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
+import { expectFormFirst } from '../../test/formFirst';
 import { renderWithApp } from '../../test/render';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
@@ -151,9 +152,10 @@ describe('alerts table', () => {
   it('no alerts shows the empty state', async () => {
     renderWithApp({ routes: routes({ list: [] }), hash: '#/alerts' });
     const empty = (await screen.findByText('No alerts yet')).closest('.empty')!;
-    expect(empty.textContent).toContain("bobr set alert NAME --spec '{...}'");
-    expect(empty.textContent).toContain('MCP tool');
+    expect(empty.textContent).toContain('bobr set alert');
     expect(empty.textContent).toContain('bobr list alert');
+    expect(empty.textContent).not.toMatch(/[{}]/);
+    expect(screen.getAllByRole('button', { name: 'New alert' })).toHaveLength(2);
     expect(screen.getByRole('heading', { name: 'Settings' })).toBeTruthy();
     const side = within(screen.getByRole('navigation', { name: 'Sections' }).closest('aside')!);
     expect(side.getByRole('link', { name: 'Settings' }).getAttribute('aria-current')).toBe('page');
@@ -442,20 +444,25 @@ describe('alert panel', () => {
     const p = await panel();
     await p.findByRole('list', { name: 'Events' });
     for (const name of ['Mute 1 h', 'Disable', 'Edit', 'Unmute', 'Enable']) expect(p.queryByRole('button', { name })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'New alert' })).toBeNull();
   });
 
-  it('edit opens the spec editor', async () => {
+  it('edit opens the alert form over the panel', async () => {
     const { user } = renderWithApp({ routes: routes(), hash: '#/alerts/support-errors' });
     const p = await panel();
     await user.click(p.getByRole('button', { name: 'Edit' }));
-    const editor = within(await screen.findByRole('complementary', { name: 'Edit alert support-errors' }));
-    expect((editor.getByLabelText('Spec') as HTMLTextAreaElement).value).toContain('"measure": "error_rate"');
-    expect(editor.getByText('Version 7')).toBeTruthy();
-    await user.click(editor.getByRole('button', { name: 'Close' }));
+    const drawer = await screen.findByRole('dialog', { name: 'alert support-errors' });
+    expectFormFirst(drawer);
+    const editor = within(drawer);
+    expect((editor.getByRole('spinbutton', { name: 'Value' }) as HTMLInputElement).value).toBe('50');
+    expect((editor.getByRole('spinbutton', { name: 'Over the last' }) as HTMLInputElement).value).toBe('5');
+    expect(editor.getByText(/^Version 7/)).toBeTruthy();
+    await user.click(editor.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'alert support-errors' })).toBeNull());
     expect(await panel()).toBeTruthy();
   });
 
-  it('edit opens the alert as stored now, and closing the editor reloads', async () => {
+  it('edit opens the alert as stored now', async () => {
     // Someone changed the alert through the CLI after the list loaded: the list still says version 7.
     const now: FixtureRoute = {
       method: 'GET',
@@ -470,12 +477,12 @@ describe('alert panel', () => {
     const { calls, user } = renderWithApp({ routes: [now, ...routes()], hash: '#/alerts/support-errors' });
     const p = await panel();
     await user.click(p.getByRole('button', { name: 'Edit' }));
-    const editor = within(await screen.findByRole('complementary', { name: 'Edit alert support-errors' }));
-    expect(editor.getByText('Version 8')).toBeTruthy();
-    expect((editor.getByLabelText('Spec') as HTMLTextAreaElement).value).toContain('"window": "10m"');
-    const listsBefore = lists(calls).length;
-    await user.click(editor.getByRole('button', { name: 'Close' }));
-    await waitFor(() => expect(lists(calls).length).toBeGreaterThan(listsBefore));
+    const editor = within(await screen.findByRole('dialog', { name: 'alert support-errors' }));
+    expect(editor.getByText(/^Version 8/)).toBeTruthy();
+    expect((editor.getByRole('spinbutton', { name: 'Over the last' }) as HTMLInputElement).value).toBe('10');
+    await user.click(editor.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'alert support-errors' })).toBeNull());
+    expect(puts(calls)).toHaveLength(0);
   });
 
   it('edit says why when the alert cannot be read', async () => {
@@ -487,6 +494,6 @@ describe('alert panel', () => {
     const p = await panel();
     await user.click(p.getByRole('button', { name: 'Edit' }));
     expect(await p.findByText('alert support-errors does not exist')).toBeTruthy();
-    expect(screen.queryByRole('complementary', { name: 'Edit alert support-errors' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'alert support-errors' })).toBeNull();
   });
 });
