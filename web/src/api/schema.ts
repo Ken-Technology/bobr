@@ -14333,8 +14333,9 @@ export interface components {
             items: number;
             /**
              * @description Lines in plain words, absent when there is none: that the dataset has no case on the split the
-             *     suite's gate reads, so a run that named no split runs on `all`, and that the run's split is not
-             *     the gate's, so its result will read undecided.
+             *     suite's gate reads, so a run that named no split runs on `all`, and that its result will read
+             *     undecided because the run's split is not the gate's, because it scores fewer cases than the gate's
+             *     `min_n`, or because no check of the suite counts.
              */
             notes?: string[];
         };
@@ -14536,6 +14537,10 @@ export interface components {
             latency_p95_ms?: number;
             /** Format: int64 */
             baseline_latency_p95_ms?: number;
+            /**
+             * @description About how many more scored cases would settle an undecided verdict. Absent when nothing is estimated:
+             *     no case yet, or an estimate past 1,000,000 cases (the reading sits too close to its line to settle).
+             */
             need_more?: number;
             sentence: string;
             reasons: components["schemas"]["VerdictReason"][];
@@ -14574,6 +14579,11 @@ export interface components {
         /** @description What a run tested - the operation, the data, the checks and the sides. */
         RunTested: {
             operation?: string;
+            /**
+             * @description The operation's name now, when it was renamed since the run; absent when it keeps the name.
+             *     `operation` stays the name the run ran under. Only `GET /admin/v1/eval/runs/{id}` fills it.
+             */
+            operation_now?: string;
             subject?: components["schemas"]["EvalSubject"];
             dataset?: string;
             /** Format: date-time */
@@ -14805,7 +14815,7 @@ export interface components {
         GateDecision: {
             answer: components["schemas"]["GateAnswer"];
             reasons?: string[];
-            /** @description About how many more scored cases would settle it. */
+            /** @description About how many more scored cases would settle it. Absent when nothing is estimated - no case yet, or an estimate past 1,000,000 cases. */
             need_more?: number;
         };
         /** @description One output waiting for people's labels on one rubric. */

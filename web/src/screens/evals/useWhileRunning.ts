@@ -21,3 +21,12 @@ export function useWhileRunning(run: Pick<EvalRun, 'status'> | undefined, refres
     // run is a new object on each read of the page, the signal to read again.
   }, [run]);
 }
+
+// useLastData is data, or while a read again fails (data undefined) what the same key read last, so a section
+// that follows a running run keeps its numbers through one failed read. A new key starts over.
+export function useLastData<T>(key: string | null, data: T | undefined): T | undefined {
+  const kept = useRef<{ key: string | null; data: T } | undefined>(undefined);
+  if (data !== undefined) kept.current = { key, data };
+  else if (kept.current?.key !== key) kept.current = undefined;
+  return data ?? kept.current?.data;
+}

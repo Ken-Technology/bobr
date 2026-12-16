@@ -204,6 +204,7 @@ Each treatment gets `better`, `worse`, `equivalent` (with `mde` set, its whole r
 - `undecided`: not yet.
 - `untrustworthy`: the split check failed, so no number on the report can be trusted.
 - `guardrail`: a treatment broke a guardrail.
+- `no_control`: the control has no units in this phase. Right after a start, before any call, the result says `No result yet: control default has had no units in this phase.` and the page shows no warning; with the control at weight 0 it says no arm is compared with it, and the page warns.
 
 The result sentence says the same verdict in words: which arm, against the control, on which metric and by how much; for untrustworthy, the split check's finding; for guardrail, the guardrail and its limit.
 

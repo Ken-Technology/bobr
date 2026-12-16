@@ -24,6 +24,8 @@ import { useWhileRunning } from './useWhileRunning';
 import './run-cases.css';
 
 const PAGE = 50;
+// MAX_PAGE is the most cases the route answers at once: a refresh reads again up to this many of the cases that show.
+const MAX_PAGE = 200;
 
 type Show = 'all' | 'changed' | 'failed' | 'errors';
 
@@ -64,12 +66,24 @@ function useCasePages(runId: string, show: Show) {
       if (state.next) void load(state.next, state.cases);
     },
     retry: () => void load(undefined, []),
-    // refresh reads the first page again and keeps what shows until it answers: a running run's new results. One
-    // that fails keeps what shows, and ends a Show more it replaced, so its button is ready again.
+    // refresh reads again as many cases as show (PAGE at least, MAX_PAGE at most) and keeps what shows until it
+    // answers: a running run's new results. The rows after the last case it read stay, with the cursor after them,
+    // so the pages a person loaded stay loaded. One that fails keeps what shows, and ends a Show more it replaced,
+    // so its button is ready again.
     refresh: () => {
       const mine = ++seq.current;
-      void api.get<RunCasePage>(`/admin/v1/eval/runs/${encodeURIComponent(runId)}/cases`, { show, limit: PAGE }).then((page) => {
-        if (mine === seq.current) setState({ counts: page.counts, measure: page.measure, cases: page.cases, next: page.next_cursor || undefined, loading: false });
+      const limit = Math.min(MAX_PAGE, Math.max(PAGE, state.cases.length));
+      void api.get<RunCasePage>(`/admin/v1/eval/runs/${encodeURIComponent(runId)}/cases`, { show, limit }).then((page) => {
+        if (mine !== seq.current) return;
+        const last = page.cases.at(-1)?.case;
+        setState((s) => {
+          // Cases come in case id order, so the rows past the last one read are the pages read before it.
+          const rest = page.next_cursor && last !== undefined ? s.cases.filter((c) => c.case > last) : [];
+          return {
+            counts: page.counts, measure: page.measure, cases: [...page.cases, ...rest],
+            next: rest.length > 0 ? s.next : page.next_cursor || undefined, loading: false,
+          };
+        });
       }, () => {
         if (mine === seq.current) setState((s) => ({ ...s, loading: false }));
       });
