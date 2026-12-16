@@ -14,15 +14,15 @@ const by = 'ana@example.com';
 export const judgeObjects = [
   {
     project: 'demo', kind: 'judge', name: 'helpful', version: 2, updated_at: at(18), updated_by: by,
-    spec: { rubric: 'helpful', kind: 'classify', model: 'judge-1', max_tokens: 300, thinking: 'low', reasoning: true },
+    spec: { rubric: 'helpful', kind: 'classify', model: 'small-2', max_tokens: 300, thinking: 'low', reasoning: true },
   },
   {
     project: 'demo', kind: 'judge', name: 'tone', version: 1, updated_at: at(16), updated_by: by,
-    spec: { rubric: 'tone', kind: 'classify', model: 'judge-2' },
+    spec: { rubric: 'tone', kind: 'classify', model: 'mid-1' },
   },
   {
     project: 'demo', kind: 'judge', name: 'helpful-pair', version: 1, updated_at: at(19), updated_by: by,
-    spec: { rubric: 'helpful', kind: 'pairwise', model: 'judge-pair' },
+    spec: { rubric: 'helpful', kind: 'pairwise', model: 'small-2' },
   },
 ] satisfies JudgeObject[];
 

@@ -4,13 +4,13 @@
 // One experiment: its header, its result in one sentence and what each variant ran (Result.tsx), a phase picker,
 // and two tabs. Results reads the report of one phase (the split check, the metrics with their intervals, the
 // guardrails and the newest replay); History is task 15's. A person with the change role can edit a draft or a
-// running experiment in the experiment form (ExperimentForm.tsx), and ramp, stop or conclude it, each time with a
-// reason.
+// running experiment in the experiment form (ExperimentForm.tsx), start a draft (Start.tsx), and ramp, stop or
+// conclude it, each time with a reason.
 import './page.css';
 import { type HTMLAttributes, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import type { components } from '../../api/schema';
-import { ago, count, dateShort, delta, duration } from '../../lib/format';
+import { ago, count, dateShort, delta } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { href, navigate, useRoute } from '../../shell/route';
@@ -19,8 +19,10 @@ import { NoteField } from '../../ui/NoteField';
 import { headerProblem } from '../registry/registry';
 import { EditExperiment } from './ExperimentForm';
 import { History } from './History';
-import { fixed, places } from './places';
+import { places } from './places';
+import { change, value } from './units';
 import { ArmsSentCard, ExperimentResultCard } from './Result';
+import { StartExperiment } from './Start';
 
 type S = components['schemas'];
 type Detail = S['ExperimentDetail'];
@@ -53,39 +55,10 @@ const SPLIT_TONE: Record<string, Tone> = { ok: 'green', too_few: 'neutral', mism
 const VERDICT_TONE: Record<string, Tone> = { better: 'green', worse: 'red' };
 const GATE_TONE: Record<string, Tone> = { pass: 'green', regression: 'red' };
 
-// Values. A metric's unit comes from its name.
-type Unit = 'usd' | 'ms' | 'pct' | 'count' | 'num';
-const DURATIONS = ['latency_p50', 'latency_p95', 'ttft_p95'];
-const RATES = ['error_rate', 'fallback_rate', 'cache_read_share', 'response_cache_hit_rate'];
+// Values: their units are units.ts's.
 const sig3 = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 3 });
 const diffFmt = new Intl.NumberFormat('en-US', { minimumSignificantDigits: 2, maximumSignificantDigits: 3, signDisplay: 'exceptZero' });
 
-function unitOf(metric: string): Unit {
-  if (metric.startsWith('cost')) return 'usd';
-  if (metric.endsWith('_ms') || DURATIONS.includes(metric)) return 'ms';
-  if (RATES.includes(metric) || metric.startsWith('outcome:')) return 'pct';
-  if (metric.endsWith('_tokens')) return 'count';
-  return 'num';
-}
-
-// body writes a in its unit. A cost or a plain number has dp decimals, one count for the numbers written side by side
-// (see places): "$0.00423" and "$0.00041".
-function body(unit: Unit, a: number, dp: number): string {
-  switch (unit) {
-    case 'usd': return '$' + fixed(a, dp);
-    case 'ms': return duration(a);
-    case 'pct': return (a * 100).toFixed(1) + '%';
-    case 'count': return count(a);
-    default: return fixed(a, dp);
-  }
-}
-
-// signed puts sign before text, unless text rounds to zero: -0.12 ms is "0 ms", not "-0 ms".
-const signed = (sign: string, text: string) => (/[1-9]/.test(text) ? sign + text : text);
-// value is a metric's value in its unit; change is a difference, with its sign. Missing is "-".
-const value = (metric: string, dp: number, v?: number) => (fin(v) ? signed(v < 0 ? '-' : '', body(unitOf(metric), Math.abs(v), dp)) : '-');
-const change = (metric: string, dp: number, v?: number) =>
-  (fin(v) ? signed(v > 0 ? '+' : v < 0 ? '-' : '', body(unitOf(metric), Math.abs(v), dp)) : '-');
 // A metrics row writes its arms' values with one count of decimals and its comparisons with another.
 const valuePlaces = (m: Metric) => places(m.arms.map((a) => a.value));
 const changePlaces = (m: Metric) => places((m.comparisons ?? []).flatMap((c) => [c.change, c.low, c.high]));
@@ -123,6 +96,7 @@ function ExperimentPage({ name, query }: { name: string; query: URLSearchParams 
   const report = useApi<Report>(d && !draft ? `${path}/report` : null, asked ? { phase: asked } : undefined);
   const [action, setAction] = useState<Action | null>(null);
   const [editing, setEditing] = useState(false);
+  const [starting, setStarting] = useState(false);
   const reload = () => {
     exp.reload();
     report.reload();
@@ -134,6 +108,7 @@ function ExperimentPage({ name, query }: { name: string; query: URLSearchParams 
   const buttons = [
     ...(changer && EDITABLE.has(state) ? [<Button key="edit" size="sm" onClick={() => setEditing(true)}>Edit</Button>] : []),
     ...offered.map((a) => <Button key={a} size="sm" onClick={() => setAction(a)}>{VERB[a]}</Button>),
+    ...(changer && draft ? [<Button key="start" size="sm" variant="primary" onClick={() => setStarting(true)}>Start</Button>] : []),
   ];
   const actions = buttons.length ? buttons : null;
   const header = (
@@ -160,7 +135,14 @@ function ExperimentPage({ name, query }: { name: string; query: URLSearchParams 
           <Info d={d} />
           {draft ? (
             <EmptyState title="Not started yet">
-              A draft is started from the CLI: <code className="mono">bobr ab start {name}</code>
+              {changer ? (
+                <>Start sends <span className="mono">{d.spec.operation}</span>'s live calls to its variants at the shares you pick. Until then nothing changes for users.</>
+              ) : (
+                <>
+                  Starting it sends <span className="mono">{d.spec.operation}</span>'s live calls to its variants at the shares picked then. Until then
+                  nothing changes for users. Someone with the change role starts it here.
+                </>
+              )}
             </EmptyState>
           ) : (
             <>
@@ -211,6 +193,13 @@ function ExperimentPage({ name, query }: { name: string; query: URLSearchParams 
         <EditExperiment name={name} onClose={() => setEditing(false)}
           onSaved={() => {
             setEditing(false);
+            reload();
+          }} />
+      )}
+      {starting && (
+        <StartExperiment d={d} onClose={() => setStarting(false)} onEdited={exp.reload}
+          onStarted={() => {
+            setStarting(false);
             reload();
           }} />
       )}

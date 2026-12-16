@@ -14,7 +14,7 @@ type S = components['schemas'];
 type ReportBody = Omit<S['Report'], 'replay'> & { replay?: Replay };
 
 const REPLY = 'Undecided: low-thinking against control default on latency_ms is -2.7% (95% interval -8.1% to +2.7%); it needs about 3,100 units per arm to settle.';
-const GUARD = 'Guardrail broken: concise made error_rate worse than control default by more than its guardrail allows: +0.25, limit +0.02.';
+const GUARD = 'Guardrail broken: concise made error_rate worse than control default by more than its guardrail allows: +25.0%, limit +2.0%.';
 
 const open = (hash: string, routes: FixtureRoute[] = []) => renderWithApp({ routes: [...routes, ...pageFixtures], hash });
 const result = () => screen.findByRole('region', { name: 'Result' });
@@ -57,7 +57,7 @@ describe('experiment result', () => {
   it('shows the numbers the sentence reads', async () => {
     open('#/experiments/reply-thinking');
     const res = await result();
-    for (const t of ['-60', 'interval -180 to +60', '-2.7%', 'interval -8.1% to +2.7%', 'About 3,100', 'units per arm']) {
+    for (const t of ['-60 ms', 'interval -180 ms to +60 ms', '-2.7%', 'interval -8.1% to +2.7%', 'About 3,100', 'units per arm']) {
       expect(within(res).getByText(t)).toBeTruthy();
     }
     expect(within(res).queryByText('Winner')).toBeNull();
@@ -193,11 +193,11 @@ describe('experiment result', () => {
     const res = await result();
     expect(res.querySelector('h2')!.textContent).toBe(GUARD);
     expect(res.querySelector('.xr-ic')!.className).toContain('fail');
-    expect(within(res).getByText('+0.25')).toBeTruthy();
-    expect(within(res).getByText('interval +0.13 to +0.37')).toBeTruthy();
+    expect(within(res).getByText('+25.0%')).toBeTruthy();
+    expect(within(res).getByText('interval +13.0% to +37.0%')).toBeTruthy();
     expect(document.querySelector('.exp-banner')).toBeNull();
     expect((await screen.findByText(/^Phase 3, /)).textContent).not.toContain('Verdict');
-    expect(rows('concise').map((c) => c[0])).toEqual(['ab-flaky', 'small-1']);
+    expect(rows('concise').map((c) => c[0])).toEqual(['mid-1', 'small-1']);
     expect(rows('concise').map((c) => c[3])).toEqual(['75% of calls 1,027 calls', '25% of calls 344 calls']);
   });
 

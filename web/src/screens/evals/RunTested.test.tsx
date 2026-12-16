@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { money } from '../../lib/format';
 import { renderWithApp } from '../../test/render';
 import { fixtures } from './fixtures';
-import { runs } from './fixtures.data';
+import { RUN_ORDER, runs } from './fixtures.data';
 import { runTested } from './fixtures.tested';
 import { TestedCard } from './RunTested';
 import { casesWords, NOT_RECORDED, passWords } from './tested';
@@ -22,7 +22,7 @@ describe('a run: what was tested', () => {
     expect(screen.getByRole('heading', { name: 'What was tested', level: 2 }).nextElementSibling).toBe(c);
     expect(within(c).getByRole('link', { name: 'support.reply' }).getAttribute('href')).toBe('#/operations/support.reply');
     expect(within(c).getByRole('link', { name: 'support-gold' }).getAttribute('href')).toBe('#/datasets/support-gold');
-    expect(within(c).getByText(casesWords(runTested['run-q3']))).toBeTruthy();
+    expect(within(c).getByText(casesWords(runTested['run-q3'], true))).toBeTruthy();
     expect(within(c).getByText(/^by ana@example\.com, /)).toBeTruthy();
     const r = runs['run-q3'];
     expect(within(c).getByText(`${money(r.spent_usd)} of ${money(r.cap_usd)}`)).toBeTruthy();
@@ -69,7 +69,7 @@ describe('a run: what was tested', () => {
     expect(within(format).getByText('Code', { selector: '.pill' })).toBeTruthy();
     expect(within(helpful).getByText('Judge', { selector: '.pill' })).toBeTruthy();
     const line = helpful.querySelector('.rt-judge') as HTMLElement;
-    expect(line.textContent).toBe('Judge helpful v2 on judge-1, not trusted yet: its scores do not count');
+    expect(line.textContent).toBe('Judge helpful v2 on small-2, not trusted yet: its scores do not count');
     expect(within(line).getByRole('link', { name: 'helpful' }).getAttribute('href')).toBe('#/judges/helpful');
   });
 
@@ -79,11 +79,13 @@ describe('a run: what was tested', () => {
     expect(bar.textContent).toBe(`To pass: ${passWords(runTested['run-q3']).join(' ')}`);
   });
 
-  it('keeps the facts line on a run with nothing on what it tested', async () => {
-    at('#/evals/runs/run-q1');
-    expect(await screen.findByText('split dev')).toBeTruthy();
-    expect(screen.queryByRole('heading', { name: 'What was tested' })).toBeNull();
-    expect(screen.queryByRole('region', { name: 'What was tested' })).toBeNull();
+  it('shows what was tested on every demo run, and no facts line', async () => {
+    for (const id of RUN_ORDER) {
+      at(`#/evals/runs/${id}`);
+      expect(await card(), id).toBeTruthy();
+      expect(screen.queryByText('split dev'), id).toBeNull();
+      cleanup();
+    }
   });
 
   it('keeps the imported-run line and says where its answers came from', async () => {
@@ -128,10 +130,10 @@ describe('a run: what was tested', () => {
     expect(within(c).queryByText('differs')).toBeNull();
   });
 
-  it('keeps the facts line and the imported-run line when the server answers nothing on what an import tested', async () => {
+  it('draws only the imported-run line when an answer has no tested', async () => {
     at('#/evals/runs/run-imp-1', [{ method: 'GET', path: '/admin/v1/eval/runs/run-imp-1', reply: () => ({ body: runs['run-imp-1'] }) }]);
     expect(await screen.findByText(/^Imported from promptfoo \(eval-demo-0001\)/)).toBeTruthy();
-    expect(screen.getByText('split dev')).toBeTruthy();
+    expect(screen.queryByText('split dev')).toBeNull();
     expect(screen.queryByRole('region', { name: 'What was tested' })).toBeNull();
     expect(screen.queryByText('From the answers recorded on each case')).toBeNull();
   });

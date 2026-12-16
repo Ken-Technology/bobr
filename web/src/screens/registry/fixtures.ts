@@ -46,7 +46,11 @@ const SEEDS: [ObjectKind, string, unknown][] = [
     // The arms of the running experiment reply-thinking, as the experiments fixtures have them.
     variants: [{ name: 'default', weight: 80 }, { name: 'low-thinking', weight: 20, settings: { thinking: 'low' } }],
   }],
-  ['operation', 'support.classify', { group: 'support', type: 'chat', settings: { prompt: { name: 'support/triage', label: 'production' } } }],
+  // small waits at weight 0 for the draft experiment classify-small, as docs/ab.md says to add a treatment first.
+  ['operation', 'support.classify', {
+    group: 'support', type: 'chat', settings: { prompt: { name: 'support/triage', label: 'production' } },
+    variants: [{ name: 'default', weight: 100 }, { name: 'small', weight: 0, settings: { model: 'small-2', max_tokens: 64 } }],
+  }],
   // An evaluation operation, so the verdict drift screen (#/drift) has data in the demo. Its own vendor order makes
   // a replace that moves group support to included-1 (routed to fake-c alone) refuse until the group is left out.
   ['operation', 'lead.fit', { group: 'support', type: 'evaluation', settings: { eval_gate: 'off', vendors: ['fake-b'] } }],

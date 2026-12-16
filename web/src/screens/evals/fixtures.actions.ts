@@ -4,13 +4,14 @@
 // The run actions' routes, for `pnpm demo` and the tests: POST /admin/v1/eval/runs answers a preview with
 // dry_run=true and a start without it, POST .../stop a stop, and POST .../rescore answers a rescore's preview
 // with dry_run=true, built from the run as the start's preview is, and a started rescore without it (the
-// fixture rescore run-q0). Nothing is stored: a start answers the fixture run run-q3 (running, on
-// support-quality), so the page it opens exists, and a stop answers the run as stopped and leaves it as it
-// was. A preview on another dataset names it, and keeps support-gold's counts. Every name is invented.
+// fixture rescore run-q0). A start keeps the run its preview shows under a new id (run-new-1, run-new-2, ...),
+// running, so the runs list and the page it opens show it; a stop answers the run as stopped and leaves it as
+// it was. A preview on another dataset names it, and keeps support-gold's counts. Every name is invented.
 import type { components } from '../../api/schema';
 import type { FixtureRoute } from '../../fixtures/transport';
 import type { CandidateRan, EvalRun, RunCheck, RunSide, RunTested, SuiteSpec } from './evals';
-import { calibrations, runs, suiteObjects } from './fixtures.data';
+import { calibrations, RUN_ORDER, runs, suiteObjects } from './fixtures.data';
+import { runTested } from './fixtures.tested';
 
 type StartBody = components['schemas']['StartRun'];
 type EvalRunPreview = components['schemas']['EvalRunPreview'];
@@ -62,7 +63,7 @@ function checkOf(s: Scorer): RunCheck {
     return {
       name: s.name, type: s.type, kind: 'judge', required: false, sufficient: false, counts: false,
       says: s.type === 'pairwise' ? `judge ${s.judge} compares the answer with the baseline's, asking: ${QUESTION}` : `judge ${s.judge} asks: ${QUESTION}`,
-      judge: s.judge, judge_version: cal?.version, judge_status: cal?.status, judge_models: [s.type === 'pairwise' ? 'judge-pair' : 'judge-1'],
+      judge: s.judge, judge_version: cal?.version, judge_status: cal?.status, judge_models: ['small-2'],
     };
   }
   return { name: s.name, type: s.type, kind: 'code', required: false, sufficient: false, counts: true, says: `the answer matches "${s.pattern ?? ''}"` };
@@ -102,6 +103,9 @@ function preview(body: StartBody): { status?: number; body?: unknown } {
   return { body: answer };
 }
 
+// started counts the runs the demo started, for their ids.
+let started = 0;
+
 // The start's path is a pattern, not the string: these routes come before the runs list's GET on the same
 // path, and a test that looks a route up by its path string finds that one.
 export const actionFixtures: FixtureRoute[] = [
@@ -111,7 +115,18 @@ export const actionFixtures: FixtureRoute[] = [
     reply: (req) => {
       const body = JSON.parse(req.body ?? '{}') as StartBody;
       if (req.query.get('dry_run') === 'true') return preview(body);
-      return specOf(body.suite) ? { status: 201, body: runs['run-q3'] } : fail(400, 'invalid', `suite ${body.suite ?? ''} does not exist`);
+      const spec = specOf(body.suite);
+      if (!spec) return fail(400, 'invalid', `suite ${body.suite ?? ''} does not exist`);
+      // The run the preview showed, under a new id, kept so the list and its page show it, as the server starts it.
+      const res = preview(body);
+      if (res.status) return res;
+      const { run, tested } = res.body as EvalRunPreview;
+      const id = `run-new-${++started}`;
+      runs[id] = { ...run, id, specs: { ...run.specs, suite: spec }, created_at: new Date().toISOString() };
+      // The server counts the cases with a result (internal/api/eval_tested.go): none yet on a run just started.
+      runTested[id] = { ...tested, cases: 0 };
+      RUN_ORDER.unshift(id);
+      return { status: 201, body: runs[id] };
     },
   },
   {

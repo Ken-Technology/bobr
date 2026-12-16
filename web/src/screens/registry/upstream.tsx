@@ -7,8 +7,8 @@ import { type ReactElement, useMemo } from 'react';
 import type { components } from '../../api/schema';
 import { dateShort } from '../../lib/format';
 import { useSharedGet } from '../../lib/objects';
-import { href } from '../../shell/route';
 import { Pill } from '../../ui/kit';
+import { inboxHref } from '../inbox/links';
 
 export type ModelState = components['schemas']['ModelUpstreamState'];
 export const UPSTREAM_MODELS = '/admin/v1/upstream/models';
@@ -58,6 +58,9 @@ export function UpstreamState({ s }: { s?: ModelState }): ReactElement | null {
   return <Pill tone={TONE[s.state] ?? 'neutral'} title={stateTitle(s)}>{stateText(s)}</Pill>;
 }
 
+// INBOX_KIND is the inbox kind behind each state that needs a look.
+const INBOX_KIND: Record<string, string> = { newer_version: 'new_version', price_changed: 'price_change', retiring: 'retiring' };
+
 // UpstreamRow is the model page's Upstream property: the state, and Open in inbox when it needs a look.
 export function UpstreamRow({ name }: { name: string }): ReactElement | null {
   const s = useUpstreamStates()?.get(name);
@@ -67,7 +70,7 @@ export function UpstreamRow({ name }: { name: string }): ReactElement | null {
       <dt>Upstream</dt>
       <dd className="rg-up">
         <UpstreamState s={s} />
-        {needsLook(s) && <a className="link" href={`${href('inbox')}?group=models`}>Open in inbox</a>}
+        {needsLook(s) && <a className="link" href={inboxHref({ group: 'models', kind: INBOX_KIND[s.state] })}>Open in inbox</a>}
       </dd>
     </div>
   );

@@ -7,7 +7,7 @@ import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { NONE } from '../../lib/format';
 import { renderWithApp } from '../../test/render';
-import { candidatesOf } from './evals';
+import { candidatesOf, type RunCasePage } from './evals';
 import { calibrationRoute, explains, fixtures, runs } from './fixtures';
 import { casePage } from './fixtures.cases';
 
@@ -20,15 +20,24 @@ const cell = (r: HTMLElement, i: number) => r.children[i].querySelector('.dtbl-v
 const detail = (id: string) => screen.findByRole('region', { name: `Case ${id}` });
 const caseCalls = (calls: ApiRequest[], runId: string) => calls.filter((c) => c.path === `/admin/v1/eval/runs/${runId}/cases`);
 // paged answers a run's cases 20 to a page whatever the limit asked, so 34 cases take two pages.
-const paged = (runId: string, hidden = 0): FixtureRoute => ({
+const paged = (runId: string, hidden = 0, measure?: RunCasePage['measure']): FixtureRoute => ({
   method: 'GET',
   path: `/admin/v1/eval/runs/${runId}/cases`,
-  reply: (req) => ({ body: casePage(runId, { show: req.query.get('show') ?? undefined, cursor: req.query.get('cursor') ?? undefined, limit: 20 }, hidden) }),
+  reply: (req) => ({ body: casePage(runId, { show: req.query.get('show') ?? undefined, cursor: req.query.get('cursor') ?? undefined, limit: 20 }, hidden, measure) }),
+});
+// judged answers a run's cases as the server does once its judge counts: pass and fail on the full score, so on
+// run-q2 c12 and c18 fail on the default variant and c14 on the concise one. The demo's run-q2 reads the code score.
+const judged = (runId: string): FixtureRoute => ({
+  method: 'GET',
+  path: `/admin/v1/eval/runs/${runId}/cases`,
+  reply: (req) => ({
+    body: casePage(runId, { show: req.query.get('show') ?? undefined, cursor: req.query.get('cursor') ?? undefined, limit: Number(req.query.get('limit') || 50) }, 0, 'score'),
+  }),
 });
 
 describe('a run: cases', () => {
   it('shows each case with its input, expected answer and each answer on one line', async () => {
-    at('#/evals/runs/run-q2');
+    at('#/evals/runs/run-q2', [judged('run-q2')]);
     const table = await screen.findByRole('table', { name: 'Cases' });
     await waitFor(() => expect(ids()).toHaveLength(34));
     expect(ids().slice(0, 3)).toEqual(['c01', 'c02', 'c03']);
@@ -57,7 +66,7 @@ describe('a run: cases', () => {
   });
 
   it('keeps the cases that changed, failed or errored, with a count for each, and leaves the address alone', async () => {
-    const { calls, user } = at('#/evals/runs/run-q2');
+    const { calls, user } = at('#/evals/runs/run-q2', [judged('run-q2')]);
     await waitFor(() => expect(ids()).toHaveLength(34));
     const seg = screen.getByRole('group', { name: 'Show cases' });
     expect([...seg.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['All 34', 'Changed 3', 'Failed 3', 'Errors 1']);
@@ -78,8 +87,20 @@ describe('a run: cases', () => {
     expect(await within(heading.parentElement!).findByText('Pass and fail on the code checks')).toBeTruthy();
   });
 
-  it('says nothing of the score it read when it is the full score', async () => {
+  // The demo's run-q2 passed on the code checks while helpful is advisory: its cases say the same, every case
+  // passing on its code score, a judge's error included.
+  it('passes and fails the demo run on the measure its result reads', async () => {
     at('#/evals/runs/run-q2');
+    await waitFor(() => expect(ids()).toHaveLength(34));
+    expect([...screen.getByRole('group', { name: 'Show cases' }).querySelectorAll('button')].map((b) => b.textContent))
+      .toEqual(['All 34', 'Changed 0', 'Failed 0', 'Errors 1']);
+    expect(screen.getByText('Pass and fail on the code checks')).toBeTruthy();
+    const c05 = row('c05').children[4] as HTMLElement;
+    expect(within(c05).getByText('1.000').closest('.st')!.className).toBe('st ok');
+  });
+
+  it('says nothing of the score it read when it is the full score', async () => {
+    at('#/evals/runs/run-q2', [judged('run-q2')]);
     await waitFor(() => expect(ids()).toHaveLength(34));
     expect(screen.queryByText('Pass and fail on the code checks')).toBeNull();
   });
@@ -93,7 +114,7 @@ describe('a run: cases', () => {
   });
 
   it('reads 50 cases at a time, adds the next page, and starts again for a new filter', async () => {
-    const { calls, user } = at('#/evals/runs/run-q2', [paged('run-q2')]);
+    const { calls, user } = at('#/evals/runs/run-q2', [paged('run-q2', 0, 'score')]);
     await waitFor(() => expect(ids()).toHaveLength(20));
     const first = caseCalls(calls, 'run-q2')[0];
     expect(first.query.get('limit')).toBe('50');
@@ -127,7 +148,7 @@ describe('a run: cases', () => {
       reply: async (req) => {
         const show = req.query.get('show') ?? undefined;
         if (show === 'changed') await held;
-        return { body: casePage('run-q2', { show }) };
+        return { body: casePage('run-q2', { show }, 0, 'score') };
       },
     };
     const { user } = at('#/evals/runs/run-q2', [slowChanged]);
@@ -169,14 +190,17 @@ describe('a run: cases', () => {
     const text = within(d).getByText('BAD reply');
     const helpful = within(d).getByText('helpful', { selector: '.ev-sch b' }).closest('.ev-sc') as HTMLElement;
     expect(within(helpful).getByRole('img', { name: 'Failed' })).toBeTruthy();
-    expect(within(helpful).getByText('judge')).toBeTruthy();
+    expect(within(helpful).getByText('Judge')).toBeTruthy();
     expect(within(helpful).getByText('0.000')).toBeTruthy();
     expect(within(helpful).queryByText('The reply does not answer the question.')).toBeNull();
     const format = within(d).getByText('format', { selector: '.ev-sch b' }).closest('.ev-sc') as HTMLElement;
     expect(within(format).getByRole('img', { name: 'Passed' })).toBeTruthy();
-    expect(within(format).getByText('code')).toBeTruthy();
+    expect(within(format).getByText('Code')).toBeTruthy();
     // run-q1 has no baseline, so no gate to say the judge is left out of.
     expect(within(d).getByText('scored by helpful')).toBeTruthy();
+    // The result's status and state in words.
+    expect(within(d).getAllByText('Answered').length).toBeGreaterThan(0);
+    expect(within(d).getAllByText('Scored').length).toBeGreaterThan(0);
 
     // The judge's reasons come after the answer and its checks, labelled.
     const why = within(d).getByRole('heading', { name: 'Why the judge scored it this way', level: 4 }).parentElement as HTMLElement;
@@ -196,6 +220,16 @@ describe('a run: cases', () => {
     expect(window.location.hash).toBe('#/evals/runs/run-q1');
     await waitFor(() => expect(screen.queryByRole('region', { name: /^Case / })).toBeNull());
     expect(history.length).toBe(depth);
+  });
+
+  it('words a failed answer and its kind in the opened case', async () => {
+    const e = explains['run-q1']['c12'];
+    const failed = { ...e, results: e.results.map((r) => ({ ...r, status: 'error' as const, error_kind: 'rate_limit', state: 'unscored' as const, score: null })) };
+    at('#/evals/runs/run-q1?case=c12', [answer('GET', '/admin/v1/eval/runs/run-q1/results/c12', failed)]);
+    const d = await detail('c12');
+    expect((await within(d).findAllByText('Failed: rate limit')).length).toBeGreaterThan(0);
+    expect(within(d).getAllByText('Not scored').length).toBeGreaterThan(0);
+    expect(within(d).queryByText('error: rate_limit')).toBeNull();
   });
 
   it('opens a case on Enter on its chevron', async () => {
@@ -243,7 +277,7 @@ describe('a run: cases', () => {
   });
 
   it('pins an open case the list leaves out above the table, and closes it', async () => {
-    const { user } = at('#/evals/runs/run-q2?case=c01');
+    const { user } = at('#/evals/runs/run-q2?case=c01', [judged('run-q2')]);
     const inRow = await detail('c01');
     expect(row('c01').nextElementSibling!.contains(inRow)).toBe(true);
     await user.click(screen.getByRole('button', { name: 'Changed 3' }));

@@ -92,6 +92,42 @@ func TestModelByNameFormerNames(t *testing.T) {
 	}
 }
 
+// TestCurrentNameChecksLiveObjects: a former name of a vendor, group, budget or rate limit stands for the object it
+// was renamed to only while that object is live and no live object holds the name again, as for an operation.
+func TestCurrentNameChecksLiveObjects(t *testing.T) {
+	s := &Snapshot{
+		Vendors:    map[string]VendorSpec{"fake-a": {}, "fake-b": {}},
+		Groups:     map[string]GroupSpec{"help": {}},
+		Budgets:    map[string]BudgetSpec{"month-2": {}},
+		RateLimits: map[string]RateLimitSpec{},
+		FormerNames: FormerNames{
+			KindVendor:    {"fake-a": "fake-c", "fake-d": "fake-b", "fake-e": "fake-c"},
+			KindGroup:     {"support": "help"},
+			KindBudget:    {"month-1": "month-2"},
+			KindRateLimit: {"rpm-1": "rpm-2"},
+			KindAlert:     {"slow-1": "slow-2"},
+		},
+	}
+	for _, tc := range []struct {
+		kind    Kind
+		name    string
+		want    string
+		renamed bool
+	}{
+		{KindVendor, "fake-a", "fake-a", false},  // a new fake-a is live: its spend is its own
+		{KindVendor, "fake-e", "fake-e", false},  // fake-c, which it was renamed to, is gone
+		{KindVendor, "fake-d", "fake-b", true},   // renamed to a live vendor
+		{KindGroup, "support", "help", true},     // renamed to a live group
+		{KindBudget, "month-1", "month-2", true}, // renamed to a live budget
+		{KindRateLimit, "rpm-1", "rpm-1", false}, // rpm-2 is gone
+		{KindAlert, "slow-1", "slow-2", true},    // the snapshot holds no alerts: not checked
+	} {
+		if cur, renamed := s.CurrentName(tc.kind, tc.name); cur != tc.want || renamed != tc.renamed {
+			t.Errorf("CurrentName(%s, %s) = %q %v, want %q %v", tc.kind, tc.name, cur, renamed, tc.want, tc.renamed)
+		}
+	}
+}
+
 // putManyStub is a Store whose PutMany answers changes without writing a set, as a guard that answers a dry run
 // itself does.
 type putManyStub struct {

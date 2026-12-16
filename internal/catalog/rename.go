@@ -17,7 +17,7 @@ func init() {
 		Summary: "Rename an object, with its live state, and every place that names it, in one change set; " +
 			"the old name of an operation, a model or a prompt keeps answering calls",
 		Args: []Arg{
-			{Name: "kind", Kind: ArgString, Positional: true, Required: true, Help: "the object kind: operation, model, prompt, group, vendor, budget, alert or rate_limit"},
+			{Name: "kind", Kind: ArgString, Positional: true, Required: true, Help: "the object kind: operation, model, prompt, group, vendor, budget, alert, rate_limit, suite or judge"},
 			{Name: "name", Kind: ArgString, Positional: true, Required: true, Help: "the object's name now"},
 			{Name: "to", Kind: ArgString, Positional: true, Required: true, Help: "the object's new name"},
 		},

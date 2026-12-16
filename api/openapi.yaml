@@ -430,20 +430,29 @@ paths:
         the new one, so versions continue and a prompt's pinned versions keep
         working. A prompt's labels move with it. The old name becomes a former
         name: calls and prompt reads that name an operation, a model or a
-        prompt by it run on the renamed object, with `X-Bobr-Renamed`. A
-        budget that counts the renamed operation, model, group or vendor gets
-        a `former_names` entry, so its calls before the rename keep counting,
-        and a `bucket_limits` key of the old name, on a budget or rate limit
-        split by that field, moves to the new name. An alert whose `where`
-        names the old operation, model, group, vendor or prompt as an exact
-        value of that key names the new one.
-        Live state moves to the new name: picks and the active cache plan; a
-        vendor's learned capacity, holds, bills, catalog listings, tenant keys
-        and batches (its `key_ref` does not change); a budget's spend, which
-        the recount job then counts again from the ledger; an alert's state
-        and events. A rate limit's counters start empty. The call log,
-        captures, eval runs and cache entries keep the name they were written
-        with.
+        prompt by it run on the renamed object, with `X-Bobr-Renamed`, and
+        the picks routes take an operation's or a group's old name the same
+        way. A budget that counts the renamed operation, model, group or
+        vendor gets a `former_names` entry, so its calls before the rename
+        keep counting, and a `bucket_limits` key of the old name, on a budget
+        or rate limit split by that field, moves to the new name. An alert
+        whose `where` names the old operation, model, group, vendor or prompt
+        as an exact value of that key names the new one.
+        Live state moves to the new name: picks, the active cache plan, and
+        an operation's batch jobs and eval datasets; a vendor's learned
+        capacity, holds, bills, catalog listings, tenant keys and batches (its
+        `key_ref` does not change); a budget's spend, which the recount job
+        then counts again from the ledger; an alert's state and events. A rate
+        limit's counters start empty. The call log, captures, eval runs and
+        cache entries keep the name they were written with; the runs list
+        filtered by an operation also lists the runs made under its former
+        names. An open inbox item about a renamed model or vendor is dropped,
+        and the next catalog or vendors run opens it again under the new name
+        if it still finds the change: a newer version, or a catalog price or
+        limit the model still differs from. A change to a price set by hand,
+        or to a model's features, is asked about only when the catalog
+        changes it, so it comes back only at the next such change. A vendor's
+        open new-model items move to its new name.
         A `suite` and a `judge` rename too. A suite's runs move with it, its
         online runs and its gate's baseline among them. A judge's scores,
         calibrations and status changes move with it, so a calibrated judge
@@ -4289,7 +4298,9 @@ paths:
             type: string
         - name: operation
           in: query
-          description: Only the runs whose suite tests this operation. Not an object name is 400.
+          description: |
+            Only the runs whose suite tests this operation, under its name or a
+            former name it was renamed from. Not an object name is 400.
           schema:
             type: string
         - name: kind
@@ -6494,7 +6505,9 @@ paths:
         the picked model while it is one the operation lets them pick; a
         stale pick never fails a call. A key bound to a tenant acts only for
         that tenant. At most 10,000 stored picks per project (409
-        `conflict`). With `dry_run=true`, nothing is written.
+        `conflict`). With `dry_run=true`, nothing is written. A former name
+        of a renamed operation or group stands for its current name, as on a
+        call, and the answer says so in `X-Bobr-Renamed`.
       x-bobr-role: call
       parameters:
         - $ref: "#/components/parameters/Reason"
@@ -6509,6 +6522,9 @@ paths:
       responses:
         "200":
           description: The stored pick and its change.
+          headers:
+            X-Bobr-Renamed:
+              $ref: "#/components/headers/Renamed"
           content:
             application/json:
               schema:
@@ -6558,6 +6574,9 @@ paths:
       responses:
         "200":
           description: The removed pick and its change.
+          headers:
+            X-Bobr-Renamed:
+              $ref: "#/components/headers/Renamed"
           content:
             application/json:
               schema:
@@ -6613,6 +6632,9 @@ paths:
       responses:
         "200":
           description: One page of picks.
+          headers:
+            X-Bobr-Renamed:
+              $ref: "#/components/headers/Renamed"
           content:
             application/json:
               schema:
@@ -7690,6 +7712,8 @@ paths:
         items (what the catalog detected upstream) and derived items (computed on read from the review queue,
         alerts, budgets, eval runs and the rest) share one shape. `counts` covers the whole inbox, whatever the
         filters. A kind whose items could not be read is listed in `unavailable`; the other kinds still answer.
+        The list reads at most the newest 1,000 stored items of the state and kinds asked; `truncated` says when it
+        reached that.
       x-bobr-role: read
       parameters:
         - name: state
@@ -13617,8 +13641,9 @@ components:
         Present when the request named an operation, a model or a prompt by
         a former name: one value each, like `operation support.reply is now
         support.answer`. The request ran on the current name. On every
-        answer of the call, an error and a stream's start included, and on a
-        prompt read.
+        answer of the call, an error and a stream's start included, on a
+        prompt read, and on a picks route, which also takes a group's former
+        name.
       schema:
         type: string
     Attempts:
@@ -23760,7 +23785,7 @@ components:
             type: integer
     InboxList:
       type: object
-      required: [items, counts, next_cursor, unavailable]
+      required: [items, counts, next_cursor, unavailable, truncated]
       properties:
         items:
           type: array
@@ -23777,6 +23802,11 @@ components:
           description: The kinds whose items could not be read now; the list holds every other kind.
           items:
             $ref: "#/components/schemas/InboxKind"
+        truncated:
+          type: boolean
+          description: |
+            True when the read of stored items reached its cap of 1,000, so older stored items of this state and
+            these kinds may be left out. Ask for one `kind` to list more of that kind. Derived items are never cut.
     InboxDismissRequest:
       type: object
       required: [ids]
@@ -27625,6 +27655,10 @@ components:
           properties:
             operation:
               type: string
+              description: |
+                The operation its suite tests, under its current name: a run
+                made before the operation was renamed answers the new name,
+                while its `specs` keep the name it ran with.
             verdict:
               $ref: "#/components/schemas/RunVerdict"
     JudgeVerdicts:

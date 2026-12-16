@@ -320,7 +320,7 @@ describe('the prompt template', () => {
     expect(within(drawer).getByText(/^The built-in one shows the input/)).toBeTruthy();
     await review(user, drawer);
     expect(reviewLines(drawer)).toEqual(['Uses the built-in template']);
-    expect(lastSpec(calls)).toEqual({ rubric: 'tone', kind: 'classify', model: 'judge-2' });
+    expect(lastSpec(calls)).toEqual({ rubric: 'tone', kind: 'classify', model: 'mid-1' });
   });
 });
 
@@ -339,7 +339,7 @@ describe('a stored judge', () => {
     await waitFor(() => expect(saved(calls)).toHaveLength(1));
     const body = bodyOf(saved(calls)[0]);
     expect(body.expected_version).toBe(2);
-    expect(body.spec).toMatchObject({ rubric: 'helpful', model: 'judge-1', max_tokens: 300, thinking: 'low', reasoning: true, temperature: 0, later_knob: 2 });
+    expect(body.spec).toMatchObject({ rubric: 'helpful', model: 'small-2', max_tokens: 300, thinking: 'low', reasoning: true, temperature: 0, later_knob: 2 });
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(await within(await header('helpful')).findByText('v3')).toBeTruthy();
   });
