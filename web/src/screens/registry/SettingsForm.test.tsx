@@ -232,6 +232,42 @@ describe('SettingsForm', () => {
     expect(thinking().disabled).toBe(false);
   });
 
+  it('turns thinking off at the variant level too, and leaves it on at the project and an override', async () => {
+    const thinking = () => screen.getByRole('combobox', { name: 'Thinking' }) as HTMLSelectElement;
+    render(<Harness start={{ model: 'small-1' }} level="variant" path="variants.0.settings" inherited={{}} admin />);
+    // The next forms reach the select by its field's full path.
+    await waitFor(() => expect(document.querySelector<HTMLSelectElement>('[data-field="variants.0.settings.thinking"] select')?.disabled).toBe(true));
+    expect(document.querySelector('[data-field="variants.0.settings.thinking"] select')).toBe(thinking());
+    cleanup();
+    for (const level of ['project', 'override'] as const) {
+      render(<Harness start={{ model: 'small-1' }} level={level} inherited={{}} admin />);
+      await waitFor(() => expect(within(fieldOf('thinking')).getByText(/small-1 has no thinking control: calls on it ignore this level/)).toBeTruthy());
+      expect(thinking().disabled).toBe(false);
+      cleanup();
+    }
+  });
+
+  it('keeps a stored cache when the last field it draws is cleared, and draws no cache block', async () => {
+    const user = userEvent.setup();
+    const seen: (Settings | undefined)[] = [];
+    const cache: Settings['cache'] = { ttl_seconds: 60, buckets: 3 };
+    render(<Harness start={{ cache, thinking: 'high' }} seen={seen} level="group" inherited={{}} admin />);
+    expect(screen.queryByRole('heading', { name: 'Cache' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Clear Thinking' }));
+    expect(seen.at(-1)).toEqual({ cache: { ttl_seconds: 60, buckets: 3 } });
+  });
+
+  it('keeps a stored thinking level it does not list, as itself, when another field changes', async () => {
+    const user = userEvent.setup();
+    const seen: (Settings | undefined)[] = [];
+    render(<Harness start={{ model: 'large-1', thinking: 'xhigh' as Settings['thinking'] }} seen={seen} level="operation" inherited={{}} admin />);
+    const thinking = screen.getByRole('combobox', { name: 'Thinking' }) as HTMLSelectElement;
+    expect(thinking.value).toBe('xhigh');
+    expect(thinking.selectedOptions[0].textContent).toBe('xhigh (not in this list)');
+    await user.type(screen.getByRole('spinbutton', { name: 'Max tokens' }), '512');
+    expect(seen.at(-1)).toEqual({ model: 'large-1', thinking: 'xhigh', max_tokens: 512 });
+  });
+
   it("offers only the vendors of the model's live route, each once, and reorders them with Up and Down", async () => {
     const user = userEvent.setup();
     const seen: (Settings | undefined)[] = [];
