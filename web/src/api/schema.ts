@@ -14092,7 +14092,9 @@ export interface components {
             };
         };
         /**
-         * @description What one side of a run ran, resolved when the run started. A run started before it was recorded has
+         * @description What one side of a run ran, resolved when the run started. A rescore generates nothing: each side keeps
+         *     what its parent run recorded for it, or, when the parent recorded nothing, `source` `recorded` with
+         *     `recorded_run` naming the parent and no model or prompt. A run started before it was recorded has
          *     none: a reader says "not recorded".
          */
         CandidateRan: {
@@ -14123,8 +14125,12 @@ export interface components {
             prompt_label?: string;
             config_hash?: string;
             runner?: string;
+            /** @description The run whose recorded answers it read - a recorded_run candidate's run, or a rescore's parent. */
             recorded_run?: string;
-            /** @description Why it could not be resolved at start; the fields above it are then empty. */
+            /**
+             * @description Why it could not be resolved when the run started - for a rescore, when its parent run started, whose
+             *     record it keeps. The fields above it are then empty.
+             */
             error?: string;
         };
         /** @description One line of a verdict - a code a page can word, the fields it needs, and the gate's own text. */
