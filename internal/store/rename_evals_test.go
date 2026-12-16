@@ -4,13 +4,16 @@
 package store_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/secretbox"
 	"github.com/Ken-Technology/bobr/internal/store"
 )
 
@@ -282,5 +285,105 @@ func TestRenameDatasetRefusals(t *testing.T) {
 	// Nothing moved.
 	if d, err := st.GetDataset(ctx, "demo", "support-gold"); err != nil || d.Cases != 1 {
 		t.Fatalf("support-gold after the refusals: %+v %v", d, err)
+	}
+}
+
+// A renamed judge's stored verdicts are found by the reader a run reuses them through, under the new name and the
+// version the rename wrote; another judge's verdicts and calibration at the same version stay where they were.
+func TestRenameJudgeKeepsVerdictReuse(t *testing.T) {
+	ctx := context.Background()
+	st := refsStore(t)
+	master := bytes.Repeat([]byte{0x42}, 32)
+	box, err := secretbox.New(master, "evals")
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := core.NewEvalKeys(box, master)
+	evalsPut(t, st, core.KindModel, "judge-1", evalsModel)
+	evalsPut(t, st, core.KindRubric, "helpful", evalsRubric)
+	evalsPut(t, st, core.KindJudge, "helpful", evalsJudge)
+	evalsPut(t, st, core.KindJudge, "tone", evalsJudge)
+	vf := time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC)
+	put(t, st, keys, judged(reusable(reuseRun(t, st, "demo"), "variant:default", vf, "a reply"), "helpful's reason"))
+	toned := judged(reusable(reuseRun(t, st, "demo"), "variant:default", vf, "a reply"), "tone's reason")
+	for i := range toned.Scores {
+		if toned.Scores[i].Judge != "" {
+			toned.Scores[i].Judge = "tone"
+		}
+	}
+	put(t, st, keys, toned)
+	execAll(t, st, `INSERT INTO eval_calibrations (id, project, judge, judge_version, rubric_version, judge_model_version, metrics, status)
+		VALUES (gen_random_uuid(), 'demo', 'helpful', 1, 1, 1, '{}', 'gate'), (gen_random_uuid(), 'demo', 'tone', 1, 1, 1, '{}', 'gate')`)
+
+	if _, _, err := st.PutMany(ctx, []core.PutObject{renamePut(core.KindJudge, "helpful", "kind-judge", evalsJudge)}); err != nil {
+		t.Fatalf("rename judge: %v", err)
+	}
+	verdict := func(judge string, version int64) core.VerdictKey {
+		return core.VerdictKey{Judge: judge, JudgeVersion: version, JudgeModelVersion: 1, CaseID: "c01", OutputMAC: "m1"}
+	}
+	got, err := st.FindVerdict(ctx, keys, "demo", verdict("kind-judge", 2))
+	if err != nil || len(got) != 2 {
+		t.Fatalf("the renamed judge's verdicts at version 2: %+v %v", got, err)
+	}
+	for _, sc := range got {
+		if sc.Judge != "kind-judge" || sc.JudgeVersion != 2 || sc.Reason != "helpful's reason" {
+			t.Fatalf("a reused verdict: %+v", sc)
+		}
+	}
+	for name, k := range map[string]core.VerdictKey{"the old name": verdict("helpful", 1), "the version it left": verdict("kind-judge", 1)} {
+		if got, err := st.FindVerdict(ctx, keys, "demo", k); err != nil || len(got) != 0 {
+			t.Errorf("verdicts under %s: %+v %v, want none", name, got, err)
+		}
+	}
+	// Judge tone is at version 1 too: its rows are not the renamed judge's, so nothing of them moved.
+	if got, err := st.FindVerdict(ctx, keys, "demo", verdict("tone", 1)); err != nil || len(got) != 2 || got[0].Reason != "tone's reason" {
+		t.Fatalf("judge tone's verdicts: %+v %v", got, err)
+	}
+	if cal, err := st.LatestCalibration(ctx, "demo", "tone", 1); err != nil || cal.Status != core.JudgeGate {
+		t.Fatalf("judge tone's calibration: %+v %v", cal, err)
+	}
+	if _, err := st.LatestCalibration(ctx, "demo", "tone", 2); !errors.Is(err, core.ErrNotFound) {
+		t.Fatalf("judge tone has a version 2 calibration: %v", err)
+	}
+}
+
+// A renamed dataset keeps its case history: undoing its newest write, and reverting to a time before the rename,
+// read the rows written under the old name. The rename is no case write, and another dataset's cases stay.
+func TestRenameDatasetKeepsCaseHistory(t *testing.T) {
+	ctx := context.Background()
+	st, k := dsSetup(t)
+	between := rvHistory(t, st, k)
+	if _, _, err := st.CreateDataset(ctx, "demo", core.Dataset{Name: "silver", Operation: "support.reply"}, dsAudit, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := st.PutCases(ctx, k, "demo", "silver", []core.Case{rvCase("s", "silver s")}, dsAudit, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := st.RenameDataset(ctx, "demo", "gold", "gold-v2", dsAudit, false); err != nil {
+		t.Fatalf("rename: %v", err)
+	}
+	// The newest case write is the delete of a, before the rename: undoing it brings a back.
+	counts, _, err := st.RevertDataset(ctx, "demo", "gold-v2", time.Time{}, dsAudit, false)
+	if err != nil || counts != (core.CaseCounts{Added: 1, Unchanged: 2}) {
+		t.Fatalf("undo the newest write: %+v %v", counts, err)
+	}
+	counts, _, err = st.RevertDataset(ctx, "demo", "gold-v2", between, dsAudit, false)
+	if err != nil || counts != (core.CaseCounts{Changed: 1, Removed: 1, Unchanged: 1}) {
+		t.Fatalf("revert to before the rename: %+v %v", counts, err)
+	}
+	cases, _, err := st.ListCases(ctx, k, "demo", "gold-v2", core.CaseFilter{})
+	if err != nil || len(cases) != 2 {
+		t.Fatalf("gold-v2's cases: %+v %v", cases, err)
+	}
+	for _, c := range cases {
+		if text := c.Input.Messages[0].Content[0].Text; text != "first "+c.ID {
+			t.Errorf("case %s reads %q after the revert, want %q", c.ID, text, "first "+c.ID)
+		}
+	}
+	if _, _, err := st.RevertDataset(ctx, "demo", "gold", between, dsAudit, false); !errors.Is(err, core.ErrNotFound) {
+		t.Fatalf("revert under the old name: %v", err)
+	}
+	if d, err := st.GetDataset(ctx, "demo", "silver"); err != nil || d.Cases != 1 {
+		t.Fatalf("silver after gold's rename: %+v %v", d, err)
 	}
 }
