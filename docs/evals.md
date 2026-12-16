@@ -659,7 +659,7 @@ bobr eval gate --suite support-quality --candidate model:small-2 --baseline vari
 | 7 | regression | the candidate scores worse than the baseline by more than `max_drop`, below `min`, or over `max_cost_usd` (cost per generated item) or `max_latency_ms` (p95 latency) |
 | 8 | undecided | more grader errors than `max_grader_errors` or generation errors than `max_errors` (shares, default 0.1); fewer than `min_n` scored cases (default 20); the run's cap reached first, or a daily-cap pause; an imported baseline; or no score that counts |
 
-`max_drop` is 0 when the gate sets none, and a gate with `max_drop` 0 allows no drop: a candidate that scores the same as its baseline can never pass, since its interval always reaches below 0. Its sentence says "this suite's gate allows no drop", and a tie that more cases cannot settle says so and asks for a small drop: set `max_drop`, such as 0.02, in the suite's gate.
+`max_drop` is 0 when the gate sets none, and a gate with `max_drop` 0 allows no drop: a candidate that scores the same as its baseline passes only when it scores the same on every case, since otherwise its interval reaches below 0. Its sentence says "this suite's gate allows no drop", and a tie that more cases cannot settle says so and asks for a small drop: set `max_drop`, such as 0.02, in the suite's gate.
 
 Exits 1 to 6 keep their meaning for every command: 1 a local error, 2 a usage error, 3 no config or a rejected key, 4 bobr could not be reached, 5 a 4xx answer other than 401 and 429, 6 a 429 or 5xx answer.
 
