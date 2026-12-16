@@ -78,7 +78,7 @@ export interface ModelEdit { model: string; spec?: ModelSpec; level?: string; le
 
 // modelWrite is one operation's write: its own model, no vendor order the new route lacks, and each own level the
 // model lacks moved to the level picked for it, else the nearest, else none when it would take a level from above
-// on a model with no thinking control, else cleared (null deletes it in a merge patch). An operation that sets no
+// on a model that is sent no level but none, else cleared (null deletes it in a merge patch). An operation that sets no
 // level but would take one other than none from above on such a model gets none too. A variant's own level the
 // model lacks goes the same way, except that it is cleared rather than set to none, so it takes the operation's. A
 // variant with a model of its own and no level keeps the level it ran when the model change moves the operation's.

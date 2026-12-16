@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import type { ApiObject, GroupSpec, ModelSpec, OperationSpec, SettingsSpec } from '../../api/types';
-import { asked, blankLevel, keptLevels, lacking, lackText, levelWrite, modelWrite, runModel, runsText } from './opsThinking';
+import { asked, blankLevel, keptLevels, lacking, lackText, levelWrite, modelWrite, noLevelToSend, runModel, runsText } from './opsThinking';
 import { effectiveSettings, type OpView } from './registry';
 
 function view(name: string, spec: OperationSpec, group?: GroupSpec, project?: SettingsSpec): OpView {
@@ -181,6 +181,20 @@ describe('a model whose only level is none', () => {
       .toBe('Variant `low-thinking` of `support.reply` asks for Low: `off-1` has only None, so the level is cleared.');
     expect(runsText('agents.plan', 'off-1', { none: 'None' }, ['none'], 'none')).toBe('`agents.plan` runs `off-1`, which has only None, so its level is set to None.');
     expect(runsText('agents.plan', 'off-1', {}, ['none'], null)).toBe('`agents.plan` runs `off-1`, which has only None, so its level is cleared.');
+  });
+});
+
+describe('noLevelToSend', () => {
+  it('is true for no levels or only none, and false once the model has another level', () => {
+    expect([[], ['none'], ['none', 'low'], ['low']].map(noLevelToSend)).toEqual([true, true, false, false]);
+  });
+
+  it('leaves a model with none and another level as it was: the level from above rounds to the other one', () => {
+    expect(modelWrite(CLASSIFY, { model: 'small-2', spec: SMALL2, levels: ['none', 'low'], picks: {} }).patch).toEqual({ settings: { model: 'small-2' } });
+    expect(levelWrite(CLASSIFY, 'high', ['none', 'low']).patch).toEqual({ settings: { thinking: 'low' } });
+    expect(lackText({ key: 'support.reply', op: 'support.reply', level: 'medium' }, 'small-2', { none: 'None', low: 'Low' }, ['none', 'low'], 'none'))
+      .toBe('`support.reply` asks for Medium: `small-2` has only None and Low.');
+    expect(runsText('agents.plan', 'small-2', { none: 'None', low: 'Low' }, ['none', 'low'], 'none')).toBe('`agents.plan` runs `small-2`, which has only None and Low.');
   });
 });
 
