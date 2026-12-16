@@ -176,6 +176,12 @@ type Change struct {
 	CreatedAt   time.Time       `json:"created_at"`
 }
 
+// Renames reports whether reverting the change moves its object to another name: RenamedFrom is set and differs from
+// Name, the name the object's history is under now. A rename whose object was renamed back since reads its own name
+// in RenamedFrom, as the history was relabelled to the name it left; reverting it writes its spec before, as for any
+// other change.
+func (c Change) Renames() bool { return c.RenamedFrom != "" && c.RenamedFrom != c.Name }
+
 // OperationType is the kind of work an operation does.
 type OperationType string
 

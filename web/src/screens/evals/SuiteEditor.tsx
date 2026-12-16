@@ -1,15 +1,15 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// Editing a suite from the app. EditSuiteButton sits in each row of the Suites tab and opens SuiteEditor, the
+// Creating and editing a suite from the app. NewSuiteButton sits in the Suites tab's header and EditSuiteButton
+// in each suite's row; both need the role a suite write needs and draw nothing without it. SuiteEditor is the
 // suite's form in ObjectEditor's wide drawer: what it tests (calls, agent traces or sessions; the operation,
-// the dataset, the trace filter, the cases the gate counts and how many times each case runs), then its
-// checks, one line each. NewSuiteButton sits in the tab's header and draws nothing yet: bobr refuses a suite
-// with no checks, and this form does not add checks yet. Both need the role a suite write needs. Every change
-// goes through patch, so a field the form does not show (the checks, the pass mark, the gate's limits, what
-// the suite guards, live scoring, or a key the form does not know) is written back as it was. A trace filter
-// is checked as the Traces page checks its own: the server's trace list reads it, and a filter it refuses
-// shows its message under the field and holds the review. Styled by suite-editor.css.
+// the dataset, the trace filter, the cases the gate counts and how many times each case runs), then its checks
+// as cards (SuiteChecks.tsx). Every change goes through patch, so a field the form does not show (the pass mark,
+// the gate's limits, what the suite guards, live scoring, or a key the form does not know) is written back as
+// it was, and a new suite leaves them to the server's defaults. A trace filter is checked as the Traces page
+// checks its own: the server's trace list reads it, and a filter it refuses shows its message under the field
+// and holds the review. Styled by suite-editor.css.
 import { type ReactElement, useEffect, useMemo, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import type { components } from '../../api/schema';
@@ -26,9 +26,8 @@ import { ObjectEditor } from '../../ui/ObjectEditor';
 import { OperationPicker } from '../../ui/pickers';
 import type { SuiteSpec } from './evals';
 import { OptionalField } from './OptionalField';
-import {
-  CHECK_TYPES, checkSummary, type EvalSplit, type EvalSubject, type GateSpec, type Scorer, SPLITS, SUBJECTS, subjectOf, suiteProblems,
-} from './suite';
+import { type EvalSplit, type EvalSubject, type GateSpec, scorersChanged, SPLITS, SUBJECTS, subjectOf, suiteProblems } from './suite';
+import { Checks } from './SuiteChecks';
 import './suite-editor.css';
 
 type Dataset = components['schemas']['Dataset'];
@@ -37,14 +36,35 @@ type DatasetList = components['schemas']['DatasetList'];
 export interface NewSuiteButtonProps { onSaved(o: ApiObject): void }
 export interface EditSuiteButtonProps { suite: ApiObject; onSaved(o: ApiObject): void }
 
+const NAME_HINT = 'Lowercase letters, digits, dots and dashes. It cannot change later.';
+// A new suite starts with no check, its operation and dataset empty, so they read as not picked yet.
+const INITIAL = { scorers: [] } as SuiteSpec;
+
+function notice(before: SuiteSpec | undefined, after: SuiteSpec) {
+  return before && scorersChanged(before, after) ? <p>The next run uses these checks. Past runs keep their scores.</p> : undefined;
+}
+
 const DATASETS = '/admin/v1/eval/datasets';
 // WHERE_WAIT is how long the form waits after the last key before it asks whether the filter parses.
 const WHERE_WAIT = 400;
 
-// NewSuiteButton is where a new suite will start. bobr refuses a suite with no checks, and this form does not
-// add checks yet, so it draws nothing.
-export function NewSuiteButton(_props: NewSuiteButtonProps): ReactElement | null {
-  return null;
+// NewSuiteButton opens the editor on a new suite, for a role that may write suites.
+export function NewSuiteButton({ onSaved }: NewSuiteButtonProps): ReactElement | null {
+  const session = useSession();
+  const [open, setOpen] = useState(false);
+  if (!can(session, editRole('suite'))) return null;
+  const close = () => setOpen(false);
+  return (
+    <>
+      <Button variant="primary" icon="plus" onClick={() => setOpen(true)}>New suite</Button>
+      {open && (
+        <SuiteEditor onClose={close} onSaved={(o) => {
+          close();
+          onSaved(o);
+        }} />
+      )}
+    </>
+  );
 }
 
 // EditSuiteButton opens the editor on a stored suite, for a role that may write suites. A delete reaches
@@ -76,17 +96,17 @@ export function EditSuiteButton({ suite, onSaved }: EditSuiteButtonProps): React
   );
 }
 
-// SuiteEditor edits a stored suite. onSaved gets the saved suite; Delete is offered when onDeleted is given.
-// ObjectEditor's initial is the spec a new object starts from; a stored suite starts from its own.
+// SuiteEditor creates a suite (object absent) or edits a stored one. onSaved gets the saved suite; Delete is
+// offered when onDeleted is given.
 export function SuiteEditor({ object, onClose, onSaved, onDeleted }: {
-  object: ApiObject;
+  object?: ApiObject;
   onClose(): void;
   onSaved(o: ApiObject): void;
   onDeleted?(): void;
 }): ReactElement {
   return (
-    <ObjectEditor<SuiteSpec> kind="suite" noun="suite" object={object} wide initial={object.spec as unknown as SuiteSpec}
-      problem={suiteProblems} onClose={onClose} onSaved={onSaved} onDeleted={onDeleted}>
+    <ObjectEditor<SuiteSpec> kind="suite" noun="suite" object={object} wide initial={INITIAL} nameHint={NAME_HINT}
+      problem={suiteProblems} notice={notice} onClose={onClose} onSaved={onSaved} onDeleted={onDeleted}>
       {(draft, set, ctx) => <SuiteForm draft={draft} set={set} ctx={ctx} />}
     </ObjectEditor>
   );
@@ -144,12 +164,13 @@ function SuiteForm({ draft, set, ctx }: { draft: SuiteSpec; set(next: SuiteSpec)
       </Section>
 
       <Section title="Checks" className="se-sec" data-field="scorers" aside={<span className="se-n">{count(scorers.length)}</span>}
-        hint="Each check scores an answer from 0 to 1, in this order. This form does not change them yet: saving keeps them as they are.">
-        <CheckList scorers={scorers} />
+        hint="Each check scores an answer from 0 to 1. They run in this order, so put cheap ones first: a broken answer never pays for a judge.">
+        <Checks scorers={scorers} subject={subject} errorFor={ctx.errorFor} onChange={(next) => set(patch(draft, { scorers: next }))} />
       </Section>
 
       <p className="se-rest">
-        This form does not show the pass mark, the gate's limits, what the suite guards or live scoring yet. Saving keeps what the suite has for them.
+        This form does not show the pass mark, the gate's limits, what the suite guards or live scoring yet. Saving keeps what the suite has for
+        them, and a new suite starts on bobr's defaults.
       </p>
     </div>
   );
@@ -157,8 +178,8 @@ function SuiteForm({ draft, set, ctx }: { draft: SuiteSpec; set(next: SuiteSpec)
 
 // CasesFields are the cases this suite runs: the cases the gate counts, only some of them and the seed that
 // picks them (gate.split, gate.sample and gate.seed, which bobr eval gate reads), and how many times each case
-// runs (repeats, the default of every run). An empty gate is removed, so a suite that had none keeps the
-// server's gate. A gate on held-out cases of a dataset with none can only answer undecided: a warning says so.
+// runs (repeats, the default of every run). An empty gate is removed, so a new suite keeps the server's gate.
+// A gate on held-out cases of a dataset with none can only answer undecided: a warning says so.
 function CasesFields({ draft, set, ctx }: { draft: SuiteSpec; set(next: SuiteSpec): void; ctx: FormContext<SuiteSpec> }) {
   const gate: GateSpec = draft.gate ?? {};
   const setGate = (changes: Partial<GateSpec>) => {
@@ -200,23 +221,6 @@ function CasesFields({ draft, set, ctx }: { draft: SuiteSpec; set(next: SuiteSpe
         </Field>
       </div>
     </>
-  );
-}
-
-// CheckList is the suite's checks in the order they run, one line each: its name, its type and what it passes
-// on. This form does not change them: they are written back as they are.
-function CheckList({ scorers }: { scorers: Scorer[] }): ReactElement {
-  if (!scorers.length) return <p className="se-quiet">No checks yet.</p>;
-  return (
-    <ol className="se-list">
-      {scorers.map((c, i) => (
-        <li key={`${i}:${c.name}`}>
-          <span className="mono se-lname">{c.name}</span>
-          <span className="se-ltype">{CHECK_TYPES[c.type]?.label ?? String(c.type)}</span>
-          <span className="se-lsum">{checkSummary(c)}</span>
-        </li>
-      ))}
-    </ol>
   );
 }
 
