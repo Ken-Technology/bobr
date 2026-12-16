@@ -19,7 +19,8 @@ export const ALLOWED: Record<string, string> = {
   '../screens/agents/Agents.tsx': 'the MCP setup files an agent client reads',
   '../screens/evals/suite.ts': "a schema check's JSON Schema, in its code field",
   '../screens/registry/VendorForm.tsx': "a privacy rule's request body, in its code field",
-  '../screens/registry/VendorMapping.tsx': "a mapped vendor's sample request and response, in their code fields",
+  '../screens/registry/VendorMapping.tsx':
+    "a mapped vendor's sample request and response: their code fields, and the request and answer a test run built from them",
   '../ui/ObjectEditor.tsx': "the More menu's Copy as JSON",
 };
 
