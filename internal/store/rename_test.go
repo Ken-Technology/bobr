@@ -280,3 +280,35 @@ func TestRenameRefusesAliasClash(t *testing.T) {
 	}
 }
 
+// TestRenameModelMovesPicks: a model's stored picks move with it; a pick of another model stays.
+func TestRenameModelMovesPicks(t *testing.T) {
+	ctx := context.Background()
+	st := refsStore(t)
+	if _, _, err := st.Put(ctx, objPut(core.KindModel, "solo-1", `{"types":["chat"],"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"a-1"}]}]}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Pool().Exec(ctx, `INSERT INTO picks (project, operation, model, set_by)
+		VALUES ('demo', 'support.reply', 'solo-1', 'admin'), ('demo', 'support.other', 'small-1', 'admin')`); err != nil {
+		t.Fatal(err)
+	}
+	moved := renamePut(core.KindModel, "solo-1", "solo-2", `{"types":["chat"],"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"a-1"}]}]}`)
+	if _, _, err := st.PutMany(ctx, []core.PutObject{moved}); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := st.Pool().Query(ctx, `SELECT operation, model FROM picks WHERE project = 'demo' ORDER BY operation`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var got []string
+	for rows.Next() {
+		var op, m string
+		if err := rows.Scan(&op, &m); err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, op+"="+m)
+	}
+	if strings.Join(got, ",") != "support.other=small-1,support.reply=solo-2" {
+		t.Fatalf("picks after the rename: %v", got)
+	}
+}
