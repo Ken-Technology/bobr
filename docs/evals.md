@@ -84,7 +84,7 @@ bobr dataset revert support-gold --to 24h --note "undo the bad import"
 ### Rename
 
 ```sh
-bobr dataset rename support-gold support-gold-v2 --reason "split by product"
+bobr dataset rename support-gold support-gold-v2 --note "split by product"
 ```
 
 `bobr dataset rename <name> <to>` renames a dataset. Its cases, the runs and A/B replays that read it, and its history move to the new name, and every suite that names it follows, in one change set titled `Rename dataset support-gold to support-gold-v2`. The old name answers nothing afterwards, as any unknown dataset does; eval results keep the name they were written with. A new name that a dataset holds, live or deleted, is refused. A labels dataset keeps its name, `labels.<rubric>`, which is how its rubric finds it. To undo a dataset rename, rename it back: undoing its change set is refused, as for every set that holds a dataset change.
