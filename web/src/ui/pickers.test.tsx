@@ -12,7 +12,8 @@ import { type FixtureRoute, fixtureTransport } from '../fixtures/transport';
 import { SessionProvider } from '../session/session';
 import { Field } from './kit';
 import {
-  ChannelPicker, ChannelsPicker, GroupPicker, ModelPicker, ModelsPicker, ObjectPicker, OperationPicker, SecretField, TenantPicker, TenantsPicker, VendorPicker,
+  ChannelPicker, ChannelsPicker, GroupPicker, ModelPicker, ModelsPicker, ObjectPicker, OperationPicker, PromptPicker, SecretField, TenantPicker, TenantsPicker,
+  VendorPicker,
 } from './pickers';
 
 const obj = (kind: ObjectKind, name: string, spec: unknown = {}): ApiObject => ({
@@ -188,6 +189,36 @@ describe('the named pickers', () => {
     expect(hints()).toEqual(['group support, chat']);
     await user.click(screen.getByRole('combobox', { name: 'Group' }));
     expect(hints()).toEqual(['model large-1']);
+  });
+
+  it('PromptPicker gives each prompt its type', async () => {
+    const calls = serve([], { ...OBJECTS, prompt: [obj('prompt', 'support-reply', { type: 'chat' }), obj('prompt', 'search-query', { type: 'text' })] });
+    const user = userEvent.setup();
+    render(<Field label="Prompt"><PromptPicker value={null} onChange={() => undefined} /></Field>);
+    await settle(calls, '/admin/v1/objects/prompt');
+    await user.click(screen.getByRole('combobox', { name: 'Prompt' }));
+    expect(names()).toEqual(['support-reply', 'search-query']);
+    expect(hints()).toEqual(['chat', 'text']);
+  });
+
+  it('TenantPicker reads 90 days from 00:00 UTC, adds up a tenant\'s rows and puts the most calls first', async () => {
+    const calls = serve([{
+      method: 'GET', path: '/admin/v1/spend',
+      reply: () => ({ body: { rows: [{ key: 'beta-demo', calls: 1 }, { key: 'acme-demo', calls: 700 }, { key: 'gamma-demo', calls: 900 }, { key: 'acme-demo', calls: 500 }] } }),
+    }]);
+    const user = userEvent.setup();
+    render(<Field label="Tenant"><TenantPicker value={null} onChange={() => undefined} /></Field>);
+    await settle(calls, '/admin/v1/spend');
+    const query = calls.find((c) => c.path === '/admin/v1/spend')!.query;
+    expect(query.get('limit')).toBe('1000');
+    const since = query.get('since')!;
+    expect(since).toMatch(/^\d{4}-\d{2}-\d{2}T00:00:00Z$/);
+    const days = (Date.now() - Date.parse(since)) / 86_400_000;
+    expect(days).toBeGreaterThanOrEqual(90);
+    expect(days).toBeLessThan(91);
+    await user.click(screen.getByRole('combobox', { name: 'Tenant' }));
+    expect(names()).toEqual(['acme-demo', 'gamma-demo', 'beta-demo']);
+    expect(hints()).toEqual(['1,200 calls in 90 days', '900 calls in 90 days', '1 call in 90 days']);
   });
 
   it('TenantPicker lists the tenants that made calls, and takes any other name', async () => {
@@ -470,6 +501,57 @@ describe('SecretField', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Store secret' }));
     expect(within(dialog).getByText(/^Too long: a request header holds at most 1,000 bytes/)).toBeTruthy();
     expect(note.getAttribute('aria-invalid')).toBe('true');
+    expect(writes).toHaveLength(0);
+  });
+
+  it('stores on Enter in the note, and sends the note trimmed', async () => {
+    const writes: ApiRequest[] = [];
+    const calls = serve(secrets(writes));
+    const user = userEvent.setup();
+    render(<SessionProvider><Field label="Key secret"><SecretField value={null} onChange={() => undefined} /></Field></SessionProvider>);
+    await settle(calls, '/admin/v1/secrets');
+    await user.click(screen.getByRole('button', { name: 'Store a new one' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Store a new secret' });
+    await user.type(within(dialog).getByLabelText('Name'), 'fake-c-key');
+    await user.type(within(dialog).getByLabelText('Value'), 'sk-demo-123456');
+    await user.type(within(dialog).getByLabelText('Note (optional)'), '  rotate the key  {Enter}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(writes).toHaveLength(1);
+    expect(writes[0].headers['X-Bobr-Reason']).toBe('rotate the key');
+  });
+
+  it('sends no X-Bobr-Reason for a note of spaces only', async () => {
+    const writes: ApiRequest[] = [];
+    const calls = serve(secrets(writes));
+    const user = userEvent.setup();
+    render(<SessionProvider><Field label="Key secret"><SecretField value={null} onChange={() => undefined} /></Field></SessionProvider>);
+    await settle(calls, '/admin/v1/secrets');
+    await user.click(screen.getByRole('button', { name: 'Store a new one' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Store a new secret' });
+    await user.type(within(dialog).getByLabelText('Name'), 'fake-c-key');
+    await user.type(within(dialog).getByLabelText('Value'), 'sk-demo-123456');
+    await user.type(within(dialog).getByLabelText('Note (optional)'), '   ');
+    await user.click(within(dialog).getByRole('button', { name: 'Store secret' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(writes).toHaveLength(1);
+    expect(writes[0].headers['X-Bobr-Reason']).toBeUndefined();
+  });
+
+  it('still needs a name and a value when a note is given, and stores nothing without them', async () => {
+    const writes: ApiRequest[] = [];
+    const calls = serve(secrets(writes));
+    const user = userEvent.setup();
+    render(<SessionProvider><Field label="Key secret"><SecretField value={null} onChange={() => undefined} /></Field></SessionProvider>);
+    await settle(calls, '/admin/v1/secrets');
+    await user.click(screen.getByRole('button', { name: 'Store a new one' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Store a new secret' });
+    await user.type(within(dialog).getByLabelText('Note (optional)'), 'rotate the key');
+    await user.click(within(dialog).getByRole('button', { name: 'Store secret' }));
+    expect(within(dialog).getByText(/^A name is 1 to 128 characters/)).toBeTruthy();
+    expect(within(dialog).getByText('Paste the secret.')).toBeTruthy();
+    expect(within(dialog).getByLabelText('Name').getAttribute('aria-invalid')).toBe('true');
+    expect(within(dialog).getByLabelText('Value').getAttribute('aria-invalid')).toBe('true');
+    expect(within(dialog).getByLabelText('Note (optional)').getAttribute('aria-invalid')).toBeNull();
     expect(writes).toHaveLength(0);
   });
 
