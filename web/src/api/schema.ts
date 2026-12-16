@@ -128,7 +128,9 @@ export interface paths {
          *     `conflict` and names the users. Problems already in the registry do
          *     not block a write. Creating an object under a former name of a live
          *     object of its kind answers `conflict`: calls to that name run on the
-         *     renamed object.
+         *     renamed object. A budget whose name starts with `quota.` keeps a
+         *     quota's shape (see `GET /admin/v1/quotas`): any other spec answers
+         *     400 `invalid`, unless the stored budget was already out of that shape.
          *     A key below `change` (a `call` key), or below `admin` on a locked
          *     prompt, that holds the grant `prompts:<entry>` may PUT a prompt that
          *     entry covers (a prompt name, or a prefix ending in `/`).
@@ -670,7 +672,9 @@ export interface paths {
          *     role, and its `tenant` and `grants` when it has them, never the
          *     secret. A key's name is never reused in the project, revoked keys
          *     included: a taken name answers 409, and so does a former name of a
-         *     renamed key, whose budgets count the calls made under it. With
+         *     renamed key, whose budgets count the calls made under it. `evals` and
+         *     `catalog` are the callers of bobr's own eval runs and catalog probes:
+         *     a key with either name answers 400. With
          *     `dry_run=true`, the request is
          *     checked the same way, no key is minted, nothing is stored, and the
          *     answer is 200 with the change the write would make, with `id` 0.
@@ -749,7 +753,8 @@ export interface paths {
          *     its `caller` filter matches the former names too. Calls and other
          *     history keep the caller name they were written with, and alert
          *     filters on a caller are not rewritten. A new key cannot take a
-         *     former name while the renamed key exists. With `dry_run=true`,
+         *     former name while the renamed key exists, and no key is renamed to
+         *     `evals` or `catalog`, the callers of bobr's own work. With `dry_run=true`,
          *     nothing is written and the answer is the same, with change and set
          *     ids 0.
          */
@@ -2108,9 +2113,9 @@ export interface paths {
          * List a run's cases with each answer's first line
          * @description One row per case, by case id: the first line of its question and of its expected answer, and for each
          *     candidate whether it passed (the mean of its scored repeats against the suite's `item_pass`), the first
-         *     line of its answer, the checks it failed and the judges' reasons. `counts` counts every case the caller
-         *     sees, whatever `show` is. A caller that may not see held-out detail gets no held-out case, and
-         *     `counts.hidden` says how many. One case's full text is `GET /admin/v1/eval/runs/{id}/results/{case}`.
+         *     line of its answer, the checks it failed, the checks that could not grade it and the judges' reasons.
+         *     `counts` counts every case the caller sees, whatever `show` is. A caller that may not see held-out detail
+         *     gets no held-out case, and `counts.hidden` says how many. One case's full text is `GET /admin/v1/eval/runs/{id}/results/{case}`.
          */
         get: operations["listRunCases"];
         put?: never;
@@ -5811,8 +5816,10 @@ export interface paths {
          *     named `quota.caller.<slug>` or `quota.tenant.<slug>`, that matches
          *     that caller or tenant alone, with no exclude or split, in dollars per
          *     day or month. Each has what its budget has spent in its current
-         *     window, and that over its limit. A budget edited out of that shape
-         *     is a plain budget again and is not listed.
+         *     window, and that over its limit. A budget named `quota.` keeps that
+         *     shape: a budget write that takes it out of it is refused with 400
+         *     `invalid`. One stored out of shape before that rule is a plain budget
+         *     and is not listed.
          */
         get: operations["listQuotas"];
         /**
@@ -5828,8 +5835,10 @@ export interface paths {
          *     trusted calls the operator paid for. With `dry_run=true` nothing is
          *     written, `change_set.id` and each change's `id` are 0, and the spend
          *     is answered the same. `change_set` is null when fewer than two
-         *     budgets changed. There is no quota delete: to remove a quota, delete
-         *     its budget (`DELETE /admin/v1/objects/budget/{name}`).
+         *     budgets changed. A caller that is a former name of a renamed key is
+         *     refused with 400 `invalid`, naming the key: its calls count under the
+         *     key's current name. There is no quota delete: to remove a quota,
+         *     delete its budget (`DELETE /admin/v1/objects/budget/{name}`).
          */
         put: operations["putQuotas"];
         post?: never;
@@ -14934,8 +14943,13 @@ export interface components {
             score: number | null;
             /** @description The score is at least the suite's item_pass; null when no repeat scored. */
             passed: boolean | null;
-            /** @description The checks that did not pass, as name, or name/criterion for a judge's criterion. */
+            /** @description The counted checks scored below the suite's item_pass, as name, or name/criterion for a judge's criterion. */
             failed?: string[];
+            /**
+             * @description The counted checks that could not grade the answer, as name, or name/criterion for a judge's criterion.
+             *     While the page's `measure` is `code_score` a judge's checks are not counted and are in neither list.
+             */
+            grader_errors?: string[];
             /** @description The error kind of a generation that failed. */
             error?: string;
             /** @description Why each judge scored the answer as it did. */
@@ -22007,7 +22021,10 @@ export interface operations {
                     "application/json": components["schemas"]["CalibrationAnswer"];
                 };
             };
-            /** @description The calibration run is still going. */
+            /**
+             * @description The calibration run is still going: the one this request started, or a calibration of the judge's current
+             *     version that was already running or paused, which this request answers instead of starting a second one.
+             */
             202: {
                 headers: {
                     [name: string]: unknown;

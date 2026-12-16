@@ -52,6 +52,9 @@ func (s *PG) RenameKey(ctx context.Context, project, id, to string, a core.Audit
 	if !core.ValidName(to) {
 		return nil, nil, nil, core.Errorf(core.ErrInvalid, "%s", core.KeyNameRule)
 	}
+	if core.OwnCaller(to) {
+		return nil, nil, nil, core.OwnCallerError(to)
+	}
 	var set *core.ChangeSet
 	var key core.APIKey
 	changes := []core.Change{}

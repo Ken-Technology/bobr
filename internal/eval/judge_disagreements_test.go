@@ -317,3 +317,37 @@ func TestJudgeDisagreementsAfterADemotionAndANewJudgeVersion(t *testing.T) {
 		t.Errorf("bobr judge show of the new version printed\n%s\nwant calibrating as the next step", out)
 	}
 }
+
+// TestJudgeDisagreementsAfterARename: after judge helpful is renamed to kind-judge, its page still lists where it
+// disagreed with people, from the calibration run that copied it as helpful.
+func TestJudgeDisagreementsAfterARename(t *testing.T) {
+	ce := newCalEnv(t, 10)
+	ce.putLabels(t)
+	v1 := ce.calibrated(t).Calibration
+	ctx, st, project := context.Background(), ce.Srv.Store, ce.Srv.Project
+	judge, err := st.GetObject(ctx, project, core.KindJudge, "helpful")
+	if err != nil {
+		t.Fatal(err)
+	}
+	suite, err := st.GetObject(ctx, project, core.KindSuite, "judged")
+	if err != nil {
+		t.Fatal(err)
+	}
+	put := func(kind core.Kind, name, from string, spec json.RawMessage) core.PutObject {
+		return core.PutObject{Project: project, Kind: kind, Name: name, RenameFrom: from, Spec: spec, Reason: "test", Actor: "admin", ActorKind: "key"}
+	}
+	renamed := json.RawMessage(strings.Replace(string(suite.Spec), `"judge":"helpful"`, `"judge":"kind-judge"`, 1))
+	if string(renamed) == string(suite.Spec) {
+		t.Fatalf("suite judged names no judge helpful: %s", suite.Spec)
+	}
+	if _, _, err := st.PutMany(ctx, []core.PutObject{put(core.KindJudge, "kind-judge", "helpful", judge.Spec),
+		put(core.KindSuite, "judged", "", renamed)}); err != nil {
+		t.Fatalf("rename judge: %v", err)
+	}
+	code, out := ce.do(t, "GET", "/admin/v1/eval/judges/kind-judge/disagreements", "")
+	var d api.JudgeDisagreements
+	if code != http.StatusOK || json.Unmarshal(out, &d) != nil || d.Run != v1.RunID || d.Compared != 33 || d.Agreed != 32 ||
+		len(d.Examples) != 1 || d.Examples[0].Case != "x-c14" {
+		t.Fatalf("disagreements after a rename: %d %s, want run %s's x-c14", code, out, v1.RunID)
+	}
+}

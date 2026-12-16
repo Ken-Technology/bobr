@@ -38,6 +38,19 @@ describe('spenders', () => {
     expect(revokedOf(keys, month, week).map((r) => [r.name, r.month_usd, r.calls_7d])).toEqual([['old-ingest', 1, 0]]);
   });
 
+  it("lists bobr's own callers apart, and every caller with a quota", () => {
+    const withOwn = report([['checkout-web', 12.5, 400], ['evals', 0.4, 30]]);
+    const rows = spendersOf(keys, withOwn, week, ['catalog', 'ops@example.com', 'checkout-web']);
+    expect(rows.map((r) => [r.name, r.kind, r.month_usd, r.calls_7d])).toEqual([
+      ['checkout-web', 'key', 12.5, 90],
+      ['support-bot', 'agent', 0, 0],
+      ['evals', 'bobr', 0.4, 0],
+      ['ana@example.com', 'person', 0, 4],
+      ['catalog', 'bobr', 0, 0],
+      ['ops@example.com', 'person', 0, 0],
+    ]);
+  });
+
   it('cannot tell kinds without the key list', () => {
     expect(spendersOf(undefined, month, week).map((r) => [r.name, r.kind])).toEqual([
       ['checkout-web', undefined], ['ana@example.com', undefined], ['old-ingest', undefined],

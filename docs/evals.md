@@ -89,7 +89,7 @@ bobr dataset rename support-gold support-gold-v2 --note "split by product"
 
 `bobr dataset rename <name> <to>` renames a dataset. Its cases, the runs and A/B replays that read it, and its history move to the new name, and every suite that names it follows, in one change set titled `Rename dataset support-gold to support-gold-v2`. The old name answers nothing afterwards, as any unknown dataset does; eval results keep the name they were written with. A new name that a dataset holds, live or deleted, is refused. A labels dataset keeps its name, `labels.<rubric>`, which is how its rubric finds it. To undo a dataset rename, rename it back: undoing its change set is refused, as for every set that holds a dataset change.
 
-Suites and judges rename with `bobr rename suite <name> <to>` and `bobr rename judge <name> <to>`. A suite keeps its runs, its online runs and its gate's baseline. A judge keeps its scores, its calibrations and its status, so a calibrated judge stays calibrated and its stored verdicts are still reused, and every suite scorer that names it follows. A run made before a judge rename keeps the judge's old name in its copy of the suite, so when its gate is read again (a prompt promotion, the [quality floor](#quality-floor)) that judge counts as uncalibrated: run the suite again to gate on the renamed judge.
+Suites and judges rename with `bobr rename suite <name> <to>` and `bobr rename judge <name> <to>`. A suite keeps its runs, its online runs and its gate's baseline. A judge keeps its scores, its calibrations and its status, so a calibrated judge stays calibrated and its stored verdicts are still reused, and every suite scorer that names it follows. A run made before a judge rename keeps the judge's old name in its copy of the suite. Once it has finished, it still reads the calibration it ran with, under the judge's new name, so its result does not change; a run still going when its judge is renamed reads that judge as uncalibrated until it ends.
 
 ## Suites and scorers
 
@@ -284,7 +284,7 @@ bobr eval results <run>
 bobr eval explain <run> c12
 ```
 
-`bobr eval cases <run>` lists the run's cases, a block each: the first line of the case's question and of its expected answer, then each candidate's result - pass or fail, its score, the first line of its answer and the checks it failed - and under it each judge's reason, labelled as the judge's. A case's score on a candidate is the mean of its scored repeats, and it passes at the suite's `item_pass`. It is the score the run's result reads: while a judge does not count, the code score, and the first line ends `on the code checks` (`measure: code_score` in the answer; the run page's Cases heading says "Pass and fail on the code checks"). `--show changed` keeps the cases whose pass or fail differs from the baseline's, `--show failed` the cases a candidate failed, and `--show errors` those with a generation error or a grader error; the first line counts each kind over every case. A caller that may not see held-out detail sees no held-out case, only how many are hidden. A run over calls, traces or sessions has no dataset, so its cases show no question or expected answer. The route is `GET /admin/v1/eval/runs/{id}/cases`, a page of 50 cases at a time by default.
+`bobr eval cases <run>` lists the run's cases, a block each: the first line of the case's question and of its expected answer, then each candidate's result - pass or fail, its score, the first line of its answer, the checks it failed and the checks that could not grade it (`could not grade`); while the code score counts, a judge's checks are listed in neither - and under it each judge's reason, labelled as the judge's. A case's score on a candidate is the mean of its scored repeats, and it passes at the suite's `item_pass`. It is the score the run's result reads: while a judge does not count, the code score, and the first line ends `on the code checks` (`measure: code_score` in the answer; the run page's Cases heading says "Pass and fail on the code checks"). `--show changed` keeps the cases whose pass or fail differs from the baseline's, `--show failed` the cases a candidate failed, and `--show errors` those with a generation error or a grader error; the first line counts each kind over every case. A caller that may not see held-out detail sees no held-out case, only how many are hidden. A run over calls, traces or sessions has no dataset, so its cases show no question or expected answer. The route is `GET /admin/v1/eval/runs/{id}/cases`, a page of 50 cases at a time by default.
 
 `bobr eval explain` shows one case: its input, each candidate's answer, every scorer's score and reason, and which scorer decided it. Start here when a number surprises you.
 
@@ -389,6 +389,8 @@ bobr judge status helpful
 ```
 
 `bobr judge calibrate` has the judge answer every labelled example, then measures, for each criterion on the held-out labels: Cohen's kappa with a bootstrap interval, accuracy, the confusion matrix, precision and recall per choice, and the codes. It also reports the people's own agreement (Krippendorff's alpha over the examples two people labelled), and on the dev labels, the disagreements and grader errors.
+
+While a calibration of the judge's current version is running or paused, `bobr judge calibrate` and Calibrate start no second one: they answer that run, and the page follows it. A calibration of an older version does not stop a new one.
 
 ### Where it disagreed with people
 
@@ -721,6 +723,8 @@ judge helpful v2 is uncalibrated: its scores are shown, not counted
 ```
 
 So a suite with a judge nobody has calibrated still gates on its code checks, and the judge's scores are there to read. A pairwise scorer never decides the gate.
+
+A run reads each judge at the version it copied. While it runs, that version's newest calibration counts only if it was taken on the same rubric version and model version as the run's copy. Once it has finished, it reads the newest calibration taken on exactly what it ran, so a later rewording of the rubric, a change of the judge's model, or a rename leaves its result as it was. Calibrating the same judge version again on the same rubric and model does update it.
 
 The output never names a case, so a CI log shows no held-out case.
 

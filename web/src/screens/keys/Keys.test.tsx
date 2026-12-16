@@ -29,8 +29,9 @@ const row = (name: string) => within(table()).getAllByRole('rowheader').find((h)
 const filter = (user: { click(e: Element): Promise<void> }, name: string) =>
   user.click(within(screen.getByRole('group', { name: 'Show' })).getByRole('button', { name }));
 
-// noCalls answers the spend reads: nobody made calls.
+// noCalls answers the spend reads: nobody made calls. noQuotas answers no quotas, so no caller has a row for one.
 const noCalls: FixtureRoute = { method: 'GET', path: '/admin/v1/spend', reply: () => ({ body: { rows: [], total: { calls: 0, cost_usd: 0 } } }) };
+const noQuotas: FixtureRoute = { method: 'GET', path: '/admin/v1/quotas', reply: () => ({ body: { quotas: [] } }) };
 
 // A whole key: "bobr_" and 40 base62 characters. Prefixes are 12 characters, then an ellipsis.
 const WHOLE_KEY = /bobr_[A-Za-z0-9]{40}/;
@@ -74,7 +75,8 @@ describe('keys', () => {
   it('lists live keys, and revoked keys under Revoked, with who made and revoked each, never a whole key', async () => {
     const { calls, user } = renderWithApp({ routes: keyFixtures(), hash: '#/keys' });
     await shown();
-    expect([...names()].sort()).toEqual(['admin', 'checkout-web', 'ci-deploy', 'dashboard-reader', 'support-bot']);
+    // The live keys, and the callers with a quota and no key.
+    expect([...names()].sort()).toEqual(['admin', 'ana@example.com', 'checkout-web', 'ci-deploy', 'dashboard-reader', 'evals', 'support-bot']);
     expect(await within(row('ci-deploy')).findByText('by ana@example.com', { selector: '.ky-by' })).toBeTruthy();
 
     const ci = row('ci-deploy');
@@ -157,7 +159,7 @@ describe('keys', () => {
     // answer is set when the request reaches the route, which can be after the screen first says loading.
     let answer: ((r: { body: APIKey[] }) => void) | undefined;
     const slow: FixtureRoute = { method: 'GET', path: '/admin/v1/keys', reply: () => new Promise((r) => { answer = r; }) };
-    renderWithApp({ routes: [slow, noCalls, ...keyFixtures()], hash: '#/keys' });
+    renderWithApp({ routes: [slow, noCalls, noQuotas, ...keyFixtures()], hash: '#/keys' });
     expect(await screen.findByText('Loading the keys...')).toBeTruthy();
     await waitFor(() => expect(answer).toBeDefined());
     expect(screen.getByText('Loading the keys...')).toBeTruthy(); // still loading while the request is held
@@ -172,7 +174,7 @@ describe('keys', () => {
       method: 'GET', path: '/admin/v1/keys',
       reply: () => (fail ? { status: 500, body: { error: { code: 'internal', message: 'the keys did not load' } } } : { body: [] }),
     };
-    const { user } = renderWithApp({ routes: [flaky, noCalls, ...keyFixtures()], hash: '#/keys' });
+    const { user } = renderWithApp({ routes: [flaky, noCalls, noQuotas, ...keyFixtures()], hash: '#/keys' });
     expect(await screen.findByText('the keys did not load')).toBeTruthy();
     fail = false;
     await user.click(screen.getByRole('button', { name: 'Try again' }));
@@ -186,7 +188,7 @@ describe('keys', () => {
     };
     renderWithApp({ routes: [broken, ...keyFixtures()], hash: '#/keys' });
     await shown();
-    expect(names()).toHaveLength(5);
+    expect(names()).toHaveLength(7); // the 5 live keys, and ana@example.com and evals for their quotas
     expect(table().textContent).not.toMatch(/ by /);
   });
 });

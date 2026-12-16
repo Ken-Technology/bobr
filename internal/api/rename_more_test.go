@@ -112,7 +112,7 @@ func TestRenameBudgetQuotaNames(t *testing.T) {
 	srv := servertest.Start(t)
 	srv.RegisterSlice(t, fakevendor.Start(t), nil)
 	routePut(t, srv, "budget", "support-month", `{"limit":100}`)
-	routePut(t, srv, "budget", "quota.caller.ci-bot", `{"limit":5}`)
+	routePut(t, srv, "budget", "quota.caller.ci-bot", `{"match":{"caller":["ci-bot"]},"limit":5,"hard":true}`)
 	for _, tc := range []struct{ name, to, want string }{
 		{"quota.caller.ci-bot", "ci-month", "budget quota.caller.ci-bot is a quota, named after its caller or tenant; it cannot be renamed"},
 		{"support-month", "quota.caller.helper", `budget names that start with \"quota.\" are kept for quotas; pick another name`},
