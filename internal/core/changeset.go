@@ -102,7 +102,8 @@ func PutSet(ctx context.Context, st Store, in ChangeSetInput, puts []PutObject) 
 	switch {
 	case out.Size > 0:
 		return &out, objs, changes, nil
-	case puts[0].DryRun && (len(changes) >= 2 || (len(changes) == 1 && in.RevertOf != nil)):
+	// The change count goes first: a write of nothing (a Replace with no place ticked) has no puts[0].
+	case (len(changes) >= 2 || (len(changes) == 1 && in.RevertOf != nil)) && puts[0].DryRun:
 		// A guard answered a dry run itself and the store never saw it: the preview set is built here.
 		title := in.Title
 		if title == "" {
