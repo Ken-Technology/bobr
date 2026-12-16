@@ -1,7 +1,7 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -141,6 +141,39 @@ describe('DataTable', () => {
     await user.keyboard('{Shift>}');
     await user.click(screen.getByRole('checkbox', { name: 'Select support.reply' }));
     await user.keyboard('{/Shift}');
+    expect(onSelect).toHaveBeenLastCalledWith(new Set(['docs.summarize']));
+  });
+
+  it('selects a span across tables that share a range, and within one table in its own order', async () => {
+    const user = userEvent.setup();
+    const onSelect = vi.fn();
+    const first = OPS.slice(0, 2); // support.reply, docs.summarize
+    const second = OPS.slice(2); // search.rerank, agents.plan, support.triage
+    function Two() {
+      const [selected, setSelected] = useState(new Set<string>());
+      const anchor = useRef<string | undefined>(undefined);
+      const range = { keys: [...first, ...second].map(key), anchor };
+      const pick = (keys: Set<string>) => { setSelected(keys); onSelect(keys); };
+      return (
+        <>
+          <DataTable rows={first} columns={COLUMNS} rowKey={key} label="First" selected={selected} onSelect={pick} range={range} />
+          <DataTable rows={second} columns={COLUMNS} rowKey={key} label="Second" selected={selected} onSelect={pick} range={range} />
+        </>
+      );
+    }
+    render(<Two />);
+    await user.click(screen.getByRole('checkbox', { name: 'Select docs.summarize' }));
+    await user.keyboard('{Shift>}');
+    await user.click(screen.getByRole('checkbox', { name: 'Select agents.plan' }));
+    await user.keyboard('{/Shift}');
+    expect(onSelect).toHaveBeenLastCalledWith(new Set(['docs.summarize', 'search.rerank', 'agents.plan']));
+    // Inside one table the span follows that table's own order, here after sorting it by calls.
+    const second2 = screen.getByRole('table', { name: 'Second' });
+    await user.click(within(second2).getByRole('button', { name: 'Calls' })); // agents.plan 7, support.triage 300, search.rerank 900
+    await user.keyboard('{Shift>}');
+    await user.click(screen.getByRole('checkbox', { name: 'Select search.rerank' }));
+    await user.keyboard('{/Shift}');
+    // From agents.plan (ticked) to search.rerank (ticked), clicking a ticked row clears the span in drawn order.
     expect(onSelect).toHaveBeenLastCalledWith(new Set(['docs.summarize']));
   });
 

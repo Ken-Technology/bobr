@@ -161,6 +161,20 @@ describe('tenants', () => {
     expect(sideLink().getAttribute('aria-current')).toBe('page');
   });
 
+  it('filters the list by the tenant, in the address, with a way back', async () => {
+    const { user } = renderWithApp({ routes: routes(), hash: '#/tenants' });
+    await waitFor(() => expect(listCell('t2', 'Picks')).toBe('2 · 1 stale'));
+    const tenantsShown = () => within(listTable()).getAllByRole('rowheader').map((h) => h.querySelector('a')?.textContent);
+    expect(tenantsShown()).toContain('beta');
+    await user.type(screen.getByLabelText('Filter tenants'), 'ac{Enter}');
+    await waitFor(() => expect(tenantsShown()).toEqual(['acme']));
+    expect(window.location.hash).toBe('#/tenants?q=ac');
+    await user.clear(screen.getByLabelText('Filter tenants'));
+    await user.type(screen.getByLabelText('Filter tenants'), 'nobody{Enter}');
+    expect(await screen.findByText('No tenants match.')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Clear the filter' }).getAttribute('href')).toBe('#/tenants');
+  });
+
   it('marks privacy in grey beside the name, and names each problem once', async () => {
     renderWithApp({ routes: routes(), hash: '#/tenants' });
     await waitFor(() => expect(listCell('t2', 'Picks')).toBe('2 · 1 stale'));

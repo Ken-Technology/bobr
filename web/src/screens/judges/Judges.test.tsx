@@ -182,6 +182,50 @@ describe('judges list', () => {
     }
   });
 
+  it('filters by kind, status, rubric and text, in the address', async () => {
+    const { user } = renderWithApp({ routes: fixtures, hash: '#/judges' });
+    await row('helpful');
+    await user.type(screen.getByLabelText('Filter judges'), 'kind:pairwise{Enter}');
+    await waitFor(() => expect(rowNames()).toEqual(['helpful-pair']));
+    expect(window.location.hash).toBe('#/judges?kind=pairwise');
+
+    window.location.hash = '#/judges?rubric=helpful';
+    await waitFor(() => expect(rowNames()).toEqual(['helpful', 'helpful-pair']));
+    window.location.hash = '#/judges?q=judge-2';
+    await waitFor(() => expect(rowNames()).toEqual(['tone']));
+    window.location.hash = '#/judges?status=uncalibrated';
+    await waitFor(() => expect(rowNames()).toEqual(['helpful-pair']));
+    window.location.hash = '#/judges?status=gate';
+    expect(await screen.findByText('No judges match.')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Clear the filter' }).getAttribute('href')).toBe('#/judges');
+  });
+
+  it('refuses a status it does not know, and says a status filter reads only the first 50 judges', async () => {
+    const many: JudgeObject[] = Array.from({ length: 51 }, (_, i) => ({
+      ...judgeObjects[0], name: `judge-${String(i).padStart(2, '0')}`,
+    }));
+    const { user } = renderWithApp({
+      routes: [{ method: 'GET', path: '/admin/v1/objects/judge', reply: () => ({ body: many }) }, ...fixtures],
+      hash: '#/judges',
+    });
+    await row('judge-50');
+    await user.type(screen.getByLabelText('Filter judges'), 'status:great{Enter}');
+    expect(await screen.findByText(/"great" is not a status/)).toBeTruthy();
+    window.location.hash = '#/judges?status=advisory';
+    expect(await screen.findByText('Status is read for the first 50 judges by name; a judge past them never matches a status filter.')).toBeTruthy();
+    await waitFor(() => expect(rowNames()).not.toContain('judge-50'));
+  });
+
+  it('ticks only the judges a filter shows', async () => {
+    const { user } = renderWithApp({ routes: fixtures, hash: '#/judges?rubric=helpful' });
+    await waitFor(() => expect(rowNames()).toEqual(['helpful', 'helpful-pair']));
+    await user.click(screen.getByRole('checkbox', { name: 'Select all shown rows' }));
+    expect(within(screen.getByRole('group', { name: 'Selected judges' })).getByText('2 selected')).toBeTruthy();
+    window.location.hash = '#/judges';
+    await waitFor(() => expect(rowNames()).toEqual(['helpful', 'helpful-pair', 'tone']));
+    expect(screen.queryByRole('group', { name: 'Selected judges' })).toBeNull();
+  });
+
   it('shows a runner judge as not run', async () => {
     renderWithApp({ routes: [...runnerRoutes, ...fixtures], hash: '#/judges' });
     const r = await row('helpful-runner');

@@ -5,8 +5,9 @@
 // then what it judges, where it disagreed with people and its recent verdicts; under "The numbers" it
 // shows the status of each version and, for its newest calibration, kappa per criterion against the bar,
 // the confusion matrix, the bias checks, the people's own agreement and the drift. The list edits many judges
-// at once (JudgesBulk.tsx) and creates one with New judge; a judge's page edits it with Edit judge
-// (JudgeEditor.tsx) and calibrates it with Calibrate (Calibrate.tsx).
+// at once (JudgesBulk.tsx) and creates one with New judge; a filter in the address narrows it by kind, status,
+// rubric or text; a judge's page edits it with Edit judge (JudgeEditor.tsx) and calibrates it with Calibrate
+// (Calibrate.tsx).
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import { count, dateShort, percent } from '../../lib/format';
@@ -17,7 +18,10 @@ import { href } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
 import { useBulk } from '../../ui/BulkBar';
 import { type Column, DataTable } from '../../ui/DataTable';
+import type { Facet, Filters } from '../../ui/filter';
+import { FilterBar } from '../../ui/FilterBar';
 import { Card, CardHeader, EmptyState, ErrorState, PageHeader, Pill, Status } from '../../ui/kit';
+import { matchesText, useListFilter } from '../../ui/listFilter';
 import { WhereUsed } from '../../ui/WhereUsed';
 import { JudgeDisagreements } from './JudgeDisagreements';
 import { EditJudgeButton, NewJudgeButton } from './JudgeEditor';
@@ -154,14 +158,35 @@ function judgeColumns(order: Map<string, number>, details?: Details): Column<Jud
   ];
 }
 
+const KINDS = ['classify', 'pairwise'];
+const STATUSES = ['uncalibrated', 'advisory', 'gate'];
+
+// judgeMatches says whether a judge passes the list's filter. Its status is known once its calibration is read,
+// which the list does for the first MAX_READS judges, so a status filter keeps no other judge.
+function judgeMatches(j: JudgeObject, f: Filters, q: string, details?: Details): boolean {
+  if (f.kind && j.spec.kind !== f.kind) return false;
+  if (f.rubric && j.spec.rubric !== f.rubric) return false;
+  if (f.status && details?.cals.get(j.name)?.status !== f.status) return false;
+  return matchesText(q, j.name, j.spec.rubric, j.spec.model, j.spec.runner, ...(j.spec.panel ?? []));
+}
+
 export function JudgeList() {
   const { data, error, reload } = useApi<JudgeObject[]>('/admin/v1/objects/judge');
   const judges = useMemo(() => (data ? [...data].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)) : undefined), [data]);
   const details = useDetails(judges);
   // A person with the change role ticks judges; the bar above the table holds the list's actions.
   const changer = can(useSession(), 'change');
-  const sel = useSelection('judges', judges?.map((j) => j.name));
-  const picked = (judges ?? []).filter((j) => sel.selected.has(j.name));
+  const facets: Facet[] = [
+    { key: 'kind', label: 'kind', values: KINDS },
+    { key: 'status', label: 'status', values: STATUSES },
+    { key: 'rubric', label: 'rubric', values: [...new Set((judges ?? []).map((j) => j.spec.rubric))].sort() },
+  ];
+  const filter = useListFilter('judges', facets);
+  const shown = (judges ?? []).filter((j) => judgeMatches(j, filter.filters, filter.q, details));
+  // A status filter waits for the calibrations, so it never says "No judges match." before they come.
+  const waiting = !!filter.filters.status && !details && !!judges?.length;
+  const sel = useSelection(filter.scope, judges ? shown.map((j) => j.name) : undefined);
+  const picked = shown.filter((j) => sel.selected.has(j.name));
   const bulk = useBulk({ noun: 'judges', actions: judgeActions(), picked, onClear: sel.clear, reload });
   const order = useMemo(() => new Map((judges ?? []).map((j, i) => [j.name, i])), [judges]);
   const banner = changer ? bulk.banner : null;
@@ -185,11 +210,22 @@ export function JudgeList() {
         <div className="content">
           {banner}
           {judges.length ? (
-            <Card className="jg-list">
-              {changer && bulk.bar}
-              <DataTable label="Judges" rows={judges} columns={judgeColumns(order, details)} rowKey={(j) => j.name}
-                selected={changer ? sel.selected : undefined} onSelect={changer ? sel.onSelect : undefined} />
-            </Card>
+            <>
+              <div className="jg-filter">
+                <FilterBar facets={facets} value={filter.filters} free={filter.q} placeholder="Filter judges" onChange={filter.onChange} />
+                {filter.filters.status && judges.length > MAX_READS && (
+                  <p className="jg-fnote">Status is read for the first 50 judges by name; a judge past them never matches a status filter.</p>
+                )}
+              </div>
+              <Card className="jg-list">
+                {changer && bulk.bar}
+                {!waiting && (
+                  <DataTable label="Judges" rows={shown} columns={judgeColumns(order, details)} rowKey={(j) => j.name}
+                    selected={changer ? sel.selected : undefined} onSelect={changer ? sel.onSelect : undefined}
+                    empty={<EmptyState title="No judges match." action={<a className="link" href={filter.clear}>Clear the filter</a>} />} />
+                )}
+              </Card>
+            </>
           ) : empty}
           {bulk.drawer}
         </div>
