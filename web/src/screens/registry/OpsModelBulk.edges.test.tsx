@@ -94,6 +94,17 @@ describe('operations: set thinking, more', () => {
 });
 
 describe('operations: change model, more', () => {
+  it('still offers every model that serves the one type the ticked operations share', async () => {
+    const { user } = renderWithApp({ routes: ROUTES, hash: '#/operations' });
+    const dialog = await open(user, ['agents.plan', 'support.classify'], 'Change model', 'Change model · 2 operations');
+    expect(dialog.textContent).toContain('Lists the models that serve chat calls.');
+    await user.click(within(dialog).getByRole('combobox', { name: 'Model' }));
+    // An option reads the model's name, then its types.
+    const names = (await screen.findAllByRole('option')).map((o) => o.textContent ?? '');
+    expect(names).toEqual(expect.arrayContaining(['large-1chat', 'mid-1chat', 'small-1chat', 'small-2chat, rerank']));
+    expect(names.filter((n) => n.startsWith('embed-1'))).toEqual([]);
+  });
+
   it('leaves a level the model has and an order its route has, and names the model in mono in the banner', async () => {
     const { user } = renderWithApp({ routes: ROUTES, hash: '#/operations' });
     const dialog = await open(user, ['agents.plan', 'support.classify'], 'Change model', 'Change model · 2 operations');

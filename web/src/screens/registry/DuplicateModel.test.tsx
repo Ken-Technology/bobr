@@ -165,6 +165,32 @@ describe('Duplicate on the model page', () => {
   });
 });
 
+describe('the duplicate dialog on a model whose vendor ids are its own name', () => {
+  it('names the vendors asked for the new name before Duplicate is pressed, and the copy asks them for it', async () => {
+    // small-7 as bobr model add writes it: fake-a and fake-b know it by its own name, fake-c by another.
+    setTransport(fixtureTransport(registry));
+    await api.send('PUT', '/admin/v1/objects/model/small-7', { spec: { types: ['chat'], route: [
+      { vendors: [{ vendor: 'fake-a', vendor_model: 'small-7' }, { vendor: 'fake-b', vendor_model: 'small-7' }] },
+      { vendors: [{ vendor: 'fake-c', vendor_model: 'c-small-7' }] },
+    ] } });
+    const { calls, user } = await renderSettled({ routes: all, hash: '#/models/small-7' });
+    await user.click(screen.getByRole('button', { name: 'Duplicate' }));
+    const box = () => screen.getByRole('dialog', { name: 'Duplicate small-7' });
+    expect(box().querySelector('.dlg-text')!.textContent).toBe('The new model gets the route, limits, prices and capabilities of small-7. fake-a and ' +
+      "fake-b are asked for its new name in place of small-7, and the other vendors for the same ids: change them on the new model's page if a " +
+      'vendor calls it something else. Aliases are not copied.');
+    await user.type(within(box()).getByLabelText('New name'), 'small-70');
+    expect(box().querySelector('.dlg-text')!.textContent).toContain('fake-a and fake-b are asked for small-70, its new name, in place of small-7');
+    expect([...box().querySelectorAll('.dlg-text .mono')].map((e) => e.textContent)).toEqual(['small-7', 'fake-a', 'fake-b', 'small-70', 'small-7']);
+    await user.click(within(box()).getByRole('button', { name: 'Duplicate' }));
+    await waitFor(() => expect(location.hash).toBe('#/models/small-70'));
+    const sent = calls.find((c) => c.method === 'POST' && c.path === '/admin/v1/models/small-7/duplicate');
+    expect(sent).toBeTruthy();
+    const copy = await api.get<{ spec: Spec }>('/admin/v1/objects/model/small-70');
+    expect(copy.spec.route.map((t) => t.vendors.map((v) => `${v.vendor} ${v.vendor_model}`))).toEqual([['fake-a small-70', 'fake-b small-70'], ['fake-c c-small-7']]);
+  });
+});
+
 describe('the duplicate dialog says which vendor ids change', () => {
   const spec = (ids: [string, string][][]) => ({ route: ids.map((t) => ({ vendors: t.map(([vendor, vendor_model]) => ({ vendor, vendor_model })) })) }) as ModelSpec;
 
