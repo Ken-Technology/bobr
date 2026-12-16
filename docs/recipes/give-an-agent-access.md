@@ -19,7 +19,7 @@ scripts/demo.sh up &&
 
 ## 1. Create a key for the agent
 
-You, the admin, create the key. bobr shows it once, so read it from the answer, and keep its id to revoke it later:
+You, the admin, create the key. bobr shows it once, so read it from the answer, and keep its id to revoke it later. In the app, Spend > Keys and agents > Connect an agent makes the agent's `change` key, and New key there makes a key of any role:
 
 ```sh test
 created=$(bobr key create agent-1 --role change --note "agent-1 tunes the support operations" --json)
