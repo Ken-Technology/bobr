@@ -307,3 +307,21 @@ describe('describeChange on names from the spec', () => {
     expect(describeChange('judge', { 'a`b': 1 }, { 'a`b': 2 })).toEqual(["Raised the a'b to 2 (was 1)."]);
   });
 });
+
+describe('describeChange on a value written as its default', () => {
+  it('says nothing for a field moved to or from what its absence means', () => {
+    const r = (w?: number) => ({ types: ['chat'], route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'x', ...(w === undefined ? {} : { weight: w }) }] }] });
+    expect(describeChange('model', r(), r(1))).toEqual(['Changed the model.']);
+    expect(describeChange('model', r(1), r())).toEqual(['Changed the model.']);
+    expect(describeChange('model', r(0), r(1))).toEqual(['Changed the model.']);
+    expect(describeChange('alert', { measure: 'm' }, { measure: 'm', severity: 'warning' })).toEqual(['Changed the alert.']);
+    expect(describeChange('budget', { limit: 1, metric: 'usd' }, { limit: 1 })).toEqual(['Changed the budget.']);
+  });
+
+  it('still says a field that left its default', () => {
+    const r = (w?: number) => ({ types: ['chat'], route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'x', ...(w === undefined ? {} : { weight: w }) }] }] });
+    expect(describeChange('model', r(1), r(3))).toEqual(['Raised the weight of `fake-a` to 3 (was 1).']);
+    expect(describeChange('model', r(3), r())).toEqual(['Cleared the weight of `fake-a` (was 3).']);
+    expect(describeChange('alert', { measure: 'm', severity: 'warning' }, { measure: 'm', severity: 'critical' })).toEqual(['Changed the severity to critical (was warning).']);
+  });
+});

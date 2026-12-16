@@ -189,7 +189,7 @@ const at = (l: string) => `${l} at {who}`;
 // send are set by bobr and never written.
 const ENTRY: Table = [
   ['vendor_model', { label: 'the vendor model at {who}' }],
-  ['weight', { label: 'the weight of {who}', dflt: 1, say: num((n) => count(n || 1)) }],
+  ['weight', { label: 'the weight of {who}', dflt: 1, zero: true, say: num((n) => count(n || 1)) }],
   ['limits.concurrency', { label: 'the concurrency limit of {who}', zero: true, say: num((n) => `${count(n)} at once`) }],
   ['limits.rpm', { label: 'the request limit of {who}', zero: true, say: num((n) => `${count(n)} a minute`) }],
   ['limits.tpm', { label: 'the token limit of {who}', zero: true, say: num((n) => `${count(n)} tokens a minute`) }],
@@ -378,6 +378,8 @@ function line(f: Field, l: Leaf, sides: [Obj, Obj], fill: (s: string) => string)
   const b = f.zero && l.before === 0 ? undefined : l.before;
   const a = f.zero && l.after === 0 ? undefined : l.after;
   if (same(b, a)) return undefined;
+  // A value moved to or from what an absent one means is stored another way and means the same.
+  if (f.dflt !== undefined && same(b ?? f.dflt, a ?? f.dflt)) return undefined;
   const label = fill(f.label);
   if (f.to) {
     const now = String(a ?? f.dflt ?? '');
