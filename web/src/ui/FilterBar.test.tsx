@@ -86,4 +86,16 @@ describe('FilterBar', () => {
     await user.click(screen.getByRole('button', { name: 'Eval or Pairwise' }));
     expect(field.value).toBe('kind:run ');
   });
+
+  it('finds a word "A or B" by either part, as the filter accepts either', async () => {
+    const user = userEvent.setup();
+    const kinds: Facet[] = [{ key: 'kind', label: 'kind', values: ['run', 'trace_backfill'], words: { run: 'Eval or Pairwise', trace_backfill: 'Trace backfill' } }];
+    render(<FilterBar facets={kinds} value={{}} onChange={() => undefined} />);
+    const field = screen.getByLabelText('Filter') as HTMLInputElement;
+    await user.click(field);
+    await user.type(field, 'kind:Pair');
+    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Eval or Pairwise']);
+    await user.click(screen.getByRole('button', { name: 'Eval or Pairwise' }));
+    expect(field.value).toBe('kind:run ');
+  });
 });
