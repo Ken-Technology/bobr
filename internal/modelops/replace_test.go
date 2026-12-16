@@ -469,6 +469,53 @@ func TestPlanReplaceNoneWhereALevelIsInherited(t *testing.T) {
 	sameJSON(t, "group/support", specs["group/support"], `{"settings":{"model":"small-2","vendors":["fake-a"]}}`)
 }
 
+// TestPlanReplaceNoneOnlyForAnOperation: an override and a judge inherit nothing here, so on a model with no thinking
+// control they lose their level as before, though the operation above the override sets one. A variant of an
+// operation the plan leaves alone is warned of, not pinned, and a variant already on To takes the none above it.
+func TestPlanReplaceNoneOnlyForAnOperation(t *testing.T) {
+	objs := fixture()
+	objs[core.KindOverride]["t0"] = json.RawMessage(`{"tenant":"t0","operation":"support.reply","settings":{"model":"small-1","thinking":"high"}}`)
+	override, judge := "override/t0#/settings/model", "judge/helpful#/model"
+	p := plan(t, objs, modelops.ReplaceRequest{From: []string{"small-1"}, To: "small-2", Refs: []string{override, judge}})
+	if err := p.Err(); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range p.Refs {
+		if (r.ID == override || r.ID == judge) && (r.NewThinking != "" || r.ThinkingNote != "small-2 takes no thinking level: thinking is left out here") {
+			t.Fatalf("%+v", r)
+		}
+	}
+	specs, _ := written(p.Puts(core.PutObject{}))
+	sameJSON(t, "t0", specs["override/t0"], `{"tenant":"t0","operation":"support.reply","settings":{"model":"small-2"}}`)
+	sameJSON(t, "helpful", specs["judge/helpful"], `{"rubric":"helpful","kind":"classify","model":"small-2"}`)
+
+	// Only the group moves: support.classify is left out, so its variant on a model of its own keeps no level of
+	// its own and is warned of instead.
+	objs = fixture()
+	objs[core.KindOperation]["support.classify"] = json.RawMessage(`{"group":"support","type":"chat",` +
+		`"variants":[{"name":"a","weight":50},{"name":"big","weight":50,"settings":{"model":"large-1"}}]}`)
+	group := "group/support#/settings/model"
+	p = plan(t, objs, modelops.ReplaceRequest{From: []string{"small-1"}, To: "small-2", Refs: []string{group}})
+	specs, _ = written(p.Puts(core.PutObject{}))
+	if _, ok := specs["operation/support.classify"]; ok {
+		t.Fatalf("support.classify is left out, but written: %s", specs["operation/support.classify"])
+	}
+	warn := "operation/support.classify#/variants/1/settings/thinking: it runs large-1 and inherits its thinking level, which moves from minimal to no level"
+	if !slices.Contains(p.Warnings, warn) {
+		t.Fatalf("warnings %q, want %q", p.Warnings, warn)
+	}
+
+	// A variant already on To sets no level: it takes the none its operation now holds, as nothing pins it.
+	objs = fixture()
+	objs[core.KindOperation]["support.reply"] = json.RawMessage(`{"group":"support","type":"chat","settings":{"model":"small-1","thinking":"minimal"},` +
+		`"variants":[{"name":"a","weight":50},{"name":"on-to","weight":50,"settings":{"model":"small-2"}}]}`)
+	reply := "operation/support.reply#/settings/model"
+	p = plan(t, objs, modelops.ReplaceRequest{From: []string{"small-1"}, To: "small-2", Refs: []string{reply}})
+	specs, _ = written(p.Puts(core.PutObject{}))
+	sameJSON(t, "support.reply", specs["operation/support.reply"], `{"group":"support","type":"chat","settings":{"model":"small-2","thinking":"none"},`+
+		`"variants":[{"name":"a","weight":50},{"name":"on-to","weight":50,"settings":{"model":"small-2"}}]}`)
+}
+
 func TestPlanReplaceNothingTicked(t *testing.T) {
 	p := plan(t, fixture(), modelops.ReplaceRequest{From: []string{"small-1"}, To: "large-1", Refs: []string{}})
 	for _, r := range p.Refs {
