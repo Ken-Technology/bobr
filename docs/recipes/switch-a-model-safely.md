@@ -52,10 +52,10 @@ With `required`, switch only after an eval of the new model passes ([Run an eval
 
 ## 2. Dry run
 
-`--dry-run` checks the change and shows what it would write, and writes nothing. The change id is 0 because no change was stored. `--note` says why (it is optional), and `--on-behalf-of` names the issue or person you do it for; both go on the change:
+`--dry-run` checks the change and shows what it would write, and writes nothing. The change id is 0 because no change was stored. `--note` says why (it is optional), and `--on-behalf-of` names the issue or person you do it for; both go on the change. `small-2` has no thinking levels, so the switch clears the operation's level with `--thinking ''`; without it bobr refuses the switch and names the levels the model has:
 
 ```sh test
-bobr op set support.triage --model small-2 --note "try small-2 on triage" --on-behalf-of OPS-1 --dry-run --json |
+bobr op set support.triage --model small-2 --thinking '' --note "try small-2 on triage" --on-behalf-of OPS-1 --dry-run --json |
   jq -r '"change \(.change.id): \(.change.before.settings.model) -> \(.object.spec.settings.model)"'
 bobr op show support.triage --json | jq -r .spec.settings.model
 ```
@@ -70,7 +70,7 @@ small-1
 The same command without `--dry-run` writes it. Keep the change's id, to find it in the audit trail:
 
 ```sh test
-change=$(bobr op set support.triage --model small-2 --note "try small-2 on triage" --on-behalf-of OPS-1 --json | jq -r .change.id)
+change=$(bobr op set support.triage --model small-2 --thinking '' --note "try small-2 on triage" --on-behalf-of OPS-1 --json | jq -r .change.id)
 echo "change $change"
 ```
 

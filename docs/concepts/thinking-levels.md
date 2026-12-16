@@ -50,7 +50,21 @@ The dialects of the `openai` adapter, and the rule that keeps a toggle to two le
 
 ## A level the model does not have
 
-Today any of the six levels saves, whatever the model. At call time a level the model lacks is rounded: up to the nearest level it has, or down to its highest when none is above; `none` is sent only when asked and declared, so rounding never turns thinking off. A level whose thinking budget does not fit the max tokens sent steps down. Each attempt's row shows the level it ran with in `thinking_asked` and the level it sent in `thinking_sent`.
+Where a setting names its model, a level that model does not have is refused when it is written, with a message that names the levels it has:
+
+- an operation's own level, on the operation or on a variant;
+- a variant's own level with its own model;
+- an override that sets both its model and its level.
+
+```text
+error: invalid: operation support.triage asks for thinking max, but model small-1 has only low and high
+```
+
+A model with no thinking control takes no level: switching an operation to one clears its level in the same write (`bobr op set <operation> --model <model> --thinking ''`).
+
+Where a setting reaches several models, nothing is refused: the project defaults, a group, an override that sets no model of its own, an override or a variant that names only its model and takes the operation's level, and a change to a model or a family. The write's answer lists each setting it leaves asking for a level its model lacks under `warnings`, each named `thinking_level`, with what is sent instead. A dry run shows the same list before anything is written.
+
+A level already stored is never refused, so an unrelated change to its setting still saves, and so does a [rename](renames.md) of the setting or of its model; nor is a revert, or a write bobr makes itself. At call time a level the model lacks is still rounded: up to the nearest level it has, or down to its highest when none is above; `none` is sent only when asked and declared, so rounding never turns thinking off. A level whose thinking budget does not fit the max tokens sent steps down. Each attempt's row shows the level it ran with in `thinking_asked` and the level it sent in `thinking_sent`.
 
 ## Settings whose model lacks their level
 

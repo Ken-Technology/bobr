@@ -82,7 +82,7 @@ jq -c '{model: .model_name, route: [.model.route[].vendors[].vendor]}' "$RECEIPT
 
 Two things to say before any call moves:
 
-- `small-2` declares no thinking level, so the operation's `low` is dropped on it.
+- `small-2` declares no thinking level, so bobr refuses to keep the operation's `low` on it: the switch below clears it with `--thinking ''`. The canary override names only the model, so its calls keep asking `low` and `small-2` gets no level; its write answers a `thinking_level` warning that says so.
 - It costs 8 times as much per token, for input and output alike. Expect about 8 times the cost per call.
 
 To check quality before any real call moves, run an offline eval of `small-2` first: see [Run an eval](run-an-eval.md) and the `bobr-evals` skill. When the operation's `eval_gate` is `required`, that eval comes first and has to pass.
@@ -173,7 +173,7 @@ The person decides how many calls are enough. A few dozen calls is a smoke test 
 With the person's written yes, switch the operation. The dry run first:
 
 ```sh test
-bobr op set support.triage --model small-2 --note "upgrade to small-2" --on-behalf-of "recipe reader" --dry-run --json |
+bobr op set support.triage --model small-2 --thinking '' --note "upgrade to small-2" --on-behalf-of "recipe reader" --dry-run --json |
   jq -c '{change: .change.id, before: .change.before.settings.model, after: .change.after.settings.model}'
 ```
 
@@ -184,7 +184,7 @@ bobr op set support.triage --model small-2 --note "upgrade to small-2" --on-beha
 Then for real, checking each write's change id and keeping the switch's id and time. The canary has done its job, so delete the override this page created:
 
 ```sh test
-bobr op set support.triage --model small-2 --note "upgrade to small-2" --on-behalf-of "recipe reader" --json > "$RECEIPTS/switch.json"
+bobr op set support.triage --model small-2 --thinking '' --note "upgrade to small-2" --on-behalf-of "recipe reader" --json > "$RECEIPTS/switch.json"
 export SWITCH_CHANGE=$(jq -r .change.id "$RECEIPTS/switch.json")
 export SWITCH_AT=$(jq -r .change.created_at "$RECEIPTS/switch.json")
 echo "switch change $SWITCH_CHANGE, revert: bobr audit revert $SWITCH_CHANGE"
