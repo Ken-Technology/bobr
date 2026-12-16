@@ -17,7 +17,7 @@ import {
 } from '../capacity/capacity';
 import './load.css';
 import { syncRoute } from './registry';
-import { limitsText } from './RouteTiers';
+import { limitsText } from '../../ui/RouteView';
 
 const RELOAD_MS = 30_000;
 
