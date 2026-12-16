@@ -85,7 +85,7 @@ describe('judges list', () => {
     expect(rowNames()).toEqual(['helpful', 'helpful-pair', 'tone']);
     expect(within(helpful).getByText('v2')).toBeTruthy();
     expect(within(helpful).getByText('classify')).toBeTruthy();
-    expect(within(helpful).getByText('judge-1')).toBeTruthy();
+    expect(within(helpful).getByText('small-2')).toBeTruthy();
     expect(await within(helpful).findByText('advisory')).toBeTruthy();
     expect(within(helpful).getByText('too few held-out labels')).toBeTruthy();
     expect(within(helpful).getByText('19 of 30 held-out labels')).toBeTruthy();
@@ -169,7 +169,7 @@ describe('judges list', () => {
     const runs = async (name: string, text: string) => within(await row(name)).getByText(text).getAttribute('title');
     expect(await runs('helpful-panel', 'panel m1, m2')).toBe('panel m1, m2');
     expect(await runs('helpful-runner', 'runner claude/sonnet')).toBe('runner claude/sonnet');
-    expect(await runs('helpful', 'judge-1')).toBe('judge-1');
+    expect(await runs('helpful', 'small-2')).toBe('small-2');
   });
 
   it("reads each judge's calibration as before, never its overview", async () => {
@@ -191,7 +191,7 @@ describe('judges list', () => {
 
     window.location.hash = '#/judges?rubric=helpful';
     await waitFor(() => expect(rowNames()).toEqual(['helpful', 'helpful-pair']));
-    window.location.hash = '#/judges?q=judge-2';
+    window.location.hash = '#/judges?q=mid-1';
     await waitFor(() => expect(rowNames()).toEqual(['tone']));
     window.location.hash = '#/judges?status=uncalibrated';
     await waitFor(() => expect(rowNames()).toEqual(['helpful-pair']));
@@ -275,7 +275,9 @@ describe('judges list', () => {
     expect(within(r).getByText('not run')).toBeTruthy();
     window.location.hash = '#/judges/helpful-runner';
     expect(await screen.findByText(/This version runs no runner judge/)).toBeTruthy();
-    expect(await screen.findByRole('heading', { name: 'Not run here: it runs claude/sonnet' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Not run: bobr runs no runner judge' })).toBeTruthy();
+    expect(screen.getByText('A runner, which bobr does not run')).toBeTruthy();
+    expect(screen.queryByText(/only from the CLI/)).toBeNull();
     expect(screen.queryByRole('link', { name: /^Label (answers|[\d,]+ more)$/ })).toBeNull();
     expect(screen.queryByText(/bobr judge calibrate/)).toBeNull();
     expect(screen.queryByText('Not calibrated yet')).toBeNull();
@@ -396,7 +398,8 @@ describe('judge page', () => {
     await screen.findAllByText('Does the reply answer what the customer asked?');
     people = await card('People\'s agreement');
     expect(people.textContent).toContain('Not computed: no item has two labels yet.');
-    expect(within(people).getByText('double_label_share')).toBeTruthy();
+    expect(people.textContent).toContain('Not computed: no item has two labels yet. Give the rubric a Labelled twice share with Edit rubric, under What it judges, so a second person labels some items.');
+    expect(within(people).queryByText('double_label_share')).toBeNull();
   });
 
   it('shows the dev labels, each count singular or plural', async () => {
@@ -549,7 +552,7 @@ describe('judge page', () => {
   it('leads with whether its scores count, then what it judges, and the numbers lower down', async () => {
     const { calls } = renderWithApp({ routes: fixtures, hash: '#/judges/helpful' });
     const lead = await screen.findByRole('heading', {
-      name: 'Not trusted yet: it agrees with people on 19 of 19 labelled answers, but 30 are needed before its scores count',
+      name: 'Not trusted yet: it agrees with people on 19 of 19 held-out answers, but 30 are needed before its scores count',
     });
     const trust = lead.closest('section') as HTMLElement;
     // The trust card is the page's first card.
@@ -578,7 +581,7 @@ describe('judge page', () => {
     const what = await card('What it judges');
     expect(within(what).getByText('Does the reply answer what the customer asked?')).toBeTruthy();
     expect(within(what).getByRole('list', { name: 'Choices for helpful' }).textContent).toBe('yesscores 1noscores 0');
-    expect(within(what).getByRole('link', { name: 'judge-1' }).getAttribute('href')).toBe('#/models/judge-1');
+    expect(within(what).getByRole('link', { name: 'small-2' }).getAttribute('href')).toBe('#/models/small-2');
     expect(what.textContent).toContain(', thinking Low');
     expect(what.textContent).toContain('It gives a short reason before each choice.');
     expect(within(what).getByRole('link', { name: 'support-quality' }).getAttribute('href')).toBe('#/evals?suite=support-quality');
@@ -596,7 +599,7 @@ describe('judge page', () => {
   it('at gate, offers labelling but not as the next step, and keeps the bar in range', async () => {
     renderWithApp({ routes: [overviewRoute('helpful', { body: gateOverview }), ...fixtures], hash: '#/judges/helpful' });
     const trust = (await screen.findByRole('heading', { name: 'Trusted: its scores count' })).closest('section') as HTMLElement;
-    expect(trust.textContent).toContain('It agrees with people on 34 of 34 labelled answers (kappa 1.00, the bar is 0.60).');
+    expect(trust.textContent).toContain('It agrees with people on 34 of 34 held-out answers (kappa 1.00, the bar is 0.60).');
     expect(within(trust).getByRole('link', { name: 'Label answers' }).className).toContain('out');
     for (const text of ['34 of 30 held-out labels', 'Enough labels']) expect(trust.textContent).toContain(text);
     // 34 labels against a bar of 30: the bar is full, and its value stays within its range.

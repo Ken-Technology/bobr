@@ -38,9 +38,16 @@ describe('RUN_FACETS', () => {
     const p = parseFilter('kind:weekly status:late operation:Support.Reply', RUN_FACETS);
     expect(p.filters).toEqual({});
     expect(p.errors).toEqual([
-      '"weekly" is not a kind. Try: run, calibration, backfill, online, rescore, import, trace_backfill, trace_online.',
+      '"weekly" is not a kind. Try: Eval or Pairwise, Calibration, Backfill, Online, Rescore, Imported, Trace backfill, Trace online.',
       '"late" is not a status. Try: running, paused, done, stopped, failed.',
       '"Support.Reply" is not an operation name.',
     ]);
+  });
+
+  it('takes a kind by the word its column shows: a pairwise run is kind run', () => {
+    expect(parseFilter('kind:pairwise', RUN_FACETS).filters).toEqual({ kind: 'run' });
+    expect(parseFilter('kind:Eval', RUN_FACETS).filters).toEqual({ kind: 'run' });
+    expect(parseFilter('kind:"Trace backfill"', RUN_FACETS).filters).toEqual({ kind: 'trace_backfill' });
+    expect(parseFilter('kind:imported', RUN_FACETS).filters).toEqual({ kind: 'import' });
   });
 });
