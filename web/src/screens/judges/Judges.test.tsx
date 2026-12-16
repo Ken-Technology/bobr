@@ -100,6 +100,14 @@ describe('judges list', () => {
     expect(within(pair).queryByText(/held-out labels/)).toBeNull();
   });
 
+  it('draws the shared dash, not a blank, where a judge has no calibration to hold against the bar', async () => {
+    renderWithApp({ routes: fixtures, hash: '#/judges' });
+    const pair = await row('helpful-pair');
+    await within(pair).findByText('uncalibrated');
+    const dist = [...pair.querySelectorAll('td')].find((td) => td.querySelector('.dtbl-lbl')?.textContent === 'Against the bar')!;
+    expect(dist.querySelector('.dtbl-v')!.textContent).toBe('–');
+  });
+
   it('links each judge to its page', async () => {
     renderWithApp({ routes: fixtures, hash: '#/judges' });
     expect((await screen.findByRole('link', { name: 'tone' })).getAttribute('href')).toBe('#/judges/tone');

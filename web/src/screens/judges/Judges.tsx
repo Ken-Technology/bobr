@@ -132,6 +132,7 @@ function statusCells(j: JudgeObject, index: number, details?: Details): { status
 // calibration was read.
 function judgeColumns(order: Map<string, number>, details?: Details): Column<JudgeObject>[] {
   const cells = (j: JudgeObject) => statusCells(j, order.get(j.name) ?? MAX_READS, details);
+  const wrap = (className: string, node: ReactNode) => (node === undefined ? undefined : <span className={className}>{node}</span>);
   return [
     {
       // The space reads "helpful v2" to a screen reader and in the row's checkbox name; the flex row draws the gap.
@@ -145,8 +146,9 @@ function judgeColumns(order: Map<string, number>, details?: Details): Column<Jud
     { key: 'kind', header: 'Kind', hidePhone: true, cell: (j) => <span className="muted">{j.spec.kind}</span> },
     { key: 'runs', header: 'Runs', cell: (j) => <span className="jg-runs"><Runs spec={j.spec} /></span> },
     { key: 'rubric', header: 'Rubric', mono: true, hidePhone: true, cell: (j) => <span className="jg-ell">{j.spec.rubric}</span> },
-    { key: 'status', header: 'Status', cell: (j) => <span className="jg-status">{cells(j).status}</span> },
-    { key: 'dist', header: 'Against the bar', cell: (j) => <span className="jg-dist">{cells(j).distance}</span> },
+    // A cell with nothing to show is left empty, so the table draws its dash rather than a blank under a label.
+    { key: 'status', header: 'Status', cell: (j) => wrap('jg-status', cells(j).status) },
+    { key: 'dist', header: 'Against the bar', cell: (j) => wrap('jg-dist', cells(j).distance) },
   ];
 }
 
