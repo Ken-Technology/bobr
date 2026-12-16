@@ -236,7 +236,7 @@ var contractCases = []contractCase{
 	// budgets: the budgets' types.
 	{name: "BudgetScope", value: budScope, keys: "vendor model group operation tenant payer caller", always: ""},
 	{name: "BudgetSpec", value: budSpec,
-		keys:   "match exclude split_by metric limit bucket_limits window timezone starts_at alert_at notify hard mode fail switch_to exempt note",
+		keys:   "match exclude split_by metric limit bucket_limits window timezone starts_at alert_at notify hard mode fail switch_to exempt former_names note",
 		always: "limit"},
 	{name: "BudgetExemption", value: budExemption, keys: "models until", always: "models until"},
 	{name: "BudgetSwitch", value: budSwitch, keys: "from to budgets", always: "from to budgets"},
@@ -873,7 +873,7 @@ var (
 	budSpec = BudgetSpec{Match: budScope, Exclude: BudgetScope{Vendor: []string{"v2"}}, SplitBy: []BudgetDim{BudgetDimTenant},
 		Metric: BudgetTokens, Limit: 300, BucketLimits: map[string]float64{"t-big": 2000}, Window: BudgetTotal, Timezone: "Europe/Paris",
 		StartsAt: &t0, AlertAt: []float64{0.5, 0.8}, Notify: []string{"ops"}, Hard: true, Mode: BudgetObserve, Fail: BudgetFailClosed,
-		SwitchTo: "m2", Exempt: []BudgetExemption{budExemption}, Note: "n"}
+		SwitchTo: "m2", Exempt: []BudgetExemption{budExemption}, FormerNames: BudgetFormerNames{"model": {"m0": "m1"}}, Note: "n"}
 	budExemption     = BudgetExemption{Models: []string{"m3"}, Until: t1}
 	budSwitch        = BudgetSwitch{From: "m1", To: "m2", Budgets: []string{"b1"}}
 	budForecast      = BudgetForecast{Bucket: "tenant=t1", Spent: 10, Remaining: 5, RatePerDay: 2.5, Since: t0, RunsOutAt: &t1, RunsOutInWindow: true}

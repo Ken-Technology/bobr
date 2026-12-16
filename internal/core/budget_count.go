@@ -46,6 +46,13 @@ type countDefExempt struct {
 	Exempt []countExemption
 }
 
+// countDefFormer is the definition (countDef or countDefExempt) with the spec's former names, each entry as
+// "field NUL former NUL current", sorted. A spec with none hashes the definition alone.
+type countDefFormer struct {
+	Def         any
+	FormerNames []string
+}
+
 // countExemption is one exempt entry as CountHash hashes it: its models sorted, its until in UTC.
 type countExemption struct {
 	Models []string
@@ -53,10 +60,10 @@ type countExemption struct {
 }
 
 // CountHash is the hex SHA-256 of the count definition: match, exclude, split_by, metric,
-// window, timezone, starts_at and exempt of s.Defaults(), as JSON with every list sorted (the exempt
-// entries by until, then by their sorted models), and for calls the version of its counting rule after
-// the JSON. Two specs that count the same rows the same way have the same hash; limit, alert_at, notify,
-// hard, mode, fail and note do not change it.
+// window, timezone, starts_at, exempt and former_names of s.Defaults(), as JSON with every list sorted
+// (the exempt entries by until, then by their sorted models; the former names as sorted entries), and for
+// calls the version of its counting rule after the JSON. Two specs that count the same rows the same way
+// have the same hash; limit, alert_at, notify, hard, mode, fail and note do not change it.
 func (s BudgetSpec) CountHash() string {
 	d := countDef{
 		Match:    s.Match.sorted(),
@@ -80,6 +87,11 @@ func (s BudgetSpec) CountHash() string {
 			return cmp.Or(a.Until.Compare(b.Until), slices.Compare(a.Models, b.Models))
 		})
 		v = ex
+	}
+	// former_names: a spec with no entry hashes what it hashed before the field, so its budget_defs rows stay
+	// valid; one with entries hashes them too, so a rename that adds one recounts the window from the ledger.
+	if pairs := s.FormerNames.hashPairs(); len(pairs) > 0 {
+		v = countDefFormer{Def: v, FormerNames: pairs}
 	}
 	b, _ := json.Marshal(v) // plain strings and times: never fails
 	if d.Metric == BudgetCalls {
@@ -134,14 +146,14 @@ func (s BudgetSpec) InWindow(t time.Time) bool {
 // at its start. Payer rule: a row with Payer "tenant" counts only when match.payer names tenant; a
 // budget with no payer in match counts only operator rows ("" counts as operator).
 func (s BudgetSpec) MatchesRow(r CallRow) bool {
-	return r.Trusted && s.matches(budgetValues{r.Vendor, r.Model, r.Group, r.Operation, r.Tenant, r.Caller}, r.Payer) &&
-		!s.ExemptAt(r.Model, r.StartedAt)
+	v := s.FormerNames.apply(budgetValues{r.Vendor, r.Model, r.Group, r.Operation, r.Tenant, r.Caller})
+	return r.Trusted && s.matches(v, r.Payer) && !s.ExemptAt(r.Model, r.StartedAt) // ExemptAt maps the model itself
 }
 
 // MatchesCall reports whether an attempt of a call with scope c on route entry vendor, paid by
 // payer, would add to the budget. The same rules as MatchesRow, with the call's fields.
 func (s BudgetSpec) MatchesCall(c CallScope, vendor, payer string) bool {
-	return s.matches(budgetValues{vendor, c.Model, c.Group, c.Operation, c.Tenant, c.Caller}, payer)
+	return s.matches(s.FormerNames.apply(budgetValues{vendor, c.Model, c.Group, c.Operation, c.Tenant, c.Caller}), payer)
 }
 
 // budgetValues is what a row or a call holds for each scope field but the payer.
@@ -179,12 +191,12 @@ func (s BudgetScope) empty() bool {
 // split_by dimension in BudgetDims order, joined by ",". ok is false when a value fails
 // ValidBucketValue: the attempt then adds to no bucket of this budget.
 func (s BudgetSpec) BucketOf(c CallScope, vendor string) (bucket string, ok bool) {
-	return s.bucket(budgetValues{vendor, c.Model, c.Group, c.Operation, c.Tenant, c.Caller})
+	return s.bucket(s.FormerNames.apply(budgetValues{vendor, c.Model, c.Group, c.Operation, c.Tenant, c.Caller}))
 }
 
 // BucketOfRow is BucketOf for a ledger row.
 func (s BudgetSpec) BucketOfRow(r CallRow) (bucket string, ok bool) {
-	return s.bucket(budgetValues{r.Vendor, r.Model, r.Group, r.Operation, r.Tenant, r.Caller})
+	return s.bucket(s.FormerNames.apply(budgetValues{r.Vendor, r.Model, r.Group, r.Operation, r.Tenant, r.Caller}))
 }
 
 func (s BudgetSpec) bucket(v budgetValues) (string, bool) {

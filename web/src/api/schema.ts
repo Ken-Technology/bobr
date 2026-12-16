@@ -760,7 +760,14 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List ledger rows, newest first */
+        /**
+         * List ledger rows, newest first
+         * @description The `operation`, `group`, `model` and `vendor` filters also match the
+         *     rows written under a former name of the object they name, after a
+         *     rename. Each row still shows the name it was written with. A former
+         *     name that a live object of the same kind holds again belongs to that
+         *     object.
+         */
         get: operations["listCalls"];
         put?: never;
         post?: never;
@@ -831,6 +838,11 @@ export interface paths {
          *     most over the whole range keep their own rows; every other key is
          *     summed into one row per day with `others: true` and an empty `key`.
          *     `total` sums every row the filter keeps, counting each call once.
+         *     Rows written under a former name of an operation, model, vendor or
+         *     group count as its current name: by one of those they sum into the
+         *     current name's row, and the `group` and `operation` filters match
+         *     them. A former name that a live object of the same kind holds again
+         *     belongs to that object.
          */
         get: operations["getSpend"];
         put?: never;
@@ -12433,6 +12445,21 @@ export interface components {
              *     the current window.
              */
             exempt?: components["schemas"]["BudgetExemption"][];
+            /**
+             * @description Renames this budget counts across: scope field (`vendor`, `model`,
+             *     `group` or `operation`) -> former name -> current name. Ledger
+             *     rows written under a former name count, and fall in buckets, as
+             *     the current name; so do match, exclude and exempt. A rename adds
+             *     the entries; a budget with none counts as before. Each name must
+             *     be valid for its field, a former name is never its own current
+             *     name nor another entry's current name, and at most 1,000 names in
+             *     all (`invalid`). Adding an entry recounts the current window.
+             */
+            former_names?: {
+                [key: string]: {
+                    [key: string]: string;
+                };
+            };
             note?: string;
         };
         /** @description Calls on these models do not count toward the budget while they start before `until`. */

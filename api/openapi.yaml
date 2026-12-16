@@ -1342,6 +1342,12 @@ paths:
       operationId: listCalls
       tags: [admin]
       summary: List ledger rows, newest first
+      description: |
+        The `operation`, `group`, `model` and `vendor` filters also match the
+        rows written under a former name of the object they name, after a
+        rename. Each row still shows the name it was written with. A former
+        name that a live object of the same kind holds again belongs to that
+        object.
       x-bobr-role: read
       parameters:
         - name: operation
@@ -1528,6 +1534,11 @@ paths:
         most over the whole range keep their own rows; every other key is
         summed into one row per day with `others: true` and an empty `key`.
         `total` sums every row the filter keeps, counting each call once.
+        Rows written under a former name of an operation, model, vendor or
+        group count as its current name: by one of those they sum into the
+        current name's row, and the `group` and `operation` filters match
+        them. A former name that a live object of the same kind holds again
+        belongs to that object.
       x-bobr-role: read
       parameters:
         - name: by
@@ -23535,6 +23546,30 @@ components:
           maxItems: 20
           items:
             $ref: "#/components/schemas/BudgetExemption"
+        former_names:
+          type: object
+          description: |
+            Renames this budget counts across: scope field (`vendor`, `model`,
+            `group` or `operation`) -> former name -> current name. Ledger
+            rows written under a former name count, and fall in buckets, as
+            the current name; so do match, exclude and exempt. A rename adds
+            the entries; a budget with none counts as before. Each name must
+            be valid for its field, a former name is never its own current
+            name nor another entry's current name, and at most 1,000 names in
+            all (`invalid`). Adding an entry recounts the current window.
+          propertyNames:
+            enum:
+              - vendor
+              - model
+              - group
+              - operation
+          additionalProperties:
+            type: object
+            propertyNames:
+              pattern: "^[a-z0-9][a-z0-9._-]{0,127}$"
+            additionalProperties:
+              type: string
+              pattern: "^[a-z0-9][a-z0-9._-]{0,127}$"
         note:
           type: string
     BudgetExemption:
