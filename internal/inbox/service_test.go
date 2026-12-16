@@ -203,6 +203,43 @@ func TestListHidesManyDismissed(t *testing.T) {
 	}
 }
 
+// A list whose stored read reached storedCap says so; one kind that has fewer does not.
+func TestListSaysWhenCut(t *testing.T) {
+	st := testdb.Store(t)
+	ctx := context.Background()
+	clk := &testClock{now: time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)}
+	s := New(Deps{Store: st, Clock: clk})
+	for i := range storedCap {
+		it := core.InboxItem{ID: fmt.Sprintf("price_change:small-1:fake-a:%012d", i), Kind: core.InboxPriceChange,
+			Title: "fake-a lowered the price of small-1.", Subject: core.InboxRef{Kind: "model", Name: "small-1"},
+			CreatedAt: clk.Now().Add(-time.Duration(i+1) * time.Minute)}
+		if _, _, err := st.AddInboxItem(ctx, "demo", it); err != nil {
+			t.Fatal(err)
+		}
+	}
+	limits := core.InboxItem{ID: "limits_change:large-1:0123456789ab", Kind: core.InboxLimitsChange,
+		Title: "The catalog raised large-1's max output.", Subject: core.InboxRef{Kind: "model", Name: "large-1"}, CreatedAt: clk.Now()}
+	if _, _, err := st.AddInboxItem(ctx, "demo", limits); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		kinds []string
+		cut   bool
+	}{
+		{nil, true},
+		{[]string{core.InboxPriceChange}, true},
+		{[]string{core.InboxLimitsChange}, false},
+	} {
+		page, err := s.List(ctx, "demo", ListQuery{Kinds: tc.kinds})
+		if err != nil || page.Truncated != tc.cut {
+			t.Fatalf("kinds %v: truncated %v, want %v (%v)", tc.kinds, page.Truncated, tc.cut, err)
+		}
+	}
+	if page, _ := s.List(ctx, "demo", ListQuery{Kinds: []string{core.InboxLimitsChange}}); !slices.Equal(itemIDs(page.Items), []string{limits.ID}) {
+		t.Fatalf("one kind: %v", itemIDs(page.Items))
+	}
+}
+
 // present leaves an applied item only the undo it can do, and a dismissed item no action.
 func TestPresent(t *testing.T) {
 	applied := present(core.InboxItem{Kind: core.InboxNewVersion, State: core.InboxApplied, ChangeIDs: []int64{4},

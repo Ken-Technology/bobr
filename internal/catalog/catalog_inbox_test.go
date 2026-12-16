@@ -103,11 +103,12 @@ func TestInboxPrint(t *testing.T) {
 		 "title": "fake-a lists small-1-1214, and no catalog model matches it.", "subject": {"kind": "vendor", "name": "fake-a"},
 		 "touches": [], "actions": ["open", "dismiss"], "created_at": "2026-11-19T09:00:00Z", "updated_at": "2026-11-19T09:00:00Z"}],
 		"counts": {"open": 3, "auto_applied": 2, "dismissed": 1, "by_kind": {}, "by_group": {}},
-		"next_cursor": "Mg", "unavailable": ["budget"]}`
+		"next_cursor": "Mg", "truncated": true, "unavailable": ["budget"]}`
 	got := render(func(w *bytes.Buffer) error { return printInboxList(w, []byte(list)) })
 	lines := strings.Split(strings.TrimSuffix(got, "\n"), "\n")
-	if len(lines) != 6 || lines[0] != "3 need you, 2 applied automatically this week" || !strings.HasPrefix(lines[1], "KIND  ") ||
-		!strings.HasSuffix(lines[1], "  ID") || lines[4] != "could not read: budget" || lines[5] != "more: --cursor Mg" {
+	if len(lines) != 7 || lines[0] != "3 need you, 2 applied automatically this week" || !strings.HasPrefix(lines[1], "KIND  ") ||
+		!strings.HasSuffix(lines[1], "  ID") || lines[4] != "could not read: budget" ||
+		lines[5] != "cut: only the newest 1000 stored items were read; --kind lists more of one kind" || lines[6] != "more: --cursor Mg" {
 		t.Fatalf("list printed:\n%s", got)
 	}
 	for i, want := range [][4]string{
